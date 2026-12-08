@@ -49,3 +49,22 @@ che dice l'invariante, non la funzione. `README` spiega come si lancia.
 
 - Test che richiedono rete o l'SDK vero diventano flaky e vengono disattivati: è il modo in cui una
   suite muore.
+
+## Note dalla review (2026-12-08)
+
+La review dell'architetto ha elencato i test che mancavano, tutti su
+percorsi che possono fare danni:
+
+- `signupGate`: 403 senza codice, 200 con codice, nessuna rotta di sign-up aggirabile.
+- 401 su ogni endpoint `/api/*` senza cookie.
+- `GET /api/books/covers/:file` con e senza cookie, e con il cookie di un altro utente.
+- disconnessione a metà stream: il messaggio assistant viene salvato.
+- `POST /abort`: il testo parziale non si perde.
+- stream aperto oltre 10 s: `idleTimeout` fa il suo lavoro.
+- paginazione di `GET /messages`: nessun messaggio perso al confine tra due pagine.
+- cap sul prompt e rate limit.
+- copertine: content-type non ammesso, dimensione oltre il limite, redirect verso host non in allowlist.
+- tool esposti = esattamente i `customTools`, nessuno di sistema.
+
+E un avvertimento: la suite usa l'SDK mockato, quindi **non** dimostra il contratto reale di Pi SDK. Serve
+almeno uno smoke test reale (ticket 009) prima di dichiarare M0 chiuso.

@@ -27,6 +27,13 @@ Core, senza riscriverlo.
   è l'override esplicito al default «plan, don't do».
 - **Verifica prima di credere**: ogni chiamata a Pi SDK e a Better Auth nel transcript è marcata
   «da verificare». Il ticket *Superficie API di Pi SDK* esiste per questo e blocca il Core.
+- **Review incrociate del piano**: due revisori indipendenti hanno letto spec e ticket il 2026-12-08
+  (`docs/reviews/`). Tutti i rilievi sono stati incorporati: i difetti nuovi sono in
+  `docs/spec/90-gaps.md` da G-32 a G-50, e le correzioni sono scritte nei ticket interessati sotto
+  «Note dalla review». Due buchi sono diventati ticket: *Autenticazione della CLI quando il container è
+  remoto* e *Profilo fitness dell'utente e catalogo esercizi iniziale*.
+- **I difetti citati in questo repo sono già stati pagati una volta**: leggerli prima di scrivere codice
+  costa cinque minuti, scoprirli in produzione costa un giorno.
 - **Un ticket per sessione**, tranne i `research`. Claim in `assignee:` prima di iniziare.
 - **Convenzione riferimenti**: cita sempre `transcript.txt:<riga>` o `docs/spec/<file>.md#sezione`.
 

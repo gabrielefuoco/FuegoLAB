@@ -18,7 +18,7 @@ Un'azione proposta si conferma una e una sola volta, con il draft modificato dal
 ## Material
 
 - `docs/source/transcript.txt:6400-6700` (`hitl/routes.ts` completo)
-- `docs/spec/01-core-backend.md` (sezione *HITL engine*), `docs/spec/90-gaps.md` G-03, G-15
+- `docs/spec/01-core-backend.md` (sezione *HITL engine*), `docs/spec/90-gaps.md` G-03, G-14
 
 ## Lavoro
 
@@ -30,7 +30,7 @@ Un'azione proposta si conferma una e una sola volta, con il draft modificato dal
 3. `POST /api/actions/batch-confirm` **dentro `db.transaction`** (G-03): o tutte o nessuna. Risposta
    con l'esito per item. Se una fallisce, rollback e 409 con quale item ha fallito e perché.
 4. Handler mancante per un `actionType` → 500 con messaggio esplicito, mai silenzioso.
-5. Deduplica e ciclo di vita delle pending secondo la regola decisa nel ticket 014 (G-15).
+5. Deduplica e ciclo di vita delle pending secondo la regola decisa nel ticket 014 (G-14).
 6. `emitHitlProposed` non deve poter scrivere su uno stream già chiuso: guardia sul flag.
 
 ## Done when
@@ -47,3 +47,20 @@ Un'azione proposta si conferma una e una sola volta, con il draft modificato dal
   atomicità va ottenuta diversamente (e va documentato).
 - Un handler che lancia dopo aver scritto su DB non fa rollback da solo: serve la transazione anche
   dentro `confirm` quando tocca più di una tabella.
+
+## Note dalla review (2026-12-08)
+
+Le review hanno riscritto il cuore di questo ticket. Tre regole non negoziabili:
+
+1. **Claim atomico, non read-then-write**: `UPDATE pending_actions SET status='confirmed', … WHERE id = ?
+   AND user_id = ? AND status = 'pending'` e controllo di `changes === 1`. Se 0 → l'azione è già stata
+   risolta: rispondere `409` se lo stato esistente è **incompatibile** (rejected su confirm), altrimenti
+   restituire la riga (idempotenza).
+2. **Nessun `await` di rete dentro `db.transaction`**: le copertine si scaricano **prima** della
+   transazione; i file si cancellano **dopo** il commit. `db.transaction` di `bun:sqlite` è sincrono e
+   un `fetch` da 8 s dentro tiene il lock oltre `busy_timeout=5000`, bloccando auth e chat.
+3. **`editedPayload` validato con schema TypeBox dichiarato dall'handler**; `mode: "update"` con
+   `bookId` inesistente o altrui → `409`, mai un insert silenzioso.
+
+Da chiarire anche la contraddizione con `90-gaps.md` G-03: la risposta del batch è **rollback totale +
+409** (scelta di questo ticket), non `207` con lista parziale.

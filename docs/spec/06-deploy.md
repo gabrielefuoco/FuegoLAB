@@ -22,13 +22,18 @@ Porta bindata su `127.0.0.1:3000`: non esposta in LAN, raggiunta solo dal proxy 
 # 1 deps        oven/bun:1-slim, copia dei soli package.json + bun.lock, bun install --frozen-lockfile
 # 2 web-builder copia shared/ + web/, bun --cwd web run build  →  web/dist
 # 3 runner      copia shared/ + server/, --production, dist → ./public
-#               mkdir -p /app/data/{sessions,covers,pi-config}, chown bun:bun, USER bun
+#               USER bun  (niente chown su /app/data: è un bind mount)
 #               HEALTHCHECK bun -e 'fetch("/api/health")…'
-#               CMD migrate && bun server/src/index.ts
+#               CMD ["bun", "server/src/index.ts"]   ← la migration gira DENTRO index.ts
 ```
 
 Base `oven/bun:1-slim` (glibc) e non Alpine: le dipendenze native di `bun:sqlite` e dell'SDK non
 gradiscono musl.
+
+**Perché niente `sh -c` nel `CMD`** (`90-gaps.md` G-45): con `sh -c "migrate && bun index.ts"` il PID 1
+è `sh`, che non inoltra `SIGTERM`. Il graceful shutdown non parte mai, `piSessionHost.disposeAll()` non
+gira, e dopo 10 secondi Docker manda `SIGKILL` mentre WAL e i JSONL sono aperti. La migration va
+eseguita all'avvio dentro `index.ts`, e il `CMD` deve essere un `exec` diretto su Bun.
 
 ## compose
 
@@ -48,8 +53,23 @@ services:
       - PI_CODING_AGENT_DIR=/app/data/pi-config
       - HOME=/app/data/pi-home
     volumes: ["./data:/app/data"]
+    logging:
+      options:
+        max-size: "10m"      # senza questo i log riempiono il disco del mate
+        max-file: "3"
     deploy: { resources: { limits: { memory: 1G } } }
 ```
+
+**Prima del primo `up`**, sull'host:
+
+```bash
+mkdir -p data/{sessions,covers,pi-config,pi-home}
+chown -R "${PUID:-1000}:${PGID:-1000}" data
+```
+
+Se `./data` non esiste, è Docker a crearla come `root:root` e il container non può scrivere `app.db`
+né `pi-home` (`90-gaps.md` G-46). `pi-home` è indispensabile: è l'`HOME` di Bun e il Dockerfile del
+transcript lo dimentica.
 
 ## Variabili
 
@@ -90,6 +110,10 @@ Tre dettagli che evitano bug subdoli:
 3. **Backup SQLite con WAL**: mai `cp` di `app.db` a caldo. Usare `sqlite3 … ".backup …"` e poi
    sincronizzare `sessions/` e `covers/`. Esiste la skill `backup-drive`: il backup va impostato come
    timer systemd sul mate, non lasciato a un cron scritto a mano.
+   **`pi-config/` è escluso dal backup**: contiene `auth.json` con le chiavi del provider in chiaro.
+   Va salvato altrove, o su un remote cifrato.
+   Nota sulla finestra di snapshot: `sqlite3 .backup` fotografa il DB a T0 e `rsync` copia i file a T1;
+   una cancellazione tra T0 e T1 produce righe senza JSONL. Il restore deve tollerare i file mancanti.
 
 ## Aggiornamento
 
@@ -97,7 +121,7 @@ Tre dettagli che evitano bug subdoli:
 cd /srv/<progetto> && git pull && docker compose up -d --build
 ```
 
-La migration gira nel `CMD` prima del server, quindi un `--build` applica anche lo schema.
+La migration gira dentro `server/src/index.ts` all'avvio, quindi un `--build` applica anche lo schema.
 
 ## Verifica di accettazione
 

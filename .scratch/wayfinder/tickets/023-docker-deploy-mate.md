@@ -48,3 +48,18 @@ intatti.
 - Senza `--build` il codice vecchio resta in esecuzione e sembra un bug di codice.
 - Il bind mount `./data` con UID sbagliato crea file non leggibili dall'host: poi il backup fallisce in
   silenzio.
+
+## Note dalla review (2026-12-08)
+
+Correzioni dalle review, tutte su cose che si rompono **solo in produzione**:
+
+- **`CMD ["sh", "-c", …]`**: `sh` resta PID 1 e non inoltra `SIGTERM`, quindi `piSessionHost.disposeAll()`
+  non gira mai e dopo 10 s arriva `SIGKILL` su WAL e JSONL. Eseguire la migration **dentro**
+  `index.ts` e usare `CMD ["bun", "server/src/index.ts"]`.
+- **`./data` va pre-creata sull'host** con `chown ${PUID}:${PGID}` e con `pi-home/` (che il Dockerfile
+  dimentica): se la crea Docker, è `root:root` e il container crasha all'avvio.
+- **Log rotation**: `logging.options.max-size: "10m"`, `max-file: "3"`, altrimenti i log riempiono il
+  disco del mate.
+- **Verifica cookie dietro proxy**: login reale via `tailscale serve`, controllando che il `Set-Cookie`
+  sia `Secure`, e che l'apertura da un URL tailnet diverso dal FQDN configurato non dia 403 Invalid
+  Origin.

@@ -98,8 +98,11 @@ interface ToolContext {
 }
 
 interface HitlHandler {
-  confirm({ userId, action, editedPayload }): Promise<{ result: unknown }>;
+  payloadSchema: TSchema;                      // TypeBox: il client non è attendibile
+  resolveAssets?(payload): Promise<unknown>;   // I/O di rete/file PRIMA della transazione
+  confirm({ userId, action, editedPayload, assets }): Promise<{ result: unknown }>;
   reject?({ userId, action }): Promise<void>;
+  cleanup?(assets): void;                      // file da rimuovere DOPO il commit
 }
 
 interface BackendAgentDefinition {
@@ -185,8 +188,26 @@ Le route di dominio sono montate dalle app tramite `mountRoutes(api)`.
 
 ## HITL engine
 
-`confirm` è idempotente: se `status !== 'pending'` restituisce la riga così com'è (doppio tap dal
-telefono). `batch-confirm` **deve** girare in transazione (correzione, `90-gaps.md` G-03).
+Tre regole, tutte nate da problemi reali (`90-gaps.md` G-03, G-32, G-33):
+
+1. **Claim atomico, mai read-then-write.**
+   `UPDATE pending_actions SET status='confirmed', … WHERE id = ? AND user_id = ? AND status = 'pending'`
+   e controllo `changes === 1`. Zero righe aggiornate significa che l'azione è già risolta: se lo stato
+   esistente è incompatibile (rejected su confirm) si risponde `409`, altrimenti si restituisce la riga
+   (idempotenza contro il doppio tap). La lettura seguita da una scrittura ha una finestra in cui due
+   dispositivi confermano lo stesso libro.
+2. **La transazione contiene solo SQLite sincrono.** `db.transaction` di `bun:sqlite` è sincrono: un
+   `await fetch()` al suo interno (download copertina, fino a 8 s) tiene il lock oltre
+   `busy_timeout = 5000` e blocca auth e chat; i file scritti non fanno rollback. Quindi: risorse
+   esterne scaricate **prima** (`resolveAssets`), file cancellati **dopo** il commit (`cleanup`).
+3. **`editedPayload` validato.** Arriva dal client: ogni handler dichiara uno schema TypeBox e un
+   payload non conforme è `400`. `mode: "update"` con un `bookId` che non esiste o non è dell'utente
+   è `409`, mai un insert silenzioso.
+
+`batch-confirm` è **tutto o niente**: rollback completo e `409` con quale item ha fallito (non `207`
+con lista parziale: l'utente non saprebbe ricostruire lo stato).
+
+L'handler mancante per un `actionType` è un `500` esplicito, mai un silenzio.
 
 ## Cosa il Core non deve fare
 

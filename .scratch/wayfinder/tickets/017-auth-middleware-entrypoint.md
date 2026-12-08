@@ -48,3 +48,14 @@ dal cookie. Il server espone `/api/health` e regge SSE e SPA.
 
 - Il gate come middleware può essere aggirato se Better Auth espone altre rotte di sign-up: elencarle.
 - `idleTimeout` dimenticato = SSE che muore a 10 s. È il bug più difficile da attribuire.
+
+## Note dalla review (2026-12-08)
+
+La review dell'architetto ha trovato una **dipendenza circolare**:
+`index.ts` importa `chatRoutes` (019), `hitlRoutes` (020) e `backendApps` (021), ma 019 e 020 dipendono
+da 017. Soluzione da adottare: 017 crea `chat/routes.ts` e `hitl/routes.ts` come **router vuoti** e li
+monta; 019 e 020 riempiono i rispettivi file senza toccare `index.ts`.
+
+Altri due punti da fissare nel ticket: la **mappa errore → status HTTP** (`UNAUTHENTICATED` 401,
+`NOT_FOUND` 404, `CHAT_BUSY` 409, `RATE_LIMITED` 429, `AGENT_ERROR` 502) e i parametri del rate limit
+(soglia, finestra, storage in memoria o su DB) — erano citati senza numeri.

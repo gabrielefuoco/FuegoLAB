@@ -26,14 +26,14 @@ poi diventa test. Chi decide la regola?
 3. **Copertine** (`G-05`): allowlist di content-type, limite di dimensione, host allowlist, niente
    redirect. Quali valori? E se il download fallisce, il libro si salva senza copertina (sì, come dice
    il transcript) o si blocca la conferma?
-4. **`pending_actions`** (`G-15`): scadenza? cleanup all'archiviazione della chat? deduplica per
+4. **`pending_actions`** (`G-14`): scadenza? cleanup all'archiviazione della chat? deduplica per
    `(chatId, turnId, actionType, bookId)`? Cosa succede se l'utente conferma una card di un libro
    cancellato nel frattempo da un'altra scheda?
 5. **`AppId`** (`G-29`): tipo letterale o stringa validata a runtime dal registry?
 
 ## Material
 
-- `docs/spec/90-gaps.md` (G-01, G-02, G-05, G-15, G-29)
+- `docs/spec/90-gaps.md` (G-01, G-02, G-05, G-14, G-29)
 - `docs/source/transcript.txt:5308-7045` (`booksService.upsertFromHitl`, `downloadCoverLocally`)
 
 ## Done when
@@ -45,3 +45,23 @@ intenzione. Ognuna diventa un test nel ticket [Suite di test Core + Libri](022-t
 
 - Se la regola resta vaga, il difetto ricompare nel codice e nessuno se ne accorge fino al primo libro
   duplicato in libreria.
+
+## Note dalla review (2026-12-08)
+
+Il red team ha mostrato che due punti non sono «preferenze» ma vincoli tecnici:
+
+- **I/O fuori dalla transazione.** `db.transaction` di `bun:sqlite` è sincrono: dentro non ci possono
+  stare `await fetch()` (download copertina, fino a 8 s) né scritture di file. Regola da fissare: *la
+  transazione contiene solo SQLite sincrono; le risorse esterne si scaricano prima e i file si
+  cancellano dopo il commit*. Va decisa qui perché determina la firma di `HitlHandler`.
+- **Claim atomico.** Il pattern leggi-`pending`-esegui-aggiorna ha una race TOCTOU (due tap, due
+  dispositivi): serve `UPDATE … WHERE id = ? AND user_id = ? AND status = 'pending'` e verifica di
+  `changes === 1`, non una lettura seguita da una scrittura.
+- **Validazione di `editedPayload`.** Oggi arriva dal client e finisce nel DB senza schema: ogni
+  `HitlHandler` deve dichiarare uno schema TypeBox e rifiutare il payload non conforme (400).
+- **Copertine**: `Content-Type` non basta, servono i magic bytes (JPEG/PNG/WebP), `Content-Length`
+  verificato e lettura a chunk con abort sopra il limite — `arrayBuffer()` carica tutto in RAM prima
+  del controllo.
+- **Path**: helper unico `safeResolveUnder(root, …segments)` con `path.resolve().startsWith(root+sep)` e
+  `statSync().isFile()`, usato da sessioni e copertine: `path.basename(".")` oggi risolve alla
+  directory dell'utente e `Bun.file(dir)` esplode con 500.

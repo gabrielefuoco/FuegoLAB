@@ -46,3 +46,13 @@ backuppato **e ripristinabile**.
 
 - Un backup mai ripristinato non è un backup.
 - Il service worker che cachea `/api` è il modo classico di rompere auth e streaming in modo invisibile.
+
+## Note dalla review (2026-12-08)
+
+Il red team ha trovato due problemi nel backup:
+
+- **`pi-config/` non va nel backup cloud**: contiene `auth.json` con le chiavi del provider in chiaro.
+  Escluderlo, o usare un remote cifrato.
+- **Finestra di snapshot**: `sqlite3 .backup` fotografa il DB a T0, `rsync` di `sessions/` e `covers/`
+  copia a T1. Cancellazioni tra T0 e T1 producono righe senza JSONL. Documentare l'ordine e gestire i
+  file mancanti al restore.

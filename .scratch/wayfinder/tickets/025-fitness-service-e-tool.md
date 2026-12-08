@@ -4,7 +4,7 @@ title: "Fitness: domain service, 16 tool, 2 prompt, REST"
 label: wayfinder:task
 status: open
 assignee: null
-blocked_by: [019, 020, 024]
+blocked_by: [019, 020, 024, 026]
 milestone: M2
 created: 2026-12-08
 closed: null
@@ -56,3 +56,18 @@ Due agenti con permessi distinti: `gym-coach` scrive sulla palestra, `dietitian`
 - Il confine di scrittura è la sola difesa contro «il Nutrizionista che si mette a programmare
   allenamenti»: se un tool finisce nell'array sbagliato, nessun test se ne accorge a meno che non lo si
   scriva.
+
+## Note dalla review (2026-12-08)
+
+La review del red team ha trovato il vettore di fuga più sottile:
+`nutrition_logs.recipeId`, `workout_exercises.exerciseId` e `variantId` sono FK verso righe che hanno un
+`userId`. SQLite accetta l'id dell'utente B senza fiatare. Quindi:
+
+- ogni metodo di `gymService`/`dietService` che riceve un id referenziato deve verificare che la riga
+  appartenga a `userId` **prima** di usarlo, e restituire `NOT_FOUND` (non `FORBIDDEN`, per non
+  rivelare l'esistenza);
+- i tool HITL validano gli id nel payload con la stessa regola (vedi ticket 020);
+- test dedicato: l'utente A non può loggare una serie su un `exerciseId` di B.
+
+Aggiungere anche `shared/src/fitness.ts` con i DTO e i contratti REST di `/api/fitness/*`: il ticket ne
+aveva bisogno ma non li elencava.

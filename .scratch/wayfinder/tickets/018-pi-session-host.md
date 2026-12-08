@@ -49,3 +49,18 @@ altro e che non va in race con due `prompt()` concorrenti.
 
 - Tenere `turnId` catturato per valore invece che per riferimento: le card finiscono nel turno sbagliato.
 - `cwd` su una directory inesistente fa fallire la creazione in modo poco chiaro.
+
+## Note dalla review (2026-12-08)
+
+Tre correzioni emerse dalle review:
+
+- **`cwd` non deve essere `pi-config/`**: quello è dove vivono `auth.json` e le chiavi del provider. Se
+  `noTools` non sopprime davvero i tool di sistema (ticket 005), una prompt injection legge le
+  credenziali. Usare una directory sandbox vuota e read-only per `cwd`, e `HOME` isolato.
+- **Chiave del pool `${userId}:${chatId}`**, non `chatId`: oggi due utenti con lo stesso id di chat (o un
+  bug nel controllo preliminare) condividono una sessione chiusa sul `userId` sbagliato.
+- **Limite di dimensione del pool** (LRU, es. 20 sessioni) e **timeout di turno**: senza, un provider
+  appeso lascia `busy = true` per sempre e il container da 1 GB finisce OOM.
+
+Da aggiungere all'acceptance: un test che verifichi che i tool esposti all'agente siano **esattamente**
+i `customTools` (nessuno di sistema).

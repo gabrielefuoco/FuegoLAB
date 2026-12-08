@@ -41,3 +41,12 @@ risultati italiani sensati; un barcode reale viene scaricato, salvato e riletto 
 
 - Senza licenza chiara il seed non si può committare: se il ticket 008 dice «no», il dataset va
   scaricato sul mate con uno script documentato e il repo resta senza dati.
+
+## Note dalla review (2026-12-08)
+
+Dal ticket 024/red team: se `foods` accoglie alimenti `source: "custom"`,
+allora serve `userId` nullable sulla tabella, e il seed CREA/OFF lo lascia `NULL`. Il seed non deve mai
+sovrascrivere un alimento custom.
+
+Aggiungere all'acceptance: un alimento custom creato dall'utente A non compare nella ricerca
+dell'utente B.

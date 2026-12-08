@@ -52,3 +52,23 @@ applicativi, abort, e persistenza che sopravvive a un reload o a una disconnessi
 - Il `turnId` deve essere generato **prima** di `acquire()`, perché `emitHitlProposed` lo usa subito.
 - Salvare il testo accumulato dai delta perde il testo se un tool produce output non testuale: usare
   il testo finale della sessione come fonte di verità, con i delta solo per lo stream.
+
+## Note dalla review (2026-12-08)
+
+La review del red team ha elencato cinque casi che l'acceptance non copriva:
+
+- **`void emit()` senza `try/catch`**: se la socket è già chiusa, l'unhandled rejection è fatale su Bun.
+  Wrappare `writeSSE`, settare `streamClosed = true` al primo errore.
+- **Turno abortito**: se `prompt()` lancia (abort), il testo parziale va **salvato** con un marcatore di
+  interruzione, altrimenti il messaggio utente resta orfano per sempre.
+- **Timeout di turno** (es. 90 s) che chiama `session.abort()` e rilascia il mutex in `finally`; heartbeat
+  `: ping` con `clearInterval` nello stesso `finally`.
+- **Header anti-buffering**: `X-Accel-Buffering: no`, `Cache-Control: no-cache, no-transform`.
+- **`DELETE /chats/:id` con turno attivo** → `409 CHAT_BUSY`, non cascade mentre `prompt()` gira.
+- **Reload a metà stream**: `GET /messages` deve esporre `activeTurnId` e le eventuali `pending_actions`
+  orfane (senza messaggio assistant), altrimenti dopo un F5 le card spariscono finché non arriva il
+  turn_end.
+- **Cursore di paginazione**: fissarlo (`createdAt` + `id` come tiebreak), altrimenti due messaggi con lo
+  stesso timestamp si perdono.
+- **`TOOL_LABELS`**: non hardcodare le etichette di `books` nel Core — vanno dichiarate
+  nell'`AgentDefinition`/`BackendAppDefinition`, altrimenti il Core conosce le app.

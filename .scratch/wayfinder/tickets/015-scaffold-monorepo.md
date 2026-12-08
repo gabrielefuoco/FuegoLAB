@@ -4,7 +4,7 @@ title: "Scaffold del monorepo: workspaces, tsconfig, env, primi file web"
 label: wayfinder:task
 status: open
 assignee: null
-blocked_by: [005, 009, 010]
+blocked_by: [009, 010]
 milestone: M0
 created: 2026-12-08
 closed: null
@@ -55,3 +55,18 @@ tutte le variabili usate da `env.ts`; le 4 icone esistono e hanno le dimensioni 
 - Copiare le versioni dal PDF senza guardare quelle risolte nel 009: il PDF dice `latest` per l'SDK,
   ed è proprio il pacchetto che si muove.
 - `paths` dei tsconfig dimenticati: si scopre a 30 file di distanza.
+
+## Note dalla review (2026-12-08)
+
+Due buchi che facevano fallire M0:
+
+- **`web/package.json` e `web/vite.config.ts` servono già in M0**, non in M2: il `Dockerfile` del ticket
+  023 esegue `bun --cwd web run build`. In M0 la config è minima (React + alias `@`, proxy `/api` in
+  dev); il plugin PWA si aggiunge nel ticket 028.
+- **Icone**: non esistono «icone reali» da copiare. Generarle da un SVG sorgente committato (semantica:
+  libro + chat) con uno script documentato, così sono riproducibili.
+- **`env.ts`**: oltre a validare la presenza, deve validare la robustezza — `BETTER_AUTH_SECRET` ≥ 32
+  byte e, se `SIGNUP_MODE=invite`, `INVITE_CODE` non vuoto e ≥ 12 caratteri. Fallire all'avvio, non al
+  primo tentativo di registrazione.
+- L'acceptance `bun run db <niente>` era illeggibile: si intende che `drizzle.config.ts` viene letto
+  senza errori.

@@ -4,7 +4,7 @@ title: "Fitness: schema di dominio, gymEngine, dietEngine, test"
 label: wayfinder:task
 status: open
 assignee: null
-blocked_by: [008, 015]
+blocked_by: [015, 016]
 milestone: M2
 created: 2026-12-08
 closed: null
@@ -47,3 +47,19 @@ con numeri scritti a mano nel test (non calcolati dal codice stesso).
   mano dal PDF o calcolati a parte.
 - La formula NEAT del transcript, presa alla lettera, produce numeri implausibili: va definita, non
   copiata.
+
+## Note dalla review (2026-12-08)
+
+Isolamento: la review del red team ha notato che `workout_exercises`,
+`workout_sets` e le altre tabelle di dettaglio **non hanno `userId`**, e che `foods` è globale ma può
+contenere alimenti `source: "custom"` creati da un utente. Due conseguenze da fissare qui, dove i motori
+e lo schema nascono:
+
+- le tabelle di dettaglio ereditano l'isolamento dalla riga padre (`workouts.user_id`,
+  `recipes.user_id`), ma **ogni service che accetta un id la cui riga padre ha un `userId` deve
+  verificarlo**;
+- `foods` deve avere `userId` nullable: `NULL` per CREA/OpenFoodFacts (condivisi), obbligatorio per
+  `custom`.
+
+I motori restano puri e non fanno query: il controllo sta nei service, ma la colonna va decisa nello
+schema di questo ticket.

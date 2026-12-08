@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Stampa la frontiera: ticket aperti, non assegnati, con tutti i blocked_by chiusi.
-# Uso: bash .scratch/wayfinder/frontier.sh
+# Uso: bash .scratch/wayfinder/frontier.sh [M0|M1|M2]
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 TICKETS=".scratch/wayfinder/tickets"
+ONLY_MILESTONE="${1:-}"
 
 field() { # file campo -> valore (solo frontmatter, valori scalari)
   awk -v f="$2" '
@@ -33,6 +34,9 @@ printf '%s\n' '-----------------------------------------------------------------
 for f in "$TICKETS"/*.md; do
   [ "$(field "$f" status)" = "open" ] || continue
   [ "$(field "$f" assignee)" = "null" ] || continue
+  if [ -n "$ONLY_MILESTONE" ]; then
+    [ "$(field "$f" milestone)" = "$ONLY_MILESTONE" ] || continue
+  fi
   blocked=0
   deps=$(list_field "$f" blocked_by)
   for dep in $deps; do

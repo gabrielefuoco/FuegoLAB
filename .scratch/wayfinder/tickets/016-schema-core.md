@@ -45,3 +45,13 @@ nessuna colonna temporale è in secondi.
 - Mischiare `timestamp` e `timestamp_ms` non dà errore: l'ordinamento sbaglia e basta. Va guardato
   colonna per colonna.
 - Le `relations` di Better Auth sono facili da omettere e l'errore compare solo al login.
+
+## Note dalla review (2026-12-08)
+
+Il ticket 016 deve creare anche il **registry** (`core/registry/types.ts` e
+`core/registry/index.ts`): è importato da 017, 018, 019, 020 e 021, ma nessun ticket lo produceva — era
+un buco che avrebbe bloccato quattro ticket in parallelo.
+
+Inoltre: lo schema `books` (ticket 021) richiede una seconda migration, quindi il passo `db:generate`
+va ripetuto lì; e le `relations` di Better Auth vanno verificate contro lo schema generato (ticket 006),
+non copiate dal transcript.

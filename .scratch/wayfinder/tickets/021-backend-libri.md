@@ -56,3 +56,21 @@ L'agente Libraio registra letture e dà consigli, senza mai scrivere direttament
 - Il system prompt è il pezzo che determina se l'agente propone una card o cinque: va copiato, non
   riscritto.
 - Senza le difese sul download, `covers/` diventa un vettore di XSS e SSRF.
+
+## Note dalla review (2026-12-08)
+
+Correzioni dalle review:
+
+- **`upsertFromHitl` deve cercare anche per la chiave di deduplica** (decisa nel ticket 014), non solo
+  per `bookId` o `externalId`: altrimenti il vincolo scatta come `SQLITE_CONSTRAINT` invece di aggiornare.
+- **`patchDirect` non fa il clamp 1–10** sul voto (`transcript.txt:6524-6530`): aggiungerlo, insieme
+  alla normalizzazione di `readAt`.
+- **Copertine**: validare i magic bytes, non il `Content-Type`; leggere a chunk con abort oltre il
+  limite; seguire al massimo 2 redirect solo verso host in allowlist (Google usa 302 verso
+  `books.googleusercontent.com` e `lh3.googleusercontent.com`, quindi `maxRedirects: 0` avrebbe rotto
+  *tutte* le copertine).
+- **Copertine orfane**: se l'edizione cambia da `.jpg` a `.png`, il vecchio file resta su disco: rimuovere
+  `<bookId>.*` a ogni upsert.
+- **Acceptance**: sostituire il test live su Google Books («Solaris») con una fixture; il live test è
+  opzionale e vive nel ticket 007.
+- Aggiungere `bun run db:generate` al lavoro (seconda migration).

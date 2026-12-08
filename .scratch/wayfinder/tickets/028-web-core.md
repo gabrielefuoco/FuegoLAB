@@ -4,7 +4,7 @@ title: "Web Core: design system, Launcher, chat, carosello HITL (M1)"
 label: wayfinder:task
 status: open
 assignee: null
-blocked_by: [019, 020, 023]
+blocked_by: [017, 019, 020]
 milestone: M1
 created: 2026-12-08
 closed: null
@@ -51,3 +51,16 @@ SSE e `HitlCarousel` con conferma.
 - Il carosello dentro un contenitore con `overflow` taglia i fogli modali: usare `fixed` (il transcript
   lo segnala esplicitamente).
 - `useChatStream` riscritto senza test diventa il punto in cui si perdono i messaggi.
+
+## Note dalla review (2026-12-08)
+
+Due precisazioni dalla review:
+
+- `vite.config.ts` è conteso tra questo ticket e il 031: la parte **PWA/workbox** appartiene al 031, la
+  parte **React + alias `@` + proxy `/api`** è già necessaria in M0 (ticket 015). Scriverlo qui come
+  «si estende la config esistente», non «si crea».
+- I rischi citano test su `useChatStream` ma l'acceptance non li chiede: aggiungere i test del parser
+  SSE (frame spezzato tra due chunk, frame multipli in un chunk, evento sconosciuto, `CHAT_BUSY`, 401).
+
+Sul 409/`CHAT_BUSY`: il messaggio ottimistico aggiunto in locale va **rimosso o marcato fallito** quando
+la richiesta non va a buon fine, altrimenti resta un messaggio che non esiste sul server.

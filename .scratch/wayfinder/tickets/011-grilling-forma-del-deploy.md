@@ -45,3 +45,12 @@ procedura di aggiornamento in un comando. Il `.env` di produzione esiste **sul m
   e uno nel container possono scrivere lo stesso `auth.json`.
 - `funnel` espone pubblicamente: senza `SIGNUP_MODE=invite` e un `INVITE_CODE` robusto, chiunque trova
   l'URL può crearsi un account.
+
+## Note dalla review (2026-12-08)
+
+Due punti da aggiungere alla decisione:
+
+- **Log rotation** del container (`max-size`/`max-file`): il mate ha un disco solo e i log di un
+  servizio che parla con un LLM crescono.
+- **Cosa entra nel backup**: `app.db`, `sessions/`, `covers/` sì; `pi-config/` **no** (contiene
+  `auth.json` con le chiavi del provider). Va deciso qui, non nel ticket 031.

@@ -40,7 +40,8 @@ Per i ticket chiusi si aggiunge `## Resolution` con la risposta, e `status: clos
 **Frontiera** = ticket aperti, non assegnati, con tutti i `blocked_by` chiusi:
 
 ```bash
-bash .scratch/wayfinder/frontier.sh
+bash .scratch/wayfinder/frontier.sh              # tutta la frontiera
+bash .scratch/wayfinder/frontier.sh M0           # solo i ticket di un milestone
 ```
 
 **Claim**: prima di lavorare, scrivi il tuo nome in `assignee:` e committa subito. Un ticket aperto e
@@ -63,3 +64,6 @@ scope* della mappa. Non si riapre: è un confine, non un passo del percorso.
 - Un ticket `grilling` si risolve **con la persona**, non al posto suo: l'agente non risponde alle
   proprie domande.
 - Riferisciti sempre ai ticket **per nome**, non per id.
+- Un ticket `task` non deve contenere decisioni ancora aperte: se ne contiene una, quella decisione
+  manca e va creato il `grilling` che la precede (esempio: la CLI era bloccata da una decisione
+  sull'autenticazione che non aveva ticket).
