@@ -1,0 +1,58 @@
+---
+id: 025
+title: "Fitness: domain service, 16 tool, 2 prompt, REST"
+label: wayfinder:task
+status: open
+assignee: null
+blocked_by: [019, 020, 024]
+milestone: M2
+created: 2026-12-08
+closed: null
+---
+
+## Question
+
+Due agenti con permessi distinti: `gym-coach` scrive sulla palestra, `dietitian` sulla dieta, e ognuno
+**legge** l'ambito dell'altro in sola lettura.
+
+## Material
+
+- `docs/spec/03-fitness.md` (matrice dei tool riscritta: il transcript `:7293-7350` è illeggibile per
+  estrazione, vedi G-17b)
+- `docs/source/transcript.txt:7046-7865` (schema, UX, CLI)
+- motori del ticket 024
+
+## Lavoro
+
+1. `gymService.ts` e `dietService.ts` in TypeScript puro: CRUD esercizi/varianti/template/workout/serie,
+   piani/ricette/log/check-in; ogni metodo prende `userId` come primo argomento e non accetta mai un
+   `userId` dal payload.
+2. `tools/gymTools.ts`: `gym_list_exercises`, `gym_get_history`, `gym_get_metrics`,
+   `gym_propose_template` (HITL), `gym_propose_exercise_tuning` (HITL), + `diet_get_nutrition_state`
+   in sola lettura.
+3. `tools/dietTools.ts`: `diet_search_foods`, `diet_get_plan_and_recipes`, `diet_calculate_recipe`,
+   `diet_get_nutrition_state`, `diet_propose_plan_update` (HITL), `diet_propose_recipe` (HITL),
+   `diet_propose_daily_log` (HITL), + `gym_get_metrics` e `gym_get_today_schedule` in sola lettura.
+4. `prompts.ts`: due system prompt separati. Il Coach non parla di macro se non per la fatica; il
+   Nutrizionista non modifica i carichi. Entrambi sanno di poter leggere l'altro ambito, e nessuno dei
+   due può scriverlo.
+5. `hitlHandlers.ts`: `gym.template`, `gym.exercise_tuning`, `diet.plan_patch`, `diet.recipe`,
+   `diet.daily_log` — ognuno con validazione del payload e scrittura su `userId`.
+6. `index.ts`: `BackendAppDefinition` con **due agenti**, route REST di supporto alle viste (esercizi,
+   workout, piani, ricette, check-in) e registrazione nel registry.
+7. Test di permesso: `gym-coach` non può chiamare un tool di scrittura dieta e viceversa (verificabile
+   perché i tool sono costruiti per agente: testare che l'array non li contenga).
+
+## Done when
+
+- `gym-coach` vede `diet_get_nutrition_state` e **non** `diet_propose_*`; viceversa per `dietitian`.
+- ogni tool HITL crea una pending e non scrive nel dominio.
+- confermare una `diet.recipe` produce una ricetta con macro **calcolati dal motore**, coerenti con gli
+  ingredienti.
+- le due app (`books`, `fitness`) convivono nello stesso registry senza collisioni di `actionType`.
+
+## Risks
+
+- Il confine di scrittura è la sola difesa contro «il Nutrizionista che si mette a programmare
+  allenamenti»: se un tool finisce nell'array sbagliato, nessun test se ne accorge a meno che non lo si
+  scriva.

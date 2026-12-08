@@ -1,0 +1,54 @@
+---
+id: 019
+title: "Route chat e streaming SSE"
+label: wayfinder:task
+status: open
+assignee: null
+blocked_by: [013, 017, 018]
+milestone: M0
+created: 2026-12-08
+closed: null
+---
+
+## Question
+
+Il cuore conversazionale: CRUD chat, invio messaggio con stream SSE, mapping eventi Pi → eventi
+applicativi, abort, e persistenza che sopravvive a un reload o a una disconnessione.
+
+## Material
+
+- `docs/source/transcript.txt:5750-6400` (route chat + handler SSE, `TOOL_LABELS`, `makeChatTitle`)
+- `docs/spec/01-core-backend.md` (sezione *Protocollo SSE*, tabella endpoint)
+- difetti da non replicare: `docs/spec/90-gaps.md` G-12, G-13, G-23
+
+## Lavoro
+
+1. `GET /api/apps/:appId/chats` con `pendingCount` (LEFT JOIN + `count(case …)`), `archived`,
+   `lastContextTokens`, ordine `updatedAt desc`.
+2. `POST /api/apps/:appId/chats` con `{ agentId }` validato contro il registry; crea il path JSONL.
+3. `GET /api/chats/:chatId/messages` con **paginazione** `?before&limit` + `hasMore` (G-13).
+4. `PATCH` (rinomina/archivia) e `DELETE` (DB + file JSONL + dispose della sessione).
+5. `POST /api/chats/:chatId/messages` con `streamSSE`:
+   - ownership, lock, insert messaggio utente, `turn_start`
+   - `acquire()` + `turnRef.current = { turnId, emitHitlProposed }`
+   - `subscribe` con mapping eventi → `tool_start`/`tool_end`/`text_delta`, etichette leggibili
+   - `await session.prompt(text)`, poi insert assistant, titolo al primo turno, `lastContextTokens`,
+     `turn_end`
+   - `finally`: unsubscribe + release; `CHAT_BUSY` → evento `error` con codice dedicato
+6. `POST /api/chats/:chatId/abort`: semantica decisa nel ticket 013, implementata **distinta** tra stop
+   esplicito e disconnessione del client (G-12).
+7. Heartbeat/comments SSE ogni 15 s per non farsi chiudere da proxy intermedi.
+
+## Done when
+
+- un messaggio produce la sequenza `turn_start → tool_start → tool_end → text_delta* → turn_end`
+  (verificabile con `curl -N`).
+- chiudere il client a metà stream: il messaggio assistant viene comunque salvato e ricaricato.
+- secondo messaggio concorrente → `error { code: "CHAT_BUSY" }`, nessun messaggio corrotto.
+- `GET messages` con `limit=10` restituisce 10 messaggi e `hasMore`.
+
+## Risks
+
+- Il `turnId` deve essere generato **prima** di `acquire()`, perché `emitHitlProposed` lo usa subito.
+- Salvare il testo accumulato dai delta perde il testo se un tool produce output non testuale: usare
+  il testo finale della sessione come fonte di verità, con i delta solo per lo stream.

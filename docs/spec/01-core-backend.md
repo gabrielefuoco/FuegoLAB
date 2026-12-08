@@ -1,0 +1,195 @@
+# 01 · Core backend
+
+Riferimento codice: `transcript.txt:1086-1744` (schema, registry, sessionHost, tool, SSE) e
+`transcript.txt:5308-7045` (implementazione completa) e `transcript.txt:9306-9653` (schema Better Auth).
+
+## Stack
+
+| Livello   | Scelta                        | Note                                                            |
+| --------- | ----------------------------- | --------------------------------------------------------------- |
+| Runtime   | Bun 1.4.x                     | `bun:sqlite` nativo, TypeScript nativo, `Bun.file`/`Bun.write`    |
+| HTTP      | Hono 4.x                      | REST + `streamSSE` + `serveStatic` + SPA fallback                 |
+| DB        | SQLite + Drizzle ORM          | WAL, `foreign_keys=ON`, `busy_timeout=5000` (transcript 538–600)  |
+| Auth      | Better Auth 1.x               | adapter Drizzle SQLite, email+password, cookie HttpOnly           |
+| Agenti    | `@earendil-works/pi-coding-agent` | `createAgentSession` + `SessionManager` + `DefaultResourceLoader` |
+| Validazione | TypeBox                     | stessa libreria usata dai custom tool di Pi                       |
+
+## Albero
+
+```
+server/
+  drizzle.config.ts
+  drizzle/                      # SQL generato, committato
+  src/
+    index.ts                    # entrypoint Hono
+    core/
+      env.ts                    # ⚠️ citato ma mai scritto — vedi 90-gaps G-21
+      db/{client.ts,schema.ts,migrate.ts}
+      auth/{auth.ts,middleware.ts}
+      registry/{types.ts,index.ts}
+      pi/{sessionHost.ts,paths.ts}
+      chat/routes.ts
+      hitl/routes.ts
+    apps/<appId>/               # schema.ts, service, tools.ts, hitlHandlers.ts, prompt.ts, index.ts
+```
+
+## Modello dati di piattaforma
+
+Quattro tabelle Better Auth (`user`, `session`, `account`, `verification`) + tre tabelle Core.
+Lo schema definitivo è in `transcript.txt:9306-9506`.
+
+```ts
+user            id, name, email(unique), emailVerified, image, accentColor, timestamps
+session         id, expiresAt, token(unique), ipAddress, userAgent, userId→user
+account         id, accountId, providerId, userId→user, password, tokens…
+verification    id, identifier, value, expiresAt, timestamps
+
+chat_sessions   id, userId→user, appId, agentId, title, piSessionPath,
+                archived, lastContextTokens, createdAt, updatedAt
+                idx (userId, appId, archived, updatedAt)
+
+chat_messages   id, chatId→chat_sessions (cascade), turnId, role('user'|'assistant'),
+                content, toolSummaryJson, createdAt
+                idx (chatId, createdAt)
+
+pending_actions id, userId→user, appId, chatId→chat_sessions (cascade), turnId,
+                actionType, payloadJson, resultJson,
+                status('pending'|'confirmed'|'rejected'), createdAt, resolvedAt
+                idx (chatId, turnId) · idx (userId, appId, status)
+```
+
+`turnId` è il legame tra il messaggio assistant e le card HITL di quel turno: `chat_messages.turnId`
+e `pending_actions.turnId` condividono lo stesso valore generato dal server a inizio turno.
+
+**Regola tipi temporali (correzione, vedi `90-gaps.md` G-01):** tutte le colonne timestamp usano
+`integer(..., { mode: "timestamp_ms" })`. Il transcript mescola `timestamp` (secondi) e `timestamp_ms`,
+il che rompe l'ordinamento della libreria. Un solo tipo, ovunque. Le date di dominio "da calendario"
+(`read_at`, `date`) restano `text` ISO `YYYY-MM-DD`.
+
+## Auth
+
+```ts
+betterAuth({
+  database: drizzleAdapter(db, { provider: "sqlite", schema: coreSchema }),
+  secret, baseURL, trustedOrigins,
+  emailAndPassword: { enabled: true, minPasswordLength: 8 },
+  user: { additionalFields: { accentColor: { type: "string", required: false, defaultValue: "green" } } },
+})
+```
+
+Due middleware, non uno (transcript 5311–5400):
+
+- `signupGate` su `POST /api/auth/sign-up/*` — legge `SIGNUP_MODE` (`invite` | `closed` | `open`) e
+  confronta `x-invite-code` con `INVITE_CODE` prima che Better Auth crei l'utente.
+- `requireAuth` su tutte le altre `/api/*` — `auth.api.getSession({ headers })`, 401 se assente,
+  altrimenti `c.set("user", session.user)`.
+
+Il `userId` **non è mai un parametro di un tool**: viene chiuso nella closure al momento della
+creazione dei tool per quella richiesta. È l'unica difesa reale contro prompt injection che tenti di
+leggere i dati di un altro utente.
+
+## Registry
+
+```ts
+interface ToolContext {
+  userId; appId; agentId; chatId;
+  readonly turnId: string;                       // getter su turnRef
+  emitHitlProposed(action): void;
+}
+
+interface HitlHandler {
+  confirm({ userId, action, editedPayload }): Promise<{ result: unknown }>;
+  reject?({ userId, action }): Promise<void>;
+}
+
+interface BackendAgentDefinition {
+  id; name; systemPrompt;
+  modelOverride?; thinkingLevel?: "off"|"low"|"medium"|"high";
+  createTools(ctx: ToolContext): CustomToolDefinition[];
+}
+
+interface BackendAppDefinition {
+  id; agents: Record<string, BackendAgentDefinition>;
+  hitlHandlers: Record<string, HitlHandler>;
+  mountRoutes(api: Hono): void;
+}
+```
+
+`core/registry/index.ts` espone `backendApps: BackendAppDefinition[]` e `getBackendApp(appId)`.
+
+## Pi session host
+
+Il pezzo più delicato. Cinque vincoli contemporanei:
+
+1. **Nessun tool di sistema**: `noTools: true`, solo `customTools`. L'agente non deve vedere shell,
+   filesystem o editor.
+2. **Isolamento su disco**: `/app/data/sessions/<userId>/<appId>/<agentId>/<chatId>.jsonl`, passato al
+   `SessionManager`.
+3. **Mutex per chat**: Pi rifiuta `prompt()` concorrenti. Secondo messaggio mentre il primo gira →
+   `CHAT_BUSY` (409 lato REST, evento `error` lato SSE).
+4. **Pool con TTL 10 min** per non ricreare la sessione a ogni turno (latenza + cache del provider).
+5. **`turnRef` mutabile**: `turnId` e `emitHitlProposed` cambiano a ogni richiesta HTTP, ma i tool sono
+   chiusi su `userId`. Il contenitore mutabile aggiornato a inizio turno e azzerato in `finally`
+   permette di riusare la sessione senza ricrearla.
+
+Il provider (opencode-go / OpenRouter) viene ereditato dalla configurazione di Pi montata nel
+container via `PI_CODING_AGENT_DIR`. Nessuna chiave hardcodata nel codice.
+
+## Protocollo SSE
+
+`POST /api/chats/:chatId/messages` restituisce `text/event-stream`. Eventi (transcript 1091–1744, 4534–5307):
+
+```ts
+type SseEvent =
+  | { event: "turn_start";   data: { turnId, userMessageId } }
+  | { event: "tool_start";   data: { toolCallId, toolName, label } }
+  | { event: "tool_end";     data: { toolCallId, toolName, ok, summary? } }
+  | { event: "text_delta";   data: { delta } }
+  | { event: "hitl_proposed";data: { action: PendingAction } }
+  | { event: "turn_end";     data: { turnId, assistantMessageId, contextTokens, chatTitle? } }
+  | { event: "error";        data: { code, message } };
+```
+
+Sequenza dell'handler:
+
+1. ownership check su `chatId` + `userId`
+2. lock sulla chat
+3. insert messaggio utente + `turn_start`
+4. `acquire()` dal pool, `turnRef.current = { turnId, emitHitlProposed }`
+5. `session.subscribe(...)` → traduce gli eventi Pi in eventi SSE (mappa etichette tool leggibili)
+6. `await session.prompt(text)`
+7. insert messaggio assistant, aggiorna titolo (primo turno, primi ~48 caratteri), `lastContextTokens`, `updatedAt`
+8. `turn_end`, poi `unsubscribe()` e `release()` in `finally`
+
+**Bun:** l'export del server deve includere `idleTimeout: 120`, altrimenti lo stream SSE muore a 10s
+mentre l'LLM pensa.
+
+## Endpoint REST
+
+| Metodo | Path | Ruolo |
+| ------ | ---- | ----- |
+| GET    | `/api/health` | healthcheck container (fuori da `requireAuth`) |
+| ALL    | `/api/auth/*` | Better Auth |
+| GET    | `/api/apps/:appId/chats` | lista chat + `pendingCount` + `lastContextTokens` |
+| POST   | `/api/apps/:appId/chats` | nuova chat `{ agentId }` |
+| GET    | `/api/chats/:chatId/messages` | messaggi + pending actions raggruppabili per `turnId` |
+| PATCH  | `/api/chats/:chatId` | rinomina / archivia |
+| DELETE | `/api/chats/:chatId` | cancella DB + file JSONL |
+| POST   | `/api/chats/:chatId/messages` | SSO streaming |
+| POST   | `/api/chats/:chatId/abort` | `session.abort()` |
+| POST   | `/api/actions/:id/confirm` | applica il draft modificato |
+| POST   | `/api/actions/:id/reject` | scarta |
+| POST   | `/api/actions/batch-confirm` | «Conferma tutti» |
+
+Le route di dominio sono montate dalle app tramite `mountRoutes(api)`.
+
+## HITL engine
+
+`confirm` è idempotente: se `status !== 'pending'` restituisce la riga così com'è (doppio tap dal
+telefono). `batch-confirm` **deve** girare in transazione (correzione, `90-gaps.md` G-03).
+
+## Cosa il Core non deve fare
+
+- Non conosce `books`, `fitness`, né i loro schemi.
+- Non contiene logica di dominio: la logica numerica vive nei domain service dell'app.
+- Non decide il modello LLM: eredita la configurazione del provider.

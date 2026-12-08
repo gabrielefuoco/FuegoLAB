@@ -1,0 +1,53 @@
+---
+id: 028
+title: "Web Core: design system, Launcher, chat, carosello HITL (M1)"
+label: wayfinder:task
+status: open
+assignee: null
+blocked_by: [019, 020, 023]
+milestone: M1
+created: 2026-12-08
+closed: null
+---
+
+## Question
+
+Esiste il Core frontend che ogni app eredita: tema, primitive, Launcher, `ChatWorkspace` con streaming
+SSE e `HitlCarousel` con conferma.
+
+## Material
+
+- `docs/spec/05-web.md`
+- `docs/source/transcript.txt:717-1085` (contratti), `:2155-3414` (tokens, Launcher, useChatStream,
+  HitlCarousel, ChatWorkspace), `:4534-5307` (AuthContext, ThemeProvider, LoginPage, App.tsx)
+- difetti: `docs/spec/90-gaps.md` G-11, G-12, G-20, G-30
+
+## Lavoro
+
+1. `tokens.css` con i cinque accenti + `@theme inline` di Tailwind v4.
+2. `ThemeProvider` (localStorage + profilo utente), `AuthContext`, `LoginPage`, `AuthGuard`, router con
+   app lazy e rotte `/` e `/<basePath>/*`.
+3. Primitive **da scrivere** (G-20): `Button`, `SegmentedControl`, `ResponsiveSheet`, `ListRow`,
+   `Chip`, `Toast`, `IconButton`, `BottomTab`, `Stepper` (dal transcript, funziona), `cn()`.
+4. `LauncherPage` con griglia delle app registrate + selettore accento + logout.
+5. `useChatStream` corretto (G-11): `useRef` per lo snapshot dei tool, `isStreaming` fuori dalle deps,
+   gestione di `CHAT_BUSY` e del 401, abort con semantica del ticket 013 (G-12).
+6. `ChatWorkspace`: header con cronologia/titolo/contatore contesto/nuova chat, drawer cronologia con
+   **archiviate, rinomina, elimina** (G-30), picker agente se `agents.length > 1`, pillole di stato dei
+   tool, input espandibile.
+7. `HitlCarousel`: strip con `snap-x snap-mandatory`, card larghe 86%, contatore 1/N, Scarta/Conferma,
+   «Conferma tutti (N)», collasso a `ReceiptRow` dopo la conferma.
+
+## Done when
+
+- login → Launcher → app → chat: un messaggio streama i delta e mostra le pillole dei tool.
+- una card proposta si conferma dal carosello e la ricevuta sostituisce il form.
+- la cronologia mostra le chat e il pallino sulle pending non confermate; archiviare/rinominare/eliminare
+  funzionano.
+- il cambio accento sopravvive al reload e si ritrova sul profilo.
+
+## Risks
+
+- Il carosello dentro un contenitore con `overflow` taglia i fogli modali: usare `fixed` (il transcript
+  lo segnala esplicitamente).
+- `useChatStream` riscritto senza test diventa il punto in cui si perdono i messaggi.

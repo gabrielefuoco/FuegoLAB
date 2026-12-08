@@ -1,0 +1,17 @@
+node_modules/
+**/node_modules/
+bun.lockb
+dist/
+web/dist/
+public/
+data/
+.env
+.env.*
+!.env.example
+*.log
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+Thumbs.db
+.scratch/wayfinder/**/.cache

@@ -1,0 +1,51 @@
+---
+id: 018
+title: "Pi session host: pool, TTL, mutex, isolamento per utente"
+label: wayfinder:task
+status: open
+assignee: null
+blocked_by: [005, 009, 015]
+milestone: M0
+created: 2026-12-08
+closed: null
+---
+
+## Question
+
+Una sessione agente per chat, riusabile tra turni, che non permette a un utente di toccare i dati di un
+altro e che non va in race con due `prompt()` concorrenti.
+
+## Material
+
+- `docs/source/transcript.txt:5311-5750` (`PiSessionHost` completo, `buildPiSessionPath`, `acquire`,
+  `abort`, `evictIdle`)
+- `docs/spec/01-core-backend.md` (sezione *Pi session host*)
+- firme reali dell'SDK: output del ticket 005
+
+## Lavoro
+
+1. `core/pi/paths.ts`: `sessions/<userId>/<appId>/<agentId>/<chatId>.jsonl`, risoluzione assoluta sotto
+   `DATA_DIR`, **validazione** che i pezzi non contengano `..` o separatori.
+2. `core/pi/sessionHost.ts`: pool `Map<chatId, PooledSession>` con `turnRef` mutabile, `busy`,
+   `lastUsedAt`; `acquire()` che lancia `CHAT_BUSY` se occupato; `release()` che azzera il `turnRef`;
+   `abort()`; `dispose()`; `disposeAll()`; eviction a 10 minuti.
+3. `ToolContext` con `userId` **chiuso nella closure** e `turnId` come getter su `turnRef`.
+   Nessun tool riceve `userId` come parametro: mai.
+4. `noTools: true` + solo `customTools`; `DefaultResourceLoader` con il system prompt dell'agente;
+   `cwd` = `PI_CODING_AGENT_DIR`.
+5. Un'interfaccia minima `AgentSessionLike` (esattamente i metodi usati: `prompt`, `subscribe`,
+   `abort`, `dispose`) così i test possono iniettare un finto (vedi ticket 012).
+6. Gestione errori: se l'SDK non riesce ad aprire il file JSONL (path non scrivibile, JSON corrotto),
+   il messaggio d'errore deve dire **quale file**.
+
+## Done when
+
+- due `acquire()` sulla stessa chat: il secondo riceve `CHAT_BUSY`, il primo no.
+- `dispose()` rimuove il file dalla `Map` e chiama `dispose` sulla sessione.
+- path generati corretti per un `userId` che contiene caratteri strani (es. `a/b`, `..`) → rifiutati.
+- l'eviction libera solo sessioni non `busy`.
+
+## Risks
+
+- Tenere `turnId` catturato per valore invece che per riferimento: le card finiscono nel turno sbagliato.
+- `cwd` su una directory inesistente fa fallire la creazione in modo poco chiaro.

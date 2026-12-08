@@ -1,0 +1,57 @@
+---
+id: 015
+title: "Scaffold del monorepo: workspaces, tsconfig, env, primi file web"
+label: wayfinder:task
+status: open
+assignee: null
+blocked_by: [005, 009, 010]
+milestone: M0
+created: 2026-12-08
+closed: null
+---
+
+## Question
+
+Far esistere il repo: un `bun install` deve funzionare e `bun run typecheck` non deve esplodere.
+
+## Material
+
+- albero completo: `docs/source/transcript.txt:1745-2154`
+- `package.json` di root/server/web, `tsconfig.base.json`: `docs/source/transcript.txt:7866-8099`
+- `.env.example` e variabili: `docs/spec/06-deploy.md`
+- mancanze: `docs/spec/90-gaps.md` G-08, G-09, G-21, G-26
+
+## Lavoro
+
+1. Root: `package.json` con `workspaces: ["shared","server","web","cli"]`, script `dev:server`,
+   `dev:web`, `db:generate`, `db:migrate`, `typecheck`, `test`, `start`. Versioni **lette dal ticket 009**,
+   non inventate.
+2. `tsconfig.base.json` + un `tsconfig.json` per workspace che lo estende, con `paths` per
+   `@<scope>/shared/*` → `../shared/src/*`. **Senza questo il typecheck non passa** (G-08).
+3. `shared/package.json` con `exports` per `./apps`, `./hitl`, `./sse`, `./books` (e in seguito
+   `./fitness`), che punta ai sorgenti `.ts` (li risolvono sia Bun sia Vite).
+4. `server/drizzle.config.ts` con `schema: ["./src/core/db/schema.ts", "./src/apps/*/schema.ts"]`,
+   `out: "./drizzle"`.
+5. `server/src/core/env.ts` (G-21): parsing e validazione **fail-fast** di `PORT`, `DATA_DIR`,
+   `DB_PATH`, `PI_CODING_AGENT_DIR`, `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `TRUSTED_ORIGINS`,
+   `SIGNUP_MODE`, `INVITE_CODE`, `GOOGLE_BOOKS_API_KEY` (opzionale), `PI_DEFAULT_MODEL` (opzionale).
+   Messaggio d'errore leggibile, `process.exit(1)` se manca un requisito. Esporta un oggetto tipizzato.
+6. `server/src/core/db/client.ts` (bun:sqlite + pragma WAL/FK/busy_timeout) e
+   `server/src/core/db/migrate.ts` (percorsi robusti su Windows e nel container, non
+   `../../../../data/app.db` a mano).
+7. `web/`: `index.html`, `src/main.tsx`, `src/vite-env.d.ts`, `public/icons/` con icone **reali**
+   (192, 512, 512-maskable, apple-touch) — senza manifest valido la PWA non è installabile (G-09).
+8. `.gitignore` già presente: verificare che copra `data/`, `*.db`, `node_modules`, `.env`.
+9. `README.md`: 20 righe, cosa è, come si avvia.
+
+## Done when
+
+`bun install && bun run typecheck` escono puliti da repo appena clonato; `bun run db <niente>` non
+esiste ancora (nessuno schema) ma `drizzle.config.ts` viene letto senza errori; `.env.example` elenca
+tutte le variabili usate da `env.ts`; le 4 icone esistono e hanno le dimensioni dichiarate.
+
+## Risks
+
+- Copiare le versioni dal PDF senza guardare quelle risolte nel 009: il PDF dice `latest` per l'SDK,
+  ed è proprio il pacchetto che si muove.
+- `paths` dei tsconfig dimenticati: si scopre a 30 file di distanza.
