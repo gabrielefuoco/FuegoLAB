@@ -237,6 +237,7 @@ describe("Fitness App: Segregazione Agenti, Registry & Prompt", () => {
       "diet_get_plan_and_recipes",
       "diet_calculate_recipe",
       "diet_get_nutrition_state",
+      "diet_propose_profile_setup",
       "diet_propose_plan_update",
       "diet_propose_recipe",
       "diet_propose_daily_log",
@@ -279,6 +280,7 @@ describe("Fitness App: Segregazione Agenti, Registry & Prompt", () => {
       "diet.daily_log",
       "diet.plan_patch",
       "diet.recipe",
+      "fitness.profile_upsert",
       "gym.exercise_tuning",
       "gym.template",
     ]);

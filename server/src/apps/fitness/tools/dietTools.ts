@@ -2,6 +2,8 @@ import type {
   DietDailyLogPayload,
   DietPlanPatchPayload,
   DietRecipePayload,
+  FitnessProfileUpsertPayload,
+  UpsertFitnessProfileRequest,
 } from "@personal-os/shared/fitness";
 import { Type, type Static } from "typebox";
 import { proposePendingAction } from "../../../core/hitl/propose";
@@ -9,7 +11,7 @@ import type {
   CustomToolDefinition,
   ToolContext,
 } from "../../../core/registry/types";
-import { buildNutritionTargets, estimateTDEE } from "../dietEngine";
+import { buildNutritionTargets } from "../dietEngine";
 import { dietService as defaultDietService } from "../dietService";
 import { gymService as defaultGymService } from "../gymService";
 import {
@@ -17,6 +19,7 @@ import {
   createGymGetMetricsTool,
   createGymGetTodayScheduleTool,
   DIET_TOOL_LABELS,
+  resolveFitnessService,
   textResult,
   type FitnessToolsDeps,
 } from "./shared";
@@ -198,9 +201,49 @@ const DietProposeDailyLogParamsSchema = Type.Object({
   notes: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 });
 
+const DietProposeProfileSetupParamsSchema = Type.Object({
+  sex: Type.Optional(Type.Union([Type.Literal("m"), Type.Literal("f")])),
+  birthYear: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+  heightCm: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+  currentWeightKg: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+  estimatedBfPct: Type.Optional(
+    Type.Union([
+      Type.Number(),
+      Type.Null(),
+    ]),
+  ),
+  bfUnknown: Type.Optional(
+    Type.Boolean({
+      description:
+        "Imposta true se l'utente dice 'non lo so' per la BF%: il motore usera' il fallback Mifflin-St Jeor",
+    }),
+  ),
+  targetBfPct: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+  targetWeightKg: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+  avgDailySteps: Type.Optional(Type.Number()),
+  workActivity: Type.Optional(
+    Type.Union([
+      Type.Literal("sedentary"),
+      Type.Literal("light"),
+      Type.Literal("moderate"),
+      Type.Literal("heavy"),
+    ]),
+  ),
+  weeklyWorkouts: Type.Optional(Type.Number()),
+  avgWorkoutMinutes: Type.Optional(Type.Number()),
+  goalType: Type.Optional(
+    Type.Union([
+      Type.Literal("cut"),
+      Type.Literal("recomp"),
+      Type.Literal("maintain"),
+      Type.Literal("bulk"),
+    ]),
+  ),
+});
+
 /**
  * Tool esclusivi del Nutrizionista (`dietitian`):
- * 7 tool dieta + 2 tool palestra cross-space in sola lettura (`gym_get_metrics`, `gym_get_today_schedule`).
+ * 8 tool dieta/profilo + 2 tool palestra cross-space in sola lettura (`gym_get_metrics`, `gym_get_today_schedule`).
  * Non espone MAI tool di scrittura palestra (`gym_propose_*`).
  */
 export function createDietitianTools(
@@ -209,6 +252,7 @@ export function createDietitianTools(
 ): CustomToolDefinition[] {
   const gymSvc = deps.gymService ?? defaultGymService;
   const dietSvc = deps.dietService ?? defaultDietService;
+  const fitnessSvc = resolveFitnessService(deps);
   const database = deps.database;
 
   return [
@@ -267,6 +311,8 @@ export function createDietitianTools(
         params: Static<typeof DietGetPlanAndRecipesParamsSchema>,
       ) {
         const date = params.date ?? new Date().toISOString().slice(0, 10);
+        const profile = fitnessSvc.getProfile(ctx.userId);
+        const completeness = fitnessSvc.profileCompleteness(profile);
         const activePlan = dietSvc.getActivePlan(ctx.userId);
         const recipes = dietSvc.listRecipes(ctx.userId, {
           mealSlot: params.mealSlot,
@@ -275,6 +321,8 @@ export function createDietitianTools(
         const preferences = dietSvc.listFoodPreferences(ctx.userId);
         return textResult({
           date,
+          profile,
+          profileCompleteness: completeness,
           activePlan,
           recipes,
           logs,
@@ -310,7 +358,120 @@ export function createDietitianTools(
       },
     },
 
-    createDietGetNutritionStateTool(ctx, dietSvc),
+    createDietGetNutritionStateTool(ctx, dietSvc, fitnessSvc),
+
+    {
+      name: "diet_propose_profile_setup",
+      label: DIET_TOOL_LABELS.diet_propose_profile_setup!,
+      description:
+        "Valida i dati raccolti per il profilo fitness, calcola il TDEE stimato tramite `dietEngine` (Katch-McArdle se BF nota, altrimenti fallback Mifflin-St Jeor se `bfUnknown: true` o BF null) e prepara una card HITL `fitness.profile_upsert` in attesa di conferma utente. Non scrive mai direttamente nel DB.",
+      parameters: DietProposeProfileSetupParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof DietProposeProfileSetupParamsSchema>,
+      ) {
+        const patch: UpsertFitnessProfileRequest = {
+          ...(params.sex !== undefined ? { sex: params.sex } : {}),
+          ...(params.birthYear !== undefined
+            ? { birthYear: params.birthYear }
+            : {}),
+          ...(params.heightCm !== undefined
+            ? { heightCm: params.heightCm }
+            : {}),
+          ...(params.currentWeightKg !== undefined
+            ? { currentWeightKg: params.currentWeightKg }
+            : {}),
+          ...(params.bfUnknown
+            ? { estimatedBfPct: null }
+            : params.estimatedBfPct !== undefined
+              ? { estimatedBfPct: params.estimatedBfPct }
+              : {}),
+          ...(params.targetBfPct !== undefined
+            ? { targetBfPct: params.targetBfPct }
+            : {}),
+          ...(params.targetWeightKg !== undefined
+            ? { targetWeightKg: params.targetWeightKg }
+            : {}),
+          ...(params.avgDailySteps !== undefined
+            ? { avgDailySteps: params.avgDailySteps }
+            : {}),
+          ...(params.workActivity !== undefined
+            ? { workActivity: params.workActivity }
+            : {}),
+          ...(params.weeklyWorkouts !== undefined
+            ? { weeklyWorkouts: params.weeklyWorkouts }
+            : {}),
+          ...(params.avgWorkoutMinutes !== undefined
+            ? { avgWorkoutMinutes: params.avgWorkoutMinutes }
+            : {}),
+          ...(params.goalType !== undefined
+            ? { goalType: params.goalType }
+            : {}),
+        };
+
+        if (Object.keys(patch).length === 0) {
+          const current = fitnessSvc.getProfileWithCompleteness(ctx.userId);
+          return textResult({
+            status: "incomplete",
+            ...current,
+            message: current.completeness.complete
+              ? "Nessun campo nuovo specificato: il profilo è già completo."
+              : `Mancano dati del profilo (${current.completeness.missingRequired.join(", ")}). Chiedi una domanda per volta partendo da: ${current.completeness.nextFieldToAsk}.`,
+          });
+        }
+
+        let preview;
+        try {
+          preview = fitnessSvc.previewUpsertProfile(ctx.userId, patch);
+        } catch (err) {
+          return textResult({
+            status: "error",
+            message:
+              err instanceof Error ? err.message : "Dati profilo non validi",
+          });
+        }
+
+        const payload: FitnessProfileUpsertPayload = {
+          mode: preview.existing ? "update" : "create",
+          ...patch,
+          ...(params.bfUnknown ? { bfUnknown: true } : {}),
+          computedTdeeKcal: preview.tdeeEstimate.ok
+            ? preview.tdeeEstimate.tdeeKcal
+            : null,
+          tdeeFormula: preview.tdeeEstimate.ok
+            ? preview.tdeeEstimate.formula
+            : null,
+        };
+
+        const { action, deduplicated } = proposePendingAction(
+          {
+            userId: ctx.userId,
+            appId: ctx.appId,
+            chatId: ctx.chatId,
+            turnId: ctx.turnId,
+            actionType: "fitness.profile_upsert",
+            payload,
+            dedupeEntityId: null,
+          },
+          { database },
+        );
+
+        if (!deduplicated) {
+          ctx.emitHitlProposed(action);
+        }
+
+        return textResult({
+          status: "pending_user_confirmation",
+          createdActionId: action.id,
+          actionType: action.actionType,
+          completenessAfterPatch: preview.completeness,
+          tdeeEstimate: preview.tdeeEstimate,
+          summary: preview.tdeeEstimate.ok
+            ? `Proposta profilo fitness (TDEE stimato: ${preview.tdeeEstimate.tdeeKcal} kcal, formula ${preview.tdeeEstimate.formula}) in attesa di conferma.`
+            : "Proposta aggiornamento parziale profilo fitness in attesa di conferma.",
+        });
+      },
+    },
 
     {
       name: "diet_propose_plan_update",
@@ -334,7 +495,8 @@ export function createDietitianTools(
           }
         }
 
-        const profile = dietSvc.getProfile(ctx.userId);
+        const profile = fitnessSvc.getProfile(ctx.userId);
+        const completeness = fitnessSvc.profileCompleteness(profile);
         const weightKg = params.weightKgOverride ?? profile?.currentWeightKg;
         const estimatedBfPct =
           params.estimatedBfPctOverride ?? profile?.estimatedBfPct ?? null;
@@ -342,29 +504,25 @@ export function createDietitianTools(
           params.weeklyWorkoutsOverride ?? profile?.weeklyWorkouts ?? 4;
 
         let tdeeKcal = params.tdeeOverrideKcal ?? profile?.estimatedTdeeKcal ?? null;
-        if (!tdeeKcal && weightKg && profile?.heightCm) {
-          const currentYear = new Date().getUTCFullYear();
-          const ageYears = profile.birthYear
-            ? Math.max(14, Math.min(95, currentYear - profile.birthYear))
-            : 30;
-          tdeeKcal = estimateTDEE({
-            sex: profile.sex,
-            ageYears,
-            heightCm: profile.heightCm,
-            weightKg,
-            estimatedBfPct,
-            avgDailySteps: profile.avgDailySteps,
-            workActivity: profile.workActivity,
-            weeklyWorkouts,
-            avgWorkoutMinutes: profile.avgWorkoutMinutes,
-          }).tdeeKcal;
+        if (!tdeeKcal && profile) {
+          const tdeeRes = fitnessSvc.estimateProfileTdee(
+            weightKg
+              ? { ...profile, currentWeightKg: weightKg, estimatedBfPct }
+              : profile,
+          );
+          if (tdeeRes.ok) {
+            tdeeKcal = tdeeRes.tdeeKcal;
+          }
         }
 
         if (!tdeeKcal || !weightKg) {
+          const missingLabel = !profile
+            ? "manca il profilo: peso, altezza, anno di nascita, sesso e livello di attività"
+            : `dati mancanti nel profilo: ${completeness.missingRequired.join(", ")}`;
           return textResult({
             status: "error",
-            message:
-              "Profilo incompleto per calcolare il piano: servono peso (kg) e TDEE (oppure altezza/età/sesso/attività nel profilo).",
+            missingFields: completeness.missingRequired,
+            message: `Impossibile calcolare il piano (${missingLabel}). Usa diet_propose_profile_setup per completare il profilo prima di generare i target.`,
           });
         }
 

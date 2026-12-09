@@ -2,12 +2,12 @@
 id: 033
 title: "Profilo fitness dell'utente e catalogo esercizi iniziale"
 label: wayfinder:task
-status: open
-assignee: null
+status: closed
+assignee: agy
 blocked_by: [024, 025]
 milestone: M2
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -49,3 +49,16 @@ mostrare gli esercizi per gruppo muscolare.
 - Se il profilo è un form invece di una conversazione, il caso d'uso «non ho voglia di compilare» salta.
 - Chiedere la BF in un campo numerico è irrealistico: serve una stima guidata (misure, foto di
   riferimento, domande indirette) e l'utente deve poter dire «non lo so».
+
+## Resolution (verificato da me)
+
+`fitnessService` con `getProfile`/`upsertProfile` (validazione dei range), `profileCompleteness` (dice quali
+campi mancano, così l'agente chiede un dato per volta e non un form) e TDEE **calcolato dal motore** e
+salvato.
+
+Il caso noto torna: **2952 kcal** (90 kg, 19% BF, 8000 passi, sedentario) — lo stesso numero del report dei
+motori, scritto a mano nel test.
+
+Catalogo: **50 esercizi** su 9 gruppi muscolari, con variante `Standard` e `seed:exercises` idempotente.
+Tool HITL `diet_propose_profile_setup` con `actionType: fitness.profile_upsert`; onboarding aggiunto come
+primo passo del prompt del Nutrizionista.

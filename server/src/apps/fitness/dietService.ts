@@ -28,9 +28,13 @@ import { AppError } from "../../core/http/errors";
 import {
   calculateRecipe,
   calculateRecipeMacros,
-  estimateTDEE,
   type FoodNutrition,
 } from "./dietEngine";
+import {
+  createFitnessService,
+  estimateProfileTdee,
+  toProfileDto,
+} from "./fitnessService";
 import {
   createFoodSourcesService,
   type FetchLike,
@@ -72,26 +76,6 @@ function parseJson<T>(raw: string | null | undefined, fallback: T): T {
 
 function toIsoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
-}
-
-function toProfileDto(row: ProfileRow): FitnessProfileDto {
-  return {
-    userId: row.userId,
-    sex: row.sex,
-    birthYear: row.birthYear ?? null,
-    heightCm: row.heightCm ?? null,
-    currentWeightKg: row.currentWeightKg ?? null,
-    estimatedBfPct: row.estimatedBfPct ?? null,
-    targetBfPct: row.targetBfPct ?? null,
-    targetWeightKg: row.targetWeightKg ?? null,
-    avgDailySteps: row.avgDailySteps ?? 8000,
-    workActivity: row.workActivity ?? "sedentary",
-    weeklyWorkouts: row.weeklyWorkouts ?? 4,
-    avgWorkoutMinutes: row.avgWorkoutMinutes ?? 75,
-    estimatedTdeeKcal: row.estimatedTdeeKcal ?? null,
-    goalType: row.goalType ?? "cut",
-    updatedAt: row.updatedAt.toISOString(),
-  };
 }
 
 function toCheckinDto(row: CheckinRow): BodyCheckinDto {
@@ -209,6 +193,7 @@ function toPreferenceDto(row: PreferenceRow): FoodPreferenceDto {
 export function createDietService(deps: DietServiceDeps = {}) {
   const db = deps.db ?? defaultDb;
   const now = deps.now ?? (() => new Date());
+  const fitnessSvc = createFitnessService({ db, now });
   const foodSources = createFoodSourcesService({
     db,
     now,
@@ -294,108 +279,17 @@ export function createDietService(deps: DietServiceDeps = {}) {
     return row;
   }
 
-  // --- Profile ---
+  // --- Profile (delegato a fitnessService.ts) ---
 
   function getProfile(userId: string): FitnessProfileDto | null {
-    const row = db
-      .select()
-      .from(fitnessProfiles)
-      .where(eq(fitnessProfiles.userId, userId))
-      .get();
-    return row ? toProfileDto(row) : null;
+    return fitnessSvc.getProfile(userId);
   }
 
   function upsertProfile(
     userId: string,
     input: UpsertFitnessProfileRequest,
   ): FitnessProfileDto {
-    const existing = db
-      .select()
-      .from(fitnessProfiles)
-      .where(eq(fitnessProfiles.userId, userId))
-      .get();
-
-    const timestamp = now();
-    const merged = {
-      sex: input.sex ?? existing?.sex ?? "m",
-      birthYear:
-        input.birthYear !== undefined
-          ? input.birthYear
-          : (existing?.birthYear ?? null),
-      heightCm:
-        input.heightCm !== undefined
-          ? input.heightCm
-          : (existing?.heightCm ?? null),
-      currentWeightKg:
-        input.currentWeightKg !== undefined
-          ? input.currentWeightKg
-          : (existing?.currentWeightKg ?? null),
-      estimatedBfPct:
-        input.estimatedBfPct !== undefined
-          ? input.estimatedBfPct
-          : (existing?.estimatedBfPct ?? null),
-      targetBfPct:
-        input.targetBfPct !== undefined
-          ? input.targetBfPct
-          : (existing?.targetBfPct ?? null),
-      targetWeightKg:
-        input.targetWeightKg !== undefined
-          ? input.targetWeightKg
-          : (existing?.targetWeightKg ?? null),
-      avgDailySteps: input.avgDailySteps ?? existing?.avgDailySteps ?? 8000,
-      workActivity: input.workActivity ?? existing?.workActivity ?? "sedentary",
-      weeklyWorkouts: input.weeklyWorkouts ?? existing?.weeklyWorkouts ?? 4,
-      avgWorkoutMinutes:
-        input.avgWorkoutMinutes ?? existing?.avgWorkoutMinutes ?? 75,
-      goalType: input.goalType ?? existing?.goalType ?? "cut",
-    };
-
-    let estimatedTdeeKcal: number | null = existing?.estimatedTdeeKcal ?? null;
-    if (
-      merged.currentWeightKg &&
-      merged.currentWeightKg > 0 &&
-      merged.heightCm &&
-      merged.heightCm > 0
-    ) {
-      const currentYear = timestamp.getUTCFullYear();
-      const ageYears = merged.birthYear
-        ? Math.max(14, Math.min(95, currentYear - merged.birthYear))
-        : 30;
-      const tdee = estimateTDEE({
-        sex: merged.sex,
-        ageYears,
-        heightCm: merged.heightCm,
-        weightKg: merged.currentWeightKg,
-        estimatedBfPct: merged.estimatedBfPct,
-        avgDailySteps: merged.avgDailySteps,
-        workActivity: merged.workActivity,
-        weeklyWorkouts: merged.weeklyWorkouts,
-        avgWorkoutMinutes: merged.avgWorkoutMinutes,
-      });
-      estimatedTdeeKcal = tdee.tdeeKcal;
-    }
-
-    if (existing) {
-      db.update(fitnessProfiles)
-        .set({
-          ...merged,
-          estimatedTdeeKcal,
-          updatedAt: timestamp,
-        })
-        .where(eq(fitnessProfiles.userId, userId))
-        .run();
-    } else {
-      db.insert(fitnessProfiles)
-        .values({
-          userId,
-          ...merged,
-          estimatedTdeeKcal,
-          updatedAt: timestamp,
-        })
-        .run();
-    }
-
-    return getProfile(userId)!;
+    return fitnessSvc.upsertProfile(userId, input);
   }
 
   // --- Foods & Preferences ---
@@ -935,12 +829,24 @@ export function createDietService(deps: DietServiceDeps = {}) {
       .where(eq(fitnessProfiles.userId, userId))
       .get();
     if (profile) {
+      const nextDto = toProfileDto({
+        ...profile,
+        currentWeightKg: input.weightKg,
+        ...(input.bfPct !== undefined && input.bfPct !== null
+          ? { estimatedBfPct: input.bfPct }
+          : {}),
+        updatedAt: timestamp,
+      });
+      const tdee = estimateProfileTdee(nextDto, timestamp);
       db.update(fitnessProfiles)
         .set({
           currentWeightKg: input.weightKg,
           ...(input.bfPct !== undefined && input.bfPct !== null
             ? { estimatedBfPct: input.bfPct }
             : {}),
+          estimatedTdeeKcal: tdee.ok
+            ? tdee.tdeeKcal
+            : profile.estimatedTdeeKcal,
           updatedAt: timestamp,
         })
         .where(eq(fitnessProfiles.userId, userId))

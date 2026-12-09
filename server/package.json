@@ -11,6 +11,7 @@
     "db:studio": "drizzle-kit studio",
     "seed:base": "bun run src/apps/fitness/seed/seedBase.ts",
     "seed:crea": "bun run src/apps/fitness/seed/seedCrea.ts",
+    "seed:exercises": "bun run src/apps/fitness/seed/exercisesCatalog.ts",
     "db:seed:foods": "bun run seed:base && bun run seed:crea",
     "smoke": "bun run scripts/smoke.ts",
     "typecheck": "tsc --noEmit"

@@ -31,6 +31,11 @@ import {
   dietService as defaultDietService,
   type DietService,
 } from "./dietService";
+import {
+  createFitnessService,
+  fitnessService as defaultFitnessService,
+  type FitnessService,
+} from "./fitnessService";
 import { OpenFoodFactsError, type FetchLike } from "./foodSources";
 import {
   createGymService,
@@ -57,21 +62,21 @@ const UpsertProfileSchema = Type.Object(
       Type.Union([Type.Number({ minimum: 1920, maximum: 2020 }), Type.Null()]),
     ),
     heightCm: Type.Optional(
-      Type.Union([Type.Number({ minimum: 100, maximum: 250 }), Type.Null()]),
+      Type.Union([Type.Number({ minimum: 120, maximum: 230 }), Type.Null()]),
     ),
     currentWeightKg: Type.Optional(
-      Type.Union([Type.Number({ minimum: 25, maximum: 350 }), Type.Null()]),
+      Type.Union([Type.Number({ minimum: 30, maximum: 300 }), Type.Null()]),
     ),
     estimatedBfPct: Type.Optional(
-      Type.Union([Type.Number({ minimum: 3, maximum: 65 }), Type.Null()]),
+      Type.Union([Type.Number({ minimum: 3, maximum: 60 }), Type.Null()]),
     ),
     targetBfPct: Type.Optional(
-      Type.Union([Type.Number({ minimum: 3, maximum: 65 }), Type.Null()]),
+      Type.Union([Type.Number({ minimum: 3, maximum: 60 }), Type.Null()]),
     ),
     targetWeightKg: Type.Optional(
-      Type.Union([Type.Number({ minimum: 25, maximum: 350 }), Type.Null()]),
+      Type.Union([Type.Number({ minimum: 30, maximum: 300 }), Type.Null()]),
     ),
-    avgDailySteps: Type.Optional(Type.Number({ minimum: 0, maximum: 100000 })),
+    avgDailySteps: Type.Optional(Type.Number({ minimum: 0, maximum: 50000 })),
     workActivity: Type.Optional(
       Type.Union([
         Type.Literal("sedentary"),
@@ -384,6 +389,11 @@ export function createFitnessBackendApp(
         })
       : defaultDietService;
 
+  const fitnessSvc: FitnessService =
+    options.db || options.now
+      ? createFitnessService({ db: options.db, now: options.now })
+      : defaultFitnessService;
+
   const database = options.db as unknown as HitlDatabase | undefined;
 
   const gymCoachAgent: BackendAgentDefinition & { toolNames: string[] } = {
@@ -404,6 +414,7 @@ export function createFitnessBackendApp(
       createGymCoachTools(ctx, {
         gymService: gymSvc,
         dietService: dietSvc,
+        fitnessService: fitnessSvc,
         database,
       }),
   };
@@ -418,6 +429,7 @@ export function createFitnessBackendApp(
       "diet_get_plan_and_recipes",
       "diet_calculate_recipe",
       "diet_get_nutrition_state",
+      "diet_propose_profile_setup",
       "diet_propose_plan_update",
       "diet_propose_recipe",
       "diet_propose_daily_log",
@@ -429,6 +441,7 @@ export function createFitnessBackendApp(
       createDietitianTools(ctx, {
         gymService: gymSvc,
         dietService: dietSvc,
+        fitnessService: fitnessSvc,
         database,
       }),
   };
@@ -442,13 +455,19 @@ export function createFitnessBackendApp(
     hitlHandlers: createFitnessHitlHandlers({
       gymService: gymSvc,
       dietService: dietSvc,
+      fitnessService: fitnessSvc,
     }),
 
     mountRoutes(api: Hono<AppEnv>) {
       // --- Profile ---
       api.get("/fitness/profile", (c) => {
         const user = c.get("user");
-        return c.json(dietSvc.getProfile(user.id));
+        return c.json(fitnessSvc.getProfile(user.id));
+      });
+
+      api.get("/fitness/profile/completeness", (c) => {
+        const user = c.get("user");
+        return c.json(fitnessSvc.getProfileWithCompleteness(user.id));
       });
 
       api.put("/fitness/profile", async (c) => {
@@ -458,7 +477,7 @@ export function createFitnessBackendApp(
           UpsertProfileSchema,
         );
         if (!parsed.ok) return parsed.response;
-        return c.json(dietSvc.upsertProfile(user.id, parsed.data));
+        return c.json(fitnessSvc.upsertProfile(user.id, parsed.data));
       });
 
       // --- Exercises & Variants ---
@@ -891,6 +910,25 @@ export {
   type DietService,
   type DietServiceDeps,
 } from "./dietService";
+export {
+  createFitnessService,
+  estimateProfileTdee,
+  fitnessService,
+  PROFILE_RANGES,
+  profileCompleteness,
+  validateProfilePatch,
+  type FitnessService,
+  type FitnessServiceDeps,
+} from "./fitnessService";
+export {
+  ensureExercisesSeeded,
+  FITNESS_EXERCISES_CATALOG,
+  MUSCLE_GROUPS,
+  seedExercisesForAllUsers,
+  seedExercisesForUser,
+  type CatalogExerciseSeed,
+  type ExerciseSeedSummary,
+} from "./seed/exercisesCatalog";
 export {
   createGymService,
   gymService,

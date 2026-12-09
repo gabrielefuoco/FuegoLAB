@@ -49,6 +49,7 @@ import {
   workoutTemplates,
   workouts,
 } from "./schema";
+import { ensureExercisesSeeded } from "./seed/exercisesCatalog";
 
 export type FitnessDatabase = typeof defaultDb;
 
@@ -497,6 +498,8 @@ export function createGymService(deps: GymServiceDeps = {}) {
       search?: string;
     } = {},
   ): ExerciseDto[] {
+    ensureExercisesSeeded(userId, db, now());
+
     const conditions = [eq(exercises.userId, userId)];
     if (!opts.includeArchived) {
       conditions.push(eq(exercises.archived, false));

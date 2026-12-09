@@ -5,12 +5,28 @@ import type {
   ToolContext,
 } from "../../../core/registry/types";
 import type { DietService } from "../dietService";
-import type { GymService } from "../gymService";
+import {
+  createFitnessService,
+  fitnessService as defaultFitnessService,
+  type FitnessService,
+} from "../fitnessService";
+import type { FitnessDatabase, GymService } from "../gymService";
 
 export interface FitnessToolsDeps {
   gymService?: GymService;
   dietService?: DietService;
+  fitnessService?: FitnessService;
   database?: HitlDatabase;
+}
+
+export function resolveFitnessService(deps: FitnessToolsDeps): FitnessService {
+  if (deps.fitnessService) return deps.fitnessService;
+  if (deps.database) {
+    return createFitnessService({
+      db: deps.database as unknown as FitnessDatabase,
+    });
+  }
+  return defaultFitnessService;
 }
 
 export function textResult(data: unknown) {
@@ -34,6 +50,7 @@ export const DIET_TOOL_LABELS: Record<string, string> = {
   diet_get_plan_and_recipes: "Leggo piano e ricette...",
   diet_calculate_recipe: "Calcolo macro della ricetta...",
   diet_get_nutrition_state: "Controllo stato nutrizionale...",
+  diet_propose_profile_setup: "Preparo scheda profilo fitness...",
   diet_propose_plan_update: "Preparo aggiornamento piano...",
   diet_propose_recipe: "Preparo scheda ricetta...",
   diet_propose_daily_log: "Preparo registrazione pasto/peso...",
@@ -124,18 +141,25 @@ export function createGymGetTodayScheduleTool(
 export function createDietGetNutritionStateTool(
   ctx: ToolContext,
   dietSvc: DietService,
+  fitnessSvc: FitnessService = defaultFitnessService,
 ): CustomToolDefinition {
   return {
     name: "diet_get_nutrition_state",
     label: GYM_TOOL_LABELS.diet_get_nutrition_state!,
     description:
-      "Restituisce in sola lettura piano attivo, target/consumo odierno, trend peso 14gg, stima settimane di deficit e sgarri recenti.",
+      "Restituisce in sola lettura piano attivo, target/consumo odierno, trend peso 14gg, stima settimane di deficit, sgarri recenti e stato di completezza del profilo fitness.",
     parameters: DietGetNutritionStateParamsSchema,
     async execute(
       _toolCallId: string,
       params: Static<typeof DietGetNutritionStateParamsSchema>,
     ) {
-      return textResult(dietSvc.getNutritionState(ctx.userId, params.date));
+      const state = dietSvc.getNutritionState(ctx.userId, params.date);
+      const profile = fitnessSvc.getProfile(ctx.userId);
+      const completeness = fitnessSvc.profileCompleteness(profile);
+      return textResult({
+        ...state,
+        profileCompleteness: completeness,
+      });
     },
   };
 }

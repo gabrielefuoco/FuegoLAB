@@ -5,14 +5,21 @@ import type {
   DietPlanPatchResult,
   DietRecipePayload,
   DietRecipeResult,
+  FitnessProfileUpsertPayload,
+  FitnessProfileUpsertResult,
   GymExerciseTuningPayload,
   GymExerciseTuningResult,
   GymTemplatePayload,
   GymTemplateResult,
+  UpsertFitnessProfileRequest,
 } from "@personal-os/shared/fitness";
 import { Type } from "typebox";
 import type { HitlHandler } from "../../core/registry/types";
 import { dietService as defaultDietService, type DietService } from "./dietService";
+import {
+  profileCompleteness,
+  type FitnessService,
+} from "./fitnessService";
 import { gymService as defaultGymService, type GymService } from "./gymService";
 
 export const WorkoutTemplateItemSchema = Type.Object({
@@ -181,9 +188,63 @@ export const DietDailyLogPayloadSchema = Type.Union([
   DietDailyCheckinPayloadSchema,
 ]);
 
+export const FitnessProfileUpsertPayloadSchema = Type.Object({
+  mode: Type.Union([Type.Literal("create"), Type.Literal("update")]),
+  sex: Type.Optional(Type.Union([Type.Literal("m"), Type.Literal("f")])),
+  birthYear: Type.Optional(
+    Type.Union([Type.Number({ minimum: 1920, maximum: 2020 }), Type.Null()]),
+  ),
+  heightCm: Type.Optional(
+    Type.Union([Type.Number({ minimum: 120, maximum: 230 }), Type.Null()]),
+  ),
+  currentWeightKg: Type.Optional(
+    Type.Union([Type.Number({ minimum: 30, maximum: 300 }), Type.Null()]),
+  ),
+  estimatedBfPct: Type.Optional(
+    Type.Union([Type.Number({ minimum: 3, maximum: 60 }), Type.Null()]),
+  ),
+  bfUnknown: Type.Optional(Type.Boolean()),
+  targetBfPct: Type.Optional(
+    Type.Union([Type.Number({ minimum: 3, maximum: 60 }), Type.Null()]),
+  ),
+  targetWeightKg: Type.Optional(
+    Type.Union([Type.Number({ minimum: 30, maximum: 300 }), Type.Null()]),
+  ),
+  avgDailySteps: Type.Optional(Type.Number({ minimum: 0, maximum: 50000 })),
+  workActivity: Type.Optional(
+    Type.Union([
+      Type.Literal("sedentary"),
+      Type.Literal("light"),
+      Type.Literal("moderate"),
+      Type.Literal("heavy"),
+    ]),
+  ),
+  weeklyWorkouts: Type.Optional(Type.Number({ minimum: 0, maximum: 14 })),
+  avgWorkoutMinutes: Type.Optional(Type.Number({ minimum: 0, maximum: 360 })),
+  goalType: Type.Optional(
+    Type.Union([
+      Type.Literal("cut"),
+      Type.Literal("recomp"),
+      Type.Literal("maintain"),
+      Type.Literal("bulk"),
+    ]),
+  ),
+  computedTdeeKcal: Type.Optional(
+    Type.Union([Type.Number({ minimum: 800, maximum: 8000 }), Type.Null()]),
+  ),
+  tdeeFormula: Type.Optional(
+    Type.Union([
+      Type.Literal("katch_mcardle"),
+      Type.Literal("mifflin_st_jeor"),
+      Type.Null(),
+    ]),
+  ),
+});
+
 export interface FitnessHitlHandlersOptions {
   gymService?: GymService;
   dietService?: DietService;
+  fitnessService?: FitnessService;
 }
 
 export function createFitnessHitlHandlers(
@@ -311,6 +372,71 @@ export function createFitnessHitlHandlers(
           date: log.date,
           mealSlot: log.mealSlot,
           kcal: log.kcal,
+        };
+        return { result };
+      },
+    },
+
+    "fitness.profile_upsert": {
+      payloadSchema: FitnessProfileUpsertPayloadSchema,
+
+      async confirm({ userId, editedPayload }) {
+        const payload = editedPayload as FitnessProfileUpsertPayload;
+        const patch: UpsertFitnessProfileRequest = {
+          ...(payload.sex !== undefined ? { sex: payload.sex } : {}),
+          ...(payload.birthYear !== undefined
+            ? { birthYear: payload.birthYear }
+            : {}),
+          ...(payload.heightCm !== undefined
+            ? { heightCm: payload.heightCm }
+            : {}),
+          ...(payload.currentWeightKg !== undefined
+            ? { currentWeightKg: payload.currentWeightKg }
+            : {}),
+          ...(payload.bfUnknown
+            ? { estimatedBfPct: null }
+            : payload.estimatedBfPct !== undefined
+              ? { estimatedBfPct: payload.estimatedBfPct }
+              : {}),
+          ...(payload.targetBfPct !== undefined
+            ? { targetBfPct: payload.targetBfPct }
+            : {}),
+          ...(payload.targetWeightKg !== undefined
+            ? { targetWeightKg: payload.targetWeightKg }
+            : {}),
+          ...(payload.avgDailySteps !== undefined
+            ? { avgDailySteps: payload.avgDailySteps }
+            : {}),
+          ...(payload.workActivity !== undefined
+            ? { workActivity: payload.workActivity }
+            : {}),
+          ...(payload.weeklyWorkouts !== undefined
+            ? { weeklyWorkouts: payload.weeklyWorkouts }
+            : {}),
+          ...(payload.avgWorkoutMinutes !== undefined
+            ? { avgWorkoutMinutes: payload.avgWorkoutMinutes }
+            : {}),
+          ...(payload.goalType !== undefined
+            ? { goalType: payload.goalType }
+            : {}),
+        };
+
+        const upsertFn = options.fitnessService
+          ? options.fitnessService.upsertProfile
+          : dietSvc.upsertProfile;
+        const saved = upsertFn(userId, patch);
+        const completeness = profileCompleteness(saved);
+        const result: FitnessProfileUpsertResult = {
+          userId: saved.userId,
+          sex: saved.sex,
+          birthYear: saved.birthYear,
+          heightCm: saved.heightCm,
+          currentWeightKg: saved.currentWeightKg,
+          estimatedBfPct: saved.estimatedBfPct,
+          estimatedTdeeKcal: saved.estimatedTdeeKcal,
+          goalType: saved.goalType,
+          complete: completeness.complete,
+          missingRequired: completeness.missingRequired,
         };
         return { result };
       },

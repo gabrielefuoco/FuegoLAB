@@ -2,6 +2,66 @@ export type FitnessSex = "m" | "f";
 export type WorkActivity = "sedentary" | "light" | "moderate" | "heavy";
 export type GoalType = "cut" | "recomp" | "maintain" | "bulk";
 
+export const FITNESS_MUSCLE_GROUPS = [
+  "chest",
+  "back",
+  "shoulders",
+  "biceps",
+  "triceps",
+  "quads",
+  "hamstrings",
+  "glutes",
+  "calves",
+] as const;
+
+export type FitnessMuscleGroup = (typeof FITNESS_MUSCLE_GROUPS)[number];
+
+export type ProfileRequiredField =
+  | "sex"
+  | "birthYear"
+  | "heightCm"
+  | "currentWeightKg"
+  | "goalType"
+  | "workActivity"
+  | "avgDailySteps"
+  | "weeklyWorkouts"
+  | "avgWorkoutMinutes";
+
+export type ProfileRecommendedField =
+  | "estimatedBfPct"
+  | "targetWeightKg"
+  | "targetBfPct";
+
+export interface ProfileCompletenessDto {
+  hasProfile: boolean;
+  complete: boolean;
+  missingRequired: ProfileRequiredField[];
+  missingRecommended: ProfileRecommendedField[];
+  nextFieldToAsk: ProfileRequiredField | null;
+  canEstimateTdee: boolean;
+  tdeeFormulaAvailable: "katch_mcardle" | "mifflin_st_jeor" | null;
+  summary: string;
+}
+
+export type ProfileTdeeEstimateResult =
+  | {
+      ok: true;
+      formula: "katch_mcardle" | "mifflin_st_jeor";
+      lbmKg: number | null;
+      bmrKcal: number;
+      workNeatKcal: number;
+      stepsNeatKcal: number;
+      workoutAvgDailyKcal: number;
+      tefKcal: number;
+      tdeeKcal: number;
+    }
+  | {
+      ok: false;
+      reason: "missing_profile" | "insufficient_data";
+      missingFields: ProfileRequiredField[];
+      message: string;
+    };
+
 export interface FitnessProfileDto {
   userId: string;
   sex: FitnessSex;
@@ -472,7 +532,7 @@ export interface NutritionStateDto {
 }
 
 // ============================================================================
-// HITL PAYLOADS & RESULTS (5 actionTypes)
+// HITL PAYLOADS & RESULTS (6 actionTypes)
 // ============================================================================
 
 export type FitnessActionType =
@@ -480,7 +540,40 @@ export type FitnessActionType =
   | "gym.exercise_tuning"
   | "diet.plan_patch"
   | "diet.recipe"
-  | "diet.daily_log";
+  | "diet.daily_log"
+  | "fitness.profile_upsert";
+
+export interface FitnessProfileUpsertPayload {
+  mode: "create" | "update";
+  sex?: FitnessSex;
+  birthYear?: number | null;
+  heightCm?: number | null;
+  currentWeightKg?: number | null;
+  estimatedBfPct?: number | null;
+  bfUnknown?: boolean;
+  targetBfPct?: number | null;
+  targetWeightKg?: number | null;
+  avgDailySteps?: number;
+  workActivity?: WorkActivity;
+  weeklyWorkouts?: number;
+  avgWorkoutMinutes?: number;
+  goalType?: GoalType;
+  computedTdeeKcal?: number | null;
+  tdeeFormula?: "katch_mcardle" | "mifflin_st_jeor" | null;
+}
+
+export interface FitnessProfileUpsertResult {
+  userId: string;
+  sex: FitnessSex;
+  birthYear: number | null;
+  heightCm: number | null;
+  currentWeightKg: number | null;
+  estimatedBfPct: number | null;
+  estimatedTdeeKcal: number | null;
+  goalType: GoalType;
+  complete: boolean;
+  missingRequired: ProfileRequiredField[];
+}
 
 export interface GymTemplatePayload {
   mode: "create" | "update";

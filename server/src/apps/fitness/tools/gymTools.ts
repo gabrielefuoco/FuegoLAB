@@ -14,6 +14,7 @@ import {
   createDietGetNutritionStateTool,
   createGymGetMetricsTool,
   GYM_TOOL_LABELS,
+  resolveFitnessService,
   textResult,
   type FitnessToolsDeps,
 } from "./shared";
@@ -88,6 +89,7 @@ export function createGymCoachTools(
 ): CustomToolDefinition[] {
   const gymSvc = deps.gymService ?? defaultGymService;
   const dietSvc = deps.dietService ?? defaultDietService;
+  const fitnessSvc = resolveFitnessService(deps);
   const database = deps.database;
 
   return [
@@ -315,6 +317,6 @@ export function createGymCoachTools(
       },
     },
 
-    createDietGetNutritionStateTool(ctx, dietSvc),
+    createDietGetNutritionStateTool(ctx, dietSvc, fitnessSvc),
   ];
 }
