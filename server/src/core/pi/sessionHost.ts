@@ -1,2 +1,750 @@
-// TODO(ticket 018): pool AgentSession Pi SDK, mutex e turnRef
-export {};
+import fs from "node:fs";
+import path from "node:path";
+import {
+  createAgentSession,
+  DefaultResourceLoader,
+  ModelRuntime,
+  SessionManager,
+  type AgentSessionEventListener,
+  type ContextUsage,
+  type PromptOptions,
+} from "@earendil-works/pi-coding-agent";
+import type { PendingAction } from "@personal-os/shared/hitl";
+
+type ResolvedModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
+import type {
+  BackendAgentDefinition,
+  CustomToolDefinition,
+  ToolContext,
+} from "../registry/types";
+import {
+  agentDirFor,
+  getDataDir,
+  safeResolveUnder,
+  sandboxDirFor,
+  sessionsDirFor,
+} from "./paths";
+
+export const DEFAULT_SESSION_TTL_MS = 10 * 60 * 1000;
+export const DEFAULT_MAX_SESSIONS = 20;
+export const DEFAULT_TURN_TIMEOUT_MS = 90 * 1000;
+export const DEFAULT_EVICT_INTERVAL_MS = 60 * 1000;
+
+export interface AgentSessionLike {
+  prompt(text: string, options?: PromptOptions): Promise<void>;
+  subscribe(listener: AgentSessionEventListener): () => void;
+  abort(): Promise<void>;
+  dispose(): void;
+  getActiveToolNames(): string[];
+  getContextUsage(): ContextUsage | undefined;
+  getLastAssistantText(): string | undefined;
+}
+
+export interface TurnRuntimeRef {
+  turnId: string;
+  emitHitlProposed: (action: PendingAction) => void;
+}
+
+export interface AcquireSessionParams {
+  userId: string;
+  appId: string;
+  agent: BackendAgentDefinition & { toolNames?: string[] };
+  chatId: string;
+  turnRuntime?: TurnRuntimeRef;
+}
+
+export interface AcquiredSession {
+  session: AgentSessionLike;
+  turnRef: { current: TurnRuntimeRef };
+  release: () => void;
+}
+
+export interface RunTurnOptions {
+  timeoutMs?: number;
+  promptOptions?: PromptOptions;
+  signal?: AbortSignal;
+  onTimeout?: () => void;
+}
+
+export interface RunTurnResult {
+  timedOut: boolean;
+  aborted: boolean;
+  partialText: string | undefined;
+}
+
+export interface SessionFactoryInput {
+  userId: string;
+  appId: string;
+  agent: BackendAgentDefinition & { toolNames?: string[] };
+  chatId: string;
+  toolCtx: ToolContext;
+  allowedToolNames: string[];
+  customTools: CustomToolDefinition[];
+  sessionsDir: string;
+  sandboxDir: string;
+  agentDir: string;
+}
+
+export type SessionFactory = (
+  input: SessionFactoryInput,
+) => Promise<AgentSessionLike>;
+
+export interface PiSessionHostOptions {
+  dataDir?: string;
+  agentDir?: string;
+  sandboxDir?: string;
+  llmProvider?: string;
+  llmModel?: string;
+  opencodeApiKey?: string;
+  ttlMs?: number;
+  maxSessions?: number;
+  turnTimeoutMs?: number;
+  evictIntervalMs?: number;
+  now?: () => number;
+  sessionFactory?: SessionFactory;
+}
+
+export class ChatBusyError extends Error {
+  readonly code = "CHAT_BUSY" as const;
+  readonly userId: string;
+  readonly chatId: string;
+
+  constructor(userId: string, chatId: string) {
+    super(`CHAT_BUSY: chat "${chatId}" per utente "${userId}" è già occupata`);
+    this.name = "ChatBusyError";
+    this.userId = userId;
+    this.chatId = chatId;
+  }
+}
+
+export class SessionStorageError extends Error {
+  readonly code = "SESSION_STORAGE_ERROR" as const;
+  readonly filePath: string;
+
+  constructor(filePath: string, cause?: unknown) {
+    const detail =
+      cause instanceof Error
+        ? cause.message
+        : cause !== undefined
+          ? String(cause)
+          : "impossibile aprire o validare il file";
+    super(`Errore file sessione JSONL (${filePath}): ${detail}`, { cause });
+    this.name = "SessionStorageError";
+    this.filePath = filePath;
+  }
+}
+
+export class ModelResolutionError extends Error {
+  readonly code = "MODEL_UNRESOLVABLE" as const;
+  readonly provider: string;
+  readonly modelId: string;
+
+  constructor(provider: string, modelId: string) {
+    super(`Modello ${provider}/${modelId} non risolvibile`);
+    this.name = "ModelResolutionError";
+    this.provider = provider;
+    this.modelId = modelId;
+  }
+}
+
+export class ActiveToolsMismatchError extends Error {
+  readonly code = "ACTIVE_TOOLS_MISMATCH" as const;
+
+  constructor(agentId: string, expected: string[], actual: string[]) {
+    super(
+      `Tool attivi non corrispondenti per agente "${agentId}": attesi [${expected.join(", ")}], ottenuti [${actual.join(", ")}]`,
+    );
+    this.name = "ActiveToolsMismatchError";
+  }
+}
+
+interface PooledSession {
+  key: string;
+  userId: string;
+  chatId: string;
+  session: AgentSessionLike;
+  turnRef: { current: TurnRuntimeRef };
+  busy: boolean;
+  lastUsedAt: number;
+}
+
+const NOOP_EMIT = (_action: PendingAction) => {};
+
+function emptyTurnRuntime(): TurnRuntimeRef {
+  return {
+    turnId: "",
+    emitHitlProposed: NOOP_EMIT,
+  };
+}
+
+function makePoolKey(userId: string, chatId: string): string {
+  return `${userId}:${chatId}`;
+}
+
+function sameToolSet(actual: string[], expected: string[]): boolean {
+  if (actual.length !== expected.length) return false;
+  const actualSet = new Set(actual);
+  if (actualSet.size !== expected.length) return false;
+  return expected.every((name) => actualSet.has(name));
+}
+
+function ensureDir(dirPath: string): void {
+  try {
+    fs.mkdirSync(dirPath, { recursive: true });
+  } catch (error) {
+    throw new SessionStorageError(dirPath, error);
+  }
+}
+
+function findLatestValidatableJsonl(sessionsDir: string): string | null {
+  let names: string[];
+  try {
+    names = fs.readdirSync(sessionsDir);
+  } catch (error) {
+    throw new SessionStorageError(sessionsDir, error);
+  }
+
+  const candidates = names
+    .filter((name) => name.endsWith(".jsonl"))
+    .map((name) => {
+      const fullPath = safeResolveUnder(sessionsDir, name);
+      try {
+        const stat = fs.statSync(fullPath);
+        return { fullPath, mtimeMs: stat.mtimeMs };
+      } catch (error) {
+        throw new SessionStorageError(fullPath, error);
+      }
+    })
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+  return candidates[0]?.fullPath ?? null;
+}
+
+function validateJsonlFile(filePath: string): void {
+  let content: string;
+  try {
+    content = fs.readFileSync(filePath, "utf8");
+  } catch (error) {
+    throw new SessionStorageError(filePath, error);
+  }
+
+  const lines = content.split(/\r?\n/).filter((line) => line.trim().length > 0);
+  if (lines.length === 0) {
+    throw new SessionStorageError(filePath, "file JSONL vuoto");
+  }
+
+  let parsedFirst: unknown;
+  for (let i = 0; i < lines.length; i += 1) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(lines[i]!);
+    } catch (error) {
+      throw new SessionStorageError(
+        filePath,
+        `JSON corrotto alla riga ${i + 1}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    if (i === 0) {
+      parsedFirst = parsed;
+    }
+  }
+
+  const header = parsedFirst as { type?: unknown; id?: unknown } | null;
+  if (!header || header.type !== "session" || typeof header.id !== "string") {
+    throw new SessionStorageError(
+      filePath,
+      "header sessione mancante o non valido",
+    );
+  }
+}
+
+export function openOrCreateSessionManager(
+  sandboxDir: string,
+  sessionsDir: string,
+): SessionManager {
+  ensureDir(sandboxDir);
+  ensureDir(sessionsDir);
+
+  const existingFile = findLatestValidatableJsonl(sessionsDir);
+  if (existingFile) {
+    validateJsonlFile(existingFile);
+    try {
+      return SessionManager.open(existingFile, sessionsDir, sandboxDir);
+    } catch (error) {
+      throw new SessionStorageError(existingFile, error);
+    }
+  }
+
+  try {
+    return SessionManager.create(sandboxDir, sessionsDir);
+  } catch (error) {
+    throw new SessionStorageError(sessionsDir, error);
+  }
+}
+
+function parseModelSpec(
+  override: string | undefined,
+  defaultProvider: string,
+  defaultModel: string,
+): { provider: string; modelId: string } {
+  if (!override) {
+    return { provider: defaultProvider, modelId: defaultModel };
+  }
+  const slashIdx = override.indexOf("/");
+  if (slashIdx > 0 && slashIdx < override.length - 1) {
+    return {
+      provider: override.slice(0, slashIdx),
+      modelId: override.slice(slashIdx + 1),
+    };
+  }
+  return { provider: defaultProvider, modelId: override };
+}
+
+/**
+ * Execute a single prompt turn with a bounded timeout (default 90s).
+ * Note: `session.abort()` in Pi SDK v1.8.0 does NOT reject `prompt()`; it resolves
+ * normally after emitting `agent_settled { aborted: true }` and keeps partial output
+ * readable via `getLastAssistantText()`.
+ */
+export async function runTurn(
+  session: AgentSessionLike,
+  text: string,
+  opts: RunTurnOptions = {},
+): Promise<RunTurnResult> {
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
+  let timedOut = false;
+  let settledAborted = false;
+
+  const unsubscribe = session.subscribe((event) => {
+    if (event.type === "agent_settled") {
+      settledAborted = Boolean(event.aborted);
+    }
+  });
+
+  const triggerAbort = () => {
+    void session.abort().catch(() => {});
+  };
+
+  let onSignalAbort: (() => void) | undefined;
+  if (opts.signal) {
+    if (opts.signal.aborted) {
+      triggerAbort();
+    } else {
+      onSignalAbort = () => triggerAbort();
+      opts.signal.addEventListener("abort", onSignalAbort, { once: true });
+    }
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    opts.onTimeout?.();
+    triggerAbort();
+  }, timeoutMs);
+  timer.unref?.();
+
+  try {
+    await session.prompt(text, opts.promptOptions);
+  } finally {
+    clearTimeout(timer);
+    if (opts.signal && onSignalAbort) {
+      opts.signal.removeEventListener("abort", onSignalAbort);
+    }
+    unsubscribe();
+  }
+
+  return {
+    timedOut,
+    aborted: settledAborted || timedOut,
+    partialText: session.getLastAssistantText(),
+  };
+}
+
+export class PiSessionHost {
+  private readonly pool = new Map<string, PooledSession>();
+  private readonly pendingAcquires = new Set<string>();
+  private readonly cleanupTimer: ReturnType<typeof setInterval>;
+
+  private readonly dataDir: string;
+  private readonly agentDir: string;
+  private readonly sandboxDir: string;
+  private readonly defaultProvider: string;
+  private readonly defaultModel: string;
+  private readonly opencodeApiKey: string;
+  private readonly ttlMs: number;
+  private readonly maxSessions: number;
+  private readonly turnTimeoutMs: number;
+  private readonly now: () => number;
+  private readonly customSessionFactory?: SessionFactory;
+
+  private runtimePromise: Promise<ModelRuntime> | null = null;
+
+  constructor(options: PiSessionHostOptions = {}) {
+    this.dataDir = getDataDir(options.dataDir);
+    this.agentDir = options.agentDir
+      ? path.resolve(options.agentDir)
+      : process.env.AGENT_DIR?.trim()
+        ? path.resolve(process.env.AGENT_DIR.trim())
+        : agentDirFor(this.dataDir);
+    this.sandboxDir = options.sandboxDir
+      ? path.resolve(options.sandboxDir)
+      : process.env.SANDBOX_DIR?.trim()
+        ? path.resolve(process.env.SANDBOX_DIR.trim())
+        : sandboxDirFor(this.dataDir);
+
+    this.defaultProvider =
+      options.llmProvider?.trim() ?? process.env.LLM_PROVIDER?.trim() ?? "";
+    this.defaultModel =
+      options.llmModel?.trim() ?? process.env.LLM_MODEL?.trim() ?? "";
+    this.opencodeApiKey =
+      options.opencodeApiKey?.trim() ??
+      process.env.OPENCODE_API_KEY?.trim() ??
+      "";
+
+    this.ttlMs = options.ttlMs ?? DEFAULT_SESSION_TTL_MS;
+    this.maxSessions = options.maxSessions ?? DEFAULT_MAX_SESSIONS;
+    this.turnTimeoutMs = options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
+    this.now = options.now ?? (() => Date.now());
+    this.customSessionFactory = options.sessionFactory;
+
+    const intervalMs = options.evictIntervalMs ?? DEFAULT_EVICT_INTERVAL_MS;
+    this.cleanupTimer = setInterval(() => {
+      this.evictIdle();
+    }, intervalMs);
+    this.cleanupTimer.unref?.();
+  }
+
+  /**
+   * Fail-fast startup check: initializes ModelRuntime (in-memory models store,
+   * no lockfile on models.json) and verifies the configured default model resolves.
+   */
+  async init(): Promise<ResolvedModel> {
+    const rt = await this.getOrCreateRuntime();
+    return this.resolveModel(rt, this.defaultProvider, this.defaultModel);
+  }
+
+  private async getOrCreateRuntime(): Promise<ModelRuntime> {
+    if (!this.runtimePromise) {
+      this.runtimePromise = (async () => {
+        ensureDir(this.agentDir);
+        ensureDir(this.sandboxDir);
+        const authPath = safeResolveUnder(this.agentDir, "auth.json");
+        const rt = await ModelRuntime.create({
+          authPath,
+          modelsPath: null,
+        });
+        if (
+          this.opencodeApiKey &&
+          this.defaultProvider &&
+          !rt.hasConfiguredAuth(this.defaultProvider)
+        ) {
+          await rt.setRuntimeApiKey(this.defaultProvider, this.opencodeApiKey);
+        }
+        return rt;
+      })();
+    }
+    try {
+      return await this.runtimePromise;
+    } catch (error) {
+      this.runtimePromise = null;
+      throw error;
+    }
+  }
+
+  private resolveModel(
+    rt: ModelRuntime,
+    provider: string,
+    modelId: string,
+  ): ResolvedModel {
+    if (!provider || !modelId) {
+      throw new ModelResolutionError(
+        provider || "<unset>",
+        modelId || "<unset>",
+      );
+    }
+    const model = rt.getModel(provider, modelId);
+    if (!model) {
+      throw new ModelResolutionError(provider, modelId);
+    }
+    return model;
+  }
+
+  private async createDefaultSession(
+    input: SessionFactoryInput,
+  ): Promise<AgentSessionLike> {
+    const rt = await this.getOrCreateRuntime();
+    const { provider, modelId } = parseModelSpec(
+      input.agent.modelOverride,
+      this.defaultProvider,
+      this.defaultModel,
+    );
+    const model = this.resolveModel(rt, provider, modelId);
+
+    if (this.opencodeApiKey && !rt.hasConfiguredAuth(provider)) {
+      await rt.setRuntimeApiKey(provider, this.opencodeApiKey);
+    }
+
+    const loader = new DefaultResourceLoader({
+      cwd: input.sandboxDir,
+      agentDir: input.agentDir,
+      systemPromptOverride: () => input.agent.systemPrompt,
+      appendSystemPromptOverride: () => [],
+      noExtensions: true,
+    });
+    await loader.reload();
+
+    const sessionManager = openOrCreateSessionManager(
+      input.sandboxDir,
+      input.sessionsDir,
+    );
+
+    const { session } = await createAgentSession({
+      cwd: input.sandboxDir,
+      agentDir: input.agentDir,
+      model,
+      modelRuntime: rt,
+      resourceLoader: loader,
+      sessionManager,
+      noTools: "all",
+      tools: input.allowedToolNames,
+      customTools: input.customTools,
+      thinkingLevel: input.agent.thinkingLevel ?? "low",
+    });
+
+    session.setAutoCompactionEnabled(false);
+    return session;
+  }
+
+  private touchEntry(entry: PooledSession): void {
+    entry.lastUsedAt = this.now();
+    this.pool.delete(entry.key);
+    this.pool.set(entry.key, entry);
+  }
+
+  private evictOverflow(): void {
+    if (this.pool.size <= this.maxSessions) return;
+    for (const [key, entry] of this.pool.entries()) {
+      if (this.pool.size <= this.maxSessions) break;
+      if (!entry.busy) {
+        entry.session.dispose();
+        this.pool.delete(key);
+      }
+    }
+  }
+
+  private makeSpaceForNewSession(): void {
+    this.evictIdle();
+    if (this.pool.size < this.maxSessions) return;
+    for (const [key, entry] of this.pool.entries()) {
+      if (this.pool.size < this.maxSessions) break;
+      if (!entry.busy) {
+        entry.session.dispose();
+        this.pool.delete(key);
+      }
+    }
+  }
+
+  async acquire(params: AcquireSessionParams): Promise<AcquiredSession> {
+    const { userId, appId, agent, chatId, turnRuntime } = params;
+    const key = makePoolKey(userId, chatId);
+
+    // Synchronously check & reserve before any await to prevent concurrent acquire() races.
+    if (this.pendingAcquires.has(key)) {
+      throw new ChatBusyError(userId, chatId);
+    }
+
+    let entry = this.pool.get(key);
+    if (entry?.busy) {
+      throw new ChatBusyError(userId, chatId);
+    }
+
+    if (!entry) {
+      this.pendingAcquires.add(key);
+      try {
+        // Validate path segments up-front before touching pool or disk.
+        const sessionsDir = sessionsDirFor(
+          userId,
+          appId,
+          agent.id,
+          chatId,
+          this.dataDir,
+        );
+
+        const turnRef: { current: TurnRuntimeRef } = {
+          current: turnRuntime ?? emptyTurnRuntime(),
+        };
+
+        // Lock userId/appId/agentId/chatId in closure so no tool can accept or spoof userId.
+        const toolCtx: ToolContext = Object.freeze({
+          userId,
+          appId,
+          agentId: agent.id,
+          chatId,
+          get turnId() {
+            return turnRef.current.turnId;
+          },
+          emitHitlProposed: (action: PendingAction) =>
+            turnRef.current.emitHitlProposed(action),
+        });
+
+        const customTools = agent.createTools(toolCtx);
+        const allowedToolNames =
+          agent.toolNames ?? customTools.map((tool) => tool.name);
+
+        this.makeSpaceForNewSession();
+
+        const factoryInput: SessionFactoryInput = {
+          userId,
+          appId,
+          agent,
+          chatId,
+          toolCtx,
+          allowedToolNames,
+          customTools,
+          sessionsDir,
+          sandboxDir: this.sandboxDir,
+          agentDir: this.agentDir,
+        };
+
+        const session = this.customSessionFactory
+          ? await this.customSessionFactory(factoryInput)
+          : await this.createDefaultSession(factoryInput);
+
+        const activeTools = session.getActiveToolNames();
+        if (!sameToolSet(activeTools, allowedToolNames)) {
+          session.dispose();
+          throw new ActiveToolsMismatchError(
+            agent.id,
+            allowedToolNames,
+            activeTools,
+          );
+        }
+
+        entry = {
+          key,
+          userId,
+          chatId,
+          session,
+          turnRef,
+          busy: true,
+          lastUsedAt: this.now(),
+        };
+        this.pool.set(key, entry);
+      } finally {
+        this.pendingAcquires.delete(key);
+      }
+    } else {
+      entry.busy = true;
+      entry.turnRef.current = turnRuntime ?? emptyTurnRuntime();
+      this.touchEntry(entry);
+    }
+
+    const acquiredEntry = entry;
+    let released = false;
+
+    return {
+      session: acquiredEntry.session,
+      turnRef: acquiredEntry.turnRef,
+      release: () => {
+        if (released) return;
+        released = true;
+        acquiredEntry.busy = false;
+        acquiredEntry.turnRef.current = emptyTurnRuntime();
+        if (this.pool.get(acquiredEntry.key) === acquiredEntry) {
+          this.touchEntry(acquiredEntry);
+          this.evictOverflow();
+        }
+      },
+    };
+  }
+
+  runTurn(
+    session: AgentSessionLike,
+    text: string,
+    opts: RunTurnOptions = {},
+  ): Promise<RunTurnResult> {
+    return runTurn(session, text, {
+      ...opts,
+      timeoutMs: opts.timeoutMs ?? this.turnTimeoutMs,
+    });
+  }
+
+  async abort(chatId: string): Promise<boolean>;
+  async abort(userId: string, chatId: string): Promise<boolean>;
+  async abort(
+    userIdOrChatId: string,
+    maybeChatId?: string,
+  ): Promise<boolean> {
+    if (maybeChatId !== undefined) {
+      const entry = this.pool.get(makePoolKey(userIdOrChatId, maybeChatId));
+      if (!entry) return false;
+      await entry.session.abort();
+      return true;
+    }
+
+    let abortedAny = false;
+    for (const entry of this.pool.values()) {
+      if (entry.chatId === userIdOrChatId) {
+        await entry.session.abort();
+        abortedAny = true;
+      }
+    }
+    return abortedAny;
+  }
+
+  dispose(chatId: string): boolean;
+  dispose(userId: string, chatId: string): boolean;
+  dispose(userIdOrChatId: string, maybeChatId?: string): boolean {
+    if (maybeChatId !== undefined) {
+      const key = makePoolKey(userIdOrChatId, maybeChatId);
+      const entry = this.pool.get(key);
+      if (!entry) return false;
+      entry.session.dispose();
+      this.pool.delete(key);
+      return true;
+    }
+
+    let disposedAny = false;
+    for (const [key, entry] of [...this.pool.entries()]) {
+      if (entry.chatId === userIdOrChatId) {
+        entry.session.dispose();
+        this.pool.delete(key);
+        disposedAny = true;
+      }
+    }
+    return disposedAny;
+  }
+
+  disposeAll(): void {
+    clearInterval(this.cleanupTimer);
+    for (const entry of this.pool.values()) {
+      entry.session.dispose();
+    }
+    this.pool.clear();
+  }
+
+  evictIdle(now = this.now()): number {
+    let evicted = 0;
+    for (const [key, entry] of [...this.pool.entries()]) {
+      if (!entry.busy && now - entry.lastUsedAt >= this.ttlMs) {
+        entry.session.dispose();
+        this.pool.delete(key);
+        evicted += 1;
+      }
+    }
+    return evicted;
+  }
+
+  getPoolSize(): number {
+    return this.pool.size;
+  }
+
+  hasSession(userId: string, chatId: string): boolean {
+    return this.pool.has(makePoolKey(userId, chatId));
+  }
+
+  isBusy(userId: string, chatId: string): boolean {
+    return this.pool.get(makePoolKey(userId, chatId))?.busy ?? false;
+  }
+}
+
+export const piSessionHost = new PiSessionHost();

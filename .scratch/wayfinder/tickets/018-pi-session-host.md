@@ -2,12 +2,12 @@
 id: 018
 title: "Pi session host: pool, TTL, mutex, isolamento per utente"
 label: wayfinder:task
-status: open
-assignee: null
+status: closed
+assignee: agy
 blocked_by: [005, 009, 015]
 milestone: M0
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -122,3 +122,17 @@ const loader = new DefaultResourceLoader({ …, noExtensions: true });  // evita
 `session.abort()` **non** rigetta `prompt()`: risolve con `agent_settled { aborted: true }` e il parziale
 è leggibile con `getLastAssistantText()`. Quindi il timeout di turno non deve temere un'eccezione: deve
 solo salvare il parziale.
+
+## Resolution (verificato da me)
+
+`bun test` → **15 pass, 0 fail, 67 expect**, inclusi: doppio `acquire` sulla stessa chat → `CHAT_BUSY`,
+`dispose` che svuota il pool, path che rifiutano `..` e `a/b`, eviction che rispetta le sessioni occupate,
+e un test che apre una **sessione reale offline (0 token)** e verifica che i tool attivi siano esattamente
+i `customTools` con auto-compaction disattivata.
+
+API esportata (`core/pi/sessionHost.ts`): `PiSessionHost.init/acquire/runTurn/abort/dispose/disposeAll`,
+`AgentSessionLike`, errori tipizzati `ChatBusyError`, `SessionStorageError`, `ModelResolutionError`,
+`ActiveToolsMismatchError`, e `openOrCreateSessionManager`. Costanti: TTL 10 min, LRU 20, timeout 90 s.
+
+**Da estendere nel ticket 019**: `AgentSessionLike` non ha `steer`. Per la decisione «secondo messaggio =
+steer» serve aggiungerlo (Pi lo espone) e un `PiSessionHost.steer(userId, chatId, text)`.

@@ -2,12 +2,12 @@
 id: 017
 title: "Auth, gate d'invito, middleware e entrypoint Hono"
 label: wayfinder:task
-status: open
-assignee: null
+status: closed
+assignee: agy
 blocked_by: [006, 016]
 milestone: M0
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -59,3 +59,24 @@ monta; 019 e 020 riempiono i rispettivi file senza toccare `index.ts`.
 Altri due punti da fissare nel ticket: la **mappa errore → status HTTP** (`UNAUTHENTICATED` 401,
 `NOT_FOUND` 404, `CHAT_BUSY` 409, `RATE_LIMITED` 429, `AGENT_ERROR` 502) e i parametri del rate limit
 (soglia, finestra, storage in memoria o su DB) — erano citati senza numeri.
+
+## Resolution (verificato da me, non solo dal report)
+
+Server avviato con env di prova e interrogato con `curl`:
+
+| Prova | Esito |
+| ----- | ----- |
+| `GET /api/health` senza cookie | `200` |
+| `GET /api/books` senza cookie | `401 { code: "UNAUTHENTICATED", requestId }` |
+| sign-up senza `x-invite-code` | `403 "Codice invito non valido."` |
+| sign-up con codice sbagliato | `403` (confronto in tempo costante) |
+| sign-up con codice giusto | `200` + `Set-Cookie` |
+| `BETTER_AUTH_URL=https://…` | cookie **`__Secure-better-auth.session_token`**, `SameSite=Lax` |
+| `accentColor` al primo utente | `"green"` di default |
+
+Gate in `databaseHooks.user.create.before` + `APIError("FORBIDDEN")`, come deciso dal ticket 006.
+Due router-stub (`chat/routes.ts`, `hitl/routes.ts`) montati da `index.ts`: hanno evitato la dipendenza
+circolare e ora i ticket 019/020 li riempiono senza toccare l'entrypoint.
+
+Nota per il deploy: `BETTER_AUTH_SECRET` troppo corto o prevedibile produce un warning a runtime — la
+validazione in `env.ts` lo blocca prima.
