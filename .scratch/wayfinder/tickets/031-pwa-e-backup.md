@@ -2,12 +2,12 @@
 id: 031
 title: "PWA installabile, hardening e backup verificato"
 label: wayfinder:task
-status: open
-assignee: null
+status: closed
+assignee: agy
 blocked_by: [023, 028]
 milestone: M2
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -56,3 +56,40 @@ Il red team ha trovato due problemi nel backup:
 - **Finestra di snapshot**: `sqlite3 .backup` fotografa il DB a T0, `rsync` di `sessions/` e `covers/`
   copia a T1. Cancellazioni tra T0 e T1 producono righe senza JSONL. Documentare l'ordine e gestire i
   file mancanti al restore.
+
+## Resolution (verificato da me, sul server)
+
+**PWA** — servita e valida via HTTPS:
+
+| Prova | Esito |
+| ----- | ----- |
+| `GET /manifest.webmanifest` | `200 application/manifest+json` |
+| icone | `180x180` (apple-touch), `192x192`, `512x512`, `512x512/maskable` |
+| shortcuts | `["/books"]` |
+| `GET /sw.js` | `200` |
+| `GET /api/health` | servito **dal server** (`X-Request-Id` presente), mai dalla cache |
+
+`display: standalone`, `orientation: portrait`, `start_url: /`, `scope: /`, `theme_color` `#09090b`,
+`lang: it`. Workbox con `NetworkOnly` su `/api/` e `navigateFallbackDenylist` — quindi SSE, auth e
+mutazioni HITL non passano mai dal service worker.
+
+**Backup** — timer `personal-os-backup.timer` **enabled + active**, schedulato giornaliero alle 04:18,
+con `Persistent=true`. `sqlite3` installato sull'host (il backup funziona anche a container spento).
+
+File prodotto e **verificato aprendolo**:
+```
+/srv/personal-os/backups/daily/app-2026-12-09_175745.db     (139 KB)
+/srv/personal-os/backups/daily/files-2026-12-09_175745.tar.gz
+sqlite3 … "select count(*) from sqlite_master where type='table'"  → 9 tabelle
+user → 1 riga · books → 0 righe (la ricerca è spenta: manca la chiave Google)
+```
+Rotazione a due livelli: `daily/` e `weekly/`.
+
+### Cosa resta all'utente
+
+1. **Installare sul telefono**: aprire `https://mate.hyena-alphard.ts.net:8444` in Chrome/Safari →
+   «Aggiungi a schermata Home». Da qui parte in standalone.
+2. **Remote per il backup fuori sede**: `rclone` è installato ma **senza remote configurato**. Lo script ha
+   il blocco di `rclone copy` commentato e pronto; la configurazione del remote è un passo manuale (skill
+   `backup-drive`). Finché non è fatto, il backup è **solo locale**: protegge da un errore applicativo, non
+   dalla morte del disco.

@@ -5,6 +5,7 @@ dist/
 web/dist/
 public/
 data/
+backups/
 .env
 .env.*
 !.env.example
