@@ -2,12 +2,12 @@
 id: 024
 title: "Fitness: schema di dominio, gymEngine, dietEngine, test"
 label: wayfinder:task
-status: open
-assignee: null
+status: closed
+assignee: agy
 blocked_by: [015, 016]
 milestone: M2
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -63,3 +63,23 @@ e lo schema nascono:
 
 I motori restano puri e non fanno query: il controllo sta nei service, ma la colonna va decisa nello
 schema di questo ticket.
+
+## Resolution (verificato da me)
+
+`typecheck` 0 · `bun test` **93 pass** (14 nuovi su Fitness) · 13 tabelle create dalla migration
+`0001_quick_hiroim.sql`, verificate aprendo un DB nuovo: `fitness_profiles`, `body_checkins`, `exercises`,
+`exercise_variants`, `workout_templates`, `workouts`, `workout_exercises`, `workout_sets`, `foods`,
+`food_preferences`, `recipes`, `nutrition_plans`, `nutrition_logs`.
+
+I motori sono **puri**: grep di `hono`, `@earendil`, `fetch(` su `gymEngine.ts`/`dietEngine.ts` → 0 match.
+`foods.userId` nullable come da G-38.
+
+**G-18 risolto con formule esplicite e numeri:**
+
+- **NEAT**: `neatKcal = WORK_NEAT[workActivity] + avgDailySteps · 0.00045 · weightKg`
+  (`0.00045 kcal/(kg·passo)` = 0.045 kcal/(kg·100 passi)), con `WORK_NEAT` 150/300/500/750 per
+  sedentario/leggero/moderato/pesante. Esempio verificato: 90 kg, 19% BF, 8.000 passi → **TDEE 2952 kcal**
+  (Katch-McArdle), 2887 con fallback Mifflin.
+- **ACWR con dati minimi**: `insufficient_data` se manca una di queste tre condizioni — ≥3 date di
+  sessione distinte in 28 giorni, ≥1 serie allenante nella finestra cronica `[7,28)` (evita il picco
+  fittizio `acwr = 4.0` della prima settimana), carico cronico ≥1 serie/settimana.

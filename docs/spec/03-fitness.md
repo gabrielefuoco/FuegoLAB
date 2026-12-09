@@ -142,3 +142,22 @@ del Core per kg/reps/RPE (step 0.5).
 ## CLI
 
 Vedi `04-cli.md`. Tutta la logica sta nei domain service: la CLI è un wrapper sottile.
+
+## Addendum — verifiche del 2026-12-09
+
+**Schema `foods` esteso** (emerso dai dataset reali, vedi `docs/research/food-data.md`):
+`prepState` (`raw`|`cooked`) · `densityGPerMl` + `displayUnit` (i liquidi) · `fetchedAt` (TTL 30 giorni per
+la cache dei barcode). Le celle `"tr"` di CREA vanno normalizzate a `0` all'import.
+
+**Attenzione, cambia il disegno del Nutrizionista**: la ricerca testuale di OpenFoodFacts è **chiusa agli
+anonimi** (`/api/v2/search` e `/cgi/search.pl` rispondono con un muro di login). `diet_search_foods` deve
+cercare **prima nel DB locale**, e il fallback online è **per barcode**, non per nome.
+
+**Fonti**: primaria CREA (eTCA 2019, 900 alimenti, citazione obbligatoria, import via script non
+committato), seed minimo committato da **USDA (CC0)**, fallback per barcode **OpenFoodFacts** (ODbL).
+`seasonMonthsJson` non esiste nei dataset: va derivato da una mappa statica italiana.
+
+**Formule fissate** (prima non specificate, vedi G-18):
+`neatKcal = WORK_NEAT[workActivity] + avgDailySteps · 0.00045 · weightKg` con `WORK_NEAT` 150/300/500/750;
+ACWR risponde `insufficient_data` senza ≥3 date di sessione, ≥1 serie nella finestra `[7,28)` e carico
+cronico ≥1 serie/settimana.

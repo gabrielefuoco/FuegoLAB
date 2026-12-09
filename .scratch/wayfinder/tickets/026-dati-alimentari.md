@@ -50,3 +50,19 @@ sovrascrivere un alimento custom.
 
 Aggiungere all'acceptance: un alimento custom creato dall'utente A non compare nella ricerca
 dell'utente B.
+
+## Verificato sul campo (2026-12-09) — dal ticket *Banche dati alimentari*
+
+Tre cose cambiano questo ticket:
+
+1. **CREA non si committa.** La licenza richiede la citazione della fonte e non consente la
+   redistribuzione integrale: `bun run db:seed:foods` scarica/importa al setup, e il repo contiene **solo
+   lo script** più un seed minimo di 50–100 alimenti da **USDA (CC0)** già tradotti.
+2. **La ricerca testuale di OpenFoodFacts è chiusa agli anonimi**: `/api/v2/search` e `/cgi/search.pl`
+   rispondono con un muro di login. Il fallback è **solo per barcode** (`/api/v2/product/{barcode}.json`,
+   15 req/min/IP, `User-Agent` custom obbligatorio) e la ricerca per nome usa il DB locale.
+3. **Schema**: `foods` va esteso con `prepState`, `densityGPerMl`, `displayUnit`, `fetchedAt` (TTL 30
+   giorni). Le `"tr"` di CREA diventano `0`. `seasonMonthsJson` da mappa statica (calendari MASAF).
+
+Acceptance aggiuntiva: importando il CSV CREA reale (900 righe, 139 colonne) nessun alimento finisce con
+macro `NaN`, e «petto di pollo crudo» / «cotto» sono **due righe distinte** con i valori giusti.
