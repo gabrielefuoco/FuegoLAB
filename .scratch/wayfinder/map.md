@@ -120,3 +120,22 @@ Core, senza riscriverlo.
 - **MCP server** e integrazioni con agenti esterni via protocollo: solo CLI.
 - **Notifiche push** e promemoria.
 - **Multilingua**: italiano nella copy, inglese nei metadati dei libri, punto.
+
+---
+
+## Stato: completata il 2026-12-09
+
+Tutti i **34 ticket** sono chiusi, la frontiera è vuota e il servizio gira in produzione sul mate.
+La destinazione è raggiunta: backend testato e deployato, due app usabili dal telefono, CLI autenticata
+con token, PWA installabile, backup con restore provato.
+
+**Ciò che resta non è un ticket: è un passo dell'utente** (messo in *Not yet specified*, perché non si può
+decidere al posto suo):
+
+1. la chiave `GOOGLE_BOOKS_API_KEY` in `/srv/personal-os/.env` — senza, `search_books` risponde con un
+   errore esplicito e la libreria resta vuota;
+2. un remote `rclone` per portare il backup fuori sede — oggi il backup è solo locale;
+3. la scelta tra remote git e script di deploy `tar` — il repo sul mate è una copia;
+4. installazione della PWA sul telefono (Aggiungi a schermata Home).
+
+Se uno di questi diventa lavoro, è un **nuovo** effort con una nuova mappa: questa ha finito il suo tratto.
