@@ -6,6 +6,14 @@ export type SseEvent =
       data: { turnId: string; userMessageId: string };
     }
   | {
+      event: "steer_queued";
+      data: {
+        turnId: string;
+        userMessageId: string | null;
+        status: "queued" | "handled";
+      };
+    }
+  | {
       event: "tool_start";
       data: { toolCallId: string; toolName: string; label: string };
     }

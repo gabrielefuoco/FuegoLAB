@@ -136,6 +136,14 @@ export interface FakeAgentSessionOptions {
   stepDelayMs?: number;
   hangUntilAbort?: boolean;
   onPrompt?: FakeTurnConfig["onPrompt"];
+  steerDisposition?: "queued" | "handled";
+  onSteer?: (
+    text: string,
+    ctx: {
+      emit: (event: AgentSessionEvent) => void;
+      session: FakeAgentSession;
+    },
+  ) => Promise<"queued" | "handled"> | "queued" | "handled";
 }
 
 function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
@@ -162,6 +170,7 @@ function waitForAbort(signal: AbortSignal): Promise<void> {
 
 export class FakeAgentSession implements AgentSessionLike {
   readonly promptHistory: Array<{ text: string; options?: PromptOptions }> = [];
+  readonly steerHistory: Array<{ text: string }> = [];
   disposed = false;
   abortCount = 0;
 
@@ -170,6 +179,8 @@ export class FakeAgentSession implements AgentSessionLike {
   private contextUsage: ContextUsage | undefined;
   private turnQueue: FakeTurnConfig[];
   private defaultTurn: FakeTurnConfig;
+  private steerDisposition: "queued" | "handled";
+  private onSteer?: FakeAgentSessionOptions["onSteer"];
 
   private lastAssistantText: string | undefined;
   private currentTurnBuffer = "";
@@ -191,6 +202,12 @@ export class FakeAgentSession implements AgentSessionLike {
       hangUntilAbort: options.hangUntilAbort,
       onPrompt: options.onPrompt,
     };
+    this.steerDisposition = options.steerDisposition ?? "queued";
+    this.onSteer = options.onSteer;
+  }
+
+  setSteerDisposition(disposition: "queued" | "handled"): void {
+    this.steerDisposition = disposition;
   }
 
   enqueueTurn(turn: FakeTurnConfig): void {
@@ -290,6 +307,20 @@ export class FakeAgentSession implements AgentSessionLike {
       this.activePromptPromise = null;
       this.activeAbortController = null;
     }
+  }
+
+  async steer(text: string): Promise<"queued" | "handled"> {
+    if (this.disposed) {
+      throw new Error("FakeAgentSession è già stata dismessa");
+    }
+    this.steerHistory.push({ text });
+    if (this.onSteer) {
+      return this.onSteer(text, {
+        emit: (event) => this.emit(event),
+        session: this,
+      });
+    }
+    return this.steerDisposition;
   }
 
   subscribe(listener: AgentSessionEventListener): () => void {

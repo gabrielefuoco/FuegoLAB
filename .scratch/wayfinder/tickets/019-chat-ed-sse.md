@@ -2,12 +2,12 @@
 id: 019
 title: "Route chat e streaming SSE"
 label: wayfinder:task
-status: open
-assignee: null
+status: closed
+assignee: agy
 blocked_by: [013, 017, 018]
 milestone: M0
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -116,3 +116,15 @@ Conseguenze per il mapping:
 - `session.abort()` **non** rigetta `prompt()`: risolve dopo `agent_settled { aborted: true }`, e il testo
   parziale è disponibile. Il `catch` serve per gli errori veri (rete, provider, quota), non per l'abort;
 - `getContextUsage()` a fine run dà `{ tokens, contextWindow, percent }` (esempio: `421 / 1000000`).
+
+## Resolution (verificato da me)
+
+`bun run typecheck` → 0 · `bun test` → **36 pass / 0 fail**.
+
+Verificato nel codice, non solo nel report: `turn_end` emesso solo su `agent_settled` (riga 773),
+`steer` instradato sullo stesso `turnId` con evento dedicato (592-595), header `X-Accel-Buffering: no` +
+`no-cache, no-transform` (633-634, 868), `CHAT_BUSY` su `DELETE` con turno attivo (414, 502, 659).
+
+Estensione fatta anche a `sessionHost`: `AgentSessionLike.steer()`, `PiSessionHost.steer()`,
+`getActiveTurnId()` — con test dedicato («ritorna `no_session` se assente o idle, delega se busy»).
+Paginazione con cursore `createdAt + id`.

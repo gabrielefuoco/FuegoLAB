@@ -2,12 +2,12 @@
 id: 020
 title: "Motore HITL: propose, confirm, reject, batch transazionale"
 label: wayfinder:task
-status: open
-assignee: null
+status: closed
+assignee: agy
 blocked_by: [014, 016]
 milestone: M0
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -64,3 +64,19 @@ Le review hanno riscritto il cuore di questo ticket. Tre regole non negoziabili:
 
 Da chiarire anche la contraddizione con `90-gaps.md` G-03: la risposta del batch è **rollback totale +
 409** (scelta di questo ticket), non `207` con lista parziale.
+
+## Resolution (verificato da me)
+
+9 test HITL, **36/36 nella suite**, `typecheck` 0.
+
+Le tre regole sono nel codice e non solo nel report:
+
+- **claim atomico**: `UPDATE … WHERE status = 'pending'` dentro una transazione sincrona (commento
+  esplicito al rigo 262 di `service.ts`);
+- **I/O fuori dalla transazione**: `resolveAssets` prima (riga 308), `cleanup` dopo il commit (159-167),
+  e una **guardia** che rifiuta un handler che sospende su un `await` dentro `db.transaction`
+  (`Bun.peek`, riga 109-131) — meglio di quanto chiedessi: rende il difetto impossibile da reintrodurre;
+- **validazione** del `payloadSchema` e `409` sui casi incompatibili.
+
+In più: `cleanupPendingActionsForChat()` per la cancellazione della chat (riga 240), e gli asset risolti
+per tutti gli item **prima** della transazione nel batch (573-578).

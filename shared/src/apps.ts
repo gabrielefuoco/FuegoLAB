@@ -27,5 +27,6 @@ export interface ChatMessageDto {
   turnId: string;
   role: "user" | "assistant";
   content: string;
+  toolSummary?: Array<{ toolName: string; ok: boolean }> | null;
   createdAt: string;
 }

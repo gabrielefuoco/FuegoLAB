@@ -1,5 +1,876 @@
-// core/chat/routes.ts — implementazione nel ticket 019
+import fs from "node:fs";
+import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
+import type { ChatMessageDto, ChatSummary } from "@personal-os/shared/apps";
+import type { PendingAction } from "@personal-os/shared/hitl";
+import type { SseEvent } from "@personal-os/shared/sse";
 import type { AppEnv } from "../auth/types";
+import { db as defaultDb } from "../db/client";
+import { chatMessages, chatSessions, pendingActions } from "../db/schema";
+import { jsonError } from "../http/errors";
+import { MAX_MESSAGE_CHARS } from "../http/rateLimit";
+import {
+  InvalidPathSegmentError,
+  buildPiSessionPath,
+  getDataDir,
+  safeResolveUnder,
+  sessionsDirFor,
+  sessionsRootDir,
+} from "../pi/paths";
+import {
+  type AcquiredSession,
+  ChatBusyError,
+  type PiSessionHost,
+  piSessionHost as defaultSessionHost,
+} from "../pi/sessionHost";
+import { getBackendApp as defaultGetBackendApp } from "../registry";
+import type { BackendAppDefinition } from "../registry/types";
 
-export const chatRoutes = new Hono<AppEnv>();
+const DEFAULT_PAGE_LIMIT = 50;
+const MAX_PAGE_LIMIT = 200;
+const DEFAULT_HEARTBEAT_MS = 15_000;
+
+export interface ChatRoutesDeps {
+  db?: typeof defaultDb;
+  sessionHost?: PiSessionHost;
+  getApp?: (appId: string) => BackendAppDefinition | undefined;
+  dataDir?: string;
+  heartbeatIntervalMs?: number;
+}
+
+function makeChatTitle(firstPrompt: string): string {
+  const cleaned = firstPrompt.replace(/\s+/g, " ").trim();
+  if (!cleaned) return "Nuova chat";
+  return cleaned.length > 48 ? `${cleaned.slice(0, 45)}...` : cleaned;
+}
+
+function parseToolSummary(
+  raw: string | null,
+): Array<{ toolName: string; ok: boolean }> | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function serializeMessage(
+  row: typeof chatMessages.$inferSelect,
+): ChatMessageDto {
+  const toolSummary = parseToolSummary(row.toolSummaryJson);
+  return {
+    id: row.id,
+    chatId: row.chatId,
+    turnId: row.turnId,
+    role: row.role,
+    content: row.content,
+    ...(toolSummary ? { toolSummary } : {}),
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function serializePendingAction(
+  row: typeof pendingActions.$inferSelect,
+): PendingAction {
+  return {
+    id: row.id,
+    appId: row.appId,
+    chatId: row.chatId,
+    turnId: row.turnId,
+    actionType: row.actionType,
+    status: row.status,
+    payload: JSON.parse(row.payloadJson),
+    result: row.resultJson ? JSON.parse(row.resultJson) : null,
+    createdAt: row.createdAt.toISOString(),
+    resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
+  };
+}
+
+function serializeChatSummary(
+  chat: typeof chatSessions.$inferSelect,
+  pendingCount: number,
+): ChatSummary {
+  return {
+    id: chat.id,
+    appId: chat.appId,
+    agentId: chat.agentId,
+    title: chat.title,
+    archived: chat.archived,
+    lastContextTokens: chat.lastContextTokens ?? null,
+    pendingCount,
+    updatedAt: chat.updatedAt.toISOString(),
+  };
+}
+
+function resolveValidatedSessionPath(
+  piSessionPath: string,
+  dataDir?: string,
+): string {
+  const root = sessionsRootDir(dataDir);
+  const rawSegments = piSessionPath.split("/");
+  if (rawSegments.length === 0 || rawSegments.some((s) => s.length === 0)) {
+    throw new InvalidPathSegmentError(
+      `piSessionPath non valido: "${piSessionPath}"`,
+    );
+  }
+  return safeResolveUnder(root, ...rawSegments);
+}
+
+function removeResolvedSessionPath(resolvedPath: string): void {
+  if (!fs.existsSync(resolvedPath)) return;
+  const stat = fs.statSync(resolvedPath);
+  if (stat.isDirectory()) {
+    fs.rmSync(resolvedPath, { recursive: true, force: true });
+  } else if (stat.isFile()) {
+    fs.unlinkSync(resolvedPath);
+  }
+}
+
+function parsePaginationParams(
+  beforeRaw: string | undefined,
+  beforeIdRaw: string | undefined,
+  limitRaw: string | undefined,
+):
+  | {
+      ok: true;
+      limit: number;
+      beforeDate: Date | null;
+      beforeId: string | null;
+    }
+  | { ok: false; message: string } {
+  let limit = DEFAULT_PAGE_LIMIT;
+  if (limitRaw !== undefined && limitRaw.trim() !== "") {
+    const parsed = Number(limitRaw);
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      return { ok: false, message: "Parametro limit non valido" };
+    }
+    limit = Math.min(parsed, MAX_PAGE_LIMIT);
+  }
+
+  if (beforeRaw === undefined || beforeRaw.trim() === "") {
+    return { ok: true, limit, beforeDate: null, beforeId: null };
+  }
+
+  const trimmed = beforeRaw.trim();
+  const pipeIdx = trimmed.indexOf("|");
+  let isoPart = trimmed;
+  let idPart: string | null = beforeIdRaw?.trim() || null;
+
+  if (pipeIdx !== -1) {
+    isoPart = trimmed.slice(0, pipeIdx);
+    const cursorId = trimmed.slice(pipeIdx + 1).trim();
+    if (!cursorId) {
+      return { ok: false, message: "Cursore before non valido" };
+    }
+    idPart = cursorId;
+  }
+
+  const beforeDate = new Date(isoPart);
+  if (Number.isNaN(beforeDate.getTime())) {
+    return { ok: false, message: "Parametro before non valido" };
+  }
+
+  return { ok: true, limit, beforeDate, beforeId: idPart };
+}
+
+export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
+  const db = deps.db ?? defaultDb;
+  const sessionHost = deps.sessionHost ?? defaultSessionHost;
+  const getApp = deps.getApp ?? defaultGetBackendApp;
+  const dataDir = deps.dataDir ? getDataDir(deps.dataDir) : undefined;
+  const heartbeatIntervalMs =
+    deps.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_MS;
+
+  const router = new Hono<AppEnv>();
+
+  // GET /api/apps/:appId/chats
+  router.get("/apps/:appId/chats", async (c) => {
+    const user = c.get("user");
+    const appId = c.req.param("appId");
+    if (!getApp(appId)) {
+      return jsonError(c, "NOT_FOUND", "App non trovata", 404);
+    }
+
+    const rows = await db
+      .select({
+        chat: chatSessions,
+        pendingCount: sql<number>`count(case when ${pendingActions.status} = 'pending' then 1 end)`,
+      })
+      .from(chatSessions)
+      .leftJoin(
+        pendingActions,
+        and(
+          eq(pendingActions.chatId, chatSessions.id),
+          eq(pendingActions.userId, user.id),
+        ),
+      )
+      .where(
+        and(eq(chatSessions.userId, user.id), eq(chatSessions.appId, appId)),
+      )
+      .groupBy(chatSessions.id)
+      .orderBy(desc(chatSessions.updatedAt), desc(chatSessions.id));
+
+    return c.json(
+      rows.map(({ chat, pendingCount }) =>
+        serializeChatSummary(chat, Number(pendingCount ?? 0)),
+      ),
+    );
+  });
+
+  // POST /api/apps/:appId/chats
+  router.post("/apps/:appId/chats", async (c) => {
+    const user = c.get("user");
+    const appId = c.req.param("appId");
+    const appDef = getApp(appId);
+    if (!appDef) {
+      return jsonError(c, "NOT_FOUND", "App non trovata", 404);
+    }
+
+    const body = await c.req
+      .json<{ agentId?: unknown }>()
+      .catch(() => null);
+    if (
+      body !== null &&
+      body.agentId !== undefined &&
+      typeof body.agentId !== "string"
+    ) {
+      return jsonError(c, "VALIDATION", "agentId deve essere una stringa", 400);
+    }
+
+    const requestedAgentId =
+      typeof body?.agentId === "string" ? body.agentId.trim() : undefined;
+    const agentId = requestedAgentId || Object.keys(appDef.agents)[0];
+    if (!agentId || !appDef.agents[agentId]) {
+      return jsonError(c, "VALIDATION", "Agente non valido", 400);
+    }
+
+    const id = crypto.randomUUID();
+    let piSessionPath: string;
+    try {
+      const sessionsDir = sessionsDirFor(
+        user.id,
+        appId,
+        agentId,
+        id,
+        dataDir,
+      );
+      fs.mkdirSync(sessionsDir, { recursive: true });
+      piSessionPath = buildPiSessionPath(user.id, appId, agentId, id);
+    } catch (err) {
+      if (err instanceof InvalidPathSegmentError) {
+        return jsonError(c, "VALIDATION", err.message, 400);
+      }
+      throw err;
+    }
+
+    const now = new Date();
+    const [inserted] = await db
+      .insert(chatSessions)
+      .values({
+        id,
+        userId: user.id,
+        appId,
+        agentId,
+        title: "Nuova chat",
+        piSessionPath,
+        archived: false,
+        lastContextTokens: null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+
+    return c.json(serializeChatSummary(inserted!, 0), 201);
+  });
+
+  // GET /api/chats/:chatId/messages
+  router.get("/chats/:chatId/messages", async (c) => {
+    const user = c.get("user");
+    const chatId = c.req.param("chatId");
+
+    const [chat] = await db
+      .select()
+      .from(chatSessions)
+      .where(
+        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
+      );
+
+    if (!chat) {
+      return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
+    }
+
+    const parsed = parsePaginationParams(
+      c.req.query("before"),
+      c.req.query("beforeId"),
+      c.req.query("limit"),
+    );
+    if (!parsed.ok) {
+      return jsonError(c, "VALIDATION", parsed.message, 400);
+    }
+
+    const { limit, beforeDate, beforeId } = parsed;
+
+    const cursorCond = beforeDate
+      ? beforeId
+        ? or(
+            lt(chatMessages.createdAt, beforeDate),
+            and(
+              eq(chatMessages.createdAt, beforeDate),
+              lt(chatMessages.id, beforeId),
+            ),
+          )
+        : lt(chatMessages.createdAt, beforeDate)
+      : undefined;
+
+    const msgRowsDesc = await db
+      .select()
+      .from(chatMessages)
+      .where(
+        cursorCond
+          ? and(eq(chatMessages.chatId, chatId), cursorCond)
+          : eq(chatMessages.chatId, chatId),
+      )
+      .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id))
+      .limit(limit + 1);
+
+    const hasMore = msgRowsDesc.length > limit;
+    const pageDesc = hasMore ? msgRowsDesc.slice(0, limit) : msgRowsDesc;
+    const messages = pageDesc.reverse().map(serializeMessage);
+
+    const oldest = messages[0];
+    const nextCursor =
+      hasMore && oldest ? `${oldest.createdAt}|${oldest.id}` : null;
+
+    const activeTurnId = sessionHost.getActiveTurnId(user.id, chatId);
+    const turnIds = Array.from(
+      new Set([
+        ...messages.map((m) => m.turnId),
+        ...(activeTurnId ? [activeTurnId] : []),
+      ]),
+    );
+
+    const actionWhere = beforeDate
+      ? turnIds.length > 0
+        ? and(
+            eq(pendingActions.chatId, chatId),
+            eq(pendingActions.userId, user.id),
+            inArray(pendingActions.turnId, turnIds),
+          )
+        : null
+      : turnIds.length > 0
+        ? and(
+            eq(pendingActions.chatId, chatId),
+            eq(pendingActions.userId, user.id),
+            or(
+              inArray(pendingActions.turnId, turnIds),
+              eq(pendingActions.status, "pending"),
+            ),
+          )
+        : and(
+            eq(pendingActions.chatId, chatId),
+            eq(pendingActions.userId, user.id),
+            eq(pendingActions.status, "pending"),
+          );
+
+    const actionRows = actionWhere
+      ? await db
+          .select()
+          .from(pendingActions)
+          .where(actionWhere)
+          .orderBy(asc(pendingActions.createdAt), asc(pendingActions.id))
+      : [];
+
+    return c.json({
+      messages,
+      actions: actionRows.map(serializePendingAction),
+      activeTurnId,
+      hasMore,
+      nextCursor,
+    });
+  });
+
+  // PATCH /api/chats/:chatId
+  router.patch("/chats/:chatId", async (c) => {
+    const user = c.get("user");
+    const chatId = c.req.param("chatId");
+
+    const [chat] = await db
+      .select()
+      .from(chatSessions)
+      .where(
+        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
+      );
+
+    if (!chat) {
+      return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
+    }
+
+    if (sessionHost.isBusy(user.id, chatId)) {
+      return jsonError(
+        c,
+        "CHAT_BUSY",
+        "Impossibile modificare la chat mentre è in corso una risposta.",
+        409,
+      );
+    }
+
+    const body = await c.req
+      .json<{ title?: unknown; archived?: unknown }>()
+      .catch(() => null);
+    if (!body || typeof body !== "object") {
+      return jsonError(c, "VALIDATION", "Body JSON non valido", 400);
+    }
+
+    const patch: Partial<typeof chatSessions.$inferInsert> = {};
+    let hasChanges = false;
+
+    if (body.title !== undefined) {
+      if (typeof body.title !== "string" || body.title.trim().length === 0) {
+        return jsonError(c, "VALIDATION", "Titolo non valido", 400);
+      }
+      patch.title = body.title.trim().slice(0, 120);
+      hasChanges = true;
+    }
+
+    if (body.archived !== undefined) {
+      if (typeof body.archived !== "boolean") {
+        return jsonError(
+          c,
+          "VALIDATION",
+          "archived deve essere un booleano",
+          400,
+        );
+      }
+      patch.archived = body.archived;
+      hasChanges = true;
+    }
+
+    if (!hasChanges) {
+      return jsonError(
+        c,
+        "VALIDATION",
+        "Nessun campo valido da aggiornare",
+        400,
+      );
+    }
+
+    patch.updatedAt = new Date();
+
+    const [updated] = await db
+      .update(chatSessions)
+      .set(patch)
+      .where(
+        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
+      )
+      .returning();
+
+    if (!updated) {
+      return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
+    }
+
+    return c.json({
+      ok: true,
+      id: updated.id,
+      title: updated.title,
+      archived: updated.archived,
+      updatedAt: updated.updatedAt.toISOString(),
+    });
+  });
+
+  // DELETE /api/chats/:chatId
+  router.delete("/chats/:chatId", async (c) => {
+    const user = c.get("user");
+    const chatId = c.req.param("chatId");
+
+    const [chat] = await db
+      .select()
+      .from(chatSessions)
+      .where(
+        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
+      );
+
+    if (!chat) {
+      return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
+    }
+
+    if (sessionHost.isBusy(user.id, chatId)) {
+      return jsonError(
+        c,
+        "CHAT_BUSY",
+        "Impossibile eliminare la chat mentre è in corso una risposta.",
+        409,
+      );
+    }
+
+    let resolvedPath: string;
+    try {
+      resolvedPath = resolveValidatedSessionPath(chat.piSessionPath, dataDir);
+    } catch (err) {
+      if (err instanceof InvalidPathSegmentError) {
+        return jsonError(c, "VALIDATION", err.message, 400);
+      }
+      throw err;
+    }
+
+    sessionHost.dispose(user.id, chatId);
+
+    await db
+      .delete(chatSessions)
+      .where(
+        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
+      );
+
+    removeResolvedSessionPath(resolvedPath);
+
+    return c.json({ ok: true });
+  });
+
+  // POST /api/chats/:chatId/abort
+  router.post("/chats/:chatId/abort", async (c) => {
+    const user = c.get("user");
+    const chatId = c.req.param("chatId");
+
+    const [chat] = await db
+      .select({ id: chatSessions.id })
+      .from(chatSessions)
+      .where(
+        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
+      );
+
+    if (!chat) {
+      return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
+    }
+
+    const aborted = await sessionHost.abort(user.id, chatId);
+    return c.json({ aborted });
+  });
+
+  // POST /api/chats/:chatId/messages
+  router.post("/chats/:chatId/messages", async (c) => {
+    const user = c.get("user");
+    const chatId = c.req.param("chatId");
+
+    const body = await c.req
+      .json<{ content?: unknown }>()
+      .catch(() => null);
+    const rawContent =
+      body && typeof body.content === "string" ? body.content : "";
+    const content = rawContent.trim();
+
+    if (!content) {
+      return jsonError(c, "VALIDATION", "Messaggio vuoto", 400);
+    }
+    if (content.length > MAX_MESSAGE_CHARS) {
+      return jsonError(
+        c,
+        "VALIDATION",
+        `Messaggio troppo lungo (massimo ${MAX_MESSAGE_CHARS} caratteri)`,
+        413,
+      );
+    }
+
+    const [chat] = await db
+      .select()
+      .from(chatSessions)
+      .where(
+        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
+      );
+
+    if (!chat) {
+      return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
+    }
+
+    const appDef = getApp(chat.appId);
+    const agent = appDef?.agents[chat.agentId];
+    if (!appDef || !agent) {
+      return jsonError(c, "INTERNAL", "Agente non disponibile", 500);
+    }
+
+    // Se un run è già attivo, instrada con steer() sullo stesso turnId.
+    const activeTurnIdBefore = sessionHost.getActiveTurnId(user.id, chatId);
+    const steerStatus = await sessionHost.steer(user.id, chatId, content);
+    if (steerStatus !== "no_session") {
+      const activeTurnId =
+        sessionHost.getActiveTurnId(user.id, chatId) ??
+        activeTurnIdBefore ??
+        "";
+
+      let userMessageId: string | null = null;
+      if (steerStatus === "queued") {
+        userMessageId = crypto.randomUUID();
+        await db.insert(chatMessages).values({
+          id: userMessageId,
+          chatId,
+          turnId: activeTurnId,
+          role: "user",
+          content,
+          createdAt: new Date(),
+        });
+      }
+
+      const steerRes = streamSSE(c, async (stream) => {
+        let closed = false;
+        stream.onAbort(() => {
+          closed = true;
+        });
+        if (closed || stream.closed || stream.aborted) return;
+        try {
+          await stream.writeSSE({
+            event: "steer_queued",
+            data: JSON.stringify({
+              turnId: activeTurnId,
+              userMessageId,
+              status: steerStatus,
+            }),
+          });
+        } catch {
+          closed = true;
+        }
+      });
+      steerRes.headers.set("X-Accel-Buffering", "no");
+      steerRes.headers.set("Cache-Control", "no-cache, no-transform");
+      return steerRes;
+    }
+
+    const turnId = crypto.randomUUID();
+    const userMessageId = crypto.randomUUID();
+    const assistantMessageId = crypto.randomUUID();
+    let onHitlProposed: (action: PendingAction) => void = () => {};
+
+    let acquired: AcquiredSession;
+    try {
+      acquired = await sessionHost.acquire({
+        userId: user.id,
+        appId: chat.appId,
+        agent,
+        chatId,
+        turnRuntime: {
+          turnId,
+          emitHitlProposed: (action) => onHitlProposed(action),
+        },
+      });
+    } catch (err) {
+      if (err instanceof ChatBusyError) {
+        return jsonError(
+          c,
+          "CHAT_BUSY",
+          "Attendi il completamento della risposta precedente.",
+          409,
+        );
+      }
+      return jsonError(
+        c,
+        "AGENT_ERROR",
+        err instanceof Error
+          ? err.message
+          : "Errore durante l'inizializzazione dell'agente.",
+        502,
+      );
+    }
+
+    let res: Response;
+    try {
+      res = streamSSE(c, async (stream) => {
+        let streamClosed = false;
+        let writeQueue: Promise<void> = Promise.resolve();
+        let unsubscribe: (() => void) | null = null;
+
+        stream.onAbort(() => {
+          streamClosed = true;
+        });
+
+        const enqueueWrite = (fn: () => Promise<unknown>): Promise<void> => {
+          writeQueue = writeQueue.then(async () => {
+            if (streamClosed || stream.closed || stream.aborted) return;
+            try {
+              await fn();
+            } catch {
+              streamClosed = true;
+            }
+          });
+          return writeQueue;
+        };
+
+        const emit = (ev: SseEvent): Promise<void> =>
+          enqueueWrite(() =>
+            stream.writeSSE({
+              event: ev.event,
+              data: JSON.stringify(ev.data),
+            }),
+          );
+
+        const emitHeartbeat = (): Promise<void> =>
+          enqueueWrite(() => stream.write(": ping\n\n"));
+
+        const heartbeatTimer = setInterval(() => {
+          void emitHeartbeat();
+        }, heartbeatIntervalMs);
+        heartbeatTimer.unref?.();
+
+        onHitlProposed = (action) => {
+          void emit({ event: "hitl_proposed", data: { action } });
+        };
+
+        acquired.turnRef.current = {
+          turnId,
+          emitHitlProposed: onHitlProposed,
+        };
+
+        try {
+          const userCreatedAt = new Date();
+          await db.insert(chatMessages).values({
+            id: userMessageId,
+            chatId,
+            turnId,
+            role: "user",
+            content,
+            createdAt: userCreatedAt,
+          });
+
+          await emit({
+            event: "turn_start",
+            data: { turnId, userMessageId },
+          });
+
+          let deltaBuffer = "";
+          let settledAborted = false;
+          const toolSummary: Array<{ toolName: string; ok: boolean }> = [];
+
+          unsubscribe = acquired.session.subscribe((ev) => {
+            if (
+              ev.type === "message_update" &&
+              ev.assistantMessageEvent?.type === "text_delta"
+            ) {
+              const delta = ev.assistantMessageEvent.delta ?? "";
+              if (delta) {
+                deltaBuffer += delta;
+                void emit({ event: "text_delta", data: { delta } });
+              }
+            } else if (ev.type === "tool_execution_start") {
+              const label =
+                agent.toolLabels?.[ev.toolName] ?? `Eseguo ${ev.toolName}...`;
+              void emit({
+                event: "tool_start",
+                data: {
+                  toolCallId: ev.toolCallId,
+                  toolName: ev.toolName,
+                  label,
+                },
+              });
+            } else if (ev.type === "tool_execution_end") {
+              toolSummary.push({ toolName: ev.toolName, ok: !ev.isError });
+              void emit({
+                event: "tool_end",
+                data: {
+                  toolCallId: ev.toolCallId,
+                  toolName: ev.toolName,
+                  ok: !ev.isError,
+                },
+              });
+            } else if (ev.type === "agent_settled") {
+              settledAborted = Boolean(ev.aborted);
+            }
+          });
+
+          const turnResult = await sessionHost.runTurn(
+            acquired.session,
+            content,
+          );
+
+          const isAborted = turnResult.aborted || settledAborted;
+          const rawText =
+            acquired.session.getLastAssistantText() ?? deltaBuffer;
+          const finalText = isAborted
+            ? rawText.trimEnd()
+              ? `${rawText.trimEnd()}\n\n⚠︎ interrotto`
+              : "⚠︎ interrotto"
+            : rawText;
+
+          const nowMs = Date.now();
+          const finishedAt = new Date(
+            nowMs <= userCreatedAt.getTime()
+              ? userCreatedAt.getTime() + 1
+              : nowMs,
+          );
+
+          const contextTokens =
+            acquired.session.getContextUsage()?.tokens ?? null;
+          const candidateTitle =
+            chat.title === "Nuova chat" ? makeChatTitle(content) : undefined;
+          const newTitle =
+            candidateTitle && candidateTitle !== chat.title
+              ? candidateTitle
+              : undefined;
+
+          await db.insert(chatMessages).values({
+            id: assistantMessageId,
+            chatId,
+            turnId,
+            role: "assistant",
+            content: finalText,
+            toolSummaryJson:
+              toolSummary.length > 0 ? JSON.stringify(toolSummary) : null,
+            createdAt: finishedAt,
+          });
+
+          await db
+            .update(chatSessions)
+            .set({
+              ...(newTitle ? { title: newTitle } : {}),
+              ...(contextTokens !== null
+                ? { lastContextTokens: contextTokens }
+                : {}),
+              updatedAt: finishedAt,
+            })
+            .where(
+              and(
+                eq(chatSessions.id, chatId),
+                eq(chatSessions.userId, user.id),
+              ),
+            );
+
+          await emit({
+            event: "turn_end",
+            data: {
+              turnId,
+              assistantMessageId,
+              contextTokens,
+              aborted: isAborted,
+              ...(newTitle ? { chatTitle: newTitle } : {}),
+            },
+          });
+        } catch (err) {
+          const message =
+            err instanceof Error && err.message
+              ? err.message
+              : "Errore durante la generazione.";
+          await emit({
+            event: "error",
+            data: {
+              code: err instanceof ChatBusyError ? "CHAT_BUSY" : "AGENT_ERROR",
+              message,
+            },
+          });
+        } finally {
+          clearInterval(heartbeatTimer);
+          unsubscribe?.();
+          acquired.release();
+        }
+      });
+    } catch (err) {
+      acquired.release();
+      throw err;
+    }
+
+    res.headers.set("X-Accel-Buffering", "no");
+    res.headers.set("Cache-Control", "no-cache, no-transform");
+    return res;
+  });
+
+  return router;
+}
+
+export const chatRoutes = createChatRoutes();

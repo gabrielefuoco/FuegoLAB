@@ -1,0 +1,1027 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { PendingAction } from "@personal-os/shared/hitl";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { Hono } from "hono";
+import { Type } from "typebox";
+import type { SessionUser } from "../../auth/auth";
+import type { AppEnv } from "../../auth/types";
+import * as schema from "../../db/schema";
+import {
+  chatMessages,
+  chatSessions,
+  pendingActions,
+  user as userTable,
+} from "../../db/schema";
+import { errorHandler } from "../../http/errors";
+import {
+  FakeAgentSession,
+  fakeAgentSettledEvent,
+  fakeMessageEndEvent,
+  fakeTextDeltaEvent,
+  fakeToolExecutionEndEvent,
+  fakeToolExecutionStartEvent,
+} from "../../pi/fakeSession";
+import { sessionsDirFor } from "../../pi/paths";
+import { PiSessionHost } from "../../pi/sessionHost";
+import type { BackendAppDefinition } from "../../registry/types";
+import { createChatRoutes } from "../routes";
+
+const MIGRATIONS_DIR = path.resolve(
+  import.meta.dir,
+  "..",
+  "..",
+  "..",
+  "..",
+  "drizzle",
+);
+
+interface ParsedSseEvent {
+  event: string;
+  data: unknown;
+}
+
+function parseSseText(raw: string): ParsedSseEvent[] {
+  const events: ParsedSseEvent[] = [];
+  const blocks = raw.split(/\r?\n\r?\n/);
+  for (const block of blocks) {
+    const trimmed = block.trim();
+    if (!trimmed || trimmed.startsWith(":")) continue;
+    let eventName = "message";
+    const dataLines: string[] = [];
+    for (const line of trimmed.split(/\r?\n/)) {
+      if (line.startsWith("event:")) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trim());
+      }
+    }
+    if (dataLines.length > 0) {
+      const joined = dataLines.join("\n");
+      let parsed: unknown = joined;
+      try {
+        parsed = JSON.parse(joined);
+      } catch {
+        // keep string
+      }
+      events.push({ event: eventName, data: parsed });
+    }
+  }
+  return events;
+}
+
+function makeFakeUser(id: string, name = "Test User"): SessionUser {
+  const now = new Date();
+  return {
+    id,
+    name,
+    email: `${id}@example.com`,
+    emailVerified: true,
+    image: null,
+    createdAt: now,
+    updatedAt: now,
+    accentColor: "green",
+  } as SessionUser;
+}
+
+function createTestHarness(options?: {
+  sessionFactory?: PiSessionHost["constructor"] extends never
+    ? never
+    : ConstructorParameters<typeof PiSessionHost>[0] extends infer O
+      ? O extends { sessionFactory?: infer F }
+        ? F
+        : never
+      : never;
+  turnTimeoutMs?: number;
+  heartbeatIntervalMs?: number;
+  onToolCall?: (ctx: { turnId: string; emitHitlProposed: (a: PendingAction) => void }) => void;
+}) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-chat-test-"));
+  const sqlite = new Database(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON;");
+  const db = drizzle(sqlite, { schema });
+  migrate(db, { migrationsFolder: MIGRATIONS_DIR });
+
+  const now = new Date();
+  db.insert(userTable)
+    .values([
+      {
+        id: "user-1",
+        name: "Alice",
+        email: "user-1@example.com",
+        emailVerified: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: "user-2",
+        name: "Bob",
+        email: "user-2@example.com",
+        emailVerified: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ])
+    .run();
+
+  const fakeApp: BackendAppDefinition = {
+    id: "books",
+    agents: {
+      librarian: {
+        id: "librarian",
+        name: "Libraio",
+        systemPrompt: "Sei un libraio.",
+        toolLabels: {
+          search_books: "Cerco metadati libri...",
+          propose_book_actions: "Preparo le schede...",
+        },
+        createTools: (ctx) => [
+          {
+            name: "search_books",
+            label: "Cerca libri",
+            description: "Cerca libri",
+            parameters: Type.Object({ query: Type.String() }),
+            execute: async () => {
+              options?.onToolCall?.({
+                turnId: ctx.turnId,
+                emitHitlProposed: ctx.emitHitlProposed,
+              });
+              return {
+                content: [{ type: "text", text: "ok" }],
+                details: {},
+              };
+            },
+          },
+        ],
+      },
+    },
+    hitlHandlers: {},
+    mountRoutes: () => {},
+  };
+
+  const sessionHost = new PiSessionHost({
+    dataDir,
+    turnTimeoutMs: options?.turnTimeoutMs ?? 5_000,
+    sessionFactory:
+      options?.sessionFactory ??
+      (async ({ allowedToolNames }) =>
+        new FakeAgentSession({ activeToolNames: allowedToolNames })),
+  });
+
+  const app = new Hono<AppEnv>();
+  app.onError(errorHandler);
+  app.use("/api/*", async (c, next) => {
+    const uid = c.req.header("x-test-user") || "user-1";
+    c.set("user", makeFakeUser(uid));
+    await next();
+  });
+  app.route(
+    "/api",
+    createChatRoutes({
+      db,
+      sessionHost,
+      getApp: (id) => (id === "books" ? fakeApp : undefined),
+      dataDir,
+      heartbeatIntervalMs: options?.heartbeatIntervalMs ?? 15_000,
+    }),
+  );
+
+  return {
+    app,
+    db,
+    sqlite,
+    sessionHost,
+    dataDir,
+    cleanup: () => {
+      sessionHost.disposeAll();
+      sqlite.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    },
+  };
+}
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+  while (cleanups.length > 0) {
+    cleanups.pop()!();
+  }
+});
+
+describe("core/chat routes", () => {
+  test("CRUD chat: POST valida registry, GET ordina updatedAt desc con pendingCount e lastContextTokens nullable, PATCH rinomina/archivia, DELETE pulisce DB e JSONL", async () => {
+    const h = createTestHarness();
+    cleanups.push(h.cleanup);
+
+    // App sconosciuta -> 404
+    const badAppRes = await h.app.request("/api/apps/unknown/chats", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId: "librarian" }),
+    });
+    expect(badAppRes.status).toBe(404);
+
+    // Agente sconosciuto -> 400
+    const badAgentRes = await h.app.request("/api/apps/books/chats", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId: "nope" }),
+    });
+    expect(badAgentRes.status).toBe(400);
+
+    // Crea chat 1 e chat 2
+    const c1Res = await h.app.request("/api/apps/books/chats", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId: "librarian" }),
+    });
+    expect(c1Res.status).toBe(201);
+    const c1 = (await c1Res.json()) as {
+      id: string;
+      lastContextTokens: number | null;
+      pendingCount: number;
+      archived: boolean;
+    };
+    expect(c1.lastContextTokens).toBeNull();
+    expect(c1.pendingCount).toBe(0);
+    expect(c1.archived).toBe(false);
+
+    const c1Dir = sessionsDirFor("user-1", "books", "librarian", c1.id, h.dataDir);
+    expect(fs.existsSync(c1Dir)).toBe(true);
+    const dummyJsonl = path.join(c1Dir, "1700000_test.jsonl");
+    fs.writeFileSync(dummyJsonl, '{"type":"session","id":"s1"}\n', "utf8");
+
+    await Bun.sleep(5);
+    const c2Res = await h.app.request("/api/apps/books/chats", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId: "librarian" }),
+    });
+    const c2 = (await c2Res.json()) as { id: string };
+
+    // Inserisci 2 pending actions (1 pending, 1 confirmed) su c1
+    const now = new Date();
+    h.db
+      .insert(pendingActions)
+      .values([
+        {
+          id: "pa-1",
+          userId: "user-1",
+          appId: "books",
+          chatId: c1.id,
+          turnId: "t-1",
+          actionType: "book.upsert",
+          payloadJson: "{}",
+          status: "pending",
+          createdAt: now,
+        },
+        {
+          id: "pa-2",
+          userId: "user-1",
+          appId: "books",
+          chatId: c1.id,
+          turnId: "t-1",
+          actionType: "book.upsert",
+          payloadJson: "{}",
+          status: "confirmed",
+          createdAt: now,
+        },
+      ])
+      .run();
+
+    // GET list per user-1: c2 più recente prima di c1; c1 ha pendingCount=1
+    const listRes = await h.app.request("/api/apps/books/chats");
+    expect(listRes.status).toBe(200);
+    const list = (await listRes.json()) as Array<{
+      id: string;
+      pendingCount: number;
+      lastContextTokens: number | null;
+    }>;
+    expect(list.map((x) => x.id)).toEqual([c2.id, c1.id]);
+    expect(list[1]!.pendingCount).toBe(1);
+    expect(list[1]!.lastContextTokens).toBeNull();
+
+    // Isolamento multi-utente: user-2 non vede le chat di user-1
+    const listUser2 = (await (
+      await h.app.request("/api/apps/books/chats", {
+        headers: { "x-test-user": "user-2" },
+      })
+    ).json()) as unknown[];
+    expect(listUser2).toEqual([]);
+
+    // PATCH rinomina e archivia c1; user-2 riceve 404
+    const patchForbidden = await h.app.request(`/api/chats/${c1.id}`, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        "x-test-user": "user-2",
+      },
+      body: JSON.stringify({ title: "Hacked" }),
+    });
+    expect(patchForbidden.status).toBe(404);
+
+    const patchOk = await h.app.request(`/api/chats/${c1.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Letture 2026", archived: true }),
+    });
+    expect(patchOk.status).toBe(200);
+    const patched = (await patchOk.json()) as {
+      ok: boolean;
+      title: string;
+      archived: boolean;
+    };
+    expect(patched.ok).toBe(true);
+    expect(patched.title).toBe("Letture 2026");
+    expect(patched.archived).toBe(true);
+
+    // DELETE c1 rimuove DB + pendingActions (cascade) + JSONL
+    const delRes = await h.app.request(`/api/chats/${c1.id}`, {
+      method: "DELETE",
+    });
+    expect(delRes.status).toBe(200);
+    expect(fs.existsSync(dummyJsonl)).toBe(false);
+    expect(fs.existsSync(c1Dir)).toBe(false);
+    const remainingActions = h.db.select().from(pendingActions).all();
+    expect(remainingActions).toHaveLength(0);
+  });
+
+  test("paginazione GET /messages con due messaggi aventi lo stesso createdAt non perde né duplica nessun messaggio", async () => {
+    const h = createTestHarness();
+    cleanups.push(h.cleanup);
+
+    const chatRes = await h.app.request("/api/apps/books/chats", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId: "librarian" }),
+    });
+    const chat = (await chatRes.json()) as { id: string };
+
+    const t1 = new Date(1_700_000_001_000);
+    const tSame = new Date(1_700_000_002_000);
+    const t3 = new Date(1_700_000_003_000);
+
+    // 4 messaggi, due dei quali con identico timestamp tSame
+    h.db
+      .insert(chatMessages)
+      .values([
+        {
+          id: "m-1",
+          chatId: chat.id,
+          turnId: "turn-a",
+          role: "user",
+          content: "primo",
+          createdAt: t1,
+        },
+        {
+          id: "m-2-a",
+          chatId: chat.id,
+          turnId: "turn-b",
+          role: "user",
+          content: "secondo-a",
+          createdAt: tSame,
+        },
+        {
+          id: "m-2-b",
+          chatId: chat.id,
+          turnId: "turn-b",
+          role: "assistant",
+          content: "secondo-b",
+          createdAt: tSame,
+        },
+        {
+          id: "m-3",
+          chatId: chat.id,
+          turnId: "turn-c",
+          role: "user",
+          content: "terzo",
+          createdAt: t3,
+        },
+      ])
+      .run();
+
+    const collectedIds: string[] = [];
+    let cursor: string | null = null;
+
+    // Pagina 1..4 con limit=1
+    for (let page = 0; page < 4; page += 1) {
+      const qs = cursor
+        ? `?limit=1&before=${encodeURIComponent(cursor)}`
+        : "?limit=1";
+      const res = await h.app.request(`/api/chats/${chat.id}/messages${qs}`);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        messages: Array<{ id: string; createdAt: string }>;
+        hasMore: boolean;
+        nextCursor: string | null;
+      };
+      expect(body.messages).toHaveLength(1);
+      collectedIds.unshift(body.messages[0]!.id);
+      if (page < 3) {
+        expect(body.hasMore).toBe(true);
+        expect(body.nextCursor).toBeString();
+        cursor = body.nextCursor;
+      } else {
+        expect(body.hasMore).toBe(false);
+        expect(body.nextCursor).toBeNull();
+      }
+    }
+
+    // Nessuno perso, nessun duplicato, ordine esatto (createdAt, id)
+    expect(collectedIds).toEqual(["m-1", "m-2-a", "m-2-b", "m-3"]);
+  });
+
+  test("POST /messages emette sequenza SSE turn_start -> tool_start -> tool_end -> text_delta* -> turn_end ignorando turn_end/message_end intermedi di Pi", async () => {
+    const fakePiInternalTurnEnd = {
+      type: "turn_end",
+      turnIndex: 0,
+      message: {
+        role: "assistant",
+        content: [],
+        api: "openai-completions",
+        provider: "fake",
+        model: "fake",
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: "toolUse",
+        timestamp: Date.now(),
+      },
+      toolResults: [],
+      messageEntryId: "me-1",
+      toolResultEntryIds: [],
+    } as unknown as AgentSessionEvent;
+
+    const h = createTestHarness({
+      sessionFactory: async ({ allowedToolNames }) =>
+        new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          contextUsage: {
+            tokens: 421,
+            contextWindow: 1_000_000,
+            percent: 0.0421,
+          },
+          turns: [
+            {
+              events: [
+                fakeToolExecutionStartEvent("tc-1", "search_books", {
+                  query: "Solaris",
+                }),
+                fakeToolExecutionEndEvent("tc-1", "search_books", { ok: true }, false),
+                // Pi emette message_end e turn_end dopo il tool call: NON devono troncare lo stream SSE
+                fakeMessageEndEvent("", "toolUse"),
+                fakePiInternalTurnEnd,
+                fakeTextDeltaEvent("Ti consiglio "),
+                fakeTextDeltaEvent("Solaris di Lem."),
+                fakeMessageEndEvent("Ti consiglio Solaris di Lem.", "stop"),
+                fakeAgentSettledEvent(false),
+              ],
+              // Verifica che getLastAssistantText() sia usato come fonte di verità
+              finalText: "Ti consiglio Solaris di Stanisław Lem.",
+            },
+          ],
+        }),
+    });
+    cleanups.push(h.cleanup);
+
+    const chatRes = await h.app.request("/api/apps/books/chats", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId: "librarian" }),
+    });
+    const chat = (await chatRes.json()) as { id: string };
+
+    const msgRes = await h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        content: "Consigliami un romanzo di fantascienza filosofica molto profondo",
+      }),
+    });
+
+    expect(msgRes.status).toBe(200);
+    expect(msgRes.headers.get("x-accel-buffering")).toBe("no");
+    expect(msgRes.headers.get("cache-control")).toBe("no-cache, no-transform");
+
+    const rawSse = await msgRes.text();
+    const events = parseSseText(rawSse);
+
+    expect(events.map((e) => e.event)).toEqual([
+      "turn_start",
+      "tool_start",
+      "tool_end",
+      "text_delta",
+      "text_delta",
+      "turn_end",
+    ]);
+
+    expect(events[1]!.data).toEqual({
+      toolCallId: "tc-1",
+      toolName: "search_books",
+      label: "Cerco metadati libri...",
+    });
+    expect(events[2]!.data).toEqual({
+      toolCallId: "tc-1",
+      toolName: "search_books",
+      ok: true,
+    });
+    expect(events[3]!.data).toEqual({ delta: "Ti consiglio " });
+    expect(events[4]!.data).toEqual({ delta: "Solaris di Lem." });
+
+    const turnEnd = events[5]!.data as {
+      turnId: string;
+      assistantMessageId: string;
+      contextTokens: number | null;
+      aborted: boolean;
+      chatTitle?: string;
+    };
+    expect(turnEnd.contextTokens).toBe(421);
+    expect(turnEnd.aborted).toBe(false);
+    expect(turnEnd.chatTitle).toBe(
+      "Consigliami un romanzo di fantascienza filoso...",
+    );
+    expect(turnEnd.chatTitle!.length).toBeLessThanOrEqual(48);
+
+    // Verifica persistenza DB
+    const getRes = await h.app.request(`/api/chats/${chat.id}/messages`);
+    const loaded = (await getRes.json()) as {
+      messages: Array<{ role: string; content: string; turnId: string }>;
+      activeTurnId: string | null;
+    };
+    expect(loaded.activeTurnId).toBeNull();
+    expect(loaded.messages).toHaveLength(2);
+    expect(loaded.messages[0]!.role).toBe("user");
+    expect(loaded.messages[1]!.role).toBe("assistant");
+    expect(loaded.messages[1]!.content).toBe(
+      "Ti consiglio Solaris di Stanisław Lem.",
+    );
+  });
+
+  test("secondo messaggio con run attivo chiama steer(), emette steer_queued senza secondo turn_start, e GET /messages espone activeTurnId", async () => {
+    let fakeSession!: FakeAgentSession;
+    let resolvePromptWait!: () => void;
+    const promptWait = new Promise<void>((r) => {
+      resolvePromptWait = r;
+    });
+
+    const h = createTestHarness({
+      sessionFactory: async ({ allowedToolNames }) => {
+        fakeSession = new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          turns: [
+            {
+              onPrompt: async ({ emit }) => {
+                emit(fakeTextDeltaEvent("Prima parte... "));
+                await promptWait;
+                emit(fakeTextDeltaEvent("corretta con Solaris."));
+              },
+            },
+          ],
+        });
+        return fakeSession;
+      },
+    });
+    cleanups.push(h.cleanup);
+
+    const chat = (await (
+      await h.app.request("/api/apps/books/chats", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: "librarian" }),
+      })
+    ).json()) as { id: string };
+
+    // Avvia il primo turno (resta in attesa su promptWait)
+    const firstPromise = h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Parlami di Lem" }),
+    });
+
+    // Attendi che la sessione sia busy
+    for (let i = 0; i < 50 && !h.sessionHost.isBusy("user-1", chat.id); i += 1) {
+      await Bun.sleep(5);
+    }
+    expect(h.sessionHost.isBusy("user-1", chat.id)).toBe(true);
+
+    // Durante il run attivo, DELETE e PATCH rispondono 409 CHAT_BUSY
+    const delBusy = await h.app.request(`/api/chats/${chat.id}`, {
+      method: "DELETE",
+    });
+    expect(delBusy.status).toBe(409);
+    const delBusyBody = (await delBusy.json()) as { code: string };
+    expect(delBusyBody.code).toBe("CHAT_BUSY");
+
+    const patchBusy = await h.app.request(`/api/chats/${chat.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Non permesso" }),
+    });
+    expect(patchBusy.status).toBe(409);
+
+    // GET /messages durante il run espone activeTurnId (G-41)
+    const midLoad = (await (
+      await h.app.request(`/api/chats/${chat.id}/messages`)
+    ).json()) as { activeTurnId: string | null };
+    expect(midLoad.activeTurnId).toBeString();
+    const activeTurnId = midLoad.activeTurnId!;
+
+    // Secondo messaggio -> steer("queued")
+    const steerRes1 = await h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "no, intendevo Solaris" }),
+    });
+    expect(steerRes1.status).toBe(200);
+    const steerEvents1 = parseSseText(await steerRes1.text());
+    expect(steerEvents1.map((e) => e.event)).toEqual(["steer_queued"]);
+    expect(steerEvents1[0]!.data).toMatchObject({
+      turnId: activeTurnId,
+      status: "queued",
+    });
+    expect(
+      (steerEvents1[0]!.data as { userMessageId: string | null }).userMessageId,
+    ).toBeString();
+
+    // Terzo messaggio con steer="handled" -> NON crea riga in chat_messages
+    fakeSession.setSteerDisposition("handled");
+    const steerRes2 = await h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "/comando-estensione" }),
+    });
+    const steerEvents2 = parseSseText(await steerRes2.text());
+    expect(steerEvents2.map((e) => e.event)).toEqual(["steer_queued"]);
+    expect(steerEvents2[0]!.data).toEqual({
+      turnId: activeTurnId,
+      userMessageId: null,
+      status: "handled",
+    });
+
+    expect(fakeSession.steerHistory).toEqual([
+      { text: "no, intendevo Solaris" },
+      { text: "/comando-estensione" },
+    ]);
+
+    // Sblocca il primo turno e verifica la chiusura unica
+    resolvePromptWait();
+    const firstRes = await firstPromise;
+    const firstEvents = parseSseText(await firstRes.text());
+    expect(firstEvents.filter((e) => e.event === "turn_start")).toHaveLength(1);
+    expect(firstEvents.filter((e) => e.event === "turn_end")).toHaveLength(1);
+
+    const finalHistory = (await (
+      await h.app.request(`/api/chats/${chat.id}/messages`)
+    ).json()) as {
+      messages: Array<{ role: string; content: string; turnId: string }>;
+      activeTurnId: string | null;
+    };
+    expect(finalHistory.activeTurnId).toBeNull();
+    // 2 user ("Parlami di Lem", "no, intendevo Solaris") + 1 assistant, NON quello "handled"
+    expect(finalHistory.messages.map((m) => m.content)).toEqual([
+      "Parlami di Lem",
+      "no, intendevo Solaris",
+      "Prima parte... corretta con Solaris.",
+    ]);
+    expect(
+      finalHistory.messages.every((m) => m.turnId === activeTurnId),
+    ).toBe(true);
+  });
+
+  test("POST /abort salva il testo parziale con marcatore '⚠︎ interrotto' ed emette turn_end con aborted=true", async () => {
+    const h = createTestHarness({
+      sessionFactory: async ({ allowedToolNames }) =>
+        new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          events: [fakeTextDeltaEvent("Testo parziale")],
+          hangUntilAbort: true,
+        }),
+    });
+    cleanups.push(h.cleanup);
+
+    const chat = (await (
+      await h.app.request("/api/apps/books/chats", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: "librarian" }),
+      })
+    ).json()) as { id: string };
+
+    const msgPromise = h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Scrivi un saggio lungo" }),
+    });
+
+    for (let i = 0; i < 50 && !h.sessionHost.isBusy("user-1", chat.id); i += 1) {
+      await Bun.sleep(5);
+    }
+    await Bun.sleep(10);
+
+    const abortRes = await h.app.request(`/api/chats/${chat.id}/abort`, {
+      method: "POST",
+    });
+    expect(abortRes.status).toBe(200);
+    expect(await abortRes.json()).toEqual({ aborted: true });
+
+    const msgRes = await msgPromise;
+    const events = parseSseText(await msgRes.text());
+    const turnEnd = events.find((e) => e.event === "turn_end");
+    expect(turnEnd).toBeDefined();
+    expect((turnEnd!.data as { aborted: boolean }).aborted).toBe(true);
+
+    const history = (await (
+      await h.app.request(`/api/chats/${chat.id}/messages`)
+    ).json()) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    expect(history.messages).toHaveLength(2);
+    expect(history.messages[1]!.content).toBe("Testo parziale\n\n⚠︎ interrotto");
+  });
+
+  test("timeout di turno salva il parziale con '⚠︎ interrotto' e rilascia il mutex", async () => {
+    const h = createTestHarness({
+      turnTimeoutMs: 30,
+      sessionFactory: async ({ allowedToolNames }) =>
+        new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          events: [fakeTextDeltaEvent("Quasi finito")],
+          hangUntilAbort: true,
+        }),
+    });
+    cleanups.push(h.cleanup);
+
+    const chat = (await (
+      await h.app.request("/api/apps/books/chats", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: "librarian" }),
+      })
+    ).json()) as { id: string };
+
+    const msgRes = await h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Timeout test" }),
+    });
+
+    const events = parseSseText(await msgRes.text());
+    const turnEnd = events.find((e) => e.event === "turn_end");
+    expect(turnEnd).toBeDefined();
+    expect((turnEnd!.data as { aborted: boolean }).aborted).toBe(true);
+    expect(h.sessionHost.isBusy("user-1", chat.id)).toBe(false);
+
+    const history = (await (
+      await h.app.request(`/api/chats/${chat.id}/messages`)
+    ).json()) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    expect(history.messages[1]!.content).toBe("Quasi finito\n\n⚠︎ interrotto");
+  });
+
+  test("disconnessione del client a metà stream NON chiama session.abort() e salva comunque la risposta", async () => {
+    let fakeSession!: FakeAgentSession;
+    let releaseSecondDelta!: () => void;
+    const secondDeltaGate = new Promise<void>((r) => {
+      releaseSecondDelta = r;
+    });
+
+    const h = createTestHarness({
+      sessionFactory: async ({ allowedToolNames }) => {
+        fakeSession = new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          turns: [
+            {
+              onPrompt: async ({ emit }) => {
+                emit(fakeTextDeltaEvent("Parte 1 "));
+                await secondDeltaGate;
+                emit(fakeTextDeltaEvent("Parte 2"));
+              },
+            },
+          ],
+        });
+        return fakeSession;
+      },
+    });
+    cleanups.push(h.cleanup);
+
+    const chat = (await (
+      await h.app.request("/api/apps/books/chats", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: "librarian" }),
+      })
+    ).json()) as { id: string };
+
+    const res = await h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Dimmi tutto" }),
+    });
+
+    const reader = res.body!.getReader();
+    // Leggi il primo chunk (turn_start / Parte 1) poi simula disconnessione client
+    await reader.read();
+    await reader.cancel();
+
+    // Sblocca la generazione lato server
+    releaseSecondDelta();
+
+    // Attendi il completamento del turno in background
+    for (let i = 0; i < 50 && h.sessionHost.isBusy("user-1", chat.id); i += 1) {
+      await Bun.sleep(10);
+    }
+    expect(h.sessionHost.isBusy("user-1", chat.id)).toBe(false);
+    expect(fakeSession.abortCount).toBe(0);
+
+    const history = (await (
+      await h.app.request(`/api/chats/${chat.id}/messages`)
+    ).json()) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    expect(history.messages).toHaveLength(2);
+    expect(history.messages[1]!.content).toBe("Parte 1 Parte 2");
+  });
+
+  test("lastContextTokens nullable: se getContextUsage().tokens è null, omette il campo e non scrive 0", async () => {
+    const h = createTestHarness({
+      sessionFactory: async ({ allowedToolNames }) =>
+        new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          contextUsage: {
+            tokens: null,
+            contextWindow: 1_000_000,
+            percent: null,
+          },
+          events: [fakeTextDeltaEvent("Ciao!"), fakeAgentSettledEvent(false)],
+        }),
+    });
+    cleanups.push(h.cleanup);
+
+    const chat = (await (
+      await h.app.request("/api/apps/books/chats", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: "librarian" }),
+      })
+    ).json()) as { id: string };
+
+    const msgRes = await h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Ciao" }),
+    });
+    const events = parseSseText(await msgRes.text());
+    const turnEnd = events.find((e) => e.event === "turn_end")!;
+    expect((turnEnd.data as { contextTokens: number | null }).contextTokens).toBeNull();
+
+    const chats = (await (
+      await h.app.request("/api/apps/books/chats")
+    ).json()) as Array<{ id: string; lastContextTokens: number | null }>;
+    expect(chats[0]!.lastContextTokens).toBeNull();
+  });
+
+  test("cap lunghezza messaggio > 8000 caratteri risponde 413", async () => {
+    const h = createTestHarness();
+    cleanups.push(h.cleanup);
+
+    const chat = (await (
+      await h.app.request("/api/apps/books/chats", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: "librarian" }),
+      })
+    ).json()) as { id: string };
+
+    const res = await h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "a".repeat(8001) }),
+    });
+    expect(res.status).toBe(413);
+  });
+
+  test("heartbeat SSE ': ping' emesso durante turni lenti e hitl_proposed instradato su turnRef", async () => {
+    const emittedAction: PendingAction = {
+      id: "act-1",
+      appId: "books",
+      chatId: "placeholder",
+      turnId: "placeholder",
+      actionType: "book.upsert",
+      status: "pending",
+      payload: { title: "Solaris" },
+      createdAt: new Date().toISOString(),
+    };
+
+    const h = createTestHarness({
+      heartbeatIntervalMs: 15,
+      sessionFactory: async ({ allowedToolNames, toolCtx }) =>
+        new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          turns: [
+            {
+              onPrompt: async ({ emit }) => {
+                await Bun.sleep(40);
+                emit(fakeToolExecutionStartEvent("tc-h1", "propose_book_actions"));
+                toolCtx.emitHitlProposed({
+                  ...emittedAction,
+                  chatId: toolCtx.chatId,
+                  turnId: toolCtx.turnId,
+                });
+                emit(fakeToolExecutionEndEvent("tc-h1", "propose_book_actions"));
+                emit(fakeTextDeltaEvent("Fatto."));
+              },
+            },
+          ],
+        }),
+    });
+    cleanups.push(h.cleanup);
+
+    const chat = (await (
+      await h.app.request("/api/apps/books/chats", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: "librarian" }),
+      })
+    ).json()) as { id: string };
+
+    const msgRes = await h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Aggiungi Solaris" }),
+    });
+    const raw = await msgRes.text();
+    expect(raw).toContain(": ping\n\n");
+
+    const events = parseSseText(raw);
+    expect(events.map((e) => e.event)).toEqual([
+      "turn_start",
+      "tool_start",
+      "hitl_proposed",
+      "tool_end",
+      "text_delta",
+      "turn_end",
+    ]);
+    const hitlEv = events[2]!.data as { action: PendingAction };
+    expect(hitlEv.action.turnId).toBe(
+      (events[0]!.data as { turnId: string }).turnId,
+    );
+  });
+
+  test("due POST /messages simultanei in fase di acquire(): il secondo riceve 409 CHAT_BUSY", async () => {
+    let releaseFactory!: () => void;
+    const factoryGate = new Promise<void>((r) => {
+      releaseFactory = r;
+    });
+
+    const h = createTestHarness({
+      sessionFactory: async ({ allowedToolNames }) => {
+        await factoryGate;
+        return new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          events: [fakeTextDeltaEvent("Ok"), fakeAgentSettledEvent(false)],
+        });
+      },
+    });
+    cleanups.push(h.cleanup);
+
+    const chat = (await (
+      await h.app.request("/api/apps/books/chats", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: "librarian" }),
+      })
+    ).json()) as { id: string };
+
+    const p1 = h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Primo" }),
+    });
+    await Bun.sleep(5);
+    const p2 = h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Secondo simultaneo" }),
+    });
+
+    const res2 = await p2;
+    expect(res2.status).toBe(409);
+    const errBody = (await res2.json()) as { code: string };
+    expect(errBody.code).toBe("CHAT_BUSY");
+
+    releaseFactory();
+    const res1 = await p1;
+    expect(res1.status).toBe(200);
+    await res1.text();
+  });
+});

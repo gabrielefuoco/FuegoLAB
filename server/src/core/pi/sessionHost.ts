@@ -32,6 +32,7 @@ export const DEFAULT_EVICT_INTERVAL_MS = 60 * 1000;
 
 export interface AgentSessionLike {
   prompt(text: string, options?: PromptOptions): Promise<void>;
+  steer(text: string): Promise<"queued" | "handled">;
   subscribe(listener: AgentSessionEventListener): () => void;
   abort(): Promise<void>;
   dispose(): void;
@@ -666,6 +667,26 @@ export class PiSessionHost {
       ...opts,
       timeoutMs: opts.timeoutMs ?? this.turnTimeoutMs,
     });
+  }
+
+  async steer(
+    userId: string,
+    chatId: string,
+    text: string,
+  ): Promise<"queued" | "handled" | "no_session"> {
+    const entry = this.pool.get(makePoolKey(userId, chatId));
+    if (!entry || !entry.busy) {
+      return "no_session";
+    }
+    return entry.session.steer(text);
+  }
+
+  getActiveTurnId(userId: string, chatId: string): string | null {
+    const entry = this.pool.get(makePoolKey(userId, chatId));
+    if (!entry || !entry.busy) {
+      return null;
+    }
+    return entry.turnRef.current.turnId || null;
   }
 
   async abort(chatId: string): Promise<boolean>;

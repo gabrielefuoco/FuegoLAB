@@ -478,4 +478,40 @@ describe("PiSessionHost", () => {
       host.disposeAll();
     }
   });
+
+  test("steer() ritorna no_session se assente o idle, delega a session.steer() se busy, e getActiveTurnId riflette il turno attivo", async () => {
+    const dataDir = mkTempDir();
+    const fake = new FakeAgentSession({ activeToolNames: ["ping_tool"] });
+    const host = new PiSessionHost({
+      dataDir,
+      sessionFactory: async () => fake,
+    });
+
+    expect(await host.steer("u1", "c-steer", "ciao")).toBe("no_session");
+    expect(host.getActiveTurnId("u1", "c-steer")).toBeNull();
+
+    const acq = await host.acquire({
+      userId: "u1",
+      appId: "books",
+      agent: makeAgent(),
+      chatId: "c-steer",
+      turnRuntime: {
+        turnId: "turn-active-1",
+        emitHitlProposed: () => {},
+      },
+    });
+
+    expect(host.getActiveTurnId("u1", "c-steer")).toBe("turn-active-1");
+    expect(await host.steer("u1", "c-steer", "aggiungi dettagli")).toBe("queued");
+    expect(fake.steerHistory).toEqual([{ text: "aggiungi dettagli" }]);
+
+    fake.setSteerDisposition("handled");
+    expect(await host.steer("u1", "c-steer", "/cmd")).toBe("handled");
+
+    acq.release();
+    expect(host.getActiveTurnId("u1", "c-steer")).toBeNull();
+    expect(await host.steer("u1", "c-steer", "dopo release")).toBe("no_session");
+
+    host.disposeAll();
+  });
 });

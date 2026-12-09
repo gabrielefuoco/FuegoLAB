@@ -23,3 +23,18 @@ export interface BatchConfirmRequest {
     payload: unknown;
   }>;
 }
+
+export type HitlErrorCode =
+  | "VALIDATION"
+  | "NOT_FOUND"
+  | "HITL_CONFLICT"
+  | "INTERNAL";
+
+export interface HitlErrorResponse {
+  code: HitlErrorCode | string;
+  message: string;
+  requestId?: string;
+  failedActionId?: string;
+  reason?: string;
+  details?: unknown;
+}
