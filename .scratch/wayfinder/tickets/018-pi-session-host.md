@@ -108,3 +108,17 @@ Acceptance aggiuntiva: `session.getActiveToolNames()` restituisce esattamente i 
 - **Compaction off**: `session.setAutoCompactionEnabled(false)` all'apertura.
 - **Timeout di turno 90 s** → `session.abort()` e rilascio in `finally`; parziale salvato con marcatore.
 - Pool: TTL 10 min **e** limite LRU di 20 sessioni. Chiave `${userId}:${chatId}`.
+
+## Confermato con run reale (2026-12-09)
+
+`docs/research/smoke-pi-sdk.md`: `agent_settled` arriva **una volta**, dopo `tool_execution_end` e
+`turn_end`, e `prompt()` risolve subito dopo. All'apertura della sessione, in più:
+
+```ts
+const loader = new DefaultResourceLoader({ …, noExtensions: true });  // evita npm install in agentDir
+// e al sessionManager / modelRuntime: modelsPath: null  → store modelli in memoria, niente lockfile
+```
+
+`session.abort()` **non** rigetta `prompt()`: risolve con `agent_settled { aborted: true }` e il parziale
+è leggibile con `getLastAssistantText()`. Quindi il timeout di turno non deve temere un'eccezione: deve
+solo salvare il parziale.

@@ -83,3 +83,21 @@ Due buchi che facevano fallire M0:
 - Data dir: `data/{sessions,covers,pi-home}` — **niente `pi-config`**.
 - Le versioni delle dipendenze non si inventano: arrivano dal report del ticket *Toolchain Bun e smoke
   test* (`docs/research/smoke-pi-sdk.md`).
+
+## Versioni già risolte (2026-12-09) — non inventare
+
+Da `docs/research/smoke-pi-sdk.md` §1, con `bun 1.4.5`:
+
+| Pacchetto | Versione |
+| --------- | -------- |
+| `@earendil-works/pi-coding-agent` | 1.8.0 |
+| `hono` | **5.0.0** (la spec diceva 4.x) |
+| `drizzle-orm` | 0.45.4 |
+| `better-auth` | 1.7.30 |
+| `typebox` | 1.4.8 (diretta; l'SDK usa internamente 1.3.27) |
+| `typescript` | 7.0.2 |
+| `@types/bun` | 1.4.5 |
+
+Per Better Auth: la CLI è **`auth`**, non `@better-auth/cli` (deprecato):
+`bun x --bun auth generate --config ./server/src/core/auth/auth.ts --output ./server/src/core/db/auth-schema.ts -y`.
+Vedi `docs/research/better-auth.md`.

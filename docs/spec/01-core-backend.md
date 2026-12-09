@@ -8,11 +8,14 @@ Riferimento codice: `transcript.txt:1086-1744` (schema, registry, sessionHost, t
 | Livello   | Scelta                        | Note                                                            |
 | --------- | ----------------------------- | --------------------------------------------------------------- |
 | Runtime   | Bun 1.4.x                     | `bun:sqlite` nativo, TypeScript nativo, `Bun.file`/`Bun.write`    |
-| HTTP      | Hono 4.x                      | REST + `streamSSE` + `serveStatic` + SPA fallback                 |
-| DB        | SQLite + Drizzle ORM          | WAL, `foreign_keys=ON`, `busy_timeout=5000` (transcript 538–600)  |
-| Auth      | Better Auth 1.x               | adapter Drizzle SQLite, email+password, cookie HttpOnly           |
-| Agenti    | `@earendil-works/pi-coding-agent` | `createAgentSession` + `SessionManager` + `DefaultResourceLoader` |
-| Validazione | TypeBox                     | stessa libreria usata dai custom tool di Pi                       |
+| HTTP      | Hono **5.0**                  | REST + `streamSSE` + `serveStatic` + SPA fallback                 |
+| DB        | SQLite + Drizzle ORM 0.45     | WAL, `foreign_keys=ON`, `busy_timeout=5000` (transcript 538–600)  |
+| Auth      | Better Auth **1.7.30**        | adapter Drizzle SQLite, email+password, cookie `__Secure-`        |
+| Agenti    | `@earendil-works/pi-coding-agent` 1.8.0 | `createAgentSession` + `SessionManager` + `DefaultResourceLoader` |
+| Validazione | TypeBox 1.4                 | stessa libreria usata dai custom tool di Pi                       |
+
+Le versioni sono quelle **risolte** da `bun install`, non quelle scritte nella spec originale
+(`docs/research/smoke-pi-sdk.md`).
 
 ## Albero
 

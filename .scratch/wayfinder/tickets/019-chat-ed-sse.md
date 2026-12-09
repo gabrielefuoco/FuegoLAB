@@ -101,3 +101,18 @@ Token: `session.getContextUsage()` → `{ tokens, contextWindow, percent }`, con
   `queue_update` che si può esporre se aiuta la UI a mostrare ciò che è accodato.
 - Timeout di turno 90 s: su scadenza `session.abort()`; il testo parziale va salvato con marcatore
   `⚠︎ interrotto` invece di essere perso.
+
+## Confermato con run reale (2026-12-09)
+
+Sequenza effettiva misurata (`docs/research/smoke-pi-sdk.md` §2): `agent_start → turn_start →
+message_start/end (system) → message_start/end (user) → message_start (assistant) → message_update
+(toolcall_*) → message_end → tool_execution_start → tool_execution_end → message_start/end (toolResult)
+→ turn_end → turn_start → … text_delta … → message_end → turn_end → agent_end → agent_settled`.
+
+Conseguenze per il mapping:
+
+- un **run** può contenere **più** `turn_start`/`turn_end` interni: il `turn_end` applicativo va emesso
+  solo su `agent_settled`, mai sui `turn_end` di Pi (altrimenti lo stream si chiude a metà);
+- `session.abort()` **non** rigetta `prompt()`: risolve dopo `agent_settled { aborted: true }`, e il testo
+  parziale è disponibile. Il `catch` serve per gli errori veri (rete, provider, quota), non per l'abort;
+- `getContextUsage()` a fine run dà `{ tokens, contextWindow, percent }` (esempio: `421 / 1000000`).

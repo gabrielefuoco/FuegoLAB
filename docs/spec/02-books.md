@@ -43,10 +43,36 @@ La libreria si ordina sempre dal più recente al più vecchio, con la chiave **n
 → { results: BookEditionCandidate[] }
 ```
 
-Ricerca **a due stadi**: prima `langRestrict=it`, se non esce nulla fallback senza filtro lingua.
-Dedup per `externalId`, poi ranking che premia copertina (+4), ISBN-13 (+3), sinossi (+2), anno (+1),
-autori (+1). Copertine forzate in `https://`, `&edge=curl` rimosso, sinossi troncata a ~450 char e
-ripulita dai tag HTML.
+Ricerca **a due stadi**: prima `langRestrict=it`, se non esce nulla fallback senza filtro lingua — perché
+anche le edizioni italiane vere sono a volte mal taggate (`en`), e certi titoli (Dune) non hanno
+un'edizione IT nei primi risultati.
+
+**Ranking corretto** (misurato, `docs/research/google-books.md` §4). Il punteggio del transcript
+(copertina +4, ISBN-13 +3, sinossi +2, anno +1, autori +1) da solo **sbaglia l'edizione**: mette il
+Vol. 3 de *L'amica geniale* prima del Vol. 1, l'edizione inglese di *Norwegian Wood* prima dell'Einaudi,
+e sui classici preferisce `E-text`/`Lebooks` alle edizioni vere. Serve:
+
+```
++4 se language === "it"
++3 se il titolo normalizzato è esatto o prefisso della query
+−5 per pattern non-libro / guide: "Analisi del libro", "Book Analysis", "Quicklet", "Audio-eBook", "Studio su"
+```
+
+Il resto del punteggio del transcript resta. Dedup per `externalId` **dopo** il ranking.
+
+Altri fatti misurati che entrano nel codice:
+
+- `printType=books` **non** esclude audiolibri né ebook: un `Audio-eBook` della *Coscienza di Zeno* passa.
+  La stessa ricerca produce fino a 9 `externalId` per lo stesso libro: le alternative servono, e il
+  ranking deve scegliere.
+- **`inauthor:` funziona e va usato** quando l'utente dice l'autore: restringe molto (`146` vs `931`
+  risultati) e porta il volume giusto in cima.
+- **Api key obbligatoria**: senza `GOOGLE_BOOKS_API_KEY` l'endpoint risponde `429` dalla prima richiesta.
+  Inoltre `if (!res.ok) return []` (dal transcript) va eliminato: trasformare un errore di quota in lista
+  vuota fa sembrare «libro non trovato» un problema di configurazione.
+- **Copertine**: usare `zoom=2` (300×420, nitido) e non `zoom=1` (128×179); scartare la risposta se
+  `Cache-Control: max-age <= 60` o se il corpo è < 2500 B — è il placeholder «image not available»,
+  che per altro risponde `200` con un PNG.
 
 ### 2. `get_library`
 

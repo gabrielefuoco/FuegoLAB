@@ -86,7 +86,7 @@ INVITE_CODE=<codice robusto, ≥ 12 caratteri>
 LLM_PROVIDER=opencode-go            # letto da env.ts, passato a ModelRuntime.getModel()
 LLM_MODEL=deepseek-v4.1-flash
 OPENCODE_API_KEY=<chiave del provider>   # l'unico segreto: resta solo nel .env dell'host
-GOOGLE_BOOKS_API_KEY=                   # opzionale: senza key le quote anonime sono basse
+GOOGLE_BOOKS_API_KEY=<obbligatoria: senza, l'API risponde 429 alla prima richiesta>
 ```
 
 **Non c'è `PI_CODING_AGENT_DIR` e non c'è nessun `pi-config`.** Verificato con due probe: con un

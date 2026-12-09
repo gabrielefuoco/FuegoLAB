@@ -2,12 +2,12 @@
 id: 006
 title: "Better Auth 1.x su Drizzle SQLite: superficie reale"
 label: wayfinder:research
-status: open
-assignee: "agy:006-better-auth"
+status: closed
+assignee: agy
 blocked_by: []
 milestone: M0
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -56,3 +56,24 @@ motivo**, e le opzioni cookie per il deploy dietro Tailscale.
 - Il gate d'invito fatto a middleware è aggirabile se Better Auth monta altre rotte di sign-up: va
   verificato l'elenco delle route esposte.
 - Un `updatedAt` senza default rompe la registrazione, e l'errore arriva come 500 generico.
+
+## Resolution
+
+`docs/research/better-auth.md`. Verificato con codice eseguito su `better-auth@1.7.30`, `drizzle-orm@0.45.4`,
+`drizzle-kit@0.31.11`, `bun@1.4.5`.
+
+| Punto | Correzione |
+| ----- | ---------- |
+| Import adapter | esiste **solo** `better-auth/adapters/drizzle`; il doppio import del transcript è un errore. `schema` è opzionale in TS ma a runtime serve (`SchemaMismatchError` al primo uso senza) |
+| CLI | `@better-auth/cli` è **deprecato**: la CLI ufficiale di 1.7.30 è `auth` → `bun x --bun auth generate --config … --output …` |
+| `updatedAt` senza default (G-07) | **falso allarme**: Better Auth passa i timestamp e `$onUpdate` scatta anche su `db.insert()` diretto. Fallirebbe solo un INSERT SQL grezzo |
+| `relations` | con `joins: false` (default) non servono a runtime; con `advanced.database.joins: true` e `relations` mancanti, `getSession` va in **crash 500** |
+| Gate d'invito | **`databaseHooks.user.create.before` + `throw new APIError("FORBIDDEN", …)`**, non il middleware Hono: intercetta ogni creazione utente (rotte, trailing slash, social, plugin futuri). Restituire `false` produce un `400` generico |
+| `additionalFields` client | funziona a runtime, ma **non compila** in TS senza `inferAdditionalFields<typeof auth>()` |
+| Cookie dietro Tailscale | `baseURL: "https://…"` basta: Better Auth emette `__Secure-` + `Secure` da solo. Non fissare `useSecureCookies: true` (rompe il dev HTTP); non serve `trustedProxyHeaders` |
+| Sessione | default 7 giorni con rinnovo sliding ogni giorno → estesa a **30 giorni** |
+| Password | scrypt (`N=16384`), compatibile con Bun |
+| Migrazioni | `auth-schema.ts` separato + `export *` in `schema.ts`; **una sola** generazione con `drizzle-kit`, mai `auth migrate` |
+
+Non verificato (dichiarato): il comportamento end-to-end dietro un vero `tailscale serve` con browser
+reali. Resta da provare al primo deploy.

@@ -2,12 +2,12 @@
 id: 009
 title: "Toolchain Bun e smoke test di Pi SDK con opencode-go"
 label: wayfinder:task
-status: open
-assignee: "agy:009-smoke"
+status: closed
+assignee: agy
 blocked_by: []
 milestone: M0
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -70,3 +70,30 @@ Già dimostrato in `docs/research/pi-sdk-api.md` §10:
    comportarsi diversamente (path, HOME, permessi).
 4. Verificare che senza rete la sessione si crei comunque (già visto su Windows) e che un `prompt()` senza
    provider raggiungibile produca un errore leggibile, non un hang.
+
+## Resolution
+
+`docs/research/smoke-pi-sdk.md`, con gli script in `docs/research/smoke/`. Eseguito su Windows e in
+`oven/bun:1-slim`, con un **run vero** (tool call + risposta, ~3,5 s, ~420 token).
+
+**Le quattro domande hanno tutte risposta:**
+
+1. `agent_settled` è il segnale giusto: **sì**, arriva **una volta** per turno, **dopo**
+   `tool_execution_end`/`turn_end`/`agent_end`. `message_end` arriva 5 volte e `turn_end` 2: chiudere su
+   `message_end` avrebbe troncato il turno al primo tool call.
+2. `prompt()` risolve **subito dopo** `agent_settled`.
+3. **`session.abort()` non fa rigettare `prompt()`**: risolve normalmente dopo
+   `agent_settled { aborted: true }`, e `getLastAssistantText()` restituisce il parziale. Questo
+   **corregge** un mio timore precedente (G-40): il testo generato non si perde, va solo salvato.
+4. Il container si comporta come Windows per SDK e `bun:sqlite` (pragma identici: `wal`, `1`, `5000`),
+   con una differenza importante: su `agentDir` montata `:ro`, `FileAuthStorageBackend` e `FileModelsStore`
+   tentano un `mkdir *.lock` e falliscono (`EROFS`). In produzione `agentDir` è nostra e scrivibile,
+   quindi non è un problema — ma `noExtensions: true` e `modelsPath: null` vanno comunque passati.
+
+**Trappola trovata**: `DefaultResourceLoader` senza `noExtensions` esegue `npm install` dentro `agentDir`
+se il `settings.json` elenca pacchetti (~41 s al primo avvio). Per un agente di dominio è da evitare
+sempre: non vogliamo che l'app installi estensioni.
+
+**Versioni risolte** (per i `package.json` del ticket 015): `@earendil-works/pi-coding-agent` 1.8.0 ·
+`hono` **5.0.0** (non 4.x come diceva la spec) · `drizzle-orm` 0.45.4 · `better-auth` 1.7.30 ·
+`typebox` 1.4.8 diretta (l'SDK usa internamente 1.3.27) · `typescript` 7.0.2.

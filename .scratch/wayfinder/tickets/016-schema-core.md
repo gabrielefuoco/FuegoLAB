@@ -55,3 +55,15 @@ un buco che avrebbe bloccato quattro ticket in parallelo.
 Inoltre: lo schema `books` (ticket 021) richiede una seconda migration, quindi il passo `db:generate`
 va ripetuto lì; e le `relations` di Better Auth vanno verificate contro lo schema generato (ticket 006),
 non copiate dal transcript.
+
+## Da `docs/research/better-auth.md` (2026-12-09)
+
+- Lo schema Auth **non si scrive a mano**: si genera con `bun x --bun auth generate` in
+  `server/src/core/db/auth-schema.ts`, e `schema.ts` fa `export * from "./auth-schema"`. Una sola
+  generazione con `drizzle-kit`, mai `auth migrate`.
+- **G-07 (updatedAt senza default) è un falso allarme**: Better Auth passa i timestamp e `$onUpdate`
+  scatta anche su `db.insert()` diretto. Nessuna patch necessaria.
+- `relations` servono solo se si abilita `advanced.database.joins: true`; con `joins` disattivato (default)
+  non servono a runtime — ma se lo si abilita senza `relations` in `drizzle()`, `getSession` va in 500.
+- `accentColor` è **nullable** nello schema generato: `text("accent_color").default("green")` senza
+  `.notNull()`.

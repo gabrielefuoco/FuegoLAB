@@ -86,3 +86,19 @@ Correzioni dalle review:
 - Copertine: magic bytes (JPEG/PNG/WebP), `Content-Length` verificato, lettura a chunk con abort oltre
   2 MB, max 2 redirect solo verso host in allowlist. Se il download fallisce il libro si salva con
   `coverPath = null`, e si rimuovono i `<bookId>.*` precedenti prima di scrivere.
+
+## Verificato sul campo (2026-12-09) — dal ticket *Google Books*
+
+`docs/research/google-books.md` ha misurato il comportamento reale. Tre cose sono ora obbligatorie:
+
+1. **`GOOGLE_BOOKS_API_KEY` è un requisito**, non un optional: senza, `v1/volumes` risponde `429` alla
+   prima richiesta (`quota_limit_value: "0"`). Va validata in `env.ts` all'avvio.
+2. **Ranking**: aggiungere `+4` per `language === "it"`, `+3` per titolo normalizzato esatto/prefisso, `−5`
+   per pattern non-libro (`Analisi del libro`, `Book Analysis`, `Quicklet`, `Audio-eBook`). Il punteggio
+   del transcript da solo mette il Vol. 3 de *L'amica geniale* prima del Vol. 1.
+3. **Copertine**: `zoom=2` (300×420), e scartare il placeholder «image not available» — risponde `200`
+   con un PNG e `max-age=30`. Criterio: `max-age <= 60` **oppure** corpo `< 2500 B` → `coverPath = null`.
+4. **Mai `if (!res.ok) return []`**: un errore di quota diventa «libro non trovato». Propagare l'errore.
+
+Acceptance aggiuntiva: cercando «L'amica geniale Ferrante» con `author` la prima proposta è il **Vol. 1**;
+cercando «La coscienza di Zeno» la prima proposta non è un `Audio-eBook` né un `E-text`.

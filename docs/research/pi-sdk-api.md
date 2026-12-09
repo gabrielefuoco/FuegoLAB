@@ -273,13 +273,29 @@ qualcuno rinomina un tool e dimentica l'allowlist, il test lo prende.
 - `getCallableToolNames()` restituisce lo stesso insieme di `getActiveToolNames()` in assenza di
   restrizioni di modello.
 
-## 11. Cosa resta da verificare empiricamente
+## 11. Verificato con un run vero (2026-12-09)
 
-Il ticket *Toolchain Bun e smoke test di Pi SDK* deve ancora dimostrare, con codice eseguito, che:
+`docs/research/smoke-pi-sdk.md` ha chiuso le quattro domande aperte, con un run completo (tool call +
+risposta) su Windows e dentro `oven/bun:1-slim`.
 
-1. ~~`noTools: "all"` + `customTools` produca `getActiveToolNames()` esattamente uguale ai nostri 4 tool~~
-   → **verificato**: serve anche l'allowlist `tools: [...]`, altrimenti l'insieme è vuoto (§10);
-2. ~~il modello opencode-go venga risolto da un `agentDir` copiato~~ → **verificato su Windows**, resta da
-   confermare in `oven/bun:1-slim`;
-3. `agent_settled` arrivi davvero una volta per turno anche con tool call in mezzo (richiede un run vero);
-4. `session.prompt()` risolva dopo `agent_settled` e non prima (richiede un run vero).
+1. **`agent_settled` è il segnale giusto**: arriva **una volta** per turno, dopo `tool_execution_end`,
+   `turn_end` e `agent_end`. `message_end` arriva 5 volte e `turn_end` 2 nello stesso run: chiudere su
+   `message_end` avrebbe troncato lo stream al primo tool call.
+2. **`prompt()` risolve subito dopo `agent_settled`** — non prima.
+3. **`session.abort()` non rigetta `prompt()`**: risolve normalmente dopo `agent_settled { aborted:
+   true }` e `getLastAssistantText()` restituisce il parziale. Il testo generato non si perde mai: va
+   solo salvato.
+4. **Container = Windows** per SDK e `bun:sqlite` (pragma `wal`/`1`/`5000` identici), con due vincoli:
+   su `agentDir` montata `:ro`, `FileAuthStorageBackend`/`FileModelsStore` falliscono con `EROFS` al
+   `mkdir *.lock`; e `DefaultResourceLoader` senza `noExtensions: true` esegue `npm install` dentro
+   `agentDir` se `settings.json` elenca pacchetti (~41 s). In produzione: `noExtensions: true` +
+   `modelsPath: null`.
+
+**Versioni risolte**: SDK 1.8.0 · `hono` **5.0.0** · `drizzle-orm` 0.45.4 · `better-auth` 1.7.30 ·
+`typebox` 1.4.8 diretta · `typescript` 7.0.2.
+
+### Ultimo residuo
+
+Un solo punto resta aperto, e non è tecnico: il vero `tailscale serve` con browser reali (cookie
+`__Secure-`, installazione PWA). Si verifica al primo deploy, nel ticket *Immagine Docker e primo
+deploy sul mate*.
