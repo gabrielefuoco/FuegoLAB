@@ -1,0 +1,22 @@
+services:
+  personal-os:
+    build: .
+    container_name: personal-os
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "127.0.0.1:3000:3000"
+    env_file: .env
+    environment:
+      - PORT=3000
+      - DATA_DIR=/app/data
+      - DB_PATH=/app/data/app.db
+      - HOME=/app/data/pi-home
+    volumes:
+      - ./data:/app/data
+    mem_limit: 1G
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

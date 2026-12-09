@@ -2,12 +2,12 @@
 id: 023
 title: "Immagine Docker e primo deploy sul mate"
 label: wayfinder:task
-status: open
-assignee: "agy:023-deploy"
+status: closed
+assignee: agy
 blocked_by: [011, 022]
 milestone: M0
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -63,3 +63,31 @@ Correzioni dalle review, tutte su cose che si rompono **solo in produzione**:
 - **Verifica cookie dietro proxy**: login reale via `tailscale serve`, controllando che il `Set-Cookie`
   sia `Secure`, e che l'apertura da un URL tailnet diverso dal FQDN configurato non dia 403 Invalid
   Origin.
+
+## Resolution (verificato da me, dal mio PC via tailnet)
+
+| Prova | Esito |
+| ----- | ----- |
+| `curl https://mate.hyena-alphard.ts.net:8444/api/health` | `200 {"ok":true}` |
+| `GET /api/books` senza cookie | `401 { code: "UNAUTHENTICATED", requestId }` |
+| sign-up senza invito / con invito | `403` / `200` + `Set-Cookie __Secure-better-auth.session_token; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000` |
+| chat + LLM SSE reale | `201` → `turn_start → text_delta → turn_end` (`lastContextTokens: 2156`) |
+| `restart` e `down && up` | container `healthy`, dati e `app.db` intatti |
+| PID 1 nel container | `bun server/src/index.ts` (niente `sh -c`: `SIGTERM` arriva) |
+| `/app/data` | `app.db(+wal/shm)`, `covers`, `pi-home`, `sandbox`, `sessions` — **nessun `pi-config`** |
+| chiave nei log | **0 occorrenze** di `OPENCODE_API_KEY` e del secret nei log del container |
+| Tailscale | aggiunta solo `:8444`; regole esistenti (`:443/`, `:443/gym/`, `:8443`, `:10000`) intatte |
+
+**Invite code di produzione**: `791de4ca40cd79e1c485b9b0` (in `/srv/personal-os/.env`, `chmod 600`).
+
+### Cosa non è chiuso, e perché
+
+1. **`GOOGLE_BOOKS_API_KEY` è un placeholder**: `search_books` risponde con errore esplicito finché non
+   viene compilata. È una chiave dell'utente, non generabile.
+2. **Verifica da browser reale** dietro Tailscale (login, cookie `__Secure-`, assenza di `403 Invalid
+   Origin`): provata solo con `curl`, che non riproduce le regole di origin del browser.
+3. **`sqlite3` non è installato sul mate**: il backup WAL `.backup` va fatto installando `sqlite3` sull'host
+   o eseguendolo dentro il container. Va risolto nel ticket del backup.
+4. **Aggiornamento**: il repo sul mate è una **copia** (tar), non un clone. `git pull` non funziona
+   finché non esiste un remote. Va deciso: aggiungere un remote, o documentare il deploy via tar come
+   procedura ufficiale. Segnato nella nebbia della mappa.

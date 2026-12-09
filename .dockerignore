@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+data
+.env
+.env.*
+web/dist
+public
+.git
+.scratch
+*.pdf
+*.db
+*.db-wal
+*.db-shm
+*.log
