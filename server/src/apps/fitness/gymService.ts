@@ -1,0 +1,1618 @@
+import type {
+  AddWorkoutExerciseRequest,
+  CompleteWorkoutRequest,
+  CreateExerciseRequest,
+  CreateVariantRequest,
+  CreateWorkoutRequest,
+  ExerciseDto,
+  ExerciseMetricsDto,
+  ExerciseVariantDto,
+  GymExerciseTuningPayload,
+  GymMetricsSummaryDto,
+  GymTemplatePayload,
+  LoadSuggestionDto,
+  LogSetRequest,
+  LogSetResponse,
+  MuscleAcwrDto,
+  SetType,
+  TodayScheduleDto,
+  UpdateExerciseRequest,
+  WorkoutDto,
+  WorkoutExerciseDto,
+  WorkoutSetDto,
+  WorkoutStatus,
+  WorkoutSummaryDto,
+  WorkoutTemplateDto,
+  WorkoutTemplateItem,
+} from "@personal-os/shared/fitness";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { db as defaultDb } from "../../core/db/client";
+import { AppError } from "../../core/http/errors";
+import {
+  build1to10RMTable,
+  calculateSessionFatigue,
+  computeExerciseMetrics,
+  computeMuscleACWR,
+  estimateE1RM,
+  roundToIncrement,
+  suggestInitialLoad,
+  suggestNextSetLoad,
+  type CompletedSessionSet,
+  type ExerciseSessionSnapshot,
+  type HistoricalSetEntry,
+} from "./gymEngine";
+import {
+  exerciseVariants,
+  exercises,
+  workoutExercises,
+  workoutSets,
+  workoutTemplates,
+  workouts,
+} from "./schema";
+
+export type FitnessDatabase = typeof defaultDb;
+
+export interface GymServiceDeps {
+  db?: FitnessDatabase;
+  now?: () => Date;
+}
+
+type ExerciseRow = typeof exercises.$inferSelect;
+type VariantRow = typeof exerciseVariants.$inferSelect;
+type TemplateRow = typeof workoutTemplates.$inferSelect;
+type WorkoutRow = typeof workouts.$inferSelect;
+type WorkoutExerciseRow = typeof workoutExercises.$inferSelect;
+type WorkoutSetRow = typeof workoutSets.$inferSelect;
+
+function parseJson<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function toIsoDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function workoutDateIso(w: WorkoutRow): string {
+  if (w.scheduledFor) return w.scheduledFor;
+  if (w.startedAt) return toIsoDate(w.startedAt);
+  if (w.endedAt) return toIsoDate(w.endedAt);
+  return toIsoDate(new Date());
+}
+
+function toVariantDto(row: VariantRow): ExerciseVariantDto {
+  return {
+    id: row.id,
+    exerciseId: row.exerciseId,
+    name: row.name,
+    isDefault: row.isDefault,
+    leverageFactor: row.leverageFactor,
+    repMin: row.repMin ?? null,
+    repMax: row.repMax ?? null,
+    repTarget: row.repTarget ?? null,
+    targetLoadKg: row.targetLoadKg ?? null,
+    rmProfile: parseJson<Record<number, number> | null>(
+      row.rmProfileJson,
+      null,
+    ),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toExerciseDto(
+  row: ExerciseRow,
+  variants: VariantRow[],
+): ExerciseDto {
+  return {
+    id: row.id,
+    name: row.name,
+    primaryMuscle: row.primaryMuscle,
+    secondaryMuscles: parseJson<string[]>(row.secondaryMusclesJson, []),
+    equipment: row.equipment,
+    defaultRepMin: row.defaultRepMin,
+    defaultRepMax: row.defaultRepMax,
+    defaultRepTarget: row.defaultRepTarget,
+    defaultTargetRpe: row.defaultTargetRpe,
+    loadIncrementKg: row.loadIncrementKg,
+    archived: row.archived,
+    variants: variants.map(toVariantDto),
+  };
+}
+
+function toTemplateDto(row: TemplateRow): WorkoutTemplateDto {
+  return {
+    id: row.id,
+    name: row.name,
+    items: parseJson<WorkoutTemplateItem[]>(row.itemsJson, []),
+    notes: row.notes ?? null,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toSetDto(row: WorkoutSetRow): WorkoutSetDto {
+  return {
+    id: row.id,
+    workoutExerciseId: row.workoutExerciseId,
+    setNumber: row.setNumber,
+    setType: row.setType,
+    weightKg: row.weightKg,
+    reps: row.reps,
+    rpe: row.rpe ?? null,
+    e1rmKg: row.e1rmKg ?? null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function createGymService(deps: GymServiceDeps = {}) {
+  const db = deps.db ?? defaultDb;
+  const now = deps.now ?? (() => new Date());
+
+  // --- Ownership verification helpers (G-37: always throw NOT_FOUND, never FORBIDDEN) ---
+
+  function requireOwnedExercise(userId: string, exerciseId: string): ExerciseRow {
+    const row = db
+      .select()
+      .from(exercises)
+      .where(and(eq(exercises.id, exerciseId), eq(exercises.userId, userId)))
+      .get();
+    if (!row) {
+      throw new AppError("NOT_FOUND", "Esercizio non trovato", 404);
+    }
+    return row;
+  }
+
+  function requireOwnedVariant(
+    userId: string,
+    variantId: string,
+    expectedExerciseId?: string,
+  ): VariantRow {
+    const row = db
+      .select()
+      .from(exerciseVariants)
+      .where(
+        and(
+          eq(exerciseVariants.id, variantId),
+          eq(exerciseVariants.userId, userId),
+        ),
+      )
+      .get();
+    if (!row || (expectedExerciseId && row.exerciseId !== expectedExerciseId)) {
+      throw new AppError("NOT_FOUND", "Variante esercizio non trovata", 404);
+    }
+    return row;
+  }
+
+  function resolveOwnedVariantForExercise(
+    userId: string,
+    exerciseId: string,
+    variantId?: string,
+  ): VariantRow {
+    if (variantId) {
+      return requireOwnedVariant(userId, variantId, exerciseId);
+    }
+    const variants = db
+      .select()
+      .from(exerciseVariants)
+      .where(
+        and(
+          eq(exerciseVariants.userId, userId),
+          eq(exerciseVariants.exerciseId, exerciseId),
+        ),
+      )
+      .all();
+    const chosen = variants.find((v) => v.isDefault) ?? variants[0];
+    if (!chosen) {
+      throw new AppError("NOT_FOUND", "Variante esercizio non trovata", 404);
+    }
+    return chosen;
+  }
+
+  function requireOwnedTemplate(userId: string, templateId: string): TemplateRow {
+    const row = db
+      .select()
+      .from(workoutTemplates)
+      .where(
+        and(
+          eq(workoutTemplates.id, templateId),
+          eq(workoutTemplates.userId, userId),
+        ),
+      )
+      .get();
+    if (!row) {
+      throw new AppError("NOT_FOUND", "Template workout non trovato", 404);
+    }
+    return row;
+  }
+
+  function requireOwnedWorkout(userId: string, workoutId: string): WorkoutRow {
+    const row = db
+      .select()
+      .from(workouts)
+      .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+      .get();
+    if (!row) {
+      throw new AppError("NOT_FOUND", "Allenamento non trovato", 404);
+    }
+    return row;
+  }
+
+  function requireOwnedWorkoutExercise(
+    userId: string,
+    workoutExerciseId: string,
+  ): { row: WorkoutExerciseRow; workout: WorkoutRow } {
+    const joined = db
+      .select({
+        workoutExercise: workoutExercises,
+        workout: workouts,
+      })
+      .from(workoutExercises)
+      .innerJoin(workouts, eq(workoutExercises.workoutId, workouts.id))
+      .where(
+        and(
+          eq(workoutExercises.id, workoutExerciseId),
+          eq(workouts.userId, userId),
+        ),
+      )
+      .get();
+
+    if (!joined) {
+      throw new AppError(
+        "NOT_FOUND",
+        "Esercizio della sessione non trovato",
+        404,
+      );
+    }
+    return { row: joined.workoutExercise, workout: joined.workout };
+  }
+
+  function hydrateWorkouts(userId: string, workoutRows: WorkoutRow[]): WorkoutDto[] {
+    if (workoutRows.length === 0) return [];
+    const workoutIds = workoutRows.map((w) => w.id);
+
+    const woExRows = db
+      .select()
+      .from(workoutExercises)
+      .where(inArray(workoutExercises.workoutId, workoutIds))
+      .orderBy(asc(workoutExercises.orderIndex))
+      .all();
+
+    const woExIds = woExRows.map((we) => we.id);
+    const setRows =
+      woExIds.length > 0
+        ? db
+            .select()
+            .from(workoutSets)
+            .where(inArray(workoutSets.workoutExerciseId, woExIds))
+            .orderBy(asc(workoutSets.setNumber))
+            .all()
+        : [];
+
+    const userExercises = db
+      .select()
+      .from(exercises)
+      .where(eq(exercises.userId, userId))
+      .all();
+    const userVariants = db
+      .select()
+      .from(exerciseVariants)
+      .where(eq(exerciseVariants.userId, userId))
+      .all();
+
+    const exMap = new Map(userExercises.map((e) => [e.id, e]));
+    const varMap = new Map(userVariants.map((v) => [v.id, v]));
+    const setsByWoEx = new Map<string, WorkoutSetDto[]>();
+
+    for (const s of setRows) {
+      const list = setsByWoEx.get(s.workoutExerciseId) ?? [];
+      list.push(toSetDto(s));
+      setsByWoEx.set(s.workoutExerciseId, list);
+    }
+
+    const exercisesByWorkout = new Map<string, WorkoutExerciseDto[]>();
+    for (const we of woExRows) {
+      const ex = exMap.get(we.exerciseId);
+      const vr = varMap.get(we.variantId);
+      const list = exercisesByWorkout.get(we.workoutId) ?? [];
+      list.push({
+        id: we.id,
+        workoutId: we.workoutId,
+        exerciseId: we.exerciseId,
+        exerciseName: ex?.name ?? "Esercizio",
+        primaryMuscle: ex?.primaryMuscle ?? "other",
+        secondaryMuscles: parseJson<string[]>(ex?.secondaryMusclesJson, []),
+        loadIncrementKg: ex?.loadIncrementKg ?? 2.5,
+        variantId: we.variantId,
+        variantName: vr?.name ?? "Standard",
+        leverageFactor: vr?.leverageFactor ?? 1.0,
+        orderIndex: we.orderIndex,
+        repMin: we.repMin,
+        repMax: we.repMax,
+        repTarget: we.repTarget,
+        targetRpe: we.targetRpe,
+        preExerciseFatigue: we.preExerciseFatigue,
+        sets: setsByWoEx.get(we.id) ?? [],
+      });
+      exercisesByWorkout.set(we.workoutId, list);
+    }
+
+    return workoutRows.map((w) => ({
+      id: w.id,
+      templateId: w.templateId ?? null,
+      title: w.title,
+      status: w.status,
+      scheduledFor: w.scheduledFor ?? null,
+      startedAt: w.startedAt ? w.startedAt.toISOString() : null,
+      endedAt: w.endedAt ? w.endedAt.toISOString() : null,
+      sessionRpe: w.sessionRpe ?? null,
+      notes: w.notes ?? null,
+      exercises: exercisesByWorkout.get(w.id) ?? [],
+    }));
+  }
+
+  function toWorkoutSummary(w: WorkoutDto): WorkoutSummaryDto {
+    const muscles = new Set<string>();
+    let totalWorkingSets = 0;
+    for (const ex of w.exercises) {
+      muscles.add(ex.primaryMuscle);
+      for (const s of ex.sets) {
+        if (s.setType !== "warmup") totalWorkingSets++;
+      }
+    }
+    return {
+      id: w.id,
+      templateId: w.templateId,
+      title: w.title,
+      status: w.status,
+      scheduledFor: w.scheduledFor,
+      startedAt: w.startedAt,
+      endedAt: w.endedAt,
+      sessionRpe: w.sessionRpe,
+      notes: w.notes,
+      exerciseCount: w.exercises.length,
+      totalWorkingSets,
+      muscles: Array.from(muscles),
+    };
+  }
+
+  function computeWorkoutFatigueMap(
+    userId: string,
+    workoutId: string,
+  ): Record<string, number> {
+    const [hydrated] = hydrateWorkouts(userId, [
+      requireOwnedWorkout(userId, workoutId),
+    ]);
+    if (!hydrated) return {};
+    const completedSets: CompletedSessionSet[] = [];
+    for (const ex of hydrated.exercises) {
+      for (const s of ex.sets) {
+        completedSets.push({
+          primaryMuscle: ex.primaryMuscle,
+          secondaryMuscles: ex.secondaryMuscles,
+          setType: s.setType,
+          rpe: s.rpe,
+        });
+      }
+    }
+    return calculateSessionFatigue(completedSets);
+  }
+
+  function findLastSessionOnVariant(
+    userId: string,
+    variantId: string,
+    excludeWorkoutId?: string,
+  ) {
+    const rows = db
+      .select({
+        workout: workouts,
+        workoutExercise: workoutExercises,
+      })
+      .from(workoutExercises)
+      .innerJoin(workouts, eq(workoutExercises.workoutId, workouts.id))
+      .where(
+        and(
+          eq(workouts.userId, userId),
+          eq(workouts.status, "completed"),
+          eq(workoutExercises.variantId, variantId),
+          ...(excludeWorkoutId ? [ne(workouts.id, excludeWorkoutId)] : []),
+        ),
+      )
+      .orderBy(desc(workouts.endedAt), desc(workouts.startedAt))
+      .all();
+
+    for (const entry of rows) {
+      const sets = db
+        .select()
+        .from(workoutSets)
+        .where(eq(workoutSets.workoutExerciseId, entry.workoutExercise.id))
+        .all()
+        .filter((s) => s.setType !== "warmup");
+      if (sets.length === 0) continue;
+
+      const avgWeightKg =
+        sets.reduce((acc, s) => acc + s.weightKg, 0) / sets.length;
+      const topReps = Math.max(...sets.map((s) => s.reps));
+      const rpeSets = sets.filter((s) => s.rpe != null);
+      const avgRpe =
+        rpeSets.length > 0
+          ? rpeSets.reduce((acc, s) => acc + (s.rpe ?? 8), 0) / rpeSets.length
+          : entry.workoutExercise.targetRpe;
+
+      return {
+        avgWeightKg: Number(avgWeightKg.toFixed(2)),
+        topReps,
+        avgRpe: Number(avgRpe.toFixed(2)),
+        repMin: entry.workoutExercise.repMin,
+        repMax: entry.workoutExercise.repMax,
+        repTarget: entry.workoutExercise.repTarget,
+        targetRpe: entry.workoutExercise.targetRpe,
+        preExerciseFatigue: entry.workoutExercise.preExerciseFatigue,
+      };
+    }
+
+    return null;
+  }
+
+  function bestE1rmForVariant(variant: VariantRow): number | null {
+    const profile = parseJson<Record<string, number> | null>(
+      variant.rmProfileJson,
+      null,
+    );
+    if (profile && typeof profile["1"] === "number" && profile["1"] > 0) {
+      return profile["1"];
+    }
+    const sets = db
+      .select({ e1rmKg: workoutSets.e1rmKg })
+      .from(workoutSets)
+      .innerJoin(
+        workoutExercises,
+        eq(workoutSets.workoutExerciseId, workoutExercises.id),
+      )
+      .innerJoin(workouts, eq(workoutExercises.workoutId, workouts.id))
+      .where(
+        and(
+          eq(workouts.userId, variant.userId),
+          eq(workoutExercises.variantId, variant.id),
+          ne(workoutSets.setType, "warmup"),
+        ),
+      )
+      .all();
+    const max = sets.reduce(
+      (best, s) => (s.e1rmKg && s.e1rmKg > best ? s.e1rmKg : best),
+      0,
+    );
+    return max > 0 ? max : null;
+  }
+
+  // --- Public API ---
+
+  function listExercises(
+    userId: string,
+    opts: {
+      muscle?: string;
+      includeArchived?: boolean;
+      search?: string;
+    } = {},
+  ): ExerciseDto[] {
+    const conditions = [eq(exercises.userId, userId)];
+    if (!opts.includeArchived) {
+      conditions.push(eq(exercises.archived, false));
+    }
+    if (opts.muscle) {
+      conditions.push(eq(exercises.primaryMuscle, opts.muscle));
+    }
+
+    let rows = db
+      .select()
+      .from(exercises)
+      .where(and(...conditions))
+      .orderBy(asc(exercises.primaryMuscle), asc(exercises.name))
+      .all();
+
+    if (opts.search?.trim()) {
+      const q = opts.search.trim().toLowerCase();
+      rows = rows.filter(
+        (r) =>
+          r.name.toLowerCase().includes(q) ||
+          r.primaryMuscle.toLowerCase().includes(q),
+      );
+    }
+
+    const variants = db
+      .select()
+      .from(exerciseVariants)
+      .where(eq(exerciseVariants.userId, userId))
+      .all();
+
+    const byExercise = new Map<string, VariantRow[]>();
+    for (const v of variants) {
+      const list = byExercise.get(v.exerciseId) ?? [];
+      list.push(v);
+      byExercise.set(v.exerciseId, list);
+    }
+
+    return rows.map((row) => toExerciseDto(row, byExercise.get(row.id) ?? []));
+  }
+
+  function getExercise(userId: string, exerciseId: string): ExerciseDto {
+    const row = requireOwnedExercise(userId, exerciseId);
+    const variants = db
+      .select()
+      .from(exerciseVariants)
+      .where(
+        and(
+          eq(exerciseVariants.userId, userId),
+          eq(exerciseVariants.exerciseId, exerciseId),
+        ),
+      )
+      .all();
+    return toExerciseDto(row, variants);
+  }
+
+  function createExercise(
+    userId: string,
+    input: CreateExerciseRequest,
+  ): ExerciseDto {
+    const exerciseId = crypto.randomUUID();
+    const variantId = crypto.randomUUID();
+    const timestamp = now();
+
+    db.transaction((tx) => {
+      tx.insert(exercises)
+        .values({
+          id: exerciseId,
+          userId,
+          name: input.name.trim(),
+          primaryMuscle: input.primaryMuscle.trim().toLowerCase(),
+          secondaryMusclesJson: JSON.stringify(input.secondaryMuscles ?? []),
+          equipment: input.equipment?.trim() || "barbell",
+          defaultRepMin: input.defaultRepMin ?? 6,
+          defaultRepMax: input.defaultRepMax ?? 10,
+          defaultRepTarget: input.defaultRepTarget ?? 8,
+          defaultTargetRpe: input.defaultTargetRpe ?? 8.0,
+          loadIncrementKg: input.loadIncrementKg ?? 2.5,
+          archived: false,
+        })
+        .run();
+
+      tx.insert(exerciseVariants)
+        .values({
+          id: variantId,
+          userId,
+          exerciseId,
+          name: input.defaultVariantName?.trim() || "Standard",
+          isDefault: true,
+          leverageFactor: 1.0,
+          repMin: input.defaultRepMin ?? 6,
+          repMax: input.defaultRepMax ?? 10,
+          repTarget: input.defaultRepTarget ?? 8,
+          targetLoadKg: null,
+          rmProfileJson: null,
+          updatedAt: timestamp,
+        })
+        .run();
+    });
+
+    return getExercise(userId, exerciseId);
+  }
+
+  function updateExercise(
+    userId: string,
+    exerciseId: string,
+    patch: UpdateExerciseRequest,
+  ): ExerciseDto {
+    requireOwnedExercise(userId, exerciseId);
+
+    const updates: Partial<typeof exercises.$inferInsert> = {};
+    if (patch.name !== undefined) updates.name = patch.name.trim();
+    if (patch.primaryMuscle !== undefined) {
+      updates.primaryMuscle = patch.primaryMuscle.trim().toLowerCase();
+    }
+    if (patch.secondaryMuscles !== undefined) {
+      updates.secondaryMusclesJson = JSON.stringify(patch.secondaryMuscles);
+    }
+    if (patch.equipment !== undefined) updates.equipment = patch.equipment.trim();
+    if (patch.defaultRepMin !== undefined) updates.defaultRepMin = patch.defaultRepMin;
+    if (patch.defaultRepMax !== undefined) updates.defaultRepMax = patch.defaultRepMax;
+    if (patch.defaultRepTarget !== undefined) {
+      updates.defaultRepTarget = patch.defaultRepTarget;
+    }
+    if (patch.defaultTargetRpe !== undefined) {
+      updates.defaultTargetRpe = patch.defaultTargetRpe;
+    }
+    if (patch.loadIncrementKg !== undefined) {
+      updates.loadIncrementKg = patch.loadIncrementKg;
+    }
+    if (patch.archived !== undefined) updates.archived = patch.archived;
+
+    if (Object.keys(updates).length > 0) {
+      db.update(exercises)
+        .set(updates)
+        .where(and(eq(exercises.id, exerciseId), eq(exercises.userId, userId)))
+        .run();
+    }
+
+    return getExercise(userId, exerciseId);
+  }
+
+  function createVariant(
+    userId: string,
+    exerciseId: string,
+    input: CreateVariantRequest,
+  ): ExerciseVariantDto {
+    const ex = requireOwnedExercise(userId, exerciseId);
+    const variantId = crypto.randomUUID();
+    const timestamp = now();
+
+    if (input.isDefault) {
+      db.update(exerciseVariants)
+        .set({ isDefault: false, updatedAt: timestamp })
+        .where(
+          and(
+            eq(exerciseVariants.userId, userId),
+            eq(exerciseVariants.exerciseId, exerciseId),
+          ),
+        )
+        .run();
+    }
+
+    const [inserted] = db
+      .insert(exerciseVariants)
+      .values({
+        id: variantId,
+        userId,
+        exerciseId,
+        name: input.name.trim(),
+        isDefault: input.isDefault ?? false,
+        leverageFactor: input.leverageFactor ?? 1.0,
+        repMin: input.repMin ?? ex.defaultRepMin,
+        repMax: input.repMax ?? ex.defaultRepMax,
+        repTarget: input.repTarget ?? ex.defaultRepTarget,
+        targetLoadKg: input.targetLoadKg ?? null,
+        rmProfileJson: null,
+        updatedAt: timestamp,
+      })
+      .returning()
+      .all();
+
+    return toVariantDto(inserted);
+  }
+
+  function listTemplates(userId: string): WorkoutTemplateDto[] {
+    const rows = db
+      .select()
+      .from(workoutTemplates)
+      .where(eq(workoutTemplates.userId, userId))
+      .orderBy(desc(workoutTemplates.updatedAt))
+      .all();
+    return rows.map(toTemplateDto);
+  }
+
+  function getTemplate(userId: string, templateId: string): WorkoutTemplateDto {
+    return toTemplateDto(requireOwnedTemplate(userId, templateId));
+  }
+
+  /**
+   * Sincrono (sicuro dentro db.transaction HITL): crea/aggiorna un template
+   * verificando la proprietà di ogni exerciseId/variantId, e opzionalmente programma una sessione.
+   */
+  function upsertTemplateSync(
+    userId: string,
+    input: GymTemplatePayload,
+  ): { template: WorkoutTemplateDto; scheduledWorkout: WorkoutDto | null } {
+    const normalizedItems: WorkoutTemplateItem[] = input.items.map((item, idx) => {
+      const ex = requireOwnedExercise(userId, item.exerciseId);
+      const variant = resolveOwnedVariantForExercise(
+        userId,
+        ex.id,
+        item.variantId,
+      );
+      return {
+        exerciseId: ex.id,
+        exerciseName: ex.name,
+        variantId: variant.id,
+        variantName: variant.name,
+        orderIndex: item.orderIndex ?? idx,
+        repMin: item.repMin,
+        repMax: item.repMax,
+        repTarget: item.repTarget,
+        targetRpe: item.targetRpe,
+        targetSets: item.targetSets ?? 3,
+      };
+    });
+
+    const timestamp = now();
+    let templateId: string;
+
+    if (input.mode === "update") {
+      if (!input.templateId) {
+        throw new AppError("NOT_FOUND", "Template workout non trovato", 404);
+      }
+      requireOwnedTemplate(userId, input.templateId);
+      templateId = input.templateId;
+
+      db.update(workoutTemplates)
+        .set({
+          name: input.name.trim(),
+          itemsJson: JSON.stringify(normalizedItems),
+          notes: input.notes ?? null,
+          updatedAt: timestamp,
+        })
+        .where(
+          and(
+            eq(workoutTemplates.id, templateId),
+            eq(workoutTemplates.userId, userId),
+          ),
+        )
+        .run();
+    } else {
+      templateId = crypto.randomUUID();
+      db.insert(workoutTemplates)
+        .values({
+          id: templateId,
+          userId,
+          name: input.name.trim(),
+          itemsJson: JSON.stringify(normalizedItems),
+          notes: input.notes ?? null,
+          updatedAt: timestamp,
+        })
+        .run();
+    }
+
+    const template = getTemplate(userId, templateId);
+    let scheduledWorkout: WorkoutDto | null = null;
+
+    if (input.scheduleWorkout?.scheduledFor) {
+      scheduledWorkout = startOrCreateWorkoutSync(userId, {
+        templateId,
+        title: input.scheduleWorkout.title?.trim() || input.name.trim(),
+        status: "planned",
+        scheduledFor: input.scheduleWorkout.scheduledFor,
+        notes: input.notes ?? null,
+      });
+    }
+
+    return { template, scheduledWorkout };
+  }
+
+  /** Sincrono (sicuro dentro db.transaction HITL): applica tuning/deload su una variante. */
+  function tuneExerciseSync(
+    userId: string,
+    input: GymExerciseTuningPayload,
+  ): ExerciseVariantDto {
+    const ex = requireOwnedExercise(userId, input.exerciseId);
+    const variant = requireOwnedVariant(userId, input.variantId, ex.id);
+    const timestamp = now();
+
+    const nextTargetLoadKg =
+      input.targetLoadKg === undefined
+        ? variant.targetLoadKg
+        : input.targetLoadKg === null
+          ? null
+          : roundToIncrement(input.targetLoadKg, ex.loadIncrementKg);
+
+    const [updated] = db
+      .update(exerciseVariants)
+      .set({
+        repMin: input.repMin ?? variant.repMin,
+        repMax: input.repMax ?? variant.repMax,
+        repTarget: input.repTarget ?? variant.repTarget,
+        targetLoadKg: nextTargetLoadKg,
+        updatedAt: timestamp,
+      })
+      .where(
+        and(
+          eq(exerciseVariants.id, variant.id),
+          eq(exerciseVariants.userId, userId),
+        ),
+      )
+      .returning()
+      .all();
+
+    if (
+      input.targetRpe !== undefined ||
+      (variant.isDefault &&
+        (input.repMin !== undefined ||
+          input.repMax !== undefined ||
+          input.repTarget !== undefined))
+    ) {
+      db.update(exercises)
+        .set({
+          ...(input.targetRpe !== undefined
+            ? { defaultTargetRpe: input.targetRpe }
+            : {}),
+          ...(variant.isDefault && input.repMin !== undefined
+            ? { defaultRepMin: input.repMin }
+            : {}),
+          ...(variant.isDefault && input.repMax !== undefined
+            ? { defaultRepMax: input.repMax }
+            : {}),
+          ...(variant.isDefault && input.repTarget !== undefined
+            ? { defaultRepTarget: input.repTarget }
+            : {}),
+        })
+        .where(and(eq(exercises.id, ex.id), eq(exercises.userId, userId)))
+        .run();
+    }
+
+    return toVariantDto(updated);
+  }
+
+  function listWorkouts(
+    userId: string,
+    opts: {
+      status?: WorkoutStatus;
+      fromDate?: string;
+      toDate?: string;
+      limit?: number;
+    } = {},
+  ): WorkoutSummaryDto[] {
+    const conditions = [eq(workouts.userId, userId)];
+    if (opts.status) {
+      conditions.push(eq(workouts.status, opts.status));
+    }
+    const rows = db
+      .select()
+      .from(workouts)
+      .where(and(...conditions))
+      .orderBy(desc(workouts.startedAt), desc(workouts.scheduledFor))
+      .all();
+
+    const hydrated = hydrateWorkouts(userId, rows).filter((w) => {
+      const dateStr = w.scheduledFor ?? (w.startedAt ? w.startedAt.slice(0, 10) : null);
+      if (opts.fromDate && dateStr && dateStr < opts.fromDate) return false;
+      if (opts.toDate && dateStr && dateStr > opts.toDate) return false;
+      return true;
+    });
+
+    const limit = Math.max(1, Math.min(200, opts.limit ?? 50));
+    return hydrated.slice(0, limit).map(toWorkoutSummary);
+  }
+
+  function getWorkout(userId: string, workoutId: string): WorkoutDto {
+    const row = requireOwnedWorkout(userId, workoutId);
+    return hydrateWorkouts(userId, [row])[0]!;
+  }
+
+  function getActiveWorkout(userId: string): WorkoutDto | null {
+    const row = db
+      .select()
+      .from(workouts)
+      .where(and(eq(workouts.userId, userId), eq(workouts.status, "active")))
+      .orderBy(desc(workouts.startedAt))
+      .get();
+    if (!row) return null;
+    return hydrateWorkouts(userId, [row])[0]!;
+  }
+
+  function getTodaySchedule(
+    userId: string,
+    dateIso = toIsoDate(now()),
+  ): TodayScheduleDto {
+    const allRows = db
+      .select()
+      .from(workouts)
+      .where(eq(workouts.userId, userId))
+      .all();
+
+    const todayRows = allRows.filter((w) => {
+      if (w.scheduledFor === dateIso) return true;
+      if (w.startedAt && toIsoDate(w.startedAt) === dateIso) return true;
+      return false;
+    });
+
+    const summaries = hydrateWorkouts(userId, todayRows).map(toWorkoutSummary);
+    const muscleGroups = Array.from(
+      new Set(summaries.flatMap((s) => s.muscles)),
+    );
+
+    return {
+      date: dateIso,
+      isTrainingDay: summaries.length > 0,
+      workouts: summaries,
+      muscleGroups,
+    };
+  }
+
+  function startOrCreateWorkoutSync(
+    userId: string,
+    input: CreateWorkoutRequest = {},
+  ): WorkoutDto {
+    const status = input.status ?? "active";
+    const workoutId = crypto.randomUUID();
+    const timestamp = now();
+
+    let title = input.title?.trim() || "Allenamento";
+    let templateId: string | null = null;
+    const itemsToInsert: Array<{
+      exerciseId: string;
+      variantId: string;
+      orderIndex: number;
+      repMin: number;
+      repMax: number;
+      repTarget: number;
+      targetRpe: number;
+    }> = [];
+
+    if (input.templateId) {
+      const tpl = requireOwnedTemplate(userId, input.templateId);
+      templateId = tpl.id;
+      if (!input.title?.trim()) title = tpl.name;
+      const items = parseJson<WorkoutTemplateItem[]>(tpl.itemsJson, []);
+      items.forEach((item, idx) => {
+        const ex = requireOwnedExercise(userId, item.exerciseId);
+        const vr = resolveOwnedVariantForExercise(userId, ex.id, item.variantId);
+        itemsToInsert.push({
+          exerciseId: ex.id,
+          variantId: vr.id,
+          orderIndex: item.orderIndex ?? idx,
+          repMin: item.repMin ?? ex.defaultRepMin,
+          repMax: item.repMax ?? ex.defaultRepMax,
+          repTarget: item.repTarget ?? ex.defaultRepTarget,
+          targetRpe: item.targetRpe ?? ex.defaultTargetRpe,
+        });
+      });
+    } else if (input.cloneFromWorkoutId) {
+      const source = getWorkout(userId, input.cloneFromWorkoutId);
+      if (!input.title?.trim()) title = source.title;
+      templateId = source.templateId;
+      source.exercises.forEach((ex, idx) => {
+        requireOwnedExercise(userId, ex.exerciseId);
+        requireOwnedVariant(userId, ex.variantId, ex.exerciseId);
+        itemsToInsert.push({
+          exerciseId: ex.exerciseId,
+          variantId: ex.variantId,
+          orderIndex: idx,
+          repMin: ex.repMin,
+          repMax: ex.repMax,
+          repTarget: ex.repTarget,
+          targetRpe: ex.targetRpe,
+        });
+      });
+    }
+
+    db.insert(workouts)
+      .values({
+        id: workoutId,
+        userId,
+        templateId,
+        title,
+        status,
+        scheduledFor:
+          input.scheduledFor ??
+          (status === "active" ? toIsoDate(timestamp) : null),
+        startedAt: status === "active" ? timestamp : null,
+        endedAt: null,
+        sessionRpe: null,
+        notes: input.notes ?? null,
+      })
+      .run();
+
+    for (const item of itemsToInsert) {
+      db.insert(workoutExercises)
+        .values({
+          id: crypto.randomUUID(),
+          workoutId,
+          exerciseId: item.exerciseId,
+          variantId: item.variantId,
+          orderIndex: item.orderIndex,
+          repMin: item.repMin,
+          repMax: item.repMax,
+          repTarget: item.repTarget,
+          targetRpe: item.targetRpe,
+          preExerciseFatigue: 0,
+        })
+        .run();
+    }
+
+    return getWorkout(userId, workoutId);
+  }
+
+  function startPlannedWorkout(userId: string, workoutId: string): WorkoutDto {
+    const existing = requireOwnedWorkout(userId, workoutId);
+    if (existing.status === "completed") {
+      throw new AppError(
+        "VALIDATION",
+        "Allenamento già completato: clonalo per avviarlo di nuovo",
+        400,
+      );
+    }
+    if (existing.status === "planned") {
+      db.update(workouts)
+        .set({
+          status: "active",
+          startedAt: existing.startedAt ?? now(),
+        })
+        .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+        .run();
+    }
+    return getWorkout(userId, workoutId);
+  }
+
+  function cancelOrDeleteWorkout(userId: string, workoutId: string): boolean {
+    requireOwnedWorkout(userId, workoutId);
+    const deleted = db
+      .delete(workouts)
+      .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+      .returning({ id: workouts.id })
+      .all();
+    return deleted.length > 0;
+  }
+
+  function completeWorkout(
+    userId: string,
+    workoutId: string,
+    input: CompleteWorkoutRequest = {},
+  ): WorkoutDto {
+    const existing = requireOwnedWorkout(userId, workoutId);
+    const timestamp = now();
+
+    db.update(workouts)
+      .set({
+        status: "completed",
+        startedAt: existing.startedAt ?? timestamp,
+        endedAt: timestamp,
+        ...(input.sessionRpe !== undefined ? { sessionRpe: input.sessionRpe } : {}),
+        ...(input.notes !== undefined ? { notes: input.notes } : {}),
+      })
+      .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+      .run();
+
+    const completed = getWorkout(userId, workoutId);
+
+    for (const ex of completed.exercises) {
+      const workingSets = ex.sets.filter((s) => s.setType !== "warmup");
+      if (workingSets.length === 0) continue;
+
+      const bestE1rm = Math.max(
+        ...workingSets.map(
+          (s) => s.e1rmKg ?? estimateE1RM(s.weightKg, s.reps, s.rpe ?? 10),
+        ),
+      );
+      if (bestE1rm <= 0) continue;
+
+      const variant = requireOwnedVariant(userId, ex.variantId, ex.exerciseId);
+      const currentRm = parseJson<Record<string, number> | null>(
+        variant.rmProfileJson,
+        null,
+      );
+      const current1Rm = currentRm?.["1"] ?? 0;
+
+      if (!currentRm || bestE1rm >= current1Rm) {
+        const rmTable = build1to10RMTable(bestE1rm, ex.loadIncrementKg);
+        db.update(exerciseVariants)
+          .set({
+            rmProfileJson: JSON.stringify(rmTable),
+            updatedAt: timestamp,
+          })
+          .where(
+            and(
+              eq(exerciseVariants.id, variant.id),
+              eq(exerciseVariants.userId, userId),
+            ),
+          )
+          .run();
+      }
+    }
+
+    return completed;
+  }
+
+  function getSuggestedLoad(
+    userId: string,
+    input: {
+      exerciseId: string;
+      variantId?: string;
+      workoutId?: string;
+      repMin?: number;
+      repMax?: number;
+      repTarget?: number;
+      targetRpe?: number;
+    },
+  ): LoadSuggestionDto {
+    const ex = requireOwnedExercise(userId, input.exerciseId);
+    const variant = resolveOwnedVariantForExercise(
+      userId,
+      ex.id,
+      input.variantId,
+    );
+
+    const fatigueMap = input.workoutId
+      ? computeWorkoutFatigueMap(userId, input.workoutId)
+      : {};
+    const currentMuscleFatigue = fatigueMap[ex.primaryMuscle] ?? 0;
+
+    const repMin = input.repMin ?? variant.repMin ?? ex.defaultRepMin;
+    const repMax = input.repMax ?? variant.repMax ?? ex.defaultRepMax;
+    const repTarget = input.repTarget ?? variant.repTarget ?? ex.defaultRepTarget;
+    const targetRpe = input.targetRpe ?? ex.defaultTargetRpe;
+
+    const lastSession = findLastSessionOnVariant(
+      userId,
+      variant.id,
+      input.workoutId,
+    );
+
+    let baseVariantReference: { leverageFactor: number; e1rmKg: number } | null =
+      null;
+    if (!lastSession && !variant.isDefault) {
+      const defaultVar = db
+        .select()
+        .from(exerciseVariants)
+        .where(
+          and(
+            eq(exerciseVariants.userId, userId),
+            eq(exerciseVariants.exerciseId, ex.id),
+            eq(exerciseVariants.isDefault, true),
+          ),
+        )
+        .get();
+      if (defaultVar) {
+        const baseE1rm = bestE1rmForVariant(defaultVar);
+        if (baseE1rm) {
+          baseVariantReference = {
+            leverageFactor: defaultVar.leverageFactor,
+            e1rmKg: baseE1rm,
+          };
+        }
+      }
+    }
+
+    return suggestInitialLoad({
+      loadIncrementKg: ex.loadIncrementKg,
+      currentRepRange: { min: repMin, max: repMax, target: repTarget },
+      currentTargetRpe: targetRpe,
+      currentVariant: {
+        id: variant.id,
+        leverageFactor: variant.leverageFactor,
+        targetLoadKg: variant.targetLoadKg ?? null,
+        e1rmKg: bestE1rmForVariant(variant),
+      },
+      currentMuscleFatigue,
+      lastSessionOnVariant: lastSession,
+      baseVariantReference,
+    });
+  }
+
+  function addExerciseToWorkout(
+    userId: string,
+    workoutId: string,
+    input: AddWorkoutExerciseRequest,
+  ): { workoutExercise: WorkoutExerciseDto; loadSuggestion: LoadSuggestionDto } {
+    requireOwnedWorkout(userId, workoutId);
+    const ex = requireOwnedExercise(userId, input.exerciseId);
+    const variant = resolveOwnedVariantForExercise(
+      userId,
+      ex.id,
+      input.variantId,
+    );
+
+    const fatigueMap = computeWorkoutFatigueMap(userId, workoutId);
+    const preExerciseFatigue = fatigueMap[ex.primaryMuscle] ?? 0;
+
+    const existingCount = db
+      .select({ id: workoutExercises.id })
+      .from(workoutExercises)
+      .where(eq(workoutExercises.workoutId, workoutId))
+      .all().length;
+
+    const repMin = input.repMin ?? variant.repMin ?? ex.defaultRepMin;
+    const repMax = input.repMax ?? variant.repMax ?? ex.defaultRepMax;
+    const repTarget = input.repTarget ?? variant.repTarget ?? ex.defaultRepTarget;
+    const targetRpe = input.targetRpe ?? ex.defaultTargetRpe;
+
+    const loadSuggestion = getSuggestedLoad(userId, {
+      exerciseId: ex.id,
+      variantId: variant.id,
+      workoutId,
+      repMin,
+      repMax,
+      repTarget,
+      targetRpe,
+    });
+
+    const woExId = crypto.randomUUID();
+    db.insert(workoutExercises)
+      .values({
+        id: woExId,
+        workoutId,
+        exerciseId: ex.id,
+        variantId: variant.id,
+        orderIndex: input.orderIndex ?? existingCount,
+        repMin,
+        repMax,
+        repTarget,
+        targetRpe,
+        preExerciseFatigue,
+      })
+      .run();
+
+    const updatedWorkout = getWorkout(userId, workoutId);
+    const workoutExercise = updatedWorkout.exercises.find(
+      (item) => item.id === woExId,
+    )!;
+
+    return { workoutExercise, loadSuggestion };
+  }
+
+  /**
+   * Registra una serie verificando proprietà di workoutId, workoutExerciseId, exerciseId e variantId (G-37).
+   */
+  function logSet(
+    userId: string,
+    input: LogSetRequest & { workoutId?: string },
+  ): LogSetResponse {
+    if (input.workoutId) {
+      requireOwnedWorkout(userId, input.workoutId);
+    }
+    if (input.exerciseId) {
+      requireOwnedExercise(userId, input.exerciseId);
+    }
+    if (input.variantId) {
+      requireOwnedVariant(userId, input.variantId, input.exerciseId);
+    }
+
+    let woEx: WorkoutExerciseRow;
+    if (input.workoutExerciseId) {
+      const owned = requireOwnedWorkoutExercise(userId, input.workoutExerciseId);
+      if (input.workoutId && owned.row.workoutId !== input.workoutId) {
+        throw new AppError(
+          "NOT_FOUND",
+          "Esercizio della sessione non trovato",
+          404,
+        );
+      }
+      if (input.exerciseId && owned.row.exerciseId !== input.exerciseId) {
+        throw new AppError(
+          "NOT_FOUND",
+          "Esercizio della sessione non trovato",
+          404,
+        );
+      }
+      if (input.variantId && owned.row.variantId !== input.variantId) {
+        throw new AppError(
+          "NOT_FOUND",
+          "Variante della sessione non trovata",
+          404,
+        );
+      }
+      woEx = owned.row;
+    } else {
+      if (!input.workoutId || !input.exerciseId) {
+        throw new AppError(
+          "VALIDATION",
+          "Serve workoutExerciseId oppure coppia (workoutId, exerciseId)",
+          400,
+        );
+      }
+      const ex = requireOwnedExercise(userId, input.exerciseId);
+      const variant = resolveOwnedVariantForExercise(
+        userId,
+        ex.id,
+        input.variantId,
+      );
+
+      const existing = db
+        .select()
+        .from(workoutExercises)
+        .where(
+          and(
+            eq(workoutExercises.workoutId, input.workoutId),
+            eq(workoutExercises.exerciseId, ex.id),
+            eq(workoutExercises.variantId, variant.id),
+          ),
+        )
+        .get();
+
+      if (existing) {
+        woEx = existing;
+      } else {
+        const added = addExerciseToWorkout(userId, input.workoutId, {
+          exerciseId: ex.id,
+          variantId: variant.id,
+        });
+        woEx = db
+          .select()
+          .from(workoutExercises)
+          .where(eq(workoutExercises.id, added.workoutExercise.id))
+          .get()!;
+      }
+    }
+
+    const ex = requireOwnedExercise(userId, woEx.exerciseId);
+    const existingSets = db
+      .select()
+      .from(workoutSets)
+      .where(eq(workoutSets.workoutExerciseId, woEx.id))
+      .all();
+
+    const setType: SetType = input.setType ?? "working";
+    const e1rmKg =
+      setType === "warmup"
+        ? null
+        : estimateE1RM(input.weightKg, input.reps, input.rpe ?? 10);
+
+    const [inserted] = db
+      .insert(workoutSets)
+      .values({
+        id: crypto.randomUUID(),
+        workoutExerciseId: woEx.id,
+        setNumber: existingSets.length + 1,
+        setType,
+        weightKg: input.weightKg,
+        reps: input.reps,
+        rpe: input.rpe ?? null,
+        e1rmKg,
+        createdAt: now(),
+      })
+      .returning()
+      .all();
+
+    const nextSetSuggestion =
+      setType !== "warmup" && input.rpe != null
+        ? suggestNextSetLoad({
+            lastWeightKg: input.weightKg,
+            lastReps: input.reps,
+            lastRpe: input.rpe,
+            repMin: woEx.repMin,
+            repMax: woEx.repMax,
+            targetRpe: woEx.targetRpe,
+            loadIncrementKg: ex.loadIncrementKg,
+          })
+        : null;
+
+    return {
+      set: toSetDto(inserted),
+      workoutExerciseId: woEx.id,
+      nextSetSuggestion,
+    };
+  }
+
+  function deleteSet(userId: string, setId: string): boolean {
+    const joined = db
+      .select({ setRow: workoutSets })
+      .from(workoutSets)
+      .innerJoin(
+        workoutExercises,
+        eq(workoutSets.workoutExerciseId, workoutExercises.id),
+      )
+      .innerJoin(workouts, eq(workoutExercises.workoutId, workouts.id))
+      .where(and(eq(workoutSets.id, setId), eq(workouts.userId, userId)))
+      .get();
+
+    if (!joined) {
+      throw new AppError("NOT_FOUND", "Serie non trovata", 404);
+    }
+
+    const deleted = db
+      .delete(workoutSets)
+      .where(eq(workoutSets.id, setId))
+      .returning({ id: workoutSets.id })
+      .all();
+    return deleted.length > 0;
+  }
+
+  function getHistory(
+    userId: string,
+    opts: {
+      exerciseId?: string;
+      muscle?: string;
+      limit?: number;
+      days?: number;
+    } = {},
+  ): WorkoutDto[] {
+    if (opts.exerciseId) {
+      requireOwnedExercise(userId, opts.exerciseId);
+    }
+
+    const rows = db
+      .select()
+      .from(workouts)
+      .where(
+        and(eq(workouts.userId, userId), eq(workouts.status, "completed")),
+      )
+      .orderBy(desc(workouts.endedAt), desc(workouts.startedAt))
+      .all();
+
+    const cutoffIso =
+      opts.days && opts.days > 0
+        ? toIsoDate(
+            new Date(now().getTime() - opts.days * 24 * 60 * 60 * 1000),
+          )
+        : null;
+
+    const hydrated = hydrateWorkouts(userId, rows).filter((w) => {
+      if (cutoffIso) {
+        const d = w.endedAt?.slice(0, 10) ?? w.startedAt?.slice(0, 10) ?? w.scheduledFor;
+        if (d && d < cutoffIso) return false;
+      }
+      if (opts.exerciseId) {
+        const hasEx = w.exercises.some((e) => e.exerciseId === opts.exerciseId);
+        if (!hasEx) return false;
+      }
+      if (opts.muscle) {
+        const m = opts.muscle.toLowerCase();
+        const hasMuscle = w.exercises.some((e) => e.primaryMuscle === m);
+        if (!hasMuscle) return false;
+      }
+      return true;
+    });
+
+    const limit = Math.max(1, Math.min(100, opts.limit ?? 20));
+    return hydrated.slice(0, limit);
+  }
+
+  function getMetrics(
+    userId: string,
+    opts: {
+      exerciseId?: string;
+      muscle?: string;
+      windowDays?: number;
+      referenceDate?: string;
+    } = {},
+  ): GymMetricsSummaryDto {
+    if (opts.exerciseId) {
+      requireOwnedExercise(userId, opts.exerciseId);
+    }
+
+    const windowDays = opts.windowDays ?? 42;
+    const referenceDate = opts.referenceDate ?? toIsoDate(now());
+    const cutoffMs =
+      Date.parse(`${referenceDate}T23:59:59Z`) -
+      windowDays * 24 * 60 * 60 * 1000;
+    const cutoffIso = toIsoDate(new Date(cutoffMs));
+
+    const completedRows = db
+      .select()
+      .from(workouts)
+      .where(
+        and(eq(workouts.userId, userId), eq(workouts.status, "completed")),
+      )
+      .all();
+
+    const hydrated = hydrateWorkouts(userId, completedRows);
+    const snapshotsByVariant = new Map<
+      string,
+      {
+        exerciseId: string;
+        exerciseName: string;
+        primaryMuscle: string;
+        loadIncrementKg: number;
+        variantId: string;
+        variantName: string;
+        sessions: ExerciseSessionSnapshot[];
+      }
+    >();
+
+    const acwrSetsByMuscle = new Map<string, HistoricalSetEntry[]>();
+
+    for (let i = 0; i < hydrated.length; i++) {
+      const w = hydrated[i]!;
+      const rawRow = completedRows[i]!;
+      const sessionDate = workoutDateIso(rawRow);
+
+      for (const ex of w.exercises) {
+        if (opts.exerciseId && ex.exerciseId !== opts.exerciseId) continue;
+        if (opts.muscle && ex.primaryMuscle !== opts.muscle.toLowerCase()) continue;
+
+        for (const s of ex.sets) {
+          const histList = acwrSetsByMuscle.get(ex.primaryMuscle) ?? [];
+          histList.push({
+            date: sessionDate,
+            rpe: s.rpe,
+            setType: s.setType,
+          });
+          acwrSetsByMuscle.set(ex.primaryMuscle, histList);
+        }
+
+        if (sessionDate < cutoffIso) continue;
+        const workingSets = ex.sets.filter((s) => s.setType !== "warmup");
+        if (workingSets.length === 0) continue;
+
+        const bestE1rmKg = Math.max(
+          ...workingSets.map(
+            (s) => s.e1rmKg ?? estimateE1RM(s.weightKg, s.reps, s.rpe ?? 10),
+          ),
+        );
+        const rpeSets = workingSets.filter((s) => s.rpe != null);
+        const avgRpe =
+          rpeSets.length > 0
+            ? Number(
+                (
+                  rpeSets.reduce((acc, s) => acc + (s.rpe ?? 8), 0) /
+                  rpeSets.length
+                ).toFixed(2),
+              )
+            : ex.targetRpe;
+
+        const key = `${ex.exerciseId}:${ex.variantId}`;
+        const bucket = snapshotsByVariant.get(key) ?? {
+          exerciseId: ex.exerciseId,
+          exerciseName: ex.exerciseName,
+          primaryMuscle: ex.primaryMuscle,
+          loadIncrementKg: ex.loadIncrementKg,
+          variantId: ex.variantId,
+          variantName: ex.variantName,
+          sessions: [],
+        };
+        bucket.sessions.push({
+          date: sessionDate,
+          bestE1rmKg,
+          avgRpe,
+          workingSets: workingSets.length,
+        });
+        snapshotsByVariant.set(key, bucket);
+      }
+    }
+
+    const exercisesMetrics: ExerciseMetricsDto[] = [];
+    for (const bucket of snapshotsByVariant.values()) {
+      const m = computeExerciseMetrics(bucket.sessions);
+      exercisesMetrics.push({
+        exerciseId: bucket.exerciseId,
+        exerciseName: bucket.exerciseName,
+        primaryMuscle: bucket.primaryMuscle,
+        variantId: bucket.variantId,
+        variantName: bucket.variantName,
+        latestE1rmKg: m.latestE1rmKg,
+        progressionPctPer30Days: m.progressionPctPer30Days,
+        stalled: m.stalled,
+        stallSeverity: m.stallSeverity,
+        stallReason: m.stallReason,
+        rmTable: m.latestE1rmKg
+          ? build1to10RMTable(m.latestE1rmKg, bucket.loadIncrementKg)
+          : null,
+      });
+    }
+
+    const muscleGroups: MuscleAcwrDto[] = [];
+    for (const [muscle, setsHistory] of acwrSetsByMuscle.entries()) {
+      const res = computeMuscleACWR(setsHistory, referenceDate);
+      muscleGroups.push({
+        muscle,
+        acuteLoad7d: res.acuteLoad7d,
+        chronicWeeklyLoad28d: res.chronicWeeklyLoad28d,
+        acwr: res.acwr,
+        status: res.status,
+      });
+    }
+
+    return {
+      windowDays,
+      exercises: exercisesMetrics,
+      muscleGroups,
+    };
+  }
+
+  return {
+    listExercises,
+    getExercise,
+    createExercise,
+    updateExercise,
+    createVariant,
+    listTemplates,
+    getTemplate,
+    upsertTemplateSync,
+    tuneExerciseSync,
+    listWorkouts,
+    getWorkout,
+    getActiveWorkout,
+    getTodaySchedule,
+    startOrCreateWorkout: startOrCreateWorkoutSync,
+    startPlannedWorkout,
+    cancelOrDeleteWorkout,
+    completeWorkout,
+    getSuggestedLoad,
+    addExerciseToWorkout,
+    logSet,
+    deleteSet,
+    getHistory,
+    getMetrics,
+  };
+}
+
+export type GymService = ReturnType<typeof createGymService>;
+export const gymService = createGymService();

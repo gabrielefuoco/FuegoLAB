@@ -1,0 +1,141 @@
+import { Type, type Static } from "typebox";
+import type { HitlDatabase } from "../../../core/hitl/propose";
+import type {
+  CustomToolDefinition,
+  ToolContext,
+} from "../../../core/registry/types";
+import type { DietService } from "../dietService";
+import type { GymService } from "../gymService";
+
+export interface FitnessToolsDeps {
+  gymService?: GymService;
+  dietService?: DietService;
+  database?: HitlDatabase;
+}
+
+export function textResult(data: unknown) {
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(data) }],
+    details: {},
+  };
+}
+
+export const GYM_TOOL_LABELS: Record<string, string> = {
+  gym_list_exercises: "Leggo il catalogo esercizi...",
+  gym_get_history: "Consulto lo storico allenamenti...",
+  gym_get_metrics: "Calcolo progressione, stalli e ACWR...",
+  gym_propose_template: "Preparo scheda workout...",
+  gym_propose_exercise_tuning: "Preparo aggiustamento carico...",
+  diet_get_nutrition_state: "Controllo stato nutrizionale...",
+};
+
+export const DIET_TOOL_LABELS: Record<string, string> = {
+  diet_search_foods: "Cerco alimenti nel catalogo...",
+  diet_get_plan_and_recipes: "Leggo piano e ricette...",
+  diet_calculate_recipe: "Calcolo macro della ricetta...",
+  diet_get_nutrition_state: "Controllo stato nutrizionale...",
+  diet_propose_plan_update: "Preparo aggiornamento piano...",
+  diet_propose_recipe: "Preparo scheda ricetta...",
+  diet_propose_daily_log: "Preparo registrazione pasto/peso...",
+  gym_get_metrics: "Leggo metriche di allenamento...",
+  gym_get_today_schedule: "Verifico allenamento di oggi...",
+};
+
+const GymGetMetricsParamsSchema = Type.Object({
+  exerciseId: Type.Optional(
+    Type.String({ description: "Filtra su un esercizio specifico" }),
+  ),
+  muscle: Type.Optional(
+    Type.String({ description: "Filtra su un gruppo muscolare" }),
+  ),
+  windowDays: Type.Optional(
+    Type.Number({ minimum: 7, maximum: 180, description: "Finestra giorni (default 42)" }),
+  ),
+});
+
+const GymGetTodayScheduleParamsSchema = Type.Object({
+  date: Type.Optional(
+    Type.String({
+      pattern: "^\\d{4}-\\d{2}-\\d{2}$",
+      description: "Data ISO YYYY-MM-DD (default oggi)",
+    }),
+  ),
+});
+
+const DietGetNutritionStateParamsSchema = Type.Object({
+  date: Type.Optional(
+    Type.String({
+      pattern: "^\\d{4}-\\d{2}-\\d{2}$",
+      description: "Data ISO YYYY-MM-DD (default oggi)",
+    }),
+  ),
+});
+
+export function createGymGetMetricsTool(
+  ctx: ToolContext,
+  gymSvc: GymService,
+): CustomToolDefinition {
+  return {
+    name: "gym_get_metrics",
+    label: GYM_TOOL_LABELS.gym_get_metrics!,
+    description:
+      "Calcola progressione e1RM (%/30gg), tabella 1-10 RM, rilevamento stalli e fatica cronica ACWR per gruppo muscolare.",
+    parameters: GymGetMetricsParamsSchema,
+    async execute(
+      _toolCallId: string,
+      params: Static<typeof GymGetMetricsParamsSchema>,
+    ) {
+      try {
+        const metrics = gymSvc.getMetrics(ctx.userId, {
+          exerciseId: params.exerciseId,
+          muscle: params.muscle,
+          windowDays: params.windowDays,
+        });
+        return textResult(metrics);
+      } catch (err) {
+        return textResult({
+          status: "error",
+          message: err instanceof Error ? err.message : "Errore lettura metriche",
+        });
+      }
+    },
+  };
+}
+
+export function createGymGetTodayScheduleTool(
+  ctx: ToolContext,
+  gymSvc: GymService,
+): CustomToolDefinition {
+  return {
+    name: "gym_get_today_schedule",
+    label: DIET_TOOL_LABELS.gym_get_today_schedule!,
+    description:
+      "Indica in sola lettura se oggi (o la data indicata) è giorno di allenamento o riposo, con i workout e i gruppi muscolari coinvolti.",
+    parameters: GymGetTodayScheduleParamsSchema,
+    async execute(
+      _toolCallId: string,
+      params: Static<typeof GymGetTodayScheduleParamsSchema>,
+    ) {
+      return textResult(gymSvc.getTodaySchedule(ctx.userId, params.date));
+    },
+  };
+}
+
+export function createDietGetNutritionStateTool(
+  ctx: ToolContext,
+  dietSvc: DietService,
+): CustomToolDefinition {
+  return {
+    name: "diet_get_nutrition_state",
+    label: GYM_TOOL_LABELS.diet_get_nutrition_state!,
+    description:
+      "Restituisce in sola lettura piano attivo, target/consumo odierno, trend peso 14gg, stima settimane di deficit e sgarri recenti.",
+    parameters: DietGetNutritionStateParamsSchema,
+    async execute(
+      _toolCallId: string,
+      params: Static<typeof DietGetNutritionStateParamsSchema>,
+    ) {
+      return textResult(dietSvc.getNutritionState(ctx.userId, params.date));
+    },
+  };
+}

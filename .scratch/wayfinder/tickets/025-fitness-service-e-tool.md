@@ -2,12 +2,12 @@
 id: 025
 title: "Fitness: domain service, 16 tool, 2 prompt, REST"
 label: wayfinder:task
-status: open
-assignee: null
+status: closed
+assignee: agy
 blocked_by: [019, 020, 024, 026]
 milestone: M2
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -71,3 +71,23 @@ La review del red team ha trovato il vettore di fuga più sottile:
 
 Aggiungere anche `shared/src/fitness.ts` con i DTO e i contratti REST di `/api/fitness/*`: il ticket ne
 aveva bisogno ma non li elencava.
+
+## Resolution (verificato da me)
+
+`typecheck` 0 · `bun test` **114 pass** · `backendApps` = `[booksBackendApp, fitnessBackendApp]`.
+
+I 16 tool sono in `apps/fitness/tools/{gymTools,dietTools}.ts`; i due system prompt, i 5 handler HITL e le
+route REST sono al loro posto. `shared/src/fitness.ts` contiene i DTO per il frontend.
+
+Il test che conta di più esiste ed è nominato: **«segregazione tool per agente: gym-coach e dietitian hanno
+permessi isolati»** — cioè il Nutrizionista non può programmare allenamenti e il Coach non può riscrivere
+il piano alimentare. È l'unica difesa contro l'agente che esce dal suo ambito.
+
+L'isolamento G-37 è implementato nei service: un `exerciseId`/`recipeId` di un altro utente restituisce
+`NOT_FOUND`.
+
+## Nota per il ticket 030 (Web Fitness)
+
+Le viste dovranno consumare: `shared/src/fitness.ts` (DTO), le route `/api/fitness/*`, e i 5 `actionType`
+(`gym.template`, `gym.exercise_tuning`, `diet.plan_patch`, `diet.recipe`, `diet.daily_log`) per i renderer
+del carosello. Il manifest deve dichiarare **due agenti**.

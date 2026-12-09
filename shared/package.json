@@ -10,7 +10,8 @@
     "./apps": "./src/apps.ts",
     "./hitl": "./src/hitl.ts",
     "./sse": "./src/sse.ts",
-    "./books": "./src/books.ts"
+    "./books": "./src/books.ts",
+    "./fitness": "./src/fitness.ts"
   },
   "devDependencies": {
     "typescript": "7.0.2"

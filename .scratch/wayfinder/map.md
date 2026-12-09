@@ -67,26 +67,44 @@ Core, senza riscriverlo.
 - [Strategia di test](tickets/012-strategia-di-test.md) — interfaccia `AgentSessionLike` + finto
   deterministico, più **un** smoke reale fuori dalla suite; 11 invarianti con un test ciascuna; e2e
   `curl` contro il container sul mate come condizione di chiusura di M0.
+- [Banche dati alimentari](tickets/008-ricerca-banche-dati-alimentari.md) — **CREA** è primaria ma si
+  importa via script (non si committa); seed committato da **USDA (CC0)**; OpenFoodFacts **solo per
+  barcode**, perché la ricerca per nome è chiusa agli anonimi. Schema `foods` esteso con `prepState`,
+  `densityGPerMl`, `displayUnit`, `fetchedAt`.
+- [Motori Fitness](tickets/024-motori-fitness.md) — 13 tabelle, `gymEngine`/`dietEngine` puri. **NEAT**
+  `steps · 0.00045 · kg` (+ base per tipo di lavoro); **ACWR** risponde `insufficient_data` senza ≥3
+  sessioni, ≥1 serie in `[7,28)` e carico cronico ≥1 serie/settimana.
+- [Seed alimenti](tickets/026-dati-alimentari.md) — 900 alimenti CREA importati (0 `NaN`, 73 `"tr"`→0),
+  65 USDA committati, cache barcode con TTL 30 giorni e throttle 15 req/min.
+- [Autenticazione della CLI](tickets/032-grilling-auth-cli.md) — **HTTP con token per utente**, non
+  accesso diretto al DB: l'isolamento multi-utente resta una regola applicata in un punto solo.
+- [PWA e backup](tickets/031-pwa-e-backup.md) — PWA installabile con workbox `NetworkOnly` su `/api/`;
+  timer systemd giornaliero alle 04:18 con `sqlite3 .backup` e **restore provato** aprendo il file.
 
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->
 
-- **Modello di permessi cross-space** (dieta ↔ palestra): quali tool read-only, e cosa succede quando
-  l'utente non ha ancora un profilo fitness. Diventa concreto dopo lo schema di dominio Fitness.
-- **Onboarding nutrizionale**: il questionario (passi, lavoro, allenamenti) e la conversazione che
-  porta al primo piano. È un flusso HITL, non un form: va progettato quando il dietEngine esiste.
-- **Ricerca e stagionalità alimenti**: come si interroga `foods` in italiano, come si segnala «di
-  stagione», come si gestisce l'assenza di un alimento.
+- **Aggiornamento del deploy**: il repo sul mate è una **copia `tar`**, non un clone, quindi `git pull`
+  non funziona. Va deciso: aggiungere un remote (e un branch di produzione) oppure rendere ufficiale la
+  procedura `tar` con uno script `scripts/deploy.sh`. Diventa urgente al primo cambiamento da pubblicare.
+- **Backup fuori sede**: il timer funziona e il restore è verificato, ma `rclone` non ha remote
+  configurati: oggi il backup è **solo locale**, protegge da un errore applicativo e non dalla morte del
+  disco. Serve configurare il remote (skill `backup-drive`) e poi attivare il blocco già scritto.
+- **Modello di permessi cross-space** (dieta ↔ palestra): i 16 tool sono definiti, ma il confine fine —
+  cosa succede se l'utente non ha un profilo fitness, quali letture servono al coach in deficit — va
+  tarato sui dati reali.
+- **Onboarding nutrizionale**: il questionario (passi, lavoro, allenamenti, BF stimata) e la
+  conversazione che porta al primo piano. Diventa un ticket quando esistono i tool (ora ci sono).
+- **Ricerca e stagionalità alimenti**: la ricerca per nome è **locale** (OpenFoodFacts per nome è chiuso
+  agli anonimi). Come si comporta quando l'alimento non c'è, e come si segnala «di stagione».
 - **Soglie di deload e ACWR**: i numeri del transcript (1.35, ±1.5%) sono un punto di partenza; con
   dati reali andranno tarati. Serve una regola di dati minimi.
 - **Autenticazione della CLI** quando il container è remoto: SQLite diretta o HTTP con token utente.
 - **Gestione account**: rotazione dell'invito, reset password, cancellazione utente e dei suoi file
-  (JSONL, copertine) — oggi nessun endpoint.
+  (JSONL, copertine) — oggi nessun endpoint. I token API esistono, ma la cancellazione di un utente no.
 - **Ciclo di vita delle chat**: pulizia dei `pending_actions` vecchi, archiviazione automatica,
   esportazione.
-- **Backup e ripristino verificati**: il timer esiste (skill `backup-drive`) ma un restore di prova
-  non è mai stato fatto.
 - **Quirks PWA iOS**: cookie in modalità standalone, safe-area, 100dvh con tastiera. Si affrontano
   quando c'è la UI.
 

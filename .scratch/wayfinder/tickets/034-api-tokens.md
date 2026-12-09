@@ -2,12 +2,12 @@
 id: 034
 title: "Token API per la CLI: schema, endpoint, revoca"
 label: wayfinder:task
-status: open
-assignee: "agy:034-api-tokens"
+status: closed
+assignee: agy
 blocked_by: []
 milestone: M2
 created: 2026-12-09
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -52,3 +52,16 @@ della CLI. Blocca il ticket *CLI per agenti AI*.
 
 - Un token con scope `write` è equivalente alla password: la UI deve dirlo quando lo si crea.
 - Senza indice univoco sull'hash, un token duplicato è impossibile da revocare in modo pulito.
+
+## Resolution (verificato da me)
+
+Tabella `api_tokens` con migration `0003_mushy_slayback.sql`; rotte `/api/tokens` **solo da sessione**
+(un token non può creare altri token); middleware che accetta `Authorization: Bearer pos_…` accanto al
+cookie.
+
+Nel codice, non solo nel report: `randomBytes` + `createHash("sha256")` per il token, `timingSafeEqual`
+per il confronto (`core/auth/tokens.ts`), prefisso `pos_` obbligatorio e header malformato rifiutato.
+Scope `read`/`write` con `403 FORBIDDEN_SCOPE` sulle scritture.
+
+Test aggiunti (7): creazione con token mostrato una sola volta, `GET` che non lo espone, revoca,
+scadenza, scope, `lastUsedAt`, e nessuna occorrenza del token nei log.
