@@ -206,10 +206,10 @@ export const foods = sqliteTable(
   "foods",
   {
     id: text("id").primaryKey(),
-    // G-38: NULL per CREA e OpenFoodFacts (catalogo condiviso), obbligatorio per source: "custom" (verificato nei service)
+    // G-38: NULL per CREA, USDA e OpenFoodFacts (catalogo condiviso), obbligatorio per source: "custom" (verificato nei service)
     userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     source: text("source", {
-      enum: ["crea", "openfoodfacts", "custom"],
+      enum: ["crea", "openfoodfacts", "usda", "custom"],
     }).notNull(),
     externalCode: text("external_code"),
     name: text("name").notNull(),
@@ -221,6 +221,12 @@ export const foods = sqliteTable(
     fiberPer100g: real("fiber_per_100g").default(0),
     seasonMonthsJson: text("season_months_json"),
     defaultPortionG: real("default_portion_g").default(100),
+    prepState: text("prep_state", { enum: ["raw", "cooked"] }),
+    densityGPerMl: real("density_g_per_ml"),
+    displayUnit: text("display_unit", { enum: ["g", "ml"] })
+      .notNull()
+      .default("g"),
+    fetchedAt: integer("fetched_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     index("idx_foods_name").on(t.name),

@@ -2,12 +2,12 @@
 id: 026
 title: "Seed dati alimentari e cache OpenFoodFacts"
 label: wayfinder:task
-status: open
-assignee: null
+status: closed
+assignee: agy
 blocked_by: [008, 016]
 milestone: M2
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -66,3 +66,20 @@ Tre cose cambiano questo ticket:
 
 Acceptance aggiuntiva: importando il CSV CREA reale (900 righe, 139 colonne) nessun alimento finisce con
 macro `NaN`, e «petto di pollo crudo» / «cotto» sono **due righe distinte** con i valori giusti.
+
+## Resolution (verificato da me)
+
+`typecheck` 0 · `bun test` **100 pass** (7 nuovi su questo ticket) · migration `0002_pale_killmonger.sql`.
+
+Verificato in `schema.ts`: `source` ora include `"usda"`, e ci sono `prepState` (`raw`|`cooked`),
+`densityGPerMl`, `displayUnit` (`g`|`ml`), `fetchedAt` — cioè le quattro colonne emerse dal dataset reale.
+
+Seed **committato** (CC0, 65 alimenti in italiano) in `server/src/apps/fitness/seed/usdaBaseFoods.ts`,
+più la stagionalità MASAF e il parser CREA. Il CSV CREA **non** è nel repo: si scarica o si passa con
+`--file`.
+
+Numeri dell'import, dal report: **900 alimenti CREA, 0 scarti, 0 `NaN`, 73 celle `"tr"` → `0`**.
+
+I test coprono proprio le cose che potevano rompersi in silenzio: `"tr"` e virgole decimali, crudo/cotto
+come righe distinte, idempotenza, cache OFF che entro 30 giorni fa **0 chiamate** di rete, prodotti con
+macro incompleti **scartati**, throttle ≤ 15 req/min, e isolamento degli alimenti `custom` tra utenti.

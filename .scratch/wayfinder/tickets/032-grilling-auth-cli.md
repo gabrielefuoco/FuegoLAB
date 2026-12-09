@@ -2,12 +2,12 @@
 id: 032
 title: "Autenticazione della CLI quando il container è remoto"
 label: wayfinder:grilling
-status: open
-assignee: null
+status: closed
+assignee: gabri
 blocked_by: []
 milestone: M2
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -45,3 +45,21 @@ token (se servono), quali scope esistono (read/write), e se le scritture vanno a
   interessante anche in caso di leak di un file di configurazione.
 - La CLI che bypassa l'autorizzazione (scelta 1 senza `--user`) è una scorciatoia che rende l'isolamento
   multi-utente una formalità solo nell'interfaccia web.
+
+## Resolution
+
+**HTTP con token per utente.**
+
+- Tabella `api_tokens`: `id`, `userId`, `name` (etichetta dell'agente/dispositivo), `tokenHash`
+  (SHA-256, **mai** il token in chiaro), `scopes` (`read` | `write` come JSON), `lastUsedAt`,
+  `expiresAt`, `revokedAt`.
+- Endpoint Core: creazione (autenticata da sessione), lista, revoca; la CLI si autentica con
+  `Authorization: Bearer <token>` e il middleware risolve `userId` dal token esattamente come fa dal
+  cookie.
+- La CLI non vede il DB: parla con l'API. Quindi l'isolamento multi-utente resta **una sola** regola,
+  applicata in un solo posto.
+- Un agente AI riceve un token con scope `read` se deve solo leggere metriche, e lo si revoca senza
+  toccare la password dell'utente.
+- `pos auth login` salva il token in `~/.config/pos/credentials.json` con permessi `600`.
+
+Conseguenza: prima del ticket *CLI* serve l'infrastruttura dei token, che nessun ticket copriva.

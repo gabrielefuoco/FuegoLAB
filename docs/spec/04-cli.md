@@ -1,44 +1,65 @@
 # 04 · CLI per agenti AI
 
-Riferimento: `transcript.txt:7046-7865`.
+Riferimento: `transcript.txt:7046-7865`. La decisione di autenticazione è nella Resolution del ticket
+*Autenticazione della CLI quando il container è remoto*.
 
 ## Principio
 
-Tutta la business logic vive in `server/src/apps/<app>/…Service.ts` in TypeScript puro, senza Hono,
-senza HTTP, senza Pi. Sopra quel layer ci sono tre interfacce sottili che non duplicano una riga:
+Tutta la business logic vive in `server/src/apps/<app>/…Service.ts`, in TypeScript puro: senza Hono,
+senza Pi, senza HTTP. Sopra quel layer ci sono tre interfacce sottili che non duplicano una riga:
 
 1. **REST** — per la PWA
 2. **custom tool di Pi** — per la chat dentro l'app
-3. **CLI** — workspace `cli/`, per agenti AI esterni (pi CLI, script, un futuro MCP server)
+3. **CLI** — workspace `cli/`, per agenti AI esterni
+
+## La CLI parla con l'API, non col database
+
+**Deciso**: HTTP con **token per utente**. La CLI non apre il file SQLite, non fa `ssh`, non entra nel
+container. Conseguenze:
+
+- l'isolamento multi-utente resta **una sola regola applicata in un solo posto**;
+- funziona da qualsiasi macchina della tailnet, incluso un agente AI su un altro host;
+- revocare un token non tocca la password dell'utente;
+- il token si crea dalla UI/sessione (`POST /api/tokens`) e si usa come
+  `Authorization: Bearer pos_…`.
 
 ## Comandi previsti
 
 ```bash
+pos auth login                      # salva il token in ~/.config/pos/credentials.json (600)
 pos gym exercises --muscle chest --json
 pos gym history --exercise <id> --limit 10 --json
-pos gym suggest --exercise <id> --variant <id> --workout <activeId> --json
+pos gym suggest --exercise <id> --variant <id> --json
 pos gym log-set --workout <id> --exercise <id> --weight 100 --reps 8 --rpe 8.5
 pos gym metrics --group chest --window 28d --json
-pos gym template list --json
 pos diet status --date today --json
 pos diet checkin --weight 88.6 --bf 17.5
 pos diet search "ricotta" --json
 pos diet recipe calc --file recipe.json --json
+pos books list --status read --min-rating 8 --json
 ```
 
 Regole:
 
-- ogni comando che restituisce dati deve avere `--json` (output machine-readable, senza colori né tabelle)
-- exit code non-zero su errore, con messaggio su `stderr`
-- nessun comando deve richiedere il server HTTP acceso se opera sul DB locale
+- ogni comando che restituisce dati ha `--json` (output machine-readable, senza colori né tabelle);
+- exit code non-zero su errore, messaggio su `stderr`;
+- nessun comando richiede il server acceso se non deve parlare con l'API — e **tutti** lo richiedono,
+  perché l'accesso è HTTP;
+- scope: un token `read` basta per `list`, `metrics`, `status`, `search`; `log-set`, `checkin`, `recipe
+  calc --save` richiedono `write`.
 
-## Decisione aperta
+## Endpoint dei token (Core)
 
-Come si autentica la CLI quando il container è sul mate e la CLI gira altrove? Due strade:
+| Metodo | Path | Note |
+| ------ | ---- | ---- |
+| POST | `/api/tokens` | `{ name, scopes, expiresInDays? }` → il token in chiaro **una sola volta** |
+| GET | `/api/tokens` | elenco senza token né hash, con `lastUsedAt` |
+| DELETE | `/api/tokens/:id` | revoca |
 
-- **A. SQLite diretta** — la CLI importa i service e apre `/srv/.../app.db`. Semplicissima, ma va
-  eseguita sulla macchina del container (o su un volume montato).
-- **B. HTTP + token utente** — la CLI parla con l'API. Richiede un token API per utente che oggi non
-  esiste nello schema di Better Auth.
+Il DB conserva **solo** l'hash SHA-256; il confronto è in tempo costante; il token non finisce mai nei log.
 
-È un ticket di grilling, non una scelta da indovinare qui.
+## Cosa non è la CLI
+
+Non è una scorciatoia per aggirare l'autorizzazione, e non è un secondo modo di accedere al DB. Se un
+giorno serve un accesso diretto (es. un job di manutenzione sul mate), è un'altra cosa: uno script con
+`docker exec`, dichiarato come operazione amministrativa, non come interfaccia per agenti.

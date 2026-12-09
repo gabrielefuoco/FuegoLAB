@@ -15,6 +15,13 @@
       "when": 1796839519993,
       "tag": "0001_quick_hiroim",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796840028224,
+      "tag": "0002_pale_killmonger",
+      "breakpoints": true
     }
   ]
 }
