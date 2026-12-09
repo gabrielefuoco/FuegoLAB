@@ -3,7 +3,10 @@ import type {
   BookUpsertPayload,
 } from "@personal-os/shared/books";
 import { Type, type Static } from "typebox";
-import { proposePendingAction, type HitlDatabase } from "../../core/hitl";
+import {
+  proposePendingAction,
+  type HitlDatabase,
+} from "../../core/hitl/propose";
 import type {
   CustomToolDefinition,
   ToolContext,

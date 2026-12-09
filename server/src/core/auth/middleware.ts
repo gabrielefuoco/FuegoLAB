@@ -1,17 +1,7 @@
 import type { MiddlewareHandler } from "hono";
-import { jsonError } from "../http/errors";
 import { auth } from "./auth";
+import { createRequireAuth } from "./createAuth";
 import type { AppEnv } from "./types";
 
-export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const session = await auth.api.getSession({
-    headers: c.req.raw.headers,
-  });
-
-  if (!session) {
-    return jsonError(c, "UNAUTHENTICATED", "Autenticazione richiesta", 401);
-  }
-
-  c.set("user", session.user);
-  await next();
-};
+export { createRequireAuth };
+export const requireAuth: MiddlewareHandler<AppEnv> = createRequireAuth(auth);

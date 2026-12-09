@@ -1,4 +1,4 @@
-import type { SessionUser } from "./auth";
+import type { SessionUser } from "./createAuth";
 
 export type AppVariables = {
   user: SessionUser;

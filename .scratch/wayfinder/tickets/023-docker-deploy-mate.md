@@ -3,7 +3,7 @@ id: 023
 title: "Immagine Docker e primo deploy sul mate"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: "agy:023-deploy"
 blocked_by: [011, 022]
 milestone: M0
 created: 2026-12-08

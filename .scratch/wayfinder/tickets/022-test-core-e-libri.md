@@ -2,12 +2,12 @@
 id: 022
 title: "Suite di test Core + Libri (uscita di M0)"
 label: wayfinder:task
-status: open
-assignee: "agy:022-tests"
+status: closed
+assignee: agy
 blocked_by: [012, 021]
 milestone: M0
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -77,3 +77,25 @@ almeno uno smoke test reale (ticket 009) prima di dichiarare M0 chiuso.
 - Gli 11 invarianti sono elencati nella Resolution di quel ticket: ognuno deve avere **un test con il suo
   nome**, non una percentuale di copertura.
 - Google Books: fixture committate; test live opzionale dietro env, mai nella suite.
+
+## Resolution (verificato da me)
+
+`typecheck` 0 · `bun test` → **66 pass / 0 fail / 501 expect in 3,4 s**, senza rete e senza chiavi.
+
+Gli 11 invarianti sono **11 test con il nome dell'invariante**, non una percentuale di copertura:
+
+```
+1. isolamento A/B su ogni endpoint            6. sequenza SSE (turn_end su agent_settled)
+2. confirm idempotente                        7. delete chat → cascade + JSONL
+3. batch-confirm atomico                      8. ordinamento con timestamp_ms (G-01)
+4. i tool non toccano il dominio              9. libro senza externalId non duplicabile (G-02)
+5. secondo messaggio = steer                 10. copertina non ammessa rifiutata (G-05)
+                                             11. tool attivi = esattamente i dichiarati
+```
+
+In più 7 casi di sicurezza: `signupGate`, 401 su ogni endpoint, copertine con/senza cookie e path
+traversal, disconnessione a metà stream + `abort`, paginazione ai confini (timestamp uguali), cap sul
+prompt e rate limit.
+
+Fuori dalla suite: `bun run smoke` (SDK reale, ~443 token) e `scripts/e2e.sh` (curl contro `BASE_URL`,
+con `FakeAgentSession` in locale, pronto per il container).

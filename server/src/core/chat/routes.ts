@@ -789,12 +789,18 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
               : "⚠︎ interrotto"
             : rawText;
 
-          const nowMs = Date.now();
-          const finishedAt = new Date(
-            nowMs <= userCreatedAt.getTime()
-              ? userCreatedAt.getTime() + 1
-              : nowMs,
+          const [latestRow] = await db
+            .select({ maxCreatedAt: sql<number | null>`max(${chatMessages.createdAt})` })
+            .from(chatMessages)
+            .where(eq(chatMessages.chatId, chatId));
+          const latestMsgMs =
+            latestRow?.maxCreatedAt != null ? Number(latestRow.maxCreatedAt) : 0;
+          const minNextMs = Math.max(
+            userCreatedAt.getTime(),
+            Number.isFinite(latestMsgMs) ? latestMsgMs : 0,
           );
+          const nowMs = Date.now();
+          const finishedAt = new Date(nowMs <= minNextMs ? minNextMs + 1 : nowMs);
 
           const contextTokens =
             acquired.session.getContextUsage()?.tokens ?? null;

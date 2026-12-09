@@ -9,6 +9,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun run src/core/db/migrate.ts",
     "db:studio": "drizzle-kit studio",
+    "smoke": "bun run scripts/smoke.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
