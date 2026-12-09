@@ -153,3 +153,22 @@ La migration gira dentro `server/src/index.ts` all'avvio, quindi un `--build` ap
 - messaggio in chat → streaming visibile, pillola del tool, card HITL, conferma → libro in libreria
 - `docker compose restart` → la card non confermata è ancora lì
 - backup: il file `.db` prodotto si apre con `sqlite3 … ".schema"` e contiene `books`
+
+## Trappola operativa: `sqlite3` da CLI e le foreign key
+
+La CLI `sqlite3` ha **`PRAGMA foreign_keys = OFF` di default**. Un `DELETE FROM user;` eseguito a mano
+**non** fa scattare i `ON DELETE CASCADE`: le righe figlie restano, e il DB si riempie di dati orfani che
+nessun endpoint sa più leggere né cancellare.
+
+Regola: ogni intervento manuale sul DB parte con
+
+```bash
+sqlite3 /srv/personal-os/data/app.db "PRAGMA foreign_keys=ON; …"
+```
+
+oppure, per uno script, `.pragma foreign_keys=ON` per prima cosa. Il server non è affetto (imposta il
+pragma all'apertura), ma il tooling di manutenzione sì.
+
+Nota per il futuro: la **cancellazione di un utente** non è ancora un endpoint. Quando la si farà, deve
+(a) cancellare la riga `user` con le FK attive, (b) rimuovere `sessions/<userId>/` e `covers/<userId>/`, e
+(c) revocare i suoi `api_tokens`. Farla «a mano» oggi significa ripetere esattamente questo errore.
