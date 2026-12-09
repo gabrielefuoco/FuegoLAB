@@ -45,3 +45,28 @@ Il file `smoke.ts` resta in `docs/research/` come riferimento riutilizzabile.
 - Se l'SDK richiede `HOME` scrivibile o percorsi POSIX, su Windows servirà un workaround (o si sviluppa
   dentro il container, cambiando il ticket *Ambiente di sviluppo*).
 - Usare la cartella `~/.pi/agent` reale può corrompere la configurazione della CLI: sempre una copia.
+
+## Aggiornamento (2026-12-08) — parte del lavoro è già stata fatta
+
+La ricerca sull'SDK (ticket chiuso *Superficie API reale di Pi SDK*) è stata eseguita **con codice**, non
+solo leggendo: l'installazione globale v1.8.0 è stata usata per creare sessioni reali su Windows, con
+`agentDir` copiato, senza nessun `prompt()` (zero token).
+
+Già dimostrato in `docs/research/pi-sdk-api.md` §10:
+
+- `noTools: "all"` da solo lascia **zero** tool attivi: serve anche `tools: [...]`. Verificato con quattro
+  varianti e con `getActiveToolNames()`.
+- il modello si risolve da `agentDir` copiato (`gemini-4-argon` dai settings), offline.
+- `SessionManager.create(cwd, customDir)` crea il JSONL nella directory indicata.
+- `getContextUsage()` funziona senza messaggi; `session.systemPrompt` riceve un blocco `<cwd>` aggiunto
+  dall'SDK anche con `appendSystemPromptOverride: () => []`.
+
+**Resta da fare in questo ticket** (non è più «verificare le firme», è «verificare un run»):
+
+1. Installare le dipendenze **nel repo** (`bun install`) e fissare le versioni nei `package.json`.
+2. Uno smoke test con un `prompt()` vero e un tool che viene effettivamente chiamato: verificare che
+   `agent_settled` arrivi una volta, dopo i `tool_execution_end`, e che `prompt()` risolva dopo di lui.
+3. Ripetere dentro `oven/bun:1-slim`: è l'ambiente di produzione, e `bun:sqlite` + SDK su Windows possono
+   comportarsi diversamente (path, HOME, permessi).
+4. Verificare che senza rete la sessione si crei comunque (già visto su Windows) e che un `prompt()` senza
+   provider raggiungibile produca un errore leggibile, non un hang.

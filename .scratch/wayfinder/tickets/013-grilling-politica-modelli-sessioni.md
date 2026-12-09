@@ -46,3 +46,20 @@ di `lastContextTokens`, TTL, timeout, semantica di stop.
 
 - Lasciare la compaction attiva «per sicurezza» è proprio ciò che l'utente non vuole: rischia di
   riassumere male le sfumature di gusto che servono ai consigli.
+
+## Aggiornamento dalla ricerca sull'SDK (2026-12-08)
+
+Letto l'SDK v1.8.0: `prompt()` concorrente **rigetta solo se non si sceglie** cosa farne. Esistono
+`steer(text)` (entra dopo il turno assistant corrente e le sue tool call) e `followUp(text)` (entra
+quando il run finisce il lavoro pendente), che restituiscono `"queued"` o `"handled"`.
+
+Quindi `CHAT_BUSY` è una scelta di prodotto, non un limite tecnico. Le opzioni da mettere sul tavolo:
+
+- **409 CHAT_BUSY** — prevedibile, semplice, la chat si comporta come una console;
+- **`followUp()`** — il secondo messaggio si accoda e parte dopo: ottimo per «ah, e anche Solaris»;
+- **`steer()`** — il secondo messaggio corregge il run in corso: potente e pericoloso (l'utente non
+  capisce perché la risposta è cambiata a metà).
+
+Da decidere anche: `session.setAutoCompactionEnabled(false)` è disponibile, quindi la compaction si
+disattiva per davvero (non è solo «non la invochiamo»). E i token: `getContextUsage()` restituisce
+`tokens: number | null` — il contatore deve gestire il `null` invece di mostrare `0`.

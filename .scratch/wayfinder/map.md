@@ -47,6 +47,10 @@ Core, senza riscriverlo.
   in `~/bin`), niente WSL, Docker solo per il deploy.
 - [Definizione di «fatto» del primo ciclo](tickets/004-definizione-di-fatto.md) — backend completo e
   API testate; la UI React è il ciclo successivo.
+- [Superficie API reale di Pi SDK](tickets/005-ricerca-api-pi-sdk.md) — letta la v1.8.0 installata:
+  `noTools: "all"` (non `true`), `systemPromptOverride` + `appendSystemPromptOverride` +
+  `await reload()` (non `systemPrompt`), fine turno su `agent_settled` (non `message_end`), token da
+  `getContextUsage()`. Dettaglio e tabella degli errori del transcript in `docs/research/pi-sdk-api.md`.
 
 ## Not yet specified
 

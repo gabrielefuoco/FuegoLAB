@@ -124,19 +124,27 @@ interface BackendAppDefinition {
 
 Il pezzo più delicato. Cinque vincoli contemporanei:
 
-1. **Nessun tool di sistema**: `noTools: true`, solo `customTools`. L'agente non deve vedere shell,
-   filesystem o editor.
-2. **Isolamento su disco**: `/app/data/sessions/<userId>/<appId>/<agentId>/<chatId>.jsonl`, passato al
-   `SessionManager`.
-3. **Mutex per chat**: Pi rifiuta `prompt()` concorrenti. Secondo messaggio mentre il primo gira →
-   `CHAT_BUSY` (409 lato REST, evento `error` lato SSE).
-4. **Pool con TTL 10 min** per non ricreare la sessione a ogni turno (latenza + cache del provider).
+1. **Nessun tool di sistema**: `noTools: "all"` (il transcript scrive `noTools: true`, che non è il tipo
+   reale). Con `"builtin"` l'agente erediterebbe i tool delle estensioni caricate da `agentDir`.
+   Verifica: `session.getActiveToolNames()` deve restituire esattamente i nostri.
+2. **System prompt**: `DefaultResourceLoader({ cwd: sandbox, agentDir, systemPromptOverride, appendSystemPromptOverride: () => [] })`
+   seguito da **`await loader.reload()`**. Senza l'append-override il prompt include `APPEND_SYSTEM.md`
+   letto dal disco.
+3. **Isolamento su disco**: `SessionManager.create(cwd, sessionsDir)` con
+   `sessions/<userId>/<appId>/<agentId>/<chatId>/`, **non** `open()` su un path costruito a mano (che
+   richiede che il file esista).
+4. **Mutex per chat**: `prompt()` senza scelta rigetta se la sessione sta già streamando. Attenzione:
+   esistono anche `steer()` e `followUp()`, che **accodano** invece di rifiutare — la scelta tra `409`
+   e accodamento è una decisione (ticket sulla politica di sessione).
 5. **`turnRef` mutabile**: `turnId` e `emitHitlProposed` cambiano a ogni richiesta HTTP, ma i tool sono
    chiusi su `userId`. Il contenitore mutabile aggiornato a inizio turno e azzerato in `finally`
    permette di riusare la sessione senza ricrearla.
 
-Il provider (opencode-go / OpenRouter) viene ereditato dalla configurazione di Pi montata nel
-container via `PI_CODING_AGENT_DIR`. Nessuna chiave hardcodata nel codice.
+In più: `cwd` è il workspace dei **tool built-in**, quindi non deve mai puntare a `pi-config/`, che
+contiene `auth.json`. Il provider si eredita passando `agentDir` (opzione esplicita) o
+`PI_CODING_AGENT_DIR` (env, globale al processo: meno adatto a un container multi-utente).
+
+Dettaglio completo e firme verificate: `docs/research/pi-sdk-api.md`.
 
 ## Protocollo SSE
 
@@ -161,8 +169,13 @@ Sequenza dell'handler:
 4. `acquire()` dal pool, `turnRef.current = { turnId, emitHitlProposed }`
 5. `session.subscribe(...)` → traduce gli eventi Pi in eventi SSE (mappa etichette tool leggibili)
 6. `await session.prompt(text)`
-7. insert messaggio assistant, aggiorna titolo (primo turno, primi ~48 caratteri), `lastContextTokens`, `updatedAt`
-8. `turn_end`, poi `unsubscribe()` e `release()` in `finally`
+7. **su `agent_settled { aborted }`** chiude il turno: insert del messaggio assistant, titolo (primo
+   turno, primi ~48 caratteri), `lastContextTokens` da `session.getContextUsage()` (campo `tokens`,
+   **nullable**: non mostrare `0`), `updatedAt`
+8. `turn_end` con `aborted`, poi `unsubscribe()` e `release()` in `finally`
+
+**Non chiudere il turno su `message_end`**: arriva per ogni messaggio, tool result compresi. Il
+segnale di «Pi non continuerà più da solo» è `agent_settled`.
 
 **Bun:** l'export del server deve includere `idleTimeout: 120`, altrimenti lo stream SSE muore a 10s
 mentre l'LLM pensa.

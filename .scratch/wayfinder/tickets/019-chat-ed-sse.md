@@ -72,3 +72,20 @@ La review del red team ha elencato cinque casi che l'acceptance non copriva:
   stesso timestamp si perdono.
 - **`TOOL_LABELS`**: non hardcodare le etichette di `books` nel Core — vanno dichiarate
   nell'`AgentDefinition`/`BackendAppDefinition`, altrimenti il Core conosce le app.
+
+## Firme verificate (2026-12-08)
+
+Il mapping degli eventi va fatto così (`docs/research/pi-sdk-api.md` §5):
+
+| Evento Pi | Evento SSE | Nota |
+| --------- | ---------- | ---- |
+| `message_update` con `assistantMessageEvent.type === "text_delta"` | `text_delta` | |
+| `tool_execution_start { toolCallId, toolName }` | `tool_start` | etichetta dall'`AgentDefinition`, non dal Core |
+| `tool_execution_end { toolCallId, toolName, isError, durationMs }` | `tool_end` | `ok = !isError` |
+| **`agent_settled { aborted }`** | **`turn_end`** | il vero fine turno |
+
+`message_end` **non** chiude il turno: arriva per ogni messaggio, tool result compresi. Usarlo tronca lo
+stream al primo tool call.
+
+Token: `session.getContextUsage()` → `{ tokens, contextWindow, percent }`, con `tokens` **nullable**
+(subito dopo una compaction). `usage.totalTokens` negli eventi non esiste.

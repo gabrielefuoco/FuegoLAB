@@ -31,8 +31,10 @@ altro e che non va in race con due `prompt()` concorrenti.
    `abort()`; `dispose()`; `disposeAll()`; eviction a 10 minuti.
 3. `ToolContext` con `userId` **chiuso nella closure** e `turnId` come getter su `turnRef`.
    Nessun tool riceve `userId` come parametro: mai.
-4. `noTools: true` + solo `customTools`; `DefaultResourceLoader` con il system prompt dell'agente;
-   `cwd` = `PI_CODING_AGENT_DIR`.
+4. `noTools: "all"` + **allowlist `tools: [...]`** + `customTools`; `DefaultResourceLoader` con
+   `systemPromptOverride` e `appendSystemPromptOverride: () => []` seguito da `await reload()`;
+   `cwd` = sandbox vuota, `agentDir` = la directory di configurazione del provider. Vedi
+   `docs/research/pi-sdk-api.md` §10: senza l'allowlist l'insieme dei tool attivi è **vuoto**.
 5. Un'interfaccia minima `AgentSessionLike` (esattamente i metodi usati: `prompt`, `subscribe`,
    `abort`, `dispose`) così i test possono iniettare un finto (vedi ticket 012).
 6. Gestione errori: se l'SDK non riesce ad aprire il file JSONL (path non scrivibile, JSON corrotto),
@@ -64,3 +66,32 @@ Tre correzioni emerse dalle review:
 
 Da aggiungere all'acceptance: un test che verifichi che i tool esposti all'agente siano **esattamente**
 i `customTools` (nessuno di sistema).
+
+## Firme verificate (2026-12-08)
+
+Da `docs/research/pi-sdk-api.md`, le chiamate reali al posto di quelle del transcript:
+
+```ts
+const loader = new DefaultResourceLoader({
+  cwd: SANDBOX_DIR,               // vuota e read-only: MAI pi-config, contiene auth.json
+  agentDir: PI_CONFIG_DIR,        // opzione esplicita, non l'env globale
+  systemPromptOverride: () => agent.systemPrompt,
+  appendSystemPromptOverride: () => [],   // senza questo il prompt legge APPEND_SYSTEM.md dal disco
+});
+await loader.reload();
+
+const { session } = await createAgentSession({
+  cwd: SANDBOX_DIR,
+  sessionManager: SessionManager.create(cwd, sessionsDirFor(userId, appId, agentId, chatId)),
+  resourceLoader: loader,
+  noTools: "all",                 // NON true, NON "builtin"
+  tools: ["search_books", "get_library", "propose_book_actions", "propose_book_delete"],
+  customTools: agent.createTools(toolCtx),
+  thinkingLevel: agent.thinkingLevel,
+});
+```
+
+`execute` di un tool riceve `(toolCallId, params, signal, onUpdate, ctx)`: il `signal` va propagato al
+`fetch` di Google Books e al download delle copertine, altrimenti un abort non cancella nulla.
+
+Acceptance aggiuntiva: `session.getActiveToolNames()` restituisce esattamente i tool dell'agente.
