@@ -2,12 +2,12 @@
 id: 016
 title: "Schema DB del Core, migration e tipi condivisi"
 label: wayfinder:task
-status: open
-assignee: null
+status: closed
+assignee: agy
 blocked_by: [006, 014, 015]
 milestone: M0
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question

@@ -1,7 +1,7 @@
 export const ACCENT_COLORS = ["green", "purple", "red", "yellow", "blue"] as const;
 export type AccentColor = (typeof ACCENT_COLORS)[number];
 
-export type AppId = "books" | "fitness";
+export type AppId = string;
 
 export interface AgentMeta {
   id: string;
@@ -16,7 +16,7 @@ export interface ChatSummary {
   agentId: string;
   title: string;
   archived: boolean;
-  lastContextTokens: number;
+  lastContextTokens: number | null;
   pendingCount: number;
   updatedAt: string;
 }

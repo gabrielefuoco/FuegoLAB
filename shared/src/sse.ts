@@ -26,7 +26,8 @@ export type SseEvent =
       data: {
         turnId: string;
         assistantMessageId: string;
-        contextTokens: number;
+        contextTokens: number | null;
+        aborted?: boolean;
         chatTitle?: string;
       };
     }
