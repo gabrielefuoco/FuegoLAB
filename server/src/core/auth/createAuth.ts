@@ -6,6 +6,12 @@ import type { db as defaultDb } from "../db/client";
 import * as coreSchema from "../db/schema";
 import type { SignupMode } from "../env";
 import { jsonError } from "../http/errors";
+import {
+  authenticateApiToken,
+  parseBearerHeader,
+  requiredScopeForMethod,
+  type TokenDatabase,
+} from "./tokens";
 import type { AppEnv } from "./types";
 
 export interface CreateAuthOptions {
@@ -95,10 +101,58 @@ export function createAuth(options: CreateAuthOptions) {
 export type AuthInstance = ReturnType<typeof createAuth>;
 export type SessionUser = AuthInstance["$Infer"]["Session"]["user"];
 
+export interface CreateRequireAuthOptions {
+  db?: TokenDatabase;
+  now?: () => Date;
+}
+
 export function createRequireAuth(
   authInstance: Pick<AuthInstance, "api">,
+  options: CreateRequireAuthOptions = {},
 ): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
+    const authHeader = c.req.header("authorization");
+
+    // Se l'header Authorization è presente, non fare mai fallback silenzioso al cookie.
+    if (authHeader !== undefined) {
+      const rawToken = parseBearerHeader(authHeader);
+      if (!rawToken || !options.db) {
+        return jsonError(c, "UNAUTHENTICATED", "Token API non valido", 401);
+      }
+
+      const authResult = authenticateApiToken(
+        options.db,
+        rawToken,
+        options.now?.() ?? new Date(),
+      );
+      if (!authResult.ok) {
+        const message =
+          authResult.reason === "revoked"
+            ? "Token API revocato"
+            : authResult.reason === "expired"
+              ? "Token API scaduto"
+              : "Token API non valido";
+        return jsonError(c, "UNAUTHENTICATED", message, 401);
+      }
+
+      c.set("user", authResult.user);
+      c.set("authMethod", "token");
+      c.set("tokenScopes", authResult.scopes);
+
+      const requiredScope = requiredScopeForMethod(c.req.method);
+      if (!authResult.scopes.includes(requiredScope)) {
+        return jsonError(
+          c,
+          "FORBIDDEN_SCOPE",
+          `Scope '${requiredScope}' richiesto per questa operazione`,
+          403,
+        );
+      }
+
+      await next();
+      return;
+    }
+
     const session = await authInstance.api.getSession({
       headers: c.req.raw.headers,
     });
@@ -108,6 +162,7 @@ export function createRequireAuth(
     }
 
     c.set("user", session.user);
+    c.set("authMethod", "session");
     await next();
   };
 }

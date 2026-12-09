@@ -5,6 +5,8 @@ import type { AppEnv } from "../auth/types";
 
 export type ErrorCode =
   | "UNAUTHENTICATED"
+  | "FORBIDDEN"
+  | "FORBIDDEN_SCOPE"
   | "NOT_FOUND"
   | "CHAT_BUSY"
   | "RATE_LIMITED"
@@ -14,6 +16,8 @@ export type ErrorCode =
 
 export const ERROR_STATUS_MAP: Record<ErrorCode, ContentfulStatusCode> = {
   UNAUTHENTICATED: 401,
+  FORBIDDEN: 403,
+  FORBIDDEN_SCOPE: 403,
   NOT_FOUND: 404,
   CHAT_BUSY: 409,
   RATE_LIMITED: 429,
@@ -62,6 +66,7 @@ export function jsonError(
 
 function mapHttpStatusToCode(status: number): ErrorCode {
   if (status === 401) return "UNAUTHENTICATED";
+  if (status === 403) return "FORBIDDEN";
   if (status === 404) return "NOT_FOUND";
   if (status === 409) return "CHAT_BUSY";
   if (status === 429) return "RATE_LIMITED";

@@ -7,6 +7,7 @@ import "./core/db/migrate";
 import { sqlite } from "./core/db/client";
 import { auth } from "./core/auth/auth";
 import { requireAuth } from "./core/auth/middleware";
+import { tokenRoutes } from "./core/auth/tokenRoutes";
 import type { AppEnv } from "./core/auth/types";
 import { chatRoutes } from "./core/chat/routes";
 import { hitlRoutes } from "./core/hitl/routes";
@@ -35,6 +36,7 @@ app.all("/api/auth/*", (c) => auth.handler(c.req.raw));
 const api = new Hono<AppEnv>();
 api.use("*", requireAuth);
 api.use("/chats/:chatId/messages", rateLimitMessages, enforceMessageLengthCap);
+api.route("/", tokenRoutes);
 api.route("/", chatRoutes);
 api.route("/", hitlRoutes);
 
