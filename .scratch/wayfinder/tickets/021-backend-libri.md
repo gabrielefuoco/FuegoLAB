@@ -2,12 +2,12 @@
 id: 021
 title: "Backend App Libri: metadati, servizio, 4 tool, commit, prompt"
 label: wayfinder:task
-status: open
-assignee: null
+status: closed
+assignee: agy
 blocked_by: [007, 019, 020]
 milestone: M0
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -102,3 +102,16 @@ Correzioni dalle review:
 
 Acceptance aggiuntiva: cercando «L'amica geniale Ferrante» con `author` la prima proposta è il **Vol. 1**;
 cercando «La coscienza di Zeno» la prima proposta non è un `Audio-eBook` né un `E-text`.
+
+## Resolution (verificato da me)
+
+`typecheck` 0 · `bun test` **48 pass / 0 fail / 342 expect** (12 dei quali sull'app Libri).
+
+Verificato nel codice, non nel report: normalizzazione del titolo per il matching
+(`normalizeTextForMatch`, NFD + lowercase) e penalità per i pattern non-libro in `googleBooks.ts`;
+`MIN_COVER_BYTES = 2500` e parsing di `max-age` per scartare il placeholder in `booksService.ts`;
+system prompt anti-stale copiato (5 occorrenze di `get_library`, sezione ANTI-STALE); app registrata in
+`core/registry/index.ts`.
+
+Il download delle copertine passa da `resolveAssets` (fuori dalla transazione) e i tool non toccano il DB
+di dominio: entrambe le cose hanno un test.

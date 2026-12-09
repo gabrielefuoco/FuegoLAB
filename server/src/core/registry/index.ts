@@ -1,7 +1,7 @@
+import { booksBackendApp } from "../../apps/books";
 import type { BackendAppDefinition } from "./types";
 
-// Registry vuoto in M0: le app backend (es. booksBackendApp dal ticket 021) verranno aggiunte qui.
-export const backendApps: BackendAppDefinition[] = [];
+export const backendApps: BackendAppDefinition[] = [booksBackendApp];
 
 const appMap = new Map<string, BackendAppDefinition>(
   backendApps.map((app) => [app.id, app]),

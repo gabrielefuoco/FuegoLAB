@@ -3,7 +3,7 @@ id: 022
 title: "Suite di test Core + Libri (uscita di M0)"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: "agy:022-tests"
 blocked_by: [012, 021]
 milestone: M0
 created: 2026-12-08
