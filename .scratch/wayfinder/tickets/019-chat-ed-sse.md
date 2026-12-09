@@ -89,3 +89,15 @@ stream al primo tool call.
 
 Token: `session.getContextUsage()` → `{ tokens, contextWindow, percent }`, con `tokens` **nullable**
 (subito dopo una compaction). `usage.totalTokens` negli eventi non esiste.
+
+## Decisioni già prese (2026-12-08) — non chiedere
+
+- `POST /api/chats/:chatId/messages` **non** risponde più `409 CHAT_BUSY` se un run è già in corso: usa
+  `session.steer(text)`. Il mutex resta per impedire due `prompt()` simultanei (due tab nello stesso
+  istante), e in quel caso risponde `409` con il testo conservato nel composer.
+- `steer()` che restituisce `"handled"` (consumato da un'estensione) → **non** crea la riga in
+  `chat_messages` e non emette `turn_start`.
+- `turn_end` si emette su `agent_settled`, con `aborted: true|false`. C'è anche l'evento Pi
+  `queue_update` che si può esporre se aiuta la UI a mostrare ciò che è accodato.
+- Timeout di turno 90 s: su scadenza `session.abort()`; il testo parziale va salvato con marcatore
+  `⚠︎ interrotto` invece di essere perso.

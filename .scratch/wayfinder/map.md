@@ -51,6 +51,22 @@ Core, senza riscriverlo.
   `noTools: "all"` (non `true`), `systemPromptOverride` + `appendSystemPromptOverride` +
   `await reload()` (non `systemPrompt`), fine turno su `agent_settled` (non `message_end`), token da
   `getContextUsage()`. Dettaglio e tabella degli errori del transcript in `docs/research/pi-sdk-api.md`.
+- [Nome e identità del progetto](tickets/010-grilling-nome-e-identita.md) — `personal-os`, scope
+  `@personal-os/*`, container e `/srv/personal-os`, CLI `pos`.
+- [Forma del deploy sul mate](tickets/011-grilling-forma-del-deploy.md) — tailnet su `:8444`, porta
+  interna 3000; **credenziali solo via `OPENCODE_API_KEY`**, nessun `pi-config` nel volume; provider e
+  modello pinnati in codice con `ModelRuntime.getModel()` e fail-fast (env `PI_PROVIDER`/`PI_MODEL`
+  **non** funzionano nell'SDK, e senza modello esplicito si finisce su `google/gemini`).
+- [Politica di modelli, sessioni e token](tickets/013-grilling-politica-modelli-sessioni.md) — secondo
+  messaggio = **`steer()`** nel run corrente, un run = un `turnId`; compaction disattivata; timeout di
+  turno 90 s; pool LRU 20 sessioni; `thinkingLevel: low`.
+- [Contratti di integrità dei dati](tickets/014-grilling-integrita-dati.md) — `timestamp_ms` ovunque +
+  ordinamento normalizzato a testo; **`dedupe_key` con indice univoco** contro i libri duplicati;
+  copertine con magic bytes/limiti/allowlist; I/O fuori dalla transazione; `pending_actions` senza
+  scadenza.
+- [Strategia di test](tickets/012-strategia-di-test.md) — interfaccia `AgentSessionLike` + finto
+  deterministico, più **un** smoke reale fuori dalla suite; 11 invarianti con un test ciascuna; e2e
+  `curl` contro il container sul mate come condizione di chiusura di M0.
 
 ## Not yet specified
 

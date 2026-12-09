@@ -2,12 +2,12 @@
 id: 010
 title: "Nome e identità del progetto"
 label: wayfinder:grilling
-status: open
-assignee: null
+status: closed
+assignee: gabri
 blocked_by: []
 milestone: M0
 created: 2026-12-08
-closed: null
+closed: 2026-12-08
 ---
 
 ## Question
@@ -37,3 +37,17 @@ ambiguità residua: chi apre il repo trova il nome scritto e lo usa.
 ## Risks
 
 - Rimandare questa decisione significa scrivere `@personal-os/*` in 40 file e rinominarli dopo.
+
+## Resolution
+
+**`personal-os`**, con l'identità derivata:
+
+| Cosa | Valore |
+| ---- | ------ |
+| Prodotto (Launcher, manifest PWA, sotto l'icona) | `Personal OS` |
+| Scope npm dei workspace | `@personal-os/*` |
+| Container e cartella sul mate | `personal-os` · `/srv/personal-os` |
+| Binario CLI | `pos` |
+
+La cartella del repo resta `multipiagent`: irrilevante, non compare in nessun identificatore. Il
+transcript non va rinominato: era già giusto, si evita una passata di rinomina su spec e ticket.

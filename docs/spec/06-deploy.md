@@ -11,7 +11,7 @@ host (mate)                        container                    volume ./data
 /srv/<progetto>/                   bun runtime :3000             app.db (+ -wal, -shm)
   docker-compose.yml         →      Hono: auth, API, SSE,    →    sessions/<user>/<app>/<agent>/<chat>.jsonl
   .env                             PWA statica                   covers/<user>/<book>.jpg
-  data/                                                          pi-config/  (provider + credenziali)
+  data/                                                          pi-home/  (agentDir vuoto del container, nessun segreto)
 ```
 
 Porta bindata su `127.0.0.1:3000`: non esposta in LAN, raggiunta solo dal proxy TLS di Tailscale.
@@ -50,7 +50,6 @@ services:
       - PORT=3000
       - DATA_DIR=/app/data
       - DB_PATH=/app/data/app.db
-      - PI_CODING_AGENT_DIR=/app/data/pi-config
       - HOME=/app/data/pi-home
     volumes: ["./data:/app/data"]
     logging:
@@ -63,7 +62,7 @@ services:
 **Prima del primo `up`**, sull'host:
 
 ```bash
-mkdir -p data/{sessions,covers,pi-config,pi-home}
+mkdir -p data/{sessions,covers,pi-home}
 chown -R "${PUID:-1000}:${PGID:-1000}" data
 ```
 
@@ -77,41 +76,65 @@ transcript lo dimentica.
 PORT=3000
 DATA_DIR=/app/data
 DB_PATH=/app/data/app.db
-PI_CODING_AGENT_DIR=/app/data/pi-config
 PUID=1000
 PGID=1000
-BETTER_AUTH_URL=https://<mate>.<tailnet>.ts.net
-TRUSTED_ORIGINS=https://<mate>.<tailnet>.ts.net
+BETTER_AUTH_URL=https://mate.hyena-alphard.ts.net:8444
+TRUSTED_ORIGINS=https://mate.hyena-alphard.ts.net:8444
 BETTER_AUTH_SECRET=<openssl rand -base64 32>
 SIGNUP_MODE=invite          # invite | closed | open
-INVITE_CODE=<codice robusto>
-PI_DEFAULT_MODEL=           # opzionale, altrimenti quello di settings.json
-GOOGLE_BOOKS_API_KEY=       # senza key le quote anonime sono basse e arrivano 429
+INVITE_CODE=<codice robusto, ≥ 12 caratteri>
+LLM_PROVIDER=opencode-go            # letto da env.ts, passato a ModelRuntime.getModel()
+LLM_MODEL=deepseek-v4.1-flash
+OPENCODE_API_KEY=<chiave del provider>   # l'unico segreto: resta solo nel .env dell'host
+GOOGLE_BOOKS_API_KEY=                   # opzionale: senza key le quote anonime sono basse
 ```
+
+**Non c'è `PI_CODING_AGENT_DIR` e non c'è nessun `pi-config`.** Verificato con due probe: con un
+`agentDir` completamente vuoto e la sola `OPENCODE_API_KEY`, il catalogo modelli è già dentro il
+pacchetto e `ModelRuntime.getModel("opencode-go", "deepseek-v4.1-flash")` risolve.
+
+`PI_PROVIDER` e `PI_MODEL` **non** sono rispettati dall'SDK (sono variabili della CLI): provider e modello
+si passano in codice (`model` + `modelRuntime`), altrimenti la sessione cade in silenzio su
+`google/gemini-4-argon`, cioè su un altro account.
 
 ## Provider Pi dentro il container
 
-`data/pi-config/` deve contenere la configurazione che la CLI usa già (`settings.json`, `models.json`,
-`auth.json` da `~/.pi/agent/`), oppure si monta quella directory. **Non** committare credenziali:
-`data/` è in `.gitignore`.
+Nessuna configurazione di Pi da montare. L'`agentDir` del container è una directory **vuota e dedicata**
+(`/app/data/pi-home`) e le credenziali arrivano da `OPENCODE_API_KEY`. Conseguenze:
+
+- il container non legge né scrive `~/.pi/agent` dell'host: nessuna collisione con la CLI del mate;
+- ruotare la chiave = una riga del `.env` e un `restart`;
+- `data/` non contiene segreti, quindi il backup non deve escludere nulla per sicurezza — ma il `.env`
+  non va committato né backuppato in chiaro;
+- `agents/`, `extensions/`, `missions/` della CLI restano fuori: l'agente vede solo i tool che gli
+  passiamo.
 
 ## HTTPS e PWA
 
-Tailscale Serve è già configurato sulla tailnet: `sudo tailscale serve --bg 3000`, verifica con
-`tailscale serve status`. Funnel solo se serve l'accesso a chi non ha Tailscale installato: in quel
-caso la protezione è interamente il login Better Auth + `SIGNUP_MODE=invite`.
+Il mate ha **già** tutto il 443 occupato: `funnel` serve `/` → `:7860` e `/gym/` → `:8090`; `serve` ha
+`:10000` → `:3160` e `:8443` → `:3140`. Quindi l'app prende una porta dedicata:
+
+```bash
+sudo tailscale serve --bg --https=8444 3000
+tailscale serve status      # → https://mate.hyena-alphard.ts.net:8444
+```
+
+Tailnet only: nessuna esposizione su Internet, nessuna collisione con il path `/gym/`. Se un giorno
+servirà l'accesso a chi non ha Tailscale: `sudo tailscale funnel --bg --https=8444 3000`, senza toccare
+l'app — la difesa resta il login Better Auth + `SIGNUP_MODE=invite`.
 
 Tre dettagli che evitano bug subdoli:
 
 1. **Cookie Secure dietro proxy**: Tailscale termina TLS e inoltra in HTTP con `X-Forwarded-Proto`.
    Con `BETTER_AUTH_URL=https://…` corretto Better Auth emette cookie `Secure; HttpOnly; SameSite=Lax`
    coerenti con l'URL visto dal browser.
-2. **Installazione PWA**: sempre via `https://<mate>.<tailnet>.ts.net`, mai via IP `100.x.y.z`.
+2. **Installazione PWA**: sempre via `https://mate.hyena-alphard.ts.net:8444`, mai via IP `100.x.y.z` e
+   mai dal `:443` (dove c'è un'altra app).
 3. **Backup SQLite con WAL**: mai `cp` di `app.db` a caldo. Usare `sqlite3 … ".backup …"` e poi
    sincronizzare `sessions/` e `covers/`. Esiste la skill `backup-drive`: il backup va impostato come
    timer systemd sul mate, non lasciato a un cron scritto a mano.
-   **`pi-config/` è escluso dal backup**: contiene `auth.json` con le chiavi del provider in chiaro.
-   Va salvato altrove, o su un remote cifrato.
+   Il `.env` dell'host (con `OPENCODE_API_KEY`, `BETTER_AUTH_SECRET`, `INVITE_CODE`) **non** va nel
+   backup cloud né nel repo: è l'unico posto in cui vivono i segreti. Il volume `data/` non ne contiene.
    Nota sulla finestra di snapshot: `sqlite3 .backup` fotografa il DB a T0 e `rsync` copia i file a T1;
    una cancellazione tra T0 e T1 produce righe senza JSONL. Il restore deve tollerare i file mancanti.
 

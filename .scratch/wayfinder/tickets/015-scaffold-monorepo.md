@@ -70,3 +70,16 @@ Due buchi che facevano fallire M0:
   primo tentativo di registrazione.
 - L'acceptance `bun run db <niente>` era illeggibile: si intende che `drizzle.config.ts` viene letto
   senza errori.
+
+## Decisioni già prese (2026-12-08) — non chiedere
+
+- Nome `personal-os`, scope `@personal-os/*`, binario CLI `pos`. Vedi *Nome e identità del progetto*.
+- **`env.ts` non contiene `PI_CODING_AGENT_DIR` e non esiste `pi-config`.** Le variabili sono quelle di
+  `docs/spec/06-deploy.md`: `PORT`, `DATA_DIR`, `DB_PATH`, `PUID`/`PGID`, `BETTER_AUTH_URL`,
+  `TRUSTED_ORIGINS`, `BETTER_AUTH_SECRET`, `SIGNUP_MODE`, `INVITE_CODE`, `LLM_PROVIDER`, `LLM_MODEL`,
+  `OPENCODE_API_KEY`, `GOOGLE_BOOKS_API_KEY` (opzionale).
+- `env.ts` valida: `BETTER_AUTH_SECRET` ≥ 32 byte; se `SIGNUP_MODE=invite` allora `INVITE_CODE` non
+  vuoto e ≥ 12 caratteri; `LLM_PROVIDER`/`LLM_MODEL` presenti. Fail-fast all'avvio.
+- Data dir: `data/{sessions,covers,pi-home}` — **niente `pi-config`**.
+- Le versioni delle dipendenze non si inventano: arrivano dal report del ticket *Toolchain Bun e smoke
+  test* (`docs/research/smoke-pi-sdk.md`).

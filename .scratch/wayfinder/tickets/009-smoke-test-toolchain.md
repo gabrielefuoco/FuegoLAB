@@ -3,7 +3,7 @@ id: 009
 title: "Toolchain Bun e smoke test di Pi SDK con opencode-go"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: "agy:009-smoke"
 blocked_by: []
 milestone: M0
 created: 2026-12-08

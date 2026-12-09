@@ -2,12 +2,12 @@
 id: 014
 title: "Contratti di integrità dei dati e sicurezza dei file"
 label: wayfinder:grilling
-status: open
-assignee: null
+status: closed
+assignee: gabri
 blocked_by: []
 milestone: M0
 created: 2026-12-08
-closed: null
+closed: 2026-12-08
 ---
 
 ## Question
@@ -65,3 +65,18 @@ Il red team ha mostrato che due punti non sono «preferenze» ma vincoli tecnici
 - **Path**: helper unico `safeResolveUnder(root, …segments)` con `path.resolve().startsWith(root+sep)` e
   `statSync().isFile()`, usato da sessioni e copertine: `path.basename(".")` oggi risolve alla
   directory dell'utente e `Bun.file(dir)` esplode con 500.
+
+## Resolution
+
+| Punto | Regola |
+| ----- | ------ |
+| Timestamp | `timestamp_ms` su ogni colonna temporale; `read_at` resta `text` ISO. Chiave di ordinamento **normalizzata a testo**: `coalesce(read_at, date(created_at / 1000, 'unixepoch'))` |
+| Duplicati libri | colonna `dedupe_key` = `lower(title)|lower(primo autore)`, senza accenti e spazi doppi, con **indice univoco `(userId, dedupe_key)`**; `upsertFromHitl` cerca per `dedupeKey` e aggiorna |
+| Copertine | magic bytes (JPEG/PNG/WebP), `Content-Length` verificato, lettura a chunk con abort oltre 2 MB, max 2 redirect solo verso host in allowlist con IP pubblico, risposta con `nosniff` + `CSP: default-src 'none'; sandbox` |
+| Download fallito | il libro si salva **comunque**, con `coverPath = null` (come nel transcript). Non blocca la conferma |
+| Copertine orfane | a ogni upsert si rimuovono i `<bookId>.*` precedenti prima di scrivere il nuovo |
+| Path | helper unico `safeResolveUnder(root, …segments)` con `path.resolve().startsWith(root + sep)` e `statSync().isFile()`, usato da sessioni, copertine e path letti dal DB |
+| `editedPayload` | schema TypeBox dichiarato per ogni `HitlHandler`; payload non conforme → `400`; `mode: "update"` con `bookId` inesistente o altrui → `409` |
+| Transazioni | solo SQLite sincrono dentro `db.transaction`: risorse esterne scaricate **prima**, file cancellati **dopo** il commit |
+| `pending_actions` | deduplica su `(chatId, turnId, actionType, bookId)`; **nessuna scadenza automatica** (una card vecchia è un promemoria, non un rifiuto); cleanup alla cancellazione della chat; il pallino nella cronologia segnala le pending aperte |
+| `AppId` | `string`, validato a runtime dal registry. Solo `AgentMeta` resta tipizzato. Nessun tipo letterale |

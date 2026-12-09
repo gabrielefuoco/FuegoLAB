@@ -68,3 +68,12 @@ percorsi che possono fare danni:
 
 E un avvertimento: la suite usa l'SDK mockato, quindi **non** dimostra il contratto reale di Pi SDK. Serve
 almeno uno smoke test reale (ticket 009) prima di dichiarare M0 chiuso.
+
+## Decisioni già prese (2026-12-08) — non chiedere
+
+- Confine del mock: interfaccia `AgentSessionLike` (`prompt`/`subscribe`/`abort`/`dispose`) + finto che
+  emette una sequenza programmata. **Un** test di fumo reale, comando separato `bun run smoke`, che
+  verifica `agent_settled` e l'ordine rispetto a `prompt()`. Vedi il ticket *Strategia di test*.
+- Gli 11 invarianti sono elencati nella Resolution di quel ticket: ognuno deve avere **un test con il suo
+  nome**, non una percentuale di copertura.
+- Google Books: fixture committate; test live opzionale dietro env, mai nella suite.

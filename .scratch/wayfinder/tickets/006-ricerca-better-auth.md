@@ -3,7 +3,7 @@ id: 006
 title: "Better Auth 1.x su Drizzle SQLite: superficie reale"
 label: wayfinder:research
 status: open
-assignee: null
+assignee: "agy:006-better-auth"
 blocked_by: []
 milestone: M0
 created: 2026-12-08

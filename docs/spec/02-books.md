@@ -19,13 +19,20 @@ colonne utili, zero calcolo deterministico.
 books: id, userId→user, externalId (Google volumeId), isbn13,
        title, authorsJson, publishedYear, categoriesJson, description,
        coverPath (es. "<userId>/<bookId>.jpg"),
+       dedupeKey,            // lower(title)|lower(primo autore), senza accenti né spazi doppi
        status('read'|'to_read'), rating (1..10 | null), notes,
        readAt (ISO YYYY-MM-DD, valorizzato solo se read),
        createdAt, updatedAt
   idx (userId, status, readAt, createdAt)
   idx (userId, status, rating)
-  uq  (userId, externalId)      ⚠️ nullabile: non blocca i duplicati — vedi G-02
+  uq  (userId, dedupeKey)       // il duplicato lo rifiuta il DB, non la buona volontà del codice
+  uq  (userId, externalId)      // resta, ma NON protegge: SQLite considera distinti i NULL
 ```
+
+La libreria si ordina sempre dal più recente al più vecchio, con la chiave **normalizzata a testo**:
+`coalesce(read_at, date(created_at / 1000, 'unixepoch'))`. La divisione è obbligatoria: la colonna è in
+`timestamp_ms`, e `coalesce(text, integer)` confronterebbe tipi diversi (ogni `TEXT` ordina sopra ogni
+`INTEGER` in `DESC`).
 
 ## I quattro tool
 
@@ -139,7 +146,7 @@ Tre blocchi, tutti necessari (transcript 1086–1744):
 ## Trappole note
 
 - `uq_books_user_external` non protegge da duplicati quando `externalId` è `NULL` (libro inserito a
-  mano). Serve una chiave di deduplica applicativa — vedi `90-gaps.md` G-02.
+  mano): per questo esiste `dedupe_key` con indice univoco.
 - Il download copertina deve avere timeout, limite di dimensione e allowlist di content-type: un SVG
   servito con il suo content-type è un vettore di XSS — vedi G-05.
 - `GET /api/books/covers/:file` sta sotto `requireAuth`: va bene per `<img>` same-origin con cookie,

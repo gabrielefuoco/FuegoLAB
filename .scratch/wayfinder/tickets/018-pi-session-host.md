@@ -95,3 +95,16 @@ const { session } = await createAgentSession({
 `fetch` di Google Books e al download delle copertine, altrimenti un abort non cancella nulla.
 
 Acceptance aggiuntiva: `session.getActiveToolNames()` restituisce esattamente i tool dell'agente.
+
+## Decisioni già prese (2026-12-08) — non chiedere
+
+- **Modello pinnato in codice con fail-fast**:
+  `const rt = await ModelRuntime.create({ agentDir }); const model = rt.getModel(env.LLM_PROVIDER, env.LLM_MODEL); if (!model) throw …`
+  Poi `createAgentSession({ model, modelRuntime: rt, … })`. Senza `model` esplicito l'SDK cade in
+  silenzio su `google/gemini` (misurato). `PI_PROVIDER`/`PI_MODEL` non funzionano.
+- `agentDir` = directory **vuota e dedicata** (`/app/data/pi-home`), credenziali da `OPENCODE_API_KEY`.
+- **Secondo messaggio durante un run → `steer()`**, non `CHAT_BUSY`. Un run = un `turnId`. Se `steer()`
+  restituisce `"handled"`, nessuna riga in `chat_messages`.
+- **Compaction off**: `session.setAutoCompactionEnabled(false)` all'apertura.
+- **Timeout di turno 90 s** → `session.abort()` e rilascio in `finally`; parziale salvato con marcatore.
+- Pool: TTL 10 min **e** limite LRU di 20 sessioni. Chiave `${userId}:${chatId}`.

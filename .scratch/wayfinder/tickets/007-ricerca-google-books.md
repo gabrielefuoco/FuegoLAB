@@ -3,7 +3,7 @@ id: 007
 title: "Google Books: quote, italiano, copertine"
 label: wayfinder:research
 status: open
-assignee: null
+assignee: "agy:007-google-books"
 blocked_by: []
 milestone: M0
 created: 2026-12-08

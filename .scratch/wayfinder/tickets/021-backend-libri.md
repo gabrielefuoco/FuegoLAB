@@ -74,3 +74,15 @@ Correzioni dalle review:
 - **Acceptance**: sostituire il test live su Google Books («Solaris») con una fixture; il live test è
   opzionale e vive nel ticket 007.
 - Aggiungere `bun run db:generate` al lavoro (seconda migration).
+
+## Decisioni già prese (2026-12-08) — non chiedere
+
+- Schema con **`dedupeKey`** = `lower(title)|lower(primo autore)` normalizzato (niente accenti, spazi
+  doppi collassati) e **indice univoco `(userId, dedupeKey)`**. `uq(userId, externalId)` resta ma non
+  protegge, perché SQLite considera distinti i `NULL`.
+- `upsertFromHitl` cerca per `bookId` → `dedupeKey` → `externalId`, e aggiorna invece di inserire.
+- Ordinamento: `coalesce(read_at, date(created_at / 1000, 'unixepoch'))` — la divisione è obbligatoria
+  perché la colonna è in `timestamp_ms`.
+- Copertine: magic bytes (JPEG/PNG/WebP), `Content-Length` verificato, lettura a chunk con abort oltre
+  2 MB, max 2 redirect solo verso host in allowlist. Se il download fallisce il libro si salva con
+  `coverPath = null`, e si rimuovono i `<bookId>.*` precedenti prima di scrivere.

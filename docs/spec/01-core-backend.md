@@ -122,7 +122,7 @@ interface BackendAppDefinition {
 
 ## Pi session host
 
-Il pezzo più delicato. Cinque vincoli contemporanei:
+Il pezzo più delicato. I vincoli contemporanei:
 
 1. **Nessun tool di sistema**: `noTools: "all"` (il transcript scrive `noTools: true`, che non è il tipo
    reale). Con `"builtin"` l'agente erediterebbe i tool delle estensioni caricate da `agentDir`.
@@ -140,11 +140,36 @@ Il pezzo più delicato. Cinque vincoli contemporanei:
    chiusi su `userId`. Il contenitore mutabile aggiornato a inizio turno e azzerato in `finally`
    permette di riusare la sessione senza ricrearla.
 
-In più: `cwd` è il workspace dei **tool built-in**, quindi non deve mai puntare a `pi-config/`, che
-contiene `auth.json`. Il provider si eredita passando `agentDir` (opzione esplicita) o
-`PI_CODING_AGENT_DIR` (env, globale al processo: meno adatto a un container multi-utente).
+In più: `cwd` è il workspace dei **tool built-in**, quindi non deve mai puntare alla directory delle
+credenziali. L'`agentDir` è una directory **vuota e dedicata**; il provider si autentica con
+`OPENCODE_API_KEY` dall'ambiente. Dettaglio completo e firme verificate: `docs/research/pi-sdk-api.md`.
 
-Dettaglio completo e firme verificate: `docs/research/pi-sdk-api.md`.
+### Modello: pinnato, con fail-fast
+
+```ts
+const rt = await ModelRuntime.create({ agentDir });
+const model = rt.getModel(env.LLM_PROVIDER, env.LLM_MODEL);   // es. "opencode-go", "deepseek-v4.1-flash"
+if (!model) throw new Error(`Modello ${env.LLM_PROVIDER}/${env.LLM_MODEL} non risolvibile`);
+const { session } = await createAgentSession({ model, modelRuntime: rt, … });
+```
+
+Perché è obbligatorio: **senza `model` esplicito l'SDK cade in silenzio su un default built-in**
+(`google/gemini-4-argon` nel test eseguito) — nessun errore, nessun avviso, e i token finiscono su un
+account che non è il tuo. `PI_PROVIDER`/`PI_MODEL` non aiutano: sono variabili della CLI, ignorate
+dall'SDK.
+
+### Compaction e secondo messaggio
+
+- **Compaction disattivata**: `session.setAutoCompactionEnabled(false)`. Chat nuove invece di contesti
+  riassunti.
+- **Secondo messaggio durante un run → `steer()`**, non `409` e non `followUp`. Dalla documentazione,
+  il messaggio iniettato entra *dopo* il turno assistant corrente e le sue tool call: corregge la
+  rotta, non riscrive la frase a metà. Conseguenza: **un run = un `turnId`**, quindi le card HITL del
+  primo e del secondo messaggio condividono il carosello. `steer()` restituisce `"queued" | "handled"`:
+  se `"handled"`, non si crea una riga in `chat_messages`.
+- **Timeout di turno 90 s** → `session.abort()` e rilascio del mutex in `finally`, con il parziale
+  salvato e marcato `⚠︎ interrotto`. Lo stop esplicito chiama `abort()`; una disconnessione del client
+  **non** interrompe il turno.
 
 ## Protocollo SSE
 
