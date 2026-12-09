@@ -2,12 +2,12 @@
 id: 029
 title: "Web App Libri: shell, libreria, dettaglio, card HITL (M1)"
 label: wayfinder:task
-status: open
-assignee: "agy:029-web-books"
+status: closed
+assignee: agy
 blocked_by: [021, 028]
 milestone: M1
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -46,3 +46,18 @@ L'app Libri è usabile dal telefono: registro un libro in pochi secondi e lo rit
 
 - Le copertine passano da `/api/books/covers/...` sotto auth: se il service worker le intercetta, la
   libreria sembra vuota.
+
+## Resolution (verificato da me + deploy)
+
+`typecheck` 0 · `bun test` **79 pass / 0 fail / 556 expect** · `bun --cwd web run build` ok · E2E su
+Chromium in viewport mobile e desktop.
+
+`web/src/apps/registry.ts` contiene `booksManifest`: il Launcher mostra Libri e la rotta `/books` esiste.
+
+**Deploy fatto**: repo ricopiato sul mate con la procedura `tar` (esclusi `node_modules`, `data`, `.env`,
+`web/dist`), `docker compose up -d --build`, container `healthy` in ~30 s.
+Verificato via tailnet: `/api/health` → `{"ok":true}`; `/` serve la SPA (`<html lang="it"
+data-accent="green">`, `viewport-fit=cover`); `/books` → `200`.
+
+Da qui l'app è **apribile dal telefono** su https://mate.hyena-alphard.ts.net:8444. Manca solo il service
+worker per poterla installare sulla home: è il ticket *PWA installabile, hardening e backup verificato*.
