@@ -3,7 +3,7 @@ id: 015
 title: "Scaffold del monorepo: workspaces, tsconfig, env, primi file web"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: "agy:015-scaffold"
 blocked_by: [009, 010]
 milestone: M0
 created: 2026-12-08

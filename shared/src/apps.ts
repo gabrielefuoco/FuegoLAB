@@ -1,0 +1,31 @@
+export const ACCENT_COLORS = ["green", "purple", "red", "yellow", "blue"] as const;
+export type AccentColor = (typeof ACCENT_COLORS)[number];
+
+export type AppId = "books" | "fitness";
+
+export interface AgentMeta {
+  id: string;
+  name: string;
+  badgeLabel?: string;
+  description: string;
+}
+
+export interface ChatSummary {
+  id: string;
+  appId: string;
+  agentId: string;
+  title: string;
+  archived: boolean;
+  lastContextTokens: number;
+  pendingCount: number;
+  updatedAt: string;
+}
+
+export interface ChatMessageDto {
+  id: string;
+  chatId: string;
+  turnId: string;
+  role: "user" | "assistant";
+  content: string;
+  createdAt: string;
+}

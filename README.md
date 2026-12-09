@@ -1,41 +1,30 @@
-# Personal OS multi-agente
+# Personal OS
 
-Piattaforma self-hosted: una PWA con un **Launcher** di app, ognuna con uno o più **agenti Pi**
-conversazionali e tool propri. Stesso Core per tutte: chat multi-sessione, HITL «Propose & Commit»,
-design system, autenticazione multi-utente.
+Piattaforma multi-agente self-hosted (Bun + Hono + SQLite/Drizzle + Better Auth + Pi SDK + PWA React).
+Un unico Core (chat multi-sessione, SSE, HITL Propose & Commit) condiviso tra le app (`books`, `fitness`) e la CLI `pos`.
 
-| App     | Agenti                            | Cosa fa                                              |
-| ------- | --------------------------------- | ---------------------------------------------------- |
-| Libri   | `librarian`                       | registra letture con voto 1–10, consiglia titoli      |
-| Fitness | `gym-coach`, `dietitian`          | palestra (1–10 RM, RPE, fatica) + dieta (macro)       |
-| CLI     | —                                 | accesso ai domain service per agenti AI esterni       |
+## Workspace
 
-## Stato
+- `shared/` — tipi e contratti condivisi (`@personal-os/shared/*`)
+- `server/` — backend Bun + Hono + Drizzle + Pi SDK
+- `web/` — PWA React + Vite + Tailwind v4
+- `cli/` — CLI `pos` sui domain service
 
-**Progettazione.** Il codice non è ancora scritto: la mappa di lavoro e i ticket sono in
-`.scratch/wayfinder/`.
-
-| Dove | Cosa |
-| ---- | ---- |
-| `.scratch/wayfinder/map.md` | la mappa: destinazione, decisioni prese, nebbia, fuori scope |
-| `.scratch/wayfinder/tickets/` | 31 ticket con dipendenze |
-| `docs/spec/` | la specifica normalizzata (core, libri, fitness, cli, web, deploy) |
-| `docs/spec/90-gaps.md` | **cosa nel materiale di partenza è sbagliato o manca** |
-| `docs/source/transcript.txt` | il documento originale (108 pagine), indicizzato per riga |
-| `docs/reviews/` | le review incrociate del piano |
-
-## Comandi
+## Avvio rapido (sviluppo, richiede Bun >= 1.4)
 
 ```bash
-bash .scratch/wayfinder/frontier.sh    # cosa si può prendere adesso
+bun install
+cp .env.example .env            # compila segreti e chiavi API
+bun run db:migrate              # applica le migration SQLite
+bun run dev:server              # backend Hono su :3000
+bun run dev:web                 # frontend Vite su :5173 (proxy /api -> :3000)
+bun run typecheck && bun test   # verifica tipi e test
 ```
 
-Sviluppo (quando ci sarà il codice): `bun install`, `bun run dev:server`, `bun run dev:web`,
-`bun run db:migrate`, `bun test`.
+Per rigenerare le icone PWA in `web/public/icons/`: `bun web/scripts/gen-icons.ts`.
 
-Richiede Bun ≥ 1.4 (su Windows: `~/bin/bun.exe`, non installabile via winget — vedi ticket
-*Ambiente di sviluppo*).
+## Mappa di lavoro
 
-## Deploy
-
-Container Docker sul server di casa (`mate`), dietro Tailscale. Dettagli in `docs/spec/06-deploy.md`.
+- Mappa e stato: `.scratch/wayfinder/map.md`
+- Ticket e dipendenze: `.scratch/wayfinder/tickets/` (`bash .scratch/wayfinder/frontier.sh`)
+- Specifica tecnica e deploy: `docs/spec/` e `docs/spec/06-deploy.md`
