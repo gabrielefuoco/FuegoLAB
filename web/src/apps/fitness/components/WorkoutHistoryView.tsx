@@ -1,0 +1,361 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Calendar, Copy, Play, Trash2 } from "lucide-react";
+import type { WorkoutDto, WorkoutSummaryDto } from "@personal-os/shared/fitness";
+import {
+  Button,
+  Chip,
+  IconButton,
+  ResponsiveSheet,
+  useToast,
+} from "@/core/ui";
+import {
+  cancelOrDeleteWorkout,
+  createWorkout,
+  fetchWorkoutDetail,
+  fetchWorkouts,
+  FitnessApiError,
+  FITNESS_QUERY_KEYS,
+  startPlannedWorkout,
+} from "../fitnessApi";
+import {
+  formatShortDate,
+  getMuscleLabel,
+  groupSetsByExercise,
+  roundStep,
+  SET_TYPE_LABELS,
+} from "../fitnessUtils";
+
+export interface WorkoutHistoryViewProps {
+  onOpenLive: () => void;
+}
+
+export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+
+  const [selectedWorkoutId, setSelectedWorkoutId] = useState<string | null>(
+    null,
+  );
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const handleApiError = (err: unknown, fallback: string) => {
+    if (err instanceof FitnessApiError && err.status === 401) {
+      navigate("/login", { replace: true });
+      return;
+    }
+    showToast(err instanceof Error ? err.message : fallback, "error");
+  };
+
+  const { data: planned = [] } = useQuery<WorkoutSummaryDto[]>({
+    queryKey: FITNESS_QUERY_KEYS.plannedWorkouts,
+    queryFn: () => fetchWorkouts("planned", 20),
+  });
+
+  const {
+    data: completed = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery<WorkoutSummaryDto[]>({
+    queryKey: FITNESS_QUERY_KEYS.completedWorkouts,
+    queryFn: () => fetchWorkouts("completed", 40),
+  });
+
+  const { data: detail, isLoading: loadingDetail } = useQuery<WorkoutDto>({
+    queryKey: FITNESS_QUERY_KEYS.workoutDetail(selectedWorkoutId ?? ""),
+    queryFn: () => fetchWorkoutDetail(selectedWorkoutId!),
+    enabled: Boolean(selectedWorkoutId),
+  });
+
+  const invalidateAllWorkouts = () => {
+    void queryClient.invalidateQueries({
+      queryKey: FITNESS_QUERY_KEYS.activeWorkout,
+    });
+    void queryClient.invalidateQueries({
+      queryKey: FITNESS_QUERY_KEYS.plannedWorkouts,
+    });
+    void queryClient.invalidateQueries({
+      queryKey: FITNESS_QUERY_KEYS.completedWorkouts,
+    });
+    void queryClient.invalidateQueries({
+      queryKey: FITNESS_QUERY_KEYS.todaySchedule,
+    });
+  };
+
+  const handleCloneAndStart = async (workoutId: string) => {
+    setBusyId(workoutId);
+    try {
+      await createWorkout({ cloneFromWorkoutId: workoutId, status: "active" });
+      invalidateAllWorkouts();
+      setSelectedWorkoutId(null);
+      onOpenLive();
+      showToast("Sessione clonata in Live", "success");
+    } catch (err) {
+      handleApiError(err, "Impossibile clonare il workout");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleStartPlanned = async (workoutId: string) => {
+    setBusyId(workoutId);
+    try {
+      await startPlannedWorkout(workoutId);
+      invalidateAllWorkouts();
+      setSelectedWorkoutId(null);
+      onOpenLive();
+    } catch (err) {
+      handleApiError(err, "Impossibile avviare la sessione");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeletePlanned = async (workoutId: string) => {
+    setBusyId(workoutId);
+    try {
+      await cancelOrDeleteWorkout(workoutId);
+      invalidateAllWorkouts();
+      showToast("Sessione programmata rimossa", "info");
+    } catch (err) {
+      handleApiError(err, "Impossibile eliminare la sessione");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const groupedExercises = detail
+    ? groupSetsByExercise(detail.exercises)
+    : [];
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-canvas">
+      <header className="shrink-0 border-b border-subtle bg-surface px-4 py-3">
+        <h2 className="text-sm font-semibold text-primary">
+          Storico Allenamenti
+        </h2>
+        <p className="mt-0.5 text-xs text-secondary">
+          Sessioni programmate e allenamenti completati pronti da clonare.
+        </p>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {planned.length > 0 && (
+          <section>
+            <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+              Programmati ({planned.length})
+            </div>
+            {planned.map((w) => (
+              <div
+                key={w.id}
+                className="flex w-full items-center gap-3 border-b border-subtle px-4 py-3 transition-colors hover:bg-elevated"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedWorkoutId(w.id)}
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                >
+                  <Calendar className="h-4 w-4 shrink-0 text-accent" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium text-primary">
+                      {w.title}
+                    </div>
+                    <div className="truncate text-xs text-secondary">
+                      {w.scheduledFor
+                        ? formatShortDate(w.scheduledFor)
+                        : "Data da definire"}{" "}
+                      · {w.exerciseCount} esercizi
+                    </div>
+                  </div>
+                </button>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={busyId === w.id}
+                    leadingIcon={<Play className="h-3 w-3 fill-current" />}
+                    onClick={() => void handleStartPlanned(w.id)}
+                  >
+                    Avvia
+                  </Button>
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    disabled={busyId === w.id}
+                    aria-label={`Elimina ${w.title}`}
+                    onClick={() => void handleDeletePlanned(w.id)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-muted hover:text-danger" />
+                  </IconButton>
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+
+        <section>
+          <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+            Completati ({completed.length})
+          </div>
+
+          {isLoading ? (
+            <div className="px-4 py-10 text-center text-xs text-muted">
+              Caricamento storico...
+            </div>
+          ) : isError ? (
+            <div className="px-6 py-10 text-center text-xs">
+              <p className="text-secondary">Impossibile caricare lo storico</p>
+              <button
+                type="button"
+                onClick={() => void refetch()}
+                className="mt-2 font-medium text-accent hover:underline"
+              >
+                Riprova
+              </button>
+            </div>
+          ) : completed.length === 0 ? (
+            <div className="px-6 py-12 text-center text-xs text-muted">
+              Nessun allenamento completato. Avvia una sessione dal tasto Live.
+            </div>
+          ) : (
+            completed.map((w) => (
+              <div
+                key={w.id}
+                className="flex w-full items-center gap-3 border-b border-subtle px-4 py-3 transition-colors hover:bg-elevated"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedWorkoutId(w.id)}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <div className="truncate text-sm font-medium text-primary">
+                    {w.title}
+                  </div>
+                  <div className="mt-0.5 text-xs tabular-nums text-secondary">
+                    {formatShortDate(w.endedAt ?? w.startedAt)} ·{" "}
+                    {w.exerciseCount} es. · {w.totalWorkingSets} serie
+                  </div>
+                  {w.muscles.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {w.muscles.slice(0, 4).map((m) => (
+                        <Chip key={m} size="sm">
+                          {getMuscleLabel(m)}
+                        </Chip>
+                      ))}
+                    </div>
+                  )}
+                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  {w.sessionRpe !== null && (
+                    <span className="text-[11px] tabular-nums text-muted">
+                      RPE {w.sessionRpe}
+                    </span>
+                  )}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busyId === w.id}
+                    leadingIcon={<Copy className="h-3 w-3" />}
+                    onClick={() => void handleCloneAndStart(w.id)}
+                  >
+                    Clona
+                  </Button>
+                </div>
+              </div>
+            ))
+          )}
+        </section>
+      </div>
+
+      {/* Dettaglio sessione */}
+      <ResponsiveSheet
+        open={selectedWorkoutId !== null}
+        onClose={() => setSelectedWorkoutId(null)}
+        title={detail?.title ?? "Dettaglio sessione"}
+        subtitle={
+          detail
+            ? `${formatShortDate(detail.endedAt ?? detail.startedAt ?? detail.scheduledFor)}${detail.sessionRpe !== null ? ` · RPE ${detail.sessionRpe}` : ""}`
+            : undefined
+        }
+        footer={
+          detail ? (
+            detail.status === "planned" ? (
+              <Button
+                variant="primary"
+                size="md"
+                fullWidth
+                loading={busyId === detail.id}
+                onClick={() => void handleStartPlanned(detail.id)}
+              >
+                Avvia ora
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="md"
+                fullWidth
+                loading={busyId === detail.id}
+                leadingIcon={<Copy className="h-3.5 w-3.5" />}
+                onClick={() => void handleCloneAndStart(detail.id)}
+              >
+                Clona e avvia in Live
+              </Button>
+            )
+          ) : undefined
+        }
+      >
+        {loadingDetail ? (
+          <div className="py-8 text-center text-xs text-muted">
+            Caricamento dettagli...
+          </div>
+        ) : detail ? (
+          <div className="divide-y divide-subtle">
+            {detail.notes && (
+              <p className="pb-3 text-xs text-secondary">{detail.notes}</p>
+            )}
+            {groupedExercises.map((ex) => (
+              <div key={ex.workoutExerciseId} className="space-y-1.5 py-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-sm font-medium text-primary">
+                    {ex.exerciseName}
+                  </span>
+                  <span className="text-[11px] text-muted">
+                    {ex.variantName}
+                  </span>
+                </div>
+                {ex.workingSets.length === 0 && ex.warmupSets.length === 0 ? (
+                  <p className="text-xs text-muted">Nessuna serie registrata</p>
+                ) : (
+                  <div className="space-y-1 text-xs tabular-nums">
+                    {[...ex.warmupSets, ...ex.workingSets].map((s) => (
+                      <div
+                        key={s.id}
+                        className="flex items-center justify-between text-secondary"
+                      >
+                        <span>
+                          #{s.setNumber} · {s.weightKg} kg × {s.reps}
+                          {s.rpe !== null ? ` · RPE ${s.rpe}` : ""}
+                          {s.setType !== "working"
+                            ? ` (${SET_TYPE_LABELS[s.setType]})`
+                            : ""}
+                        </span>
+                        {s.e1rmKg !== null && (
+                          <span className="text-[11px] text-muted">
+                            e1RM {roundStep(s.e1rmKg, 1)} kg
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </ResponsiveSheet>
+    </div>
+  );
+}

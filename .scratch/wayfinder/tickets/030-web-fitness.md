@@ -2,12 +2,12 @@
 id: 030
 title: "Web App Fitness: 5 slot, dieta, live workout, metriche (M2)"
 label: wayfinder:task
-status: open
-assignee: null
+status: closed
+assignee: agy
 blocked_by: [025, 028]
 milestone: M2
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -46,3 +46,18 @@ L'app Fitness ha la sua shell a 5 slot e le sue viste, riusando chat e HITL del 
 ## Risks
 
 - Le viste Fitness sono la parte in cui è più facile reintrodurre «card dentro card»: il tema è flat.
+
+## Resolution (verificato da me)
+
+`typecheck` 0 · `bun test` **132 pass** · `build web` ok · E2E Chromium mobile+desktop.
+
+`frontendApps` contiene **entrambe** le app (`booksManifest`, `fitnessManifest`): è il primo Launcher
+multi-app, e la prima app **multi-agente** (il picker del `+` si attiva perché `agents.length > 1`).
+
+I 6 renderer HITL corrispondono **esattamente** ai 6 `actionType` reali del backend:
+`gym.template`, `gym.exercise_tuning`, `diet.plan_patch`, `diet.recipe`, `diet.daily_log`,
+`fitness.profile_upsert`.
+
+Viste: `FitnessApp` (5 slot con play centrale), `LiveWorkoutView` (flusso 2-tap con peso precompilato dal
+motore e micro-riga del motivo), `DietDashboardView`, `MetricsView` (stalli, 1–10 RM, ACWR con
+`insufficient_data`), `WorkoutHistoryView`.
