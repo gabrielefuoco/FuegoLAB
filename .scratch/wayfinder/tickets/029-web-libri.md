@@ -3,7 +3,7 @@ id: 029
 title: "Web App Libri: shell, libreria, dettaglio, card HITL (M1)"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: "agy:029-web-books"
 blocked_by: [021, 028]
 milestone: M1
 created: 2026-12-08

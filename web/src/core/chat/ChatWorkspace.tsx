@@ -1,0 +1,807 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  AlertCircle,
+  Check,
+  History,
+  Loader2,
+  Plus,
+  Send,
+  Square,
+} from "lucide-react";
+import type {
+  AgentMeta,
+  ChatMessageDto,
+  ChatSummary,
+} from "@personal-os/shared/apps";
+import type { PendingAction } from "@personal-os/shared/hitl";
+import { HitlCarousel } from "@/core/hitl/HitlCarousel";
+import { LauncherButton } from "@/core/launcher/LauncherButton";
+import {
+  Button,
+  IconButton,
+  ResponsiveSheet,
+  useToast,
+} from "@/core/ui";
+import { formatContextTokens } from "./chatState";
+import { HistoryDrawer } from "./HistoryDrawer";
+import type { ChatWorkspaceProps } from "./types";
+import { useChatStream } from "./useChatStream";
+
+interface LocalChatMessage extends ChatMessageDto {
+  steerNote?: string;
+}
+
+interface MessagesResponse {
+  messages: ChatMessageDto[];
+  actions: PendingAction[];
+  activeTurnId: string | null;
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
+export function ChatWorkspace({
+  appId,
+  agents,
+  hitlRenderers,
+  pendingDraft,
+  onActionsCommitted,
+  showLauncherButton = true,
+}: ChatWorkspaceProps) {
+  const navigate = useNavigate();
+  const { showToast } = useToast();
+
+  const [chats, setChats] = useState<ChatSummary[]>([]);
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<LocalChatMessage[]>([]);
+  const [actionsByTurn, setActionsByTurn] = useState<
+    Record<string, PendingAction[]>
+  >({});
+  const [hasMore, setHasMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const [input, setInput] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [agentPickerOpen, setAgentPickerOpen] = useState(false);
+  const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
+
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingLocalMsgIdRef = useRef<string | null>(null);
+  const skipNextMessagesFetchRef = useRef<string | null>(null);
+  const activeChatIdRef = useRef<string | null>(activeChatId);
+  activeChatIdRef.current = activeChatId;
+
+  const activeChat = useMemo(
+    () => chats.find((c) => c.id === activeChatId) ?? null,
+    [chats, activeChatId],
+  );
+
+  const handleUnauthorized = useCallback(() => {
+    navigate("/login", { replace: true });
+  }, [navigate]);
+
+  // 1. Carica lista chat dell'app e apre la più recente attiva
+  const loadChats = useCallback(async () => {
+    const res = await fetch(`/api/apps/${appId}/chats`, {
+      credentials: "include",
+    });
+    if (res.status === 401) {
+      handleUnauthorized();
+      return;
+    }
+    if (!res.ok) return;
+    const list: ChatSummary[] = await res.json();
+    setChats(list);
+    setActiveChatId((prev) => {
+      if (prev && list.some((c) => c.id === prev)) return prev;
+      return list.find((c) => !c.archived)?.id ?? null;
+    });
+  }, [appId, handleUnauthorized]);
+
+  useEffect(() => {
+    void loadChats();
+  }, [loadChats]);
+
+  // 2. Carica messaggi e pending_actions della chat selezionata
+  useEffect(() => {
+    if (!activeChatId) {
+      setMessages([]);
+      setActionsByTurn({});
+      setHasMore(false);
+      setNextCursor(null);
+      return;
+    }
+
+    if (skipNextMessagesFetchRef.current === activeChatId) {
+      skipNextMessagesFetchRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      const res = await fetch(`/api/chats/${activeChatId}/messages`, {
+        credentials: "include",
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (!res.ok || cancelled) return;
+
+      const data: MessagesResponse = await res.json();
+      if (cancelled) return;
+
+      setMessages(data.messages);
+      setHasMore(Boolean(data.hasMore));
+      setNextCursor(data.nextCursor ?? null);
+
+      const grouped: Record<string, PendingAction[]> = {};
+      for (const a of data.actions) {
+        (grouped[a.turnId] ??= []).push(a);
+      }
+      setActionsByTurn(grouped);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeChatId, handleUnauthorized]);
+
+  // Caricamento pagina precedente (paginazione cursor-based)
+  const loadMoreMessages = async () => {
+    if (!activeChatId || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const params = new URLSearchParams({ before: nextCursor });
+      const res = await fetch(
+        `/api/chats/${activeChatId}/messages?${params.toString()}`,
+        { credentials: "include" },
+      );
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (!res.ok) return;
+      const data: MessagesResponse = await res.json();
+      setMessages((prev) => {
+        const existingIds = new Set(prev.map((m) => m.id));
+        const older = data.messages.filter((m) => !existingIds.has(m.id));
+        return [...older, ...prev];
+      });
+      setHasMore(Boolean(data.hasMore));
+      setNextCursor(data.nextCursor ?? null);
+      setActionsByTurn((prev) => {
+        const next = { ...prev };
+        for (const a of data.actions) {
+          const list = next[a.turnId] ?? [];
+          if (!list.some((existing) => existing.id === a.id)) {
+            next[a.turnId] = [...list, a];
+          }
+        }
+        return next;
+      });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  // 3. Crea una nuova chat con l'agente indicato
+  const createChat = useCallback(
+    async (agentId: string): Promise<string | null> => {
+      const res = await fetch(`/api/apps/${appId}/chats`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ agentId }),
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return null;
+      }
+      if (!res.ok) {
+        showToast("Impossibile creare la conversazione", "error");
+        return null;
+      }
+      const created: ChatSummary = await res.json();
+      skipNextMessagesFetchRef.current = created.id;
+      setChats((prev) => [created, ...prev]);
+      setActiveChatId(created.id);
+      setMessages([]);
+      setActionsByTurn({});
+      setHasMore(false);
+      setNextCursor(null);
+      setAgentPickerOpen(false);
+      setHistoryOpen(false);
+      return created.id;
+    },
+    [appId, handleUnauthorized, showToast],
+  );
+
+  const handleNewChatClick = () => {
+    if (agents.length === 1) {
+      void createChat(agents[0].id);
+    } else {
+      setAgentPickerOpen(true);
+    }
+  };
+
+  // 4. Supporto per prompt iniettati da altre viste
+  useEffect(() => {
+    if (!pendingDraft) return;
+    (async () => {
+      if (pendingDraft.forceNewChat) {
+        await createChat(pendingDraft.agentId ?? agents[0].id);
+      }
+      setInput(pendingDraft.text);
+    })();
+  }, [pendingDraft?.nonce, agents, createChat, pendingDraft]);
+
+  // 5. Auto-grow textarea fino a ~5 righe (max-h-32)
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+  }, [input]);
+
+  // 6. Hook SSE streaming (con supporto steer_queued sullo stesso turno)
+  const {
+    isStreaming,
+    streamingText,
+    activeTools,
+    error,
+    steerNotice,
+    sendMessage,
+    abort,
+    clearError,
+  } = useChatStream(activeChatId, {
+    onUnauthorized: handleUnauthorized,
+    onTurnStart: (turnId, userMessageId) => {
+      setCurrentTurnId(turnId);
+      const localId = pendingLocalMsgIdRef.current;
+      if (localId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === localId ? { ...m, id: userMessageId, turnId } : m,
+          ),
+        );
+        pendingLocalMsgIdRef.current = null;
+      }
+    },
+    onSteerQueued: ({ turnId, userMessageId }) => {
+      const localId = pendingLocalMsgIdRef.current;
+      if (localId) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === localId
+              ? {
+                  ...m,
+                  id: userMessageId ?? localId,
+                  turnId,
+                  steerNote: "Aggiunto al turno in corso",
+                }
+              : m,
+          ),
+        );
+        pendingLocalMsgIdRef.current = null;
+      }
+    },
+    onHitlProposed: (action) => {
+      setActionsByTurn((prev) => {
+        const list = prev[action.turnId] ?? [];
+        if (list.some((a) => a.id === action.id)) return prev;
+        return {
+          ...prev,
+          [action.turnId]: [...list, action],
+        };
+      });
+      setChats((prev) =>
+        prev.map((c) =>
+          c.id === action.chatId
+            ? { ...c, pendingCount: c.pendingCount + 1 }
+            : c,
+        ),
+      );
+    },
+    onTurnEnd: ({
+      turnId,
+      assistantMessageId,
+      finalText,
+      tools,
+      contextTokens,
+      chatTitle,
+    }) => {
+      const toolSummary =
+        tools.length > 0
+          ? tools.map((t) => ({ toolName: t.toolName, ok: t.status === "done" }))
+          : null;
+
+      const resolvedChatId = activeChatIdRef.current ?? "";
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: assistantMessageId,
+          chatId: resolvedChatId,
+          turnId,
+          role: "assistant",
+          content: finalText,
+          toolSummary,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      setCurrentTurnId(null);
+      setChats((prev) =>
+        prev.map((c) =>
+          c.id === resolvedChatId
+            ? {
+                ...c,
+                lastContextTokens:
+                  contextTokens !== null ? contextTokens : c.lastContextTokens,
+                title: chatTitle ?? c.title,
+                updatedAt: new Date().toISOString(),
+              }
+            : c,
+        ),
+      );
+    },
+  });
+
+  // Auto-scroll sui nuovi messaggi / token in arrivo
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length, streamingText, activeTools.length]);
+
+  const handleSubmit = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const text = input.trim();
+    if (!text) return;
+
+    let targetChatId = activeChatId;
+    if (!targetChatId) {
+      targetChatId = await createChat(agents[0].id);
+      if (!targetChatId) return;
+    }
+
+    const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    pendingLocalMsgIdRef.current = localId;
+
+    setInput("");
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: localId,
+        chatId: targetChatId,
+        turnId: currentTurnId ?? "pending",
+        role: "user",
+        content: text,
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+
+    const result = await sendMessage(text, targetChatId);
+    if (!result.ok) {
+      // Rimuovi il messaggio ottimistico non accettato dal server (es. 409 CHAT_BUSY, 413, 401)
+      if (pendingLocalMsgIdRef.current === localId) {
+        pendingLocalMsgIdRef.current = null;
+      }
+      setMessages((prev) => prev.filter((m) => m.id !== localId));
+      setInput(text);
+    }
+  };
+
+  const handleActionResolved = (updated: PendingAction) => {
+    setActionsByTurn((prev) => ({
+      ...prev,
+      [updated.turnId]: (prev[updated.turnId] ?? []).map((a) =>
+        a.id === updated.id ? updated : a,
+      ),
+    }));
+    setChats((prev) =>
+      prev.map((c) =>
+        c.id === updated.chatId
+          ? { ...c, pendingCount: Math.max(0, c.pendingCount - 1) }
+          : c,
+      ),
+    );
+  };
+
+  // Azioni HistoryDrawer (PATCH / DELETE)
+  const handleRenameChat = async (chatId: string, title: string) => {
+    const res = await fetch(`/api/chats/${chatId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ title }),
+    });
+    if (res.status === 401) {
+      handleUnauthorized();
+      return;
+    }
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      showToast(body?.message ?? "Impossibile rinominare la chat", "error");
+      throw new Error("Rename failed");
+    }
+    const updated = (await res.json()) as {
+      id: string;
+      title: string;
+      archived: boolean;
+      updatedAt: string;
+    };
+    setChats((prev) =>
+      prev.map((c) =>
+        c.id === chatId
+          ? {
+              ...c,
+              title: updated.title,
+              archived: updated.archived,
+              updatedAt: updated.updatedAt,
+            }
+          : c,
+      ),
+    );
+  };
+
+  const handleToggleArchive = async (chatId: string, archived: boolean) => {
+    const res = await fetch(`/api/chats/${chatId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ archived }),
+    });
+    if (res.status === 401) {
+      handleUnauthorized();
+      return;
+    }
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      showToast(body?.message ?? "Impossibile aggiornare la chat", "error");
+      return;
+    }
+    const updated = (await res.json()) as {
+      id: string;
+      title: string;
+      archived: boolean;
+      updatedAt: string;
+    };
+    setChats((prev) =>
+      prev.map((c) =>
+        c.id === chatId
+          ? { ...c, archived: updated.archived, updatedAt: updated.updatedAt }
+          : c,
+      ),
+    );
+    showToast(
+      archived ? "Conversazione archiviata" : "Conversazione ripristinata",
+      "info",
+    );
+  };
+
+  const handleDeleteChat = async (chatId: string) => {
+    const res = await fetch(`/api/chats/${chatId}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
+    if (res.status === 401) {
+      handleUnauthorized();
+      return;
+    }
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as {
+        message?: string;
+      } | null;
+      showToast(body?.message ?? "Impossibile eliminare la chat", "error");
+      return;
+    }
+    setChats((prev) => {
+      const remaining = prev.filter((c) => c.id !== chatId);
+      if (activeChatId === chatId) {
+        const nextActive = remaining.find((c) => !c.archived)?.id ?? null;
+        setActiveChatId(nextActive);
+      }
+      return remaining;
+    });
+    showToast("Conversazione eliminata", "info");
+  };
+
+  // Azioni orfane (G-41: reload durante un turno attivo o turno interrotto senza messaggio assistente)
+  const orphanTurns = useMemo(() => {
+    const renderedTurnIds = new Set(
+      messages.filter((m) => m.role === "assistant").map((m) => m.turnId),
+    );
+    return Object.entries(actionsByTurn).filter(([turnId, actions]) => {
+      if (actions.length === 0) return false;
+      if (isStreaming && turnId === currentTurnId) return false;
+      return !renderedTurnIds.has(turnId);
+    });
+  }, [actionsByTurn, messages, isStreaming, currentTurnId]);
+
+  const headerCtxLabel = formatContextTokens(activeChat?.lastContextTokens);
+
+  return (
+    <div className="relative flex h-full min-h-0 flex-col bg-canvas">
+      {/* Header Chat */}
+      <header className="flex h-13 shrink-0 items-center justify-between border-b border-subtle bg-surface px-3">
+        <div className="flex items-center gap-1">
+          {showLauncherButton && <LauncherButton />}
+          <IconButton
+            variant="ghost"
+            onClick={() => setHistoryOpen(true)}
+            aria-label="Cronologia chat"
+          >
+            <History className="h-4 w-4" />
+          </IconButton>
+        </div>
+
+        <div className="min-w-0 flex-1 px-2 text-center">
+          <div className="truncate text-sm font-medium text-primary">
+            {activeChat?.title ?? "Nuova chat"}
+          </div>
+          {headerCtxLabel && (
+            <div className="text-[11px] tabular-nums text-muted">
+              {headerCtxLabel}
+            </div>
+          )}
+        </div>
+
+        <IconButton
+          variant="ghost"
+          onClick={handleNewChatClick}
+          aria-label="Nuova conversazione"
+          className="text-accent hover:bg-accent-soft hover:text-accent"
+        >
+          <Plus className="h-5 w-5" />
+        </IconButton>
+      </header>
+
+      {/* Area Messaggi */}
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
+        {hasMore && (
+          <div className="flex justify-center">
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={loadingMore}
+              onClick={() => void loadMoreMessages()}
+            >
+              Carica messaggi precedenti
+            </Button>
+          </div>
+        )}
+
+        {messages.length === 0 && !isStreaming && (
+          <div className="py-12 text-center text-xs text-muted">
+            Scrivi un messaggio per iniziare la conversazione.
+          </div>
+        )}
+
+        {messages.map((msg) => {
+          const turnActions =
+            msg.role === "assistant" ? actionsByTurn[msg.turnId] : undefined;
+          return (
+            <div
+              key={msg.id}
+              className={msg.role === "user" ? "flex flex-col items-end gap-1" : ""}
+            >
+              {msg.role === "user" ? (
+                <>
+                  <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-elevated px-3.5 py-2.5 text-sm text-primary">
+                    {msg.content}
+                  </div>
+                  {msg.steerNote && (
+                    <span className="px-1 text-[11px] text-accent">
+                      {msg.steerNote}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <div className="space-y-2 text-sm leading-relaxed text-primary">
+                  {msg.toolSummary && msg.toolSummary.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {msg.toolSummary.map((tool, i) => (
+                        <span
+                          key={`${msg.id}-tool-${i}`}
+                          className="inline-flex items-center gap-1 rounded-full border border-subtle bg-surface px-2.5 py-0.5 text-[11px] text-secondary"
+                        >
+                          {tool.ok ? (
+                            <Check className="h-3 w-3 text-accent" />
+                          ) : (
+                            <AlertCircle className="h-3 w-3 text-danger" />
+                          )}
+                          {tool.toolName}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="whitespace-pre-wrap">{msg.content}</div>
+                  {turnActions && turnActions.length > 0 && (
+                    <HitlCarousel
+                      actions={turnActions}
+                      renderers={hitlRenderers}
+                      onActionResolved={handleActionResolved}
+                      onActionsCommitted={onActionsCommitted}
+                      onUnauthorized={handleUnauthorized}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {/* Azioni HITL orfane (G-41) */}
+        {orphanTurns.map(([turnId, actions]) => (
+          <HitlCarousel
+            key={`orphan-${turnId}`}
+            actions={actions}
+            renderers={hitlRenderers}
+            onActionResolved={handleActionResolved}
+            onActionsCommitted={onActionsCommitted}
+            onUnauthorized={handleUnauthorized}
+          />
+        ))}
+
+        {/* Turno attivo in streaming */}
+        {isStreaming && (
+          <div className="space-y-2 text-sm leading-relaxed text-primary">
+            {activeTools.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {activeTools.map((t) => (
+                  <span
+                    key={t.toolCallId}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-surface px-2.5 py-1 text-xs text-secondary"
+                  >
+                    {t.status === "running" ? (
+                      <Loader2 className="h-3 w-3 animate-spin text-accent" />
+                    ) : t.status === "done" ? (
+                      <Check className="h-3 w-3 text-accent" />
+                    ) : (
+                      <AlertCircle className="h-3 w-3 text-danger" />
+                    )}
+                    {t.label}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {streamingText && (
+              <div className="whitespace-pre-wrap">{streamingText}</div>
+            )}
+
+            {steerNotice && (
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-surface px-2.5 py-1 text-[11px] text-accent">
+                <Check className="h-3 w-3" />
+                {steerNotice}
+              </div>
+            )}
+
+            {currentTurnId && actionsByTurn[currentTurnId]?.length ? (
+              <HitlCarousel
+                actions={actionsByTurn[currentTurnId]}
+                renderers={hitlRenderers}
+                onActionResolved={handleActionResolved}
+                onActionsCommitted={onActionsCommitted}
+                onUnauthorized={handleUnauthorized}
+              />
+            ) : null}
+          </div>
+        )}
+
+        {error && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-danger bg-danger-soft px-3 py-2 text-xs text-danger">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={clearError}
+              className="shrink-0 underline hover:opacity-80"
+            >
+              Chiudi
+            </button>
+          </div>
+        )}
+        <div ref={bottomRef} />
+      </div>
+
+      {/* Input Bar (dettatura-friendly, safe-area-inset-bottom, supporta steer durante il run) */}
+      <form
+        onSubmit={(e) => void handleSubmit(e)}
+        className="shrink-0 border-t border-subtle bg-surface px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+      >
+        <div className="flex items-end gap-2 rounded-xl border border-strong bg-canvas px-3 py-2">
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void handleSubmit();
+              }
+            }}
+            placeholder={
+              isStreaming
+                ? "Aggiungi istruzione al turno in corso..."
+                : "Scrivi un messaggio..."
+            }
+            className="max-h-32 flex-1 resize-none bg-transparent text-sm text-primary placeholder:text-muted focus:outline-none"
+          />
+
+          {isStreaming && (
+            <IconButton
+              size="sm"
+              variant="danger"
+              onClick={() => void abort()}
+              aria-label="Interrompi"
+              title="Interrompi"
+            >
+              <Square className="h-3.5 w-3.5 fill-current" />
+            </IconButton>
+          )}
+
+          {(!isStreaming || input.trim().length > 0) && (
+            <IconButton
+              type="submit"
+              size="sm"
+              variant="accent"
+              disabled={!input.trim()}
+              aria-label="Invia"
+              title={isStreaming ? "Invia al turno in corso" : "Invia"}
+            >
+              <Send className="h-4 w-4" />
+            </IconButton>
+          )}
+        </div>
+      </form>
+
+      <HistoryDrawer
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        chats={chats}
+        activeChatId={activeChatId}
+        agents={agents}
+        onSelectChat={(id) => setActiveChatId(id)}
+        onNewChat={handleNewChatClick}
+        onRenameChat={handleRenameChat}
+        onToggleArchive={handleToggleArchive}
+        onDeleteChat={handleDeleteChat}
+      />
+
+      <ResponsiveSheet
+        open={agentPickerOpen}
+        onClose={() => setAgentPickerOpen(false)}
+        title="Scegli agente"
+        subtitle="Seleziona l'assistente per la nuova conversazione"
+      >
+        <div className="divide-y divide-subtle">
+          {agents.map((agent: AgentMeta) => (
+            <button
+              key={agent.id}
+              type="button"
+              onClick={() => void createChat(agent.id)}
+              className="flex w-full flex-col gap-0.5 py-3 text-left transition-colors hover:bg-elevated"
+            >
+              <div className="text-sm font-medium text-primary">
+                {agent.name}
+              </div>
+              <div className="text-xs text-secondary">{agent.description}</div>
+            </button>
+          ))}
+        </div>
+      </ResponsiveSheet>
+    </div>
+  );
+}

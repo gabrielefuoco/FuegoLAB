@@ -1,0 +1,329 @@
+import { useMemo, useState } from "react";
+import {
+  Archive,
+  ArchiveRestore,
+  Check,
+  Pencil,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { AgentMeta, ChatSummary } from "@personal-os/shared/apps";
+import { cn, IconButton, SegmentedControl } from "@/core/ui";
+import { formatContextTokens } from "./chatState";
+
+export interface HistoryDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  chats: ChatSummary[];
+  activeChatId: string | null;
+  agents: AgentMeta[];
+  onSelectChat: (chatId: string) => void;
+  onNewChat: () => void;
+  onRenameChat: (chatId: string, title: string) => Promise<void>;
+  onToggleArchive: (chatId: string, archived: boolean) => Promise<void>;
+  onDeleteChat: (chatId: string) => Promise<void>;
+}
+
+export function HistoryDrawer({
+  open,
+  onClose,
+  chats,
+  activeChatId,
+  agents,
+  onSelectChat,
+  onNewChat,
+  onRenameChat,
+  onToggleArchive,
+  onDeleteChat,
+}: HistoryDrawerProps) {
+  const [tab, setTab] = useState<"active" | "archived">("active");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [busyChatId, setBusyChatId] = useState<string | null>(null);
+
+  const activeChats = useMemo(
+    () => chats.filter((c) => !c.archived),
+    [chats],
+  );
+  const archivedChats = useMemo(
+    () => chats.filter((c) => c.archived),
+    [chats],
+  );
+
+  const visibleChats = tab === "active" ? activeChats : archivedChats;
+
+  if (!open) return null;
+
+  const startRename = (chat: ChatSummary) => {
+    setConfirmDeleteId(null);
+    setEditingId(chat.id);
+    setEditingTitle(chat.title);
+  };
+
+  const commitRename = async (chatId: string) => {
+    const trimmed = editingTitle.trim();
+    if (!trimmed) {
+      setEditingId(null);
+      return;
+    }
+    setBusyChatId(chatId);
+    try {
+      await onRenameChat(chatId, trimmed);
+      setEditingId(null);
+    } finally {
+      setBusyChatId(null);
+    }
+  };
+
+  const handleArchiveToggle = async (chat: ChatSummary) => {
+    setConfirmDeleteId(null);
+    setBusyChatId(chat.id);
+    try {
+      await onToggleArchive(chat.id, !chat.archived);
+    } finally {
+      setBusyChatId(null);
+    }
+  };
+
+  const handleDelete = async (chatId: string) => {
+    setBusyChatId(chatId);
+    try {
+      await onDeleteChat(chatId);
+      setConfirmDeleteId(null);
+    } finally {
+      setBusyChatId(null);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex bg-black/70"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Cronologia conversazioni"
+    >
+      <aside
+        className="flex h-full w-80 max-w-[85vw] flex-col border-r border-subtle bg-surface"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-subtle px-4 py-3">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+            Conversazioni
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onNewChat}
+              className="text-xs font-medium text-accent hover:opacity-85"
+            >
+              + Nuova
+            </button>
+            <IconButton
+              size="sm"
+              variant="ghost"
+              onClick={onClose}
+              aria-label="Chiudi cronologia"
+            >
+              <X className="h-4 w-4" />
+            </IconButton>
+          </div>
+        </div>
+
+        <div className="border-b border-subtle px-3 py-2">
+          <SegmentedControl
+            size="sm"
+            fullWidth
+            value={tab}
+            onChange={(next) => {
+              setTab(next);
+              setEditingId(null);
+              setConfirmDeleteId(null);
+            }}
+            options={[
+              { value: "active", label: "Attive", count: activeChats.length },
+              {
+                value: "archived",
+                label: "Archiviate",
+                count: archivedChats.length,
+              },
+            ]}
+          />
+        </div>
+
+        <div className="flex-1 divide-y divide-subtle overflow-y-auto">
+          {visibleChats.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-muted">
+              {tab === "active"
+                ? "Nessuna conversazione attiva."
+                : "Nessuna conversazione archiviata."}
+            </div>
+          ) : (
+            visibleChats.map((chat) => {
+              const agent = agents.find((a) => a.id === chat.agentId);
+              const ctxLabel = formatContextTokens(chat.lastContextTokens);
+              const isEditing = editingId === chat.id;
+              const isConfirmDelete = confirmDeleteId === chat.id;
+              const isBusy = busyChatId === chat.id;
+
+              return (
+                <div
+                  key={chat.id}
+                  className={cn(
+                    "px-3 py-2.5 transition-colors",
+                    chat.id === activeChatId
+                      ? "bg-elevated"
+                      : "hover:bg-elevated/60",
+                  )}
+                >
+                  {isEditing ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void commitRename(chat.id);
+                      }}
+                      className="flex items-center gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        maxLength={120}
+                        disabled={isBusy}
+                        value={editingTitle}
+                        onChange={(e) => setEditingTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") setEditingId(null);
+                        }}
+                        className="min-w-0 flex-1 rounded-md border border-strong bg-canvas px-2 py-1 text-xs text-primary focus:border-accent focus:outline-none"
+                      />
+                      <IconButton
+                        type="submit"
+                        size="sm"
+                        variant="accent"
+                        disabled={isBusy}
+                        aria-label="Salva titolo"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </IconButton>
+                      <IconButton
+                        size="sm"
+                        variant="ghost"
+                        disabled={isBusy}
+                        onClick={() => setEditingId(null)}
+                        aria-label="Annulla rinomina"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </IconButton>
+                    </form>
+                  ) : (
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectChat(chat.id);
+                          onClose();
+                        }}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-sm text-primary">
+                            {chat.title}
+                          </span>
+                          {chat.pendingCount > 0 && (
+                            <span
+                              title="Card HITL in attesa"
+                              className="h-2 w-2 shrink-0 rounded-full bg-accent"
+                            />
+                          )}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+                          {agents.length > 1 && agent && (
+                            <span className="rounded bg-canvas px-1.5 py-0.5 text-secondary">
+                              {agent.badgeLabel ?? agent.name}
+                            </span>
+                          )}
+                          {ctxLabel && (
+                            <span className="tabular-nums">{ctxLabel}</span>
+                          )}
+                        </div>
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        {isConfirmDelete ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleDelete(chat.id)}
+                              className="rounded px-2 py-1 text-[11px] font-medium bg-danger-soft text-danger hover:opacity-90"
+                            >
+                              Elimina
+                            </button>
+                            <IconButton
+                              size="sm"
+                              variant="ghost"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteId(null)}
+                              aria-label="Annulla eliminazione"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </IconButton>
+                          </>
+                        ) : (
+                          <>
+                            <IconButton
+                              size="sm"
+                              variant="ghost"
+                              disabled={isBusy}
+                              onClick={() => startRename(chat)}
+                              aria-label={`Rinomina ${chat.title}`}
+                              title="Rinomina"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </IconButton>
+                            <IconButton
+                              size="sm"
+                              variant="ghost"
+                              disabled={isBusy}
+                              onClick={() => void handleArchiveToggle(chat)}
+                              aria-label={
+                                chat.archived
+                                  ? `Ripristina ${chat.title}`
+                                  : `Archivia ${chat.title}`
+                              }
+                              title={chat.archived ? "Ripristina" : "Archivia"}
+                            >
+                              {chat.archived ? (
+                                <ArchiveRestore className="h-3.5 w-3.5" />
+                              ) : (
+                                <Archive className="h-3.5 w-3.5" />
+                              )}
+                            </IconButton>
+                            <IconButton
+                              size="sm"
+                              variant="ghost"
+                              disabled={isBusy}
+                              onClick={() => {
+                                setEditingId(null);
+                                setConfirmDeleteId(chat.id);
+                              }}
+                              aria-label={`Elimina ${chat.title}`}
+                              title="Elimina"
+                            >
+                              <Trash2 className="h-3.5 w-3.5 text-muted hover:text-danger" />
+                            </IconButton>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

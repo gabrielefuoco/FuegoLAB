@@ -1,0 +1,107 @@
+import { Minus, Plus } from "lucide-react";
+
+export interface StepperProps {
+  value: number | null;
+  onChange: (value: number | null) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  initialUpValue?: number;
+  initialDownValue?: number;
+  allowClear?: boolean;
+  disabled?: boolean;
+  suffix?: string;
+  ariaLabel?: string;
+}
+
+export function Stepper({
+  value,
+  onChange,
+  min = 1,
+  max = 10,
+  step = 1,
+  initialUpValue,
+  initialDownValue,
+  allowClear = false,
+  disabled = false,
+  suffix = "",
+  ariaLabel = "Valore",
+}: StepperProps) {
+  const handleDecrement = () => {
+    if (disabled) return;
+    if (value === null) {
+      onChange(initialDownValue ?? max);
+      return;
+    }
+    const next = value - step;
+    if (next < min) {
+      if (allowClear) onChange(null);
+      return;
+    }
+    onChange(next);
+  };
+
+  const handleIncrement = () => {
+    if (disabled) return;
+    if (value === null) {
+      onChange(initialUpValue ?? min);
+      return;
+    }
+    onChange(Math.min(max, value + step));
+  };
+
+  const handleClear = () => {
+    if (disabled || !allowClear || value === null) return;
+    onChange(null);
+  };
+
+  const atMinLocked = !allowClear && value !== null && value <= min;
+  const atMax = value !== null && value >= max;
+
+  return (
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      className="inline-flex h-9 items-center rounded-lg border border-strong bg-canvas"
+    >
+      <button
+        type="button"
+        disabled={disabled || atMinLocked}
+        onClick={handleDecrement}
+        aria-label={`Diminuisci ${ariaLabel}`}
+        className="flex h-full w-9 items-center justify-center rounded-l-lg text-secondary transition-colors hover:bg-elevated hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <Minus className="h-3.5 w-3.5" />
+      </button>
+
+      <button
+        type="button"
+        disabled={disabled || !allowClear || value === null}
+        onClick={handleClear}
+        title={allowClear && value !== null ? "Tocca per rimuovere" : undefined}
+        className="min-w-[3.25rem] px-1.5 text-center text-sm font-semibold tabular-nums text-primary disabled:cursor-default"
+      >
+        {value === null ? (
+          <span className="font-normal text-muted">--</span>
+        ) : (
+          <>
+            <span className="text-accent">{value}</span>
+            {suffix && (
+              <span className="text-xs font-normal text-muted">{suffix}</span>
+            )}
+          </>
+        )}
+      </button>
+
+      <button
+        type="button"
+        disabled={disabled || atMax}
+        onClick={handleIncrement}
+        aria-label={`Aumenta ${ariaLabel}`}
+        className="flex h-full w-9 items-center justify-center rounded-r-lg text-secondary transition-colors hover:bg-elevated hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <Plus className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}

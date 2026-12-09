@@ -2,12 +2,12 @@
 id: 028
 title: "Web Core: design system, Launcher, chat, carosello HITL (M1)"
 label: wayfinder:task
-status: open
-assignee: null
+status: closed
+assignee: agy
 blocked_by: [017, 019, 020]
 milestone: M1
 created: 2026-12-08
-closed: null
+closed: 2026-12-09
 ---
 
 ## Question
@@ -64,3 +64,20 @@ Due precisazioni dalla review:
 
 Sul 409/`CHAT_BUSY`: il messaggio ottimistico aggiunto in locale va **rimosso o marcato fallito** quando
 la richiesta non va a buon fine, altrimenti resta un messaggio che non esiste sul server.
+
+## Resolution (verificato da me)
+
+`typecheck` 0 · `bun test` **74 pass / 0 fail / 533 expect** · `bun --cwd web run build` produce
+`web/dist` (index.html + assets).
+
+Verificato nel codice: G-11 risolto — `useChatStream` tiene `isStreaming`, `toolsRef` e `callbacksRef` in
+`useRef`, quindi la closure non si ricrea a metà stream e lo snapshot dei tool non è stale. Il parser SSE
+è una funzione pura separata (`core/chat/sseParser.ts`) con test dedicati (`core/chat/__tests__/`).
+`HitlCarousel` non conosce nessuna app: riceve `renderers` come mappa.
+
+Playwright è stato usato per l'E2E ma **non** è finito nelle dipendenze del progetto (verificato in
+`web/package.json`): le dipendenze aggiunte sono solo `tailwindcss` + `@tailwindcss/vite`.
+
+Eredità per l'app Libri (ticket 029): un `manifest.ts` (`id`, `basePath: "/books"`, `icon`,
+`defaultAccent`, `agents`, `RootComponent` lazy), i `bookHitlRenderers` e le viste. Il Core è pronto e
+non va toccato.

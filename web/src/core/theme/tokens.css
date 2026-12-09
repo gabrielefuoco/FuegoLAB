@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+
+  --bg-canvas: #09090b;
+  --bg-surface: #111114;
+  --bg-elevated: #18181c;
+  --border-subtle: #1f1f24;
+  --border-strong: #2e2e36;
+
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  --danger: #dc2626;
+  --danger-soft: #dc26261f;
+
+  --accent: #22c55e;
+  --accent-soft: #22c55e1a;
+  --accent-fg: #052e16;
+}
+
+[data-accent="green"] {
+  --accent: #22c55e;
+  --accent-soft: #22c55e1a;
+  --accent-fg: #052e16;
+}
+
+[data-accent="purple"] {
+  --accent: #a855f7;
+  --accent-soft: #a855f71a;
+  --accent-fg: #faf5ff;
+}
+
+[data-accent="red"] {
+  --accent: #ef4444;
+  --accent-soft: #ef44441a;
+  --accent-fg: #fef2f2;
+}
+
+[data-accent="yellow"] {
+  --accent: #eab308;
+  --accent-soft: #eab3081a;
+  --accent-fg: #1c1917;
+}
+
+[data-accent="blue"] {
+  --accent: #3b82f6;
+  --accent-soft: #3b82f61a;
+  --accent-fg: #eff6ff;
+}
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-subtle: var(--border-subtle);
+  --color-strong: var(--border-strong);
+
+  --color-primary: var(--text-primary);
+  --color-secondary: var(--text-secondary);
+  --color-muted: var(--text-muted);
+
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-fg: var(--accent-fg);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
