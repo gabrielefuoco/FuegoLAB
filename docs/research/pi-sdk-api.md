@@ -227,7 +227,7 @@ eventi `message_update`/`assistantMessageEvent.text_delta`/`tool_execution_*`, `
 
 ## 10. Verifica empirica (eseguita il 2026-12-08)
 
-Non solo letta: **eseguita**. Script in `/tmp/pisx/probe2.mjs`, usando l'installazione globale
+Non solo letta: **eseguita**. Script conservato in `docs/research/pi-sdk-probe.mjs`, usando l'installazione globale
 (v1.8.0), `agentDir` = copia di `~/.pi/agent`, `cwd` = directory sandbox vuota, nessun `prompt()`
 (quindi zero token consumati).
 
