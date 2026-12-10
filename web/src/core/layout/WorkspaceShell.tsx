@@ -100,6 +100,10 @@ export interface WorkspacePanelState {
   mode: WorkspaceMode;
   maxWidth: number;
   threshold: number;
+  /** La libreria occupa tutto lo spazio (chat nascosta). */
+  fullscreen: boolean;
+  toggleFullscreen: () => void;
+  setFullscreen: (v: boolean) => void;
   chatCollapsed: boolean;
   /** C'è una vista secondaria e il layout la prevede. */
   available: boolean;
@@ -160,18 +164,23 @@ export function useWorkspacePanel(params: {
     setContainerWidth((prev) => (Math.abs(prev - w) < 1 ? prev : w));
   }, []);
 
-  const [chatCollapsed, setChatCollapsed] = useState(false);
+  const [fullscreen, setFullscreenState] = useState(false);
+  const setFullscreen = useCallback((v: boolean) => setFullscreenState(v), []);
+  const toggleFullscreen = useCallback(() => setFullscreenState((v) => !v), []);
 
+  // Uscendo dal pannello (o su telefono) il tutto schermo non ha senso: si azzera.
   useEffect(() => {
-    if (containerWidth <= 0) return;
-    if (!open || layout !== "focus" || exclusive) {
-      setChatCollapsed(false);
-      return;
-    }
-    setChatCollapsed((prev) =>
+    if (!open || exclusive || layout !== "focus") setFullscreenState(false);
+  }, [open, exclusive, layout]);
+
+  // Trascinare oltre la soglia (possibile solo su schermi molto larghi) attiva il
+  // tutto schermo; il pulsante dedicato lo fa sempre, indipendentemente dalla larghezza.
+  useEffect(() => {
+    if (containerWidth <= 0 || exclusive) return;
+    setFullscreenState((prev) =>
       nextCollapsed({ collapsed: prev, width, threshold, open, layout, exclusive }),
     );
-  }, [containerWidth, open, layout, exclusive, width, threshold]);
+  }, [containerWidth, exclusive, width, threshold, open, layout]);
 
   return {
     layout,
@@ -181,7 +190,10 @@ export function useWorkspacePanel(params: {
     mode,
     maxWidth,
     threshold,
-    chatCollapsed,
+    fullscreen,
+    toggleFullscreen,
+    setFullscreen,
+    chatCollapsed: fullscreen,
     available,
     toggle,
     close,
@@ -231,17 +243,28 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
   useEffect(() => {
     if (!panel.open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") panel.close();
+      if (event.key === "Escape") {
+        if (panel.fullscreen) panel.setFullscreen(false);
+        else panel.close();
+        return;
+      }
+      // `F`: espande/riduce la libreria a tutto schermo.
+      const target = event.target as HTMLElement | null;
+      const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA");
+      if (!typing && (event.key === "f" || event.key === "F")) {
+        event.preventDefault();
+        panel.toggleFullscreen();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [panel]);
 
-  const { layout, mode, open, chatCollapsed } = panel;
+  const { layout, mode, open, fullscreen } = panel;
   const exclusive = mode === "exclusive";
   const hasSecondary = Boolean(secondary);
   const showSecondary = hasSecondary && open && layout !== "tabs";
-  const fullScreen = !exclusive && layout === "focus" && chatCollapsed;
+  const fullScreen = !exclusive && layout === "focus" && fullscreen;
   const draggable = !exclusive && layout === "focus";
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {

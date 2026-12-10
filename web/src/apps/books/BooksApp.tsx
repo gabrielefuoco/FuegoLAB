@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, MessageSquare, X } from "lucide-react";
+import { BookOpen, Maximize2, MessageSquare, Minimize2, X } from "lucide-react";
 import type { BookItem } from "@personal-os/shared/books";
 import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
 import type { ChatHeaderControls, ChatWorkspaceProps } from "@/core/chat/types";
@@ -129,6 +129,17 @@ export default function BooksApp() {
                   {books.length}
                 </span>
               </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={panel.toggleFullscreen}
+                  aria-pressed={panel.fullscreen}
+                  title={panel.fullscreen ? "Riduci (F)" : "Tutto schermo (F)"}
+                  aria-label={panel.fullscreen ? "Riduci la libreria" : "Espandi la libreria a tutto schermo"}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                >
+                  {panel.fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                </button>
               <button
                 type="button"
                 onClick={panel.close}
@@ -137,6 +148,7 @@ export default function BooksApp() {
               >
                 <X className="h-4 w-4" />
               </button>
+              </div>
             </div>
             <div className="min-h-0 flex-1">
               <LibraryView onSelectBook={handleSelectBook} />
