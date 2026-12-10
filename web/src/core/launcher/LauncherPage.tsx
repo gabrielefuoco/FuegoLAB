@@ -86,7 +86,7 @@ export function LauncherPage() {
       </header>
 
       {showAppearance && (
-        <div className="mx-auto mb-2 flex w-full max-w-2xl shrink-0 flex-col gap-3 rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-3 shadow-[var(--shadow-soft)] sm:flex-row sm:items-center sm:justify-between">
+        <div className="mx-auto mb-2 flex w-full max-w-4xl shrink-0 flex-col gap-3 rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-3 shadow-[var(--shadow-soft)] sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs text-secondary">
               {t("launcher.themeLabel")}
@@ -127,7 +127,7 @@ export function LauncherPage() {
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-2xl flex-1 overflow-y-auto px-5 py-6">
+      <main className="mx-auto w-full max-w-4xl flex-1 overflow-y-auto px-5 py-6">
         <p className="mb-3 text-xs font-medium uppercase tracking-wider text-muted">
           {t("launcher.yourApps")}
         </p>
@@ -145,7 +145,7 @@ export function LauncherPage() {
                   key={app.id}
                   type="button"
                   onClick={() => navigate(app.basePath)}
-                  className="group flex items-center justify-between rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-4 text-left shadow-[var(--shadow-soft)] transition-transform hover:shadow-[var(--shadow-lift)] active:scale-[0.99]"
+                  className="group flex items-center justify-between rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-4 text-left shadow-[var(--shadow-soft)] transition-transform hover:shadow-[var(--shadow-lift)] active:scale-[0.99] lg:px-5 lg:py-5"
                 >
                   <div className="flex items-center gap-3.5">
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
