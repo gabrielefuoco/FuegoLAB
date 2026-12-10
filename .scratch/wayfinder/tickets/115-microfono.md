@@ -2,12 +2,12 @@
 id: 115
 title: "Icona microfono nel composer (funzione non ancora attiva)"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: D2
 created: 2026-12-10
-closed: null
+closed: 2026-12-10
 ---
 
 ## Question
@@ -36,3 +36,11 @@ e modello arriva dopo.
   premendo Invio su di essa non succede niente.
 - Nessun codice di cattura audio nel bundle.
 - `typecheck`, `test`, build e deploy verdi; screenshot chiaro e scuro.
+
+## Resolution
+
+Pulsante `Mic` nel composer, accanto all'invio: `disabled` con `aria-disabled`, etichetta
+e tooltip «Messaggi vocali: presto disponibile», `type="button"` quindi non invia il form.
+Nessun codice di cattura audio nel bundle — la funzione si decide dopo.
+
+Verificato dal browser: il pulsante esiste, è disabilitato, e premendo Invio non succede nulla.

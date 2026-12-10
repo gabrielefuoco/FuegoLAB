@@ -2,12 +2,12 @@
 id: 114
 title: "Allegare file ai messaggi e scaricarli dal server"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: D2
 created: 2026-12-10
-closed: null
+closed: 2026-12-10
 ---
 
 ## Question
@@ -62,3 +62,33 @@ L'agente deve poter **leggere** il file allegato quando gli scrivo.
   di bufferizzare tutto in memoria.
 - Il path del file finisce nel prompt: deve essere un path reale e leggibile dalla
   sandbox, altrimenti l'agente non trova nulla.
+
+## Resolution
+
+Allegati completi, dal caricamento alla sandbox dell'agente.
+
+**Server**
+- Tabella `attachments` + migrazione `0004`; il nome del file su disco è l'id, il nome
+  originale resta un'etichetta.
+- `POST /api/chats/:chatId/attachments` (multipart): controlla `content-length`, poi tipo e
+  byte reali; scrive in `<DATA_DIR>/uploads/<userId>/<id>` via `safeResolveUnder`.
+- `GET /api/attachments/:id`: solo il proprietario, `Content-Disposition: attachment`,
+  `nosniff`, `no-store`.
+- `POST /messages` accetta `attachmentIds`, li lega al messaggio (FK), li **copia** in
+  `<sandbox>/allegati/<userId>/` e aggiunge al prompt i path reali.
+- Cancellare la chat elimina righe **e** file su disco.
+
+**Il buco trovato provando davvero**: l'agente non aveva alcuno strumento per leggere i
+file, quindi il path nel prompt era decorativo. Aggiunto un **tool del core**
+`read_attachment`, ereditato da tutti gli agenti (la sessione host lo aggiunge sempre
+all'allowlist), con lettura testuale fino a 200k caratteri e metadati per i binari.
+
+**Web**
+- Graffetta + drag&drop, pillole con nome/taglia/rimozione, upload immediato con stato;
+  il pulsante invio è attivo anche con soli allegati.
+- Elenco degli allegati nei messaggi; click = download.
+- Lista dei MIME in `shared/src/attachments.ts`, **una sola** per client e server.
+
+**Verificato in produzione**: upload 201, download 200 con `sha256` identico, `.exe` → 415,
+21 MB → 413, anonimo → 401, altro utente → 404. Un CSV allegato («Panca,60») e la domanda
+«dimmi il peso della panca»: l'agente risponde **«La panca pesa 60»**. 11 test server + 2 client.

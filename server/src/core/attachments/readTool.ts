@@ -6,6 +6,11 @@ import type { CustomToolDefinition } from "../registry/types";
 
 export const READ_ATTACHMENT_TOOL = "read_attachment";
 
+/** Etichette dei tool del core: fallback a quelle dichiarate dai plugin nello streaming. */
+export const CORE_TOOL_LABELS: Record<string, string> = {
+  [READ_ATTACHMENT_TOOL]: "Leggo l'allegato...",
+};
+
 /** Oltre questa soglia il testo viene troncato: meglio un pezzo che un timeout. */
 const MAX_TEXT_CHARS = 200_000;
 

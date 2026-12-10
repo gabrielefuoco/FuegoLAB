@@ -15,6 +15,7 @@ import { db as defaultDb } from "../db/client";
 import { chatMessages, chatSessions, pendingActions } from "../db/schema";
 import { jsonError } from "../http/errors";
 import { MAX_MESSAGE_CHARS } from "../http/rateLimit";
+import { CORE_TOOL_LABELS } from "../attachments/readTool";
 import {
   attachmentsForMessages,
   bindAttachments,
@@ -888,7 +889,8 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
               }
             } else if (ev.type === "tool_execution_start") {
               const label =
-                agent.toolLabels?.[ev.toolName] ?? `Eseguo ${ev.toolName}...`;
+                agent.toolLabels?.[ev.toolName] ??
+                CORE_TOOL_LABELS[ev.toolName] ?? `Eseguo ${ev.toolName}...`;
               const sseEv: SseEvent = {
                 event: "tool_start",
                 data: {

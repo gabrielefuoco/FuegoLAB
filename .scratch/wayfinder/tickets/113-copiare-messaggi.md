@@ -2,12 +2,12 @@
 id: 113
 title: "Copiare il testo di ogni messaggio"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: D2
 created: 2026-12-10
-closed: null
+closed: 2026-12-10
 ---
 
 ## Question
@@ -47,3 +47,17 @@ dell'utente.
 - `navigator.clipboard` richiede contesto sicuro: in LAN su http il fallback deve scattare.
 - Copiare `textContent` produrrebbe testo diverso dall'originale (tabelle e LaTeX):
   è il modo sbagliato, e va evitato esplicitamente.
+
+## Resolution
+
+Pulsante copia su ogni messaggio (utente e assistente), sempre visibile e raggiungibile
+da tastiera. Copia il **contenuto originale** (markdown, tabelle, LaTeX), non il DOM:
+verificato nei test che il testo restituito è identico alla sorgente.
+
+- `web/src/core/lib/clipboard.ts`: API moderna con fallback `execCommand` per i contesti
+  non sicuri (LAN su http); non lancia mai.
+- `web/src/core/ui/CopyButton.tsx`: icona `Copy` → `Check` per 1,5 s, esito annunciato
+  via `aria-live`.
+- Verifica dal browser reale: click su «Copia messaggio» e `navigator.clipboard.readText()`
+  restituisce il testo del messaggio.
+- 6 test sull'helper (fallback, cleanup della textarea, testo vuoto, fedeltà del markdown).
