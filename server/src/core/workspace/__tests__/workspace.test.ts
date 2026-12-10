@@ -332,3 +332,28 @@ describe("interruttori: file sì, comandi no", () => {
     ).toEqual([]);
   });
 });
+
+describe("path relativi: mai sulla sandbox della sessione", () => {
+  test("write con path relativo finisce nel workspace", async () => {
+    const dataDir = tempDataDir();
+    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const [tool] = createWorkspaceWriteTool({
+      workspaceDir: ws,
+      userId: "user-a",
+      agentId: "librarian",
+      allowSkillsWrite: true,
+    });
+
+    await tool.execute(
+      "t",
+      { path: "out/relativo.txt", content: "nel workspace" },
+      undefined,
+      undefined,
+      // la cwd della sessione è altrove: non deve contare
+      { cwd: path.join(dataDir, "sandbox") } as never,
+    );
+
+    expect(fs.readFileSync(path.join(ws, "out", "relativo.txt"), "utf8")).toBe("nel workspace");
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+});

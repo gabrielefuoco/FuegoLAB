@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { createReadToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { CustomToolDefinition } from "../registry/types";
@@ -43,6 +44,24 @@ export function isInsideUserAttachments(
  * Il lettore di file del Pi SDK (testo **e** immagini, con troncamento e `offset`/`limit`),
  * riusato così com'è: qui aggiungiamo solo il confinamento che al SDK manca.
  */
+/**
+ * Un path relativo può stare nel workspace (`inbox/x.csv`) o nella vecchia cartella
+ * degli allegati (`allegati/<user>/x.csv`): si prova prima dove il file esiste davvero,
+ * perché passare un relativo a Pi lo farebbe risolvere sulla cwd della sessione.
+ */
+function resolveRelativeReadPath(
+  requested: string,
+  workspaceDir: string | undefined,
+  sandboxDir: string,
+): string {
+  const bases = [workspaceDir, sandboxDir].filter((b): b is string => Boolean(b));
+  for (const base of bases) {
+    const candidate = path.join(base, requested);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return path.join(sandboxDir, requested);
+}
+
 export function createSandboxReadTool(params: {
   sandboxDir: string;
   userId: string;
@@ -89,12 +108,17 @@ function unreadableNotice(filePath: string): string | null {
           typeof requested === "string" && workspaceDir !== undefined
             ? fromContainerWorkspacePath(params.userId, params.agentId, requested)
             : null;
+        // Relativo → risolto qui (workspace se ci sta, altrimenti la vecchia cartella
+        // degli allegati). Passare un relativo a Pi lo farebbe risolvere sulla cwd della
+        // sessione, cioè su un altro file.
         const translated =
           fromContainer !== null
             ? fromContainer === ""
               ? workspaceDir
               : path.join(workspaceDir as string, fromContainer)
-            : requested;
+            : typeof requested === "string" && !path.isAbsolute(requested)
+              ? resolveRelativeReadPath(requested, workspaceDir, params.sandboxDir)
+              : requested;
 
         const fromAttachments =
           typeof requested === "string" &&

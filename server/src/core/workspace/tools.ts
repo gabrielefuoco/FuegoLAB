@@ -48,12 +48,23 @@ export function createWorkspaceWriteTool(params: {
           typeof rawPath === "string"
             ? fromContainerWorkspacePath(params.userId, params.agentId, rawPath)
             : null;
-        const requested =
+        const requestedFromModel =
           fromContainer !== null
             ? fromContainer === ""
               ? params.workspaceDir
               : path.join(params.workspaceDir, fromContainer)
             : rawPath;
+
+        // Un path relativo va risolto **qui** sul workspace: se lo passassimo a Pi, lui
+        // lo risolverebbe sulla cwd della sessione (la sandbox condivisa) e scriverebbe
+        // altrove, dopo che il guardiano ha validato tutt'altro.
+        const requested =
+          typeof requestedFromModel === "string"
+            ? path.isAbsolute(requestedFromModel)
+              ? requestedFromModel
+              : path.join(params.workspaceDir, requestedFromModel)
+            : requestedFromModel;
+
         if (
           typeof requested !== "string" ||
           !isInsideWorkspace(params.workspaceDir, requested)
