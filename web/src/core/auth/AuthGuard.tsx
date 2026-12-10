@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
+import { t } from "@/core/i18n/strings.it";
 import { useAuth } from "./AuthContext";
 
 export function FullscreenLoader() {
   return (
     <div className="flex h-[100dvh] items-center justify-center bg-canvas text-xs text-muted">
-      Caricamento...
+      {t("auth.loadingSession")}
     </div>
   );
 }

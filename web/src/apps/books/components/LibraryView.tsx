@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownWideNarrow, Search, X } from "lucide-react";
 import type { BookItem, BookStatus } from "@personal-os/shared/books";
+import { t } from "@/core/i18n/strings.it";
 import { Chip, cn, ListRow, SegmentedControl } from "@/core/ui";
 import {
   computeLibraryCounts,
@@ -18,7 +19,7 @@ export const BOOKS_LIBRARY_QUERY_KEY = ["books", "library"] as const;
 export async function fetchBooksLibrary(): Promise<BookItem[]> {
   const res = await fetch("/api/books", { credentials: "include" });
   if (!res.ok) {
-    throw new Error(`Impossibile caricare la libreria (${res.status})`);
+    throw new Error(t("books.loadLibraryError", { status: res.status }));
   }
   return res.json();
 }
@@ -66,13 +67,17 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
       <header className="shrink-0 space-y-2.5 border-b border-subtle bg-surface px-4 py-3">
         <SegmentedControl
           fullWidth
-          ariaLabel="Stato libreria"
+          ariaLabel={t("books.statusAria")}
           className="bg-canvas"
           value={statusTab}
           onChange={setStatusTab}
           options={[
-            { value: "read", label: "Letti", count: counts.read },
-            { value: "to_read", label: "Da leggere", count: counts.toRead },
+            { value: "read", label: t("books.tabRead"), count: counts.read },
+            {
+              value: "to_read",
+              label: t("books.tabToRead"),
+              count: counts.toRead,
+            },
           ]}
         />
 
@@ -83,15 +88,15 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cerca titolo o autore..."
-            aria-label="Cerca titolo o autore"
+            placeholder={t("books.searchPlaceholder")}
+            aria-label={t("books.searchAria")}
             className="w-full bg-transparent text-xs text-primary placeholder:text-muted focus:outline-none"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch("")}
-              aria-label="Pulisci ricerca"
+              aria-label={t("books.clearSearchAria")}
               className="text-muted hover:text-primary"
             >
               <X className="h-3.5 w-3.5" />
@@ -121,12 +126,19 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
               onClick={() =>
                 setSortMode((m) => (m === "recent" ? "rating" : "recent"))
               }
-              title="Cambia ordinamento"
-              aria-label={`Ordina per: ${sortMode === "recent" ? "Recenti" : "Voto"}`}
+              title={t("books.sortTitle")}
+              aria-label={t("books.sortAria", {
+                mode:
+                  sortMode === "recent"
+                    ? t("books.sortRecent")
+                    : t("books.sortRating"),
+              })}
               className="inline-flex shrink-0 items-center gap-1 rounded-full border border-subtle bg-canvas px-2.5 py-1 text-[11px] font-medium text-secondary transition-colors hover:border-strong hover:text-primary"
             >
               <ArrowDownWideNarrow className="h-3 w-3 text-accent" />
-              {sortMode === "recent" ? "Recenti" : "Voto"}
+              {sortMode === "recent"
+                ? t("books.sortRecent")
+                : t("books.sortRating")}
             </button>
           </div>
         )}
@@ -136,29 +148,27 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         {isLoading ? (
           <div className="px-4 py-10 text-center text-xs text-muted">
-            Caricamento libreria...
+            {t("books.loadingLibrary")}
           </div>
         ) : isError ? (
           <div className="px-6 py-12 text-center">
-            <p className="text-sm text-secondary">
-              Impossibile caricare la libreria
-            </p>
+            <p className="text-sm text-secondary">{t("books.loadError")}</p>
             <button
               type="button"
               onClick={() => void refetch()}
               className="mt-2 text-xs font-medium text-accent hover:underline"
             >
-              Riprova
+              {t("common.retry")}
             </button>
           </div>
         ) : filteredBooks.length === 0 ? (
           <div className="px-6 py-12 text-center">
             <p className="text-sm text-secondary">
               {hasActiveFilters
-                ? "Nessun libro corrisponde ai filtri"
+                ? t("books.emptyFiltered")
                 : statusTab === "read"
-                  ? "Nessun libro letto"
-                  : "Lista Da leggere vuota"}
+                  ? t("books.emptyRead")
+                  : t("books.emptyToRead")}
             </p>
             <p className="mt-1.5 text-xs leading-relaxed text-muted">
               {hasActiveFilters ? (
@@ -170,12 +180,12 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
                   }}
                   className="font-medium text-accent hover:underline"
                 >
-                  Azzera ricerca e filtri
+                  {t("books.resetFilters")}
                 </button>
               ) : statusTab === "read" ? (
-                'Scrivi in chat es. "Ho letto Solaris, 9, mi è piaciuto il finale" per registrarlo subito.'
+                t("books.emptyReadHint")
               ) : (
-                'Scrivi in chat "Consigliami 3 libri" o "Aggiungi Dune da leggere" per iniziare.'
+                t("books.emptyToReadHint")
               )}
             </p>
           </div>
@@ -199,7 +209,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
                     {book.title}
                   </div>
                   <div className="mt-0.5 truncate text-xs text-secondary">
-                    {book.authors.join(", ") || "Autore sconosciuto"}
+                    {book.authors.join(", ") || t("books.unknownAuthor")}
                   </div>
                   {book.status === "read" && book.readAt && (
                     <div className="mt-0.5 text-[11px] capitalize text-muted">
@@ -214,7 +224,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
                       <span className="inline-flex items-baseline rounded-md bg-accent-soft px-2 py-1 text-xs font-semibold tabular-nums text-accent">
                         {book.rating}
                         <span className="ml-0.5 text-[10px] font-normal opacity-75">
-                          /10
+                          {t("books.ratingOutOfTen")}
                         </span>
                       </span>
                     ) : (

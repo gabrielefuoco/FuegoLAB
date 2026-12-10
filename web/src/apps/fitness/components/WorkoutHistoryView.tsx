@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Calendar, Copy, Play, Trash2 } from "lucide-react";
 import type { WorkoutDto, WorkoutSummaryDto } from "@personal-os/shared/fitness";
+import { t } from "@/core/i18n/strings.it";
 import {
   Button,
   Chip,
@@ -92,9 +93,9 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
       invalidateAllWorkouts();
       setSelectedWorkoutId(null);
       onOpenLive();
-      showToast("Sessione clonata in Live", "success");
+      showToast(t("fitnessHistory.clonedToast"), "success");
     } catch (err) {
-      handleApiError(err, "Impossibile clonare il workout");
+      handleApiError(err, t("fitnessHistory.cloneError"));
     } finally {
       setBusyId(null);
     }
@@ -108,7 +109,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
       setSelectedWorkoutId(null);
       onOpenLive();
     } catch (err) {
-      handleApiError(err, "Impossibile avviare la sessione");
+      handleApiError(err, t("fitnessHistory.startError"));
     } finally {
       setBusyId(null);
     }
@@ -119,9 +120,9 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
     try {
       await cancelOrDeleteWorkout(workoutId);
       invalidateAllWorkouts();
-      showToast("Sessione programmata rimossa", "info");
+      showToast(t("fitnessHistory.deletePlannedToast"), "info");
     } catch (err) {
-      handleApiError(err, "Impossibile eliminare la sessione");
+      handleApiError(err, t("fitnessHistory.deleteError"));
     } finally {
       setBusyId(null);
     }
@@ -135,10 +136,10 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
     <div className="flex h-full min-h-0 flex-col bg-canvas">
       <header className="shrink-0 border-b border-subtle bg-surface px-4 py-3">
         <h2 className="text-sm font-semibold text-primary">
-          Storico Allenamenti
+          {t("fitnessHistory.title")}
         </h2>
         <p className="mt-0.5 text-xs text-secondary">
-          Sessioni programmate e allenamenti completati pronti da clonare.
+          {t("fitnessHistory.subtitle")}
         </p>
       </header>
 
@@ -146,7 +147,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
         {planned.length > 0 && (
           <section>
             <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
-              Programmati ({planned.length})
+              {t("fitnessHistory.plannedSection", { count: planned.length })}
             </div>
             {planned.map((w) => (
               <div
@@ -166,8 +167,11 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                     <div className="truncate text-xs text-secondary">
                       {w.scheduledFor
                         ? formatShortDate(w.scheduledFor)
-                        : "Data da definire"}{" "}
-                      · {w.exerciseCount} esercizi
+                        : t("fitnessHistory.dateTbd")}{" "}
+                      ·{" "}
+                      {t("fitnessHistory.exercisesCount", {
+                        count: w.exerciseCount,
+                      })}
                     </div>
                   </div>
                 </button>
@@ -179,13 +183,15 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                     leadingIcon={<Play className="h-3 w-3 fill-current" />}
                     onClick={() => void handleStartPlanned(w.id)}
                   >
-                    Avvia
+                    {t("fitnessHistory.startBtn")}
                   </Button>
                   <IconButton
                     size="sm"
                     variant="ghost"
                     disabled={busyId === w.id}
-                    aria-label={`Elimina ${w.title}`}
+                    aria-label={t("fitnessHistory.deleteWorkoutAria", {
+                      title: w.title,
+                    })}
                     onClick={() => void handleDeletePlanned(w.id)}
                   >
                     <Trash2 className="h-3.5 w-3.5 text-muted hover:text-danger" />
@@ -198,27 +204,27 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
 
         <section>
           <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
-            Completati ({completed.length})
+            {t("fitnessHistory.completedSection", { count: completed.length })}
           </div>
 
           {isLoading ? (
             <div className="px-4 py-10 text-center text-xs text-muted">
-              Caricamento storico...
+              {t("fitnessHistory.loading")}
             </div>
           ) : isError ? (
             <div className="px-6 py-10 text-center text-xs">
-              <p className="text-secondary">Impossibile caricare lo storico</p>
+              <p className="text-secondary">{t("fitnessHistory.loadError")}</p>
               <button
                 type="button"
                 onClick={() => void refetch()}
                 className="mt-2 font-medium text-accent hover:underline"
               >
-                Riprova
+                {t("common.retry")}
               </button>
             </div>
           ) : completed.length === 0 ? (
             <div className="px-6 py-12 text-center text-xs text-muted">
-              Nessun allenamento completato. Avvia una sessione dal tasto Live.
+              {t("fitnessHistory.empty")}
             </div>
           ) : (
             completed.map((w) => (
@@ -235,8 +241,11 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                     {w.title}
                   </div>
                   <div className="mt-0.5 text-xs tabular-nums text-secondary">
-                    {formatShortDate(w.endedAt ?? w.startedAt)} ·{" "}
-                    {w.exerciseCount} es. · {w.totalWorkingSets} serie
+                    {t("fitnessHistory.workoutSummary", {
+                      date: formatShortDate(w.endedAt ?? w.startedAt),
+                      exercises: w.exerciseCount,
+                      sets: w.totalWorkingSets,
+                    })}
                   </div>
                   {w.muscles.length > 0 && (
                     <div className="mt-1.5 flex flex-wrap gap-1">
@@ -251,7 +260,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                 <div className="flex shrink-0 items-center gap-2">
                   {w.sessionRpe !== null && (
                     <span className="text-[11px] tabular-nums text-muted">
-                      RPE {w.sessionRpe}
+                      {t("fitnessHistory.rpeSummary", { rpe: w.sessionRpe })}
                     </span>
                   )}
                   <Button
@@ -261,7 +270,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                     leadingIcon={<Copy className="h-3 w-3" />}
                     onClick={() => void handleCloneAndStart(w.id)}
                   >
-                    Clona
+                    {t("fitnessHistory.cloneBtn")}
                   </Button>
                 </div>
               </div>
@@ -274,10 +283,10 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
       <ResponsiveSheet
         open={selectedWorkoutId !== null}
         onClose={() => setSelectedWorkoutId(null)}
-        title={detail?.title ?? "Dettaglio sessione"}
+        title={detail?.title ?? t("fitnessHistory.detailFallbackTitle")}
         subtitle={
           detail
-            ? `${formatShortDate(detail.endedAt ?? detail.startedAt ?? detail.scheduledFor)}${detail.sessionRpe !== null ? ` · RPE ${detail.sessionRpe}` : ""}`
+            ? `${formatShortDate(detail.endedAt ?? detail.startedAt ?? detail.scheduledFor)}${detail.sessionRpe !== null ? ` · ${t("fitnessHistory.rpeSummary", { rpe: detail.sessionRpe })}` : ""}`
             : undefined
         }
         footer={
@@ -290,7 +299,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                 loading={busyId === detail.id}
                 onClick={() => void handleStartPlanned(detail.id)}
               >
-                Avvia ora
+                {t("fitnessHistory.startNowBtn")}
               </Button>
             ) : (
               <Button
@@ -301,7 +310,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                 leadingIcon={<Copy className="h-3.5 w-3.5" />}
                 onClick={() => void handleCloneAndStart(detail.id)}
               >
-                Clona e avvia in Live
+                {t("fitnessHistory.cloneAndStartBtn")}
               </Button>
             )
           ) : undefined
@@ -309,7 +318,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
       >
         {loadingDetail ? (
           <div className="py-8 text-center text-xs text-muted">
-            Caricamento dettagli...
+            {t("fitnessHistory.loadingDetail")}
           </div>
         ) : detail ? (
           <div className="divide-y divide-subtle">
@@ -327,7 +336,9 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                   </span>
                 </div>
                 {ex.workingSets.length === 0 && ex.warmupSets.length === 0 ? (
-                  <p className="text-xs text-muted">Nessuna serie registrata</p>
+                  <p className="text-xs text-muted">
+                    {t("fitnessHistory.noSetsLogged")}
+                  </p>
                 ) : (
                   <div className="space-y-1 text-xs tabular-nums">
                     {[...ex.warmupSets, ...ex.workingSets].map((s) => (
@@ -337,14 +348,18 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                       >
                         <span>
                           #{s.setNumber} · {s.weightKg} kg × {s.reps}
-                          {s.rpe !== null ? ` · RPE ${s.rpe}` : ""}
+                          {s.rpe !== null
+                            ? ` · ${t("fitnessHistory.rpeSummary", { rpe: s.rpe })}`
+                            : ""}
                           {s.setType !== "working"
                             ? ` (${SET_TYPE_LABELS[s.setType]})`
                             : ""}
                         </span>
                         {s.e1rmKg !== null && (
                           <span className="text-[11px] text-muted">
-                            e1RM {roundStep(s.e1rmKg, 1)} kg
+                            {t("fitnessHistory.e1rmPrefix", {
+                              value: roundStep(s.e1rmKg, 1),
+                            })}
                           </span>
                         )}
                       </div>

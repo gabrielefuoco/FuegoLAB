@@ -8,6 +8,7 @@ import {
   X,
 } from "lucide-react";
 import type { AgentMeta, ChatSummary } from "@personal-os/shared/apps";
+import { t } from "@/core/i18n/strings.it";
 import { cn, IconButton, SegmentedControl } from "@/core/ui";
 import { formatContextTokens } from "./chatState";
 
@@ -98,11 +99,11 @@ export function HistoryDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex bg-black/70"
+      className="fixed inset-0 z-50 flex bg-backdrop"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Cronologia conversazioni"
+      aria-label={t("chat.historyDialogAria")}
     >
       <aside
         className="flex h-full w-80 max-w-[85vw] flex-col border-r border-subtle bg-surface"
@@ -110,7 +111,7 @@ export function HistoryDrawer({
       >
         <div className="flex items-center justify-between border-b border-subtle px-4 py-3">
           <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-            Conversazioni
+            {t("chat.historyTitle")}
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -118,13 +119,13 @@ export function HistoryDrawer({
               onClick={onNewChat}
               className="text-xs font-medium text-accent hover:opacity-85"
             >
-              + Nuova
+              {t("chat.historyNew")}
             </button>
             <IconButton
               size="sm"
               variant="ghost"
               onClick={onClose}
-              aria-label="Chiudi cronologia"
+              aria-label={t("chat.historyCloseAria")}
             >
               <X className="h-4 w-4" />
             </IconButton>
@@ -142,10 +143,14 @@ export function HistoryDrawer({
               setConfirmDeleteId(null);
             }}
             options={[
-              { value: "active", label: "Attive", count: activeChats.length },
+              {
+                value: "active",
+                label: t("chat.tabActive"),
+                count: activeChats.length,
+              },
               {
                 value: "archived",
-                label: "Archiviate",
+                label: t("chat.tabArchived"),
                 count: archivedChats.length,
               },
             ]}
@@ -156,8 +161,8 @@ export function HistoryDrawer({
           {visibleChats.length === 0 ? (
             <div className="px-4 py-8 text-center text-xs text-muted">
               {tab === "active"
-                ? "Nessuna conversazione attiva."
-                : "Nessuna conversazione archiviata."}
+                ? t("chat.noActiveChats")
+                : t("chat.noArchivedChats")}
             </div>
           ) : (
             visibleChats.map((chat) => {
@@ -202,7 +207,7 @@ export function HistoryDrawer({
                         size="sm"
                         variant="accent"
                         disabled={isBusy}
-                        aria-label="Salva titolo"
+                        aria-label={t("chat.saveTitleAria")}
                       >
                         <Check className="h-3.5 w-3.5" />
                       </IconButton>
@@ -211,7 +216,7 @@ export function HistoryDrawer({
                         variant="ghost"
                         disabled={isBusy}
                         onClick={() => setEditingId(null)}
-                        aria-label="Annulla rinomina"
+                        aria-label={t("chat.cancelRenameAria")}
                       >
                         <X className="h-3.5 w-3.5" />
                       </IconButton>
@@ -232,7 +237,7 @@ export function HistoryDrawer({
                           </span>
                           {chat.pendingCount > 0 && (
                             <span
-                              title="Card HITL in attesa"
+                              title={t("chat.pendingHitlTitle")}
                               className="h-2 w-2 shrink-0 rounded-full bg-accent"
                             />
                           )}
@@ -258,14 +263,14 @@ export function HistoryDrawer({
                               onClick={() => void handleDelete(chat.id)}
                               className="rounded px-2 py-1 text-[11px] font-medium bg-danger-soft text-danger hover:opacity-90"
                             >
-                              Elimina
+                              {t("chat.deleteAction")}
                             </button>
                             <IconButton
                               size="sm"
                               variant="ghost"
                               disabled={isBusy}
                               onClick={() => setConfirmDeleteId(null)}
-                              aria-label="Annulla eliminazione"
+                              aria-label={t("chat.cancelDeleteAria")}
                             >
                               <X className="h-3.5 w-3.5" />
                             </IconButton>
@@ -277,8 +282,10 @@ export function HistoryDrawer({
                               variant="ghost"
                               disabled={isBusy}
                               onClick={() => startRename(chat)}
-                              aria-label={`Rinomina ${chat.title}`}
-                              title="Rinomina"
+                              aria-label={t("chat.renameChatAria", {
+                                title: chat.title,
+                              })}
+                              title={t("chat.renameAction")}
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </IconButton>
@@ -289,10 +296,18 @@ export function HistoryDrawer({
                               onClick={() => void handleArchiveToggle(chat)}
                               aria-label={
                                 chat.archived
-                                  ? `Ripristina ${chat.title}`
-                                  : `Archivia ${chat.title}`
+                                  ? t("chat.restoreChatAria", {
+                                      title: chat.title,
+                                    })
+                                  : t("chat.archiveChatAria", {
+                                      title: chat.title,
+                                    })
                               }
-                              title={chat.archived ? "Ripristina" : "Archivia"}
+                              title={
+                                chat.archived
+                                  ? t("chat.restoreAction")
+                                  : t("chat.archiveAction")
+                              }
                             >
                               {chat.archived ? (
                                 <ArchiveRestore className="h-3.5 w-3.5" />
@@ -308,8 +323,10 @@ export function HistoryDrawer({
                                 setEditingId(null);
                                 setConfirmDeleteId(chat.id);
                               }}
-                              aria-label={`Elimina ${chat.title}`}
-                              title="Elimina"
+                              aria-label={t("chat.deleteChatAria", {
+                                title: chat.title,
+                              })}
+                              title={t("chat.deleteAction")}
                             >
                               <Trash2 className="h-3.5 w-3.5 text-muted hover:text-danger" />
                             </IconButton>

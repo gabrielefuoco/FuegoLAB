@@ -1,26 +1,27 @@
 import { lazy } from "react";
 import { Dumbbell } from "lucide-react";
+import { t } from "@/core/i18n/strings.it";
 import type { FrontendAppManifest } from "@/core/registry/types";
 
 export const fitnessManifest: FrontendAppManifest = {
   id: "fitness",
-  name: "Fitness",
-  tagline: "Allenamenti, carichi e nutrizione",
+  name: t("fitness.appName"),
+  tagline: t("fitness.appTagline"),
   basePath: "/fitness",
   icon: Dumbbell,
   defaultAccent: "green",
   agents: [
     {
       id: "gym-coach",
-      name: "Coach",
-      badgeLabel: "Coach",
-      description: "Schede, progressione carichi, fatica e stalli",
+      name: t("fitness.coachName"),
+      badgeLabel: t("fitness.coachBadge"),
+      description: t("fitness.coachDesc"),
     },
     {
       id: "dietitian",
-      name: "Nutrizionista",
-      badgeLabel: "Dieta",
-      description: "Piano alimentare, ricette, pasti e check-in",
+      name: t("fitness.dietitianName"),
+      badgeLabel: t("fitness.dietitianBadge"),
+      description: t("fitness.dietitianDesc"),
     },
   ],
   RootComponent: lazy(() => import("./FitnessApp")),

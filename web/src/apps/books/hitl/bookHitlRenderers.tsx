@@ -9,6 +9,7 @@ import type {
 } from "@personal-os/shared/books";
 import type { PendingAction } from "@personal-os/shared/hitl";
 import type { HitlCardBodyProps, HitlRendererEntry } from "@/core/hitl/types";
+import { t } from "@/core/i18n/strings.it";
 import { ResponsiveSheet, SegmentedControl, Stepper } from "@/core/ui";
 import { useBookDetailOpener } from "../booksContext";
 import {
@@ -18,8 +19,8 @@ import {
 } from "../bookUtils";
 
 const STATUS_OPTIONS = [
-  { value: "read", label: "Letto" },
-  { value: "to_read", label: "Da leggere" },
+  { value: "read", label: t("books.statusRead") },
+  { value: "to_read", label: t("books.statusToRead") },
 ] as const;
 
 export function BookCoverThumb({
@@ -82,7 +83,7 @@ function BookUpsertBody({
     <ResponsiveSheet
       open={pickerOpen}
       onClose={() => setPickerOpen(false)}
-      title="Scegli edizione"
+      title={t("books.chooseEdition")}
       subtitle={draft.metadata.title}
     >
       <div className="divide-y divide-subtle">
@@ -104,12 +105,12 @@ function BookUpsertBody({
                 {alt.title}
               </div>
               <div className="truncate text-xs text-secondary">
-                {alt.authors.join(", ") || "Autore sconosciuto"}
+                {alt.authors.join(", ") || t("books.unknownAuthor")}
                 {alt.publishedYear ? ` · ${alt.publishedYear}` : ""}
               </div>
               {alt.isbn13 && (
                 <div className="mt-0.5 text-[11px] tabular-nums text-muted">
-                  ISBN {alt.isbn13}
+                  {t("books.isbnLabel", { isbn: alt.isbn13 })}
                 </div>
               )}
             </div>
@@ -133,7 +134,7 @@ function BookUpsertBody({
             {draft.metadata.title}
           </div>
           <div className="mt-0.5 truncate text-xs text-secondary">
-            {draft.metadata.authors.join(", ") || "Autore sconosciuto"}
+            {draft.metadata.authors.join(", ") || t("books.unknownAuthor")}
             {draft.metadata.publishedYear
               ? ` · ${draft.metadata.publishedYear}`
               : ""}
@@ -147,7 +148,7 @@ function BookUpsertBody({
               className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline disabled:opacity-45"
             >
               <RefreshCw className="h-3 w-3" />
-              Cambia edizione ({alternatives.length})
+              {t("books.changeEdition", { count: alternatives.length })}
             </button>
           )}
         </div>
@@ -158,7 +159,7 @@ function BookUpsertBody({
         <SegmentedControl
           size="sm"
           disabled={disabled}
-          ariaLabel="Stato lettura"
+          ariaLabel={t("books.readingStatusAria")}
           className="bg-canvas"
           value={draft.status}
           onChange={handleStatusChange}
@@ -175,8 +176,8 @@ function BookUpsertBody({
             initialDownValue={5}
             allowClear
             disabled={disabled}
-            suffix="/10"
-            ariaLabel="Voto libro"
+            suffix={t("books.ratingOutOfTen")}
+            ariaLabel={t("books.ratingLabel")}
           />
         )}
       </div>
@@ -185,7 +186,7 @@ function BookUpsertBody({
       {draft.status === "read" && (
         <div className="flex items-center justify-between gap-2 text-xs">
           <label htmlFor={dateInputId} className="text-muted">
-            Data lettura
+            {t("books.readDateLabel")}
           </label>
           <input
             id={dateInputId}
@@ -204,7 +205,7 @@ function BookUpsertBody({
         disabled={disabled}
         value={draft.notes ?? ""}
         onChange={(e) => onDraftChange({ notes: e.target.value || null })}
-        placeholder="Nota personale (opzionale)..."
+        placeholder={t("books.personalNotePlaceholder")}
         className="w-full resize-none rounded-lg border border-subtle bg-canvas px-2.5 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none disabled:opacity-50"
       />
 
@@ -235,7 +236,7 @@ function BookUpsertReceipt({
       <div className="flex items-center gap-2 text-xs text-muted">
         <X className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate line-through">{title}</span>
-        <span className="ml-auto shrink-0">Scartato</span>
+        <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
       </div>
     );
   }
@@ -251,8 +252,10 @@ function BookUpsertReceipt({
       <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
       <span className="truncate font-medium text-primary">{title}</span>
       <span className="ml-auto shrink-0 text-secondary tabular-nums">
-        {status === "read" ? "Letto" : "Da leggere"}
-        {status === "read" && rating !== null ? ` · ${rating}/10` : ""}
+        {status === "read" ? t("books.statusRead") : t("books.statusToRead")}
+        {status === "read" && rating !== null
+          ? ` · ${rating}${t("books.ratingOutOfTen")}`
+          : ""}
       </span>
       {handleEdit && (
         <button
@@ -260,7 +263,7 @@ function BookUpsertReceipt({
           onClick={handleEdit}
           className="shrink-0 font-medium text-accent hover:underline"
         >
-          Modifica
+          {t("books.editAction")}
         </button>
       )}
     </div>
@@ -282,7 +285,7 @@ function BookDeleteBody({ draft }: HitlCardBodyProps<BookDeletePayload>) {
             {draft.title}
           </div>
           <div className="mt-0.5 truncate text-xs text-secondary">
-            {draft.authors.join(", ") || "Autore sconosciuto"}
+            {draft.authors.join(", ") || t("books.unknownAuthor")}
           </div>
         </div>
       </div>
@@ -305,13 +308,15 @@ function BookDeleteReceipt({
       {action.status === "confirmed" ? (
         <>
           <Check className="h-3.5 w-3.5 shrink-0 text-danger" />
-          <span className="truncate">Rimosso: {action.payload.title}</span>
+          <span className="truncate">
+            {t("books.removedReceipt", { title: action.payload.title })}
+          </span>
         </>
       ) : (
         <>
           <X className="h-3.5 w-3.5 shrink-0 text-muted" />
           <span className="truncate text-muted">
-            Mantenuto: {action.payload.title}
+            {t("books.keptReceipt", { title: action.payload.title })}
           </span>
         </>
       )}
@@ -322,11 +327,13 @@ function BookDeleteReceipt({
 const bookUpsertRenderer: HitlRendererEntry<BookUpsertPayload> = {
   getHeader: (draft) => {
     if (draft.mode === "update") {
-      return { label: "Aggiorna libro", tone: "neutral" };
+      return { label: t("books.headerUpdate"), tone: "neutral" };
     }
     return {
       label:
-        draft.status === "read" ? "+ Aggiungi a Letti" : "+ Aggiungi a Da leggere",
+        draft.status === "read"
+          ? t("books.headerAddRead")
+          : t("books.headerAddToRead"),
       tone: "accent",
     };
   },
@@ -335,7 +342,7 @@ const bookUpsertRenderer: HitlRendererEntry<BookUpsertPayload> = {
 };
 
 const bookDeleteRenderer: HitlRendererEntry<BookDeletePayload> = {
-  getHeader: () => ({ label: "Rimuovi libro", tone: "danger" }),
+  getHeader: () => ({ label: t("books.headerDelete"), tone: "danger" }),
   CardBody: BookDeleteBody,
   ReceiptRow: BookDeleteReceipt,
 };

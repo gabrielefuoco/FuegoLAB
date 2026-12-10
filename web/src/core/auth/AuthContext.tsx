@@ -8,6 +8,7 @@ import {
 import { inferAdditionalFields } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { ACCENT_COLORS, type AccentColor } from "@personal-os/shared/apps";
+import { t } from "@/core/i18n/strings.it";
 
 export const authClient = createAuthClient({
   baseURL:
@@ -73,7 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (email: string, password: string) => {
       const { error } = await authClient.signIn.email({ email, password });
-      if (error) return { error: error.message ?? "Credenziali non valide" };
+      if (error) return { error: error.message ?? t("auth.invalidCredentials") };
       await refetch();
       return {};
     },
@@ -102,7 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         { headers },
       );
       if (error) {
-        return { error: error.message ?? "Registrazione non riuscita" };
+        return { error: error.message ?? t("auth.signupFailed") };
       }
       await refetch();
       return {};

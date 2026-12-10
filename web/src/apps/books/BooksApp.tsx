@@ -4,6 +4,7 @@ import { BookOpen, MessageSquare } from "lucide-react";
 import type { BookItem } from "@personal-os/shared/books";
 import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
 import type { ChatWorkspaceProps } from "@/core/chat/types";
+import { t } from "@/core/i18n/strings.it";
 import { BottomTab, cn } from "@/core/ui";
 import { BooksDetailContext } from "./booksContext";
 import { buildSimilarBooksPrompt } from "./bookUtils";
@@ -113,13 +114,13 @@ export default function BooksApp() {
           <BottomTab
             active={mobileTab === "chat"}
             onClick={() => setMobileTab("chat")}
-            label="Chat"
+            label={t("books.tabChat")}
             icon={<MessageSquare className="h-4 w-4" />}
           />
           <BottomTab
             active={mobileTab === "library"}
             onClick={() => setMobileTab("library")}
-            label="Libreria"
+            label={t("books.tabLibrary")}
             icon={<BookOpen className="h-4 w-4" />}
           />
         </nav>

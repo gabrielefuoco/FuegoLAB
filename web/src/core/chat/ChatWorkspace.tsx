@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -23,6 +25,7 @@ import type {
 } from "@personal-os/shared/apps";
 import type { PendingAction } from "@personal-os/shared/hitl";
 import { HitlCarousel } from "@/core/hitl/HitlCarousel";
+import { t } from "@/core/i18n/strings.it";
 import { LauncherButton } from "@/core/launcher/LauncherButton";
 import {
   Button,
@@ -34,6 +37,8 @@ import { formatContextTokens } from "./chatState";
 import { HistoryDrawer } from "./HistoryDrawer";
 import type { ChatWorkspaceProps } from "./types";
 import { useChatStream } from "./useChatStream";
+
+const Markdown = lazy(() => import("@/core/markdown/Markdown"));
 
 interface LocalChatMessage extends ChatMessageDto {
   steerNote?: string;
@@ -208,7 +213,7 @@ export function ChatWorkspace({
         return null;
       }
       if (!res.ok) {
-        showToast("Impossibile creare la conversazione", "error");
+        showToast(t("chat.createError"), "error");
         return null;
       }
       const created: ChatSummary = await res.json();
@@ -287,7 +292,7 @@ export function ChatWorkspace({
                   ...m,
                   id: userMessageId ?? localId,
                   turnId,
-                  steerNote: "Aggiunto al turno in corso",
+                  steerNote: t("chat.steerAdded"),
                 }
               : m,
           ),
@@ -430,7 +435,7 @@ export function ChatWorkspace({
       const body = (await res.json().catch(() => null)) as {
         message?: string;
       } | null;
-      showToast(body?.message ?? "Impossibile rinominare la chat", "error");
+      showToast(body?.message ?? t("chat.renameError"), "error");
       throw new Error("Rename failed");
     }
     const updated = (await res.json()) as {
@@ -468,7 +473,7 @@ export function ChatWorkspace({
       const body = (await res.json().catch(() => null)) as {
         message?: string;
       } | null;
-      showToast(body?.message ?? "Impossibile aggiornare la chat", "error");
+      showToast(body?.message ?? t("chat.updateError"), "error");
       return;
     }
     const updated = (await res.json()) as {
@@ -485,7 +490,7 @@ export function ChatWorkspace({
       ),
     );
     showToast(
-      archived ? "Conversazione archiviata" : "Conversazione ripristinata",
+      archived ? t("chat.archivedToast") : t("chat.restoredToast"),
       "info",
     );
   };
@@ -503,7 +508,7 @@ export function ChatWorkspace({
       const body = (await res.json().catch(() => null)) as {
         message?: string;
       } | null;
-      showToast(body?.message ?? "Impossibile eliminare la chat", "error");
+      showToast(body?.message ?? t("chat.updateError"), "error");
       return;
     }
     setChats((prev) => {
@@ -514,7 +519,7 @@ export function ChatWorkspace({
       }
       return remaining;
     });
-    showToast("Conversazione eliminata", "info");
+    showToast(t("chat.deletedToast"), "info");
   };
 
   // Azioni orfane (G-41: reload durante un turno attivo o turno interrotto senza messaggio assistente)
@@ -540,7 +545,7 @@ export function ChatWorkspace({
           <IconButton
             variant="ghost"
             onClick={() => setHistoryOpen(true)}
-            aria-label="Cronologia chat"
+            aria-label={t("chat.historyAria")}
           >
             <History className="h-4 w-4" />
           </IconButton>
@@ -548,7 +553,7 @@ export function ChatWorkspace({
 
         <div className="min-w-0 flex-1 px-2 text-center">
           <div className="truncate text-sm font-medium text-primary">
-            {activeChat?.title ?? "Nuova chat"}
+            {activeChat?.title ?? t("chat.newChatTitle")}
           </div>
           {headerCtxLabel && (
             <div className="text-[11px] tabular-nums text-muted">
@@ -560,7 +565,7 @@ export function ChatWorkspace({
         <IconButton
           variant="ghost"
           onClick={handleNewChatClick}
-          aria-label="Nuova conversazione"
+          aria-label={t("chat.newChatAria")}
           className="text-accent hover:bg-accent-soft hover:text-accent"
         >
           <Plus className="h-5 w-5" />
@@ -577,14 +582,14 @@ export function ChatWorkspace({
               loading={loadingMore}
               onClick={() => void loadMoreMessages()}
             >
-              Carica messaggi precedenti
+              {t("chat.loadMore")}
             </Button>
           </div>
         )}
 
         {messages.length === 0 && !isStreaming && (
           <div className="py-12 text-center text-xs text-muted">
-            Scrivi un messaggio per iniziare la conversazione.
+            {t("chat.emptyState")}
           </div>
         )}
 
@@ -608,7 +613,7 @@ export function ChatWorkspace({
                   )}
                 </>
               ) : (
-                <div className="space-y-2 text-sm leading-relaxed text-primary">
+                <div className="min-w-0 space-y-2 text-sm leading-relaxed text-primary">
                   {msg.toolSummary && msg.toolSummary.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
                       {msg.toolSummary.map((tool, i) => (
@@ -626,7 +631,13 @@ export function ChatWorkspace({
                       ))}
                     </div>
                   )}
-                  <div className="whitespace-pre-wrap">{msg.content}</div>
+                  <Suspense
+                    fallback={
+                      <div className="whitespace-pre-wrap">{msg.content}</div>
+                    }
+                  >
+                    <Markdown source={msg.content} />
+                  </Suspense>
                   {turnActions && turnActions.length > 0 && (
                     <HitlCarousel
                       actions={turnActions}
@@ -708,7 +719,7 @@ export function ChatWorkspace({
               onClick={clearError}
               className="shrink-0 underline hover:opacity-80"
             >
-              Chiudi
+              {t("chat.closeError")}
             </button>
           </div>
         )}
@@ -734,8 +745,8 @@ export function ChatWorkspace({
             }}
             placeholder={
               isStreaming
-                ? "Aggiungi istruzione al turno in corso..."
-                : "Scrivi un messaggio..."
+                ? t("chat.steerPlaceholder")
+                : t("chat.placeholder")
             }
             className="max-h-32 flex-1 resize-none bg-transparent text-sm text-primary placeholder:text-muted focus:outline-none"
           />
@@ -745,8 +756,8 @@ export function ChatWorkspace({
               size="sm"
               variant="danger"
               onClick={() => void abort()}
-              aria-label="Interrompi"
-              title="Interrompi"
+              aria-label={t("chat.abortAria")}
+              title={t("chat.abortAria")}
             >
               <Square className="h-3.5 w-3.5 fill-current" />
             </IconButton>
@@ -758,8 +769,10 @@ export function ChatWorkspace({
               size="sm"
               variant="accent"
               disabled={!input.trim()}
-              aria-label="Invia"
-              title={isStreaming ? "Invia al turno in corso" : "Invia"}
+              aria-label={t("chat.sendAria")}
+              title={
+                isStreaming ? t("chat.sendSteerTitle") : t("chat.sendAria")
+              }
             >
               <Send className="h-4 w-4" />
             </IconButton>
@@ -783,8 +796,8 @@ export function ChatWorkspace({
       <ResponsiveSheet
         open={agentPickerOpen}
         onClose={() => setAgentPickerOpen(false)}
-        title="Scegli agente"
-        subtitle="Seleziona l'assistente per la nuova conversazione"
+        title={t("chat.chooseAgentTitle")}
+        subtitle={t("chat.chooseAgentSubtitle")}
       >
         <div className="divide-y divide-subtle">
           {agents.map((agent: AgentMeta) => (

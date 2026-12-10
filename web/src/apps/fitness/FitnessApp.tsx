@@ -10,6 +10,7 @@ import {
 import type { WorkoutDto } from "@personal-os/shared/fitness";
 import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
 import type { ChatWorkspaceProps } from "@/core/chat/types";
+import { t } from "@/core/i18n/strings.it";
 import { BottomTab, cn } from "@/core/ui";
 import { DietDashboardView } from "./components/DietDashboardView";
 import { LiveWorkoutView } from "./components/LiveWorkoutView";
@@ -88,7 +89,7 @@ export default function FitnessApp() {
         >
           {/* Selettore vista dominio su desktop (nascosto su mobile dove c'è la barra a 5 slot) */}
           <nav
-            aria-label="Viste Fitness"
+            aria-label={t("fitness.viewsAria")}
             className="hidden h-13 shrink-0 items-center gap-1 border-b border-subtle bg-surface px-3 lg:flex"
           >
             <button
@@ -102,7 +103,11 @@ export default function FitnessApp() {
               )}
             >
               <Play className="h-3.5 w-3.5 fill-current" />
-              <span>{hasActiveWorkout ? "Live · In corso" : "Live"}</span>
+              <span>
+                {hasActiveWorkout
+                  ? t("fitness.tabLiveActive")
+                  : t("fitness.tabLive")}
+              </span>
             </button>
 
             <button
@@ -116,7 +121,7 @@ export default function FitnessApp() {
               )}
             >
               <Utensils className="h-3.5 w-3.5" />
-              <span>Dieta</span>
+              <span>{t("fitness.tabDiet")}</span>
             </button>
 
             <button
@@ -130,7 +135,7 @@ export default function FitnessApp() {
               )}
             >
               <History className="h-3.5 w-3.5" />
-              <span>Storico</span>
+              <span>{t("fitness.tabHistory")}</span>
             </button>
 
             <button
@@ -144,7 +149,7 @@ export default function FitnessApp() {
               )}
             >
               <BarChart2 className="h-3.5 w-3.5" />
-              <span>Metriche</span>
+              <span>{t("fitness.tabMetrics")}</span>
             </button>
           </nav>
 
@@ -167,20 +172,20 @@ export default function FitnessApp() {
 
       {/* Bottom bar mobile a 5 slot: Chat · Dieta · [▶ Play] · Storico · Metriche */}
       <nav
-        aria-label="Navigazione Fitness"
+        aria-label={t("fitness.navAria")}
         className="flex shrink-0 items-center border-t border-subtle bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         <BottomTab
           active={mobileTab === "chat"}
           onClick={() => setMobileTab("chat")}
-          label="Chat"
+          label={t("fitness.tabChat")}
           icon={<MessageSquare className="h-4 w-4" />}
         />
 
         <BottomTab
           active={mobileTab === "diet"}
           onClick={() => handleSelectDomainTab("diet")}
-          label="Dieta"
+          label={t("fitness.tabDiet")}
           icon={<Utensils className="h-4 w-4" />}
         />
 
@@ -188,7 +193,11 @@ export default function FitnessApp() {
           type="button"
           onClick={() => handleSelectDomainTab("live")}
           aria-current={mobileTab === "live" ? "page" : undefined}
-          aria-label={hasActiveWorkout ? "Live workout in corso" : "Live"}
+          aria-label={
+            hasActiveWorkout
+              ? t("fitness.tabLiveActiveAria")
+              : t("fitness.tabLive")
+          }
           className="flex flex-1 flex-col items-center justify-center gap-0.5 py-1.5"
         >
           <span
@@ -215,21 +224,23 @@ export default function FitnessApp() {
               mobileTab === "live" ? "text-accent" : "text-secondary",
             )}
           >
-            {hasActiveWorkout ? "In corso" : "Live"}
+            {hasActiveWorkout
+              ? t("fitness.tabLiveShortActive")
+              : t("fitness.tabLive")}
           </span>
         </button>
 
         <BottomTab
           active={mobileTab === "history"}
           onClick={() => handleSelectDomainTab("history")}
-          label="Storico"
+          label={t("fitness.tabHistory")}
           icon={<History className="h-4 w-4" />}
         />
 
         <BottomTab
           active={mobileTab === "metrics"}
           onClick={() => handleSelectDomainTab("metrics")}
-          label="Metriche"
+          label={t("fitness.tabMetrics")}
           icon={<BarChart2 className="h-4 w-4" />}
         />
       </nav>

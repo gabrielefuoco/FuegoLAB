@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PendingAction } from "@personal-os/shared/hitl";
 import type { SseEvent } from "@personal-os/shared/sse";
+import { t } from "@/core/i18n/strings.it";
 import {
   classifyChatHttpError,
   reduceActiveTools,
@@ -84,7 +85,7 @@ export function useChatStream(
         return {
           ok: false,
           kind: "validation",
-          message: "Messaggio o chat mancante",
+          message: t("chat.missingChatOrMessage"),
         };
       }
 
@@ -117,7 +118,7 @@ export function useChatStream(
             break;
 
           case "steer_queued":
-            setSteerNotice("Aggiunto al turno in corso");
+            setSteerNotice(t("chat.steerAdded"));
             callbacksRef.current.onSteerQueued?.(ev.data);
             break;
 
@@ -139,12 +140,13 @@ export function useChatStream(
             break;
 
           case "turn_end": {
+            const abortedMarker = t("chat.abortedMarker");
             const finalText = ev.data.aborted
               ? accumulatedText.trimEnd()
-                ? accumulatedText.trimEnd().endsWith("⚠︎ interrotto")
+                ? accumulatedText.trimEnd().endsWith(abortedMarker)
                   ? accumulatedText
-                  : `${accumulatedText.trimEnd()}\n\n⚠︎ interrotto`
-                : "⚠︎ interrotto"
+                  : `${accumulatedText.trimEnd()}\n\n${abortedMarker}`
+                : abortedMarker
               : accumulatedText;
 
             callbacksRef.current.onTurnEnd?.({
@@ -224,7 +226,7 @@ export function useChatStream(
         if ((err as Error).name === "AbortError") {
           return { ok: true, mode: isSteerRequest ? "steer" : "turn" };
         }
-        const message = (err as Error).message || "Connessione interrotta";
+        const message = (err as Error).message || t("chat.networkInterrupted");
         setError(message);
         return { ok: false, kind: "network", message };
       } finally {

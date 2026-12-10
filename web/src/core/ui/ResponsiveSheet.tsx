@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { t } from "@/core/i18n/strings.it";
 import { cn } from "./cn";
 import { IconButton } from "./IconButton";
 
@@ -35,7 +36,7 @@ export function ResponsiveSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-stretch sm:justify-end"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-backdrop sm:items-stretch sm:justify-end"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -65,7 +66,7 @@ export function ResponsiveSheet({
               size="sm"
               variant="ghost"
               onClick={onClose}
-              aria-label="Chiudi"
+              aria-label={t("common.close")}
             >
               <X className="h-4 w-4" />
             </IconButton>

@@ -6,51 +6,70 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ACCENT_COLORS, type AccentColor } from "@personal-os/shared/apps";
+import type { AccentColor } from "@personal-os/shared/apps";
 import { useAuth } from "@/core/auth/AuthContext";
-
-const STORAGE_KEY = "personal-os:accent";
+import {
+  ACCENT_STORAGE_KEY,
+  applyDocumentTheme,
+  getSystemPrefersDark,
+  isValidAccent,
+  readStoredAccent,
+  readStoredThemeMode,
+  resolveThemeMode,
+  THEME_MODE_STORAGE_KEY,
+  type ResolvedTheme,
+  type ThemeMode,
+} from "./themeMode";
 
 interface ThemeContextValue {
   accent: AccentColor;
   setAccent: (accent: AccentColor) => void;
+  themeMode: ThemeMode;
+  setThemeMode: (mode: ThemeMode) => void;
+  resolvedTheme: ResolvedTheme;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-function isValidAccent(val: unknown): val is AccentColor {
-  return (
-    typeof val === "string" &&
-    (ACCENT_COLORS as readonly string[]).includes(val)
-  );
-}
-
-function readInitialAccent(): AccentColor {
-  let accent: AccentColor = "green";
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (isValidAccent(saved)) accent = saved;
-  } catch {
-    // ignore storage errors
-  }
-  if (typeof document !== "undefined") {
-    document.documentElement.setAttribute("data-accent", accent);
-  }
-  return accent;
+function initThemeBeforeRender(): {
+  accent: AccentColor;
+  themeMode: ThemeMode;
+  prefersDark: boolean;
+} {
+  const accent = readStoredAccent();
+  const themeMode = readStoredThemeMode();
+  const prefersDark = getSystemPrefersDark();
+  applyDocumentTheme(resolveThemeMode(themeMode, prefersDark), accent);
+  return { accent, themeMode, prefersDark };
 }
 
 // Applica subito prima del primo render React per evitare flash
-const INITIAL_ACCENT = readInitialAccent();
+const INITIAL = initThemeBeforeRender();
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const { user, updateAccentPreference } = useAuth();
-  const [accent, setAccentState] = useState<AccentColor>(INITIAL_ACCENT);
+  const [accent, setAccentState] = useState<AccentColor>(INITIAL.accent);
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(INITIAL.themeMode);
+  const [prefersDark, setPrefersDark] = useState<boolean>(INITIAL.prefersDark);
+
+  const resolvedTheme = resolveThemeMode(themeMode, prefersDark);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    setPrefersDark(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setPrefersDark(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   useEffect(() => {
     if (user?.accentColor && isValidAccent(user.accentColor)) {
       setAccentState(user.accentColor);
       try {
-        localStorage.setItem(STORAGE_KEY, user.accentColor);
+        localStorage.setItem(ACCENT_STORAGE_KEY, user.accentColor);
       } catch {
         // ignore storage errors
       }
@@ -58,15 +77,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [user?.id, user?.accentColor]);
 
   useEffect(() => {
-    document.documentElement.setAttribute("data-accent", accent);
-  }, [accent]);
+    applyDocumentTheme(resolvedTheme, accent);
+  }, [resolvedTheme, accent]);
 
   const setAccent = useCallback(
     (next: AccentColor) => {
       setAccentState(next);
-      document.documentElement.setAttribute("data-accent", next);
+      applyDocumentTheme(resolveThemeMode(themeMode, prefersDark), next);
       try {
-        localStorage.setItem(STORAGE_KEY, next);
+        localStorage.setItem(ACCENT_STORAGE_KEY, next);
       } catch {
         // ignore storage errors
       }
@@ -74,11 +93,26 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         void updateAccentPreference(next);
       }
     },
-    [user, updateAccentPreference],
+    [user, updateAccentPreference, themeMode, prefersDark],
+  );
+
+  const setThemeMode = useCallback(
+    (next: ThemeMode) => {
+      setThemeModeState(next);
+      applyDocumentTheme(resolveThemeMode(next, prefersDark), accent);
+      try {
+        localStorage.setItem(THEME_MODE_STORAGE_KEY, next);
+      } catch {
+        // ignore storage errors
+      }
+    },
+    [prefersDark, accent],
   );
 
   return (
-    <ThemeContext.Provider value={{ accent, setAccent }}>
+    <ThemeContext.Provider
+      value={{ accent, setAccent, themeMode, setThemeMode, resolvedTheme }}
+    >
       {children}
     </ThemeContext.Provider>
   );
@@ -86,6 +120,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
 export function useTheme() {
   const ctx = useContext(ThemeContext);
-  if (!ctx) throw new Error("useTheme deve essere usato dentro ThemeProvider");
+  if (!ctx) throw new Error("useTheme must be used inside ThemeProvider");
   return ctx;
 }

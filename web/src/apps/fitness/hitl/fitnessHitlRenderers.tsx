@@ -18,6 +18,7 @@ import type {
 } from "@personal-os/shared/fitness";
 import type { PendingAction } from "@personal-os/shared/hitl";
 import type { HitlCardBodyProps, HitlRendererEntry } from "@/core/hitl/types";
+import { t } from "@/core/i18n/strings.it";
 import { Chip, SegmentedControl, Stepper } from "@/core/ui";
 import {
   ADHERENCE_LABELS,
@@ -71,7 +72,7 @@ function GymTemplateBody({
     <div className="space-y-3">
       <div>
         <label htmlFor={nameId} className="mb-1 block text-[11px] text-muted">
-          Nome scheda
+          {t("fitnessHitl.templateNameLabel")}
         </label>
         <input
           id={nameId}
@@ -99,7 +100,9 @@ function GymTemplateBody({
 
             <div className="grid grid-cols-4 gap-1.5 text-[11px]">
               <label className="space-y-0.5">
-                <span className="block text-muted">Serie</span>
+                <span className="block text-muted">
+                  {t("fitnessHitl.setsLabel")}
+                </span>
                 <input
                   type="number"
                   min={1}
@@ -119,7 +122,9 @@ function GymTemplateBody({
               </label>
 
               <label className="space-y-0.5">
-                <span className="block text-muted">Rep min</span>
+                <span className="block text-muted">
+                  {t("fitnessHitl.repMinLabel")}
+                </span>
                 <input
                   type="number"
                   min={1}
@@ -139,7 +144,9 @@ function GymTemplateBody({
               </label>
 
               <label className="space-y-0.5">
-                <span className="block text-muted">Rep max</span>
+                <span className="block text-muted">
+                  {t("fitnessHitl.repMaxLabel")}
+                </span>
                 <input
                   type="number"
                   min={1}
@@ -159,7 +166,9 @@ function GymTemplateBody({
               </label>
 
               <label className="space-y-0.5">
-                <span className="block text-muted">RPE</span>
+                <span className="block text-muted">
+                  {t("fitnessHitl.rpeLabel")}
+                </span>
                 <input
                   type="number"
                   min={5}
@@ -185,7 +194,7 @@ function GymTemplateBody({
 
       <div className="flex items-center justify-between gap-2 text-xs">
         <label htmlFor={dateId} className="text-muted">
-          Programma data
+          {t("fitnessHitl.scheduleDateLabel")}
         </label>
         <div className="flex items-center gap-1.5">
           <input
@@ -208,7 +217,7 @@ function GymTemplateBody({
               type="button"
               disabled={disabled}
               onClick={() => onDraftChange({ scheduleWorkout: null })}
-              aria-label="Rimuovi data programmata"
+              aria-label={t("fitnessHitl.removeDateAria")}
               className="text-muted hover:text-primary"
             >
               <X className="h-3.5 w-3.5" />
@@ -222,7 +231,7 @@ function GymTemplateBody({
         disabled={disabled}
         value={draft.notes ?? ""}
         onChange={(e) => onDraftChange({ notes: e.target.value || null })}
-        placeholder="Note template (opzionale)..."
+        placeholder={t("fitnessHitl.templateNotesPlaceholder")}
         className={`${INPUT_CLASS} w-full resize-none`}
       />
     </div>
@@ -245,7 +254,7 @@ function GymTemplateReceipt({
       <div className="flex items-center gap-2 text-xs text-muted">
         <X className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate line-through">{name}</span>
-        <span className="ml-auto shrink-0">Scartato</span>
+        <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
       </div>
     );
   }
@@ -255,7 +264,7 @@ function GymTemplateReceipt({
       <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
       <span className="truncate font-medium text-primary">{name}</span>
       <span className="ml-auto shrink-0 tabular-nums text-secondary">
-        {count} esercizi
+        {t("fitnessHitl.exercisesCount", { count })}
         {scheduledFor ? ` · ${formatShortDate(scheduledFor)}` : ""}
       </span>
     </div>
@@ -285,7 +294,9 @@ function GymExerciseTuningBody({
 
       <div className="space-y-2 border-t border-subtle pt-2.5 text-xs">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-secondary">Carico target</span>
+          <span className="text-secondary">
+            {t("fitnessHitl.targetLoadLabel")}
+          </span>
           <Stepper
             value={draft.targetLoadKg ?? null}
             onChange={(val) =>
@@ -301,12 +312,14 @@ function GymExerciseTuningBody({
             allowClear
             disabled={disabled}
             suffix=" kg"
-            ariaLabel="Carico target"
+            ariaLabel={t("fitnessHitl.targetLoadLabel")}
           />
         </div>
 
         <div className="flex items-center justify-between gap-2">
-          <span className="text-secondary">Target RPE</span>
+          <span className="text-secondary">
+            {t("fitnessHitl.targetRpeLabel")}
+          </span>
           <Stepper
             value={draft.targetRpe ?? 8}
             onChange={(val) =>
@@ -318,13 +331,15 @@ function GymExerciseTuningBody({
             max={10}
             step={0.5}
             disabled={disabled}
-            ariaLabel="Target RPE"
+            ariaLabel={t("fitnessHitl.targetRpeLabel")}
           />
         </div>
 
         <div className="grid grid-cols-3 gap-1.5 pt-1 text-[11px]">
           <label className="space-y-0.5">
-            <span className="block text-muted">Rep min</span>
+            <span className="block text-muted">
+              {t("fitnessHitl.repMinLabel")}
+            </span>
             <input
               type="number"
               min={1}
@@ -342,7 +357,9 @@ function GymExerciseTuningBody({
             />
           </label>
           <label className="space-y-0.5">
-            <span className="block text-muted">Target</span>
+            <span className="block text-muted">
+              {t("fitnessHitl.repTargetLabel")}
+            </span>
             <input
               type="number"
               min={1}
@@ -360,7 +377,9 @@ function GymExerciseTuningBody({
             />
           </label>
           <label className="space-y-0.5">
-            <span className="block text-muted">Rep max</span>
+            <span className="block text-muted">
+              {t("fitnessHitl.repMaxLabel")}
+            </span>
             <input
               type="number"
               min={1}
@@ -389,7 +408,10 @@ function GymExerciseTuningReceipt({
   action: PendingAction<GymExerciseTuningPayload>;
 }) {
   const parsed = parseGymExerciseTuningResult(action.result);
-  const name = action.payload.exerciseName ?? parsed?.variantName ?? "Esercizio";
+  const name =
+    action.payload.exerciseName ??
+    parsed?.variantName ??
+    t("fitnessHitl.exerciseFallback");
   const variant = parsed?.variantName ?? action.payload.variantName;
   const load = parsed ? parsed.targetLoadKg : (action.payload.targetLoadKg ?? null);
   const rpe = parsed?.targetRpe ?? action.payload.targetRpe;
@@ -399,7 +421,7 @@ function GymExerciseTuningReceipt({
       <div className="flex items-center gap-2 text-xs text-muted">
         <X className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate line-through">{name}</span>
-        <span className="ml-auto shrink-0">Scartato</span>
+        <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
       </div>
     );
   }
@@ -439,7 +461,7 @@ function MacroTargetsEditor({
       <div className="text-[11px] font-medium text-secondary">{label}</div>
       <div className="grid grid-cols-4 gap-1.5 text-[11px]">
         <label className="space-y-0.5">
-          <span className="block text-muted">kcal</span>
+          <span className="block text-muted">{t("fitnessDiet.kcalLabel")}</span>
           <input
             type="number"
             min={800}
@@ -457,7 +479,9 @@ function MacroTargetsEditor({
           />
         </label>
         <label className="space-y-0.5">
-          <span className="block text-muted">P (g)</span>
+          <span className="block text-muted">
+            {t("fitnessDiet.proteinShort")}
+          </span>
           <input
             type="number"
             min={20}
@@ -474,7 +498,7 @@ function MacroTargetsEditor({
           />
         </label>
         <label className="space-y-0.5">
-          <span className="block text-muted">C (g)</span>
+          <span className="block text-muted">{t("fitnessDiet.carbsShort")}</span>
           <input
             type="number"
             min={0}
@@ -491,7 +515,7 @@ function MacroTargetsEditor({
           />
         </label>
         <label className="space-y-0.5">
-          <span className="block text-muted">G (g)</span>
+          <span className="block text-muted">{t("fitnessDiet.fatShort")}</span>
           <input
             type="number"
             min={15}
@@ -525,7 +549,7 @@ function DietPlanPatchBody({
           disabled={disabled}
           value={draft.name}
           onChange={(e) => onDraftChange({ name: e.target.value })}
-          aria-label="Nome piano"
+          aria-label={t("fitnessHitl.planNameAria")}
           className={`${INPUT_CLASS} min-w-0 flex-1 font-medium`}
         />
         {draft.goalType && (
@@ -535,7 +559,7 @@ function DietPlanPatchBody({
             onChange={(e) =>
               onDraftChange({ goalType: e.target.value as GoalType })
             }
-            aria-label="Obiettivo"
+            aria-label={t("fitnessHitl.goalAria")}
             className={INPUT_CLASS}
           >
             {(Object.keys(GOAL_TYPE_LABELS) as GoalType[]).map((g) => (
@@ -548,14 +572,14 @@ function DietPlanPatchBody({
       </div>
 
       <MacroTargetsEditor
-        label="Giorno allenamento"
+        label={t("fitnessHitl.trainingDayLabel")}
         targets={draft.trainingDayTargets}
         disabled={disabled}
         onChange={(trainingDayTargets) => onDraftChange({ trainingDayTargets })}
       />
 
       <MacroTargetsEditor
-        label="Giorno riposo"
+        label={t("fitnessHitl.restDayLabel")}
         targets={draft.restDayTargets}
         disabled={disabled}
         onChange={(restDayTargets) => onDraftChange({ restDayTargets })}
@@ -563,7 +587,9 @@ function DietPlanPatchBody({
 
       <div className="grid grid-cols-2 gap-2 border-t border-subtle pt-2 text-[11px]">
         <label className="space-y-0.5">
-          <span className="block text-muted">Sgarri / sett.</span>
+          <span className="block text-muted">
+            {t("fitnessHitl.cheatsPerWeekLabel")}
+          </span>
           <input
             type="number"
             min={0}
@@ -585,7 +611,9 @@ function DietPlanPatchBody({
           />
         </label>
         <label className="space-y-0.5">
-          <span className="block text-muted">Buffer sgarro (kcal)</span>
+          <span className="block text-muted">
+            {t("fitnessHitl.cheatBufferLabel")}
+          </span>
           <input
             type="number"
             min={0}
@@ -628,7 +656,7 @@ function DietPlanPatchReceipt({
       <div className="flex items-center gap-2 text-xs text-muted">
         <X className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate line-through">{name}</span>
-        <span className="ml-auto shrink-0">Scartato</span>
+        <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
       </div>
     );
   }
@@ -672,7 +700,7 @@ function DietRecipeBody({
         disabled={disabled}
         value={draft.name}
         onChange={(e) => onDraftChange({ name: e.target.value })}
-        aria-label="Nome ricetta"
+        aria-label={t("fitnessHitl.recipeNameAria")}
         className={`${INPUT_CLASS} w-full font-medium`}
       />
 
@@ -680,7 +708,7 @@ function DietRecipeBody({
         size="sm"
         fullWidth
         disabled={disabled}
-        ariaLabel="Pasto ricetta"
+        ariaLabel={t("fitnessHitl.mealSlotAria")}
         className="bg-canvas"
         value={draft.mealSlot}
         onChange={(mealSlot: MealSlot) => onDraftChange({ mealSlot })}
@@ -696,7 +724,9 @@ function DietRecipeBody({
             <div className="min-w-0 flex-1">
               <div className="truncate text-primary">{ing.name}</div>
               {ing.scalable && (
-                <span className="text-[10px] text-accent">scalabile</span>
+                <span className="text-[10px] text-accent">
+                  {t("fitnessHitl.scalableLabel")}
+                </span>
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1">
@@ -713,7 +743,7 @@ function DietRecipeBody({
                     toNum(e.target.value, ing.grams, 1),
                   )
                 }
-                aria-label={`Grammi ${ing.name}`}
+                aria-label={t("fitnessHitl.gramsAria", { name: ing.name })}
                 className={`${INPUT_CLASS} w-16 text-right tabular-nums`}
               />
               <span className="text-[11px] text-muted">g</span>
@@ -736,7 +766,7 @@ function DietRecipeBody({
       )}
 
       <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="text-muted">Prep (min)</span>
+        <span className="text-muted">{t("fitnessHitl.prepMinutesLabel")}</span>
         <input
           type="number"
           min={0}
@@ -759,7 +789,7 @@ function DietRecipeBody({
         onChange={(e) =>
           onDraftChange({ instructions: e.target.value || null })
         }
-        placeholder="Istruzioni (opzionale)..."
+        placeholder={t("fitnessHitl.instructionsPlaceholder")}
         className={`${INPUT_CLASS} w-full resize-none`}
       />
     </div>
@@ -781,7 +811,7 @@ function DietRecipeReceipt({
       <div className="flex items-center gap-2 text-xs text-muted">
         <X className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate line-through">{name}</span>
-        <span className="ml-auto shrink-0">Scartato</span>
+        <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
       </div>
     );
   }
@@ -811,7 +841,9 @@ function DietDailyLogBody({
     return (
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="text-muted">Data</span>
+          <span className="text-muted">
+            {t("fitnessHitl.checkinDateLabel")}
+          </span>
           <input
             type="date"
             disabled={disabled}
@@ -822,7 +854,9 @@ function DietDailyLogBody({
         </div>
 
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="text-secondary">Peso</span>
+          <span className="text-secondary">
+            {t("fitnessHitl.checkinWeightLabel")}
+          </span>
           <Stepper
             value={draft.weightKg}
             onChange={(v) =>
@@ -833,12 +867,14 @@ function DietDailyLogBody({
             step={0.5}
             disabled={disabled}
             suffix=" kg"
-            ariaLabel="Peso check-in"
+            ariaLabel={t("fitnessHitl.checkinWeightAria")}
           />
         </div>
 
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="text-secondary">BF %</span>
+          <span className="text-secondary">
+            {t("fitnessHitl.checkinBfLabel")}
+          </span>
           <Stepper
             value={draft.bfPct ?? null}
             onChange={(v) =>
@@ -852,13 +888,15 @@ function DietDailyLogBody({
             allowClear
             disabled={disabled}
             suffix="%"
-            ariaLabel="Massa grassa"
+            ariaLabel={t("fitnessHitl.checkinBfAria")}
           />
         </div>
 
         <div className="grid grid-cols-2 gap-2 text-[11px]">
           <label className="space-y-0.5">
-            <span className="block text-muted">Vita (cm)</span>
+            <span className="block text-muted">
+              {t("fitnessHitl.checkinWaistLabel")}
+            </span>
             <input
               type="number"
               min={40}
@@ -875,7 +913,9 @@ function DietDailyLogBody({
             />
           </label>
           <label className="space-y-0.5">
-            <span className="block text-muted">Energia (1-5)</span>
+            <span className="block text-muted">
+              {t("fitnessHitl.checkinEnergyLabel")}
+            </span>
             <input
               type="number"
               min={1}
@@ -899,7 +939,7 @@ function DietDailyLogBody({
           disabled={disabled}
           value={draft.notes ?? ""}
           onChange={(e) => onDraftChange({ notes: e.target.value || null })}
-          placeholder="Note check-in..."
+          placeholder={t("fitnessHitl.checkinNotesPlaceholder")}
           className={`${INPUT_CLASS} w-full resize-none`}
         />
       </div>
@@ -914,7 +954,7 @@ function DietDailyLogBody({
           disabled={disabled}
           value={draft.date || todayIso()}
           onChange={(e) => onDraftChange({ date: e.target.value })}
-          aria-label="Data pasto"
+          aria-label={t("fitnessHitl.mealDateAria")}
           className={INPUT_CLASS}
         />
         <select
@@ -923,7 +963,7 @@ function DietDailyLogBody({
           onChange={(e) =>
             onDraftChange({ mealSlot: e.target.value as LogMealSlot })
           }
-          aria-label="Slot pasto"
+          aria-label={t("fitnessHitl.mealSlotSelectAria")}
           className={INPUT_CLASS}
         >
           {(Object.keys(MEAL_SLOT_LABELS) as LogMealSlot[]).map((slot) => (
@@ -939,7 +979,7 @@ function DietDailyLogBody({
         disabled={disabled}
         value={draft.description}
         onChange={(e) => onDraftChange({ description: e.target.value })}
-        aria-label="Descrizione pasto"
+        aria-label={t("fitnessHitl.mealDescAria")}
         className={`${INPUT_CLASS} w-full`}
       />
 
@@ -947,7 +987,7 @@ function DietDailyLogBody({
         size="sm"
         fullWidth
         disabled={disabled}
-        ariaLabel="Aderenza"
+        ariaLabel={t("fitnessHitl.mealAdherenceAria")}
         className="bg-canvas"
         value={draft.adherence}
         onChange={(adherence: AdherenceStatus) => onDraftChange({ adherence })}
@@ -958,7 +998,7 @@ function DietDailyLogBody({
 
       <div className="grid grid-cols-4 gap-1.5 text-[11px]">
         <label className="space-y-0.5">
-          <span className="block text-muted">kcal</span>
+          <span className="block text-muted">{t("fitnessDiet.kcalLabel")}</span>
           <input
             type="number"
             min={0}
@@ -972,7 +1012,9 @@ function DietDailyLogBody({
           />
         </label>
         <label className="space-y-0.5">
-          <span className="block text-muted">P (g)</span>
+          <span className="block text-muted">
+            {t("fitnessDiet.proteinShort")}
+          </span>
           <input
             type="number"
             min={0}
@@ -988,7 +1030,7 @@ function DietDailyLogBody({
           />
         </label>
         <label className="space-y-0.5">
-          <span className="block text-muted">C (g)</span>
+          <span className="block text-muted">{t("fitnessDiet.carbsShort")}</span>
           <input
             type="number"
             min={0}
@@ -1002,7 +1044,7 @@ function DietDailyLogBody({
           />
         </label>
         <label className="space-y-0.5">
-          <span className="block text-muted">G (g)</span>
+          <span className="block text-muted">{t("fitnessDiet.fatShort")}</span>
           <input
             type="number"
             min={0}
@@ -1028,7 +1070,13 @@ function DietDailyLogReceipt({
   const parsed = parseDietDailyLogResult(action.result);
   const label =
     action.payload.kind === "checkin"
-      ? `Check-in ${formatWeightKg(parsed?.kind === "checkin" ? parsed.weightKg : action.payload.weightKg)}`
+      ? t("fitnessHitl.checkinSummary", {
+          weight: formatWeightKg(
+            parsed?.kind === "checkin"
+              ? parsed.weightKg
+              : action.payload.weightKg,
+          ),
+        })
       : action.payload.description;
 
   if (action.status === "rejected") {
@@ -1036,7 +1084,7 @@ function DietDailyLogReceipt({
       <div className="flex items-center gap-2 text-xs text-muted">
         <X className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate line-through">{label}</span>
-        <span className="ml-auto shrink-0">Scartato</span>
+        <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
       </div>
     );
   }
@@ -1070,19 +1118,23 @@ function FitnessProfileUpsertBody({
       <div className="flex flex-wrap items-center gap-1.5">
         {draft.computedTdeeKcal !== undefined && draft.computedTdeeKcal !== null && (
           <Chip size="sm" tone="accent" active>
-            TDEE {Math.round(draft.computedTdeeKcal)} kcal
+            {t("fitnessHitl.tdeeBadge", {
+              kcal: Math.round(draft.computedTdeeKcal),
+            })}
           </Chip>
         )}
         {draft.bfUnknown ? (
-          <Chip size="sm">Mifflin fallback (BF non nota)</Chip>
+          <Chip size="sm">{t("fitnessHitl.mifflinFallback")}</Chip>
         ) : draft.tdeeFormula === "katch_mcardle" ? (
-          <Chip size="sm">Katch-McArdle</Chip>
+          <Chip size="sm">{t("fitnessHitl.katchMcardle")}</Chip>
         ) : null}
       </div>
 
       <div className="grid grid-cols-2 gap-2 text-[11px]">
         <label className="space-y-0.5">
-          <span className="block text-muted">Sesso</span>
+          <span className="block text-muted">
+            {t("fitnessHitl.profileSexLabel")}
+          </span>
           <select
             disabled={disabled}
             value={draft.sex ?? "m"}
@@ -1091,13 +1143,15 @@ function FitnessProfileUpsertBody({
             }
             className={`${INPUT_CLASS} w-full`}
           >
-            <option value="m">Uomo</option>
-            <option value="f">Donna</option>
+            <option value="m">{t("fitnessHitl.sexMale")}</option>
+            <option value="f">{t("fitnessHitl.sexFemale")}</option>
           </select>
         </label>
 
         <label className="space-y-0.5">
-          <span className="block text-muted">Obiettivo</span>
+          <span className="block text-muted">
+            {t("fitnessHitl.profileGoalLabel")}
+          </span>
           <select
             disabled={disabled}
             value={draft.goalType ?? "cut"}
@@ -1115,7 +1169,9 @@ function FitnessProfileUpsertBody({
         </label>
 
         <label className="space-y-0.5">
-          <span className="block text-muted">Peso (kg)</span>
+          <span className="block text-muted">
+            {t("fitnessHitl.profileWeightLabel")}
+          </span>
           <input
             type="number"
             min={30}
@@ -1133,7 +1189,9 @@ function FitnessProfileUpsertBody({
         </label>
 
         <label className="space-y-0.5">
-          <span className="block text-muted">Altezza (cm)</span>
+          <span className="block text-muted">
+            {t("fitnessHitl.profileHeightLabel")}
+          </span>
           <input
             type="number"
             min={120}
@@ -1150,7 +1208,9 @@ function FitnessProfileUpsertBody({
         </label>
 
         <label className="space-y-0.5">
-          <span className="block text-muted">Anno nascita</span>
+          <span className="block text-muted">
+            {t("fitnessHitl.profileBirthYearLabel")}
+          </span>
           <input
             type="number"
             min={1920}
@@ -1167,7 +1227,9 @@ function FitnessProfileUpsertBody({
         </label>
 
         <label className="space-y-0.5">
-          <span className="block text-muted">BF %</span>
+          <span className="block text-muted">
+            {t("fitnessHitl.profileBfLabel")}
+          </span>
           <input
             type="number"
             min={3}
@@ -1175,7 +1237,9 @@ function FitnessProfileUpsertBody({
             step={0.5}
             disabled={disabled || Boolean(draft.bfUnknown)}
             value={draft.bfUnknown ? "" : (draft.estimatedBfPct ?? "")}
-            placeholder={draft.bfUnknown ? "Non nota" : "--"}
+            placeholder={
+              draft.bfUnknown ? t("fitnessHitl.profileBfUnknown") : "--"
+            }
             onChange={(e) =>
               onDraftChange({
                 estimatedBfPct: e.target.value ? Number(e.target.value) : null,
@@ -1187,7 +1251,9 @@ function FitnessProfileUpsertBody({
         </label>
 
         <label className="space-y-0.5">
-          <span className="block text-muted">Passi / giorno</span>
+          <span className="block text-muted">
+            {t("fitnessHitl.profileStepsLabel")}
+          </span>
           <input
             type="number"
             min={0}
@@ -1207,7 +1273,9 @@ function FitnessProfileUpsertBody({
         </label>
 
         <label className="space-y-0.5">
-          <span className="block text-muted">Lavoro</span>
+          <span className="block text-muted">
+            {t("fitnessHitl.profileWorkLabel")}
+          </span>
           <select
             disabled={disabled}
             value={draft.workActivity ?? "sedentary"}
@@ -1225,7 +1293,9 @@ function FitnessProfileUpsertBody({
         </label>
 
         <label className="space-y-0.5">
-          <span className="block text-muted">Sessioni / sett.</span>
+          <span className="block text-muted">
+            {t("fitnessHitl.profileSessionsLabel")}
+          </span>
           <input
             type="number"
             min={0}
@@ -1244,7 +1314,9 @@ function FitnessProfileUpsertBody({
         </label>
 
         <label className="space-y-0.5">
-          <span className="block text-muted">Durata (min)</span>
+          <span className="block text-muted">
+            {t("fitnessHitl.profileDurationLabel")}
+          </span>
           <input
             type="number"
             min={0}
@@ -1279,8 +1351,10 @@ function FitnessProfileUpsertReceipt({
     return (
       <div className="flex items-center gap-2 text-xs text-muted">
         <X className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate line-through">Profilo fitness</span>
-        <span className="ml-auto shrink-0">Scartato</span>
+        <span className="truncate line-through">
+          {t("fitnessHitl.profileTitle")}
+        </span>
+        <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
       </div>
     );
   }
@@ -1289,11 +1363,11 @@ function FitnessProfileUpsertReceipt({
     <div className="flex items-center gap-2 text-xs">
       <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
       <span className="truncate font-medium text-primary">
-        Profilo aggiornato
+        {t("fitnessHitl.profileUpdated")}
         {weight ? ` · ${formatWeightKg(weight)}` : ""}
       </span>
       <span className="ml-auto shrink-0 tabular-nums text-secondary">
-        {tdee ? `${Math.round(tdee)} kcal` : "Salvato"}
+        {tdee ? `${Math.round(tdee)} kcal` : t("fitnessHitl.profileSaved")}
       </span>
     </div>
   );
@@ -1305,7 +1379,10 @@ function FitnessProfileUpsertReceipt({
 
 const gymTemplateRenderer: HitlRendererEntry<GymTemplatePayload> = {
   getHeader: (draft) => ({
-    label: draft.mode === "update" ? "Aggiorna template" : "+ Nuovo template",
+    label:
+      draft.mode === "update"
+        ? t("fitnessHitl.headerUpdateTemplate")
+        : t("fitnessHitl.headerNewTemplate"),
     tone: draft.mode === "update" ? "neutral" : "accent",
   }),
   CardBody: GymTemplateBody,
@@ -1313,7 +1390,10 @@ const gymTemplateRenderer: HitlRendererEntry<GymTemplatePayload> = {
 };
 
 const gymExerciseTuningRenderer: HitlRendererEntry<GymExerciseTuningPayload> = {
-  getHeader: () => ({ label: "Regola esercizio", tone: "accent" }),
+  getHeader: () => ({
+    label: t("fitnessHitl.headerTuneExercise"),
+    tone: "accent",
+  }),
   CardBody: GymExerciseTuningBody,
   ReceiptRow: GymExerciseTuningReceipt,
 };
@@ -1321,7 +1401,9 @@ const gymExerciseTuningRenderer: HitlRendererEntry<GymExerciseTuningPayload> = {
 const dietPlanPatchRenderer: HitlRendererEntry<DietPlanPatchPayload> = {
   getHeader: (draft) => ({
     label:
-      draft.mode === "update" ? "Aggiorna piano dieta" : "+ Nuovo piano dieta",
+      draft.mode === "update"
+        ? t("fitnessHitl.headerUpdatePlan")
+        : t("fitnessHitl.headerNewPlan"),
     tone: draft.mode === "update" ? "neutral" : "accent",
   }),
   CardBody: DietPlanPatchBody,
@@ -1330,7 +1412,10 @@ const dietPlanPatchRenderer: HitlRendererEntry<DietPlanPatchPayload> = {
 
 const dietRecipeRenderer: HitlRendererEntry<DietRecipePayload> = {
   getHeader: (draft) => ({
-    label: draft.mode === "update" ? "Aggiorna ricetta" : "+ Salva ricetta",
+    label:
+      draft.mode === "update"
+        ? t("fitnessHitl.headerUpdateRecipe")
+        : t("fitnessHitl.headerSaveRecipe"),
     tone: draft.mode === "update" ? "neutral" : "accent",
   }),
   CardBody: DietRecipeBody,
@@ -1339,7 +1424,10 @@ const dietRecipeRenderer: HitlRendererEntry<DietRecipePayload> = {
 
 const dietDailyLogRenderer: HitlRendererEntry<DietDailyLogPayload> = {
   getHeader: (draft) => ({
-    label: draft.kind === "checkin" ? "Check-in corpo" : "Registra pasto",
+    label:
+      draft.kind === "checkin"
+        ? t("fitnessHitl.headerCheckin")
+        : t("fitnessHitl.headerLogMeal"),
     tone: "accent",
   }),
   CardBody: DietDailyLogBody,
@@ -1350,7 +1438,9 @@ const fitnessProfileUpsertRenderer: HitlRendererEntry<FitnessProfileUpsertPayloa
   {
     getHeader: (draft) => ({
       label:
-        draft.mode === "update" ? "Aggiorna profilo" : "Imposta profilo fitness",
+        draft.mode === "update"
+          ? t("fitnessHitl.headerUpdateProfile")
+          : t("fitnessHitl.headerSetupProfile"),
       tone: draft.mode === "update" ? "neutral" : "accent",
     }),
     CardBody: FitnessProfileUpsertBody,

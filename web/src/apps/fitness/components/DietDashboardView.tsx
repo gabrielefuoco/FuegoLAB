@@ -21,6 +21,7 @@ import type {
   NutritionStateDto,
   RecipeDto,
 } from "@personal-os/shared/fitness";
+import { t } from "@/core/i18n/strings.it";
 import {
   Button,
   Chip,
@@ -63,10 +64,10 @@ export interface DietDashboardViewProps {
 type DietSubTab = "today" | "plan" | "recipes" | "foods";
 
 const SUB_TAB_OPTIONS: readonly { value: DietSubTab; label: string }[] = [
-  { value: "today", label: "Oggi" },
-  { value: "plan", label: "Piano" },
-  { value: "recipes", label: "Ricette" },
-  { value: "foods", label: "Alimenti" },
+  { value: "today", label: t("fitnessDiet.tabToday") },
+  { value: "plan", label: t("fitnessDiet.tabPlan") },
+  { value: "recipes", label: t("fitnessDiet.tabRecipes") },
+  { value: "foods", label: t("fitnessDiet.tabFoods") },
 ];
 
 function MacroBar({
@@ -115,20 +116,20 @@ function MacroBar({
 
 const WEEKDAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 const WEEKDAY_LABELS: Record<string, string> = {
-  mon: "Lunedì",
-  tue: "Martedì",
-  wed: "Mercoledì",
-  thu: "Giovedì",
-  fri: "Venerdì",
-  sat: "Sabato",
-  sun: "Domenica",
-  lun: "Lunedì",
-  mar: "Martedì",
-  mer: "Mercoledì",
-  gio: "Giovedì",
-  ven: "Venerdì",
-  sab: "Sabato",
-  dom: "Domenica",
+  mon: t("fitness.weekdayMon"),
+  tue: t("fitness.weekdayTue"),
+  wed: t("fitness.weekdayWed"),
+  thu: t("fitness.weekdayThu"),
+  fri: t("fitness.weekdayFri"),
+  sat: t("fitness.weekdaySat"),
+  sun: t("fitness.weekdaySun"),
+  lun: t("fitness.weekdayMon"),
+  mar: t("fitness.weekdayTue"),
+  mer: t("fitness.weekdayWed"),
+  gio: t("fitness.weekdayThu"),
+  ven: t("fitness.weekdayFri"),
+  sab: t("fitness.weekdaySat"),
+  dom: t("fitness.weekdaySun"),
 };
 
 function getTodayWeeklySlots(plan: NutritionPlanDto | null) {
@@ -272,9 +273,9 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
       });
       setCheckinOpen(false);
       invalidateDiet();
-      showToast("Check-in salvato", "success");
+      showToast(t("fitnessDiet.checkinSavedToast"), "success");
     } catch (err) {
-      handleApiError(err, "Impossibile salvare il check-in");
+      handleApiError(err, t("fitnessDiet.checkinSaveError"));
     } finally {
       setSavingCheckin(false);
     }
@@ -295,9 +296,12 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
       });
       invalidateDiet();
       setSelectedRecipe(null);
-      showToast(`${recipe.name} registrato`, "success");
+      showToast(
+        t("fitnessDiet.recipeLoggedToast", { name: recipe.name }),
+        "success",
+      );
     } catch (err) {
-      handleApiError(err, "Impossibile registrare la ricetta");
+      handleApiError(err, t("fitnessDiet.recipeLogError"));
     }
   };
 
@@ -326,9 +330,12 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
         fatG: 15,
       });
       invalidateDiet();
-      showToast(`${slot.label} spuntato`, "success");
+      showToast(
+        t("fitnessDiet.slotCheckedToast", { label: slot.label }),
+        "success",
+      );
     } catch (err) {
-      handleApiError(err, "Impossibile registrare lo slot");
+      handleApiError(err, t("fitnessDiet.slotLogError"));
     }
   };
 
@@ -349,9 +356,9 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
       setMealOpen(false);
       setMealDesc("");
       invalidateDiet();
-      showToast("Pasto registrato", "success");
+      showToast(t("fitnessDiet.mealLoggedToast"), "success");
     } catch (err) {
-      handleApiError(err, "Impossibile registrare il pasto");
+      handleApiError(err, t("fitnessDiet.mealLogError"));
     } finally {
       setSavingMeal(false);
     }
@@ -362,7 +369,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
       await deleteNutritionLog(id);
       invalidateDiet();
     } catch (err) {
-      handleApiError(err, "Impossibile eliminare il pasto");
+      handleApiError(err, t("fitnessDiet.deleteMealError"));
     }
   };
 
@@ -371,9 +378,9 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
       await deleteRecipe(id);
       setSelectedRecipe(null);
       invalidateDiet();
-      showToast("Ricetta eliminata", "info");
+      showToast(t("fitnessDiet.recipeDeletedToast"), "info");
     } catch (err) {
-      handleApiError(err, "Impossibile eliminare la ricetta");
+      handleApiError(err, t("fitnessDiet.recipeDeleteError"));
     }
   };
 
@@ -387,7 +394,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
       });
       setFoodResults(list);
     } catch (err) {
-      handleApiError(err, "Ricerca alimenti non riuscita");
+      handleApiError(err, t("fitnessDiet.foodSearchError"));
     } finally {
       setSearchingFoods(false);
     }
@@ -406,14 +413,18 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
       <header className="shrink-0 space-y-2.5 border-b border-subtle bg-surface px-4 py-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-primary">Nutrizione</h2>
+            <h2 className="text-sm font-semibold text-primary">
+              {t("fitnessDiet.title")}
+            </h2>
             {nutritionState && (
               <Chip
                 size="sm"
                 tone={nutritionState.isTrainingDay ? "accent" : "neutral"}
                 active={nutritionState.isTrainingDay}
               >
-                {nutritionState.isTrainingDay ? "Allenamento" : "Riposo"}
+                {nutritionState.isTrainingDay
+                  ? t("fitnessDiet.trainingDay")
+                  : t("fitnessDiet.restDay")}
               </Chip>
             )}
           </div>
@@ -425,7 +436,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               leadingIcon={<Scale className="h-3.5 w-3.5 text-accent" />}
               onClick={openCheckinSheet}
             >
-              Check-in
+              {t("fitnessDiet.checkinBtn")}
             </Button>
             <Button
               variant="primary"
@@ -433,7 +444,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               leadingIcon={<Plus className="h-3.5 w-3.5" />}
               onClick={() => setMealOpen(true)}
             >
-              Pasto
+              {t("fitnessDiet.mealBtn")}
             </Button>
           </div>
         </div>
@@ -442,7 +453,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
           size="sm"
           fullWidth
           className="bg-canvas"
-          ariaLabel="Sezioni nutrizione"
+          ariaLabel={t("fitnessDiet.sectionsAria")}
           value={subTab}
           onChange={setSubTab}
           options={SUB_TAB_OPTIONS}
@@ -457,16 +468,20 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
               <div className="min-w-0 flex-1 text-xs">
                 <p className="font-medium text-primary">
-                  Profilo nutrizionale incompleto
+                  {t("fitnessDiet.incompleteProfileTitle")}
                 </p>
                 {missingLabels.requiredLabels.length > 0 && (
                   <p className="mt-0.5 text-secondary">
-                    Mancano: {missingLabels.requiredLabels.join(", ")}.
+                    {t("fitnessDiet.missingFields", {
+                      fields: missingLabels.requiredLabels.join(", "),
+                    })}
                   </p>
                 )}
                 {missingLabels.recommendedLabels.length > 0 && (
                   <p className="mt-0.5 text-[11px] text-muted">
-                    Consigliati: {missingLabels.recommendedLabels.join(", ")}.
+                    {t("fitnessDiet.recommendedFields", {
+                      fields: missingLabels.recommendedLabels.join(", "),
+                    })}
                   </p>
                 )}
               </div>
@@ -478,12 +493,12 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                 leadingIcon={<MessageSquare className="h-3.5 w-3.5 text-accent" />}
                 onClick={() =>
                   onOpenChatDraft(
-                    "Ciao! Aiutami a completare il mio profilo fitness per calcolare il TDEE.",
+                    t("fitnessDiet.completeProfilePrompt"),
                     "dietitian",
                   )
                 }
               >
-                Completa in chat
+                {t("fitnessDiet.completeInChat")}
               </Button>
             </div>
           </div>
@@ -493,22 +508,23 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
         {completeness?.complete && profileData?.tdeeEstimate.ok && (
           <div className="flex items-center justify-between border-b border-subtle px-4 py-2 text-[11px] text-secondary">
             <span>
-              TDEE stimato:{" "}
+              {t("fitnessDiet.estimatedTdee")}{" "}
               <strong className="tabular-nums text-primary">
-                {Math.round(profileData.tdeeEstimate.tdeeKcal)} kcal
+                {Math.round(profileData.tdeeEstimate.tdeeKcal)}{" "}
+                {t("fitnessDiet.unitKcal")}
               </strong>
             </span>
             <span className="text-muted">
               {profileData.tdeeEstimate.formula === "katch_mcardle"
-                ? "Katch-McArdle"
-                : "Mifflin-St Jeor"}
+                ? t("fitnessDiet.formulaKatch")
+                : t("fitnessDiet.formulaMifflin")}
             </span>
           </div>
         )}
 
         {loadingNutrition ? (
           <div className="px-4 py-10 text-center text-xs text-muted">
-            Caricamento dati nutrizionali...
+            {t("fitnessDiet.loadingData")}
           </div>
         ) : subTab === "today" ? (
           <div className="divide-y divide-subtle">
@@ -516,7 +532,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             <section className="space-y-3 px-4 py-4">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold uppercase tracking-wider text-muted">
-                  Target di oggi
+                  {t("fitnessDiet.todayTargets")}
                 </span>
                 {nutritionState?.activePlan ? (
                   <span className="text-secondary">
@@ -527,42 +543,42 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                     type="button"
                     onClick={() =>
                       onOpenChatDraft(
-                        "Impostiamo il mio piano alimentare settimanale.",
+                        t("fitnessDiet.createPlanPrompt"),
                         "dietitian",
                       )
                     }
                     className="font-medium text-accent hover:underline"
                   >
-                    Crea piano in chat
+                    {t("fitnessDiet.createPlanInChat")}
                   </button>
                 )}
               </div>
 
               <div className="space-y-2.5">
                 <MacroBar
-                  label="Calorie"
+                  label={t("fitnessDiet.calories")}
                   consumed={consumed.kcal}
                   target={targets?.kcal ?? null}
-                  unit="kcal"
+                  unit={t("fitnessDiet.unitKcal")}
                 />
                 <div className="grid grid-cols-3 gap-3">
                   <MacroBar
-                    label="Proteine"
+                    label={t("fitnessDiet.proteins")}
                     consumed={consumed.proteinG}
                     target={targets?.proteinG ?? null}
-                    unit="g"
+                    unit={t("fitnessDiet.unitGrams")}
                   />
                   <MacroBar
-                    label="Carboidrati"
+                    label={t("fitnessDiet.carbs")}
                     consumed={consumed.carbsG}
                     target={targets?.carbsG ?? null}
-                    unit="g"
+                    unit={t("fitnessDiet.unitGrams")}
                   />
                   <MacroBar
-                    label="Grassi"
+                    label={t("fitnessDiet.fats")}
                     consumed={consumed.fatG}
                     target={targets?.fatG ?? null}
-                    unit="g"
+                    unit={t("fitnessDiet.unitGrams")}
                   />
                 </div>
               </div>
@@ -571,19 +587,21 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             {/* Stato peso & BF */}
             <section className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
               <div>
-                <div className="text-muted">Ultimo peso</div>
+                <div className="text-muted">{t("fitnessDiet.latestWeight")}</div>
                 <div className="mt-0.5 font-semibold tabular-nums text-primary">
                   {formatWeightKg(nutritionState?.latestWeightKg)}
                   {nutritionState?.latestBfPct !== null &&
                   nutritionState?.latestBfPct !== undefined
-                    ? ` · ${nutritionState.latestBfPct}% BF`
+                    ? t("fitnessDiet.bfSuffix", {
+                        bf: nutritionState.latestBfPct,
+                      })
                     : ""}
                 </div>
               </div>
               {nutritionState?.weightTrend14dKg !== null &&
                 nutritionState?.weightTrend14dKg !== undefined && (
                   <div className="text-right">
-                    <div className="text-muted">Trend 14gg</div>
+                    <div className="text-muted">{t("fitnessDiet.trend14d")}</div>
                     <div className="mt-0.5 font-medium tabular-nums text-secondary">
                       {nutritionState.weightTrend14dKg > 0 ? "+" : ""}
                       {roundStep(nutritionState.weightTrend14dKg, 2)} kg
@@ -591,7 +609,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                   </div>
                 )}
               <div className="text-right">
-                <div className="text-muted">Sgarri 7gg</div>
+                <div className="text-muted">{t("fitnessDiet.cheats7d")}</div>
                 <div className="mt-0.5 font-medium tabular-nums text-secondary">
                   {nutritionState?.recentCheats7d ?? 0}
                 </div>
@@ -602,7 +620,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             {todayPlannedSlots.length > 0 && (
               <section>
                 <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                  Spunta rapida di oggi
+                  {t("fitnessDiet.quickCheckoff")}
                 </div>
                 {todayPlannedSlots.map((slot, idx) => (
                   <ListRow
@@ -616,7 +634,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                         leadingIcon={<Check className="h-3.5 w-3.5 text-accent" />}
                         onClick={() => void handleQuickCheckoffSlot(slot)}
                       >
-                        Spunta
+                        {t("fitnessDiet.checkoffBtn")}
                       </Button>
                     }
                   />
@@ -627,11 +645,13 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             {/* Pasti registrati oggi */}
             <section>
               <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Registrati oggi ({nutritionState?.todayLogs.length ?? 0})
+                {t("fitnessDiet.loggedToday", {
+                  count: nutritionState?.todayLogs.length ?? 0,
+                })}
               </div>
               {!nutritionState?.todayLogs.length ? (
                 <div className="px-4 py-6 text-center text-xs text-muted">
-                  Nessun pasto registrato oggi.
+                  {t("fitnessDiet.noMealsToday")}
                 </div>
               ) : (
                 nutritionState.todayLogs.map((log) => (
@@ -643,7 +663,9 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                       <IconButton
                         size="sm"
                         variant="ghost"
-                        aria-label={`Elimina ${log.description}`}
+                        aria-label={t("fitnessDiet.deleteMealAria", {
+                          desc: log.description,
+                        })}
                         onClick={() => void handleDeleteLog(log.id)}
                       >
                         <Trash2 className="h-3.5 w-3.5 text-muted hover:text-danger" />
@@ -658,13 +680,13 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             {(nutritionState?.recentCheckins.length ?? 0) > 0 && (
               <section>
                 <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                  Check-in recenti
+                  {t("fitnessDiet.recentCheckins")}
                 </div>
                 {nutritionState!.recentCheckins.slice(0, 5).map((ci) => (
                   <ListRow
                     key={ci.id}
-                    title={`${formatWeightKg(ci.weightKg)}${ci.bfPct !== null ? ` · ${ci.bfPct}% BF` : ""}`}
-                    subtitle={`${formatShortDate(ci.date)}${ci.waistCm ? ` · Vita ${ci.waistCm} cm` : ""}${ci.notes ? ` · ${ci.notes}` : ""}`}
+                    title={`${formatWeightKg(ci.weightKg)}${ci.bfPct !== null ? t("fitnessDiet.bfSuffix", { bf: ci.bfPct }) : ""}`}
+                    subtitle={`${formatShortDate(ci.date)}${ci.waistCm ? t("fitnessDiet.waistPrefix", { cm: ci.waistCm }) : ""}${ci.notes ? ` · ${ci.notes}` : ""}`}
                   />
                 ))}
               </section>
@@ -674,18 +696,18 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
           <div className="divide-y divide-subtle">
             {!activePlan ? (
               <div className="px-6 py-12 text-center text-xs">
-                <p className="text-secondary">Nessun piano alimentare attivo.</p>
+                <p className="text-secondary">{t("fitnessDiet.noActivePlan")}</p>
                 <button
                   type="button"
                   onClick={() =>
                     onOpenChatDraft(
-                      "Crea un piano alimentare adatto al mio obiettivo.",
+                      t("fitnessDiet.createDietPlanPrompt"),
                       "dietitian",
                     )
                   }
                   className="mt-2 font-medium text-accent hover:underline"
                 >
-                  Chiedi al Nutrizionista in chat
+                  {t("fitnessDiet.askDietitian")}
                 </button>
               </div>
             ) : (
@@ -696,14 +718,18 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                   </div>
                   <div className="grid grid-cols-2 gap-2 tabular-nums text-secondary">
                     <div>
-                      <span className="text-muted">Allenamento: </span>
+                      <span className="text-muted">
+                        {t("fitnessDiet.trainingLabel")}
+                      </span>
                       {activePlan.trainingDayTargets.kcal} kcal (P{" "}
                       {activePlan.trainingDayTargets.proteinG} / C{" "}
                       {activePlan.trainingDayTargets.carbsG} / G{" "}
                       {activePlan.trainingDayTargets.fatG})
                     </div>
                     <div>
-                      <span className="text-muted">Riposo: </span>
+                      <span className="text-muted">
+                        {t("fitnessDiet.restLabel")}
+                      </span>
                       {activePlan.restDayTargets.kcal} kcal (P{" "}
                       {activePlan.restDayTargets.proteinG} / C{" "}
                       {activePlan.restDayTargets.carbsG} / G{" "}
@@ -711,8 +737,10 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                     </div>
                   </div>
                   <div className="text-[11px] text-muted">
-                    Budget sgarri: {activePlan.cheatConfig.mealsPerWeek}/sett. ·{" "}
-                    {activePlan.cheatConfig.bufferKcalPerMeal} kcal/pasto
+                    {t("fitnessDiet.cheatBudget", {
+                      meals: activePlan.cheatConfig.mealsPerWeek,
+                      kcal: activePlan.cheatConfig.bufferKcalPerMeal,
+                    })}
                   </div>
                 </div>
 
@@ -724,7 +752,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                       </div>
                       {slots.length === 0 ? (
                         <div className="px-4 py-2.5 text-xs text-muted">
-                          Nessuno slot configurato
+                          {t("fitnessDiet.noSlotsConfigured")}
                         </div>
                       ) : (
                         slots.map((slot, i) => (
@@ -756,7 +784,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                 active={recipeSlotFilter === "all"}
                 onClick={() => setRecipeSlotFilter("all")}
               >
-                Tutte ({recipes.length})
+                {t("fitnessDiet.allRecipes", { count: recipes.length })}
               </Chip>
               {PLAN_MEAL_SLOTS.map((slot) => (
                 <Chip
@@ -772,8 +800,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
 
             {filteredRecipes.length === 0 ? (
               <div className="px-6 py-12 text-center text-xs text-muted">
-                Nessuna ricetta salvata. Chiedi al Nutrizionista in chat di
-                proporne una.
+                {t("fitnessDiet.noRecipes")}
               </div>
             ) : (
               filteredRecipes.map((r) => (
@@ -801,7 +828,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                       size="sm"
                       onClick={() => void handleQuickLogRecipe(r)}
                     >
-                      Logga
+                      {t("fitnessDiet.logRecipeBtn")}
                     </Button>
                   </div>
                 </div>
@@ -822,7 +849,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                       setFoodQuery(e.target.value);
                       setBarcodeQuery("");
                     }}
-                    placeholder="Cerca alimento locale (es. riso, pollo)..."
+                    placeholder={t("fitnessDiet.foodSearchPlaceholder")}
                     className="w-full bg-transparent text-xs text-primary placeholder:text-muted focus:outline-none"
                   />
                   {foodQuery && (
@@ -841,7 +868,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                   loading={searchingFoods}
                   onClick={() => void handleFoodSearch()}
                 >
-                  Cerca
+                  {t("fitnessDiet.searchBtn")}
                 </Button>
               </div>
 
@@ -853,7 +880,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                     setBarcodeQuery(e.target.value);
                     setFoodQuery("");
                   }}
-                  placeholder="Oppure barcode EAN (OpenFoodFacts)..."
+                  placeholder={t("fitnessDiet.barcodePlaceholder")}
                   className="flex-1 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none"
                 />
                 <Button
@@ -862,18 +889,18 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                   disabled={!barcodeQuery.trim() || searchingFoods}
                   onClick={() => void handleFoodSearch()}
                 >
-                  Barcode
+                  {t("fitnessDiet.barcodeBtn")}
                 </Button>
               </div>
             </div>
 
             {foodResults === null ? (
               <div className="px-4 py-8 text-center text-xs text-muted">
-                Cerca per nome nel database locale o per codice a barre.
+                {t("fitnessDiet.foodSearchHint")}
               </div>
             ) : foodResults.length === 0 ? (
               <div className="px-4 py-8 text-center text-xs text-muted">
-                Nessun alimento trovato.
+                {t("fitnessDiet.noFoodsFound")}
               </div>
             ) : (
               foodResults.map((f) => (
@@ -884,7 +911,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                   trailing={
                     f.inSeasonNow ? (
                       <Chip size="sm" tone="accent" active>
-                        Stagione
+                        {t("fitnessDiet.inSeason")}
                       </Chip>
                     ) : undefined
                   }
@@ -899,7 +926,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
       <ResponsiveSheet
         open={selectedRecipe !== null}
         onClose={() => setSelectedRecipe(null)}
-        title={selectedRecipe?.name ?? "Ricetta"}
+        title={selectedRecipe?.name ?? t("fitnessDiet.recipeFallbackTitle")}
         subtitle={
           selectedRecipe
             ? `${MEAL_SLOT_LABELS[selectedRecipe.mealSlot]} · ${selectedRecipe.prepMinutes} min`
@@ -913,7 +940,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                 size="md"
                 onClick={() => void handleDeleteRecipe(selectedRecipe.id)}
               >
-                Elimina
+                {t("fitnessDiet.deleteRecipeBtn")}
               </Button>
               <Button
                 variant="primary"
@@ -921,7 +948,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                 className="flex-1"
                 onClick={() => void handleQuickLogRecipe(selectedRecipe)}
               >
-                Logga pasto oggi
+                {t("fitnessDiet.logMealTodayBtn")}
               </Button>
             </div>
           ) : undefined
@@ -956,7 +983,9 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
 
             {selectedRecipe.instructions && (
               <div className="border-t border-subtle pt-3">
-                <p className="mb-1 font-medium text-muted">Preparazione</p>
+                <p className="mb-1 font-medium text-muted">
+                  {t("fitnessDiet.prepTitle")}
+                </p>
                 <p className="whitespace-pre-wrap leading-relaxed text-secondary">
                   {selectedRecipe.instructions}
                 </p>
@@ -970,7 +999,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
       <ResponsiveSheet
         open={checkinOpen}
         onClose={() => setCheckinOpen(false)}
-        title="Nuovo check-in"
+        title={t("fitnessDiet.checkinTitle")}
         subtitle={formatShortDate(todayIso())}
         footer={
           <Button
@@ -980,13 +1009,15 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             loading={savingCheckin}
             onClick={() => void handleSaveCheckin()}
           >
-            Salva check-in
+            {t("fitnessDiet.saveCheckinBtn")}
           </Button>
         }
       >
         <div className="space-y-4 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-secondary">Peso</span>
+            <span className="text-secondary">
+              {t("fitnessDiet.weightLabel")}
+            </span>
             <Stepper
               value={checkinWeight}
               onChange={(v) =>
@@ -996,12 +1027,12 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               max={350}
               step={0.5}
               suffix=" kg"
-              ariaLabel="Peso corporeo"
+              ariaLabel={t("fitnessDiet.weightAria")}
             />
           </div>
 
           <div className="flex items-center justify-between gap-2">
-            <span className="text-secondary">BF %</span>
+            <span className="text-secondary">{t("fitnessDiet.bfLabel")}</span>
             <Stepper
               value={checkinBf}
               onChange={(v) => setCheckinBf(v !== null ? roundStep(v) : null)}
@@ -1012,12 +1043,14 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               initialDownValue={18}
               allowClear
               suffix="%"
-              ariaLabel="Percentuale massa grassa"
+              ariaLabel={t("fitnessDiet.bfAria")}
             />
           </div>
 
           <div className="flex items-center justify-between gap-2">
-            <span className="text-secondary">Energia (1-5)</span>
+            <span className="text-secondary">
+              {t("fitnessDiet.energyLabel")}
+            </span>
             <Stepper
               value={checkinEnergy}
               onChange={setCheckinEnergy}
@@ -1027,12 +1060,14 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               initialUpValue={3}
               initialDownValue={3}
               allowClear
-              ariaLabel="Livello energia"
+              ariaLabel={t("fitnessDiet.energyAria")}
             />
           </div>
 
           <label className="block space-y-1">
-            <span className="text-secondary">Girovita cm (opzionale)</span>
+            <span className="text-secondary">
+              {t("fitnessDiet.waistLabel")}
+            </span>
             <input
               type="number"
               min={40}
@@ -1048,7 +1083,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             rows={2}
             value={checkinNotes}
             onChange={(e) => setCheckinNotes(e.target.value)}
-            placeholder="Note (sonno, ritenzione, sensazioni)..."
+            placeholder={t("fitnessDiet.checkinNotesPlaceholder")}
             className="w-full resize-none rounded-lg border border-subtle bg-canvas px-3 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none"
           />
         </div>
@@ -1058,7 +1093,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
       <ResponsiveSheet
         open={mealOpen}
         onClose={() => setMealOpen(false)}
-        title="Registra pasto"
+        title={t("fitnessDiet.mealTitle")}
         subtitle={formatShortDate(todayIso())}
         footer={
           <Button
@@ -1069,7 +1104,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             disabled={!mealDesc.trim()}
             onClick={() => void handleSaveManualMeal()}
           >
-            Salva pasto
+            {t("fitnessDiet.saveMealBtn")}
           </Button>
         }
       >
@@ -1077,7 +1112,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
           <select
             value={mealSlot}
             onChange={(e) => setMealSlot(e.target.value as LogMealSlot)}
-            aria-label="Slot pasto"
+            aria-label={t("fitnessDiet.mealSlotAria")}
             className="w-full rounded-lg border border-subtle bg-canvas px-3 py-2 text-xs text-primary focus:border-strong focus:outline-none"
           >
             {(Object.keys(MEAL_SLOT_LABELS) as LogMealSlot[]).map((slot) => (
@@ -1091,7 +1126,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             type="text"
             value={mealDesc}
             onChange={(e) => setMealDesc(e.target.value)}
-            placeholder="Descrizione pasto (es. Riso e pollo)"
+            placeholder={t("fitnessDiet.mealDescPlaceholder")}
             className="w-full rounded-lg border border-subtle bg-canvas px-3 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none"
           />
 
@@ -1099,7 +1134,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             size="sm"
             fullWidth
             className="bg-canvas"
-            ariaLabel="Aderenza pasto"
+            ariaLabel={t("fitnessDiet.mealAdherenceAria")}
             value={mealAdherence}
             onChange={setMealAdherence}
             options={(["on_plan", "modified", "cheat"] as AdherenceStatus[]).map(
@@ -1109,7 +1144,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
 
           <div className="grid grid-cols-4 gap-2 text-[11px]">
             <label className="space-y-0.5">
-              <span className="text-muted">kcal</span>
+              <span className="text-muted">{t("fitnessDiet.kcalLabel")}</span>
               <input
                 type="number"
                 value={mealKcal}
@@ -1118,7 +1153,9 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               />
             </label>
             <label className="space-y-0.5">
-              <span className="text-muted">P (g)</span>
+              <span className="text-muted">
+                {t("fitnessDiet.proteinShort")}
+              </span>
               <input
                 type="number"
                 value={mealP}
@@ -1127,7 +1164,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               />
             </label>
             <label className="space-y-0.5">
-              <span className="text-muted">C (g)</span>
+              <span className="text-muted">{t("fitnessDiet.carbsShort")}</span>
               <input
                 type="number"
                 value={mealC}
@@ -1136,7 +1173,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               />
             </label>
             <label className="space-y-0.5">
-              <span className="text-muted">G (g)</span>
+              <span className="text-muted">{t("fitnessDiet.fatShort")}</span>
               <input
                 type="number"
                 value={mealG}

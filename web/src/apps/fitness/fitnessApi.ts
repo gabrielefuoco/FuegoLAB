@@ -25,6 +25,7 @@ import type {
   WorkoutSummaryDto,
   WorkoutTemplateDto,
 } from "@personal-os/shared/fitness";
+import { t } from "@/core/i18n/strings.it";
 
 export class FitnessApiError extends Error {
   status: number;
@@ -66,7 +67,7 @@ async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!res.ok) {
-    let msg = `Errore richiesta (${res.status})`;
+    let msg = t("common.unknownError", { status: res.status });
     try {
       const data = (await res.json()) as { message?: string };
       if (data.message) msg = data.message;

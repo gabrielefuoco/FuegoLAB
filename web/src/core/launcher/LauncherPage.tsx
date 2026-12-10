@@ -1,32 +1,45 @@
-import { ChevronRight, LogOut, Palette } from "lucide-react";
+import { ChevronRight, LogOut, Moon, Palette, Sun } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { AccentColor } from "@personal-os/shared/apps";
 import { frontendApps } from "@/apps/registry";
 import { useAuth } from "@/core/auth/AuthContext";
+import { t } from "@/core/i18n/strings.it";
 import { useTheme } from "@/core/theme/ThemeProvider";
-import { cn, IconButton } from "@/core/ui";
+import type { ThemeMode } from "@/core/theme/themeMode";
+import { cn, IconButton, SegmentedControl } from "@/core/ui";
 
-const ACCENT_OPTIONS: { id: AccentColor; swatch: string; label: string }[] = [
-  { id: "green", swatch: "#22c55e", label: "Verde" },
-  { id: "purple", swatch: "#a855f7", label: "Viola" },
-  { id: "red", swatch: "#ef4444", label: "Rosso" },
-  { id: "yellow", swatch: "#eab308", label: "Giallo" },
-  { id: "blue", swatch: "#3b82f6", label: "Blu" },
+const ACCENT_OPTIONS: { id: AccentColor; label: string }[] = [
+  { id: "green", label: t("launcher.accentGreen") },
+  { id: "purple", label: t("launcher.accentPurple") },
+  { id: "red", label: t("launcher.accentRed") },
+  { id: "yellow", label: t("launcher.accentYellow") },
+  { id: "blue", label: t("launcher.accentBlue") },
+];
+
+const THEME_OPTIONS: readonly { value: ThemeMode; label: string }[] = [
+  { value: "system", label: t("launcher.themeSystem") },
+  { value: "light", label: t("launcher.themeLight") },
+  { value: "dark", label: t("launcher.themeDark") },
 ];
 
 export function LauncherPage() {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
-  const { accent, setAccent } = useTheme();
-  const [showPalette, setShowPalette] = useState(false);
+  const { accent, setAccent, themeMode, setThemeMode, resolvedTheme } =
+    useTheme();
+  const [showAppearance, setShowAppearance] = useState(false);
+
+  const toggleQuickTheme = () => {
+    setThemeMode(resolvedTheme === "dark" ? "light" : "dark");
+  };
 
   return (
     <div className="flex h-[100dvh] flex-col overflow-hidden bg-canvas text-primary">
       <header className="flex shrink-0 items-center justify-between border-b border-subtle px-5 py-4">
         <div className="min-w-0">
           <p className="text-xs uppercase tracking-wider text-muted">
-            Personal OS
+            {t("common.appName")}
           </p>
           <h1 className="truncate text-base font-medium text-primary">
             {user?.name}
@@ -36,53 +49,92 @@ export function LauncherPage() {
         <div className="flex items-center gap-2">
           <IconButton
             variant="surface"
-            onClick={() => setShowPalette((v) => !v)}
-            aria-label="Cambia colore accento"
-            aria-expanded={showPalette}
+            onClick={toggleQuickTheme}
+            aria-label={
+              resolvedTheme === "dark"
+                ? t("launcher.switchToLight")
+                : t("launcher.switchToDark")
+            }
+            title={
+              resolvedTheme === "dark"
+                ? t("launcher.switchToLight")
+                : t("launcher.switchToDark")
+            }
+          >
+            {resolvedTheme === "dark" ? (
+              <Sun className="h-4 w-4" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
+          </IconButton>
+          <IconButton
+            variant="surface"
+            onClick={() => setShowAppearance((v) => !v)}
+            aria-label={t("launcher.appearanceAria")}
+            aria-expanded={showAppearance}
           >
             <Palette className="h-4 w-4 text-accent" />
           </IconButton>
           <IconButton
             variant="surface"
             onClick={() => void logout()}
-            aria-label="Esci"
+            aria-label={t("launcher.logout")}
           >
             <LogOut className="h-4 w-4" />
           </IconButton>
         </div>
       </header>
 
-      {showPalette && (
-        <div className="flex shrink-0 items-center justify-between border-b border-subtle bg-surface px-5 py-3">
-          <span className="text-xs text-secondary">Accento</span>
-          <div className="flex items-center gap-2.5">
-            {ACCENT_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                aria-label={opt.label}
-                aria-pressed={accent === opt.id}
-                onClick={() => setAccent(opt.id)}
-                className={cn(
-                  "h-6 w-6 rounded-full transition-transform",
-                  accent === opt.id &&
-                    "scale-110 ring-2 ring-primary ring-offset-2 ring-offset-surface",
-                )}
-                style={{ backgroundColor: opt.swatch }}
-              />
-            ))}
+      {showAppearance && (
+        <div className="flex shrink-0 flex-col gap-3 border-b border-subtle bg-surface px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs text-secondary">
+              {t("launcher.themeLabel")}
+            </span>
+            <SegmentedControl
+              size="sm"
+              className="bg-canvas"
+              ariaLabel={t("launcher.themeLabel")}
+              value={themeMode}
+              onChange={setThemeMode}
+              options={THEME_OPTIONS}
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs text-secondary">
+              {t("launcher.accentLabel")}
+            </span>
+            <div className="flex items-center gap-2.5">
+              {ACCENT_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-accent={opt.id}
+                  aria-label={opt.label}
+                  aria-pressed={accent === opt.id}
+                  onClick={() => setAccent(opt.id)}
+                  className={cn(
+                    "h-6 w-6 rounded-full transition-transform",
+                    accent === opt.id &&
+                      "scale-110 ring-2 ring-primary ring-offset-2 ring-offset-surface",
+                  )}
+                  style={{ backgroundColor: "var(--accent)" }}
+                />
+              ))}
+            </div>
           </div>
         </div>
       )}
 
       <main className="mx-auto w-full max-w-2xl flex-1 overflow-y-auto px-5 py-6">
         <p className="mb-3 text-xs font-medium uppercase tracking-wider text-muted">
-          Le tue app
+          {t("launcher.yourApps")}
         </p>
 
         {frontendApps.length === 0 ? (
           <div className="border-t border-b border-subtle py-8 text-center text-sm text-secondary">
-            Nessuna app registrata.
+            {t("launcher.noApps")}
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

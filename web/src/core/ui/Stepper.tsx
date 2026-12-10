@@ -1,4 +1,5 @@
 import { Minus, Plus } from "lucide-react";
+import { t } from "@/core/i18n/strings.it";
 
 export interface StepperProps {
   value: number | null;
@@ -25,7 +26,7 @@ export function Stepper({
   allowClear = false,
   disabled = false,
   suffix = "",
-  ariaLabel = "Valore",
+  ariaLabel = t("common.value"),
 }: StepperProps) {
   const handleDecrement = () => {
     if (disabled) return;
@@ -68,7 +69,7 @@ export function Stepper({
         type="button"
         disabled={disabled || atMinLocked}
         onClick={handleDecrement}
-        aria-label={`Diminuisci ${ariaLabel}`}
+        aria-label={t("common.decreaseValue", { label: ariaLabel })}
         className="flex h-full w-9 items-center justify-center rounded-l-lg text-secondary transition-colors hover:bg-elevated hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Minus className="h-3.5 w-3.5" />
@@ -78,7 +79,7 @@ export function Stepper({
         type="button"
         disabled={disabled || !allowClear || value === null}
         onClick={handleClear}
-        title={allowClear && value !== null ? "Tocca per rimuovere" : undefined}
+        title={allowClear && value !== null ? t("common.tapToClear") : undefined}
         className="min-w-[3.25rem] px-1.5 text-center text-sm font-semibold tabular-nums text-primary disabled:cursor-default"
       >
         {value === null ? (
@@ -97,7 +98,7 @@ export function Stepper({
         type="button"
         disabled={disabled || atMax}
         onClick={handleIncrement}
-        aria-label={`Aumenta ${ariaLabel}`}
+        aria-label={t("common.increaseValue", { label: ariaLabel })}
         className="flex h-full w-9 items-center justify-center rounded-r-lg text-secondary transition-colors hover:bg-elevated hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Plus className="h-3.5 w-3.5" />

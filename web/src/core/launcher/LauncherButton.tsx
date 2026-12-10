@@ -1,5 +1,6 @@
 import { LayoutGrid } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { t } from "@/core/i18n/strings.it";
 import { IconButton, type IconButtonProps } from "@/core/ui";
 
 export interface LauncherButtonProps
@@ -8,7 +9,7 @@ export interface LauncherButtonProps
 }
 
 export function LauncherButton({
-  label = "Torna al Launcher",
+  label = t("launcher.backToLauncher"),
   variant = "ghost",
   size = "md",
   ...rest

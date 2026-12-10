@@ -22,6 +22,7 @@ import {
   type WorkoutExerciseDto,
   type WorkoutSetDto,
 } from "@personal-os/shared/fitness";
+import { t } from "@/core/i18n/strings.it";
 
 export interface MuscleGroupMeta {
   id: FitnessMuscleGroup;
@@ -30,15 +31,15 @@ export interface MuscleGroupMeta {
 }
 
 export const MUSCLE_GROUP_META: readonly MuscleGroupMeta[] = [
-  { id: "chest", label: "Petto", shortLabel: "Petto" },
-  { id: "back", label: "Dorso", shortLabel: "Dorso" },
-  { id: "shoulders", label: "Spalle", shortLabel: "Spalle" },
-  { id: "biceps", label: "Bicipiti", shortLabel: "Bicipiti" },
-  { id: "triceps", label: "Tricipiti", shortLabel: "Tricipiti" },
-  { id: "quads", label: "Quadricipiti", shortLabel: "Quad" },
-  { id: "hamstrings", label: "Femorali", shortLabel: "Femorali" },
-  { id: "glutes", label: "Glutei", shortLabel: "Glutei" },
-  { id: "calves", label: "Polpacci", shortLabel: "Polpacci" },
+  { id: "chest", label: t("fitness.muscleChest"), shortLabel: t("fitness.muscleChest") },
+  { id: "back", label: t("fitness.muscleBack"), shortLabel: t("fitness.muscleBack") },
+  { id: "shoulders", label: t("fitness.muscleShoulders"), shortLabel: t("fitness.muscleShoulders") },
+  { id: "biceps", label: t("fitness.muscleBiceps"), shortLabel: t("fitness.muscleBiceps") },
+  { id: "triceps", label: t("fitness.muscleTriceps"), shortLabel: t("fitness.muscleTriceps") },
+  { id: "quads", label: t("fitness.muscleQuads"), shortLabel: t("fitness.muscleQuadsShort") },
+  { id: "hamstrings", label: t("fitness.muscleHamstrings"), shortLabel: t("fitness.muscleHamstrings") },
+  { id: "glutes", label: t("fitness.muscleGlutes"), shortLabel: t("fitness.muscleGlutes") },
+  { id: "calves", label: t("fitness.muscleCalves"), shortLabel: t("fitness.muscleCalves") },
 ];
 
 const MUSCLE_LABEL_MAP: Record<string, string> = Object.fromEntries(
@@ -50,25 +51,25 @@ export function getMuscleLabel(muscle: string): string {
 }
 
 export const GOAL_TYPE_LABELS: Record<GoalType, string> = {
-  cut: "Cut (definizione)",
-  recomp: "Ricomposizione",
-  maintain: "Mantenimento",
-  bulk: "Bulk (massa)",
+  cut: t("fitness.goalCut"),
+  recomp: t("fitness.goalRecomp"),
+  maintain: t("fitness.goalMaintain"),
+  bulk: t("fitness.goalBulk"),
 };
 
 export const WORK_ACTIVITY_LABELS: Record<WorkActivity, string> = {
-  sedentary: "Sedentario",
-  light: "Leggero",
-  moderate: "Moderato",
-  heavy: "Pesante",
+  sedentary: t("fitness.workSedentary"),
+  light: t("fitness.workLight"),
+  moderate: t("fitness.workModerate"),
+  heavy: t("fitness.workHeavy"),
 };
 
 export const MEAL_SLOT_LABELS: Record<LogMealSlot, string> = {
-  breakfast: "Colazione",
-  snack: "Spuntino",
-  lunch: "Pranzo",
-  dinner: "Cena",
-  cheat: "Sgarro",
+  breakfast: t("fitness.mealBreakfast"),
+  snack: t("fitness.mealSnack"),
+  lunch: t("fitness.mealLunch"),
+  dinner: t("fitness.mealDinner"),
+  cheat: t("fitness.mealCheat"),
 };
 
 export const PLAN_MEAL_SLOTS: readonly MealSlot[] = [
@@ -79,40 +80,40 @@ export const PLAN_MEAL_SLOTS: readonly MealSlot[] = [
 ];
 
 export const ADHERENCE_LABELS: Record<AdherenceStatus, string> = {
-  on_plan: "In piano",
-  modified: "Modificato",
-  cheat: "Sgarro",
+  on_plan: t("fitness.adherenceOnPlan"),
+  modified: t("fitness.adherenceModified"),
+  cheat: t("fitness.adherenceCheat"),
 };
 
 export const SET_TYPE_LABELS: Record<SetType, string> = {
-  warmup: "Risc.",
-  working: "Allen.",
-  backoff: "Backoff",
-  amrap: "AMRAP",
+  warmup: t("fitness.setWarmup"),
+  working: t("fitness.setWorking"),
+  backoff: t("fitness.setBackoff"),
+  amrap: t("fitness.setAmrap"),
 };
 
 export const PROFILE_REQUIRED_FIELD_LABELS: Record<
   ProfileRequiredField,
   string
 > = {
-  sex: "sesso",
-  birthYear: "anno di nascita",
-  heightCm: "altezza",
-  currentWeightKg: "peso attuale",
-  goalType: "obiettivo",
-  workActivity: "attività lavorativa",
-  avgDailySteps: "passi medi",
-  weeklyWorkouts: "allenamenti/settimana",
-  avgWorkoutMinutes: "durata media allenamento",
+  sex: t("fitness.fieldSex"),
+  birthYear: t("fitness.fieldBirthYear"),
+  heightCm: t("fitness.fieldHeight"),
+  currentWeightKg: t("fitness.fieldCurrentWeight"),
+  goalType: t("fitness.fieldGoalType"),
+  workActivity: t("fitness.fieldWorkActivity"),
+  avgDailySteps: t("fitness.fieldAvgSteps"),
+  weeklyWorkouts: t("fitness.fieldWeeklyWorkouts"),
+  avgWorkoutMinutes: t("fitness.fieldAvgDuration"),
 };
 
 export const PROFILE_RECOMMENDED_FIELD_LABELS: Record<
   ProfileRecommendedField,
   string
 > = {
-  estimatedBfPct: "BF% stimata",
-  targetWeightKg: "peso target",
-  targetBfPct: "BF% target",
+  estimatedBfPct: t("fitness.fieldEstimatedBf"),
+  targetWeightKg: t("fitness.fieldTargetWeight"),
+  targetBfPct: t("fitness.fieldTargetBf"),
 };
 
 export function formatMissingProfileFields(
@@ -279,25 +280,25 @@ export function formatAcwrStatus(
   switch (status) {
     case "insufficient_data":
       return {
-        label: "insufficient_data",
+        label: t("fitness.acwrInsufficient"),
         code: "insufficient_data",
         tone: "neutral",
       };
     case "undertrained":
       return {
-        label: "Sotto carico",
+        label: t("fitness.acwrUndertrained"),
         code: "undertrained",
         tone: "neutral",
       };
     case "optimal":
       return {
-        label: "Ottimale",
+        label: t("fitness.acwrOptimal"),
         code: "optimal",
         tone: "accent",
       };
     case "high_fatigue":
       return {
-        label: "Fatica alta",
+        label: t("fitness.acwrHighFatigue"),
         code: "high_fatigue",
         tone: "danger",
       };
@@ -310,9 +311,9 @@ export function formatStallBadge(
 ): { label: string; tone: "neutral" | "danger" } | null {
   if (!stalled || severity === "none") return null;
   if (severity === "high") {
-    return { label: "Stallo alto", tone: "danger" };
+    return { label: t("fitness.stallHigh"), tone: "danger" };
   }
-  return { label: "Stallo moderato", tone: "neutral" };
+  return { label: t("fitness.stallModerate"), tone: "neutral" };
 }
 
 export interface MuscleMetricsGroupSummary {

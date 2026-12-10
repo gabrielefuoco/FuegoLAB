@@ -5,6 +5,7 @@ import type {
   BookUpsertPayload,
   BookUpsertResult,
 } from "@personal-os/shared/books";
+import { t } from "@/core/i18n/strings.it";
 
 export type RatingFilter = "all" | "9-10" | "7-8" | "1-6" | "unrated";
 export type SortMode = "recent" | "rating";
@@ -13,11 +14,11 @@ export const RATING_FILTER_OPTIONS: readonly {
   id: RatingFilter;
   label: string;
 }[] = [
-  { id: "all", label: "Tutti" },
-  { id: "9-10", label: "9–10" },
-  { id: "7-8", label: "7–8" },
-  { id: "1-6", label: "≤6" },
-  { id: "unrated", label: "Senza voto" },
+  { id: "all", label: t("books.ratingAll") },
+  { id: "9-10", label: t("books.ratingHigh") },
+  { id: "7-8", label: t("books.ratingMid") },
+  { id: "1-6", label: t("books.ratingLow") },
+  { id: "unrated", label: t("books.ratingUnrated") },
 ];
 
 export function todayIso(now: Date = new Date()): string {

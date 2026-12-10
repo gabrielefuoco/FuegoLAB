@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, MessageSquare } from "lucide-react";
 import type { GymMetricsSummaryDto } from "@personal-os/shared/fitness";
+import { t } from "@/core/i18n/strings.it";
 import { Chip, SegmentedControl } from "@/core/ui";
 import { fetchGymMetrics, FITNESS_QUERY_KEYS } from "../fitnessApi";
 import {
@@ -18,9 +19,9 @@ export interface MetricsViewProps {
 }
 
 const WINDOW_OPTIONS = [
-  { value: "28", label: "28 gg" },
-  { value: "42", label: "42 gg" },
-  { value: "90", label: "90 gg" },
+  { value: "28", label: t("fitnessMetrics.window28") },
+  { value: "42", label: t("fitnessMetrics.window42") },
+  { value: "90", label: t("fitnessMetrics.window90") },
 ] as const;
 
 export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
@@ -59,16 +60,16 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-primary">
-              Metriche & Progressione
+              {t("fitnessMetrics.title")}
             </h2>
             <p className="text-xs text-secondary">
-              e1RM, tabella 1–10 RM, stalli e fatica ACWR
+              {t("fitnessMetrics.subtitle")}
             </p>
           </div>
           <SegmentedControl
             size="sm"
             className="bg-canvas"
-            ariaLabel="Finestra temporale"
+            ariaLabel={t("fitnessMetrics.windowAria")}
             value={windowStr}
             onChange={setWindowStr}
             options={WINDOW_OPTIONS}
@@ -79,32 +80,31 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         {isLoading ? (
           <div className="px-4 py-10 text-center text-xs text-muted">
-            Calcolo metriche...
+            {t("fitnessMetrics.loading")}
           </div>
         ) : isError ? (
           <div className="px-6 py-10 text-center text-xs">
-            <p className="text-secondary">Impossibile caricare le metriche</p>
+            <p className="text-secondary">{t("fitnessMetrics.loadError")}</p>
             <button
               type="button"
               onClick={() => void refetch()}
               className="mt-2 font-medium text-accent hover:underline"
             >
-              Riprova
+              {t("common.retry")}
             </button>
           </div>
         ) : !metrics ||
           (metrics.exercises.length === 0 &&
             metrics.muscleGroups.length === 0) ? (
           <div className="px-6 py-12 text-center text-xs text-muted">
-            Completa almeno un allenamento con serie registrate per vedere
-            progressione e1RM, stalli e ACWR.
+            {t("fitnessMetrics.empty")}
           </div>
         ) : (
           <div className="divide-y divide-subtle">
             {/* ACWR & Stallo per gruppo muscolare */}
             <section>
               <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Gruppi muscolari (ACWR & Stalli)
+                {t("fitnessMetrics.acwrSection")}
               </div>
 
               <div className="divide-y divide-subtle">
@@ -132,8 +132,13 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                           )}
                         </div>
                         <div className="mt-0.5 text-[11px] tabular-nums text-muted">
-                          7g: {roundStep(group.acwr.acuteLoad7d, 1)} · 28g/sett:{" "}
-                          {roundStep(group.acwr.chronicWeeklyLoad28d, 1)}
+                          {t("fitnessMetrics.acwrLoadLine", {
+                            acute: roundStep(group.acwr.acuteLoad7d, 1),
+                            chronic: roundStep(
+                              group.acwr.chronicWeeklyLoad28d,
+                              1,
+                            ),
+                          })}
                         </div>
                       </div>
 
@@ -165,7 +170,9 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                   active={muscleFilter === "all"}
                   onClick={() => setMuscleFilter("all")}
                 >
-                  Tutti ({metrics.exercises.length})
+                  {t("fitnessMetrics.allMuscles", {
+                    count: metrics.exercises.length,
+                  })}
                 </Chip>
                 {groupedByMuscle.map((g) => (
                   <Chip
@@ -213,7 +220,9 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                             )}
                           </div>
                           <div className="mt-0.5 text-xs tabular-nums text-secondary">
-                            e1RM {formatWeightKg(ex.latestE1rmKg)} ·{" "}
+                            {t("fitnessMetrics.e1rmSummary", {
+                              value: formatWeightKg(ex.latestE1rmKg),
+                            })}
                             <span
                               className={
                                 ex.progressionPctPer30Days > 0
@@ -223,8 +232,10 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                                     : "text-muted"
                               }
                             >
-                              {progSign}
-                              {roundStep(ex.progressionPctPer30Days, 1)}% / 30gg
+                              {t("fitnessMetrics.progressionRate", {
+                                sign: progSign,
+                                pct: roundStep(ex.progressionPctPer30Days, 1),
+                              })}
                             </span>
                           </div>
                         </div>
@@ -245,14 +256,18 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                             type="button"
                             onClick={() =>
                               onOpenChatDraft(
-                                `Sono in stallo su ${ex.exerciseName} (${ex.variantName}): ${ex.stallReason}. Che regolazione proponi?`,
+                                t("fitnessMetrics.stallPrompt", {
+                                  name: ex.exerciseName,
+                                  variant: ex.variantName,
+                                  reason: ex.stallReason ?? "",
+                                }),
                                 "gym-coach",
                               )
                             }
                             className="inline-flex shrink-0 items-center gap-1 font-medium text-accent hover:underline"
                           >
                             <MessageSquare className="h-3 w-3" />
-                            Chiedi al Coach
+                            {t("fitnessMetrics.askCoach")}
                           </button>
                         </div>
                       )}
@@ -265,7 +280,9 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                                 key={rm}
                                 className="border-b border-r border-subtle px-2 py-1.5 text-center"
                               >
-                                <div className="text-muted">{rm}RM</div>
+                                <div className="text-muted">
+                                  {t("fitnessMetrics.rmSuffix", { rm })}
+                                </div>
                                 <div className="font-semibold text-primary">
                                   {ex.rmTable?.[rm] ?? "--"}
                                 </div>

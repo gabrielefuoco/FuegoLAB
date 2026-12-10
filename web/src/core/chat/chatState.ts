@@ -1,4 +1,5 @@
 import type { SseEvent } from "@personal-os/shared/sse";
+import { t } from "@/core/i18n/strings.it";
 
 export interface ActiveToolPill {
   toolCallId: string;
@@ -69,9 +70,9 @@ export function formatContextTokens(
     return null;
   }
   if (tokens >= 1000) {
-    return `${(tokens / 1000).toFixed(1)}k ctx`;
+    return t("chat.ctxKilo", { value: (tokens / 1000).toFixed(1) });
   }
-  return `${Math.round(tokens)} ctx`;
+  return t("chat.ctxShort", { value: Math.round(tokens) });
 }
 
 export type ChatHttpErrorKind =
@@ -95,35 +96,33 @@ export function classifyChatHttpError(
     return {
       kind: "unauthorized",
       code: body?.code ?? "UNAUTHENTICATED",
-      message: body?.message ?? "Sessione scaduta. Accedi nuovamente.",
+      message: body?.message ?? t("chat.sessionExpired"),
     };
   }
   if (status === 409 || body?.code === "CHAT_BUSY") {
     return {
       kind: "chat_busy",
       code: "CHAT_BUSY",
-      message:
-        body?.message ??
-        "Chat occupata: attendi il completamento della risposta precedente.",
+      message: body?.message ?? t("chat.chatBusy"),
     };
   }
   if (status === 413) {
     return {
       kind: "validation",
       code: body?.code ?? "VALIDATION",
-      message: body?.message ?? "Messaggio troppo lungo.",
+      message: body?.message ?? t("chat.messageTooLong"),
     };
   }
   if (status === 429) {
     return {
       kind: "rate_limited",
       code: body?.code ?? "RATE_LIMITED",
-      message: body?.message ?? "Troppe richieste, riprova tra poco.",
+      message: body?.message ?? t("chat.rateLimited"),
     };
   }
   return {
     kind: "http_error",
     code: body?.code ?? "HTTP_ERROR",
-    message: body?.message ?? `Errore server (${status})`,
+    message: body?.message ?? t("chat.serverError", { status }),
   };
 }

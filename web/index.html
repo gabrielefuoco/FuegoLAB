@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="it" data-accent="green">
+<html lang="it" data-theme="dark" data-accent="green">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -12,8 +12,35 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <title>Personal OS</title>
+    <script>
+      (function () {
+        try {
+          var accents = ["green", "purple", "red", "yellow", "blue"];
+          var accent = localStorage.getItem("personal-os:accent");
+          if (accents.indexOf(accent) === -1) accent = "green";
+          var mode = localStorage.getItem("personal-os:theme-mode");
+          var resolved =
+            mode === "light" || mode === "dark"
+              ? mode
+              : window.matchMedia &&
+                  window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light";
+          var root = document.documentElement;
+          root.setAttribute("data-theme", resolved);
+          root.setAttribute("data-accent", accent);
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute(
+              "content",
+              resolved === "light" ? "#ffffff" : "#09090b"
+            );
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#09090b] text-[#f4f4f5]">
+  <body class="bg-canvas text-primary">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -23,6 +23,7 @@ import type {
   WorkoutSummaryDto,
   WorkoutTemplateDto,
 } from "@personal-os/shared/fitness";
+import { t } from "@/core/i18n/strings.it";
 import {
   Button,
   Chip,
@@ -70,10 +71,10 @@ interface SetDraft {
 }
 
 const SET_TYPE_OPTIONS: readonly { value: SetType; label: string }[] = [
-  { value: "working", label: "Allen." },
-  { value: "warmup", label: "Risc." },
-  { value: "backoff", label: "Backoff" },
-  { value: "amrap", label: "AMRAP" },
+  { value: "working", label: t("fitness.setWorking") },
+  { value: "warmup", label: t("fitness.setWarmup") },
+  { value: "backoff", label: t("fitness.setBackoff") },
+  { value: "amrap", label: t("fitness.setAmrap") },
 ];
 
 export function LiveWorkoutView() {
@@ -261,7 +262,7 @@ export function LiveWorkoutView() {
       setNewTitle("");
       invalidateWorkoutQueries();
     } catch (err) {
-      handleApiError(err, "Impossibile avviare il workout");
+      handleApiError(err, t("fitnessLive.startWorkoutError"));
     } finally {
       setStartingWorkout(false);
     }
@@ -273,7 +274,7 @@ export function LiveWorkoutView() {
       await startPlannedWorkout(workoutId);
       invalidateWorkoutQueries();
     } catch (err) {
-      handleApiError(err, "Impossibile avviare la sessione programmata");
+      handleApiError(err, t("fitnessLive.startPlannedError"));
     } finally {
       setStartingWorkout(false);
     }
@@ -283,9 +284,9 @@ export function LiveWorkoutView() {
     try {
       await cancelOrDeleteWorkout(workoutId);
       invalidateWorkoutQueries();
-      showToast("Sessione programmata rimossa", "info");
+      showToast(t("fitnessLive.deletePlannedToast"), "info");
     } catch (err) {
-      handleApiError(err, "Impossibile rimuovere la sessione");
+      handleApiError(err, t("fitnessLive.deletePlannedError"));
     }
   };
 
@@ -309,9 +310,9 @@ export function LiveWorkoutView() {
       setSelectedMuscle(null);
       setConfirmCancel(false);
       invalidateWorkoutQueries();
-      showToast("Allenamento annullato senza salvare nello storico", "info");
+      showToast(t("fitnessLive.cancelWorkoutToast"), "info");
     } catch (err) {
-      handleApiError(err, "Impossibile annullare l'allenamento");
+      handleApiError(err, t("fitnessLive.cancelWorkoutError"));
     } finally {
       setCancelling(false);
     }
@@ -334,9 +335,9 @@ export function LiveWorkoutView() {
       setSelectedMuscle(null);
       invalidateWorkoutQueries();
       void queryClient.invalidateQueries({ queryKey: ["fitness", "metrics"] });
-      showToast("Allenamento completato", "success");
+      showToast(t("fitnessLive.completeWorkoutToast"), "success");
     } catch (err) {
-      handleApiError(err, "Impossibile completare l'allenamento");
+      handleApiError(err, t("fitnessLive.completeWorkoutError"));
     } finally {
       setCompleting(false);
     }
@@ -378,7 +379,7 @@ export function LiveWorkoutView() {
         queryKey: FITNESS_QUERY_KEYS.activeWorkout,
       });
     } catch (err) {
-      handleApiError(err, "Impossibile aggiungere l'esercizio");
+      handleApiError(err, t("fitnessLive.addExerciseError"));
     } finally {
       setAddingExercise(false);
     }
@@ -402,9 +403,9 @@ export function LiveWorkoutView() {
       if (activeWorkout) {
         await handlePickExercise(created);
       }
-      showToast("Esercizio creato", "success");
+      showToast(t("fitnessLive.createExerciseToast"), "success");
     } catch (err) {
-      handleApiError(err, "Impossibile creare l'esercizio");
+      handleApiError(err, t("fitnessLive.createExerciseError"));
     } finally {
       setCreatingCustomEx(false);
     }
@@ -457,7 +458,7 @@ export function LiveWorkoutView() {
         queryKey: FITNESS_QUERY_KEYS.activeWorkout,
       });
     } catch (err) {
-      handleApiError(err, "Impossibile registrare la serie");
+      handleApiError(err, t("fitnessLive.logSetError"));
     } finally {
       setLoggingExId(null);
     }
@@ -470,14 +471,14 @@ export function LiveWorkoutView() {
         queryKey: FITNESS_QUERY_KEYS.activeWorkout,
       });
     } catch (err) {
-      handleApiError(err, "Impossibile eliminare la serie");
+      handleApiError(err, t("fitnessLive.deleteSetError"));
     }
   };
 
   if (loadingActive) {
     return (
       <div className="flex h-full items-center justify-center bg-canvas text-xs text-muted">
-        Caricamento sessione...
+        {t("fitnessLive.loadingSession")}
       </div>
     );
   }
@@ -490,10 +491,10 @@ export function LiveWorkoutView() {
       <div className="flex h-full min-h-0 flex-col bg-canvas">
         <header className="shrink-0 border-b border-subtle bg-surface px-4 py-3">
           <h2 className="text-sm font-semibold text-primary">
-            Allenamento Live
+            {t("fitnessLive.title")}
           </h2>
           <p className="mt-0.5 text-xs text-secondary">
-            Avvia una sessione libera, programmata o ripeti un workout precedente.
+            {t("fitnessLive.subtitle")}
           </p>
         </header>
 
@@ -505,8 +506,8 @@ export function LiveWorkoutView() {
                 type="text"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Titolo sessione (opzionale, es. Push A)"
-                aria-label="Titolo nuova sessione"
+                placeholder={t("fitnessLive.newTitlePlaceholder")}
+                aria-label={t("fitnessLive.newTitleAria")}
                 className="min-w-0 flex-1 rounded-lg border border-subtle bg-surface px-3 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none"
               />
               <Button
@@ -516,7 +517,7 @@ export function LiveWorkoutView() {
                 leadingIcon={<Play className="h-3.5 w-3.5 fill-current" />}
                 onClick={() => void handleStartNewWorkout()}
               >
-                Nuovo
+                {t("fitnessLive.startNew")}
               </Button>
             </div>
           </section>
@@ -525,13 +526,13 @@ export function LiveWorkoutView() {
           {plannedWorkouts.length > 0 && (
             <section>
               <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Programmati
+                {t("fitnessLive.plannedSection")}
               </div>
               {plannedWorkouts.map((w) => (
                 <ListRow
                   key={w.id}
                   title={w.title}
-                  subtitle={`${w.scheduledFor ? formatShortDate(w.scheduledFor) : "Da svolgere"} · ${w.exerciseCount} esercizi`}
+                  subtitle={`${w.scheduledFor ? formatShortDate(w.scheduledFor) : t("fitnessLive.toSchedule")} · ${t("fitnessLive.exercisesCount", { count: w.exerciseCount })}`}
                   leading={<Calendar className="h-4 w-4 text-accent" />}
                   trailing={
                     <div className="flex items-center gap-1.5">
@@ -541,12 +542,14 @@ export function LiveWorkoutView() {
                         disabled={startingWorkout}
                         onClick={() => void handleStartPlanned(w.id)}
                       >
-                        Avvia
+                        {t("fitnessLive.start")}
                       </Button>
                       <IconButton
                         size="sm"
                         variant="ghost"
-                        aria-label={`Elimina ${w.title}`}
+                        aria-label={t("fitnessLive.deleteItemAria", {
+                          title: w.title,
+                        })}
                         onClick={() => void handleDeletePlanned(w.id)}
                       >
                         <Trash2 className="h-3.5 w-3.5 text-muted hover:text-danger" />
@@ -562,13 +565,15 @@ export function LiveWorkoutView() {
           {templates.length > 0 && (
             <section>
               <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Template del Coach
+                {t("fitnessLive.templatesSection")}
               </div>
               {templates.map((tpl) => (
                 <ListRow
                   key={tpl.id}
                   title={tpl.name}
-                  subtitle={`${tpl.items.length} esercizi`}
+                  subtitle={t("fitnessLive.exercisesCount", {
+                    count: tpl.items.length,
+                  })}
                   trailing={
                     <Button
                       variant="secondary"
@@ -578,7 +583,7 @@ export function LiveWorkoutView() {
                         void handleStartNewWorkout({ templateId: tpl.id })
                       }
                     >
-                      Avvia
+                      {t("fitnessLive.start")}
                     </Button>
                   }
                 />
@@ -590,13 +595,17 @@ export function LiveWorkoutView() {
           {completedWorkouts.length > 0 && (
             <section>
               <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Copia precedente
+                {t("fitnessLive.copyPrevSection")}
               </div>
               {completedWorkouts.map((w) => (
                 <ListRow
                   key={w.id}
                   title={w.title}
-                  subtitle={`${formatShortDate(w.endedAt ?? w.startedAt)} · ${w.exerciseCount} es. · ${w.totalWorkingSets} serie`}
+                  subtitle={t("fitnessLive.prevSummary", {
+                    date: formatShortDate(w.endedAt ?? w.startedAt),
+                    exercises: w.exerciseCount,
+                    sets: w.totalWorkingSets,
+                  })}
                   trailing={
                     <Button
                       variant="secondary"
@@ -607,7 +616,7 @@ export function LiveWorkoutView() {
                         void handleStartNewWorkout({ cloneFromWorkoutId: w.id })
                       }
                     >
-                      Copia
+                      {t("fitnessLive.copy")}
                     </Button>
                   }
                 />
@@ -634,9 +643,13 @@ export function LiveWorkoutView() {
             </h2>
           </div>
           <p className="text-[11px] text-muted">
-            {activeWorkout.exercises.length} esercizi ·{" "}
-            {activeWorkout.exercises.reduce((s, e) => s + e.sets.length, 0)}{" "}
-            serie registrate
+            {t("fitnessLive.activeSummary", {
+              exercises: activeWorkout.exercises.length,
+              sets: activeWorkout.exercises.reduce(
+                (s, e) => s + e.sets.length,
+                0,
+              ),
+            })}
           </p>
         </div>
 
@@ -647,7 +660,7 @@ export function LiveWorkoutView() {
             loading={cancelling}
             onClick={() => void handleCancelActive()}
           >
-            {confirmCancel ? "Conferma annulla" : "Annulla"}
+            {confirmCancel ? t("fitnessLive.confirmCancel") : t("common.cancel")}
           </Button>
           <Button
             variant="primary"
@@ -655,7 +668,7 @@ export function LiveWorkoutView() {
             leadingIcon={<Check className="h-3.5 w-3.5" />}
             onClick={() => setCompleteOpen(true)}
           >
-            Completa
+            {t("fitnessLive.complete")}
           </Button>
         </div>
       </header>
@@ -676,15 +689,19 @@ export function LiveWorkoutView() {
           >
             <span className="inline-flex items-center gap-1.5">
               <Plus className="h-4 w-4" />
-              {pickerOpen ? "Chiudi selettore esercizi" : "Aggiungi esercizio"}
+              {pickerOpen
+                ? t("fitnessLive.closePicker")
+                : t("fitnessLive.addExercise")}
             </span>
-            <span className="text-[11px] text-muted">2 tap</span>
+            <span className="text-[11px] text-muted">
+              {t("fitnessLive.twoTapHint")}
+            </span>
           </button>
 
           {pickerOpen && !selectedMuscle && (
             <div
               className="grid grid-cols-3 border-t border-subtle bg-surface"
-              aria-label="Gruppi muscolari"
+              aria-label={t("fitnessLive.muscleGroupsAria")}
             >
               {MUSCLE_GROUP_META.map((mg) => (
                 <button
@@ -697,7 +714,9 @@ export function LiveWorkoutView() {
                     {mg.label}
                   </span>
                   <span className="mt-0.5 text-[11px] tabular-nums text-muted">
-                    {muscleCounts[mg.id]} esercizi
+                    {t("fitnessLive.exercisesCount", {
+                      count: muscleCounts[mg.id],
+                    })}
                   </span>
                 </button>
               ))}
@@ -724,7 +743,7 @@ export function LiveWorkoutView() {
                   onClick={() => setCustomExOpen(true)}
                   className="text-[11px] font-medium text-secondary hover:text-primary"
                 >
-                  + Nuovo esercizio
+                  {t("fitnessLive.newExerciseLink")}
                 </button>
               </div>
 
@@ -734,14 +753,16 @@ export function LiveWorkoutView() {
                   type="text"
                   value={exerciseSearch}
                   onChange={(e) => setExerciseSearch(e.target.value)}
-                  placeholder={`Cerca in ${getMuscleLabel(selectedMuscle)}...`}
+                  placeholder={t("fitnessLive.searchInMusclePlaceholder", {
+                    muscle: getMuscleLabel(selectedMuscle),
+                  })}
                   className="w-full bg-transparent text-xs text-primary placeholder:text-muted focus:outline-none"
                 />
                 {exerciseSearch && (
                   <button
                     type="button"
                     onClick={() => setExerciseSearch("")}
-                    aria-label="Pulisci ricerca"
+                    aria-label={t("fitnessLive.clearSearchAria")}
                     className="text-muted hover:text-primary"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -752,7 +773,7 @@ export function LiveWorkoutView() {
               <div className="max-h-72 divide-y divide-subtle overflow-y-auto">
                 {filteredMuscleExercises.length === 0 ? (
                   <div className="px-4 py-6 text-center text-xs text-muted">
-                    Nessun esercizio trovato.
+                    {t("fitnessLive.noExerciseFound")}
                   </div>
                 ) : (
                   filteredMuscleExercises.map((ex) => {
@@ -772,8 +793,11 @@ export function LiveWorkoutView() {
                             {ex.name}
                           </span>
                           <span className="shrink-0 text-[11px] tabular-nums text-muted">
-                            {ex.defaultRepMin}–{ex.defaultRepMax} rep · RPE{" "}
-                            {ex.defaultTargetRpe}
+                            {t("fitnessLive.repsRpeTarget", {
+                              min: ex.defaultRepMin,
+                              max: ex.defaultRepMax,
+                              rpe: ex.defaultTargetRpe,
+                            })}
                           </span>
                         </button>
 
@@ -805,7 +829,7 @@ export function LiveWorkoutView() {
         {/* Lista esercizi in corso */}
         {activeWorkout.exercises.length === 0 ? (
           <div className="px-6 py-10 text-center text-xs text-muted">
-            Scegli un gruppo muscolare sopra per aggiungere il primo esercizio.
+            {t("fitnessLive.emptyExercises")}
           </div>
         ) : (
           <div className="divide-y divide-subtle">
@@ -832,8 +856,12 @@ export function LiveWorkoutView() {
                         <Chip size="sm">{we.variantName}</Chip>
                       </div>
                       <p className="mt-0.5 text-[11px] tabular-nums text-muted">
-                        {getMuscleLabel(we.primaryMuscle)} · target{" "}
-                        {we.repMin}–{we.repMax} rep @ RPE {we.targetRpe}
+                        {t("fitnessLive.exerciseTargetLine", {
+                          muscle: getMuscleLabel(we.primaryMuscle),
+                          min: we.repMin,
+                          max: we.repMax,
+                          rpe: we.targetRpe,
+                        })}
                       </p>
                     </div>
                   </div>
@@ -844,15 +872,18 @@ export function LiveWorkoutView() {
                       data-testid="next-set-suggestion"
                       className="text-[11px] text-accent"
                     >
-                      Prossima serie: {formatWeightKg(nextSug.suggestedWeightKg)}{" "}
-                      ({formatLoadDeltaKg(nextSug.deltaKg)}) · {nextSug.reason}
+                      {t("fitnessLive.nextSetSuggestion", {
+                        weight: formatWeightKg(nextSug.suggestedWeightKg),
+                        delta: formatLoadDeltaKg(nextSug.deltaKg),
+                        reason: nextSug.reason,
+                      })}
                     </p>
                   ) : initialSug ? (
                     <p
                       data-testid="initial-load-suggestion"
                       className="text-[11px] text-secondary"
                     >
-                      Suggerito:{" "}
+                      {t("fitnessLive.suggestedLoad")}{" "}
                       <span className="font-medium text-accent">
                         {formatWeightKg(initialSug.suggestedWeightKg)}
                       </span>
@@ -873,11 +904,14 @@ export function LiveWorkoutView() {
                           <div className="flex items-center gap-2 text-primary">
                             <span className="w-5 text-muted">#{s.setNumber}</span>
                             <span className="font-medium">
-                              {s.weightKg} kg × {s.reps}
+                              {t("fitnessLive.setRowMain", {
+                                weight: s.weightKg,
+                                reps: s.reps,
+                              })}
                             </span>
                             {s.rpe !== null && (
                               <span className="text-secondary">
-                                RPE {s.rpe}
+                                {t("fitnessLive.setRowRpe", { rpe: s.rpe })}
                               </span>
                             )}
                             {s.setType !== "working" && (
@@ -889,13 +923,17 @@ export function LiveWorkoutView() {
                           <div className="flex items-center gap-2">
                             {s.e1rmKg !== null && (
                               <span className="text-[11px] text-muted">
-                                e1RM {roundStep(s.e1rmKg, 1)} kg
+                                {t("fitnessLive.e1rmLabel", {
+                                  value: roundStep(s.e1rmKg, 1),
+                                })}
                               </span>
                             )}
                             <button
                               type="button"
                               onClick={() => void handleDeleteSet(s.id)}
-                              aria-label={`Elimina serie ${s.setNumber}`}
+                              aria-label={t("fitnessLive.deleteSetAria", {
+                                num: s.setNumber,
+                              })}
                               className="text-muted hover:text-danger"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -909,7 +947,9 @@ export function LiveWorkoutView() {
                   {/* Stepper kg / reps / RPE + conferma serie */}
                   <div className="space-y-2.5 pt-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs text-secondary">Carico</span>
+                      <span className="text-xs text-secondary">
+                        {t("fitnessLive.loadLabel")}
+                      </span>
                       <Stepper
                         value={draft.weightKg}
                         onChange={(v) =>
@@ -922,12 +962,16 @@ export function LiveWorkoutView() {
                         step={0.5}
                         disabled={isLogging}
                         suffix=" kg"
-                        ariaLabel={`Carico ${we.exerciseName}`}
+                        ariaLabel={t("fitnessLive.loadAria", {
+                          name: we.exerciseName,
+                        })}
                       />
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs text-secondary">Ripetizioni</span>
+                      <span className="text-xs text-secondary">
+                        {t("fitnessLive.repsLabel")}
+                      </span>
                       <Stepper
                         value={draft.reps}
                         onChange={(v) =>
@@ -938,12 +982,16 @@ export function LiveWorkoutView() {
                         step={1}
                         disabled={isLogging}
                         suffix=" rep"
-                        ariaLabel={`Ripetizioni ${we.exerciseName}`}
+                        ariaLabel={t("fitnessLive.repsAria", {
+                          name: we.exerciseName,
+                        })}
                       />
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs text-secondary">RPE</span>
+                      <span className="text-xs text-secondary">
+                        {t("fitnessLive.rpeLabel")}
+                      </span>
                       <Stepper
                         value={draft.rpe}
                         onChange={(v) =>
@@ -958,7 +1006,9 @@ export function LiveWorkoutView() {
                         initialDownValue={we.targetRpe}
                         allowClear
                         disabled={isLogging}
-                        ariaLabel={`RPE ${we.exerciseName}`}
+                        ariaLabel={t("fitnessLive.rpeAria", {
+                          name: we.exerciseName,
+                        })}
                       />
                     </div>
 
@@ -966,7 +1016,7 @@ export function LiveWorkoutView() {
                       <SegmentedControl
                         size="sm"
                         className="bg-surface"
-                        ariaLabel="Tipo serie"
+                        ariaLabel={t("fitnessLive.setTypeAria")}
                         disabled={isLogging}
                         value={draft.setType}
                         onChange={(setType) => updateDraft(we, { setType })}
@@ -979,7 +1029,7 @@ export function LiveWorkoutView() {
                         loading={isLogging}
                         onClick={() => void handleLogSet(we)}
                       >
-                        Conferma serie
+                        {t("fitnessLive.confirmSet")}
                       </Button>
                     </div>
                   </div>
@@ -994,7 +1044,7 @@ export function LiveWorkoutView() {
       <ResponsiveSheet
         open={completeOpen}
         onClose={() => setCompleteOpen(false)}
-        title="Completa allenamento"
+        title={t("fitnessLive.completeTitle")}
         subtitle={activeWorkout.title}
         footer={
           <Button
@@ -1004,13 +1054,15 @@ export function LiveWorkoutView() {
             loading={completing}
             onClick={() => void handleCompleteActive()}
           >
-            Salva e chiudi sessione
+            {t("fitnessLive.saveAndClose")}
           </Button>
         }
       >
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-secondary">RPE sessione</span>
+            <span className="text-xs text-secondary">
+              {t("fitnessLive.sessionRpe")}
+            </span>
             <Stepper
               value={sessionRpe}
               onChange={(v) =>
@@ -1022,7 +1074,7 @@ export function LiveWorkoutView() {
               initialUpValue={8}
               initialDownValue={7}
               allowClear
-              ariaLabel="RPE sessione"
+              ariaLabel={t("fitnessLive.sessionRpe")}
             />
           </div>
 
@@ -1030,7 +1082,7 @@ export function LiveWorkoutView() {
             rows={3}
             value={sessionNotes}
             onChange={(e) => setSessionNotes(e.target.value)}
-            placeholder="Sensazioni, dolori o note finali..."
+            placeholder={t("fitnessLive.sessionNotesPlaceholder")}
             className="w-full resize-none rounded-lg border border-subtle bg-canvas px-3 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none"
           />
         </div>
@@ -1040,7 +1092,7 @@ export function LiveWorkoutView() {
       <ResponsiveSheet
         open={customExOpen}
         onClose={() => setCustomExOpen(false)}
-        title="Nuovo esercizio"
+        title={t("fitnessLive.newExerciseTitle")}
         subtitle={selectedMuscle ? getMuscleLabel(selectedMuscle) : undefined}
         footer={
           <Button
@@ -1051,39 +1103,45 @@ export function LiveWorkoutView() {
             disabled={!customExName.trim()}
             onClick={() => void handleCreateCustomExercise()}
           >
-            Crea e aggiungi
+            {t("fitnessLive.createAndAdd")}
           </Button>
         }
       >
         <div className="space-y-3 text-xs">
           <label className="block space-y-1">
-            <span className="text-secondary">Nome esercizio</span>
+            <span className="text-secondary">
+              {t("fitnessLive.exerciseNameLabel")}
+            </span>
             <input
               type="text"
               value={customExName}
               onChange={(e) => setCustomExName(e.target.value)}
-              placeholder="Es. Panca inclinata manubri"
+              placeholder={t("fitnessLive.exerciseNamePlaceholder")}
               className="w-full rounded-lg border border-subtle bg-canvas px-3 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none"
             />
           </label>
 
           <label className="block space-y-1">
-            <span className="text-secondary">Attrezzatura</span>
+            <span className="text-secondary">
+              {t("fitnessLive.equipmentLabel")}
+            </span>
             <select
               value={customExEquipment}
               onChange={(e) => setCustomExEquipment(e.target.value)}
               className="w-full rounded-lg border border-subtle bg-canvas px-3 py-2 text-xs text-primary focus:border-strong focus:outline-none"
             >
-              <option value="barbell">Bilanciere</option>
-              <option value="dumbbell">Manubri</option>
-              <option value="machine">Macchina</option>
-              <option value="cable">Cavi</option>
-              <option value="bodyweight">Corpo libero</option>
+              <option value="barbell">{t("fitnessLive.eqBarbell")}</option>
+              <option value="dumbbell">{t("fitnessLive.eqDumbbell")}</option>
+              <option value="machine">{t("fitnessLive.eqMachine")}</option>
+              <option value="cable">{t("fitnessLive.eqCable")}</option>
+              <option value="bodyweight">{t("fitnessLive.eqBodyweight")}</option>
             </select>
           </label>
 
           <div className="flex items-center justify-between">
-            <span className="text-secondary">Incremento carico</span>
+            <span className="text-secondary">
+              {t("fitnessLive.loadIncrementLabel")}
+            </span>
             <Stepper
               value={customExIncrement}
               onChange={(v) =>
@@ -1093,7 +1151,7 @@ export function LiveWorkoutView() {
               max={10}
               step={0.5}
               suffix=" kg"
-              ariaLabel="Incremento carico"
+              ariaLabel={t("fitnessLive.loadIncrementAria")}
             />
           </div>
         </div>

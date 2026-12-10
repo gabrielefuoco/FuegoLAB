@@ -5,6 +5,7 @@ import type {
   HitlErrorResponse,
   PendingAction,
 } from "@personal-os/shared/hitl";
+import { t } from "@/core/i18n/strings.it";
 import { Button, cn } from "@/core/ui";
 import type { HitlRendererEntry } from "./types";
 
@@ -21,7 +22,7 @@ async function readHitlError(
   fallback: string,
 ): Promise<string> {
   if (res.status === 401) {
-    return "Sessione scaduta. Accedi nuovamente.";
+    return t("chat.sessionExpired");
   }
   try {
     const body = (await res.json()) as Partial<HitlErrorResponse>;
@@ -94,14 +95,14 @@ export function HitlCarousel({
       });
       if (!res.ok) {
         if (res.status === 401) onUnauthorized?.();
-        setErrorMessage(await readHitlError(res, "Conferma fallita"));
+        setErrorMessage(await readHitlError(res, t("hitl.confirmFailed")));
         return;
       }
       const updated: PendingAction = await res.json();
       onActionResolved(updated);
       onActionsCommitted?.([updated]);
     } catch {
-      setErrorMessage("Errore di rete durante la conferma");
+      setErrorMessage(t("hitl.confirmNetworkError"));
     } finally {
       setBusyIds((p) => ({ ...p, [action.id]: false }));
     }
@@ -117,13 +118,13 @@ export function HitlCarousel({
       });
       if (!res.ok) {
         if (res.status === 401) onUnauthorized?.();
-        setErrorMessage(await readHitlError(res, "Scarto fallito"));
+        setErrorMessage(await readHitlError(res, t("hitl.rejectFailed")));
         return;
       }
       const updated: PendingAction = await res.json();
       onActionResolved(updated);
     } catch {
-      setErrorMessage("Errore di rete durante lo scarto");
+      setErrorMessage(t("hitl.rejectNetworkError"));
     } finally {
       setBusyIds((p) => ({ ...p, [action.id]: false }));
     }
@@ -144,14 +145,14 @@ export function HitlCarousel({
       });
       if (!res.ok) {
         if (res.status === 401) onUnauthorized?.();
-        setErrorMessage(await readHitlError(res, "Conferma multipla fallita"));
+        setErrorMessage(await readHitlError(res, t("hitl.batchConfirmFailed")));
         return;
       }
       const updatedList: PendingAction[] = await res.json();
       updatedList.forEach(onActionResolved);
       onActionsCommitted?.(updatedList);
     } catch {
-      setErrorMessage("Errore di rete durante la conferma multipla");
+      setErrorMessage(t("hitl.batchConfirmNetworkError"));
     } finally {
       setBatchBusy(false);
     }
@@ -191,7 +192,7 @@ export function HitlCarousel({
         <div className="space-y-2">
           {pendingActions.length > 1 && (
             <div className="flex items-center justify-between px-1 text-xs text-muted">
-              <span>Azioni in attesa di conferma</span>
+              <span>{t("hitl.pendingHeader")}</span>
               <span className="tabular-nums text-secondary">
                 {clampedIndex + 1} / {pendingActions.length}
               </span>
@@ -211,7 +212,9 @@ export function HitlCarousel({
                     key={action.id}
                     className="w-[86%] shrink-0 snap-start rounded-xl border border-subtle bg-surface p-3.5 text-xs text-muted sm:w-[340px]"
                   >
-                    Azione non supportata: {action.actionType}
+                    {t("hitl.unsupportedAction", {
+                      actionType: action.actionType,
+                    })}
                   </div>
                 );
               }
@@ -263,7 +266,7 @@ export function HitlCarousel({
                       disabled={isBusy}
                       onClick={() => void handleReject(action)}
                     >
-                      Scarta
+                      {t("hitl.reject")}
                     </Button>
                     <Button
                       variant="primary"
@@ -273,7 +276,9 @@ export function HitlCarousel({
                       loading={Boolean(busyIds[action.id])}
                       onClick={() => void handleConfirm(action)}
                     >
-                      {busyIds[action.id] ? "Salvo..." : "Conferma"}
+                      {busyIds[action.id]
+                        ? t("hitl.saving")
+                        : t("hitl.confirm")}
                     </Button>
                   </div>
                 </div>
@@ -297,8 +302,8 @@ export function HitlCarousel({
               onClick={() => void handleBatchConfirm()}
             >
               {batchBusy
-                ? "Conferma in corso..."
-                : `Conferma tutti (${pendingActions.length})`}
+                ? t("hitl.batchConfirming")
+                : t("hitl.batchConfirm", { count: pendingActions.length })}
             </Button>
           )}
         </div>

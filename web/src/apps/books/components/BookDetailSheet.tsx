@@ -6,6 +6,7 @@ import type {
   BookPatchRequest,
   BookStatus,
 } from "@personal-os/shared/books";
+import { t } from "@/core/i18n/strings.it";
 import {
   Button,
   Chip,
@@ -25,8 +26,8 @@ export interface BookDetailSheetProps {
 }
 
 const STATUS_OPTIONS = [
-  { value: "read", label: "Letto" },
-  { value: "to_read", label: "Da leggere" },
+  { value: "read", label: t("books.statusRead") },
+  { value: "to_read", label: t("books.statusToRead") },
 ] as const;
 
 export function BookDetailSheet({
@@ -94,14 +95,14 @@ export function BookDetailSheet({
         return;
       }
       if (!res.ok) {
-        showToast("Impossibile salvare le modifiche", "error");
+        showToast(t("books.saveError"), "error");
         return;
       }
-      showToast("Libro aggiornato", "success");
+      showToast(t("books.updatedToast"), "success");
       onUpdated();
       onClose();
     } catch {
-      showToast("Errore di rete durante il salvataggio", "error");
+      showToast(t("books.saveNetworkError"), "error");
     } finally {
       setSaving(false);
     }
@@ -124,14 +125,14 @@ export function BookDetailSheet({
         return;
       }
       if (!res.ok) {
-        showToast("Impossibile eliminare il libro", "error");
+        showToast(t("books.deleteError"), "error");
         return;
       }
-      showToast("Libro rimosso dalla libreria", "info");
+      showToast(t("books.deletedToast"), "info");
       onUpdated();
       onClose();
     } catch {
-      showToast("Errore di rete durante l'eliminazione", "error");
+      showToast(t("books.deleteNetworkError"), "error");
     } finally {
       setSaving(false);
     }
@@ -146,7 +147,7 @@ export function BookDetailSheet({
         leadingIcon={<Trash2 className="h-3.5 w-3.5" />}
         onClick={() => void handleDelete()}
       >
-        {confirmDelete ? "Conferma eliminazione" : "Elimina"}
+        {confirmDelete ? t("books.confirmDelete") : t("common.delete")}
       </Button>
 
       <Button
@@ -156,7 +157,7 @@ export function BookDetailSheet({
         disabled={!isDirty || saving}
         onClick={() => void handleSave()}
       >
-        {saving ? "Salvo..." : "Salva modifiche"}
+        {saving ? t("common.saving") : t("books.saveChanges")}
       </Button>
     </div>
   ) : undefined;
@@ -165,7 +166,7 @@ export function BookDetailSheet({
     <ResponsiveSheet
       open={book !== null}
       onClose={onClose}
-      title="Dettaglio libro"
+      title={t("books.detailTitle")}
       subtitle={book?.title}
       footer={footer}
     >
@@ -184,7 +185,7 @@ export function BookDetailSheet({
                 {book.title}
               </h3>
               <p className="mt-1 text-xs text-secondary">
-                {book.authors.join(", ") || "Autore sconosciuto"}
+                {book.authors.join(", ") || t("books.unknownAuthor")}
                 {book.publishedYear ? ` · ${book.publishedYear}` : ""}
               </p>
               {book.categories.length > 0 && (
@@ -210,7 +211,7 @@ export function BookDetailSheet({
                 leadingIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
                 onClick={() => handleStatusChange("read")}
               >
-                Segna come letto
+                {t("books.markAsRead")}
               </Button>
             )}
             <Button
@@ -224,18 +225,20 @@ export function BookDetailSheet({
                 onAskSimilar(book);
               }}
             >
-              Chiedi simili in chat
+              {t("books.askSimilar")}
             </Button>
           </div>
 
           {/* Controlli stato, voto, data e nota */}
           <div className="space-y-3.5 border-t border-subtle pt-4">
             <div className="flex items-center justify-between gap-3">
-              <span className="text-xs text-secondary">Stato</span>
+              <span className="text-xs text-secondary">
+                {t("books.statusLabel")}
+              </span>
               <SegmentedControl
                 size="sm"
                 className="bg-canvas"
-                ariaLabel="Stato lettura"
+                ariaLabel={t("books.readingStatusAria")}
                 value={status}
                 onChange={handleStatusChange}
                 disabled={saving}
@@ -246,7 +249,9 @@ export function BookDetailSheet({
             {status === "read" && (
               <>
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs text-secondary">Voto</span>
+                  <span className="text-xs text-secondary">
+                    {t("books.ratingLabel")}
+                  </span>
                   <Stepper
                     value={rating}
                     onChange={setRating}
@@ -256,8 +261,8 @@ export function BookDetailSheet({
                     initialDownValue={5}
                     allowClear
                     disabled={saving}
-                    suffix="/10"
-                    ariaLabel="Voto"
+                    suffix={t("books.ratingOutOfTen")}
+                    ariaLabel={t("books.ratingLabel")}
                   />
                 </div>
 
@@ -266,7 +271,7 @@ export function BookDetailSheet({
                     htmlFor={dateInputId}
                     className="text-xs text-secondary"
                   >
-                    Data lettura
+                    {t("books.readDateLabel")}
                   </label>
                   <input
                     id={dateInputId}
@@ -282,7 +287,7 @@ export function BookDetailSheet({
 
             <div className="space-y-1.5">
               <label htmlFor={notesInputId} className="text-xs text-secondary">
-                Note personali
+                {t("books.notesLabel")}
               </label>
               <textarea
                 id={notesInputId}
@@ -290,7 +295,7 @@ export function BookDetailSheet({
                 disabled={saving}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Impressioni, citazioni o perché ti è piaciuto..."
+                placeholder={t("books.notesPlaceholder")}
                 className="w-full resize-none rounded-lg border border-subtle bg-canvas px-3 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none disabled:opacity-50"
               />
             </div>
@@ -299,7 +304,9 @@ export function BookDetailSheet({
           {/* Sinossi */}
           {book.description && (
             <div className="space-y-1.5 border-t border-subtle pt-4">
-              <p className="text-xs font-medium text-muted">Sinossi</p>
+              <p className="text-xs font-medium text-muted">
+                {t("books.synopsisLabel")}
+              </p>
               <p className="text-xs leading-relaxed text-secondary">
                 {book.description}
               </p>

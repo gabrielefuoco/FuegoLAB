@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
+import { t } from "@/core/i18n/strings.it";
 import { cn } from "./cn";
 
 export type ToastTone = "info" | "success" | "error";
@@ -55,7 +56,7 @@ export function Toast({
         <button
           type="button"
           onClick={onDismiss}
-          aria-label="Chiudi notifica"
+          aria-label={t("common.closeNotification")}
           className="shrink-0 text-muted hover:text-primary"
         >
           <X className="h-3.5 w-3.5" />

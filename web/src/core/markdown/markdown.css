@@ -1,0 +1,186 @@
+.md-prose {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.md-prose > *:first-child {
+  margin-top: 0;
+}
+
+.md-prose > *:last-child {
+  margin-bottom: 0;
+}
+
+.md-prose p {
+  margin: 0.5rem 0;
+}
+
+.md-prose h1,
+.md-prose h2,
+.md-prose h3,
+.md-prose h4 {
+  margin: 0.875rem 0 0.375rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.md-prose h1 {
+  font-size: 1.075rem;
+}
+
+.md-prose h2 {
+  font-size: 1rem;
+}
+
+.md-prose h3 {
+  font-size: 0.925rem;
+}
+
+.md-prose h4 {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.md-prose strong {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.md-prose em {
+  font-style: italic;
+}
+
+.md-prose ul,
+.md-prose ol {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+}
+
+.md-prose ul {
+  list-style-type: disc;
+}
+
+.md-prose ol {
+  list-style-type: decimal;
+}
+
+.md-prose li {
+  margin: 0.25rem 0;
+}
+
+.md-prose li > ul,
+.md-prose li > ol {
+  margin: 0.25rem 0;
+}
+
+.md-prose a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.md-prose a:hover {
+  opacity: 0.85;
+}
+
+.md-prose blockquote {
+  margin: 0.625rem 0;
+  border-left: 2px solid var(--accent);
+  padding-left: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.md-prose hr {
+  margin: 0.75rem 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.md-prose :not(pre) > code {
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.375rem;
+  background-color: var(--bg-elevated);
+  padding: 0.1rem 0.35rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85em;
+  color: var(--text-primary);
+}
+
+.md-prose pre {
+  margin: 0.625rem 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.5rem;
+  background-color: var(--bg-surface);
+  padding: 0.625rem 0.75rem;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.md-prose pre > code {
+  border: 0;
+  background-color: transparent;
+  padding: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: inherit;
+  color: var(--text-primary);
+}
+
+.md-prose .md-table-wrap {
+  margin: 0.625rem 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.5rem;
+}
+
+.md-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.md-prose thead {
+  background-color: var(--bg-surface);
+}
+
+.md-prose th {
+  border-bottom: 1px solid var(--border-strong);
+  padding: 0.45rem 0.625rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.md-prose td {
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0.45rem 0.625rem;
+  color: var(--text-secondary);
+}
+
+.md-prose tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.md-prose .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 0.625rem 0;
+  padding: 0.25rem 0;
+}
+
+.md-prose .katex {
+  font-size: 1em;
+  color: inherit;
+}
+
+.md-prose .katex-error {
+  color: var(--danger) !important;
+}
