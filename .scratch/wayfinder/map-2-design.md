@@ -72,3 +72,9 @@ guardando prototipi veri costruiti sopra le route esistenti (non tre mockup imma
 - **Flessibilità per app**: il manifest dichiara `workspaceLayout: "focus" | "split" | "tabs"`. Libri = focus.
   Un'app che deve mostrare due cose insieme può nascere rigida. Il campo è **sovrascrivibile dall'utente**
   con il segmented, e la scelta è ricordata per app.
+- [Applicare la direzione scelta](tickets/105-applicare-design-scelto.md) — **fatto**: `docs/spec/07-design-a22.md`
+  è la specifica. Nel Core: `AppHeader` unica (barra della A2.2c con segmented), `WorkspaceShell` con pannello
+  **trascinabile** 360–820 px, **soglia** `min(760px, 55%)` oltre la quale la chat sparisce e la libreria va a
+  tutto schermo (reversibile: la barra resta sempre), tre layout (`focus`/`split`/`tabs`), `workspaceLayout`
+  nel manifest, Launcher e Login restyling, Fitness con barra unica. **Prototipo rimosso** (`/prototype` e
+  `?v=` non esistono più). 146 test.

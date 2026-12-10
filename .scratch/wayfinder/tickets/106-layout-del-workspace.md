@@ -2,12 +2,12 @@
 id: 106
 title: "Layout del workspace: dare il centro alla chat, laterale a scomparsa"
 label: wayfinder:prototype
-status: open
+status: closed
 assignee: null
 blocked_by: [101, 102]
 milestone: D1
 created: 2026-12-10
-closed: null
+closed: 2026-12-10
 ---
 
 ## Question
@@ -54,3 +54,15 @@ basso), pillole morbide dalla A3 con i colori di A1/A2.
 - Un pannello che si apre da solo è meraviglioso o insopportabile: va deciso *quando*, non solo *se*.
 - Se il layout è per-app, il manifest deve dichiararlo e il Core deve rispettarlo: altrimenti ogni app
   reinventa il proprio.
+
+## Resolution (2026-12-10)
+
+Scelto **focus** per Libri (chat al centro, libreria chiusa), con **barra A2.2c** e **pannello trascinabile
+A2.2b**: 360–820 px, larghezza ricordata per app, maniglia sul bordo sinistro, frecce/Home/End da tastiera.
+
+**Soglia**: `min(760 px, 55% dello spazio)` → la chat sparisce e la libreria va a tutto schermo; con isteresi
+di 40 px per evitare sfarfallii; tornando sotto, la chat riappare. Il controllo (segmented, maniglia, `Esc`)
+resta sempre raggiungibile, quindi non ci si chiude fuori.
+
+**Flessibilità per app**: `FrontendAppManifest.workspaceLayout` — Libri `focus`, Fitness `split`. I tre layout
+sono implementati una volta sola nel Core.

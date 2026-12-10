@@ -2,12 +2,12 @@
 id: 103
 title: "Prototipi di design: tre direzioni scelte guardando"
 label: wayfinder:prototype
-status: open
+status: closed
 assignee: null
 blocked_by: [101, 102]
 milestone: D1
 created: 2026-12-09
-closed: null
+closed: 2026-12-10
 ---
 
 ## Question
