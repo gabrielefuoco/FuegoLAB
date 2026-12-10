@@ -10,10 +10,7 @@ import {
   type PromptOptions,
 } from "@earendil-works/pi-coding-agent";
 import type { PendingAction } from "@personal-os/shared/hitl";
-import {
-  READ_ATTACHMENT_TOOL,
-  createAttachmentTools,
-} from "../attachments/readTool";
+import { READ_TOOL, createSandboxReadTool } from "../attachments/readTool";
 
 type ResolvedModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
 import type {
@@ -595,10 +592,10 @@ export class PiSessionHost {
         // plugin: un agente nuovo li eredita senza doverli dichiarare.
         const customTools = [
           ...agent.createTools(toolCtx),
-          ...createAttachmentTools(toolCtx, { sandboxDir: this.sandboxDir }),
+          ...createSandboxReadTool({ sandboxDir: this.sandboxDir, userId }),
         ];
         const allowedToolNames = agent.toolNames
-          ? [...agent.toolNames, READ_ATTACHMENT_TOOL]
+          ? [...agent.toolNames, READ_TOOL]
           : customTools.map((tool) => tool.name);
 
         this.makeSpaceForNewSession();

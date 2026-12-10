@@ -18,6 +18,10 @@ import {
   attachmentPathFor,
 } from "../storage";
 import {
+  createSandboxReadTool,
+  isInsideUserAttachments,
+} from "../readTool";
+import {
   attachmentsForMessages,
   bindAttachments,
   createAttachmentRoutes,
@@ -287,5 +291,55 @@ describe("allegati — legame con il messaggio", () => {
 
     const rows = await db.select().from(attachments).where(eq(attachments.chatId, "chat-1"));
     expect(rows).toHaveLength(1); // la riga la elimina il cascade SQL della chat
+  });
+});
+
+describe("lettore di file (riuso del tool di Pi, con guardiano)", () => {
+  const sandbox = "/data/sandbox";
+  const user = "user-1";
+
+  test("accetta i path degli allegati dell'utente, relativi o assoluti", () => {
+    expect(isInsideUserAttachments(sandbox, user, "allegati/user-1/a.csv")).toBe(true);
+    expect(isInsideUserAttachments(sandbox, user, "/data/sandbox/allegati/user-1/a.csv")).toBe(true);
+    expect(isInsideUserAttachments(sandbox, user, "allegati/user-1/sub/a.png")).toBe(true);
+  });
+
+  test("rifiuta risalite, path assoluti fuori e gli allegati di altri utenti", () => {
+    expect(isInsideUserAttachments(sandbox, user, "../../etc/passwd")).toBe(false);
+    expect(isInsideUserAttachments(sandbox, user, "allegati/user-1/../../user-2/a.csv")).toBe(false);
+    expect(isInsideUserAttachments(sandbox, user, "/etc/passwd")).toBe(false);
+    expect(isInsideUserAttachments(sandbox, user, "allegati/user-2/a.csv")).toBe(false);
+    expect(isInsideUserAttachments(sandbox, user, "allegati/user-1-altro/a.csv")).toBe(false);
+    expect(isInsideUserAttachments(sandbox, user, "")).toBe(false);
+    expect(isInsideUserAttachments(sandbox, user, "allegati/user-1")).toBe(true);
+  });
+
+  test("il tool rifiuta prima di toccare il disco", async () => {
+    const [tool] = createSandboxReadTool({ sandboxDir: sandbox, userId: user });
+    expect(tool.name).toBe("read");
+    await expect(
+      tool.execute("t", { path: "/etc/passwd" }, undefined, undefined, {} as never),
+    ).rejects.toThrow(/non consentito/);
+  });
+
+  test("il tool legge un file vero dentro la cartella dell'utente", async () => {
+    const dir = path.join(dataDir, "sandbox", "allegati", "user-1");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "dati.csv"), "nome,peso\nPanca,60\n");
+
+    const [tool] = createSandboxReadTool({
+      sandboxDir: path.join(dataDir, "sandbox"),
+      userId: "user-1",
+    });
+    const res = (await tool.execute(
+      "t",
+      { path: "allegati/user-1/dati.csv" },
+      undefined,
+      undefined,
+      { cwd: path.join(dataDir, "sandbox") } as never,
+    )) as { content: Array<{ type: string; text?: string }> };
+
+    expect(res.content[0].type).toBe("text");
+    expect(res.content[0].text).toContain("Panca,60");
   });
 });

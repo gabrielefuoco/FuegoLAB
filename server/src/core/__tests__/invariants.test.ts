@@ -1067,17 +1067,17 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
 
     try {
       const active = acquired.session.getActiveToolNames();
-      // I tool dichiarati dal plugin, più quelli che il core aggiunge a tutti
-      // (lettura degli allegati): l'ordine è quello di dichiarazione.
+      // I tool dichiarati dal plugin, più il lettore del core (allegati).
       expect(active).toEqual([
         "search_books",
         "get_library",
         "propose_book_actions",
         "propose_book_delete",
-        "read_attachment",
+        "read",
       ]);
-      // Nessun tool di sistema di Pi SDK (bash, read, write, edit, grep, find, ls)
-      for (const forbidden of ["bash", "read", "write", "edit", "grep", "find", "ls"]) {
+      // `read` c'è ma è il nostro, confinato alla cartella degli allegati (vedi
+      // attachments/__tests__): qui si verifica che non arrivino gli altri tool di sistema.
+      for (const forbidden of ["bash", "write", "edit", "grep", "find", "ls"]) {
         expect(active).not.toContain(forbidden);
       }
     } finally {
