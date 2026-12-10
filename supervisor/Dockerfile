@@ -6,6 +6,8 @@ FROM oven/bun:1-alpine AS bun
 FROM docker:27-cli
 
 # bun, copiato dall'immagine ufficiale: il supervisor è scritto in TypeScript.
+# Alpine ha bisogno delle libstdc++ per il binario musl di bun.
+RUN apk add --no-cache libstdc++ libgcc
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 
 WORKDIR /app
