@@ -237,3 +237,43 @@ docker compose build --build-arg WITH_TOOLS=1 sandbox && docker compose up -d sa
 Limiti noti: un container condiviso fra utenti — un `cd` dentro un comando può leggere i
 workspace degli altri (non i segreti, non l'host). Si chiude con un container per utente
 quando arriva il secondo utente.
+
+## Due modalità del sandbox (`SANDBOX_MODE`)
+
+**`single`** — un container condiviso (`pos-sandbox`): senza root, rootfs in sola
+lettura, `apt` impossibile. Si installa solo nel workspace
+(`pip install --target ./lib`, `npm --prefix .`, binari in `./bin`).
+
+**`agent`** (attuale) — il supervisor crea **un container per workspace**:
+
+```
+app ──HTTP(sandbox-net)──> pos-supervisor ──docker.sock──> pos-agent-<hash>
+                                                          root, rete, 1g, 1 cpu
+                                                          monta solo il suo workspace
+```
+
+- `apt-get update && apt-get install -y …` funziona ed è persistente (il filesystem del
+  container sopravvive a stop/start);
+- il container nasce al primo comando e **si ferma dopo 15 min** di inattività
+  (`AGENT_IDLE_MS`), RAM a riposo zero;
+- `POST /reset` con `{ cwd: "<userId>/<agentId>" }` distrugge il container: ambiente
+  pulito in un comando, file del workspace intatti;
+- **l'app non ha `docker.sock`**: ce l'ha solo `pos-supervisor`, che valida la chiave e
+  impone limiti (`--memory`, `--cpus`, `--pids-limit`).
+
+Le immagini: `pos-sandbox` e `personal-os-agent` vengono dallo stesso Dockerfile
+(`sandbox/Dockerfile`), quindi hanno gli stessi strumenti. Il supervisor usa
+`personal-os-agent`; dopo un rebuild va ri-taggata:
+
+```bash
+docker compose build && docker tag personal-os-sandbox:latest personal-os-agent:latest
+```
+
+### Quota e reset di un workspace
+
+`SANDBOX_QUOTA_MB` (default 2048) blocca i comandi quando il workspace è pieno.
+Per liberare solo le installazioni, tenendo note e output:
+
+```bash
+bun run reset:workspace <userId> <agentId>
+```

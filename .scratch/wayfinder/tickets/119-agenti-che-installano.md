@@ -2,12 +2,12 @@
 id: 119
 title: "Agenti capaci di installare: rete, prefisso nel workspace, poi container per agente"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [117]
 milestone: D4
 created: 2026-12-10
-closed: null
+closed: 2026-12-10
 ---
 
 ## Question
@@ -95,3 +95,33 @@ Fase 2:
 - Rete aperta + codice arbitrario = l'esecuzione può contattare l'esterno: da mettere per
   iscritto che il container è il confine, e che i segreti non devono entrarci mai.
 - Se il supervisor è compromesso, ha docker: va tenuto minimale, senza chiavi applicative.
+
+## Resolution
+
+Fatte **entrambe le fasi**, e verificate dal vivo.
+
+**Fase 1** — rete aperta (rete `egress`, l'app non vi è collegata), immagine con
+`python3-pip`, `node`, `npm`, `git`, `curl`, `build-essential`; `PATH` include
+`<ws>/bin` e `<ws>/node_modules/.bin`, `PYTHONPATH` include `<ws>/lib`, `HOME` è la radice
+del workspace. Verificato: `pip install --target ./lib six` → `1.17.0`, import funzionante,
+file su host (244 KB).
+
+**Fase 2** — `pos-supervisor` (unico con `docker.sock`) crea un container per workspace con
+root, rete, `--memory 1g`, `--cpus 1`, `--pids-limit 512`, montando **solo** il workspace
+di quell'agente. Verificato: `whoami` → `root`; `apt-get update && apt-get install -y pandoc`
+→ **pandoc 3.1.11.1**; persistente dopo `docker stop`/`start`; il container si ferma da solo
+dopo l'inattività (provato con `AGENT_IDLE_MS=60000`: acceso → `Exited (137)`); `POST /reset`
+risponde `{ok:true}` e rimuove il container.
+
+Aggiunti: quota per workspace (`SANDBOX_QUOTA_MB`, controllo una volta al minuto), script
+`reset:workspace`, `SANDBOX_MODE=single|agent` con descrizione del tool diversa nei due casi
+(prima diceva «apt non è disponibile» anche quando lo era), documentazione in
+`06-deploy.md`.
+
+Due inciampi veri: l'immagine del supervisor è Alpine e un bun glibc non parte
+(`libstdc++` + variante musl), e il primo tentativo dell'agente con `apt` è fallito
+perché mancava `apt-get update` — l'errore era nascosto dal `>/dev/null` della mia richiesta.
+
+Resta aperto (e va detto): il supervisor ha `docker.sock`, quindi se compromesso vale root
+sull'host. Va tenuto minimale, senza chiavi applicative, ed è la ragione per cui l'app non
+lo riceve mai. Lo strato `WITH_TOOLS=1` non serve più: `apt` copre il caso.
