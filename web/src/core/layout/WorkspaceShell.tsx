@@ -313,8 +313,11 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
                   className={cn(
                     "flex min-h-0 shrink-0 flex-col overflow-hidden bg-[var(--bg-surface)]",
                     layout === "split" && "w-[45%]",
-                    !overlay && "border-l border-[var(--border-subtle)]",
-                    overlay && "absolute inset-y-0 right-0 z-30 shadow-[var(--shadow-lift)]",
+                    // Il pannello è una cornice, non una striscia incollata al bordo: raggi,
+                    // anello hairline e ombra danno la profondità che la riga secca non aveva.
+                    overlay
+                      ? "absolute inset-y-2 right-2 z-30 rounded-[var(--radius-panel)] shadow-[var(--panel-shadow)] ring-1 ring-[var(--panel-ring)]"
+                      : "my-2 mr-2 rounded-[var(--radius-panel)] shadow-[var(--panel-shadow)] ring-1 ring-[var(--panel-ring)]",
                   )}
                   style={{ width: layout === "split" ? undefined : panelWidth }}
                 >

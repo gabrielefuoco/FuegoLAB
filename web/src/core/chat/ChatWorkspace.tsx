@@ -743,12 +743,12 @@ export function ChatWorkspace({
         <div ref={bottomRef} />
       </div>
 
-      {/* Input Bar (dettatura-friendly, safe-area-inset-bottom, supporta steer durante il run) */}
+      {/* Composer (dettatura-friendly, safe-area-inset-bottom, supporta steer durante il run) */}
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="shrink-0 bg-[var(--bg-surface)] px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        className="shrink-0 bg-[var(--bg-canvas)] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2"
       >
-        <div className="flex items-end gap-2 rounded-[26px] bg-[var(--bg-canvas)] px-4 py-2.5 shadow-[var(--shadow-soft)] focus-within:shadow-[var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+        <div className="flex items-end gap-2 rounded-[var(--radius-composer)] bg-[var(--bg-surface)] py-2 pl-4 pr-2 ring-1 ring-[var(--border-subtle)] shadow-[var(--shadow-soft)] transition-shadow focus-within:shadow-[0_0_0_4px_var(--composer-focus-glow),var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)]">
           <textarea
             ref={textareaRef}
             rows={1}
@@ -765,7 +765,7 @@ export function ChatWorkspace({
                 ? t("chat.steerPlaceholder")
                 : t("chat.placeholder")
             }
-            className="max-h-32 flex-1 resize-none bg-transparent py-1 text-[15px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+            className="max-h-32 flex-1 resize-none bg-transparent py-1.5 text-[15px] leading-relaxed text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:outline-none focus-visible:outline-none!"
           />
 
           {isStreaming && (
@@ -775,24 +775,24 @@ export function ChatWorkspace({
               onClick={() => void abort()}
               aria-label={t("chat.abortAria")}
               title={t("chat.abortAria")}
+              className="mb-0.5 h-9 w-9"
             >
               <Square className="h-3.5 w-3.5 fill-current" />
             </IconButton>
           )}
 
           {(!isStreaming || input.trim().length > 0) && (
-            <IconButton
+            <button
               type="submit"
-              size="sm"
-              variant="accent"
               disabled={!input.trim()}
               aria-label={t("chat.sendAria")}
               title={
                 isStreaming ? t("chat.sendSteerTitle") : t("chat.sendAria")
               }
+              className="mb-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-[var(--shadow-soft)] transition-colors enabled:hover:opacity-90 disabled:cursor-not-allowed disabled:bg-[var(--bg-elevated)] disabled:text-[var(--text-muted)] disabled:shadow-none"
             >
               <Send className="h-4 w-4" />
-            </IconButton>
+            </button>
           )}
         </div>
       </form>

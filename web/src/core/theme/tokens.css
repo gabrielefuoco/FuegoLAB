@@ -16,6 +16,10 @@
   --radius-card: 24px;
   --radius-sheet: 28px;
   --radius-control: 14px;
+
+  /* Aggiunte di polish (composer + pannello): additive, non sostituiscono i raggi sopra. */
+  --radius-panel: 22px;
+  --radius-composer: 26px;
 }
 
 :root {
@@ -50,6 +54,16 @@
     inset 0 1px 0 rgb(255 245 230 / 0.03);
   --shadow-lift: 0 3px 8px rgb(6 4 2 / 0.46), 0 14px 32px -10px rgb(6 4 2 / 0.68),
     inset 0 1px 0 rgb(255 245 230 / 0.05);
+
+  /* Alone di focus del composer: deriva dall'accento attivo, quindi vale per tutti e cinque
+     gli accenti. `ring` + `glow` insieme danno un alone soffice invece di una linea netta. */
+  --composer-focus-ring: color-mix(in oklab, var(--accent) 36%, transparent);
+  --composer-focus-glow: color-mix(in oklab, var(--accent) 15%, transparent);
+
+  /* Cornice del pannello secondario: in scuro l'ombra da sola sparisce, quindi serve un'ombra
+     più fonda e un anello un filo più marcato del border-subtle. */
+  --panel-shadow: 0 12px 34px -18px rgb(0 0 0 / 0.9), 0 2px 6px -2px rgb(0 0 0 / 0.5);
+  --panel-ring: rgb(235 220 195 / 0.16);
 }
 
 [data-theme="light"] {
@@ -76,6 +90,12 @@
   /* tinta del canvas: rgb(120 100 70) */
   --shadow-soft: 0 1px 2px rgb(120 100 70 / 0.06), 0 4px 12px -6px rgb(120 100 70 / 0.12);
   --shadow-lift: 0 1px 2px rgb(120 100 70 / 0.06), 0 8px 24px -12px rgb(120 100 70 / 0.18);
+
+  --composer-focus-ring: color-mix(in oklab, var(--accent) 26%, transparent);
+  --composer-focus-glow: color-mix(in oklab, var(--accent) 11%, transparent);
+
+  --panel-shadow: 0 12px 30px -18px rgb(120 100 70 / 0.34), 0 2px 6px -2px rgb(120 100 70 / 0.10);
+  --panel-ring: var(--border-subtle);
 }
 
 /* Accenti scuri (default di :root) */
