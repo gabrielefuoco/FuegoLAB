@@ -894,15 +894,17 @@ export function ChatWorkspace({
                     onActionResolved={handleActionResolved}
                     onActionsCommitted={onActionsCommitted}
                     onUnauthorized={handleUnauthorized}
+                    actionsSlot={
+                      msg.content.trim().length > 0 ? (
+                        <div className="tap-actions -mb-1 flex items-center justify-end">
+                          <CopyButton
+                            text={msg.content}
+                            label={t("common.copyMessage")}
+                          />
+                        </div>
+                      ) : undefined
+                    }
                   />
-                  {msg.content.trim().length > 0 && (
-                    <div className="tap-actions -ml-1 mt-0.5 flex items-center">
-                      <CopyButton
-                        text={msg.content}
-                        label={t("common.copyMessage")}
-                      />
-                    </div>
-                  )}
                 </>
               )}
             </div>
