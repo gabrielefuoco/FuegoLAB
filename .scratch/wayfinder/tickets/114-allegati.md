@@ -92,3 +92,18 @@ all'allowlist), con lettura testuale fino a 200k caratteri e metadati per i bina
 **Verificato in produzione**: upload 201, download 200 con `sha256` identico, `.exe` → 415,
 21 MB → 413, anonimo → 401, altro utente → 404. Un CSV allegato («Panca,60») e la domanda
 «dimmi il peso della panca»: l'agente risponde **«La panca pesa 60»**. 11 test server + 2 client.
+
+## Note dopo la verifica a schermo
+
+Due difetti emersi guardando l'app, non dai test:
+
+- **Il composer si alzava lasciando un vuoto in fondo.** Causa: l'auto-scroll usava
+  `scrollIntoView`, che risale fino ai contenitori con `overflow-hidden` (shell,
+  workspace) e li scrolla; il composer finiva 22 px sopra il bordo e il primo messaggio
+  restava tagliato. Ora lo scroll agisce solo sul contenitore dei messaggi
+  (`scrollTo`), il `focus` della textarea usa `preventScroll`, e l'altezza delle pagine
+  è ancorata al documento (`h-full` + `min-h-[100svh]`) invece che a `100dvh`, che su
+  alcuni setup di zoom/scaling risulta più basso del viewport.
+- **La copia era appesa sotto la scheda della risposta.** Ora è uno slot *dentro* la
+  scheda, in basso a destra, sovrapposta (non riserva spazio), visibile col puntatore e
+  sempre visibile dove l'hover non esiste (`@media (hover: none)`).
