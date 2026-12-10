@@ -82,10 +82,9 @@ export function createBooksBackendApp(
       "propose_book_actions",
       "propose_book_delete",
     ],
-    // Officina: il Libraio tiene note e script nel suo workspace ed esegue comandi
-    // nel container sandbox. Si spegne togliendo `toolbox` (o con SANDBOX_URL assente
-    // per la sola parte bash).
-    toolbox: { workspace: true, sandbox: true, skills: "readwrite" },
+    // File sì, comandi no: tiene note nel suo workspace, legge e scrive, ma non esegue
+    // nulla. Con `sandbox: false` non nasce nemmeno il container.
+    toolbox: { workspace: true, sandbox: false, skills: "readonly" },
     toolLabels: {
       search_books: "Cerco metadati...",
       get_library: "Leggo la tua libreria...",

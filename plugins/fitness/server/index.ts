@@ -409,6 +409,8 @@ export function createFitnessBackendApp(
       "gym_propose_exercise_tuning",
       "diet_get_nutrition_state",
     ],
+    // File sì, comandi no (come il Libraio): note e schede nel workspace, nessuna shell.
+    toolbox: { workspace: true, sandbox: false, skills: "readonly" },
     toolLabels: GYM_TOOL_LABELS,
     createTools: (ctx) =>
       createGymCoachTools(ctx, {

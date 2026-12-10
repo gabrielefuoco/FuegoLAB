@@ -24,6 +24,14 @@ export const STRINGS_IT = {
     shrinkHint: "Riduci (F)",
     tabChat: "Chat",
   },
+  files: {
+    appName: "File",
+    appTagline: "Editor di file, conversioni e testi",
+    editorName: "File editor",
+    editorBadge: "Editor",
+    editorDesc:
+      "Legge, scrive e converte file nel suo workspace: testi, documenti, immagini. Con shell.",
+  },
   auth: {
     loginTab: "Accedi",
     signupTab: "Registrati",

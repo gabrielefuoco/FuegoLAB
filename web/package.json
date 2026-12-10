@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@personal-os/plugin-books": "workspace:*",
+    "@personal-os/plugin-files": "workspace:*",
     "@personal-os/plugin-fitness": "workspace:*",
     "@personal-os/shared": "workspace:*",
     "@tanstack/react-query": "^5.70.0",
