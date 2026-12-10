@@ -1,0 +1,280 @@
+/* PROTOTIPO — Shell «rail». Usa e getta.
+ * Palette approvate da variantA1 («Tono su tono») e variantA2 («Carta morbida»),
+ * combinate con forme a pillola morbide di variantA3.
+ */
+
+.rail-root {
+  --rail-radius-sheet: 20px;
+  --rail-radius-card: 18px;
+  --rail-radius-bubble: 24px;
+  --rail-radius-pill: 9999px;
+}
+
+/* ============================================================================
+ * STILE A1 («Tono su tono») — 0 ombre, separazione tonale pura
+ * ========================================================================== */
+.rail-root[data-rail-style="A1"][data-rail-theme="light"] {
+  color-scheme: light;
+
+  --rail-recessed: #ebe5d8;
+  --rail-canvas: #f2eee5;
+  --rail-surface: #f8f5ee;
+  --rail-elevated: #fffdf9;
+  --rail-strip: #f5f1e8;
+  --rail-hairline: #dcd3c1;
+  --rail-hairline-strong: #cfc4b0;
+
+  --rail-text-primary: #1c1914;
+  --rail-text-secondary: #575046;
+  --rail-text-muted: #6b6357;
+
+  --rail-shadow-sheet: none;
+  --rail-shadow-card: none;
+  --rail-shadow-float: none;
+  --rail-backdrop: rgb(28 25 20 / 0.24);
+
+  --accent: #15803d;
+  --accent-fg: #ffffff;
+  --accent-soft: color-mix(in srgb, var(--accent) 11%, var(--rail-surface));
+  --rail-badge-mid: color-mix(in srgb, var(--accent) 7%, var(--rail-recessed));
+
+  --bg-canvas: var(--rail-canvas);
+  --bg-surface: var(--rail-surface);
+  --bg-elevated: var(--rail-recessed);
+  --border-subtle: var(--rail-hairline);
+  --border-strong: var(--rail-hairline-strong);
+  --text-primary: var(--rail-text-primary);
+  --text-secondary: var(--rail-text-secondary);
+  --text-muted: var(--rail-text-muted);
+  --danger: #b91c1c;
+  --danger-soft: #b91c1c14;
+}
+
+.rail-root[data-rail-style="A1"][data-rail-theme="dark"] {
+  color-scheme: dark;
+
+  --rail-recessed: #13110f;
+  --rail-canvas: #181512;
+  --rail-surface: #211d19;
+  --rail-elevated: #2b2621;
+  --rail-strip: #1c1815;
+  --rail-hairline: #3d362f;
+  --rail-hairline-strong: #4d453c;
+
+  --rail-text-primary: #f3eee6;
+  --rail-text-secondary: #bfb6a8;
+  --rail-text-muted: #968c7e;
+
+  --rail-shadow-sheet: none;
+  --rail-shadow-card: none;
+  --rail-shadow-float: none;
+  --rail-backdrop: rgb(10 9 8 / 0.62);
+
+  --accent: #22c55e;
+  --accent-fg: #052e16;
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--rail-surface));
+  --rail-badge-mid: color-mix(in srgb, var(--accent) 9%, var(--rail-recessed));
+
+  --bg-canvas: var(--rail-canvas);
+  --bg-surface: var(--rail-surface);
+  --bg-elevated: var(--rail-recessed);
+  --border-subtle: var(--rail-hairline);
+  --border-strong: var(--rail-hairline-strong);
+  --text-primary: var(--rail-text-primary);
+  --text-secondary: var(--rail-text-secondary);
+  --text-muted: var(--rail-text-muted);
+  --danger: #dc2626;
+  --danger-soft: #dc26261f;
+}
+
+/* ============================================================================
+ * STILE A2 («Carta morbida») — ombre calde diffuse, carta chiara su tavolo caldo
+ * ========================================================================== */
+.rail-root[data-rail-style="A2"][data-rail-theme="light"] {
+  color-scheme: light;
+
+  --rail-recessed: #EFEAE0;
+  --rail-canvas: #F6F3EC;
+  --rail-surface: #FFFEFB;
+  --rail-elevated: #FFFEFB;
+  --rail-strip: #F2EEE5;
+  --rail-hairline: rgb(120 100 70 / 0.14);
+  --rail-hairline-strong: rgb(120 100 70 / 0.24);
+
+  --rail-text-primary: #221D18;
+  --rail-text-secondary: #5C5246;
+  --rail-text-muted: #786D5F;
+
+  --rail-shadow-soft: 0 1px 2px rgb(120 100 70 / 0.05), 0 4px 12px -6px rgb(120 100 70 / 0.12);
+  --rail-shadow-sheet: 0 1px 2px rgb(120 100 70 / 0.06), 0 8px 24px -12px rgb(120 100 70 / 0.18);
+  --rail-shadow-card: var(--rail-shadow-soft);
+  --rail-shadow-float: 0 2px 6px rgb(120 100 70 / 0.07), 0 12px 28px -10px rgb(120 100 70 / 0.20);
+  --rail-backdrop: rgb(34 29 24 / 0.24);
+
+  --accent: #2D6A4F;
+  --accent-soft: rgb(45 106 79 / 0.11);
+  --accent-fg: #FFFEFB;
+  --rail-badge-mid: rgb(45 106 79 / 0.06);
+
+  --bg-canvas: var(--rail-canvas);
+  --bg-surface: var(--rail-recessed);
+  --bg-elevated: #E6E0D4;
+  --border-subtle: var(--rail-hairline);
+  --border-strong: var(--rail-hairline-strong);
+  --text-primary: var(--rail-text-primary);
+  --text-secondary: var(--rail-text-secondary);
+  --text-muted: var(--rail-text-muted);
+  --danger: #A84448;
+  --danger-soft: rgb(168 68 72 / 0.12);
+}
+
+.rail-root[data-rail-style="A2"][data-rail-theme="dark"] {
+  color-scheme: dark;
+
+  --rail-recessed: #26221E;
+  --rail-canvas: #141210;
+  --rail-surface: #1D1A17;
+  --rail-elevated: #1D1A17;
+  --rail-strip: #181512;
+  --rail-hairline: rgb(235 220 195 / 0.11);
+  --rail-hairline-strong: rgb(235 220 195 / 0.22);
+
+  --rail-text-primary: #F2EDE4;
+  --rail-text-secondary: #B7ADA0;
+  --rail-text-muted: #8E8477;
+
+  --rail-shadow-soft: 0 1px 2px rgb(6 4 2 / 0.34), 0 4px 14px -6px rgb(6 4 2 / 0.46), inset 0 1px 0 rgb(255 245 230 / 0.03);
+  --rail-shadow-sheet: 0 1px 3px rgb(6 4 2 / 0.40), 0 10px 26px -12px rgb(6 4 2 / 0.60), inset 0 1px 0 rgb(255 245 230 / 0.04);
+  --rail-shadow-card: var(--rail-shadow-soft);
+  --rail-shadow-float: 0 3px 8px rgb(6 4 2 / 0.46), 0 14px 32px -10px rgb(6 4 2 / 0.68), inset 0 1px 0 rgb(255 245 230 / 0.05);
+  --rail-backdrop: rgb(6 4 2 / 0.62);
+
+  --accent: #74B492;
+  --accent-soft: rgb(116 180 146 / 0.14);
+  --accent-fg: #112219;
+  --rail-badge-mid: rgb(116 180 146 / 0.08);
+
+  --bg-canvas: var(--rail-canvas);
+  --bg-surface: var(--rail-recessed);
+  --bg-elevated: #302B25;
+  --border-subtle: var(--rail-hairline);
+  --border-strong: var(--rail-hairline-strong);
+  --text-primary: var(--rail-text-primary);
+  --text-secondary: var(--rail-text-secondary);
+  --text-muted: var(--rail-text-muted);
+  --danger: #DC8585;
+  --danger-soft: rgb(220 133 133 / 0.14);
+}
+
+.rail-root {
+  background-color: var(--rail-canvas);
+  color: var(--rail-text-primary);
+}
+
+.rail-sheet {
+  background-color: var(--rail-surface);
+  border-radius: var(--rail-radius-sheet);
+  box-shadow: var(--rail-shadow-sheet);
+}
+
+.rail-card {
+  background-color: var(--rail-elevated);
+  border-radius: var(--rail-radius-card);
+  box-shadow: var(--rail-shadow-card);
+}
+
+.rail-hitl-pending {
+  background-color: var(--rail-elevated);
+  border-radius: var(--rail-radius-sheet);
+  border: 1px solid var(--rail-hairline-strong);
+  box-shadow: var(--rail-shadow-float);
+}
+
+.rail-drawer {
+  background-color: var(--rail-canvas);
+  border-left: 1px solid var(--rail-hairline);
+}
+
+.rail-strip {
+  background-color: var(--rail-strip);
+  border-left: 1px solid var(--rail-hairline);
+}
+
+.rail-bottom-bar {
+  background-color: color-mix(in srgb, var(--rail-surface) 92%, transparent);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--rail-hairline);
+}
+
+/* Override Markdown per integrarsi in A1 / A2 senza collisioni */
+.rail-md.md-prose {
+  font-size: 0.96875rem;
+  line-height: 1.7;
+  color: var(--rail-text-primary);
+}
+
+.rail-md.md-prose p {
+  margin: 0.55rem 0;
+}
+
+.rail-md.md-prose ul,
+.rail-md.md-prose ol {
+  margin: 0.55rem 0;
+  padding-left: 1.25rem;
+}
+
+.rail-md.md-prose li {
+  margin: 0.25rem 0;
+}
+
+.rail-md.md-prose :not(pre) > code {
+  border: 0;
+  border-radius: 9999px;
+  background-color: var(--rail-recessed);
+  padding: 0.12rem 0.5rem;
+  font-size: 0.84em;
+  color: var(--rail-text-primary);
+}
+
+.rail-md.md-prose .md-table-wrap {
+  margin: 0.75rem 0;
+  border: 1px solid var(--rail-hairline);
+  border-radius: 14px;
+  background-color: var(--rail-elevated);
+}
+
+.rail-md.md-prose table {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.rail-md.md-prose thead {
+  background-color: var(--rail-recessed);
+}
+
+.rail-md.md-prose th {
+  border-bottom: 1px solid var(--rail-hairline-strong);
+  padding: 0.5rem 0.65rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--rail-text-primary);
+}
+
+.rail-md.md-prose td {
+  border-bottom: 1px solid var(--rail-hairline);
+  padding: 0.48rem 0.65rem;
+  color: var(--rail-text-secondary);
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.rail-md.md-prose tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.rail-md.md-prose .katex-display {
+  margin: 0.75rem 0;
+  border-radius: 14px;
+  background-color: var(--rail-recessed);
+  padding: 0.65rem 0.9rem;
+}

@@ -1,0 +1,307 @@
+/* PROTOTIPO — Mix M («Capsule su carta morbida»: struttura A3 + colori A2 + accento visibile). Usa e getta. */
+
+.m-root {
+  --m-radius-pill: 9999px;
+  --m-radius-tile: 28px;
+  --m-radius-capsule: 24px;
+  --m-radius-media: 20px;
+  --m-radius-cover: 16px;
+
+  background-color: var(--m-canvas);
+  color: var(--m-text-primary);
+}
+
+/* Tema chiaro: base A2 (canvas crema chiarissimo, carta quasi bianca, ombre calde, mai nere) */
+.m-root[data-m-theme="light"] {
+  color-scheme: light;
+
+  --m-canvas: #F6F3EC;
+  --m-paper: #FFFEFB;
+  --m-paper-soft: #EFEAE0;
+  --m-elevated: #E6E0D4;
+  --m-hairline: rgb(120 100 70 / 0.14);
+  --m-hairline-strong: rgb(120 100 70 / 0.26);
+
+  --m-text-primary: #221D18;
+  --m-text-secondary: #5C5246;
+  --m-text-muted: #786D5F;
+
+  /* Tinte pastello calde SOLO per sfondi (capsule, badge, cerchi voto) — mai per testo */
+  --m-tint-ivory: #FAF7F0;
+  --m-tint-sand: #EFEAE0;
+  --m-tint-sage: #E2ECE3;
+  --m-tint-lavender: #E9E6F2;
+  --m-tint-peach: #F4E6DC;
+
+  /* Ombre corte colorate calde (mai nere) */
+  --m-shadow-soft: 0 1px 2px rgb(120 100 70 / 0.05), 0 4px 12px -6px rgb(120 100 70 / 0.12);
+  --m-shadow-card: 0 1px 2px rgb(120 100 70 / 0.06), 0 8px 24px -12px rgb(120 100 70 / 0.18);
+  --m-shadow-float: 0 2px 6px rgb(120 100 70 / 0.08), 0 12px 28px -10px rgb(120 100 70 / 0.22);
+
+  /* Rimappatura token core + --a2-* */
+  --a2-canvas: var(--m-canvas);
+  --a2-paper: var(--m-paper);
+  --a2-paper-soft: var(--m-paper-soft);
+  --a2-elevated: var(--m-elevated);
+
+  --bg-canvas: var(--m-canvas);
+  --bg-surface: var(--m-paper-soft);
+  --bg-elevated: var(--m-elevated);
+  --border-subtle: var(--m-hairline);
+  --border-strong: var(--m-hairline-strong);
+  --text-primary: var(--m-text-primary);
+  --text-secondary: var(--m-text-secondary);
+  --text-muted: var(--m-text-muted);
+  --danger: #B5383E;
+  --danger-soft: #F5E1E1;
+
+  /* Accento verde botanico saturo quanto basta per spiccare su crema e pastello */
+  --accent: #197449;
+  --accent-soft: #DCECE2;
+  --accent-fg: #FFFEFB;
+}
+
+/* Tema scuro: base A2 (carbone/terra calda, mai nero piatto, ombre calde profonde) */
+.m-root[data-m-theme="dark"] {
+  color-scheme: dark;
+
+  --m-canvas: #141210;
+  --m-paper: #1D1A17;
+  --m-paper-soft: #26221E;
+  --m-elevated: #302B25;
+  --m-hairline: rgb(235 220 195 / 0.11);
+  --m-hairline-strong: rgb(235 220 195 / 0.22);
+
+  --m-text-primary: #F2EDE4;
+  --m-text-secondary: #B7ADA0;
+  --m-text-muted: #8E8477;
+
+  /* Tinte scure calde SOLO per sfondi */
+  --m-tint-ivory: #221E1A;
+  --m-tint-sand: #26221E;
+  --m-tint-sage: #1E2C22;
+  --m-tint-lavender: #252232;
+  --m-tint-peach: #31231C;
+
+  --m-shadow-soft: 0 1px 2px rgb(6 4 2 / 0.34), 0 4px 14px -6px rgb(6 4 2 / 0.46), inset 0 1px 0 rgb(255 245 230 / 0.03);
+  --m-shadow-card: 0 1px 3px rgb(6 4 2 / 0.40), 0 10px 26px -12px rgb(6 4 2 / 0.60), inset 0 1px 0 rgb(255 245 230 / 0.04);
+  --m-shadow-float: 0 3px 8px rgb(6 4 2 / 0.46), 0 14px 32px -10px rgb(6 4 2 / 0.68), inset 0 1px 0 rgb(255 245 230 / 0.05);
+
+  --a2-canvas: var(--m-canvas);
+  --a2-paper: var(--m-paper);
+  --a2-paper-soft: var(--m-paper-soft);
+  --a2-elevated: var(--m-elevated);
+
+  --bg-canvas: var(--m-canvas);
+  --bg-surface: var(--m-paper-soft);
+  --bg-elevated: var(--m-elevated);
+  --border-subtle: var(--m-hairline);
+  --border-strong: var(--m-hairline-strong);
+  --text-primary: var(--m-text-primary);
+  --text-secondary: var(--m-text-secondary);
+  --text-muted: var(--m-text-muted);
+  --danger: #E88282;
+  --danger-soft: #331D1D;
+
+  /* Accento menta-smeraldo brillante su carbone caldo */
+  --accent: #5CC48B;
+  --accent-soft: #1B3023;
+  --accent-fg: #0B2417;
+}
+
+/* Accenti ad alta leggibilità selezionabili dal Launcher */
+.m-root[data-m-theme="light"][data-m-accent="green"],
+.m-root[data-m-theme="light"] [data-m-accent="green"] {
+  --accent: #197449;
+  --accent-soft: #DCECE2;
+  --accent-fg: #FFFEFB;
+}
+.m-root[data-m-theme="light"][data-m-accent="purple"],
+.m-root[data-m-theme="light"] [data-m-accent="purple"] {
+  --accent: #6B4296;
+  --accent-soft: #E9E2F3;
+  --accent-fg: #FFFEFB;
+}
+.m-root[data-m-theme="light"][data-m-accent="red"],
+.m-root[data-m-theme="light"] [data-m-accent="red"] {
+  --accent: #B5383E;
+  --accent-soft: #F5E1E1;
+  --accent-fg: #FFFEFB;
+}
+.m-root[data-m-theme="light"][data-m-accent="yellow"],
+.m-root[data-m-theme="light"] [data-m-accent="yellow"] {
+  --accent: #8E6112;
+  --accent-soft: #F3EAD6;
+  --accent-fg: #FFFEFB;
+}
+.m-root[data-m-theme="light"][data-m-accent="blue"],
+.m-root[data-m-theme="light"] [data-m-accent="blue"] {
+  --accent: #2D5C96;
+  --accent-soft: #E0EAF5;
+  --accent-fg: #FFFEFB;
+}
+
+.m-root[data-m-theme="dark"][data-m-accent="green"],
+.m-root[data-m-theme="dark"] [data-m-accent="green"] {
+  --accent: #5CC48B;
+  --accent-soft: #1B3023;
+  --accent-fg: #0B2417;
+}
+.m-root[data-m-theme="dark"][data-m-accent="purple"],
+.m-root[data-m-theme="dark"] [data-m-accent="purple"] {
+  --accent: #BA96E6;
+  --accent-soft: #261E33;
+  --accent-fg: #1B1229;
+}
+.m-root[data-m-theme="dark"][data-m-accent="red"],
+.m-root[data-m-theme="dark"] [data-m-accent="red"] {
+  --accent: #E88282;
+  --accent-soft: #331D1D;
+  --accent-fg: #291010;
+}
+.m-root[data-m-theme="dark"][data-m-accent="yellow"],
+.m-root[data-m-theme="dark"] [data-m-accent="yellow"] {
+  --accent: #DEB354;
+  --accent-soft: #2E2412;
+  --accent-fg: #241A08;
+}
+.m-root[data-m-theme="dark"][data-m-accent="blue"],
+.m-root[data-m-theme="dark"] [data-m-accent="blue"] {
+  --accent: #7AAEE8;
+  --accent-soft: #182536;
+  --accent-fg: #0E1B2B;
+}
+
+/* Superfici: forme A3 (24/28px, pillole) + carta e ombre A2 */
+.m-capsule {
+  border-radius: var(--m-radius-capsule);
+  box-shadow: var(--m-shadow-soft);
+}
+
+.m-tile {
+  background-color: var(--m-paper);
+  border-radius: var(--m-radius-tile);
+  box-shadow: var(--m-shadow-card);
+}
+
+.m-hitl-pending {
+  background-color: var(--m-paper);
+  border-radius: var(--m-radius-tile);
+  border: 1px solid var(--m-hairline-strong);
+  box-shadow: var(--m-shadow-float);
+}
+
+.m-hitl-settled {
+  background-color: var(--m-paper);
+  border-radius: var(--m-radius-capsule);
+  box-shadow: var(--m-shadow-soft);
+}
+
+.m-pill-floating {
+  background-color: color-mix(in srgb, var(--m-paper) 92%, transparent);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--m-hairline-strong);
+  border-radius: var(--m-radius-pill);
+  box-shadow: var(--m-shadow-float);
+}
+
+.m-focus:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Markdown stile Mix M: forme morbide A3 su tinte calde A2, senza bordi grezzi */
+.m-prose.md-prose {
+  color: var(--m-text-primary);
+}
+
+.m-prose.md-prose p,
+.m-prose.md-prose ul,
+.m-prose.md-prose ol {
+  margin: 0.4rem 0;
+}
+
+.m-prose.md-prose a {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.m-prose.md-prose blockquote {
+  border-left: 3px solid var(--accent);
+  color: var(--m-text-secondary);
+}
+
+.m-prose.md-prose .md-table-wrap {
+  border: 0;
+  border-radius: var(--m-radius-media);
+  background-color: var(--m-tint-sand);
+  padding: 0.25rem;
+  margin: 0.55rem 0;
+}
+
+.m-prose.md-prose .katex-display {
+  margin: 0.5rem 0;
+}
+
+.m-prose.md-prose thead {
+  background-color: var(--m-tint-lavender);
+}
+
+.m-prose.md-prose th {
+  border: 0;
+  padding: 0.5rem 0.75rem;
+  color: var(--m-text-primary);
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.m-prose.md-prose th:first-child {
+  border-top-left-radius: 16px;
+  border-bottom-left-radius: 16px;
+}
+
+.m-prose.md-prose th:last-child {
+  border-top-right-radius: 16px;
+  border-bottom-right-radius: 16px;
+}
+
+.m-prose.md-prose td {
+  border: 0;
+  padding: 0.45rem 0.75rem;
+  color: var(--m-text-secondary);
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.m-prose.md-prose tbody tr:nth-child(even) td {
+  background-color: var(--m-tint-sage);
+}
+
+.m-prose.md-prose tbody tr:nth-child(even) td:first-child {
+  border-top-left-radius: 12px;
+  border-bottom-left-radius: 12px;
+}
+
+.m-prose.md-prose tbody tr:nth-child(even) td:last-child {
+  border-top-right-radius: 12px;
+  border-bottom-right-radius: 12px;
+}
+
+.m-prose.md-prose :not(pre) > code {
+  border: 0;
+  border-radius: var(--m-radius-pill);
+  background-color: var(--m-tint-lavender);
+  color: var(--m-text-primary);
+  padding: 0.1rem 0.5rem;
+}
+
+.m-prose.md-prose pre {
+  border: 0;
+  border-radius: var(--m-radius-media);
+  background-color: var(--m-tint-sand);
+}
+
+.m-prose.md-prose hr {
+  border: 0;
+  border-top: 1px solid var(--m-hairline);
+}
