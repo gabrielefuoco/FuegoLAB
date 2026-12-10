@@ -307,7 +307,7 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg-canvas)]">
-      <div ref={containerRef} className="relative flex min-h-0 flex-1 overflow-hidden">
+      <div ref={containerRef} className="relative flex min-h-0 flex-1 overflow-hidden overscroll-contain">
         {/* Telefono: una pagina per volta. Nessun pop-up sopra la chat. */}
         {exclusive ? (
           showSecondary ? (

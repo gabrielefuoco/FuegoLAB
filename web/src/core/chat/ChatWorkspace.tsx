@@ -268,6 +268,7 @@ export function ChatWorkspace({
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const messagesRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [pendingFiles, setPendingFiles] = useState<AttachmentDto[]>([]);
@@ -551,9 +552,15 @@ export function ChatWorkspace({
     },
   });
 
-  // Auto-scroll sui nuovi messaggi / parti in arrivo
+  // Auto-scroll sui nuovi messaggi / parti in arrivo.
+  // Si agisce **solo** sul contenitore dei messaggi: `scrollIntoView` risalirebbe fino
+  // ai contenitori con overflow-hidden (shell, workspace), spostando il composer e
+  // lasciando un vuoto in fondo alla pagina.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({
+    const scroller = messagesRef.current;
+    if (!scroller) return;
+    scroller.scrollTo({
+      top: scroller.scrollHeight,
       behavior: isStreaming ? "auto" : "smooth",
     });
   }, [messages.length, parts, isWaiting, isStreaming]);
@@ -625,7 +632,7 @@ export function ChatWorkspace({
         showToast(result.message, "error");
       }
     }
-    textareaRef.current?.focus();
+    textareaRef.current?.focus({ preventScroll: true });
   };
 
   const handleActionResolved = (updated: PendingAction) => {
@@ -813,7 +820,10 @@ export function ChatWorkspace({
       )}
 
       {/* Area Messaggi */}
-      <div className="scroll-slim min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
+      <div
+        ref={messagesRef}
+        className="scroll-slim min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4"
+      >
         {hasMore && (
           <div className="flex justify-center">
             <Button
