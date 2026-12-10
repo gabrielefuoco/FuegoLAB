@@ -138,10 +138,10 @@ export default function BooksApp() {
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="min-h-0 flex-1 px-2 pb-2">
-              <div className="h-full overflow-hidden rounded-[var(--radius-control)] shadow-[var(--shadow-soft)] ring-1 ring-[var(--panel-ring)]">
-                <LibraryView onSelectBook={handleSelectBook} />
-              </div>
+            {/* I controlli restano un blocco con la testata: via il filetto interno,
+                il distacco lo dà il colore (niente card dentro card). */}
+            <div className="min-h-0 flex-1 [&_header]:border-b-0 [&_header]:pt-1">
+              <LibraryView onSelectBook={handleSelectBook} />
             </div>
           </div>
         }
