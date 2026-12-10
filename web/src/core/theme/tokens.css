@@ -66,7 +66,7 @@
   --panel-ring: rgb(235 220 195 / 0.16);
 
   /* Token UI additivi (coerenza barre, colonne di lettura e scrollbar) */
-  --ui-reading-wide: min(96ch, 1000px);
+  --ui-reading-wide: 1200px;
   --ui-bar-shadow: 0 2px 6px rgb(6 4 2 / 0.36), 0 8px 20px -10px rgb(6 4 2 / 0.56);
   --ui-bottom-shadow: 0 -2px 6px rgb(6 4 2 / 0.32), 0 -8px 20px -10px rgb(6 4 2 / 0.52);
   --ui-scroll-thumb: color-mix(in oklab, var(--text-primary) 24%, transparent);

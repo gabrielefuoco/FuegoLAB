@@ -282,9 +282,9 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
                 className={cn(
                   "flex min-h-0 w-full flex-1 flex-col",
                   layout === "focus" &&
-                    (showSecondary
-                      ? "mx-auto max-w-[var(--reading-column)]"
-                      : "mx-auto max-w-[var(--ui-reading-wide)]"),
+                    // Con la libreria aperta la chat usa TUTTO il pannello che le resta;
+                    // da sola si ferma a una misura di lettura generosa, non a 72ch.
+                    (showSecondary ? "mx-auto w-full" : "mx-auto w-full max-w-[var(--ui-reading-wide)]"),
                 )}
               >
                 {primary}

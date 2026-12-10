@@ -96,6 +96,21 @@ export function finalizeStreamParts(
 ): StreamPart[] {
   let next = closeOpenParts(prev);
 
+  // Deduplica dei blocchi di pensiero: lo stesso ragionamento non deve comparire due
+  // volte (uno all'inizio e uno in coda al messaggio). Resta la prima occorrenza, che è
+  // quella nel punto in cui l'agente l'ha pensato.
+  {
+    const seen = new Set<string>();
+    next = next.filter((part) => {
+      if (part.kind !== "thinking") return true;
+      const key = part.text.trim();
+      if (!key) return false;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
   if (aborted) {
     let toolsClosed = false;
     next = next.map((part) => {
@@ -179,10 +194,17 @@ export function reduceStreamParts(
         );
       }
       if (event.data.content) {
+        // L'evento porta con sé il contenuto completo: se lo stesso blocco è già
+        // stato chiuso (doppio thinking_end, o end dopo i delta), non lo si duplica.
+        const content = event.data.content;
+        const already = prev.some(
+          (p) => p.kind === "thinking" && p.text.trim() === content.trim(),
+        );
+        if (already) return prev;
         const base = closeOpenParts(prev);
         return [
           ...base,
-          { kind: "thinking", text: event.data.content, done: true },
+          { kind: "thinking", text: content, done: true },
         ];
       }
       return prev;
