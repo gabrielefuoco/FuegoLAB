@@ -260,3 +260,31 @@ describe("namespace unico: /work/<userId>/<agentId>", () => {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 });
+
+describe("namespace unico: esito di write", () => {
+  test("il messaggio non espone il path dell'host", async () => {
+    const dataDir = tempDataDir();
+    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const [tool] = createWorkspaceWriteTool({
+      workspaceDir: ws,
+      userId: "user-a",
+      agentId: "librarian",
+      allowSkillsWrite: true,
+    });
+
+    const result = (await tool.execute(
+      "t",
+      { path: "/work/user-a/librarian/out/x.txt", content: "ciao" },
+      undefined,
+      undefined,
+      {} as never,
+    )) as { content?: Array<{ type: string; text?: string }> };
+
+    // Su Windows il separatore è \\: qui interessa il namespace, non il separatore.
+    const text = (result.content?.map((c) => c.text ?? "").join(" ") ?? "").replace(/\\/g, "/");
+    expect(text).not.toContain(dataDir);
+    expect(text).toContain("/work/user-a/librarian/out/x.txt");
+
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+});

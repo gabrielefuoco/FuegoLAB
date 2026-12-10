@@ -6,6 +6,7 @@ import {
 import type { CustomToolDefinition } from "../registry/types";
 import { createSandboxBashOperations, type SandboxConfig } from "../sandbox/exec";
 import {
+  containerWorkspacePath,
   fromContainerWorkspacePath,
   isInsideWorkspace,
   isReadOnlyArea,
@@ -67,13 +68,28 @@ export function createWorkspaceWriteTool(params: {
         ) {
           throw new ReadOnlyArea(String(requested));
         }
-        return base.execute!(
+        const result = (await base.execute!(
           toolCallId,
           { ...(input as object), path: requested as string } as never,
           signal,
           onUpdate,
           ctx,
-        );
+        )) as { content?: Array<{ type: string; text?: string }> } | undefined;
+
+        // Un solo namespace: il messaggio di esito non deve mostrare il path dell'host.
+        const containerRoot = containerWorkspacePath(params.userId, params.agentId);
+        return {
+          ...(result ?? {}),
+          ...(result?.content
+            ? {
+                content: result.content.map((block) =>
+                  block.type === "text" && typeof block.text === "string"
+                    ? { ...block, text: block.text.split(params.workspaceDir).join(containerRoot) }
+                    : block,
+                ),
+              }
+            : {}),
+        };
       },
     } as CustomToolDefinition,
   ];
