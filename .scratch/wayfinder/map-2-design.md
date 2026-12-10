@@ -78,3 +78,10 @@ guardando prototipi veri costruiti sopra le route esistenti (non tre mockup imma
   tutto schermo (reversibile: la barra resta sempre), tre layout (`focus`/`split`/`tabs`), `workspaceLayout`
   nel manifest, Launcher e Login restyling, Fitness con barra unica. **Prototipo rimosso** (`/prototype` e
   `?v=` non esistono più). 146 test.
+
+- **Rifinitura grafica (2026-12-10)** — il committente ha respinto la prima resa di composer e pannello («la barra
+  dei messaggi è bruttissima · la libreria è separata malissimo»). Due tentativi paralleli in worktree
+  isolati (`ui/polish-a`, `ui/polish-b`), poi merge: **composer di A** (capsula + alone d'accento, zero bordi
+  interni) e **interni del pannello di B** (niente card annidata, controlli integrati nella testata). Cornice
+  del pannello: margin, `--radius-panel`, `--panel-shadow`, ring hairline — la separazione è **profondità**,
+  non una riga secca. I due branch restano come fonte primaria del processo, fuori da main.
