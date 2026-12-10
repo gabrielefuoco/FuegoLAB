@@ -12,6 +12,11 @@ export interface ToolContext {
   agentId: string;
   chatId: string;
   readonly turnId: string;
+  /**
+   * Id del messaggio dell'assistente in corso: serve a legarci i file consegnati.
+   * Opzionale perché un tool può essere invocato anche fuori da un turno (test, script).
+   */
+  readonly assistantMessageId?: string | undefined;
   emitHitlProposed: (action: PendingAction) => void;
 }
 

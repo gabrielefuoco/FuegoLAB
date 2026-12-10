@@ -847,6 +847,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         acquired.turnRef.current = {
           turnId,
           emitHitlProposed: onHitlProposed,
+          assistantMessageId,
         };
 
         try {

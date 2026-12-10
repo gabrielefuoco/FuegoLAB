@@ -143,6 +143,7 @@ function AssistantTurnContent({
   steerNotice,
   actions,
   actionsSlot,
+  deliveredSlot,
   hitlRenderers,
   onActionResolved,
   onActionsCommitted,
@@ -158,6 +159,8 @@ function AssistantTurnContent({
   actions?: PendingAction[];
   /** Azioni discrete del messaggio (copia), rese in coda alla scheda. */
   actionsSlot?: ReactNode;
+  /** File consegnati dall'agente: allegati scaricabili dentro la scheda. */
+  deliveredSlot?: ReactNode;
   hitlRenderers: ChatWorkspaceProps["hitlRenderers"];
   onActionResolved: (updated: PendingAction) => void;
   onActionsCommitted?: ChatWorkspaceProps["onActionsCommitted"];
@@ -234,6 +237,7 @@ function AssistantTurnContent({
         />
       )}
 
+      {deliveredSlot}
       {actionsSlot}
     </div>
   );
@@ -899,6 +903,15 @@ export function ChatWorkspace({
                     onActionResolved={handleActionResolved}
                     onActionsCommitted={onActionsCommitted}
                     onUnauthorized={handleUnauthorized}
+                    deliveredSlot={
+                      msg.attachments && msg.attachments.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5 border-t border-[var(--border-subtle)] pt-2.5">
+                          {msg.attachments.map((file) => (
+                            <AttachmentPill key={file.id} attachment={file} />
+                          ))}
+                        </div>
+                      ) : undefined
+                    }
                     actionsSlot={
                       msg.content.trim().length > 0 ? (
                         <div className="tap-actions absolute bottom-2 right-3 z-10 flex items-center">

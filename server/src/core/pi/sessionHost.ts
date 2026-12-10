@@ -15,6 +15,7 @@ import { readSandboxConfig, type SandboxConfig } from "../sandbox/exec";
 import { ensureWorkspace } from "../workspace/paths";
 import { loadAgentSkills, skillsDirsFor } from "../workspace/skills";
 import { createWorkspaceBashTool, createWorkspaceWriteTool } from "../workspace/tools";
+import { createDeliverFileTool } from "../workspace/deliverTool";
 
 type ResolvedModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
 import type {
@@ -49,6 +50,8 @@ export interface AgentSessionLike {
 export interface TurnRuntimeRef {
   turnId: string;
   emitHitlProposed: (action: PendingAction) => void;
+  /** Messaggio dell'assistente del turno: i file consegnati si legano lì. */
+  assistantMessageId?: string;
 }
 
 export interface AcquireSessionParams {
@@ -613,6 +616,9 @@ export class PiSessionHost {
           get turnId() {
             return turnRef.current.turnId;
           },
+          get assistantMessageId() {
+            return turnRef.current.assistantMessageId;
+          },
           emitHitlProposed: (action: PendingAction) =>
             turnRef.current.emitHitlProposed(action),
         });
@@ -643,6 +649,14 @@ export class PiSessionHost {
           );
           // `sandbox: true` = può eseguire comandi. `workspace: true` = può leggere e
           // scrivere file. Sono indipendenti: un agente può avere i file senza la shell.
+          coreTools.push(
+            ...createDeliverFileTool({
+              ctx: toolCtx,
+              workspaceDir,
+              assistantMessageId: () => turnRef.current.assistantMessageId,
+              dataDir: this.dataDir,
+            }),
+          );
           if (toolbox.sandbox && this.sandboxConfig?.bashEnabled !== false) {
             coreTools.push(
               ...createWorkspaceBashTool({

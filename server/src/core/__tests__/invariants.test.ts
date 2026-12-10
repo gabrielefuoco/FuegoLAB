@@ -1077,6 +1077,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
         // c'è perché nel test manca la configurazione del sandbox: è spento di default.
         "read",
         "write",
+        "deliver_file",
       ]);
       // `read` c'è ma è il nostro, confinato alla cartella degli allegati (vedi
       // attachments/__tests__): qui si verifica che non arrivino gli altri tool di sistema.
