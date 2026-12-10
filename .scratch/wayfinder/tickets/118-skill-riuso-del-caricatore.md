@@ -2,12 +2,12 @@
 id: 118
 title: "Skill per agente: riusare il caricatore di Pi con disclosure progressiva"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [117]
 milestone: D3
 created: 2026-12-10
-closed: null
+closed: 2026-12-10
 ---
 
 ## Question
@@ -69,3 +69,30 @@ Più, se serve una skill condivisa fra agenti: `data/workspaces/<userId>/_shared
   descrizioni mangiano token utili.
 - Se l'agente scrive skill da sé senza conferma, il prompt può essere manipolato da
   contenuti letti (prompt injection). Da qui l'opzione `skills: "readonly"`.
+
+## Resolution
+
+Riusato il caricatore del SDK: `loadSkills({ cwd, agentDir, skillPaths, includeDefaults: false })`
+e `formatSkillsForPrompt(skills, "read")`. Nessun formato nuovo: si segue la specifica
+Agent Skills (`SKILL.md` con `name` e `description`).
+
+- Cartella: `data/workspaces/<userId>/<agentId>/skills/<nome>/SKILL.md`, più
+  `_shared/skills` accanto se esiste.
+- Il blocco con nome + descrizione si **accoda al system prompt dell'agente**: serve
+  perché `systemPromptOverride` sostituisce l'intero prompt, quindi la sezione skill del
+  SDK andrebbe persa (verificato nel loro `resource-loader.js`).
+- `/skill:nome richiesta` viene espanso da noi: il corpo del `SKILL.md` (senza frontmatter)
+  va davanti alla richiesta. Il messaggio **salvato** resta quello scritto dall'utente:
+  l'espansione vale solo per il turno.
+- Una skill rotta produce un avviso in console, non un turno fallito.
+- Le skill si caricano alla **creazione della sessione**: una skill scritta durante una
+  conversazione si vede dalla chat successiva (documentato).
+
+Verificato in produzione con una skill di prova che impone un marcatore:
+- il modello, interrogato, **elenca nome e descrizione** della skill e cita il contenuto
+  del `SKILL.md` che ha aperto con `read` (disclosure progressiva reale);
+- `/skill:riordino-prova ciao` → la risposta **inizia con PROVASKILL:**, cioè il corpo è
+  stato iniettato anche senza che il modello la scegliesse.
+
+Resta aperto: nessun tetto al numero di skill (le descrizioni occupano contesto) e
+l'auto-scrittura di skill da parte dell'agente è permessa solo con `skills: "readwrite"`.
