@@ -1,66 +1,18 @@
-import type { SseEvent } from "@personal-os/shared/sse";
+import {
+  finalizeStreamParts,
+  reduceStreamParts,
+  type StreamPart,
+} from "@personal-os/shared/sse";
 import { t } from "@/core/i18n/strings.it";
 
-export interface ActiveToolPill {
-  toolCallId: string;
-  toolName: string;
-  label: string;
-  status: "running" | "done" | "error";
-  summary?: string;
-}
+export { finalizeStreamParts, reduceStreamParts, type StreamPart };
 
-export function reduceActiveTools(
-  prev: ActiveToolPill[],
-  event: SseEvent,
-): ActiveToolPill[] {
-  switch (event.event) {
-    case "turn_start":
-      return prev.length === 0 ? prev : [];
-
-    case "tool_start": {
-      const exists = prev.some((t) => t.toolCallId === event.data.toolCallId);
-      if (exists) {
-        return prev.map((t) =>
-          t.toolCallId === event.data.toolCallId
-            ? {
-                ...t,
-                toolName: event.data.toolName,
-                label: event.data.label,
-                status: "running",
-              }
-            : t,
-        );
-      }
-      return [
-        ...prev,
-        {
-          toolCallId: event.data.toolCallId,
-          toolName: event.data.toolName,
-          label: event.data.label,
-          status: "running",
-        },
-      ];
-    }
-
-    case "tool_end": {
-      let matched = false;
-      const next = prev.map((t) => {
-        if (t.toolCallId !== event.data.toolCallId) return t;
-        matched = true;
-        return {
-          ...t,
-          status: (event.data.ok ? "done" : "error") as "done" | "error",
-          ...(event.data.summary !== undefined
-            ? { summary: event.data.summary }
-            : {}),
-        };
-      });
-      return matched ? next : prev;
-    }
-
-    default:
-      return prev;
-  }
+export function hasActiveStreamPart(parts: StreamPart[]): boolean {
+  return parts.some(
+    (part) =>
+      (part.kind === "tool" && part.status === "running") ||
+      (part.kind === "thinking" && part.done === false),
+  );
 }
 
 export function formatContextTokens(

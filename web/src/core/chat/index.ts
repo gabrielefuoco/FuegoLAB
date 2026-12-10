@@ -1,10 +1,12 @@
 export {
   classifyChatHttpError,
+  finalizeStreamParts,
   formatContextTokens,
-  reduceActiveTools,
-  type ActiveToolPill,
+  hasActiveStreamPart,
+  reduceStreamParts,
   type ChatHttpErrorKind,
   type ClassifiedChatError,
+  type StreamPart,
 } from "./chatState";
 export { ChatWorkspace } from "./ChatWorkspace";
 export { HistoryDrawer, type HistoryDrawerProps } from "./HistoryDrawer";

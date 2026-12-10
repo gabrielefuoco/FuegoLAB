@@ -1,3 +1,5 @@
+import type { StreamPart } from "./sse";
+
 export const ACCENT_COLORS = ["green", "purple", "red", "yellow", "blue"] as const;
 export type AccentColor = (typeof ACCENT_COLORS)[number];
 
@@ -28,5 +30,6 @@ export interface ChatMessageDto {
   role: "user" | "assistant";
   content: string;
   toolSummary?: Array<{ toolName: string; ok: boolean }> | null;
+  parts?: StreamPart[] | null;
   createdAt: string;
 }

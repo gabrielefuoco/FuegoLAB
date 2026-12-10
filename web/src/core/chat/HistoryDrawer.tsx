@@ -106,33 +106,33 @@ export function HistoryDrawer({
       aria-label={t("chat.historyDialogAria")}
     >
       <aside
-        className="flex h-full w-80 max-w-[85vw] flex-col border-r border-subtle bg-surface"
+        className="flex h-full w-80 max-w-[85vw] flex-col rounded-r-[var(--radius-panel)] bg-surface shadow-[var(--panel-shadow)] ring-1 ring-[var(--panel-ring)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-subtle px-4 py-3">
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-            {t("chat.historyTitle")}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onNewChat}
-              className="text-xs font-medium text-accent hover:opacity-85"
-            >
-              {t("chat.historyNew")}
-            </button>
-            <IconButton
-              size="sm"
-              variant="ghost"
-              onClick={onClose}
-              aria-label={t("chat.historyCloseAria")}
-            >
-              <X className="h-4 w-4" />
-            </IconButton>
+        <div className="relative z-10 shrink-0 space-y-3 bg-surface px-4 pb-3 pt-4 shadow-[var(--ui-bar-shadow)]">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg font-light leading-none tracking-tight text-primary">
+              {t("chat.historyTitle")}
+            </h2>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onNewChat}
+                className="rounded-full bg-accent-soft px-3 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent hover:text-accent-fg"
+              >
+                {t("chat.historyNew")}
+              </button>
+              <IconButton
+                size="sm"
+                variant="surface"
+                onClick={onClose}
+                aria-label={t("chat.historyCloseAria")}
+              >
+                <X className="h-4 w-4" />
+              </IconButton>
+            </div>
           </div>
-        </div>
 
-        <div className="border-b border-subtle px-3 py-2">
           <SegmentedControl
             size="sm"
             fullWidth
@@ -157,7 +157,7 @@ export function HistoryDrawer({
           />
         </div>
 
-        <div className="flex-1 divide-y divide-subtle overflow-y-auto">
+        <div className="scroll-slim flex-1 divide-y divide-subtle overflow-y-auto">
           {visibleChats.length === 0 ? (
             <div className="px-4 py-8 text-center text-xs text-muted">
               {tab === "active"

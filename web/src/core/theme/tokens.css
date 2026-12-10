@@ -64,6 +64,13 @@
      più fonda e un anello un filo più marcato del border-subtle. */
   --panel-shadow: 0 12px 34px -18px rgb(0 0 0 / 0.9), 0 2px 6px -2px rgb(0 0 0 / 0.5);
   --panel-ring: rgb(235 220 195 / 0.16);
+
+  /* Token UI additivi (coerenza barre, colonne di lettura e scrollbar) */
+  --ui-reading-wide: min(96ch, 1000px);
+  --ui-bar-shadow: 0 2px 6px rgb(6 4 2 / 0.36), 0 8px 20px -10px rgb(6 4 2 / 0.56);
+  --ui-bottom-shadow: 0 -2px 6px rgb(6 4 2 / 0.32), 0 -8px 20px -10px rgb(6 4 2 / 0.52);
+  --ui-scroll-thumb: color-mix(in oklab, var(--text-primary) 24%, transparent);
+  --ui-scroll-thumb-hover: color-mix(in oklab, var(--text-primary) 40%, transparent);
 }
 
 [data-theme="light"] {
@@ -96,6 +103,11 @@
 
   --panel-shadow: 0 12px 30px -18px rgb(120 100 70 / 0.34), 0 2px 6px -2px rgb(120 100 70 / 0.10);
   --panel-ring: var(--border-subtle);
+
+  --ui-bar-shadow: 0 1px 2px rgb(120 100 70 / 0.05), 0 6px 16px -8px rgb(120 100 70 / 0.14);
+  --ui-bottom-shadow: 0 -1px 2px rgb(120 100 70 / 0.05), 0 -6px 16px -8px rgb(120 100 70 / 0.12);
+  --ui-scroll-thumb: color-mix(in oklab, var(--text-primary) 20%, transparent);
+  --ui-scroll-thumb-hover: color-mix(in oklab, var(--text-primary) 34%, transparent);
 }
 
 /* Accenti scuri (default di :root) */
@@ -223,4 +235,45 @@ body {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/*
+ * Scrollbar verticale sottile (6-8 px) per pannelli, cassetti e area messaggi.
+ * Trasparente a riposo; visibile su hover/focus/drag con tinta derivata da --text-primary.
+ * Nota: non impostare scrollbar-width/color su Chromium/Safari perché disabilita ::-webkit-scrollbar.
+ */
+.scroll-slim::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.scroll-slim::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scroll-slim::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: transparent;
+}
+
+.scroll-slim:hover::-webkit-scrollbar-thumb,
+.scroll-slim:focus-within::-webkit-scrollbar-thumb,
+.scroll-slim::-webkit-scrollbar-thumb:active {
+  background-color: var(--ui-scroll-thumb);
+}
+
+.scroll-slim::-webkit-scrollbar-thumb:hover {
+  background-color: var(--ui-scroll-thumb-hover);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .scroll-slim {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .scroll-slim:hover,
+  .scroll-slim:focus-within {
+    scrollbar-color: var(--ui-scroll-thumb) transparent;
+  }
 }

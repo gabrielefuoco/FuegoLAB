@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { isExternalUrl, Markdown } from "../Markdown";
+import {
+  isExternalUrl,
+  Markdown,
+  splitUnclosedDisplayMath,
+} from "../Markdown";
 
 describe("Markdown (pure SSR & sanitization)", () => {
   test("isExternalUrl distingue link http/https da link relativi o javascript", () => {
@@ -59,5 +63,39 @@ describe("Markdown (pure SSR & sanitization)", () => {
     expect(html.includes("javascript:")).toBe(false);
     expect(html.includes("<script>")).toBe(false);
     expect(html.includes("&lt;script&gt;")).toBe(true);
+  });
+
+  test("splitUnclosedDisplayMath isola blocchi $$ aperti e ignora $$ dentro code fence o inline code", () => {
+    expect(splitUnclosedDisplayMath("$$\na^2\n$$")).toEqual({
+      stable: "$$\na^2\n$$",
+      pendingMath: null,
+    });
+    expect(splitUnclosedDisplayMath("Testo:\n$$\n\\frac{1}{2")).toEqual({
+      stable: "Testo:\n",
+      pendingMath: "$$\n\\frac{1}{2",
+    });
+    expect(splitUnclosedDisplayMath("```md\n$$\n\\frac{1}{2\n```")).toEqual({
+      stable: "```md\n$$\n\\frac{1}{2\n```",
+      pendingMath: null,
+    });
+    expect(splitUnclosedDisplayMath("Usa `$$` nel testo")).toEqual({
+      stable: "Usa `$$` nel testo",
+      pendingMath: null,
+    });
+  });
+
+  test("renderizza blocchi $$ incompleti come testo grezzo senza katex-error e non lancia su LaTeX malformato", () => {
+    const unclosed = "Calcolo in corso:\n$$\n\\frac{1}{2";
+    const unclosedHtml = renderToStaticMarkup(
+      createElement(Markdown, { source: unclosed }),
+    );
+    expect(unclosedHtml.includes("katex-error")).toBe(false);
+    expect(unclosedHtml.includes("\\frac{1}{2")).toBe(true);
+
+    const malformed = "$$\n\\frac{1}{\n$$";
+    const malformedHtml = renderToStaticMarkup(
+      createElement(Markdown, { source: malformed }),
+    );
+    expect(malformedHtml.includes("md-prose")).toBe(true);
   });
 });

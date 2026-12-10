@@ -45,13 +45,13 @@ export function ResponsiveSheet({
       <div
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          "flex max-h-[88dvh] w-full flex-col rounded-t-2xl border-t border-strong bg-surface text-primary",
-          "sm:h-full sm:max-h-none sm:max-w-md sm:rounded-none sm:border-l sm:border-t-0",
+          "flex max-h-[88dvh] w-full flex-col rounded-t-[var(--radius-sheet)] bg-surface text-primary shadow-[var(--panel-shadow)] ring-1 ring-[var(--panel-ring)]",
+          "sm:h-full sm:max-h-none sm:max-w-md sm:rounded-l-[var(--radius-panel)] sm:rounded-tr-none",
           className,
         )}
       >
         {(title || subtitle) && (
-          <div className="flex shrink-0 items-center justify-between border-b border-subtle px-4 py-3">
+          <div className="relative z-10 flex shrink-0 items-center justify-between px-4 py-3 shadow-[var(--ui-bar-shadow)]">
             <div className="min-w-0 pr-3">
               {title && (
                 <h2 className="truncate text-sm font-semibold text-primary">
@@ -73,12 +73,12 @@ export function ResponsiveSheet({
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+        <div className="scroll-slim min-h-0 flex-1 overflow-y-auto px-4 py-3">
           {children}
         </div>
 
         {footer && (
-          <div className="shrink-0 border-t border-subtle px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="relative z-10 shrink-0 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[var(--ui-bottom-shadow)]">
             {footer}
           </div>
         )}

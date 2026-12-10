@@ -5,6 +5,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { PendingAction } from "@personal-os/shared/hitl";
+import type { StreamPart } from "@personal-os/shared/sse";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { Hono } from "hono";
@@ -24,13 +25,16 @@ import {
   fakeAgentSettledEvent,
   fakeMessageEndEvent,
   fakeTextDeltaEvent,
+  fakeThinkingDeltaEvent,
+  fakeThinkingEndEvent,
+  fakeThinkingStartEvent,
   fakeToolExecutionEndEvent,
   fakeToolExecutionStartEvent,
 } from "../../pi/fakeSession";
 import { sessionsDirFor } from "../../pi/paths";
 import { PiSessionHost } from "../../pi/sessionHost";
 import type { BackendAppDefinition } from "../../registry/types";
-import { createChatRoutes } from "../routes";
+import { createChatRoutes, parseToolSummaryJson } from "../routes";
 
 const MIGRATIONS_DIR = path.resolve(
   import.meta.dir,
@@ -1023,5 +1027,124 @@ describe("core/chat routes", () => {
     const res1 = await p1;
     expect(res1.status).toBe(200);
     await res1.text();
+  });
+
+  test("emette eventi SSE thinking_* e persiste parti ordinate pensiero -> tool -> testo (e testo->tool->testo) leggendo anche il formato vecchio", async () => {
+    const h = createTestHarness({
+      sessionFactory: async ({ allowedToolNames }) =>
+        new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          turns: [
+            {
+              events: [
+                fakeThinkingStartEvent(),
+                fakeThinkingDeltaEvent("Valuto Solaris."),
+                fakeThinkingEndEvent("Valuto Solaris."),
+                fakeTextDeltaEvent("Cerco subito."),
+                fakeToolExecutionStartEvent("tc-1", "search_books", {
+                  query: "Solaris",
+                }),
+                fakeToolExecutionEndEvent("tc-1", "search_books", { ok: true }, false),
+                fakeTextDeltaEvent("Ecco Solaris di Lem."),
+                fakeAgentSettledEvent(false),
+              ],
+            },
+          ],
+        }),
+    });
+    cleanups.push(h.cleanup);
+
+    const chat = (await (
+      await h.app.request("/api/apps/books/chats", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: "librarian" }),
+      })
+    ).json()) as { id: string };
+
+    const msgRes = await h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Parlami di Solaris" }),
+    });
+    expect(msgRes.status).toBe(200);
+
+    const events = parseSseText(await msgRes.text());
+    expect(events.map((e) => e.event)).toEqual([
+      "turn_start",
+      "thinking_start",
+      "thinking_delta",
+      "thinking_end",
+      "text_delta",
+      "tool_start",
+      "tool_end",
+      "text_delta",
+      "turn_end",
+    ]);
+
+    // Inserisci anche un messaggio con il formato legacy (array piatto) in DB
+    h.db
+      .insert(chatMessages)
+      .values({
+        id: "legacy-msg",
+        chatId: chat.id,
+        turnId: "legacy-turn",
+        role: "assistant",
+        content: "Risposta storica",
+        toolSummaryJson: JSON.stringify([
+          { toolName: "search_books", ok: true },
+        ]),
+        createdAt: new Date(Date.now() - 10_000),
+      })
+      .run();
+
+    const loaded = (await (
+      await h.app.request(`/api/chats/${chat.id}/messages`)
+    ).json()) as {
+      messages: Array<{
+        id: string;
+        role: string;
+        content: string;
+        toolSummary?: Array<{ toolName: string; ok: boolean }>;
+        parts?: StreamPart[];
+      }>;
+    };
+
+    const legacyMsg = loaded.messages.find((m) => m.id === "legacy-msg")!;
+    expect(legacyMsg.toolSummary).toEqual([
+      { toolName: "search_books", ok: true },
+    ]);
+    expect(legacyMsg.parts).toBeUndefined();
+
+    const newAssistantMsg = loaded.messages.find(
+      (m) => m.role === "assistant" && m.id !== "legacy-msg",
+    )!;
+    expect(newAssistantMsg.toolSummary).toEqual([
+      { toolName: "search_books", ok: true },
+    ]);
+    expect(newAssistantMsg.parts).toEqual([
+      { kind: "thinking", text: "Valuto Solaris.", done: true },
+      { kind: "text", text: "Cerco subito.", done: true },
+      {
+        kind: "tool",
+        id: "tc-1",
+        name: "search_books",
+        label: "Cerco metadati libri...",
+        status: "done",
+      },
+      { kind: "text", text: "Ecco Solaris di Lem.", done: true },
+    ]);
+
+    // Verifica diretta parser legacy vs { parts }
+    expect(
+      parseToolSummaryJson('[{"toolName":"get_library","ok":false}]'),
+    ).toEqual({
+      toolSummary: [{ toolName: "get_library", ok: false }],
+      parts: null,
+    });
+    expect(parseToolSummaryJson("{bad-json")).toEqual({
+      toolSummary: null,
+      parts: null,
+    });
   });
 });

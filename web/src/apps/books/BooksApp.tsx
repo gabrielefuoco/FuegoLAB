@@ -133,20 +133,18 @@ export default function BooksApp() {
                 type="button"
                 onClick={panel.close}
                 aria-label={t("common.close")}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            {/* I controlli restano un blocco con la testata: via il filetto interno,
-                il distacco lo dà il colore (niente card dentro card). */}
-            <div className="min-h-0 flex-1 [&_header]:border-b-0 [&_header]:pt-1">
+            <div className="min-h-0 flex-1">
               <LibraryView onSelectBook={handleSelectBook} />
             </div>
           </div>
         }
         mobileTabBar={
-          <nav className="flex shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)] lg:hidden">
+          <nav className="relative z-10 flex shrink-0 bg-[var(--bg-surface)] px-2 pt-0.5 pb-[env(safe-area-inset-bottom)] shadow-[var(--ui-bottom-shadow)] lg:hidden">
             <BottomTab
               active={!panel.open}
               onClick={() => panel.close()}

@@ -82,7 +82,7 @@ export function AppHeader({
   const chatLabel = primaryLabel ?? t("books.tabChat");
 
   return (
-    <header className="shrink-0 border-b-0 bg-[var(--bg-canvas)] px-3 pb-2 pt-3 sm:px-5 lg:px-7 lg:pt-4">
+    <header className="relative z-10 shrink-0 bg-[var(--bg-surface)] px-3 py-2.5 shadow-[var(--ui-bar-shadow)] sm:px-5 lg:px-7 lg:py-3">
       <div className="flex items-center gap-2.5">
         {backToLauncher ? (
           <button
@@ -127,7 +127,7 @@ export function AppHeader({
                 "rounded-full px-3 py-1.5 text-[11px] font-medium transition-colors",
                 panel.open
                   ? "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  : "bg-[var(--accent)] text-[var(--accent-fg)]",
+                  : "bg-[var(--accent)] text-[var(--accent-fg)] shadow-[var(--shadow-soft)]",
               )}
             >
               <span className="hidden sm:inline">{chatLabel}</span>
@@ -144,7 +144,7 @@ export function AppHeader({
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium transition-colors",
                 panel.open
-                  ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                  ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-[var(--shadow-soft)]"
                   : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
               )}
             >

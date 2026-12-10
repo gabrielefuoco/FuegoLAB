@@ -6,14 +6,14 @@ import { cn } from "@/core/ui/cn";
 export type WorkspaceLayout = "focus" | "split" | "tabs";
 
 export const PANEL_MIN = 360;
-export const PANEL_MAX = 820;
+export const PANEL_MAX = 960;
 export const PANEL_DEFAULT = 560;
 
 /** Sotto questa larghezza il pannello diventa overlay invece di restringere la chat. */
 const OVERLAY_BELOW = 1024;
-/** Oltre `min(760px, 55%)` dello spazio di lavoro la chat sparisce e il pannello prende tutto. */
-const COLLAPSE_FRACTION = 0.55;
-const COLLAPSE_MAX_PX = 760;
+/** Oltre `min(900px, 65%)` dello spazio di lavoro la chat sparisce e il pannello prende tutto. */
+const COLLAPSE_FRACTION = 0.65;
+const COLLAPSE_MAX_PX = 900;
 /** Per uscire dal collasso bisogna scendere sotto la soglia di un margine, per evitare sfarfallii. */
 const HYSTERESIS_PX = 40;
 
@@ -139,6 +139,7 @@ export function useWorkspacePanel(params: {
   const [chatCollapsed, setChatCollapsed] = useState(false);
 
   useEffect(() => {
+    if (containerWidth <= 0) return;
     if (!open || layout !== "focus" || overlay) {
       setChatCollapsed(false);
       return;
@@ -146,7 +147,7 @@ export function useWorkspacePanel(params: {
     setChatCollapsed((prev) =>
       nextCollapsed({ collapsed: prev, width, threshold, open, layout, overlay }),
     );
-  }, [open, layout, overlay, width, threshold]);
+  }, [containerWidth, open, layout, overlay, width, threshold]);
 
   return {
     layout,
@@ -280,7 +281,10 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
               <div
                 className={cn(
                   "flex min-h-0 w-full flex-1 flex-col",
-                  layout === "focus" && "mx-auto max-w-[var(--reading-column)]",
+                  layout === "focus" &&
+                    (showSecondary
+                      ? "mx-auto max-w-[var(--reading-column)]"
+                      : "mx-auto max-w-[var(--ui-reading-wide)]"),
                 )}
               >
                 {primary}

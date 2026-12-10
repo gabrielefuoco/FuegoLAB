@@ -4,10 +4,13 @@ import type { SseEvent } from "@personal-os/shared/sse";
 import { t } from "@/core/i18n/strings.it";
 import {
   classifyChatHttpError,
-  reduceActiveTools,
-  type ActiveToolPill,
+  finalizeStreamParts,
+  reduceStreamParts,
+  type StreamPart,
 } from "./chatState";
 import { consumeSseChunk, flushSseBuffer } from "./sseParser";
+
+export const PROVIDER_WAIT_THRESHOLD_MS = 1500;
 
 export interface StreamCallbacks {
   onTurnStart?: (turnId: string, userMessageId: string) => void;
@@ -21,7 +24,8 @@ export interface StreamCallbacks {
     turnId: string;
     assistantMessageId: string;
     finalText: string;
-    tools: ActiveToolPill[];
+    parts: StreamPart[];
+    tools: Array<{ toolName: string; ok: boolean }>;
     contextTokens: number | null;
     aborted?: boolean;
     chatTitle?: string;
@@ -56,16 +60,35 @@ export function useChatStream(
   callbacks: StreamCallbacks,
 ) {
   const [isStreaming, setIsStreaming] = useState(false);
-  const [streamingText, setStreamingText] = useState("");
-  const [activeTools, setActiveTools] = useState<ActiveToolPill[]>([]);
+  const [parts, setParts] = useState<StreamPart[]>([]);
+  const [isWaiting, setIsWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [steerNotice, setSteerNotice] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const isStreamingRef = useRef(false);
-  const toolsRef = useRef<ActiveToolPill[]>([]);
+  const partsRef = useRef<StreamPart[]>([]);
+  const waitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const callbacksRef = useRef(callbacks);
   callbacksRef.current = callbacks;
+
+  const clearWaitTimer = useCallback(() => {
+    if (waitTimerRef.current !== null) {
+      clearTimeout(waitTimerRef.current);
+      waitTimerRef.current = null;
+    }
+  }, []);
+
+  const armWaitTimer = useCallback(() => {
+    clearWaitTimer();
+    setIsWaiting(false);
+    waitTimerRef.current = setTimeout(() => {
+      waitTimerRef.current = null;
+      if (isStreamingRef.current) {
+        setIsWaiting(true);
+      }
+    }, PROVIDER_WAIT_THRESHOLD_MS);
+  }, [clearWaitTimer]);
 
   useEffect(() => {
     return () => {
@@ -73,9 +96,10 @@ export function useChatStream(
         abortRef.current?.abort();
         abortRef.current = null;
         isStreamingRef.current = false;
+        clearWaitTimer();
       }
     };
-  }, [chatId]);
+  }, [chatId, clearWaitTimer]);
 
   const sendMessage = useCallback(
     async (text: string, overrideChatId?: string): Promise<SendMessageResult> => {
@@ -95,12 +119,12 @@ export function useChatStream(
       if (!isSteerRequest) {
         abortRef.current = controller;
         isStreamingRef.current = true;
-        toolsRef.current = [];
+        partsRef.current = [];
         setIsStreaming(true);
-        setStreamingText("");
-        setActiveTools([]);
+        setParts([]);
         setError(null);
         setSteerNotice(null);
+        armWaitTimer();
       } else {
         setError(null);
       }
@@ -122,25 +146,41 @@ export function useChatStream(
             callbacksRef.current.onSteerQueued?.(ev.data);
             break;
 
+          case "thinking_start":
+          case "thinking_delta":
+          case "thinking_end":
           case "tool_start":
-          case "tool_end": {
-            const nextTools = reduceActiveTools(toolsRef.current, ev);
-            toolsRef.current = nextTools;
-            setActiveTools(nextTools);
+          case "tool_end":
+          case "text_delta": {
+            armWaitTimer();
+            if (ev.event === "text_delta") {
+              accumulatedText += ev.data.delta;
+            }
+            const nextParts = reduceStreamParts(partsRef.current, ev);
+            if (nextParts !== partsRef.current) {
+              partsRef.current = nextParts;
+              setParts(nextParts);
+            }
             break;
           }
 
-          case "text_delta":
-            accumulatedText += ev.data.delta;
-            setStreamingText(accumulatedText);
-            break;
-
           case "hitl_proposed":
+            armWaitTimer();
             callbacksRef.current.onHitlProposed?.(ev.data.action);
             break;
 
           case "turn_end": {
+            clearWaitTimer();
+            setIsWaiting(false);
             const abortedMarker = t("chat.abortedMarker");
+            const finalizedParts = finalizeStreamParts(
+              partsRef.current,
+              Boolean(ev.data.aborted),
+              abortedMarker,
+            );
+            partsRef.current = finalizedParts;
+            setParts(finalizedParts);
+
             const finalText = ev.data.aborted
               ? accumulatedText.trimEnd()
                 ? accumulatedText.trimEnd().endsWith(abortedMarker)
@@ -149,11 +189,19 @@ export function useChatStream(
                 : abortedMarker
               : accumulatedText;
 
+            const tools = finalizedParts
+              .filter(
+                (p): p is Extract<StreamPart, { kind: "tool" }> =>
+                  p.kind === "tool",
+              )
+              .map((p) => ({ toolName: p.name, ok: p.status === "done" }));
+
             callbacksRef.current.onTurnEnd?.({
               turnId: ev.data.turnId,
               assistantMessageId: ev.data.assistantMessageId,
               finalText,
-              tools: toolsRef.current,
+              parts: finalizedParts,
+              tools,
               contextTokens: ev.data.contextTokens,
               aborted: ev.data.aborted,
               chatTitle: ev.data.chatTitle,
@@ -163,6 +211,8 @@ export function useChatStream(
           }
 
           case "error":
+            clearWaitTimer();
+            setIsWaiting(false);
             streamErrorMessage = ev.data.message;
             setError(ev.data.message);
             break;
@@ -231,16 +281,17 @@ export function useChatStream(
         return { ok: false, kind: "network", message };
       } finally {
         if (!isSteerRequest) {
+          clearWaitTimer();
           abortRef.current = null;
           isStreamingRef.current = false;
-          toolsRef.current = [];
+          partsRef.current = [];
           setIsStreaming(false);
-          setStreamingText("");
-          setActiveTools([]);
+          setIsWaiting(false);
+          setParts([]);
         }
       }
     },
-    [chatId],
+    [armWaitTimer, chatId, clearWaitTimer],
   );
 
   const abort = useCallback(async () => {
@@ -260,8 +311,8 @@ export function useChatStream(
 
   return {
     isStreaming,
-    streamingText,
-    activeTools,
+    parts,
+    isWaiting,
     error,
     steerNotice,
     sendMessage,

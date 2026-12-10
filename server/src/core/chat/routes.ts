@@ -4,7 +4,12 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { ChatMessageDto, ChatSummary } from "@personal-os/shared/apps";
 import type { PendingAction } from "@personal-os/shared/hitl";
-import type { SseEvent } from "@personal-os/shared/sse";
+import {
+  finalizeStreamParts,
+  reduceStreamParts,
+  type SseEvent,
+  type StreamPart,
+} from "@personal-os/shared/sse";
 import type { AppEnv } from "../auth/types";
 import { db as defaultDb } from "../db/client";
 import { chatMessages, chatSessions, pendingActions } from "../db/schema";
@@ -45,22 +50,81 @@ function makeChatTitle(firstPrompt: string): string {
   return cleaned.length > 48 ? `${cleaned.slice(0, 45)}...` : cleaned;
 }
 
-function parseToolSummary(
-  raw: string | null,
-): Array<{ toolName: string; ok: boolean }> | null {
-  if (!raw) return null;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function sanitizePersistedParts(rawParts: unknown[]): StreamPart[] {
+  const result: StreamPart[] = [];
+  for (const item of rawParts) {
+    if (!isRecord(item) || typeof item.kind !== "string") continue;
+    if (item.kind === "thinking" && typeof item.text === "string") {
+      result.push({ kind: "thinking", text: item.text, done: true });
+    } else if (
+      item.kind === "tool" &&
+      typeof item.id === "string" &&
+      typeof item.name === "string" &&
+      typeof item.label === "string" &&
+      (item.status === "running" ||
+        item.status === "done" ||
+        item.status === "error")
+    ) {
+      result.push({
+        kind: "tool",
+        id: item.id,
+        name: item.name,
+        label: item.label,
+        status: item.status,
+      });
+    } else if (item.kind === "text" && typeof item.text === "string") {
+      result.push({ kind: "text", text: item.text, done: true });
+    }
+  }
+  return result;
+}
+
+export interface ParsedToolSummaryJson {
+  toolSummary: Array<{ toolName: string; ok: boolean }> | null;
+  parts: StreamPart[] | null;
+}
+
+/** Parse chat_messages.toolSummaryJson supporting both legacy flat arrays and `{ parts }` objects. */
+export function parseToolSummaryJson(raw: string | null): ParsedToolSummaryJson {
+  if (!raw) return { toolSummary: null, parts: null };
   try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : null;
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const legacy = parsed.filter(
+        (item): item is { toolName: string; ok: boolean } =>
+          isRecord(item) &&
+          typeof item.toolName === "string" &&
+          typeof item.ok === "boolean",
+      );
+      return {
+        toolSummary: legacy.length > 0 ? legacy : null,
+        parts: null,
+      };
+    }
+    if (isRecord(parsed) && Array.isArray(parsed.parts)) {
+      const parts = sanitizePersistedParts(parsed.parts);
+      const tools = parts
+        .filter((p): p is Extract<StreamPart, { kind: "tool" }> => p.kind === "tool")
+        .map((p) => ({ toolName: p.name, ok: p.status === "done" }));
+      return {
+        toolSummary: tools.length > 0 ? tools : null,
+        parts: parts.length > 0 ? parts : null,
+      };
+    }
+    return { toolSummary: null, parts: null };
   } catch {
-    return null;
+    return { toolSummary: null, parts: null };
   }
 }
 
 function serializeMessage(
   row: typeof chatMessages.$inferSelect,
 ): ChatMessageDto {
-  const toolSummary = parseToolSummary(row.toolSummaryJson);
+  const { toolSummary, parts } = parseToolSummaryJson(row.toolSummaryJson);
   return {
     id: row.id,
     chatId: row.chatId,
@@ -68,6 +132,7 @@ function serializeMessage(
     role: row.role,
     content: row.content,
     ...(toolSummary ? { toolSummary } : {}),
+    ...(parts ? { parts } : {}),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -737,39 +802,69 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
           let deltaBuffer = "";
           let settledAborted = false;
-          const toolSummary: Array<{ toolName: string; ok: boolean }> = [];
+          let parts: StreamPart[] = [];
 
           unsubscribe = acquired.session.subscribe((ev) => {
-            if (
-              ev.type === "message_update" &&
-              ev.assistantMessageEvent?.type === "text_delta"
-            ) {
-              const delta = ev.assistantMessageEvent.delta ?? "";
-              if (delta) {
-                deltaBuffer += delta;
-                void emit({ event: "text_delta", data: { delta } });
+            if (ev.type === "message_update") {
+              const ame = ev.assistantMessageEvent;
+              if (ame?.type === "thinking_start") {
+                const sseEv: SseEvent = { event: "thinking_start", data: {} };
+                parts = reduceStreamParts(parts, sseEv);
+                void emit(sseEv);
+              } else if (ame?.type === "thinking_delta") {
+                const delta = ame.delta ?? "";
+                if (delta) {
+                  const sseEv: SseEvent = {
+                    event: "thinking_delta",
+                    data: { delta },
+                  };
+                  parts = reduceStreamParts(parts, sseEv);
+                  void emit(sseEv);
+                }
+              } else if (ame?.type === "thinking_end") {
+                const content = ame.content ?? "";
+                const sseEv: SseEvent = {
+                  event: "thinking_end",
+                  data: content ? { content } : {},
+                };
+                parts = reduceStreamParts(parts, sseEv);
+                void emit(sseEv);
+              } else if (ame?.type === "text_delta") {
+                const delta = ame.delta ?? "";
+                if (delta) {
+                  deltaBuffer += delta;
+                  const sseEv: SseEvent = {
+                    event: "text_delta",
+                    data: { delta },
+                  };
+                  parts = reduceStreamParts(parts, sseEv);
+                  void emit(sseEv);
+                }
               }
             } else if (ev.type === "tool_execution_start") {
               const label =
                 agent.toolLabels?.[ev.toolName] ?? `Eseguo ${ev.toolName}...`;
-              void emit({
+              const sseEv: SseEvent = {
                 event: "tool_start",
                 data: {
                   toolCallId: ev.toolCallId,
                   toolName: ev.toolName,
                   label,
                 },
-              });
+              };
+              parts = reduceStreamParts(parts, sseEv);
+              void emit(sseEv);
             } else if (ev.type === "tool_execution_end") {
-              toolSummary.push({ toolName: ev.toolName, ok: !ev.isError });
-              void emit({
+              const sseEv: SseEvent = {
                 event: "tool_end",
                 data: {
                   toolCallId: ev.toolCallId,
                   toolName: ev.toolName,
                   ok: !ev.isError,
                 },
-              });
+              };
+              parts = reduceStreamParts(parts, sseEv);
+              void emit(sseEv);
             } else if (ev.type === "agent_settled") {
               settledAborted = Boolean(ev.aborted);
             }
@@ -788,6 +883,25 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
               ? `${rawText.trimEnd()}\n\n⚠︎ interrotto`
               : "⚠︎ interrotto"
             : rawText;
+
+          let finalizedParts = finalizeStreamParts(parts, isAborted);
+          const textPartsCount = finalizedParts.filter(
+            (p) => p.kind === "text",
+          ).length;
+          if (textPartsCount === 1 && finalText && rawText !== deltaBuffer) {
+            finalizedParts = finalizedParts.map((p) =>
+              p.kind === "text" ? { ...p, text: finalText, done: true } : p,
+            );
+          } else if (textPartsCount === 0 && finalText) {
+            finalizedParts = [
+              ...finalizedParts,
+              { kind: "text", text: finalText, done: true },
+            ];
+          }
+
+          const shouldPersistParts =
+            finalizedParts.some((p) => p.kind !== "text") ||
+            finalizedParts.length > 1;
 
           const [latestRow] = await db
             .select({ maxCreatedAt: sql<number | null>`max(${chatMessages.createdAt})` })
@@ -817,8 +931,9 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
             turnId,
             role: "assistant",
             content: finalText,
-            toolSummaryJson:
-              toolSummary.length > 0 ? JSON.stringify(toolSummary) : null,
+            toolSummaryJson: shouldPersistParts
+              ? JSON.stringify({ parts: finalizedParts })
+              : null,
             createdAt: finishedAt,
           });
 

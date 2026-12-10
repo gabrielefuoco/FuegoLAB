@@ -12,11 +12,14 @@ import { useNavigate } from "react-router-dom";
 import {
   AlertCircle,
   Check,
+  ChevronDown,
+  ChevronRight,
   History,
   Loader2,
   Plus,
   Send,
   Square,
+  Wrench,
 } from "lucide-react";
 import type {
   AgentMeta,
@@ -33,7 +36,11 @@ import {
   ResponsiveSheet,
   useToast,
 } from "@/core/ui";
-import { formatContextTokens } from "./chatState";
+import {
+  formatContextTokens,
+  hasActiveStreamPart,
+  type StreamPart,
+} from "./chatState";
 import { HistoryDrawer } from "./HistoryDrawer";
 import type { ChatWorkspaceProps } from "./types";
 import { useChatStream } from "./useChatStream";
@@ -50,6 +57,184 @@ interface MessagesResponse {
   activeTurnId: string | null;
   hasMore: boolean;
   nextCursor: string | null;
+}
+
+function ThinkingPartBlock({
+  part,
+  isStreaming,
+}: {
+  part: Extract<StreamPart, { kind: "thinking" }>;
+  isStreaming: boolean;
+}) {
+  const isFinished = part.done !== false || !isStreaming;
+  const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
+  const isExpanded = userExpanded !== null ? userExpanded : !isFinished;
+
+  return (
+    <div className="rounded-[var(--radius-control)] border border-subtle bg-elevated/45 px-3 py-2 text-xs text-muted">
+      {isFinished ? (
+        <button
+          type="button"
+          onClick={() => setUserExpanded((prev) => !(prev ?? false))}
+          aria-expanded={isExpanded}
+          aria-label={t("chat.thinkingToggleAria")}
+          className="flex w-full items-center gap-1.5 text-left font-medium text-secondary transition-colors hover:text-primary"
+        >
+          {isExpanded ? (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+          )}
+          <span>{t("chat.thinkingDone")}</span>
+        </button>
+      ) : (
+        <div className="flex items-center gap-1.5 font-medium text-secondary">
+          <Loader2 className="h-3 w-3 shrink-0 animate-spin text-accent" />
+          <span>{t("chat.thinkingActive")}</span>
+        </div>
+      )}
+      {isExpanded && part.text && (
+        <div className="mt-1.5 whitespace-pre-wrap border-l-2 border-subtle pl-2.5 text-xs italic leading-relaxed text-muted">
+          {part.text}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ToolStepRow({
+  label,
+  status,
+}: {
+  label: string;
+  status: "running" | "done" | "error";
+}) {
+  return (
+    <div className="flex items-center gap-2 rounded-[var(--radius-control)] border border-subtle bg-elevated/60 px-3 py-1.5 text-xs text-secondary">
+      <Wrench className="h-3.5 w-3.5 shrink-0 text-muted" />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {status === "running" ? (
+        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+      ) : status === "done" ? (
+        <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
+      ) : (
+        <AlertCircle className="h-3.5 w-3.5 shrink-0 text-danger" />
+      )}
+    </div>
+  );
+}
+
+function AssistantTurnContent({
+  idPrefix,
+  parts,
+  content,
+  toolSummary,
+  isStreaming,
+  isWaiting,
+  steerNotice,
+  actions,
+  hitlRenderers,
+  onActionResolved,
+  onActionsCommitted,
+  onUnauthorized,
+}: {
+  idPrefix: string;
+  parts?: StreamPart[] | null;
+  content: string;
+  toolSummary?: Array<{ toolName: string; ok: boolean }> | null;
+  isStreaming: boolean;
+  isWaiting?: boolean;
+  steerNotice?: string | null;
+  actions?: PendingAction[];
+  hitlRenderers: ChatWorkspaceProps["hitlRenderers"];
+  onActionResolved: (updated: PendingAction) => void;
+  onActionsCommitted?: ChatWorkspaceProps["onActionsCommitted"];
+  onUnauthorized: () => void;
+}) {
+  const hasParts = Boolean(parts && parts.length > 0);
+  const showWaiting = Boolean(
+    isStreaming && isWaiting && (!parts || !hasActiveStreamPart(parts)),
+  );
+
+  return (
+    <div className="min-w-0 space-y-2.5 rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-3 text-sm leading-relaxed text-[var(--text-primary)] shadow-[var(--shadow-soft)]">
+      {hasParts ? (
+        parts!.map((part, idx) => {
+          if (part.kind === "thinking") {
+            return (
+              <ThinkingPartBlock
+                key={`${idPrefix}-thinking-${idx}`}
+                part={part}
+                isStreaming={isStreaming}
+              />
+            );
+          }
+          if (part.kind === "tool") {
+            return (
+              <ToolStepRow
+                key={`${idPrefix}-tool-${part.id}`}
+                label={part.label || part.name}
+                status={part.status}
+              />
+            );
+          }
+          return part.text ? (
+            <Suspense
+              key={`${idPrefix}-text-${idx}`}
+              fallback={<div className="whitespace-pre-wrap">{part.text}</div>}
+            >
+              <Markdown source={part.text} />
+            </Suspense>
+          ) : null;
+        })
+      ) : (
+        <>
+          {toolSummary && toolSummary.length > 0 && (
+            <div className="space-y-1.5">
+              {toolSummary.map((tool, i) => (
+                <ToolStepRow
+                  key={`${idPrefix}-legacy-tool-${i}`}
+                  label={tool.toolName}
+                  status={tool.ok ? "done" : "error"}
+                />
+              ))}
+            </div>
+          )}
+          {content && (
+            <Suspense
+              fallback={<div className="whitespace-pre-wrap">{content}</div>}
+            >
+              <Markdown source={content} />
+            </Suspense>
+          )}
+        </>
+      )}
+
+      {showWaiting && (
+        <div className="flex items-center gap-2 text-xs italic text-muted">
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+          <span>{t("chat.thinkingWait")}</span>
+        </div>
+      )}
+
+      {steerNotice && (
+        <div className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-surface px-2.5 py-1 text-[11px] text-accent">
+          <Check className="h-3 w-3" />
+          {steerNotice}
+        </div>
+      )}
+
+      {actions && actions.length > 0 && (
+        <HitlCarousel
+          actions={actions}
+          renderers={hitlRenderers}
+          onActionResolved={onActionResolved}
+          onActionsCommitted={onActionsCommitted}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
+    </div>
+  );
 }
 
 export function ChatWorkspace({
@@ -263,8 +448,8 @@ export function ChatWorkspace({
   // 6. Hook SSE streaming (con supporto steer_queued sullo stesso turno)
   const {
     isStreaming,
-    streamingText,
-    activeTools,
+    parts,
+    isWaiting,
     error,
     steerNotice,
     sendMessage,
@@ -323,14 +508,12 @@ export function ChatWorkspace({
       turnId,
       assistantMessageId,
       finalText,
+      parts: endParts,
       tools,
       contextTokens,
       chatTitle,
     }) => {
-      const toolSummary =
-        tools.length > 0
-          ? tools.map((t) => ({ toolName: t.toolName, ok: t.status === "done" }))
-          : null;
+      const toolSummary = tools.length > 0 ? tools : null;
 
       const resolvedChatId = activeChatIdRef.current ?? "";
       setMessages((prev) => [
@@ -342,6 +525,7 @@ export function ChatWorkspace({
           role: "assistant",
           content: finalText,
           toolSummary,
+          ...(endParts.length > 0 ? { parts: endParts } : {}),
           createdAt: new Date().toISOString(),
         },
       ]);
@@ -362,10 +546,12 @@ export function ChatWorkspace({
     },
   });
 
-  // Auto-scroll sui nuovi messaggi / token in arrivo
+  // Auto-scroll sui nuovi messaggi / parti in arrivo
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, streamingText, activeTools.length]);
+    bottomRef.current?.scrollIntoView({
+      behavior: isStreaming ? "auto" : "smooth",
+    });
+  }, [messages.length, parts, isWaiting, isStreaming]);
 
   const handleSubmit = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -590,7 +776,7 @@ export function ChatWorkspace({
       )}
 
       {/* Area Messaggi */}
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
+      <div className="scroll-slim min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
         {hasMore && (
           <div className="flex justify-center">
             <Button
@@ -630,41 +816,18 @@ export function ChatWorkspace({
                   )}
                 </>
               ) : (
-                <div className="min-w-0 space-y-2 rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-3 text-sm leading-relaxed text-[var(--text-primary)] shadow-[var(--shadow-soft)]">
-                  {msg.toolSummary && msg.toolSummary.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {msg.toolSummary.map((tool, i) => (
-                        <span
-                          key={`${msg.id}-tool-${i}`}
-                          className="inline-flex items-center gap-1 rounded-full border border-subtle bg-surface px-2.5 py-0.5 text-[11px] text-secondary"
-                        >
-                          {tool.ok ? (
-                            <Check className="h-3 w-3 text-accent" />
-                          ) : (
-                            <AlertCircle className="h-3 w-3 text-danger" />
-                          )}
-                          {tool.toolName}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <Suspense
-                    fallback={
-                      <div className="whitespace-pre-wrap">{msg.content}</div>
-                    }
-                  >
-                    <Markdown source={msg.content} />
-                  </Suspense>
-                  {turnActions && turnActions.length > 0 && (
-                    <HitlCarousel
-                      actions={turnActions}
-                      renderers={hitlRenderers}
-                      onActionResolved={handleActionResolved}
-                      onActionsCommitted={onActionsCommitted}
-                      onUnauthorized={handleUnauthorized}
-                    />
-                  )}
-                </div>
+                <AssistantTurnContent
+                  idPrefix={msg.id}
+                  parts={msg.parts}
+                  content={msg.content}
+                  toolSummary={msg.toolSummary}
+                  isStreaming={false}
+                  actions={turnActions}
+                  hitlRenderers={hitlRenderers}
+                  onActionResolved={handleActionResolved}
+                  onActionsCommitted={onActionsCommitted}
+                  onUnauthorized={handleUnauthorized}
+                />
               )}
             </div>
           );
@@ -683,50 +846,25 @@ export function ChatWorkspace({
         ))}
 
         {/* Turno attivo in streaming */}
-        {isStreaming && (
-          <div className="space-y-2 text-sm leading-relaxed text-primary">
-            {activeTools.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {activeTools.map((t) => (
-                  <span
-                    key={t.toolCallId}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-surface px-2.5 py-1 text-xs text-secondary"
-                  >
-                    {t.status === "running" ? (
-                      <Loader2 className="h-3 w-3 animate-spin text-accent" />
-                    ) : t.status === "done" ? (
-                      <Check className="h-3 w-3 text-accent" />
-                    ) : (
-                      <AlertCircle className="h-3 w-3 text-danger" />
-                    )}
-                    {t.label}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {streamingText && (
-              <div className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-3 shadow-[var(--shadow-soft)] whitespace-pre-wrap text-[var(--text-primary)]">{streamingText}</div>
-            )}
-
-            {steerNotice && (
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-surface px-2.5 py-1 text-[11px] text-accent">
-                <Check className="h-3 w-3" />
-                {steerNotice}
-              </div>
-            )}
-
-            {currentTurnId && actionsByTurn[currentTurnId]?.length ? (
-              <HitlCarousel
-                actions={actionsByTurn[currentTurnId]}
-                renderers={hitlRenderers}
-                onActionResolved={handleActionResolved}
-                onActionsCommitted={onActionsCommitted}
-                onUnauthorized={handleUnauthorized}
-              />
-            ) : null}
-          </div>
-        )}
+        {isStreaming &&
+          (parts.length > 0 ||
+            isWaiting ||
+            steerNotice ||
+            Boolean(currentTurnId && actionsByTurn[currentTurnId]?.length)) && (
+            <AssistantTurnContent
+              idPrefix={currentTurnId ?? "streaming"}
+              parts={parts}
+              content=""
+              isStreaming={true}
+              isWaiting={isWaiting}
+              steerNotice={steerNotice}
+              actions={currentTurnId ? actionsByTurn[currentTurnId] : undefined}
+              hitlRenderers={hitlRenderers}
+              onActionResolved={handleActionResolved}
+              onActionsCommitted={onActionsCommitted}
+              onUnauthorized={handleUnauthorized}
+            />
+          )}
 
         {error && (
           <div className="flex items-center justify-between gap-2 rounded-lg border border-danger bg-danger-soft px-3 py-2 text-xs text-danger">

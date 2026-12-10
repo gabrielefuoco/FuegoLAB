@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import type { SseEvent } from "@personal-os/shared/sse";
 import {
   classifyChatHttpError,
+  finalizeStreamParts,
   formatContextTokens,
-  reduceActiveTools,
-  type ActiveToolPill,
+  hasActiveStreamPart,
+  reduceStreamParts,
+  type StreamPart,
 } from "../chatState";
 import { consumeSseChunk, flushSseBuffer } from "../sseParser";
 
@@ -98,6 +100,24 @@ describe("SSE parser (pure)", () => {
     ]);
   });
 
+  test("parsa thinking_start, thinking_delta e thinking_end in SSE", () => {
+    const chunk = [
+      'event: thinking_start\ndata: {}\n\n',
+      'event: thinking_delta\ndata: {"delta":"Analizzo "}\n\n',
+      'event: thinking_delta\ndata: {"delta":"la richiesta"}\n\n',
+      'event: thinking_end\ndata: {"content":"Analizzo la richiesta"}\n\n',
+    ].join("");
+
+    const res = consumeSseChunk("", chunk);
+    expect(res.unknownEvents).toEqual([]);
+    expect(res.events).toEqual([
+      { event: "thinking_start", data: {} },
+      { event: "thinking_delta", data: { delta: "Analizzo " } },
+      { event: "thinking_delta", data: { delta: "la richiesta" } },
+      { event: "thinking_end", data: { content: "Analizzo la richiesta" } },
+    ]);
+  });
+
   test("flushSseBuffer recupera l'ultimo frame senza doppio newline finale", () => {
     const trailing = 'event: steer_queued\ndata: {"turnId":"t9","userMessageId":null,"status":"handled"}';
     const flushed = flushSseBuffer(trailing);
@@ -110,62 +130,156 @@ describe("SSE parser (pure)", () => {
   });
 });
 
-describe("reduceActiveTools", () => {
-  test("gestisce tool_start, tool_end ok/error e reset su turn_start senza mutare", () => {
-    const initial: ActiveToolPill[] = [];
+describe("reduceStreamParts", () => {
+  test("accumula in ordine pensiero -> tool -> testo senza mutare lo stato precedente", () => {
+    const initial: StreamPart[] = [];
 
-    const s1 = reduceActiveTools(initial, {
+    const s1 = reduceStreamParts(initial, { event: "thinking_start", data: {} });
+    expect(initial).toEqual([]);
+    expect(s1).toEqual([{ kind: "thinking", text: "", done: false }]);
+
+    const s2 = reduceStreamParts(s1, {
+      event: "thinking_delta",
+      data: { delta: "Cerco il libro..." },
+    });
+    expect(hasActiveStreamPart(s2)).toBe(true);
+
+    const s3 = reduceStreamParts(s2, {
+      event: "thinking_end",
+      data: { content: "Cerco il libro..." },
+    });
+    expect(s3).toEqual([
+      { kind: "thinking", text: "Cerco il libro...", done: true },
+    ]);
+    expect(hasActiveStreamPart(s3)).toBe(false);
+
+    const s4 = reduceStreamParts(s3, {
       event: "tool_start",
       data: { toolCallId: "tc-1", toolName: "search_books", label: "Cerco..." },
     });
-    expect(initial).toEqual([]);
-    expect(s1).toEqual([
+    expect(hasActiveStreamPart(s4)).toBe(true);
+
+    const s5 = reduceStreamParts(s4, {
+      event: "tool_end",
+      data: { toolCallId: "tc-1", toolName: "search_books", ok: true },
+    });
+    expect(hasActiveStreamPart(s5)).toBe(false);
+
+    const s6 = reduceStreamParts(s5, {
+      event: "text_delta",
+      data: { delta: "Ecco " },
+    });
+    const s7 = reduceStreamParts(s6, {
+      event: "text_delta",
+      data: { delta: "Solaris." },
+    });
+    const s8 = reduceStreamParts(s7, {
+      event: "turn_end",
+      data: { turnId: "t1", assistantMessageId: "a1", contextTokens: 100 },
+    });
+
+    expect(s8).toEqual([
+      { kind: "thinking", text: "Cerco il libro...", done: true },
       {
-        toolCallId: "tc-1",
-        toolName: "search_books",
+        kind: "tool",
+        id: "tc-1",
+        name: "search_books",
         label: "Cerco...",
-        status: "running",
+        status: "done",
       },
+      { kind: "text", text: "Ecco Solaris.", done: true },
     ]);
 
-    const s2 = reduceActiveTools(s1, {
-      event: "tool_start",
-      data: { toolCallId: "tc-2", toolName: "get_library", label: "Libreria..." },
-    });
-    expect(s2).toHaveLength(2);
-
-    const s3 = reduceActiveTools(s2, {
-      event: "tool_end",
-      data: {
-        toolCallId: "tc-1",
-        toolName: "search_books",
-        ok: true,
-        summary: "3 risultati",
-      },
-    });
-    expect(s3[0]).toEqual({
-      toolCallId: "tc-1",
-      toolName: "search_books",
-      label: "Cerco...",
-      status: "done",
-      summary: "3 risultati",
-    });
-    expect(s3[1]?.status).toBe("running");
-
-    const s4 = reduceActiveTools(s3, {
-      event: "tool_end",
-      data: { toolCallId: "tc-2", toolName: "get_library", ok: false },
-    });
-    expect(s4[1]?.status).toBe("error");
-
-    const unchanged: SseEvent = { event: "text_delta", data: { delta: "abc" } };
-    expect(reduceActiveTools(s4, unchanged)).toBe(s4);
-
-    const reset = reduceActiveTools(s4, {
+    const reset = reduceStreamParts(s8, {
       event: "turn_start",
-      data: { turnId: "t2", userMessageId: "u1" },
+      data: { turnId: "t2", userMessageId: "u2" },
     });
     expect(reset).toEqual([]);
+  });
+
+  test("due segmenti di testo interrotti da un tool restano separati e nell'ordine esatto", () => {
+    let parts: StreamPart[] = [];
+    const events: SseEvent[] = [
+      { event: "text_delta", data: { delta: "Controllo subito." } },
+      {
+        event: "tool_start",
+        data: { toolCallId: "tc-1", toolName: "get_library", label: "Apro la libreria..." },
+      },
+      {
+        event: "tool_end",
+        data: { toolCallId: "tc-1", toolName: "get_library", ok: false },
+      },
+      { event: "text_delta", data: { delta: "Non ho trovato " } },
+      { event: "text_delta", data: { delta: "quel titolo." } },
+      {
+        event: "turn_end",
+        data: { turnId: "t1", assistantMessageId: "a1", contextTokens: null },
+      },
+    ];
+
+    for (const ev of events) {
+      parts = reduceStreamParts(parts, ev);
+    }
+
+    expect(parts).toEqual([
+      { kind: "text", text: "Controllo subito.", done: true },
+      {
+        kind: "tool",
+        id: "tc-1",
+        name: "get_library",
+        label: "Apro la libreria...",
+        status: "error",
+      },
+      { kind: "text", text: "Non ho trovato quel titolo.", done: true },
+    ]);
+  });
+
+  test("thinking senza text viene preservato e finalizzato al turn_end", () => {
+    let parts: StreamPart[] = [];
+    const events: SseEvent[] = [
+      { event: "thinking_start", data: {} },
+      { event: "thinking_delta", data: { delta: "Nessuna azione necessaria." } },
+      { event: "thinking_end", data: {} },
+      {
+        event: "turn_end",
+        data: { turnId: "t1", assistantMessageId: "a1", contextTokens: null },
+      },
+    ];
+
+    for (const ev of events) {
+      parts = reduceStreamParts(parts, ev);
+    }
+
+    expect(parts).toEqual([
+      { kind: "thinking", text: "Nessuna azione necessaria.", done: true },
+    ]);
+  });
+
+  test("scarta blocchi thinking vuoti alla chiusura e gestisce abort su finalizeStreamParts", () => {
+    let parts: StreamPart[] = [];
+    parts = reduceStreamParts(parts, { event: "thinking_start", data: {} });
+    parts = reduceStreamParts(parts, { event: "thinking_end", data: {} });
+    expect(parts).toEqual([]);
+
+    parts = reduceStreamParts(parts, {
+      event: "tool_start",
+      data: { toolCallId: "tc-x", toolName: "search_books", label: "Cerco..." },
+    });
+    parts = reduceStreamParts(parts, {
+      event: "text_delta",
+      data: { delta: "Parziale" },
+    });
+    const aborted = finalizeStreamParts(parts, true, "⚠︎ interrotto");
+    expect(aborted).toEqual([
+      {
+        kind: "tool",
+        id: "tc-x",
+        name: "search_books",
+        label: "Cerco...",
+        status: "error",
+      },
+      { kind: "text", text: "Parziale\n\n⚠︎ interrotto", done: true },
+    ]);
   });
 });
 

@@ -66,6 +66,47 @@ export function fakeTextDeltaEvent(
   };
 }
 
+export function fakeThinkingStartEvent(): AgentSessionEvent {
+  const partial = createFakeAssistantMessage("", "pending");
+  return {
+    type: "message_update",
+    message: partial,
+    assistantMessageEvent: {
+      type: "thinking_start",
+      contentIndex: 0,
+      partial,
+    },
+  };
+}
+
+export function fakeThinkingDeltaEvent(delta: string): AgentSessionEvent {
+  const partial = createFakeAssistantMessage("", "pending");
+  return {
+    type: "message_update",
+    message: partial,
+    assistantMessageEvent: {
+      type: "thinking_delta",
+      contentIndex: 0,
+      delta,
+      partial,
+    },
+  };
+}
+
+export function fakeThinkingEndEvent(content = ""): AgentSessionEvent {
+  const partial = createFakeAssistantMessage("", "pending");
+  return {
+    type: "message_update",
+    message: partial,
+    assistantMessageEvent: {
+      type: "thinking_end",
+      contentIndex: 0,
+      content,
+      partial,
+    },
+  };
+}
+
 export function fakeToolExecutionStartEvent(
   toolCallId: string,
   toolName: string,

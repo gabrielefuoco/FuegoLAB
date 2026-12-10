@@ -3,6 +3,9 @@ import type { SseEvent } from "@personal-os/shared/sse";
 const KNOWN_SSE_EVENTS = new Set<SseEvent["event"]>([
   "turn_start",
   "steer_queued",
+  "thinking_start",
+  "thinking_delta",
+  "thinking_end",
   "tool_start",
   "tool_end",
   "text_delta",

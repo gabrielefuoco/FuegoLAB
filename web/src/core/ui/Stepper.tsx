@@ -63,14 +63,14 @@ export function Stepper({
     <div
       role="group"
       aria-label={ariaLabel}
-      className="inline-flex h-9 items-center rounded-lg border border-strong bg-canvas"
+      className="inline-flex h-9 items-center rounded-pill bg-elevated shadow-soft"
     >
       <button
         type="button"
         disabled={disabled || atMinLocked}
         onClick={handleDecrement}
         aria-label={t("common.decreaseValue", { label: ariaLabel })}
-        className="flex h-full w-9 items-center justify-center rounded-l-lg text-secondary transition-colors hover:bg-elevated hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+        className="flex h-full w-9 items-center justify-center rounded-l-pill text-secondary transition-colors hover:bg-surface/60 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Minus className="h-3.5 w-3.5" />
       </button>
@@ -99,7 +99,7 @@ export function Stepper({
         disabled={disabled || atMax}
         onClick={handleIncrement}
         aria-label={t("common.increaseValue", { label: ariaLabel })}
-        className="flex h-full w-9 items-center justify-center rounded-r-lg text-secondary transition-colors hover:bg-elevated hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+        className="flex h-full w-9 items-center justify-center rounded-r-pill text-secondary transition-colors hover:bg-surface/60 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Plus className="h-3.5 w-3.5" />
       </button>
