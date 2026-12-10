@@ -94,18 +94,18 @@ export default function BooksApp() {
 
   return (
     <BooksDetailContext.Provider value={detailContextValue}>
-      <WorkspaceShell
-        panel={panel}
-        primary={
-          <div className="flex h-full min-h-0 flex-col">
-            <AppHeader
-              title={t("books.appName")}
-              subtitle={t("books.appTagline")}
-              agentBadge={agentName}
-              panel={panel.headerPanel}
-              onHistory={() => chatControls.current?.openHistory()}
-              onNewChat={() => chatControls.current?.newChat()}
-            />
+      <div className="flex h-[100dvh] flex-col overflow-hidden bg-[var(--bg-canvas)]">
+        <AppHeader
+          title={t("books.appName")}
+          subtitle={t("books.appTagline")}
+          agentBadge={agentName}
+          panel={panel.headerPanel}
+          onHistory={() => chatControls.current?.openHistory()}
+          onNewChat={() => chatControls.current?.newChat()}
+        />
+        <WorkspaceShell
+          panel={panel}
+          primary={
             <div className="min-h-0 flex-1">
               <ChatWorkspace
                 appId={booksManifest.id}
@@ -117,14 +117,10 @@ export default function BooksApp() {
                 controlsRef={chatControls}
               />
             </div>
-          </div>
-        }
+          }
         secondary={
           <div className="flex h-full min-h-0 flex-col">
-            <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-3 lg:pt-4">
-              <h2 className="text-xl font-extralight tracking-tight text-[var(--text-primary)]">
-                {t("books.tabLibrary")}
-              </h2>
+            <div className="flex items-center justify-end px-4 pb-1 pt-3 lg:pt-4">
               <button
                 type="button"
                 onClick={panel.close}
@@ -155,7 +151,8 @@ export default function BooksApp() {
             />
           </nav>
         }
-      />
+        />
+      </div>
 
       <BookDetailSheet
         book={selectedBook}
