@@ -84,23 +84,26 @@ describe("sandbox — client e confinamento", () => {
     expect(toVolumePath(ws, "/etc")).toBeNull();
   });
 
-  test("un comando fuori dal workspace non parte nemmeno", async () => {
-    const calls: string[] = [];
+  test("se la cwd non è nel workspace, si esegue nella radice del workspace", async () => {
+    const sent: Array<{ url: string; body: string }> = [];
     const ops = createSandboxBashOperations({
       config: { url: "http://sandbox", token: "t" },
       userId: "user-a",
       agentId: "librarian",
       workspaceDir: "/data/workspaces/user-a/librarian",
-      fetchImpl: (async (input: string | URL | Request) => {
-        calls.push(String(input));
-        return new Response("", { status: 200 });
+      fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
+        sent.push({ url: String(input), body: String(init?.body ?? "") });
+        return new Response(JSON.stringify({ type: "exit", code: 0 }) + "\n", { status: 200 });
       }) as unknown as typeof fetch,
     });
 
-    await expect(
-      ops.exec("ls", "/data/workspaces/user-b/librarian", { onData: () => {} }),
-    ).rejects.toThrow(/non è dentro il workspace/);
-    expect(calls).toHaveLength(0);
+    // la cwd della sessione Pi (fuori workspace) non fa fallire: si usa la radice
+    await ops.exec("ls", "/data/sandbox", { onData: () => {} });
+    expect(JSON.parse(sent[0].body).cwd).toBe("user-a/librarian");
+
+    // e nemmeno un path di un altro utente esce dal proprio
+    await ops.exec("ls", "/data/workspaces/user-b/librarian", { onData: () => {} });
+    expect(JSON.parse(sent[1].body).cwd).toBe("user-a/librarian");
   });
 
   test("lo stream NDJSON diventa output + exit code", async () => {

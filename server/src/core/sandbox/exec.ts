@@ -59,10 +59,14 @@ export function createSandboxBashOperations(params: {
 
   return {
     async exec(command, cwd, options) {
+      // La cwd la sceglie il runtime, non il modello: se non è nel workspace (di solito
+      // è la sandbox della sessione) si esegue nella radice del workspace. Il confine
+      // vero resta il volume montato nel container: fuori da lì non esiste nulla.
       const inside = toVolumePath(params.workspaceDir, cwd);
-      if (inside === null) throw new PathOutsideWorkspace(cwd);
       const volumeCwd =
-        inside === "" ? relativeWorkspace : `${relativeWorkspace}/${inside}`;
+        inside === null || inside === ""
+          ? relativeWorkspace
+          : `${relativeWorkspace}/${inside}`;
 
       let res: Response;
       try {
