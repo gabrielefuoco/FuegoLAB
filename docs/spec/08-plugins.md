@@ -138,3 +138,29 @@ seconda area nel pannello, un tipo di HITL nuovo), la strada **non** è forkarne
 nell'app: si estende il contratto (`AppWorkspacePanel`, `AppWorkspaceTab`, …) e lo si
 implementa nel core. Così la feature arriva a tutte le app, presenti e future — che è
 esattamente il motivo per cui vale la pena avere il core.
+
+## Cosa può fare un agente: tre interruttori indipendenti
+
+Nel `BackendAgentDefinition`:
+
+```ts
+toolbox: {
+  workspace: true,          // legge e scrive i suoi file (read, write)
+  sandbox: true,            // esegue comandi (bash) nel container
+  skills: "readwrite",      // "readwrite" | "readonly" | "off"
+}
+```
+
+Sono **indipendenti**: con `workspace: true` e `sandbox: false` l'agente ha un workspace
+suo, legge e scrive file, ma non ha nessun modo di lanciare comandi. Tutto spento = solo
+i tool del plugin, come prima del workspace.
+
+Due interruttori globali, per spegnere in fretta senza toccare i plugin:
+
+| variabile | effetto |
+| --- | --- |
+| `SANDBOX_URL` + `SANDBOX_TOKEN` assenti | nessun agente ha `bash` (il resto funziona) |
+| `SANDBOX_BASH=off` | idem, con l'infrastruttura in piedi: utile per un deployment "solo file" |
+
+Nota che spegnere `bash` rende **realmente efficace** `skills: "readonly"`: il blocco è
+applicato dal tool `write`, mentre `bash` potrebbe aggirarlo con `rm -rf skills/`.

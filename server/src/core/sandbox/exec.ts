@@ -16,6 +16,12 @@ export interface SandboxConfig {
    * `apt` funziona e l'installazione persiste nel container.
    */
   mode: "single" | "agent";
+  /**
+   * Interruttore globale per l'esecuzione di comandi: `SANDBOX_BASH=off` toglie `bash` a
+   * tutti gli agenti lasciando intatti `read`/`write`. Utile per un deployment
+   * “solo file” o per spegnere tutto in fretta.
+   */
+  bashEnabled: boolean;
 }
 
 export function readSandboxConfig(
@@ -25,7 +31,8 @@ export function readSandboxConfig(
   const token = source.SANDBOX_TOKEN?.trim();
   if (!url || !token) return null;
   const mode = source.SANDBOX_MODE?.trim() === "agent" ? "agent" : "single";
-  return { url: url.replace(/\/+$/, ""), token, mode };
+  const bashEnabled = source.SANDBOX_BASH?.trim().toLowerCase() !== "off";
+  return { url: url.replace(/\/+$/, ""), token, mode, bashEnabled };
 }
 
 export class SandboxUnavailable extends Error {

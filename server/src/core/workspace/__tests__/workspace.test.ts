@@ -13,7 +13,7 @@ import {
   workspacesRootDir,
 } from "../paths";
 import { createSandboxBashOperations, readSandboxConfig, toVolumePath } from "../../sandbox/exec";
-import { createWorkspaceWriteTool } from "../tools";
+import { createWorkspaceBashTool, createWorkspaceWriteTool } from "../tools";
 
 function tempDataDir() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-ws-"));
@@ -74,7 +74,7 @@ describe("sandbox — client e confinamento", () => {
     expect(readSandboxConfig({ SANDBOX_URL: "http://x" })).toBeNull();
     expect(
       readSandboxConfig({ SANDBOX_URL: "http://x/", SANDBOX_TOKEN: "t" }),
-    ).toEqual({ url: "http://x", token: "t", mode: "single" });
+    ).toEqual({ url: "http://x", token: "t", mode: "single", bashEnabled: true });
   });
 
   test("il cwd viene tradotto nel path del volume, mai fuori", () => {
@@ -89,7 +89,7 @@ describe("sandbox — client e confinamento", () => {
   test("se la cwd non è nel workspace, si esegue nella radice del workspace", async () => {
     const sent: Array<{ url: string; body: string }> = [];
     const ops = createSandboxBashOperations({
-      config: { url: "http://sandbox", token: "t", mode: "agent" },
+      config: { url: "http://sandbox", token: "t", mode: "agent", bashEnabled: true },
       userId: "user-a",
       agentId: "librarian",
       workspaceDir: "/data/workspaces/user-a/librarian",
@@ -111,7 +111,7 @@ describe("sandbox — client e confinamento", () => {
   test("lo stream NDJSON diventa output + exit code", async () => {
     const chunks: string[] = [];
     const ops = createSandboxBashOperations({
-      config: { url: "http://sandbox", token: "t", mode: "agent" },
+      config: { url: "http://sandbox", token: "t", mode: "agent", bashEnabled: true },
       userId: "user-a",
       agentId: "librarian",
       workspaceDir: "/data/workspaces/user-a/librarian",
@@ -134,7 +134,7 @@ describe("sandbox — client e confinamento", () => {
 
   test("se il sandbox non risponde, l'errore è esplicito", async () => {
     const ops = createSandboxBashOperations({
-      config: { url: "http://sandbox", token: "t", mode: "agent" },
+      config: { url: "http://sandbox", token: "t", mode: "agent", bashEnabled: true },
       userId: "user-a",
       agentId: "librarian",
       workspaceDir: "/data/workspaces/user-a/librarian",
@@ -286,5 +286,49 @@ describe("namespace unico: esito di write", () => {
     expect(text).toContain("/work/user-a/librarian/out/x.txt");
 
     fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+});
+
+describe("interruttori: file sì, comandi no", () => {
+  test("SANDBOX_BASH=off spegne bash ma lascia il config", () => {
+    const on = readSandboxConfig({ SANDBOX_URL: "http://x", SANDBOX_TOKEN: "t" });
+    expect(on?.bashEnabled).toBe(true);
+
+    const off = readSandboxConfig({
+      SANDBOX_URL: "http://x",
+      SANDBOX_TOKEN: "t",
+      SANDBOX_BASH: "off",
+    });
+    expect(off?.bashEnabled).toBe(false);
+    expect(off?.url).toBe("http://x");
+  });
+
+  test("con bash spento i tool del workspace restano: read e write", async () => {
+    const dataDir = tempDataDir();
+    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+
+    // come in sessionHost: workspace sì, sandbox no → nessun tool bash
+    const tools = createWorkspaceWriteTool({
+      workspaceDir: ws,
+      userId: "user-a",
+      agentId: "librarian",
+      allowSkillsWrite: false,
+    });
+    const names = tools.map((t) => t.name);
+    expect(names).toContain("write");
+    expect(names).not.toContain("bash");
+
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  test("createWorkspaceBashTool non produce nulla senza config", () => {
+    expect(
+      createWorkspaceBashTool({
+        config: null,
+        userId: "user-a",
+        agentId: "librarian",
+        workspaceDir: "/tmp/ws",
+      }),
+    ).toEqual([]);
   });
 });

@@ -641,7 +641,9 @@ export class PiSessionHost {
               allowSkillsWrite: (toolbox.skills ?? "off") === "readwrite",
             }),
           );
-          if (toolbox.sandbox) {
+          // `sandbox: true` = può eseguire comandi. `workspace: true` = può leggere e
+          // scrivere file. Sono indipendenti: un agente può avere i file senza la shell.
+          if (toolbox.sandbox && this.sandboxConfig?.bashEnabled !== false) {
             coreTools.push(
               ...createWorkspaceBashTool({
                 config: this.sandboxConfig,
