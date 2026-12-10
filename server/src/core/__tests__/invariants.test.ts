@@ -1073,11 +1073,15 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
         "get_library",
         "propose_book_actions",
         "propose_book_delete",
+        // core: lettura (allegati + workspace) e scrittura nel workspace. `bash` non
+        // c'è perché nel test manca la configurazione del sandbox: è spento di default.
         "read",
+        "write",
       ]);
       // `read` c'è ma è il nostro, confinato alla cartella degli allegati (vedi
       // attachments/__tests__): qui si verifica che non arrivino gli altri tool di sistema.
-      for (const forbidden of ["bash", "write", "edit", "grep", "find", "ls"]) {
+      // `read` e `write` sono nostri e confinati (allegati + workspace); questi no.
+      for (const forbidden of ["bash", "edit", "grep", "find", "ls"]) {
         expect(active).not.toContain(forbidden);
       }
     } finally {
