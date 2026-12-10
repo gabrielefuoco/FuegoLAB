@@ -60,18 +60,34 @@ export function createSandboxReadTool(params: {
       async execute(...args: Parameters<NonNullable<typeof base.execute>>) {
         const [toolCallId, input, signal, onUpdate, ctx] = args;
         const requested = (input as { path?: string } | null)?.path;
+        // Il modello vede un solo namespace (`/work/...`, quello di bash): qui lo
+        // traduciamo nel path dell'app, così lo stesso path funziona in entrambi i tool.
+        const workspaceDir = params.workspaceDir;
+        const translated =
+          typeof requested === "string" &&
+          workspaceDir !== undefined &&
+          requested.startsWith("/work/")
+            ? path.join(workspaceDir, requested.slice("/work/".length))
+            : requested;
+
         const fromAttachments =
           typeof requested === "string" &&
           isInsideUserAttachments(params.sandboxDir, params.userId, requested);
         const fromWorkspace =
-          typeof requested === "string" &&
+          typeof translated === "string" &&
           params.workspaceDir !== undefined &&
-          isInsideWorkspace(params.workspaceDir, requested);
+          isInsideWorkspace(params.workspaceDir, translated);
 
         if (!fromAttachments && !fromWorkspace) {
           throw new PathOutsideAttachments(String(requested ?? ""));
         }
-        return base.execute!(toolCallId, input, signal, onUpdate, ctx);
+        return base.execute!(
+          toolCallId,
+          { ...(input as object), path: String(translated ?? requested ?? "") },
+          signal,
+          onUpdate,
+          ctx,
+        );
       },
     } as CustomToolDefinition,
   ];

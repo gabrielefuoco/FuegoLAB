@@ -230,15 +230,27 @@ export async function attachmentsForMessages(
  * Copia i file nella sandbox della sessione, così l'agente li trova con i suoi strumenti,
  * e restituisce il testo da aggiungere al prompt con i path reali.
  */
+/**
+ * Copia gli allegati dove l'agente li vede con **entrambi** i canali: se ha un workspace,
+ * finiscono in `<workspace>/inbox/` (percorso `/work/inbox/...` per bash, stesso file per
+ * `read`); altrimenti nella vecchia cartella della sandbox condivisa.
+ *
+ * Un solo namespace nei path del prompt: prima `read` e `bash` guardavano posti diversi,
+ * e il modello non trovava da shell ciò che aveva letto.
+ */
 export function stageAttachmentsForAgent(params: {
   userId: string;
   sandboxDir: string;
+  workspaceDir?: string;
   files: Array<{ id: string; filename: string; mime: string }>;
   dataDir?: string;
 }): string {
   if (params.files.length === 0) return "";
 
-  const targetDir = `${params.sandboxDir}/allegati/${params.userId}`;
+  const useWorkspace = Boolean(params.workspaceDir);
+  const targetDir = useWorkspace
+    ? `${params.workspaceDir}/inbox`
+    : `${params.sandboxDir}/allegati/${params.userId}`;
   fs.mkdirSync(targetDir, { recursive: true });
 
   const lines: string[] = [];
@@ -248,11 +260,12 @@ export function stageAttachmentsForAgent(params: {
     const safeName = `${file.id.slice(0, 8)}-${file.filename}`.replace(/[^\w.\-]+/g, "_");
     const target = `${targetDir}/${safeName}`;
     fs.copyFileSync(source, target);
-    lines.push(`- ${target} (${file.mime})`);
+    const shown = useWorkspace ? `/work/inbox/${safeName}` : target;
+    lines.push(`- ${shown} (${file.mime})`);
   }
 
   if (lines.length === 0) return "";
-  return `\n\nAllegati dell'utente, già presenti su disco:\n${lines.join("\n")}`;
+  return `\n\nAllegati dell'utente, già presenti su disco (percorsi validi in read e in bash):\n${lines.join("\n")}`;
 }
 
 /** Cancella righe e file degli allegati di una chat (usato prima di eliminare la chat). */

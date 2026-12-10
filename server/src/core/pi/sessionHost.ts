@@ -13,6 +13,7 @@ import type { PendingAction } from "@personal-os/shared/hitl";
 import { READ_TOOL, createSandboxReadTool } from "../attachments/readTool";
 import { readSandboxConfig, type SandboxConfig } from "../sandbox/exec";
 import { ensureWorkspace } from "../workspace/paths";
+import { loadAgentSkills, skillsDirsFor } from "../workspace/skills";
 import { createWorkspaceBashTool, createWorkspaceWriteTool } from "../workspace/tools";
 
 type ResolvedModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
@@ -87,6 +88,8 @@ export interface SessionFactoryInput {
   customTools: CustomToolDefinition[];
   sessionsDir: string;
   sandboxDir: string;
+  /** Presente solo per gli agenti con toolbox.workspace: skill e file vivono lì. */
+  workspaceDir?: string;
   agentDir: string;
 }
 
@@ -492,10 +495,29 @@ export class PiSessionHost {
       await rt.setRuntimeApiKey(provider, this.opencodeApiKey);
     }
 
+    const agentSkills = loadAgentSkills({
+      workspaceDir: input.workspaceDir,
+      sandboxDir: input.sandboxDir,
+      agentDir: input.agentDir,
+    });
+    const skillPrompt = agentSkills.prompt.trim();
+    for (const warning of agentSkills.warnings) {
+      console.warn(`[skills:${input.agent.id}] ${warning}`);
+    }
+
     const loader = new DefaultResourceLoader({
       cwd: input.sandboxDir,
       agentDir: input.agentDir,
-      systemPromptOverride: () => input.agent.systemPrompt,
+      // Le skill dell'agente: nome + descrizione nel prompt, corpo letto solo quando serve.
+      // Il loader le scopre; il blocco di prompt lo componiamo noi perché
+      // `systemPromptOverride` sostituisce l'intero system prompt.
+      additionalSkillPaths: input.workspaceDir
+        ? skillsDirsFor(input.workspaceDir).filter((dir) => fs.existsSync(dir))
+        : [],
+      systemPromptOverride: () => {
+        const base = input.agent.systemPrompt;
+        return skillPrompt ? `${base}\n\n${skillPrompt}` : base;
+      },
       appendSystemPromptOverride: () => [],
       noExtensions: true,
     });
@@ -646,6 +668,7 @@ export class PiSessionHost {
           allowedToolNames,
           customTools,
           sessionsDir,
+          workspaceDir,
           sandboxDir: this.sandboxDir,
           agentDir: this.agentDir,
         };

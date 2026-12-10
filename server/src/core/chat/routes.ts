@@ -15,6 +15,13 @@ import { db as defaultDb } from "../db/client";
 import { chatMessages, chatSessions, pendingActions } from "../db/schema";
 import { jsonError } from "../http/errors";
 import { MAX_MESSAGE_CHARS } from "../http/rateLimit";
+import {
+  findSkill,
+  loadAgentSkills,
+  parseSkillCommand,
+  skillBody,
+} from "../workspace/skills";
+import { workspaceDirFor } from "../workspace/paths";
 import { CORE_TOOL_LABELS } from "../attachments/readTool";
 import {
   attachmentsForMessages,
@@ -25,6 +32,7 @@ import {
 } from "../attachments/routes";
 import {
   InvalidPathSegmentError,
+  agentDirFor,
   buildPiSessionPath,
   getDataDir,
   safeResolveUnder,
@@ -39,7 +47,7 @@ import {
   piSessionHost as defaultSessionHost,
 } from "../pi/sessionHost";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
-import type { BackendAppDefinition } from "../registry/types";
+import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
 
 const DEFAULT_PAGE_LIMIT = 50;
 const MAX_PAGE_LIMIT = 200;
@@ -257,6 +265,40 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
   const sessionHost = deps.sessionHost ?? defaultSessionHost;
   const getApp = deps.getApp ?? defaultGetBackendApp;
   const dataDir = deps.dataDir ? getDataDir(deps.dataDir) : undefined;
+
+  /**
+   * `/skill:nome richiesta` → il corpo della skill davanti alla richiesta, così il modello
+   * la applica anche quando non l'avrebbe scelta da sé. Il messaggio salvato resta quello
+   * scritto dall'utente: l'espansione vale solo per il turno.
+   */
+  const resolvePromptText = (
+    text: string,
+    agent: BackendAgentDefinition,
+    userId: string,
+  ): string => {
+    const parsed = parseSkillCommand(text);
+    if (!parsed || !agent.toolbox?.workspace) return text;
+
+    const workspaceDir = workspaceDirFor(userId, agent.id, dataDir);
+    const { skills } = loadAgentSkills({
+      workspaceDir,
+      sandboxDir: sandboxDirFor(dataDir),
+      agentDir: agentDirFor(dataDir),
+    });
+    const skill = findSkill(skills, parsed.name);
+    if (!skill) return text;
+
+    return [
+      `Segui questa procedura (skill "${skill.name}").`,
+      "",
+      skillBody(skill),
+      "",
+      "---",
+      parsed.request
+        ? `Richiesta: ${parsed.request}`
+        : "Richiesta: applica la procedura.",
+    ].join("\n");
+  };
   const heartbeatIntervalMs =
     deps.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_MS;
 
@@ -832,6 +874,11 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
               ? stageAttachmentsForAgent({
                   userId: user.id,
                   sandboxDir: sandboxDirFor(dataDir),
+                  // Con un workspace gli allegati finiscono in <ws>/inbox: gli stessi file
+                  // sono visibili sia a `read` sia a `bash` (/work/inbox).
+                  workspaceDir: agent.toolbox?.workspace
+                    ? workspaceDirFor(user.id, chat.agentId, dataDir)
+                    : undefined,
                   files: bound,
                   dataDir,
                 })
@@ -919,7 +966,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
           const turnResult = await sessionHost.runTurn(
             acquired.session,
-            content + attachmentNote,
+            resolvePromptText(content, agent, user.id) + attachmentNote,
           );
 
           const isAborted = turnResult.aborted || settledAborted;
