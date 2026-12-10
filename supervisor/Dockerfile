@@ -1,7 +1,7 @@
 # Supervisor: parla col demone Docker, crea un container per workspace.
 #
 # È l'unico servizio con il socket di Docker. L'app no, per costruzione.
-FROM oven/bun:1-slim AS bun
+FROM oven/bun:1-alpine AS bun
 
 FROM docker:27-cli
 
