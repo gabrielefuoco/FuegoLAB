@@ -113,6 +113,7 @@ export function AppWorkspace({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {state.mode !== "exclusive" ? (
           <button
             type="button"
             onClick={state.toggleFullscreen}
@@ -131,6 +132,7 @@ export function AppWorkspace({
               <Maximize2 className="h-4 w-4" />
             )}
           </button>
+          ) : null}
           <button
             type="button"
             onClick={state.close}
