@@ -172,3 +172,25 @@ pragma all'apertura), ma il tooling di manutenzione sì.
 Nota per il futuro: la **cancellazione di un utente** non è ancora un endpoint. Quando la si farà, deve
 (a) cancellare la riga `user` con le FK attive, (b) rimuovere `sessions/<userId>/` e `covers/<userId>/`, e
 (c) revocare i suoi `api_tokens`. Farla «a mano» oggi significa ripetere esattamente questo errore.
+
+## Manutenzione manuale del DB: due regole, non negoziabili
+
+Il 2026-12-10 un `delete from user` **senza filtro** ha cancellato l'account reale dell'utente e le sue
+chat. I backup non lo coprivano (erano precedenti alla registrazione). Non deve ripetersi.
+
+1. **Mai un `DELETE` senza `WHERE` su una tabella di persone.** Nemmeno «tanto c'è un utente solo».
+   Il filtro si scrive con **apici singoli** — le doppie virgolette in SQL sono *identificatori*, quindi
+   `where email = "x@y.z"` non cancella niente e lascia credere di aver fatto il lavoro:
+   ```bash
+   ssh mate "sqlite3 /srv/personal-os/data/app.db \"PRAGMA foreign_keys=ON; delete from user where email = 'x@y.z';\""
+   ```
+2. **Prima di ogni intervento distruttivo, uno snapshot a caldo**, con lo stesso comando del timer:
+   ```bash
+   ssh mate 'cd /srv/personal-os && systemctl start personal-os-backup.service'
+   ```
+   Il timer gira una volta al giorno alle 04:18: tutto ciò che accade tra le 04:18 e le 04:18 successive
+   **non è in nessun backup**. Per questo lo snapshot manuale prima di toccare i dati non è una formalità.
+
+Se un account viene perso senza backup: i **JSONL** delle sessioni stanno su
+`data/sessions/<userId>/<app>/<agent>/<chat>/` e contengono la conversazione completa. Non si recuperano
+invece password, profilo fitness, libri e stato delle card HITL (stanno solo nel DB).
