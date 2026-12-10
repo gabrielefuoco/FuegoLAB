@@ -271,6 +271,9 @@ export function ChatWorkspace({
   const messagesRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // Con un agente "shell" ogni formato è lecito: il filtro resta solo per gli altri.
+  const acceptAnyFile =
+    agents.find((a) => a.id === activeChat?.agentId)?.attachments === "any";
   const [pendingFiles, setPendingFiles] = useState<AttachmentDto[]>([]);
   const [uploadingFiles, setUploadingFiles] = useState(0);
   const pendingLocalMsgIdRef = useRef<string | null>(null);
@@ -994,7 +997,7 @@ export function ChatWorkspace({
           ref={fileInputRef}
           type="file"
           multiple
-          accept={ATTACHMENT_ACCEPT}
+          {...(acceptAnyFile ? {} : { accept: ATTACHMENT_ACCEPT })}
           hidden
           onChange={(e) => {
             void handleFilesPicked(e.target.files);

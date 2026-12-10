@@ -6,6 +6,8 @@ export type AccentColor = (typeof ACCENT_COLORS)[number];
 export type AppId = string;
 
 export interface AgentMeta {
+  /** `any` solo se l'agente può eseguire comandi (shell): il server resta l'autorità. */
+  attachments?: "list" | "any";
   id: string;
   name: string;
   badgeLabel?: string;

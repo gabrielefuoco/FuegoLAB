@@ -6,6 +6,7 @@ import type { AppEnv } from "../auth/types";
 import { db as defaultDb } from "../db/client";
 import { attachments, chatSessions } from "../db/schema";
 import { jsonError } from "../http/errors";
+import { getBackendApp } from "../registry";
 import { containerWorkspacePath } from "../workspace/paths";
 import {
   AttachmentRejected,
@@ -19,6 +20,8 @@ import {
 export interface AttachmentRoutesDeps {
   db?: typeof defaultDb;
   dataDir?: string;
+  /** Iniettabile: nei test non serve il registro reale. */
+  getApp?: (appId: string) => { agents: Record<string, { toolbox?: { sandbox?: boolean } }> } | undefined;
 }
 
 export function serializeAttachment(row: {
@@ -52,11 +55,21 @@ export function createAttachmentRoutes(deps: AttachmentRoutesDeps = {}): Hono<Ap
     const chatId = c.req.param("chatId");
 
     const [chat] = await db
-      .select({ id: chatSessions.id })
+      .select({
+        id: chatSessions.id,
+        appId: chatSessions.appId,
+        agentId: chatSessions.agentId,
+      })
       .from(chatSessions)
       .where(and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)));
 
     if (!chat) return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
+
+    // L'autorità sui tipi ammessi è qui, non nel browser: se l'agente ha la shell può
+    // trattare qualsiasi formato, altrimenti vale la lista.
+    const getApp = deps.getApp ?? getBackendApp;
+    const agentDef = getApp(chat.appId)?.agents[chat.agentId];
+    const allowAnyType = Boolean(agentDef?.toolbox?.sandbox);
 
     const declared = Number(c.req.header("content-length") ?? "0");
     // Un multipart ha un overhead: il margine evita falsi rifiuti.
@@ -80,11 +93,10 @@ export function createAttachmentRoutes(deps: AttachmentRoutesDeps = {}): Hono<Ap
 
     let validated;
     try {
-      validated = validateUpload({
-        filename: file.name,
-        mime: file.type,
-        bytes,
-      });
+      validated = validateUpload(
+        { filename: file.name, mime: file.type, bytes },
+        { allowAnyType },
+      );
     } catch (error) {
       if (error instanceof AttachmentRejected) {
         return jsonError(c, "VALIDATION", error.message, error.status);

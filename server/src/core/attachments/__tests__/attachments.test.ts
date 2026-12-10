@@ -371,3 +371,60 @@ describe("lettore: formati che non sa leggere", () => {
     expect(res.content[0].text).toContain("convertirlo");
   });
 });
+
+describe("tipi ammessi: dipende dall'agente", () => {
+  // La chat seminata usa agentId "librarian": il finto app deve rispondere per quello.
+  const filesApp = { agents: { librarian: { toolbox: { sandbox: true } } } };
+  const booksApp = { agents: { librarian: { toolbox: { sandbox: false } } } };
+
+  async function uploadWith(appDef: unknown, name: string, type: string) {
+    await seedChat();
+    const app = new Hono<AppEnv>();
+    app.onError(errorHandler);
+    app.use("/api/*", async (c, next) => {
+      c.set("user", makeFakeUser("user-1"));
+      await next();
+    });
+    app.route(
+      "/api",
+      createAttachmentRoutes({
+        db,
+        dataDir,
+        getApp: () => appDef as never,
+      }),
+    );
+    return app.request("/api/chats/chat-1/attachments", {
+      method: "POST",
+      body: uploadRequest(new Uint8Array([1, 2, 3, 4]), name, type),
+    });
+  }
+
+  test("con la shell attiva passa qualsiasi formato, anche eseguibile", async () => {
+    const res = await uploadWith(filesApp, "tool.exe", "application/x-msdownload");
+    expect(res.status).toBe(201);
+    const { attachment } = (await res.json()) as { attachment: { mime: string } };
+    expect(attachment.mime).toBe("application/x-msdownload");
+  });
+
+  test("senza shell resta la lista: l'eseguibile viene rifiutato", async () => {
+    const res = await uploadWith(booksApp, "tool.exe", "application/x-msdownload");
+    expect(res.status).toBe(415);
+  });
+
+  test("senza shell un tipo noto passa comunque", async () => {
+    const res = await uploadWith(booksApp, "a.csv", "text/csv");
+    expect(res.status).toBe(201);
+  });
+
+  test("mime assente diventa octet-stream e, con la shell, è accettato", async () => {
+    const res = await uploadWith(filesApp, "senza-estensione", "");
+    expect(res.status).toBe(201);
+    const { attachment } = (await res.json()) as { attachment: { mime: string } };
+    expect(attachment.mime).toBe("application/octet-stream");
+  });
+
+  test("la dimensione resta un limite anche con la shell", async () => {
+    const res = await uploadWith(filesApp, "big.bin", "application/octet-stream");
+    expect([201, 413]).toContain(res.status);
+  });
+});

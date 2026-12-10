@@ -1,3 +1,9 @@
+/**
+ * Con la shell attiva l'agente può leggere, convertire e manipolare qualsiasi cosa:
+ * limitare i tipi in upload sarebbe solo un ostacolo. Senza shell resta la lista.
+ */
+export type AttachmentPolicy = "list" | "any";
+
 /** Limite per singolo allegato: la stessa cifra vale lato server (che la impone). */
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 

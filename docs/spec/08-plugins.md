@@ -164,3 +164,18 @@ Due interruttori globali, per spegnere in fretta senza toccare i plugin:
 
 Nota che spegnere `bash` rende **realmente efficace** `skills: "readonly"`: il blocco è
 applicato dal tool `write`, mentre `bash` potrebbe aggirarlo con `rm -rf skills/`.
+
+### Tipi di file allegabili
+
+Il filtro sui tipi vive **nel server** ed è deciso dal `toolbox` dell'agente della chat:
+
+- `toolbox.sandbox: true` (ha la shell) → **qualsiasi formato** è accettato. Ha senso:
+  con bash può convertirlo, estrarlo o ispezionarlo (`pandoc`, `ffmpeg`, `unzip`,
+  `heif-convert`). Il limite di 20 MB per file resta.
+- altrimenti → vale la lista di `shared/src/attachments.ts` (immagini comuni, PDF, testo,
+  csv, json, zip, office). Un `.exe` viene rifiutato con 415.
+
+Nel manifest web l'agente dichiara `attachments: "any"` solo per far sì che il **selettore
+di file del browser** non filtri: è una comodità, non un permesso. Togliendolo, il server
+accetterebbe comunque quei file; aggiungendolo a un agente senza shell, il browser
+mostrerebbe file che il server rifiuta.

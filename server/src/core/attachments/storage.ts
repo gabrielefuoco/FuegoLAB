@@ -60,15 +60,22 @@ export interface ValidatedUpload {
  * Controlla tipo e dimensione **prima** di fidarsi del contenuto: `File.size` viene dal
  * client, quindi si verifica anche la lunghezza reale dei byte.
  */
-export function validateUpload(input: {
-  filename: string;
-  mime: string;
-  bytes: Uint8Array;
-}): ValidatedUpload {
-  const mime = input.mime.split(";")[0]?.trim().toLowerCase() ?? "";
-  if (!ALLOWED_ATTACHMENT_MIME[mime]) {
+export function validateUpload(
+  input: {
+    filename: string;
+    mime: string;
+    bytes: Uint8Array;
+  },
+  options: {
+    /** Con la shell attiva l'agente sa trattare qualsiasi formato: niente filtro. */
+    allowAnyType?: boolean;
+  } = {},
+): ValidatedUpload {
+  const declared = input.mime.split(";")[0]?.trim().toLowerCase() ?? "";
+  const mime = declared || "application/octet-stream";
+  if (!options.allowAnyType && !ALLOWED_ATTACHMENT_MIME[mime]) {
     throw new AttachmentRejected(
-      `Tipo di file non ammesso (${mime || "sconosciuto"})`,
+      `Tipo di file non ammesso (${mime === "application/octet-stream" ? "sconosciuto" : mime})`,
       415,
     );
   }

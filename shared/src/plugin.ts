@@ -26,6 +26,12 @@ export interface PluginAgentMeta {
   name: string;
   badgeLabel?: string;
   description: string;
+  /**
+   * `any`: l'agente ha la shell, quindi può trattare qualsiasi formato — nessun filtro
+   * in upload. `list` (default): vale la lista dei tipi ammessi. Il server controlla il
+   * toolbox, questo campo serve solo al selettore di file nel browser.
+   */
+  attachments?: "list" | "any";
 }
 
 export interface PluginMeta {

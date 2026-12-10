@@ -17,6 +17,8 @@ export const filesManifest: FrontendAppManifest = definePlugin({
   agents: [
     {
       id: "file-editor",
+      // Ha la shell: ogni formato è trattabile (convertito, estratto, ispezionato).
+      attachments: "any",
       name: t("files.editorName"),
       badgeLabel: t("files.editorBadge"),
       description: t("files.editorDesc"),
