@@ -315,7 +315,7 @@ describe("lettore di file (riuso del tool di Pi, con guardiano)", () => {
   });
 
   test("il tool rifiuta prima di toccare il disco", async () => {
-    const [tool] = createSandboxReadTool({ sandboxDir: sandbox, userId: user });
+    const [tool] = createSandboxReadTool({ sandboxDir: sandbox, userId: user, agentId: "librarian" });
     expect(tool.name).toBe("read");
     await expect(
       tool.execute("t", { path: "/etc/passwd" }, undefined, undefined, {} as never),
@@ -330,6 +330,7 @@ describe("lettore di file (riuso del tool di Pi, con guardiano)", () => {
     const [tool] = createSandboxReadTool({
       sandboxDir: path.join(dataDir, "sandbox"),
       userId: "user-1",
+      agentId: "librarian",
     });
     const res = (await tool.execute(
       "t",

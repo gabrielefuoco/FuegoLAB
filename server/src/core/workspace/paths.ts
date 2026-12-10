@@ -79,3 +79,40 @@ export function isReadOnlyArea(
   const top = relative[0];
   return Boolean(top && (LOCKED_READ_ONLY_SUBDIRS as readonly string[]).includes(top));
 }
+
+/**
+ * Il layout è **uno solo**, in entrambe le modalità del sandbox: il workspace di un agente
+ * si trova in `/work/<userId>/<agentId>/...`.
+ *
+ * - modalità `agent` (container per workspace): il volume è montato lì;
+ * - modalità `single` (container condiviso): la radice dei workspace è montata in `/work`.
+ *
+ * Così un path mostrato al modello funziona sempre, e i due tool (`read`, `write`, `bash`)
+ * parlano la stessa lingua.
+ */
+export const CONTAINER_WORKSPACE_ROOT = "/work";
+
+export function containerWorkspacePath(
+  userId: string,
+  agentId: string,
+  relativePath = "",
+): string {
+  const base = `${CONTAINER_WORKSPACE_ROOT}/${userId}/${agentId}`;
+  const clean = relativePath.replace(/^\/+/, "");
+  return clean ? `${base}/${clean}` : base;
+}
+
+/**
+ * Traduce un path "del container" (`/work/<userId>/<agentId>/...`) nel path dell'host.
+ * `null` se non appartiene a quel workspace: nessuna risalita, nessun altro utente.
+ */
+export function fromContainerWorkspacePath(
+  userId: string,
+  agentId: string,
+  requested: string,
+): string | null {
+  const base = containerWorkspacePath(userId, agentId);
+  if (requested === base) return "";
+  if (requested.startsWith(`${base}/`)) return requested.slice(base.length + 1);
+  return null;
+}

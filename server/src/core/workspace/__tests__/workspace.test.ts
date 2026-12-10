@@ -3,7 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  containerWorkspacePath,
   ensureWorkspace,
+  fromContainerWorkspacePath,
   isInsideWorkspace,
   isReadOnlyArea,
   workspaceDirFor,
@@ -151,7 +153,12 @@ describe("sandbox — write confinato", () => {
   test("scrive dentro il workspace e rifiuta l'esterno", async () => {
     const dataDir = tempDataDir();
     const ws = ensureWorkspace("user-a", "librarian", dataDir);
-    const [tool] = createWorkspaceWriteTool({ workspaceDir: ws, allowSkillsWrite: true });
+    const [tool] = createWorkspaceWriteTool({
+      workspaceDir: ws,
+      userId: "user-a",
+      agentId: "librarian",
+      allowSkillsWrite: true,
+    });
     expect(tool.name).toBe("write");
 
     await expect(
@@ -174,7 +181,12 @@ describe("sandbox — write confinato", () => {
   test("con skills blindate non può riscrivere SKILL.md", async () => {
     const dataDir = tempDataDir();
     const ws = ensureWorkspace("user-a", "librarian", dataDir);
-    const [tool] = createWorkspaceWriteTool({ workspaceDir: ws, allowSkillsWrite: false });
+    const [tool] = createWorkspaceWriteTool({
+      workspaceDir: ws,
+      userId: "user-a",
+      agentId: "librarian",
+      allowSkillsWrite: false,
+    });
 
     await expect(
       tool.execute(
@@ -185,6 +197,65 @@ describe("sandbox — write confinato", () => {
         {} as never,
       ),
     ).rejects.toThrow(/sola lettura/);
+
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+});
+
+describe("namespace unico: /work/<userId>/<agentId>", () => {
+  test("il path del container è lo stesso nelle due modalità", () => {
+    expect(containerWorkspacePath("user-a", "librarian")).toBe("/work/user-a/librarian");
+    expect(containerWorkspacePath("user-a", "librarian", "inbox/x.csv")).toBe(
+      "/work/user-a/librarian/inbox/x.csv",
+    );
+    expect(containerWorkspacePath("user-a", "librarian", "/notes/a.md")).toBe(
+      "/work/user-a/librarian/notes/a.md",
+    );
+  });
+
+  test("la traduzione accetta solo il proprio workspace", () => {
+    expect(fromContainerWorkspacePath("user-a", "librarian", "/work/user-a/librarian")).toBe("");
+    expect(
+      fromContainerWorkspacePath("user-a", "librarian", "/work/user-a/librarian/inbox/x.csv"),
+    ).toBe("inbox/x.csv");
+    expect(
+      fromContainerWorkspacePath("user-a", "librarian", "/work/user-b/librarian/inbox/x.csv"),
+    ).toBeNull();
+    expect(
+      fromContainerWorkspacePath("user-a", "librarian", "/work/user-a/librarian-altro/x"),
+    ).toBeNull();
+    expect(fromContainerWorkspacePath("user-a", "librarian", "/etc/passwd")).toBeNull();
+  });
+
+  test("write accetta il path /work e scrive il file giusto", async () => {
+    const dataDir = tempDataDir();
+    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const [tool] = createWorkspaceWriteTool({
+      workspaceDir: ws,
+      userId: "user-a",
+      agentId: "librarian",
+      allowSkillsWrite: true,
+    });
+
+    await tool.execute(
+      "t",
+      { path: "/work/user-a/librarian/notes/via-container.md", content: "# scrittura" },
+      undefined,
+      undefined,
+      {} as never,
+    );
+    expect(fs.readFileSync(path.join(ws, "notes", "via-container.md"), "utf8")).toBe("# scrittura");
+
+    // e resta confinato
+    await expect(
+      tool.execute(
+        "t",
+        { path: "/work/user-b/librarian/notes/x.md", content: "x" },
+        undefined,
+        undefined,
+        {} as never,
+      ),
+    ).rejects.toThrow(/non è dentro il workspace/);
 
     fs.rmSync(dataDir, { recursive: true, force: true });
   });

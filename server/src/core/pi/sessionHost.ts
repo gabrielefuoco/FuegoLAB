@@ -628,6 +628,7 @@ export class PiSessionHost {
           ...createSandboxReadTool({
             sandboxDir: this.sandboxDir,
             userId,
+            agentId: agent.id,
             workspaceDir,
           }),
         ];
@@ -635,6 +636,8 @@ export class PiSessionHost {
           coreTools.push(
             ...createWorkspaceWriteTool({
               workspaceDir,
+              userId,
+              agentId: agent.id,
               allowSkillsWrite: (toolbox.skills ?? "off") === "readwrite",
             }),
           );

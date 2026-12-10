@@ -71,8 +71,8 @@ async function ensureContainer(key: string): Promise<string> {
         --pids-limit 512 \
         --network ${NETWORK} \
         --security-opt no-new-privileges:false \
-        -v ${`${hostPath}:/work`} \
-        -w /work \
+        -v ${`${hostPath}:/work/${key}`} \
+        -w ${`/work/${key}`} \
         ${IMAGE} \
         sleep infinity`.quiet(),
     );
@@ -109,9 +109,10 @@ export async function sweepIdle(now = Date.now()): Promise<string[]> {
   return stopped;
 }
 
-function execEnv(): string[] {
-  const path = ["/work/bin", "/work/node_modules/.bin", "/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"].join(":");
-  return ["-e", `PATH=${path}`, "-e", "PYTHONPATH=/work/lib", "-e", "HOME=/work", "-e", "TERM=dumb"];
+function execEnv(key: string): string[] {
+  const root = `/work/${key}`;
+  const path = [`${root}/bin`, `${root}/node_modules/.bin`, "/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"].join(":");
+  return ["-e", `PATH=${path}`, "-e", `PYTHONPATH=${root}/lib`, "-e", `HOME=${root}`, "-e", "TERM=dumb"];
 }
 
 export function startServer() {
@@ -158,7 +159,7 @@ export function startServer() {
       }
 
       const encoder = new TextEncoder();
-      const workdir = parsed.inner ? `/work/${parsed.inner}` : "/work";
+      const workdir = parsed.inner ? `/work/${parsed.key}/${parsed.inner}` : `/work/${parsed.key}`;
 
       const stream = new ReadableStream({
         async start(controller) {
@@ -166,7 +167,7 @@ export function startServer() {
             controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
           try {
             const proc = Bun.spawn(
-              ["docker", "exec", "-i", "-w", workdir, ...execEnv(), name, "bash", "-lc", cmd],
+              ["docker", "exec", "-i", "-w", workdir, ...execEnv(parsed.key), name, "bash", "-lc", cmd],
               { stdout: "pipe", stderr: "pipe" },
             );
             const pump = async (s: ReadableStream<Uint8Array>) => {

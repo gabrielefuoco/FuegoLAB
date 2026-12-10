@@ -873,6 +873,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
             bound.length > 0
               ? stageAttachmentsForAgent({
                   userId: user.id,
+                  agentId: chat.agentId,
                   sandboxDir: sandboxDirFor(dataDir),
                   // Con un workspace gli allegati finiscono in <ws>/inbox: gli stessi file
                   // sono visibili sia a `read` sia a `bash` (/work/inbox).

@@ -1,10 +1,15 @@
+import path from "node:path";
 import {
   createBashToolDefinition,
   createWriteToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { CustomToolDefinition } from "../registry/types";
 import { createSandboxBashOperations, type SandboxConfig } from "../sandbox/exec";
-import { isInsideWorkspace, isReadOnlyArea } from "./paths";
+import {
+  fromContainerWorkspacePath,
+  isInsideWorkspace,
+  isReadOnlyArea,
+} from "./paths";
 
 export const WRITE_TOOL = "write";
 export const BASH_TOOL = "bash";
@@ -25,6 +30,8 @@ export class ReadOnlyArea extends Error {
  */
 export function createWorkspaceWriteTool(params: {
   workspaceDir: string;
+  userId: string;
+  agentId: string;
   allowSkillsWrite: boolean;
 }): CustomToolDefinition[] {
   const base = createWriteToolDefinition(params.workspaceDir, {});
@@ -34,7 +41,18 @@ export function createWorkspaceWriteTool(params: {
       ...base,
       async execute(...args: Parameters<NonNullable<typeof base.execute>>) {
         const [toolCallId, input, signal, onUpdate, ctx] = args;
-        const requested = (input as { path?: string } | null)?.path;
+        const rawPath = (input as { path?: string } | null)?.path;
+        // Stessa traduzione di `read`: il modello usa un solo namespace (/work/...).
+        const fromContainer =
+          typeof rawPath === "string"
+            ? fromContainerWorkspacePath(params.userId, params.agentId, rawPath)
+            : null;
+        const requested =
+          fromContainer !== null
+            ? fromContainer === ""
+              ? params.workspaceDir
+              : path.join(params.workspaceDir, fromContainer)
+            : rawPath;
         if (
           typeof requested !== "string" ||
           !isInsideWorkspace(params.workspaceDir, requested)
@@ -49,7 +67,13 @@ export function createWorkspaceWriteTool(params: {
         ) {
           throw new ReadOnlyArea(String(requested));
         }
-        return base.execute!(toolCallId, input, signal, onUpdate, ctx);
+        return base.execute!(
+          toolCallId,
+          { ...(input as object), path: requested as string } as never,
+          signal,
+          onUpdate,
+          ctx,
+        );
       },
     } as CustomToolDefinition,
   ];

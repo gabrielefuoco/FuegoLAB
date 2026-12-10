@@ -6,6 +6,7 @@ import type { AppEnv } from "../auth/types";
 import { db as defaultDb } from "../db/client";
 import { attachments, chatSessions } from "../db/schema";
 import { jsonError } from "../http/errors";
+import { containerWorkspacePath } from "../workspace/paths";
 import {
   AttachmentRejected,
   removeAttachmentFile,
@@ -240,6 +241,7 @@ export async function attachmentsForMessages(
  */
 export function stageAttachmentsForAgent(params: {
   userId: string;
+  agentId: string;
   sandboxDir: string;
   workspaceDir?: string;
   files: Array<{ id: string; filename: string; mime: string }>;
@@ -260,7 +262,9 @@ export function stageAttachmentsForAgent(params: {
     const safeName = `${file.id.slice(0, 8)}-${file.filename}`.replace(/[^\w.\-]+/g, "_");
     const target = `${targetDir}/${safeName}`;
     fs.copyFileSync(source, target);
-    const shown = useWorkspace ? `/work/inbox/${safeName}` : target;
+    const shown = useWorkspace
+      ? containerWorkspacePath(params.userId, params.agentId, `inbox/${safeName}`)
+      : target;
     lines.push(`- ${shown} (${file.mime})`);
   }
 

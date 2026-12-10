@@ -1,7 +1,7 @@
 import path from "node:path";
 import { createReadToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { CustomToolDefinition } from "../registry/types";
-import { isInsideWorkspace } from "../workspace/paths";
+import { fromContainerWorkspacePath, isInsideWorkspace } from "../workspace/paths";
 
 /** Nome dello strumento: è quello di Pi, così i modelli lo conoscono già. */
 export const READ_TOOL = "read";
@@ -46,6 +46,7 @@ export function isInsideUserAttachments(
 export function createSandboxReadTool(params: {
   sandboxDir: string;
   userId: string;
+  agentId: string;
   /** Se presente, l'agente legge anche i suoi file (note, script, skill). */
   workspaceDir?: string;
 }): CustomToolDefinition[] {
@@ -63,11 +64,15 @@ export function createSandboxReadTool(params: {
         // Il modello vede un solo namespace (`/work/...`, quello di bash): qui lo
         // traduciamo nel path dell'app, così lo stesso path funziona in entrambi i tool.
         const workspaceDir = params.workspaceDir;
+        const fromContainer =
+          typeof requested === "string" && workspaceDir !== undefined
+            ? fromContainerWorkspacePath(params.userId, params.agentId, requested)
+            : null;
         const translated =
-          typeof requested === "string" &&
-          workspaceDir !== undefined &&
-          requested.startsWith("/work/")
-            ? path.join(workspaceDir, requested.slice("/work/".length))
+          fromContainer !== null
+            ? fromContainer === ""
+              ? workspaceDir
+              : path.join(workspaceDir as string, fromContainer)
             : requested;
 
         const fromAttachments =
