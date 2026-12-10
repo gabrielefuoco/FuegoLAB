@@ -82,7 +82,7 @@ export function AppHeader({
   const chatLabel = primaryLabel ?? t("books.tabChat");
 
   return (
-    <header className="relative z-10 shrink-0 bg-[var(--bg-surface)] px-3 py-2.5 shadow-[var(--ui-bar-shadow)] sm:px-5 lg:px-7 lg:py-3">
+    <header className="relative z-10 shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 sm:px-5 lg:px-7 lg:py-3">
       <div className="flex items-center gap-2.5">
         {backToLauncher ? (
           <button
