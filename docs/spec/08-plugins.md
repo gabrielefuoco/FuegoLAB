@@ -1,12 +1,50 @@
 # 08 · Plugin: il contratto per aggiungere un agente
 
-Un'app di Personal OS (Libri, Fitness, …) è un **plugin**: un pacchetto che dichiara
+Un'app di Personal OS (Libri, Fitness, …) è un **plugin**: un pacchetto npm che dichiara
 agenti e, se vuole, una vista laterale. Il core fornisce la cornice — barra unica, chat,
 pannello trascinabile, barra mobile, tablet, telefono — una volta sola, per tutte le app.
 
 Il punto: **aggiungere un agente non deve richiedere di riscrivere l'interfaccia**, e
 ogni miglioria fatta nel core (per esempio il pannello a tutto schermo) arriva a tutte le
 app senza toccarle.
+
+## Installare un plugin
+
+Un plugin è un pacchetto con due entrypoint: `./web` e `./server`.
+
+```bash
+bun add @personal-os/plugin-note   # da registry, git URL o path locale
+```
+
+Più una riga per lato, che lo dichiara:
+
+```ts
+// web/src/apps/registry.ts
+import noteManifest from "@personal-os/plugin-note/web";
+export const frontendApps = [booksManifest, fitnessManifest, noteManifest];
+
+// server/src/core/registry/index.ts
+import noteBackendApp from "@personal-os/plugin-note/server";
+export const backendApps = [booksBackendApp, fitnessBackendApp, noteBackendApp];
+```
+
+Route, navigazione, launcher, tema, header e chat si costruiscono da quei due elenchi:
+**non si tocca il core**. I plugin di questo repo sono `@personal-os/plugin-books` e
+`@personal-os/plugin-fitness`, che vivono in `plugins/<id>` come qualunque pacchetto del
+workspace.
+
+### Conformità
+
+`definePlugin()` (`shared/src/pluginValidation.ts`) verifica all'avvio che il plugin
+rispetti il resto dell'app e, se non lo fa, **non parte**:
+
+- `id` e `basePath` a slug, con `basePath === "/" + id`;
+- `accent` fra quelli esistenti (`green`, `purple`, `red`, `yellow`, `blue`);
+- `layout` fra `focus`/`split`/`tabs`, `frame` fra `core`/`custom`;
+- almeno un agente, con id univoci, nome e descrizione pieni;
+- nessun `id` o `basePath` condiviso fra due plugin (`validatePluginSet`).
+
+L'errore elenca **tutti** i problemi insieme, non solo il primo.
 
 ## Il contratto condiviso
 
@@ -28,8 +66,8 @@ export interface PluginMeta {
 
 Due estensioni lo completano nei rispettivi mondi:
 
-- **web** — `FrontendAppManifest extends PluginMeta` con `icon` (componente lucide),
-  `accent` tipizzato e `RootComponent` lazy.
+- **web** — `FrontendAppManifest extends PluginMeta` con `icon` (componente lucide) e
+  `RootComponent` lazy.
 - **server** — `BackendAppDefinition` (`server/src/core/registry/types.ts`) con
   `agents` (prompt, modello, tool), `hitlHandlers`, `mountRoutes`.
 
@@ -70,29 +108,20 @@ Fitness fa la stessa cosa dichiarando `tabs: [Live, Dieta, Storico, Metriche]`: 
 questo ha ereditato il pannello, il tutto schermo e le pagine su telefono senza
 scriverne una riga.
 
-## Aggiungere un plugin
+## Scrivere un plugin
 
-1. **Dichiarazione** `plugins/<id>/manifest.ts`:
+1. **Manifest** `plugins/<id>/web/manifest.ts`, avvolto in `definePlugin({...})`.
+2. **Entrypoint web** `plugins/<id>/web/index.ts`: `export { noteManifest as default }`.
+3. **Server** `plugins/<id>/server/index.ts`: un `BackendAppDefinition` con
+   `agents.<id>.systemPrompt`, `createTools(ctx)`, `hitlHandlers`, `mountRoutes(api)`,
+   ed `export default` della definizione.
+4. **Tabelle** (se servono): `plugins/<id>/server/schema.ts`, e va esteso il glob di
+   `server/drizzle.config.ts` a `../plugins/*/server/schema.ts`; poi
+   `bun run db:generate && bun run db:migrate`.
+5. **Stringhe** nel catalogo `strings.it.ts`, mai inline.
 
-```ts
-export const noteManifest: FrontendAppManifest = {
-  id: "note", name: t("note.appName"), tagline: t("note.appTagline"),
-  basePath: "/note", icon: NotebookPen, accent: "blue",
-  hasPanel: true, layout: "focus", frame: "core",
-  agents: [{ id: "scribe", name: t("note.scribeName"), description: t("note.scribeDesc") }],
-  RootComponent: lazy(() => import("./NoteApp")),
-};
-```
-
-2. **Server** `plugins/<id>/server.ts`: un `BackendAppDefinition` con
-   `agents.<id>.systemPrompt`, `createTools(ctx)`, `hitlHandlers`, `mountRoutes`.
-   I tool usano `ctx.userId` / `ctx.chatId` e passano da `emitHitlProposed` per le
-   azioni che scrivono: la conferma resta dell'utente.
-3. **Registrazione**: aggiungere il manifest a `web/src/apps/registry.ts` e la
-   definizione a `server/src/core/registry/index.ts`.
-4. **Stringhe**: tutte le etichette vanno nel catalogo (`strings.it.ts`), mai inline.
-5. **Controllo**: `bun run typecheck && bun test` — il contratto è tipizzato, quindi un
-   manifest incompleto non compila.
+Gli import verso il core usano `@/core/...` (web) e `@core/...` (server), mappati dai
+tsconfig; quelli verso altri pacchetti del workspace usano il nome npm.
 
 ## `frame: "custom"` — quando il core non basta
 
@@ -109,14 +138,3 @@ seconda area nel pannello, un tipo di HITL nuovo), la strada **non** è forkarne
 nell'app: si estende il contratto (`AppWorkspacePanel`, `AppWorkspaceTab`, …) e lo si
 implementa nel core. Così la feature arriva a tutte le app, presenti e future — che è
 esattamente il motivo per cui vale la pena avere il core.
-
-## Stato attuale e prossimo passo
-
-Oggi i plugin vivono in `web/src/apps/<id>` e `server/src/apps/<id>` e i due registri
-sono scritti a mano. Il passo successivo (ticket dedicato) è estrarli in **pacchetti npm**
-— `@personal-os/plugin-books` con entrypoint `./web` e `./server` — elencati come
-dipendenze, così un plugin può stare in un repo separato senza toccare il core.
-
-L'indipendenza c'è già a livello di contratto: la migrazione è meccanica (spostare le
-cartelle, aggiungere un `package.json` per plugin, sostituire gli import relativi del
-server con l'alias del core), non un riscritto.

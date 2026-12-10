@@ -1,6 +1,6 @@
 # Ticket · Estrarre i plugin in pacchetti npm
 
-**Stato**: aperto · **Dipende da**: contratto plugin (`shared/src/plugin.ts`,
+**Stato**: chiuso — plugin come pacchetti del workspace, registri per nome, validazione del contratto · **Dipende da**: contratto plugin (`shared/src/plugin.ts`,
 `AppWorkspace`) — fatto
 **Modalità scelta dall'utente**: pacchetti npm (non codegen, non runtime remoto)
 
