@@ -9,17 +9,21 @@
 
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { VariantBooks as Books1, VariantLauncher as Launcher1 } from "./variantA1";
+import { VariantBooks as Books2, VariantLauncher as Launcher2 } from "./variantA2";
+import { VariantBooks as Books3, VariantLauncher as Launcher3 } from "./variantA3";
 import { VariantBooks as BooksA, VariantLauncher as LauncherA } from "./variantA";
 import { VariantBooks as BooksB, VariantLauncher as LauncherB } from "./variantB";
-import { VariantBooks as BooksC, VariantLauncher as LauncherC } from "./variantC";
 
-type VariantId = "A" | "B" | "C";
+type VariantId = "A" | "B" | "A1" | "A2" | "A3";
 type Surface = "launcher" | "books";
 
 const VARIANTS: Record<VariantId, { label: string; Launcher: typeof LauncherA; Books: typeof BooksA }> = {
-  A: { label: "A · Chiaro e arioso", Launcher: LauncherA, Books: BooksA },
-  B: { label: "B · Editoriale", Launcher: LauncherB, Books: BooksB },
-  C: { label: "C · Strumento", Launcher: LauncherC, Books: BooksC },
+  A: { label: "A · arioso", Launcher: LauncherA, Books: BooksA },
+  B: { label: "B · editoriale", Launcher: LauncherB, Books: BooksB },
+  A1: { label: "A1 · tono su tono", Launcher: Launcher1, Books: Books1 },
+  A2: { label: "A2 · carta morbida", Launcher: Launcher2, Books: Books2 },
+  A3: { label: "A3 · capsule", Launcher: Launcher3, Books: Books3 },
 };
 
 const VARIANT_IDS = Object.keys(VARIANTS) as VariantId[];
