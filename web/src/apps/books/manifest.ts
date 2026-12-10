@@ -10,6 +10,7 @@ export const booksManifest: FrontendAppManifest = {
   basePath: "/books",
   icon: BookOpen,
   defaultAccent: "yellow",
+  workspaceLayout: "focus",
   agents: [
     {
       id: "librarian",

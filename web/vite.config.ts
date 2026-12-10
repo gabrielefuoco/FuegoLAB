@@ -16,8 +16,9 @@ export default defineConfig({
         short_name: "PersonalOS",
         description: "Assistenti personali e moduli operativi",
         lang: "it",
-        theme_color: "#09090b",
-        background_color: "#09090b",
+        // Splash PWA = --bg-canvas chiaro di A2.2 (core/theme/tokens.css)
+        theme_color: "#f6f3ec",
+        background_color: "#f6f3ec",
         display: "standalone",
         orientation: "portrait",
         start_url: "/",

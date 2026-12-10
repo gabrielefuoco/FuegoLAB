@@ -6,12 +6,19 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#09090b" />
+    <meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <title>Personal OS</title>
+    <!-- Splash critico: lo sfondo del canvas A2.2 è dipinto prima di CSS e JS, quindi niente
+         flash bianco/nero. I valori sono quelli di --bg-canvas in core/theme/tokens.css. -->
+    <style>
+      html { background-color: #141210; color-scheme: dark; }
+      html[data-theme="light"] { background-color: #f6f3ec; color-scheme: light; }
+    </style>
     <script>
       (function () {
         try {
@@ -29,12 +36,15 @@
           var root = document.documentElement;
           root.setAttribute("data-theme", resolved);
           root.setAttribute("data-accent", accent);
-          var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) {
-            meta.setAttribute(
-              "content",
-              resolved === "light" ? "#ffffff" : "#09090b"
-            );
+          // Una sola meta theme-color, coerente con il tema scelto (anche se diverso dal sistema)
+          var metas = document.querySelectorAll('meta[name="theme-color"]');
+          for (var i = 0; i < metas.length; i++) {
+            if (i === 0) {
+              metas[i].removeAttribute("media");
+              metas[i].setAttribute("content", resolved === "light" ? "#f6f3ec" : "#141210");
+            } else {
+              metas[i].parentNode.removeChild(metas[i]);
+            }
           }
         } catch (e) {}
       })();

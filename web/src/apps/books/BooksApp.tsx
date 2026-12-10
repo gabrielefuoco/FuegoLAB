@@ -1,11 +1,12 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, MessageSquare } from "lucide-react";
 import type { BookItem } from "@personal-os/shared/books";
 import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
-import type { ChatWorkspaceProps } from "@/core/chat/types";
+import type { ChatHeaderControls, ChatWorkspaceProps } from "@/core/chat/types";
 import { t } from "@/core/i18n/strings.it";
-import { BottomTab, cn } from "@/core/ui";
+import { AppHeader, useWorkspacePanel, WorkspaceShell } from "@/core/layout";
+import { BottomTab } from "@/core/ui";
 import { BooksDetailContext } from "./booksContext";
 import { buildSimilarBooksPrompt } from "./bookUtils";
 import { BookDetailSheet } from "./components/BookDetailSheet";
@@ -19,15 +20,23 @@ import { booksManifest } from "./manifest";
 
 export default function BooksApp() {
   const queryClient = useQueryClient();
-  const [mobileTab, setMobileTab] = useState<"chat" | "library">("chat");
   const [chatDraft, setChatDraft] =
     useState<ChatWorkspaceProps["pendingDraft"]>();
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null);
   const [fallbackBook, setFallbackBook] = useState<BookItem | null>(null);
+  const chatControls = useRef<ChatHeaderControls | null>(null);
 
   const { data: books = [] } = useQuery<BookItem[]>({
     queryKey: BOOKS_LIBRARY_QUERY_KEY,
     queryFn: fetchBooksLibrary,
+  });
+
+  const panel = useWorkspacePanel({
+    appId: booksManifest.id,
+    layout: booksManifest.workspaceLayout ?? "focus",
+    hasSecondary: true,
+    secondaryLabel: t("books.tabLibrary"),
+    secondaryCount: books.length,
   });
 
   const selectedBook = useMemo(() => {
@@ -40,6 +49,9 @@ export default function BooksApp() {
 
   const handleActionsCommitted = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: BOOKS_LIBRARY_QUERY_KEY });
+    // Dopo una conferma la libreria è cambiata: se è chiusa, segnalarlo aprendola è
+    // utile ma invadente. Qui la apriamo solo se il pannello è già aperto (aggiornamento
+    // in place); l'utente decide quando aprirla.
   }, [queryClient]);
 
   const handleSelectBook = useCallback((book: BookItem) => {
@@ -70,75 +82,94 @@ export default function BooksApp() {
       forceNewChat: true,
       nonce: Date.now(),
     });
-    setMobileTab("chat");
-  }, []);
+    panel.close();
+  }, [panel]);
 
   const detailContextValue = useMemo(
     () => ({ openBookById }),
     [openBookById],
   );
 
+  const agentName = booksManifest.agents[0]?.name;
+
   return (
     <BooksDetailContext.Provider value={detailContextValue}>
-      <div className="flex h-[100dvh] flex-col overflow-hidden bg-canvas text-primary">
-        {/* Desktop: Split View 45% Chat / 55% Libreria | Mobile: Tab singola attiva */}
-        <div className="flex min-h-0 flex-1">
-          <section
-            className={cn(
-              "min-h-0 flex-1 lg:flex-[0.45] lg:border-r lg:border-subtle",
-              mobileTab !== "chat" && "hidden lg:flex lg:flex-col",
-            )}
-          >
-            <ChatWorkspace
-              appId={booksManifest.id}
-              agents={booksManifest.agents}
-              hitlRenderers={bookHitlRenderers}
-              pendingDraft={chatDraft}
-              onActionsCommitted={handleActionsCommitted}
-              showLauncherButton
+      <WorkspaceShell
+        panel={panel}
+        primary={
+          <div className="flex h-full min-h-0 flex-col">
+            <AppHeader
+              title={t("books.appName")}
+              subtitle={t("books.appTagline")}
+              agentBadge={agentName}
+              panel={panel.headerPanel}
+              onHistory={() => chatControls.current?.openHistory()}
+              onNewChat={() => chatControls.current?.newChat()}
             />
-          </section>
+            <div className="min-h-0 flex-1">
+              <ChatWorkspace
+                appId={booksManifest.id}
+                agents={booksManifest.agents}
+                hitlRenderers={bookHitlRenderers}
+                pendingDraft={chatDraft}
+                onActionsCommitted={handleActionsCommitted}
+                headerless
+                controlsRef={chatControls}
+              />
+            </div>
+          </div>
+        }
+        secondary={
+          <div className="flex h-full min-h-0 flex-col">
+            <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-3 lg:pt-4">
+              <h2 className="text-xl font-extralight tracking-tight text-[var(--text-primary)]">
+                {t("books.tabLibrary")}
+              </h2>
+              <button
+                type="button"
+                onClick={panel.close}
+                aria-label={t("common.close")}
+                className="rounded-full bg-[var(--bg-elevated)] px-3 py-1 text-[11px] text-[var(--text-secondary)]"
+              >
+                {t("common.close")}
+              </button>
+            </div>
+            <div className="min-h-0 flex-1">
+              <LibraryView onSelectBook={handleSelectBook} />
+            </div>
+          </div>
+        }
+        mobileTabBar={
+          <nav className="flex shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)] lg:hidden">
+            <BottomTab
+              active={!panel.open}
+              onClick={() => panel.close()}
+              label={t("books.tabChat")}
+              icon={<MessageSquare className="h-4 w-4" />}
+            />
+            <BottomTab
+              active={panel.open}
+              onClick={() => (panel.open ? panel.close() : panel.toggle())}
+              label={t("books.tabLibrary")}
+              icon={<BookOpen className="h-4 w-4" />}
+            />
+          </nav>
+        }
+      />
 
-          <section
-            className={cn(
-              "min-h-0 flex-1 lg:flex-[0.55]",
-              mobileTab !== "library" && "hidden lg:flex lg:flex-col",
-            )}
-          >
-            <LibraryView onSelectBook={handleSelectBook} />
-          </section>
-        </div>
-
-        {/* Bottom bar solo mobile */}
-        <nav className="flex shrink-0 border-t border-subtle bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
-          <BottomTab
-            active={mobileTab === "chat"}
-            onClick={() => setMobileTab("chat")}
-            label={t("books.tabChat")}
-            icon={<MessageSquare className="h-4 w-4" />}
-          />
-          <BottomTab
-            active={mobileTab === "library"}
-            onClick={() => setMobileTab("library")}
-            label={t("books.tabLibrary")}
-            icon={<BookOpen className="h-4 w-4" />}
-          />
-        </nav>
-
-        <BookDetailSheet
-          book={selectedBook}
-          onClose={() => {
-            setSelectedBookId(null);
-            setFallbackBook(null);
-          }}
-          onUpdated={() => {
-            void queryClient.invalidateQueries({
-              queryKey: BOOKS_LIBRARY_QUERY_KEY,
-            });
-          }}
-          onAskSimilar={handleAskSimilar}
-        />
-      </div>
+      <BookDetailSheet
+        book={selectedBook}
+        onClose={() => {
+          setSelectedBookId(null);
+          setFallbackBook(null);
+        }}
+        onUpdated={() => {
+          void queryClient.invalidateQueries({
+            queryKey: BOOKS_LIBRARY_QUERY_KEY,
+          });
+        }}
+        onAskSimilar={handleAskSimilar}
+      />
     </BooksDetailContext.Provider>
   );
 }

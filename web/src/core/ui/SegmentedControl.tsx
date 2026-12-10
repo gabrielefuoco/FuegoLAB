@@ -15,8 +15,14 @@ export interface SegmentedControlProps<T extends string> {
   disabled?: boolean;
   ariaLabel?: string;
   className?: string;
+  /** `tablist` (default) per viste alternative; `group` + `aria-pressed` per toggle. */
+  semantics?: "tabs" | "toggle";
 }
 
+/**
+ * A2.2: segmented a pillola (struttura della top bar A2.2c). Il segmento attivo è pieno
+ * di accento (`bg-accent text-accent-fg`); il conteggio va tra parentesi: «Libreria (10)».
+ */
 export function SegmentedControl<T extends string>({
   options,
   value,
@@ -26,13 +32,15 @@ export function SegmentedControl<T extends string>({
   disabled = false,
   ariaLabel,
   className,
+  semantics = "tabs",
 }: SegmentedControlProps<T>) {
+  const isTabs = semantics === "tabs";
   return (
     <div
-      role="tablist"
+      role={isTabs ? "tablist" : "group"}
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex items-center rounded-lg border border-subtle bg-surface p-0.5",
+        "inline-flex items-center gap-1 rounded-pill bg-elevated p-1",
         fullWidth && "flex w-full",
         disabled && "opacity-50",
         className,
@@ -44,31 +52,25 @@ export function SegmentedControl<T extends string>({
           <button
             key={opt.value}
             type="button"
-            role="tab"
-            aria-selected={active}
+            role={isTabs ? "tab" : undefined}
+            aria-selected={isTabs ? active : undefined}
+            aria-pressed={isTabs ? undefined : active}
             disabled={disabled}
             onClick={() => {
               if (!disabled && opt.value !== value) onChange(opt.value);
             }}
             className={cn(
-              "inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-strong disabled:cursor-not-allowed",
+              "inline-flex items-center justify-center gap-1 rounded-pill font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed",
               fullWidth && "flex-1",
-              size === "sm" ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-xs",
+              size === "sm" ? "px-3 py-1 text-xs" : "px-4 py-1.5 text-xs",
               active
-                ? "bg-elevated text-primary"
-                : "text-muted hover:text-secondary",
+                ? "bg-accent text-accent-fg shadow-soft"
+                : "text-secondary hover:text-primary",
             )}
           >
             <span>{opt.label}</span>
             {opt.count !== undefined && (
-              <span
-                className={cn(
-                  "tabular-nums text-[11px]",
-                  active ? "text-secondary" : "text-muted",
-                )}
-              >
-                {opt.count}
-              </span>
+              <span className="tabular-nums opacity-85">({opt.count})</span>
             )}
           </button>
         );

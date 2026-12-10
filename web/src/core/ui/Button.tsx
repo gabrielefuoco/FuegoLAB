@@ -13,21 +13,22 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   leadingIcon?: ReactNode;
 }
 
+/** A2.2: pillole. Separazione per colore, niente bordi; il primario porta l'accento. */
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-accent text-accent-fg font-semibold hover:opacity-90 disabled:opacity-45",
+    "bg-accent text-accent-fg font-semibold shadow-soft hover:opacity-90 disabled:opacity-45",
   secondary:
-    "border border-subtle bg-elevated text-primary font-medium hover:border-strong disabled:opacity-45",
+    "bg-elevated text-primary font-medium hover:bg-accent-soft hover:text-accent disabled:opacity-45",
   ghost:
     "bg-transparent text-secondary font-medium hover:bg-elevated hover:text-primary disabled:opacity-45",
   danger:
-    "border border-danger/30 bg-danger-soft text-danger font-medium hover:border-danger/60 disabled:opacity-45",
+    "bg-danger-soft text-danger font-medium hover:opacity-85 disabled:opacity-45",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: "h-8 px-2.5 text-xs rounded-lg gap-1.5",
-  md: "h-9 px-3.5 text-sm rounded-lg gap-2",
-  lg: "h-11 px-4 text-sm rounded-lg gap-2",
+  sm: "h-8 px-3.5 text-xs gap-1.5",
+  md: "h-9 px-4 text-sm gap-2",
+  lg: "h-11 px-6 text-sm gap-2",
 };
 
 export function Button({
@@ -47,7 +48,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       className={cn(
-        "inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-strong disabled:cursor-not-allowed",
+        "inline-flex items-center justify-center rounded-pill whitespace-nowrap transition-colors disabled:cursor-not-allowed",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         fullWidth && "w-full",

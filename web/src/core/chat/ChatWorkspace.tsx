@@ -59,6 +59,8 @@ export function ChatWorkspace({
   pendingDraft,
   onActionsCommitted,
   showLauncherButton = true,
+  headerless = false,
+  controlsRef,
 }: ChatWorkspaceProps) {
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -536,9 +538,23 @@ export function ChatWorkspace({
 
   const headerCtxLabel = formatContextTokens(activeChat?.lastContextTokens);
 
+  useEffect(() => {
+    if (!controlsRef) return;
+    controlsRef.current = {
+      openHistory: () => setHistoryOpen(true),
+      newChat: handleNewChatClick,
+      title: activeChat?.title ?? null,
+      contextLabel: headerCtxLabel,
+    };
+    return () => {
+      controlsRef.current = null;
+    };
+  });
+
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-canvas">
       {/* Header Chat */}
+      {!headerless && (
       <header className="flex h-13 shrink-0 items-center justify-between border-b border-subtle bg-surface px-3">
         <div className="flex items-center gap-1">
           {showLauncherButton && <LauncherButton />}
@@ -571,6 +587,7 @@ export function ChatWorkspace({
           <Plus className="h-5 w-5" />
         </IconButton>
       </header>
+      )}
 
       {/* Area Messaggi */}
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">

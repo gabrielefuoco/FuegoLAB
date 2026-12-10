@@ -7,9 +7,10 @@ export type ResolvedTheme = "light" | "dark";
 export const ACCENT_STORAGE_KEY = "personal-os:accent";
 export const THEME_MODE_STORAGE_KEY = "personal-os:theme-mode";
 
-const THEME_COLOR_BY_RESOLVED: Record<ResolvedTheme, string> = {
-  dark: "#09090b",
-  light: "#ffffff",
+/** Colore della barra di sistema = `--bg-canvas` del tema (tokens.css, index.html). */
+export const THEME_COLOR_BY_RESOLVED: Record<ResolvedTheme, string> = {
+  dark: "#141210",
+  light: "#f6f3ec",
 };
 
 export function isValidAccent(val: unknown): val is AccentColor {

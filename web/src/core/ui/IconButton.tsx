@@ -1,8 +1,8 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { cn } from "./cn";
 
-export type IconButtonVariant = "ghost" | "surface" | "accent" | "danger";
-export type IconButtonSize = "sm" | "md";
+export type IconButtonVariant = "ghost" | "surface" | "soft" | "accent" | "danger";
+export type IconButtonSize = "sm" | "md" | "lg";
 
 export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: IconButtonVariant;
@@ -10,20 +10,27 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
   children: ReactNode;
 }
 
+/**
+ * A2.2: pillola-icona (cerchio). `surface` = tinta neutra della barra, `soft` = tinta
+ * d'accento (es. «+ nuova chat»), `accent` = pieno.
+ */
 const VARIANT_CLASSES: Record<IconButtonVariant, string> = {
   ghost:
     "text-secondary hover:bg-elevated hover:text-primary disabled:opacity-40",
   surface:
-    "border border-subtle bg-surface text-secondary hover:border-strong hover:text-primary disabled:opacity-40",
+    "bg-elevated text-secondary hover:text-primary disabled:opacity-40",
+  soft:
+    "bg-accent-soft text-accent hover:bg-accent hover:text-accent-fg disabled:opacity-40",
   accent:
-    "bg-accent text-accent-fg hover:opacity-90 disabled:opacity-40",
+    "bg-accent text-accent-fg shadow-soft hover:opacity-90 disabled:opacity-40",
   danger:
     "bg-danger-soft text-danger hover:opacity-90 disabled:opacity-40",
 };
 
 const SIZE_CLASSES: Record<IconButtonSize, string> = {
-  sm: "h-8 w-8 rounded-lg",
-  md: "h-9 w-9 rounded-lg",
+  sm: "h-8 w-8",
+  md: "h-9 w-9",
+  lg: "h-11 w-11",
 };
 
 export function IconButton({
@@ -38,7 +45,7 @@ export function IconButton({
     <button
       type={type}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-strong disabled:cursor-not-allowed",
+        "inline-flex shrink-0 items-center justify-center rounded-pill transition-colors disabled:cursor-not-allowed",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         className,
