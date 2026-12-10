@@ -5,33 +5,55 @@ import { cn } from "@/core/ui/cn";
 /** Come l'app vuole dividere chat e parte secondaria. Dichiarato nel manifest, sovrascrivibile. */
 export type WorkspaceLayout = "focus" | "split" | "tabs";
 
-export const PANEL_MIN = 360;
-export const PANEL_MAX = 960;
-export const PANEL_DEFAULT = 560;
+/**
+ * Sotto 768 px il workspace è a **pagine esclusive**: la libreria non è un pop-up sopra la
+ * chat, è una pagina (si passa da una all'altra, come nelle app del telefono).
+ */
+const PHONE_BELOW = 768;
+/** Fra 768 e 1200 px c'è la vista **tablet**: due colonne, pannello stretto. */
+const TABLET_BELOW = 1200;
 
-/** Sotto questa larghezza il pannello diventa overlay invece di restringere la chat. */
-const OVERLAY_BELOW = 1024;
-/** Oltre `min(900px, 65%)` dello spazio di lavoro la chat sparisce e il pannello prende tutto. */
-const COLLAPSE_FRACTION = 0.65;
-const COLLAPSE_MAX_PX = 900;
-/** Per uscire dal collasso bisogna scendere sotto la soglia di un margine, per evitare sfarfallii. */
+export const PANEL_MIN = 360;
+export const PANEL_DEFAULT = 560;
+/** Su desktop il pannello può arrivare all'80% dello spazio, lasciando ~320 px alla chat. */
+const DESKTOP_PANEL_FRACTION = 0.8;
+const TABLET_PANEL_FRACTION = 0.5;
+/** Oltre questa frazione la chat sparisce e il pannello prende tutto (isteresi sotto). */
+const COLLAPSE_FRACTION = 0.85;
+const COLLAPSE_MIN_PX = 900;
 const HYSTERESIS_PX = 40;
+/** Larghezza minima che resta alla chat perché resti leggibile. */
+const CHAT_MIN_PX = 320;
 
 const STORE_PREFIX = "pos:workspace:";
 
-interface StoredPanel {
-  open: boolean;
-  width: number;
+export type WorkspaceMode = "exclusive" | "tablet" | "desktop";
+
+export function workspaceMode(containerWidth: number): WorkspaceMode {
+  if (containerWidth < PHONE_BELOW) return "exclusive";
+  if (containerWidth < TABLET_BELOW) return "tablet";
+  return "desktop";
 }
 
-export function clampPanelWidth(px: number): number {
+/** Larghezza massima del pannello per quella larghezza di contenitore. */
+export function panelMaxWidth(containerWidth: number): number {
+  if (containerWidth < PHONE_BELOW) return containerWidth;
+  const fraction =
+    containerWidth < TABLET_BELOW
+      ? containerWidth * TABLET_PANEL_FRACTION
+      : Math.max(820, containerWidth * DESKTOP_PANEL_FRACTION);
+  return Math.max(PANEL_MIN, Math.min(fraction, containerWidth - CHAT_MIN_PX));
+}
+
+export function clampPanelWidth(px: number, containerWidth = 1280): number {
   if (!Number.isFinite(px)) return PANEL_DEFAULT;
-  return Math.min(PANEL_MAX, Math.max(PANEL_MIN, Math.round(px)));
+  const max = panelMaxWidth(containerWidth);
+  return Math.min(max, Math.max(PANEL_MIN, Math.round(px)));
 }
 
 /** Larghezza oltre la quale la chat sparisce e il pannello prende tutto. */
 export function collapseThreshold(containerWidth: number): number {
-  return Math.min(COLLAPSE_MAX_PX, Math.round(containerWidth * COLLAPSE_FRACTION));
+  return Math.max(COLLAPSE_MIN_PX, Math.round(containerWidth * COLLAPSE_FRACTION));
 }
 
 /** Decide il nuovo stato di collasso applicando l'isteresi (evita sfarfallii al bordo). */
@@ -41,13 +63,18 @@ export function nextCollapsed(params: {
   threshold: number;
   open: boolean;
   layout: WorkspaceLayout;
-  overlay: boolean;
+  exclusive: boolean;
 }): boolean {
-  const { collapsed, width, threshold, open, layout, overlay } = params;
-  if (!open || layout !== "focus" || overlay) return false;
+  const { collapsed, width, threshold, open, layout, exclusive } = params;
+  if (!open || layout !== "focus" || exclusive) return false;
   if (!collapsed && width >= threshold) return true;
   if (collapsed && width < threshold - HYSTERESIS_PX) return false;
   return collapsed;
+}
+
+interface StoredPanel {
+  open: boolean;
+  width: number;
 }
 
 function readStored(appId: string): StoredPanel {
@@ -57,7 +84,7 @@ function readStored(appId: string): StoredPanel {
     const parsed = JSON.parse(raw) as Partial<StoredPanel>;
     return {
       open: typeof parsed.open === "boolean" ? parsed.open : false,
-      width: clampPanelWidth(typeof parsed.width === "number" ? parsed.width : PANEL_DEFAULT),
+      width: typeof parsed.width === "number" ? parsed.width : PANEL_DEFAULT,
     };
   } catch {
     return { open: false, width: PANEL_DEFAULT };
@@ -66,26 +93,21 @@ function readStored(appId: string): StoredPanel {
 
 export interface WorkspacePanelState {
   layout: WorkspaceLayout;
-  /** Il pannello è aperto. */
   open: boolean;
-  /** Larghezza richiesta / ricordata, in px. */
+  /** Larghezza richiesta / ricordata (già limitata dal contenitore). */
   width: number;
-  /** Spazio disponibile misurato dal contenitore. */
   containerWidth: number;
-  /** Larghezza oltre la quale scatta il tutto schermo. */
+  mode: WorkspaceMode;
+  maxWidth: number;
   threshold: number;
-  /** La chat è nascosta perché il pannello ha superato la soglia. */
   chatCollapsed: boolean;
-  /** Il pannello deve comportarsi da overlay (schermo stretto) invece che restringere la chat. */
-  overlay: boolean;
   /** C'è una vista secondaria e il layout la prevede. */
   available: boolean;
   toggle: () => void;
   close: () => void;
+  openPanel: () => void;
   setWidth: (px: number) => void;
-  /** Il contenitore comunica la propria larghezza (ResizeObserver). */
   observeContainer: (width: number) => void;
-  /** Da passare ad `AppHeader`: `enabled` decide se mostrare il segmented. */
   headerPanel: {
     label: string;
     count?: number;
@@ -95,11 +117,6 @@ export interface WorkspacePanelState {
   };
 }
 
-/**
- * Stato del pannello secondario: apertura, larghezza trascinabile con limiti, persistenza
- * per app, collasso automatico della chat oltre la soglia e passaggio a overlay sugli
- * schermi stretti.
- */
 export function useWorkspacePanel(params: {
   appId: string;
   layout: WorkspaceLayout;
@@ -113,8 +130,16 @@ export function useWorkspacePanel(params: {
   if (initial.current === null) initial.current = readStored(appId);
 
   const [open, setOpen] = useState(initial.current.open);
-  const [width, setWidthState] = useState(initial.current.width);
+  const [rawWidth, setRawWidth] = useState(initial.current.width);
   const [containerWidth, setContainerWidth] = useState(0);
+
+  const measured = containerWidth > 0 ? containerWidth : 1280;
+  const mode = workspaceMode(measured);
+  const maxWidth = panelMaxWidth(measured);
+  const width = clampPanelWidth(rawWidth, measured);
+  const threshold = collapseThreshold(measured);
+  const exclusive = mode === "exclusive";
+  const available = hasSecondary && layout !== "tabs";
 
   useEffect(() => {
     try {
@@ -124,42 +149,43 @@ export function useWorkspacePanel(params: {
     }
   }, [appId, open, width]);
 
-  const setWidth = useCallback((px: number) => setWidthState(clampPanelWidth(px)), []);
+  const setWidth = useCallback(
+    (px: number) => setRawWidth(clampPanelWidth(px, measured)),
+    [measured],
+  );
   const toggle = useCallback(() => setOpen((v) => !v), []);
   const close = useCallback(() => setOpen(false), []);
+  const openPanel = useCallback(() => setOpen(true), []);
   const observeContainer = useCallback((w: number) => {
     setContainerWidth((prev) => (Math.abs(prev - w) < 1 ? prev : w));
   }, []);
-
-  const measured = containerWidth > 0 ? containerWidth : 1280;
-  const threshold = collapseThreshold(measured);
-  const overlay = measured < OVERLAY_BELOW;
-  const available = hasSecondary && layout !== "tabs";
 
   const [chatCollapsed, setChatCollapsed] = useState(false);
 
   useEffect(() => {
     if (containerWidth <= 0) return;
-    if (!open || layout !== "focus" || overlay) {
+    if (!open || layout !== "focus" || exclusive) {
       setChatCollapsed(false);
       return;
     }
     setChatCollapsed((prev) =>
-      nextCollapsed({ collapsed: prev, width, threshold, open, layout, overlay }),
+      nextCollapsed({ collapsed: prev, width, threshold, open, layout, exclusive }),
     );
-  }, [containerWidth, open, layout, overlay, width, threshold]);
+  }, [containerWidth, open, layout, exclusive, width, threshold]);
 
   return {
     layout,
     open,
     width,
     containerWidth: measured,
+    mode,
+    maxWidth,
     threshold,
     chatCollapsed,
-    overlay,
     available,
     toggle,
     close,
+    openPanel,
     setWidth,
     observeContainer,
     headerPanel: {
@@ -176,18 +202,18 @@ export interface WorkspaceShellProps {
   primary: ReactNode;
   secondary?: ReactNode;
   panel: WorkspacePanelState;
-  /** Barra inferiore su mobile (le app che usano `tabs`). */
+  /** Barra inferiore su telefono (pagine esclusive). */
   mobileTabBar?: ReactNode;
 }
 
 /**
- * Contenitore del workspace. Tre layout, un pannello trascinabile con soglia.
+ * Contenitore del workspace, in tre modalità:
  *
- * - `focus`: la chat è una colonna di lettura centrata; il pannello si apre a fianco e la
- *   RESTRINGE. Oltre `threshold` la chat sparisce e il pannello prende tutto lo spazio;
- *   tornando sotto la soglia ricompare. Sempre reversibile con la maniglia o `Esc`.
- * - `split`: entrambi visibili, pannello a larghezza fissa. Layout «rigido».
- * - `tabs`: una vista per volta, nessun affiancamento.
+ * - **telefono (<768 px)**: pagine esclusive. Non esiste un pannello sopra la chat: la
+ *   libreria occupa la pagina, e si torna alla chat dal segmented o dalla barra in basso.
+ * - **tablet (768–1199 px)**: due colonne con pannello stretto (fino al 50%).
+ * - **desktop (≥1200 px)**: pannello trascinabile fino all'80%, chat mai sotto i 320 px;
+ *   oltre l'85% la libreria va a tutto schermo (reversibile: la barra resta).
  */
 export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: WorkspaceShellProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -211,13 +237,15 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
     return () => window.removeEventListener("keydown", onKey);
   }, [panel]);
 
-  const { layout, overlay, chatCollapsed, open } = panel;
-  const showSecondary = Boolean(secondary) && open && layout !== "tabs";
-  const fullScreen = layout === "focus" && chatCollapsed && !overlay;
-  const panelWidth = fullScreen ? "100%" : overlay ? "min(88vw, 420px)" : `${panel.width}px`;
+  const { layout, mode, open, chatCollapsed } = panel;
+  const exclusive = mode === "exclusive";
+  const hasSecondary = Boolean(secondary);
+  const showSecondary = hasSecondary && open && layout !== "tabs";
+  const fullScreen = !exclusive && layout === "focus" && chatCollapsed;
+  const draggable = !exclusive && layout === "focus";
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (layout !== "focus" || overlay) return;
+    if (!draggable) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     dragging.current = true;
     document.body.style.cursor = "col-resize";
@@ -250,22 +278,31 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
       panel.setWidth(PANEL_MIN);
     } else if (event.key === "End") {
       event.preventDefault();
-      panel.setWidth(PANEL_MAX);
+      panel.setWidth(panel.maxWidth);
     }
   };
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg-canvas)]">
       <div ref={containerRef} className="relative flex min-h-0 flex-1 overflow-hidden">
-        {layout === "tabs" ? (
+        {/* Telefono: una pagina per volta. Nessun pop-up sopra la chat. */}
+        {exclusive ? (
+          showSecondary ? (
+            <section className="flex min-h-0 w-full flex-1 flex-col bg-[var(--bg-surface)]">
+              {secondary}
+            </section>
+          ) : (
+            <section className="flex min-h-0 w-full flex-1 flex-col">{primary}</section>
+          )
+        ) : layout === "tabs" ? (
           <>
-            <section
-              className={cn("min-h-0 flex-1 flex-col", open && secondary ? "hidden" : "flex")}
-            >
+            <section className={cn("min-h-0 flex-1 flex-col", showSecondary ? "hidden" : "flex")}>
               {primary}
             </section>
-            {secondary && open ? (
-              <section className="flex min-h-0 flex-1 flex-col">{secondary}</section>
+            {showSecondary ? (
+              <section className="flex min-h-0 flex-1 flex-col bg-[var(--bg-surface)]">
+                {secondary}
+              </section>
             ) : null}
           </>
         ) : (
@@ -276,14 +313,12 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
                 layout === "split" ? "flex flex-1" : "flex",
                 fullScreen && "hidden",
               )}
-              style={layout === "focus" && !fullScreen ? { flex: "1 1 0%" } : undefined}
+              style={layout === "focus" && !fullScreen ? { flex: "1 1 0%", minWidth: 0 } : undefined}
             >
               <div
                 className={cn(
                   "flex min-h-0 w-full flex-1 flex-col",
                   layout === "focus" &&
-                    // Con la libreria aperta la chat usa TUTTO il pannello che le resta;
-                    // da sola si ferma a una misura di lettura generosa, non a 72ch.
                     (showSecondary ? "mx-auto w-full" : "mx-auto w-full max-w-[var(--ui-reading-wide)]"),
                 )}
               >
@@ -293,14 +328,14 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
 
             {showSecondary ? (
               <>
-                {layout === "focus" && !overlay ? (
+                {draggable ? (
                   <div
                     role="separator"
                     aria-label="Ridimensiona il pannello"
                     aria-orientation="vertical"
                     aria-valuenow={panel.width}
                     aria-valuemin={PANEL_MIN}
-                    aria-valuemax={PANEL_MAX}
+                    aria-valuemax={panel.maxWidth}
                     tabIndex={0}
                     onPointerDown={onPointerDown}
                     onPointerMove={onPointerMove}
@@ -317,13 +352,13 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
                   className={cn(
                     "flex min-h-0 shrink-0 flex-col overflow-hidden bg-[var(--bg-surface)]",
                     layout === "split" && "w-[45%]",
-                    // Il pannello è una cornice, non una striscia incollata al bordo: raggi,
-                    // anello hairline e ombra danno la profondità che la riga secca non aveva.
-                    overlay
-                      ? "absolute inset-y-2 right-2 z-30 rounded-[var(--radius-panel)] shadow-[var(--panel-shadow)] ring-1 ring-[var(--panel-ring)]"
-                      : "my-2 mr-2 rounded-[var(--radius-panel)] shadow-[var(--panel-shadow)] ring-1 ring-[var(--panel-ring)]",
+                    !overlaylessBorderless(mode) && "border-l border-[var(--border-subtle)]",
                   )}
-                  style={{ width: layout === "split" ? undefined : panelWidth }}
+                  style={
+                    layout === "split"
+                      ? undefined
+                      : { width: fullScreen ? "100%" : `${panel.width}px`, maxWidth: "100%" }
+                  }
                 >
                   {secondary}
                 </section>
@@ -336,4 +371,9 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
       {mobileTabBar}
     </div>
   );
+}
+
+/** Sul telefono non c'è bordo: la libreria è una pagina, non una colonna accanto. */
+function overlaylessBorderless(mode: WorkspaceMode): boolean {
+  return mode === "exclusive";
 }

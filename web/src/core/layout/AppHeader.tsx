@@ -116,7 +116,7 @@ export function AppHeader({
           <div
             role="tablist"
             aria-label={panel.label}
-            className="hidden shrink-0 items-center gap-0.5 rounded-full bg-[var(--bg-elevated)] p-1 lg:flex"
+            className="hidden shrink-0 items-center gap-0.5 rounded-full bg-[var(--bg-elevated)] p-1 md:flex"
           >
             <button
               type="button"

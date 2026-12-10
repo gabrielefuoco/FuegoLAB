@@ -256,6 +256,12 @@ body {
   background-color: transparent;
 }
 
+/* Visibile solo mentre si scorre o col puntatore sopra: a riposo la barra non c'è. */
+.scroll-slim[data-scrolling="true"]::-webkit-scrollbar-thumb,
+.scroll-slim:hover::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklab, var(--text-muted) 45%, transparent);
+}
+
 .scroll-slim:hover::-webkit-scrollbar-thumb,
 .scroll-slim:focus-within::-webkit-scrollbar-thumb,
 .scroll-slim::-webkit-scrollbar-thumb:active {

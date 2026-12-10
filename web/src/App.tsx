@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { frontendApps } from "@/apps/registry";
@@ -19,7 +19,38 @@ const queryClient = new QueryClient({
   },
 });
 
+/**
+ * La scrollbar appare solo mentre si scorre (o col puntatore sopra) e sparisce dopo
+ * 700 ms: `scroll` non fa bubbling, quindi si ascolta in fase di capture.
+ */
+function useAutoHideScrollbars() {
+  useEffect(() => {
+    const timers = new WeakMap<Element, number>();
+
+    const onScroll = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const el = target.closest<HTMLElement>(".scroll-slim");
+      if (!el) return;
+      el.dataset.scrolling = "true";
+      const previous = timers.get(el);
+      if (previous) window.clearTimeout(previous);
+      timers.set(
+        el,
+        window.setTimeout(() => {
+          delete el.dataset.scrolling;
+        }, 700),
+      );
+    };
+
+    document.addEventListener("scroll", onScroll, true);
+    return () => document.removeEventListener("scroll", onScroll, true);
+  }, []);
+}
+
 export function App() {
+  useAutoHideScrollbars();
+
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>

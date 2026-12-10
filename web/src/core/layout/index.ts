@@ -3,9 +3,11 @@ export {
   WorkspaceShell,
   useWorkspacePanel,
   PANEL_DEFAULT,
-  PANEL_MAX,
+  panelMaxWidth,
+  workspaceMode,
   PANEL_MIN,
   type WorkspaceLayout,
+  type WorkspaceMode,
   type WorkspacePanelState,
   type WorkspaceShellProps,
 } from "./WorkspaceShell";

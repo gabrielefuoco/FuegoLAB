@@ -3,54 +3,75 @@ import {
   clampPanelWidth,
   collapseThreshold,
   nextCollapsed,
+  panelMaxWidth,
+  workspaceMode,
   PANEL_DEFAULT,
-  PANEL_MAX,
   PANEL_MIN,
 } from "../WorkspaceShell";
 
-describe("WorkspaceShell — geometria del pannello", () => {
-  test("la larghezza è sempre dentro i limiti (360–960)", () => {
-    expect(clampPanelWidth(10)).toBe(PANEL_MIN);
-    expect(clampPanelWidth(5000)).toBe(PANEL_MAX);
-    expect(clampPanelWidth(560)).toBe(560);
-    expect(clampPanelWidth(880)).toBe(880);
-    expect(clampPanelWidth(Number.NaN)).toBe(PANEL_DEFAULT);
+describe("WorkspaceShell — modalità per larghezza", () => {
+  test("telefono, tablet e desktop hanno soglie distinte", () => {
+    expect(workspaceMode(390)).toBe("exclusive");
+    expect(workspaceMode(767)).toBe("exclusive");
+    expect(workspaceMode(768)).toBe("tablet");
+    expect(workspaceMode(1024)).toBe("tablet");
+    expect(workspaceMode(1199)).toBe("tablet");
+    expect(workspaceMode(1200)).toBe("desktop");
+    expect(workspaceMode(1900)).toBe("desktop");
   });
 
-  test("la soglia è il minore fra 900 px e il 65% dello spazio", () => {
-    // schermo largo: comanda il tetto assoluto
-    expect(collapseThreshold(1600)).toBe(900);
-    // schermo medio: comanda la frazione
-    expect(collapseThreshold(1000)).toBe(650);
-    expect(collapseThreshold(1024)).toBe(666);
-    expect(collapseThreshold(1280)).toBe(832);
+  test("il pannello può arrivare all'80% su desktop, al 50% su tablet", () => {
+    // desktop 1600: 80% = 1280, ma deve restare 320 px di chat => 1280 è ok
+    expect(panelMaxWidth(1600)).toBe(1280);
+    // desktop 1200: 80% = 960, chat minima garantita
+    expect(panelMaxWidth(1200)).toBe(880);
+    // tablet 1000: 50%
+    expect(panelMaxWidth(1000)).toBe(500);
+    // telefono: il pannello è la pagina, quindi occupa tutto
+    expect(panelMaxWidth(390)).toBe(390);
+  });
+
+  test("la larghezza è sempre dentro i limiti del contenitore", () => {
+    expect(clampPanelWidth(10, 1600)).toBe(PANEL_MIN);
+    expect(clampPanelWidth(9999, 1600)).toBe(1280);
+    expect(clampPanelWidth(560, 1000)).toBe(500);
+    expect(clampPanelWidth(Number.NaN, 1600)).toBe(PANEL_DEFAULT);
+  });
+
+  test("la soglia di tutto schermo è l'85%, mai sotto 900 px", () => {
+    expect(collapseThreshold(1200)).toBe(1020);
+    expect(collapseThreshold(1900)).toBe(1615);
+    expect(collapseThreshold(900)).toBe(900);
   });
 });
 
 describe("WorkspaceShell — collasso della chat", () => {
-  const base = { threshold: 900, open: true, layout: "focus" as const, overlay: false };
+  const base = {
+    threshold: 1020,
+    open: true,
+    layout: "focus" as const,
+    exclusive: false,
+    collapsed: false,
+  };
 
   test("oltre la soglia la chat sparisce", () => {
-    expect(nextCollapsed({ ...base, collapsed: false, width: 900 })).toBe(true);
-    expect(nextCollapsed({ ...base, collapsed: false, width: 940 })).toBe(true);
+    expect(nextCollapsed({ ...base, width: 1020 })).toBe(true);
+    expect(nextCollapsed({ ...base, width: 1100 })).toBe(true);
   });
 
-  test("sotto la soglia la chat resta (anche a 880 px)", () => {
-    expect(nextCollapsed({ ...base, collapsed: false, width: 880 })).toBe(false);
-    expect(nextCollapsed({ ...base, collapsed: false, width: 899 })).toBe(false);
+  test("sotto la soglia la chat resta", () => {
+    expect(nextCollapsed({ ...base, width: 1019 })).toBe(false);
   });
 
   test("isteresi: non si torna indietro appena si scende sotto la soglia", () => {
-    // appena sotto la soglia si resta collassati (margine di 40 px)
-    expect(nextCollapsed({ ...base, collapsed: true, width: 899 })).toBe(true);
-    expect(nextCollapsed({ ...base, collapsed: true, width: 870 })).toBe(true);
-    // sotto 860 (soglia − 40) si torna alla chat
-    expect(nextCollapsed({ ...base, collapsed: true, width: 859 })).toBe(false);
+    expect(nextCollapsed({ ...base, collapsed: true, width: 1019 })).toBe(true);
+    expect(nextCollapsed({ ...base, collapsed: true, width: 990 })).toBe(true);
+    expect(nextCollapsed({ ...base, collapsed: true, width: 979 })).toBe(false);
   });
 
-  test("senza pannello aperto, in altri layout o in overlay non si collassa mai", () => {
-    expect(nextCollapsed({ ...base, open: false, collapsed: false, width: 820 })).toBe(false);
-    expect(nextCollapsed({ ...base, layout: "split", collapsed: false, width: 820 })).toBe(false);
-    expect(nextCollapsed({ ...base, overlay: true, collapsed: false, width: 820 })).toBe(false);
+  test("su telefono, senza pannello, o in altri layout non si collassa mai", () => {
+    expect(nextCollapsed({ ...base, exclusive: true, width: 1900 })).toBe(false);
+    expect(nextCollapsed({ ...base, open: false, width: 1900 })).toBe(false);
+    expect(nextCollapsed({ ...base, layout: "split", width: 1900 })).toBe(false);
   });
 });
