@@ -84,10 +84,14 @@ export async function isPlaceholderCover(url: string | null | undefined): Promis
       const cc = res.headers.get("cache-control") ?? "";
       const maxAgeRaw = /max-age\s*=\s*(\d+)/i.exec(cc)?.[1];
       const maxAge = maxAgeRaw ? Number(maxAgeRaw) : Number.NaN;
-      // Unico segnale affidabile: il placeholder è servito con max-age 30 s, le
-      // copertine vere con 86400 s. La dimensione non basta (copertine piccole esistono)
-      // e punirebbe anche le fixture. Senza header: si tiene la copertina.
-      placeholder = Number.isFinite(maxAge) && maxAge <= 60;
+      // Due segnali, misurati sul campo: il placeholder è servito con max-age 30 s
+      // OPPURE pesa ~9 KB (a zoom=2), mentre le copertine vere stanno a 86400 s e
+      // 46-72 KB. Serve entrambi: alcune copertine finte arrivano con cache lunga.
+      const lengthRaw = res.headers.get("content-length");
+      const length = lengthRaw ? Number(lengthRaw) : Number.NaN;
+      placeholder =
+        (Number.isFinite(maxAge) && maxAge <= 60) ||
+        (Number.isFinite(length) && length < 12000);
     }
   } catch {
     placeholder = false;
