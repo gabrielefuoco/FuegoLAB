@@ -1,8 +1,3 @@
-// PROTOTIPO — usa e getta. Stub della proposta A2.2a: lo riempie lo slave dedicato.
-import type { VariantProps } from "../variantA2";
-
+// PROTOTIPO — usa e getta. Proposta A2.2a («barra unica compatta + pannello a scatti»).
 export { VariantLauncher } from "../variantA2";
-
-export function VariantBooks(_props: VariantProps) {
-  return <div className="p-6 text-[var(--text-secondary)]">A2.2a — in lavorazione</div>;
-}
+export { VariantBooks } from "./VariantBooks";

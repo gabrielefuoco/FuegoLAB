@@ -1,0 +1,60 @@
+/* PROTOTIPO — Proposta A2.2c («segmented in barra + foglio»). Usa e getta. */
+@import "../variantA2/soft-paper.css";
+
+.a22c-root {
+  --a22c-radius-sheet: 24px;
+  --a22c-radius-capsule: 24px;
+  --a22c-radius-cover: 14px;
+}
+
+.a22c-root[data-a2-theme="light"] {
+  --bg-backdrop: rgb(34 29 24 / 0.28);
+}
+
+.a22c-root[data-a2-theme="dark"] {
+  --bg-backdrop: rgb(6 4 2 / 0.72);
+}
+
+/* Top bar unificata: nessun filetto inferiore, separata solo dal colore carta + ombra calda */
+.a22c-header {
+  background-color: var(--a2-paper);
+  box-shadow: var(--a2-shadow-soft);
+}
+
+/* Fogli morbidi (risposta assistente, foglio laterale libreria) */
+.a22c-sheet {
+  background-color: var(--a2-paper);
+  border-radius: var(--a22c-radius-sheet);
+  box-shadow: var(--a2-shadow-card);
+}
+
+.a22c-composer {
+  background-color: var(--a2-paper);
+  border-radius: 9999px;
+  box-shadow: var(--a2-shadow-card);
+}
+
+/* Pozzetto interno al foglio per far risaltare le righe-capsula con lo stesso contrasto canvas/carta di A2 */
+.a22c-well {
+  background-color: var(--a2-canvas);
+}
+
+/* Riga-capsula della libreria: forma morbida A3 (24px) + carta e ombra corta calda A2 */
+.a22c-capsule {
+  background-color: var(--a2-paper);
+  border-radius: var(--a22c-radius-capsule);
+  box-shadow: var(--a2-shadow-soft);
+}
+
+.a22c-bubble-user {
+  background-color: var(--a2-paper-soft);
+  border-radius: var(--a22c-radius-capsule);
+  box-shadow: var(--a2-shadow-soft);
+}
+
+.a22c-hitl-pending {
+  background-color: var(--a2-paper);
+  border-radius: var(--a22c-radius-sheet);
+  border: 1px solid var(--a2-hairline-strong);
+  box-shadow: var(--a2-shadow-float);
+}
