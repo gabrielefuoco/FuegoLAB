@@ -51,7 +51,7 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex h-[100dvh] items-center justify-center overflow-y-auto bg-canvas px-5 py-8 text-primary">
+    <div className="flex h-full min-h-[100svh] items-center justify-center overflow-y-auto bg-canvas px-5 py-8 text-primary">
       <div className="w-full max-w-sm space-y-6 rounded-[var(--radius-sheet)] bg-[var(--bg-surface)] px-6 py-7 shadow-[var(--shadow-lift)]">
         <div className="space-y-1">
           <p className="text-xs uppercase tracking-wider text-muted">

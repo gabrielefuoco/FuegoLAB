@@ -35,7 +35,7 @@ export function LauncherPage() {
   };
 
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-canvas text-primary">
+    <div className="flex h-full min-h-[100svh] flex-col overflow-hidden bg-canvas text-primary">
       <header className="flex shrink-0 items-center justify-between border-b border-subtle px-5 py-4">
         <div className="min-w-0">
           <p className="text-xs uppercase tracking-wider text-muted">

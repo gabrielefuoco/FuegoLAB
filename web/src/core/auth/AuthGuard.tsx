@@ -5,7 +5,7 @@ import { useAuth } from "./AuthContext";
 
 export function FullscreenLoader() {
   return (
-    <div className="flex h-[100dvh] items-center justify-center bg-canvas text-xs text-muted">
+    <div className="flex h-full min-h-[100svh] items-center justify-center bg-canvas text-xs text-muted">
       {t("auth.loadingSession")}
     </div>
   );

@@ -283,3 +283,26 @@ body {
     scrollbar-color: var(--ui-scroll-thumb) transparent;
   }
 }
+
+/*
+ * Azioni discrete (copia, altre icone) accanto a un messaggio: compaiono col puntatore
+ * e sono sempre visibili dove il puntatore non c'è (touch), dove l'hover non esiste.
+ */
+@layer components {
+  .tap-actions {
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+
+  .group:hover > .tap-actions,
+  .group:focus-within > .tap-actions,
+  .tap-actions:focus-within {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .tap-actions {
+      opacity: 1;
+    }
+  }
+}

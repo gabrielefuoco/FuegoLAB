@@ -833,7 +833,11 @@ export function ChatWorkspace({
           return (
             <div
               key={msg.id}
-              className={msg.role === "user" ? "flex flex-col items-end gap-1" : ""}
+              className={
+                msg.role === "user"
+                  ? "group flex flex-col items-end gap-0.5"
+                  : "group"
+              }
             >
               {msg.role === "user" ? (
                 <>
@@ -847,16 +851,18 @@ export function ChatWorkspace({
                       ))}
                     </div>
                   )}
-                  <div className="flex items-center gap-1 px-1">
+                  <div className="tap-actions flex items-center gap-1 pr-1">
                     {msg.steerNote && (
                       <span className="text-[11px] text-accent">
                         {msg.steerNote}
                       </span>
                     )}
-                    <CopyButton
-                      text={msg.content}
-                      label={t("common.copyMessage")}
-                    />
+                    {msg.content.trim().length > 0 && (
+                      <CopyButton
+                        text={msg.content}
+                        label={t("common.copyMessage")}
+                      />
+                    )}
                   </div>
                 </>
               ) : (
@@ -874,7 +880,7 @@ export function ChatWorkspace({
                     onUnauthorized={handleUnauthorized}
                   />
                   {msg.content.trim().length > 0 && (
-                    <div className="mt-1 flex items-center">
+                    <div className="tap-actions -ml-1 mt-0.5 flex items-center">
                       <CopyButton
                         text={msg.content}
                         label={t("common.copyMessage")}

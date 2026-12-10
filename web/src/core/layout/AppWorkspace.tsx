@@ -178,7 +178,7 @@ export function AppWorkspace({
 
   return (
     <>
-      <div className="flex h-[100dvh] flex-col overflow-hidden bg-[var(--bg-canvas)]">
+      <div className="flex h-full min-h-[100svh] flex-col overflow-hidden bg-[var(--bg-canvas)]">
         <AppHeader
           title={manifest.name}
           subtitle={manifest.tagline}
