@@ -171,7 +171,7 @@ describe("PiSessionHost", () => {
 
   test("(b) dispose rimuove la voce dal pool e chiama session.dispose()", async () => {
     const dataDir = mkTempDir();
-    const fake = new FakeAgentSession({ activeToolNames: ["ping_tool"] });
+    const fake = new FakeAgentSession({ activeToolNames: ["ping_tool", "read_attachment"] });
     const host = new PiSessionHost({
       dataDir,
       sessionFactory: async () => fake,
@@ -333,7 +333,7 @@ describe("PiSessionHost", () => {
 
   test("(e) FakeAgentSession emette eventi in ordine (delta, tool start/end, agent_settled)", async () => {
     const fake = new FakeAgentSession({
-      activeToolNames: ["ping_tool"],
+      activeToolNames: ["ping_tool", "read_attachment"],
       events: [
         fakeToolExecutionStartEvent("tc-1", "ping_tool", { x: "ciao" }),
         fakeToolExecutionEndEvent("tc-1", "ping_tool", { pong: "ciao" }, false),
@@ -472,7 +472,11 @@ describe("PiSessionHost", () => {
     });
 
     try {
-      expect(acq.session.getActiveToolNames()).toEqual(["ping_tool"]);
+      // i tool del plugin più quello che il core aggiunge sempre
+      expect(acq.session.getActiveToolNames()).toEqual([
+        "ping_tool",
+        "read_attachment",
+      ]);
     } finally {
       acq.release();
       host.disposeAll();
@@ -481,7 +485,7 @@ describe("PiSessionHost", () => {
 
   test("steer() ritorna no_session se assente o idle, delega a session.steer() se busy, e getActiveTurnId riflette il turno attivo", async () => {
     const dataDir = mkTempDir();
-    const fake = new FakeAgentSession({ activeToolNames: ["ping_tool"] });
+    const fake = new FakeAgentSession({ activeToolNames: ["ping_tool", "read_attachment"] });
     const host = new PiSessionHost({
       dataDir,
       sessionFactory: async () => fake,

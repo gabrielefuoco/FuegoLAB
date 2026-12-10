@@ -10,6 +10,10 @@ import {
   type PromptOptions,
 } from "@earendil-works/pi-coding-agent";
 import type { PendingAction } from "@personal-os/shared/hitl";
+import {
+  READ_ATTACHMENT_TOOL,
+  createAttachmentTools,
+} from "../attachments/readTool";
 
 type ResolvedModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
 import type {
@@ -587,9 +591,15 @@ export class PiSessionHost {
             turnRef.current.emitHitlProposed(action),
         });
 
-        const customTools = agent.createTools(toolCtx);
-        const allowedToolNames =
-          agent.toolNames ?? customTools.map((tool) => tool.name);
+        // Gli strumenti del core (lettura degli allegati) si aggiungono a quelli del
+        // plugin: un agente nuovo li eredita senza doverli dichiarare.
+        const customTools = [
+          ...agent.createTools(toolCtx),
+          ...createAttachmentTools(toolCtx, { sandboxDir: this.sandboxDir }),
+        ];
+        const allowedToolNames = agent.toolNames
+          ? [...agent.toolNames, READ_ATTACHMENT_TOOL]
+          : customTools.map((tool) => tool.name);
 
         this.makeSpaceForNewSession();
 
