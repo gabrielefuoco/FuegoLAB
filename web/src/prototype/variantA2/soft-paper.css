@@ -1,0 +1,218 @@
+/* PROTOTIPO — Direzione A2 («Carta morbida»). Usa e getta. */
+
+.a2-root {
+  --a2-radius-sheet: 14px;
+  --a2-radius-card: 12px;
+  --a2-radius-control: 10px;
+  --a2-radius-pill: 9999px;
+  --a2-radius-sharp: 0px;
+
+  background-color: var(--a2-canvas);
+  color: var(--a2-text-primary);
+}
+
+/* Tema chiaro: crema chiarissimo sul tavolo, carta quasi bianca sollevata dall'ombra */
+.a2-root[data-a2-theme="light"] {
+  color-scheme: light;
+
+  --a2-canvas: #F6F3EC;
+  --a2-paper: #FFFEFB;
+  --a2-paper-soft: #EFEAE0;
+  --a2-elevated: #E6E0D4;
+  --a2-hairline: rgb(120 100 70 / 0.14);
+  --a2-hairline-strong: rgb(120 100 70 / 0.24);
+
+  --a2-text-primary: #221D18;
+  --a2-text-secondary: #5C5246;
+  --a2-text-muted: #786D5F;
+
+  --a2-shadow-soft: 0 1px 2px rgb(120 100 70 / 0.05), 0 4px 12px -6px rgb(120 100 70 / 0.12);
+  --a2-shadow-card: 0 1px 2px rgb(120 100 70 / 0.06), 0 8px 24px -12px rgb(120 100 70 / 0.18);
+  --a2-shadow-float: 0 2px 6px rgb(120 100 70 / 0.07), 0 12px 28px -10px rgb(120 100 70 / 0.20);
+
+  --bg-canvas: var(--a2-canvas);
+  --bg-surface: var(--a2-paper-soft);
+  --bg-elevated: var(--a2-elevated);
+  --border-subtle: var(--a2-hairline);
+  --border-strong: var(--a2-hairline-strong);
+  --text-primary: var(--a2-text-primary);
+  --text-secondary: var(--a2-text-secondary);
+  --text-muted: var(--a2-text-muted);
+  --danger: #A84448;
+  --danger-soft: rgb(168 68 72 / 0.12);
+
+  --accent: #2D6A4F;
+  --accent-soft: rgb(45 106 79 / 0.11);
+  --accent-fg: #FFFEFB;
+}
+
+/* Tema scuro: tinte calde carbone/terra, mai neri piatti, ombre profonde ma morbide */
+.a2-root[data-a2-theme="dark"] {
+  color-scheme: dark;
+
+  --a2-canvas: #141210;
+  --a2-paper: #1D1A17;
+  --a2-paper-soft: #26221E;
+  --a2-elevated: #302B25;
+  --a2-hairline: rgb(235 220 195 / 0.11);
+  --a2-hairline-strong: rgb(235 220 195 / 0.22);
+
+  --a2-text-primary: #F2EDE4;
+  --a2-text-secondary: #B7ADA0;
+  --a2-text-muted: #8E8477;
+
+  --a2-shadow-soft: 0 1px 2px rgb(6 4 2 / 0.34), 0 4px 14px -6px rgb(6 4 2 / 0.46), inset 0 1px 0 rgb(255 245 230 / 0.03);
+  --a2-shadow-card: 0 1px 3px rgb(6 4 2 / 0.40), 0 10px 26px -12px rgb(6 4 2 / 0.60), inset 0 1px 0 rgb(255 245 230 / 0.04);
+  --a2-shadow-float: 0 3px 8px rgb(6 4 2 / 0.46), 0 14px 32px -10px rgb(6 4 2 / 0.68), inset 0 1px 0 rgb(255 245 230 / 0.05);
+
+  --bg-canvas: var(--a2-canvas);
+  --bg-surface: var(--a2-paper-soft);
+  --bg-elevated: var(--a2-elevated);
+  --border-subtle: var(--a2-hairline);
+  --border-strong: var(--a2-hairline-strong);
+  --text-primary: var(--a2-text-primary);
+  --text-secondary: var(--a2-text-secondary);
+  --text-muted: var(--a2-text-muted);
+  --danger: #DC8585;
+  --danger-soft: rgb(220 133 133 / 0.14);
+
+  --accent: #74B492;
+  --accent-soft: rgb(116 180 146 / 0.14);
+  --accent-fg: #112219;
+}
+
+/* Accenti tenui e desaturati selezionabili nel Launcher */
+.a2-root[data-a2-theme="light"][data-a2-accent="green"] {
+  --accent: #2D6A4F;
+  --accent-soft: rgb(45 106 79 / 0.11);
+  --accent-fg: #FFFEFB;
+}
+.a2-root[data-a2-theme="light"][data-a2-accent="purple"] {
+  --accent: #6D4C8B;
+  --accent-soft: rgb(109 76 139 / 0.11);
+  --accent-fg: #FFFEFB;
+}
+.a2-root[data-a2-theme="light"][data-a2-accent="red"] {
+  --accent: #A84448;
+  --accent-soft: rgb(168 68 72 / 0.11);
+  --accent-fg: #FFFEFB;
+}
+.a2-root[data-a2-theme="light"][data-a2-accent="yellow"] {
+  --accent: #8C651E;
+  --accent-soft: rgb(140 101 30 / 0.12);
+  --accent-fg: #FFFEFB;
+}
+.a2-root[data-a2-theme="light"][data-a2-accent="blue"] {
+  --accent: #3B608C;
+  --accent-soft: rgb(59 96 140 / 0.11);
+  --accent-fg: #FFFEFB;
+}
+
+.a2-root[data-a2-theme="dark"][data-a2-accent="green"] {
+  --accent: #74B492;
+  --accent-soft: rgb(116 180 146 / 0.14);
+  --accent-fg: #112219;
+}
+.a2-root[data-a2-theme="dark"][data-a2-accent="purple"] {
+  --accent: #B497D6;
+  --accent-soft: rgb(180 151 214 / 0.15);
+  --accent-fg: #1B1424;
+}
+.a2-root[data-a2-theme="dark"][data-a2-accent="red"] {
+  --accent: #DC8585;
+  --accent-soft: rgb(220 133 133 / 0.15);
+  --accent-fg: #241212;
+}
+.a2-root[data-a2-theme="dark"][data-a2-accent="yellow"] {
+  --accent: #D4AE62;
+  --accent-soft: rgb(212 174 98 / 0.15);
+  --accent-fg: #211A0D;
+}
+.a2-root[data-a2-theme="dark"][data-a2-accent="blue"] {
+  --accent: #7FA8D6;
+  --accent-soft: rgb(127 168 214 / 0.15);
+  --accent-fg: #101A24;
+}
+
+/* Superfici carta morbida */
+.a2-sheet {
+  background-color: var(--a2-paper);
+  border-radius: var(--a2-radius-sheet);
+  box-shadow: var(--a2-shadow-card);
+}
+
+.a2-card {
+  background-color: var(--a2-paper);
+  border-radius: var(--a2-radius-card);
+  box-shadow: var(--a2-shadow-soft);
+}
+
+.a2-hitl-pending {
+  background-color: var(--a2-paper);
+  border-radius: var(--a2-radius-sheet);
+  border: 1px solid var(--a2-hairline-strong);
+  box-shadow: var(--a2-shadow-float);
+}
+
+.a2-bubble-user {
+  background-color: var(--a2-paper-soft);
+  border-radius: var(--a2-radius-sheet);
+  box-shadow: var(--a2-shadow-soft);
+}
+
+.a2-control {
+  border-radius: var(--a2-radius-control);
+}
+
+.a2-pill {
+  border-radius: var(--a2-radius-pill);
+}
+
+.a2-bottom-bar {
+  background-color: color-mix(in srgb, var(--a2-paper) 92%, transparent);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--a2-hairline);
+  box-shadow: 0 -6px 20px -8px rgb(120 100 70 / 0.14);
+}
+
+.a2-root[data-a2-theme="dark"] .a2-bottom-bar {
+  box-shadow: 0 -8px 24px -8px rgb(6 4 2 / 0.55);
+}
+
+/* Override Markdown per A2: tabelle e divider con angoli vivi (0px) e hairline calde */
+.a2-root .md-prose {
+  color: var(--a2-text-primary);
+}
+
+.a2-root .md-prose .md-table-wrap {
+  border-radius: var(--a2-radius-sharp);
+  border: 1px solid var(--a2-hairline);
+  background-color: var(--a2-paper);
+}
+
+.a2-root .md-prose thead {
+  background-color: var(--a2-paper-soft);
+}
+
+.a2-root .md-prose th {
+  border-bottom: 1px solid var(--a2-hairline-strong);
+  color: var(--a2-text-primary);
+}
+
+.a2-root .md-prose td {
+  border-bottom: 1px solid var(--a2-hairline);
+  color: var(--a2-text-secondary);
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.a2-root .md-prose hr {
+  border-radius: var(--a2-radius-sharp);
+  border-top: 1px solid var(--a2-hairline);
+}
+
+.a2-root .md-prose pre {
+  border-radius: var(--a2-radius-control);
+  border: 1px solid var(--a2-hairline);
+  background-color: var(--a2-paper-soft);
+}

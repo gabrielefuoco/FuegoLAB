@@ -1,12 +1,5 @@
-// PROTOTIPO — usa e getta. Stub: lo riempie lo slave della direzione A3 (base A).
-export interface VariantProps {
-  theme: "light" | "dark";
-}
+// PROTOTIPO — Direzione A3 («Capsule»). Usa e getta.
+import "./tokens.css";
 
-export function VariantLauncher({ theme }: VariantProps) {
-  return <div className="p-6 text-[var(--text-secondary)]">Direzione A3 — Launcher (in lavorazione)</div>;
-}
-
-export function VariantBooks({ theme }: VariantProps) {
-  return <div className="p-6 text-[var(--text-secondary)]">Direzione A3 — Libri (in lavorazione)</div>;
-}
+export { VariantLauncher, type VariantProps } from "./VariantLauncher";
+export { VariantBooks } from "./VariantBooks";
