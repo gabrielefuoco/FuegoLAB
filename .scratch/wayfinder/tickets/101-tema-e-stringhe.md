@@ -2,12 +2,12 @@
 id: 101
 title: "Tema chiaro e scuro centralizzati + catalogo stringhe"
 label: wayfinder:task
-status: open
-assignee: "agy:101-102-readability"
+status: closed
+assignee: agy
 blocked_by: []
 milestone: D1
 created: 2026-12-09
-closed: null
+closed: 2026-12-10
 ---
 
 ## Question
@@ -45,3 +45,12 @@ configurabili da un punto solo, e un catalogo unico per i testi.
 
 - Cambiare i token può far sparire un contrasto che prima funzionava: serve guardarlo, non solo compilare.
 - Un catalogo troppo annidato rende `t()` illeggibile: due livelli, non quattro.
+
+## Resolution (verificato da me)
+
+Tema **chiaro e scuro** entrambi presenti in `tokens.css` (11 selettori `[data-theme="light"]`), con gli
+accenti definiti per entrambi. `ThemeProvider` con modalità `system | light | dark`, persistita e applicata
+prima del primo render (nessun flash). Toggle nel **Launcher**, accanto al selettore accento.
+
+Catalogo `web/src/core/i18n/strings.it.ts` (~590 righe): nessuna stringa di UI italiana resta nei `.tsx`
+(l'unico match è un commento). Contrasto AA misurato e riportato in `docs/research/readability-report.md`.

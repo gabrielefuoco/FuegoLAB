@@ -2,12 +2,12 @@
 id: 102
 title: "Markdown e formule nel chat (KaTeX)"
 label: wayfinder:task
-status: open
-assignee: "agy:101-102-readability"
+status: closed
+assignee: agy
 blocked_by: []
 milestone: D1
 created: 2026-12-09
-closed: null
+closed: 2026-12-10
 ---
 
 ## Question
@@ -45,3 +45,12 @@ vengono mostrate come testo piatto. Serve un renderer che usi i token del tema.
 
 - KaTeX aggiunge peso al bundle: caricare il CSS in modo che non blocchi il primo render.
 - Le formule dentro una bolla larga 86% su mobile vanno in overflow: serve scroll orizzontale.
+
+## Resolution (verificato da me)
+
+`web/src/core/markdown/Markdown.tsx` con `react-markdown` + `remark-gfm` + `remark-math` + `rehype-katex`
+(niente `rehype-raw`: HTML raw escluso). Usato per i messaggi **assistant** in `ChatWorkspace`, caricato
+lazy per non pesare sul primo render.
+
+Visto funzionare nello screenshot del prototipo A: elenco, **tabella** e formula `r(t) = 7,4 + 0,18t`
+renderizzata da KaTeX.
