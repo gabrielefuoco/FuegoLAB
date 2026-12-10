@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BarChart2,
@@ -9,8 +9,9 @@ import {
 } from "lucide-react";
 import type { WorkoutDto } from "@personal-os/shared/fitness";
 import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
-import type { ChatWorkspaceProps } from "@/core/chat/types";
+import type { ChatHeaderControls, ChatWorkspaceProps } from "@/core/chat/types";
 import { t } from "@/core/i18n/strings.it";
+import { AppHeader } from "@/core/layout";
 import { BottomTab, cn } from "@/core/ui";
 import { DietDashboardView } from "./components/DietDashboardView";
 import { LiveWorkoutView } from "./components/LiveWorkoutView";
@@ -58,9 +59,17 @@ export default function FitnessApp() {
   );
 
   const hasActiveWorkout = Boolean(activeWorkout);
+  const chatControls = useRef<ChatHeaderControls | null>(null);
 
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-canvas text-primary">
+    <div className="flex h-[100dvh] flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <AppHeader
+        title={t("fitness.appName")}
+        subtitle={t("fitness.appTagline")}
+        agentBadge={fitnessManifest.agents[0]?.name}
+        onHistory={() => chatControls.current?.openHistory()}
+        onNewChat={() => chatControls.current?.newChat()}
+      />
       {/* Desktop: Split View 45% Chat / 55% Modulo | Mobile: Tab singola attiva */}
       <div className="flex min-h-0 flex-1">
         <section
@@ -75,7 +84,8 @@ export default function FitnessApp() {
             hitlRenderers={fitnessHitlRenderers}
             pendingDraft={chatDraft}
             onActionsCommitted={handleActionsCommitted}
-            showLauncherButton
+            headerless
+            controlsRef={chatControls}
           />
         </section>
 

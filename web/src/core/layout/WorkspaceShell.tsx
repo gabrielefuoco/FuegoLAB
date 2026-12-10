@@ -24,9 +24,30 @@ interface StoredPanel {
   width: number;
 }
 
-function clampWidth(px: number): number {
+export function clampPanelWidth(px: number): number {
   if (!Number.isFinite(px)) return PANEL_DEFAULT;
   return Math.min(PANEL_MAX, Math.max(PANEL_MIN, Math.round(px)));
+}
+
+/** Larghezza oltre la quale la chat sparisce e il pannello prende tutto. */
+export function collapseThreshold(containerWidth: number): number {
+  return Math.min(COLLAPSE_MAX_PX, Math.round(containerWidth * COLLAPSE_FRACTION));
+}
+
+/** Decide il nuovo stato di collasso applicando l'isteresi (evita sfarfallii al bordo). */
+export function nextCollapsed(params: {
+  collapsed: boolean;
+  width: number;
+  threshold: number;
+  open: boolean;
+  layout: WorkspaceLayout;
+  overlay: boolean;
+}): boolean {
+  const { collapsed, width, threshold, open, layout, overlay } = params;
+  if (!open || layout !== "focus" || overlay) return false;
+  if (!collapsed && width >= threshold) return true;
+  if (collapsed && width < threshold - HYSTERESIS_PX) return false;
+  return collapsed;
 }
 
 function readStored(appId: string): StoredPanel {
@@ -36,7 +57,7 @@ function readStored(appId: string): StoredPanel {
     const parsed = JSON.parse(raw) as Partial<StoredPanel>;
     return {
       open: typeof parsed.open === "boolean" ? parsed.open : false,
-      width: clampWidth(typeof parsed.width === "number" ? parsed.width : PANEL_DEFAULT),
+      width: clampPanelWidth(typeof parsed.width === "number" ? parsed.width : PANEL_DEFAULT),
     };
   } catch {
     return { open: false, width: PANEL_DEFAULT };
@@ -103,7 +124,7 @@ export function useWorkspacePanel(params: {
     }
   }, [appId, open, width]);
 
-  const setWidth = useCallback((px: number) => setWidthState(clampWidth(px)), []);
+  const setWidth = useCallback((px: number) => setWidthState(clampPanelWidth(px)), []);
   const toggle = useCallback(() => setOpen((v) => !v), []);
   const close = useCallback(() => setOpen(false), []);
   const observeContainer = useCallback((w: number) => {
@@ -111,7 +132,7 @@ export function useWorkspacePanel(params: {
   }, []);
 
   const measured = containerWidth > 0 ? containerWidth : 1280;
-  const threshold = Math.min(COLLAPSE_MAX_PX, Math.round(measured * COLLAPSE_FRACTION));
+  const threshold = collapseThreshold(measured);
   const overlay = measured < OVERLAY_BELOW;
   const available = hasSecondary && layout !== "tabs";
 
@@ -122,11 +143,9 @@ export function useWorkspacePanel(params: {
       setChatCollapsed(false);
       return;
     }
-    setChatCollapsed((prev) => {
-      if (!prev && width >= threshold) return true;
-      if (prev && width < threshold - HYSTERESIS_PX) return false;
-      return prev;
-    });
+    setChatCollapsed((prev) =>
+      nextCollapsed({ collapsed: prev, width, threshold, open, layout, overlay }),
+    );
   }, [open, layout, overlay, width, threshold]);
 
   return {

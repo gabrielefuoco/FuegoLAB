@@ -8,7 +8,6 @@ import { LoginPage } from "@/core/auth/LoginPage";
 import { LauncherPage } from "@/core/launcher/LauncherPage";
 import { ThemeProvider } from "@/core/theme/ThemeProvider";
 import { ToastProvider } from "@/core/ui";
-import { PrototypeRoute } from "@/prototype/PrototypeRoute";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -31,8 +30,6 @@ export function App() {
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
 
-                  {/* PROTOTIPO — usa e getta, fuori dall'auth, si cancella col restyle (ticket 105). */}
-                  <Route path="/prototype" element={<PrototypeRoute />} />
 
                   <Route
                     path="/"

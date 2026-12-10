@@ -86,7 +86,7 @@ export function LauncherPage() {
       </header>
 
       {showAppearance && (
-        <div className="flex shrink-0 flex-col gap-3 border-b border-subtle bg-surface px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mx-auto mb-2 flex w-full max-w-2xl shrink-0 flex-col gap-3 rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-3 shadow-[var(--shadow-soft)] sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs text-secondary">
               {t("launcher.themeLabel")}
@@ -133,11 +133,11 @@ export function LauncherPage() {
         </p>
 
         {frontendApps.length === 0 ? (
-          <div className="border-t border-b border-subtle py-8 text-center text-sm text-secondary">
+          <div className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] py-10 text-center text-sm text-secondary shadow-[var(--shadow-soft)]">
             {t("launcher.noApps")}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:gap-4">
             {frontendApps.map((app) => {
               const Icon = app.icon;
               return (
@@ -145,14 +145,14 @@ export function LauncherPage() {
                   key={app.id}
                   type="button"
                   onClick={() => navigate(app.basePath)}
-                  className="group flex items-center justify-between border-b border-subtle bg-surface px-4 py-3.5 text-left transition-colors hover:bg-elevated"
+                  className="group flex items-center justify-between rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-4 text-left shadow-[var(--shadow-soft)] transition-transform hover:shadow-[var(--shadow-lift)] active:scale-[0.99]"
                 >
                   <div className="flex items-center gap-3.5">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
                       <Icon className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">
-                      <div className="truncate text-sm font-semibold text-primary">
+                      <div className="truncate text-[15px] font-medium text-primary">
                         {app.name}
                       </div>
                       <div className="truncate text-xs text-secondary">

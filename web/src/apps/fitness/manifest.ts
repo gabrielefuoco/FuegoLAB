@@ -10,6 +10,7 @@ export const fitnessManifest: FrontendAppManifest = {
   basePath: "/fitness",
   icon: Dumbbell,
   defaultAccent: "green",
+  workspaceLayout: "split",
   agents: [
     {
       id: "gym-coach",
