@@ -44,6 +44,7 @@ import {
 import { HistoryDrawer } from "./HistoryDrawer";
 import type { ChatWorkspaceProps } from "./types";
 import { useChatStream } from "./useChatStream";
+import { buildGroups, StepsBlock } from "./StreamSteps";
 
 const Markdown = lazy(() => import("@/core/markdown/Markdown"));
 
@@ -159,34 +160,22 @@ function AssistantTurnContent({
   return (
     <div className="min-w-0 space-y-2.5 rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-3 text-sm leading-relaxed text-[var(--text-primary)] shadow-[var(--shadow-soft)]">
       {hasParts ? (
-        parts!.map((part, idx) => {
-          if (part.kind === "thinking") {
-            return (
-              <ThinkingPartBlock
-                key={`${idPrefix}-thinking-${idx}`}
-                part={part}
-                isStreaming={isStreaming}
-              />
-            );
-          }
-          if (part.kind === "tool") {
-            return (
-              <ToolStepRow
-                key={`${idPrefix}-tool-${part.id}`}
-                label={part.label || part.name}
-                status={part.status}
-              />
-            );
-          }
-          return part.text ? (
+        buildGroups(parts!, idPrefix).map((group) =>
+          group.type === "text" ? (
             <Suspense
-              key={`${idPrefix}-text-${idx}`}
-              fallback={<div className="whitespace-pre-wrap">{part.text}</div>}
+              key={group.key}
+              fallback={<div className="whitespace-pre-wrap">{group.text}</div>}
             >
-              <Markdown source={part.text} />
+              <Markdown source={group.text} />
             </Suspense>
-          ) : null;
-        })
+          ) : (
+            <StepsBlock
+              key={group.key}
+              entries={group.entries}
+              isStreaming={isStreaming}
+            />
+          ),
+        )
       ) : (
         <>
           {toolSummary && toolSummary.length > 0 && (

@@ -53,6 +53,11 @@ export const STRINGS_IT = {
     noApps: "Nessuna app registrata.",
   },
   chat: {
+    thoughtOnce: "Ha pensato",
+    thinkingNow: "Sta pensando",
+    step: "passo",
+    steps: "passi",
+    earlierSteps: "+{n} passi precedenti",
     createError: "Impossibile creare la conversazione",
     steerAdded: "Aggiunto al turno in corso",
     renameError: "Impossibile rinominare la chat",
