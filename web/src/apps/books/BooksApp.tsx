@@ -144,7 +144,7 @@ export default function BooksApp() {
           </div>
         }
         mobileTabBar={
-          <nav className="relative z-10 flex shrink-0 bg-[var(--bg-surface)] px-2 pt-0.5 pb-[env(safe-area-inset-bottom)] shadow-[var(--ui-bottom-shadow)] lg:hidden">
+          <nav className="relative z-10 flex shrink-0 bg-[var(--bg-surface)] px-2 pt-0.5 pb-[env(safe-area-inset-bottom)] shadow-[var(--ui-bottom-shadow)] md:hidden">
             <BottomTab
               active={!panel.open}
               onClick={() => panel.close()}
