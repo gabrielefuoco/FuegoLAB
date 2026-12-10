@@ -861,6 +861,18 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
             createdAt: userCreatedAt,
           });
 
+          // Il messaggio dell'assistente esiste **da subito**: `deliver_file` ci lega i
+          // file durante il turno, e la FK ha bisogno della riga. Il contenuto si scrive
+          // alla fine.
+          await db.insert(chatMessages).values({
+            id: assistantMessageId,
+            chatId,
+            turnId,
+            role: "assistant",
+            content: "",
+            createdAt: new Date(userCreatedAt.getTime() + 1),
+          });
+
           const bound =
             attachmentIds.length > 0
               ? await bindAttachments(db, {
@@ -1021,17 +1033,16 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
               ? candidateTitle
               : undefined;
 
-          await db.insert(chatMessages).values({
-            id: assistantMessageId,
-            chatId,
-            turnId,
-            role: "assistant",
-            content: finalText,
-            toolSummaryJson: shouldPersistParts
-              ? JSON.stringify({ parts: finalizedParts })
-              : null,
-            createdAt: finishedAt,
-          });
+          await db
+            .update(chatMessages)
+            .set({
+              content: finalText,
+              toolSummaryJson: shouldPersistParts
+                ? JSON.stringify({ parts: finalizedParts })
+                : null,
+              createdAt: finishedAt,
+            })
+            .where(eq(chatMessages.id, assistantMessageId));
 
           await db
             .update(chatSessions)
@@ -1060,6 +1071,20 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
             },
           });
         } catch (err) {
+          // La riga dell'assistente è stata creata all'inizio: se il turno muore senza
+          // produrre niente, non deve restare una bolla vuota nella cronologia.
+          try {
+            const [row] = await db
+              .select({ content: chatMessages.content })
+              .from(chatMessages)
+              .where(eq(chatMessages.id, assistantMessageId));
+            if (row && row.content === "") {
+              await db.delete(chatMessages).where(eq(chatMessages.id, assistantMessageId));
+            }
+          } catch {
+            // best effort: non mascherare l'errore vero
+          }
+
           const message =
             err instanceof Error && err.message
               ? err.message
