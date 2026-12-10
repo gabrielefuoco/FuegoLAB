@@ -15,6 +15,11 @@ export const STRINGS_IT = {
     tapToClear: "Tocca per rimuovere",
     closeNotification: "Chiudi notifica",
     unknownError: "Errore richiesta ({status})",
+    expand: "Tutto schermo",
+    shrink: "Riduci",
+    expandHint: "Tutto schermo (F)",
+    shrinkHint: "Riduci (F)",
+    tabChat: "Chat",
   },
   auth: {
     loginTab: "Accedi",
@@ -198,6 +203,7 @@ export const STRINGS_IT = {
     similarPrompt: 'Consigliami 3 libri simili a "{title}"{author}.',
   },
   fitness: {
+    panelLabel: "Allenamento",
     appName: "Fitness",
     appTagline: "Allenamenti, carichi e nutrizione",
     coachName: "Coach",

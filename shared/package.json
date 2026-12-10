@@ -8,6 +8,7 @@
   },
   "exports": {
     "./apps": "./src/apps.ts",
+    "./plugin": "./src/plugin.ts",
     "./hitl": "./src/hitl.ts",
     "./sse": "./src/sse.ts",
     "./books": "./src/books.ts",

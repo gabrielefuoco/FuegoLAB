@@ -1,3 +1,4 @@
+export { AppWorkspace, type AppWorkspacePanel, type AppWorkspaceProps, type AppWorkspaceTab } from "./AppWorkspace";
 export { AppHeader, type AppHeaderProps, type AppHeaderPanelControl } from "./AppHeader";
 export {
   WorkspaceShell,

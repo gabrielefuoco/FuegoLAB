@@ -1,0 +1,216 @@
+import { useCallback, useRef } from "react";
+import type { ReactNode } from "react";
+import { Maximize2, MessageSquare, Minimize2, X } from "lucide-react";
+import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
+import type { ChatHeaderControls, ChatWorkspaceProps } from "@/core/chat/types";
+import { t } from "@/core/i18n/strings.it";
+import { AppHeader } from "./AppHeader";
+import { useWorkspacePanel, WorkspaceShell } from "./WorkspaceShell";
+import { BottomTab } from "@/core/ui";
+import type { WorkspacePanelState } from "./WorkspaceShell";
+import type { FrontendAppManifest } from "@/core/registry/types";
+
+/** Una linguetta dentro il pannello laterale (es. Allenamento · Dieta · Storico). */
+export interface AppWorkspaceTab {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  badge?: ReactNode;
+}
+
+export interface AppWorkspacePanel {
+  /** Etichetta del pannello: compare nel segmented in barra e nella sua testata. */
+  label: string;
+  count?: number;
+  /** Linguette interne al pannello. Se assenti il contenuto è unico. */
+  tabs?: AppWorkspaceTab[];
+  activeTab?: string;
+  onSelectTab?: (id: string) => void;
+  content: ReactNode;
+}
+
+export interface AppWorkspaceProps {
+  manifest: FrontendAppManifest;
+  panel?: AppWorkspacePanel;
+  hitlRenderers: ChatWorkspaceProps["hitlRenderers"];
+  pendingDraft?: ChatWorkspaceProps["pendingDraft"];
+  onActionsCommitted?: ChatWorkspaceProps["onActionsCommitted"];
+  onHistory?: () => void;
+  onNewChat?: () => void;
+  /** Contenuti fuori dalla cornice (fogli, dialoghi) resi accanto a tutto il resto. */
+  overlay?: ReactNode;
+  /** Riceve lo stato del pannello: serve per aprirlo/chiuderlo da fuori. */
+  panelStateRef?: { current: WorkspacePanelState | null };
+}
+
+/**
+ * La cornice comune a tutte le app.
+ *
+ * Rende: barra unica con segmented `Chat | <pannello>`, chat, pannello laterale
+ * trascinabile (fino all'80%, `Espandi`/`F` per il tutto schermo), pagine esclusive
+ * su telefono, due colonne su tablet, barra inferiore con due voci.
+ *
+ * Le app con `frame: "custom"` possono non usarla affatto: qui non c'è nulla che
+ * li obblighi, è solo la strada più corta.
+ */
+export function AppWorkspace({
+  manifest,
+  panel,
+  hitlRenderers,
+  pendingDraft,
+  onActionsCommitted,
+  onHistory,
+  onNewChat,
+  overlay,
+  panelStateRef,
+}: AppWorkspaceProps) {
+  const chatControls = useRef<ChatHeaderControls | null>(null);
+  const BrandIcon = manifest.icon;
+
+  const state = useWorkspacePanel({
+    appId: manifest.id,
+    layout: manifest.layout,
+    hasSecondary: Boolean(panel),
+    secondaryLabel: panel?.label ?? "",
+    secondaryCount: panel?.count,
+  });
+
+  if (panelStateRef) panelStateRef.current = state;
+
+  const openHistory = useCallback(
+    () => chatControls.current?.openHistory(),
+    [],
+  );
+  const newChat = useCallback(() => chatControls.current?.newChat(), []);
+  const handleHistory = onHistory ?? openHistory;
+  const handleNewChat = onNewChat ?? newChat;
+
+  const chat = (
+    <div className="flex h-full min-h-0 flex-col">
+      <ChatWorkspace
+        appId={manifest.id}
+        agents={manifest.agents}
+        hitlRenderers={hitlRenderers}
+        pendingDraft={pendingDraft}
+        onActionsCommitted={onActionsCommitted}
+        headerless
+        controlsRef={chatControls}
+      />
+    </div>
+  );
+
+  const panelBody = panel ? (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="truncate text-lg font-light leading-none tracking-tight text-[var(--text-primary)]">
+            {panel.label}
+          </h2>
+          {panel.count !== undefined ? (
+            <span className="shrink-0 rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
+              {panel.count}
+            </span>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={state.toggleFullscreen}
+            aria-pressed={state.fullscreen}
+            title={
+              state.fullscreen ? t("common.shrinkHint") : t("common.expandHint")
+            }
+            aria-label={
+              state.fullscreen ? t("common.shrink") : t("common.expand")
+            }
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+          >
+            {state.fullscreen ? (
+              <Minimize2 className="h-4 w-4" />
+            ) : (
+              <Maximize2 className="h-4 w-4" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={state.close}
+            aria-label={t("common.close")}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {panel.tabs?.length ? (
+        <nav
+          aria-label={panel.label}
+          className="flex shrink-0 flex-wrap items-center gap-1 px-5 pb-2"
+        >
+          {panel.tabs.map((tab) => {
+            const active = tab.id === panel.activeTab;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => panel.onSelectTab?.(tab.id)}
+                aria-current={active ? "page" : undefined}
+                className={
+                  active
+                    ? "inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)]"
+                    : "inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                }
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+                {tab.badge}
+              </button>
+            );
+          })}
+        </nav>
+      ) : null}
+
+      <div className="min-h-0 flex-1">{panel.content}</div>
+    </div>
+  ) : undefined;
+
+  return (
+    <>
+      <div className="flex h-[100dvh] flex-col overflow-hidden bg-[var(--bg-canvas)]">
+        <AppHeader
+          title={manifest.name}
+          subtitle={manifest.tagline}
+          agentBadge={manifest.agents[0]?.name}
+          panel={panel ? state.headerPanel : undefined}
+          onHistory={handleHistory}
+          onNewChat={handleNewChat}
+        />
+        <WorkspaceShell
+          panel={state}
+          primary={chat}
+          secondary={panelBody}
+          mobileTabBar={
+            panel ? (
+              <nav className="relative z-10 flex shrink-0 bg-[var(--bg-surface)] px-2 pt-0.5 pb-[env(safe-area-inset-bottom)] shadow-[var(--ui-bottom-shadow)] md:hidden">
+                <BottomTab
+                  active={!state.open}
+                  onClick={state.close}
+                  label={t("common.tabChat")}
+                  icon={<MessageSquare className="h-4 w-4" />}
+                />
+                <BottomTab
+                  active={state.open}
+                  onClick={state.toggle}
+                  label={panel.label}
+                  icon={<BrandIcon className="h-4 w-4" />}
+                />
+              </nav>
+            ) : undefined
+          }
+        />
+      </div>
+      {overlay}
+    </>
+  );
+}
+

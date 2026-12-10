@@ -1,4 +1,5 @@
 export * from "./apps";
+export * from "./plugin";
 export * from "./hitl";
 export * from "./sse";
 export * from "./books";

@@ -9,8 +9,10 @@ export const booksManifest: FrontendAppManifest = {
   tagline: t("books.appTagline"),
   basePath: "/books",
   icon: BookOpen,
-  defaultAccent: "yellow",
-  workspaceLayout: "focus",
+  accent: "yellow",
+  layout: "focus",
+  hasPanel: true,
+  frame: "core",
   agents: [
     {
       id: "librarian",

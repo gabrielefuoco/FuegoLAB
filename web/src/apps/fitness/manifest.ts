@@ -9,8 +9,10 @@ export const fitnessManifest: FrontendAppManifest = {
   tagline: t("fitness.appTagline"),
   basePath: "/fitness",
   icon: Dumbbell,
-  defaultAccent: "green",
-  workspaceLayout: "split",
+  accent: "green",
+  layout: "focus",
+  hasPanel: true,
+  frame: "core",
   agents: [
     {
       id: "gym-coach",
