@@ -60,6 +60,41 @@ export interface SearchGoogleBooksOptions {
   timeoutMs?: number;
 }
 
+/**
+ * Google Books risponde `200` con un PNG «image not available» quando un volume non ha
+ * copertina: a zoom>=2 pesa ~9 KB, quindi la dimensione da sola non basta. Il segnale
+ * affidabile è `Cache-Control: max-age`: 30 s per il placeholder, 86400 s per una
+ * copertina vera. Ritorna `true` se l'URL va scartato.
+ */
+const coverProbeCache = new Map<string, boolean>();
+
+export async function isPlaceholderCover(url: string | null | undefined): Promise<boolean> {
+  if (!url) return true;
+  const cached = coverProbeCache.get(url);
+  if (cached !== undefined) return cached;
+
+  let placeholder = false;
+  try {
+    const res = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(4000) });
+    if (!res.ok) {
+      placeholder = true;
+    } else {
+      const cc = res.headers.get("cache-control") ?? "";
+      const maxAgeRaw = /max-age\s*=\s*(\d+)/i.exec(cc)?.[1];
+      const maxAge = maxAgeRaw ? Number(maxAgeRaw) : Number.NaN;
+      const lengthRaw = res.headers.get("content-length");
+      const length = lengthRaw ? Number(lengthRaw) : Number.NaN;
+      placeholder =
+        (Number.isFinite(maxAge) && maxAge <= 60) ||
+        (Number.isFinite(length) && length < 12000);
+    }
+  } catch {
+    placeholder = true;
+  }
+  coverProbeCache.set(url, placeholder);
+  return placeholder;
+}
+
 export function normalizeCoverUrl(raw?: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();

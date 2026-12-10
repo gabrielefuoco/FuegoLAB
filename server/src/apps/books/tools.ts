@@ -18,6 +18,7 @@ import {
 import {
   searchGoogleBooks as defaultSearchGoogleBooks,
   type SearchGoogleBooksParams,
+  isPlaceholderCover,
 } from "./googleBooks";
 import { EditionSchema } from "./hitlHandlers";
 
@@ -199,6 +200,17 @@ export function createBooksTools(
               ? item.readAt?.trim() || todayIso
               : null;
 
+          // Google risponde con un PNG «image not available»: se è un placeholder, la card
+          // mostrerebbe un riquadro grigio. Si scarta qui, prima della proposta.
+          const coverOk = !(await isPlaceholderCover(item.metadata.coverUrl));
+          const metadata = coverOk ? item.metadata : { ...item.metadata, coverUrl: null };
+          const alternatives = (item.alternatives ?? []).slice(0, 3);
+          const safeAlternatives = await Promise.all(
+            alternatives.map(async (alt) =>
+              (await isPlaceholderCover(alt.coverUrl)) ? { ...alt, coverUrl: null } : alt,
+            ),
+          );
+
           const normalizedPayload: BookUpsertPayload = {
             mode: item.mode,
             ...(item.bookId ? { bookId: item.bookId } : {}),
@@ -206,8 +218,8 @@ export function createBooksTools(
             rating: normalizedRating,
             readAt: normalizedReadAt,
             notes: item.notes ?? null,
-            metadata: item.metadata,
-            alternatives: (item.alternatives ?? []).slice(0, 3),
+            metadata,
+            alternatives: safeAlternatives,
           };
 
           const { action, deduplicated } = proposePendingAction(
