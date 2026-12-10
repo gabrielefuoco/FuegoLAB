@@ -169,7 +169,7 @@ function AssistantTurnContent({
   );
 
   return (
-    <div className="min-w-0 space-y-2.5 rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-3 text-sm leading-relaxed text-[var(--text-primary)] shadow-[var(--shadow-soft)]">
+    <div className="relative min-w-0 space-y-2.5 rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-3 text-sm leading-relaxed text-[var(--text-primary)] shadow-[var(--shadow-soft)]">
       {hasParts ? (
         buildGroups(parts!, idPrefix).map((group) =>
           group.type === "text" ? (
@@ -896,7 +896,7 @@ export function ChatWorkspace({
                     onUnauthorized={handleUnauthorized}
                     actionsSlot={
                       msg.content.trim().length > 0 ? (
-                        <div className="tap-actions -mb-1 flex items-center justify-end">
+                        <div className="tap-actions absolute bottom-2 right-3 z-10 flex items-center">
                           <CopyButton
                             text={msg.content}
                             label={t("common.copyMessage")}

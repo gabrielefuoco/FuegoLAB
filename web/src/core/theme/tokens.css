@@ -294,8 +294,8 @@ body {
     transition: opacity 120ms ease;
   }
 
-  .group:hover > .tap-actions,
-  .group:focus-within > .tap-actions,
+  .group:hover .tap-actions,
+  .group:focus-within .tap-actions,
   .tap-actions:focus-within {
     opacity: 1;
   }
