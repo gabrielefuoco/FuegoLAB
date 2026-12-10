@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   lazy,
   Suspense,
@@ -141,6 +142,7 @@ function AssistantTurnContent({
   isWaiting,
   steerNotice,
   actions,
+  actionsSlot,
   hitlRenderers,
   onActionResolved,
   onActionsCommitted,
@@ -154,6 +156,8 @@ function AssistantTurnContent({
   isWaiting?: boolean;
   steerNotice?: string | null;
   actions?: PendingAction[];
+  /** Azioni discrete del messaggio (copia), rese in coda alla scheda. */
+  actionsSlot?: ReactNode;
   hitlRenderers: ChatWorkspaceProps["hitlRenderers"];
   onActionResolved: (updated: PendingAction) => void;
   onActionsCommitted?: ChatWorkspaceProps["onActionsCommitted"];
@@ -229,6 +233,8 @@ function AssistantTurnContent({
           onUnauthorized={onUnauthorized}
         />
       )}
+
+      {actionsSlot}
     </div>
   );
 }
