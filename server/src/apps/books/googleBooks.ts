@@ -77,19 +77,20 @@ export async function isPlaceholderCover(url: string | null | undefined): Promis
   try {
     const res = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(4000) });
     if (!res.ok) {
-      placeholder = true;
+      // Errore di rete o 4xx/5xx: non è una prova che sia un placeholder.
+      // Meglio una copertina in più che perdere quella giusta; al commit si ricontrolla.
+      placeholder = false;
     } else {
       const cc = res.headers.get("cache-control") ?? "";
       const maxAgeRaw = /max-age\s*=\s*(\d+)/i.exec(cc)?.[1];
       const maxAge = maxAgeRaw ? Number(maxAgeRaw) : Number.NaN;
-      const lengthRaw = res.headers.get("content-length");
-      const length = lengthRaw ? Number(lengthRaw) : Number.NaN;
-      placeholder =
-        (Number.isFinite(maxAge) && maxAge <= 60) ||
-        (Number.isFinite(length) && length < 12000);
+      // Unico segnale affidabile: il placeholder è servito con max-age 30 s, le
+      // copertine vere con 86400 s. La dimensione non basta (copertine piccole esistono)
+      // e punirebbe anche le fixture. Senza header: si tiene la copertina.
+      placeholder = Number.isFinite(maxAge) && maxAge <= 60;
     }
   } catch {
-    placeholder = true;
+    placeholder = false;
   }
   coverProbeCache.set(url, placeholder);
   return placeholder;
@@ -339,4 +340,21 @@ export async function searchGoogleBooks(
   }
 
   return [...unique.values()].slice(0, maxResults);
+}
+
+/**
+ * Punto di iniezione per i test: le fixture usano id di volume finti, e un HEAD verso
+ * Google vero risponderebbe con il placeholder. I test sostituiscono il probe con
+ * `async () => false` per non dipendere dalla rete.
+ */
+export type CoverProbe = (url: string | null | undefined) => Promise<boolean>;
+
+let activeCoverProbe: CoverProbe = isPlaceholderCover;
+
+export function setCoverProbe(probe: CoverProbe): void {
+  activeCoverProbe = probe;
+}
+
+export function probeCover(url: string | null | undefined): Promise<boolean> {
+  return activeCoverProbe(url);
 }

@@ -2,7 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { isPlaceholderCover, setCoverProbe } from "../googleBooks";
+
+const realProbe = isPlaceholderCover;
 import type { BookItem, BookUpsertPayload } from "@personal-os/shared/books";
 import type { PendingAction } from "@personal-os/shared/hitl";
 import { eq } from "drizzle-orm";
@@ -455,6 +458,10 @@ describe("Google Books search & ranking", () => {
 });
 
 describe("Books tools, HITL commit & deduplica", () => {
+  // Le fixture usano id di volume finti: un HEAD verso Google vero risponderebbe col
+  // placeholder. Qui il probe è neutralizzato, il filtro copertine ha test propri.
+  beforeAll(() => setCoverProbe(async () => false));
+  afterAll(() => setCoverProbe(realProbe));
   test("propose_book_actions con 3 libri crea 3 pending_actions nello stesso turnId e zero in books; confirm crea 3 libri e copertine", async () => {
     const harness = createHarness();
     const fetchCover: FetchLike = async () =>
