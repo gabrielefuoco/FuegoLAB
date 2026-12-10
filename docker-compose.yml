@@ -52,11 +52,6 @@ services:
       # uscita verso internet per installare pacchetti; l app NON è su questa rete
       - egress
 
-networks:
-  sandbox-net:
-    internal: true
-  egress: {}
-
   # Supervisor: l'unico servizio con il socket di Docker. Crea un container per
   # workspace (root dentro, rete, limiti), lo ferma quando è inattivo, lo distrugge
   # su richiesta. L'app non ha mai accesso a Docker.
@@ -85,7 +80,6 @@ networks:
       options:
         max-size: "10m"
         max-file: "2"
-
   # Solo per costruire l'immagine degli agenti (stesso Dockerfile dell'officina):
   # non parte con `up`, serve a `docker compose build`.
   agent-image:
@@ -96,3 +90,8 @@ networks:
     profiles: ["tools"]
     restart: "no"
     command: ["true"]
+
+networks:
+  sandbox-net:
+    internal: true
+  egress: {}
