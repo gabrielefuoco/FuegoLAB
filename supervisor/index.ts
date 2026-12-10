@@ -1,0 +1,213 @@
+import { $ } from "bun";
+
+/**
+ * Supervisor dei container per agente.
+ *
+ * È l'unico servizio che parla col demone Docker: l'app no. Per ogni workspace
+ * (`<userId>/<agentId>`) tiene un container **suo**, con root dentro, rete, e limiti.
+ * Nasce al primo comando, si ferma quando è inattivo, e si distrugge con `reset`.
+ *
+ * Protocollo identico all'executor semplice (`POST /exec`, NDJSON), così l'app non
+ * deve sapere in quale modalità sta girando.
+ */
+
+const PORT = Number(process.env.SUPERVISOR_PORT ?? "7100");
+const TOKEN = process.env.SUPERVISOR_TOKEN ?? "";
+const IMAGE = process.env.AGENT_IMAGE ?? "personal-os-agent";
+const WORKSPACES = process.env.WORKSPACES_DIR ?? "/workspaces";
+const IDLE_MS = Number(process.env.AGENT_IDLE_MS ?? String(15 * 60_000));
+const MEMORY = process.env.AGENT_MEMORY ?? "1g";
+const CPUS = process.env.AGENT_CPUS ?? "1";
+const NETWORK = process.env.AGENT_NETWORK ?? "bridge";
+const PREFIX = "pos-agent-";
+const LABEL = "pos.agent=1";
+
+const KEY_RE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/;
+const lastUsed = new Map<string, number>();
+
+export function containerName(key: string): string {
+  const hash = new Bun.CryptoHasher("sha256").update(key).digest("hex").slice(0, 12);
+  return `${PREFIX}${hash}`;
+}
+
+export function parseKey(cwd: string): { key: string; inner: string } | null {
+  const parts = cwd.split("/").filter(Boolean);
+  if (parts.length < 2) return null;
+  const key = `${parts[0]}/${parts[1]}`;
+  if (!KEY_RE.test(key)) return null;
+  return { key, inner: parts.slice(2).join("/") };
+}
+
+async function withDocker<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    throw new Error(`docker: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+async function containerExists(name: string): Promise<boolean> {
+  const res = await $`docker inspect --type container ${name}`.quiet().nothrow();
+  return res.exitCode === 0;
+}
+
+async function containerRunning(name: string): Promise<boolean> {
+  const res = await $`docker inspect -f {{.State.Running}} ${name}`.quiet().nothrow();
+  return res.exitCode === 0 && res.stdout.toString().trim() === "true";
+}
+
+async function ensureContainer(key: string): Promise<string> {
+  const name = containerName(key);
+  const hostPath = `${WORKSPACES}/${key}`;
+
+  if (!(await containerExists(name))) {
+    await withDocker(() =>
+      $`docker run -d \
+        --name ${name} \
+        --label ${LABEL} \
+        --memory ${MEMORY} \
+        --memory-swap ${MEMORY} \
+        --cpus ${CPUS} \
+        --pids-limit 512 \
+        --network ${NETWORK} \
+        --security-opt no-new-privileges:false \
+        -v ${`${hostPath}:/work`} \
+        -w /work \
+        ${IMAGE} \
+        sleep infinity`.quiet(),
+    );
+  } else if (!(await containerRunning(name))) {
+    await withDocker(() => $`docker start ${name}`.quiet());
+  }
+
+  lastUsed.set(key, Date.now());
+  return name;
+}
+
+export async function removeContainer(key: string): Promise<void> {
+  const name = containerName(key);
+  await $`docker rm -f ${name}`.quiet().nothrow();
+  lastUsed.delete(key);
+}
+
+/** Ferma i container inattivi: RAM a riposo zero, si riparte al comando dopo. */
+export async function sweepIdle(now = Date.now()): Promise<string[]> {
+  const listed = await $`docker ps -q --filter label=${LABEL}`.quiet().nothrow();
+  const ids = listed.stdout.toString().trim().split("\n").filter(Boolean);
+  const stopped: string[] = [];
+
+  for (const id of ids) {
+    const inspect = await $`docker inspect -f {{.Name}} ${id}`.quiet().nothrow();
+    const name = inspect.stdout.toString().trim().replace(/^\//, "");
+    const key = [...lastUsed.entries()].find(([k]) => containerName(k) === name)?.[0];
+    const idleSince = key ? (lastUsed.get(key) ?? 0) : 0;
+    if (key && now - idleSince < IDLE_MS) continue;
+    await $`docker stop ${name}`.quiet().nothrow();
+    if (key) lastUsed.delete(key);
+    stopped.push(name);
+  }
+  return stopped;
+}
+
+function execEnv(): string[] {
+  const path = ["/work/bin", "/work/node_modules/.bin", "/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"].join(":");
+  return ["-e", `PATH=${path}`, "-e", "PYTHONPATH=/work/lib", "-e", "HOME=/work", "-e", "TERM=dumb"];
+}
+
+export function startServer() {
+  return Bun.serve({
+    port: PORT,
+    hostname: "0.0.0.0",
+    idleTimeout: 0,
+    async fetch(req) {
+      const url = new URL(req.url);
+      if (url.pathname === "/health") return Response.json({ ok: true });
+
+      if (req.headers.get("x-sandbox-token") !== TOKEN || !TOKEN) {
+        return new Response("unauthorized", { status: 401 });
+      }
+
+      // reset: distrugge il container (l'ambiente torna pulito, i file restano)
+      if (url.pathname === "/reset" && req.method === "POST") {
+        const body = (await req.json().catch(() => null)) as { cwd?: string } | null;
+        const parsed = parseKey(typeof body?.cwd === "string" ? body.cwd : "");
+        if (!parsed) return new Response("cwd non valida", { status: 400 });
+        await removeContainer(parsed.key);
+        return Response.json({ ok: true, key: parsed.key });
+      }
+
+      if (url.pathname !== "/exec" || req.method !== "POST") {
+        return new Response("not found", { status: 404 });
+      }
+
+      const body = (await req.json().catch(() => null)) as {
+        cmd?: unknown;
+        cwd?: unknown;
+      } | null;
+      const cmd = typeof body?.cmd === "string" ? body.cmd : "";
+      if (!cmd.trim()) return new Response("cmd mancante", { status: 400 });
+
+      const parsed = parseKey(typeof body?.cwd === "string" ? body.cwd : "");
+      if (!parsed) return new Response("cwd non consentita", { status: 400 });
+
+      let name: string;
+      try {
+        name = await ensureContainer(parsed.key);
+      } catch (error) {
+        return new Response(String(error), { status: 503 });
+      }
+
+      const encoder = new TextEncoder();
+      const workdir = parsed.inner ? `/work/${parsed.inner}` : "/work";
+
+      const stream = new ReadableStream({
+        async start(controller) {
+          const send = (obj: unknown) =>
+            controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+          try {
+            const proc = Bun.spawn(
+              ["docker", "exec", "-i", "-w", workdir, ...execEnv(), name, "bash", "-lc", cmd],
+              { stdout: "pipe", stderr: "pipe" },
+            );
+            const pump = async (s: ReadableStream<Uint8Array>) => {
+              const reader = s.getReader();
+              const dec = new TextDecoder();
+              for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                send({ type: "out", data: dec.decode(value, { stream: true }) });
+              }
+            };
+            await Promise.all([pump(proc.stdout), pump(proc.stderr)]);
+            send({ type: "exit", code: await proc.exited });
+          } catch (error) {
+            send({ type: "error", message: String(error) });
+          } finally {
+            lastUsed.set(parsed.key, Date.now());
+            controller.close();
+          }
+        },
+      });
+
+      return new Response(stream, {
+        headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" },
+      });
+    },
+  });
+}
+
+if (import.meta.main) {
+  // Si parte puliti: nessun container orfano dal ciclo precedente.
+  await $`docker ps -q --filter label=${LABEL}`.quiet().nothrow().then(async (r) => {
+    const ids = r.stdout.toString().trim().split("\n").filter(Boolean);
+    for (const id of ids) await $`docker stop ${id}`.quiet().nothrow();
+  });
+
+  const timer = setInterval(() => void sweepIdle(), 60_000);
+  timer.unref?.();
+
+  const server = startServer();
+  console.log(
+    `supervisor su :${server.port} · immagine ${IMAGE} · inattività ${Math.round(IDLE_MS / 60000)} min`,
+  );
+}

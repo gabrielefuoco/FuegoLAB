@@ -56,3 +56,43 @@ networks:
   sandbox-net:
     internal: true
   egress: {}
+
+  # Supervisor: l'unico servizio con il socket di Docker. Crea un container per
+  # workspace (root dentro, rete, limiti), lo ferma quando è inattivo, lo distrugge
+  # su richiesta. L'app non ha mai accesso a Docker.
+  supervisor:
+    build:
+      context: .
+      dockerfile: supervisor/Dockerfile
+    container_name: pos-supervisor
+    restart: unless-stopped
+    environment:
+      - SUPERVISOR_PORT=7100
+      - SUPERVISOR_TOKEN=${SANDBOX_TOKEN}
+      - WORKSPACES_DIR=${WORKSPACES_HOST_DIR:-/srv/personal-os/data/workspaces}
+      - AGENT_IMAGE=personal-os-agent
+      - AGENT_IDLE_MS=900000
+      - AGENT_MEMORY=1g
+      - AGENT_CPUS=1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - sandbox-net
+    mem_limit: 256m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+
+  # Solo per costruire l'immagine degli agenti (stesso Dockerfile dell'officina):
+  # non parte con `up`, serve a `docker compose build`.
+  agent-image:
+    build:
+      context: .
+      dockerfile: sandbox/Dockerfile
+    image: personal-os-agent
+    profiles: ["tools"]
+    restart: "no"
+    command: ["true"]
