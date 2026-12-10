@@ -72,7 +72,7 @@ describe("sandbox — client e confinamento", () => {
     expect(readSandboxConfig({ SANDBOX_URL: "http://x" })).toBeNull();
     expect(
       readSandboxConfig({ SANDBOX_URL: "http://x/", SANDBOX_TOKEN: "t" }),
-    ).toEqual({ url: "http://x", token: "t" });
+    ).toEqual({ url: "http://x", token: "t", mode: "single" });
   });
 
   test("il cwd viene tradotto nel path del volume, mai fuori", () => {
@@ -87,7 +87,7 @@ describe("sandbox — client e confinamento", () => {
   test("se la cwd non è nel workspace, si esegue nella radice del workspace", async () => {
     const sent: Array<{ url: string; body: string }> = [];
     const ops = createSandboxBashOperations({
-      config: { url: "http://sandbox", token: "t" },
+      config: { url: "http://sandbox", token: "t", mode: "agent" },
       userId: "user-a",
       agentId: "librarian",
       workspaceDir: "/data/workspaces/user-a/librarian",
@@ -109,7 +109,7 @@ describe("sandbox — client e confinamento", () => {
   test("lo stream NDJSON diventa output + exit code", async () => {
     const chunks: string[] = [];
     const ops = createSandboxBashOperations({
-      config: { url: "http://sandbox", token: "t" },
+      config: { url: "http://sandbox", token: "t", mode: "agent" },
       userId: "user-a",
       agentId: "librarian",
       workspaceDir: "/data/workspaces/user-a/librarian",
@@ -132,7 +132,7 @@ describe("sandbox — client e confinamento", () => {
 
   test("se il sandbox non risponde, l'errore è esplicito", async () => {
     const ops = createSandboxBashOperations({
-      config: { url: "http://sandbox", token: "t" },
+      config: { url: "http://sandbox", token: "t", mode: "agent" },
       userId: "user-a",
       agentId: "librarian",
       workspaceDir: "/data/workspaces/user-a/librarian",

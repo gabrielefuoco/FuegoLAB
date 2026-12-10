@@ -10,6 +10,12 @@ import {
 export interface SandboxConfig {
   url: string;
   token: string;
+  /**
+   * `single`: un solo container condiviso, senza root e con filesystem in sola lettura →
+   * si installa solo nel workspace. `agent`: un container per workspace, con root →
+   * `apt` funziona e l'installazione persiste nel container.
+   */
+  mode: "single" | "agent";
 }
 
 export function readSandboxConfig(
@@ -18,7 +24,8 @@ export function readSandboxConfig(
   const url = source.SANDBOX_URL?.trim();
   const token = source.SANDBOX_TOKEN?.trim();
   if (!url || !token) return null;
-  return { url: url.replace(/\/+$/, ""), token };
+  const mode = source.SANDBOX_MODE?.trim() === "agent" ? "agent" : "single";
+  return { url: url.replace(/\/+$/, ""), token, mode };
 }
 
 export class SandboxUnavailable extends Error {
