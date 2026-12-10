@@ -9,12 +9,14 @@
   "exports": {
     "./apps": "./src/apps.ts",
     "./plugin": "./src/plugin.ts",
+    "./plugin-validation": "./src/pluginValidation.ts",
     "./hitl": "./src/hitl.ts",
     "./sse": "./src/sse.ts",
     "./books": "./src/books.ts",
     "./fitness": "./src/fitness.ts"
   },
   "devDependencies": {
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "@types/bun": "latest"
   }
 }

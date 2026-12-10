@@ -1,7 +1,7 @@
 {
   "name": "personal-os",
   "private": true,
-  "workspaces": ["shared", "server", "web", "cli"],
+  "workspaces": ["shared", "server", "web", "cli", "plugins/*"],
   "scripts": {
     "dev:server": "bun run --cwd server dev",
     "dev:web": "bun run --cwd web dev",

@@ -8,6 +8,8 @@ COPY shared/package.json shared/package.json
 COPY server/package.json server/package.json
 COPY web/package.json web/package.json
 COPY cli/package.json cli/package.json
+COPY plugins/books/package.json plugins/books/package.json
+COPY plugins/fitness/package.json plugins/fitness/package.json
 
 RUN bun install --frozen-lockfile
 
@@ -17,6 +19,8 @@ WORKDIR /app
 COPY tsconfig.base.json ./
 COPY shared ./shared
 COPY web ./web
+COPY plugins ./plugins
+COPY tsconfig.json ./
 
 # TODO(M1): in M0 la web e' ancora uno stub minimal (web/src/App.tsx); verificare il build completo della PWA in M1.
 RUN bun run --cwd web build
@@ -40,6 +44,8 @@ RUN bun install --frozen-lockfile --production
 
 COPY shared ./shared
 COPY server ./server
+COPY plugins ./plugins
+COPY tsconfig.json ./
 COPY --from=web-builder /app/web/dist ./public
 
 USER bun

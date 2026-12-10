@@ -1,11 +1,9 @@
-import { booksBackendApp } from "../../apps/books";
-import { fitnessBackendApp } from "../../apps/fitness";
+import booksBackendApp from "@personal-os/plugin-books/server";
+import fitnessBackendApp from "@personal-os/plugin-fitness/server";
 import type { BackendAppDefinition } from "./types";
 
-export const backendApps: BackendAppDefinition[] = [
-  booksBackendApp,
-  fitnessBackendApp,
-];
+/** Plugin lato server, allineati a `web/src/apps/registry.ts`. */
+export const backendApps: BackendAppDefinition[] = [booksBackendApp, fitnessBackendApp];
 
 const appMap = new Map<string, BackendAppDefinition>(
   backendApps.map((app) => [app.id, app]),

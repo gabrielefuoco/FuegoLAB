@@ -3,8 +3,10 @@
   "compilerOptions": {
     "types": ["bun"],
     "paths": {
-      "@personal-os/shared/*": ["../shared/src/*"]
+      "@personal-os/shared/*": ["../shared/src/*"],
+      "@core/*": ["./src/core/*"],
+      "@plugins/*": ["../plugins/*"]
     }
   },
-  "include": ["src", "drizzle.config.ts"]
+  "include": ["src", "drizzle.config.ts", "../plugins/*/server"]
 }

@@ -5,14 +5,14 @@ import type { BookItem, BookUpsertPayload } from "@personal-os/shared/books";
 import type { PendingAction } from "@personal-os/shared/hitl";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
-import { createBooksBackendApp } from "../../apps/books";
+import { createBooksBackendApp } from "@plugins/books/server";
 import {
   createBooksService,
   downloadCoverLocally,
   type FetchLike,
-} from "../../apps/books/booksService";
-import { books } from "../../apps/books/schema";
-import { createBooksTools } from "../../apps/books/tools";
+} from "@plugins/books/server/booksService";
+import { books } from "@plugins/books/server/schema";
+import { createBooksTools } from "@plugins/books/server/tools";
 import { createChatRoutes } from "../chat/routes";
 import { chatMessages, chatSessions, pendingActions } from "../db/schema";
 import { createHitlRoutes, proposePendingAction } from "../hitl";

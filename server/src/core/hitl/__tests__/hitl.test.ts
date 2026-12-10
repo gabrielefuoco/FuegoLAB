@@ -9,7 +9,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { Hono } from "hono";
 import { Type } from "typebox";
-import { books } from "../../../apps/books/schema";
+import { books } from "@plugins/books/server/schema";
 import type { SessionUser } from "../../auth/auth";
 import type { AppEnv } from "../../auth/types";
 import * as coreSchema from "../../db/schema";

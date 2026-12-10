@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@core/*": [
+        "./server/src/core/*"
+      ],
+      "@/*": [
+        "./web/src/*"
+      ],
+      "@personal-os/shared/*": [
+        "./shared/src/*"
+      ],
+      "@personal-os/plugin-*": [
+        "./plugins/*"
+      ]
+    }
+  }
+}

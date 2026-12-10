@@ -18,6 +18,8 @@
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.8.0",
+    "@personal-os/plugin-books": "workspace:*",
+    "@personal-os/plugin-fitness": "workspace:*",
     "@personal-os/shared": "workspace:*",
     "better-auth": "1.7.30",
     "drizzle-orm": "0.45.4",
