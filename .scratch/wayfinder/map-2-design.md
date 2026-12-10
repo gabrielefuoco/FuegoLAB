@@ -51,3 +51,24 @@ guardando prototipi veri costruiti sopra le route esistenti (non tre mockup imma
 - **Multilingua** e **RTL**.
 - **Ridisegno delle viste Fitness**: il restyle copre le superfici del Core e le due app in quanto
   applicazione dei token, non un ridisegno funzionale.
+
+## Decisions so far
+
+- [Tema + catalogo stringhe](tickets/101-tema-e-stringhe.md) — due temi con contrasto AA, zero stringhe nei
+  componenti.
+- [Markdown e KaTeX](tickets/102-markdown-katex.md) — renderer con token, niente HTML raw.
+- [Prototipi di design](tickets/103-prototipi-design.md) — A1 e A2 tenuti, **A3 scartata per i colori** ma
+  **la sua forma a pillole è stata adottata**; C (pannello denso) scartata.
+- **Stile definitivo: A2.2** = colori e tipografia **A2** + forme **A3** (capsule, voto in cerchio, stepper a
+  capsula, chip e bottoni a pillola) + **accento visibile** (`#197449` chiaro / `#5CC48B` scuro).
+- [Layout del workspace](tickets/106-layout-del-workspace.md) — **focus** è il layout di Libri. La top bar
+  definitiva è quella della **A2.2c**: una riga con il **segmented a pillola `Chat | Libreria (n)`**, che su
+  desktop apre/chiude il pannello e su mobile cambia tab.
+- **Pannello libreria**: **trascinabile** (dalla A2.2b), non a scatti. Larghezza da 360 a 820 px, ricordata
+  per sessione, con maniglia sul bordo sinistro.
+- **Soglia automatica**: se trascinando la libreria supera il **55% dello spazio di lavoro o 760 px** (il
+  minore dei due), la **chat scompare** e la libreria va **a tutto schermo**; tornando sotto la soglia la
+  chat riappare. Il controllo resta sempre raggiungibile (segmented e `Esc`).
+- **Flessibilità per app**: il manifest dichiara `workspaceLayout: "focus" | "split" | "tabs"`. Libri = focus.
+  Un'app che deve mostrare due cose insieme può nascere rigida. Il campo è **sovrascrivibile dall'utente**
+  con il segmented, e la scelta è ricordata per app.
