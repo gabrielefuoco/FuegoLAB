@@ -311,8 +311,9 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
 
                 <section
                   className={cn(
-                    "flex min-h-0 shrink-0 flex-col overflow-hidden bg-[var(--bg-canvas)]",
-                    layout === "split" && "w-[45%] border-l border-[var(--border-subtle)]",
+                    "flex min-h-0 shrink-0 flex-col overflow-hidden bg-[var(--bg-surface)]",
+                    layout === "split" && "w-[45%]",
+                    !overlay && "border-l border-[var(--border-subtle)]",
                     overlay && "absolute inset-y-0 right-0 z-30 shadow-[var(--shadow-lift)]",
                   )}
                   style={{ width: layout === "split" ? undefined : panelWidth }}

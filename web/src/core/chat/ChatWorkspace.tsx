@@ -620,7 +620,7 @@ export function ChatWorkspace({
             >
               {msg.role === "user" ? (
                 <>
-                  <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-elevated px-3.5 py-2.5 text-sm text-primary">
+                  <div className="max-w-[85%] rounded-[22px] rounded-br-md bg-[var(--accent-soft)] px-4 py-2.5 text-sm text-[var(--text-primary)]">
                     {msg.content}
                   </div>
                   {msg.steerNote && (
@@ -630,7 +630,7 @@ export function ChatWorkspace({
                   )}
                 </>
               ) : (
-                <div className="min-w-0 space-y-2 text-sm leading-relaxed text-primary">
+                <div className="min-w-0 space-y-2 rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-3 text-sm leading-relaxed text-[var(--text-primary)] shadow-[var(--shadow-soft)]">
                   {msg.toolSummary && msg.toolSummary.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
                       {msg.toolSummary.map((tool, i) => (
@@ -706,7 +706,7 @@ export function ChatWorkspace({
             )}
 
             {streamingText && (
-              <div className="whitespace-pre-wrap">{streamingText}</div>
+              <div className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-3 shadow-[var(--shadow-soft)] whitespace-pre-wrap text-[var(--text-primary)]">{streamingText}</div>
             )}
 
             {steerNotice && (
@@ -746,9 +746,9 @@ export function ChatWorkspace({
       {/* Input Bar (dettatura-friendly, safe-area-inset-bottom, supporta steer durante il run) */}
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="shrink-0 border-t border-subtle bg-surface px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+        className="shrink-0 bg-[var(--bg-surface)] px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       >
-        <div className="flex items-end gap-2 rounded-xl border border-strong bg-canvas px-3 py-2">
+        <div className="flex items-end gap-2 rounded-[26px] bg-[var(--bg-canvas)] px-4 py-2.5 shadow-[var(--shadow-soft)] focus-within:shadow-[var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
           <textarea
             ref={textareaRef}
             rows={1}
@@ -765,7 +765,7 @@ export function ChatWorkspace({
                 ? t("chat.steerPlaceholder")
                 : t("chat.placeholder")
             }
-            className="max-h-32 flex-1 resize-none bg-transparent text-sm text-primary placeholder:text-muted focus:outline-none"
+            className="max-h-32 flex-1 resize-none bg-transparent py-1 text-[15px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
 
           {isStreaming && (

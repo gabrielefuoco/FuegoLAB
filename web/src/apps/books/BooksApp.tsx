@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, MessageSquare } from "lucide-react";
+import { BookOpen, MessageSquare, X } from "lucide-react";
 import type { BookItem } from "@personal-os/shared/books";
 import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
 import type { ChatHeaderControls, ChatWorkspaceProps } from "@/core/chat/types";
@@ -120,14 +120,20 @@ export default function BooksApp() {
           }
         secondary={
           <div className="flex h-full min-h-0 flex-col">
-            <div className="flex items-center justify-end px-4 pb-1 pt-3 lg:pt-4">
+            <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-3 lg:pt-4">
+              <div className="flex items-baseline gap-2">
+                <h2 className="text-xl font-extralight tracking-tight text-[var(--text-primary)]">
+                  {t("books.tabLibrary")}
+                </h2>
+                <span className="tabular-nums text-xs text-[var(--text-muted)]">{books.length}</span>
+              </div>
               <button
                 type="button"
                 onClick={panel.close}
                 aria-label={t("common.close")}
-                className="rounded-full bg-[var(--bg-elevated)] px-3 py-1 text-[11px] text-[var(--text-secondary)]"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
               >
-                {t("common.close")}
+                <X className="h-4 w-4" />
               </button>
             </div>
             <div className="min-h-0 flex-1">
