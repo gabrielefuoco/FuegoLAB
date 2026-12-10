@@ -49,7 +49,10 @@ services:
       - ./data/workspaces:/work
     networks:
       - sandbox-net
+      # uscita verso internet per installare pacchetti; l app NON è su questa rete
+      - egress
 
 networks:
   sandbox-net:
     internal: true
+  egress: {}

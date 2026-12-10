@@ -1,6 +1,11 @@
 import path from "node:path";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 import { workspaceRelativePath } from "../workspace/paths";
+import {
+  DEFAULT_QUOTA_MB,
+  workspaceUsage,
+  WorkspaceQuotaExceeded,
+} from "../workspace/usage";
 
 export interface SandboxConfig {
   url: string;
@@ -52,13 +57,25 @@ export function createSandboxBashOperations(params: {
   userId: string;
   agentId: string;
   workspaceDir: string;
+  quotaMb?: number;
   fetchImpl?: typeof fetch;
 }): BashOperations {
   const fetchImpl = params.fetchImpl ?? fetch;
   const relativeWorkspace = workspaceRelativePath(params.userId, params.agentId);
+  const quotaMb = params.quotaMb ?? DEFAULT_QUOTA_MB;
+  // Il conteggio costa (cammina i file): si rifà al massimo una volta al minuto.
+  let usageCheckedAt = 0;
+
+  const assertQuota = () => {
+    if (Date.now() - usageCheckedAt < 60_000) return;
+    usageCheckedAt = Date.now();
+    const usage = workspaceUsage(params.workspaceDir);
+    if (usage.mb >= quotaMb) throw new WorkspaceQuotaExceeded(usage.mb, quotaMb);
+  };
 
   return {
     async exec(command, cwd, options) {
+      assertQuota();
       // La cwd la sceglie il runtime, non il modello: se non è nel workspace (di solito
       // è la sandbox della sessione) si esegue nella radice del workspace. Il confine
       // vero resta il volume montato nel container: fuori da lì non esiste nulla.

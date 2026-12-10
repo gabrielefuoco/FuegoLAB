@@ -10,7 +10,9 @@ FROM oven/bun:1-slim AS base
 
 USER root
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends bash coreutils ca-certificates python3 \
+  && apt-get install -y --no-install-recommends \
+       bash coreutils ca-certificates python3 python3-pip \
+       git curl unzip xz-utils build-essential nodejs npm \
   && rm -rf /var/lib/apt/lists/*
 
 # --- strato "officina completa" (attivabile con --build-arg WITH_TOOLS=1) ---------------

@@ -31,11 +31,34 @@ export function resolveCwd(relative: string): string | null {
   return resolved.startsWith(prefix) ? resolved : null;
 }
 
+/**
+ * Radice del workspace a partire dalla cwd relativa: `<userId>/<agentId>[/...]`.
+ * Serve perché `lib/` e `bin/` stanno sempre nella radice, non nella sottocartella.
+ */
+export function workspaceRootOf(cwdRelative: string): string {
+  const segments = cwdRelative.split("/").filter(Boolean);
+  return `/work/${segments.slice(0, 2).join("/")}`;
+}
+
 function sandboxEnv(cwd: string): Record<string, string> {
+  const relative = path.relative(WORKSPACES_ROOT, cwd).split(path.sep).join("/");
+  const workspaceRoot = workspaceRootOf(relative);
   // Niente passthrough: le variabili dell'app non esistono qui, e comunque si azzerano.
+  // PATH e PYTHONPATH puntano al workspace, così `pip install --target lib` e i binari
+  // in `bin/` funzionano subito, senza root e senza toccare il sistema.
   return {
-    PATH: "/usr/local/bin:/usr/bin:/bin",
-    HOME: cwd,
+    PATH: [
+      `${workspaceRoot}/bin`,
+      `${workspaceRoot}/node_modules/.bin`,
+      "/usr/local/sbin",
+      "/usr/local/bin",
+      "/usr/sbin",
+      "/usr/bin",
+      "/sbin",
+      "/bin",
+    ].join(":"),
+    PYTHONPATH: `${workspaceRoot}/lib`,
+    HOME: workspaceRoot,
     TMPDIR: "/tmp",
     LANG: "C.UTF-8",
     TERM: "dumb",

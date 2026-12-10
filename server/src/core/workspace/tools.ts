@@ -79,7 +79,16 @@ export function createWorkspaceBashTool(params: {
   return [
     {
       ...base,
-      description: `${base.description} I comandi girano in un container isolato che vede solo il tuo workspace.`,
+      description: [
+        base.description,
+        "I comandi girano in un container isolato che vede solo il tuo workspace.",
+        "Hai rete e puoi installare pacchetti. Fallo **nel workspace**, senza root:",
+        "- Python: `pip install --user --break-system-packages --target ./lib pacchetto` (poi `import` funziona: PYTHONPATH include ./lib);",
+        "- Node: `npm install --prefix . pacchetto` oppure `bun add --cwd . pacchetto` (i binari finiscono in node_modules/.bin, già nel PATH);",
+        "- binari singoli: scaricali in `./bin` e `chmod +x` (./bin è nel PATH);",
+        "- apt NON è disponibile: il filesystem di sistema è in sola lettura. Se serve un programma di sistema, chiedi all'utente di aggiungerlo all'immagine.",
+        "Annota le dipendenze in `requirements.txt` o `package.json` nel workspace, così l'ambiente si può ricreare.",
+      ].join(" "),
     } as CustomToolDefinition,
   ];
 }
