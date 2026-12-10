@@ -194,3 +194,46 @@ chat. I backup non lo coprivano (erano precedenti alla registrazione). Non deve 
 Se un account viene perso senza backup: i **JSONL** delle sessioni stanno su
 `data/sessions/<userId>/<app>/<agent>/<chat>/` e contengono la conversazione completa. Non si recuperano
 invece password, profilo fitness, libri e stato delle card HITL (stanno solo nel DB).
+
+## Officina degli agenti (servizio `sandbox`)
+
+`docker compose up -d --build` avvia due container: `personal-os` (l'app, con i segreti) e
+`pos-sandbox` (dove girano i comandi degli agenti).
+
+```yaml
+sandbox:
+  user: "${PUID}:${PGID}"
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges]
+  mem_limit: 512m
+  cpus: 1
+  volumes: [./data/workspaces:/work]
+  networks: [sandbox-net]     # internal: true → niente internet
+```
+
+Nessun `env_file`: il sandbox **non ha** `BETTER_AUTH_SECRET` né chiavi API (verificato:
+`env` dentro un comando mostra solo PATH/HOME/TMPDIR/LANG/TERM). Non vede `/app`.
+
+**Primo avvio su una macchina nuova**: crea la cartella prima di avviare il sandbox,
+altrimenti Docker la crea come `root` e l'app (uid 1000) non può scriverci:
+
+```bash
+mkdir -p data/workspaces && sudo chown -R "$(id -u):$(id -g)" data/workspaces
+```
+
+Gli agenti dichiarano cosa possono usare (`toolbox: { workspace, sandbox, skills }` nel
+`BackendAgentDefinition`). Senza dichiarazione non hanno né `write` né `bash`. Se
+`SANDBOX_URL`/`SANDBOX_TOKEN` mancano dal `.env`, il tool `bash` non viene aggiunto e
+nulla si rompe.
+
+L'immagine base ha `bash`, `coreutils`, `python3`. Per pandoc/ffmpeg/imagemagick:
+
+```bash
+docker compose build --build-arg WITH_TOOLS=1 sandbox && docker compose up -d sandbox
+```
+
+Limiti noti: un container condiviso fra utenti — un `cd` dentro un comando può leggere i
+workspace degli altri (non i segreti, non l'host). Si chiude con un container per utente
+quando arriva il secondo utente.

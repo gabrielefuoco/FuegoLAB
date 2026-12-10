@@ -2,12 +2,12 @@
 id: 117
 title: "Sandbox di esecuzione: un container officina e il workspace dell'agente"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [114]
 milestone: D3
 created: 2026-12-10
-closed: null
+closed: 2026-12-10
 ---
 
 ## Question
@@ -82,3 +82,36 @@ L'app non esegue nulla: monta lo stesso volume e legge gli stessi file.
   Documentato; si risolve con un container per utente quando arriva il secondo utente.
 - L'esecuzione di codice generato dal modello è per definizione imprevedibile: il sandbox
   riduce il danno, non lo azzera (l'esfiltrazione via prompt resta possibile).
+
+## Resolution
+
+Fatto e verificato in produzione, con i tre confini misurati dall'host:
+
+| verifica | risultato |
+|---|---|
+| utente del comando | `uid=1000(bun)`, in un container diverso dall'app |
+| variabili viste dal comando | **8** (PATH, HOME, TMPDIR, LANG, TERM, SANDBOX_*) |
+| `BETTER_AUTH_SECRET` / `OPENCODE_API_KEY` | **assenti** nel sandbox |
+| internet | **bloccata** (rete `internal`, `/dev/tcp` verso 1.1.1.1 fallisce) |
+| `/app` dell'app | non visibile: nel sandbox c'è solo `exec-server.ts` |
+| file scritto dall'agente | appare sull'host in `data/workspaces/<user>/librarian/` |
+
+Architettura: il `bash` è **quello nativo di Pi** (`createBashToolDefinition`), con
+`BashOperations` che manda il comando al micro-executor nel container
+(`POST /exec`, NDJSON, timeout 120s, tetto 1 MB di output). Nessun `docker.sock`
+nell'app: il sandbox è un servizio compose, non un container che l'app crea.
+
+Il workspace è `data/workspaces/<userId>/<agentId>/{notes,scripts,out,skills}`, montato in
+entrambi i container: l'app legge i file che il sandbox produce, senza copiarli.
+
+Interruttori: `toolbox` per agente (`workspace`, `sandbox`, `skills: readwrite|readonly|off`),
+e `SANDBOX_URL`/`SANDBOX_TOKEN` assenti spengono il solo `bash`. `write` è confinato al
+workspace e non tocca gli allegati caricati dall'utente.
+
+Due inciampi reali trovati provando: Docker crea il bind mount `data/workspaces` come
+`root` se non esiste (documentato nel deploy), e la cwd passata dal runtime è la sandbox
+della sessione, non il workspace — il modello non la controlla, quindi si sostituisce con
+la radice del workspace invece di far fallire il comando.
+
+19 test nuovi. Restano aperti: lo strato `WITH_TOOLS=1` (pandoc/ffmpeg/imagemagick) da
+costruire e provare, e il container per utente quando arriva il secondo utente.
