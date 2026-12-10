@@ -2,12 +2,12 @@
 id: 116
 title: "Riusare il lettore di Pi invece del nostro lettore di allegati"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [114]
 milestone: D2
 created: 2026-12-10
-closed: null
+closed: 2026-12-10
 ---
 
 ## Question
@@ -59,3 +59,30 @@ guardiano che al SDK manca.
   far fallire il turno. Serve una via d'uscita pulita.
 - Il guardiano deve stare **prima** della risoluzione interna del SDK, altrimenti i
   suoi fallback (varianti NFD, virgolette curve) potrebbero aggirarlo.
+
+## Resolution
+
+Riusato il lettore del Pi SDK invece del nostro: `createReadToolDefinition(sandboxDir)`
+dalla radice del pacchetto. Restituisce testo **e** blocchi immagine, tronca a 2000 righe /
+50 KB, supporta `offset`/`limit`. Il nostro `read_attachment` (~120 righe) è stato cancellato.
+
+L'unica cosa aggiunta è il guardiano che al SDK manca:
+
+- `isInsideUserAttachments()` risolve il path **prima** di passarlo a Pi e accetta solo
+  `<sandbox>/allegati/<userId>/`; niente `..`, niente path assoluti, niente file di altri
+  utenti (`allegati/user-2/...` e `allegati/user-1-altro/...` sono rifiutati, non basta il
+  prefisso testuale);
+- il tool conserva nome `read` e i parametri di Pi, quindi i modelli lo conoscono già;
+  l'etichetta italiana nello streaming resta («Leggo l'allegato...»).
+
+**Verificato in produzione:**
+
+- CSV allegato → l'agente risponde «il peso della Panca è 60 kg (accanto a Squat, 80 kg)»;
+- PNG 64×64 allegato → l'agente chiama `read` e risponde «L'immagine è di colore **rosso**
+  (un rosso acceso, uniforme)»: le immagini funzionano davvero con il modello configurato
+  (`deepseek-v4.1-flash`), nessun lavoro extra;
+- `/etc/passwd`: il modello si rifiuta da solo; il guardiano è coperto da test unitari
+  (`tool.execute` con path esterni → errore «Percorso non consentito»).
+
+Test: 186 verdi, 4 nuovi sul confinamento. Invariante aggiornata: `read` è ammesso perché
+è il nostro, confinato; bash/write/edit/grep/find/ls restano vietati.
