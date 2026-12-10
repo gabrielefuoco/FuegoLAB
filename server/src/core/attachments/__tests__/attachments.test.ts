@@ -344,3 +344,30 @@ describe("lettore di file (riuso del tool di Pi, con guardiano)", () => {
     expect(res.content[0].text).toContain("Panca,60");
   });
 });
+
+describe("lettore: formati che non sa leggere", () => {
+  test("un PDF non viene decodificato come testo, ma spiegato", async () => {
+    const dir = path.join(dataDir, "sandbox", "allegati", "user-1");
+    fs.mkdirSync(dir, { recursive: true });
+    const pdf = path.join(dir, "doc.pdf");
+    fs.writeFileSync(pdf, Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]));
+
+    const [tool] = createSandboxReadTool({
+      sandboxDir: path.join(dataDir, "sandbox"),
+      userId: "user-1",
+      agentId: "librarian",
+    });
+
+    const res = (await tool.execute(
+      "t",
+      { path: "allegati/user-1/doc.pdf" },
+      undefined,
+      undefined,
+      {} as never,
+    )) as { content: Array<{ type: string; text?: string }> };
+
+    expect(res.content[0].type).toBe("text");
+    expect(res.content[0].text).toContain("non riesco a leggerne il contenuto");
+    expect(res.content[0].text).toContain("convertirlo");
+  });
+});

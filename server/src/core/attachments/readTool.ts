@@ -52,6 +52,27 @@ export function createSandboxReadTool(params: {
 }): CustomToolDefinition[] {
   const base = createReadToolDefinition(params.sandboxDir, {});
 
+/**
+ * Formati che il lettore di Pi **non** interpreta: se glieli passassimo, proverebbe a
+ * decodificarli come testo e finirebbe spazzatura nel contesto. Meglio dirlo.
+ */
+const UNREADABLE_EXTENSIONS: Record<string, string> = {
+  ".heic": "immagine HEIC",
+  ".tiff": "immagine TIFF",
+  ".avif": "immagine AVIF",
+  ".pdf": "PDF",
+  ".zip": "archivio ZIP",
+  ".docx": "documento Word",
+  ".xlsx": "foglio Excel",
+};
+
+function unreadableNotice(filePath: string): string | null {
+  const ext = path.extname(filePath).toLowerCase();
+  const kind = UNREADABLE_EXTENSIONS[ext];
+  if (!kind) return null;
+  return `Allegato ${kind} (${path.basename(filePath)}): non riesco a leggerne il contenuto. Se serve, posso convertirlo con bash (es. \`heif-convert\`, \`pandoc\`, \`unzip\`) o estrarne il testo.`;
+}
+
   return [
     {
       ...base,
@@ -85,6 +106,15 @@ export function createSandboxReadTool(params: {
 
         if (!fromAttachments && !fromWorkspace) {
           throw new PathOutsideAttachments(String(requested ?? ""));
+        }
+
+        // Un formato che il lettore non conosce non va decodificato come testo.
+        const notice = unreadableNotice(String(translated ?? requested ?? ""));
+        if (notice) {
+          return {
+            content: [{ type: "text" as const, text: notice }],
+            details: {},
+          };
         }
         return base.execute!(
           toolCallId,
