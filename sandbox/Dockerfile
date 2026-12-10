@@ -1,0 +1,35 @@
+# Officina: qui girano i comandi degli agenti, e nient'altro.
+#
+# Nessun segreto dentro (il compose non passa `env_file`), nessun internet (rete
+# `internal`), rootfs in sola lettura, un solo volume: i workspace.
+#
+# Lo strato base è volutamente piccolo: bash + coreutils + python3. Pandoc, ffmpeg e
+# imagemagick si aggiungono nello strato `tools`, sotto: più pesante da costruire e da
+# tirare giù, ma è quello che serve per convertire documenti e media.
+FROM oven/bun:1-slim AS base
+
+USER root
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends bash coreutils ca-certificates python3 \
+  && rm -rf /var/lib/apt/lists/*
+
+# --- strato "officina completa" (attivabile con --build-arg WITH_TOOLS=1) ---------------
+ARG WITH_TOOLS=0
+RUN if [ "$WITH_TOOLS" = "1" ]; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends \
+           pandoc ffmpeg imagemagick python3-pil python3-pandas \
+      && rm -rf /var/lib/apt/lists/* ; \
+    fi
+
+WORKDIR /app
+COPY sandbox/exec-server.ts ./exec-server.ts
+
+# Gira con lo stesso uid dell'app (`user:` nel compose): il volume è condiviso, quindi
+# identità uguale = nessun muro di permessi fra chi scrive e chi legge.
+ENV SANDBOX_WORKSPACES=/work \
+    SANDBOX_PORT=7100 \
+    HOME=/work
+
+EXPOSE 7100
+CMD ["bun", "run", "/app/exec-server.ts"]

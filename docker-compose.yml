@@ -14,9 +14,42 @@ services:
       - HOME=/app/data/pi-home
     volumes:
       - ./data:/app/data
+    networks:
+      - default
+      - sandbox-net
     mem_limit: 1G
     logging:
       driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
+
+  # Officina: dove girano i comandi degli agenti. Nessun segreto (niente env_file),
+  # nessun internet (rete `internal`), rootfs in sola lettura, un solo volume.
+  sandbox:
+    build:
+      context: .
+      dockerfile: sandbox/Dockerfile
+    container_name: pos-sandbox
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1
+    environment:
+      - SANDBOX_WORKSPACES=/work
+      - SANDBOX_PORT=7100
+      - SANDBOX_TOKEN=${SANDBOX_TOKEN}
+    volumes:
+      - ./data/workspaces:/work
+    networks:
+      - sandbox-net
+
+networks:
+  sandbox-net:
+    internal: true

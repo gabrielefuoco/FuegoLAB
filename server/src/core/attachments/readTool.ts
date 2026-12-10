@@ -1,6 +1,7 @@
 import path from "node:path";
 import { createReadToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { CustomToolDefinition } from "../registry/types";
+import { isInsideWorkspace } from "../workspace/paths";
 
 /** Nome dello strumento: è quello di Pi, così i modelli lo conoscono già. */
 export const READ_TOOL = "read";
@@ -45,6 +46,8 @@ export function isInsideUserAttachments(
 export function createSandboxReadTool(params: {
   sandboxDir: string;
   userId: string;
+  /** Se presente, l'agente legge anche i suoi file (note, script, skill). */
+  workspaceDir?: string;
 }): CustomToolDefinition[] {
   const base = createReadToolDefinition(params.sandboxDir, {});
 
@@ -57,10 +60,15 @@ export function createSandboxReadTool(params: {
       async execute(...args: Parameters<NonNullable<typeof base.execute>>) {
         const [toolCallId, input, signal, onUpdate, ctx] = args;
         const requested = (input as { path?: string } | null)?.path;
-        if (
-          typeof requested !== "string" ||
-          !isInsideUserAttachments(params.sandboxDir, params.userId, requested)
-        ) {
+        const fromAttachments =
+          typeof requested === "string" &&
+          isInsideUserAttachments(params.sandboxDir, params.userId, requested);
+        const fromWorkspace =
+          typeof requested === "string" &&
+          params.workspaceDir !== undefined &&
+          isInsideWorkspace(params.workspaceDir, requested);
+
+        if (!fromAttachments && !fromWorkspace) {
           throw new PathOutsideAttachments(String(requested ?? ""));
         }
         return base.execute!(toolCallId, input, signal, onUpdate, ctx);

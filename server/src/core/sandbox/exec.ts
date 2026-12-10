@@ -1,0 +1,131 @@
+import path from "node:path";
+import type { BashOperations } from "@earendil-works/pi-coding-agent";
+import { workspaceRelativePath } from "../workspace/paths";
+
+export interface SandboxConfig {
+  url: string;
+  token: string;
+}
+
+export function readSandboxConfig(
+  source: Record<string, string | undefined> = process.env,
+): SandboxConfig | null {
+  const url = source.SANDBOX_URL?.trim();
+  const token = source.SANDBOX_TOKEN?.trim();
+  if (!url || !token) return null;
+  return { url: url.replace(/\/+$/, ""), token };
+}
+
+export class SandboxUnavailable extends Error {
+  readonly code = "SANDBOX_UNAVAILABLE" as const;
+}
+
+export class PathOutsideWorkspace extends Error {
+  readonly code = "PATH_OUTSIDE_WORKSPACE" as const;
+  constructor(requested: string) {
+    super(
+      `Comando rifiutato: la cartella "${requested}" non è dentro il workspace dell'agente.`,
+    );
+    this.name = "PathOutsideWorkspace";
+  }
+}
+
+/**
+ * Traduce il path dell'host in quello del volume, **relativo al workspace** dell'agente:
+ * la radice vale `""`, `<ws>/notes` vale `"notes"`. `null` = fuori dal workspace.
+ */
+export function toVolumePath(workspaceDir: string, cwd: string): string | null {
+  const root = path.resolve(workspaceDir);
+  const target = path.resolve(cwd);
+  const relative = path.relative(root, target);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) return null;
+  return relative.split(path.sep).filter(Boolean).join("/");
+}
+
+/**
+ * `BashOperations` del SDK che esegue **nel container officina**: qui non parte nessun
+ * processo. L'app manda il comando e ripete l'output così com'arriva, come farebbe un
+ * processo locale.
+ */
+export function createSandboxBashOperations(params: {
+  config: SandboxConfig;
+  userId: string;
+  agentId: string;
+  workspaceDir: string;
+  fetchImpl?: typeof fetch;
+}): BashOperations {
+  const fetchImpl = params.fetchImpl ?? fetch;
+  const relativeWorkspace = workspaceRelativePath(params.userId, params.agentId);
+
+  return {
+    async exec(command, cwd, options) {
+      const inside = toVolumePath(params.workspaceDir, cwd);
+      if (inside === null) throw new PathOutsideWorkspace(cwd);
+      const volumeCwd =
+        inside === "" ? relativeWorkspace : `${relativeWorkspace}/${inside}`;
+
+      let res: Response;
+      try {
+        res = await fetchImpl(`${params.config.url}/exec`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-sandbox-token": params.config.token,
+          },
+          body: JSON.stringify({
+            cmd: command,
+            cwd: volumeCwd || relativeWorkspace,
+            timeoutMs: options.timeout,
+          }),
+          signal: options.signal,
+        });
+      } catch (error) {
+        throw new SandboxUnavailable(
+          `Officina non raggiungibile: ${error instanceof Error ? error.message : "errore di rete"}`,
+        );
+      }
+
+      if (!res.ok || !res.body) {
+        throw new SandboxUnavailable(
+          `Officina ha risposto ${res.status}. Controlla che il servizio sandbox sia attivo.`,
+        );
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let exitCode: number | null = null;
+
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          let evt: { type?: string; data?: string; code?: number; message?: string };
+          try {
+            evt = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (evt.type === "out" && typeof evt.data === "string") {
+            options.onData(Buffer.from(evt.data, "utf8"));
+          } else if (evt.type === "exit") {
+            exitCode = typeof evt.code === "number" ? evt.code : null;
+          } else if (evt.type === "error") {
+            options.onData(Buffer.from(`\n[officina] ${evt.message ?? "errore"}\n`, "utf8"));
+          }
+        }
+      }
+
+      if (exitCode === null) {
+        throw new SandboxUnavailable(
+          "Officina ha chiuso lo stream senza exit code (timeout o crash).",
+        );
+      }
+      return { exitCode };
+    },
+  };
+}

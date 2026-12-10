@@ -1,0 +1,85 @@
+import {
+  createBashToolDefinition,
+  createWriteToolDefinition,
+} from "@earendil-works/pi-coding-agent";
+import type { CustomToolDefinition } from "../registry/types";
+import { createSandboxBashOperations, type SandboxConfig } from "../sandbox/exec";
+import { isInsideWorkspace, isReadOnlyArea } from "./paths";
+
+export const WRITE_TOOL = "write";
+export const BASH_TOOL = "bash";
+
+export class ReadOnlyArea extends Error {
+  readonly code = "READ_ONLY_AREA" as const;
+  constructor(requested: string) {
+    super(
+      `"${requested}" è in sola lettura (istruzioni blindate): l'agente può leggerla ma non modificarla.`,
+    );
+    this.name = "ReadOnlyArea";
+  }
+}
+
+/**
+ * `write` nativo di Pi, confinato al workspace dell'agente. Mai sopra gli allegati
+ * caricati dall'utente (stanno altrove) e mai dentro le aree blindate.
+ */
+export function createWorkspaceWriteTool(params: {
+  workspaceDir: string;
+  allowSkillsWrite: boolean;
+}): CustomToolDefinition[] {
+  const base = createWriteToolDefinition(params.workspaceDir, {});
+
+  return [
+    {
+      ...base,
+      async execute(...args: Parameters<NonNullable<typeof base.execute>>) {
+        const [toolCallId, input, signal, onUpdate, ctx] = args;
+        const requested = (input as { path?: string } | null)?.path;
+        if (
+          typeof requested !== "string" ||
+          !isInsideWorkspace(params.workspaceDir, requested)
+        ) {
+          throw new Error(
+            `Scrittura rifiutata: "${String(requested ?? "")}" non è dentro il workspace dell'agente.`,
+          );
+        }
+        if (
+          !params.allowSkillsWrite &&
+          isReadOnlyArea(params.workspaceDir, requested as string)
+        ) {
+          throw new ReadOnlyArea(String(requested));
+        }
+        return base.execute!(toolCallId, input, signal, onUpdate, ctx);
+      },
+    } as CustomToolDefinition,
+  ];
+}
+
+/**
+ * `bash` nativo di Pi, eseguito **nel container officina** tramite `BashOperations`.
+ * Se il sandbox non è configurato, il tool non viene aggiunto affatto.
+ */
+export function createWorkspaceBashTool(params: {
+  config: SandboxConfig | null;
+  userId: string;
+  agentId: string;
+  workspaceDir: string;
+}): CustomToolDefinition[] {
+  if (!params.config) return [];
+
+  const operations = createSandboxBashOperations({
+    config: params.config,
+    userId: params.userId,
+    agentId: params.agentId,
+    workspaceDir: params.workspaceDir,
+  });
+
+  const base = createBashToolDefinition(params.workspaceDir, { operations });
+
+  return [
+    {
+      ...base,
+      description: `${base.description} I comandi girano in un container isolato che vede solo il tuo workspace.`,
+    } as CustomToolDefinition,
+  ];
+}

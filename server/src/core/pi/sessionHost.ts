@@ -11,6 +11,9 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { PendingAction } from "@personal-os/shared/hitl";
 import { READ_TOOL, createSandboxReadTool } from "../attachments/readTool";
+import { readSandboxConfig, type SandboxConfig } from "../sandbox/exec";
+import { ensureWorkspace } from "../workspace/paths";
+import { createWorkspaceBashTool, createWorkspaceWriteTool } from "../workspace/tools";
 
 type ResolvedModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
 import type {
@@ -104,6 +107,8 @@ export interface PiSessionHostOptions {
   evictIntervalMs?: number;
   now?: () => number;
   sessionFactory?: SessionFactory;
+  /** Configurazione del container officina; assente = nessun `bash` agli agenti. */
+  sandboxConfig?: SandboxConfig | null;
 }
 
 export class ChatBusyError extends Error {
@@ -367,6 +372,7 @@ export class PiSessionHost {
   private readonly cleanupTimer: ReturnType<typeof setInterval>;
 
   private readonly dataDir: string;
+  private readonly sandboxConfig: SandboxConfig | null;
   private readonly agentDir: string;
   private readonly sandboxDir: string;
   private readonly defaultProvider: string;
@@ -382,6 +388,7 @@ export class PiSessionHost {
 
   constructor(options: PiSessionHostOptions = {}) {
     this.dataDir = getDataDir(options.dataDir);
+    this.sandboxConfig = options.sandboxConfig ?? null;
     this.agentDir = options.agentDir
       ? path.resolve(options.agentDir)
       : process.env.AGENT_DIR?.trim()
@@ -588,14 +595,44 @@ export class PiSessionHost {
             turnRef.current.emitHitlProposed(action),
         });
 
-        // Gli strumenti del core (lettura degli allegati) si aggiungono a quelli del
-        // plugin: un agente nuovo li eredita senza doverli dichiarare.
-        const customTools = [
-          ...agent.createTools(toolCtx),
-          ...createSandboxReadTool({ sandboxDir: this.sandboxDir, userId }),
+        // Il workspace esiste solo se l'agente lo dichiara: senza `toolbox` resta il
+        // comportamento di prima (solo i tool del plugin) e niente file su disco.
+        const toolbox = agent.toolbox ?? {};
+        const workspaceDir = toolbox.workspace
+          ? ensureWorkspace(userId, agent.id, this.dataDir)
+          : undefined;
+
+        const coreTools = [
+          ...createSandboxReadTool({
+            sandboxDir: this.sandboxDir,
+            userId,
+            workspaceDir,
+          }),
         ];
+        if (workspaceDir) {
+          coreTools.push(
+            ...createWorkspaceWriteTool({
+              workspaceDir,
+              allowSkillsWrite: (toolbox.skills ?? "off") === "readwrite",
+            }),
+          );
+          if (toolbox.sandbox) {
+            coreTools.push(
+              ...createWorkspaceBashTool({
+                config: this.sandboxConfig,
+                userId,
+                agentId: agent.id,
+                workspaceDir,
+              }),
+            );
+          }
+        }
+
+        // Gli strumenti del core si aggiungono a quelli del plugin: un agente nuovo li
+        // eredita senza doverli dichiarare.
+        const customTools = [...agent.createTools(toolCtx), ...coreTools];
         const allowedToolNames = agent.toolNames
-          ? [...agent.toolNames, READ_TOOL]
+          ? [...new Set([...agent.toolNames, ...coreTools.map((tool) => tool.name)])]
           : customTools.map((tool) => tool.name);
 
         this.makeSpaceForNewSession();
@@ -775,4 +812,8 @@ export class PiSessionHost {
   }
 }
 
-export const piSessionHost = new PiSessionHost();
+export const piSessionHost = new PiSessionHost({
+  // Se le variabili del sandbox mancano, gli agenti non hanno `bash`: nessun errore,
+  // semplicemente il tool non viene aggiunto.
+  sandboxConfig: readSandboxConfig(),
+});

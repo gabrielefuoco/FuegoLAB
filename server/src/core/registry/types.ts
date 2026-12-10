@@ -28,6 +28,22 @@ export interface HitlHandler {
   cleanup?: (assets: unknown) => void;
 }
 
+/**
+ * Cosa può fare un agente sul suo workspace. Tutto spento di default: un agente che non
+ * dichiara nulla si comporta come prima (solo i tool del plugin).
+ */
+export interface AgentToolbox {
+  /** Legge e scrive i suoi file (note, script, output). */
+  workspace?: boolean;
+  /** Esegue comandi nel container officina. */
+  sandbox?: boolean;
+  /**
+   * `locked`: `skills/` diventa in sola lettura, così il modello non può riscrivere le
+   * proprie istruzioni leggendo contenuti ostili.
+   */
+  skills?: "readwrite" | "readonly" | "off";
+}
+
 export interface BackendAgentDefinition {
   id: string;
   name: string;
@@ -36,6 +52,7 @@ export interface BackendAgentDefinition {
   thinkingLevel?: "off" | "low" | "medium" | "high";
   toolLabels?: Record<string, string>;
   createTools: (ctx: ToolContext) => CustomToolDefinition[];
+  toolbox?: AgentToolbox;
 }
 
 export interface BackendAppDefinition {
