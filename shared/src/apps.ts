@@ -23,6 +23,15 @@ export interface ChatSummary {
   updatedAt: string;
 }
 
+/** File allegato a un messaggio. `url` è l'endpoint di download protetto. */
+export interface AttachmentDto {
+  id: string;
+  filename: string;
+  mime: string;
+  size: number;
+  url: string;
+}
+
 export interface ChatMessageDto {
   id: string;
   chatId: string;
@@ -31,5 +40,6 @@ export interface ChatMessageDto {
   content: string;
   toolSummary?: Array<{ toolName: string; ok: boolean }> | null;
   parts?: StreamPart[] | null;
+  attachments?: AttachmentDto[];
   createdAt: string;
 }

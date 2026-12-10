@@ -16,11 +16,19 @@ import { chatMessages, chatSessions, pendingActions } from "../db/schema";
 import { jsonError } from "../http/errors";
 import { MAX_MESSAGE_CHARS } from "../http/rateLimit";
 import {
+  attachmentsForMessages,
+  bindAttachments,
+  deleteChatAttachmentFiles,
+  serializeAttachment,
+  stageAttachmentsForAgent,
+} from "../attachments/routes";
+import {
   InvalidPathSegmentError,
   buildPiSessionPath,
   getDataDir,
   safeResolveUnder,
   sessionsDirFor,
+  sandboxDirFor,
   sessionsRootDir,
 } from "../pi/paths";
 import {
@@ -123,6 +131,7 @@ export function parseToolSummaryJson(raw: string | null): ParsedToolSummaryJson 
 
 function serializeMessage(
   row: typeof chatMessages.$inferSelect,
+  attachments?: ChatMessageDto["attachments"],
 ): ChatMessageDto {
   const { toolSummary, parts } = parseToolSummaryJson(row.toolSummaryJson);
   return {
@@ -133,6 +142,7 @@ function serializeMessage(
     content: row.content,
     ...(toolSummary ? { toolSummary } : {}),
     ...(parts ? { parts } : {}),
+    ...(attachments && attachments.length > 0 ? { attachments } : {}),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -403,7 +413,13 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
     const hasMore = msgRowsDesc.length > limit;
     const pageDesc = hasMore ? msgRowsDesc.slice(0, limit) : msgRowsDesc;
-    const messages = pageDesc.reverse().map(serializeMessage);
+    const attachmentMap = await attachmentsForMessages(
+      db,
+      pageDesc.map((row) => row.id),
+    );
+    const messages = pageDesc
+      .reverse()
+      .map((row) => serializeMessage(row, attachmentMap.get(row.id)));
 
     const oldest = messages[0];
     const nextCursor =
@@ -582,6 +598,9 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
     sessionHost.dispose(user.id, chatId);
 
+    // I file su disco non seguono il cascade SQL: si tolgono esplicitamente.
+    await deleteChatAttachmentFiles(db, { userId: user.id, chatId, dataDir });
+
     await db
       .delete(chatSessions)
       .where(
@@ -619,13 +638,16 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     const chatId = c.req.param("chatId");
 
     const body = await c.req
-      .json<{ content?: unknown }>()
+      .json<{ content?: unknown; attachmentIds?: unknown }>()
       .catch(() => null);
     const rawContent =
       body && typeof body.content === "string" ? body.content : "";
     const content = rawContent.trim();
+    const attachmentIds = Array.isArray(body?.attachmentIds)
+      ? body.attachmentIds.filter((id): id is string => typeof id === "string").slice(0, 20)
+      : [];
 
-    if (!content) {
+    if (!content && attachmentIds.length === 0) {
       return jsonError(c, "VALIDATION", "Messaggio vuoto", 400);
     }
     if (content.length > MAX_MESSAGE_CHARS) {
@@ -795,9 +817,32 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
             createdAt: userCreatedAt,
           });
 
+          const bound =
+            attachmentIds.length > 0
+              ? await bindAttachments(db, {
+                  userId: user.id,
+                  chatId,
+                  messageId: userMessageId,
+                  attachmentIds,
+                })
+              : [];
+          const attachmentNote =
+            bound.length > 0
+              ? stageAttachmentsForAgent({
+                  userId: user.id,
+                  sandboxDir: sandboxDirFor(dataDir),
+                  files: bound,
+                  dataDir,
+                })
+              : "";
+
           await emit({
             event: "turn_start",
-            data: { turnId, userMessageId },
+            data: {
+              turnId,
+              userMessageId,
+              attachments: bound.map(serializeAttachment),
+            },
           });
 
           let deltaBuffer = "";
@@ -872,7 +917,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
           const turnResult = await sessionHost.runTurn(
             acquired.session,
-            content,
+            content + attachmentNote,
           );
 
           const isAborted = turnResult.aborted || settledAborted;

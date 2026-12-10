@@ -69,6 +69,35 @@ export const chatMessages = sqliteTable(
   (t) => [index("idx_messages_chat").on(t.chatId, t.createdAt)],
 );
 
+/**
+ * File allegati ai messaggi. Il nome su disco è l'id: il nome originale resta solo come
+ * etichetta, quindi non può uscire dalla cartella dell'utente.
+ */
+export const attachments = sqliteTable(
+  "attachments",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    chatId: text("chat_id")
+      .notNull()
+      .references(() => chatSessions.id, { onDelete: "cascade" }),
+    messageId: text("message_id").references(() => chatMessages.id, {
+      onDelete: "cascade",
+    }),
+    filename: text("filename").notNull(),
+    mime: text("mime").notNull(),
+    size: integer("size").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    index("idx_attachments_chat").on(t.chatId, t.createdAt),
+    index("idx_attachments_message").on(t.messageId),
+    index("idx_attachments_user").on(t.userId),
+  ],
+);
+
 export const pendingActions = sqliteTable(
   "pending_actions",
   {

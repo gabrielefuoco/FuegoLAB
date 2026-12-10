@@ -13,7 +13,11 @@ import { consumeSseChunk, flushSseBuffer } from "./sseParser";
 export const PROVIDER_WAIT_THRESHOLD_MS = 1500;
 
 export interface StreamCallbacks {
-  onTurnStart?: (turnId: string, userMessageId: string) => void;
+  onTurnStart?: (
+    turnId: string,
+    userMessageId: string,
+    attachments?: import("@personal-os/shared/apps").AttachmentDto[],
+  ) => void;
   onSteerQueued?: (payload: {
     turnId: string;
     userMessageId: string | null;
@@ -102,10 +106,14 @@ export function useChatStream(
   }, [chatId, clearWaitTimer]);
 
   const sendMessage = useCallback(
-    async (text: string, overrideChatId?: string): Promise<SendMessageResult> => {
+    async (
+      text: string,
+      overrideChatId?: string,
+      attachmentIds: string[] = [],
+    ): Promise<SendMessageResult> => {
       const targetChatId = overrideChatId ?? chatId;
       const trimmed = text.trim();
-      if (!targetChatId || !trimmed) {
+      if (!targetChatId || (!trimmed && attachmentIds.length === 0)) {
         return {
           ok: false,
           kind: "validation",
@@ -138,6 +146,7 @@ export function useChatStream(
             callbacksRef.current.onTurnStart?.(
               ev.data.turnId,
               ev.data.userMessageId,
+              ev.data.attachments,
             );
             break;
 
@@ -224,7 +233,11 @@ export function useChatStream(
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
-          body: JSON.stringify({ content: trimmed }),
+          body: JSON.stringify(
+            attachmentIds.length > 0
+              ? { content: trimmed, attachmentIds }
+              : { content: trimmed },
+          ),
           signal: controller.signal,
         });
 

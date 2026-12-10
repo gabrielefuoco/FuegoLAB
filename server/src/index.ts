@@ -11,6 +11,7 @@ import { tokenRoutes } from "./core/auth/tokenRoutes";
 import type { AppEnv } from "./core/auth/types";
 import { chatRoutes } from "./core/chat/routes";
 import { hitlRoutes } from "./core/hitl/routes";
+import { createAttachmentRoutes } from "./core/attachments/routes";
 import { errorHandler, jsonError, notFoundHandler } from "./core/http/errors";
 import { requestLogger } from "./core/http/logger";
 import {
@@ -39,6 +40,7 @@ api.use("/chats/:chatId/messages", rateLimitMessages, enforceMessageLengthCap);
 api.route("/", tokenRoutes);
 api.route("/", chatRoutes);
 api.route("/", hitlRoutes);
+api.route("/", createAttachmentRoutes());
 
 for (const registeredApp of backendApps) {
   getBackendApp(registeredApp.id)?.mountRoutes(api);

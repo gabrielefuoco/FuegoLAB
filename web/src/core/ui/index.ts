@@ -2,6 +2,7 @@ export { BottomTab, type BottomTabProps } from "./BottomTab";
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from "./Button";
 export { Chip, type ChipProps, type ChipTone } from "./Chip";
 export { cn, type ClassValue } from "./cn";
+export { CopyButton, type CopyButtonProps } from "./CopyButton";
 export {
   IconButton,
   type IconButtonProps,

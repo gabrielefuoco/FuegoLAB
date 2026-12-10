@@ -1,0 +1,291 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Hono } from "hono";
+import { eq } from "drizzle-orm";
+import { attachments, chatMessages, chatSessions } from "../../db/schema";
+import { createTempTestDb, type TempTestDb } from "../../testing/db";
+import { errorHandler } from "../../http/errors";
+import type { AppEnv } from "../../auth/types";
+import type { SessionUser } from "../../auth/auth";
+import {
+  ALLOWED_MIME,
+  MAX_ATTACHMENT_BYTES,
+  sanitizeFilename,
+  validateUpload,
+  AttachmentRejected,
+  attachmentPathFor,
+} from "../storage";
+import {
+  attachmentsForMessages,
+  bindAttachments,
+  createAttachmentRoutes,
+  deleteChatAttachmentFiles,
+} from "../routes";
+
+let dataDir: string;
+let db: TempTestDb["db"];
+let cleanup: () => void;
+
+beforeEach(() => {
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-attach-"));
+  const harness = createTempTestDb();
+  db = harness.db;
+  harness.seedUsers([
+    { id: "user-1", name: "Uno", email: "uno@example.com" },
+    { id: "user-2", name: "Due", email: "due@example.com" },
+  ]);
+  cleanup = () => {
+    harness.cleanup();
+  };
+});
+
+function makeFakeUser(id: string): SessionUser {
+  const now = new Date();
+  return {
+    id,
+    name: id,
+    email: `${id}@example.com`,
+    emailVerified: true,
+    image: null,
+    createdAt: now,
+    updatedAt: now,
+    accentColor: "green",
+  } as SessionUser;
+}
+
+afterEach(() => {
+  cleanup?.();
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+function makeApp() {
+  const app = new Hono<AppEnv>();
+  app.onError(errorHandler);
+  app.use("/api/*", async (c, next) => {
+    c.set("user", makeFakeUser(c.req.header("x-test-user") ?? "user-1"));
+    await next();
+  });
+  app.route("/api", createAttachmentRoutes({ db, dataDir }));
+  return app;
+}
+
+async function seedChat(id = "chat-1", userId = "user-1") {
+  await db.insert(chatSessions).values({
+    id,
+    userId,
+    appId: "books",
+    agentId: "librarian",
+    title: "Chat",
+    piSessionPath: `${userId}/books/librarian/${id}`,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+}
+
+function uploadRequest(bytes: Uint8Array, name: string, type: string) {
+  const body = new FormData();
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  body.append("file", new File([buffer], name, { type }));
+  return body;
+}
+
+describe("allegati — validazione del file", () => {
+  test("accetta i tipi in allowlist e rifiuta gli altri con 415", () => {
+    const ok = validateUpload({
+      filename: "note.pdf",
+      mime: "application/pdf",
+      bytes: new Uint8Array([1, 2, 3]),
+    });
+    expect(ok.mime).toBe("application/pdf");
+
+    expect(() =>
+      validateUpload({
+        filename: "virus.exe",
+        mime: "application/x-msdownload",
+        bytes: new Uint8Array([1]),
+      }),
+    ).toThrow(AttachmentRejected);
+  });
+
+  test("rifiuta file vuoti e oltre il limite, senza scrivere nulla", () => {
+    expect(() =>
+      validateUpload({ filename: "a.txt", mime: "text/plain", bytes: new Uint8Array() }),
+    ).toThrow(/vuoto/);
+
+    const tooBig = new Uint8Array(MAX_ATTACHMENT_BYTES + 1);
+    expect(() =>
+      validateUpload({ filename: "a.txt", mime: "text/plain", bytes: tooBig }),
+    ).toThrow(/troppo grande/);
+  });
+
+  test("il nome non può uscire dalla cartella né portarsi dietro caratteri di controllo", () => {
+    expect(sanitizeFilename("../../etc/passwd")).not.toContain("..");
+    expect(sanitizeFilename("../../etc/passwd")).not.toContain("/");
+    expect(sanitizeFilename("a\u0000b.txt")).toBe("ab.txt");
+    expect(sanitizeFilename("")).toBe("allegato");
+    expect(sanitizeFilename("x".repeat(400)).length).toBe(120);
+  });
+
+  test("ogni mime ammesso ha un'estensione nota", () => {
+    for (const mime of Object.keys(ALLOWED_MIME)) {
+      expect(validateUpload({ filename: "f", mime, bytes: new Uint8Array([1]) }).mime).toBe(mime);
+    }
+  });
+});
+
+describe("allegati — upload e download via HTTP", () => {
+  test("carica, elenca nel messaggio e scarica byte identici", async () => {
+    await seedChat();
+    const app = makeApp();
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
+    const res = await app.request("/api/chats/chat-1/attachments", {
+      method: "POST",
+      body: uploadRequest(bytes, "immagine.png", "image/png"),
+    });
+    expect(res.status).toBe(201);
+    const { attachment } = (await res.json()) as {
+      attachment: { id: string; url: string; filename: string; size: number };
+    };
+    expect(attachment.filename).toBe("immagine.png");
+    expect(attachment.size).toBe(bytes.byteLength);
+
+    // il file esiste davvero, nella cartella dell'utente
+    const onDisk = fs.readFileSync(attachmentPathFor("user-1", attachment.id, dataDir));
+    expect(new Uint8Array(onDisk)).toEqual(bytes);
+
+    const download = await app.request(attachment.url);
+    expect(download.status).toBe(200);
+    expect(download.headers.get("content-type")).toBe("image/png");
+    expect(download.headers.get("content-disposition")).toContain("attachment");
+    expect(download.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(bytes);
+  });
+
+  test("un altro utente riceve 404 (non 403): non si conferma che esista", async () => {
+    await seedChat();
+    const app = makeApp();
+    const res = await app.request("/api/chats/chat-1/attachments", {
+      method: "POST",
+      body: uploadRequest(new Uint8Array([1, 2, 3]), "a.txt", "text/plain"),
+    });
+    const { attachment } = (await res.json()) as { attachment: { url: string } };
+
+    const other = await app.request(attachment.url, {
+      headers: { "x-test-user": "user-2" },
+    });
+    expect(other.status).toBe(404);
+  });
+
+  test("su chat altrui l'upload è 404 e non scrive file", async () => {
+    await seedChat("chat-1", "user-1");
+    const app = makeApp();
+    const res = await app.request("/api/chats/chat-1/attachments", {
+      method: "POST",
+      headers: { "x-test-user": "user-2" },
+      body: uploadRequest(new Uint8Array([1]), "a.txt", "text/plain"),
+    });
+    expect(res.status).toBe(404);
+    expect(fs.existsSync(path.join(dataDir, "uploads", "user-2"))).toBe(false);
+  });
+
+  test("tipo non ammesso viene rifiutato prima di scrivere su disco", async () => {
+    await seedChat();
+    const app = makeApp();
+    const res = await app.request("/api/chats/chat-1/attachments", {
+      method: "POST",
+      body: uploadRequest(new Uint8Array([1, 2]), "male.exe", "application/x-msdownload"),
+    });
+    expect(res.status).toBe(415);
+    const userDir = path.join(dataDir, "uploads", "user-1");
+    expect(fs.existsSync(userDir) ? fs.readdirSync(userDir).length : 0).toBe(0);
+  });
+});
+
+describe("allegati — legame con il messaggio", () => {
+  test("bind collega solo allegati propri, della chat e non ancora usati", async () => {
+    await seedChat();
+    const app = makeApp();
+    const created = await app.request("/api/chats/chat-1/attachments", {
+      method: "POST",
+      body: uploadRequest(new Uint8Array([1, 2]), "a.txt", "text/plain"),
+    });
+    const { attachment } = (await created.json()) as { attachment: { id: string } };
+    // come nel flusso reale: il messaggio esiste già quando si legano gli allegati
+    for (const id of ["msg-1", "msg-2"]) {
+      await db.insert(chatMessages).values({
+        id,
+        chatId: "chat-1",
+        turnId: `turn-${id}`,
+        role: "user",
+        content: "x",
+        createdAt: new Date(),
+      });
+    }
+
+    const bound = await bindAttachments(db, {
+      userId: "user-1",
+      chatId: "chat-1",
+      messageId: "msg-1",
+      attachmentIds: [attachment.id, "inesistente"],
+    });
+    expect(bound.map((b) => b.id)).toEqual([attachment.id]);
+
+    // già consumato: un secondo bind non lo riprende
+    const again = await bindAttachments(db, {
+      userId: "user-1",
+      chatId: "chat-1",
+      messageId: "msg-2",
+      attachmentIds: [attachment.id],
+    });
+    expect(again).toEqual([]);
+  });
+
+  test("la cronologia restituisce gli allegati raggruppati per messaggio", async () => {
+    await seedChat();
+    await db.insert(chatMessages).values({
+      id: "msg-1",
+      chatId: "chat-1",
+      turnId: "turn-1",
+      role: "user",
+      content: "guarda",
+      createdAt: new Date(),
+    });
+    await db.insert(attachments).values({
+      id: "att-1",
+      userId: "user-1",
+      chatId: "chat-1",
+      messageId: "msg-1",
+      filename: "a.txt",
+      mime: "text/plain",
+      size: 3,
+      createdAt: new Date(),
+    });
+
+    const map = await attachmentsForMessages(db, ["msg-1", "msg-2"]);
+    expect(map.get("msg-1")).toHaveLength(1);
+    expect(map.get("msg-1")?.[0].url).toBe("/api/attachments/att-1");
+    expect(map.get("msg-2")).toBeUndefined();
+  });
+
+  test("cancellando la chat i file spariscono dal disco, non solo dal database", async () => {
+    await seedChat();
+    const app = makeApp();
+    const created = await app.request("/api/chats/chat-1/attachments", {
+      method: "POST",
+      body: uploadRequest(new Uint8Array([1, 2]), "a.txt", "text/plain"),
+    });
+    const { attachment } = (await created.json()) as { attachment: { id: string } };
+    const onDisk = attachmentPathFor("user-1", attachment.id, dataDir);
+    expect(fs.existsSync(onDisk)).toBe(true);
+
+    await deleteChatAttachmentFiles(db, { userId: "user-1", chatId: "chat-1", dataDir });
+    expect(fs.existsSync(onDisk)).toBe(false);
+
+    const rows = await db.select().from(attachments).where(eq(attachments.chatId, "chat-1"));
+    expect(rows).toHaveLength(1); // la riga la elimina il cascade SQL della chat
+  });
+});

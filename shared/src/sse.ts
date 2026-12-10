@@ -14,7 +14,11 @@ export type StreamPart =
 export type SseEvent =
   | {
       event: "turn_start";
-      data: { turnId: string; userMessageId: string };
+      data: {
+        turnId: string;
+        userMessageId: string;
+        attachments?: Array<{ id: string; filename: string; mime: string; size: number; url: string }>;
+      };
     }
   | {
       event: "steer_queued";

@@ -16,6 +16,8 @@ import {
   ChevronRight,
   History,
   Loader2,
+  Mic,
+  Paperclip,
   Plus,
   Send,
   Square,
@@ -23,6 +25,7 @@ import {
 } from "lucide-react";
 import type {
   AgentMeta,
+  AttachmentDto,
   ChatMessageDto,
   ChatSummary,
 } from "@personal-os/shared/apps";
@@ -30,8 +33,12 @@ import type { PendingAction } from "@personal-os/shared/hitl";
 import { HitlCarousel } from "@/core/hitl/HitlCarousel";
 import { t } from "@/core/i18n/strings.it";
 import { LauncherButton } from "@/core/launcher/LauncherButton";
+import { AttachmentPill } from "@/core/attachments/AttachmentPill";
+import { uploadAttachment } from "@/core/attachments/api";
+import { ATTACHMENT_ACCEPT } from "@personal-os/shared/attachments";
 import {
   Button,
+  CopyButton,
   IconButton,
   ResponsiveSheet,
   useToast,
@@ -256,6 +263,9 @@ export function ChatWorkspace({
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [pendingFiles, setPendingFiles] = useState<AttachmentDto[]>([]);
+  const [uploadingFiles, setUploadingFiles] = useState(0);
   const pendingLocalMsgIdRef = useRef<string | null>(null);
   const skipNextMessagesFetchRef = useRef<string | null>(null);
   const activeChatIdRef = useRef<string | null>(activeChatId);
@@ -545,7 +555,9 @@ export function ChatWorkspace({
   const handleSubmit = async (e?: FormEvent) => {
     e?.preventDefault();
     const text = input.trim();
-    if (!text) return;
+    const attached = pendingFiles;
+    if (!text && attached.length === 0) return;
+    if (uploadingFiles > 0) return;
 
     let targetChatId = activeChatId;
     if (!targetChatId) {
@@ -565,11 +577,17 @@ export function ChatWorkspace({
         turnId: currentTurnId ?? "pending",
         role: "user",
         content: text,
+        ...(attached.length > 0 ? { attachments: attached } : {}),
         createdAt: new Date().toISOString(),
       },
     ]);
+    setPendingFiles([]);
 
-    const result = await sendMessage(text, targetChatId);
+    const result = await sendMessage(
+      text,
+      targetChatId,
+      attached.map((a) => a.id),
+    );
     if (!result.ok) {
       // Rimuovi il messaggio ottimistico non accettato dal server (es. 409 CHAT_BUSY, 413, 401)
       if (pendingLocalMsgIdRef.current === localId) {
@@ -577,7 +595,31 @@ export function ChatWorkspace({
       }
       setMessages((prev) => prev.filter((m) => m.id !== localId));
       setInput(text);
+      setPendingFiles(attached);
     }
+  };
+
+  const handleFilesPicked = async (files: FileList | File[] | null) => {
+    const list = files ? Array.from(files) : [];
+    if (list.length === 0) return;
+
+    let chatId = activeChatId;
+    if (!chatId) {
+      chatId = await createChat(agents[0].id);
+      if (!chatId) return;
+    }
+
+    for (const file of list) {
+      setUploadingFiles((n) => n + 1);
+      const result = await uploadAttachment(chatId, file);
+      setUploadingFiles((n) => Math.max(0, n - 1));
+      if (result.ok) {
+        setPendingFiles((prev) => [...prev, result.attachment]);
+      } else {
+        showToast(result.message, "error");
+      }
+    }
+    textareaRef.current?.focus();
   };
 
   const handleActionResolved = (updated: PendingAction) => {
@@ -798,25 +840,48 @@ export function ChatWorkspace({
                   <div className="max-w-[85%] rounded-[22px] rounded-br-md bg-[var(--accent-soft)] px-4 py-2.5 text-sm text-[var(--text-primary)]">
                     {msg.content}
                   </div>
-                  {msg.steerNote && (
-                    <span className="px-1 text-[11px] text-accent">
-                      {msg.steerNote}
-                    </span>
+                  {msg.attachments && msg.attachments.length > 0 && (
+                    <div className="flex flex-wrap justify-end gap-1.5 px-1">
+                      {msg.attachments.map((file) => (
+                        <AttachmentPill key={file.id} attachment={file} />
+                      ))}
+                    </div>
                   )}
+                  <div className="flex items-center gap-1 px-1">
+                    {msg.steerNote && (
+                      <span className="text-[11px] text-accent">
+                        {msg.steerNote}
+                      </span>
+                    )}
+                    <CopyButton
+                      text={msg.content}
+                      label={t("common.copyMessage")}
+                    />
+                  </div>
                 </>
               ) : (
-                <AssistantTurnContent
-                  idPrefix={msg.id}
-                  parts={msg.parts}
-                  content={msg.content}
-                  toolSummary={msg.toolSummary}
-                  isStreaming={false}
-                  actions={turnActions}
-                  hitlRenderers={hitlRenderers}
-                  onActionResolved={handleActionResolved}
-                  onActionsCommitted={onActionsCommitted}
-                  onUnauthorized={handleUnauthorized}
-                />
+                <>
+                  <AssistantTurnContent
+                    idPrefix={msg.id}
+                    parts={msg.parts}
+                    content={msg.content}
+                    toolSummary={msg.toolSummary}
+                    isStreaming={false}
+                    actions={turnActions}
+                    hitlRenderers={hitlRenderers}
+                    onActionResolved={handleActionResolved}
+                    onActionsCommitted={onActionsCommitted}
+                    onUnauthorized={handleUnauthorized}
+                  />
+                  {msg.content.trim().length > 0 && (
+                    <div className="mt-1 flex items-center">
+                      <CopyButton
+                        text={msg.content}
+                        label={t("common.copyMessage")}
+                      />
+                    </div>
+                  )}
+                </>
               )}
             </div>
           );
@@ -873,9 +938,56 @@ export function ChatWorkspace({
       {/* Composer (dettatura-friendly, safe-area-inset-bottom, supporta steer durante il run) */}
       <form
         onSubmit={(e) => void handleSubmit(e)}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          if (!e.dataTransfer.files?.length) return;
+          e.preventDefault();
+          void handleFilesPicked(e.dataTransfer.files);
+        }}
         className="shrink-0 bg-[var(--bg-canvas)] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2"
       >
+        {(pendingFiles.length > 0 || uploadingFiles > 0) && (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            {pendingFiles.map((file) => (
+              <AttachmentPill
+                key={file.id}
+                attachment={file}
+                onRemove={() =>
+                  setPendingFiles((prev) => prev.filter((f) => f.id !== file.id))
+                }
+              />
+            ))}
+            {uploadingFiles > 0 && (
+              <span className="text-[11px] text-[var(--text-muted)]">
+                {t("chat.attachmentUploading", { n: String(uploadingFiles) })}
+              </span>
+            )}
+          </div>
+        )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept={ATTACHMENT_ACCEPT}
+          hidden
+          onChange={(e) => {
+            void handleFilesPicked(e.target.files);
+            e.target.value = "";
+          }}
+        />
         <div className="flex items-end gap-2 rounded-[var(--radius-composer)] bg-[var(--bg-surface)] py-2 pl-4 pr-2 ring-1 ring-[var(--border-subtle)] shadow-[var(--shadow-soft)] transition-shadow focus-within:shadow-[0_0_0_4px_var(--composer-focus-glow),var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)]">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            aria-label={t("chat.attachmentAttach")}
+            title={t("chat.attachmentAttach")}
+            className="mb-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+          >
+            <Paperclip className="h-4 w-4" />
+          </button>
+
           <textarea
             ref={textareaRef}
             rows={1}
@@ -895,6 +1007,19 @@ export function ChatWorkspace({
             className="max-h-32 flex-1 resize-none bg-transparent py-1.5 text-[15px] leading-relaxed text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:outline-none focus-visible:outline-none!"
           />
 
+          {/* Messaggi vocali: posto riservato, funzione non ancora attiva.
+              Non invia il form e non apre nulla: `type="button"` + disabled. */}
+          <button
+            type="button"
+            disabled
+            aria-disabled="true"
+            aria-label={t("chat.voiceAria")}
+            title={t("chat.voiceSoon")}
+            className="mb-0.5 inline-flex h-9 w-9 shrink-0 cursor-not-allowed items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-muted)] opacity-60"
+          >
+            <Mic className="h-4 w-4" />
+          </button>
+
           {isStreaming && (
             <IconButton
               size="sm"
@@ -911,7 +1036,7 @@ export function ChatWorkspace({
           {(!isStreaming || input.trim().length > 0) && (
             <button
               type="submit"
-              disabled={!input.trim()}
+              disabled={(!input.trim() && pendingFiles.length === 0) || uploadingFiles > 0}
               aria-label={t("chat.sendAria")}
               title={
                 isStreaming ? t("chat.sendSteerTitle") : t("chat.sendAria")
