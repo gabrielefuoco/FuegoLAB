@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import { Type } from "typebox";
 import type { BackendAgentDefinition, ToolContext } from "../../registry/types";
@@ -48,24 +49,35 @@ function makeAgent(
 }
 
 const tempDirs: string[] = [];
+const hosts: PiSessionHost[] = [];
+
 function mkTempDir(prefix = "pos-pi-test-"): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
 }
 
+function makeHost(options: ConstructorParameters<typeof PiSessionHost>[0] = {}) {
+  const host = new PiSessionHost(options);
+  hosts.push(host);
+  return host;
+}
+
 afterEach(() => {
+  while (hosts.length > 0) {
+    hosts.pop()!.disposeAll();
+  }
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop()!;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-describe("PiSessionHost", () => {
-  test("(a) due acquire sulla stessa chat lanciano CHAT_BUSY e utenti diversi con stesso chatId sono isolati", async () => {
+describe("PiSessionHost: una sessione per turno, niente pool", () => {
+  test("(a) un secondo turno sulla stessa chat prende CHAT_BUSY, utenti diversi sono isolati, e il turno dopo il release crea una sessione nuova", async () => {
     const dataDir = mkTempDir();
     const createdSessions: FakeAgentSession[] = [];
-    const host = new PiSessionHost({
+    const host = makeHost({
       dataDir,
       sessionFactory: async ({ allowedToolNames }) => {
         const s = new FakeAgentSession({ activeToolNames: allowedToolNames });
@@ -75,15 +87,17 @@ describe("PiSessionHost", () => {
     });
 
     const agent = makeAgent();
-    const first = await host.acquire({
+    const first = await host.openSession({
       userId: "user-a",
       appId: "books",
       agent,
       chatId: "chat-1",
     });
+    expect(host.isBusy("user-a", "chat-1")).toBe(true);
+    expect(host.getActiveTurnCount()).toBe(1);
 
     await expect(
-      host.acquire({
+      host.openSession({
         userId: "user-a",
         appId: "books",
         agent,
@@ -92,7 +106,7 @@ describe("PiSessionHost", () => {
     ).rejects.toThrow(ChatBusyError);
 
     try {
-      await host.acquire({
+      await host.openSession({
         userId: "user-a",
         appId: "books",
         agent,
@@ -104,35 +118,41 @@ describe("PiSessionHost", () => {
     }
 
     // Utente diverso con stesso chatId non collide (chiave `${userId}:${chatId}`).
-    const otherUser = await host.acquire({
+    const otherUser = await host.openSession({
       userId: "user-b",
       appId: "books",
       agent,
       chatId: "chat-1",
     });
-    expect(host.getPoolSize()).toBe(2);
+    expect(host.getActiveTurnCount()).toBe(2);
     expect(createdSessions).toHaveLength(2);
 
-    // Dopo release() la sessione di user-a è riusabile senza ricrearla.
+    // Nessun riuso: dopo release() la sessione è disposta e il turno dopo la ricrea.
     first.release();
-    const reused = await host.acquire({
+    expect((first.session as FakeAgentSession).disposed).toBe(true);
+    expect(host.isBusy("user-a", "chat-1")).toBe(false);
+    expect(host.getActiveTurnCount()).toBe(1);
+
+    const second = await host.openSession({
       userId: "user-a",
       appId: "books",
       agent,
       chatId: "chat-1",
     });
-    expect(reused.session).toBe(first.session);
-    expect(createdSessions).toHaveLength(2);
+    expect(second.session).not.toBe(first.session);
+    expect(createdSessions).toHaveLength(3);
+    expect((first.session as FakeAgentSession).disposed).toBe(true);
 
-    reused.release();
+    second.release();
     otherUser.release();
-    host.disposeAll();
+    expect(host.getActiveTurnCount()).toBe(0);
+    expect(createdSessions.every((s) => s.disposed)).toBe(true);
   });
 
-  test("acquire concorrenti in-flight sulla stessa chat non creano due sessioni (secondo riceve CHAT_BUSY)", async () => {
+  test("openSession concorrenti in-flight sulla stessa chat non creano due sessioni (il secondo riceve CHAT_BUSY)", async () => {
     const dataDir = mkTempDir();
     let factoryCalls = 0;
-    const host = new PiSessionHost({
+    const host = makeHost({
       dataDir,
       sessionFactory: async ({ allowedToolNames }) => {
         factoryCalls += 1;
@@ -142,13 +162,13 @@ describe("PiSessionHost", () => {
     });
 
     const agent = makeAgent();
-    const p1 = host.acquire({
+    const p1 = host.openSession({
       userId: "user-a",
       appId: "books",
       agent,
       chatId: "chat-race",
     });
-    const p2 = host.acquire({
+    const p2 = host.openSession({
       userId: "user-a",
       appId: "books",
       agent,
@@ -166,94 +186,238 @@ describe("PiSessionHost", () => {
     if (results[0]!.status === "fulfilled") {
       results[0]!.value.release();
     }
-    host.disposeAll();
+    expect(host.getActiveTurnCount()).toBe(0);
   });
 
-  test("(b) dispose rimuove la voce dal pool e chiama session.dispose()", async () => {
+  test("durante l'apertura la chat è già occupata (CHAT_BUSY al secondo turno) e steer/abort rispondono no_session", async () => {
+    const dataDir = mkTempDir();
+    let openGate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    let fake!: FakeAgentSession;
+    const host = makeHost({
+      dataDir,
+      sessionFactory: async ({ allowedToolNames }) => {
+        await gate;
+        fake = new FakeAgentSession({ activeToolNames: allowedToolNames });
+        return fake;
+      },
+    });
+
+    const opened = host.openSession({
+      userId: "user-a",
+      appId: "books",
+      agent: makeAgent(),
+      chatId: "chat-opening",
+      turnRuntime: { turnId: "turn-opening", emitHitlProposed: () => {} },
+    });
+
+    // Il registro c'è già: la chat è occupata e il turnId è leggibile.
+    expect(host.isBusy("user-a", "chat-opening")).toBe(true);
+    expect(host.getActiveTurnId("user-a", "chat-opening")).toBe("turn-opening");
+    // Stessa semantica di prima: la sessione non è ancora pronta, quindi niente steer.
+    expect(await host.steer("user-a", "chat-opening", "troppo presto")).toBe(
+      "no_session",
+    );
+    expect(await host.abort("user-a", "chat-opening")).toBe(false);
+
+    openGate();
+    const acquired = await opened;
+
+    expect(await host.steer("user-a", "chat-opening", "adesso sì")).toBe(
+      "queued",
+    );
+    expect(fake.steerHistory).toEqual([{ text: "adesso sì" }]);
+
+    acquired.release();
+  });
+
+  test("release() dispone la sessione, svuota il registro ed è idempotente", async () => {
     const dataDir = mkTempDir();
     const fake = new FakeAgentSession({ activeToolNames: ["ping_tool", "read"] });
-    const host = new PiSessionHost({
+    const host = makeHost({
       dataDir,
       sessionFactory: async () => fake,
     });
 
-    const acq = await host.acquire({
+    const acq = await host.openSession({
       userId: "user-a",
       appId: "books",
       agent: makeAgent(),
       chatId: "chat-dispose",
     });
+    expect(host.isBusy("user-a", "chat-dispose")).toBe(true);
+
     acq.release();
-    expect(host.getPoolSize()).toBe(1);
-
-    const removed = host.dispose("chat-dispose");
-    expect(removed).toBe(true);
     expect(fake.disposed).toBe(true);
-    expect(host.getPoolSize()).toBe(0);
-    expect(host.hasSession("user-a", "chat-dispose")).toBe(false);
+    expect(host.isBusy("user-a", "chat-dispose")).toBe(false);
+    expect(host.getActiveTurnCount()).toBe(0);
+    expect(await host.steer("user-a", "chat-dispose", "ciao")).toBe("no_session");
+    expect(await host.abort("user-a", "chat-dispose")).toBe(false);
 
-    host.disposeAll();
+    // seconda chiamata: nessun errore, nessun doppio dispose osservabile
+    acq.release();
+    expect(host.getActiveTurnCount()).toBe(0);
   });
 
-  test("(d) eviction TTL e LRU liberano solo sessioni non busy", async () => {
+  test("dispose(userId, chatId) chiude la sessione attiva; disposeAll non lancia su sessioni già disposte", async () => {
     const dataDir = mkTempDir();
-    let clock = 1_000_000;
-    const sessions = new Map<string, FakeAgentSession>();
+    const fake = new FakeAgentSession({ activeToolNames: ["ping_tool", "read"] });
+    const host = makeHost({ dataDir, sessionFactory: async () => fake });
 
-    const host = new PiSessionHost({
+    await host.openSession({
+      userId: "user-a",
+      appId: "books",
+      agent: makeAgent(),
+      chatId: "chat-kill",
+    });
+
+    expect(host.dispose("chat-kill")).toBe(true);
+    expect(fake.disposed).toBe(true);
+    expect(host.getActiveTurnCount()).toBe(0);
+    expect(host.dispose("chat-kill")).toBe(false);
+
+    // disposeAll su registro vuoto e ripetuto: idempotente.
+    host.disposeAll();
+    host.disposeAll();
+    expect(host.getActiveTurnCount()).toBe(0);
+  });
+
+  test("errore nel turno: release() nel finally dispone comunque la sessione e svuota il registro", async () => {
+    const dataDir = mkTempDir();
+    let fake!: FakeAgentSession;
+    const host = makeHost({
       dataDir,
-      ttlMs: 10 * 60 * 1000,
-      maxSessions: 2,
-      now: () => clock,
-      sessionFactory: async ({ chatId, allowedToolNames }) => {
-        const s = new FakeAgentSession({ activeToolNames: allowedToolNames });
-        sessions.set(chatId, s);
-        return s;
+      sessionFactory: async ({ allowedToolNames }) => {
+        fake = new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          turns: [
+            {
+              onPrompt: async () => {
+                throw new Error("provider esploso");
+              },
+            },
+          ],
+        });
+        return fake;
       },
     });
 
+    const acq = await host.openSession({
+      userId: "user-a",
+      appId: "books",
+      agent: makeAgent(),
+      chatId: "chat-error",
+      turnRuntime: { turnId: "turn-error", emitHitlProposed: () => {} },
+    });
+
+    try {
+      await host.runTurn(acq.session, "ciao");
+      throw new Error("Atteso il rigetto del turno");
+    } catch (err) {
+      expect((err as Error).message).toContain("provider esploso");
+    } finally {
+      acq.release();
+    }
+
+    expect(fake.disposed).toBe(true);
+    expect(host.getActiveTurnCount()).toBe(0);
+    expect(host.getActiveTurnId("user-a", "chat-error")).toBeNull();
+  });
+
+  test("timeout del turno: la sessione viene disposta e il registro resta vuoto", async () => {
+    const dataDir = mkTempDir();
+    let fake!: FakeAgentSession;
+    const host = makeHost({
+      dataDir,
+      turnTimeoutMs: 20,
+      sessionFactory: async ({ allowedToolNames }) => {
+        fake = new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          events: [fakeTextDeltaEvent("parziale")],
+          hangUntilAbort: true,
+        });
+        return fake;
+      },
+    });
+
+    const acq = await host.openSession({
+      userId: "user-a",
+      appId: "books",
+      agent: makeAgent(),
+      chatId: "chat-timeout",
+    });
+
+    try {
+      const result = await host.runTurn(acq.session, "scrivi molto");
+      expect(result.timedOut).toBe(true);
+    } finally {
+      acq.release();
+    }
+
+    expect(fake.disposed).toBe(true);
+    expect(host.getActiveTurnCount()).toBe(0);
+    expect(host.isBusy("user-a", "chat-timeout")).toBe(false);
+  });
+
+  test("steer/abort raggiungono la sessione viva del turno (e non una sessione di ieri)", async () => {
+    const dataDir = mkTempDir();
+    const created: FakeAgentSession[] = [];
+    const host = makeHost({
+      dataDir,
+      sessionFactory: async ({ allowedToolNames }) => {
+        const s = new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          events: [fakeTextDeltaEvent("in corso")],
+          hangUntilAbort: true,
+        });
+        created.push(s);
+        return s;
+      },
+    });
     const agent = makeAgent();
-    const s1 = await host.acquire({ userId: "u1", appId: "books", agent, chatId: "c1" });
-    clock += 1000;
-    const s2 = await host.acquire({ userId: "u1", appId: "books", agent, chatId: "c2" });
 
-    // s1 è rilasciata (idle), s2 rimane busy.
-    s1.release();
+    expect(await host.steer("u1", "c-steer", "ciao")).toBe("no_session");
+    expect(host.getActiveTurnId("u1", "c-steer")).toBeNull();
+    expect(await host.abort("u1", "c-steer")).toBe(false);
 
-    // Avanza oltre il TTL (10 min): evictIdle deve liberare SOLO c1 (non busy).
-    clock += 11 * 60 * 1000;
-    const evicted = host.evictIdle();
-    expect(evicted).toBe(1);
-    expect(sessions.get("c1")!.disposed).toBe(true);
-    expect(sessions.get("c2")!.disposed).toBe(false);
-    expect(host.hasSession("u1", "c1")).toBe(false);
-    expect(host.hasSession("u1", "c2")).toBe(true);
+    const acq = await host.openSession({
+      userId: "u1",
+      appId: "books",
+      agent,
+      chatId: "c-steer",
+      turnRuntime: {
+        turnId: "turn-active-1",
+        emitHitlProposed: () => {},
+      },
+    });
+    const live = created[0]!;
+    const turn = host.runTurn(acq.session, "prima richiesta");
 
-    // LRU test con maxSessions=2: c2 è busy, c3 diventa idle, poi arriva c4 -> c3 (idle LRU) viene evictata, c2 resta.
-    clock += 1000;
-    const s3 = await host.acquire({ userId: "u1", appId: "books", agent, chatId: "c3" });
-    s3.release();
-    expect(host.getPoolSize()).toBe(2);
+    expect(host.getActiveTurnId("u1", "c-steer")).toBe("turn-active-1");
+    expect(await host.steer("u1", "c-steer", "aggiungi dettagli")).toBe("queued");
+    expect(live.steerHistory).toEqual([{ text: "aggiungi dettagli" }]);
 
-    clock += 1000;
-    const s4 = await host.acquire({ userId: "u1", appId: "books", agent, chatId: "c4" });
-    expect(sessions.get("c3")!.disposed).toBe(true);
-    expect(sessions.get("c2")!.disposed).toBe(false);
-    expect(host.hasSession("u1", "c3")).toBe(false);
-    expect(host.hasSession("u1", "c2")).toBe(true);
-    expect(host.hasSession("u1", "c4")).toBe(true);
+    live.setSteerDisposition("handled");
+    expect(await host.steer("u1", "c-steer", "/cmd")).toBe("handled");
 
-    s2.release();
-    s4.release();
-    host.disposeAll();
+    expect(await host.abort("u1", "c-steer")).toBe(true);
+    expect(live.abortCount).toBe(1);
+    await turn;
+
+    acq.release();
+    expect(host.getActiveTurnId("u1", "c-steer")).toBeNull();
+    expect(await host.steer("u1", "c-steer", "dopo release")).toBe("no_session");
+    expect(await host.abort("u1", "c-steer")).toBe(false);
   });
 
   test("ToolContext chiude userId nella closure, turnId è getter su turnRef e release() azzera turnRef", async () => {
     const dataDir = mkTempDir();
-    let capturedCtx: ToolContext | undefined;
+    const ctxs: ToolContext[] = [];
     const agent = makeAgent({
       createTools: (ctx) => {
-        capturedCtx = ctx;
+        ctxs.push(ctx);
         return [
           {
             name: "ping_tool",
@@ -269,14 +433,14 @@ describe("PiSessionHost", () => {
       },
     });
 
-    const host = new PiSessionHost({
+    const host = makeHost({
       dataDir,
       sessionFactory: async ({ allowedToolNames }) =>
         new FakeAgentSession({ activeToolNames: allowedToolNames }),
     });
 
     const emitted: PendingAction[] = [];
-    const acq1 = await host.acquire({
+    const acq1 = await host.openSession({
       userId: "user-locked",
       appId: "books",
       agent,
@@ -287,10 +451,11 @@ describe("PiSessionHost", () => {
       },
     });
 
-    expect(capturedCtx).toBeDefined();
-    expect(capturedCtx!.userId).toBe("user-locked");
-    expect(Object.isFrozen(capturedCtx)).toBe(true);
-    expect(capturedCtx!.turnId).toBe("turn-1");
+    const ctx1 = ctxs[0]!;
+    expect(ctx1).toBeDefined();
+    expect(ctx1.userId).toBe("user-locked");
+    expect(Object.isFrozen(ctx1)).toBe(true);
+    expect(ctx1.turnId).toBe("turn-1");
 
     const sampleAction: PendingAction = {
       id: "act-1",
@@ -302,18 +467,18 @@ describe("PiSessionHost", () => {
       payload: {},
       createdAt: new Date().toISOString(),
     };
-    capturedCtx!.emitHitlProposed(sampleAction);
+    ctx1.emitHitlProposed(sampleAction);
     expect(emitted).toHaveLength(1);
 
     acq1.release();
-    expect(capturedCtx!.turnId).toBe("");
+    expect(ctx1.turnId).toBe("");
     // Dopo release, emitHitlProposed è no-op.
-    capturedCtx!.emitHitlProposed(sampleAction);
+    ctx1.emitHitlProposed(sampleAction);
     expect(emitted).toHaveLength(1);
 
-    // Secondo turno riusa la sessione e aggiorna turnId tramite turnRef.
+    // Il turno successivo ha un ToolContext nuovo (sessione nuova) con il suo turnId.
     const emitted2: PendingAction[] = [];
-    const acq2 = await host.acquire({
+    const acq2 = await host.openSession({
       userId: "user-locked",
       appId: "books",
       agent,
@@ -323,12 +488,126 @@ describe("PiSessionHost", () => {
         emitHitlProposed: (a) => emitted2.push(a),
       },
     });
-    expect(capturedCtx!.turnId).toBe("turn-2");
-    capturedCtx!.emitHitlProposed(sampleAction);
+    const ctx2 = ctxs[1]!;
+    expect(ctx2).not.toBe(ctx1);
+    expect(ctx2.turnId).toBe("turn-2");
+    ctx2.emitHitlProposed(sampleAction);
     expect(emitted2).toHaveLength(1);
+    // Il vecchio contesto resta muto: nessuna azione HITL finisce nel turno sbagliato.
+    expect(emitted).toHaveLength(1);
 
     acq2.release();
-    host.disposeAll();
+  });
+
+  test("rifiuta sessioni i cui tool attivi non corrispondono esattamente all'allowlist", async () => {
+    const dataDir = mkTempDir();
+    const fake = new FakeAgentSession({
+      activeToolNames: ["ping_tool", "bash"],
+    });
+    const host = makeHost({
+      dataDir,
+      sessionFactory: async () => fake,
+    });
+
+    await expect(
+      host.openSession({
+        userId: "u1",
+        appId: "books",
+        agent: makeAgent(),
+        chatId: "c1",
+      }),
+    ).rejects.toThrow(ActiveToolsMismatchError);
+    expect(fake.disposed).toBe(true);
+    expect(host.getActiveTurnCount()).toBe(0);
+    expect(host.isBusy("u1", "c1")).toBe(false);
+  });
+
+  test("50 turni sulla stessa chat: nessuna sessione residua nel registro", async () => {
+    const dataDir = mkTempDir();
+    const created: FakeAgentSession[] = [];
+    const host = makeHost({
+      dataDir,
+      sessionFactory: async ({ allowedToolNames }) => {
+        const s = new FakeAgentSession({ activeToolNames: allowedToolNames });
+        created.push(s);
+        return s;
+      },
+    });
+    const agent = makeAgent();
+
+    for (let i = 0; i < 50; i += 1) {
+      const acq = await host.openSession({
+        userId: "u1",
+        appId: "books",
+        agent,
+        chatId: "chat-lunga",
+        turnRuntime: { turnId: `turn-${i}`, emitHitlProposed: () => {} },
+      });
+      try {
+        await host.runTurn(acq.session, `messaggio ${i}`);
+      } finally {
+        acq.release();
+      }
+      expect(host.getActiveTurnCount()).toBe(0);
+    }
+
+    expect(created).toHaveLength(50);
+    expect(created.every((s) => s.disposed)).toBe(true);
+    expect(host.getActiveTurnCount()).toBe(0);
+    expect(host.isBusy("u1", "chat-lunga")).toBe(false);
+  });
+
+  test("sessione Pi SDK reale (offline, 0 token): il JSONL resta uno, e dopo il release nessuna sessione o file resta aperto", async () => {
+    const dataDir = mkTempDir();
+    const agent = makeAgent();
+    const host = makeHost({
+      dataDir,
+      llmProvider: "opencode-go",
+      llmModel: "deepseek-v4.1-flash",
+    });
+    const sessionsDir = sessionsDirFor("u1", "books", agent.id, "c-real-offline", dataDir);
+    const sandboxDir = path.join(dataDir, "sandbox");
+    fs.mkdirSync(sessionsDir, { recursive: true });
+    fs.mkdirSync(sandboxDir, { recursive: true });
+
+    // Una conversazione già su disco: il turno la rilegge a ogni apertura e continua lo
+    // **stesso** file (il Pi SDK non crea un JSONL finché non c'è un messaggio).
+    const manager = SessionManager.create(sandboxDir, sessionsDir);
+    for (let i = 0; i < 4; i += 1) {
+      manager.appendMessage({
+        role: "user",
+        content: [{ type: "text", text: `messaggio ${i}` }],
+        timestamp: Date.now(),
+      });
+    }
+    expect(manager.getSessionFile()).toBeString();
+
+    // Tre turni consecutivi: ogni turno apre e chiude una sessione sul medesimo JSONL.
+    for (let i = 0; i < 3; i += 1) {
+      const acq = await host.openSession({
+        userId: "u1",
+        appId: "books",
+        agent,
+        chatId: "c-real-offline",
+        turnRuntime: { turnId: `turn-real-${i}`, emitHitlProposed: () => {} },
+      });
+      try {
+        // i tool del plugin più quello che il core aggiunge sempre
+        expect(acq.session.getActiveToolNames()).toEqual(["ping_tool", "read"]);
+      } finally {
+        acq.release();
+      }
+      expect(host.getActiveTurnCount()).toBe(0);
+    }
+
+    const jsonlFiles = fs
+      .readdirSync(sessionsDir)
+      .filter((name) => name.endsWith(".jsonl"));
+    expect(jsonlFiles).toHaveLength(1);
+
+    // Su Windows un handle ancora aperto impedisce la rimozione: se il dispose ha
+    // chiuso il JSONL, rimuovere la cartella non lancia.
+    expect(() => fs.rmSync(dataDir, { recursive: true, force: true })).not.toThrow();
   });
 
   test("(e) FakeAgentSession emette eventi in ordine (delta, tool start/end, agent_settled)", async () => {
@@ -390,32 +669,9 @@ describe("PiSessionHost", () => {
     expect(result.partialText).toBe("Testo parziale ");
   });
 
-  test("rifiuta sessioni i cui tool attivi non corrispondono esattamente all'allowlist", async () => {
-    const dataDir = mkTempDir();
-    const fake = new FakeAgentSession({
-      activeToolNames: ["ping_tool", "bash"],
-    });
-    const host = new PiSessionHost({
-      dataDir,
-      sessionFactory: async () => fake,
-    });
-
-    await expect(
-      host.acquire({
-        userId: "u1",
-        appId: "books",
-        agent: makeAgent(),
-        chatId: "c1",
-      }),
-    ).rejects.toThrow(ActiveToolsMismatchError);
-    expect(fake.disposed).toBe(true);
-    expect(host.getPoolSize()).toBe(0);
-    host.disposeAll();
-  });
-
   test("fail-fast su modello non risolvibile include il nome del modello", async () => {
     const dataDir = mkTempDir();
-    const host = new PiSessionHost({
+    const host = makeHost({
       dataDir,
       llmProvider: "opencode-go",
       llmModel: "modello-che-non-esiste-999",
@@ -423,7 +679,6 @@ describe("PiSessionHost", () => {
 
     await expect(host.init()).rejects.toThrow(ModelResolutionError);
     await expect(host.init()).rejects.toThrow("opencode-go/modello-che-non-esiste-999");
-    host.disposeAll();
   });
 
   test("JSONL corrotto fallisce con messaggio che indica il file esatto", async () => {
@@ -434,14 +689,14 @@ describe("PiSessionHost", () => {
     const corruptFile = path.join(sDir, "corrupt-session.jsonl");
     fs.writeFileSync(corruptFile, "{non è json valido\n", "utf8");
 
-    const host = new PiSessionHost({
+    const host = makeHost({
       dataDir,
       llmProvider: "opencode-go",
       llmModel: "deepseek-v4.1-flash",
     });
 
     try {
-      await host.acquire({
+      await host.openSession({
         userId: "u1",
         appId: "books",
         agent,
@@ -452,70 +707,8 @@ describe("PiSessionHost", () => {
       expect(err).toBeInstanceOf(SessionStorageError);
       expect((err as Error).message).toContain(corruptFile);
     } finally {
-      host.disposeAll();
+      // l'apertura fallita non lascia prenotazioni appese
+      expect(host.getActiveTurnCount()).toBe(0);
     }
-  });
-
-  test("sessione Pi SDK reale (offline, 0 token) espone esattamente i customTools e disattiva auto-compaction", async () => {
-    const dataDir = mkTempDir();
-    const host = new PiSessionHost({
-      dataDir,
-      llmProvider: "opencode-go",
-      llmModel: "deepseek-v4.1-flash",
-    });
-
-    const acq = await host.acquire({
-      userId: "u1",
-      appId: "books",
-      agent: makeAgent(),
-      chatId: "c-real-offline",
-    });
-
-    try {
-      // i tool del plugin più quello che il core aggiunge sempre
-      expect(acq.session.getActiveToolNames()).toEqual([
-        "ping_tool",
-        "read",
-      ]);
-    } finally {
-      acq.release();
-      host.disposeAll();
-    }
-  });
-
-  test("steer() ritorna no_session se assente o idle, delega a session.steer() se busy, e getActiveTurnId riflette il turno attivo", async () => {
-    const dataDir = mkTempDir();
-    const fake = new FakeAgentSession({ activeToolNames: ["ping_tool", "read"] });
-    const host = new PiSessionHost({
-      dataDir,
-      sessionFactory: async () => fake,
-    });
-
-    expect(await host.steer("u1", "c-steer", "ciao")).toBe("no_session");
-    expect(host.getActiveTurnId("u1", "c-steer")).toBeNull();
-
-    const acq = await host.acquire({
-      userId: "u1",
-      appId: "books",
-      agent: makeAgent(),
-      chatId: "c-steer",
-      turnRuntime: {
-        turnId: "turn-active-1",
-        emitHitlProposed: () => {},
-      },
-    });
-
-    expect(host.getActiveTurnId("u1", "c-steer")).toBe("turn-active-1");
-    expect(await host.steer("u1", "c-steer", "aggiungi dettagli")).toBe("queued");
-    expect(fake.steerHistory).toEqual([{ text: "aggiungi dettagli" }]);
-
-    fake.setSteerDisposition("handled");
-    expect(await host.steer("u1", "c-steer", "/cmd")).toBe("handled");
-
-    acq.release();
-    expect(host.getActiveTurnId("u1", "c-steer")).toBeNull();
-    expect(await host.steer("u1", "c-steer", "dopo release")).toBe("no_session");
-
-    host.disposeAll();
   });
 });

@@ -32,10 +32,7 @@ import {
   sessionsDirFor,
 } from "./paths";
 
-export const DEFAULT_SESSION_TTL_MS = 10 * 60 * 1000;
-export const DEFAULT_MAX_SESSIONS = 20;
 export const DEFAULT_TURN_TIMEOUT_MS = 90 * 1000;
-export const DEFAULT_EVICT_INTERVAL_MS = 60 * 1000;
 
 export interface AgentSessionLike {
   prompt(text: string, options?: PromptOptions): Promise<void>;
@@ -56,7 +53,7 @@ export interface TurnRuntimeRef {
   emitDelivered?: (attachment: DeliveredAttachment) => void;
 }
 
-export interface AcquireSessionParams {
+export interface OpenSessionParams {
   userId: string;
   appId: string;
   agent: BackendAgentDefinition & { toolNames?: string[] };
@@ -64,7 +61,10 @@ export interface AcquireSessionParams {
   turnRuntime?: TurnRuntimeRef;
 }
 
-export interface AcquiredSession {
+/**
+ * Sessione di **un** turno: `release()` la dispone e libera la chat. Idempotente.
+ */
+export interface OpenedSession {
   session: AgentSessionLike;
   turnRef: { current: TurnRuntimeRef };
   release: () => void;
@@ -109,11 +109,7 @@ export interface PiSessionHostOptions {
   llmProvider?: string;
   llmModel?: string;
   opencodeApiKey?: string;
-  ttlMs?: number;
-  maxSessions?: number;
   turnTimeoutMs?: number;
-  evictIntervalMs?: number;
-  now?: () => number;
   sessionFactory?: SessionFactory;
   /** Configurazione del container officina; assente = nessun `bash` agli agenti. */
   sandboxConfig?: SandboxConfig | null;
@@ -173,14 +169,16 @@ export class ActiveToolsMismatchError extends Error {
   }
 }
 
-interface PooledSession {
+/**
+ * Voce del registro dei turni. `session` è `null` solo durante l'apertura: la voce esiste
+ * già come prenotazione, così due turni concorrenti sulla stessa chat non collidono.
+ */
+interface ActiveTurn {
   key: string;
   userId: string;
   chatId: string;
-  session: AgentSessionLike;
+  session: AgentSessionLike | null;
   turnRef: { current: TurnRuntimeRef };
-  busy: boolean;
-  lastUsedAt: number;
 }
 
 const NOOP_EMIT = (_action: PendingAction) => {};
@@ -192,8 +190,18 @@ function emptyTurnRuntime(): TurnRuntimeRef {
   };
 }
 
-function makePoolKey(userId: string, chatId: string): string {
+function makeTurnKey(userId: string, chatId: string): string {
   return `${userId}:${chatId}`;
+}
+
+/** `dispose()` non deve far fallire il `finally` di un turno già chiuso. */
+function disposeQuietly(session: AgentSessionLike | null): void {
+  if (!session) return;
+  try {
+    session.dispose();
+  } catch {
+    // sessione già disposta: niente da fare
+  }
 }
 
 function sameToolSet(actual: string[], expected: string[]): boolean {
@@ -375,9 +383,13 @@ export async function runTurn(
 }
 
 export class PiSessionHost {
-  private readonly pool = new Map<string, PooledSession>();
-  private readonly pendingAcquires = new Set<string>();
-  private readonly cleanupTimer: ReturnType<typeof setInterval>;
+  /**
+   * Registro dei turni attivi, chiave `${userId}:${chatId}`. **Niente pool**: una sessione
+   * Pi esiste solo mentre il suo turno gira, quindi la RAM cresce con i turni attivi e non
+   * con la cronologia delle chat. Il registro serve a `isBusy`/`steer`/`abort`/
+   * `getActiveTurnId` e a `disposeAll` allo shutdown.
+   */
+  private readonly activeTurns = new Map<string, ActiveTurn>();
 
   private readonly dataDir: string;
   private readonly sandboxConfig: SandboxConfig | null;
@@ -386,10 +398,7 @@ export class PiSessionHost {
   private readonly defaultProvider: string;
   private readonly defaultModel: string;
   private readonly opencodeApiKey: string;
-  private readonly ttlMs: number;
-  private readonly maxSessions: number;
   private readonly turnTimeoutMs: number;
-  private readonly now: () => number;
   private readonly customSessionFactory?: SessionFactory;
 
   private runtimePromise: Promise<ModelRuntime> | null = null;
@@ -417,17 +426,8 @@ export class PiSessionHost {
       process.env.OPENCODE_API_KEY?.trim() ??
       "";
 
-    this.ttlMs = options.ttlMs ?? DEFAULT_SESSION_TTL_MS;
-    this.maxSessions = options.maxSessions ?? DEFAULT_MAX_SESSIONS;
     this.turnTimeoutMs = options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
-    this.now = options.now ?? (() => Date.now());
     this.customSessionFactory = options.sessionFactory;
-
-    const intervalMs = options.evictIntervalMs ?? DEFAULT_EVICT_INTERVAL_MS;
-    this.cleanupTimer = setInterval(() => {
-      this.evictIdle();
-    }, intervalMs);
-    this.cleanupTimer.unref?.();
   }
 
   /**
@@ -550,202 +550,191 @@ export class PiSessionHost {
     return session;
   }
 
-  private touchEntry(entry: PooledSession): void {
-    entry.lastUsedAt = this.now();
-    this.pool.delete(entry.key);
-    this.pool.set(entry.key, entry);
-  }
-
-  private evictOverflow(): void {
-    if (this.pool.size <= this.maxSessions) return;
-    for (const [key, entry] of this.pool.entries()) {
-      if (this.pool.size <= this.maxSessions) break;
-      if (!entry.busy) {
-        entry.session.dispose();
-        this.pool.delete(key);
-      }
-    }
-  }
-
-  private makeSpaceForNewSession(): void {
-    this.evictIdle();
-    if (this.pool.size < this.maxSessions) return;
-    for (const [key, entry] of this.pool.entries()) {
-      if (this.pool.size < this.maxSessions) break;
-      if (!entry.busy) {
-        entry.session.dispose();
-        this.pool.delete(key);
-      }
-    }
-  }
-
-  async acquire(params: AcquireSessionParams): Promise<AcquiredSession> {
+  /**
+   * Apre la sessione del turno e la registra. Niente pool: la sessione nasce qui e muore
+   * con `release()`. Un secondo turno sulla stessa chat riceve `ChatBusyError` finché il
+   * primo non è stato rilasciato.
+   */
+  async openSession(params: OpenSessionParams): Promise<OpenedSession> {
     const { userId, appId, agent, chatId, turnRuntime } = params;
-    const key = makePoolKey(userId, chatId);
+    const key = makeTurnKey(userId, chatId);
 
-    // Synchronously check & reserve before any await to prevent concurrent acquire() races.
-    if (this.pendingAcquires.has(key)) {
+    // Prenotazione sincrona, prima di ogni await: il registro *è* il mutex del turno,
+    // quindi due POST concorrenti sulla stessa chat non aprono due sessioni.
+    if (this.activeTurns.has(key)) {
       throw new ChatBusyError(userId, chatId);
     }
 
-    let entry = this.pool.get(key);
-    if (entry?.busy) {
-      throw new ChatBusyError(userId, chatId);
+    // Il turnRef è il ponte verso i tool: `deliver_file` e HITL leggono da qui.
+    const turnRef: { current: TurnRuntimeRef } = {
+      current: turnRuntime ?? emptyTurnRuntime(),
+    };
+    const entry: ActiveTurn = {
+      key,
+      userId,
+      chatId,
+      session: null,
+      turnRef,
+    };
+    this.activeTurns.set(key, entry);
+
+    let released = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      if (this.activeTurns.get(key) === entry) {
+        this.activeTurns.delete(key);
+      }
+      const session = entry.session;
+      entry.session = null;
+      entry.turnRef.current = emptyTurnRuntime();
+      disposeQuietly(session);
+    };
+
+    try {
+      const session = await this.createSessionForTurn({
+        userId,
+        appId,
+        agent,
+        chatId,
+        turnRef,
+      });
+      // `disposeAll`/`dispose` possono aver chiuso il turno mentre la sessione nasceva.
+      if (released || this.activeTurns.get(key) !== entry) {
+        disposeQuietly(session);
+        throw new Error("Turno annullato durante l'apertura della sessione");
+      }
+      entry.session = session;
+      return { session, turnRef, release };
+    } catch (error) {
+      // Apertura fallita: nessuna prenotazione appesa, nessuna sessione da chiudere.
+      if (this.activeTurns.get(key) === entry) {
+        this.activeTurns.delete(key);
+      }
+      entry.turnRef.current = emptyTurnRuntime();
+      throw error;
     }
+  }
 
-    if (!entry) {
-      this.pendingAcquires.add(key);
-      try {
-        // Validate path segments up-front before touching pool or disk.
-        const sessionsDir = sessionsDirFor(
+  /** Costruisce la sessione Pi del turno (tool, workspace, JSONL). */
+  private async createSessionForTurn(input: {
+    userId: string;
+    appId: string;
+    agent: BackendAgentDefinition & { toolNames?: string[] };
+    chatId: string;
+    turnRef: { current: TurnRuntimeRef };
+  }): Promise<AgentSessionLike> {
+    const { userId, appId, agent, chatId, turnRef } = input;
+
+    // Validate path segments up-front before touching disk.
+    const sessionsDir = sessionsDirFor(
+      userId,
+      appId,
+      agent.id,
+      chatId,
+      this.dataDir,
+    );
+
+    // Lock userId/appId/agentId/chatId in closure so no tool can accept or spoof userId.
+    const toolCtx: ToolContext = Object.freeze({
+      userId,
+      appId,
+      agentId: agent.id,
+      chatId,
+      get turnId() {
+        return turnRef.current.turnId;
+      },
+      get assistantMessageId() {
+        return turnRef.current.assistantMessageId;
+      },
+      emitHitlProposed: (action: PendingAction) =>
+        turnRef.current.emitHitlProposed(action),
+      emitDelivered: (attachment: DeliveredAttachment) =>
+        turnRef.current.emitDelivered?.(attachment),
+    });
+
+    // Il workspace esiste solo se l'agente lo dichiara: senza `toolbox` resta il
+    // comportamento di prima (solo i tool del plugin) e niente file su disco.
+    const toolbox = agent.toolbox ?? {};
+    const workspaceDir = toolbox.workspace
+      ? ensureWorkspace(userId, agent.id, this.dataDir)
+      : undefined;
+
+    const coreTools = [
+      ...createSandboxReadTool({
+        sandboxDir: this.sandboxDir,
+        userId,
+        agentId: agent.id,
+        workspaceDir,
+      }),
+    ];
+    if (workspaceDir) {
+      coreTools.push(
+        ...createWorkspaceWriteTool({
+          workspaceDir,
           userId,
-          appId,
-          agent.id,
-          chatId,
-          this.dataDir,
-        );
-
-        const turnRef: { current: TurnRuntimeRef } = {
-          current: turnRuntime ?? emptyTurnRuntime(),
-        };
-
-        // Lock userId/appId/agentId/chatId in closure so no tool can accept or spoof userId.
-        const toolCtx: ToolContext = Object.freeze({
-          userId,
-          appId,
           agentId: agent.id,
-          chatId,
-          get turnId() {
-            return turnRef.current.turnId;
-          },
-          get assistantMessageId() {
-            return turnRef.current.assistantMessageId;
-          },
-          emitHitlProposed: (action: PendingAction) =>
-            turnRef.current.emitHitlProposed(action),
-          emitDelivered: (attachment: DeliveredAttachment) =>
-            turnRef.current.emitDelivered?.(attachment),
-        });
-
-        // Il workspace esiste solo se l'agente lo dichiara: senza `toolbox` resta il
-        // comportamento di prima (solo i tool del plugin) e niente file su disco.
-        const toolbox = agent.toolbox ?? {};
-        const workspaceDir = toolbox.workspace
-          ? ensureWorkspace(userId, agent.id, this.dataDir)
-          : undefined;
-
-        const coreTools = [
-          ...createSandboxReadTool({
-            sandboxDir: this.sandboxDir,
+          allowSkillsWrite: (toolbox.skills ?? "off") === "readwrite",
+        }),
+      );
+      // `sandbox: true` = può eseguire comandi. `workspace: true` = può leggere e
+      // scrivere file. Sono indipendenti: un agente può avere i file senza la shell.
+      coreTools.push(
+        ...createDeliverFileTool({
+          ctx: toolCtx,
+          workspaceDir,
+          assistantMessageId: () => turnRef.current.assistantMessageId,
+          dataDir: this.dataDir,
+        }),
+      );
+      if (toolbox.sandbox && this.sandboxConfig?.bashEnabled !== false) {
+        coreTools.push(
+          ...createWorkspaceBashTool({
+            config: this.sandboxConfig,
             userId,
             agentId: agent.id,
             workspaceDir,
           }),
-        ];
-        if (workspaceDir) {
-          coreTools.push(
-            ...createWorkspaceWriteTool({
-              workspaceDir,
-              userId,
-              agentId: agent.id,
-              allowSkillsWrite: (toolbox.skills ?? "off") === "readwrite",
-            }),
-          );
-          // `sandbox: true` = può eseguire comandi. `workspace: true` = può leggere e
-          // scrivere file. Sono indipendenti: un agente può avere i file senza la shell.
-          coreTools.push(
-            ...createDeliverFileTool({
-              ctx: toolCtx,
-              workspaceDir,
-              assistantMessageId: () => turnRef.current.assistantMessageId,
-              dataDir: this.dataDir,
-            }),
-          );
-          if (toolbox.sandbox && this.sandboxConfig?.bashEnabled !== false) {
-            coreTools.push(
-              ...createWorkspaceBashTool({
-                config: this.sandboxConfig,
-                userId,
-                agentId: agent.id,
-                workspaceDir,
-              }),
-            );
-          }
-        }
-
-        // Gli strumenti del core si aggiungono a quelli del plugin: un agente nuovo li
-        // eredita senza doverli dichiarare.
-        const customTools = [...agent.createTools(toolCtx), ...coreTools];
-        const allowedToolNames = agent.toolNames
-          ? [...new Set([...agent.toolNames, ...coreTools.map((tool) => tool.name)])]
-          : customTools.map((tool) => tool.name);
-
-        this.makeSpaceForNewSession();
-
-        const factoryInput: SessionFactoryInput = {
-          userId,
-          appId,
-          agent,
-          chatId,
-          toolCtx,
-          allowedToolNames,
-          customTools,
-          sessionsDir,
-          workspaceDir,
-          sandboxDir: this.sandboxDir,
-          agentDir: this.agentDir,
-        };
-
-        const session = this.customSessionFactory
-          ? await this.customSessionFactory(factoryInput)
-          : await this.createDefaultSession(factoryInput);
-
-        const activeTools = session.getActiveToolNames();
-        if (!sameToolSet(activeTools, allowedToolNames)) {
-          session.dispose();
-          throw new ActiveToolsMismatchError(
-            agent.id,
-            allowedToolNames,
-            activeTools,
-          );
-        }
-
-        entry = {
-          key,
-          userId,
-          chatId,
-          session,
-          turnRef,
-          busy: true,
-          lastUsedAt: this.now(),
-        };
-        this.pool.set(key, entry);
-      } finally {
-        this.pendingAcquires.delete(key);
+        );
       }
-    } else {
-      entry.busy = true;
-      entry.turnRef.current = turnRuntime ?? emptyTurnRuntime();
-      this.touchEntry(entry);
     }
 
-    const acquiredEntry = entry;
-    let released = false;
+    // Gli strumenti del core si aggiungono a quelli del plugin: un agente nuovo li
+    // eredita senza doverli dichiarare.
+    const customTools = [...agent.createTools(toolCtx), ...coreTools];
+    const allowedToolNames = agent.toolNames
+      ? [...new Set([...agent.toolNames, ...coreTools.map((tool) => tool.name)])]
+      : customTools.map((tool) => tool.name);
 
-    return {
-      session: acquiredEntry.session,
-      turnRef: acquiredEntry.turnRef,
-      release: () => {
-        if (released) return;
-        released = true;
-        acquiredEntry.busy = false;
-        acquiredEntry.turnRef.current = emptyTurnRuntime();
-        if (this.pool.get(acquiredEntry.key) === acquiredEntry) {
-          this.touchEntry(acquiredEntry);
-          this.evictOverflow();
-        }
-      },
+    const factoryInput: SessionFactoryInput = {
+      userId,
+      appId,
+      agent,
+      chatId,
+      toolCtx,
+      allowedToolNames,
+      customTools,
+      sessionsDir,
+      workspaceDir,
+      sandboxDir: this.sandboxDir,
+      agentDir: this.agentDir,
     };
+
+    const session = this.customSessionFactory
+      ? await this.customSessionFactory(factoryInput)
+      : await this.createDefaultSession(factoryInput);
+
+    const activeTools = session.getActiveToolNames();
+    if (!sameToolSet(activeTools, allowedToolNames)) {
+      disposeQuietly(session);
+      throw new ActiveToolsMismatchError(
+        agent.id,
+        allowedToolNames,
+        activeTools,
+      );
+    }
+
+    return session;
   }
 
   runTurn(
@@ -759,24 +748,26 @@ export class PiSessionHost {
     });
   }
 
+  /**
+   * `steer`/`abort` raggiungono la sessione viva del turno. Stessa semantica di prima:
+   * durante l'apertura (~90 ms) la sessione non esiste ancora e si risponde
+   * `no_session` / `false`.
+   */
   async steer(
     userId: string,
     chatId: string,
     text: string,
   ): Promise<"queued" | "handled" | "no_session"> {
-    const entry = this.pool.get(makePoolKey(userId, chatId));
-    if (!entry || !entry.busy) {
+    const entry = this.activeTurns.get(makeTurnKey(userId, chatId));
+    if (!entry?.session) {
       return "no_session";
     }
     return entry.session.steer(text);
   }
 
   getActiveTurnId(userId: string, chatId: string): string | null {
-    const entry = this.pool.get(makePoolKey(userId, chatId));
-    if (!entry || !entry.busy) {
-      return null;
-    }
-    return entry.turnRef.current.turnId || null;
+    const entry = this.activeTurns.get(makeTurnKey(userId, chatId));
+    return entry?.turnRef.current.turnId || null;
   }
 
   async abort(chatId: string): Promise<boolean>;
@@ -786,75 +777,70 @@ export class PiSessionHost {
     maybeChatId?: string,
   ): Promise<boolean> {
     if (maybeChatId !== undefined) {
-      const entry = this.pool.get(makePoolKey(userIdOrChatId, maybeChatId));
-      if (!entry) return false;
+      const entry = this.activeTurns.get(
+        makeTurnKey(userIdOrChatId, maybeChatId),
+      );
+      if (!entry?.session) return false;
       await entry.session.abort();
       return true;
     }
 
     let abortedAny = false;
-    for (const entry of this.pool.values()) {
-      if (entry.chatId === userIdOrChatId) {
-        await entry.session.abort();
-        abortedAny = true;
-      }
+    for (const entry of [...this.activeTurns.values()]) {
+      if (entry.chatId !== userIdOrChatId || !entry.session) continue;
+      await entry.session.abort();
+      abortedAny = true;
     }
     return abortedAny;
   }
 
+  /**
+   * Chiude a forza la sessione di un turno attivo (cancellazione della chat). Il turno in
+   * corso possiede comunque il proprio `release()`, che resta idempotente.
+   */
   dispose(chatId: string): boolean;
   dispose(userId: string, chatId: string): boolean;
   dispose(userIdOrChatId: string, maybeChatId?: string): boolean {
-    if (maybeChatId !== undefined) {
-      const key = makePoolKey(userIdOrChatId, maybeChatId);
-      const entry = this.pool.get(key);
-      if (!entry) return false;
-      entry.session.dispose();
-      this.pool.delete(key);
-      return true;
-    }
+    const keys =
+      maybeChatId !== undefined
+        ? [makeTurnKey(userIdOrChatId, maybeChatId)]
+        : [...this.activeTurns.values()]
+            .filter((entry) => entry.chatId === userIdOrChatId)
+            .map((entry) => entry.key);
 
     let disposedAny = false;
-    for (const [key, entry] of [...this.pool.entries()]) {
-      if (entry.chatId === userIdOrChatId) {
-        entry.session.dispose();
-        this.pool.delete(key);
-        disposedAny = true;
-      }
+    for (const key of keys) {
+      const entry = this.activeTurns.get(key);
+      if (!entry) continue;
+      this.activeTurns.delete(key);
+      const session = entry.session;
+      entry.session = null;
+      entry.turnRef.current = emptyTurnRuntime();
+      disposeQuietly(session);
+      disposedAny = true;
     }
     return disposedAny;
   }
 
+  /** Shutdown: chiude tutte le sessioni attive (e i loro JSONL). Idempotente. */
   disposeAll(): void {
-    clearInterval(this.cleanupTimer);
-    for (const entry of this.pool.values()) {
-      entry.session.dispose();
+    const entries = [...this.activeTurns.values()];
+    this.activeTurns.clear();
+    for (const entry of entries) {
+      const session = entry.session;
+      entry.session = null;
+      entry.turnRef.current = emptyTurnRuntime();
+      disposeQuietly(session);
     }
-    this.pool.clear();
   }
 
-  evictIdle(now = this.now()): number {
-    let evicted = 0;
-    for (const [key, entry] of [...this.pool.entries()]) {
-      if (!entry.busy && now - entry.lastUsedAt >= this.ttlMs) {
-        entry.session.dispose();
-        this.pool.delete(key);
-        evicted += 1;
-      }
-    }
-    return evicted;
-  }
-
-  getPoolSize(): number {
-    return this.pool.size;
-  }
-
-  hasSession(userId: string, chatId: string): boolean {
-    return this.pool.has(makePoolKey(userId, chatId));
+  /** Turni attivi in questo momento (osservabilità e test). */
+  getActiveTurnCount(): number {
+    return this.activeTurns.size;
   }
 
   isBusy(userId: string, chatId: string): boolean {
-    return this.pool.get(makePoolKey(userId, chatId))?.busy ?? false;
+    return this.activeTurns.has(makeTurnKey(userId, chatId));
   }
 }
 

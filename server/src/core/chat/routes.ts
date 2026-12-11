@@ -41,7 +41,7 @@ import {
   sessionsRootDir,
 } from "../pi/paths";
 import {
-  type AcquiredSession,
+  type OpenedSession,
   ChatBusyError,
   type PiSessionHost,
   getDefaultSessionHost,
@@ -770,9 +770,9 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     const assistantMessageId = crypto.randomUUID();
     let onHitlProposed: (action: PendingAction) => void = () => {};
 
-    let acquired: AcquiredSession;
+    let acquired: OpenedSession;
     try {
-      acquired = await sessionHost.acquire({
+      acquired = await sessionHost.openSession({
         userId: user.id,
         appId: chat.appId,
         agent,
@@ -1106,6 +1106,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         } finally {
           clearInterval(heartbeatTimer);
           unsubscribe?.();
+          // `release()` chiude la sessione del turno: niente pool, niente sessioni oziose.
           acquired.release();
         }
       });
