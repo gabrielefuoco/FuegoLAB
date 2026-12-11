@@ -10,28 +10,31 @@ app senza toccarle.
 
 ## Installare un plugin
 
-Un plugin è un pacchetto con due entrypoint: `./web` e `./server`.
+Un plugin è un pacchetto con due entrypoint: `./web` e `./server`. I due registry che lo
+dichiarano sono **generati**: nessuno li modifica a mano.
 
 ```bash
-bun add @fuegolab/plugin-note   # da registry, git URL o path locale
+bun add @fuegolab/plugin-note --cwd server    # manifest: la dipendenza workspace
+bun add @fuegolab/plugin-note --cwd web
+bun run plugins:gen                           # riscrive i due registry dai package dei plugin
 ```
 
-Più una riga per lato, che lo dichiara:
+`bun run plugins:gen` (`scripts/gen-plugin-registry.ts`) legge `plugins/*/package.json` e
+scrive, in ordine di cartella:
 
-```ts
-// web/src/apps/registry.ts
-import noteManifest from "@fuegolab/plugin-note/web";
-export const frontendApps = [booksManifest, fitnessManifest, noteManifest];
+- `server/src/core/registry/generated.ts` → `backendPlugins`;
+- `web/src/apps/generated.ts` → `discoveredFrontendApps`.
 
-// server/src/core/registry/index.ts
-import noteBackendApp from "@fuegolab/plugin-note/server";
-export const backendApps = [booksBackendApp, fitnessBackendApp, noteBackendApp];
-```
+Route, navigazione, launcher, tema, header e chat si costruiscono da quegli elenchi:
+**non si tocca il core** (né `server/src/core/`, né `web/src/core/`). I file generati sono
+committati e un test (`scripts/__tests__/genPluginRegistry.test.ts`) fallisce se qualcuno
+li modifica a mano o dimentica di rigenerarli. La scoperta è **statica**: niente `import()`
+a runtime, il tree-shaking di Vite resta intatto e `bun --watch` continua a funzionare.
 
-Route, navigazione, launcher, tema, header e chat si costruiscono da quei due elenchi:
-**non si tocca il core**. I plugin di questo repo sono `@fuegolab/plugin-books` e
-`@fuegolab/plugin-fitness`, che vivono in `plugins/<id>` come qualunque pacchetto del
-workspace.
+Il gate `bun run gate:fourth-app` lo dimostra su una copia temporanea del repo: aggiunge un
+plugin `notes` completo (`scripts/fixtures/fourth-app/`), rigenera, e pretende che
+typecheck e test passino **senza una sola riga cambiata** in `server/src/core/` o
+`web/src/core/` (a parte il registry generato).
 
 ### Conformità
 
@@ -42,9 +45,43 @@ rispetti il resto dell'app e, se non lo fa, **non parte**:
 - `accent` fra quelli esistenti (`green`, `purple`, `red`, `yellow`, `blue`);
 - `layout` fra `focus`/`split`/`tabs`, `frame` fra `core`/`custom`;
 - almeno un agente, con id univoci, nome e descrizione pieni;
-- nessun `id` o `basePath` condiviso fra due plugin (`validatePluginSet`).
+- `capabilities` coerenti: prefissi non vuoti, rotta principale `=== "/" + id`;
+- nessun `id`, `basePath`, `tablePrefix` o `routePrefix` condiviso fra due plugin;
+  ogni `crossReadDeps` deve citare un plugin che esiste (`validatePluginSet`).
 
 L'errore elenca **tutti** i problemi insieme, non solo il primo.
+
+## Il confine del plugin: le capability
+
+Ogni plugin dichiara in `plugins/<id>/capabilities.ts` (un file senza React e senza DB,
+importato **da entrambi i lati**) quali tabelle e quali rotte sono sue:
+
+```ts
+export const notesCapabilities: PluginCapabilities = {
+  tablePrefix: "notes_",          // tutte le tabelle del plugin iniziano così
+  routePrefix: "/notes",          // tutte le rotte stanno sotto /api/notes
+  crossReadDeps: ["fitness"],     // facoltativo: bridge di sola lettura, dichiarati
+};
+```
+
+I prefissi sono `startsWith` e ammettono una lista, perché i plugin storici non si
+rinominano: `books` dichiara `"books"`, `fitness` dichiara
+`["fitness_", "body_", "exercise", "workout", "food", "recipe", "nutrition_"]` e
+`["/fitness", "/gym", "/diet"]`. Il **primo** prefisso di rotta è quello principale e
+deve valere `/<id>`.
+
+La verifica è all'avvio, in due punti:
+
+- `defineBackendApp({ id, capabilities, agents, hitlHandlers, schema, mountRoutes })`
+  (`server/src/core/registry/defineBackendApp.ts`): id a slug, almeno un agente con
+  chiave = `agent.id` e `createTools`, chiavi HITL nella forma `<dominio>.<azione>`, ogni
+  tabella dello `schema` dentro i prefissi dichiarati. Le rotte vengono controllate al
+  mount, su un router cieco: se una rotta esce dai prefissi, il plugin non si aggancia.
+- `createBackendRegistry(apps)`: id unici, tabelle e `routePrefix` non sovrapposti,
+  `crossReadDeps` esistenti. Il core lo chiama in `createCore`.
+
+Un plugin che non dichiara le capability non entra nel registry forte: il confine è
+obbligatorio, non un'opzione.
 
 ## Il contratto condiviso
 
@@ -52,7 +89,7 @@ L'errore elenca **tutti** i problemi insieme, non solo il primo.
 
 ```ts
 export interface PluginMeta {
-  id: string;              // "books", "fitness", "note"
+  id: string;              // "books", "fitness", "notes"
   name: string;
   tagline: string;
   basePath: string;        // "/books"
@@ -61,6 +98,7 @@ export interface PluginMeta {
   layout: WorkspaceLayout; // "focus" (pannello) | "split" (colonne fisse) | "tabs"
   frame: AppFrameMode;     // "core" (cornice del core) | "custom" (te la disegni tu)
   agents: PluginAgentMeta[];
+  capabilities: PluginCapabilities; // tabelle e rotte di proprietà del plugin
 }
 ```
 
@@ -110,18 +148,58 @@ scriverne una riga.
 
 ## Scrivere un plugin
 
-1. **Manifest** `plugins/<id>/web/manifest.ts`, avvolto in `definePlugin({...})`.
-2. **Entrypoint web** `plugins/<id>/web/index.ts`: `export { noteManifest as default }`.
-3. **Server** `plugins/<id>/server/index.ts`: un `BackendAppDefinition` con
-   `agents.<id>.systemPrompt`, `createTools(ctx)`, `hitlHandlers`, `mountRoutes(api)`,
-   ed `export default` della definizione.
-4. **Tabelle** (se servono): `plugins/<id>/server/schema.ts`, e va esteso il glob di
-   `server/drizzle.config.ts` a `../plugins/*/server/schema.ts`; poi
-   `bun run db:generate && bun run db:migrate`.
-5. **Stringhe** nel catalogo `strings.it.ts`, mai inline.
+1. **Capability** `plugins/<id>/capabilities.ts`: `tablePrefix`, `routePrefix`,
+   `crossReadDeps` eventuali. Un file solo dati, condiviso da server e web.
+2. **Manifest** `plugins/<id>/web/manifest.ts`, avvolto in `definePlugin({...})`, che
+   importa le capability (`... , capabilities: noteCapabilities`).
+3. **Entrypoint web** `plugins/<id>/web/index.ts`: `export { noteManifest as default }`.
+4. **Server** `plugins/<id>/server/index.ts`: `defineBackendApp({ id, capabilities,
+   schema, migrationsDir, agents, hitlHandlers, mountRoutes })`, con
+   `export default` della definizione registrata.
+5. **Tabelle** (se servono): `plugins/<id>/server/schema.ts`, esportate anche come mappa
+   (`export const notesSchema = { notesEntries }`) così `defineBackendApp` verifica i
+   prefissi.
+6. **Migration** (se ci sono tabelle): `plugins/<id>/server/drizzle/0000_*.sql` e
+   `migrationsDir: path.resolve(import.meta.dir, "drizzle")`. Vedi §«Migration per plugin».
+7. **Stringhe** nel catalogo `strings.it.ts` (lato web), mai inline.
+
+Poi `bun run plugins:gen` (e i due `bun add --cwd server|web`). Nessun file del core cambia.
 
 Gli import verso il core usano `@/core/...` (web) e `@core/...` (server), mappati dai
 tsconfig; quelli verso altri pacchetti del workspace usano il nome npm.
+
+## Migration per plugin
+
+Il core ha la sua cartella (`server/drizzle/`, 0000–0006) e la sua tabella
+`__drizzle_migrations`. Ogni plugin ha le sue migration in `plugins/<id>/server/drizzle/`,
+tracciate in `__pos_plugin_migrations(plugin_id, filename, applied_at, baseline)`: due
+journal separati, nessun SQL di plugin dentro la catena del core.
+
+Il runner (`server/src/core/db/pluginMigrations.ts`) è usato sia da `createCore` sia dalla
+CLI `bun run db:migrate`:
+
+1. calcola le migration pendenti del core **e** dei plugin;
+2. se c'è lavoro e il DB non è vuoto, fa **un solo** backup pre-migration (`VACUUM INTO`,
+   ticket 121/132) che copre entrambi; se il backup fallisce non si applica niente;
+3. applica il core (migrator Drizzle), poi i plugin in ordine di registry e di file, ognuno
+   nella propria transazione (un file che fallisce non lascia righe a metà).
+
+### Baseline: i DB che esistono già
+
+Le tabelle dei plugin storici (books, fitness) sono nate nelle migration del core. Su un DB
+esistente rieseguire quell'SQL fallirebbe. La regola è **calcolata guardando
+`sqlite_master`**, non un flag scritto a mano:
+
+| Stato del DB | Cosa fa |
+| --- | --- |
+| nessuna riga per il plugin e **tutte** le sue tabelle esistono | registra i file come *baseline* (`baseline = 1`) senza eseguirli |
+| **nessuna** delle sue tabelle esiste | applica i file da zero (DB nuovo, o plugin appena aggiunto) |
+| alcune sì e alcune no | errore esplicito, nessun SQL applicato: il DB è ambiguo |
+
+Così un DB di produzione con 0000–0006 si aggiorna senza toccare i dati, e un plugin nuovo
+parte da zero anche sullo stesso DB. Un plugin con `schema` ma nessuna cartella `drizzle/`
+non è migrabile da qui: le sue tabelle le crea il core, e il prefisso dichiarato dice solo
+chi le possiede.
 
 ## `frame: "custom"` — quando il core non basta
 

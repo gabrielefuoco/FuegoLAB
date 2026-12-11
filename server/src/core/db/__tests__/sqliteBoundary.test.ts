@@ -298,8 +298,21 @@ describe("confine SQLite (docs/spec/09-soglie-sqlite.md)", () => {
     const report = scanSqliteBoundary();
 
     // Guardia di sanità: se la scansione non trova file, il test passerebbe per il motivo sbagliato.
+    // I root dei plugin si ricavano dalla cartella, non da un elenco scritto a mano: aggiungere
+    // un'app (ticket 133) non deve richiedere di modificare questo test.
     expect(report.scannedFiles).toBeGreaterThan(50);
-    expect(report.roots).toEqual(["server/src", "plugins/books/server", "plugins/files/server", "plugins/fitness/server", "shared/src"]);
+    expect(report.roots).toContain("server/src");
+    expect(report.roots).toContain("shared/src");
+    const pluginRoots = fs
+      .readdirSync(path.join(REPO_ROOT, "plugins"), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .filter((entry) =>
+        fs.existsSync(path.join(REPO_ROOT, "plugins", entry.name, "server")),
+      )
+      .map((entry) => `plugins/${entry.name}/server`)
+      .sort();
+    expect(pluginRoots.length).toBeGreaterThan(0);
+    expect(report.roots.filter((root) => root.startsWith("plugins/"))).toEqual(pluginRoots);
 
     // Elenco completo, non solo la prima violazione.
     expect(formatViolations(report.violations)).toBe("");

@@ -12,6 +12,7 @@ const good: PluginMeta = {
   hasPanel: true,
   layout: "focus",
   frame: "core",
+  capabilities: { tablePrefix: "note_", routePrefix: "/note" },
   agents: [{ id: "scribe", name: "Scriba", description: "Scrive note" }],
 };
 
@@ -77,5 +78,66 @@ describe("contratto plugin", () => {
   test("due plugin non possono condividere id o percorso", () => {
     expect(validatePluginSet([good, { ...good, id: "note2", basePath: "/note" }])).not.toEqual([]);
     expect(validatePluginSet([good])).toEqual([]);
+  });
+
+  test("le capability sono obbligatorie e non possono essere vuote", () => {
+    const missing = validatePlugin({ ...good, capabilities: undefined });
+    expect(missing.join(" ")).toContain("capabilities");
+    expect(
+      validatePlugin({ ...good, capabilities: { tablePrefix: "  ", routePrefix: "/note" } }),
+    ).not.toEqual([]);
+    expect(
+      validatePlugin({ ...good, capabilities: { tablePrefix: "note_", routePrefix: "" } }),
+    ).not.toEqual([]);
+  });
+
+  test("il prefisso di rotta principale deve coincidere con l'id", () => {
+    const problems = validatePlugin({
+      ...good,
+      capabilities: { tablePrefix: "note_", routePrefix: "/altro" },
+    });
+    expect(problems.join(" ")).toContain('deve essere "/note"');
+  });
+
+  test("le rotte secondarie sono ammesse (fitness monta /fitness, /gym, /diet)", () => {
+    expect(
+      validatePlugin({
+        ...good,
+        capabilities: { tablePrefix: "note_", routePrefix: ["/note", "/gym", "/diet"] },
+      }),
+    ).toEqual([]);
+  });
+
+  test("prefissi e dipendenze dichiarate non possono collidere o puntare al vuoto", () => {
+    const clash = validatePluginSet([
+      good,
+      { ...good, id: "note2", basePath: "/note2", capabilities: good.capabilities },
+    ]);
+    expect(clash.join(" ")).toContain("duplicato");
+
+    const danglingDep = validatePluginSet([
+      { ...good, capabilities: { ...good.capabilities, crossReadDeps: ["ghost"] } },
+    ]);
+    expect(danglingDep.join(" ")).toContain("ghost");
+
+    const selfDep = validatePlugin({
+      ...good,
+      capabilities: { ...good.capabilities, crossReadDeps: ["note"] },
+    });
+    expect(selfDep.join(" ")).toContain("plugin stesso");
+  });
+
+  test("le capability dichiarate dai plugin reali rispettano i vincoli", () => {
+    // Esattamente le stesse regole con cui il core verifica i prefissi.
+    const fitness = {
+      ...good,
+      id: "fitness",
+      basePath: "/fitness",
+      capabilities: {
+        tablePrefix: ["fitness_", "workout", "food", "nutrition_"],
+        routePrefix: ["/fitness", "/gym", "/diet"],
+      },
+    };
+    expect(validatePlugin(fitness)).toEqual([]);
   });
 });

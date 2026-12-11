@@ -18,6 +18,7 @@ import {
   type CoreDb,
 } from "./db/client";
 import { applyGuardedMigrations } from "./db/migrationGuard";
+import { applyGuardedMigrationsWithPlugins } from "./db/pluginMigrations";
 import * as coreSchema from "./db/schema";
 import { setEnv, type Env } from "./env";
 import { createHitlRoutes } from "./hitl/routes";
@@ -34,6 +35,10 @@ import {
 } from "./pi/sessionHost";
 import { createCapabilitiesRoutes } from "./pi/capabilitiesRoutes";
 import type { BackendAppDefinition } from "./registry/types";
+import {
+  createBackendRegistry,
+  isRegisteredBackendApp,
+} from "./registry/defineBackendApp";
 import { readSandboxConfig, type SandboxConfig } from "./sandbox/exec";
 import { createSkillRoutes } from "./workspace/skillRoutes";
 import { createWorkspaceRoutes } from "./workspace/routes";
@@ -159,6 +164,13 @@ export function createCore(config: CoreConfig): Core {
   //    migration pendenti, backup pre-migration se c'e' qualcosa da perdere, abort
   //    se il backup fallisce.
   const database = openCoreDatabase({ dbPath: env.dbPath });
+  const plugins = config.plugins ?? [];
+  const pluginMigrationSources = plugins.filter(isRegisteredBackendApp).map((plugin) => ({
+    id: plugin.id,
+    tableNames: plugin.tableNames,
+    ...(plugin.migrationsDir ? { migrationsDir: plugin.migrationsDir } : {}),
+  }));
+
   try {
     if (config.runMigrations !== false) {
       const migrationsFolder =
@@ -166,24 +178,33 @@ export function createCore(config: CoreConfig): Core {
       if (!fs.existsSync(migrationsFolder)) {
         throw new Error(`Cartella migration non trovata: ${migrationsFolder}`);
       }
-      applyGuardedMigrations(
-        { sqlite: database.sqlite, db: database.db },
-        {
-          dbPath: database.path,
-          migrationsFolder,
-          log: (message) => console.log(`[migrate] ${message}`),
-        },
-      );
+      const log = (message: string) => console.log(`[migrate] ${message}`);
+      if (pluginMigrationSources.length > 0) {
+        // Core e plugin nello stesso ordine della CLI: un solo backup pre-migration,
+        // deciso prima di toccare lo schema (ticket 133).
+        applyGuardedMigrationsWithPlugins(
+          { sqlite: database.sqlite, db: database.db },
+          { dbPath: database.path, migrationsFolder, plugins: pluginMigrationSources, log },
+        );
+      } else {
+        applyGuardedMigrations(
+          { sqlite: database.sqlite, db: database.db },
+          { dbPath: database.path, migrationsFolder, log },
+        );
+      }
     }
   } catch (err) {
     database.close();
     throw err;
   }
-
-  // 2. Registry dei plugin, con controllo di unicità degli id.
+  // 2. Registry dei plugin, con controllo di unicità degli id e dei confini dichiarati.
   const appMap = new Map<string, BackendAppDefinition>();
   try {
-    for (const plugin of config.plugins ?? []) {
+    // I plugin "registrati" (`defineBackendApp`) passano dal registro forte: id unici,
+    // tabelle e prefissi di rotta non sovrapposti, `crossReadDeps` esistenti.
+    createBackendRegistry(plugins.filter(isRegisteredBackendApp));
+
+    for (const plugin of plugins) {
       if (appMap.has(plugin.id)) {
         throw new Error(`Plugin duplicato: "${plugin.id}"`);
       }

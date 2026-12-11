@@ -1,19 +1,22 @@
-import booksBackendApp from "@fuegolab/plugin-books/server";
-import fitnessBackendApp from "@fuegolab/plugin-fitness/server";
-import filesBackendApp from "@fuegolab/plugin-files/server";
+import { createBackendRegistry, type RegisteredBackendApp } from "./defineBackendApp";
+import { backendPlugins as generatedBackendPlugins } from "./generated";
 import type { BackendAppDefinition } from "./types";
 
-/** Plugin lato server, allineati a `web/src/apps/registry.ts`. */
-export const backendApps: BackendAppDefinition[] = [
-  booksBackendApp,
-  fitnessBackendApp,
-  filesBackendApp,
-];
+/**
+ * Registry lato server dei plugin installati.
+ *
+ * L'elenco **non** si scrive qui: viene da `generated.ts`, prodotto da
+ * `scripts/gen-plugin-registry.ts` leggendo `plugins/*` (ticket 133). Aggiungere un'app
+ * significa creare `plugins/<id>/`, `bun run plugins:gen`, niente modifiche al core.
+ */
+export const backendPlugins: readonly RegisteredBackendApp[] = generatedBackendPlugins;
 
-const appMap = new Map<string, BackendAppDefinition>(
-  backendApps.map((app) => [app.id, app]),
-);
+/** Alias storico: il core monta e interroga i plugin come `BackendAppDefinition`. */
+export const backendApps: BackendAppDefinition[] = [...backendPlugins];
+
+/** Registro validato: id unici, tabelle e prefissi di rotta non sovrapposti. */
+export const backendRegistry = createBackendRegistry(backendPlugins);
 
 export function getBackendApp(appId: string): BackendAppDefinition | undefined {
-  return appMap.get(appId);
+  return backendRegistry.get(appId);
 }

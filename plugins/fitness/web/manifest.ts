@@ -3,6 +3,7 @@ import { Dumbbell } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { definePlugin } from "@fuegolab/shared/plugin-validation";
 import type { FrontendAppManifest } from "@/core/registry/types";
+import { fitnessCapabilities } from "../capabilities";
 
 export const fitnessManifest: FrontendAppManifest = definePlugin({
   id: "fitness",
@@ -29,5 +30,6 @@ export const fitnessManifest: FrontendAppManifest = definePlugin({
       description: t("fitness.dietitianDesc"),
     },
   ],
+  capabilities: fitnessCapabilities,
   RootComponent: lazy(() => import("./FitnessApp")),
 });

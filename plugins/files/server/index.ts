@@ -1,7 +1,6 @@
-import type {
-  BackendAgentDefinition,
-  BackendAppDefinition,
-} from "@core/registry/types";
+import { defineBackendApp, type RegisteredBackendApp } from "@core/registry/defineBackendApp";
+import type { BackendAgentDefinition } from "@core/registry/types";
+import { filesCapabilities } from "../capabilities";
 
 /**
  * "File editor": l'agente da lavoro manuale. Ha il workspace **e** la shell, quindi può
@@ -40,11 +39,12 @@ const fileEditorAgent: BackendAgentDefinition = {
   createTools: () => [],
 };
 
-export const filesBackendApp: BackendAppDefinition = {
+export const filesBackendApp: RegisteredBackendApp = defineBackendApp({
   id: "files",
+  capabilities: filesCapabilities,
   agents: { "file-editor": fileEditorAgent },
   hitlHandlers: {},
-  mountRoutes: () => {},
-};
+  // Nessuna rotta: il file editor lavora solo nel workspace (il pannello lo rende il core).
+});
 
 export default filesBackendApp;

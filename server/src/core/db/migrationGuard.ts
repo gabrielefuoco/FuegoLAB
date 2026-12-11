@@ -206,6 +206,39 @@ export interface GuardedMigrationResult {
 }
 
 /**
+ * Passo 2+3 della guardia: decide se serve un backup e, se serve, lo crea **prima** di
+ * toccare lo schema.
+ *
+ * È esportato perché anche le migration dei plugin (ticket 133) devono passare di qui:
+ * un'unica politica di backup per core e plugin, nessun secondo posto dove sbagliarla.
+ */
+export function prepareMigrationBackup(
+  sqlite: Database,
+  options: {
+    dbPath: string;
+    /** C'è almeno una migration (core o plugin) da applicare? */
+    pending: boolean;
+    log?: (message: string) => void;
+    now?: Date;
+  },
+): PreMigrateBackup | null {
+  const log = options.log ?? (() => {});
+
+  if (!options.pending) {
+    log("Nessuna migration pendente: nessun backup pre-migration.");
+    return null;
+  }
+  if (isEmptyDatabase(sqlite)) {
+    log("DB nuovo (nessuna tabella): salto il backup pre-migration.");
+    return null;
+  }
+
+  const backup = preMigrateBackup(sqlite, options.dbPath, options.now);
+  log(`Backup pre-migration: ${backup.path} (${backup.bytes} bytes)`);
+  return backup;
+}
+
+/**
  * Applica le migration con la guardia pre-migration, nell'ordine:
  *
  * 1. calcola le migration pendenti;
@@ -225,16 +258,12 @@ export function applyGuardedMigrations(
   const log = options.log ?? (() => {});
 
   const pending = pendingMigrations(sqlite, migrationsFolder);
-  let backup: PreMigrateBackup | null = null;
-
-  if (pending.length === 0) {
-    log("Nessuna migration pendente: nessun backup pre-migration.");
-  } else if (isEmptyDatabase(sqlite)) {
-    log("DB nuovo (nessuna tabella): salto il backup pre-migration.");
-  } else {
-    backup = preMigrateBackup(sqlite, dbPath, options.now);
-    log(`Backup pre-migration: ${backup.path} (${backup.bytes} bytes)`);
-  }
+  const backup = prepareMigrationBackup(sqlite, {
+    dbPath,
+    pending: pending.length > 0,
+    log,
+    ...(options.now ? { now: options.now } : {}),
+  });
 
   log(`Applico migration da ${migrationsFolder} su ${dbPath}...`);
   migrate(db, { migrationsFolder });

@@ -322,3 +322,23 @@ export const nutritionLogs = sqliteTable(
   },
   (t) => [index("idx_nutr_logs_user_date").on(t.userId, t.date)],
 );
+
+/**
+ * Mappa delle tabelle di proprietà del plugin (ticket 133): serve a `defineBackendApp`
+ * per verificare i prefissi dichiarati in `plugins/fitness/capabilities.ts`.
+ */
+export const fitnessSchema = {
+  fitnessProfiles,
+  bodyCheckins,
+  exercises,
+  exerciseVariants,
+  workoutTemplates,
+  workouts,
+  workoutExercises,
+  workoutSets,
+  foods,
+  foodPreferences,
+  recipes,
+  nutritionPlans,
+  nutritionLogs,
+};

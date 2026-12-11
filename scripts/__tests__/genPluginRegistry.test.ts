@@ -1,0 +1,93 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, test } from "bun:test";
+import {
+  buildPluginRegistry,
+  discoverPlugins,
+  renderServerRegistry,
+  renderWebRegistry,
+  toIdentifier,
+  type DiscoveredPlugin,
+} from "../gen-plugin-registry";
+
+const NOTES: DiscoveredPlugin = {
+  dirName: "notes",
+  pkgName: "@fuegolab/plugin-notes",
+  hasServer: true,
+  hasWeb: true,
+};
+
+describe("registry dei plugin generato (ticket 133)", () => {
+  test("i file committati sono allineati a plugins/* (fallisce se qualcuno li modifica a mano)", () => {
+    const generated = buildPluginRegistry();
+
+    expect(fs.readFileSync(generated.serverRegistryPath, "utf8")).toBe(
+      generated.serverRegistry,
+    );
+    expect(fs.readFileSync(generated.webRegistryPath, "utf8")).toBe(
+      generated.webRegistry,
+    );
+  });
+
+  test("scopre i plugin reali da plugins/* ordinati per cartella", () => {
+    const found = discoverPlugins();
+    expect(found.map((plugin) => plugin.dirName)).toEqual(
+      [...found.map((plugin) => plugin.dirName)].sort((a, b) => a.localeCompare(b)),
+    );
+    expect(found.some((plugin) => plugin.dirName === "books")).toBe(true);
+    for (const plugin of found) {
+      expect(plugin.pkgName.startsWith("@fuegolab/plugin-")).toBe(true);
+      expect(plugin.hasServer || plugin.hasWeb).toBe(true);
+    }
+  });
+
+  test("aggiungere un plugin è solo una cartella in più: i due registry lo includono", () => {
+    const generated = buildPluginRegistry({ extra: [NOTES] });
+
+    expect(generated.serverRegistry).toContain(
+      'import NotesBackendApp from "@fuegolab/plugin-notes/server";',
+    );
+    expect(generated.serverRegistry).toContain("  NotesBackendApp,");
+    expect(generated.webRegistry).toContain(
+      'import NotesManifest from "@fuegolab/plugin-notes/web";',
+    );
+    expect(generated.webRegistry).toContain("  NotesManifest,");
+
+    // L'ordine è deterministico: `notes` finisce dopo `fitness`.
+    const entries = generated.serverRegistry
+      .split("\n")
+      .filter((line) => /^ {2}\w+BackendApp,$/.test(line));
+    expect(entries[entries.length - 1]).toBe("  NotesBackendApp,");
+  });
+
+  test("la generazione è deterministica e indipendente dall'ordine di scoperta", () => {
+    const shuffled = [NOTES, ...discoverPlugins()].reverse();
+    const plugins = [...shuffled].sort((a, b) => a.dirName.localeCompare(b.dirName));
+
+    expect(renderServerRegistry(plugins)).toBe(renderServerRegistry(plugins));
+    expect(renderWebRegistry(plugins)).toBe(renderWebRegistry(plugins));
+    expect(renderServerRegistry(plugins)).toBe(buildPluginRegistry({ extra: [NOTES] }).serverRegistry);
+  });
+
+  test("gli identificatori derivati dalle cartelle sono validi e stabili", () => {
+    expect(toIdentifier("books")).toBe("Books");
+    expect(toIdentifier("fitness-tools")).toBe("FitnessTools");
+    expect(toIdentifier("2fa")).toBe("P2fa");
+  });
+
+  test("un plugin senza exports è un errore di configurazione, non un silenzio", () => {
+    const dir = fs.mkdtempSync(path.join(Bun.env.TMPDIR ?? "/tmp", "plugin-reg-"));
+    const pluginDir = path.join(dir, "rotten");
+    fs.mkdirSync(pluginDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(pluginDir, "package.json"),
+      JSON.stringify({ name: "@fuegolab/plugin-rotten" }),
+    );
+
+    try {
+      expect(() => discoverPlugins(dir)).toThrow(/senza exports/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
