@@ -14,8 +14,12 @@ import { READ_TOOL, createSandboxReadTool } from "../attachments/readTool";
 import type { SandboxConfig } from "../sandbox/exec";
 import { ensureWorkspace } from "../workspace/paths";
 import { loadAgentSkills, skillsDirsFor } from "../workspace/skills";
-import { createWorkspaceBashTool, createWorkspaceWriteTool } from "../workspace/tools";
-import { createDeliverFileTool } from "../workspace/deliverTool";
+import { createWorkspaceBashTool, createWorkspaceWriteTool, BASH_TOOL } from "../workspace/tools";
+import { createDeliverFileTool, DELIVER_FILE_TOOL } from "../workspace/deliverTool";
+import {
+  resolveAgentToolPolicy,
+  type ResolvedToolPolicy,
+} from "./toolPolicy";
 
 type ResolvedModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
 import type {
@@ -225,8 +229,52 @@ function makeTurnKey(userId: string, chatId: string): string {
   return `${userId}:${chatId}`;
 }
 
-/** `dispose()` non deve far fallire il `finally` di un turno già chiuso. */
-function disposeQuietly(session: AgentSessionLike | null): void {
+/**
+ * I tool del core che il turno costruirà. Serve **prima** di costruirli: la policy si
+ * risolve qui, così la diagnostica e la guardia raccontano la stessa superficie.
+ */
+export function planCoreToolNames(params: {
+  workspaceEnabled: boolean;
+  sandboxBashEnabled: boolean;
+}): string[] {
+  const names = [READ_TOOL];
+  if (params.workspaceEnabled) {
+    names.push("write", DELIVER_FILE_TOOL);
+    if (params.sandboxBashEnabled) names.push(BASH_TOOL);
+  }
+  return names;
+}
+
+/**
+ * Un `ToolContext` finto per la sola diagnostica: `createTools` lo incapsula e lo usa
+ * quando il tool viene invocato, quindi qui non tocca né DB né disco.
+ */
+function diagnosticToolContext(
+  agent: BackendAgentDefinition & { toolNames?: string[] },
+): ToolContext {
+  return Object.freeze({
+    userId: "",
+    appId: "",
+    agentId: agent.id,
+    chatId: "",
+    turnId: "",
+    assistantMessageId: undefined,
+    emitHitlProposed: () => {},
+  });
+}
+
+/** I tool del plugin di un agente, per la diagnostica. Mai un errore: solo un elenco. */
+function pluginToolNamesFor(
+  agent: BackendAgentDefinition & { toolNames?: string[] },
+): string[] {
+  try {
+    return agent.createTools(diagnosticToolContext(agent)).map((tool) => tool.name);
+  } catch {
+    return [...(agent.toolNames ?? [])];
+  }
+}
+
+/** `dispose()` non deve far fallire il `finally` di un turno già chiuso. */function disposeQuietly(session: AgentSessionLike | null): void {
   if (!session) return;
   try {
     session.dispose();
@@ -775,6 +823,24 @@ export class PiSessionHost {
       ? ensureWorkspace(userId, agent.id, this.dataDir)
       : undefined;
 
+    // Superficie e confini del turno, in un solo posto (ticket 130). Fail-closed: le aree
+    // scrivibili sono `notes/`, `scripts/`, `out/` (più `skills/` se il toolbox lo vuole),
+    // `inbox/` è in sola lettura, 5 MB per singola `write`.
+    const pluginTools = agent.createTools(toolCtx);
+    const sandboxBashEnabled =
+      Boolean(workspaceDir) &&
+      toolbox.sandbox === true &&
+      this.bashGloballyEnabled();
+    const policy = resolveAgentToolPolicy({
+      agent,
+      coreToolNames: planCoreToolNames({
+        workspaceEnabled: Boolean(workspaceDir),
+        sandboxBashEnabled,
+      }),
+      pluginToolNames: pluginTools.map((tool) => tool.name),
+      bashGloballyEnabled: this.bashGloballyEnabled(),
+    });
+
     const coreTools = [
       ...createSandboxReadTool({
         sandboxDir: this.sandboxDir,
@@ -790,6 +856,7 @@ export class PiSessionHost {
           userId,
           agentId: agent.id,
           allowSkillsWrite: (toolbox.skills ?? "off") === "readwrite",
+          policy,
         }),
       );
       // `sandbox: true` = può eseguire comandi. `workspace: true` = può leggere e
@@ -800,9 +867,10 @@ export class PiSessionHost {
           workspaceDir,
           assistantMessageId: () => turnRef.current.assistantMessageId,
           dataDir: this.dataDir,
+          policy,
         }),
       );
-      if (toolbox.sandbox && this.sandboxConfig?.bashEnabled !== false) {
+      if (sandboxBashEnabled) {
         coreTools.push(
           ...createWorkspaceBashTool({
             config: this.sandboxConfig,
@@ -816,7 +884,7 @@ export class PiSessionHost {
 
     // Gli strumenti del core si aggiungono a quelli del plugin: un agente nuovo li
     // eredita senza doverli dichiarare.
-    const customTools = [...agent.createTools(toolCtx), ...coreTools];
+    const customTools = [...pluginTools, ...coreTools];
     const allowedToolNames = agent.toolNames
       ? [...new Set([...agent.toolNames, ...coreTools.map((tool) => tool.name)])]
       : customTools.map((tool) => tool.name);
@@ -952,6 +1020,44 @@ export class PiSessionHost {
   /** Turni attivi in questo momento (osservabilità e test). */
   getActiveTurnCount(): number {
     return this.activeTurns.size;
+  }
+
+  /** `true` solo se la sandbox c'è **e** non è stata spenta globalmente. */
+  private bashGloballyEnabled(): boolean {
+    return this.sandboxConfig !== null && this.sandboxConfig.bashEnabled !== false;
+  }
+
+  /**
+   * Policy risolta **senza aprire un turno**: la diagnostica per agente (ticket 130).
+   * Elenca i tool effettivi e le aree scrivibili, così il confine è ispezionabile da CLI,
+   * UI e audit invece di essere implicito nel codice dei tool.
+   */
+  inspectAgentPolicy(
+    agent: BackendAgentDefinition & { toolNames?: string[] },
+  ): ResolvedToolPolicy {
+    const toolbox = agent.toolbox ?? {};
+    const workspaceEnabled = toolbox.workspace === true;
+    const bashGloballyEnabled = this.bashGloballyEnabled();
+    const sandboxBashEnabled =
+      workspaceEnabled && toolbox.sandbox === true && bashGloballyEnabled;
+    const coreToolNames = planCoreToolNames({
+      workspaceEnabled,
+      sandboxBashEnabled,
+    });
+    const pluginToolNames = pluginToolNamesFor(agent);
+    const policy = resolveAgentToolPolicy({
+      agent,
+      coreToolNames,
+      pluginToolNames,
+      bashGloballyEnabled,
+    });
+    // Stessa allowlist del turno: se l'agente dichiara `toolNames`, il core si aggiunge.
+    return {
+      ...policy,
+      allowedToolNames: agent.toolNames
+        ? [...new Set([...agent.toolNames, ...coreToolNames])]
+        : [...pluginToolNames, ...coreToolNames],
+    };
   }
 
   isBusy(userId: string, chatId: string): boolean {

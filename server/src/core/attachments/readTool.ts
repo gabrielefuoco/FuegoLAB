@@ -2,6 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { createReadToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { CustomToolDefinition } from "../registry/types";
+import {
+  ToolPolicyViolationError,
+  assertRealPathUnder,
+} from "../pi/toolPolicy";
 import { fromContainerWorkspacePath, isInsideWorkspace } from "../workspace/paths";
 
 /** Nome dello strumento: è quello di Pi, così i modelli lo conoscono già. */
@@ -132,6 +136,21 @@ function unreadableNotice(filePath: string): string | null {
           throw new PathOutsideAttachments(String(requested ?? ""));
         }
 
+        // Symlink-safe (ticket 130): il confronto di prefisso non vede un link creato con
+        // `ln -s ../pi-home/auth.json notes/leak.txt`. Qui si risolve il path **reale** e si
+        // richiede che resti nell'area da cui stiamo leggendo.
+        const readRoot = fromWorkspace
+          ? (params.workspaceDir as string)
+          : path.join(params.sandboxDir, "allegati", params.userId);
+        try {
+          assertRealPathUnder(readRoot, String(translated ?? requested ?? ""));
+        } catch (error) {
+          if (error instanceof ToolPolicyViolationError) {
+            throw new PathOutsideAttachments(String(requested ?? ""));
+          }
+          throw error;
+        }
+
         // Un formato che il lettore non conosce non va decodificato come testo.
         const notice = unreadableNotice(String(translated ?? requested ?? ""));
         if (notice) {
@@ -146,8 +165,7 @@ function unreadableNotice(filePath: string): string | null {
           signal,
           onUpdate,
           ctx,
-        );
-      },
+        );      },
     } as CustomToolDefinition,
   ];
 }

@@ -4,6 +4,12 @@ import {
   createWriteToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { CustomToolDefinition } from "../registry/types";
+import {
+  defaultToolPolicy,
+  describeWritableAreas,
+  guardWorkspaceWrite,
+  type ResolvedToolPolicy,
+} from "../pi/toolPolicy";
 import { createSandboxBashOperations, type SandboxConfig } from "../sandbox/exec";
 import {
   containerWorkspacePath,
@@ -34,12 +40,24 @@ export function createWorkspaceWriteTool(params: {
   userId: string;
   agentId: string;
   allowSkillsWrite: boolean;
+  /**
+   * Policy risolta del turno (ticket 130). Se assente si usa il default fail-closed:
+   * `notes/`, `scripts/`, `out/` (più `skills/` se `allowSkillsWrite`), 5 MB per scrittura.
+   */
+  policy?: ResolvedToolPolicy;
 }): CustomToolDefinition[] {
+  const policy =
+    params.policy ??
+    defaultToolPolicy({
+      agentId: params.agentId,
+      allowSkillsWrite: params.allowSkillsWrite,
+    });
   const base = createWriteToolDefinition(params.workspaceDir, {});
 
   return [
     {
       ...base,
+      description: `${base.description} ${describeWritableAreas(policy)}`,
       async execute(...args: Parameters<NonNullable<typeof base.execute>>) {
         const [toolCallId, input, signal, onUpdate, ctx] = args;
         const rawPath = (input as { path?: string } | null)?.path;
@@ -79,9 +97,23 @@ export function createWorkspaceWriteTool(params: {
         ) {
           throw new ReadOnlyArea(String(requested));
         }
+        // Guardiano reale (ticket 130): symlink risolti, dimensione, aree dichiarate.
+        // `realPath` è dove si scrive davvero, così un link dentro il workspace non
+        // porta il file altrove dopo che il controllo è passato.
+        const content = (input as { content?: unknown } | null)?.content;
+        const realPath = guardWorkspaceWrite({
+          policy,
+          workspaceDir: params.workspaceDir,
+          targetPath: requested,
+          contentBytes:
+            typeof content === "string"
+              ? Buffer.byteLength(content, "utf8")
+              : undefined,
+        });
+
         const result = (await base.execute!(
           toolCallId,
-          { ...(input as object), path: requested as string } as never,
+          { ...(input as object), path: realPath } as never,
           signal,
           onUpdate,
           ctx,

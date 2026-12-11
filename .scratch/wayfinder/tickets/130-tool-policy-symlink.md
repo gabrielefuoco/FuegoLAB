@@ -2,12 +2,12 @@
 id: 130
 title: "ToolPolicy fail-closed, realpath symlink-safe e limite di scrittura"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: H2
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -52,3 +52,27 @@ I tool del core sono confinati con `isInsideWorkspace` (confronto di path risolt
 - Bloccare `inbox` in scrittura cambia il comportamento di file-editor (che oggi può
   sovrascrivere): è voluto, ma va scritto nel prompt dell'agente.
 - Non introdurre policy implicite non documentate: il modello deve sapere cosa può fare.
+
+## Fatto
+
+`core/pi/toolPolicy.ts` (`AgentToolPolicySpec`, `ResolvedToolPolicy`, `defaultToolPolicy`,
+`resolveAgentToolPolicy`, `assertRealPathUnder`, `guardWorkspaceWrite`, `describeWritableAreas`),
+risolta in `PiSessionHost.createSessionForTurn` e applicata da `read`, `write`, `deliver_file`;
+`write` rifiuta oltre `maxWriteBytes` (5 MB) senza troncare; `inbox/` è in sola lettura per tutti,
+`skills/` scrivibile solo con `skills: "readwrite"`; diagnostica in
+`GET /api/apps/:appId/agents/:agentId/capabilities` (`inspectAgentPolicy`). Test:
+`core/pi/__tests__/toolPolicy.test.ts` e `capabilities.test.ts`. La descrizione del tool `write`
+dichiara al modello aree e tetto (`describeWritableAreas`), quindi niente policy implicita.
+
+## Residuo
+
+- **Allowlist per invocazione e assert pre-turno** (alternativa B completa della review Q8): oggi il
+gate resta `sameToolSet(session.getActiveToolNames(), allowedToolNames)` **all'apertura** del turno.
+È fail-closed, ma un core tool nuovo aggiunto in `sessionHost` entra comunque per tutti gli agenti:
+serve `wrapToolsWithPolicy` + `assertTurnToolSurface` prima di `prompt()`.
+- **La radice del workspace non è scrivibile** (allowlist): se un plugin scrive file in radice va
+portato in `out/` o deve dichiarare `policy.writableDirs`.
+- **`hitlToolNames` è solo dichiarativo**: nessun enforcement (fuori scope, engine HITL).
+- `realpathSync` è sincrono, un syscall per componente: se diventa caldo, cache per-turno del
+`realpath` della radice (il `realpath(root)` è già l'unico costo fisso per chiamata).
+- Nessun override d'ambiente per `maxWriteBytes`: si dichiara per agente, non globalmente.

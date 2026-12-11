@@ -128,6 +128,9 @@ Core, senza riscriverlo.
   external-content con trigger e fallback LIKE; migrazione `0006`.
 - [Backpressure SSE](tickets/131-memoria-pool-backpressure.md) — `BoundedSseWriter`, JSONL
   head/tail, `workspaceUsage` async, tetto 4 turni con `PROVIDER_BUSY`.
+- [ToolPolicy fail-closed](tickets/130-tool-policy-symlink.md) — policy per agente, `assertRealPathUnder`
+  symlink-safe, `write` rifiutata oltre 5 MB, `inbox/` in sola lettura, diagnostica
+  `/api/apps/:appId/agents/:agentId/capabilities`.
 
 ## Not yet specified
 

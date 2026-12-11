@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 import { workspaceRelativePath } from "../workspace/paths";
@@ -54,13 +55,25 @@ export class PathOutsideWorkspace extends Error {
 /**
  * Traduce il path dell'host in quello del volume, **relativo al workspace** dell'agente:
  * la radice vale `""`, `<ws>/notes` vale `"notes"`. `null` = fuori dal workspace.
+ *
+ * I symlink sono risolti (ticket 130): una `cwd` che passa da un link verso l'esterno non
+ * deve diventare un path relativo legittimo del volume. Se il path non esiste si risolve
+ * testualmente, perché la `cwd` può essere una cartella che il comando creerà.
  */
 export function toVolumePath(workspaceDir: string, cwd: string): string | null {
-  const root = path.resolve(workspaceDir);
-  const target = path.resolve(cwd);
+  const root = realPathOrResolved(workspaceDir);
+  const target = realPathOrResolved(cwd);
   const relative = path.relative(root, target);
   if (relative.startsWith("..") || path.isAbsolute(relative)) return null;
   return relative.split(path.sep).filter(Boolean).join("/");
+}
+
+function realPathOrResolved(target: string): string {
+  try {
+    return fs.realpathSync(target);
+  } catch {
+    return path.resolve(target);
+  }
 }
 
 /**
