@@ -123,6 +123,9 @@ function conflictMessage(
 ): string {
   if (status === "rejected") return "Azione già rifiutata";
   if (status === "confirmed") return "Azione già confermata";
+  if (status === "expired") {
+    return "Azione scaduta: la chat è stata archiviata o è iniziato un nuovo turno";
+  }
   return `Azione non più in attesa di ${intent === "confirm" ? "conferma" : "scarto"}`;
 }
 

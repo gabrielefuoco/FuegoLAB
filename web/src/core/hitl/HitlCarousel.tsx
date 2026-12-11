@@ -12,6 +12,7 @@ import {
   HitlRequestIdStore,
   payloadSignature,
 } from "./requestId";
+import { hitlCardPresentation, type HitlCardPresentation } from "./cardState";
 import type { HitlRendererEntry } from "./types";
 
 export interface HitlCarouselProps {
@@ -53,6 +54,7 @@ async function readHitlError(
 function statusLabel(status: PendingAction["status"]): string {
   if (status === "confirmed") return t("hitl.statusConfirmed");
   if (status === "rejected") return t("hitl.statusRejected");
+  if (status === "expired") return t("hitl.statusExpired");
   return t("hitl.statusPending");
 }
 
@@ -77,8 +79,18 @@ export function HitlCarousel({
     [actions],
   );
 
+  /**
+   * Scadute (ticket 146): restano card, ma grigie e senza pulsanti. Non entrano nel batch
+   * e non contano nel contatore del batch: sono già chiuse.
+   */
+  const expiredActions = useMemo(
+    () => actions.filter((a) => a.status === "expired"),
+    [actions],
+  );
+
   const resolvedActions = useMemo(
-    () => actions.filter((a) => a.status !== "pending"),
+    () =>
+      actions.filter((a) => a.status === "confirmed" || a.status === "rejected"),
     [actions],
   );
 
@@ -314,6 +326,113 @@ export function HitlCarousel({
     Math.max(0, pendingActions.length - 1),
   );
 
+  /**
+   * Una card HITL: `pending` interattiva, `expired` grigia e chiusa. Cosa mostrare lo decide
+   * `hitlCardPresentation`, non il chiamante: una scaduta non può sembrare confermabile.
+   */
+  const renderCard = (
+    action: PendingAction,
+    presentation: HitlCardPresentation,
+  ) => {
+    const renderer = renderers[action.actionType];
+    const shell = cn(
+      "flex w-[86%] shrink-0 snap-start flex-col justify-between rounded-xl border p-3.5 sm:w-[340px]",
+      presentation.surfaceClassName,
+    );
+
+    if (!renderer) {
+      return (
+        <div key={action.id} className={cn(shell, "text-xs text-muted")}>
+          {t("hitl.unsupportedAction", { actionType: action.actionType })}
+        </div>
+      );
+    }
+
+    const draft = getDraft(action);
+    const header = renderer.getHeader(draft);
+    const CardBody = renderer.CardBody;
+    const isBusy = Boolean(busyIds[action.id]) || batchBusy;
+    const itemError = itemErrors[action.id];
+
+    const badgeTone =
+      header.tone === "danger"
+        ? "bg-danger-soft text-danger"
+        : header.tone === "accent"
+          ? "bg-accent-soft text-accent"
+          : "bg-elevated text-secondary";
+
+    return (
+      <div key={action.id} className={shell}>
+        <div>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <span
+              className={cn(
+                "rounded-md px-2 py-0.5 text-xs font-medium",
+                badgeTone,
+              )}
+            >
+              {header.label}
+            </span>
+            {presentation.showExpiredBadge && (
+              <span className="rounded-md bg-elevated px-2 py-0.5 text-xs font-medium text-muted">
+                {statusLabel(action.status)}
+              </span>
+            )}
+          </div>
+
+          {/* `pointer-events-none`: non modificabile anche se un renderer ignora `disabled`. */}
+          <div
+            className={cn(!presentation.editable && "pointer-events-none")}
+            aria-disabled={!presentation.editable}
+          >
+            <CardBody
+              action={action}
+              draft={draft}
+              disabled={isBusy || !presentation.editable}
+              onDraftChange={(patch) => patchDraft(action.id, draft, patch)}
+            />
+          </div>
+        </div>
+
+        {presentation.showButtons ? (
+          <div className="mt-4 flex items-center gap-2 border-t border-subtle pt-3">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="flex-1"
+              disabled={isBusy}
+              onClick={() => void handleReject(action)}
+            >
+              {t("hitl.reject")}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              className="flex-1"
+              disabled={isBusy}
+              loading={Boolean(busyIds[action.id])}
+              onClick={() => void handleConfirm(action)}
+            >
+              {busyIds[action.id] ? t("hitl.saving") : t("hitl.confirm")}
+            </Button>
+          </div>
+        ) : (
+          presentation.showExpiredBadge && (
+            <div className="mt-4 border-t border-subtle pt-3 text-[11px] text-muted">
+              {t("hitl.expiredHint")}
+            </div>
+          )
+        )}
+
+        {itemError && (
+          <div className="mt-2 rounded-md border border-danger bg-danger-soft px-2 py-1 text-[11px] text-danger">
+            {itemError}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="mt-3 space-y-2">
       {resolvedActions.length > 0 && (
@@ -328,6 +447,14 @@ export function HitlCarousel({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {expiredActions.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {expiredActions.map((action) =>
+            renderCard(action, hitlCardPresentation(action.status)),
+          )}
         </div>
       )}
 
@@ -347,93 +474,9 @@ export function HitlCarousel({
             onScroll={handleScroll}
             className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1"
           >
-            {pendingActions.map((action) => {
-              const renderer = renderers[action.actionType];
-              if (!renderer) {
-                return (
-                  <div
-                    key={action.id}
-                    className="w-[86%] shrink-0 snap-start rounded-xl border border-subtle bg-surface p-3.5 text-xs text-muted sm:w-[340px]"
-                  >
-                    {t("hitl.unsupportedAction", {
-                      actionType: action.actionType,
-                    })}
-                  </div>
-                );
-              }
-
-              const draft = getDraft(action);
-              const header = renderer.getHeader(draft);
-              const CardBody = renderer.CardBody;
-              const isBusy = Boolean(busyIds[action.id]) || batchBusy;
-              const itemError = itemErrors[action.id];
-
-              const badgeTone =
-                header.tone === "danger"
-                  ? "bg-danger-soft text-danger"
-                  : header.tone === "accent"
-                    ? "bg-accent-soft text-accent"
-                    : "bg-elevated text-secondary";
-
-              return (
-                <div
-                  key={action.id}
-                  className="flex w-[86%] shrink-0 snap-start flex-col justify-between rounded-xl border border-strong bg-surface p-3.5 sm:w-[340px]"
-                >
-                  <div>
-                    <div className="mb-3 flex items-center justify-between">
-                      <span
-                        className={cn(
-                          "rounded-md px-2 py-0.5 text-xs font-medium",
-                          badgeTone,
-                        )}
-                      >
-                        {header.label}
-                      </span>
-                    </div>
-
-                    <CardBody
-                      action={action}
-                      draft={draft}
-                      disabled={isBusy}
-                      onDraftChange={(patch) =>
-                        patchDraft(action.id, draft, patch)
-                      }
-                    />
-                  </div>
-
-                  <div className="mt-4 flex items-center gap-2 border-t border-subtle pt-3">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="flex-1"
-                      disabled={isBusy}
-                      onClick={() => void handleReject(action)}
-                    >
-                      {t("hitl.reject")}
-                    </Button>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      className="flex-1"
-                      disabled={isBusy}
-                      loading={Boolean(busyIds[action.id])}
-                      onClick={() => void handleConfirm(action)}
-                    >
-                      {busyIds[action.id]
-                        ? t("hitl.saving")
-                        : t("hitl.confirm")}
-                    </Button>
-                  </div>
-
-                  {itemError && (
-                    <div className="mt-2 rounded-md border border-danger bg-danger-soft px-2 py-1 text-[11px] text-danger">
-                      {itemError}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            {pendingActions.map((action) =>
+              renderCard(action, hitlCardPresentation(action.status)),
+            )}
           </div>
 
           {errorMessage && (

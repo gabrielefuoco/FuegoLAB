@@ -202,6 +202,9 @@ export const STRINGS_IT = {
     statusConfirmed: "confermata",
     statusRejected: "scartata",
     statusPending: "in attesa",
+    statusExpired: "Scaduta",
+    expiredHint:
+      "Proposta scaduta: la chat è stata archiviata o è iniziato un nuovo turno. Non è più confermabile.",
     conflictReconciled:
       "Azione già {status} su un altro dispositivo: card aggiornata",
     idempotencyConflict:

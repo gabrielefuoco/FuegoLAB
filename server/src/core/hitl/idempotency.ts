@@ -9,7 +9,8 @@ import type { PendingActionRow } from "./propose";
  * `pending_actions.payload_hash`), cosi' il replay restituisce la risposta salvata
  * (il DTO dell'azione) senza ricalcolarla.
  *
- * Nessuna scadenza/TTL: lo stato `expired` e' il ticket 146.
+ * Nessuna scadenza/TTL: lo stato `expired` è il ticket 146, e si applica per evento
+ * (archiviazione della chat o nuovo turno), mai per orologio.
  */
 
 export type HitlIntent = "confirm" | "reject";
@@ -88,6 +89,11 @@ type RedeliveryRow = Pick<
  *    doppio tap dei client legacy);
  * 4. `requestId` diverso/assente + hash diverso o stato opposto -> `state-conflict`
  *    (409 con `currentAction`, la UI si riconcilia).
+ *
+ * Regola 0 (ticket 146): una proposta `expired` è **sempre** un conflitto, anche con la
+ * stessa `requestId` e lo stesso hash. La scadenza non è un esito della richiesta: è il
+ * contesto che è cambiato (chat archiviata o nuovo turno), quindi non esiste replay che
+ * possa restituire 200 su una card che l'utente non può più confermare.
  */
 export function decideRedelivery(
   row: RedeliveryRow,
@@ -95,6 +101,10 @@ export function decideRedelivery(
 ): RedeliveryDecision {
   if (row.status === "pending") {
     return { kind: "pending" };
+  }
+
+  if (row.status === "expired") {
+    return { kind: "state-conflict" };
   }
 
   if (params.requestId && row.requestId === params.requestId) {

@@ -64,8 +64,10 @@ chat_turns      id, chatId→chat_sessions (cascade), userId→user (cascade),
 
 pending_actions id, userId→user, appId, chatId→chat_sessions (cascade), turnId,
                 actionType, payloadJson, resultJson,
-                status('pending'|'confirmed'|'rejected'), createdAt, resolvedAt
-                idx (chatId, turnId) · idx (userId, appId, status)
+                status('pending'|'confirmed'|'rejected'|'expired'), createdAt, resolvedAt,
+                requestId, payloadHash, dedupeKey
+                idx (chatId, turnId) · idx (userId, appId, status) · idx (userId, requestId)
+                uniq (chatId, turnId, actionType, dedupeKey) WHERE status = 'pending'
 ```
 
 **Ordine dei messaggi (ticket 122):** la chiave è `chat_messages.seq`, un contatore monotono per chat
@@ -388,7 +390,7 @@ mentre l'LLM pensa.
 | GET    | `/api/apps/:appId/chats` | lista chat + `pendingCount` + `lastContextTokens` |
 | POST   | `/api/apps/:appId/chats` | nuova chat `{ agentId }` |
 | GET    | `/api/chats/:chatId/messages` | messaggi + pending actions raggruppabili per `turnId`; cursore `?before=<seq>&limit=` (accetta il legacy `<iso>|<id>`), `nextCursor` numerico |
-| PATCH  | `/api/chats/:chatId` | rinomina / archivia |
+| PATCH  | `/api/chats/:chatId` | rinomina / archivia (archiviare scade le proposte `pending` della chat) |
 | DELETE | `/api/chats/:chatId` | cancella DB + file JSONL |
 | POST   | `/api/chats/:chatId/messages` | SSO streaming (o `/compact` per compattare il contesto); con un turno attivo diventa uno steer |
 | POST   | `/api/chats/:chatId/steer` | steer idempotente `{ content, clientMessageId? }` → JSON `{ accepted, deduplicated, turnId, userMessageId, seq, disposition }` |
@@ -445,6 +447,25 @@ Tre regole, tutte nate da problemi reali (`90-gaps.md` G-03, G-32, G-33):
 3. **`editedPayload` validato.** Arriva dal client: ogni handler dichiara uno schema TypeBox e un
    payload non conforme è `400`. `mode: "update"` con un `bookId` che non esiste o non è dell'utente
    è `409`, mai un insert silenzioso.
+
+**Scadenza delle proposte (ticket 146).** `status = 'expired'` esiste, ma non c'è nessun TTL:
+la scadenza è **un evento, non un orologio** (`server/src/core/hitl/expiry.ts`).
+
+| evento | effetto |
+| ------ | ------- |
+| `PATCH /api/chats/:id { archived: true }` | tutte le `pending` della chat → `expired`, nella stessa transazione dell'update |
+| nascita di un nuovo turno (`startDurableTurn`, `turnId` diverso) | le `pending` dei turni precedenti → `expired`, nella stessa transazione del turno |
+| `steer` sullo stesso turno | **nessuna** scadenza: il contesto non è cambiato |
+
+Il ripristino della chat non riapre le scadute. `pendingCount` continua a contare solo
+`status = 'pending'`, quindi le scadute non fanno pallino. `confirm`/`reject` su una scaduta
+rispondono `409 HITL_CONFLICT` con `currentAction`, **anche** con la stessa `requestId`: la scadenza
+non è un esito della richiesta, quindi non esiste replay che restituisca `200`. In UI la card resta
+dov'è, tutta grigia (`hitlCardPresentation`), senza Conferma/Scarto e non modificabile, con
+l'etichetta «Scaduta».
+
+L'enum `status` è **solo TypeScript**: la colonna è `text` senza `CHECK`, quindi aggiungere un valore
+non richiede migration (`drizzle-kit generate` risponde «No schema changes»).
 
 `batch-confirm` è **tutto o niente**: rollback completo e `409` con quale item ha fallito (non `207`
 con lista parziale: l'utente non saprebbe ricostruire lo stato).

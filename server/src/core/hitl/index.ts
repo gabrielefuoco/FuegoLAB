@@ -32,6 +32,11 @@ export {
 } from "./idempotency";
 export { createHitlRoutes } from "./routes";
 export {
+  expirePendingActionsForChat,
+  expirePendingActionsOfOtherTurns,
+  type ExpiryWriter,
+} from "./expiry";
+export {
   batchConfirmActions,
   cleanupPendingActionsForChat,
   confirmAction,

@@ -70,6 +70,7 @@ import {
   type TurnErrorCode,
 } from "./turns";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
+import { expirePendingActionsForChat } from "../hitl/expiry";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
 
 const DEFAULT_PAGE_LIMIT = 50;
@@ -678,13 +679,30 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
     patch.updatedAt = new Date();
 
-    const [updated] = await db
-      .update(chatSessions)
-      .set(patch)
-      .where(
-        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
-      )
-      .returning();
+    /**
+     * Ticket 146: archiviare la chat chiude il discorso, quindi le proposte ancora `pending`
+     * scadono nella **stessa transazione** dell'update. Il ripristino non le riapre: una
+     * proposta vale solo nel contesto in cui è nata.
+     */
+    const [updated] = db.transaction(
+      (tx) => {
+        const rows = tx
+          .update(chatSessions)
+          .set(patch)
+          .where(
+            and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
+          )
+          .returning()
+          .all();
+
+        if (rows.length > 0 && patch.archived === true) {
+          expirePendingActionsForChat(tx, chatId);
+        }
+
+        return rows;
+      },
+      { behavior: "immediate" },
+    );
 
     if (!updated) {
       return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
