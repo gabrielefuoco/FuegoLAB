@@ -151,13 +151,8 @@ function AssistantTurnContent({
   isStreaming,
   isWaiting,
   steerNotice,
-  actions,
   actionsSlot,
   deliveredSlot,
-  hitlRenderers,
-  onActionResolved,
-  onActionsCommitted,
-  onUnauthorized,
 }: {
   idPrefix: string;
   parts?: StreamPart[] | null;
@@ -166,15 +161,10 @@ function AssistantTurnContent({
   isStreaming: boolean;
   isWaiting?: boolean;
   steerNotice?: string | null;
-  actions?: PendingAction[];
   /** Azioni discrete del messaggio (copia), rese in coda alla scheda. */
   actionsSlot?: ReactNode;
   /** File consegnati dall'agente: allegati scaricabili dentro la scheda. */
   deliveredSlot?: ReactNode;
-  hitlRenderers: ChatWorkspaceProps["hitlRenderers"];
-  onActionResolved: (updated: PendingAction) => void;
-  onActionsCommitted?: ChatWorkspaceProps["onActionsCommitted"];
-  onUnauthorized: () => void;
 }) {
   const hasParts = Boolean(parts && parts.length > 0);
   const showWaiting = Boolean(
@@ -239,18 +229,40 @@ function AssistantTurnContent({
         </div>
       )}
 
-      {actions && actions.length > 0 && (
-        <HitlCarousel
-          actions={actions}
-          renderers={hitlRenderers}
-          onActionResolved={onActionResolved}
-          onActionsCommitted={onActionsCommitted}
-          onUnauthorized={onUnauthorized}
-        />
-      )}
-
       {deliveredSlot}
       {actionsSlot}
+    </div>
+  );
+}
+
+/**
+ * Le azioni HITL vivono **fuori** dalla bolla del messaggio: la bolla è la risposta
+ * dell'agente, la card è un oggetto su cui agire. Tenerle separate evita la scatola
+ * dentro la scatola e lascia alla card tutta la larghezza utile.
+ */
+function TurnActions({
+  actions,
+  hitlRenderers,
+  onActionResolved,
+  onActionsCommitted,
+  onUnauthorized,
+}: {
+  actions?: PendingAction[];
+  hitlRenderers: ChatWorkspaceProps["hitlRenderers"];
+  onActionResolved: (updated: PendingAction) => void;
+  onActionsCommitted?: ChatWorkspaceProps["onActionsCommitted"];
+  onUnauthorized: () => void;
+}) {
+  if (!actions || actions.length === 0) return null;
+  return (
+    <div className="mt-2.5">
+      <HitlCarousel
+        actions={actions}
+        renderers={hitlRenderers}
+        onActionResolved={onActionResolved}
+        onActionsCommitted={onActionsCommitted}
+        onUnauthorized={onUnauthorized}
+      />
     </div>
   );
 }
@@ -1001,11 +1013,6 @@ export function ChatWorkspace({
                     content={msg.content}
                     toolSummary={msg.toolSummary}
                     isStreaming={false}
-                    actions={turnActions}
-                    hitlRenderers={hitlRenderers}
-                    onActionResolved={handleActionResolved}
-                    onActionsCommitted={onActionsCommitted}
-                    onUnauthorized={handleUnauthorized}
                     deliveredSlot={
                       delivered.length > 0 ? (
                         <div className="flex flex-wrap gap-1.5 border-t border-[var(--border-subtle)] pt-2.5">
@@ -1025,6 +1032,13 @@ export function ChatWorkspace({
                         </div>
                       ) : undefined
                     }
+                  />
+                  <TurnActions
+                    actions={turnActions}
+                    hitlRenderers={hitlRenderers}
+                    onActionResolved={handleActionResolved}
+                    onActionsCommitted={onActionsCommitted}
+                    onUnauthorized={handleUnauthorized}
                   />
                 </>
               )}
@@ -1050,6 +1064,7 @@ export function ChatWorkspace({
             isWaiting ||
             steerNotice ||
             Boolean(currentTurnId && actionsByTurn[currentTurnId]?.length)) && (
+            <div className="group">
             <AssistantTurnContent
               idPrefix={currentTurnId ?? "streaming"}
               parts={parts}
@@ -1066,12 +1081,15 @@ export function ChatWorkspace({
                   </div>
                 ) : undefined
               }
+            />
+            <TurnActions
               actions={currentTurnId ? actionsByTurn[currentTurnId] : undefined}
               hitlRenderers={hitlRenderers}
               onActionResolved={handleActionResolved}
               onActionsCommitted={onActionsCommitted}
               onUnauthorized={handleUnauthorized}
             />
+            </div>
           )}
 
         {activeTurnId && !isStreaming && (

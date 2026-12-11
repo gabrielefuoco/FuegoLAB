@@ -352,7 +352,7 @@ export function HitlCarousel({
           : "bg-surface text-secondary";
 
     const shell = cn(
-      "flex w-[86%] shrink-0 snap-center flex-col justify-between overflow-hidden rounded-2xl border p-4 shadow-soft sm:w-[360px]",
+      "flex w-full shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl border p-4 shadow-soft sm:w-[440px]",
       presentation.surfaceClassName,
     );
 
@@ -469,12 +469,14 @@ export function HitlCarousel({
 
       {pendingActions.length > 0 && (
         <div className="space-y-2">
-          {pendingActions.length > 1 && (
+          {pendingActions.length > 0 && (
             <div className="flex items-center justify-between px-1 text-xs text-muted">
               <span>{t("hitl.pendingHeader")}</span>
-              <span className="tabular-nums text-secondary">
-                {clampedIndex + 1} / {pendingActions.length}
-              </span>
+              {pendingActions.length > 1 && (
+                <span className="tabular-nums text-secondary">
+                  {clampedIndex + 1} / {pendingActions.length}
+                </span>
+              )}
             </div>
           )}
 
@@ -483,7 +485,6 @@ export function HitlCarousel({
             onScroll={handleScroll}
             className={cn(
               "no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1",
-              pendingActions.length === 1 && "justify-center",
             )}
           >
             {pendingActions.map((action) =>

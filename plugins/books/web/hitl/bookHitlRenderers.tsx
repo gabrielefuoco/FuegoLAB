@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { createPortal } from "react-dom";
-import { BookOpen, Check, RefreshCw, X } from "lucide-react";
+import { BookOpen, Check, ChevronDown, RefreshCw, X } from "lucide-react";
 import type {
   BookDeletePayload,
   BookEditionCandidate,
@@ -10,7 +10,7 @@ import type {
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import type { HitlCardBodyProps, HitlRendererEntry } from "@/core/hitl/types";
 import { t } from "@/core/i18n/strings.it";
-import { ResponsiveSheet, SegmentedControl, Stepper } from "@/core/ui";
+import { Button, ResponsiveSheet, SegmentedControl, Stepper, cn } from "@/core/ui";
 import { useBookDetailOpener } from "../booksContext";
 import {
   applyEditionToDraft,
@@ -63,6 +63,7 @@ function BookUpsertBody({
   disabled,
 }: HitlCardBodyProps<BookUpsertPayload>) {
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const dateInputId = useId();
   const alternatives = draft.alternatives ?? [];
 
@@ -122,39 +123,38 @@ function BookUpsertBody({
 
   return (
     <div className="space-y-3">
-      {/* Metadati libro + trigger cambio edizione */}
-      <div className="flex gap-3">
+      {/* Metadati: copertina più grande, titolo e riga edizione */}
+      <div className="flex gap-3.5">
         <BookCoverThumb
           src={draft.metadata.coverUrl}
           title={draft.metadata.title}
+          sizeClass="h-24 w-16"
+          iconClass="h-6 w-6"
         />
 
         <div className="min-w-0 flex-1">
-          <div className="line-clamp-2 text-sm font-semibold leading-snug text-primary">
+          <div className="line-clamp-2 text-base font-semibold leading-snug text-primary">
             {draft.metadata.title}
           </div>
           <div className="mt-0.5 truncate text-xs text-secondary">
             {draft.metadata.authors.join(", ") || t("books.unknownAuthor")}
-            {draft.metadata.publishedYear
-              ? ` · ${draft.metadata.publishedYear}`
-              : ""}
           </div>
-
-          {alternatives.length > 0 && (
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => setPickerOpen(true)}
-              className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline disabled:opacity-45"
-            >
-              <RefreshCw className="h-3 w-3" />
-              {t("books.changeEdition", { count: alternatives.length })}
-            </button>
-          )}
+          <div className="mt-1 text-[11px] text-muted">
+            {[
+              draft.metadata.publishedYear
+                ? String(draft.metadata.publishedYear)
+                : null,
+              draft.metadata.isbn13
+                ? t("books.isbnLabel", { isbn: draft.metadata.isbn13 })
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
         </div>
       </div>
 
-      {/* Switch Letto / Da leggere + Stepper 1-10 */}
+      {/* Stato (essenziale) + apertura dei dettagli */}
       <div className="flex items-center justify-between gap-2">
         <SegmentedControl
           size="sm"
@@ -166,48 +166,86 @@ function BookUpsertBody({
           options={STATUS_OPTIONS}
         />
 
-        {draft.status === "read" && (
-          <Stepper
-            value={draft.rating}
-            onChange={(rating) => onDraftChange({ rating })}
-            min={1}
-            max={10}
-            initialUpValue={7}
-            initialDownValue={5}
-            allowClear
-            disabled={disabled}
-            suffix={t("books.ratingOutOfTen")}
-            ariaLabel={t("books.ratingLabel")}
+        <button
+          type="button"
+          disabled={disabled}
+          aria-expanded={detailsOpen}
+          onClick={() => setDetailsOpen((v) => !v)}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium text-accent transition-colors hover:bg-accent-soft disabled:opacity-45"
+        >
+          {detailsOpen ? t("books.closeDetails") : t("books.editDetails")}
+          <ChevronDown
+            className={cn(
+              "h-3 w-3 transition-transform",
+              detailsOpen && "rotate-180",
+            )}
           />
-        )}
+        </button>
       </div>
 
-      {/* Data lettura (solo per Letto) */}
-      {draft.status === "read" && (
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <label htmlFor={dateInputId} className="text-muted">
-            {t("books.readDateLabel")}
-          </label>
-          <input
-            id={dateInputId}
-            type="date"
+      {detailsOpen && (
+        <div className="space-y-3 border-t border-subtle pt-3">
+          {alternatives.length > 0 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              fullWidth
+              disabled={disabled}
+              onClick={() => setPickerOpen(true)}
+              leadingIcon={<RefreshCw className="h-3.5 w-3.5" />}
+            >
+              {t("books.changeEdition", { count: alternatives.length })}
+            </Button>
+          )}
+
+          {draft.status === "read" && (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-muted">
+                  {t("books.ratingLabel")}
+                </span>
+                <Stepper
+                  value={draft.rating}
+                  onChange={(rating) => onDraftChange({ rating })}
+                  min={1}
+                  max={10}
+                  initialUpValue={7}
+                  initialDownValue={5}
+                  allowClear
+                  disabled={disabled}
+                  suffix={t("books.ratingOutOfTen")}
+                  ariaLabel={t("books.ratingLabel")}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <label htmlFor={dateInputId} className="text-muted">
+                  {t("books.readDateLabel")}
+                </label>
+                <input
+                  id={dateInputId}
+                  type="date"
+                  disabled={disabled}
+                  value={draft.readAt ?? todayIso()}
+                  onChange={(e) =>
+                    onDraftChange({ readAt: e.target.value || null })
+                  }
+                  className="rounded-md border border-subtle bg-canvas px-2 py-1 text-xs text-primary focus:border-strong focus:outline-none disabled:opacity-50"
+                />
+              </div>
+            </>
+          )}
+
+          <textarea
+            rows={2}
             disabled={disabled}
-            value={draft.readAt ?? todayIso()}
-            onChange={(e) => onDraftChange({ readAt: e.target.value || null })}
-            className="rounded-md border border-subtle bg-canvas px-2 py-1 text-xs text-primary focus:border-strong focus:outline-none disabled:opacity-50"
+            value={draft.notes ?? ""}
+            onChange={(e) => onDraftChange({ notes: e.target.value || null })}
+            placeholder={t("books.personalNotePlaceholder")}
+            className="w-full resize-none rounded-lg border border-subtle bg-canvas px-2.5 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none disabled:opacity-50"
           />
         </div>
       )}
-
-      {/* Nota personale */}
-      <textarea
-        rows={2}
-        disabled={disabled}
-        value={draft.notes ?? ""}
-        onChange={(e) => onDraftChange({ notes: e.target.value || null })}
-        placeholder={t("books.personalNotePlaceholder")}
-        className="w-full resize-none rounded-lg border border-subtle bg-canvas px-2.5 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none disabled:opacity-50"
-      />
 
       {/* Foglio fixed montato sul body per non essere tagliato dall'overflow-x del carosello */}
       {typeof document !== "undefined"
@@ -325,18 +363,13 @@ function BookDeleteReceipt({
 }
 
 const bookUpsertRenderer: HitlRendererEntry<BookUpsertPayload> = {
-  getHeader: (draft) => {
-    if (draft.mode === "update") {
-      return { label: t("books.headerUpdate"), tone: "neutral" };
-    }
-    return {
-      label:
-        draft.status === "read"
-          ? t("books.headerAddRead")
-          : t("books.headerAddToRead"),
-      tone: "accent",
-    };
-  },
+  getHeader: (draft) => ({
+    label:
+      draft.mode === "update"
+        ? t("books.headerUpdate")
+        : t("books.headerProposal"),
+    tone: "neutral",
+  }),
   CardBody: BookUpsertBody,
   ReceiptRow: BookUpsertReceipt,
 };
