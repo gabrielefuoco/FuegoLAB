@@ -87,6 +87,68 @@ dentro `core/db/`.
 Il costo di una violazione non è stilistico: è la riga che al momento della migrazione va riscritta
 a mano in un file che nessuno ricorda di aver toccato.
 
+### 2.1 · La ricerca: interfaccia nel service, FTS5 sopra le 5.000 righe
+
+Ticket 144. La ricerca è **un metodo del service**, non SQL sparso nei chiamanti:
+
+| Interfaccia | Service | Chiamanti |
+| ----------- | ------- | --------- |
+| `list(userId, filters)` / `listSync(...)` | `plugins/books/server/booksService.ts` | rotte `/api/books`, tool `list_books` |
+| `searchFoods(userId, params)` | `plugins/fitness/server/dietService.ts` (delega a `foodSources.searchFoods`) | rotta `/api/fitness/diet/foods`, tool `diet_search_foods` |
+
+Il contratto è stabile: si passano query + filtri e si ricevono righe ordinate. Nessun chiamante
+costruisce SQL né rifiltra in memoria. Cambiare motore significa riscrivere
+`server/src/core/db/fts.ts` (SQLite) o il suo equivalente Postgres (`to_tsvector('italian', name)`
++ indice GIN), **senza toccare API, tool e UI**.
+
+**Soglia misurata (5.000 righe in `foods`).** `shouldUseFts5()` è l'unico punto che decide;
+sotto soglia il comportamento resta quello di sempre (`LIKE '%token%'`), con risultati equivalenti.
+Sopra soglia si usa l'indice FTS5 (`foods_fts`, migration `0006_foods_fts.sql`).
+
+Misure fatte con lo schema reale, alimenti sintetici sui nomi CREA, query `pom` (DB temporaneo,
+Bun 1.4.5 / SQLite 3.54.1):
+
+| righe in `foods` | `LIKE '%pom%'` | FTS5 `"pom"*` | piano `LIKE` | piano FTS5 |
+| ---------------- | -------------- | ------------- | ------------ | ---------- |
+| 1.000 (CREA oggi) | ~0,5 ms | ~0,5 ms | `SCAN foods USING COVERING INDEX idx_foods_name` | `SCAN foods_fts VIRTUAL TABLE` + `SEARCH foods USING INTEGER PRIMARY KEY` |
+| 5.001 | ~2,8 ms | ~1,5 ms | idem (scan completo) | idem (indice) |
+| 50.000 | ~23 ms | ~12 ms | idem | idem |
+
+Il numero che conta non è il millisecondo: è che `LIKE '%token%'` è uno **scan completo** con una
+`lower()` per riga (cresce lineare sul totale), mentre FTS5 interroga l'indice e cresce sul numero
+di match. 5.000 è il punto in cui lo scan smette di essere trascurabile su un server personale:
+CREA sta a ~900, quindi c'è margine 5x e nessuna fretta. `COUNT(*)` per la decisione costa 0,16 ms
+a 5.000 righe e 0,84 ms a 50.000 (misurato): si può contare a ogni ricerca, senza cache da invalidare.
+
+**Cosa fa FTS5, in pratica** (`server/drizzle/0006_foods_fts.sql` + `server/src/core/db/fts.ts`):
+
+- tabella virtuale *external content* — nessuna copia dei dati:
+  `CREATE VIRTUAL TABLE foods_fts USING fts5(name, category, content='foods', content_rowid='rowid')`,
+  tokenizer `unicode61 remove_diacritics 2`, `prefix='2 3'`;
+- tre trigger `AFTER INSERT/UPDATE/DELETE` su `foods` + backfill (`INSERT INTO foods_fts(foods_fts) VALUES('rebuild')`);
+- la query è `bm25` (`ORDER BY rank`) → join su `foods` per rowid → id ordinati per pertinenza;
+- la sintassi FTS5 scritta dall'utente non ha effetto: ogni token diventa una frase quotata con
+  prefisso (`"pom"*`), quindi `AND`/`OR`/`NEAR`/`(` sono testo.
+
+**Cosa cambia nei risultati (identici o migliori):**
+
+| caso | prima (LIKE) | dopo (FTS5, sopra soglia) |
+| ---- | ------------ | ------------------------- |
+| prefisso (`pom`, `pomo`) | trovato | trovato (indice dei prefissi) |
+| accenti (`caffe` vs `Caffè`) | **non** trovato | trovato in entrambe le direzioni |
+| sottostringa interna (`ollo` → `Pollo`) | trovato | trovato: se l'indice restituisce meno del limite, il service completa con il `LIKE` |
+| ordine dei risultati | `scoreLocalFoodMatch` | invariato: il punteggio del service resta il criterio finale, `bm25` decide i candidati |
+| filtri (utente, categoria, preparazione, esclusi) | Drizzle | identici: si applicano alle righe, non all'indice |
+
+Le due strade sono confrontate sullo stesso DB in `plugins/fitness/server/__tests__/foodSearchFts.test.ts`
+(risultati identici; con più di 100 match il `LIKE` prendeva i primi 100 per rowid, FTS5 prende i 100
+migliori per `bm25`: è il miglioramento documentato).
+
+`booksService.list` resta **sotto soglia** (una libreria personale è nell'ordine delle centinaia di
+righe): la ricerca continua a filtrare in memoria con la normalizzazione di sempre (accenti inclusi),
+con risultati equivalenti. Quando i libri supereranno le 5.000 righe si riusa la stessa coppia
+`shouldUseFts5` / `fts5RankedIds` con una `books_fts(title, authors)` e nessun chiamante cambia.
+
 ## 3 · La guardia automatica
 
 `server/src/core/db/__tests__/sqliteBoundary.test.ts` scansiona `server/src`, `plugins/*/server` e
@@ -104,7 +166,7 @@ Pattern cercati: `PRAGMA `, `from "bun:sqlite"`, `drizzle-orm/bun-sqlite` (+ `/m
 
 | Path | Perché è un'eccezione legittima |
 | ---- | ------------------------------- |
-| `server/src/core/db/**` | È **il** posto dove si parla SQLite: `client.ts` (apertura + `PRAGMA journal_mode/foreign_keys/busy_timeout`), `migrate.ts`, `migrationGuard.ts` (`VACUUM INTO`, lettura `__drizzle_migrations`), `schema.ts` e `auth-schema.ts` (`sqliteTable`), le migration in `server/drizzle/`. |
+| `server/src/core/db/**` | È **il** posto dove si parla SQLite: `client.ts` (apertura + `PRAGMA journal_mode/foreign_keys/busy_timeout`), `migrate.ts`, `migrationGuard.ts` (`VACUUM INTO`, lettura `__drizzle_migrations`), `fts.ts` (FTS5: soglia, `MATCH`, ranking), `schema.ts` e `auth-schema.ts` (`sqliteTable`), le migration in `server/drizzle/`. |
 | `plugins/*/server/schema.ts` | Schema Drizzle del dominio: `sqliteTable` qui è obbligatorio e il passaggio a Postgres tocca **solo** questi file (`sqlite-core` → `pg-core`). Tenerli fuori dal Core evita che il Core conosca i plugin. |
 | `**/__tests__/**` | I test aprono DB temporanei (`:memory:` o `mkdtemp`), applicano migration e verificano i `PRAGMA`: usano `bun:sqlite` per costruire lo scenario, non per aggirare il livello dati. |
 | `server/src/core/testing/**` | Harness condiviso dei test (`createTestDb`, `fakeApp`) che apre/configura DB temporanei una volta per tutte: stessa ragione dei test, ma riusata. |
