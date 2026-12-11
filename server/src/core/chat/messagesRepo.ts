@@ -15,6 +15,15 @@ import { chatMessages, chatSessions } from "../db/schema";
  */
 export type ChatDb = typeof defaultDb;
 
+/**
+ * Il sottoinsieme di `db` disponibile **dentro** una transazione già aperta.
+ *
+ * Serve a comporre più scritture nella stessa transazione (es. turno + primo messaggio
+ * utente, ticket 123) senza aprire una transazione annidata: `ChatDb` e il `tx` di
+ * `db.transaction()` espongono gli stessi quattro builder, quindi il tipo è strutturale.
+ */
+export type ChatTx = Pick<ChatDb, "select" | "insert" | "update" | "delete">;
+
 export interface InsertChatMessageInput {
   id: string;
   chatId: string;
@@ -38,46 +47,54 @@ export function insertChatMessageWithSeq(
   db: ChatDb,
   input: InsertChatMessageInput,
 ): typeof chatMessages.$inferSelect {
+  return db.transaction((tx) => insertChatMessageInTx(tx, input), {
+    behavior: "immediate",
+  });
+}
+
+/**
+ * Stesso inserimento, ma su una transazione già aperta dal chiamante: è il mattone con cui
+ * `startDurableTurn` (ticket 123) scrive turno e primo messaggio utente in modo atomico.
+ */
+export function insertChatMessageInTx(
+  tx: ChatTx,
+  input: InsertChatMessageInput,
+): typeof chatMessages.$inferSelect {
   const createdAt = input.createdAt ?? new Date();
 
-  return db.transaction(
-    (tx) => {
-      const [session] = tx
-        .update(chatSessions)
-        .set({ lastSeq: sql`${chatSessions.lastSeq} + 1` })
-        .where(eq(chatSessions.id, input.chatId))
-        .returning({ lastSeq: chatSessions.lastSeq })
-        .all();
+  const [session] = tx
+    .update(chatSessions)
+    .set({ lastSeq: sql`${chatSessions.lastSeq} + 1` })
+    .where(eq(chatSessions.id, input.chatId))
+    .returning({ lastSeq: chatSessions.lastSeq })
+    .all();
 
-      if (!session) {
-        throw new Error(
-          `Chat ${input.chatId} non trovata durante l'allocazione di seq`,
-        );
-      }
+  if (!session) {
+    throw new Error(
+      `Chat ${input.chatId} non trovata durante l'allocazione di seq`,
+    );
+  }
 
-      const [inserted] = tx
-        .insert(chatMessages)
-        .values({
-          id: input.id,
-          chatId: input.chatId,
-          turnId: input.turnId,
-          seq: session.lastSeq,
-          role: input.role,
-          content: input.content,
-          toolSummaryJson: input.toolSummaryJson ?? null,
-          clientMessageId: input.clientMessageId ?? null,
-          createdAt,
-        })
-        .returning()
-        .all();
+  const [inserted] = tx
+    .insert(chatMessages)
+    .values({
+      id: input.id,
+      chatId: input.chatId,
+      turnId: input.turnId,
+      seq: session.lastSeq,
+      role: input.role,
+      content: input.content,
+      toolSummaryJson: input.toolSummaryJson ?? null,
+      clientMessageId: input.clientMessageId ?? null,
+      createdAt,
+    })
+    .returning()
+    .all();
 
-      if (!inserted) {
-        throw new Error(`Inserimento del messaggio ${input.id} non riuscito`);
-      }
-      return inserted;
-    },
-    { behavior: "immediate" },
-  );
+  if (!inserted) {
+    throw new Error(`Inserimento del messaggio ${input.id} non riuscito`);
+  }
+  return inserted;
 }
 
 export interface FinalizeChatMessageInput {

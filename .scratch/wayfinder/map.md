@@ -149,6 +149,9 @@ Core, senza riscriverlo.
 
 - [Seq e chat_turns](tickets/122-migrazione-0005-seq-e-turni.md) — chiave d'ordine immutabile,
   cursore numerico con fallback legacy, tabella `chat_turns` (schema) e `client_message_id`.
+- [Turni durevoli](tickets/123-turni-durevoli-e-recovery.md) — `chat_turns` come fonte di verità,
+  mutex nel DB (un solo `running` per chat), heartbeat 15 s, transizioni con `error_code`,
+  `recoverOrphanedTurns()` all'avvio, `activeTurnId` dal DB.
 
 ## Not yet specified
 

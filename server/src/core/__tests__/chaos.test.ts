@@ -26,8 +26,10 @@ import {
  *     e il messaggio è completo al refetch (`detach`, non `abort`);
  *  b. **timeout** con provider muto: la sessione viene abortita, il parziale salvato,
  *     `isBusy` torna `false` e la chat è subito riusabile;
- *  c. **crash/restart** con un turno orfano: bloccato dal ticket 123 (`chat_turns`),
- *     vedi `test.skip` in fondo.
+ *  c. **crash/restart** con un turno orfano: `chat_turns(status='running')` come fonte di
+ *     verità e `recoverOrphanedTurns()` all'avvio (ticket 123). La fixture SSE di questo
+ *     file non ha un DB condiviso fra due processi, quindi il caso vive in
+ *     `server/src/core/chat/__tests__/durableTurns.test.ts`.
  *
  * Restano fuori da qui (e dai vincoli di questo ticket) le metriche: arrivano con il
  * ticket 138.
@@ -272,18 +274,13 @@ describe("caos SSE: il turno sopravvive alle disgrazie del client", () => {
   });
 
   /**
-   * Il caso (c) della review richiede `chat_turns(status='running')` come fonte di verità
-   * e `recoverOrphanedTurns()` all'avvio: sono i ticket 123 (turni durevoli) + 122
-   * (migrazione 0005). Senza quella tabella non c'è niente da lasciare orfano: il turno
-   * vive solo in memoria e la bolla dell'assistente viene già rimossa dal ramo d'errore.
-   * Il test si sblocca quando 122/123 sono chiusi.
+   * Il caso (c) della review — `chat_turns(status='running')` come fonte di verità e
+   * `recoverOrphanedTurns()` all'avvio — è **implementato** dal ticket 123 e vive, con il
+   * crash simulato e il riavvio su file-backed DB, in
+   * `server/src/core/chat/__tests__/durableTurns.test.ts` ("crash simulato" e "POST dopo il
+   * recovery"). Qui resta solo il rimando: la fixture SSE di questo file non ha un DB
+   * condiviso fra due processi.
    */
-  test.skip("(c) crash/restart: recoverOrphanedTurns() chiude il turno con PROCESS_RESTART — ticket 123", () => {
-    // Da implementare con il ticket 123:
-    //   core1 su fileBacked: true lascia chat_turns(status='running'), sqlite.close(false)
-    //   senza finalizeDurableTurn → core2 sullo stesso file → recoverOrphanedTurns() →
-    //   turno `failed`/PROCESS_RESTART, POST /messages di nuovo accettato (non 409).
-  });
 });
 
 describe("caos SSE: fixture di refetch", () => {

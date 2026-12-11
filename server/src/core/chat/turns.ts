@@ -1,0 +1,330 @@
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { chatMessages, chatSessions, chatTurns } from "../db/schema";
+import {
+  finalizeChatMessageWithSeq,
+  insertChatMessageInTx,
+  insertChatMessageWithSeq,
+  type ChatDb,
+} from "./messagesRepo";
+
+/**
+ * Turni durevoli (ticket 123): `chat_turns` è la **fonte di verità** dello stato di un
+ * turno, non il registro in memoria di `PiSessionHost`.
+ *
+ * Macchina a stati, tutte le transizioni partono da `running`:
+ *
+ * | da        | evento                              | a           | error_code                        |
+ * | --------- | ----------------------------------- | ----------- | --------------------------------- |
+ * | (nessuno) | POST /messages su chat libera       | `running`   | —                                 |
+ * | `running` | fine turno senza abort              | `completed` | —                                 |
+ * | `running` | abort utente o `agent_settled`      | `aborted`   | `USER_ABORT`                      |
+ * | `running` | timeout del turno                   | `failed`    | `TURN_TIMEOUT`                    |
+ * | `running` | eccezione provider/runtime          | `failed`    | `PROVIDER_ERROR`                  |
+ * | `running` | tetto turni simultanei raggiunto    | `failed`    | `PROVIDER_BUSY`                   |
+ * | `running` | processo morto (recovery all'avvio) | `failed`    | `PROCESS_RESTART`                 |
+ *
+ * Gli stati terminali non tornano mai indietro: ogni UPDATE di chiusura ha
+ * `WHERE status = 'running'`, quindi una seconda chiusura è un no-op idempotente.
+ *
+ * Il **mutex** vive nel DB: l'indice unico parziale `uq_turns_single_running_per_chat`
+ * (`chat_id WHERE status = 'running'`) rende impossibile avere due turni aperti sulla
+ * stessa chat, anche fra processi diversi. Per questo l'inserimento del turno e del primo
+ * messaggio utente stanno nella **stessa** transazione `IMMEDIATE`: o nasce il turno con la
+ * sua richiesta, o non nasce niente.
+ *
+ * Cosa **non** c'è qui (di proposito): il messaggio dell'assistente nasce ancora come
+ * placeholder all'inizio del turno (la FK di `deliver_file` ne ha bisogno) e riceve
+ * contenuto e `seq` alla fine. Spostarlo a fine turno richiede `attachments.turn_id` +
+ * `direction`, cioè una migrazione dedicata: fuori dallo scope di questo ticket.
+ */
+
+export type TurnStatus = "running" | "completed" | "aborted" | "failed";
+export type TerminalTurnStatus = Exclude<TurnStatus, "running">;
+
+export type TurnErrorCode =
+  | "USER_ABORT"
+  | "TURN_TIMEOUT"
+  | "PROVIDER_ERROR"
+  | "PROCESS_RESTART"
+  | "PROVIDER_BUSY"
+  /** Solo guardia: corsa con una sessione di `/compact` (nessun turno durevole). */
+  | "CHAT_BUSY";
+
+/** Testo del messaggio di chiusura scritto dal recovery. */
+export const PROCESS_RESTART_MESSAGE =
+  "⚠︎ interrotto: il server è stato riavviato mentre la risposta era in corso";
+
+export type TurnRow = typeof chatTurns.$inferSelect;
+
+/** Il `running` della chat, se c'è: al massimo uno per l'indice unico parziale. */
+export function findRunningTurn(db: ChatDb, chatId: string): TurnRow | null {
+  return (
+    db
+      .select()
+      .from(chatTurns)
+      .where(and(eq(chatTurns.chatId, chatId), eq(chatTurns.status, "running")))
+      .get() ?? null
+  );
+}
+
+export interface StartDurableTurnInput {
+  turnId: string;
+  chatId: string;
+  userId: string;
+  /** Id del primo messaggio utente del turno (ruolo `user`). */
+  messageId: string;
+  content: string;
+  clientMessageId?: string | null;
+  now?: Date;
+}
+
+export type StartDurableTurnResult =
+  | { ok: true; seq: number }
+  | { ok: false; reason: "already_running" };
+
+/**
+ * L'unique parziale è l'arbitro: l'errore di SQLite è l'unico segnale affidabile, perché
+ * un `SELECT` seguito da `INSERT` fuori transazione è di nuovo una corsa.
+ */
+function isSingleRunningViolation(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes("UNIQUE constraint failed") && message.includes("chat_turns")
+  );
+}
+
+/**
+ * Apre un turno durevole: riga `chat_turns(status='running')` **e** primo messaggio utente
+ * (con `seq`) nella stessa transazione. `already_running` = la chat è occupata (409).
+ */
+export function startDurableTurn(
+  db: ChatDb,
+  input: StartDurableTurnInput,
+): StartDurableTurnResult {
+  const now = input.now ?? new Date();
+
+  try {
+    const seq = db.transaction(
+      (tx) => {
+        tx.insert(chatTurns)
+          .values({
+            id: input.turnId,
+            chatId: input.chatId,
+            userId: input.userId,
+            status: "running",
+            startedAt: now,
+            lastHeartbeatAt: now,
+            steerCount: 0,
+          })
+          .run();
+
+        const row = insertChatMessageInTx(tx, {
+          id: input.messageId,
+          chatId: input.chatId,
+          turnId: input.turnId,
+          role: "user",
+          content: input.content,
+          clientMessageId: input.clientMessageId ?? null,
+          createdAt: now,
+        });
+
+        return row.seq ?? 0;
+      },
+      { behavior: "immediate" },
+    );
+
+    return { ok: true, seq };
+  } catch (error) {
+    if (isSingleRunningViolation(error)) {
+      return { ok: false, reason: "already_running" };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Heartbeat: `last_heartbeat_at = now` **solo** se il turno è ancora `running`. Un turno
+ * già chiuso non viene rianimato da un timer che arriva in ritardo.
+ */
+export function touchTurnHeartbeat(
+  db: ChatDb,
+  turnId: string,
+  now = new Date(),
+): void {
+  db.update(chatTurns)
+    .set({ lastHeartbeatAt: now })
+    .where(and(eq(chatTurns.id, turnId), eq(chatTurns.status, "running")))
+    .run();
+}
+
+/**
+ * `steer_count` è incrementato qui e non nel finalize: lo steer arriva da un'altra
+ * richiesta HTTP mentre il turno gira, e riscriverlo alla fine (con un valore letto
+ * all'inizio) perderebbe l'incremento.
+ */
+export function bumpTurnSteerCount(db: ChatDb, turnId: string): void {
+  if (!turnId) return;
+  db.update(chatTurns)
+    .set({ steerCount: sql`${chatTurns.steerCount} + 1` })
+    .where(and(eq(chatTurns.id, turnId), eq(chatTurns.status, "running")))
+    .run();
+}
+
+export interface FinishDurableTurnInput {
+  turnId: string;
+  status: TerminalTurnStatus;
+  /** Riga `chat_messages` dell'assistente: `null` se il turno non ne ha prodotta una. */
+  assistantMessageId?: string | null;
+  errorCode?: TurnErrorCode | null;
+  errorMessage?: string | null;
+  now?: Date;
+}
+
+/**
+ * Chiude il turno (idempotente): `WHERE status='running'` significa che una seconda
+ * chiusura non cambia niente e non riapre mai uno stato terminale.
+ */
+export function finishDurableTurn(
+  db: ChatDb,
+  input: FinishDurableTurnInput,
+): boolean {
+  const now = input.now ?? new Date();
+  const updated = db
+    .update(chatTurns)
+    .set({
+      status: input.status,
+      finishedAt: now,
+      assistantMessageId: input.assistantMessageId ?? null,
+      errorCode: input.errorCode ?? null,
+      errorMessage: input.errorMessage ?? null,
+    })
+    .where(and(eq(chatTurns.id, input.turnId), eq(chatTurns.status, "running")))
+    .returning({ id: chatTurns.id })
+    .all();
+
+  return updated.length > 0;
+}
+
+export interface RecoveredTurn {
+  turnId: string;
+  chatId: string;
+  assistantMessageId: string;
+  seq: number | null;
+}
+
+/**
+ * Recovery all'avvio (`createCore`), prima di accettare traffico.
+ *
+ * Ogni `running` ancora in tabella appartiene a un processo morto: un `SIGKILL`, un
+ * deploy, un OOM. Va chiuso come `failed` / `PROCESS_RESTART`, altrimenti il mutex nel DB
+ * lascia la chat occupata **per sempre** e il client crede che la risposta sia in corso.
+ *
+ * Il turno interrotto riceve comunque una bolla dell'assistente visibile in cronologia:
+ * se il placeholder esiste già (il turno era arrivato ad aprire la sessione) viene
+ * riempito e numerato, altrimenti se ne crea uno. Niente scan periodici: si esegue una
+ * volta sola, su un indice `(chat_id, status)`… che qui non serve, perché la cardinalità
+ * è "i turni vivi al momento del crash".
+ */
+export function recoverOrphanedTurns(
+  db: ChatDb,
+  now = new Date(),
+): RecoveredTurn[] {
+  const orphans = db
+    .select()
+    .from(chatTurns)
+    .where(eq(chatTurns.status, "running"))
+    .all();
+
+  const recovered: RecoveredTurn[] = [];
+
+  for (const turn of orphans) {
+    // Placeholder presente = il turno era arrivato ad aprire la sessione: si riempie.
+    const placeholderId = closeInterruptedAssistantMessage(db, turn);
+    const assistantMessageId = placeholderId ?? crypto.randomUUID();
+
+    if (!placeholderId) {
+      insertChatMessageWithSeq(db, {
+        id: assistantMessageId,
+        chatId: turn.chatId,
+        turnId: turn.id,
+        role: "assistant",
+        content: PROCESS_RESTART_MESSAGE,
+        createdAt: now,
+      });
+    }
+
+    const closed = finishDurableTurn(db, {
+      turnId: turn.id,
+      status: "failed",
+      assistantMessageId,
+      errorCode: "PROCESS_RESTART",
+      errorMessage:
+        "Il server è stato riavviato mentre la risposta era in corso.",
+      now,
+    });
+
+    if (!closed) continue;
+
+    // La chat risale in cima alla lista: l'utente vede subito cosa è successo.
+    db.update(chatSessions)
+      .set({ updatedAt: now })
+      .where(eq(chatSessions.id, turn.chatId))
+      .run();
+
+    recovered.push({
+      turnId: turn.id,
+      chatId: turn.chatId,
+      assistantMessageId,
+      seq: findSeq(db, assistantMessageId),
+    });
+  }
+
+  return recovered;
+}
+
+/**
+ * Il placeholder dell'assistente del turno (riga senza `seq`, creata all'inizio del turno
+ * per la FK di `deliver_file`): lo si riempie invece di lasciare una bolla vuota.
+ * `null` se il turno è morto prima di crearlo.
+ */
+function closeInterruptedAssistantMessage(
+  db: ChatDb,
+  turn: TurnRow,
+): string | null {
+  const placeholder = db
+    .select({ id: chatMessages.id, content: chatMessages.content })
+    .from(chatMessages)
+    .where(
+      and(
+        eq(chatMessages.chatId, turn.chatId),
+        eq(chatMessages.turnId, turn.id),
+        eq(chatMessages.role, "assistant"),
+        isNull(chatMessages.seq),
+      ),
+    )
+    .orderBy(desc(chatMessages.createdAt))
+    .get();
+
+  if (!placeholder) return null;
+
+  const content = placeholder.content.trim()
+    ? `${placeholder.content.trimEnd()}\n\n${PROCESS_RESTART_MESSAGE}`
+    : PROCESS_RESTART_MESSAGE;
+
+  finalizeChatMessageWithSeq(db, {
+    chatId: turn.chatId,
+    messageId: placeholder.id,
+    content,
+  });
+
+  return placeholder.id;
+}
+
+function findSeq(db: ChatDb, messageId: string): number | null {
+  const row = db
+    .select({ seq: chatMessages.seq })
+    .from(chatMessages)
+    .where(eq(chatMessages.id, messageId))
+    .get();
+  return row?.seq ?? null;
+}
