@@ -216,7 +216,7 @@ export function WorkspaceSkillsSheet({
           </>
         ) : (
           <>
-            {newName !== null ? (
+            {newName === "" ? (
               <div className="flex items-center gap-2">
                 <input
                   autoFocus
