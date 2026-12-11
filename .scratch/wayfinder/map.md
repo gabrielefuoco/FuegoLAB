@@ -157,6 +157,9 @@ Core, senza riscriverlo.
   `workout_exercises`/`nutrition_logs`, rebuild con backup della figlia per evitare la CASCADE
   del DROP.
 
+- [Steer idempotente](tickets/124-steer-idempotente.md) — `/steer` con `clientMessageId`,
+  messaggio sempre persistito, dedupe prima del controllo del turno.
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->
