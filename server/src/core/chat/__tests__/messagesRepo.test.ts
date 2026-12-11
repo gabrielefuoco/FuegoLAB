@@ -26,6 +26,7 @@ import {
   finalizeChatMessageWithSeq,
   insertChatMessageWithSeq,
   parseMessageCursor,
+  type ParsedCursor,
 } from "../messagesRepo";
 
 const cleanups: Array<() => void> = [];
@@ -334,6 +335,72 @@ describe("fetchMessagesPage: cursore su seq", () => {
     expect(
       fetchMessagesPage(tdb.db, "c1", { kind: "none" }, 10).rows.map((r) => r.id),
     ).toEqual(["u-1", "u-2", assistantMessageId]);
+  });
+
+  test("cursore legacy con àncora numerata: si traduce nel `seq`, senza salti né duplicati", () => {
+    const tdb = setupChat();
+    // Cinque messaggi nello **stesso** millisecondo: con il solo ordine storico
+    // `(createdAt, id)` la pagina dipenderebbe dagli UUID casuali (era il test flaky).
+    const sameMs = new Date(1_765_500_000_000);
+    const ids = ["z-1", "a-2", "m-3", "b-4", "y-5"];
+    ids.forEach((id, index) => {
+      insertChatMessageWithSeq(tdb.db, {
+        id,
+        chatId: "c1",
+        turnId: "t-1",
+        role: index % 2 === 0 ? "user" : "assistant",
+        content: id,
+        createdAt: sameMs,
+      });
+    });
+
+    // Un client vecchio ha in mano `<iso>|<id>` dell'ultimo messaggio che conosce.
+    let cursor: ParsedCursor = {
+      kind: "legacy",
+      beforeDate: sameMs,
+      beforeId: "y-5",
+    };
+    const collected: Array<number | null> = [];
+    for (let page = 0; page < 3; page += 1) {
+      const result = fetchMessagesPage(tdb.db, "c1", cursor, 2);
+      collected.unshift(...seqsOf(result.rows));
+      if (!result.nextCursor) break;
+      // L'àncora esiste ed è numerata: il cursore in uscita è già numerico.
+      expect(Number.isInteger(Number(result.nextCursor))).toBe(true);
+      const parsed = parseMessageCursor(result.nextCursor);
+      cursor = parsed.ok ? parsed.cursor : { kind: "none" };
+    }
+
+    expect(collected).toEqual([1, 2, 3, 4]);
+  });
+
+  test("cursore legacy senza àncora: l'ordine resta deterministico (tiebreak su `seq`)", () => {
+    const tdb = setupChat();
+    const sameMs = new Date(1_765_500_000_000);
+    // `id` in ordine inverso rispetto alla cronologia: senza il tiebreak su `seq` la
+    // pagina tornerebbe `[2, 1]` e il test sarebbe flaky per costruzione.
+    insertUser(tdb, "z-user", "c1", sameMs);
+    insertChatMessageWithSeq(tdb.db, {
+      id: "a-assistant",
+      chatId: "c1",
+      turnId: "t-1",
+      role: "assistant",
+      content: "risposta",
+      createdAt: sameMs,
+    });
+
+    const page = fetchMessagesPage(
+      tdb.db,
+      "c1",
+      {
+        kind: "legacy",
+        beforeDate: new Date(2_000_000_000_000),
+        beforeId: "sparito",
+      },
+      10,
+    );
+    expect(page.rows.map((row) => row.seq)).toEqual([1, 2]);
+    expect(page.rows.map((row) => row.role)).toEqual(["user", "assistant"]);
   });
 
   test("cursore legacy `<iso>|<id>`: righe senza seq continuano a paginare", () => {

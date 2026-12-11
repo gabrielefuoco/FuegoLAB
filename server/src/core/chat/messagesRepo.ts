@@ -201,8 +201,10 @@ export interface MessagesPage {
  * crescente) con cursore su `seq`.
  *
  * - `kind: "none"` / `"seq"`: ordine `seq` su un solo indice B-tree `(chat_id, seq)`;
- * - `kind: "legacy"`: si continua a paginare su `(createdAt, id)`, così un client vecchio
- *   non si rompe a metà rollout.
+ * - `kind: "legacy"`: il vecchio cursore `<iso>|<id>` viene **tradotto** nel `seq` della
+ *   riga che àncora (se quella riga ha un `seq`), così un client vecchio non si rompe a
+ *   metà rollout e continua a paginare su una chiave totale. Solo se l'ancora non esiste
+ *   più (o è una riga senza `seq`) si torna all'ordine storico `(createdAt, seq, id)`.
  *
  * Le righe **senza** `seq` (la bolla dell'assistente di un turno in corso: esiste per la FK
  * di `deliver_file`) non fanno parte della cronologia paginata: non hanno una posizione, e
@@ -220,24 +222,34 @@ export function fetchMessagesPage(
   cursor: ParsedCursor,
   limit: number,
 ): MessagesPage {
+  const effective = cursor.kind === "legacy" ? translateLegacyCursor(db, chatId, cursor) : cursor;
+
   const rowsDesc =
-    cursor.kind === "legacy"
+    effective.kind === "legacy"
       ? db
           .select()
           .from(chatMessages)
-          .where(legacyWhere(chatId, cursor))
-          .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id))
+          .where(legacyWhere(chatId, effective))
+          // `(createdAt, id)` da solo non è un ordine *semantico*: due messaggi scritti nello
+          // stesso millisecondo finiscono nell'ordine degli UUID. Il tiebreak su `seq` (che è
+          // unico per chat) rende l'ordine deterministico e coerente con la cronologia
+          // (`NULL` in coda: sono le bolle in attesa, non hanno posizione).
+          .orderBy(
+            desc(chatMessages.createdAt),
+            desc(chatMessages.seq),
+            desc(chatMessages.id),
+          )
           .limit(limit + 1)
           .all()
       : db
           .select()
           .from(chatMessages)
           .where(
-            cursor.kind === "seq"
+            effective.kind === "seq"
               ? and(
                   eq(chatMessages.chatId, chatId),
                   isNotNull(chatMessages.seq),
-                  lt(chatMessages.seq, cursor.beforeSeq),
+                  lt(chatMessages.seq, effective.beforeSeq),
                 )
               : and(eq(chatMessages.chatId, chatId), isNotNull(chatMessages.seq)),
           )
@@ -259,6 +271,31 @@ export function fetchMessagesPage(
   })();
 
   return { rows, hasMore, nextCursor };
+}
+
+/**
+ * Un vecchio cursore `<iso>|<id>` porta con sé l'id della riga da cui ripartire: se quella
+ * riga esiste ancora ed è numerata, il `seq` è l'informazione esatta che serve. Tradurre
+ * qui evita che la paginazione legacy resti appesa a un ordine non totale.
+ */
+function translateLegacyCursor(
+  db: ChatDb,
+  chatId: string,
+  cursor: Extract<ParsedCursor, { kind: "legacy" }>,
+): ParsedCursor {
+  if (!cursor.beforeId) return cursor;
+
+  const anchor = db
+    .select({ seq: chatMessages.seq })
+    .from(chatMessages)
+    .where(
+      and(eq(chatMessages.chatId, chatId), eq(chatMessages.id, cursor.beforeId)),
+    )
+    .get();
+
+  return anchor?.seq != null
+    ? { kind: "seq", beforeSeq: anchor.seq }
+    : cursor;
 }
 
 function legacyWhere(
