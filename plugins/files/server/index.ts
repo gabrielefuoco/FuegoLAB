@@ -47,4 +47,12 @@ export const filesBackendApp: RegisteredBackendApp = defineBackendApp({
   // Nessuna rotta: il file editor lavora solo nel workspace (il pannello lo rende il core).
 });
 
+/**
+ * Factory usata dal core (ticket 134): il plugin non ha tabelle, quindi non ha un `db` da
+ * ricevere. Accetta l'opzione per uniformità con gli altri plugin generati.
+ */
+export function createFilesBackendApp(): RegisteredBackendApp {
+  return filesBackendApp;
+}
+
 export default filesBackendApp;

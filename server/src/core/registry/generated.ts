@@ -3,15 +3,15 @@
 // Il test scripts/__tests__/genPluginRegistry.test.ts fallisce se questo file è
 // disallineato rispetto a plugins/*.
 
-import BooksBackendApp from "@fuegolab/plugin-books/server";
-import FilesBackendApp from "@fuegolab/plugin-files/server";
-import FitnessBackendApp from "@fuegolab/plugin-fitness/server";
+import { booksBackendApp, createBooksBackendApp } from "@fuegolab/plugin-books/server";
+import { filesBackendApp, createFilesBackendApp } from "@fuegolab/plugin-files/server";
+import { fitnessBackendApp, createFitnessBackendApp } from "@fuegolab/plugin-fitness/server";
 
-import type { RegisteredBackendApp } from "./defineBackendApp";
+import type { BackendPluginSource } from "./defineBackendApp";
 
-/** Plugin lato server, nell'ordine delle cartelle in `plugins/`. */
-export const backendPlugins: readonly RegisteredBackendApp[] = [
-  BooksBackendApp,
-  FilesBackendApp,
-  FitnessBackendApp,
+/** Plugin lato server, nell'ordine delle cartelle in `plugins/`: dichiarazione + factory. */
+export const backendPluginSources: readonly BackendPluginSource[] = [
+  { declaration: booksBackendApp, create: createBooksBackendApp },
+  { declaration: filesBackendApp, create: createFilesBackendApp },
+  { declaration: fitnessBackendApp, create: createFitnessBackendApp },
 ];

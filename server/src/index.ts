@@ -1,6 +1,6 @@
 import { createCore, type Core } from "./core/core";
 import { loadEnv } from "./core/env";
-import { backendApps } from "./core/registry";
+import { backendPluginSources } from "./core/registry";
 
 /**
  * Entry point: **solo** bootstrap. Nessun effetto collaterale all'import.
@@ -15,7 +15,7 @@ export async function main(): Promise<{
 }> {
   const env = loadEnv();
 
-  const core = createCore({ env, plugins: backendApps });
+  const core = createCore({ env, plugins: backendPluginSources });
 
   const server = Bun.serve({
     port: env.port,

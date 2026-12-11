@@ -7,6 +7,7 @@ import {
 } from "@fuegolab/shared/plugin";
 import { validateCapabilities } from "@fuegolab/shared/plugin-validation";
 import type { AppEnv } from "../auth/types";
+import type { CoreDb } from "../db/client";
 import type {
   BackendAgentDefinition,
   BackendAppDefinition,
@@ -59,6 +60,32 @@ export interface RegisteredBackendApp extends BackendAppDefinition {
   readonly tableNames: readonly string[];
   /** Cartella delle migration del plugin, se dichiarata. */
   readonly migrationsDir?: string;
+}
+
+/**
+ * Costruisce l'app del plugin a partire dal `db` che le passa il core.
+ *
+ * È la firma delle `createXBackendApp(options)` dei plugin: il core le chiama con lo
+ * **scoped db** del plugin (ticket 134), così i service, i tool e gli hitlHandlers del
+ * plugin non usano mai il `db` globale. Senza core (test, CLI) la factory crea un'app i cui
+ * service usano il `db` di default lazily, come prima.
+ */
+export type BackendPluginFactory = (options: {
+  db: CoreDb;
+}) => RegisteredBackendApp;
+
+/**
+ * Sorgente di un plugin per il core: **dichiarazione** + **factory**.
+ *
+ * La dichiarazione (l'istanza costruita senza `db`) serve a validare id, tabelle, prefissi e
+ * a pianificare le migration: non tocca il database. La factory costruisce l'istanza viva con
+ * lo scoped db, dopo che il core ha aperto la connessione.
+ *
+ * Le produce `scripts/gen-plugin-registry.ts` (ticket 134); a mano si scrive solo il plugin.
+ */
+export interface BackendPluginSource {
+  readonly declaration: RegisteredBackendApp;
+  readonly create: BackendPluginFactory;
 }
 
 /**
