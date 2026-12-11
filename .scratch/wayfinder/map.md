@@ -59,8 +59,7 @@ Core, senza riscriverlo.
   **non** funzionano nell'SDK, e senza modello esplicito si finisce su `google/gemini`).
 - [Politica di modelli, sessioni e token](tickets/013-grilling-politica-modelli-sessioni.md) — secondo
   messaggio = **`steer()`** nel run corrente, un run = un `turnId`; compaction disattivata; timeout di
-  turno 90 s; **niente pool**: una sessione Pi per turno, aperta all'inizio e disposta alla fine
-  (registro dei turni attivi per `steer`/`abort`); `thinkingLevel: low`.
+  turno 90 s; pool LRU 20 sessioni; `thinkingLevel: low`.
 - [Contratti di integrità dei dati](tickets/014-grilling-integrita-dati.md) — `timestamp_ms` ovunque +
   ordinamento normalizzato a testo; **`dedupe_key` con indice univoco** contro i libri duplicati;
   copertine con magic bytes/limiti/allowlist; I/O fuori dalla transazione; `pending_actions` senza
