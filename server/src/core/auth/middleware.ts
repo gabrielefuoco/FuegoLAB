@@ -1,10 +1,7 @@
-import type { MiddlewareHandler } from "hono";
-import { db } from "../db/client";
-import { auth } from "./auth";
-import { createRequireAuth } from "./createAuth";
-import type { AppEnv } from "./types";
-
-export { createRequireAuth };
-export const requireAuth: MiddlewareHandler<AppEnv> = createRequireAuth(auth, {
-  db,
-});
+/**
+ * Middleware di autenticazione: nessuna istanza a livello di modulo.
+ *
+ * Il composition root (`createCore`) costruisce il middleware con la propria istanza
+ * `auth` e il proprio `db`; per i test resta disponibile la factory.
+ */
+export { createRequireAuth } from "./createAuth";

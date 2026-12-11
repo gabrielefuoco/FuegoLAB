@@ -1,16 +1,20 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Database } from "bun:sqlite";
+import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 
 /**
- * Utility pure (senza side effect) usate da `migrate.ts` prima di applicare le
+ * Utility pure (senza side effect) usate prima di applicare le
  * migration Drizzle:
  *
  * - `pendingMigrations` / `hasPendingMigrations`: confrontano `meta/_journal.json`
  *   con la tabella `__drizzle_migrations` (stessa semantica del migrator Drizzle:
  *   una migration e' pendente se il suo `when` e' successivo all'ultima applicata);
  * - `preMigrateBackup`: snapshot del DB con `VACUUM INTO` prima di migrare;
- * - `isEmptyDatabase`: DB appena creato, senza tabelle applicative -> niente da salvare.
+ * - `isEmptyDatabase`: DB appena creato, senza tabelle applicative -> niente da salvare;
+ * - `applyGuardedMigrations`: la sequenza completa (pending -> backup -> migrate),
+ *   usata sia dalla CLI `migrate.ts` sia da `createCore`. Una sola implementazione:
+ *   il server e la CLI non possono divergere sul backup pre-migration.
  *
  * Il modulo non apre connessioni: riceve `Database` da fuori, cosi' e' testabile
  * su un DB temporaneo senza toccare `data/app.db`.
@@ -174,4 +178,67 @@ export function preMigrateBackup(
   }
 
   return { path: target, bytes: stats.size };
+}
+
+/**
+ * Cosa serve per migrare: la connessione grezza (per la guardia) e l'istanza Drizzle
+ * (per il migrator). In `migrate.ts` sono `sqlite` + `drizzle(sqlite)`; in `createCore`
+ * sono le istanze possedute dal core.
+ */
+export interface GuardedMigrationInput {
+  sqlite: Database;
+  db: Parameters<typeof migrate>[0];
+}
+
+export interface GuardedMigrationOptions {
+  /** Percorso file del DB: il backup viene scritto nella stessa cartella. */
+  dbPath: string;
+  migrationsFolder: string;
+  /** Log opzionale (la CLI usa `[migrate] ...`, il core fa lo stesso). */
+  log?: (message: string) => void;
+  /** Iniettabile nei test per un nome di backup deterministico. */
+  now?: Date;
+}
+
+export interface GuardedMigrationResult {
+  pending: JournalEntry[];
+  backup: PreMigrateBackup | null;
+}
+
+/**
+ * Applica le migration con la guardia pre-migration, nell'ordine:
+ *
+ * 1. calcola le migration pendenti;
+ * 2. nessun backup su DB vuoto (primo avvio) o senza migration pendenti;
+ * 3. backup `VACUUM INTO` se c'e' qualcosa da perdere;
+ * 4. applica le migration;
+ *
+ * Se il backup fallisce l'errore di `preMigrateBackup` risale al chiamante e **nessuna**
+ * migration viene applicata (il container deve morire prima, non a schema incompleto).
+ */
+export function applyGuardedMigrations(
+  input: GuardedMigrationInput,
+  options: GuardedMigrationOptions,
+): GuardedMigrationResult {
+  const { sqlite, db } = input;
+  const { dbPath, migrationsFolder } = options;
+  const log = options.log ?? (() => {});
+
+  const pending = pendingMigrations(sqlite, migrationsFolder);
+  let backup: PreMigrateBackup | null = null;
+
+  if (pending.length === 0) {
+    log("Nessuna migration pendente: nessun backup pre-migration.");
+  } else if (isEmptyDatabase(sqlite)) {
+    log("DB nuovo (nessuna tabella): salto il backup pre-migration.");
+  } else {
+    backup = preMigrateBackup(sqlite, dbPath, options.now);
+    log(`Backup pre-migration: ${backup.path} (${backup.bytes} bytes)`);
+  }
+
+  log(`Applico migration da ${migrationsFolder} su ${dbPath}...`);
+  migrate(db, { migrationsFolder });
+  log("Completato.");
+
+  return { pending, backup };
 }

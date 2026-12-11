@@ -11,7 +11,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import { READ_TOOL, createSandboxReadTool } from "../attachments/readTool";
-import { readSandboxConfig, type SandboxConfig } from "../sandbox/exec";
+import type { SandboxConfig } from "../sandbox/exec";
 import { ensureWorkspace } from "../workspace/paths";
 import { loadAgentSkills, skillsDirsFor } from "../workspace/skills";
 import { createWorkspaceBashTool, createWorkspaceWriteTool } from "../workspace/tools";
@@ -858,8 +858,34 @@ export class PiSessionHost {
   }
 }
 
-export const piSessionHost = new PiSessionHost({
-  // Se le variabili del sandbox mancano, gli agenti non hanno `bash`: nessun errore,
-  // semplicemente il tool non viene aggiunto.
-  sandboxConfig: readSandboxConfig(),
+let defaultSessionHost: PiSessionHost | null = null;
+
+/**
+ * Registra l'host usato dagli accessi legacy (deps non iniettate). Lo chiama
+ * `createCore`; passare `null` per rimuoverlo (shutdown).
+ */
+export function setDefaultSessionHost(host: PiSessionHost | null): void {
+  defaultSessionHost = host;
+}
+
+export function getDefaultSessionHost(): PiSessionHost {
+  if (!defaultSessionHost) {
+    throw new Error(
+      "[core/pi/sessionHost] Session host di default non inizializzato: " +
+        "usa `createCore(config)` oppure passa `sessionHost` esplicitamente.",
+    );
+  }
+  return defaultSessionHost;
+}
+
+/**
+ * @deprecated Export storico, ora **lazy**: nessuna istanza (e nessun timer) viene
+ * costruita all'import. Preferisci `core.sessionHost` restituito da `createCore`.
+ */
+export const piSessionHost: PiSessionHost = new Proxy({} as PiSessionHost, {
+  get: (_target, prop) => {
+    const host = getDefaultSessionHost();
+    const value = Reflect.get(host, prop);
+    return typeof value === "function" ? value.bind(host) : value;
+  },
 });

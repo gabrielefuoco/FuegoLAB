@@ -1,16 +1,15 @@
-import { db } from "../db/client";
-import * as schema from "../db/schema";
-import { env } from "../env";
-import { createAuth, type SessionUser } from "./createAuth";
-
-export const auth = createAuth({
-  db,
-  schema,
-  secret: env.betterAuthSecret,
-  baseURL: env.betterAuthUrl,
-  trustedOrigins: env.trustedOrigins,
-  signupMode: env.signupMode,
-  inviteCode: env.inviteCode,
-});
-
-export { createAuth, type SessionUser };
+/**
+ * Factory di Better Auth e tipi condivisi.
+ *
+ * L'istanza `auth` non è più creata all'import: la possiede il composition root
+ * (`createCore`) e la espone come `core.auth`. Questo modulo resta un punto di import
+ * stabile (`SessionUser`, `createAuth`) senza effetti collaterali.
+ */
+export {
+  createAuth,
+  createRequireAuth,
+  type AuthInstance,
+  type CreateAuthOptions,
+  type CreateRequireAuthOptions,
+  type SessionUser,
+} from "./createAuth";

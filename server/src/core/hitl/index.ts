@@ -20,7 +20,7 @@ export {
   type SyncResult,
   type TypedHitlHandler,
 } from "./handlerTypes";
-export { createHitlRoutes, hitlRoutes } from "./routes";
+export { createHitlRoutes } from "./routes";
 export {
   batchConfirmActions,
   cleanupPendingActionsForChat,

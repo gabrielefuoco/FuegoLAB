@@ -11,7 +11,7 @@ import {
   type StreamPart,
 } from "@fuegolab/shared/sse";
 import type { AppEnv } from "../auth/types";
-import { db as defaultDb } from "../db/client";
+import { db as defaultDb, getDefaultDb } from "../db/client";
 import { chatMessages, chatSessions, pendingActions } from "../db/schema";
 import { jsonError } from "../http/errors";
 import { MAX_MESSAGE_CHARS } from "../http/rateLimit";
@@ -44,7 +44,7 @@ import {
   type AcquiredSession,
   ChatBusyError,
   type PiSessionHost,
-  piSessionHost as defaultSessionHost,
+  getDefaultSessionHost,
 } from "../pi/sessionHost";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
@@ -261,8 +261,8 @@ function parsePaginationParams(
 }
 
 export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
-  const db = deps.db ?? defaultDb;
-  const sessionHost = deps.sessionHost ?? defaultSessionHost;
+  const db = deps.db ?? getDefaultDb();
+  const sessionHost = deps.sessionHost ?? getDefaultSessionHost();
   const getApp = deps.getApp ?? defaultGetBackendApp;
   const dataDir = deps.dataDir ? getDataDir(deps.dataDir) : undefined;
 
@@ -1121,5 +1121,3 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
   return router;
 }
-
-export const chatRoutes = createChatRoutes();
