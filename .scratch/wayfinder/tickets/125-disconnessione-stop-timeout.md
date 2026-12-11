@@ -2,12 +2,12 @@
 id: 125
 title: "Disconnessione, Stop e timeout: tre esiti distinti e dichiarati"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [123]
 milestone: H1
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question

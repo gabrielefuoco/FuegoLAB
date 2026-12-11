@@ -88,8 +88,8 @@ non il registro in memoria di `PiSessionHost` (`server/src/core/chat/turns.ts`).
 - **Heartbeat.** Ogni 15 s (lo stesso timer del ping SSE) `UPDATE chat_turns SET last_heartbeat_at =
   now WHERE id = ? AND status = 'running'`; il timer si ferma nel `finally`.
 - **Transizioni terminali** (tutte con `WHERE status = 'running'`, quindi idempotenti): `completed`,
-  `aborted` con `error_code = USER_ABORT`, `failed` con `TURN_TIMEOUT` | `PROVIDER_ERROR` |
-  `PROVIDER_BUSY` | `PROCESS_RESTART`. Il `finally` scrive `status`, `finished_at`,
+  `aborted` con `error_code = USER_ABORT` (Stop) | `TURN_TIMEOUT` (timeout del turno), `failed`
+  con `PROVIDER_ERROR` | `PROVIDER_BUSY` | `PROCESS_RESTART`. Il `finally` scrive `status`, `finished_at`,
   `assistant_message_id` **prima** di `release()`: finché la riga è `running` la chat è occupata anche
   per un altro processo. `steer_count` è incrementato dal ramo steer, non riscritto alla fine.
 - **`activeTurnId`** in `GET /messages` viene dalla riga `running` (`findRunningTurn`), non dal
@@ -213,9 +213,10 @@ dall'SDK.
   rotta, non riscrive la frase a metà. Conseguenza: **un run = un `turnId`**, quindi le card HITL del
   primo e del secondo messaggio condividono il carosello. `steer()` restituisce `"queued" | "handled"`:
   se `"handled"`, non si crea una riga in `chat_messages`.
-- **Timeout di turno 90 s** → `session.abort()` e rilascio del mutex in `finally`, con il parziale
-  salvato e marcato `⚠︎ interrotto`. Lo stop esplicito chiama `abort()`; una disconnessione del client
-  **non** interrompe il turno.
+- **Timeout di turno 90 s** → `session.abort()`, riga `aborted` con `error_code = TURN_TIMEOUT`,
+  parziale salvato e marcato `⚠︎ interrotto`, eventi `error { code: "TURN_TIMEOUT" }` **e**
+  `turn_end { aborted: true }`; il mutex si libera nel `finally` e la chat è riusabile subito.
+  Vedi *Disconnessione, Stop e timeout* qui sotto per la disconnessione del client.
 
 ### ToolPolicy: la superficie dei tool è fail-closed
 
@@ -269,10 +270,36 @@ type SseEvent =
   | { event: "hitl_proposed";data: { action: PendingAction } }
   | { event: "compaction_start"; data: { reason: "manual" | "threshold" | "overflow" } }
   | { event: "compaction_end";   data: { reason, tokensBefore, tokensAfter, aborted, willRetry?, errorMessage? } }
-  | { event: "turn_end";     data: { turnId, assistantMessageId, contextTokens, chatTitle? } }
+  | { event: "turn_end";     data: { turnId, assistantMessageId, seq?, contextTokens, aborted?, chatTitle? } }
   | { event: "steer_queued"; data: { turnId, userMessageId, status, seq?, clientMessageId? } }
   | { event: "error";        data: { code, message } };
 ```
+
+### Disconnessione, Stop e timeout (ticket 125)
+
+Tre esiti diversi, ognuno dichiarato e testato. La differenza non è cosmetica: la disconnessione è
+un incidente di rete, lo Stop è un'intenzione.
+
+| esito | innesco | `chat_turns` | SSE | testo |
+| --- | --- | --- | --- | --- |
+| **detach** (default) | la socket si chiude a metà stream | `completed`, nessun `error_code` | nessuno (il client non c'è più) | intero, senza marcatori |
+| **Stop** | `POST /abort` su turno vivo | `aborted` / `USER_ABORT` | `turn_end { aborted: true }` | parziale + `⚠︎ interrotto` |
+| **timeout** | 90 s senza risposta del provider | `aborted` / `TURN_TIMEOUT` | `error { code: "TURN_TIMEOUT" }` → `turn_end { aborted: true }` | parziale + `⚠︎ interrotto` |
+
+- **Politica dichiarativa**: `ChatRoutesDeps.disconnectPolicy: "detach" | "abort"` (default
+  `"detach"`). Con `"abort"` la disconnessione vale come uno Stop (`session.abort()`, poi la
+  chiusura normale `aborted`/`USER_ABORT`). Con `"detach"` il server smette solo di scrivere: il
+  turno prosegue, viene salvato intero e al refetch il messaggio è completo. È la scelta per una
+  PWA: coprire lo schermo o passare da Wi-Fi a 4G non deve troncare una generazione.
+- **Stop idempotente**: `POST /abort` su turno vivo → `200 { aborted: true, turnId }`; su chat
+  idle (o su un turno già fermato) → `200 { aborted: false, turnId: null }`, mai un errore. Il
+  secondo Stop non riabortisce la sessione (`abortRequested` sul turno attivo in `PiSessionHost`).
+- **Timeout configurabile per test**: `PiSessionHost({ turnTimeoutMs })` (default 90 s). Il timer si
+  sospende durante la compaction e il messaggio d'errore è unico (`TURN_TIMEOUT_MESSAGE`), così il
+  client ha un testo stabile.
+- **Nessuna rejection non gestita** quando la socket è chiusa: `BoundedSseWriter` cattura gli errori
+  di `writeSSE` e chiude la coda, `emit` accoda soltanto, l'abort da disconnessione è `void …
+  .catch(() => {})`.
 
 ### Steer idempotente (ticket 124)
 
@@ -365,7 +392,7 @@ mentre l'LLM pensa.
 | DELETE | `/api/chats/:chatId` | cancella DB + file JSONL |
 | POST   | `/api/chats/:chatId/messages` | SSO streaming (o `/compact` per compattare il contesto); con un turno attivo diventa uno steer |
 | POST   | `/api/chats/:chatId/steer` | steer idempotente `{ content, clientMessageId? }` → JSON `{ accepted, deduplicated, turnId, userMessageId, seq, disposition }` |
-| POST   | `/api/chats/:chatId/abort` | `session.abort()` |
+| POST   | `/api/chats/:chatId/abort` | Stop idempotente → `{ aborted, turnId }` (idle: `{ aborted: false, turnId: null }`) |
 | POST   | `/api/actions/:id/confirm` | applica il draft modificato |
 | POST   | `/api/actions/:id/reject` | scarta |
 | POST   | `/api/actions/batch-confirm` | «Conferma tutti» |
