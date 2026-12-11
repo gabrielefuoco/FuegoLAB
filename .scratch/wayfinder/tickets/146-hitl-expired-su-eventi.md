@@ -2,12 +2,12 @@
 id: 146
 title: "HITL: stato expired su eventi (archiviazione e nuovo turno) e card grigia"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [123]
 milestone: H1
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -48,3 +48,11 @@ restano confermabili per sempre.
 - Se la UI mostra le scadute come normali, l'utente crede di poterle confermare: il colore e
   l'assenza dei pulsanti sono parte del contratto, non estetica.
 - Non aggiungere un timer: sarebbe una seconda semantica da spiegare.
+
+## Resolution
+
+Commit `f555b30`, integrato il 2026-12-11. `expired` in `PendingActionStatus` e nell'enum della
+colonna (nessuna migration: TEXT senza CHECK, verificato con `db:generate` e con un test sul DDL);
+scadenza su archiviazione e su nuovo turno nella stessa transazione, `steer` non scade; `409
+HITL_CONFLICT` con `currentAction` anche con la stessa `requestId`; card grigia non modificabile
+con etichetta "Scaduta" e `pendingCount` invariato. +12 test (server + rendering SSR).

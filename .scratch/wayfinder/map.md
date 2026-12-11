@@ -168,6 +168,9 @@ Core, senza riscriverlo.
 - [Metriche](tickets/138-metriche-core.md) — registro in memoria e `GET /api/metrics`
   (turni, tool, SSE, turni attivi, RSS).
 
+- [HITL expired](tickets/146-hitl-expired-su-eventi.md) — scadenza su archiviazione e nuovo
+  turno, card grigia non confermabile, `409` con lo stato attuale.
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->
