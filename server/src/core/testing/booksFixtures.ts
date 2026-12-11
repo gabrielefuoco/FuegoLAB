@@ -1,4 +1,4 @@
-import type { BookEditionCandidate } from "@personal-os/shared/books";
+import type { BookEditionCandidate } from "@fuegolab/shared/books";
 import type { GoogleVolume, FetchLike } from "@plugins/books/server/googleBooks";
 
 export const PNG_MAGIC = new Uint8Array([

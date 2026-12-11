@@ -7,7 +7,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { AgentMeta, ChatSummary } from "@personal-os/shared/apps";
+import type { AgentMeta, ChatSummary } from "@fuegolab/shared/apps";
 import { t } from "@/core/i18n/strings.it";
 import { cn, IconButton, SegmentedControl } from "@/core/ui";
 import { formatContextTokens } from "./chatState";

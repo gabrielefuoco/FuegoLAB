@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ATTACHMENT_ACCEPT, formatBytes } from "@personal-os/shared/attachments";
+import { ATTACHMENT_ACCEPT, formatBytes } from "@fuegolab/shared/attachments";
 
 describe("allegati nel client", () => {
   test("le taglie si leggono in italiano", () => {

@@ -7,7 +7,7 @@ import {
 } from "react";
 import { inferAdditionalFields } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
-import { ACCENT_COLORS, type AccentColor } from "@personal-os/shared/apps";
+import { ACCENT_COLORS, type AccentColor } from "@fuegolab/shared/apps";
 import { t } from "@/core/i18n/strings.it";
 
 export const authClient = createAuthClient({
@@ -54,7 +54,7 @@ function normalizeAccent(value: string | null | undefined): AccentColor {
   if (value && (ACCENT_COLORS as readonly string[]).includes(value)) {
     return value as AccentColor;
   }
-  return "green";
+  return "fuego";
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {

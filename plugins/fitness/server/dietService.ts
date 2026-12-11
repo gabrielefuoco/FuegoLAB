@@ -21,7 +21,7 @@ import type {
   RecipeIngredientDto,
   UpsertFitnessProfileRequest,
   WeeklyTemplateSlot,
-} from "@personal-os/shared/fitness";
+} from "@fuegolab/shared/fitness";
 import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { db as defaultDb } from "@core/db/client";
 import { AppError } from "@core/http/errors";

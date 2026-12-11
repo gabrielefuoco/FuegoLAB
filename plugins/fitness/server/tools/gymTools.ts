@@ -1,7 +1,7 @@
 import type {
   GymExerciseTuningPayload,
   GymTemplatePayload,
-} from "@personal-os/shared/fitness";
+} from "@fuegolab/shared/fitness";
 import { Type, type Static } from "typebox";
 import { proposePendingAction } from "@core/hitl/propose";
 import type {

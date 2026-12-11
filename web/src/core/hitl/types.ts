@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import type { PendingAction } from "@personal-os/shared/hitl";
+import type { PendingAction } from "@fuegolab/shared/hitl";
 
 export interface HitlCardBodyProps<TPayload = unknown> {
   action: PendingAction<TPayload>;

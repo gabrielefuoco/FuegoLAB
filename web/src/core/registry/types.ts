@@ -1,8 +1,8 @@
 import type { ComponentType, LazyExoticComponent } from "react";
-import type { AccentColor } from "@personal-os/shared/apps";
-import type { PluginMeta, WorkspaceLayout } from "@personal-os/shared/plugin";
+import type { AccentColor } from "@fuegolab/shared/apps";
+import type { PluginMeta, WorkspaceLayout } from "@fuegolab/shared/plugin";
 
-export type { AppFrameMode, WorkspaceLayout } from "@personal-os/shared/plugin";
+export type { AppFrameMode, WorkspaceLayout } from "@fuegolab/shared/plugin";
 
 /**
  * Manifest web di un plugin: il contratto condiviso (`PluginMeta`) più le sole parti

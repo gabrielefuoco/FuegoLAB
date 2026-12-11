@@ -1,5 +1,5 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import type { PendingAction } from "@personal-os/shared/hitl";
+import type { PendingAction } from "@fuegolab/shared/hitl";
 import type { Hono } from "hono";
 import type { TSchema } from "typebox";
 

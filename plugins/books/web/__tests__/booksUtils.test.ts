@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { BookItem, BookUpsertPayload } from "@personal-os/shared/books";
+import type { BookItem, BookUpsertPayload } from "@fuegolab/shared/books";
 import {
   applyEditionToDraft,
   buildSimilarBooksPrompt,

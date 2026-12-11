@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import type { PendingAction } from "@personal-os/shared/hitl";
+import type { PendingAction } from "@fuegolab/shared/hitl";
 import { Type } from "typebox";
 import type { BackendAgentDefinition, ToolContext } from "../../registry/types";
 import {

@@ -21,22 +21,23 @@ container. Conseguenze:
 - funziona da qualsiasi macchina della tailnet, incluso un agente AI su un altro host;
 - revocare un token non tocca la password dell'utente;
 - il token si crea dalla UI/sessione (`POST /api/tokens`) e si usa come
-  `Authorization: Bearer pos_…`.
+  `Authorization: Bearer fuego_…`. I token `pos_` emessi prima della rinomina restano validi finché non
+  scadono o vengono revocati: il parser accetta entrambi i prefissi.
 
 ## Comandi previsti
 
 ```bash
-pos auth login                      # salva il token in ~/.config/pos/credentials.json (600)
-pos gym exercises --muscle chest --json
-pos gym history --exercise <id> --limit 10 --json
-pos gym suggest --exercise <id> --variant <id> --json
-pos gym log-set --workout <id> --exercise <id> --weight 100 --reps 8 --rpe 8.5
-pos gym metrics --group chest --window 28d --json
-pos diet status --date today --json
-pos diet checkin --weight 88.6 --bf 17.5
-pos diet search "ricotta" --json
-pos diet recipe calc --file recipe.json --json
-pos books list --status read --min-rating 8 --json
+fuego auth login                    # salva il token in ~/.config/fuegolab/credentials.json (600)
+fuego gym exercises --muscle chest --json
+fuego gym history --exercise <id> --limit 10 --json
+fuego gym suggest --exercise <id> --variant <id> --json
+fuego gym log-set --workout <id> --exercise <id> --weight 100 --reps 8 --rpe 8.5
+fuego gym metrics --group chest --window 28d --json
+fuego diet status --date today --json
+fuego diet checkin --weight 88.6 --bf 17.5
+fuego diet search "ricotta" --json
+fuego diet recipe calc --file recipe.json --json
+fuego books list --status read --min-rating 8 --json
 ```
 
 Regole:

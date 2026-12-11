@@ -3,16 +3,16 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "personal-os",
+      "name": "@fuegolab/monorepo",
     },
     "cli": {
-      "name": "@personal-os/cli",
+      "name": "@fuegolab/cli",
       "version": "0.1.0",
       "bin": {
-        "pos": "./src/index.ts",
+        "fuego": "./src/index.ts",
       },
       "dependencies": {
-        "@personal-os/shared": "workspace:*",
+        "@fuegolab/shared": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "1.4.5",
@@ -20,11 +20,11 @@
       },
     },
     "plugins/books": {
-      "name": "@personal-os/plugin-books",
+      "name": "@fuegolab/plugin-books",
       "version": "0.1.0",
       "dependencies": {
         "@earendil-works/pi-coding-agent": "1.8.0",
-        "@personal-os/shared": "workspace:*",
+        "@fuegolab/shared": "workspace:*",
         "@tanstack/react-query": "^5.70.0",
         "drizzle-orm": "0.45.4",
         "hono": "5.0.0",
@@ -42,10 +42,10 @@
       },
     },
     "plugins/files": {
-      "name": "@personal-os/plugin-files",
+      "name": "@fuegolab/plugin-files",
       "version": "0.1.0",
       "dependencies": {
-        "@personal-os/shared": "workspace:*",
+        "@fuegolab/shared": "workspace:*",
         "lucide-react": "^0.480.0",
         "react": "^19.0.0",
         "react-dom": "^19.0.0",
@@ -58,11 +58,11 @@
       },
     },
     "plugins/fitness": {
-      "name": "@personal-os/plugin-fitness",
+      "name": "@fuegolab/plugin-fitness",
       "version": "0.1.0",
       "dependencies": {
         "@earendil-works/pi-coding-agent": "1.8.0",
-        "@personal-os/shared": "workspace:*",
+        "@fuegolab/shared": "workspace:*",
         "@tanstack/react-query": "^5.70.0",
         "drizzle-orm": "0.45.4",
         "hono": "5.0.0",
@@ -80,14 +80,14 @@
       },
     },
     "server": {
-      "name": "@personal-os/server",
+      "name": "@fuegolab/server",
       "version": "0.1.0",
       "dependencies": {
         "@earendil-works/pi-coding-agent": "1.8.0",
-        "@personal-os/plugin-books": "workspace:*",
-        "@personal-os/plugin-files": "workspace:*",
-        "@personal-os/plugin-fitness": "workspace:*",
-        "@personal-os/shared": "workspace:*",
+        "@fuegolab/plugin-books": "workspace:*",
+        "@fuegolab/plugin-files": "workspace:*",
+        "@fuegolab/plugin-fitness": "workspace:*",
+        "@fuegolab/shared": "workspace:*",
         "better-auth": "1.7.30",
         "drizzle-orm": "0.45.4",
         "hono": "5.0.0",
@@ -100,7 +100,7 @@
       },
     },
     "shared": {
-      "name": "@personal-os/shared",
+      "name": "@fuegolab/shared",
       "version": "0.1.0",
       "devDependencies": {
         "@types/bun": "latest",
@@ -108,13 +108,13 @@
       },
     },
     "web": {
-      "name": "@personal-os/web",
+      "name": "@fuegolab/web",
       "version": "0.1.0",
       "dependencies": {
-        "@personal-os/plugin-books": "workspace:*",
-        "@personal-os/plugin-files": "workspace:*",
-        "@personal-os/plugin-fitness": "workspace:*",
-        "@personal-os/shared": "workspace:*",
+        "@fuegolab/plugin-books": "workspace:*",
+        "@fuegolab/plugin-files": "workspace:*",
+        "@fuegolab/plugin-fitness": "workspace:*",
+        "@fuegolab/shared": "workspace:*",
         "@tanstack/react-query": "^5.70.0",
         "better-auth": "1.7.30",
         "katex": "^0.19.1",
@@ -460,6 +460,20 @@
 
     "@esbuild/win32-x64": ["@esbuild/win32-x64@0.25.12", "", { "os": "win32", "cpu": "x64" }, "sha512-alJC0uCZpTFrSL0CCDjcgleBXPnCrEAhTBILpeAp7M/OFgoqtAetfBzX0xM00MUsVVPpVjlPuMbREqnZCXaTnA=="],
 
+    "@fuegolab/cli": ["@fuegolab/cli@workspace:cli"],
+
+    "@fuegolab/plugin-books": ["@fuegolab/plugin-books@workspace:plugins/books"],
+
+    "@fuegolab/plugin-files": ["@fuegolab/plugin-files@workspace:plugins/files"],
+
+    "@fuegolab/plugin-fitness": ["@fuegolab/plugin-fitness@workspace:plugins/fitness"],
+
+    "@fuegolab/server": ["@fuegolab/server@workspace:server"],
+
+    "@fuegolab/shared": ["@fuegolab/shared@workspace:shared"],
+
+    "@fuegolab/web": ["@fuegolab/web@workspace:web"],
+
     "@google/genai": ["@google/genai@3.6.1", "", { "dependencies": { "google-auth-library": "^10.3.0", "p-retry": "^4.6.2", "protobufjs": "^7.6.5", "ws": "^8.21.0" }, "peerDependencies": { "@modelcontextprotocol/sdk": "^1.25.2" }, "optionalPeers": ["@modelcontextprotocol/sdk"] }, "sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg=="],
 
     "@isaacs/cliui": ["@isaacs/cliui@9.0.0", "", {}, "sha512-AokJm4tuBHillT+FpMtxQ60n8ObyXBatq7jD2/JA9dxbDDokKQm8KMht5ibGzLVU9IJDIKK4TPKgMHEYMn3lMg=="],
@@ -481,20 +495,6 @@
     "@noble/ciphers": ["@noble/ciphers@2.5.0", "", {}, "sha512-8GB6VZwFrAex77/Mu3UBHhoTKxod8lc0yXxoGyhhyp9uXDLBVE4LoIQCJyOcQInmU7s7GcT0jqa3Vm7aTu7Xww=="],
 
     "@noble/hashes": ["@noble/hashes@2.5.0", "", {}, "sha512-SJV8dKyHXdSX3YveupF9LGoP5fzCZVsB0uC9m30zc0b3/K6yElQq4VKAaCnw06yr2/sznoE7FrBBFRVtiUi7nA=="],
-
-    "@personal-os/cli": ["@personal-os/cli@workspace:cli"],
-
-    "@personal-os/plugin-books": ["@personal-os/plugin-books@workspace:plugins/books"],
-
-    "@personal-os/plugin-files": ["@personal-os/plugin-files@workspace:plugins/files"],
-
-    "@personal-os/plugin-fitness": ["@personal-os/plugin-fitness@workspace:plugins/fitness"],
-
-    "@personal-os/server": ["@personal-os/server@workspace:server"],
-
-    "@personal-os/shared": ["@personal-os/shared@workspace:shared"],
-
-    "@personal-os/web": ["@personal-os/web@workspace:web"],
 
     "@protobufjs/aspromise": ["@protobufjs/aspromise@1.1.2", "", {}, "sha512-j+gKExEuLmKwvz3OgROXtrJ2UG2x8Ch2YZUxahh+s1F2HZ+wAceUNLkvy6zKCPVRkU++ZWQrdxsUeQXmcg4uoQ=="],
 

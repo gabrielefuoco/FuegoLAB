@@ -37,7 +37,7 @@ La colonna «dove» punta al ticket di `.scratch/wayfinder/tickets/` che chiude 
 
 | # | Manca | Cosa serve | Dove |
 | - | ----- | ---------- | ---- |
-| G-08 | **Nessun `tsconfig.json` per workspace**, nessun `paths` per `@personal-os/shared`. `tsc --noEmit` fallisce su ogni import condiviso: il `typecheck` dello script root non può passare. | `tsconfig.json` in `shared/`, `server/`, `web/` che estendono `tsconfig.base.json` con `paths`. | 015 |
+| G-08 | **Nessun `tsconfig.json` per workspace**, nessun `paths` per `@fuegolab/shared`. `tsc --noEmit` fallisce su ogni import condiviso: il `typecheck` dello script root non può passare. | `tsconfig.json` in `shared/`, `server/`, `web/` che estendono `tsconfig.base.json` con `paths`. | 015 |
 | G-09 | **Scaffolding web assente:** `index.html`, `vite-env.d.ts`, `public/icons/{icon-192,icon-512,icon-512-maskable,apple-touch-icon}.png`. Senza le icone il manifest è invalido e la PWA non è installabile — requisito centrale. | File reali, non placeholder rotti; `includeAssets` coerente col manifest. | 015 |
 | G-21 | **`server/src/core/env.ts` è citato nell'albero e poi mai scritto.** Il PDF dice «validazione env con Zod/TypeBox all'avvio» e non lo fa. Il container partirebbe con `BETTER_AUTH_SECRET` vuoto. | Parse + validazione fail-fast all'avvio, tipizzato e importato da auth/db/sessionHost. | 015 |
 | G-19 | **Zero test per Core e Libri.** Solo i motori Fitness hanno una suite nel PDF. «API testate» senza test sul Core significa non aver verificato HITL, ownership `userId` e SSE — cioè i tre pezzi che possono far danni. | `bun:test`: DB temporaneo, Pi SDK mockato, Google Books mockato, contract test degli eventi SSE, test di isolamento multi-utente. | 012, 022 · **coperto da test** |

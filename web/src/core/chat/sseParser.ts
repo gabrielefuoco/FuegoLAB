@@ -1,4 +1,4 @@
-import type { SseEvent } from "@personal-os/shared/sse";
+import type { SseEvent } from "@fuegolab/shared/sse";
 
 const KNOWN_SSE_EVENTS = new Set<SseEvent["event"]>([
   "turn_start",

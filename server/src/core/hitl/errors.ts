@@ -1,4 +1,4 @@
-import type { HitlErrorCode } from "@personal-os/shared/hitl";
+import type { HitlErrorCode } from "@fuegolab/shared/hitl";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 export interface HitlErrorOptions {

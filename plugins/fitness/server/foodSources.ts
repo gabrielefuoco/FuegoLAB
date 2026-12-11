@@ -15,7 +15,7 @@ export type FetchLike = (
 export const OFF_PRODUCT_BASE_URL =
   "https://world.openfoodfacts.org/api/v2/product";
 export const OFF_DEFAULT_USER_AGENT =
-  "PersonalOS-Fitness/0.1 (+https://github.com/personal-os)";
+  "FuegoLAB-Fitness/0.1 (+https://github.com/fuegolab)";
 export const OFF_DEFAULT_TIMEOUT_MS = 5000;
 export const OFF_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 giorni
 export const OFF_MAX_REQUESTS_PER_MINUTE = 15;

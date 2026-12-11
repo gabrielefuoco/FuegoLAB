@@ -1,5 +1,5 @@
 {
-  "name": "@personal-os/plugin-books",
+  "name": "@fuegolab/plugin-books",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.8.0",
-    "@personal-os/shared": "workspace:*",
+    "@fuegolab/shared": "workspace:*",
     "@tanstack/react-query": "^5.70.0",
     "drizzle-orm": "0.45.4",
     "hono": "5.0.0",

@@ -4,7 +4,7 @@ import {
   ALLOWED_ATTACHMENT_MIME,
   MAX_ATTACHMENT_BYTES,
   extensionForMime,
-} from "@personal-os/shared/attachments";
+} from "@fuegolab/shared/attachments";
 import { getDataDir, safeResolveUnder } from "../pi/paths";
 
 export {

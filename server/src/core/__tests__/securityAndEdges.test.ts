@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
-import type { BookItem } from "@personal-os/shared/books";
+import type { BookItem } from "@fuegolab/shared/books";
 import { Hono } from "hono";
 import { createBooksBackendApp } from "@plugins/books/server";
 import { createBooksService } from "@plugins/books/server/booksService";

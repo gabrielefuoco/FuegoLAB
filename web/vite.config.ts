@@ -12,8 +12,11 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["icons/apple-touch-icon.png"],
       manifest: {
-        name: "Personal OS",
-        short_name: "PersonalOS",
+        // `id` esplicito: la PWA installata si aggiorna invece di creare una seconda icona
+        // (senza `id` il browser identifica l'app con `start_url`, che qui non cambia).
+        id: "/",
+        name: "FuegoLAB",
+        short_name: "FuegoLAB",
         description: "Assistenti personali e moduli operativi",
         lang: "it",
         // Splash PWA = --bg-canvas chiaro di A2.2 (core/theme/tokens.css)

@@ -1,4 +1,4 @@
-import type { WorkspaceEntryDto, WorkspaceListingDto } from "@personal-os/shared/workspace";
+import type { WorkspaceEntryDto, WorkspaceListingDto } from "@fuegolab/shared/workspace";
 import { readErrorMessage } from "@/core/http/errorMessage";
 
 export interface WorkspaceTarget {

@@ -1,5 +1,5 @@
-import type { AgentMeta, AppId } from "@personal-os/shared/apps";
-import type { PendingAction } from "@personal-os/shared/hitl";
+import type { AgentMeta, AppId } from "@fuegolab/shared/apps";
+import type { PendingAction } from "@fuegolab/shared/hitl";
 import type { HitlRendererEntry } from "@/core/hitl/types";
 
 export interface ChatHeaderControls {

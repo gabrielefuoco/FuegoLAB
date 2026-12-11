@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { Hono } from "hono";
-import type { AttachmentDto } from "@personal-os/shared/apps";
+import type { AttachmentDto } from "@fuegolab/shared/apps";
 import type { AppEnv } from "../auth/types";
 import { db as defaultDb } from "../db/client";
 import { attachments, chatSessions } from "../db/schema";

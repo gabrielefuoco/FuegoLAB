@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="it" data-theme="dark" data-accent="green">
+<html lang="it" data-theme="dark" data-accent="fuego">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -12,7 +12,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
-    <title>Personal OS</title>
+    <title>FuegoLAB</title>
     <!-- Splash critico: lo sfondo del canvas A2.2 è dipinto prima di CSS e JS, quindi niente
          flash bianco/nero. I valori sono quelli di --bg-canvas in core/theme/tokens.css. -->
     <style>
@@ -22,10 +22,14 @@
     <script>
       (function () {
         try {
-          var accents = ["green", "purple", "red", "yellow", "blue"];
-          var accent = localStorage.getItem("personal-os:accent");
-          if (accents.indexOf(accent) === -1) accent = "green";
-          var mode = localStorage.getItem("personal-os:theme-mode");
+          var accents = ["fuego", "green", "purple", "red", "yellow", "blue"];
+          var accent =
+            localStorage.getItem("fuegolab:accent") ||
+            localStorage.getItem("personal-os:accent");
+          if (accents.indexOf(accent) === -1) accent = "fuego";
+          var mode =
+            localStorage.getItem("fuegolab:theme-mode") ||
+            localStorage.getItem("personal-os:theme-mode");
           var resolved =
             mode === "light" || mode === "dark"
               ? mode

@@ -1,5 +1,5 @@
 /**
- * Contratto di un plugin di Personal OS.
+ * Contratto di un plugin di FuegoLAB.
  *
  * Un plugin è un pacchetto che dichiara **agenti** e, opzionalmente, una **vista
  * laterale** (il pannello). Il core rende la cornice: barra unica, chat, pannello

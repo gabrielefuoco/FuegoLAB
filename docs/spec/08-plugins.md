@@ -1,6 +1,6 @@
 # 08 · Plugin: il contratto per aggiungere un agente
 
-Un'app di Personal OS (Libri, Fitness, …) è un **plugin**: un pacchetto npm che dichiara
+Un'app di FuegoLAB (Libri, Fitness, …) è un **plugin**: un pacchetto npm che dichiara
 agenti e, se vuole, una vista laterale. Il core fornisce la cornice — barra unica, chat,
 pannello trascinabile, barra mobile, tablet, telefono — una volta sola, per tutte le app.
 
@@ -13,24 +13,24 @@ app senza toccarle.
 Un plugin è un pacchetto con due entrypoint: `./web` e `./server`.
 
 ```bash
-bun add @personal-os/plugin-note   # da registry, git URL o path locale
+bun add @fuegolab/plugin-note   # da registry, git URL o path locale
 ```
 
 Più una riga per lato, che lo dichiara:
 
 ```ts
 // web/src/apps/registry.ts
-import noteManifest from "@personal-os/plugin-note/web";
+import noteManifest from "@fuegolab/plugin-note/web";
 export const frontendApps = [booksManifest, fitnessManifest, noteManifest];
 
 // server/src/core/registry/index.ts
-import noteBackendApp from "@personal-os/plugin-note/server";
+import noteBackendApp from "@fuegolab/plugin-note/server";
 export const backendApps = [booksBackendApp, fitnessBackendApp, noteBackendApp];
 ```
 
 Route, navigazione, launcher, tema, header e chat si costruiscono da quei due elenchi:
-**non si tocca il core**. I plugin di questo repo sono `@personal-os/plugin-books` e
-`@personal-os/plugin-fitness`, che vivono in `plugins/<id>` come qualunque pacchetto del
+**non si tocca il core**. I plugin di questo repo sono `@fuegolab/plugin-books` e
+`@fuegolab/plugin-fitness`, che vivono in `plugins/<id>` come qualunque pacchetto del
 workspace.
 
 ### Conformità

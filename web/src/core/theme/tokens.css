@@ -111,6 +111,14 @@
 }
 
 /* Accenti scuri (default di :root) */
+[data-accent="fuego"] {
+  /* Rosso del logo FuegoLAB: #f02030 (contrasto 4.4:1 sul canvas scuro: AA large/UI, non AA
+     per testo piccolo; se serve testo piccolo usare --accent-soft o il tema chiaro) */
+  --accent: #f02030;
+  --accent-soft: #3a1518;
+  --accent-fg: #1b0507;
+}
+
 [data-accent="green"] {
   --accent: #5cc48b;
   --accent-soft: #1b3023;
@@ -142,6 +150,14 @@
 }
 
 /* Accenti chiari: AA su canvas, superfici, elevate e su --accent-fg */
+[data-theme="light"][data-accent="fuego"],
+[data-theme="light"] [data-accent="fuego"] {
+  /* Stesso rosso del logo, scurito quanto basta: 5.3:1 sul canvas crema, 5.8:1 con --accent-fg */
+  --accent: #c81524;
+  --accent-soft: #f7e0e2;
+  --accent-fg: #fffefb;
+}
+
 [data-theme="light"][data-accent="green"],
 [data-theme="light"] [data-accent="green"] {
   --accent: #197449;

@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { AccentColor } from "@personal-os/shared/apps";
+import type { AccentColor } from "@fuegolab/shared/apps";
 import { useAuth } from "@/core/auth/AuthContext";
 import {
   ACCENT_STORAGE_KEY,

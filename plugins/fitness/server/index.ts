@@ -15,7 +15,7 @@ import type {
   UpdateExerciseRequest,
   UpsertFitnessProfileRequest,
   WorkoutStatus,
-} from "@personal-os/shared/fitness";
+} from "@fuegolab/shared/fitness";
 import { Hono, type Context } from "hono";
 import { Type, type TSchema } from "typebox";
 import Value from "typebox/value";

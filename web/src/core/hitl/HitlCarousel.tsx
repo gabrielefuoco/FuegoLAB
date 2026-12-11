@@ -4,7 +4,7 @@ import type {
   ConfirmActionRequest,
   HitlErrorResponse,
   PendingAction,
-} from "@personal-os/shared/hitl";
+} from "@fuegolab/shared/hitl";
 import { t } from "@/core/i18n/strings.it";
 import { Button, cn } from "@/core/ui";
 import type { HitlRendererEntry } from "./types";

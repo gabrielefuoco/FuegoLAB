@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
-import type { SkillDto } from "@personal-os/shared/skills";
-import { SKILL_TEMPLATE } from "@personal-os/shared/skills";
+import type { SkillDto } from "@fuegolab/shared/skills";
+import { SKILL_TEMPLATE } from "@fuegolab/shared/skills";
 import { ResponsiveSheet, useToast } from "@/core/ui";
 import { t } from "@/core/i18n/strings.it";
 import { deleteSkill, listSkills, saveSkill, sortSkills } from "./skillsApi";

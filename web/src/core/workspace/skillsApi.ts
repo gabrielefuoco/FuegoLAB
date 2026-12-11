@@ -1,4 +1,4 @@
-import type { SkillDto, SkillListDto } from "@personal-os/shared/skills";
+import type { SkillDto, SkillListDto } from "@fuegolab/shared/skills";
 import { readErrorMessage } from "@/core/http/errorMessage";
 
 export interface SkillsTarget {

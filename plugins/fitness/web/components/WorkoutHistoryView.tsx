@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Calendar, Copy, Play, Trash2 } from "lucide-react";
-import type { WorkoutDto, WorkoutSummaryDto } from "@personal-os/shared/fitness";
+import type { WorkoutDto, WorkoutSummaryDto } from "@fuegolab/shared/fitness";
 import { t } from "@/core/i18n/strings.it";
 import {
   Button,

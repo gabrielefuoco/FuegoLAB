@@ -50,7 +50,7 @@ export async function loadCreaCsvText(
       signal: controller.signal,
       redirect: "follow",
       headers: {
-        "User-Agent": "personal-os-fitness-seed/0.1",
+        "User-Agent": "fuegolab-fitness-seed/0.1",
       },
     });
     if (!res.ok) {

@@ -1,4 +1,4 @@
-import type { BookItem } from "@personal-os/shared/books";
+import type { BookItem } from "@fuegolab/shared/books";
 import { resolveClientConfig } from "../config";
 import { usageError } from "../errors";
 import { GROUP_HELP } from "../help";

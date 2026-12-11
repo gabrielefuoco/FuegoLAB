@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BookItem } from "@personal-os/shared/books";
+import type { BookItem } from "@fuegolab/shared/books";
 import { t } from "@/core/i18n/strings.it";
 import { AppWorkspace } from "@/core/layout/AppWorkspace";
 import type { WorkspacePanelState } from "@/core/layout";

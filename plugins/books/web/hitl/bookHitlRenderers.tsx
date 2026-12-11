@@ -6,8 +6,8 @@ import type {
   BookEditionCandidate,
   BookStatus,
   BookUpsertPayload,
-} from "@personal-os/shared/books";
-import type { PendingAction } from "@personal-os/shared/hitl";
+} from "@fuegolab/shared/books";
+import type { PendingAction } from "@fuegolab/shared/hitl";
 import type { HitlCardBodyProps, HitlRendererEntry } from "@/core/hitl/types";
 import { t } from "@/core/i18n/strings.it";
 import { ResponsiveSheet, SegmentedControl, Stepper } from "@/core/ui";

@@ -8,10 +8,10 @@
       "@/*": [
         "./web/src/*"
       ],
-      "@personal-os/shared/*": [
+      "@fuegolab/shared/*": [
         "./shared/src/*"
       ],
-      "@personal-os/plugin-*": [
+      "@fuegolab/plugin-*": [
         "./plugins/*"
       ]
     }

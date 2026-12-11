@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_POS_URL } from "../config";
+import { DEFAULT_FUEGO_URL } from "../config";
 import { runCli } from "../index";
 import type { FetchLike } from "../http";
 
@@ -31,38 +31,42 @@ function capture(): CapturedOutput {
   return state;
 }
 
-describe("pos CLI", () => {
+describe("fuego CLI", () => {
   let tmpDir: string;
   let credPath: string;
-  let origCredEnv: string | undefined;
-  let origUrlEnv: string | undefined;
-  let origTokenEnv: string | undefined;
+  let legacyCredPath: string;
+  const credEnvVars = [
+    "FUEGO_CREDENTIALS_PATH",
+    "FUEGO_LEGACY_CREDENTIALS_PATH",
+    "POS_CREDENTIALS_PATH",
+    "FUEGO_URL",
+    "FUEGO_TOKEN",
+    "POS_URL",
+    "POS_TOKEN",
+  ] as const;
+  const originalEnv: Record<string, string | undefined> = {};
 
   beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-cli-test-"));
-    credPath = path.join(tmpDir, ".config", "pos", "credentials.json");
-    origCredEnv = process.env.POS_CREDENTIALS_PATH;
-    origUrlEnv = process.env.POS_URL;
-    origTokenEnv = process.env.POS_TOKEN;
-    process.env.POS_CREDENTIALS_PATH = credPath;
-    delete process.env.POS_URL;
-    delete process.env.POS_TOKEN;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fuego-cli-test-"));
+    credPath = path.join(tmpDir, ".config", "fuegolab", "credentials.json");
+    legacyCredPath = path.join(tmpDir, ".config", "pos", "credentials.json");
+    for (const key of credEnvVars) {
+      originalEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+    process.env.FUEGO_CREDENTIALS_PATH = credPath;
+    process.env.FUEGO_LEGACY_CREDENTIALS_PATH = legacyCredPath;
   });
 
   afterEach(() => {
-    if (origCredEnv === undefined) delete process.env.POS_CREDENTIALS_PATH;
-    else process.env.POS_CREDENTIALS_PATH = origCredEnv;
-
-    if (origUrlEnv === undefined) delete process.env.POS_URL;
-    else process.env.POS_URL = origUrlEnv;
-
-    if (origTokenEnv === undefined) delete process.env.POS_TOKEN;
-    else process.env.POS_TOKEN = origTokenEnv;
-
+    for (const key of credEnvVars) {
+      if (originalEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = originalEnv[key];
+    }
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  test("pos --help e pos <gruppo> --help escono 0 e restano entro 60 righe", async () => {
+  test("fuego --help e fuego <gruppo> --help escono 0 e restano entro 60 righe", async () => {
     for (const args of [
       ["--help"],
       ["auth", "--help"],
@@ -92,24 +96,24 @@ describe("pos CLI", () => {
     });
     expect(code2).toBe(2);
     expect(out2.stdout).toBe("");
-    expect(out2.stderr).toContain("pos gym");
+    expect(out2.stderr).toContain("fuego gym");
   });
 
   test("auth login salva credenziali con URL default o override e auth logout le rimuove", async () => {
     const outLogin = capture();
     const loginCode = await runCli(
-      ["auth", "login", "--token", "pos_abc123", "--json"],
+      ["auth", "login", "--token", "fuego_abc123", "--json"],
       { writers: outLogin.writers },
     );
     expect(loginCode).toBe(0);
     expect(outLogin.stderr).toBe("");
     const parsedLogin = JSON.parse(outLogin.stdout);
     expect(parsedLogin.ok).toBe(true);
-    expect(parsedLogin.url).toBe(DEFAULT_POS_URL);
-    expect(outLogin.stdout).not.toContain("pos_abc123");
+    expect(parsedLogin.url).toBe(DEFAULT_FUEGO_URL);
+    expect(outLogin.stdout).not.toContain("fuego_abc123");
 
     const saved = JSON.parse(fs.readFileSync(credPath, "utf8"));
-    expect(saved).toEqual({ url: DEFAULT_POS_URL, token: "pos_abc123" });
+    expect(saved).toEqual({ url: DEFAULT_FUEGO_URL, token: "fuego_abc123" });
     if (process.platform !== "win32") {
       expect(fs.statSync(credPath).mode & 0o777).toBe(0o600);
     }
@@ -137,12 +141,12 @@ describe("pos CLI", () => {
   });
 
   test("errori HTTP 401, 403 e 429 producono i messaggi richiesti e exit 1", async () => {
-    await runCli(["auth", "login", "--token", "pos_test", "--url", "https://example.test"], {
+    await runCli(["auth", "login", "--token", "fuego_test", "--url", "https://example.test"], {
       writers: capture().writers,
     });
 
     const cases: Array<{ status: number; expected: string }> = [
-      { status: 401, expected: "token non valido o scaduto, esegui `pos auth login`" },
+      { status: 401, expected: "token non valido o scaduto, esegui `fuego auth login`" },
       { status: 403, expected: "il token non ha lo scope `write`" },
       { status: 429, expected: "troppe richieste" },
     ];
@@ -166,7 +170,7 @@ describe("pos CLI", () => {
 
   test("books list, gym exercises/suggest/log-set/metrics, diet status/checkin/search/recipe calc mappano sulle rotte REST reali", async () => {
     await runCli(
-      ["auth", "login", "--token", "pos_rw_token", "--url", "https://pos.local"],
+      ["auth", "login", "--token", "fuego_rw_token", "--url", "https://fuego.local"],
       { writers: capture().writers },
     );
 
@@ -398,18 +402,76 @@ describe("pos CLI", () => {
       }),
     ).toBe(0);
 
-    expect(calls[0]!.auth).toBe("Bearer pos_rw_token");
-    expect(calls[0]!.url).toBe("https://pos.local/api/books?status=read");
-    expect(calls[1]!.url).toBe("https://pos.local/api/fitness/exercises?muscle=chest");
-    expect(calls[2]!.url).toBe("https://pos.local/api/fitness/suggest-load?exerciseId=ex1&variantId=v1");
+    expect(calls[0]!.auth).toBe("Bearer fuego_rw_token");
+    expect(calls[0]!.url).toBe("https://fuego.local/api/books?status=read");
+    expect(calls[1]!.url).toBe("https://fuego.local/api/fitness/exercises?muscle=chest");
+    expect(calls[2]!.url).toBe("https://fuego.local/api/fitness/suggest-load?exerciseId=ex1&variantId=v1");
     expect(calls[3]!.method).toBe("POST");
-    expect(calls[3]!.url).toBe("https://pos.local/api/fitness/workouts/w1/sets");
+    expect(calls[3]!.url).toBe("https://fuego.local/api/fitness/workouts/w1/sets");
     expect(calls[3]!.body).toEqual({ exerciseId: "ex1", weightKg: 100, reps: 8, rpe: 8.5 });
-    expect(calls[4]!.url).toBe("https://pos.local/api/fitness/metrics?muscle=chest&windowDays=28");
-    expect(calls[5]!.url).toBe("https://pos.local/api/fitness/nutrition-state");
+    expect(calls[4]!.url).toBe("https://fuego.local/api/fitness/metrics?muscle=chest&windowDays=28");
+    expect(calls[5]!.url).toBe("https://fuego.local/api/fitness/nutrition-state");
     expect(calls[6]!.method).toBe("POST");
     expect(calls[6]!.body).toEqual({ weightKg: 88.6, bfPct: 17.5 });
-    expect(calls[7]!.url).toBe("https://pos.local/api/fitness/foods?q=ricotta");
-    expect(calls[8]!.url).toBe("https://pos.local/api/fitness/recipes/calculate");
+    expect(calls[7]!.url).toBe("https://fuego.local/api/fitness/foods?q=ricotta");
+    expect(calls[8]!.url).toBe("https://fuego.local/api/fitness/recipes/calculate");
+  });
+
+  test("migrazione: legge il vecchio ~/.config/pos/credentials.json se il nuovo file manca e scrive solo il nuovo", async () => {
+    fs.mkdirSync(path.dirname(legacyCredPath), { recursive: true });
+    fs.writeFileSync(
+      legacyCredPath,
+      JSON.stringify({ url: "https://legacy.local", token: "pos_legacy_token" }),
+      "utf8",
+    );
+
+    const calls: string[] = [];
+    const mockFetch: FetchLike = async (input, init) => {
+      const auth = new Headers(init?.headers).get("authorization");
+      calls.push(`${auth}|${String(input)}`);
+      return new Response(JSON.stringify([]), { status: 200 });
+    };
+
+    expect(
+      await runCli(["books", "list", "--json"], {
+        writers: capture().writers,
+        fetchImpl: mockFetch,
+      }),
+    ).toBe(0);
+    expect(calls).toEqual(["Bearer pos_legacy_token|https://legacy.local/api/books"]);
+
+    expect(
+      await runCli(["auth", "login", "--token", "fuego_nuovo"], {
+        writers: capture().writers,
+      }),
+    ).toBe(0);
+    expect(JSON.parse(fs.readFileSync(credPath, "utf8")).token).toBe("fuego_nuovo");
+    expect(JSON.parse(fs.readFileSync(legacyCredPath, "utf8")).token).toBe("pos_legacy_token");
+  });
+
+  test("POS_TOKEN resta accettato come fallback, ma FUEGO_TOKEN vince", async () => {
+    const calls: string[] = [];
+    const mockFetch: FetchLike = async (_input, init) => {
+      calls.push(new Headers(init?.headers).get("authorization") ?? "");
+      return new Response(JSON.stringify([]), { status: 200 });
+    };
+
+    process.env.POS_TOKEN = "pos_env_token";
+    expect(
+      await runCli(["books", "list", "--json"], {
+        writers: capture().writers,
+        fetchImpl: mockFetch,
+      }),
+    ).toBe(0);
+    expect(calls[0]).toBe("Bearer pos_env_token");
+
+    process.env.FUEGO_TOKEN = "fuego_env_token";
+    expect(
+      await runCli(["books", "list", "--json"], {
+        writers: capture().writers,
+        fetchImpl: mockFetch,
+      }),
+    ).toBe(0);
+    expect(calls[1]).toBe("Bearer fuego_env_token");
   });
 });

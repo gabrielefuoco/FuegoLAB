@@ -8,7 +8,7 @@ import type {
   MealSlot,
   NutritionStateDto,
   RecipeDto,
-} from "@personal-os/shared/fitness";
+} from "@fuegolab/shared/fitness";
 import { resolveClientConfig } from "../config";
 import { appError, usageError } from "../errors";
 import { GROUP_HELP } from "../help";

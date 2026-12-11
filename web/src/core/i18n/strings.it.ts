@@ -1,6 +1,6 @@
 export const STRINGS_IT = {
   common: {
-    appName: "Personal OS",
+    appName: "FuegoLAB",
     loading: "Caricamento...",
     close: "Chiudi",
     copy: "Copia",
@@ -97,6 +97,7 @@ export const STRINGS_IT = {
     themeLight: "Chiaro",
     themeDark: "Scuro",
     accentLabel: "Accento",
+    accentFuego: "Fuego",
     accentGreen: "Verde",
     accentPurple: "Viola",
     accentRed: "Rosso",

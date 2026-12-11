@@ -5,7 +5,7 @@ import type {
   BookPatchRequest,
   BookStatus,
   BookUpsertPayload,
-} from "@personal-os/shared/books";
+} from "@fuegolab/shared/books";
 import { and, desc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { db as defaultDb } from "@core/db/client";
 import { HitlConflictError } from "@core/hitl/errors";

@@ -1,4 +1,4 @@
-import type { BookEditionCandidate } from "@personal-os/shared/books";
+import type { BookEditionCandidate } from "@fuegolab/shared/books";
 
 const GOOGLE_VOLUMES_ENDPOINT = "https://www.googleapis.com/books/v1/volumes";
 const DEFAULT_TIMEOUT_MS = 8000;

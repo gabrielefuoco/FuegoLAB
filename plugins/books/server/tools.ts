@@ -1,7 +1,7 @@
 import type {
   BookDeletePayload,
   BookUpsertPayload,
-} from "@personal-os/shared/books";
+} from "@fuegolab/shared/books";
 import { Type, type Static } from "typebox";
 import {
   proposePendingAction,

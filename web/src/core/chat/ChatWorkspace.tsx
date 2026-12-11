@@ -29,14 +29,14 @@ import type {
   AttachmentDto,
   ChatMessageDto,
   ChatSummary,
-} from "@personal-os/shared/apps";
-import type { PendingAction } from "@personal-os/shared/hitl";
+} from "@fuegolab/shared/apps";
+import type { PendingAction } from "@fuegolab/shared/hitl";
 import { HitlCarousel } from "@/core/hitl/HitlCarousel";
 import { t } from "@/core/i18n/strings.it";
 import { LauncherButton } from "@/core/launcher/LauncherButton";
 import { AttachmentPill } from "@/core/attachments/AttachmentPill";
 import { uploadAttachment } from "@/core/attachments/api";
-import { ATTACHMENT_ACCEPT } from "@personal-os/shared/attachments";
+import { ATTACHMENT_ACCEPT } from "@fuegolab/shared/attachments";
 import {
   Button,
   CopyButton,

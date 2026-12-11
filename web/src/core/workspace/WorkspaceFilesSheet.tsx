@@ -8,7 +8,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import type { WorkspaceEntryDto } from "@personal-os/shared/workspace";
+import type { WorkspaceEntryDto } from "@fuegolab/shared/workspace";
 import { ResponsiveSheet, useToast } from "@/core/ui";
 import { t } from "@/core/i18n/strings.it";
 import { formatSize } from "@/core/attachments/api";
