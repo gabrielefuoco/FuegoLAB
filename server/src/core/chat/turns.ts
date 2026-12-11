@@ -1,5 +1,6 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { chatMessages, chatSessions, chatTurns } from "../db/schema";
+import { expirePendingActionsOfOtherTurns } from "../hitl/expiry";
 import {
   finalizeChatMessageWithSeq,
   insertChatMessageInTx,
@@ -31,6 +32,11 @@ import {
  * stessa chat, anche fra processi diversi. Per questo l'inserimento del turno e del primo
  * messaggio utente stanno nella **stessa** transazione `IMMEDIATE`: o nasce il turno con la
  * sua richiesta, o non nasce niente.
+ *
+ * Nella stessa transazione scadono anche le proposte HITL dei turni precedenti (ticket 146):
+ * un turno nuovo cambia il contesto in cui le card erano nate, quindi o nasce il turno con
+ * le sue scadenze, o non nasce niente (nessuno stato intermedio). Lo `steer` non passa di qui:
+ * entra nello stesso turno, quindi non fa scadere nulla.
  *
  * Cosa **non** c'è qui (di proposito): il messaggio dell'assistente nasce ancora come
  * placeholder all'inizio del turno (la FK di `deliver_file` ne ha bisogno) e riceve
@@ -94,8 +100,9 @@ function isSingleRunningViolation(error: unknown): boolean {
 }
 
 /**
- * Apre un turno durevole: riga `chat_turns(status='running')` **e** primo messaggio utente
- * (con `seq`) nella stessa transazione. `already_running` = la chat è occupata (409).
+ * Apre un turno durevole: riga `chat_turns(status='running')`, **scadenza delle proposte dei
+ * turni precedenti** e primo messaggio utente (con `seq`) nella stessa transazione.
+ * `already_running` = la chat è occupata (409) e nulla è stato scritto.
  */
 export function startDurableTurn(
   db: ChatDb,
@@ -117,6 +124,15 @@ export function startDurableTurn(
             steerCount: 0,
           })
           .run();
+
+        // Ticket 146: un turno nuovo invalida il contesto delle proposte precedenti. La
+        // scadenza è nella stessa transazione del turno: se l'insert fallisce (chat già
+        // occupata) non scade niente.
+        expirePendingActionsOfOtherTurns(
+          tx,
+          { chatId: input.chatId, turnId: input.turnId },
+          now,
+        );
 
         const row = insertChatMessageInTx(tx, {
           id: input.messageId,

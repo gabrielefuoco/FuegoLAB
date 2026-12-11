@@ -182,7 +182,13 @@ export const pendingActions = sqliteTable(
     actionType: text("action_type").notNull(),
     payloadJson: text("payload_json").notNull(),
     resultJson: text("result_json"),
-    status: text("status", { enum: ["pending", "confirmed", "rejected"] })
+    /**
+     * `expired` (ticket 146) = scaduta per evento: chat archiviata o nuovo turno nella
+     * chat. È l'unico stato in cui la card resta visibile ma non è più confermabile.
+     */
+    status: text("status", {
+      enum: ["pending", "confirmed", "rejected", "expired"],
+    })
       .notNull()
       .default("pending"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
@@ -204,8 +210,9 @@ export const pendingActions = sqliteTable(
     index("idx_pending_user_request").on(t.userId, t.requestId),
     /**
      * Deduplica O(log n) delle proposte attive (ticket 128). Indice **parziale**: le righe
-     * risolte (`confirmed`/`rejected`) e quelle senza chiave non entrano nell'indice, quindi
-     * la storia della chat non occupa spazio né collide con le nuove proposte.
+     * risolte (`confirmed`/`rejected`) e quelle scadute (`expired`, ticket 146) non entrano
+     * nell'indice, quindi la storia della chat non occupa spazio né collide con le nuove
+     * proposte. Il predicato resta `= 'pending'`: aggiungere stati non richiede migrazioni.
      */
     uniqueIndex("uq_pending_active_dedupe")
       .on(t.chatId, t.turnId, t.actionType, t.dedupeKey)

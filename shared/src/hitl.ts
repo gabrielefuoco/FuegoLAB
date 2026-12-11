@@ -1,4 +1,16 @@
-export type PendingActionStatus = "pending" | "confirmed" | "rejected";
+/**
+ * Ciclo di vita di una proposta.
+ *
+ * `expired` (ticket 146) è **un evento, non un orologio**: una proposta scade quando la
+ * chat viene archiviata o quando parte un nuovo turno nella chat (decisione del ticket
+ * 141: nessun TTL, nessuno sweep). La riga resta, la card resta visibile ma grigia e non
+ * confermabile; `pendingCount` continua a contare solo `pending`.
+ */
+export type PendingActionStatus =
+  | "pending"
+  | "confirmed"
+  | "rejected"
+  | "expired";
 
 export interface PendingAction<TPayload = unknown, TResult = unknown> {
   id: string;
