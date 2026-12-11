@@ -369,6 +369,12 @@ export function createDietService(deps: DietServiceDeps = {}) {
     return true;
   }
 
+  /**
+   * Ricerca alimenti: **l'unico** punto d'ingresso (rotte e tool passano da qui, nessuno
+   * costruisce SQL né rifiltra — ticket 144). Applica le esclusioni dell'utente e delega al
+   * service delle fonti, che sceglie `LIKE` o FTS5 in base alla soglia misurata
+   * (`docs/spec/09-soglie-sqlite.md` §2.1).
+   */
   function searchFoods(
     userId: string,
     params: {

@@ -157,6 +157,12 @@ cercare **prima nel DB locale**, e il fallback online è **per barcode**, non pe
 committato), seed minimo committato da **USDA (CC0)**, fallback per barcode **OpenFoodFacts** (ODbL).
 `seasonMonthsJson` non esiste nei dataset: va derivato da una mappa statica italiana.
 
+**Ricerca alimenti (ticket 144)**: `diet_search_foods` e `GET /api/fitness/diet/foods` chiamano solo
+`dietService.searchFoods(userId, params)` — nessuno costruisce SQL o rifiltra. Sotto le 5.000 righe in
+`foods` la ricerca resta `LIKE '%token%'` (CREA ~900); sopra, `foods_fts` (FTS5, `bm25`, accenti
+ignorati) con lo stesso ordine finale del service. Soglia, misure e piani in
+`docs/spec/09-soglie-sqlite.md` §2.1.
+
 **Formule fissate** (prima non specificate, vedi G-18):
 `neatKcal = WORK_NEAT[workActivity] + avgDailySteps · 0.00045 · weightKg` con `WORK_NEAT` 150/300/500/750;
 ACWR risponde `insufficient_data` senza ≥3 date di sessione, ≥1 serie nella finestra `[7,28)` e carico

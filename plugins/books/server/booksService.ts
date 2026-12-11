@@ -471,6 +471,17 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
     }
   }
 
+  /**
+   * Ricerca + filtri della libreria: **l'unica** implementazione (i tool e le rotte passano da
+   * `list`/`listSync`, non costruiscono query né rifiltrano i risultati — ticket 144).
+   *
+   * Soglia: una libreria personale sta nell'ordine delle centinaia di righe, quindi si resta
+   * sotto la soglia documentata in `docs/spec/09-soglie-sqlite.md` §2.1 e la ricerca testuale
+   * resta in memoria con `normalizeForDedupe` (accenti e maiuscole ignorati, risultati
+   * equivalenti a prima). Quando i libri supereranno le 5.000 righe si riusa
+   * `shouldUseFts5`/`fts5RankedIds` di `@core/db/fts` con una `books_fts(title, authors)`,
+   * senza cambiare questa firma né i chiamanti.
+   */
   function listSync(
     userId: string,
     filters?: {

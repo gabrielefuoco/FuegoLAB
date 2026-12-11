@@ -1,5 +1,19 @@
-import { and, eq, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNull,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { db as defaultDb } from "@core/db/client";
+import {
+  fts5MatchExpression,
+  fts5RankedIds,
+  shouldUseFts5,
+} from "@core/db/fts";
 import type { HitlTransaction } from "@core/hitl/handlerTypes";
 import { foods } from "./schema";
 import { inferLiquidProps, inferPrepState } from "./seed/foodMetadata";
@@ -160,6 +174,17 @@ export interface FoodSourcesDeps {
 }
 
 const defaultRateLimiter = new SlidingWindowRateLimiter();
+
+/**
+ * Tabella virtuale FTS5 degli alimenti: creata dalla migration `0006_foods_fts.sql`
+ * (`content='foods'`, trigger di sincronizzazione, tokenizer `unicode61 remove_diacritics 2`).
+ * Il dialetto vive in `@core/db/fts`; qui si dice solo *quale* tabella indicizzare.
+ */
+const FOODS_FTS = {
+  ftsTable: "foods_fts",
+  contentTable: "foods",
+  idColumn: "id",
+} as const;
 
 const ITALIAN_QUERY_STOPWORDS = new Set([
   "di",
@@ -393,6 +418,19 @@ export function createFoodSourcesService(deps: FoodSourcesDeps = {}) {
    * Ricerca alimenti nel DB locale (CREA, USDA, OFF in cache, custom dell'utente).
    * La ricerca testuale online su OpenFoodFacts e' disabilitata agli anonimi:
    * per prodotti non presenti localmente si usa `getByBarcode(code)`.
+   *
+   * Contratto (ticket 144): i chiamanti passano query + filtri e ricevono righe ordinate;
+   * nessuno costruisce SQL ne' filtra in memoria per conto suo. L'implementazione cambia
+   * sotto/sopra la soglia misurata (`shouldUseFts5`, 5.000 righe in `foods`):
+   *
+   * - **sotto soglia** (CREA a ~900): `LIKE '%token%'` come sempre, risultati identici;
+   * - **sopra soglia**: candidati dall'indice FTS5 in ordine `bm25`, poi il completamento con
+   *   `LIKE` solo se l'indice restituisce meno del limite (le query "a metà parola", che il
+   *   prefisso FTS5 non copre).
+   *
+   * In entrambi i casi l'ordine finale resta quello di `scoreLocalFoodMatch` (nome esatto >
+   * prefisso > token contenuti, poi fonte, poi nome breve): l'ordinamento con cui l'utente
+   * sceglie il suo alimento non cambia.
    */
   function searchFoods(input: string | SearchFoodsParams): FoodRow[] {
     const params: SearchFoodsParams =
@@ -400,6 +438,7 @@ export function createFoodSourcesService(deps: FoodSourcesDeps = {}) {
 
     const trimmedQuery = params.query.trim();
     const limit = Math.max(1, Math.min(100, params.limit ?? 20));
+    const candidateLimit = Math.max(limit * 4, 100);
     const conditions: SQL[] = [];
 
     // Isolamento multi-utente: solo catalogo condiviso (userId NULL) + custom dell'utente corrente
@@ -433,28 +472,60 @@ export function createFoodSourcesService(deps: FoodSourcesDeps = {}) {
     }
 
     const tokens = tokenizeSearchQuery(trimmedQuery);
-    if (tokens.length > 0) {
-      if (/^\d{8,14}$/.test(trimmedQuery)) {
-        conditions.push(eq(foods.externalCode, trimmedQuery));
-      } else {
-        for (const token of tokens) {
-          const pattern = `%${escapeSqlLike(token)}%`;
-          conditions.push(
-            sql`lower(${foods.name}) LIKE ${pattern} ESCAPE '\\'`,
-          );
+    const isBarcodeQuery = /^\d{8,14}$/.test(trimmedQuery);
+
+    // Candidati per id, nell'ordine in cui li ha trovati il motore: prima l'indice (se
+    // attivo), poi eventualmente il LIKE. Una riga entra una volta sola.
+    const candidates = new Map<string, FoodRow>();
+
+    if (tokens.length > 0 && !isBarcodeQuery && shouldUseFts5(db, FOODS_FTS)) {
+      const match = fts5MatchExpression(tokens);
+      if (match) {
+        const ids = fts5RankedIds(db, {
+          ...FOODS_FTS,
+          match,
+          limit: candidateLimit,
+        });
+        if (ids.length > 0) {
+          const rank = new Map(ids.map((id, index) => [id, index]));
+          const rows = db
+            .select()
+            .from(foods)
+            .where(and(...conditions, inArray(foods.id, ids)))
+            .all()
+            .sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+          for (const row of rows) candidates.set(row.id, row);
         }
       }
     }
 
-    const candidates = db
-      .select()
-      .from(foods)
-      .where(and(...conditions))
-      .limit(Math.max(limit * 4, 100))
-      .all();
+    if (candidates.size < limit) {
+      if (tokens.length > 0) {
+        if (isBarcodeQuery) {
+          conditions.push(eq(foods.externalCode, trimmedQuery));
+        } else {
+          for (const token of tokens) {
+            const pattern = `%${escapeSqlLike(token)}%`;
+            conditions.push(
+              sql`lower(${foods.name}) LIKE ${pattern} ESCAPE '\\'`,
+            );
+          }
+        }
+      }
+
+      const rows = db
+        .select()
+        .from(foods)
+        .where(and(...conditions))
+        .limit(candidateLimit)
+        .all();
+      for (const row of rows) {
+        if (!candidates.has(row.id)) candidates.set(row.id, row);
+      }
+    }
 
     const normQuery = trimmedQuery.toLowerCase();
-    return candidates
+    return [...candidates.values()]
       .sort((a, b) => {
         const scoreDiff =
           scoreLocalFoodMatch(b, normQuery, tokens) -
