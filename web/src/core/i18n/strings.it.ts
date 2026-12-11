@@ -68,7 +68,7 @@ export const STRINGS_IT = {
     editing: "Modifichi",
     editorLabel: "Contenuto della skill",
     hint: "La skill si carica alla prossima conversazione: quella in corso non la vede.",
-    saveHint: "La description decide quando il modello la usa: cosa fa **e** quando serve.",
+    saveHint: "La description decide quando il modello la usa: cosa fa e quando serve.",
   },
   auth: {
     loginTab: "Accedi",
