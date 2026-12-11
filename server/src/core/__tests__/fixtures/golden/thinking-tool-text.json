@@ -1,0 +1,110 @@
+{
+  "id": "thinking-tool-text",
+  "description": "Caso standard: pensiero, un tool, poi testo in due delta.",
+  "prompt": "Che libri ho letto?",
+  "sse": [
+    {
+      "event": "turn_start",
+      "data": {
+        "turnId": "<turnId>",
+        "userMessageId": "<userMessageId>",
+        "attachments": []
+      }
+    },
+    {
+      "event": "thinking_start",
+      "data": {}
+    },
+    {
+      "event": "thinking_delta",
+      "data": {
+        "delta": "Controllo la libreria. "
+      }
+    },
+    {
+      "event": "thinking_delta",
+      "data": {
+        "delta": "Poi rispondo."
+      }
+    },
+    {
+      "event": "thinking_end",
+      "data": {
+        "content": "Controllo la libreria. Poi rispondo."
+      }
+    },
+    {
+      "event": "tool_start",
+      "data": {
+        "toolCallId": "tc-1",
+        "toolName": "get_library",
+        "label": "Leggo la libreria..."
+      }
+    },
+    {
+      "event": "tool_end",
+      "data": {
+        "toolCallId": "tc-1",
+        "toolName": "get_library",
+        "ok": true
+      }
+    },
+    {
+      "event": "text_delta",
+      "data": {
+        "delta": "Hai letto 3 libri "
+      }
+    },
+    {
+      "event": "text_delta",
+      "data": {
+        "delta": "quest'anno."
+      }
+    },
+    {
+      "event": "turn_end",
+      "data": {
+        "turnId": "<turnId>",
+        "assistantMessageId": "<assistantMessageId>",
+        "contextTokens": 120,
+        "aborted": false,
+        "chatTitle": "Che libri ho letto?"
+      }
+    }
+  ],
+  "db": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Che libri ho letto?"
+      },
+      {
+        "role": "assistant",
+        "content": "Hai letto 3 libri quest'anno."
+      }
+    ],
+    "assistantParts": [
+      {
+        "kind": "thinking",
+        "text": "Controllo la libreria. Poi rispondo.",
+        "done": true
+      },
+      {
+        "kind": "tool",
+        "id": "tc-1",
+        "name": "get_library",
+        "label": "Leggo la libreria...",
+        "status": "done"
+      },
+      {
+        "kind": "text",
+        "text": "Hai letto 3 libri quest'anno.",
+        "done": true
+      }
+    ],
+    "chat": {
+      "title": "Che libri ho letto?",
+      "lastContextTokens": 120
+    }
+  }
+}

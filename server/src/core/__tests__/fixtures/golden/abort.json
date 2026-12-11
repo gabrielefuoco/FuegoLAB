@@ -1,0 +1,54 @@
+{
+  "id": "abort",
+  "description": "`POST /abort` a metà stream: parziale salvato con marcatore e `turn_end { aborted: true }`.",
+  "prompt": "Scrivi un saggio molto lungo.",
+  "sse": [
+    {
+      "event": "turn_start",
+      "data": {
+        "turnId": "<turnId>",
+        "userMessageId": "<userMessageId>",
+        "attachments": []
+      }
+    },
+    {
+      "event": "text_delta",
+      "data": {
+        "delta": "Prima parte "
+      }
+    },
+    {
+      "event": "text_delta",
+      "data": {
+        "delta": "della risposta."
+      }
+    },
+    {
+      "event": "turn_end",
+      "data": {
+        "turnId": "<turnId>",
+        "assistantMessageId": "<assistantMessageId>",
+        "contextTokens": 120,
+        "aborted": true,
+        "chatTitle": "Scrivi un saggio molto lungo."
+      }
+    }
+  ],
+  "db": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Scrivi un saggio molto lungo."
+      },
+      {
+        "role": "assistant",
+        "content": "Prima parte della risposta.\n\n⚠︎ interrotto"
+      }
+    ],
+    "assistantParts": null,
+    "chat": {
+      "title": "Scrivi un saggio molto lungo.",
+      "lastContextTokens": 120
+    }
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "id": "hitl-proposed",
+  "description": "Un tool propone un'azione HITL: `hitl_proposed` arriva fra `tool_start` e `tool_end`, con turnId/chatId del turno.",
+  "prompt": "Aggiungi Solaris alla libreria.",
+  "sse": [
+    {
+      "event": "turn_start",
+      "data": {
+        "turnId": "<turnId>",
+        "userMessageId": "<userMessageId>",
+        "attachments": []
+      }
+    },
+    {
+      "event": "tool_start",
+      "data": {
+        "toolCallId": "tc-hitl-1",
+        "toolName": "propose_action",
+        "label": "Preparo la scheda..."
+      }
+    },
+    {
+      "event": "hitl_proposed",
+      "data": {
+        "action": {
+          "id": "act-1",
+          "appId": "golden",
+          "chatId": "<chatId>",
+          "turnId": "<turnId>",
+          "actionType": "golden.book.upsert",
+          "status": "pending",
+          "payload": {
+            "title": "Solaris",
+            "author": "Lem"
+          },
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "resolvedAt": null
+        }
+      }
+    },
+    {
+      "event": "tool_end",
+      "data": {
+        "toolCallId": "tc-hitl-1",
+        "toolName": "propose_action",
+        "ok": true
+      }
+    },
+    {
+      "event": "text_delta",
+      "data": {
+        "delta": "Ho preparato la scheda: confermala tu."
+      }
+    },
+    {
+      "event": "turn_end",
+      "data": {
+        "turnId": "<turnId>",
+        "assistantMessageId": "<assistantMessageId>",
+        "contextTokens": 120,
+        "aborted": false,
+        "chatTitle": "Aggiungi Solaris alla libreria."
+      }
+    }
+  ],
+  "db": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Aggiungi Solaris alla libreria."
+      },
+      {
+        "role": "assistant",
+        "content": "Ho preparato la scheda: confermala tu."
+      }
+    ],
+    "assistantParts": [
+      {
+        "kind": "tool",
+        "id": "tc-hitl-1",
+        "name": "propose_action",
+        "label": "Preparo la scheda...",
+        "status": "done"
+      },
+      {
+        "kind": "text",
+        "text": "Ho preparato la scheda: confermala tu.",
+        "done": true
+      }
+    ],
+    "chat": {
+      "title": "Aggiungi Solaris alla libreria.",
+      "lastContextTokens": 120
+    }
+  }
+}

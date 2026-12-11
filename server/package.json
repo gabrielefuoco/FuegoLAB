@@ -14,6 +14,7 @@
     "seed:exercises": "bun run src/apps/fitness/seed/exercisesCatalog.ts",
     "db:seed:foods": "bun run seed:base && bun run seed:crea",
     "smoke": "bun run scripts/smoke.ts",
+    "test:contract": "bun run scripts/contract.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

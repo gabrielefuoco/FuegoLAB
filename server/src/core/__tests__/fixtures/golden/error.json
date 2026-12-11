@@ -1,0 +1,35 @@
+{
+  "id": "error",
+  "description": "Il turno muore: un `error` chiude lo stream e la bolla dell'assistente vuota viene rimossa (resta solo il messaggio utente).",
+  "prompt": "Rispondi qualcosa.",
+  "sse": [
+    {
+      "event": "turn_start",
+      "data": {
+        "turnId": "<turnId>",
+        "userMessageId": "<userMessageId>",
+        "attachments": []
+      }
+    },
+    {
+      "event": "error",
+      "data": {
+        "code": "AGENT_ERROR",
+        "message": "Il provider ha chiuso la connessione (502)"
+      }
+    }
+  ],
+  "db": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Rispondi qualcosa."
+      }
+    ],
+    "assistantParts": null,
+    "chat": {
+      "title": "Nuova chat",
+      "lastContextTokens": null
+    }
+  }
+}
