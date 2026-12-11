@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import type { AttachmentDto } from "@fuegolab/shared/apps";
@@ -240,9 +241,30 @@ export async function attachmentsForMessages(
 }
 
 /**
- * Copia i file nella sandbox della sessione, così l'agente li trova con i suoi strumenti,
- * e restituisce il testo da aggiungere al prompt con i path reali.
+ * Nome con cui un allegato viene **copiato** nella cartella dell'agente (`<ws>/inbox/`).
+ *
+ * Derivato dall'id: è la chiave che permette di cancellare, alla cancellazione della chat,
+ * solo le copie di *quella* chat e non i file che l'agente ha prodotto lui.
  */
+export function stagedAttachmentName(file: { id: string; filename: string }): string {
+  return `${file.id.slice(0, 8)}-${file.filename}`.replace(/[^\w.\-]+/g, "_");
+}
+
+/**
+ * Cartella in cui finiscono le copie degli allegati di un agente: `inbox/` del workspace
+ * quando c'è, altrimenti la vecchia cartella della sandbox condivisa. Una sola regola, così
+ * staging e pulizia non possono divergere.
+ */
+export function stagedAttachmentsDir(params: {
+  userId: string;
+  sandboxDir: string;
+  workspaceDir?: string;
+}): string {
+  return params.workspaceDir
+    ? `${params.workspaceDir}/inbox`
+    : `${params.sandboxDir}/allegati/${params.userId}`;
+}
+
 /**
  * Copia gli allegati dove l'agente li vede con **entrambi** i canali: se ha un workspace,
  * finiscono in `<workspace>/inbox/` (percorso `/work/inbox/...` per bash, stesso file per
@@ -262,16 +284,14 @@ export function stageAttachmentsForAgent(params: {
   if (params.files.length === 0) return "";
 
   const useWorkspace = Boolean(params.workspaceDir);
-  const targetDir = useWorkspace
-    ? `${params.workspaceDir}/inbox`
-    : `${params.sandboxDir}/allegati/${params.userId}`;
+  const targetDir = stagedAttachmentsDir(params);
   fs.mkdirSync(targetDir, { recursive: true });
 
   const lines: string[] = [];
   for (const file of params.files) {
     const source = attachmentPathFor(params.userId, file.id, params.dataDir);
     if (!fs.existsSync(source)) continue;
-    const safeName = `${file.id.slice(0, 8)}-${file.filename}`.replace(/[^\w.\-]+/g, "_");
+    const safeName = stagedAttachmentName(file);
     const target = `${targetDir}/${safeName}`;
     fs.copyFileSync(source, target);
     const shown = useWorkspace
@@ -284,13 +304,20 @@ export function stageAttachmentsForAgent(params: {
   return `\n\nAllegati dell'utente, già presenti su disco (percorsi validi in read e in bash):\n${lines.join("\n")}`;
 }
 
-/** Cancella righe e file degli allegati di una chat (usato prima di eliminare la chat). */
+/**
+ * Cancella righe e file degli allegati di una chat (usato prima di eliminare la chat).
+ *
+ * Oltre al file in `uploads/`, si toglie **la copia fatta per l'agente** — solo quella:
+ * il nome deriva dall'`attachmentId`, quindi i file che l'agente ha prodotto nel workspace
+ * (`inbox/` compresa) restano dove sono. Cancellare l'intera `inbox/` sarebbe distruttivo:
+ * è la sua scrivania, non un archivio nostro.
+ */
 export async function deleteChatAttachmentFiles(
   db: typeof defaultDb,
-  params: { userId: string; chatId: string; dataDir?: string },
+  params: { userId: string; chatId: string; dataDir?: string; stagedDir?: string },
 ): Promise<void> {
   const rows = await db
-    .select({ id: attachments.id })
+    .select({ id: attachments.id, filename: attachments.filename })
     .from(attachments)
     .where(
       and(eq(attachments.userId, params.userId), eq(attachments.chatId, params.chatId)),
@@ -298,5 +325,16 @@ export async function deleteChatAttachmentFiles(
 
   for (const row of rows) {
     removeAttachmentFile(params.userId, row.id, params.dataDir);
+
+    if (!params.stagedDir) continue;
+    const name = stagedAttachmentName(row);
+    // Difesa in profondità: il nome è derivato da un id e da un filename, ma non deve
+    // mai poter uscire dalla cartella in cui è stato copiato.
+    if (name !== path.basename(name)) continue;
+    try {
+      fs.rmSync(path.join(params.stagedDir, name), { force: true });
+    } catch {
+      // file già sparito: la pulizia è best effort come quella di `uploads/`
+    }
   }
 }

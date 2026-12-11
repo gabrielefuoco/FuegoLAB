@@ -1,4 +1,8 @@
-import type { WorkspaceEntryDto, WorkspaceListingDto } from "@fuegolab/shared/workspace";
+import type {
+  WorkspaceEntryDto,
+  WorkspaceListingDto,
+  WorkspaceUsageDto,
+} from "@fuegolab/shared/workspace";
 import { readErrorMessage } from "@/core/http/errorMessage";
 
 export interface WorkspaceTarget {
@@ -24,6 +28,22 @@ export async function listWorkspace(
   });
   if (!res.ok) throw new Error(`Elenco non disponibile (${res.status})`);
   return (await res.json()) as WorkspaceListingDto;
+}
+
+/**
+ * Spazio usato dal workspace: una cifra da mostrare, non una quota. Un errore qui non
+ * deve rompere il pannello, quindi si restituisce `null` invece di lanciare.
+ */
+export async function workspaceUsage(target: WorkspaceTarget): Promise<WorkspaceUsageDto | null> {
+  try {
+    const res = await fetch(`/api/workspace/usage?${query(target)}`, {
+      credentials: "include",
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as WorkspaceUsageDto;
+  } catch {
+    return null;
+  }
 }
 
 export async function downloadWorkspaceFile(

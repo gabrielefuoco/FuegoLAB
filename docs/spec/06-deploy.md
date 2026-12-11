@@ -445,9 +445,11 @@ Le immagini: `fuegolab-sandbox` e `fuegolab-agent` vengono dallo stesso Dockerfi
 docker compose build && docker tag fuegolab-sandbox:latest fuegolab-agent:latest
 ```
 
-### Quota e reset di un workspace
+### Reset di un workspace
 
-`SANDBOX_QUOTA_MB` (default 2048) blocca i comandi quando il workspace è pieno.
+Il workspace non ha quota: nessun limite, né per workspace né aggregato (decisione *Storage*).
+Lo spazio usato compare nel pannello File dell'agente, che è una cifra, non una barra. Il disco
+del server si gestisce a mano.
 Per liberare solo le installazioni, tenendo note e output:
 
 ```bash

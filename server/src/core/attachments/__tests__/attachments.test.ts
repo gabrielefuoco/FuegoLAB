@@ -16,6 +16,7 @@ import {
   validateUpload,
   AttachmentRejected,
   attachmentPathFor,
+  writeAttachment,
 } from "../storage";
 import {
   createSandboxReadTool,
@@ -26,6 +27,8 @@ import {
   bindAttachments,
   createAttachmentRoutes,
   deleteChatAttachmentFiles,
+  stageAttachmentsForAgent,
+  stagedAttachmentName,
 } from "../routes";
 
 let dataDir: string;
@@ -291,6 +294,99 @@ describe("allegati — legame con il messaggio", () => {
 
     const rows = await db.select().from(attachments).where(eq(attachments.chatId, "chat-1"));
     expect(rows).toHaveLength(1); // la riga la elimina il cascade SQL della chat
+  });
+});
+
+describe("allegati — copie in inbox e pulizia alla cancellazione della chat", () => {
+  const workspaceDir = () => path.join(dataDir, "workspaces/user-1/librarian");
+  const inboxDir = () => path.join(workspaceDir(), "inbox");
+
+  test("la cancellazione della chat toglie solo le copie di quella chat", async () => {
+    await seedChat();
+    // due allegati della chat, scritti su disco come fa l'upload
+    const mine = [
+      { id: "aaaaaaaa-1111-4111-8111-111111111111", filename: "mia nota.txt" },
+      { id: "bbbbbbbb-2222-4222-8222-222222222222", filename: "dati.csv" },
+    ];
+    for (const [index, file] of mine.entries()) {
+      writeAttachment("user-1", file.id, new Uint8Array([index + 1]), dataDir);
+      await db.insert(attachments).values({
+        id: file.id,
+        userId: "user-1",
+        chatId: "chat-1",
+        messageId: null,
+        filename: file.filename,
+        mime: "text/plain",
+        size: 1,
+        createdAt: new Date(),
+      });
+    }
+
+    const note = stageAttachmentsForAgent({
+      userId: "user-1",
+      agentId: "librarian",
+      sandboxDir: path.join(dataDir, "sandbox"),
+      workspaceDir: workspaceDir(),
+      files: mine.map((f) => ({ ...f, mime: "text/plain" })),
+      dataDir,
+    });
+    expect(note).toContain("/work/user-1/librarian/inbox/aaaaaaaa-mia_nota.txt");
+
+    // file che l'agente ha prodotto lui: non sono copie di allegati, restano
+    fs.writeFileSync(path.join(inboxDir(), "consegna.md"), "roba mia");
+    fs.mkdirSync(path.join(workspaceDir(), "out"), { recursive: true });
+    fs.writeFileSync(path.join(workspaceDir(), "out", "report.csv"), "a,b\n");
+    const stagedNames = fs.readdirSync(inboxDir()).sort();
+    expect(stagedNames).toHaveLength(3);
+
+    await deleteChatAttachmentFiles(db, {
+      userId: "user-1",
+      chatId: "chat-1",
+      dataDir,
+      stagedDir: inboxDir(),
+    });
+
+    // nella inbox resta solo ciò che non era una copia di un allegato di questa chat
+    expect(fs.readdirSync(inboxDir())).toEqual(["consegna.md"]);
+    expect(fs.existsSync(path.join(workspaceDir(), "out", "report.csv"))).toBe(true);
+    // e in uploads non resta niente
+    for (const file of mine) {
+      expect(fs.existsSync(attachmentPathFor("user-1", file.id, dataDir))).toBe(false);
+    }
+  });
+
+  test("i file degli altri utenti nella stessa cartella non vengono toccati", async () => {
+    await seedChat();
+    fs.mkdirSync(inboxDir(), { recursive: true });
+    fs.writeFileSync(path.join(inboxDir(), "aaaaaaa1-mia_nota.txt"), "x");
+
+    // senza allegati in DB non si cancella nulla, nemmeno per nome simile
+    fs.writeFileSync(path.join(inboxDir(), "altro.txt"), "y");
+    await deleteChatAttachmentFiles(db, {
+      userId: "user-1",
+      chatId: "chat-1",
+      dataDir,
+      stagedDir: inboxDir(),
+    });
+    expect(fs.readdirSync(inboxDir()).sort()).toEqual(["aaaaaaa1-mia_nota.txt", "altro.txt"]);
+  });
+
+  test("senza workspace le copie vanno nella sandbox condivisa, con lo stesso nome", () => {
+    const file = { id: "cccccccc-3333-4333-8333-333333333333", filename: "foto.png", mime: "image/png" };
+    writeAttachment("user-1", file.id, new Uint8Array([9]), dataDir);
+    const sandboxDir = path.join(dataDir, "sandbox");
+
+    stageAttachmentsForAgent({
+      userId: "user-1",
+      agentId: "librarian",
+      sandboxDir,
+      files: [file],
+      dataDir,
+    });
+
+    const staged = path.join(sandboxDir, "allegati", "user-1", stagedAttachmentName(file));
+    expect(stagedAttachmentName(file)).toBe("cccccccc-foto.png");
+    expect(fs.existsSync(staged)).toBe(true);
   });
 });
 

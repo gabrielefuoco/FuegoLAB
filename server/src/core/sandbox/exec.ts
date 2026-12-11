@@ -3,11 +3,6 @@ import path from "node:path";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 import { workspaceRelativePath } from "../workspace/paths";
 import { signSandboxRequest } from "./hmac";
-import {
-  DEFAULT_QUOTA_MB,
-  workspaceUsage,
-  WorkspaceQuotaExceeded,
-} from "../workspace/usage";
 
 export interface SandboxConfig {
   url: string;
@@ -80,32 +75,22 @@ function realPathOrResolved(target: string): string {
  * `BashOperations` del SDK che esegue **nel container officina**: qui non parte nessun
  * processo. L'app manda il comando e ripete l'output così com'arriva, come farebbe un
  * processo locale.
+ *
+ * Nessun controllo di spazio (ticket 149): il workspace non ha quota, e un comando non
+ * deve mai essere rifiutato perché "il disco è pieno" da una soglia nostra.
  */
 export function createSandboxBashOperations(params: {
   config: SandboxConfig;
   userId: string;
   agentId: string;
   workspaceDir: string;
-  quotaMb?: number;
   fetchImpl?: typeof fetch;
 }): BashOperations {
   const fetchImpl = params.fetchImpl ?? fetch;
   const relativeWorkspace = workspaceRelativePath(params.userId, params.agentId);
-  const quotaMb = params.quotaMb ?? DEFAULT_QUOTA_MB;
-  // Il conteggio costa (cammina i file): si rifà al massimo una volta al minuto.
-  let usageCheckedAt = 0;
-
-  const assertQuota = async () => {
-    if (Date.now() - usageCheckedAt < 60_000) return;
-    usageCheckedAt = Date.now();
-    // Asincrono: 20 000 file non devono bloccare le SSE degli altri turni.
-    const usage = await workspaceUsage(params.workspaceDir);
-    if (usage.mb >= quotaMb) throw new WorkspaceQuotaExceeded(usage.mb, quotaMb);
-  };
 
   return {
     async exec(command, cwd, options) {
-      await assertQuota();
       // La cwd la sceglie il runtime, non il modello: se non è nel workspace (di solito
       // è la sandbox della sessione) si esegue nella radice del workspace. Il confine
       // vero resta il volume montato nel container: fuori da lì non esiste nulla.
