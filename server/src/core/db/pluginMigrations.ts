@@ -12,7 +12,7 @@ import {
 /**
  * Migration **per plugin** (ticket 133).
  *
- * Il core continua ad avere la sua cartella (`server/drizzle`, 0000–0006) e la sua tabella
+ * Il core continua ad avere la sua cartella (`server/drizzle`, 0000–0007) e la sua tabella
  * `__drizzle_migrations`. Ogni plugin ha la propria cartella (`plugins/<id>/server/drizzle`)
  * e le proprie righe in `__pos_plugin_migrations`: così un plugin nuovo porta il suo schema
  * senza toccare il journal del core, e il core non applica SQL che non conosce.

@@ -4,6 +4,7 @@ import type { TSchema } from "typebox";
 import Value from "typebox/value";
 import { db } from "../db/client";
 import { pendingActions } from "../db/schema";
+import { normalizeDedupeKey } from "./dedupeKey";
 
 export type HitlDatabase = typeof db;
 export type PendingActionRow = typeof pendingActions.$inferSelect;
@@ -16,11 +17,13 @@ export interface ProposeActionInput<TPayload = unknown> {
   actionType: string;
   payload: TPayload;
   /**
-   * Optional domain entity identifier used to deduplicate pending proposals
-   * within `(chatId, turnId, actionType, entityId)` (e.g. `bookId`).
-   * If omitted (`undefined`), `payload.bookId` is extracted when present.
+   * Chiave di deduplica dichiarata dal dominio (`HitlHandler.computeDedupeKey`).
+   * `null`/assente = nessuna deduplica. Il confronto avviene sull'indice unico parziale
+   * `uq_pending_active_dedupe` su `(chat_id, turn_id, action_type, dedupe_key)`
+   * `WHERE status = 'pending' AND dedupe_key IS NOT NULL` (ticket 128): O(log n), senza
+   * leggere né parsare il payload delle altre righe.
    */
-  dedupeEntityId?: string | null;
+  dedupeKey?: string | null;
 }
 
 export interface ProposeActionResult {
@@ -65,49 +68,37 @@ export function validatePayloadWithSchema(
   return { ok: false, issues };
 }
 
-function extractEntityIdFromPayload(payload: unknown): string | null {
-  if (!payload || typeof payload !== "object") return null;
-  const bookId = (payload as Record<string, unknown>).bookId;
-  return typeof bookId === "string" && bookId.trim().length > 0
-    ? bookId.trim()
-    : null;
-}
-
 /**
- * Proposes a new pending HITL action with deduplication on
- * `(chatId, turnId, actionType, entityId)` and no automatic expiration.
+ * Propone una nuova azione HITL `pending`.
+ *
+ * Deduplica su `(chatId, turnId, actionType, dedupeKey)` tramite l'indice unico parziale
+ * `uq_pending_active_dedupe`: nessuna scansione in memoria dei candidati, nessun parse dei
+ * payload altrui. Una proposta con `dedupeKey` `null` non viene mai deduplicata.
  */
 export function proposePendingAction(
   input: ProposeActionInput,
   deps: { database?: HitlDatabase } = {},
 ): ProposeActionResult {
   const database = deps.database ?? db;
-  const entityKey =
-    input.dedupeEntityId !== undefined
-      ? input.dedupeEntityId
-      : extractEntityIdFromPayload(input.payload);
+  const dedupeKey = normalizeDedupeKey(input.dedupeKey);
 
   return database.transaction(
     (tx) => {
-      if (entityKey) {
-        const candidates = tx
+      if (dedupeKey) {
+        // `SELECT` sulla chiave: l'indice parziale copre esattamente queste colonne.
+        const existing = tx
           .select()
           .from(pendingActions)
           .where(
             and(
-              eq(pendingActions.userId, input.userId),
               eq(pendingActions.chatId, input.chatId),
               eq(pendingActions.turnId, input.turnId),
               eq(pendingActions.actionType, input.actionType),
               eq(pendingActions.status, "pending"),
+              eq(pendingActions.dedupeKey, dedupeKey),
             ),
           )
-          .all();
-
-        const existing = candidates.find(
-          (row) =>
-            extractEntityIdFromPayload(JSON.parse(row.payloadJson)) === entityKey,
-        );
+          .get();
         if (existing) {
           return { action: toPendingActionDto(existing), deduplicated: true };
         }
@@ -125,6 +116,7 @@ export function proposePendingAction(
           payloadJson: JSON.stringify(input.payload),
           status: "pending",
           createdAt: new Date(),
+          dedupeKey,
         })
         .returning()
         .all();

@@ -18,6 +18,10 @@ import {
   textResult,
   type FitnessToolsDeps,
 } from "./shared";
+import {
+  gymExerciseTuningDedupeKey,
+  gymTemplateDedupeKey,
+} from "../dedupeKeys";
 
 const GymListExercisesParamsSchema = Type.Object({
   muscle: Type.Optional(
@@ -224,7 +228,7 @@ export function createGymCoachTools(
             turnId: ctx.turnId,
             actionType: "gym.template",
             payload,
-            dedupeEntityId: null,
+            dedupeKey: gymTemplateDedupeKey(payload),
           },
           { database },
         );
@@ -299,7 +303,7 @@ export function createGymCoachTools(
             turnId: ctx.turnId,
             actionType: "gym.exercise_tuning",
             payload,
-            dedupeEntityId: null,
+            dedupeKey: gymExerciseTuningDedupeKey(payload),
           },
           { database },
         );

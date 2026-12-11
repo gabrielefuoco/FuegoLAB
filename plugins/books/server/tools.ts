@@ -15,6 +15,7 @@ import {
   booksService as defaultBooksService,
   type BooksService,
 } from "./booksService";
+import { bookDeleteDedupeKey, bookUpsertDedupeKey } from "./dedupeKeys";
 import {
   searchGoogleBooks as defaultSearchGoogleBooks,
   type SearchGoogleBooksParams,
@@ -230,7 +231,7 @@ export function createBooksTools(
               turnId: ctx.turnId,
               actionType: "book.upsert",
               payload: normalizedPayload,
-              dedupeEntityId: item.bookId ?? null,
+              dedupeKey: bookUpsertDedupeKey(normalizedPayload),
             },
             { database },
           );
@@ -280,7 +281,7 @@ export function createBooksTools(
             turnId: ctx.turnId,
             actionType: "book.delete",
             payload,
-            dedupeEntityId: book.id,
+            dedupeKey: bookDeleteDedupeKey(payload),
           },
           { database },
         );

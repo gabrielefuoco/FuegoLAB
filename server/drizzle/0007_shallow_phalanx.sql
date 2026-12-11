@@ -1,0 +1,2 @@
+ALTER TABLE `pending_actions` ADD `dedupe_key` text;--> statement-breakpoint
+CREATE UNIQUE INDEX `uq_pending_active_dedupe` ON `pending_actions` (`chat_id`,`turn_id`,`action_type`,`dedupe_key`) WHERE "pending_actions"."status" = 'pending' AND "pending_actions"."dedupe_key" IS NOT NULL;

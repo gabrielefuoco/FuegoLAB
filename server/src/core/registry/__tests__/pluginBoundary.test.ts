@@ -390,7 +390,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la cartella migration del core resta la sola 0000–0006", () => {
+  test("la cartella migration del core resta la catena storica 0000–0007", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -403,6 +403,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       "0004_misty_lily_hollister.sql",
       "0005_parallel_smiling_tiger.sql",
       "0006_foods_fts.sql",
+      "0007_shallow_phalanx.sql",
     ]);
   });
 });

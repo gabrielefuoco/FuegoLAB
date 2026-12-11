@@ -18,6 +18,12 @@ import type { HitlHandler } from "@core/registry/types";
 import { defineHitlHandler } from "@core/hitl/handlerTypes";
 import { dietService as defaultDietService, type DietService } from "./dietService";
 import {
+  dietDailyLogDedupeKey,
+  dietRecipeDedupeKey,
+  gymExerciseTuningDedupeKey,
+  gymTemplateDedupeKey,
+} from "./dedupeKeys";
+import {
   profileCompleteness,
   type FitnessService,
 } from "./fitnessService";
@@ -258,6 +264,7 @@ export function createFitnessHitlHandlers(
   return {
     "gym.template": defineHitlHandler({
       payloadSchema: GymTemplatePayloadSchema,
+      computeDedupeKey: gymTemplateDedupeKey,
 
       commit(tx, _plan, { userId, editedPayload }) {
         const payload = editedPayload as GymTemplatePayload;
@@ -277,6 +284,7 @@ export function createFitnessHitlHandlers(
 
     "gym.exercise_tuning": defineHitlHandler({
       payloadSchema: GymExerciseTuningPayloadSchema,
+      computeDedupeKey: gymExerciseTuningDedupeKey,
 
       commit(tx, _plan, { userId, editedPayload }) {
         const payload = editedPayload as GymExerciseTuningPayload;
@@ -319,6 +327,7 @@ export function createFitnessHitlHandlers(
 
     "diet.recipe": defineHitlHandler({
       payloadSchema: DietRecipePayloadSchema,
+      computeDedupeKey: dietRecipeDedupeKey,
 
       commit(tx, _plan, { userId, editedPayload }) {
         const payload = editedPayload as DietRecipePayload;
@@ -340,6 +349,7 @@ export function createFitnessHitlHandlers(
 
     "diet.daily_log": defineHitlHandler({
       payloadSchema: DietDailyLogPayloadSchema,
+      computeDedupeKey: dietDailyLogDedupeKey,
 
       commit(tx, _plan, { userId, editedPayload }) {
         const payload = editedPayload as DietDailyLogPayload;
