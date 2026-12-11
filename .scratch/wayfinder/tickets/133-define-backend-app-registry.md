@@ -2,12 +2,12 @@
 id: 133
 title: "defineBackendApp, registry generato e migrazioni per plugin"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [132]
 milestone: H2
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -53,3 +53,14 @@ generato.
   rebuild e backup, oppure dichiarare il prefisso attuale come eccezione documentata.
 - La generazione non deve introdurre un passo di build obbligatorio in dev: `bun --watch` deve
   continuare a funzionare.
+
+## Resolution
+
+Commit `7d8be31`, integrato il 2026-12-11. `PluginCapabilities` (tablePrefix/routePrefix/
+crossReadDeps) validate da `definePlugin`; `defineBackendApp` con validazione di agenti, handler,
+tabelle e rotte al mount; `scripts/gen-plugin-registry.ts` (`bun run plugins:gen`) genera i due
+registry committati, con test di allineamento; `pluginMigrations.ts` con runner e baseline per i DB
+esistenti; gate "quarta app" (`bun run gate:fourth-app`) verde senza toccare il core. 415 pass +
+2 skip su master. Residui documentati: `bun add` nei due package, `drizzle.config.ts` tiene il glob
+finché non si rigenera lo snapshot, i plugin storici non hanno ancora una cartella `drizzle/`
+propria.

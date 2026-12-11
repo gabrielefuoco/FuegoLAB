@@ -135,6 +135,9 @@ Core, senza riscriverlo.
 - [ToolPolicy](tickets/130-tool-policy-symlink.md) — policy fail-closed per agente,
   `assertRealPathUnder` symlink-safe, limite 5 MB per `write`, diagnostica dei tool.
 
+- [Confine plugin](tickets/133-define-backend-app-registry.md) — capability validate,
+  `defineBackendApp`, registry generato e runner di migrazioni per plugin; gate "quarta app".
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->
