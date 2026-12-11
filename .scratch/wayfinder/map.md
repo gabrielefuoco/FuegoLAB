@@ -153,6 +153,10 @@ Core, senza riscriverlo.
   mutex nel DB (un solo `running` per chat), heartbeat 15 s, transizioni con `error_code`,
   `recoverOrphanedTurns()` all'avvio, `activeTurnId` dal DB.
 
+- [FK composite](tickets/136-fk-composite-ownership.md) — ownership strutturale su
+  `workout_exercises`/`nutrition_logs`, rebuild con backup della figlia per evitare la CASCADE
+  del DROP.
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->

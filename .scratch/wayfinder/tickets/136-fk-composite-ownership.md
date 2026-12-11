@@ -2,12 +2,12 @@
 id: 136
 title: "Ownership strutturale: FK composite (id, user_id) su workout_exercises e nutrition_logs"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: H3
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -50,3 +50,14 @@ nessun test intercetta.
   ticket.
 - Le FK composite non sostituiscono i controlli di ownership nei service: li rendono impossibili
   da dimenticare, ma la lettura resta da filtrare.
+
+## Resolution
+
+Commit `da83ea9`, integrato il 2026-12-11. Migrazione `0009`: `UNIQUE(id, user_id)` sui quattro
+padri, rebuild di `workout_exercises` (user_id denormalizzato + 3 FK composite) e `nutrition_logs`
+(FK composita su ricetta, trigger di nullify), trigger di ownership su `foods`/`food_preferences`,
+preflight con 4 assert prima di toccare lo schema. Scoperta e aggirata la trappola vera: con le FK
+attive `DROP TABLE workout_exercises` esegue un DELETE implicito e la CASCADE di `workout_sets`
+cancella tutte le serie; `defer_foreign_keys` non basta, quindi backup della figlia in tabella
+d'appoggio e reinserimento dopo il rename. Conteggi righe identici, `foreign_key_check` vuoto,
+`integrity_check` ok; +? test (`fkOwnership`). Master 480 pass + 1 skip.
