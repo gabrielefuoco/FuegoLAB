@@ -233,10 +233,11 @@ ls /srv/personal-os/backups/daily
 sudo mv /srv/personal-os /srv/fuegolab
 cd /srv/fuegolab
 
-# 4. Aggiorna il .env (i path dell'host e l'hostname del sandbox cambiano)
+# 4. Aggiorna il .env (path dell'host e hostname del supervisor; con SANDBOX_MODE=single
+#    l'hostname e' fuegolab-sandbox)
 sudo sed -i \
   -e 's|/srv/personal-os|/srv/fuegolab|g' \
-  -e 's|^SANDBOX_URL=.*|SANDBOX_URL=http://fuegolab-sandbox:7100|' \
+  -e 's|^SANDBOX_URL=.*|SANDBOX_URL=http://fuegolab-supervisor:7100|' \
   -e 's|gdrive:personal-os-backups|gdrive:fuegolab-backups|' \
   .env
 grep -E 'WORKSPACES_HOST_DIR|SANDBOX_URL|BACKUP_REMOTE' .env
