@@ -342,7 +342,12 @@ async function runGoldenCase(tc: GoldenCase): Promise<GoldenSnapshot> {
     }
     expect(host.isBusy("u1", chat.id)).toBe(true);
     const abortRes = await app.request(`/api/chats/${chat.id}/abort`, { method: "POST" });
-    expect(await abortRes.json()).toEqual({ aborted: true });
+    const abortBody = (await abortRes.json()) as {
+      aborted: boolean;
+      turnId: string | null;
+    };
+    expect(abortBody.aborted).toBe(true);
+    expect(typeof abortBody.turnId).toBe("string");
   }
 
   const response = await messageRequest;

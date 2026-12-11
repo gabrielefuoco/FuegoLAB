@@ -18,7 +18,7 @@ import {
  * | (nessuno) | POST /messages su chat libera       | `running`   | —                                 |
  * | `running` | fine turno senza abort              | `completed` | —                                 |
  * | `running` | abort utente o `agent_settled`      | `aborted`   | `USER_ABORT`                      |
- * | `running` | timeout del turno                   | `failed`    | `TURN_TIMEOUT`                    |
+ * | `running` | timeout del turno (90 s)            | `aborted`   | `TURN_TIMEOUT`                    |
  * | `running` | eccezione provider/runtime          | `failed`    | `PROVIDER_ERROR`                  |
  * | `running` | tetto turni simultanei raggiunto    | `failed`    | `PROVIDER_BUSY`                   |
  * | `running` | processo morto (recovery all'avvio) | `failed`    | `PROCESS_RESTART`                 |

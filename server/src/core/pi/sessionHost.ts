@@ -226,6 +226,12 @@ interface ActiveTurn {
   chatId: string;
   session: AgentSessionLike | null;
   turnRef: { current: TurnRuntimeRef };
+  /**
+   * Stop già richiesto (ticket 125): rende `abort()` idempotente. Un secondo Stop
+   * sullo stesso turno risponde `false` invece di riabortire una sessione che sta già
+   * chiudendo, e il chiamante (`POST /abort`) può dire «non c'era niente da fermare».
+   */
+  abortRequested: boolean;
 }
 
 const NOOP_EMIT = (_action: PendingAction) => {};
@@ -775,6 +781,7 @@ export class PiSessionHost {
       chatId,
       session: null,
       turnRef,
+      abortRequested: false,
     };
     this.activeTurns.set(key, entry);
 
@@ -1008,6 +1015,8 @@ export class PiSessionHost {
         makeTurnKey(userIdOrChatId, maybeChatId),
       );
       if (!entry?.session) return false;
+      if (entry.abortRequested) return false;
+      entry.abortRequested = true;
       await entry.session.abort();
       return true;
     }
@@ -1015,6 +1024,8 @@ export class PiSessionHost {
     let abortedAny = false;
     for (const entry of [...this.activeTurns.values()]) {
       if (entry.chatId !== userIdOrChatId || !entry.session) continue;
+      if (entry.abortRequested) continue;
+      entry.abortRequested = true;
       await entry.session.abort();
       abortedAny = true;
     }

@@ -160,6 +160,11 @@ Core, senza riscriverlo.
 - [Steer idempotente](tickets/124-steer-idempotente.md) — `/steer` con `clientMessageId`,
   messaggio sempre persistito, dedupe prima del controllo del turno.
 
+- [Disconnessione, Stop e timeout](tickets/125-disconnessione-stop-timeout.md) —
+  `disconnectPolicy: "detach" | "abort"` (default `detach`), `POST /abort` idempotente con
+  `turnId`, timeout con `error { code: TURN_TIMEOUT }` prima di `turn_end { aborted: true }`
+  e chat riusabile subito.
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->

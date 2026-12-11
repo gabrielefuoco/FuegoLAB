@@ -79,6 +79,26 @@ export const MAX_CLIENT_MESSAGE_ID_CHARS = 80;
 /** Coda SSE per turno: oltre, si droppa/coalesce invece di crescere in memoria. */
 export const DEFAULT_SSE_QUEUE_SIZE = 64;
 
+/**
+ * Politica alla **disconnessione del client** (ticket 125, Q5): cosa succede al turno
+ * quando la socket si chiude a metà stream (tab chiusa, tunnel che cade).
+ *
+ * - `"detach"` (default): il server smette di scrivere, il turno **prosegue** e viene
+ *   salvato come `completed`, senza marcatore di interruzione. Al refetch il messaggio è
+ *   intero. È la scelta giusta per una PWA: coprire lo schermo o cambiare rete non deve
+ *   troncare una generazione in corso.
+ * - `"abort"`: la disconnessione vale come Stop (`session.abort()`), il turno finisce
+ *   `aborted`/`USER_ABORT` con il parziale e `⚠︎ interrotto`.
+ *
+ * Attenzione: la politica riguarda **solo** la perdita della connessione. Lo Stop
+ * esplicito (`POST /abort`) abortisce sempre, in entrambe le configurazioni.
+ */
+export type ClientDisconnectPolicy = "detach" | "abort";
+
+/** Messaggio stabile del timeout del turno (90 s): lo mostra il client, non cambia. */
+export const TURN_TIMEOUT_MESSAGE =
+  "Il modello ha impiegato troppo tempo a rispondere. Parziale salvato.";
+
 export interface ChatRoutesDeps {
   db?: typeof defaultDb;
   sessionHost?: PiSessionHost;
@@ -91,6 +111,11 @@ export interface ChatRoutesDeps {
   sseThinkingDropThreshold?: number;
   /** Osservabilità: statistiche del writer a fine turno (metriche del ticket 138). */
   onSseStats?: (stats: SseWriterStats) => void;
+  /**
+   * Cosa fare se il client chiude lo stream (ticket 125): `"detach"` (default) lascia
+   * correre il turno e lo salva, `"abort"` chiama `session.abort()` come lo Stop.
+   */
+  disconnectPolicy?: ClientDisconnectPolicy;
 }
 
 function makeChatTitle(firstPrompt: string): string {
@@ -340,6 +365,9 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
   const sessionHost = deps.sessionHost ?? getDefaultSessionHost();
   const getApp = deps.getApp ?? defaultGetBackendApp;
   const dataDir = deps.dataDir ? getDataDir(deps.dataDir) : undefined;
+  // Politica dichiarativa (ticket 125): letta una volta sola, non può cambiare a metà.
+  const disconnectPolicy: ClientDisconnectPolicy =
+    deps.disconnectPolicy ?? "detach";
 
   /**
    * `/skill:nome richiesta` → il corpo della skill davanti alla richiesta, così il modello
@@ -716,7 +744,13 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     return c.json({ ok: true });
   });
 
-  // POST /api/chats/:chatId/abort
+  // POST /api/chats/:chatId/abort — Stop esplicito (ticket 125).
+  //
+  // Idempotente: se non c'è un turno vivo risponde `200 { aborted: false, turnId: null }`
+  // (non è un errore: premere Stop due volte, o su una chat già ferma, è normale). Se il
+  // turno è vivo chiama `session.abort()`, che lo chiude `aborted`/`USER_ABORT` con il
+  // parziale e `⚠︎ interrotto` — la scrittura la fa il `finally` del turno, qui si risponde
+  // solo con l'esito della richiesta di stop.
   router.post("/chats/:chatId/abort", async (c) => {
     const user = c.get("user");
     const chatId = c.req.param("chatId");
@@ -732,8 +766,15 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
     }
 
+    const activeTurnId = sessionHost.getActiveTurnId(user.id, chatId);
+    if (!activeTurnId) {
+      return c.json({ aborted: false, turnId: null });
+    }
+
+    // `false` = il turno era già stato fermato da un altro Stop (o la sessione non è
+    // ancora aperta): niente eccezione, solo l'esito.
     const aborted = await sessionHost.abort(user.id, chatId);
-    return c.json({ aborted });
+    return c.json({ aborted, turnId: aborted ? activeTurnId : null });
   });
 
   // POST /api/chats/:chatId/steer
@@ -1174,6 +1215,11 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         stream.onAbort(() => {
           streamClosed = true;
           writer.markClosed();
+          // Disconnessione (ticket 125): `detach` lascia correre il turno, `abort` lo
+          // ferma come uno Stop. Mai fatale: qui non si può più rispondere a nessuno.
+          if (disconnectPolicy === "abort") {
+            void sessionHost.abort(user.id, chatId).catch(() => {});
+          }
         });
 
         /** Accodare è sincrono: l'ordine resta quello di arrivo, l'attesa la fa il pump. */
@@ -1425,6 +1471,16 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
               ),
             );
 
+          // Timeout del turno (ticket 125): il client deve ricevere un codice stabile
+          // **prima** di `turn_end`, così mostra il messaggio d'errore e chiude comunque
+          // la bolla di streaming. `turn_end { aborted: true }` arriva subito dopo.
+          if (turnResult.timedOut) {
+            await emit({
+              event: "error",
+              data: { code: "TURN_TIMEOUT", message: TURN_TIMEOUT_MESSAGE },
+            });
+          }
+
           await emit({
             event: "turn_end",
             data: {
@@ -1443,9 +1499,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
             ? {
                 status: "aborted",
                 errorCode: turnResult.timedOut ? "TURN_TIMEOUT" : "USER_ABORT",
-                errorMessage: turnResult.timedOut
-                  ? "Il turno ha superato il tempo massimo."
-                  : null,
+                errorMessage: turnResult.timedOut ? TURN_TIMEOUT_MESSAGE : null,
               }
             : { status: "completed", errorCode: null, errorMessage: null };
         } catch (err) {
