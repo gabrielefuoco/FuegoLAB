@@ -9,6 +9,11 @@ import {
   attachmentPathFor,
   sanitizeFilename,
 } from "../attachments/storage";
+import {
+  ToolPolicyViolationError,
+  assertRealPathUnder,
+  type ResolvedToolPolicy,
+} from "../pi/toolPolicy";
 import { fromContainerWorkspacePath, isInsideWorkspace } from "./paths";
 
 export const DELIVER_FILE_TOOL = "deliver_file";
@@ -28,6 +33,8 @@ export function createDeliverFileTool(params: {
   assistantMessageId: () => string | undefined;
   dataDir?: string;
   database?: typeof defaultDb;
+  /** Policy del turno (ticket 130): serve per il guardiano symlink-safe. */
+  policy?: ResolvedToolPolicy;
 }): CustomToolDefinition[] {
   const db = params.database ?? defaultDb;
 
@@ -56,14 +63,30 @@ export function createDeliverFileTool(params: {
         line: `- "${raw}": fuori dal workspace dell'agente, non consegnato.`,
       };
     }
-    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+
+    // Symlink risolti (ticket 130): un link dentro il workspace che punta a
+    // `pi-home/auth.json` non deve trasformare la consegna in un'esfiltrazione.
+    let realPath: string;
+    try {
+      realPath = assertRealPathUnder(params.workspaceDir, resolved);
+    } catch (error) {
+      if (error instanceof ToolPolicyViolationError) {
+        return {
+          ok: false,
+          line: `- "${raw}": fuori dal workspace dell'agente, non consegnato.`,
+        };
+      }
+      throw error;
+    }
+
+    if (!fs.existsSync(realPath) || !fs.statSync(realPath).isFile()) {
       return {
         ok: false,
         line: `- "${raw}": file non trovato. Controlla il percorso nel workspace.`,
       };
     }
 
-    const size = fs.statSync(resolved).size;
+    const size = fs.statSync(realPath).size;
     if (size === 0) {
       return { ok: false, line: `- "${raw}": file vuoto, non consegnato.` };
     }
@@ -85,14 +108,14 @@ export function createDeliverFileTool(params: {
     }
 
     const shownName = sanitizeFilename(
-      shownNameOverride?.trim() ? shownNameOverride : path.basename(resolved),
+      shownNameOverride?.trim() ? shownNameOverride : path.basename(realPath),
     );
-    const mime = guessMimeFromExtension(path.extname(resolved).toLowerCase());
+    const mime = guessMimeFromExtension(path.extname(realPath).toLowerCase());
 
     const id = crypto.randomUUID();
     const target = attachmentPathFor(params.ctx.userId, id, params.dataDir);
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.copyFileSync(resolved, target);
+    fs.copyFileSync(realPath, target);
 
     await db.insert(attachments).values({
       id,

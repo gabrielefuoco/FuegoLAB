@@ -2,6 +2,7 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import type { Hono } from "hono";
 import type { HitlHandler } from "../hitl/handlerTypes";
+import type { AgentToolPolicySpec } from "../pi/toolPolicy";
 
 // Any generics allow both defineTool(...) and plain typed ToolDefinition objects.
 export type CustomToolDefinition = ToolDefinition<any, any, any>;
@@ -64,6 +65,11 @@ export interface BackendAgentDefinition {
   toolLabels?: Record<string, string>;
   createTools: (ctx: ToolContext) => CustomToolDefinition[];
   toolbox?: AgentToolbox;
+  /**
+   * Confini di scrittura dichiarati (ticket 130). Assente = default fail-closed:
+   * `notes/`, `scripts/`, `out/` scrivibili, `inbox/` in sola lettura, 5 MB per `write`.
+   */
+  policy?: AgentToolPolicySpec;
 }
 
 export interface BackendAppDefinition {

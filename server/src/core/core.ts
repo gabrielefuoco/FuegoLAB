@@ -32,6 +32,7 @@ import {
   setDefaultSessionHost,
   type SessionFactory,
 } from "./pi/sessionHost";
+import { createCapabilitiesRoutes } from "./pi/capabilitiesRoutes";
 import type { BackendAppDefinition } from "./registry/types";
 import { readSandboxConfig, type SandboxConfig } from "./sandbox/exec";
 import { createSkillRoutes } from "./workspace/skillRoutes";
@@ -259,6 +260,7 @@ export function createCore(config: CoreConfig): Core {
   );
   api.route("/", createWorkspaceRoutes({ dataDir: env.dataDir, getApp }));
   api.route("/", createSkillRoutes({ dataDir: env.dataDir, getApp }));
+  api.route("/", createCapabilitiesRoutes({ getApp, sessionHost }));
 
   for (const appDefinition of appMap.values()) {
     appDefinition.mountRoutes(api);

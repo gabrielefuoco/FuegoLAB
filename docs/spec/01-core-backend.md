@@ -175,6 +175,45 @@ dall'SDK.
   salvato e marcato `⚠︎ interrotto`. Lo stop esplicito chiama `abort()`; una disconnessione del client
   **non** interrompe il turno.
 
+### ToolPolicy: la superficie dei tool è fail-closed
+
+Il confinamento dei tool non è sparso in `if` dentro i tool: è un oggetto dichiarativo per agente,
+risolto in `openSession` e applicato a ogni chiamata (`core/pi/toolPolicy.ts`).
+
+```ts
+interface AgentToolPolicySpec {        // quello che un agente può dichiarare (tutto opzionale)
+  writableDirs?: readonly string[];     // default: ["notes", "scripts", "out"]
+  deniedWriteDirs?: readonly string[];  // "inbox" c'è sempre; "skills" se il toolbox non è readwrite
+  maxWriteBytes?: number;               // default DEFAULT_MAX_WRITE_BYTES = 5 MB per singola write
+  hitlToolNames?: readonly string[];     // tool di dominio che mutano stato solo via HITL
+}
+
+function resolveAgentToolPolicy(p: { agent; coreToolNames; pluginToolNames; bashGloballyEnabled }): ResolvedToolPolicy
+function assertRealPathUnder(rootDir: string, targetPath: string): string   // lancia ToolPolicyViolationError
+function guardWorkspaceWrite(p: { policy; workspaceDir; targetPath; contentBytes? }): string
+```
+
+Tre regole, tutte verificabili dai test:
+
+1. **realpath, non prefisso testuale.** `assertRealPathUnder` risolve i symlink del target (o
+   dell'antenato esistente più vicino, così una `write` su un file nuovo funziona) e poi confronta con
+   `realpath(root)`. Un `ln -s ../../pi-home notes/leak` non è più una lettura valida. Lo usano `read`,
+   `write` e `deliver_file`.
+2. **Aree scrivibili esplicite.** `writableDirs` è un'allowlist: `inbox/` (file dell'utente) è sempre
+   in sola lettura, la radice del workspace non è scrivibile, `skills/` è scrivibile solo se il toolbox
+   dichiara `skills: "readwrite"` (ticket 140: `file-editor` resta così). `deniedWriteDirs` vince
+   sempre su `writableDirs`.
+3. **Tetto per scrittura.** Oltre `maxWriteBytes` (default 5 MB) la `write` è **rifiutata**, mai
+   troncata: un file mutilato in silenzio è peggio di un errore. `deliver_file` mantiene il proprio
+   limite sugli allegati.
+
+`bash` non ha una policy di path: la sua `cwd` è tradotta in path relativo al volume (`toVolumePath`) e
+una `cwd` fuori workspace ricade sulla radice del workspace, dentro un container che non vede altro.
+
+Il modello sa cosa può fare: la descrizione del tool `write` è composta da `describeWritableAreas(policy)`.
+Per l'audit umano c'è `GET /api/apps/:appId/agents/:agentId/capabilities` (tabella sotto), che restituisce
+la stessa policy invece di una sua imitazione.
+
 ## Protocollo SSE
 
 `POST /api/chats/:chatId/messages` restituisce `text/event-stream`. Eventi (transcript 1091–1744, 4534–5307):
@@ -241,6 +280,7 @@ mentre l'LLM pensa.
 | POST   | `/api/actions/:id/confirm` | applica il draft modificato |
 | POST   | `/api/actions/:id/reject` | scarta |
 | POST   | `/api/actions/batch-confirm` | «Conferma tutti» |
+| GET    | `/api/apps/:appId/agents/:agentId/capabilities` | policy dei tool: tool effettivi, aree scrivibili, `maxWriteBytes` |
 
 Le route di dominio sono montate dalle app tramite `mountRoutes(api)`.
 
