@@ -325,26 +325,37 @@ describe("Review & Security Edges (Core + Books)", () => {
       releaseSlow = r;
     });
     let fakeSession!: FakeAgentSession;
+    let factoryCalls = 0;
 
     const { app, sessionHost, signUp } = buildFullTestApp({
       inviteCode: "invito-valido-1234",
       sessionFactory: async ({ allowedToolNames }) => {
-        fakeSession = new FakeAgentSession({
-          activeToolNames: allowedToolNames,
-          turns: [
-            {
-              onPrompt: async ({ emit }) => {
-                emit(fakeTextDeltaEvent("Chunk A "));
-                await slowGate;
-                emit(fakeTextDeltaEvent("Chunk B"));
-              },
-            },
-            {
-              events: [fakeTextDeltaEvent("Parziale prima di abort")],
-              hangUntilAbort: true,
-            },
-          ],
-        });
+        factoryCalls += 1;
+        // Una sessione per turno: il primo turno ha il gate lento, il secondo è
+        // interrompibile con abort().
+        fakeSession =
+          factoryCalls === 1
+            ? new FakeAgentSession({
+                activeToolNames: allowedToolNames,
+                turns: [
+                  {
+                    onPrompt: async ({ emit }) => {
+                      emit(fakeTextDeltaEvent("Chunk A "));
+                      await slowGate;
+                      emit(fakeTextDeltaEvent("Chunk B"));
+                    },
+                  },
+                ],
+              })
+            : new FakeAgentSession({
+                activeToolNames: allowedToolNames,
+                turns: [
+                  {
+                    events: [fakeTextDeltaEvent("Parziale prima di abort")],
+                    hangUntilAbort: true,
+                  },
+                ],
+              });
         return fakeSession;
       },
     });
@@ -394,7 +405,12 @@ describe("Review & Security Edges (Core + Books)", () => {
     for (let i = 0; i < 50 && !sessionHost.isBusy(userJson.user.id, chat.id); i++) {
       await Bun.sleep(5);
     }
-    await Bun.sleep(15);
+    // La sessione nuova del secondo turno deve aver già chiamato prompt(): abort() prima
+    // di prompt() non interromperebbe niente.
+    for (let i = 0; i < 100 && fakeSession.promptHistory.length === 0; i++) {
+      await Bun.sleep(5);
+    }
+    expect(fakeSession.promptHistory).toHaveLength(1);
 
     const activeAbort = await app.request(`/api/chats/${chat.id}/abort`, {
       method: "POST",

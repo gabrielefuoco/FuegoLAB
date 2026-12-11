@@ -34,7 +34,7 @@ async function activeTools(appId: string, agentId: string) {
   const agent = app.agents[agentId];
   const host = hostWithSandbox(tdb);
 
-  const acquired = await host.acquire({
+  const acquired = await host.openSession({
     userId: "user-a",
     appId,
     agent,

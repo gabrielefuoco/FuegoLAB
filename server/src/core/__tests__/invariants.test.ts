@@ -1058,7 +1058,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     });
     cleanups.push(() => host.disposeAll());
 
-    const acquired = await host.acquire({
+    const acquired = await host.openSession({
       userId: "user-a",
       appId: "books",
       agent: librarian,
