@@ -171,6 +171,9 @@ Core, senza riscriverlo.
 - [HITL expired](tickets/146-hitl-expired-su-eventi.md) — scadenza su archiviazione e nuovo
   turno, card grigia non confermabile, `409` con lo stato attuale.
 
+- [Storage](tickets/149-storage-senza-quota.md) — nessuna quota, `inbox/` pulita con la chat,
+  cifra "spazio usato" nel pannello File.
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->

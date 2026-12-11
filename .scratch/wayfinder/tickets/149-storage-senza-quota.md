@@ -2,12 +2,12 @@
 id: 149
 title: "Storage: via la quota, inbox svuotata con la chat, spazio usato nel pannello"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [131]
 milestone: H2
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -48,3 +48,12 @@ Oggi esiste `SANDBOX_QUOTA_MB` (2048) controllato solo in `bash`, e gli allegati
 - `workspaceUsage` cammina l'albero: senza quota resta una lettura su richiesta, non un controllo
   per ogni scrittura.
 - Il pannello deve restare veloce su workspace grandi: limite ai nodi e indicatore "parziale".
+
+## Resolution
+
+Commit `9d47e3d`, integrato il 2026-12-11. Quota rimossa ovunque (`assertQuota`,
+`WorkspaceQuotaExceeded`, `DEFAULT_QUOTA_MB`; `SANDBOX_QUOTA_MB` non era in `.env.example` né nel
+README). `stagedAttachmentName`/`stagedAttachmentsDir` unificano staging e pulizia; `DELETE
+/chats/:id` rimuove solo le copie in `inbox/` degli allegati di quella chat, non i file
+dell'agente. `GET /workspace/usage` + pannello File con "Spazio usato: X MB (N file)", senza
+barra. +8 test. Master 517 pass, build web ok.
