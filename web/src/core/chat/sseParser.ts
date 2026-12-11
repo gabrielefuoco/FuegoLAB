@@ -9,6 +9,7 @@ const KNOWN_SSE_EVENTS = new Set<SseEvent["event"]>([
   "tool_start",
   "tool_end",
   "text_delta",
+  "attachment_delivered",
   "hitl_proposed",
   "turn_end",
   "error",
