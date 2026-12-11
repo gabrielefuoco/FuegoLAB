@@ -1,7 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import { drizzle } from "drizzle-orm/bun-sqlite";
-import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { Hono } from "hono";
 import { serveStatic } from "hono/serve-static";
 import { createAttachmentRoutes } from "./attachments/routes";
@@ -19,6 +17,7 @@ import {
   type CoreDatabase,
   type CoreDb,
 } from "./db/client";
+import { applyGuardedMigrations } from "./db/migrationGuard";
 import * as coreSchema from "./db/schema";
 import { setEnv, type Env } from "./env";
 import { createHitlRoutes } from "./hitl/routes";
@@ -155,6 +154,9 @@ export function createCore(config: CoreConfig): Core {
   const now = config.now ?? (() => new Date());
 
   // 1. Database + migration (sincrone, sulla stessa connessione).
+  //    Stessa guardia della CLI `migrate.ts`: nessun backup su DB vuoto o senza
+  //    migration pendenti, backup pre-migration se c'e' qualcosa da perdere, abort
+  //    se il backup fallisce.
   const database = openCoreDatabase({ dbPath: env.dbPath });
   try {
     if (config.runMigrations !== false) {
@@ -163,7 +165,14 @@ export function createCore(config: CoreConfig): Core {
       if (!fs.existsSync(migrationsFolder)) {
         throw new Error(`Cartella migration non trovata: ${migrationsFolder}`);
       }
-      migrate(drizzle(database.sqlite), { migrationsFolder });
+      applyGuardedMigrations(
+        { sqlite: database.sqlite, db: database.db },
+        {
+          dbPath: database.path,
+          migrationsFolder,
+          log: (message) => console.log(`[migrate] ${message}`),
+        },
+      );
     }
   } catch (err) {
     database.close();

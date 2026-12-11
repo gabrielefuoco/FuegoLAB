@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { createCore, type Core } from "../core";
+import { createCore, DEFAULT_MIGRATIONS_FOLDER, type Core } from "../core";
 import { db as legacyDb, openCoreDatabase } from "../db/client";
+import { pendingMigrations } from "../db/migrationGuard";
 import * as coreSchema from "../db/schema";
 import { parseEnv, type Env } from "../env";
 
@@ -48,6 +50,50 @@ function buildCore(dataDir: string, installAsDefault = false): Core {
   });
   cores.push(core);
   return core;
+}
+
+/** Elenco dei backup pre-migration nella cartella dati. */
+function preMigrateBackups(dataDir: string): string[] {
+  return fs
+    .readdirSync(dataDir)
+    .filter((name) => name.startsWith("pre-migrate-") && name.endsWith(".db"))
+    .sort();
+}
+
+/**
+ * Copia le migration reali e ne aggiunge una pendente (`t132_probe`): serve a
+ * esercitare il percorso "DB non vuoto + migration pendente" su un core vero.
+ */
+function migrationsFolderWithPendingProbe(): string {
+  const folder = tempDir("pos-core-migrations-");
+  fs.cpSync(DEFAULT_MIGRATIONS_FOLDER, folder, { recursive: true });
+
+  fs.writeFileSync(
+    path.join(folder, "0005_t132_probe.sql"),
+    'CREATE TABLE "t132_probe" ("id" integer PRIMARY KEY);\n',
+  );
+
+  const journalPath = path.join(folder, "meta", "_journal.json");
+  const journal = JSON.parse(fs.readFileSync(journalPath, "utf8")) as {
+    entries: Array<{
+      idx: number;
+      version: string;
+      when: number;
+      tag: string;
+      breakpoints: boolean;
+    }>;
+  };
+  const last = journal.entries[journal.entries.length - 1]!;
+  journal.entries.push({
+    idx: last.idx + 1,
+    version: last.version,
+    when: last.when + 1000,
+    tag: "0005_t132_probe",
+    breakpoints: true,
+  });
+  fs.writeFileSync(journalPath, JSON.stringify(journal, null, 2));
+
+  return folder;
 }
 
 afterEach(async () => {
@@ -174,5 +220,61 @@ describe("composition root: parseEnv + createCore", () => {
     await core.shutdown();
 
     expect(() => legacyDb.select()).toThrow(/Database di default non inizializzato/);
+  });
+
+  test("DB non vuoto + migration pendente: backup pre-migration creato PRIMA di applicare", async () => {
+    const dataDir = tempDir("pos-core-premigrate-");
+
+    // 1. Primo avvio: DB nuovo -> migration applicate, NESSUN backup (niente da perdere).
+    const firstCore = buildCore(dataDir);
+    await firstCore.shutdown();
+    expect(preMigrateBackups(dataDir)).toEqual([]);
+
+    // 2. Il DB ora ha tabelle; il folder di migration ha una voce in più (pendente).
+    const pendingFolder = migrationsFolderWithPendingProbe();
+    const dbPath = path.join(dataDir, "app.db");
+
+    const reopened = openCoreDatabase({ dbPath });
+    try {
+      expect(pendingMigrations(reopened.sqlite, pendingFolder)).toHaveLength(1);
+    } finally {
+      reopened.close();
+    }
+
+    // 3. Secondo avvio con la migration pendente: backup prima, poi migrate.
+    const secondCore = createCore({
+      env: makeEnv(dataDir),
+      plugins: [],
+      sandboxConfig: null,
+      migrationsFolder: pendingFolder,
+    });
+    cores.push(secondCore);
+
+    const backups = preMigrateBackups(dataDir);
+    expect(backups).toHaveLength(1);
+    const backupPath = path.join(dataDir, backups[0]!);
+    expect(fs.existsSync(backupPath)).toBe(true);
+
+    // La migration è stata applicata al DB vivo.
+    const applied = secondCore.sqlite
+      .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 't132_probe'")
+      .get() as { name?: string } | null;
+    expect(applied?.name).toBe("t132_probe");
+
+    // ...e il backup è lo snapshot PRIMA della migration: ha i dati vecchi, non `t132_probe`.
+    const snapshot = new Database(backupPath, { readonly: true });
+    try {
+      const probeInBackup = snapshot
+        .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 't132_probe'")
+        .get() as { name?: string } | null;
+      expect(probeInBackup).toBeNull();
+
+      const usersTable = snapshot
+        .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'user'")
+        .get() as { name?: string } | null;
+      expect(usersTable?.name).toBe("user");
+    } finally {
+      snapshot.close();
+    }
   });
 });
