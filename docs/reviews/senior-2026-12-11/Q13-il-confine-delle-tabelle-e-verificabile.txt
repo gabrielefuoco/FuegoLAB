@@ -1,0 +1,272 @@
+# Q13 — Il confine delle tabelle è verificabile?
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Response: Blocco E — Dominio, dati, plugin (Q13–Q16)
+
+Q13 — Il confine delle tabelle è verificabile?
+
+Oggi l'isolamento fra tabelle di plugin diversi è puramente disciplinare: books e fitness importano direttamente db dal singleton
+@core/db/client e nulla impedisce a un file sotto plugins/books/server/ di importare workouts da @plugins/fitness/server/schema o
+di eseguire un db.delete(chatSessions).
+
+Confronto alternative
+
+Alternativa                       Come funziona                                  Pro                       Contro / Trade-off
+
+A. Solo type-level                Drizzle riceve solo lo schema del plugin       Zero overhead             Non basta da solo: in Drizzle,
+ScopedPluginDb<TSchema> (da       (drizzle(sqlite, { schema:                     runtime.
+Q1)                               pluginSchema })).                                                        db.insert(altraTabella)
+                                                                                                           accetta qualunque
+                                                                                                           SQLiteTable importata in
+                                                                                                           TypeScript anche se non è
+                                                                                                           presente nello schema passato
+                                                                                                           a drizzle(). Protegge solo le
+                                                                                                           relational query db.query.*,
+                                                                                                           non
+                                                                                                           db.insert/update/delete.
+
+B. Adapter runtime                Un wrapper intercetta ogni query Drizzle       Ferma anche SQL           bun:sqlite non espone
+forApp(appId) (Proxy o SQLite                                                    grezzo (sqlite.exec).     nativamente
+setAuthorizer)                    (o usa sqlite3_set_authorizer)
+                                  verificando che la tabella target rientri tra                            sqlite3_set_authorizer
+                                  quelle del plugin.                                                       nell'API pubblica stabile; un
+                                                                                                           Proxy su Drizzle è fragile agli
+                                                                                                           aggiornamenti interni dell'ORM
+                                                                                                           (e comunque fallisce solo a
+                                                                                                           runtime, non in build).
+
+C. Difesa a due strati: (1) test  Strato 1 (build/test, zero dipendenze):        Deterministico e          Le letture cross-plugin legittime
+statico sull'import graph         un test bun test scansiona tutti i file        verificabile in 50 ms
+(Bun.Transpiler.scanImports) +    .ts/.tsx di plugins/<id>/ usando new                                     (es. gym-coach che legge
+(2) guardia runtime                                                              dentro bun test;          diet, che comunque è nello
+createScopedPluginDb su           Bun.Transpiler({ loader: "ts"                  nessuna dipendenza        stesso plugin fitness)
+                                  }).scanImports() e fallisce se un plugin       AST esterna (usa il       passano solo tramite
+insert/update/delete              importa qualsiasi file di un altro plugin o    transpiler nativo di      capability/bridge dichiarati nel
+(Raccomandata)                    core/db/client / core/db/schema                Bun); blocca sia gli      core, mai importando lo schema
+                                  (salvo user in schema.ts per la FK).           import cross-plugin a     altrui.
+                                  Strato 2 (runtime, ~40 righe):                 compile/test-time sia le
+                                                                                 scritture accidentali
+                                  createScopedPluginDb(sqlite,                   sulle tabelle core
+                                  schema, allowedTableNames) avvolge
+                                  insert, update e delete di Drizzle             (chat_sessions,
+                                  controllando getTableName(table)               user,
+                                  contro allowedTableNames.                      pending_actions) a
+                                                                                 runtime.
+
+Raccomandazione
+
+
+Alternativa C. Con Bun hai già Bun.Transpiler.scanImports nel runtime: in ~60 righe ottieni un'analisi vera dell'import graph (non una regex
+fragile su stringhe/commenti) che fallisce in bun test appena un plugin tenta di importare tabelle altrui, abbinata a una guardia runtime leggera
+sulle scritture Drizzle.
+
+1. Guardia runtime sulle scritture (server/src/core/registry/scopedDb.ts)
+
+// server/src/core/registry/scopedDb.ts
+import type { Database } from "bun:sqlite";
+import { getTableName, type Table } from "drizzle-orm";
+import { drizzle, type BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+
+export class TableBoundaryError extends Error {
+   readonly code = "TABLE_BOUNDARY_VIOLATION" as const;
+   constructor(pluginId: string, operation: string, tableName: string) {
+      super(
+         `Violazione confine plugin "${pluginId}": operazione ${operation} non consentita sulla tabella "${tableName}"`
+      );
+      this.name = "TableBoundaryError";
+   }
+
+}
+
+function wrapWriteMethods<TDb extends object>(
+   target: TDb,
+   pluginId: string,
+   allowedTables: ReadonlySet<string>,
+
+): TDb {
+   return new Proxy(target, {
+      get(obj, prop, receiver) {
+         if (prop === "insert" || prop === "update" || prop === "delete") {
+             const original = Reflect.get(obj, prop, receiver) as (table: Table) => unknown;
+             return (table: Table) => {
+                const sqlName = getTableName(table);
+                if (!allowedTables.has(sqlName)) {
+                   throw new TableBoundaryError(pluginId, prop.toUpperCase(), sqlName);
+                }
+                return original.call(obj, table);
+             };
+         }
+         if (prop === "transaction") {
+             const originalTx = Reflect.get(obj, prop, receiver) as (
+                cb: (tx: any) => any,
+                cfg?: any,
+             ) => any;
+             return (cb: (tx: any) => any, cfg?: any) =>
+                originalTx.call(
+                   obj,
+                   (tx: object) => cb(wrapWriteMethods(tx, pluginId, allowedTables)),
+                   cfg,
+                );
+         }
+         const value = Reflect.get(obj, prop, receiver);
+         return typeof value === "function" ? value.bind(obj) : value;
+      },
+   });
+
+}
+
+/**
+ * Restituisce un'istanza Drizzle identica a quella standard (nessun nuovo ORM),
+ * ma che rifiuta `insert`, `update` e `delete` su qualsiasi tabella non dichiarata dal plugin
+ * (anche dentro `db.transaction(tx => ...)`).
+ */
+
+export function createScopedPluginDb<TSchema extends Record<string, Table>>(
+   sqlite: Database,
+   pluginId: string,
+   schema: TSchema,
+
+): BunSQLiteDatabase<TSchema> {
+   const allowed = new Set<string>(Object.values(schema).map((t) => getTableName(t)));
+   const rawDb = drizzle(sqlite, { schema });
+   return wrapWriteMethods(rawDb, pluginId, allowed);
+
+}
+
+2. Test statico dell'import graph + test runtime (server/src/core/registry/__tests__/tableBoundary.test.ts)
+
+// server/src/core/registry/__tests__/tableBoundary.test.ts
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, test } from "bun:test";
+import { books } from "@plugins/books/server/schema";
+import { workouts } from "@plugins/fitness/server/schema";
+
+
+import { chatSessions } from "../../db/schema";
+import { createTempTestDb } from "../../testing/db";
+import { createScopedPluginDb, TableBoundaryError } from "../scopedDb";
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+
+   while (cleanups.length) cleanups.pop()!();
+});
+
+function walkSourceFiles(dir: string, out: string[] = []): string[] {
+   if (!fs.existsSync(dir)) return out;
+   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name === "drizzle") continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walkSourceFiles(full, out);
+      else if (/\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith(".d.ts")) {
+         out.push(full);
+      }
+   }
+   return out;
+
+}
+
+describe("Confine tabelle tra plugin (Q13)", () => {
+   test("nessun plugin importa file o tabelle di un altro plugin né accede a core/db/schema fuori dal proprio schema.
+      const repoRoot = path.resolve(import.meta.dir, "..", "..", "..", "..", "..");
+      const pluginsRoot = path.join(repoRoot, "plugins");
+      const pluginIds = fs
+         .readdirSync(pluginsRoot, { withFileTypes: true })
+         .filter((d) => d.isDirectory())
+         .map((d) => d.name);
+
+      const violations: string[] = [];
+
+      for (const pluginId of pluginIds) {
+         const files = walkSourceFiles(path.join(pluginsRoot, pluginId));
+         for (const file of files) {
+             const isSchemaFile = path.basename(file) === "schema.ts";
+             const loader = file.endsWith(".tsx") ? "tsx" : "ts";
+             const transpiler = new Bun.Transpiler({ loader });
+             const source = fs.readFileSync(file, "utf8");
+             const imports = transpiler.scanImports(source);
+
+             for (const imp of imports) {
+                const spec = imp.path;
+                const relFile = path.relative(repoRoot, file).replace(/\\/g, "/");
+
+                // 1. Vietato importare qualsiasi altro plugin (sia via package @personal-os/plugin-*, sia @plugins/*, sia
+                for (const otherId of pluginIds) {
+
+                   if (otherId === pluginId) continue;
+                   if (
+
+                       spec.includes(`@personal-os/plugin-${otherId}`) ||
+                       spec.includes(`@plugins/${otherId}`) ||
+                       spec.includes(`/plugins/${otherId}`)
+                   ){
+                       violations.push(`${relFile}: import cross-plugin vietato -> "${spec}"`);
+                   }
+                }
+
+                // 2. Vietato importare `@core/db/schema` fuori da `schema.ts` (dove serve solo `user.id` per FK)
+                if (!isSchemaFile && (spec === "@core/db/schema" || spec.endsWith("/core/db/schema"))) {
+
+                   violations.push(
+                       `${relFile}: import diretto di @core/db/schema vietato fuori da schema.ts -> "${spec}"`,
+
+                   );
+                }
+             }
+         }
+      }
+
+      expect(violations).toEqual([]);
+   });
+
+   test("createScopedPluginDb rifiuta a runtime insert/update/delete su tabelle di altri plugin o del core (anche in
+      const tdb = createTempTestDb();
+      cleanups.push(tdb.cleanup);
+      tdb.seedUsers([{ id: "u1", name: "Alice", email: "a@example.com" }]);
+
+      const booksDb = createScopedPluginDb(tdb.sqlite, "books", { books });
+
+      // Scrittura sulla propria tabella: permessa
+
+
+      expect(() =>
+         booksDb
+             .insert(books)
+             .values({
+                id: "b1",
+                userId: "u1",
+                title: "Solaris",
+                authorsJson: '["Lem"]',
+                categoriesJson: "[]",
+                dedupeKey: "solaris|lem",
+                status: "read",
+                createdAt: new Date(),
+                updatedAt: new Date(),
+             })
+             .run(),
+
+      ).not.toThrow();
+
+      // Scrittura su tabella fitness dal DB di books: bloccata
+      expect(() =>
+
+         booksDb
+             .insert(workouts as any)
+             .values({ id: "w1", userId: "u1", title: "Hack", status: "active" })
+             .run(),
+
+      ).toThrow(TableBoundaryError);
+
+      // Cancellazione su tabella core dal DB di books dentro una transazione: bloccata
+      expect(() =>
+
+         booksDb.transaction((tx) => {
+             tx.delete(chatSessions as any).run();
+
+         }),
+      ).toThrow(TableBoundaryError);
+   });
+});

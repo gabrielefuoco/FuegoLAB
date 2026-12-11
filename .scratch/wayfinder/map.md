@@ -81,6 +81,28 @@ Core, senza riscriverlo.
 - [PWA e backup](tickets/031-pwa-e-backup.md) — PWA installabile con workbox `NetworkOnly` su `/api/`;
   timer systemd giornaliero alle 04:18 con `sqlite3 .backup` e **restore provato** aprendo il file.
 
+- [Sandbox: fiducia](tickets/140-grilling-sandbox-fiducia.md) — confermato il modello del ticket
+  *Agenti che installano*: root, `apt`, egress aperto, supervisor con `docker.sock`, skills
+  `readwrite`. Le contromisure del review (egress chiuso, non-root, `WITH_TOOLS`, ruolo admin,
+  skills readonly) sono **respinte consapevolmente**: il rischio di prompt injection via allegato
+  è accettato; restano `SANDBOX_BASH=off` come interruttore e l'auth firmata (ticket 137).
+
+- [HITL: scadenza e batch](tickets/141-grilling-hitl-scadenza-batch.md) — **niente TTL**: le
+  proposte scadono quando archivi la chat o quando parte un nuovo turno; restano visibili come
+  "Scaduta" (grigie, non confermabili). Batch `partial` con `207`, conflitto `409` con lo stato
+  attuale.
+- [Capacità e saturazione](tickets/142-grilling-capacita-saturazione.md) — **niente pool**: una
+  sessione Pi per turno, creata e chiusa dal turno; compaction nativa (auto + `/compact`); la
+  saturazione è un turno `failed` con `PROVIDER_BUSY` mostrato in chat. Supera il pool 20 e la
+  compaction disattivata del ticket *Politica di modelli, sessioni e token*.
+- [Storage](tickets/143-grilling-storage-quota.md) — **nessun limite**: via la quota aggregata e
+  quella per workspace (`SANDBOX_QUOTA_MB`); resta la cifra "spazio usato" nel pannello File;
+  `inbox/` si svuota alla cancellazione della chat.
+- [Brand FuegoLAB](tickets/120-grilling-brand-fuegolab.md) — scope `@fuegolab/*`, CLI `fuego`
+  (`FUEGO_TOKEN`, `~/.config/fuegolab`, prefisso `fuego_` con migrazione), rename completo di
+  container/path `/srv/fuegolab`/systemd, accento brand `fuego` `#f02030`, icone dal logo.
+  Implementazione: ticket 148.
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->

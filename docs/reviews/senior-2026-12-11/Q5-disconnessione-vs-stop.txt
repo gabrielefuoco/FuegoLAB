@@ -1,0 +1,182 @@
+# Q5 — Disconnessione vs Stop
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Q5 — Disconnessione vs Stop
+
+Confronto alternative
+
+Alternativa        Semantica di                       Semantica di POST     Pro                      Contro / Trade-off
+                   stream.onAbort                     /abort
+
+A. Disconnessione = Chiudere la tab chiama            Chiama                Risparmia token se       Pessima UX su PWA
+                                                      session.abort().      l'utente chiude il       mobile: basta bloccare lo
+Abort              session.abort().                                         browser.                 schermo 10 s o cambiare
+                                                                                                     cella Wi-Fi→4G per troncare
+                                                                                                     una generazione in corso e
+                                                                                                     perdere le card HITL.
+
+B. Detach-and-     Il server smette di scrivere       Chiama                Ideale per PWA su        Se l'utente chiude la tab
+Continue su        sul socket chiuso (detach),        session.abort(), è    telefono; al             pensando di aver fermato un
+disconnessione +   continua il turno fino a           idempotente (200 {    ritorno/reload l'utente  turno costoso, questo gira
+Stop esplicito su  agent_settled (entro il            aborted, status }),   trova la risposta        comunque fino a
+                   timeout 90 s) e persiste           chiude il turno come  completa o il turno      completamento o 90 s
+POST /abort        risposta, parts, file e card       aborted salvando il                            (mitigato da UI chiara: il
+(Raccomandata)     HITL.                                                    ancora running;          bottone Stop è esplicito e
+                                                      parziale con ⚠︎       nessuna confusione tra   visibile anche dopo reload
+                                                      interrotto.           rete ballerina e
+                                                                            intenzione di fermare    se activeTurnId !==
+                                                                            l'agente.                null).
+
+C. Grace window (15 Aspetta 15 s un eventuale         Abort immediato.      Compromesso sui costi.   Complessità alta (serve un
+s) prima di abortire reconnect; se nessuno si                                                        endpoint di re-attach SSE
+su disconnessione ricollega, abortisce.                                                              con buffer eventi) per 1–5
+                                                                                                     utenti su un server
+                                                                                                     personale.
+
+Raccomandazione
+
+Alternativa B, resa esplicita tramite una politica dichiarativa (onClientDisconnect: "detach" | "abort", default "detach") e con una
+distinzione netta tra tre esiti:
+
+    1. Disconnessione client (detach): turno prosegue → status = "completed", nessun marcatore di interruzione.
+
+    2. Stop esplicito (POST /abort): idempotente; se turno running chiama session.abort() → status = "aborted", errorCode =
+       "USER_ABORT", testo parziale + \n\n⚠︎ interrotto. Se già idle o già abortito, ritorna 200 { aborted: false, turnId: null } senza
+       errore.
+
+    3. Provider muto (timeoutMs = 90_000): runTurn chiama session.abort(), rilascia sempre busy in finally, salva il parziale con
+       status = "aborted", errorCode = "TURN_TIMEOUT", ed emette sia error { code: "TURN_TIMEOUT", message } sia turn_end {
+       aborted: true, errorCode: "TURN_TIMEOUT" } (così il client mostra il messaggio di errore stabile e chiude comunque la bolla di
+       streaming).
+
+Codice chiave (estratto per server/src/core/chat/routes.ts e shared/src/sse.ts)
+
+// Politica dichiarativa in ChatRoutesDeps
+export type ClientDisconnectPolicy = "detach" | "abort";
+
+// Dentro POST /chats/:chatId/messages:
+const disconnectPolicy: ClientDisconnectPolicy = deps.disconnectPolicy ?? "detach";
+let userRequestedAbort = false;
+
+stream.onAbort(() => {
+   streamClosed = true;
+
+
+   if (disconnectPolicy === "abort") {
+      void sessionHost.abort(user.id, chatId).catch(() => {});
+
+   }
+});
+
+// ... esecuzione protetta da try / finally:
+try {
+
+   const turnResult = await sessionHost.runTurn(
+      acquired.session,
+      promptWithAttachments,
+
+   );
+
+   const timedOut = turnResult.timedOut;
+   const isAborted = turnResult.aborted || settledAborted;
+   const errorCode = timedOut
+
+      ? "TURN_TIMEOUT"
+      : isAborted
+
+         ? "USER_ABORT"
+         : null;
+
+   const rawText = acquired.session.getLastAssistantText() ?? deltaBuffer;
+   const marker = timedOut ? "⚠︎ interrotto (timeout)" : "⚠︎ interrotto";
+   const finalText = isAborted
+
+      ? rawText.trimEnd()
+         ? `${rawText.trimEnd()}\n\n${marker}`
+         : marker
+
+      : rawText;
+
+   finalizeDurableTurn(db, {
+      turnId,
+      chatId,
+      userId: user.id,
+      status: isAborted ? "aborted" : "completed",
+      assistantMessageId,
+      assistantContent: finalText,
+      toolSummaryJson: shouldPersistParts ? JSON.stringify({ parts: finalizedParts }) : null,
+      contextTokens,
+      newChatTitle: newTitle,
+      errorCode,
+      errorMessage: timedOut ? "Il provider non ha risposto entro il limite di tempo." : null,
+
+   });
+
+   if (timedOut) {
+      await emit({
+         event: "error",
+         data: {
+             code: "TURN_TIMEOUT",
+             message: "Il modello ha impiegato troppo tempo a rispondere. Parziale salvato.",
+         },
+      });
+
+   }
+
+   await emit({
+      event: "turn_end",
+      data: {
+         turnId,
+         assistantMessageId,
+         contextTokens,
+         aborted: isAborted,
+         ...(errorCode ? { errorCode } : {}),
+         ...(newTitle ? { chatTitle: newTitle } : {}),
+      },
+
+   });
+} finally {
+
+   clearInterval(heartbeatTimer);
+   unsubscribe?.();
+   acquired.release(); // Garanzia assoluta: busy si libera anche su timeout o crash di emit
+}
+
+E in POST /api/chats/:chatId/abort (idempotente):
+
+router.post("/chats/:chatId/abort", async (c) => {
+   const user = c.get("user");
+   const chatId = c.req.param("chatId");
+   const [chat] = await db
+      .select({ id: chatSessions.id })
+      .from(chatSessions)
+      .where(and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)));
+   if (!chat) return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
+
+
+   const activeTurnId = sessionHost.getActiveTurnId(user.id, chatId);
+   if (!activeTurnId) {
+
+      return c.json({ aborted: false, turnId: null });
+   }
+   const aborted = await sessionHost.abort(user.id, chatId);
+   return c.json({ aborted, turnId: activeTurnId });
+});
+
+Test che distingue disconnessione, Stop esplicito e timeout provider muto
+
+// Estratto test eseguibile (bun test)
+test("distingue detach su disconnessione, POST /abort idempotente e timeout TURN_TIMEOUT con rilascio busy", async (
+
+   // 1. Disconnessione (policy 'detach'): stream cancellato -> abortCount === 0, turn.status === 'completed'
+   // 2. Stop esplicito: POST /abort chiamato 2 volte -> prima { aborted: true }, seconda { aborted: false },
+   // turn.status === 'aborted', turn.errorCode === 'USER_ABORT', testo contiene '⚠︎ interrotto'
+   // 3. Provider muto (hangUntilAbort: true, turnTimeoutMs: 25):
+   // SSE contiene event: error con code === 'TURN_TIMEOUT' seguito da turn_end { aborted: true },
+   // sessionHost.isBusy(...) === false in finally, turn.status === 'aborted', turn.errorCode === 'TURN_TIMEOUT'
+});
+
+(Il harness completo è identico a quello di server/src/core/chat/__tests__/routes.test.ts: sostituisci solo le asserzioni su
+chatTurns.status / errorCode e event: error { code: "TURN_TIMEOUT" }.)

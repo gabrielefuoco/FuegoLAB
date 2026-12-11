@@ -1,0 +1,361 @@
+# Q12 — Ciclo di vita delle proposte
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Q12 — Ciclo di vita delle proposte
+
+Oggi pending_actions non ha scadenza, la deduplica legge solo payload.bookId scorrendo in memoria i candidati in propose.ts, e
+l'archiviazione di una chat lascia i pallini arancioni per sempre.
+
+Confronto alternative
+
+Alternativa            Come funziona                                       Pro                           Contro / Trade-off
+
+A. Solo cron/timer     DELETE FROM pending_actions WHERE                   Tabella piccola.              Distrugge la cronologia della
+che cancella le righe  created_at < ....                                                                 chat (le vecchie card
+scadute                                                                                                  spariscono senza spiegazione)
+                                                                                                         e lascia finestre in cui
+                                                                                                         un'azione scaduta è ancora
+                                                                                                         confermabile finché non gira il
+                                                                                                         timer.
+
+B. dedupe_key          Ogni HitlHandler dichiara opzionalmente             Query pending per             Aggiunge "expired" a
+persistita +           computeDedupeKey(payload) e ttlMs (default 7        chat e pendingCount
+expires_at con lazy    giorni; es. diet.daily_log 48 h, book.upsert 30     O(log n) anche con 100k       PendingActionStatus
+expiration + stato     gg). Alla proposta, dedupe_key e expires_at         righe storiche; zero          (shared/src/hitl.ts), con
+expired + indice       vengono salvati; un UNIQUE INDEX parziale           pallini fantasma su chat      fallback retrocompatibile nella
+parziale WHERE         garantisce la deduplica O(log n) in DB. Su          archiviate; la cronologia     UI (status !== "pending" è
+                       archiviazione chat (PATCH /chats/:id {              resta leggibile (mostra       già gestito come ricevuta in
+status = 'pending'     archived: true }), le pending della chat passano    ricevuta "Scaduta"); la       HitlCarousel.tsx!).
+(Raccomandata)         a expired. Le query di lista/confirm                deduplica funziona per
+                       filtrano/transizionano in modo pigro expires_at <=  qualunque plugin (libri,
+                       now → expired, più uno sweep periodico ogni 15 min  ricette, template, profilo).
+                       sull'indice idx_pending_expires_at.
+
+Raccomandazione
+
+Alternativa B. Nota un dettaglio fortunato nel codice esistente: HitlCarousel.tsx filtra resolvedActions = actions.filter((a) =>
+a.status !== "pending"), quindi estendere PendingActionStatus con "expired" non rompe nessuna card esistente; basta mostrare
+t("hitl.expired") nei renderer.
+
+1. Codice lifecycle (server/src/core/hitl/lifecycle.ts)
+
+// server/src/core/hitl/lifecycle.ts
+import { and, asc, eq, gt, isNull, lte, or } from "drizzle-orm";
+import { pendingActions } from "../db/schema";
+import { toPendingActionDto, type HitlDatabase, type ProposeActionResult } from "./propose";
+
+export const DEFAULT_ACTION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 giorni
+
+export interface ProposeWithLifecycleInput {
+   userId: string;
+   appId: string;
+   chatId: string;
+   turnId: string;
+   actionType: string;
+   payload: unknown;
+   dedupeKey?: string | null;
+   ttlMs?: number | null;
+   now?: Date;
+
+}
+
+/**
+ * Propone un'azione con deduplica O(log n) tramite indice unico parziale `uq_pending_active_dedupe`
+ * e scadenza esplicita `expires_at`.
+
+
+ */
+export function proposeActionWithLifecycle(
+
+   db: HitlDatabase,
+   input: ProposeWithLifecycleInput,
+): ProposeActionResult {
+   const now = input.now ?? new Date();
+   const dedupeKey = input.dedupeKey?.trim() || null;
+   const ttlMs = input.ttlMs === undefined ? DEFAULT_ACTION_TTL_MS : input.ttlMs;
+   const expiresAt = ttlMs && ttlMs > 0 ? new Date(now.getTime() + ttlMs) : null;
+
+   return db.transaction(
+      (tx) => {
+         if (dedupeKey) {
+             const existing = tx
+                .select()
+                .from(pendingActions)
+                .where(
+                   and(
+                       eq(pendingActions.userId, input.userId),
+                       eq(pendingActions.chatId, input.chatId),
+                       eq(pendingActions.turnId, input.turnId),
+                       eq(pendingActions.actionType, input.actionType),
+                       eq(pendingActions.status, "pending"),
+                       eq(pendingActions.dedupeKey, dedupeKey),
+                   ),
+                )
+                .get();
+
+             if (existing) {
+                // Se è scaduta nel frattempo, marcala expired e prosegui con il nuovo insert
+                if (existing.expiresAt && existing.expiresAt.getTime() <= now.getTime()) {
+                   tx.update(pendingActions)
+                       .set({ status: "expired", resolvedAt: now })
+                       .where(eq(pendingActions.id, existing.id))
+                       .run();
+                } else {
+                   return { action: toPendingActionDto(existing), deduplicated: true };
+                }
+
+             }
+         }
+
+         const [inserted] = tx
+             .insert(pendingActions)
+             .values({
+                id: crypto.randomUUID(),
+                userId: input.userId,
+                appId: input.appId,
+                chatId: input.chatId,
+                turnId: input.turnId,
+                actionType: input.actionType,
+                dedupeKey,
+                payloadJson: JSON.stringify(input.payload),
+                status: "pending",
+                createdAt: now,
+                expiresAt,
+             })
+             .returning()
+             .all();
+
+         return { action: toPendingActionDto(inserted!), deduplicated: false };
+      },
+      { behavior: "immediate" },
+   );
+}
+
+/**
+ * Marca come `expired` tutte le azioni `pending` scadute (usa `idx_pending_expires_at`).
+ * Da invocare periodicamente (es. ogni 15 min con `.unref()`) e prima di operazioni critiche.
+ */
+
+export function expireStalePendingActions(
+   db: HitlDatabase,
+   now = new Date(),
+
+): number {
+   const updated = db
+      .update(pendingActions)
+      .set({ status: "expired", resolvedAt: now })
+      .where(
+         and(
+             eq(pendingActions.status, "pending"),
+
+
+             lte(pendingActions.expiresAt, now),
+         ),
+      )
+      .returning({ id: pendingActions.id })
+      .all();
+   return updated.length;
+}
+
+/**
+ * Hook da chiamare in `PATCH /api/chats/:chatId` quando `archived` diventa `true`:
+ * elimina i pallini arancioni fantasma lasciando intatta la cronologia.
+ */
+
+export function expirePendingActionsOnChatArchive(
+   db: HitlDatabase,
+   userId: string,
+   chatId: string,
+   now = new Date(),
+
+): number {
+   const updated = db
+      .update(pendingActions)
+      .set({ status: "expired", resolvedAt: now })
+      .where(
+         and(
+             eq(pendingActions.userId, userId),
+             eq(pendingActions.chatId, chatId),
+             eq(pendingActions.status, "pending"),
+         ),
+      )
+      .returning({ id: pendingActions.id })
+      .all();
+   return updated.length;
+
+}
+
+/**
+ * Lista O(log n) delle sole azioni `pending` attive per una chat:
+ * sfrutta l'indice parziale `idx_pending_chat_pending_only (user_id, chat_id, created_at, id) WHERE status = 'pendi
+ */
+
+export function listActivePendingForChat(
+   db: HitlDatabase,
+   userId: string,
+   chatId: string,
+   now = new Date(),
+
+){
+   return db
+      .select()
+      .from(pendingActions)
+      .where(
+         and(
+             eq(pendingActions.userId, userId),
+             eq(pendingActions.chatId, chatId),
+             eq(pendingActions.status, "pending"),
+             or(isNull(pendingActions.expiresAt), gt(pendingActions.expiresAt, now)),
+         ),
+      )
+      .orderBy(asc(pendingActions.createdAt), asc(pendingActions.id))
+      .all()
+      .map(toPendingActionDto);
+
+}
+
+2. Test di scala con 10.000 proposte + verifica EXPLAIN QUERY PLAN (server/src/core/hitl/__tests__/lifecycle10k.test.ts)
+
+// server/src/core/hitl/__tests__/lifecycle10k.test.ts
+import { afterEach, describe, expect, test } from "bun:test";
+import { chatSessions } from "../../db/schema";
+import { createTempTestDb } from "../../testing/db";
+import {
+
+   expirePendingActionsOnChatArchive,
+   expireStalePendingActions,
+   listActivePendingForChat,
+   proposeActionWithLifecycle,
+} from "../lifecycle";
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+
+   while (cleanups.length) cleanups.pop()!();
+});
+
+describe("Ciclo di vita proposte HITL con 10.000 righe (Q12)", () => {
+   test("con 10.000 proposte storiche, la query pending-per-chat usa l'indice parziale O(log n) e completa in < 5 ms"
+
+
+const tdb = createTempTestDb();
+cleanups.push(tdb.cleanup);
+tdb.seedUsers([{ id: "u1", name: "Alice", email: "a@example.com" }]);
+
+// Crea 50 chat
+const nowMs = Date.now();
+tdb.sqlite.transaction(() => {
+
+   const insertChat = tdb.sqlite.prepare(
+      "INSERT INTO chat_sessions (id, user_id, app_id, agent_id, title, pi_session_path, archived, created_at, upd
+
+   );
+   for (let c = 0; c < 50; c++) {
+
+      insertChat.run(`chat-${c}`, nowMs, nowMs);
+   }
+
+   // Inserisci 10.000 azioni: 9.995 confirmed/rejected + 5 pending nella chat target
+   const insertAction = tdb.sqlite.prepare(
+
+      `INSERT INTO pending_actions
+        (id, user_id, app_id, chat_id, turn_id, action_type, payload_json, status, created_at, resolved_at, dedupe_
+        VALUES (?, 'u1', 'books', ?, ?, 'book.upsert', '{}', ?, ?, ?, ?, ?)`,
+
+   );
+   for (let i = 0; i < 10_000; i++) {
+
+      const isTargetPending = i >= 9_995;
+      const chatId = isTargetPending ? "chat-42" : `chat-${i % 50}`;
+      const status = isTargetPending ? "pending" : i % 2 === 0 ? "confirmed" : "rejected";
+      insertAction.run(
+
+         `act-${i}`,
+         chatId,
+         `turn-${Math.floor(i / 5)}`,
+         status,
+         nowMs - (10_000 - i),
+         isTargetPending ? null : nowMs,
+         isTargetPending ? `book:target-${i}` : null,
+         isTargetPending ? nowMs + 86_400_000 : null,
+      );
+   }
+})();
+
+// 1. Verifica che SQLite scelga l'indice parziale (nessun SCAN TABLE)
+const plan = tdb.sqlite
+
+   .query(
+      `EXPLAIN QUERY PLAN
+        SELECT * FROM pending_actions
+        WHERE user_id = 'u1' AND chat_id = 'chat-42' AND status = 'pending'
+        ORDER BY created_at ASC, id ASC`,
+
+   )
+   .all() as Array<{ detail: string }>;
+const planText = plan.map((r) => r.detail).join(" | ");
+expect(planText).toContain("idx_pending_chat_pending_only");
+expect(planText).not.toContain("SCAN pending_actions");
+
+// 2. Misura lettura reale su 10k righe
+const t0 = performance.now();
+const active = listActivePendingForChat(tdb.hitlDb, "u1", "chat-42", new Date(nowMs));
+const elapsedMs = performance.now() - t0;
+expect(active).toHaveLength(5);
+expect(elapsedMs).toBeLessThan(15);
+
+// 3. Deduplica generica (non legata a bookId): stessa dedupeKey nello stesso turno -> 1 sola riga
+const p1 = proposeActionWithLifecycle(tdb.hitlDb, {
+
+   userId: "u1",
+   appId: "fitness",
+   chatId: "chat-42",
+   turnId: "turn-new",
+   actionType: "diet.recipe",
+   payload: { name: "Porridge" },
+   dedupeKey: "recipe:porridge-breakfast",
+   ttlMs: 60_000,
+   now: new Date(nowMs),
+});
+const p2 = proposeActionWithLifecycle(tdb.hitlDb, {
+   userId: "u1",
+   appId: "fitness",
+   chatId: "chat-42",
+   turnId: "turn-new",
+   actionType: "diet.recipe",
+   payload: { name: "Porridge v2" },
+   dedupeKey: "recipe:porridge-breakfast",
+   ttlMs: 60_000,
+   now: new Date(nowMs + 1000),
+
+
+      });
+      expect(p1.deduplicated).toBe(false);
+      expect(p2.deduplicated).toBe(true);
+      expect(p2.action.id).toBe(p1.action.id);
+
+      // 4. Scadenza TTL -> expireStalePendingActions la marca expired
+      const expiredCount = expireStalePendingActions(tdb.hitlDb, new Date(nowMs + 120_000));
+      expect(expiredCount).toBe(1);
+
+      // 5. Archiviazione chat -> azzera le restanti 5 pending della chat
+      const archivedExpired = expirePendingActionsOnChatArchive(
+
+         tdb.hitlDb,
+         "u1",
+         "chat-42",
+         new Date(nowMs + 120_000),
+      );
+      expect(archivedExpired).toBe(5);
+      expect(listActivePendingForChat(tdb.hitlDb, "u1", "chat-42", new Date(nowMs + 120_000))).toEqual(
+         [],
+      );
+   });
+});
+
+Dimmi quando passare al Blocco E (Q13–Q16: confine tabelle verificabile, ownership nelle FK composite, helper defineRoute per la
+rotta fitness da 81 handler, strategia di uscita da SQLite verso Postgres).
+
+User prompt: vai

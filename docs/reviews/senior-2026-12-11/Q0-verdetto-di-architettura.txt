@@ -1,0 +1,80 @@
+# Q0 — Verdetto di architettura
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Response: Q0 — Verdetto di architettura
+
+Cosa è sano (non smontare)
+
+Il nucleo concettuale regge bene per il target dichiarato (1–5 utenti, 3–6 app, single-node self-hosted):
+
+       Propose & Commit (HITL): regge e va tenuto. Il vincolo reale di Pi SDK (una sessione non accetta prompt durante un run) rende i tool
+       bloccanti inattuabili; persistere le proposte in SQLite e committarle con claim atomico WHERE status = 'pending' in TypeScript
+       deterministico è il modo più pulito per avere idempotenza, reload-safety e zero allucinazioni in scrittura.
+
+       Single-process Bun + SQLite WAL: regge comodamente fino a decine di utenti e centinaia di migliaia di righe, a patto di non mettere
+       mai I/O asincrono né scansioni sincrone pesanti sul thread che serve SSE e transazioni.
+
+       Motori deterministici (gymEngine, dietEngine) e test su FakeAgentSession: tenere la matematica fuori dal modello e isolare l'SDK
+       dietro AgentSessionLike (244 test in ~6 s) è il vero motivo per cui puoi ancora fare chirurgia architetturale senza rompere tutto.
+
+       Reducer SSE puro condiviso in shared/src/sse.ts: una sola semantica tra server e client evita derive sul rendering di
+       thinking/tool/text.
+
+Cosa è già sbagliato o fragile (evidenze dal codice)
+
+    1. Il confine di rete della sandbox contraddice la documentazione. L'handoff e sandbox/Dockerfile dichiarano che il container
+       sandbox è senza internet su rete internal, ma docker-compose.yml aggancia sandbox anche alla rete egress (internet aperto) e
+       supervisor lancia i container agente con --network bridge, root e --security-opt no-new-privileges:false. Con una prompt
+       injection in un allegato o file letto da file-editor, l'agente può esfiltrare il workspace via HTTP o scaricare payload arbitrari.
+
+
+    2. Il contratto HITL mente sul confine sync/async e bypassa tx. HitlHandler.confirm è tipato Promise<{ result: unknown }>,
+       verificato a runtime con Bun.peek.status(), e non riceve nemmeno l'oggetto tx della transazione: booksHitlHandlers e
+       fitnessHitlHandlers eseguono query sul db esterno della closure. Oggi è atomico solo per accidente implementativo di bun:sqlite
+       (singola connessione sincrona); è una trappola per chiunque scriva il prossimo plugin e un muro se un giorno passerai a Postgres.
+
+    3. Ordinamento messaggi e stato del turno sono accoppiati a createdAt mutabile e memoria volatile. POST
+       /chats/:chatId/messages inserisce una riga assistant vuota all'avvio e ne riscrive createdAt alla fine con max(createdAt) + 1,
+       mentre la paginazione usa (createdAt, id). Non esiste una tabella turns: busy vive solo nel Map di PiSessionHost, e steer() con
+       esito "handled" sparisce dalla cronologia. Un restart o un SIGKILL lascia bolle vuote o turni orfani non ricostruibili.
+
+    4. Inizializzazione sporca (singleton all'import) e plugin legati al core con import manuali + migrazioni condivise. env.ts chiama
+       process.exit(1) all'import, db/client.ts e migrate.ts aprono SQLite all'import, piSessionHost e tutte le rotte vengono istanziati a
+       livello modulo. Aggiungere una quarta app richiede di toccare core server, core web, drizzle.config.ts e una catena di migrazioni
+       unica, senza alcuna verifica meccanica sull'isolamento delle tabelle.
+
+    5. Session pool cieco alle mutazioni e privo di backpressure. PiSessionHost congela prompt, skill e tool alla creazione della sessione
+       (TTL 10 min, max 20) senza invalidare quando l'utente salva una skill via PUT /api/skills/:name. In parallelo, writeQueue nelle rotte
+       SSE è una catena di Promise illimitata e workspaceUsage cammina fino a 20.000 nodi sincronamente sul thread principale.
+
+Le 5 decisioni che costeranno di più fra 3 mesi (ordinate per urgenza prima della prossima app)
+
+# Decisione / Problema                Costo           Costo dopo M2 / 6            Probabilità reale (1–5          Verdetto
+                                      correzione      app                          utenti, 3–6 app)
+                                      oggi
+
+    Chiave d'ordine mutabile          Basso (1–2      Alto (dati sporchi,          Alta (ogni restart, doppio      Cambiare subito
+1 (createdAt) + assenza di tabella    gg, 1           cursori/UI/CLI               steer o paginazione live la
+                                      migration)      accoppiati)                  colpisce)
+    turns durevole (P1, P2, P7)
+
+2  Confine HITL plan (async) /        Basso (1 g, 8   Alto (riscrittura di tutti   Alta (basta un await in un      Cambiare subito
+   commit(tx, plan) (sync) (P6)       handler)        gli handler e service di     nuovo plugin per bloccare
+                                                      N app)                       auth+chat)
+
+    Modello di minaccia               Medio (1–2      Medio-Alto (workflow         Media (bassa se 1 utente        Cambiare subito (o
+3 sandbox/supervisor (egress,         gg)             utenti abituati a apt        fiducioso, certa appena apri    confinare
+                                                      libero)                      allegati esterni o 2–5 utenti)  esplicitamente a singolo
+    root, token unico, docker.sock)                                                                                admin fidato)
+
+    Confine plugin statico +          Medio (2–3      Molto alto (ogni app         Alta (si paga a ogni nuova      Cambiare prima della
+4 createCore(config) senza            gg)             cementa import               app e a ogni nuovo test di      4ª app
+                                                      circolari e migrazioni       integrazione)
+    singleton all'import (P12, Q1)                    monolitiche)
+
+    Invalidazione sessioni in pool +  Basso (1–2      Medio (debugging di          Alta (il bug delle skill in     Cambiare subito dopo
+5 budget memoria/backpressure         gg)             bug "non vede la skill" e    cache è già noto e              #1–#2
+                                                      OOM sotto 1G)                documentato perfino in
+    SSE (P3, P10)                                                                  strings.it.ts)

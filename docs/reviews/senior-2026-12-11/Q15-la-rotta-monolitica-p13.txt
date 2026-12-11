@@ -1,0 +1,364 @@
+# Q15 — La rotta monolitica (P13)
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Q15 — La rotta monolitica (P13)
+
+plugins/fitness/server/index.ts supera le 950 righe con dozzine di endpoint (profilo, esercizi, varianti, workout, set, piani, ricette, log,
+check-in, alimenti, preferenze) dove parseBody, estrazione di user, parsing manuale dei query param (Number(...), VALID_* Set) e mapping
+errori (OpenFoodFactsError) sono ripetuti a mano in ogni handler.
+
+Confronto alternative
+
+Alternativa               Come funziona                             Pro                     Contro / Trade-off
+
+A. Introdurre             Libreria esterna di routing/validazione.  Genera OpenAPI.         Aggiunge dipendenze/framework,
+                                                                                            richiede di cambiare tutte le rotte o
+@hono/typebox-validator                                                                     riscrivere schemi TypeBox in Zod,
+o OpenAPIHono                                                                               non mappa i domain error di
+(@hono/zod-openapi)                                                                         Personal OS (AppError /
+                                                                                            OpenFoodFactsError).
+
+B. Helper core            defineRoute(router, spec) prende {        Zero nuove dipendenze, Nessun OpenAPI automatico
+defineRoute (~90 righe,   method, path, params?, query?,
+zero dipendenze) + split                                            ~50% di boilerplate in  (facilmente derivabile in seguito
+
+                                                                    meno per endpoint,
+
+
+Alternativa         Come funziona                               Pro                       Contro / Trade-off
+                                                                                          perché tutti gli schemi sono già
+per sotto-risorsa   body?, status?, mapError?, handler          errori VALIDATION         TypeBox puri).
+(routes/gym.ts,     }, valida tutto con typebox/value           uniformi con path del
+routes/diet.ts,     (Value.Convert per coercizione sicura di    campo fallito, migrabile  Troppo rigido per endpoint di
+routes/profile.ts)  query da stringhe a numeri/booleani +       un endpoint alla volta    dominio non-CRUD (suggest-
+(Raccomandata)      Value.Check), passa { user, params,         senza toccare il          load, recipes/calculate,
+                    query, body, c } tipizzati al 100% e        comportamento HTTP.       workouts/:id/complete, foods?
+                    restituisce c.json(result, status).                                   barcode=), nasconde i controlli di
+                                                                                          sicurezza e tende a esporre
+C. Generazione automatica Macro/factory che espone              Pochissime righe.         colonne interne.
+CRUD da schema Drizzle GET/POST/PATCH/DELETE per ogni tabella.
+
+Raccomandazione
+
+Alternativa B.
+
+1. Helper defineRoute (server/src/core/http/defineRoute.ts)
+
+// server/src/core/http/defineRoute.ts
+import type { Context, Hono } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import type { Static, TObject, TSchema } from "typebox";
+import Value from "typebox/value";
+import type { SessionUser } from "../auth/createAuth";
+import type { AppEnv } from "../auth/types";
+import { jsonError } from "./errors";
+
+type MaybeSchema = TSchema | undefined;
+type InferOrUndefined<S extends MaybeSchema> = S extends TSchema ? Static<S> : undefined;
+
+export interface RouteHandlerContext<
+   TParams extends MaybeSchema,
+   TQuery extends MaybeSchema,
+   TBody extends MaybeSchema,
+
+>{
+   c: Context<AppEnv>;
+   user: SessionUser;
+   params: InferOrUndefined<TParams>;
+   query: InferOrUndefined<TQuery>;
+   body: InferOrUndefined<TBody>;
+
+}
+
+export interface DefineRouteSpec<
+   TParams extends MaybeSchema,
+   TQuery extends MaybeSchema,
+   TBody extends MaybeSchema,
+   TResponse,
+
+>{
+   method: "get" | "post" | "put" | "patch" | "delete";
+   path: string;
+   params?: TParams;
+   query?: TQuery;
+   body?: TBody;
+   status?: ContentfulStatusCode;
+   /** Mapper opzionale per errori specifici di dominio (es. OpenFoodFactsError). */
+   mapError?: (err: unknown, c: Context<AppEnv>) => Response | null;
+   handler: (
+      ctx: RouteHandlerContext<TParams, TQuery, TBody>,
+   ) => Promise<TResponse> | TResponse;
+
+}
+
+function firstValidationError(schema: TSchema, value: unknown): string {
+   for (const err of Value.Errors(schema, value)) {
+      const loc = err.instancePath ? `${err.instancePath}: ` : "";
+      return `${loc}${err.message}`;
+   }
+   return "Dati richiesta non validi";
+
+}
+
+function parseQueryObject(c: Context<AppEnv>, schema: TSchema): { ok: true; data: unknown } | { ok: false; message:
+   const raw: Record<string, string> = {};
+   for (const [k, v] of Object.entries(c.req.query())) {
+
+
+      if (v !== "") raw[k] = v;
+   }
+   // Converte stringhe query nei tipi dichiarati dallo schema TypeBox (number/boolean)
+   const converted = Value.Convert(schema, Value.Default(schema, raw));
+   if (!Value.Check(schema, converted)) {
+
+      return { ok: false, message: firstValidationError(schema, converted) };
+   }
+   return { ok: true, data: converted };
+}
+
+export function defineRoute<
+   TParams extends TObject | undefined = undefined,
+   TQuery extends TObject | undefined = undefined,
+   TBody extends TSchema | undefined = undefined,
+   TResponse = unknown,
+
+>(
+   router: Hono<AppEnv>,
+   spec: DefineRouteSpec<TParams, TQuery, TBody, TResponse>,
+
+): void {
+   router[spec.method](spec.path, async (c) => {
+      const user = c.get("user");
+
+      let paramsValue: unknown = undefined;
+      if (spec.params) {
+
+         const rawParams = c.req.param();
+         if (!Value.Check(spec.params, rawParams)) {
+
+             return jsonError(c, "VALIDATION", firstValidationError(spec.params, rawParams), 400);
+         }
+         paramsValue = rawParams;
+      }
+
+      let queryValue: unknown = undefined;
+      if (spec.query) {
+
+         const qRes = parseQueryObject(c, spec.query);
+         if (!qRes.ok) return jsonError(c, "VALIDATION", qRes.message, 400);
+         queryValue = qRes.data;
+      }
+
+      let bodyValue: unknown = undefined;
+      if (spec.body) {
+
+         let rawBody: unknown;
+         try {
+
+             rawBody = await c.req.json();
+         } catch {
+
+             return jsonError(c, "VALIDATION", "Corpo JSON non valido", 400);
+         }
+         if (!Value.Check(spec.body, rawBody)) {
+
+             return jsonError(c, "VALIDATION", firstValidationError(spec.body, rawBody), 400);
+         }
+         bodyValue = rawBody;
+      }
+
+      try {
+         const out = await spec.handler({
+             c,
+             user,
+             params: paramsValue as InferOrUndefined<TParams>,
+             query: queryValue as InferOrUndefined<TQuery>,
+             body: bodyValue as InferOrUndefined<TBody>,
+         });
+         if (out instanceof Response) return out;
+         return c.json(out as any, spec.status ?? 200);
+
+      } catch (err) {
+         const mapped = spec.mapError?.(err, c);
+         if (mapped) return mapped;
+         throw err; // AppError e imprevisti gestiti da errorHandler centrale
+
+      }
+   });
+}
+
+2. Esempio di 3 rotte fitness riscritte (path param, body, query)
+
+// Estratto: 3 rotte riscritte con defineRoute (1 path param, 1 body+param, 1 query+error mapping)
+import { Type } from "typebox";
+import { defineRoute } from "@core/http/defineRoute";
+import { jsonError } from "@core/http/errors";
+import { OpenFoodFactsError } from "./foodSources";
+
+const IdParam = Type.Object({ id: Type.String({ minLength: 1 }) });
+
+
+const FoodsQuerySchema = Type.Object({
+   q: Type.Optional(Type.String()),
+   barcode: Type.Optional(Type.String()),
+   category: Type.Optional(Type.String()),
+   prepState: Type.Optional(Type.Union([Type.Literal("raw"), Type.Literal("cooked")])),
+   limit: Type.Optional(Type.Number({ minimum: 1, maximum: 200 })),
+
+});
+
+// 1) PATH PARAM — GET /fitness/workouts/:id
+defineRoute(api, {
+
+   method: "get",
+   path: "/fitness/workouts/:id",
+   params: IdParam,
+   handler: ({ user, params }) => gymSvc.getWorkout(user.id, params.id),
+});
+
+// 2) BODY + PATH PARAM — POST /fitness/workouts/:id/sets
+defineRoute(api, {
+
+   method: "post",
+   path: "/fitness/workouts/:id/sets",
+   params: IdParam,
+   body: LogSetSchema,
+   status: 201,
+   handler: ({ user, params, body }) =>
+
+      gymSvc.logSet(user.id, { ...body, workoutId: params.id }),
+});
+
+// 3) QUERY + MAP ERROR — GET /fitness/foods
+defineRoute(api, {
+
+   method: "get",
+   path: "/fitness/foods",
+   query: FoodsQuerySchema,
+   mapError(err, c) {
+
+      if (!(err instanceof OpenFoodFactsError)) return null;
+      if (err.code === "INVALID_BARCODE") return jsonError(c, "VALIDATION", err.message, 400);
+      if (err.code === "RATE_LIMITED") return jsonError(c, "RATE_LIMITED", err.message, 429);
+      return jsonError(c, "INTERNAL", err.message, 502);
+   },
+   async handler({ user, query }) {
+      if (query.barcode?.trim()) {
+
+         const found = await dietSvc.lookupBarcode(user.id, query.barcode.trim());
+         return found ? [found] : [];
+      }
+      return dietSvc.searchFoods(user.id, {
+         query: query.q ?? "",
+         category: query.category,
+         prepState: query.prepState,
+         limit: query.limit,
+      });
+   },
+});
+
+Metrica prima / dopo:
+
+       Prima (plugins/fitness/server/index.ts): i 3 endpoint sopra occupano 64 righe (di cui 44 solo per GET /fitness/foods, tra
+       VALID_PREP_STATES, Number(limitRaw), try/catch inline e parsing manuale).
+
+       Dopo: 32 righe (-50%), zero cast as, validazione query tipizzata su range numerici (limit: 1..200) e messaggi di errore con il nome del
+       campo.
+
+       Strategia di migrazione incrementale (senza big-bang):
+
+           1. Aggiungi defineRoute.ts nel core con i propri unit test.
+
+           2. Estrai gli schemi TypeBox di fitness in plugins/fitness/server/routes/schemas.ts.
+
+           3. Sposta le rotte un gruppo per commit (routes/profile.ts → routes/gym.ts → routes/diet.ts) mantenendo l'intera suite bun
+               test verde a ogni passo; in plugins/fitness/server/index.ts restano solo il wiring dei 2 agenti e le 3 righe
+               mountProfileRoutes(api); mountGymRoutes(api); mountDietRoutes(api);.
+
+3. Test di defineRoute (server/src/core/http/__tests__/defineRoute.test.ts)
+
+// server/src/core/http/__tests__/defineRoute.test.ts
+import { describe, expect, test } from "bun:test";
+import { Hono } from "hono";
+import { Type } from "typebox";
+import type { AppEnv } from "../../auth/types";
+import { makeFakeSessionUser } from "../../testing/fakeApp";
+import { defineRoute } from "../defineRoute";
+
+
+import { AppError, errorHandler } from "../errors";
+
+describe("defineRoute helper tipizzato (Q15)", () => {
+   test("valida params, converte e valida query, valida body e mappa AppError/status", async () => {
+      const app = new Hono<AppEnv>();
+      app.onError(errorHandler);
+      app.use("*", async (c, next) => {
+         c.set("user", makeFakeSessionUser("u1"));
+         await next();
+      });
+
+      defineRoute(app, {
+         method: "get",
+         path: "/items/:id",
+         params: Type.Object({ id: Type.String({ pattern: "^[a-z0-9-]+$" }) }),
+         query: Type.Object({
+             limit: Type.Optional(Type.Number({ minimum: 1, maximum: 50 })),
+             includeArchived: Type.Optional(Type.Boolean()),
+         }),
+         handler: ({ user, params, query }) => {
+             if (params.id === "missing") throw new AppError("NOT_FOUND", "Assente", 404);
+             return { userId: user.id, id: params.id, limit: query.limit ?? 10, archived: Boolean(query.includeArchived)
+         },
+
+      });
+
+      defineRoute(app, {
+         method: "post",
+         path: "/items",
+         body: Type.Object({ name: Type.String({ minLength: 2 }) }, { additionalProperties: false }),
+         status: 201,
+         handler: ({ body }) => ({ created: body.name }),
+
+      });
+
+      // Query convertita da stringhe a number + boolean
+      const okGet = await app.request("/items/abc-1?limit=25&includeArchived=true");
+      expect(okGet.status).toBe(200);
+      expect(await okGet.json()).toEqual({ userId: "u1", id: "abc-1", limit: 25, archived: true });
+
+      // Query fuori range -> 400 VALIDATION
+      const badQuery = await app.request("/items/abc-1?limit=999");
+      expect(badQuery.status).toBe(400);
+      expect(((await badQuery.json()) as { code: string }).code).toBe("VALIDATION");
+
+      // AppError -> 404
+      const notFound = await app.request("/items/missing");
+      expect(notFound.status).toBe(404);
+
+      // Body valido -> 201; campo extra -> 400
+      expect(
+
+         (
+             await app.request("/items", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ name: "Panca" }),
+             })
+
+         ).status,
+      ).toBe(201);
+
+      expect(
+         (
+             await app.request("/items", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ name: "Panca", extra: 1 }),
+             })
+         ).status,
+
+      ).toBe(400);
+   });
+});

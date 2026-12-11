@@ -1,0 +1,58 @@
+# Quadro assimilato e note sui digest
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+
+Analisi Codice Architettura
+
+https://gemini.google.com/app/c0d4025e080350ac
+
+User prompt: leggi tutto
+
+Response: Letto tutto il pacchetto: 00-handoff-e-domande.md, README.md e i 5 digest di codice (01–05) sul commit f554346 di
+multipiagent.
+
+Quadro assimilato
+
+       Architettura e vincoli non negoziabili: monorepo Bun (shared, server, web, cli, plugins/{books,fitness,files}), single-node
+       SQLite (bun:sqlite + Drizzle, WAL, foreign_keys=ON, busy_timeout=5000), Hono 5, Better Auth 1.7.30, @earendil-works/pi-
+       coding-agent 1.8.0, TypeBox 1.4.8; niente nuovi servizi esterni, LLM mai autorizzato a scrivere direttamente nel dominio (solo Propose
+       & Commit), logica numerica deterministica in TS, Windows in dev / oven/bun:1-slim in prod.
+
+       Punti critici verificati nel codice (P1–P13):
+
+               Composizione e plugin: import statici in server/src/core/registry/index.ts e web/src/apps/registry.ts, migrazioni
+               uniche in server/drizzle, singleton ed effetti collaterali all'import (env.ts fa process.exit(1), db/client.ts, piSessionHost).
+
+               Chat, turni e SSE: messaggio assistente inserito vuoto all'avvio del turno con createdAt riscritto a fine turno (max(createdAt)+1),
+               nessuno stato durevole di turno (busy solo in memoria nel pool), steer() che scarta dalla cronologia i messaggi "handled",
+               writeQueue SSE senza backpressure, sseParser.ts a whitelist manuale.
+
+               Runtime e sandbox: PiSessionHost con pool LRU 20 / TTL 10 min senza invalidazione su modifica skill/prompt, workspaceUsage
+               sincrono solo in bash, traduzione path host↔/work/<user>/<agent> sparsa in più moduli, supervisor/index.ts con
+               docker.sock, token statico unico e container agente root + --network bridge + no-new-privileges:false.
+
+               HITL e dominio: HitlHandler.confirm tipato Promise ma forzato sincrono a runtime via Bun.peek.status(), pending_actions
+               senza TTL né dedupe_key generica, multi-tenancy e FK cross-user affidate solo ai service, plugins/fitness/server/index.ts
+               con ~81 handler e validazione inline.
+
+       Perimetro della review: 19 domande (Q0, A: Q1–Q2, B: Q3–Q6, C: Q7–Q9, D: Q10–Q12, E: Q13–Q16, F: Q17–Q18) con formato §4.1
+       (verdetto, 2–4 alternative con trade-off, raccomandazione, codice/diff pronti all'uso, migrazioni SQL compatibili con dati in produzione, test
+       bun test, cosa non toccare, decisioni di prodotto e sequenza operativa).
+
+Segnalazione sui digest ricevuti (piccole parti mancanti)
+
+       4 file di documentazione non decodificati (cp1252): docs/spec/01-core-backend.md, docs/research/pi-sdk-api.md,
+       docs/spec/06-deploy.md e docs/spec/07-design-a22.md. Non sono bloccanti perché il codice sorgente e i report di verifica
+       corrispondenti ci sono tutti.
+
+       2 troncamenti in coda ai digest: 03-chat-sse-hitl.txt si interrompe sulle ultime righe di web/src/core/hitl/types.ts; 05-web-
+       cli-deploy.txt si interrompe dentro web/src/core/layout/AppWorkspace.tsx, quindi mancano i file finali della web core
+       (WorkspaceShell.tsx, markdown/*, theme/*, ui/*, workspace/*). Per tutte le domande Q0–Q18 ho comunque il codice necessario; se
+       servisse intervenire sui fogli WorkspaceSkillsSheet/WorkspaceFilesSheet o su WorkspaceShell, ti chiederò quei file puntuali.
+
+Per non comprimere codice, migrazioni SQL e test in un'unica risposta troncata, conviene procedere a blocchi come suggerito nel README.md:
+vuoi che parta subito con Q0 (Verdetto di architettura) + Blocco A (Q1–Q2), oppure preferisci iniziare da un altro blocco?
+
+User prompt: parti in ordine, un blocco a messaggio

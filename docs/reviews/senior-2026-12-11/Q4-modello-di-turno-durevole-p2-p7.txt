@@ -1,0 +1,434 @@
+# Q4 — Modello di turno durevole (P2, P7)
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Q4 — Modello di turno durevole (P2, P7)
+
+Confronto alternative
+
+Alternativa            Come funziona                                       Pro                         Contro / Trade-off
+
+A. Flag status su      Si aggiunge `status: streaming                      done                        aborted
+chat_messages
+                                                                                                       Una tabella in più + un
+B. Tabella             Ogni turno ha un record chat_turns;                 Recovery deterministico su  UPDATE leggero per
+chat_turns con                                                             SIGKILL, GET /messages      heartbeat (ogni 15 s,
+indice unico parziale  UNIQUE(chat_id) WHERE status = 'running'            ritorna sempre activeTurn   agganciato al timer SSE già
+su status =            impone il mutex di turno anche su SQLite. Al boot   (stato, startedAt,          esistente).
+                       del server, recoverOrphanedTurns() chiude ogni      steerCount) senza
+'running'              turno rimasto running come failed                   dipendere solo dal Map in   Il JSONL di Pi non conosce
+(Raccomandata)         (PROCESS_RESTART) e opzionalmente inserisce un      RAM, ancoraggio univoco     turnId, pending_actions,
+                       messaggio assistente di chiusura se esistevano      delle card HITL, steer      attachments o errori di
+                       allegati o azioni HITL del turno.                   sempre persistito (anche    infrastruttura; parsarlo a ogni
+                                                                           handled).                   avvio su tutte le chat
+                                                                                                       sarebbe lento e fragile.
+C. Event sourcing sul Ricostruire lo stato del turno leggendo il JSONL di  Nessuna tabella di stato.
+
+JSONL di Pi            Pi SDK al riavvio.
+
+Raccomandazione
+
+Alternativa B.
+
+1. Schema Drizzle (server/src/core/db/schema.ts — estratto additivo)
+
+export const chatTurns = sqliteTable(
+   "chat_turns",
+   {
+      id: text("id").primaryKey(),
+      chatId: text("chat_id")
+         .notNull()
+         .references(() => chatSessions.id, { onDelete: "cascade" }),
+      userId: text("user_id")
+         .notNull()
+         .references(() => user.id, { onDelete: "cascade" }),
+      status: text("status", {
+         enum: ["running", "completed", "aborted", "failed"],
+      }).notNull(),
+      startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+      lastHeartbeatAt: integer("last_heartbeat_at", { mode: "timestamp_ms" }).notNull(),
+      finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+      assistantMessageId: text("assistant_message_id").references(
+         () => chatMessages.id,
+         { onDelete: "set null" },
+      ),
+      steerCount: integer("steer_count").notNull().default(0),
+      errorCode: text("error_code"),
+      errorMessage: text("error_message"),
+   },
+   (t) => [index("idx_turns_chat_status").on(t.chatId, t.status)],
+
+);
+
+2. Macchina a stati esplicita dei turni
+
+Stato attuale Evento / Trigger                        Stato       Effetto su DB
+                                                      successivo
+
+(nessuno)        POST /messages su chat idle          running     Inserisce chat_turns(status='running') + primo
+                                                      running     chat_messages(role='user', seq=k). Se violazione
+running          Heartbeat periodico (15 s)           running     uq_turns_single_running_per_chat → 409 CHAT_BUSY.
+running          steer (queued o handled)
+                                                                  UPDATE chat_turns SET last_heartbeat_at = now WHERE id = ?
+                                                                  AND status = 'running'.
+
+                                                                  Inserisce sempre chat_messages(role='user', seq=k+1, turnId) +
+                                                                  steer_count = steer_count + 1.
+
+
+Stato attuale Evento / Trigger                        Stato        Effetto su DB
+                                                      successivo
+
+running          agent_settled { aborted:             completed    Transazione unica: inserisce chat_messages(role='assistant',
+running          false }                                           seq=MAX+1), aggiorna attachments.message_id, chiude
+running                                                            chat_turns(status='completed', finished_at,
+                 POST /abort o TURN_TIMEOUT           aborted      assistant_message_id).
+                 → agent_settled {
+                 aborted: true }                                   Transazione unica: inserisce chat_messages(role='assistant',
+                                                                   content = parziale + '⚠︎ interrotto'), lega allegati, chiude
+                 Eccezione provider/runtime           failed       `chat_turns(status='aborted', error_code = 'USER_ABORT'
+
+running          Restart processo                     failed       Se esiste testo parziale o allegati/HITL del turno, inserisce
+                 (recoverOrphanedTurns)                            chat_messages(role='assistant') con marcatore errore; chiude
+                                                      (terminale,  chat_turns(status='failed', error_code, error_message).
+completed /      Qualunque transizione                rifiutata)
+aborted /                                                          Marca status='failed', error_code='PROCESS_RESTART',
+failed                                                             finished_at=now; inserisce una riga
+                                                                   chat_messages(role='assistant', content='⚠︎ Turno interrotto
+                                                                   per riavvio del server') e lega eventuali allegati deliver_file già
+                                                                   scritti, così le card HITL del turno restano ancorate a un messaggio reale.
+
+                                                                   WHERE status = 'running' modifica 0 righe (no-op idempotente).
+
+3. Come funziona l'ancoraggio del carosello HITL con più messaggi utente
+
+    1. Regola invariante: il carosello HITL di un turnId è ancorato al turno, mai al singolo messaggio utente.
+
+    2. In UI:
+
+               Se esiste il messaggio role === 'assistant' per quel turnId (che è unico ed è l'ultimo messaggio del turno per costruzione di
+               seq), il carosello si renderizza sotto quel messaggio assistente.
+
+               Mentre il turno è running, il carosello si renderizza nello slot di streaming attivo in fondo alla chat.
+
+               Se il turno è failed senza messaggio assistente (caso edge), la risposta di GET /chats/:chatId/messages include turns:
+               TurnSummaryDto[] e la UI mostra il blocco turno interrotto + le sue card HITL (sostituendo l'euristica attuale di orphanTurns in
+               ChatWorkspace.tsx).
+
+    3. Poiché steer persiste sempre il messaggio utente (anche quando disposition === "handled"), aggiungiamo in toolSummaryJson (o
+       metadato opzionale del messaggio utente) { steerDisposition: "queued" | "handled" }: la cronologia non perde mai ciò che
+       l'utente ha scritto, e la UI mostra il badge discreto "Eseguito" vs "Aggiunto al turno".
+
+4. Codice del recovery all'avvio (server/src/core/chat/turns.ts)
+
+// server/src/core/chat/turns.ts
+import { and, eq, isNull } from "drizzle-orm";
+import { attachments, chatSessions, chatTurns } from "../db/schema";
+import { insertChatMessageWithSeq, type ChatDb } from "./messagesRepo";
+
+export type TurnStatus = "running" | "completed" | "aborted" | "failed";
+
+export interface RecoveredTurnInfo {
+   turnId: string;
+   chatId: string;
+   assistantMessageId: string;
+
+}
+
+export function startDurableTurn(
+   db: ChatDb,
+   input: {
+      turnId: string;
+      chatId: string;
+      userId: string;
+      now?: Date;
+   },
+
+): { ok: true } | { ok: false; reason: "already_running" } {
+   const ts = input.now ?? new Date();
+   try {
+      db.insert(chatTurns)
+         .values({
+             id: input.turnId,
+             chatId: input.chatId,
+             userId: input.userId,
+             status: "running",
+             startedAt: ts,
+             lastHeartbeatAt: ts,
+
+
+             steerCount: 0,
+         })
+         .run();
+      return { ok: true };
+   } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("UNIQUE constraint failed") && msg.includes("chat_turns")) {
+         return { ok: false, reason: "already_running" };
+      }
+      throw err;
+   }
+}
+
+export function touchTurnHeartbeat(db: ChatDb, turnId: string, now = new Date()): void {
+   db.update(chatTurns)
+      .set({ lastHeartbeatAt: now })
+      .where(and(eq(chatTurns.id, turnId), eq(chatTurns.status, "running")))
+      .run();
+
+}
+
+export function finalizeDurableTurn(
+   db: ChatDb,
+   input: {
+      turnId: string;
+      chatId: string;
+      userId: string;
+      status: Exclude<TurnStatus, "running">;
+      assistantMessageId: string;
+      assistantContent: string;
+      toolSummaryJson: string | null;
+      contextTokens: number | null;
+      newChatTitle?: string;
+      errorCode?: string | null;
+      errorMessage?: string | null;
+      now?: Date;
+   },
+
+): { seq: number; finalized: boolean } {
+   const ts = input.now ?? new Date();
+
+   return db.transaction(
+      (tx) => {
+         // Controllo atomico che il turno sia ancora running
+         const current = tx
+             .select({ id: chatTurns.id, status: chatTurns.status })
+             .from(chatTurns)
+             .where(and(eq(chatTurns.id, input.turnId), eq(chatTurns.status, "running")))
+             .get();
+
+         if (!current) {
+             return { seq: -1, finalized: false };
+
+         }
+
+         const [session] = tx
+             .update(chatSessions)
+             .set({
+                lastSeq: sql`${chatSessions.lastSeq} + 1`,
+                ...(input.newChatTitle ? { title: input.newChatTitle } : {}),
+                ...(input.contextTokens !== null ? { lastContextTokens: input.contextTokens } : {}),
+                updatedAt: ts,
+             })
+             .where(and(eq(chatSessions.id, input.chatId), eq(chatSessions.userId, input.userId)))
+             .returning({ lastSeq: chatSessions.lastSeq })
+             .all();
+
+         const seq = session!.lastSeq;
+
+         tx.insert(chatMessages)
+             .values({
+                id: input.assistantMessageId,
+                chatId: input.chatId,
+                turnId: input.turnId,
+                seq,
+                role: "assistant",
+                content: input.assistantContent,
+                toolSummaryJson: input.toolSummaryJson,
+                createdAt: ts,
+             })
+             .run();
+
+
+         // Lega tutti i file consegnati via `deliver_file` durante il turno al messaggio appena creato
+         tx.update(attachments)
+
+             .set({ messageId: input.assistantMessageId })
+             .where(
+
+                and(
+                   eq(attachments.chatId, input.chatId),
+                   eq(attachments.turnId, input.turnId),
+                   eq(attachments.direction, "assistant"),
+                   isNull(attachments.messageId),
+
+                ),
+             )
+             .run();
+
+         tx.update(chatTurns)
+             .set({
+                status: input.status,
+                finishedAt: ts,
+                assistantMessageId: input.assistantMessageId,
+                errorCode: input.errorCode ?? null,
+                errorMessage: input.errorMessage ?? null,
+             })
+             .where(eq(chatTurns.id, input.turnId))
+             .run();
+
+         return { seq, finalized: true };
+      },
+      { behavior: "immediate" },
+   );
+}
+
+import { sql } from "drizzle-orm";
+import { chatMessages } from "../db/schema";
+
+/**
+ * Da chiamare una volta in `createCore()` subito dopo le migrazioni, prima di accettare traffico.
+ * Tutti i turni rimasti `running` appartengono a un processo morto (crash/SIGKILL):
+ * vengono chiusi in modo deterministico così la chat si sblocca e il client vede cosa è successo.
+ */
+
+export function recoverOrphanedTurns(
+   db: ChatDb,
+   now = new Date(),
+
+): RecoveredTurnInfo[] {
+   const orphans = db
+      .select()
+      .from(chatTurns)
+      .where(eq(chatTurns.status, "running"))
+      .all();
+
+   const recovered: RecoveredTurnInfo[] = [];
+
+   for (const turn of orphans) {
+      const assistantMessageId = crypto.randomUUID();
+      const outcome = finalizeDurableTurn(db, {
+         turnId: turn.id,
+         chatId: turn.chatId,
+         userId: turn.userId,
+         status: "failed",
+         assistantMessageId,
+         assistantContent: "⚠︎ interrotto (riavvio del server)",
+         toolSummaryJson: null,
+         contextTokens: null,
+         errorCode: "PROCESS_RESTART",
+         errorMessage: "Il server è stato riavviato mentre la risposta era in corso.",
+         now,
+      });
+
+      if (outcome.finalized) {
+         recovered.push({
+             turnId: turn.id,
+             chatId: turn.chatId,
+             assistantMessageId,
+         });
+
+      }
+   }
+
+   return recovered;
+}
+
+
+Nota: GET /api/chats/:chatId/messages controlla chat_turns WHERE chat_id = ? AND status = 'running' (non più solo
+sessionHost.getActiveTurnId()), esponendo activeTurn: { id, status, startedAt, lastHeartbeatAt, steerCount } | null
+oltre al campo retrocompatibile activeTurnId: activeTurn?.id ?? null. Se il client aveva uno stream aperto e il server si è riavviato, al
+reconnect/refetch vede subito il messaggio "⚠︎ interrotto (riavvio del server)" e activeTurnId: null.
+
+5. Test di crash e doppio steer (server/src/core/chat/__tests__/durableTurns.test.ts)
+
+// server/src/core/chat/__tests__/durableTurns.test.ts
+import { afterEach, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
+import { attachments, chatMessages, chatSessions, chatTurns } from "../../db/schema";
+import { createTempTestDb } from "../../testing/db";
+import { insertChatMessageWithSeq } from "../messagesRepo";
+import { recoverOrphanedTurns, startDurableTurn } from "../turns";
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+
+   while (cleanups.length) cleanups.pop()!();
+});
+
+describe("Turni durevoli e crash recovery (Q4)", () => {
+   test("crash simulato (SIGKILL) lascia un turno running: al riavvio recoverOrphanedTurns lo chiude, lega i file e s
+      const tdb = createTempTestDb({ fileBacked: true });
+      cleanups.push(tdb.cleanup);
+      tdb.seedUsers([{ id: "u1", name: "Alice", email: "a@example.com" }]);
+
+      tdb.db
+         .insert(chatSessions)
+         .values({
+             id: "c-crash",
+             userId: "u1",
+             appId: "files",
+             agentId: "file-editor",
+             title: "Crash test",
+             piSessionPath: "u1/files/file-editor/c-crash",
+             archived: false,
+             lastSeq: 0,
+             createdAt: new Date(),
+             updatedAt: new Date(),
+         })
+         .run();
+
+      // 1. Avvio turno + messaggio utente + file consegnato durante il turno
+      expect(startDurableTurn(tdb.db, { turnId: "t-crash", chatId: "c-crash", userId: "u1" })).toEqual({
+
+         ok: true,
+      });
+      insertChatMessageWithSeq(tdb.db, {
+
+         id: "u-msg-1",
+         chatId: "c-crash",
+         turnId: "t-crash",
+         role: "user",
+         content: "Converti il file",
+      });
+      tdb.db
+         .insert(attachments)
+         .values({
+
+             id: "att-out-1",
+             userId: "u1",
+             chatId: "c-crash",
+             turnId: "t-crash",
+             direction: "assistant",
+             messageId: null,
+             filename: "out.pdf",
+             mime: "application/pdf",
+             size: 1024,
+             createdAt: new Date(),
+         })
+         .run();
+
+      // Un secondo turno concorrente sulla stessa chat viene bloccato dal vincolo DB
+      expect(startDurableTurn(tdb.db, { turnId: "t-dup", chatId: "c-crash", userId: "u1" })).toEqual({
+
+         ok: false,
+         reason: "already_running",
+      });
+
+      // 2. Simulazione SIGKILL: nessun finally viene eseguito; il nuovo processo avvia recovery
+      const recovered = recoverOrphanedTurns(tdb.db);
+      expect(recovered).toHaveLength(1);
+      expect(recovered[0]!.turnId).toBe("t-crash");
+
+
+      const turnRow = tdb.db.select().from(chatTurns).where(eq(chatTurns.id, "t-crash")).get();
+      expect(turnRow?.status).toBe("failed");
+      expect(turnRow?.errorCode).toBe("PROCESS_RESTART");
+      expect(turnRow?.assistantMessageId).toBe(recovered[0]!.assistantMessageId);
+
+      // L'allegato prodotto prima del crash è legato al messaggio di recovery
+      const attRow = tdb.db.select().from(attachments).where(eq(attachments.id, "att-out-1")).get();
+      expect(attRow?.messageId).toBe(recovered[0]!.assistantMessageId);
+
+      // La chat è sbloccata: un nuovo turno può partire subito
+      expect(startDurableTurn(tdb.db, { turnId: "t-next", chatId: "c-crash", userId: "u1" })).toEqual({
+
+         ok: true,
+      });
+
+      // Recovery è idempotente
+      expect(recoverOrphanedTurns(tdb.db)).toHaveLength(1); // chiude t-next
+      expect(recoverOrphanedTurns(tdb.db)).toHaveLength(0);
+   });
+});

@@ -1,0 +1,426 @@
+# Q6 — Steering idempotente (P2)
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Q6 — Steering idempotente (P2)
+
+Confronto alternative
+
+Alternativa                 Come funziona                                     Pro                        Contro / Trade-off
+
+A. Tenere solo POST         Comportamento attuale.                            Nessun cambio API.         Un retry di rete o un doppio
+/messages senza                                                                                          tap invia due volte lo
+idempotenza                                                                                              stesso steer all'LLM e
+                                                                                                         inserisce due bolle utente
+
+                                                                                                         identiche; "handled"
+                                                                                                         sparisce dalla cronologia.
+
+B. clientMessageId          Il client genera clientMessageId =                Zero doppi steer su retry  Richiede una colonna
+opzionale + endpoint        crypto.randomUUID() per ogni invio. POST          o doppio tap; risposta     nullable
+dedicato POST               /chats/:chatId/steer accetta { content,           JSON sincrona molto più    client_message_id su
+/chats/:chatId/steer +      clientMessageId }, risponde JSON {                semplice di uno stream     chat_messages (già
+retrocompatibilità su POST                                                    SSE di 1 evento;           inclusa nella migrazione
+/messages (Raccomandata)    accepted, turnId, userMessageId,                  persistenza garantita      0005 di Q3).
+                            disposition, seq } (niente SSE fasullo per un
+                            singolo evento!) e deduplica via                  anche per "handled";
+                            UNIQUE(chat_id, client_message_id). POST          100% retrocompatibile.
+                            /chats/:chatId/messages durante un turno
+                            attivo delega allo stesso helper per non rompere
+                            PWA/CLI esistenti.
+
+Raccomandazione
+
+Alternativa B.
+
+1. Contratto condiviso (shared/src/apps.ts — additivo)
+
+export interface SteerRequest {
+   content: string;
+   clientMessageId?: string;
+
+}
+
+export interface SteerResponse {
+   accepted: boolean;
+   deduplicated: boolean;
+   turnId: string;
+   userMessageId: string;
+   seq: number;
+   disposition: "queued" | "handled";
+
+}
+
+2. Logica server idempotente + endpoint (server/src/core/chat/steer.ts)
+
+// server/src/core/chat/steer.ts
+import type { SteerResponse } from "@personal-os/shared/apps";
+import { and, eq, sql } from "drizzle-orm";
+import { chatMessages, chatTurns } from "../db/schema";
+import type { PiSessionHost } from "../pi/sessionHost";
+import { insertChatMessageWithSeq, type ChatDb } from "./messagesRepo";
+
+
+       export type PerformSteerOutcome =                                                            35/95
+          | { kind: "ok"; response: SteerResponse }
+          | { kind: "no_active_turn" };
+
+       /**
+        * Esegue uno steer idempotente:
+        * 1) Se `clientMessageId` è già stato salvato per questa chat, ritorna la riga esistente
+        * SENZA richiamare `sessionHost.steer()` (protegge doppio tap e retry di rete).
+        * 2) Altrimenti invia lo steer alla sessione attiva e persiste SEMPRE il messaggio utente
+        * (sia per disposition "queued" sia per "handled") incrementando `chat_turns.steer_count`.
+        */
+
+       export async function performIdempotentSteer(params: {
+          db: ChatDb;
+          sessionHost: PiSessionHost;
+          userId: string;
+          chatId: string;
+          content: string;
+          clientMessageId?: string | null;
+
+       }): Promise<PerformSteerOutcome> {
+          const { db, sessionHost, userId, chatId, content } = params;
+          const clientMessageId = params.clientMessageId?.trim() || null;
+
+          if (clientMessageId) {
+             const existing = db
+                 .select()
+                 .from(chatMessages)
+                 .where(
+                    and(
+                       eq(chatMessages.chatId, chatId),
+                       eq(chatMessages.clientMessageId, clientMessageId),
+                    ),
+                 )
+                 .get();
+
+             if (existing) {
+                 let disposition: "queued" | "handled" = "queued";
+                 if (existing.toolSummaryJson) {
+                    try {
+                       const meta = JSON.parse(existing.toolSummaryJson) as {
+                           steerDisposition?: "queued" | "handled";
+                       };
+                       if (meta.steerDisposition === "handled") disposition = "handled";
+                    } catch {
+                       // fallback queued
+                    }
+                 }
+                 return {
+                    kind: "ok",
+                    response: {
+                       accepted: true,
+                       deduplicated: true,
+                       turnId: existing.turnId,
+                       userMessageId: existing.id,
+                       seq: existing.seq ?? 0,
+                       disposition,
+                    },
+                 };
+
+             }
+          }
+
+          const activeTurnId = sessionHost.getActiveTurnId(userId, chatId);
+          if (!activeTurnId) {
+
+             return { kind: "no_active_turn" };
+          }
+
+          const disposition = await sessionHost.steer(userId, chatId, content);
+          if (disposition === "no_session") {
+
+             return { kind: "no_active_turn" };
+          }
+
+          // Persiste SEMPRE (anche "handled") e aggiorna steer_count sul turno durevole
+          const userMessageId = crypto.randomUUID();
+          let inserted: typeof chatMessages.$inferSelect;
+          try {
+
+             inserted = insertChatMessageWithSeq(db, {
+                 id: userMessageId,
+                 chatId,
+                 turnId: activeTurnId,
+
+https://gemini.google.com/app/c0d4025e080350ac?hl=it
+
+         role: "user",
+         content,
+         clientMessageId,
+         toolSummaryJson: JSON.stringify({ steerDisposition: disposition }),
+      });
+   } catch (err) {
+      // Race strettissima tra due retry con lo stesso clientMessageId
+      if (clientMessageId) {
+         const raced = db
+
+             .select()
+             .from(chatMessages)
+             .where(
+
+                and(
+                   eq(chatMessages.chatId, chatId),
+                   eq(chatMessages.clientMessageId, clientMessageId),
+
+                ),
+             )
+             .get();
+         if (raced) {
+             return {
+
+                kind: "ok",
+                response: {
+
+                   accepted: true,
+                   deduplicated: true,
+                   turnId: raced.turnId,
+                   userMessageId: raced.id,
+                   seq: raced.seq ?? 0,
+                   disposition,
+                },
+             };
+         }
+      }
+      throw err;
+   }
+
+   db.update(chatTurns)
+      .set({ steerCount: sql`${chatTurns.steerCount} + 1` })
+      .where(eq(chatTurns.id, activeTurnId))
+      .run();
+
+   return {
+      kind: "ok",
+      response: {
+         accepted: true,
+         deduplicated: false,
+         turnId: activeTurnId,
+         userMessageId: inserted.id,
+         seq: inserted.seq!,
+         disposition,
+      },
+
+   };
+}
+
+Endpoint in server/src/core/chat/routes.ts:
+
+// POST /api/chats/:chatId/steer
+router.post("/chats/:chatId/steer", async (c) => {
+
+   const user = c.get("user");
+   const chatId = c.req.param("chatId");
+   const body = await c.req
+
+      .json<{ content?: unknown; clientMessageId?: unknown }>()
+      .catch(() => null);
+   const content = typeof body?.content === "string" ? body.content.trim() : "";
+   const clientMessageId =
+      typeof body?.clientMessageId === "string" ? body.clientMessageId.trim().slice(0, 80) : null;
+
+   if (!content) return jsonError(c, "VALIDATION", "Messaggio vuoto", 400);
+   if (content.length > MAX_MESSAGE_CHARS) {
+
+      return jsonError(c, "VALIDATION", `Messaggio troppo lungo (massimo ${MAX_MESSAGE_CHARS} caratteri)`, 413);
+   }
+
+   const [chat] = await db
+      .select({ id: chatSessions.id })
+      .from(chatSessions)
+      .where(and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)));
+
+   if (!chat) return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
+
+   const outcome = await performIdempotentSteer({
+      db,
+      sessionHost,
+
+
+      userId: user.id,
+      chatId,
+      content,
+      clientMessageId,
+   });
+
+   if (outcome.kind === "no_active_turn") {
+      return jsonError(c, "CHAT_NOT_ACTIVE", "Nessun turno attivo su cui inviare steer.", 409);
+
+   }
+   return c.json(outcome.response, 200);
+});
+
+3. Gestione steer_queued lato client senza bolle duplicate al refetch
+
+    1. Quando l'utente invia uno steer (o un messaggio normale), il client genera una sola volta clientMessageId = crypto.randomUUID() e
+       inserisce il messaggio ottimistico con { id: "opt-" + clientMessageId, clientMessageId, seq: null, optimisticOrder }.
+
+    2. Quando arriva la risposta di POST /steer (o l'evento steer_queued retrocompatibile con { turnId, userMessageId, seq,
+       clientMessageId, status }), il client chiama mergeChatMessages(prev, [serverMsg]) (definito in Q3):
+
+               mergeChatMessages trova la corrispondenza su clientMessageId, sostituisce l'id ottimistico con userMessageId, assegna il seq
+               reale e conserva steerNote.
+
+    3. Quando a fine turno (o dopo un reload) arriva GET /messages, i messaggi dal server portano lo stesso id e clientMessageId:
+       mergeChatMessages fa upsert in-place senza mai creare una seconda bolla, nemmeno se il refetch arriva prima che la risposta HTTP di
+       POST /steer sia rientrata (perché la deduplica su clientMessageId copre anche quel caso di race).
+
+4. Test eseguibili (server/src/core/chat/__tests__/steerIdempotent.test.ts)
+
+// server/src/core/chat/__tests__/steerIdempotent.test.ts
+import { afterEach, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
+import { chatMessages, chatSessions, chatTurns } from "../../db/schema";
+import { FakeAgentSession } from "../../pi/fakeSession";
+import { PiSessionHost } from "../../pi/sessionHost";
+import { createTempTestDb } from "../../testing/db";
+import { startDurableTurn } from "../turns";
+import { performIdempotentSteer } from "../steer";
+import { mergeChatMessages, type ClientChatMessage } from "../../../../../web/src/core/chat/messageMerge";
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+
+   while (cleanups.length) cleanups.pop()!();
+});
+
+describe("Steering idempotente e persistenza completa (Q6)", () => {
+   test("retry con stesso clientMessageId è idempotente (1 sola chiamata a session.steer e 1 sola riga DB) e 'handled
+      const tdb = createTempTestDb();
+      cleanups.push(tdb.cleanup);
+      tdb.seedUsers([{ id: "u1", name: "Alice", email: "a@example.com" }]);
+
+      tdb.db
+         .insert(chatSessions)
+         .values({
+             id: "c-steer",
+             userId: "u1",
+             appId: "books",
+             agentId: "librarian",
+             title: "Steer",
+             piSessionPath: "u1/books/librarian/c-steer",
+             archived: false,
+             lastSeq: 0,
+             createdAt: new Date(),
+             updatedAt: new Date(),
+         })
+         .run();
+
+      const fake = new FakeAgentSession({ activeToolNames: ["read"] });
+      const host = new PiSessionHost({
+
+         dataDir: tdb.dataDir,
+         sessionFactory: async () => fake,
+      });
+      cleanups.push(() => host.disposeAll());
+
+      const acq = await host.acquire({
+         userId: "u1",
+         appId: "books",
+         agent: { id: "librarian", name: "L", systemPrompt: "x", createTools: () => [] },
+         chatId: "c-steer",
+
+
+   turnRuntime: { turnId: "t-1", emitHitlProposed: () => {} },
+});
+cleanups.push(() => acq.release());
+
+startDurableTurn(tdb.db, { turnId: "t-1", chatId: "c-steer", userId: "u1" });
+
+// 1. Primo steer ("queued")
+const r1 = await performIdempotentSteer({
+
+   db: tdb.db,
+   sessionHost: host,
+   userId: "u1",
+   chatId: "c-steer",
+   content: "Aggiungi anche Dune",
+   clientMessageId: "cmid-1",
+});
+expect(r1.kind).toBe("ok");
+
+// 2. Retry di rete con stesso clientMessageId -> deduplicato, nessuna 2a chiamata a Pi
+const r2 = await performIdempotentSteer({
+
+   db: tdb.db,
+   sessionHost: host,
+   userId: "u1",
+   chatId: "c-steer",
+   content: "Aggiungi anche Dune",
+   clientMessageId: "cmid-1",
+});
+expect(r2.kind).toBe("ok");
+if (r1.kind === "ok" && r2.kind === "ok") {
+   expect(r2.response.deduplicated).toBe(true);
+   expect(r2.response.userMessageId).toBe(r1.response.userMessageId);
+   expect(r2.response.seq).toBe(r1.response.seq);
+}
+expect(fake.steerHistory).toHaveLength(1);
+
+// 3. Secondo steer con disposition "handled" -> viene comunque salvato nella cronologia
+fake.setSteerDisposition("handled");
+const r3 = await performIdempotentSteer({
+
+   db: tdb.db,
+   sessionHost: host,
+   userId: "u1",
+   chatId: "c-steer",
+   content: "/skill:riassunto",
+   clientMessageId: "cmid-2",
+});
+expect(r3.kind).toBe("ok");
+if (r3.kind === "ok") {
+   expect(r3.response.disposition).toBe("handled");
+   expect(r3.response.seq).toBe(2);
+}
+
+const rows = tdb.db.select().from(chatMessages).where(eq(chatMessages.chatId, "c-steer")).all();
+expect(rows).toHaveLength(2);
+expect(rows.map((r) => r.content)).toEqual(["Aggiungi anche Dune", "/skill:riassunto"]);
+
+const turn = tdb.db.select().from(chatTurns).where(eq(chatTurns.id, "t-1")).get();
+expect(turn?.steerCount).toBe(2);
+
+// 4. Verifica deduplica lato client tra ottimistico e refetch server
+const optimistic: ClientChatMessage[] = [
+
+   {
+      id: "opt-cmid-1",
+      chatId: "c-steer",
+      turnId: "t-1",
+      seq: null,
+      clientMessageId: "cmid-1",
+      optimisticOrder: 1,
+      role: "user",
+      content: "Aggiungi anche Dune",
+      createdAt: new Date().toISOString(),
+
+   },
+];
+const fromServer: ClientChatMessage[] = rows.map((r) => ({
+
+   id: r.id,
+   chatId: r.chatId,
+   turnId: r.turnId,
+   seq: r.seq!,
+   clientMessageId: r.clientMessageId,
+   role: r.role,
+   content: r.content,
+
+
+         createdAt: r.createdAt.toISOString(),
+      }));
+      const merged = mergeChatMessages(optimistic, fromServer);
+      expect(merged).toHaveLength(2);
+      expect(merged.map((m) => m.seq)).toEqual([1, 2]);
+   });
+});
+
+Dimmi quando passare al Blocco C (Q7–Q9: invalidazione sessioni in pool, superficie tool fail-closed + test prompt injection, budget
+memoria e backpressure SSE).
+
+User prompt: vai

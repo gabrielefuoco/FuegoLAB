@@ -1,0 +1,814 @@
+# Q1 — Il confine del plugin regge?
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Blocco A — Confini e composizione
+
+Q1 — Il confine del plugin regge?
+
+Analisi delle alternative
+
+Alternativa         Come funziona                                             Pro                    Contro / Trade-off
+
+A. Convenzione      Restano gli import manuali in                             Zero churn oggi.       Ogni nuova app tocca ancora 2 file
+attuale + lint      server/src/core/registry/index.ts e                                              del core e una cartella
+                    web/src/apps/registry.ts; si aggiunge solo uno
+                    script CI che controlla gli import tra plugin.                                   server/drizzle unica;
+                                                                                                     impossibile isolare migrazioni o
+                                                                                                     verificare le tabelle accedute a
+                                                                                                     compile-time.
+
+B. Discovery        Ogni plugin vive in plugins/<id>/ con meta.ts             Zero runtime magic,    Richiede uno step di generazione
+statica generata +  condiviso (senza React né DB), ./server che esporta       type-safe al 100%,     (plugins:gen, eseguibile anche in
+                    defineBackendApp(...) dichiarando tables e                tree-shaking Vite      predev/prebuild/typecheck) e
+defineApp() +       migrationsDir, e ./web che esporta                        intatto, aggiungere    un migrator a 2 livelli (core + per-
+DB/migrazioni per   defineFrontendApp(...). Uno script deterministico         una app = creare       plugin).
+namespace           (bun run plugins:gen) genera i due file di registry
+(Raccomandata)      generated.ts scansionando                                 plugins/<id> + bun
+                    plugins/*/package.json. Il core legge solo                run plugins:gen,
+                    generated.ts e consegna al plugin uno scoped DB           isolamento tabelle
+                    tipizzato (AppDb<TTables>).                               verificato sia a
+                                                                              compile-time sia via
+                                                                              test statico degli
+                                                                              import.
+
+C. Plugin loader    Il server scansiona plugins/ a runtime con await          Nessun file generato.  Rompe il bundling statico di Vite
+                                                                                                     lato web, rende fragili i path dentro
+dinamico runtime import(...).                                                                        Dockerfile multi-stage, peggiora
+
+
+Alternativa      Come funziona                        Pro                          Contro / Trade-off
+
+(import() da                                                                       il typecheck e non impedisce di
+cartella)                                                                          importare tabelle altrui.
+
+Raccomandazione
+
+Alternativa B. Mantiene il confine interamente statico, compatibile con Vite/PWA e con tsc --noEmit, elimina il toccare il core per aggiungere
+un plugin, separa le migrazioni SQL per plugin e impedisce a un plugin di scrivere (o anche solo importare) le tabelle di un altro.
+
+1. Contratti condivisi (shared/src/plugin.ts)
+
+// shared/src/plugin.ts
+export type WorkspaceLayout = "focus" | "split" | "tabs";
+export type AppFrameMode = "core" | "custom";
+
+export interface PluginAgentMeta {
+   id: string;
+   name: string;
+   badgeLabel?: string;
+   description: string;
+   attachments?: "list" | "any";
+   workspace?: boolean;
+
+}
+
+export interface PluginCapabilities {
+   /** Prefisso obbligatorio per tutte le tabelle SQL del plugin (es. "notes_"). */
+   tablePrefix: string;
+   /** Prefisso obbligatorio per tutte le rotte montate sotto /api (es. "/notes"). */
+   routePrefix: string;
+   /** Eventuali read-only bridge dichiarati verso altri plugin (documentati e verificabili). */
+   crossReadDeps?: readonly string[];
+
+}
+
+export interface PluginMeta {
+   id: string;
+   name: string;
+   tagline: string;
+   basePath: string;
+   accent: string;
+   hasPanel: boolean;
+   layout: WorkspaceLayout;
+   frame: AppFrameMode;
+   agents: PluginAgentMeta[];
+   capabilities: PluginCapabilities;
+
+}
+
+2. Factory server con scoping tabelle, route guard e migrazioni separate (server/src/core/registry/defineApp.ts)
+
+// server/src/core/registry/defineApp.ts
+import fs from "node:fs";
+import path from "node:path";
+import type { Database } from "bun:sqlite";
+import { getTableName, type Table } from "drizzle-orm";
+import { drizzle, type BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import { Hono } from "hono";
+import type { PluginMeta } from "@personal-os/shared/plugin";
+import { definePlugin } from "@personal-os/shared/plugin-validation";
+import type { AppEnv } from "../auth/types";
+import type { HitlDatabase } from "../hitl/propose";
+import type { BackendAgentDefinition, BackendAppDefinition, HitlHandler } from "./types";
+
+export type PluginSchemaMap = Record<string, Table>;
+
+/**
+ * Vista Drizzle tipizzata che espone al plugin SOLO le proprie tabelle.
+ * A runtime usa la stessa connessione SQLite del core (quindi transazioni e WAL unici).
+ */
+
+export type ScopedPluginDb<TSchema extends PluginSchemaMap> = BunSQLiteDatabase<TSchema>;
+
+export interface PluginRuntimeDeps<TSchema extends PluginSchemaMap> {
+   db: ScopedPluginDb<TSchema>;
+   sqlite: Database;
+   hitlDb: HitlDatabase;
+   dataDir: string;
+   now: () => Date;
+
+}
+
+
+export interface BackendAppFactoryConfig<TSchema extends PluginSchemaMap> {
+   meta: PluginMeta;
+   /** Tabelle Drizzle di proprietà esclusiva del plugin. */
+   schema: TSchema;
+   /** Cartella opzionale con migrazioni SQL del solo plugin (`0000_*.sql`, ...). */
+   migrationsDir?: string;
+   create: (deps: PluginRuntimeDeps<TSchema>) => {
+      agents: Record<string, BackendAgentDefinition>;
+      hitlHandlers: Record<string, HitlHandler>;
+      /** Riceve un sub-router già montato sotto `meta.capabilities.routePrefix`. */
+      mountRoutes?: (router: Hono<AppEnv>) => void;
+   };
+
+}
+
+export interface RegisteredBackendPlugin<TSchema extends PluginSchemaMap = PluginSchemaMap> {
+   readonly meta: PluginMeta;
+   readonly schema: TSchema;
+   readonly tableNames: readonly string[];
+   readonly migrationsDir?: string;
+   instantiate: (deps: {
+      sqlite: Database;
+      hitlDb: HitlDatabase;
+      dataDir: string;
+      now?: () => Date;
+   }) => BackendAppDefinition;
+
+}
+
+export function defineBackendApp<TSchema extends PluginSchemaMap>(
+   config: BackendAppFactoryConfig<TSchema>,
+
+): RegisteredBackendPlugin<TSchema> {
+   const meta = definePlugin(config.meta);
+   const expectedPrefix = meta.capabilities.tablePrefix;
+   const expectedRoutePrefix = meta.capabilities.routePrefix;
+
+   if (!expectedRoutePrefix.startsWith(`/${meta.id}`)) {
+      throw new Error(
+         `Plugin "${meta.id}": routePrefix "${expectedRoutePrefix}" deve iniziare con "/${meta.id}"`,
+      );
+
+   }
+
+   const tableNames: string[] = [];
+   for (const [key, table] of Object.entries(config.schema)) {
+
+      const sqlName = getTableName(table);
+      if (!sqlName.startsWith(expectedPrefix)) {
+
+         throw new Error(
+             `Plugin "${meta.id}": tabella "${key}" (SQL "${sqlName}") non rispetta il prefisso "${expectedPrefix}"`,
+
+         );
+      }
+      tableNames.push(sqlName);
+   }
+
+   const declaredAgentIds = new Set(meta.agents.map((a) => a.id));
+
+   return {
+      meta,
+      schema: config.schema,
+      tableNames,
+      migrationsDir: config.migrationsDir,
+      instantiate({ sqlite, hitlDb, dataDir, now = () => new Date() }) {
+         const scopedDb = drizzle(sqlite, { schema: config.schema });
+         const instance = config.create({
+             db: scopedDb,
+             sqlite,
+             hitlDb,
+             dataDir,
+             now,
+         });
+
+         // Verifica che gli agenti server coincidano 1:1 con il manifest condiviso
+         const runtimeAgentIds = new Set(Object.keys(instance.agents));
+         for (const id of declaredAgentIds) {
+
+             if (!runtimeAgentIds.has(id)) {
+                throw new Error(`Plugin "${meta.id}": agente "${id}" dichiarato in meta ma assente lato server`);
+
+             }
+         }
+         for (const id of runtimeAgentIds) {
+
+             if (!declaredAgentIds.has(id)) {
+                throw new Error(`Plugin "${meta.id}": agente "${id}" esposto lato server ma non dichiarato in meta`);
+
+             }
+
+
+         }
+
+         return {
+             id: meta.id,
+             agents: instance.agents,
+             hitlHandlers: instance.hitlHandlers,
+             mountRoutes(api: Hono<AppEnv>) {
+                if (!instance.mountRoutes) return;
+                // Il plugin monta sempre su un sub-router confinato al proprio routePrefix
+                const sub = new Hono<AppEnv>();
+                instance.mountRoutes(sub);
+                api.route(expectedRoutePrefix, sub);
+             },
+
+         };
+      },
+   };
+}
+
+/**
+ * Applica in ordine le migrazioni SQL di ciascun plugin, tracciandole in una tabella
+ * separata (`__pos_plugin_migrations`) così core e plugin non collidono su `__drizzle_migrations`.
+ */
+
+export function runPluginMigrations(
+   sqlite: Database,
+   plugins: readonly RegisteredBackendPlugin[],
+
+): void {
+   sqlite.exec(`
+      CREATE TABLE IF NOT EXISTS __pos_plugin_migrations (
+         plugin_id TEXT NOT NULL,
+         filename TEXT NOT NULL,
+         applied_at INTEGER NOT NULL,
+         PRIMARY KEY (plugin_id, filename)
+      );
+   `);
+
+   const hasApplied = sqlite.query<
+      { cnt: number },
+      [string, string]
+
+   >(
+      "SELECT count(*) as cnt FROM __pos_plugin_migrations WHERE plugin_id = ? AND filename = ?",
+
+   );
+   const recordApplied = sqlite.query<void, [string, string, number]>(
+
+      "INSERT INTO __pos_plugin_migrations (plugin_id, filename, applied_at) VALUES (?, ?, ?)",
+   );
+
+   for (const plugin of plugins) {
+      if (!plugin.migrationsDir || !fs.existsSync(plugin.migrationsDir)) continue;
+
+      const files = fs
+         .readdirSync(plugin.migrationsDir)
+         .filter((f) => f.endsWith(".sql"))
+         .sort();
+
+      for (const file of files) {
+         const already = hasApplied.get(plugin.meta.id, file);
+         if (already && already.cnt > 0) continue;
+
+         const sqlText = fs.readFileSync(path.join(plugin.migrationsDir, file), "utf8");
+         const statements = sqlText
+
+             .split("--> statement-breakpoint")
+             .map((s) => s.trim())
+             .filter(Boolean);
+
+         sqlite.transaction(() => {
+             for (const stmt of statements) {
+                sqlite.exec(stmt);
+             }
+             recordApplied.run(plugin.meta.id, file, Date.now());
+
+         })();
+      }
+   }
+}
+
+3. Discovery statica generata (scripts/gen-plugin-registry.ts)
+
+Sostituisce gli import manuali in server/src/core/registry/index.ts e web/src/apps/registry.ts. Nessun file del core va più
+modificato a mano quando aggiungi una cartella in plugins/.
+
+
+// scripts/gen-plugin-registry.ts
+import fs from "node:fs";
+import path from "node:path";
+
+const root = path.resolve(import.meta.dir, "..");
+const pluginsDir = path.join(root, "plugins");
+
+interface DiscoveredPlugin {
+   dirName: string;
+   pkgName: string;
+   hasServer: boolean;
+   hasWeb: boolean;
+
+}
+
+const discovered: DiscoveredPlugin[] = [];
+
+for (const entry of fs.readdirSync(pluginsDir, { withFileTypes: true })) {
+   if (!entry.isDirectory()) continue;
+   const pkgPath = path.join(pluginsDir, entry.name, "package.json");
+   if (!fs.existsSync(pkgPath)) continue;
+   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as {
+      name?: string;
+      exports?: Record<string, string>;
+   };
+   if (!pkg.name) continue;
+   discovered.push({
+      dirName: entry.name,
+      pkgName: pkg.name,
+      hasServer: Boolean(pkg.exports?.["./server"]),
+      hasWeb: Boolean(pkg.exports?.["./web"]),
+   });
+
+}
+
+discovered.sort((a, b) => a.dirName.localeCompare(b.dirName));
+
+const toIdent = (dir: string) =>
+   dir.replace(/[^a-zA-Z0-9]+([a-zA-Z0-9])/g, (_, ch: string) => ch.toUpperCase());
+
+const serverPlugins = discovered.filter((p) => p.hasServer);
+const serverOut = [
+
+   "// FILE GENERATO da scripts/gen-plugin-registry.ts — NON MODIFICARE A MANO.",
+   ...serverPlugins.map(
+
+      (p) => `import ${toIdent(p.dirName)}Plugin from "${p.pkgName}/server";`,
+   ),
+   `import type { RegisteredBackendPlugin } from "./defineApp";`,
+   "",
+   `export const discoveredBackendPlugins: readonly RegisteredBackendPlugin<any>[] = [`,
+   ...serverPlugins.map((p) => ` ${toIdent(p.dirName)}Plugin,`),
+   `];`,
+   "",
+].join("\n");
+
+const webPlugins = discovered.filter((p) => p.hasWeb);
+const webOut = [
+
+   "// FILE GENERATO da scripts/gen-plugin-registry.ts — NON MODIFICARE A MANO.",
+   ...webPlugins.map(
+
+      (p) => `import ${toIdent(p.dirName)}Manifest from "${p.pkgName}/web";`,
+   ),
+   `import type { FrontendAppManifest } from "@/core/registry/types";`,
+   "",
+   `export const discoveredFrontendApps: readonly FrontendAppManifest[] = [`,
+   ...webPlugins.map((p) => ` ${toIdent(p.dirName)}Manifest,`),
+   `];`,
+   "",
+].join("\n");
+
+fs.writeFileSync(
+   path.join(root, "server", "src", "core", "registry", "generated.ts"),
+   serverOut,
+   "utf8",
+
+);
+fs.writeFileSync(
+
+   path.join(root, "web", "src", "apps", "generated.ts"),
+   webOut,
+   "utf8",
+);
+
+Nota pratica per le tabelle esistenti in produzione (books, workouts, ecc.): in transizione puoi lasciare tablePrefix: "books" (che copre
+books) e per fitness accettare tablePrefixes: readonly string[] per i nomi legacy di M2, mentre ogni plugin nuovo (come notes) usa
+
+
+un singolo tablePrefix: "notes_".
+
+4. Esempio completo di plugin notes (server + web + SQL)
+
+// plugins/notes/meta.ts
+import { definePlugin } from "@personal-os/shared/plugin-validation";
+import type { PluginMeta } from "@personal-os/shared/plugin";
+
+export const notesMeta: PluginMeta = definePlugin({
+   id: "notes",
+   name: "Note",
+   tagline: "Appunti rapidi e bozze",
+   basePath: "/notes",
+   accent: "blue",
+   hasPanel: true,
+   layout: "focus",
+   frame: "core",
+   capabilities: {
+      tablePrefix: "notes_",
+      routePrefix: "/notes",
+   },
+   agents: [
+      {
+         id: "scribe",
+         name: "Scriba",
+         description: "Organizza e propone note strutturate",
+         workspace: false,
+      },
+   ],
+
+});
+
+// plugins/notes/server/schema.ts
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { user } from "@core/db/schema";
+
+export const notesEntries = sqliteTable(
+   "notes_entries",
+   {
+      id: text("id").primaryKey(),
+      userId: text("user_id")
+         .notNull()
+         .references(() => user.id, { onDelete: "cascade" }),
+      title: text("title").notNull(),
+      body: text("body").notNull(),
+      createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+      updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+   },
+   (t) => [index("idx_notes_entries_user").on(t.userId, t.updatedAt)],
+
+);
+
+export const notesSchema = { notesEntries };
+
+-- plugins/notes/server/drizzle/0000_init_notes.sql
+CREATE TABLE IF NOT EXISTS `notes_entries` (
+
+   `id` text PRIMARY KEY NOT NULL,
+   `user_id` text NOT NULL,
+   `title` text NOT NULL,
+   `body` text NOT NULL,
+   `created_at` integer NOT NULL,
+   `updated_at` integer NOT NULL,
+   FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_notes_entries_user` ON `notes_entries` (`user_id`, `updated_at`);
+
+// plugins/notes/server/index.ts
+import path from "node:path";
+import { and, desc, eq } from "drizzle-orm";
+import { Type, type Static } from "typebox";
+import { defineBackendApp } from "@core/registry/defineApp";
+import { proposePendingAction } from "@core/hitl/propose";
+import { jsonError } from "@core/http/errors";
+import { notesMeta } from "../meta";
+import { notesEntries, notesSchema } from "./schema";
+
+const NoteUpsertPayloadSchema = Type.Object({
+   title: Type.String({ minLength: 1, maxLength: 160 }),
+   body: Type.String({ minLength: 1 }),
+
+});
+type NoteUpsertPayload = Static<typeof NoteUpsertPayloadSchema>;
+
+
+export const notesBackendPlugin = defineBackendApp({
+   meta: notesMeta,
+   schema: notesSchema,
+   migrationsDir: path.resolve(import.meta.dir, "drizzle"),
+   create({ db, hitlDb, now }) {
+      return {
+         agents: {
+             scribe: {
+                id: "scribe",
+                name: "Scriba",
+                systemPrompt:
+                   "Sei lo Scriba personale. Leggi le note con list_notes e proponi nuove note con propose_note.",
+                thinkingLevel: "low",
+                toolLabels: {
+                   list_notes: "Leggo le tue note...",
+                   propose_note: "Preparo la scheda nota...",
+                },
+                createTools: (ctx) => [
+                   {
+                       name: "list_notes",
+                       label: "Leggo le tue note...",
+                       description: "Elenca le note dell'utente",
+                       parameters: Type.Object({}),
+                       async execute() {
+                          const rows = db
+                             .select()
+                             .from(notesEntries)
+                             .where(eq(notesEntries.userId, ctx.userId))
+                             .orderBy(desc(notesEntries.updatedAt))
+                             .all();
+                          return {
+                             content: [{ type: "text" as const, text: JSON.stringify(rows) }],
+                             details: {},
+                          };
+                       },
+                   },
+                   {
+                       name: "propose_note",
+                       label: "Preparo la scheda nota...",
+                       description: "Propone il salvataggio HITL di una nuova nota",
+                       parameters: NoteUpsertPayloadSchema,
+                       async execute(_id: string, params: NoteUpsertPayload) {
+                          const { action } = proposePendingAction(
+                             {
+                                 userId: ctx.userId,
+                                 appId: ctx.appId,
+                                 chatId: ctx.chatId,
+                                 turnId: ctx.turnId,
+                                 actionType: "notes.create",
+                                 payload: params,
+                             },
+                             { database: hitlDb },
+                          );
+                          ctx.emitHitlProposed(action);
+                          return {
+                             content: [
+                                 {
+                                    type: "text" as const,
+                                    text: JSON.stringify({ status: "pending_user_confirmation", id: action.id }),
+                                 },
+                             ],
+                             details: {},
+                          };
+                       },
+                   },
+                ],
+             },
+         },
+         hitlHandlers: {
+             "notes.create": {
+                payloadSchema: NoteUpsertPayloadSchema,
+                async confirm({ userId, editedPayload }) {
+                   const p = editedPayload as NoteUpsertPayload;
+                   const ts = now();
+                   const id = crypto.randomUUID();
+                   db.insert(notesEntries)
+                       .values({
+                          id,
+
+
+                          userId,
+                          title: p.title.trim(),
+                          body: p.body.trim(),
+                          createdAt: ts,
+                          updatedAt: ts,
+                       })
+                       .run();
+                   return { result: { noteId: id, title: p.title.trim() } };
+                },
+             },
+         },
+         mountRoutes(router) {
+             // Montato automaticamente sotto /api/notes
+             router.get("/", (c) => {
+                const user = c.get("user");
+                const rows = db
+                   .select()
+                   .from(notesEntries)
+                   .where(eq(notesEntries.userId, user.id))
+                   .orderBy(desc(notesEntries.updatedAt))
+                   .all();
+                return c.json(rows);
+             });
+
+             router.delete("/:id", (c) => {
+                const user = c.get("user");
+                const deleted = db
+                   .delete(notesEntries)
+                   .where(
+                       and(eq(notesEntries.id, c.req.param("id")), eq(notesEntries.userId, user.id)),
+                   )
+                   .returning({ id: notesEntries.id })
+                   .all();
+                if (deleted.length === 0) {
+                   return jsonError(c, "NOT_FOUND", "Nota non trovata", 404);
+                }
+                return c.json({ ok: true });
+
+             });
+         },
+      };
+   },
+});
+
+export default notesBackendPlugin;
+
+// plugins/notes/web/index.ts
+import { lazy } from "react";
+import { StickyNote } from "lucide-react";
+import type { FrontendAppManifest } from "@/core/registry/types";
+import { notesMeta } from "../meta";
+
+const notesManifest: FrontendAppManifest = {
+   ...notesMeta,
+   icon: StickyNote,
+   RootComponent: lazy(() => import("./NotesApp")),
+
+};
+
+export default notesManifest;
+
+// plugins/notes/web/NotesApp.tsx
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AppWorkspace } from "@/core/layout/AppWorkspace";
+import notesManifest from "./index";
+
+interface NoteRow {
+   id: string;
+   title: string;
+   body: string;
+
+}
+
+export default function NotesApp() {
+   const qc = useQueryClient();
+   const { data: notes = [] } = useQuery<NoteRow[]>({
+      queryKey: ["notes", "list"],
+      queryFn: async () => {
+         const res = await fetch("/api/notes", { credentials: "include" });
+         if (!res.ok) throw new Error("Errore caricamento note");
+         return res.json();
+      },
+   });
+
+
+   return (
+      <AppWorkspace
+         manifest={notesManifest}
+         hitlRenderers={{}}
+         onActionsCommitted={() => void qc.invalidateQueries({ queryKey: ["notes", "list"] })}
+         panel={{
+             label: "Note",
+             count: notes.length,
+             content: (
+                <div className="divide-y divide-subtle p-4">
+                   {notes.map((n) => (
+                       <div key={n.id} className="py-3">
+                          <div className="text-sm font-medium text-primary">{n.title}</div>
+                          <p className="mt-1 text-xs text-secondary">{n.body}</p>
+                       </div>
+                   ))}
+                </div>
+             ),
+         }}
+      />
+
+   );
+}
+
+5. Test di invariante sul confine plugin (server/src/core/registry/__tests__/pluginBoundary.test.ts)
+
+// server/src/core/registry/__tests__/pluginBoundary.test.ts
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { Hono } from "hono";
+import type { AppEnv } from "../../auth/types";
+import { createTempTestDb } from "../../testing/db";
+import { makeFakeSessionUser } from "../../testing/fakeApp";
+import { defineBackendApp, runPluginMigrations } from "../defineApp";
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+
+   while (cleanups.length) cleanups.pop()!();
+});
+
+describe("Confine plugin (Q1)", () => {
+   test("il core non conosce l'id di un plugin arbitrario: registrazione, migrazione e rotte funzionano senza toccare
+      const tdb = createTempTestDb();
+      cleanups.push(tdb.cleanup);
+      tdb.seedUsers([{ id: "u1", name: "Alice", email: "a@example.com" }]);
+
+      const migDir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-plugin-mig-"));
+      cleanups.push(() => fs.rmSync(migDir, { recursive: true, force: true }));
+      fs.writeFileSync(
+
+         path.join(migDir, "0000_init.sql"),
+         `CREATE TABLE notes_entries (
+
+             id TEXT PRIMARY KEY NOT NULL,
+             user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+             title TEXT NOT NULL,
+             created_at INTEGER NOT NULL
+         );`,
+         "utf8",
+      );
+
+      const notesEntries = sqliteTable("notes_entries", {
+         id: text("id").primaryKey(),
+         userId: text("user_id").notNull(),
+         title: text("title").notNull(),
+         createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+
+      });
+
+      const plugin = defineBackendApp({
+         meta: {
+             id: "notes",
+             name: "Note",
+             tagline: "Appunti",
+             basePath: "/notes",
+             accent: "blue",
+             hasPanel: true,
+             layout: "focus",
+
+
+             frame: "core",
+             capabilities: { tablePrefix: "notes_", routePrefix: "/notes" },
+             agents: [{ id: "scribe", name: "Scriba", description: "Scrive note" }],
+         },
+         schema: { notesEntries },
+         migrationsDir: migDir,
+         create: ({ db }) => ({
+             agents: {
+
+                scribe: {
+                   id: "scribe",
+                   name: "Scriba",
+                   systemPrompt: "Test",
+                   createTools: () => [],
+
+                },
+             },
+             hitlHandlers: {},
+             mountRoutes(router) {
+
+                router.get("/", (c) => {
+                   const rows = db.select().from(notesEntries).all();
+                   return c.json(rows);
+
+                });
+             },
+         }),
+      });
+
+      // Verifica: nessun file in server/src/core/ menziona l'id "notes"
+      const coreDir = path.resolve(import.meta.dir, "..", "..");
+      const registryIndex = fs.readFileSync(
+
+         path.join(coreDir, "registry", "index.ts"),
+         "utf8",
+      );
+      expect(registryIndex).not.toContain("notes");
+
+      // Applicazione migrazione isolata del plugin (idempotente)
+      runPluginMigrations(tdb.sqlite, [plugin]);
+      runPluginMigrations(tdb.sqlite, [plugin]);
+
+      const appInstance = plugin.instantiate({
+         sqlite: tdb.sqlite,
+         hitlDb: tdb.hitlDb,
+         dataDir: tdb.dataDir,
+
+      });
+
+      const api = new Hono<AppEnv>();
+      api.use("*", async (c, next) => {
+
+         c.set("user", makeFakeSessionUser("u1"));
+         await next();
+      });
+      appInstance.mountRoutes(api);
+
+      const res = await api.request("/notes");
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual([]);
+   });
+
+   test("defineBackendApp rifiuta una tabella fuori dal prefisso dichiarato", () => {
+      const rogueTable = sqliteTable("books", { id: text("id").primaryKey() });
+
+      expect(() =>
+         defineBackendApp({
+             meta: {
+                id: "notes",
+                name: "Note",
+                tagline: "Appunti",
+                basePath: "/notes",
+                accent: "blue",
+                hasPanel: false,
+                layout: "focus",
+                frame: "core",
+                capabilities: { tablePrefix: "notes_", routePrefix: "/notes" },
+                agents: [{ id: "scribe", name: "Scriba", description: "Scrive note" }],
+             },
+             schema: { rogueTable },
+             create: () => ({ agents: {}, hitlHandlers: {} }),
+         }),
+
+      ).toThrow(/non rispetta il prefisso "notes_"/);
+   });
+});

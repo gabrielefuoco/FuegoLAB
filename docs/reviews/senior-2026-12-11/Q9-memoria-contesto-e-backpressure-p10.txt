@@ -1,0 +1,597 @@
+# Q9 — Memoria, contesto e backpressure (P10)
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Q9 — Memoria, contesto e backpressure (P10)
+
+1. Modello di costo reale dentro mem_limit: 1G
+
+Il container personal-os gira con mem_limit: 1G (docker-compose.yml). Con Bun + Hono + SQLite + Pi SDK:
+
+       Baseline processo (idle): ~110–150 MB RSS (runtime Bun + moduli + SQLite page cache + bundle in memoria).
+
+       Overhead per sessione Pi senza compaction:
+
+               Un turno medio con tool JSON (es. gym_get_metrics, get_library 80 libri, thinking + testo) aggiunge ~2–6k token nel contesto.
+
+               Una chat lunga (50–80 turni) raggiunge ~100k–150k token ≈ 400–600 KB di testo grezzo, ma la rappresentazione JS in RAM
+               (oggetti AST/messaggi + buffer JSONL di validateJsonlFile + stringhe UTF-16 in JSC) pesa 6–12× i byte del testo ≈ 4–10 MB
+               per sessione, fino a 25–40 MB su sessioni molto lunghe con allegati base64/immagini.
+
+               20 sessioni lunghe in pool = 150 MB + 20 × 35 MB = 850 MB → basta un picco di 2 richieste SSE con writeQueue non limitata
+               + readFileSync di un JSONL da 10 MB per superare 1 GB e finire uccisi dall'OOM killer (SIGKILL senza disposeAll()).
+
+       Colli di bottiglia sul thread unico:
+
+           1. validateJsonlFile in sessionHost.ts fa fs.readFileSync(filePath, "utf8") e JSON.parse di ogni riga all'apertura.
+
+           2. workspaceUsage in usage.ts fa readdirSync/statSync sincrono fino a 20.000 nodi sul thread Hono.
+
+           3. writeQueue in server/src/core/chat/routes.ts accoda un numero arbitrario di Promise per ogni text_delta e
+               thinking_delta senza alcun limite.
+
+Confronto alternative
+
+
+   Alternativa             Come funziona                                             Pro                     Contro / Trade-off
+
+   A. Ridurre solo                                                                   1 riga di cambio.       Arbitrario: 6 chat cortissime
+   maxSessions (es. da 20 Limite fisso più basso.                                                            sprecano evictions, 6 chat
+   a 6)                                                                                                      gigantesche con immagini
+                                                                                                             fanno comunque OOM; non
+                                                                                                             risolve il client lento su
+                                                                                                             SSE.
+
+   B. Pool a budget        Il pool applica tre guardie: (1) maxTotalContextTokens    Memoria                 Richiede di tracciare
+   (token + RSS            (es. 600k token totali), (2) rssSoftLimitBytes (es. 650   strettamente            estimatedTokens per
+   watermark) + rifiuto    MB) che evicta aggressivamente le sessioni idle, (3)                              entry del pool e sostituire
+                           rssHardLimitBytes (es. 820 MB) che risponde 503           governata sotto 1G;     enqueueWrite in
+   esplicito 503           PROVIDER_BUSY con Retry-After se tutte le sessioni sono   nessuna perdita di      routes.ts.
+   POOL_BUSY + SSE         busy. Lo streaming SSE passa attraverso                   dati o di stato UI con
+   bounded queue con       BoundedSseWriter con coda massima (es. 64 slot): fonde i  client lento; nessun
+   coalescing              text_delta consecutivi in un solo chunk, droppa i         servizio esterno.
+   (Raccomandata)          thinking_delta sotto pressione, e non droppa mai eventi
+                           critici (turn_start, hitl_proposed,
+                           attachment_delivered, turn_end, error).
+
+   C. Worker separato per  Spostare le sessioni in Worker Bun isolati.               Isolamento              Serializzazione dei
+   sessione Pi                                                                       memoria/CPU.
+                                                                                                             ToolContext e transazioni
+                                                                                                             SQLite su più thread
+                                                                                                             complicherebbe
+                                                                                                             enormemente
+
+                                                                                                             HitlHandler e
+                                                                                                             PiSessionHost senza
+                                                                                                             giustificazione per 1–5
+                                                                                                             utenti.
+
+Raccomandazione
+
+Alternativa B. Aggiungi anche due fix chirurgici da 15 righe:
+
+    1. In validateJsonlFile: valida solo prima riga (header) + ultime 2 righe leggendo con file descriptor (fs.openSync / readSync su
+       testa+coda da 64 KB) invece di readFileSync dell'intero file.
+
+    2. In workspaceUsage: rendilo asincrono (fs.promises.readdir/stat) con yield ogni 200 nodi (await Bun.sleep(0)) così una scansione
+       non congela mai gli heartbeat SSE.
+
+1. Budget memoria/token per PiSessionHost (server/src/core/pi/memoryBudget.ts)
+
+// server/src/core/pi/memoryBudget.ts
+
+export interface PoolMemoryBudgetOptions {
+
+   maxSessions?: number;          // fallback cap, default 12
+
+   maxTotalContextTokens?: number; // default 600_000 (~30-60 MB JS heap equivalente)
+
+   rssSoftLimitBytes?: number;    // default 650 MiB (inizia eviction aggressiva delle idle)
+
+   rssHardLimitBytes?: number;    // default 820 MiB (rifiuta nuove sessioni se nulla è evictabile)
+
+   getMemoryUsage?: () => { rss: number; heapUsed: number };
+
+}
+
+export class PoolBudgetExceededError extends Error {
+   readonly code = "PROVIDER_BUSY" as const;
+   readonly status = 503 as const;
+   readonly retryAfterSec: number;
+
+   constructor(reason: string, retryAfterSec = 5) {
+      super(`Server temporaneamente saturo (${reason}). Riprova tra pochi secondi.`);
+      this.name = "PoolBudgetExceededError";
+      this.retryAfterSec = retryAfterSec;
+
+   }
+}
+
+export interface BudgetedEntry {
+   key: string;
+   busy: boolean;
+   estimatedTokens: number;
+   lastUsedAt: number;
+   dispose: () => void;
+
+}
+
+export class PoolMemoryBudget {
+   readonly maxSessions: number;
+   readonly maxTotalContextTokens: number;
+   readonly rssSoftLimitBytes: number;
+   readonly rssHardLimitBytes: number;
+   private readonly getMemoryUsage: () => { rss: number; heapUsed: number };
+
+
+   constructor(opts: PoolMemoryBudgetOptions = {}) {
+      this.maxSessions = opts.maxSessions ?? 12;
+      this.maxTotalContextTokens = opts.maxTotalContextTokens ?? 600_000;
+      this.rssSoftLimitBytes = opts.rssSoftLimitBytes ?? 650 * 1024 * 1024;
+      this.rssHardLimitBytes = opts.rssHardLimitBytes ?? 820 * 1024 * 1024;
+      this.getMemoryUsage = opts.getMemoryUsage ?? (() => process.memoryUsage());
+
+   }
+
+   /** Stima conservativa in token (aggiornata a fine turno da `getContextUsage().tokens`). */
+   estimateSessionTokens(reportedTokens: number | null | undefined, jsonlBytes = 0): number {
+
+      if (typeof reportedTokens === "number" && Number.isFinite(reportedTokens) && reportedTokens > 0) {
+         return Math.ceil(reportedTokens);
+
+      }
+      // ~4 byte/token sul JSONL, minimo 2000 token per overhead di sistema
+      return Math.max(2_000, Math.ceil(jsonlBytes / 4));
+   }
+
+   /**
+    * Libera sessioni idle in ordine LRU finché conteggio, token totali e RSS rientrano nel budget.
+    * Lancia `PoolBudgetExceededError` (503) se anche dopo aver svuotato tutte le idle il budget è saturo.
+    */
+
+   ensureCapacity(
+      pool: Map<string, BudgetedEntry>,
+      incomingEstimatedTokens = 4_000,
+
+   ): { evictedKeys: string[]; rssBytes: number; totalTokens: number } {
+      const evictedKeys: string[] = [];
+      const totalTokens = () => {
+         let sum = 0;
+         for (const e of pool.values()) sum += e.estimatedTokens;
+         return sum;
+      };
+
+      const overBudget = () => {
+         const rss = this.getMemoryUsage().rss;
+         return (
+             pool.size >= this.maxSessions ||
+             totalTokens() + incomingEstimatedTokens > this.maxTotalContextTokens ||
+             rss >= this.rssSoftLimitBytes
+         );
+
+      };
+
+      // Map mantiene ordine di inserimento/touch (LRU in testa)
+      for (const [key, entry] of [...pool.entries()]) {
+
+         if (!overBudget()) break;
+         if (entry.busy) continue;
+         entry.dispose();
+         pool.delete(key);
+         evictedKeys.push(key);
+      }
+
+      const rssAfter = this.getMemoryUsage().rss;
+      const tokensAfter = totalTokens();
+
+      if (rssAfter >= this.rssHardLimitBytes) {
+         throw new PoolBudgetExceededError(
+             `RSS ${Math.round(rssAfter / 1024 / 1024)} MB >= limite ${Math.round(this.rssHardLimitBytes / 1024 / 1024)}
+         );
+
+      }
+      if (pool.size >= this.maxSessions && [...pool.values()].every((e) => e.busy)) {
+
+         throw new PoolBudgetExceededError(`tutte le ${this.maxSessions} sessioni sono occupate`);
+      }
+
+      return { evictedKeys, rssBytes: rssAfter, totalTokens: tokensAfter };
+   }
+}
+
+2. Writer SSE con coda limitata, coalescing text_delta e drop thinking (server/src/core/chat/boundedSseWriter.ts)
+
+// server/src/core/chat/boundedSseWriter.ts
+import type { SseEvent } from "@personal-os/shared/sse";
+
+export interface SseSink {
+   writeSSE: (msg: { event: string; data: string }) => Promise<void>;
+   writeRaw: (chunk: string) => Promise<void>;
+   isClosed: () => boolean;
+
+}
+
+export interface BoundedSseWriterOptions {
+   /** Dimensione massima della coda eventi pendenti (default 64). */
+
+
+   maxQueueSize?: number;
+   /** Soglia di alta pressione da cui droppare i `thinking_delta` (default 50% di maxQueueSize). */
+   thinkingDropThreshold?: number;
+}
+
+export interface BoundedSseStats {
+   enqueued: number;
+   written: number;
+   coalescedTextDeltas: number;
+   droppedThinkingDeltas: number;
+   maxObservedQueueDepth: number;
+
+}
+
+const CRITICAL_EVENTS = new Set<SseEvent["event"]>([
+   "turn_start",
+   "steer_queued",
+   "tool_start",
+   "tool_end",
+   "hitl_proposed",
+   "attachment_delivered",
+   "turn_end",
+   "error",
+
+]);
+
+type QueuedItem =
+   | { kind: "event"; ev: SseEvent }
+   | { kind: "heartbeat" };
+
+/**
+ * Writer SSE con backpressure reale per singolo processo:
+ * - Coalescing: `text_delta` (e `thinking_delta`) consecutivi in coda vengono fusi in un unico frame,
+ * così un client lento riceve comunque tutto il testo ma con meno frame e memoria costante O(1).
+ * - Drop controllato: quando la coda supera `thinkingDropThreshold`, i nuovi `thinking_delta`
+ * vengono scartati (il server li ha già ridotti nel proprio `parts` per la persistenza).
+ * - Mai drop sugli eventi critici (`turn_start`, `hitl_proposed`, `attachment_delivered`, `turn_end`, `error`).
+ */
+
+export class BoundedSseWriter {
+   private readonly queue: QueuedItem[] = [];
+   private readonly maxQueueSize: number;
+   private readonly thinkingDropThreshold: number;
+   private pumping = false;
+   private closed = false;
+   private drainResolvers: Array<() => void> = [];
+
+   readonly stats: BoundedSseStats = {
+      enqueued: 0,
+      written: 0,
+      coalescedTextDeltas: 0,
+      droppedThinkingDeltas: 0,
+      maxObservedQueueDepth: 0,
+
+   };
+
+   constructor(
+      private readonly sink: SseSink,
+      options: BoundedSseWriterOptions = {},
+
+   ){
+      this.maxQueueSize = Math.max(8, options.maxQueueSize ?? 64);
+      this.thinkingDropThreshold =
+         options.thinkingDropThreshold ?? Math.floor(this.maxQueueSize / 2);
+
+   }
+
+   markClosed(): void {
+      this.closed = true;
+      this.queue.length = 0;
+      this.resolveDrains();
+
+   }
+
+   enqueueHeartbeat(): void {
+      if (this.closed || this.sink.isClosed()) return;
+      // Se ci sono già eventi in coda, lo stream è attivo: inutile accodare un ping
+      if (this.queue.length > 0) return;
+      this.queue.push({ kind: "heartbeat" });
+      this.kickPump();
+
+   }
+
+   enqueue(ev: SseEvent): void {
+      if (this.closed || this.sink.isClosed()) return;
+      this.stats.enqueued += 1;
+
+
+   const last = this.queue[this.queue.length - 1];
+
+   // 1. Coalescing di text_delta consecutivi (preserva il 100% del testo in 1 slot)
+   if (
+
+      ev.event === "text_delta" &&
+      last?.kind === "event" &&
+      last.ev.event === "text_delta"
+   ){
+      last.ev = {
+
+         event: "text_delta",
+         data: { delta: last.ev.data.delta + ev.data.delta },
+      };
+      this.stats.coalescedTextDeltas += 1;
+      return;
+   }
+
+   // 2. Sotto pressione, droppa `thinking_delta` (o fondilo se c'è spazio)
+   if (ev.event === "thinking_delta") {
+
+      if (this.queue.length >= this.thinkingDropThreshold) {
+         this.stats.droppedThinkingDeltas += 1;
+         return;
+
+      }
+      if (last?.kind === "event" && last.ev.event === "thinking_delta") {
+
+         last.ev = {
+             event: "thinking_delta",
+             data: { delta: last.ev.data.delta + ev.data.delta },
+
+         };
+         return;
+      }
+   }
+
+   // 3. Se la coda ha raggiunto il tetto duro, fai spazio eliminando prima heartbeat e thinking
+   if (this.queue.length >= this.maxQueueSize) {
+
+      const droppableIdx = this.queue.findIndex(
+         (item) =>
+             item.kind === "heartbeat" ||
+             (item.kind === "event" &&
+                (item.ev.event === "thinking_delta" ||
+                   item.ev.event === "thinking_start" ||
+                   item.ev.event === "thinking_end")),
+
+      );
+      if (droppableIdx !== -1) {
+
+         this.queue.splice(droppableIdx, 1);
+         this.stats.droppedThinkingDeltas += 1;
+      } else if (!CRITICAL_EVENTS.has(ev.event)) {
+         // Ultima risorsa per eventi non critici quando la coda è piena di eventi critici
+         return;
+      }
+      // Nota: gli eventi in CRITICAL_EVENTS (`turn_end`, `hitl_proposed`, ecc.) vengono
+      // SEMPRE accodati anche se superano temporaneamente maxQueueSize.
+   }
+
+   this.queue.push({ kind: "event", ev });
+   if (this.queue.length > this.stats.maxObservedQueueDepth) {
+
+      this.stats.maxObservedQueueDepth = this.queue.length;
+   }
+   this.kickPump();
+}
+
+/** Attende che tutti gli eventi attualmente in coda siano stati scritti (o lo stream chiuso). */
+drain(): Promise<void> {
+
+   if (!this.pumping && this.queue.length === 0) {
+      return Promise.resolve();
+
+   }
+   return new Promise((resolve) => {
+
+      this.drainResolvers.push(resolve);
+   });
+}
+
+private resolveDrains(): void {
+   while (this.drainResolvers.length > 0) {
+      this.drainResolvers.shift()!();
+   }
+
+}
+
+private kickPump(): void {
+   if (this.pumping) return;
+   this.pumping = true;
+
+
+      void (async () => {
+         try {
+             while (!this.closed && !this.sink.isClosed() && this.queue.length > 0) {
+                const item = this.queue.shift()!;
+                try {
+                   if (item.kind === "heartbeat") {
+                       await this.sink.writeRaw(": ping\n\n");
+                   } else {
+                       await this.sink.writeSSE({
+                          event: item.ev.event,
+                          data: JSON.stringify(item.ev.data),
+                       });
+                       this.stats.written += 1;
+                   }
+                } catch {
+                   this.closed = true;
+                   this.queue.length = 0;
+                   break;
+                }
+             }
+         } finally {
+             this.pumping = false;
+             if (this.queue.length === 0 || this.closed || this.sink.isClosed()) {
+                this.resolveDrains();
+             } else {
+                this.kickPump();
+             }
+         }
+
+      })();
+   }
+}
+
+3. Test di client lento e budget memoria (server/src/core/chat/__tests__/backpressure.test.ts)
+
+// server/src/core/chat/__tests__/backpressure.test.ts
+import { describe, expect, test } from "bun:test";
+import type { SseEvent } from "@personal-os/shared/sse";
+import { BoundedSseWriter } from "../boundedSseWriter";
+import {
+
+   PoolBudgetExceededError,
+   PoolMemoryBudget,
+   type BudgetedEntry,
+} from "../../pi/memoryBudget";
+
+describe("Backpressure SSE su client lento (Q9)", () => {
+   test("client lento: fonde i text_delta senza perdere caratteri, droppa thinking sotto pressione e consegna sempre
+      const received: Array<{ event: string; data: unknown }> = [];
+      let releaseFirstWrite!: () => void;
+      let firstWrite = true;
+
+      const writer = new BoundedSseWriter(
+         {
+             writeSSE: async ({ event, data }) => {
+                if (firstWrite) {
+                   firstWrite = false;
+                   await new Promise<void>((r) => {
+                       releaseFirstWrite = r;
+                   });
+                } else {
+                   await Bun.sleep(1);
+                }
+                received.push({ event, data: JSON.parse(data) });
+             },
+             writeRaw: async () => {},
+             isClosed: () => false,
+         },
+         { maxQueueSize: 10, thinkingDropThreshold: 4 },
+
+      );
+
+      writer.enqueue({ event: "turn_start", data: { turnId: "t1", userMessageId: "u1" } });
+
+      // Mentre il primo frame è bloccato sul client lento, arrivano raffiche di thinking e text_delta
+      for (let i = 0; i < 40; i++) {
+
+         writer.enqueue({ event: "thinking_start", data: {} });
+         writer.enqueue({ event: "thinking_delta", data: { delta: `p${i} ` } });
+      }
+      for (let i = 0; i < 100; i++) {
+         writer.enqueue({ event: "text_delta", data: { delta: `w${i} ` } });
+      }
+
+
+   writer.enqueue({
+      event: "hitl_proposed",
+      data: {
+         action: {
+             id: "act-1",
+             appId: "books",
+             chatId: "c1",
+             turnId: "t1",
+             actionType: "book.upsert",
+             status: "pending",
+             payload: {},
+             createdAt: new Date().toISOString(),
+         },
+      },
+
+   });
+   writer.enqueue({
+
+      event: "turn_end",
+      data: {
+
+         turnId: "t1",
+         assistantMessageId: "a1",
+         contextTokens: 500,
+         aborted: false,
+      },
+   });
+
+   // Sblocca il client lento e attendi il drain completo
+   releaseFirstWrite();
+   await writer.drain();
+
+   // 1. Nessun carattere perso dal testo, ma fuso in pochissimi frame
+   const textEvents = received.filter((e) => e.event === "text_delta");
+   expect(textEvents.length).toBeLessThanOrEqual(2);
+   const fullText = textEvents
+
+      .map((e) => (e.data as { delta: string }).delta)
+      .join("");
+   const expectedText = Array.from({ length: 100 }, (_, i) => `w${i} `).join("");
+   expect(fullText).toBe(expectedText);
+
+   // 2. Thinking droppati sotto alta pressione e profondità coda rimasta limitata
+   expect(writer.stats.droppedThinkingDeltas).toBeGreaterThan(0);
+   expect(writer.stats.coalescedTextDeltas).toBeGreaterThan(90);
+   expect(writer.stats.maxObservedQueueDepth).toBeLessThanOrEqual(12);
+
+   // 3. Eventi critici SEMPRE presenti e in ordine
+   expect(received.map((e) => e.event)).toContain("turn_start");
+   expect(received.map((e) => e.event)).toContain("hitl_proposed");
+   expect(received[received.length - 1]!.event).toBe("turn_end");
+});
+
+test("PoolMemoryBudget sfratta idle per token/RSS e lancia 503 PROVIDER_BUSY se tutte sono busy oltre hard limit",
+   let fakeRssMb = 700;
+   const budget = new PoolMemoryBudget({
+      maxSessions: 10,
+      maxTotalContextTokens: 100_000,
+      rssSoftLimitBytes: 650 * 1024 * 1024,
+      rssHardLimitBytes: 820 * 1024 * 1024,
+      getMemoryUsage: () => ({
+         rss: fakeRssMb * 1024 * 1024,
+         heapUsed: 300 * 1024 * 1024,
+      }),
+   });
+
+   const disposed: string[] = [];
+   const pool = new Map<string, BudgetedEntry>([
+
+      [
+         "u1:c1",
+         {
+             key: "u1:c1",
+             busy: false,
+             estimatedTokens: 60_000,
+             lastUsedAt: 1,
+             dispose: () => disposed.push("u1:c1"),
+         },
+
+      ],
+      [
+
+         "u1:c2",
+         {
+
+             key: "u1:c2",
+             busy: true,
+
+
+                estimatedTokens: 50_000,
+                lastUsedAt: 2,
+                dispose: () => disposed.push("u1:c2"),
+             },
+         ],
+      ]);
+
+      // RSS 700 > soft 650: evicta c1 (idle), NON tocca c2 (busy)
+      const outcome = budget.ensureCapacity(pool, 10_000);
+      expect(outcome.evictedKeys).toEqual(["u1:c1"]);
+      expect(disposed).toEqual(["u1:c1"]);
+      expect(pool.has("u1:c2")).toBe(true);
+
+      // RSS 850 > hard 820 e nessuna idle rimasta -> 503 PROVIDER_BUSY
+      fakeRssMb = 850;
+      expect(() => budget.ensureCapacity(pool, 10_000)).toThrow(PoolBudgetExceededError);
+   });
+});
+
+Dimmi quando passare al Blocco D (Q10–Q12: HITL plan/commit sincrono a compile-time, idempotenza di richiesta e batch-confirm,
+ciclo di vita e dedupe_key generica delle proposte).
+
+User prompt: vai

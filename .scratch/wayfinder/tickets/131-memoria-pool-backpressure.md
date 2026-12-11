@@ -1,0 +1,63 @@
+---
+id: 131
+title: "Backpressure SSE, I/O non bloccante e tetto ai turni concorrenti"
+label: wayfinder:task
+status: open
+assignee: null
+blocked_by: []
+milestone: H2
+created: 2026-12-11
+closed: null
+---
+
+## Question
+
+Con la decisione *Capacità e saturazione* non c'è più un pool di sessioni da budgetare: la RAM è
+proporzionale ai **turni attivi**. Restano però tre problemi reali:
+
+1. `writeQueue` nelle rotte SSE è una catena di Promise **illimitata**: un client lento fa
+   crescere la memoria senza che nulla lo dica; `void emit()` non attende nessuno;
+2. `validateJsonlFile` legge e parsa l'**intero** JSONL a ogni apertura sessione, e senza pool
+   succede a ogni turno;
+3. `workspaceUsage` cammina fino a 20k nodi **sincronamente** sul thread che serve SSE e
+   transazioni.
+
+In più, senza pool serve un tetto esplicito ai turni simultanei: oltre il tetto il turno nasce
+`failed` con `PROVIDER_BUSY` e il messaggio compare in chat (decisione del ticket 142).
+
+## Material
+
+- Review senior: Q9 (`BoundedSseWriter` con coalescing, `validateJsonlFile` head+tail,
+  `workspaceUsage` async). La parte `PoolMemoryBudget` / `503` **non si applica**: niente pool.
+- `server/src/core/chat/routes.ts` (`writeQueue`, `emit`), `server/src/core/pi/sessionHost.ts`,
+  `server/src/core/workspace/usage.ts`, `server/src/core/sandbox/exec.ts`
+- Ticket *Capacità e saturazione* (decisione), ticket *Turni durevoli* (stati del turno),
+  ticket *Metriche del Core*
+
+## Acceptance / Done when
+
+- `BoundedSseWriter`: coda limitata, coalescing dei `text_delta`, drop dei `thinking_delta`
+  quando la coda è piena, **mai** drop di `turn_end` / `error` / `hitl_proposed` /
+  `attachment_delivered`; statistiche esposte (`maxObservedQueueDepth`, `coalescedTextDeltas`,
+  `droppedThinkingDeltas`);
+- `validateJsonlFile` valida header + ultime 2 righe con lettura di testa/coda (64 KB) invece di
+  `readFileSync` completo;
+- `workspaceUsage` asincrono (`fs.promises`) con yield ogni ~200 nodi; nessuna scansione
+  sincrona sul percorso di una richiesta;
+- **tetto ai turni concorrenti** configurabile (default 4): oltre il tetto `POST /messages`
+  crea il turno `failed` con `error_code = PROVIDER_BUSY`, persiste il messaggio utente ed emette
+  `error { code: "PROVIDER_BUSY", message }` + `turn_end { aborted: true }`; la UI lo mostra in
+  chat, non come toast;
+- test: client lento (1 chunk/s) non supera il limite di coda; turno lungo senza bloccare
+  l'heartbeat; JSONL da 50 MB aperto in < 100 ms; workspace con 20k file non congela un
+  `POST /messages` concorrente; quinto turno simultaneo → `failed` con `PROVIDER_BUSY` e messaggio
+  visibile.
+
+## Risks
+
+- Il coalescing dei delta cambia la granularità degli eventi, non il reducer: il testo finale
+  deve restare identico (test).
+- Il tetto ai turni è globale: un turno bloccato per 90 s occupa uno slot; va misurato con
+  l'uso reale, non scelto a caso.
+- `Bun.sleep(0)` non è un vero yield su I/O: se serve, usare `fs.promises`.
+- Il turno `failed` per saturazione deve comunque liberare lo slot in `finally`.

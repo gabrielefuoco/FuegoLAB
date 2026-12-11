@@ -1,0 +1,454 @@
+# Q10 — Rendere impossibile il confirm asincrono (P6)
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Response: Blocco D — HITL (Q10–Q12)
+
+Q10 — Rendere impossibile il confirm asincrono (P6)
+
+Nel codice attuale HitlHandler.confirm dichiara Promise<{ result: unknown }> e non riceve la transazione tx: i plugin chiamano query
+sul db esterno alla closure, mentre service.ts verifica a runtime tramite Bun.peek.status(promise) che la funzione non abbia sospeso.
+Questo sposta in produzione un errore che deve essere bloccato dal compilatore.
+
+Confronto alternative
+
+Alternativa              Come funziona                                            Pro                          Contro / Trade-off
+
+A. Tenere Promise +      Lint custom vieta await dentro confirm.                  Zero cambio firme.           Bypassabile
+Bun.peek + regola                                                                                              chiamando helper
+ESLint                                                                                                         async, non garantisce
+                                                                                                               il passaggio di tx,
+                                                                                                               fallisce solo in lint e
+                                                                                                               non in tsc --noEmit.
+
+B. Separazione a 3 fasi  HitlHandler<TPayload, TPlan, TResult, TPost>             Un handler con async         Richiede di migrare gli
+tipata plan (async) →    separa: (1) plan(ctx): Promise<TPlan> per                commit non compila; tx       8 handler esistenti (2
+commit(tx, plan)         rete/download/validazioni esterne; (2) commit(tx, ctx,   entra esplicitamente nel     in books, 6 in
+(sync stretto) →                                                                  commit (pronto per           fitness) e di passare
+afterCommit /            plan): CommitOutcome<TResult, TPost>                     eventuale migrazione a       tx ai metodi *Sync dei
+abortPlan                rigorosamente sincrono (in TypeScript una async          Postgres in Q16); nessun     service.
+(Raccomandata)           function ritorna Promise<…>, quindi non è assegnabile a  file temp orfano in caso di
+                         un oggetto non-Promise); (3) afterCommit(post, plan)     rollback.
+                         dopo il commit riuscito e abortPlan(plan) se il claim
+                         fallisce o la tx fa rollback.
+
+C. Worker/queue          commit scrive un job in una tabella outbox e un loop in  Commit sempre                La risposta HTTP di
+outbox asincrona dopo    background scarica la copertina.                         velocissimo e zero I/O
+il commit                                                                         pre-commit.                  confirm non ha
+                                                                                                               ancora coverUrl,
+                                                                                                               complica la UX
+                                                                                                               (copertina che appare
+                                                                                                               in ritardo) e introduce
+                                                                                                               stato di retry non
+                                                                                                               necessario per 1–5
+                                                                                                               utenti.
+
+Raccomandazione
+
+Alternativa B. Mantiene l'atomicità sincrona di bun:sqlite, rende impossibile scrivere un confirm asincrono a compile-time e risolve il bug
+silenzioso di file temporanei orfani su rollback.
+
+1. Contratti tipati (server/src/core/hitl/handlerTypes.ts)
+
+// server/src/core/hitl/handlerTypes.ts
+import type { PendingAction } from "@personal-os/shared/hitl";
+import type { Static, TSchema } from "typebox";
+import type { HitlDatabase } from "./propose";
+
+/** Transazione sincrona di Drizzle su bun:sqlite. */
+
+
+export type HitlTransaction = Parameters<Parameters<HitlDatabase["transaction"]>[0]>[0];
+
+/** Tipo brandizzato che esclude esplicitamente qualsiasi Promise/Thenable. */
+export type SyncResult<T> = T extends PromiseLike<any> ? never : T;
+
+export interface CommitOutcome<TResult, TPostCommit = void> {
+   readonly result: SyncResult<TResult>;
+   readonly postCommit?: SyncResult<TPostCommit>;
+
+}
+
+export interface HitlPlanContext<TPayload> {
+   readonly userId: string;
+   readonly action: PendingAction<TPayload>;
+   readonly editedPayload: TPayload;
+
+}
+
+export interface HitlCommitContext<TPayload, TPlan> {
+   readonly tx: HitlTransaction;
+   readonly userId: string;
+   readonly action: PendingAction<TPayload>;
+   readonly editedPayload: TPayload;
+   readonly plan: TPlan;
+
+}
+
+/**
+ * Contratto HITL a 3 fasi:
+ * 1. `plan` (async, fuori transazione): I/O di rete, download, magic bytes, file temporanei.
+ * 2. `commit` (SYNC OBBLIGATORIO, dentro db.transaction): solo SQL sincrono su `tx`.
+ * Una funzione `async` restituisce `Promise<…>` e NON compila contro `CommitOutcome`.
+ * 3. `afterCommit` (dopo commit riuscito) oppure `abortPlan` (se claim perso o rollback tx).
+ */
+
+export interface TypedHitlHandler<
+   TSchemaDef extends TSchema = TSchema,
+   TPlan = undefined,
+   TResult = unknown,
+   TPostCommit = void,
+
+>{
+   readonly payloadSchema: TSchemaDef;
+   /** TTL opzionale in ms per questo actionType (usato da Q12). */
+   readonly ttlMs?: number;
+   /** Calcola la chiave di deduplica di dominio (usata da Q12). */
+   readonly computeDedupeKey?: (payload: Static<TSchemaDef>) => string | null;
+   readonly plan?: (ctx: HitlPlanContext<Static<TSchemaDef>>) => Promise<TPlan>;
+   readonly commit: (
+      ctx: HitlCommitContext<Static<TSchemaDef>, TPlan>,
+   ) => CommitOutcome<TResult, TPostCommit>;
+   readonly afterCommit?: (postCommit: TPostCommit, plan: TPlan) => void;
+   readonly abortPlan?: (plan: TPlan) => void;
+   readonly reject?: (ctx: {
+      userId: string;
+      action: PendingAction<Static<TSchemaDef>>;
+   }) => Promise<void>;
+
+}
+
+/** Helper identità con inferenza completa dei generici `TPayload`, `TPlan`, `TResult`, `TPostCommit`. */
+export function defineHitlHandler<
+
+   TSchemaDef extends TSchema,
+   TPlan = undefined,
+   TResult = unknown,
+   TPostCommit = void,
+>(
+   handler: TypedHitlHandler<TSchemaDef, TPlan, TResult, TPostCommit>,
+): TypedHitlHandler<TSchemaDef, TPlan, TResult, TPostCommit> {
+   return handler;
+}
+
+2. Wrapper di esecuzione (server/src/core/hitl/executeHandler.ts)
+
+// server/src/core/hitl/executeHandler.ts
+import type { PendingAction } from "@personal-os/shared/hitl";
+import { HitlHttpError } from "./errors";
+import type { HitlTransaction, TypedHitlHandler } from "./handlerTypes";
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+   return (
+      value !== null &&
+      (typeof value === "object" || typeof value === "function") &&
+      typeof (value as { then?: unknown }).then === "function"
+   );
+
+
+}
+
+/**
+ * Esegue `commit` dentro una transazione SQLite sincrona con cintura di sicurezza runtime
+ * (per il solo caso in cui qualcuno aggiri il compilatore con `as any`).
+ */
+
+export function runCommitSync<TPlan>(
+   actionType: string,
+   handler: TypedHitlHandler<any, TPlan, any, any>,
+   ctx: {
+      tx: HitlTransaction;
+      userId: string;
+      action: PendingAction;
+      editedPayload: unknown;
+      plan: TPlan;
+   },
+
+): { result: unknown; postCommit: unknown } {
+   const outcome = handler.commit(ctx);
+   if (isThenable(outcome)) {
+      // Evita unhandledRejection se qualcuno ha forzato un `async` via `as any`
+      Promise.resolve(outcome).catch(() => {});
+      throw new HitlHttpError(
+         500,
+         "INTERNAL",
+         `Handler HITL "${actionType}.commit" ha restituito una Promise dentro db.transaction`,
+      );
+   }
+   return { result: outcome.result, postCommit: outcome.postCommit };
+
+}
+
+export function safeAfterCommit<TPlan>(
+   handler: TypedHitlHandler<any, TPlan, any, any>,
+   postCommit: unknown,
+   plan: TPlan,
+
+): void {
+   if (!handler.afterCommit) return;
+   try {
+      handler.afterCommit(postCommit, plan);
+   } catch (err) {
+      console.error(
+         JSON.stringify({
+             ts: new Date().toISOString(),
+             level: "error",
+             event: "hitl_after_commit_error",
+             message: err instanceof Error ? err.message : String(err),
+         }),
+      );
+   }
+
+}
+
+export function safeAbortPlan<TPlan>(
+   handler: TypedHitlHandler<any, TPlan, any, any>,
+   plan: TPlan,
+
+): void {
+   if (!handler.abortPlan) return;
+   try {
+      handler.abortPlan(plan);
+   } catch (err) {
+      console.error(
+         JSON.stringify({
+             ts: new Date().toISOString(),
+             level: "error",
+             event: "hitl_abort_plan_error",
+             message: err instanceof Error ? err.message : String(err),
+         }),
+      );
+   }
+
+}
+
+3. Migrazione di un handler reale: book.upsert (plugins/books/server/hitlHandlers.ts)
+
+Flusso esatto:
+
+    1. plan (async, fuori tx): scarica la copertina con controllo host/redirect/dimensione/magic bytes (fetchValidatedCover) e salva i byte in
+       un file temporaneo .tmp isolato sotto coversRoot/<userId>/.
+
+    2. commit (sync su tx): legge eventuale oldCoverPath del libro esistente, esegue INSERT/UPDATE su books usando tx, ritorna { result,
+       postCommit: { bookId, userId, oldCoverPath, finalCoverPath } }.
+
+
+    3. afterCommit (dopo il commit): rinomina il .tmp nel path definitivo <bookId>.<ext> e fa unlinkSync della vecchia copertina se aveva
+       un nome/estensione diversa.
+
+    4. abortPlan (su rollback o conflitto 409): fa unlinkSync del .tmp così non restano file spazzatura su disco.
+
+// Estratto migrato di plugins/books/server/hitlHandlers.ts
+import fs from "node:fs";
+import path from "node:path";
+import type { BookUpsertPayload, BookUpsertResult } from "@personal-os/shared/books";
+import { and, eq } from "drizzle-orm";
+import { defineHitlHandler } from "@core/hitl/handlerTypes";
+import { safeResolveUnder } from "@core/pi/paths";
+import {
+
+   dedupeKey,
+   fetchValidatedCover,
+   type BooksService,
+   type CoverImageExt,
+   type FetchLike,
+} from "./booksService";
+import { books } from "./schema";
+import { BookUpsertPayloadSchema } from "./hitlHandlers";
+
+interface BookUpsertPlan {
+   stagedTempPath: string | null;
+   ext: CoverImageExt | null;
+
+}
+
+interface BookUpsertPostCommit {
+   userId: string;
+   bookId: string;
+   oldCoverPath: string | null;
+   newCoverPath: string | null;
+
+}
+
+export function createBookUpsertHandler(deps: {
+   service: BooksService;
+   fetchImpl?: FetchLike;
+
+}) {
+   return defineHitlHandler({
+      payloadSchema: BookUpsertPayloadSchema,
+      ttlMs: 30 * 24 * 60 * 60 * 1000, // 30 giorni
+      computeDedupeKey(payload) {
+         if (payload.bookId) return `book:${payload.bookId}`;
+         return `book-key:${dedupeKey(payload.metadata.title, payload.metadata.authors)}`;
+      },
+
+      async plan({ userId, editedPayload }): Promise<BookUpsertPlan> {
+         const downloaded = await fetchValidatedCover(editedPayload.metadata?.coverUrl, {
+             fetchImpl: deps.fetchImpl,
+         });
+         if (!downloaded) {
+             return { stagedTempPath: null, ext: null };
+         }
+
+         // Scrive il file validato (magic bytes già controllati) in staging fuori transazione
+         const userDir = safeResolveUnder(deps.service.coversRoot, userId);
+         fs.mkdirSync(userDir, { recursive: true });
+         const stagedTempPath = safeResolveUnder(
+
+             userDir,
+             `.stage-${crypto.randomUUID()}.${downloaded.ext}.tmp`,
+         );
+         fs.writeFileSync(stagedTempPath, downloaded.bytes);
+         return { stagedTempPath, ext: downloaded.ext };
+      },
+
+      // NIENTE `async`: il compilatore rifiuta qualunque Promise qui dentro
+      commit({ tx, userId, editedPayload, plan }) {
+
+         const existing = editedPayload.bookId
+             ? tx
+                   .select({ coverPath: books.coverPath })
+                   .from(books)
+                   .where(and(eq(books.id, editedPayload.bookId), eq(books.userId, userId)))
+                   .get()
+             : undefined;
+
+         // Nota: upsertFromHitlSync accetta `tx` come primo parametro opzionale `dbOrTx`
+         const saved = deps.service.upsertFromHitlSync(
+
+             userId,
+             editedPayload as BookUpsertPayload,
+             {
+
+
+                db: tx as unknown as Parameters<typeof deps.service.upsertFromHitlSync>[2] extends infer O
+                   ? O extends { db?: infer D } ? D : never
+                   : never,
+
+                resolvedCoverExt: plan.ext,
+             },
+         );
+
+         const newCoverPath = plan.ext ? `${userId}/${saved.id}.${plan.ext}` : null;
+         const result: BookUpsertResult = {
+
+             bookId: saved.id,
+             title: saved.title,
+             status: saved.status,
+             rating: saved.rating,
+         };
+
+         const postCommit: BookUpsertPostCommit = {
+             userId,
+             bookId: saved.id,
+             oldCoverPath: existing?.coverPath ?? null,
+             newCoverPath,
+
+         };
+         return { result, postCommit };
+      },
+
+      afterCommit(post, plan) {
+         if (plan.stagedTempPath && post.newCoverPath) {
+             const finalPath = safeResolveUnder(
+                deps.service.coversRoot,
+                post.userId,
+                path.basename(post.newCoverPath),
+             );
+             fs.renameSync(plan.stagedTempPath, finalPath);
+         }
+         // Unlink della vecchia copertina solo dopo commit riuscito e se diversa dalla nuova
+         if (post.oldCoverPath && post.oldCoverPath !== post.newCoverPath) {
+             try {
+                const oldAbs = safeResolveUnder(
+                   deps.service.coversRoot,
+                   post.userId,
+                   path.basename(post.oldCoverPath),
+                );
+                if (fs.existsSync(oldAbs)) fs.unlinkSync(oldAbs);
+             } catch {
+                // best-effort post-commit cleanup
+             }
+         }
+
+      },
+
+      abortPlan(plan) {
+         if (plan.stagedTempPath) {
+             try {
+                if (fs.existsSync(plan.stagedTempPath)) fs.unlinkSync(plan.stagedTempPath);
+             } catch {
+                // ignore
+             }
+         }
+
+      },
+   });
+}
+
+4. Test che prova che un handler async non compila (server/src/core/hitl/__tests__/syncCommitType.test.ts)
+
+// server/src/core/hitl/__tests__/syncCommitType.test.ts
+import { describe, expect, test } from "bun:test";
+import { Type } from "typebox";
+import { defineHitlHandler } from "../handlerTypes";
+import { runCommitSync } from "../executeHandler";
+
+describe("Vincolo compile-time e runtime su HitlHandler.commit sincrono (Q10)", () => {
+   test("un handler con `async commit` è un errore di compilazione TypeScript (`tsc --noEmit` verifica @ts-expect-err
+      const Schema = Type.Object({ title: Type.String() });
+
+      // Se domani qualcuno indebolisce il tipo rendendo lecito Promise, `tsc --noEmit`
+      // fallisce con "Unused '@ts-expect-error' directive".
+      const invalidHandler = defineHitlHandler({
+
+         payloadSchema: Schema,
+         // @ts-expect-error commit NON può essere async: deve restituire CommitOutcome sincrono
+         async commit({ editedPayload }) {
+
+             await Promise.resolve();
+
+
+             return { result: { title: editedPayload.title } };
+         },
+      });
+
+      // Cintura di sicurezza anche a runtime nel caso di cast `as any`
+      expect(() =>
+
+         runCommitSync("test.async", invalidHandler as any, {
+             tx: {} as any,
+             userId: "u1",
+             action: {} as any,
+             editedPayload: { title: "Solaris" },
+             plan: undefined,
+
+         }),
+      ).toThrow(/restituito una Promise dentro db\.transaction/);
+   });
+
+   test("un handler sincrono con plan async compila pulito ed esegue senza errori", () => {
+      const Schema = Type.Object({ title: Type.String() });
+      const validHandler = defineHitlHandler({
+         payloadSchema: Schema,
+         async plan({ editedPayload }) {
+             return { normalized: editedPayload.title.trim() };
+         },
+         commit({ plan }) {
+             return { result: { saved: plan.normalized } };
+         },
+      });
+
+      const out = runCommitSync("test.sync", validHandler, {
+         tx: {} as any,
+         userId: "u1",
+         action: {} as any,
+         editedPayload: { title: " Dune " },
+         plan: { normalized: "Dune" },
+
+      });
+      expect(out.result).toEqual({ saved: "Dune" });
+   });
+});

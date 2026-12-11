@@ -1,0 +1,880 @@
+# Q18 — Osservabilità e test per un'app LLM
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Q18 — Osservabilità e test per un'app LLM
+
+Oggi hai log HTTP JSON con requestId, 1 smoke test manuale fuori suite, nessuna metrica applicativa e il parser SSE lato client usa una
+whitelist manuale (KNOWN_SSE_EVENTS) che può silenziare eventi nuovi (P4).
+
+Confronto alternative per osservabilità
+
+
+Alternativa                    Come funziona                                              Pro                      Contro / Trade-
+                                                                                                                   off
+A. Stack OpenTelemetry +
+Prometheus + Grafana           Export OTLP verso servizi esterni.                         Standard enterprise.     Cambio di
+                                                                                                                   vincolo: 2–3
+B. Metriche in-process                                                                                             nuovi container
+(MetricsRegistry) + GET                                                                                            pesanti (>500 MB
+/api/metrics                                                                                                       RAM) su un
+(JSON/Prometheus text) + log                                                                                       server casalingo
+strutturati di turno +                                                                                             con 1–5 utenti.
+Golden/Property/Chaos test in                                                                                      Overkill.
+bun test (Raccomandata)
+                               Un modulo core/observability/metrics.ts (~120              Zero servizi esterni, <  Le metriche in
+                               righe, zero dipendenze) mantiene contatori e ring-buffer   1 MB RAM, testabile in   RAM si azzerano
+                               (ultimi 500 campioni) per p50/p95 di latenza turno, token                           al riavvio (i totali
+                               per turno, tool error rate, eventi SSE e profondità coda   bun test, leggibile      storici restano
+                                                                                          subito con curl o da     comunque
+                               BoundedSseWriter. Espone uno snapshot JSON                 un futuro pannello       interrogabili su
+                               protetto e logga una riga JSON riassuntiva per ogni        admin, e facilmente
+                                                                                          esportabile in formato   chat_turns in
+                               turno chiuso (event: "turn_completed").                    Prometheus se un         SQLite).
+                                                                                          giorno aggiungi
+                                                                                          scraping.
+
+Raccomandazione
+
+Alternativa B. Inoltre, chiudi definitivamente P4 sostituendo il Set manuale in web/src/core/chat/sseParser.ts con un record esaustivo
+Record<SseEvent["event"], true> in shared/src/sse.ts: se aggiungi un evento a SseEvent e dimentichi di registrarlo, tsc --noEmit
+fallisce subito.
+
+// shared/src/sse.ts — chiusura strutturale di P4 (esaustività compile-time)
+export const SSE_EVENT_MAP: Record<SseEvent["event"], true> = {
+
+   turn_start: true,
+   steer_queued: true,
+   thinking_start: true,
+   thinking_delta: true,
+   thinking_end: true,
+   tool_start: true,
+   tool_end: true,
+   text_delta: true,
+   hitl_proposed: true,
+   attachment_delivered: true,
+   turn_end: true,
+   error: true,
+};
+
+export function isKnownSseEvent(name: string): name is SseEvent["event"] {
+   return Object.prototype.hasOwnProperty.call(SSE_EVENT_MAP, name);
+
+}
+
+1. Schema delle metriche e registry leggero (server/src/core/observability/metrics.ts)
+
+// server/src/core/observability/metrics.ts
+export interface LatencyStats {
+
+   count: number;
+   p50Ms: number;
+   p95Ms: number;
+   maxMs: number;
+}
+
+export interface CoreMetricsSnapshot {
+   uptimeSec: number;
+   turns: {
+      started: number;
+      completed: number;
+      aborted: number;
+      failed: number;
+      timedOut: number;
+      perMinuteLast5m: number;
+      latency: LatencyStats;
+      tokensPerTurn: {
+         count: number;
+         avg: number;
+         p95: number;
+         total: number;
+      };
+   };
+   tools: {
+      callsTotal: number;
+      errorsTotal: number;
+
+
+      errorRate: number;
+      byTool: Record<string, { calls: number; errors: number }>;
+   };
+   sse: {
+      activeStreams: number;
+      maxObservedQueueDepth: number;
+      coalescedTextDeltas: number;
+      droppedThinkingDeltas: number;
+      errorCodes: Record<string, number>;
+   };
+   pool: {
+      activeSessions: number;
+      busySessions: number;
+      rssMb: number;
+   };
+}
+
+class RollingSamples {
+   private readonly buf: number[];
+   private cursor = 0;
+   private filled = 0;
+   private totalCount = 0;
+   private totalSum = 0;
+
+   constructor(private readonly capacity = 500) {
+      this.buf = new Array<number>(capacity);
+
+   }
+
+   record(value: number): void {
+      if (!Number.isFinite(value) || value < 0) return;
+      this.buf[this.cursor] = value;
+      this.cursor = (this.cursor + 1) % this.capacity;
+      if (this.filled < this.capacity) this.filled += 1;
+      this.totalCount += 1;
+      this.totalSum += value;
+
+   }
+
+   private sorted(): number[] {
+      return this.buf.slice(0, this.filled).sort((a, b) => a - b);
+
+   }
+
+   percentile(p: number): number {
+      if (this.filled === 0) return 0;
+      const s = this.sorted();
+      const idx = Math.min(s.length - 1, Math.max(0, Math.ceil((p / 100) * s.length) - 1));
+      return Math.round(s[idx]! * 10) / 10;
+
+   }
+
+   stats(): LatencyStats {
+      if (this.filled === 0) return { count: 0, p50Ms: 0, p95Ms: 0, maxMs: 0 };
+      const s = this.sorted();
+      return {
+         count: this.totalCount,
+         p50Ms: this.percentile(50),
+         p95Ms: this.percentile(95),
+         maxMs: Math.round(s[s.length - 1]! * 10) / 10,
+      };
+
+   }
+
+   tokenSummary() {
+      return {
+         count: this.totalCount,
+         avg: this.totalCount > 0 ? Math.round(this.totalSum / this.totalCount) : 0,
+         p95: Math.round(this.percentile(95)),
+         total: Math.round(this.totalSum),
+      };
+
+   }
+}
+
+export class MetricsRegistry {
+   private readonly startedAtMs = Date.now();
+   private readonly recentTurnTimestamps: number[] = [];
+   private readonly turnLatency = new RollingSamples(500);
+   private readonly turnTokens = new RollingSamples(500);
+
+   private turnsStarted = 0;
+   private turnsCompleted = 0;
+   private turnsAborted = 0;
+   private turnsFailed = 0;
+
+
+private turnsTimedOut = 0;
+
+private toolCalls = 0;
+private toolErrors = 0;
+private readonly byTool = new Map<string, { calls: number; errors: number }>();
+
+private activeStreams = 0;
+private maxQueueDepth = 0;
+private coalescedText = 0;
+private droppedThinking = 0;
+private readonly sseErrorCodes = new Map<string, number>();
+
+onTurnStart(nowMs = Date.now()): void {
+   this.turnsStarted += 1;
+   this.recentTurnTimestamps.push(nowMs);
+   this.pruneRecentTurns(nowMs);
+
+}
+
+onTurnEnd(params: {
+   status: "completed" | "aborted" | "failed";
+   timedOut?: boolean;
+   durationMs: number;
+   contextTokens?: number | null;
+
+}): void {
+   if (params.status === "completed") this.turnsCompleted += 1;
+   else if (params.status === "aborted") this.turnsAborted += 1;
+   else this.turnsFailed += 1;
+   if (params.timedOut) this.turnsTimedOut += 1;
+
+   this.turnLatency.record(params.durationMs);
+   if (typeof params.contextTokens === "number" && params.contextTokens > 0) {
+
+      this.turnTokens.record(params.contextTokens);
+   }
+}
+
+onToolEnd(toolName: string, ok: boolean): void {
+   this.toolCalls += 1;
+   if (!ok) this.toolErrors += 1;
+   const entry = this.byTool.get(toolName) ?? { calls: 0, errors: 0 };
+   entry.calls += 1;
+   if (!ok) entry.errors += 1;
+   this.byTool.set(toolName, entry);
+
+}
+
+onStreamOpen(): void {
+   this.activeStreams += 1;
+
+}
+
+onStreamClose(writerStats: {
+   maxObservedQueueDepth: number;
+   coalescedTextDeltas: number;
+   droppedThinkingDeltas: number;
+
+}): void {
+   this.activeStreams = Math.max(0, this.activeStreams - 1);
+   if (writerStats.maxObservedQueueDepth > this.maxQueueDepth) {
+      this.maxQueueDepth = writerStats.maxObservedQueueDepth;
+   }
+   this.coalescedText += writerStats.coalescedTextDeltas;
+   this.droppedThinking += writerStats.droppedThinkingDeltas;
+
+}
+
+onSseError(code: string): void {
+   this.sseErrorCodes.set(code, (this.sseErrorCodes.get(code) ?? 0) + 1);
+
+}
+
+private pruneRecentTurns(nowMs: number): void {
+   const cutoff = nowMs - 5 * 60_000;
+   while (this.recentTurnTimestamps.length > 0 && this.recentTurnTimestamps[0]! < cutoff) {
+      this.recentTurnTimestamps.shift();
+   }
+
+}
+
+snapshot(
+   poolInfo: { activeSessions: number; busySessions: number } = {
+      activeSessions: 0,
+      busySessions: 0,
+   },
+   nowMs = Date.now(),
+
+): CoreMetricsSnapshot {
+
+
+      this.pruneRecentTurns(nowMs);
+      const byToolObj: Record<string, { calls: number; errors: number }> = {};
+      for (const [k, v] of this.byTool.entries()) byToolObj[k] = { ...v };
+      const errCodesObj: Record<string, number> = {};
+      for (const [k, v] of this.sseErrorCodes.entries()) errCodesObj[k] = v;
+
+      return {
+         uptimeSec: Math.floor((nowMs - this.startedAtMs) / 1000),
+         turns: {
+             started: this.turnsStarted,
+             completed: this.turnsCompleted,
+             aborted: this.turnsAborted,
+             failed: this.turnsFailed,
+             timedOut: this.turnsTimedOut,
+             perMinuteLast5m: Math.round((this.recentTurnTimestamps.length / 5) * 100) / 100,
+             latency: this.turnLatency.stats(),
+             tokensPerTurn: this.turnTokens.tokenSummary(),
+         },
+         tools: {
+             callsTotal: this.toolCalls,
+             errorsTotal: this.toolErrors,
+             errorRate: this.toolCalls > 0 ? Number((this.toolErrors / this.toolCalls).toFixed(4)) : 0,
+             byTool: byToolObj,
+         },
+         sse: {
+             activeStreams: this.activeStreams,
+             maxObservedQueueDepth: this.maxQueueDepth,
+             coalescedTextDeltas: this.coalescedText,
+             droppedThinkingDeltas: this.droppedThinking,
+             errorCodes: errCodesObj,
+         },
+         pool: {
+             ...poolInfo,
+             rssMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
+         },
+
+      };
+   }
+}
+
+2. Harness di test: Contract SDK + Golden Transcript SSE + Property-based Reducer + Chaos
+(server/src/core/__tests__/goldenAndContract.test.ts)
+
+// server/src/core/__tests__/goldenAndContract.test.ts
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+
+   createAgentSession,
+   DefaultResourceLoader,
+   ModelRuntime,
+   SessionManager,
+   type AgentSessionEvent,
+} from "@earendil-works/pi-coding-agent";
+import {
+   reduceStreamParts,
+   type SseEvent,
+   type StreamPart,
+} from "@personal-os/shared/sse";
+import { Hono } from "hono";
+import { Type } from "typebox";
+import type { AppEnv } from "../auth/types";
+import { createChatRoutes } from "../chat/routes";
+import { chatMessages } from "../db/schema";
+import { errorHandler } from "../http/errors";
+import { PiSessionHost } from "../pi/sessionHost";
+import type { BackendAppDefinition } from "../registry/types";
+import { createTempTestDb } from "../testing/db";
+import { makeFakeSessionUser } from "../testing/fakeApp";
+import {
+   FakeAgentSession,
+   fakeAgentSettledEvent,
+   fakeMessageEndEvent,
+   fakeTextDeltaEvent,
+   fakeThinkingDeltaEvent,
+   fakeThinkingEndEvent,
+   fakeThinkingStartEvent,
+   fakeToolExecutionEndEvent,
+   fakeToolExecutionStartEvent,
+
+
+   parseSseText,
+} from "../testing/pi";
+import { consumeSseChunk, flushSseBuffer } from "../../../../web/src/core/chat/sseParser";
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+
+   while (cleanups.length) cleanups.pop()!();
+});
+
+// ============================================================================
+// (a) Contract test offline contro la versione pinnata di Pi SDK (0 token, ~50 ms)
+// Verifica le 4 assunzioni critiche di runtime che hanno rotto l'integrazione in passato.
+// ============================================================================
+describe("Contract test Pi SDK v1.8.0 (offline, 0 token)", () => {
+
+   test("noTools:'all' + customTools espone esattamente i tool dichiarati e getContextUsage/setAutoCompactionEnabled
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pos-sdk-contract-"));
+      cleanups.push(() => fs.rmSync(tmp, { recursive: true, force: true }));
+      const agentDir = path.join(tmp, "agent");
+      const sandboxDir = path.join(tmp, "sandbox");
+      const sessionsDir = path.join(tmp, "sessions");
+      fs.mkdirSync(agentDir, { recursive: true });
+      fs.mkdirSync(sandboxDir, { recursive: true });
+      fs.mkdirSync(sessionsDir, { recursive: true });
+
+      const rt = await ModelRuntime.create({
+         authPath: path.join(agentDir, "auth.json"),
+         modelsPath: null,
+
+      });
+      const model = rt.getModel("opencode-go", "deepseek-v4.1-flash");
+      expect(model).toBeDefined();
+
+      const loader = new DefaultResourceLoader({
+         cwd: sandboxDir,
+         agentDir,
+         noExtensions: true,
+         systemPromptOverride: () => "Contract test",
+         appendSystemPromptOverride: () => [],
+
+      });
+      await loader.reload();
+
+      const { session } = await createAgentSession({
+         cwd: sandboxDir,
+         agentDir,
+         modelRuntime: rt,
+         model: model!,
+         thinkingLevel: "off",
+         resourceLoader: loader,
+         sessionManager: SessionManager.create(sandboxDir, sessionsDir),
+         noTools: "all",
+         tools: ["contract_ping"],
+         customTools: [
+             {
+                name: "contract_ping",
+                label: "Ping",
+                description: "Ping",
+                parameters: Type.Object({ x: Type.String() }),
+                execute: async () => ({ content: [{ type: "text", text: "pong" }], details: {} }),
+             },
+         ],
+
+      });
+      cleanups.push(() => session.dispose());
+
+      expect(session.getActiveToolNames()).toEqual(["contract_ping"]);
+      expect(typeof session.setAutoCompactionEnabled).toBe("function");
+      expect(typeof session.getContextUsage).toBe("function");
+      expect(typeof session.steer).toBe("function");
+      expect(typeof session.abort).toBe("function");
+   });
+});
+
+// ============================================================================
+// (b) Golden transcript SSE (input: sequenza eventi SDK -> output: SSE + riga DB)
+// ============================================================================
+interface GoldenCase {
+
+   name: string;
+   sdkEvents: AgentSessionEvent[];
+   expectedSseOrder: string[];
+   expectedDbContent: string;
+   expectedDbParts: StreamPart[] | null;
+
+
+}
+
+const GOLDEN_CASES: GoldenCase[] = [
+   {
+      name: "thinking -> tool -> testo (caso standard Libraio)",
+      sdkEvents: [
+         fakeThinkingStartEvent(),
+         fakeThinkingDeltaEvent("Controllo libreria."),
+         fakeThinkingEndEvent("Controllo libreria."),
+         fakeToolExecutionStartEvent("tc-1", "get_library", {}),
+         fakeToolExecutionEndEvent("tc-1", "get_library", { ok: true }, false),
+         fakeMessageEndEvent("", "toolUse"),
+         fakeTextDeltaEvent("Hai 3 libri "),
+         fakeTextDeltaEvent("letti."),
+         fakeMessageEndEvent("Hai 3 libri letti.", "stop"),
+         fakeAgentSettledEvent(false),
+      ],
+      expectedSseOrder: [
+         "turn_start",
+         "thinking_start",
+         "thinking_delta",
+         "thinking_end",
+         "tool_start",
+         "tool_end",
+         "text_delta",
+         "text_delta",
+         "turn_end",
+      ],
+      expectedDbContent: "Hai 3 libri letti.",
+      expectedDbParts: [
+         { kind: "thinking", text: "Controllo libreria.", done: true },
+         { kind: "tool", id: "tc-1", name: "get_library", label: "Leggo libreria...", status: "done" },
+         { kind: "text", text: "Hai 3 libri letti.", done: true },
+      ],
+   },
+   {
+      name: "testo puro senza tool né thinking (toolSummaryJson rimane null)",
+      sdkEvents: [
+         fakeTextDeltaEvent("Ciao!"),
+         fakeMessageEndEvent("Ciao!", "stop"),
+         fakeAgentSettledEvent(false),
+      ],
+      expectedSseOrder: ["turn_start", "text_delta", "turn_end"],
+      expectedDbContent: "Ciao!",
+      expectedDbParts: null,
+   },
+
+];
+
+describe("Golden transcript SSE + parità server/client (Q18)", () => {
+   for (const tc of GOLDEN_CASES) {
+      test(`golden: ${tc.name}`, async () => {
+         const tdb = createTempTestDb();
+         cleanups.push(tdb.cleanup);
+         tdb.seedUsers([{ id: "u1", name: "Alice", email: "a@example.com" }]);
+
+         const fakeApp: BackendAppDefinition = {
+             id: "books",
+             agents: {
+                librarian: {
+                   id: "librarian",
+                   name: "Libraio",
+                   systemPrompt: "Test",
+                   toolLabels: { get_library: "Leggo libreria..." },
+                   createTools: () => [],
+                },
+             },
+             hitlHandlers: {},
+             mountRoutes: () => {},
+
+         };
+
+         const host = new PiSessionHost({
+             dataDir: tdb.dataDir,
+             sessionFactory: async ({ allowedToolNames }) =>
+                new FakeAgentSession({
+                   activeToolNames: allowedToolNames,
+                   turns: [{ events: tc.sdkEvents }],
+                }),
+
+         });
+         cleanups.push(() => host.disposeAll());
+
+
+         const app = new Hono<AppEnv>();
+         app.onError(errorHandler);
+         app.use("/api/*", async (c, next) => {
+
+             c.set("user", makeFakeSessionUser("u1"));
+             await next();
+         });
+         app.route(
+             "/api",
+             createChatRoutes({
+
+                db: tdb.db,
+                sessionHost: host,
+                getApp: (id) => (id === "books" ? fakeApp : undefined),
+                dataDir: tdb.dataDir,
+             }),
+         );
+
+         const chat = (await (
+             await app.request("/api/apps/books/chats", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ agentId: "librarian" }),
+             })
+
+         ).json()) as { id: string };
+
+         const res = await app.request(`/api/chats/${chat.id}/messages`, {
+             method: "POST",
+             headers: { "content-type": "application/json" },
+             body: JSON.stringify({ content: "prompt golden" }),
+
+         });
+         const rawSse = await res.text();
+         const events = parseSseText(rawSse);
+
+         // 1. Sequenza SSE esatta
+         expect(events.map((e) => e.event)).toEqual(tc.expectedSseOrder);
+
+         // 2. Parità parser client: nessun evento sconosciuto, reducer client == parts salvate su DB
+         const parsedByClient = consumeSseChunk("", rawSse);
+         const flushed = flushSseBuffer(parsedByClient.rest);
+         const allClientEvents = [...parsedByClient.events, ...flushed.events];
+         expect(parsedByClient.unknownEvents).toEqual([]);
+
+         let clientParts: StreamPart[] = [];
+         for (const ev of allClientEvents) {
+
+             clientParts = reduceStreamParts(clientParts, ev);
+         }
+
+         const dbRows = tdb.db.select().from(chatMessages).all();
+         const assistant = dbRows.find((r) => r.role === "assistant")!;
+         expect(assistant.content).toBe(tc.expectedDbContent);
+         const persistedParts = assistant.toolSummaryJson
+
+             ? (JSON.parse(assistant.toolSummaryJson) as { parts: StreamPart[] }).parts
+             : null;
+         expect(persistedParts).toEqual(tc.expectedDbParts);
+
+         if (persistedParts) {
+             expect(clientParts).toEqual(persistedParts);
+
+         }
+      });
+   }
+});
+
+// ============================================================================
+// (b2) Property-based test deterministico (PRNG con seed fisso) sul reducer SSE
+// Verifica invarianti su 200 sequenze casuali di eventi e frammentazioni arbitrarie di chunk TCP.
+// ============================================================================
+describe("Property-based test reducer + parser SSE (Q18)", () => {
+
+   function mulberry32(seed: number) {
+      let a = seed >>> 0;
+      return () => {
+         a |= 0;
+         a = (a + 0x6d2b79f5) | 0;
+         let t = Math.imul(a ^ (a >>> 15), 1 | a);
+         t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+
+   }
+
+   test("su 200 sequenze casuali: (1) chunking arbitrario preserva tutti gli eventi; (2) dopo turn_end nessuna parte
+
+
+const rand = mulberry32(20261211);
+
+for (let trial = 0; trial < 200; trial++) {
+   const len = 3 + Math.floor(rand() * 25);
+   const events: SseEvent[] = [
+      { event: "turn_start", data: { turnId: `t-${trial}`, userMessageId: `u-${trial}` } },
+   ];
+   let expectedText = "";
+   let openToolId: string | null = null;
+   let toolSeq = 0;
+
+   for (let i = 0; i < len; i++) {
+      const r = rand();
+      if (r < 0.2) {
+         events.push({ event: "thinking_start", data: {} });
+      } else if (r < 0.4) {
+         events.push({ event: "thinking_delta", data: { delta: `th${i} ` } });
+      } else if (r < 0.5) {
+         events.push({ event: "thinking_end", data: {} });
+      } else if (r < 0.65 && !openToolId) {
+         openToolId = `tc-${++toolSeq}`;
+         events.push({
+             event: "tool_start",
+             data: { toolCallId: openToolId, toolName: "ping", label: "Ping" },
+         });
+      } else if (r < 0.78 && openToolId) {
+         events.push({
+             event: "tool_end",
+             data: { toolCallId: openToolId, toolName: "ping", ok: rand() > 0.3 },
+         });
+         openToolId = null;
+      } else {
+         const d = `txt${i}_`;
+         expectedText += d;
+         events.push({ event: "text_delta", data: { delta: d } });
+      }
+
+   }
+
+   const aborted = rand() < 0.3;
+   events.push({
+
+      event: "turn_end",
+      data: {
+
+         turnId: `t-${trial}`,
+         assistantMessageId: `a-${trial}`,
+         contextTokens: 100,
+         aborted,
+      },
+   });
+
+   // Serializza in SSE grezzo e taglia a chunk casuali di 1..19 byte
+   const wire = events
+
+      .map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`)
+      .join("");
+
+   let buf = "";
+   const parsed: SseEvent[] = [];
+   for (let pos = 0; pos < wire.length; ) {
+
+      const step = 1 + Math.floor(rand() * 19);
+      const res = consumeSseChunk(buf, wire.slice(pos, pos + step));
+      expect(res.unknownEvents).toEqual([]);
+      parsed.push(...res.events);
+      buf = res.rest;
+      pos += step;
+   }
+   parsed.push(...flushSseBuffer(buf).events);
+
+   // Invariante 1: roundtrip wire == eventi originali
+   expect(parsed).toEqual(events);
+
+   // Invariante 2: reducer chiude tutte le parti a turn_end
+   let parts: StreamPart[] = [];
+   for (const ev of parsed) {
+
+      parts = reduceStreamParts(parts, ev);
+   }
+
+   for (const p of parts) {
+      if (p.kind === "text") expect(p.done).toBe(true);
+      if (p.kind === "thinking") {
+         expect(p.done).toBe(true);
+
+
+                expect(p.text.trim().length).toBeGreaterThan(0);
+             }
+             if (aborted && p.kind === "tool") {
+
+                expect(p.status).not.toBe("running");
+             }
+         }
+
+         // Invariante 3: il testo prodotto non perde caratteri
+         const joinedText = parts
+
+             .filter((p): p is Extract<StreamPart, { kind: "text" }> => p.kind === "text")
+             .map((p) => p.text)
+             .join("");
+         if (!aborted) {
+             expect(joinedText).toBe(expectedText);
+         } else {
+             expect(joinedText).toContain("⚠︎ interrotto");
+         }
+      }
+   });
+});
+
+(c) Test di caos (disconnessione / riavvio / timeout): Con createCore() (Q2) + chat_turns (Q4) + BoundedSseWriter (Q9), la suite di
+caos diventa 3 test bun test da <200 ms ciascuno:
+
+    1. Disconnect mid-stream + reconnect: cancella il ReadableStream dopo il 2° text_delta, attende turn.status === 'completed', fa
+       GET /messages e verifica risposta intera + allegati.
+
+    2. Crash/restart simulato: apre core1 su fileBacked: true, lascia un turno in chat_turns(status='running'), chiude SQLite
+       bruscamente (sqlite.close(false) senza finalizeDurableTurn), apre core2 sullo stesso file DB e verifica che
+       recoverOrphanedTurns() abbia chiuso il turno con PROCESS_RESTART e sbloccato POST /messages.
+
+    3. Timeout provider muto: FakeAgentSession({ hangUntilAbort: true }) con turnTimeoutMs: 25 → verifica event: error {
+       code: "TURN_TIMEOUT" }, event: turn_end { aborted: true }, sessionHost.isBusy === false, e
+       metrics.snapshot().turns.timedOut === 1.
+
+§4.1 Chiusura della review
+
+5. Cosa NON toccare (funziona già bene — refactor sconsigliato)
+
+       Architettura HITL "Propose & Commit" + claim atomico WHERE status = 'pending' (server/src/core/hitl/service.ts):
+       cambia solo la firma plan/commit(tx, plan) (Q10) e aggiungi idempotenza/TTL (Q11–Q12). Non toccare il flusso a 2 step né il principio
+       che i tool non toccano il dominio.
+
+       Motori deterministici gymEngine.ts e dietEngine.ts: codice TS puro, zero I/O, formule già verificate e coperte da test. Non toccarli.
+
+       safeResolveUnder e validazione per segmento in server/src/core/pi/paths.ts: ha già fermato traversal reali; estendilo soltanto
+       con assertRealPathUnder (symlink realpathSync) in Q8 senza riscriverlo.
+
+       Difese copertine in booksService.ts (fetchValidatedCover, allowlist host, max 2 redirect, magic bytes, Content-Security-
+       Policy: sandbox, nosniff): già ben fatte e testate.
+
+       Auth + API token (createAuth.ts, tokens.ts, SHA-256 + timingSafeEqual, gate invito in databaseHooks, requireSessionOnly
+       su /api/tokens): solido e ben isolato; lascialo intatto.
+
+       Reducer puro reduceStreamParts in shared/src/sse.ts: aggiungi solo SSE_EVENT_MAP esaustivo per P4, non cambiare la semantica
+       di accumulo thinking/tool/text.
+
+       CLI pos (cli/src/): è già un wrapper HTTP sottile con zero dipendenze esterne e parseArgs nativo; al limite aggiungi le 2 rotte server
+       mancanti (GET /api/auth/whoami e GET /api/fitness/history) quando ti servono, senza riscrivere la CLI.
+
+       Design system A2.2, AppWorkspace, HitlCarousel e la separazione Core/Plugin lato UI: il fatto che BooksApp, FitnessApp e
+       FilesApp siano ~50–100 righe attorno ad AppWorkspace dimostra che il confine UI sta già funzionando.
+
+6. Decisioni che spettano a voi (Prodotto / UX / Policy — separate dalle decisioni tecniche)
+
+    1. Chi può avere toolbox.sandbox: true (bash) in produzione? Solo il tuo account admin (raccomandato) o tutti gli utenti invitati? Se
+       resta solo per te, aggiungi un campo role: 'admin' | 'member' su user (o SANDBOX_ALLOWED_USERS in env) e non perdere tempo a
+       progettare multi-tenant ostile.
+
+    2. file-editor deve davvero poter fare apt-get al volo? Se la risposta è "no, mi bastano pandoc, ffmpeg, imagemagick,
+       Python/pandas e Node preinstallati + pip/npm nel workspace", puoi eliminare del tutto root e perfino il container supervisor, girando
+       su un'unica immagine sandbox (WITH_TOOLS=1, read_only, cap_drop: ALL, non-root) — dimezzi la complessità operativa e l'intera
+       superficie di attacco su docker.sock.
+
+    3. Semantica di disconnessione client (Q5): confermi detach-and-continue su chiusura tab/schermo bloccato + bottone Stop esplicito
+       per abort()? (È la scelta naturale per PWA mobile, ma va confermata come UX di prodotto.)
+
+    4. TTL per tipo di azione HITL (Q12): vuoi che le proposte non confermate scadano automaticamente (es. diet.daily_log dopo 48 h,
+       book.upsert dopo 30 giorni) o solo quando la chat viene archiviata?
+
+
+    5. Quota di storage per utente (uploads/ + workspaces/): qual è il limite accettabile sul disco del mate (oggi 2 GB per workspace, senza
+       limite aggregato su uploads/)? Inoltre: la cartella inbox/ del workspace va ripulita automaticamente quando si cancella una chat o resta
+       come archivio persistente dell'agente?
+
+    6. Batch confirm in UI (HitlCarousel): quando l'utente preme "Conferma tutti (N)" su 4 libri e uno solo ha un conflitto, preferisci tutto-o-
+       niente (atomic, comportamento attuale) oppure conferma i 3 validi ed evidenzia solo la card fallita (partial con 207)?
+
+7. Sequenza di esecuzione (2–3 settimane, 1 persona)
+
+Ordine costruito sulle dipendenze reali e sui punti di non ritorno (migrazioni DB e contratti pubblici usati da PWA/CLI):
+
+Settimana 1 — Fondamenta dati, HITL e sicurezza immediata (massimo ritorno, minimo rischio)
+
+    1. Giorno 1 — Sicurezza immediata + backup (Q17 parziale + Q16):
+
+               Rimuovi - egress da sandbox in docker-compose.yml; compila immagine con WITH_TOOLS=1; applica docker run irrobustito (--
+               cap-drop ALL, no-new-privileges:true, --user) in supervisor/index.ts.
+
+               Aggiungi uploads/ e workspaces/ (esclusi lib/, node_modules/, .cache/) a scripts/backup.sh e verifica sqlite3 sul mate.
+
+    2. Giorni 2–3 — Migrazione 0005: seq monotono + tabella chat_turns + steer idempotente (Q3, Q4, Q5, Q6):
+               Dipendenze: nessuna.
+
+               Punto di non ritorno #1: migrazione 0005_message_seq_and_turns.sql sul DB di produzione (fai prima backup.sh + dry-run su
+               copia del DB reale).
+
+               Aggiorna deliver_file per legare gli allegati a turn_id (direction='assistant'), elimina l'inserimento della bolla assistant
+               vuota all'avvio turno, inserisci recoverOrphanedTurns(), aggiungi POST /chats/:chatId/steer mantenendo retrocompatibile
+               POST /messages e ?before=<iso>|<id>.
+
+               Sostituisci la merge manuale in ChatWorkspace.tsx con mergeChatMessages (Q3) e chiudi P4 (SSE_EVENT_MAP in
+               shared/src/sse.ts).
+
+    3. Giorni 4–5 — HITL plan/commit(tx, plan) + idempotenza + lifecycle (Q10, Q11, Q12):
+               Dipendenze: nessuna (parallelo a Q3–Q6).
+
+               Punto di non ritorno #2: migrazione 0006_hitl_idempotency_and_lifecycle.sql.
+
+               Migra i 2 handler books e i 6 handler fitness a defineHitlHandler({ plan, commit(tx), afterCommit, abortPlan })
+               eliminando Bun.peek; aggiorna PATCH /chats/:id per scadere le pending su archived: true.
+
+Settimana 2 — Runtime agenti, composition root e confine plugin
+
+    4. Giorni 6–7 — Runtime robusto (Q7, Q8, Q9):
+
+               Dipendenze: Q4 (heartbeat e turno durevole).
+
+               Introduci computeSessionConfigHash + invalidateAgentSessions collegato a skillRoutes.ts; aggiorna la stringa UI in
+               strings.it.ts (la skill ora entra al turno successivo!).
+
+               Introduci ToolPolicy + assertRealPathUnder (symlink-safe) su read/write/deliver_file; sostituisci writeQueue con
+               BoundedSseWriter e aggiungi PoolMemoryBudget; rendi validateJsonlFile (head+tail) e workspaceUsage (async yield) non
+               bloccanti.
+
+    5. Giorni 8–10 — Composition root + confine plugin + defineRoute (Q2, Q1, Q13, Q15):
+
+               Dipendenze: Q4 (recovery in createCore) e Q10 (handler tipati).
+
+               Refactor env.ts (parseEnvResult), db/client.ts (openCoreDatabase), createCore(config) e index.ts pulito.
+
+               Introduci defineBackendApp, createScopedPluginDb, scripts/gen-plugin-registry.ts e il test statico
+               tableBoundary.test.ts.
+
+               Introduci defineRoute nel core e spezza plugins/fitness/server/index.ts in routes/{profile,gym,diet}.ts un gruppo
+               alla volta.
+
+Settimana 3 — Hardening DB, sandbox auth e osservabilità (prima di aggiungere la 4ª app)
+
+    6. Giorni 11–12 — Ownership strutturale nelle FK (Q14):
+
+               Dipendenze: nessuna (ma fallo dopo aver stabilizzato gymService/dietService).
+
+               Punto di non ritorno #3: migrazione 0007_ownership_composite_fks.sql (contiene table-rebuild di workout_exercises e
+               nutrition_logs). Obbligatorio provarla prima su una copia scaricata dell'app.db di produzione con PRAGMA
+               foreign_key_check; e PRAGMA integrity_check;.
+    7. Giorni 13–14 — Auth firmata sandbox + egress proxy allowlist (Q17 completo) + Metriche & Golden/Chaos suite (Q18):
+
+               Dipendenze: Q2 (createCore per i test di caos multi-istanza), Q9 (BoundedSseWriter.stats).
+
+
+          Aggiungi signSandboxRequest/verifySandboxRequest tra personal-os e supervisor/sandbox e (se tieni supervisor con
+          internet) il proxy allowlist.
+
+          Integra MetricsRegistry, GET /api/metrics, i contract test Pi SDK v1.8.0, i golden transcript SSE e il property-based test nella
+          suite bun test standard.
+
+8. Giorno 15 — Prova del nove (acceptance gate prima della 4ª app):
+
+          Crea un plugin minimale notes (da Q1) in un branch di test: se bun run plugins:gen && bun run typecheck && bun test
+          passa senza aver modificato un solo file dentro server/src/core/ o web/src/core/, l'architettura è pronta a scalare alle
+          prossime app.

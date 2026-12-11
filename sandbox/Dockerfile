@@ -1,7 +1,8 @@
 # Officina: qui girano i comandi degli agenti, e nient'altro.
 #
-# Nessun segreto dentro (il compose non passa `env_file`), nessun internet (rete
-# `internal`), rootfs in sola lettura, un solo volume: i workspace.
+# Nessun segreto dentro (il compose non passa `env_file`), rootfs in sola lettura, un
+# solo volume: i workspace. La rete e' APERTA (rete `egress` nel compose) perche' serve a
+# `apt`/`pip`/`npm`: e' una decisione esplicita (ticket 140), non una svista.
 #
 # Lo strato base è volutamente piccolo: bash + coreutils + python3. Pandoc, ffmpeg e
 # imagemagick si aggiungono nello strato `tools`, sotto: più pesante da costruire e da

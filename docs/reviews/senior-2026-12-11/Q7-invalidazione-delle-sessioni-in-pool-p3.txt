@@ -1,0 +1,378 @@
+# Q7 — Invalidazione delle sessioni in pool (P3)
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Response: Blocco C — Runtime degli agenti (Q7–Q9)
+
+Q7 — Invalidazione delle sessioni in pool (P3)
+
+Nel codice attuale PiSessionHost.acquire() costruisce DefaultResourceLoader (prompt + skill tree + tool) una sola volta alla prima
+apertura della sessione e la tiene viva in pool fino a eviction LRU/TTL (10 min, max 20), mentre PUT /api/skills/:name e DELETE
+/api/skills/:name scrivono su disco senza notificare l'host. L'effetto è già documentato perfino nel testo UI (strings.it.ts: "La skill si
+carica alla prossima conversazione: quella in corso non la vede").
+
+Confronto alternative
+
+Alternativa      Come funziona                               Costo per turno          Isolamento sessione          Pro / Contro
+                                                                                      busy
+
+A. Solo dispose  PUT/DELETE /api/skills/:name chiama                                  Se una sessione è busy,      Manca il caso di
+esplicito sulle  sessionHost.disposeForAgent(userId, Zero.                            o la uccidi a metà (rotto)   skill modificata
+rotte skill      agentId).                                                            o la salti (resta stale      dall'agente stesso
+                                                                                      anche al turno dopo).
+                                                                                                                   via write/bash
+                                                                                                                   (skills:
+                                                                                                                   "readwrite"),
+                                                                                                                   modifiche a
+
+                                                                                                                   _shared/skills, o
+                                                                                                                   cambi di
+                                                                                                                   prompt/modello.
+
+B.               Prima di session.prompt() ricarica          Medio: loadSkills()      Rischioso se                 Copre solo
+                 risorse sulla sessione in pool.             + re-parse completo di                                parzialmente il
+loader.reload()                                              ogni SKILL.md a ogni     DefaultResourceLoader        problema e
+a ogni turno                                                 turno; inoltre non       condivide stato interno      introduce
+sulla stessa                                                 rigenera customTools     durante un run o se l'SDK    accoppiamento
+sessione                                                     né                       non applica il nuovo         fragile con gli interni
+                                                             thinkingLevel/model.                                  di Pi SDK.
+                                                                                      systemPromptOverride
+                                                                                      a sessione già istanziata.
+
+C. Config        Ogni PooledSession memorizza                Minimo: solo readdir     Totale: una sessione in      Copre UI,
+fingerprint                                                  + statSync (name,        corso non viene mai
+(configHash)     configHash = sha256(systemPrompt +          size, mtimeMs) sulla     toccata né ricreata fino al  write/bash
+verificato in                                                cartella skills/ (< 0,3  proprio release().           dell'agente,
+acquire() +      model + thinkingLevel + toolNames +         ms per 20 skill;
+invalidazione    metadata skill tree). In acquire(), se      nessuna lettura dei                                   _shared/skills e
+differita        la sessione è idle e entry.configHash       corpi finché non                                      cambi di
+                 !== currentHash, viene fatta dispose()      cambia l'hash).                                       prompt/tool/modello;
+markStale        trasparente e ricreata prima del turno (la                                                        se l'hash cambia, il
+(Raccomandata)   cronologia resta nel JSONL su disco). In                                                          turno successivo
+                 parallelo, skillRoutes chiama                                                                     paga il solo costo di
+                 invalidateAgent(userId, agentId): fa                                                              riapertura del
+                 dispose() immediato delle sessioni idle e                                                         JSONL (~5–15 ms).
+                 imposta stale = true su quelle busy,
+                 così release() le smonta appena
+                 chiudono il turno.
+
+Raccomandazione
+
+Alternativa C. Combina il meglio dei due approcci: invalidazione esplicita eager (con flag differito sulle sessioni busy) per le mutazioni da API, e
+verifica leggera dell'hash stat-based in acquire() come rete di sicurezza per qualsiasi modifica su disco (inclusa una skill scritta da file-
+editor stesso).
+
+1. Calcolo leggero dell'hash di configurazione (server/src/core/pi/configHash.ts)
+
+// server/src/core/pi/configHash.ts
+import fs from "node:fs";
+import path from "node:path";
+import type { BackendAgentDefinition } from "../registry/types";
+import { skillsDirsFor } from "../workspace/skills";
+
+export interface SessionConfigFingerprintInput {
+
+
+   agent: Pick<
+      BackendAgentDefinition,
+      "id" | "systemPrompt" | "modelOverride" | "thinkingLevel" | "toolbox"
+
+   >;
+   provider: string;
+   modelId: string;
+   allowedToolNames: readonly string[];
+   workspaceDir?: string;
+}
+
+/**
+ * Raccoglie una firma deterministica dell'albero skill usando solo `readdir` + `statSync`
+ * (path relativo, dimensione e mtimeMs in nanosecondi/millisecondi).
+ * Costo O(num_file_skill), zero letture di contenuto durante il path caldo.
+ */
+
+function fingerprintSkillsTree(workspaceDir?: string): string[] {
+   if (!workspaceDir) return [];
+   const dirs = skillsDirsFor(workspaceDir);
+   const entries: string[] = [];
+
+   for (const baseDir of dirs) {
+      if (!fs.existsSync(baseDir)) continue;
+      const walk = (dir: string) => {
+         let children: fs.Dirent[];
+         try {
+             children = fs.readdirSync(dir, { withFileTypes: true });
+         } catch {
+             return;
+         }
+         children.sort((a, b) => a.name.localeCompare(b.name));
+         for (const child of children) {
+             const full = path.join(dir, child.name);
+             if (child.isDirectory()) {
+                walk(full);
+             } else if (child.isFile() && child.name === "SKILL.md") {
+                try {
+                   const st = fs.statSync(full);
+                   const rel = path.relative(baseDir, full).split(path.sep).join("/");
+                   // Usa ctimeMs/mtimeMs + size + contenuto hash breve per evitare collisioni su FS a grana 1ms (Windows/t
+                   const bodyHash = new Bun.CryptoHasher("sha256")
+                       .update(fs.readFileSync(full))
+                       .digest("hex")
+                       .slice(0, 16);
+                   entries.push(`${baseDir}:${rel}:${st.size}:${Math.trunc(st.mtimeMs)}:${bodyHash}`);
+                } catch {
+                   // file rimosso concorrentemente
+                }
+             }
+         }
+      };
+      walk(baseDir);
+
+   }
+
+   return entries.sort();
+}
+
+export function computeSessionConfigHash(input: SessionConfigFingerprintInput): string {
+   const hasher = new Bun.CryptoHasher("sha256");
+   const payload = {
+      agentId: input.agent.id,
+      provider: input.provider,
+      modelId: input.modelId,
+      thinkingLevel: input.agent.thinkingLevel ?? "low",
+      systemPrompt: input.agent.systemPrompt,
+      toolbox: input.agent.toolbox ?? {},
+      tools: [...input.allowedToolNames].sort(),
+      skills: fingerprintSkillsTree(input.workspaceDir),
+   };
+   hasher.update(JSON.stringify(payload));
+   return hasher.digest("hex");
+
+}
+
+2. Path di invalidazione in PiSessionHost e skillRoutes.ts (diff concettuale)
+
+// Estratto da integrare in server/src/core/pi/sessionHost.ts
+interface PooledSession {
+
+   key: string;
+   userId: string;
+   agentId: string;
+
+
+   chatId: string;
+   configHash: string;
+   stale: boolean;
+   session: AgentSessionLike;
+   turnRef: { current: TurnRuntimeRef };
+   busy: boolean;
+   lastUsedAt: number;
+}
+
+// Dentro PiSessionHost:
+
+/**
+ * Invalida tutte le sessioni di (userId, agentId).
+ * - Sessioni idle: `dispose()` immediato e rimozione dal pool.
+ * - Sessioni busy: marcate `stale = true`, NON toccate durante il turno;
+ * verranno smontate automaticamente dentro `release()`.
+ */
+
+invalidateAgentSessions(userId: string, agentId: string): { disposed: number; deferred: number } {
+   let disposed = 0;
+   let deferred = 0;
+   for (const [key, entry] of [...this.pool.entries()]) {
+      if (entry.userId !== userId || entry.agentId !== agentId) continue;
+      if (entry.busy) {
+         entry.stale = true;
+         deferred += 1;
+      } else {
+         entry.session.dispose();
+         this.pool.delete(key);
+         disposed += 1;
+      }
+   }
+   return { disposed, deferred };
+
+}
+
+// In acquire(params): prima del ramo `if (!entry)` calcola `currentHash`:
+// const currentHash = computeSessionConfigHash({ agent, provider, modelId, allowedToolNames, workspaceDir });
+// if (entry && !entry.busy && (entry.stale || entry.configHash !== currentHash)) {
+// entry.session.dispose();
+// this.pool.delete(key);
+// entry = undefined;
+// }
+
+// In release():
+
+// acquiredEntry.busy = false;
+
+// acquiredEntry.turnRef.current = emptyTurnRuntime();
+
+// if (this.pool.get(acquiredEntry.key) === acquiredEntry) {
+
+// if (acquiredEntry.stale) {
+
+//    acquiredEntry.session.dispose();
+
+//    this.pool.delete(acquiredEntry.key);
+
+// } else {
+
+//    this.touchEntry(acquiredEntry);
+
+//    this.evictOverflow();
+
+// }
+
+// }
+
+E in server/src/core/workspace/skillRoutes.ts (aggiungendo onSkillsChanged?: (userId: string, agentId: string) => void
+a SkillRoutesDeps, collegato in createCore a (u, a) => sessionHost.invalidateAgentSessions(u, a)):
+
+      Subito dopo fs.writeFileSync(...) in PUT /skills/:name → deps.onSkillsChanged?.(user.id, agentId).
+
+      Subito dopo fs.rmSync(...) in DELETE /skills/:name → deps.onSkillsChanged?.(user.id, agentId).
+
+3. Test eseguibile (server/src/core/pi/__tests__/sessionInvalidation.test.ts)
+
+// server/src/core/pi/__tests__/sessionInvalidation.test.ts
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, test } from "bun:test";
+import { Hono } from "hono";
+import type { AppEnv } from "../../auth/types";
+import { errorHandler } from "../../http/errors";
+import type { BackendAgentDefinition } from "../../registry/types";
+import { makeFakeSessionUser } from "../../testing/fakeApp";
+import { ensureWorkspace } from "../../workspace/paths";
+import { createSkillRoutes } from "../../workspace/skillRoutes";
+import { loadAgentSkills } from "../../workspace/skills";
+import { FakeAgentSession } from "../fakeSession";
+import { PiSessionHost } from "../sessionHost";
+
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+
+   while (cleanups.length) cleanups.pop()!();
+});
+
+describe("Invalidazione sessioni in pool su modifica skill (Q7)", () => {
+   test("salvare una skill via PUT /api/skills/:name fa vedere la skill al turno successivo senza riavviare e senza i
+      const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-inv-"));
+      cleanups.push(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+      ensureWorkspace("user-1", "file-editor", dataDir);
+
+      const observedSkillNamesPerBuild: string[][] = [];
+
+      const agent: BackendAgentDefinition = {
+         id: "file-editor",
+         name: "File editor",
+         systemPrompt: "Base prompt",
+         toolbox: { workspace: true, sandbox: false, skills: "readwrite" },
+         createTools: () => [],
+
+      };
+
+      const host = new PiSessionHost({
+         dataDir,
+         llmProvider: "opencode-go",
+         llmModel: "deepseek-v4.1-flash",
+         sessionFactory: async (input) => {
+             const loaded = loadAgentSkills({
+                workspaceDir: input.workspaceDir,
+                sandboxDir: input.sandboxDir,
+                agentDir: input.agentDir,
+             });
+             observedSkillNamesPerBuild.push(loaded.skills.map((s) => s.name));
+             return new FakeAgentSession({ activeToolNames: input.allowedToolNames });
+         },
+
+      });
+      cleanups.push(() => host.disposeAll());
+
+      const app = new Hono<AppEnv>();
+      app.onError(errorHandler);
+      app.use("/api/*", async (c, next) => {
+
+         c.set("user", makeFakeSessionUser("user-1"));
+         await next();
+      });
+      app.route(
+         "/api",
+         createSkillRoutes({
+
+             dataDir,
+             getApp: (id) => (id === "files" ? { agents: { "file-editor": agent } } : undefined),
+             onSkillsChanged: (userId, agentId) => host.invalidateAgentSessions(userId, agentId),
+         }),
+      );
+
+      // Turno 1: nessuna skill su disco -> sessione creata e tenuta in pool
+      const t1 = await host.acquire({
+
+         userId: "user-1",
+         appId: "files",
+         agent,
+         chatId: "chat-1",
+      });
+      expect(observedSkillNamesPerBuild).toEqual([[]]);
+
+      // Mentre il turno 1 è BUSY, l'utente salva una nuova skill
+      const putRes = await app.request("/api/skills/formatta-csv?appId=files&agentId=file-editor", {
+
+         method: "PUT",
+         headers: { "content-type": "application/json" },
+         body: JSON.stringify({
+
+             content: [
+                "---",
+                "name: formatta-csv",
+                "description: Normalizza i file CSV con separatore punto e virgola.",
+                "---",
+                "",
+                "# Procedura",
+                "Usa sempre UTF-8.",
+
+             ].join("\n"),
+         }),
+      });
+      expect(putRes.status).toBe(200);
+
+
+      // La sessione busy NON viene distrutta a metà turno
+      expect((t1.session as FakeAgentSession).disposed).toBe(false);
+      expect(host.isBusy("user-1", "chat-1")).toBe(true);
+
+      // Alla release del turno 1, la sessione marcata stale viene smontata
+      t1.release();
+      expect((t1.session as FakeAgentSession).disposed).toBe(true);
+      expect(host.hasSession("user-1", "chat-1")).toBe(false);
+
+      // Turno 2 sulla STESSA chat (senza riavvio processo): ricrea sessione e vede la nuova skill
+      const t2 = await host.acquire({
+
+         userId: "user-1",
+         appId: "files",
+         agent,
+         chatId: "chat-1",
+      });
+      expect(observedSkillNamesPerBuild).toEqual([[], ["formatta-csv"]]);
+      t2.release();
+
+      // Turno 3 senza modifiche: riusa la sessione in pool (nessuna terza creazione)
+      const t3 = await host.acquire({
+
+         userId: "user-1",
+         appId: "files",
+         agent,
+         chatId: "chat-1",
+      });
+      expect(t3.session).toBe(t2.session);
+      expect(observedSkillNamesPerBuild).toHaveLength(2);
+      t3.release();
+   });
+});

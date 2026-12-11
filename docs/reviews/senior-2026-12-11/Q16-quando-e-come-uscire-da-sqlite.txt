@@ -1,0 +1,78 @@
+# Q16 — Quando (e come) uscire da SQLite
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Q16 — Quando (e come) uscire da SQLite
+
+1. Segnali misurabili di uscita (soglie oggettive, non sensazioni)
+
+Con 1–5 utenti su un server personale, SQLite in WAL regge anni senza battere ciglio. Passa a Postgres solo quando almeno due di questi
+indicatori scattano in modo sostenuto per >1 settimana (misurabili con le metriche di Q18):
+
+
+Metrica             Zona sicura  Soglia di guardia (prepara              Soglia di uscita (migra a Postgres)
+                    SQLite WAL   migrazione)
+Write contention
+(SQLITE_BUSY)       0 / giorno   > 5 errori SQLITE_BUSY / giorno         > 1% delle scritture in retry/errore o p95 lock wait > 150
+                                 nonostante busy_timeout=5000            ms
+
+Latenza scrittura p95 < 10 ms    30–80 ms                                > 100 ms costanti (auth + chat + log palestra che si
+                                                                         contendono il singolo writer)
+
+Dimensione file     < 1 GB       2–5 GB (backup .backup inizia a         > 5–10 GB o crescita > 500 MB/mese
+app.db                           superare 15–30 s)
+
+Utenti concorrenti  1–10         15–30 (più stream SSE + scritture live  > 30 utenti attivi o requisito di multi-istanza / replica
+attivi simultanei                contemporanee)                          HA (SQLite su bind mount locale non scala
+                                                                         orizzontalmente)
+
+Durata migrazioni   <1s          5–15 s (HEALTHCHECK start-              > 15 s (downtime percepibile su deploy o ALTER TABLE
+all'avvio                        period=15s inizia a rischiare)          rebuild bloccante)
+
+2. Come rendere economico il passaggio senza over-engineering oggi
+
+    1. Migrazioni all'avvio (rischio lock/downtime oggi):
+
+               Oggi index.ts importa ./core/db/migrate all'avvio: su single-node va bene per migrazioni leggere, ma un rebuild da 100k righe
+               può superare start-period: 15s di Docker e far uccidere il container a metà migrazione.
+
+               Soluzione economica oggi: prima di eseguire migrate() in createCore(), fai un backup automatico pre-migrazione solo se ci
+               sono migrazioni pendenti (VACUUM INTO '/app/data/pre-migrate-<ts>.db'), alza --start-period=45s nel Dockerfile, e per
+               migrazioni pesanti esegui docker compose run --rm personal-os bun run db:migrate prima del up -d.
+
+    2. Backup:
+
+               Lo script scripts/backup.sh con sqlite3 .backup + PRAGMA integrity_check è già eccellente per SQLite. Nota operativa
+               trovata nei report: docs/research/deploy-report.md segnala che sqlite3 CLI non era installata sull'host mate e
+               scripts/backup.sh non include uploads/ né workspaces/ (include solo sessions/ e covers/) — aggiungi subito uploads e
+               workspaces (escludendo lib/, node_modules/, .cache/) al tar del backup!
+
+               Su Postgres si sostituirà esattamente quello step con pg_dump --format=custom senza cambiare la rotazione né rclone.
+
+    3. Ricerca full-text (libri e alimenti):
+
+               Oggi booksService.listSync carica tutti i libri dell'utente in RAM e filtra con .includes(), e foodSources.searchFoods fa LIKE
+               '%token%' (full scan su foods, ok per 900 righe CREA, lento a 50k alimenti).
+
+               Oggi su SQLite: incapsula la ricerca dietro un'interfaccia di metodo nel service (searchFoods, list) e, se superi ~5.000
+               alimenti/libri, aggiungi una tabella virtuale FTS5 (foods_fts USING fts5(name, category, content='foods')) tenuta
+               sincronizzata via trigger. Domani su Postgres, lo stesso metodo del service cambia solo l'implementazione SQL con tsvector +
+               indice GIN (to_tsvector('italian', name)), senza toccare né API né tool né UI.
+
+    4. Il vero costo nascosto: transazioni sincrone (bun:sqlite) vs asincrone (postgres)
+
+               È il motivo più forte per cui Q10 (plan / commit(tx, plan)) paga doppio dividendo: oggi tx è sincrono (db.transaction(tx =>
+               ...)), ma isolando tutto l'I/O in plan e lasciando in commit solo query Drizzle pure su tx, domani passare a drizzle-
+               orm/postgres-js significa solo cambiare commit in async commit({ tx }) aggiungendo await davanti alle query Drizzle nei
+               service (lavoro meccanico di 1–2 giorni, zero riscrittura architetturale).
+
+               Regola pratica da rispettare da oggi: mai SQLite-specifiche sparse fuori da core/db/ e dalle migrazioni (evita
+               tdb.sqlite.exec(...) nei service applicativi; usa Drizzle ovunque tranne dove serve esplicitamente SQLite come FTS5 o
+               PRAGMA).
+
+Dimmi quando passare all'ultimo blocco: Blocco F (Q17–Q18: modello di minaccia della sandbox + comando docker run irrobustito, rete,
+auth per-container; osservabilità, golden harness SSE e schema metriche) + chiusura §4.1 (Cosa non toccare, Decisioni di prodotto e
+Sequenza operativa 2–3 settimane).
+
+User prompt: ok

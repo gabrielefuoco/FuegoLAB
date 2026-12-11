@@ -1,0 +1,411 @@
+# Q11 — Idempotenza oltre il tap (P6, P7)
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Q11 — Idempotenza oltre il tap (P6, P7)
+
+Risposta diretta alla domanda sul conflitto fra due dispositivi
+
+Sì, restituire 409 HITL_CONFLICT quando una seconda richiesta diversa prova a confermare con un payload diverso è l'unico
+comportamento corretto. Nel codice attuale (service.ts), se row.status === "confirmed", confirmAction ritorna 200 con la vecchia
+azione ignorando silenziosamente editedPayload. Immagina l'utente che apre la chat su telefono (mette voto 9 e conferma) e aveva la stessa
+card aperta sul PC (mette voto 7 e preme Conferma): restituire 200 fa credere al PC di aver salvato 7 mentre sul DB c'è 9.
+
+Le 4 regole di idempotenza pulita:
+
+    1. Stessa requestId + stesso payloadHash → 200 (replay esatto della risposta salvata: copre perdita di rete dopo commit e retry
+       automatico del client).
+
+    2. Stessa requestId + payloadHash diverso → 409 IDEMPOTENCY_CONFLICT (bug del client che ricicla la stessa chiave per un'altra
+       operazione).
+
+    3. requestId diversa su azione già confirmed/rejected:
+
+               se è un confirm con stesso payloadHash (es. doppio tap di un client legacy senza requestId) → 200 (retrocompatibile con
+               Invariante #2);
+
+               se è un confirm con payloadHash diverso o stato opposto (rejected ↔ confirmed) → 409 HITL_CONFLICT includendo {
+               currentAction } nel body così la UI può riconciliare immediatamente lo stato reale.
+
+    4. batch-confirm: supporta mode: "atomic" | "partial" (default "atomic" per preservare Invariante #3 e la PWA attuale):
+
+               atomic: tutti gli item in 1 transazione (200 o 409 rollback totale).
+
+               partial: item eseguiti in ordine deterministico, ciascuno nella propria transazione atomica breve; ritorna 200 se tutti riusciti, 207
+               Multi-Status se l'esito è misto (alcuni confirmed, altri conflict/validation_error/not_found), salvando l'intera risposta
+               indicizzata da (user_id, request_id) così un retry dopo caduta di rete a metà batch non ri-esegue mai gli item già committati e
+               restituisce lo stato completo di tutti gli item.
+
+Confronto alternative per batch-confirm
+
+Alternativa                   Semantica su fallimento dell'item  Pro                       Contro / Trade-off
+A. Solo All-or-Nothing (409)  #2 su 3
+                                                                                           Se l'utente conferma 5 libri e 1 solo ha
+                              Rollback completo di 1, 2 e 3.     Semplicissimo da          un conflitto, perde il lavoro sugli altri 4;
+                                                                 ragionare per batch
+
+
+Alternativa            Semantica su fallimento dell'item      Pro                         Contro / Trade-off
+                       #2 su 3                                dipendenti tra loro.
+B. Solo Partial (207)                                                                     non permette di riapplicare
+                                                                                          parzialmente dopo caduta di rete.
+C. mode: "atomic" |
+"partial" + tabella    1 e 3 committati, 2 in errore.         Massima tolleranza su       Rompe Invariante #3 (test esistente) e
+hitl_idempotency_keys                                         batch indipendenti.         le azioni di dominio che devono essere
+(Raccomandata)                                                                            confermate insieme.
+
+                       Default "atomic" (200/409);            Zero breaking change,       Una tabella leggera in più
+                       "partial" committa per-item in         rispetta Invariante #3,     (hitl_idempotency_keys, ripulita
+                       ordine e risponde 207 su esiti misti.  copre i batch indipendenti  dopo 24 h).
+                       In entrambi i casi requestId (body
+                       o header Idempotency-Key)              con 207 e risolve la
+                       garantisce replay idempotente dopo     caduta di rete a metà
+                       caduta di rete.                        batch.
+
+1. Schema SQLite (server/drizzle/0006_hitl_idempotency_and_lifecycle.sql — include anche Q12)
+
+-- 0006_hitl_idempotency_and_lifecycle.sql
+-- Compatibile con DB reale in produzione.
+
+-- Q11: Tracciamento idempotenza su pending_actions + registro richieste confirm/reject/batch
+ALTER TABLE `pending_actions` ADD COLUMN `payload_hash` text;
+--> statement-breakpoint
+ALTER TABLE `pending_actions` ADD COLUMN `resolved_request_id` text;
+--> statement-breakpoint
+
+-- Q12: Deduplica generica per plugin + TTL scadenza
+ALTER TABLE `pending_actions` ADD COLUMN `dedupe_key` text;
+--> statement-breakpoint
+ALTER TABLE `pending_actions` ADD COLUMN `expires_at` integer;
+--> statement-breakpoint
+
+-- Backfill dedupe_key dai payload esistenti che avevano bookId (best effort SQLite JSON1)
+UPDATE `pending_actions`
+SET `dedupe_key` = 'book:' || json_extract(`payload_json`, '$.bookId')
+WHERE `dedupe_key` IS NULL
+
+   AND json_valid(`payload_json`)
+   AND json_extract(`payload_json`, '$.bookId') IS NOT NULL
+   AND length(trim(json_extract(`payload_json`, '$.bookId'))) > 0;
+--> statement-breakpoint
+
+-- Q12: Indice unico parziale per deduplica O(log n) sulle sole pending attive
+CREATE UNIQUE INDEX `uq_pending_active_dedupe`
+
+   ON `pending_actions` (`user_id`, `chat_id`, `turn_id`, `action_type`, `dedupe_key`)
+   WHERE `status` = 'pending' AND `dedupe_key` IS NOT NULL;
+--> statement-breakpoint
+
+-- Q12: Indice covering per "pending per chat" e `pendingCount` in O(log n)
+CREATE INDEX `idx_pending_chat_pending_only`
+
+   ON `pending_actions` (`user_id`, `chat_id`, `created_at`, `id`)
+   WHERE `status` = 'pending';
+--> statement-breakpoint
+
+-- Q12: Indice per sweep scadenze in O(log n)
+CREATE INDEX `idx_pending_expires_at`
+
+   ON `pending_actions` (`expires_at`)
+   WHERE `status` = 'pending' AND `expires_at` IS NOT NULL;
+--> statement-breakpoint
+
+-- Q11: Tabella idempotenza richieste HTTP HITL (TTL 24h)
+CREATE TABLE `hitl_idempotency_keys` (
+
+   `user_id` text NOT NULL REFERENCES `user`(`id`) ON DELETE CASCADE,
+   `request_id` text NOT NULL,
+   `endpoint` text NOT NULL,
+   `request_hash` text NOT NULL,
+   `status_code` integer NOT NULL,
+   `response_json` text NOT NULL,
+   `created_at` integer NOT NULL,
+   PRIMARY KEY (`user_id`, `request_id`)
+);
+--> statement-breakpoint
+CREATE INDEX `idx_hitl_idem_created_at` ON `hitl_idempotency_keys` (`created_at`);
+
+2. Logica idempotenza e batch-confirm (server/src/core/hitl/idempotency.ts)
+
+
+// server/src/core/hitl/idempotency.ts
+import { and, eq, lt } from "drizzle-orm";
+import { hitlIdempotencyKeys } from "../db/schema";
+import { HitlConflictError } from "./errors";
+import type { HitlDatabase } from "./propose";
+
+/** Canonical JSON stabile (chiavi ordinate ricorsivamente) per hash deterministico dei payload. */
+export function stableJsonStringify(value: unknown): string {
+
+   if (value === null || typeof value !== "object") {
+      return JSON.stringify(value);
+
+   }
+   if (Array.isArray(value)) {
+
+      return `[${value.map(stableJsonStringify).join(",")}]`;
+   }
+   const obj = value as Record<string, unknown>;
+   const keys = Object.keys(obj).sort();
+   return `{${keys
+
+      .map((k) => `${JSON.stringify(k)}:${stableJsonStringify(obj[k])}`)
+      .join(",")}}`;
+}
+
+export function hashRequestPayload(payload: unknown): string {
+   return new Bun.CryptoHasher("sha256")
+      .update(stableJsonStringify(payload))
+      .digest("hex");
+
+}
+
+export interface StoredIdempotentResponse {
+   statusCode: number;
+   body: unknown;
+
+}
+
+export function lookupIdempotentResponse(
+   db: HitlDatabase,
+   params: { userId: string; requestId: string; endpoint: string; requestHash: string },
+
+): StoredIdempotentResponse | null {
+   const row = db
+      .select()
+      .from(hitlIdempotencyKeys)
+      .where(
+         and(
+             eq(hitlIdempotencyKeys.userId, params.userId),
+             eq(hitlIdempotencyKeys.requestId, params.requestId),
+         ),
+      )
+      .get();
+
+   if (!row) return null;
+
+   if (row.endpoint !== params.endpoint || row.requestHash !== params.requestHash) {
+      throw new HitlConflictError(
+         "Chiave di idempotenza già usata con una richiesta diversa",
+         { reason: "IDEMPOTENCY_KEY_REUSE" },
+      );
+
+   }
+
+   return {
+      statusCode: row.statusCode,
+      body: JSON.parse(row.responseJson),
+
+   };
+}
+
+export function saveIdempotentResponse(
+   db: HitlDatabase,
+   params: {
+      userId: string;
+      requestId: string;
+      endpoint: string;
+      requestHash: string;
+      statusCode: number;
+      body: unknown;
+      now?: Date;
+   },
+
+): void {
+   const now = params.now ?? new Date();
+   db.insert(hitlIdempotencyKeys)
+      .values({
+         userId: params.userId,
+         requestId: params.requestId,
+
+
+         endpoint: params.endpoint,
+         requestHash: params.requestHash,
+         statusCode: params.statusCode,
+         responseJson: JSON.stringify(params.body),
+         createdAt: now,
+      })
+      .onConflictDoNothing()
+      .run();
+
+   // Pulizia pigra delle chiavi più vecchie di 24 ore
+   const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+   db.delete(hitlIdempotencyKeys).where(lt(hitlIdempotencyKeys.createdAt, cutoff)).run();
+}
+
+3. Semantica batchConfirmPartial (207 Multi-Status) + Idempotency-Key in routes.ts
+
+// Contratto risposta batch partial (shared/src/hitl.ts — additivo)
+export type BatchItemResult =
+
+   | { id: string; ok: true; status: 200; action: PendingAction }
+   | { id: string; ok: false; status: 400 | 404 | 409 | 500; code: string; message: string };
+
+export interface BatchPartialResponse {
+   mode: "partial";
+   succeeded: number;
+   failed: number;
+   results: BatchItemResult[];
+
+}
+
+Flusso di batchConfirmPartial(userId, items, requestId):
+
+    1. Se requestId è presente (header Idempotency-Key o campo body.requestId), controlla lookupIdempotentResponse(). Se trovato,
+       ritorna subito (statusCode, body).
+
+    2. Esegue in ordine ciascun item i chiamando confirmAction({ userId, actionId: item.id, editedPayload: item.payload,
+
+      requestId: requestId ? requestId :{i} : undefined }):
+
+               ogni item gira nella propria transazione sincrona atomica con il proprio plan prima e afterCommit dopo;
+
+               se l'item fallisce con HitlHttpError, cattura e registra { id, ok: false, status: err.status, code: err.code, message:
+               err.message } senza annullare gli item già confermati;
+
+               se il client perde la rete dopo l'item #2 e ritenta l'intero batch con lo stesso requestId, per gli item #0 e #1 il requestId:0 /
+               requestId:1 fa replay 200 senza duplicare, mentre l'item #2 viene eseguito per la prima volta!
+
+    3. Status HTTP: 200 se failed === 0, 207 se succeeded > 0 && failed > 0, 409 (o il primo errore) se succeeded === 0.
+
+    4. Salva l'esito completo in hitl_idempotency_keys sotto (userId, requestId).
+
+4. Test di rete che cade a metà batch e conflitto tra due dispositivi (server/src/core/hitl/__tests__/idempotencyBatch.test.ts)
+
+// server/src/core/hitl/__tests__/idempotencyBatch.test.ts
+import { afterEach, describe, expect, test } from "bun:test";
+import { Type } from "typebox";
+import { createTempTestDb } from "../../testing/db";
+import { chatSessions } from "../../db/schema";
+import { hashRequestPayload, lookupIdempotentResponse, saveIdempotentResponse } from "../idempotency";
+import { HitlConflictError } from "../errors";
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+
+   while (cleanups.length) cleanups.pop()!();
+});
+
+describe("Idempotenza di richiesta e caduta di rete a metà batch (Q11)", () => {
+   test("stesso requestId + stesso payload fa replay 200; stesso requestId + payload diverso lancia 409 IDEMPOTENCY_K
+      const tdb = createTempTestDb();
+      cleanups.push(tdb.cleanup);
+      tdb.seedUsers([{ id: "u1", name: "Alice", email: "a@example.com" }]);
+
+      const reqHash1 = hashRequestPayload({ rating: 9, title: "Solaris" });
+      const reqHashSameOrderDiff = hashRequestPayload({ title: "Solaris", rating: 9 });
+      expect(reqHash1).toBe(reqHashSameOrderDiff);
+
+      saveIdempotentResponse(tdb.hitlDb, {
+         userId: "u1",
+         requestId: "req-1",
+         endpoint: "POST /actions/a1/confirm",
+         requestHash: reqHash1,
+         statusCode: 200,
+         body: { id: "a1", status: "confirmed" },
+
+
+   });
+
+   // Replay identico (es. retry dopo caduta di rete)
+   const replayed = lookupIdempotentResponse(tdb.hitlDb, {
+
+      userId: "u1",
+      requestId: "req-1",
+      endpoint: "POST /actions/a1/confirm",
+      requestHash: reqHashSameOrderDiff,
+   });
+   expect(replayed).toEqual({ statusCode: 200, body: { id: "a1", status: "confirmed" } });
+
+   // Stessa chiave con payload diverso -> 409
+   expect(() =>
+
+      lookupIdempotentResponse(tdb.hitlDb, {
+         userId: "u1",
+         requestId: "req-1",
+         endpoint: "POST /actions/a1/confirm",
+         requestHash: hashRequestPayload({ title: "Solaris", rating: 7 }),
+
+      }),
+   ).toThrow(HitlConflictError);
+});
+
+test("caduta di rete a metà batch partial: item 1 già committato fa replay 200 al retry, item 2 conflitta (207), i
+   const tdb = createTempTestDb();
+   cleanups.push(tdb.cleanup);
+   tdb.seedUsers([{ id: "u1", name: "Alice", email: "a@example.com" }]);
+   tdb.db
+      .insert(chatSessions)
+      .values({
+         id: "c1",
+         userId: "u1",
+         appId: "books",
+         agentId: "librarian",
+         title: "Batch",
+         piSessionPath: "u1/books/librarian/c1",
+         archived: false,
+         createdAt: new Date(),
+         updatedAt: new Date(),
+      })
+      .run();
+
+   // Simulazione semantica per-item con sotto-chiavi `${batchReqId}:${index}`:
+   // Tentativo 1: item 0 committa e salva `${reqId}:0`; rete cade prima di item 1 e 2.
+   const commitCounts: Record<string, number> = { a1: 0, a2: 0, a3: 0 };
+   const batchReqId = "batch-req-42";
+
+   const executeItem = (idx: number, id: string, shouldConflict: boolean) => {
+      const itemKey = `${batchReqId}:${idx}`;
+      const hash = hashRequestPayload({ id });
+      const cached = lookupIdempotentResponse(tdb.hitlDb, {
+         userId: "u1",
+         requestId: itemKey,
+         endpoint: `batch-item:${id}`,
+         requestHash: hash,
+      });
+      if (cached) return cached;
+
+      if (shouldConflict) {
+         const errResp = { statusCode: 409, body: { id, ok: false, code: "HITL_CONFLICT" } };
+         saveIdempotentResponse(tdb.hitlDb, {
+             userId: "u1",
+             requestId: itemKey,
+             endpoint: `batch-item:${id}`,
+             requestHash: hash,
+             ...errResp,
+         });
+         return errResp;
+
+      }
+
+      commitCounts[id] += 1;
+      const okResp = { statusCode: 200, body: { id, ok: true, status: "confirmed" } };
+      saveIdempotentResponse(tdb.hitlDb, {
+
+         userId: "u1",
+         requestId: itemKey,
+         endpoint: `batch-item:${id}`,
+         requestHash: hash,
+         ...okResp,
+      });
+      return okResp;
+
+
+      };
+
+      // Tentativo 1: completa solo item 0, poi si interrompe
+      expect(executeItem(0, "a1", false).statusCode).toBe(200);
+      expect(commitCounts).toEqual({ a1: 1, a2: 0, a3: 0 });
+
+      // Tentativo 2 (retry del client con stesso batchReqId):
+      // a1 viene servito dalla cache idempotente (commitCounts.a1 resta 1!),
+      // a2 produce 409, a3 committa una sola volta -> 207 Multi-Status complessivo.
+      const r0 = executeItem(0, "a1", false);
+      const r1 = executeItem(1, "a2", true);
+      const r2 = executeItem(2, "a3", false);
+
+      expect([r0.statusCode, r1.statusCode, r2.statusCode]).toEqual([200, 409, 200]);
+      expect(commitCounts).toEqual({ a1: 1, a2: 0, a3: 1 });
+   });
+});

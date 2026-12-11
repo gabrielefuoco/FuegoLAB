@@ -25,7 +25,8 @@ services:
         max-file: "3"
 
   # Officina: dove girano i comandi degli agenti. Nessun segreto (niente env_file),
-  # nessun internet (rete `internal`), rootfs in sola lettura, un solo volume.
+  # rete APERTA via `egress` (serve ad apt/pip/npm, decisione del ticket 140),
+  # rootfs in sola lettura, un solo volume.
   sandbox:
     build:
       context: .

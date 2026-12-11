@@ -1,0 +1,386 @@
+# Q14 — Ownership nelle FK
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Q14 — Ownership nelle FK
+
+Oggi in plugins/fitness/server/schema.ts, workout_exercises non ha user_id e ha FK singole su workout_id, exercise_id,
+variant_id; nutrition_logs ha FK singola recipe_id -> recipes(id); food_preferences ha FK singola food_id -> foods(id). A
+livello SQLite puro, nulla impedisce di inserire in workout_exercises una riga con workout_id di Alice ed exercise_id di Bob, oppure in
+nutrition_logs un recipe_id di Bob.
+
+Due trappole reali di SQLite sulle FK composite (da conoscere prima di scrivere il DDL)
+
+    1. ON DELETE SET NULL su FK composita (recipe_id, user_id) fallisce con NOT NULL constraint failed. In SQLite, ON DELETE
+       SET NULL mette a NULL tutte le colonne della FK figlia (sia recipe_id sia user_id), violando user_id NOT NULL su nutrition_logs.
+       Per preservare user_id NOT NULL e la semantica "cancellando la ricetta il log resta con recipe_id = NULL", la FK composita usa ON
+       DELETE NO ACTION e un trigger BEFORE DELETE ON recipes azzera solo recipe_id = NULL.
+
+    2. foods.user_id è nullable per gli alimenti globali (crea/usda/openfoodfacts). Una FK composita (food_id, user_id) REFERENCES
+       foods(id, user_id) rifiuterebbe tutti gli alimenti globali quando un utente li referenzia (perché 'user-a' != NULL). Qui serve un
+       vincolo CHECK su foods ((source = 'custom' AND user_id IS NOT NULL) OR (source != 'custom' AND user_id IS NULL)) più
+       trigger BEFORE INSERT/UPDATE sulle tabelle figlie (food_preferences) che verificano foods.user_id IS NULL OR foods.user_id =
+       NEW.user_id.
+
+Confronto alternative
+
+Alternativa               Come funziona                                  Pro                               Contro / Trade-off
+
+A. Solo repository        I service verificano requireOwned* (approccio  Nessuna migrazione SQL.           Opt-in: un nuovo metodo
+scoped in TypeScript      attuale).                                                                        service, una migration o uno
+                                                                                                           script CLI/admin può inserire
+                                                                                                           riferimenti cross-tenant senza
+                                                                                                           che il DB protesti.
+
+B. FK composite (id,      Si aggiungono UNIQUE(id, user_id) sui padri    Invariante garantito dal          Richiede una migrazione
+user_id) + CHECK +        (workouts, exercises, exercise_variants,       motore SQLite                     table-rebuild SQLite (standard
+trigger per casi          recipes), si denormalizza user_id su           indipendentemente da chi          per aggiungere FK in SQLite)
+nullable (foods / SET     workout_exercises con FK composite verso       scrive; zero dipendenza dalla     da testare su copia del DB di
+NULL) (Raccomandata)      tutti e tre i padri, FK composita (recipe_id,  memoria dello sviluppatore;       produzione.
+                          user_id) su nutrition_logs (con BEFORE         mantiene intatta la semantica
+                          DELETE trigger per SET NULL sulla sola
+                          recipe_id), e CHECK + trigger ownership per    SET NULL e gli alimenti globali.
+                          foods (user_id nullable).
+
+C. Solo trigger su        Nessuna modifica alle FK, solo BEFORE          Evita il table-rebuild.           I trigger non vengono riflessi
+tutte le tabelle (niente  INSERT/UPDATE trigger.                                                           da PRAGMA
+FK composite)                                                                                              foreign_key_check né dallo
+                                                                                                           schema Drizzle; doppia logica
+                                                                                                           se un trigger viene
+
+
+Alternativa      Come funziona                        Pro                          Contro / Trade-off
+
+                                                                                   dimenticato in un rebuild
+                                                                                   futuro.
+
+Raccomandazione
+
+Alternativa B. FK composite ovunque entrambe le righe siano di un utente (workout_exercises, nutrition_logs), e CHECK + trigger solo
+dove la semantica di business ha un NULL legittimo (foods globali e SET NULL parziale su recipes).
+
+1. DDL di migrazione compatibile con dati esistenti (server/drizzle/0007_ownership_composite_fks.sql)
+
+-- 0007_ownership_composite_fks.sql
+-- Eseguire fuori transazione implicita o con PRAGMA foreign_keys = OFF gestito dal runner
+-- (SQLite richiede table-rebuild per aggiungere vincoli FOREIGN KEY / CHECK).
+
+PRAGMA foreign_keys = OFF;
+--> statement-breakpoint
+
+-- 1) Indici UNIQUE(id, user_id) sui padri (prerequisito SQLite per FK composite)
+CREATE UNIQUE INDEX IF NOT EXISTS `uq_workouts_id_user` ON `workouts` (`id`, `user_id`);
+--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS `uq_exercises_id_user` ON `exercises` (`id`, `user_id`);
+--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS `uq_exercise_variants_id_user_ex`
+
+   ON `exercise_variants` (`id`, `user_id`, `exercise_id`);
+--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS `uq_recipes_id_user` ON `recipes` (`id`, `user_id`);
+--> statement-breakpoint
+
+-- 2) Rebuild `workout_exercises` aggiungendo `user_id` (popolato da `workouts`) + 3 FK composite
+CREATE TABLE `workout_exercises__new` (
+
+   `id` text PRIMARY KEY NOT NULL,
+   `user_id` text NOT NULL REFERENCES `user`(`id`) ON DELETE CASCADE,
+   `workout_id` text NOT NULL,
+   `exercise_id` text NOT NULL,
+   `variant_id` text NOT NULL,
+   `order_index` integer NOT NULL,
+   `rep_min` integer NOT NULL,
+   `rep_max` integer NOT NULL,
+   `rep_target` integer NOT NULL,
+   `target_rpe` real NOT NULL,
+   `pre_exercise_fatigue` real NOT NULL DEFAULT 0,
+   FOREIGN KEY (`workout_id`, `user_id`) REFERENCES `workouts`(`id`, `user_id`) ON DELETE CASCADE,
+   FOREIGN KEY (`exercise_id`, `user_id`) REFERENCES `exercises`(`id`, `user_id`) ON DELETE RESTRICT,
+   FOREIGN KEY (`variant_id`, `user_id`, `exercise_id`)
+
+      REFERENCES `exercise_variants`(`id`, `user_id`, `exercise_id`) ON DELETE RESTRICT
+);
+--> statement-breakpoint
+
+INSERT INTO `workout_exercises__new` (
+   `id`, `user_id`, `workout_id`, `exercise_id`, `variant_id`,
+   `order_index`, `rep_min`, `rep_max`, `rep_target`, `target_rpe`, `pre_exercise_fatigue`
+
+)
+SELECT
+
+   we.`id`, w.`user_id`, we.`workout_id`, we.`exercise_id`, we.`variant_id`,
+   we.`order_index`, we.`rep_min`, we.`rep_max`, we.`rep_target`, we.`target_rpe`, we.`pre_exercise_fatigue`
+FROM `workout_exercises` we
+INNER JOIN `workouts` w ON w.`id` = we.`workout_id`;
+--> statement-breakpoint
+
+DROP TABLE `workout_exercises`;
+--> statement-breakpoint
+ALTER TABLE `workout_exercises__new` RENAME TO `workout_exercises`;
+--> statement-breakpoint
+CREATE INDEX `idx_wo_ex_workout` ON `workout_exercises` (`workout_id`, `order_index`);
+--> statement-breakpoint
+CREATE INDEX `idx_wo_ex_user` ON `workout_exercises` (`user_id`, `workout_id`);
+--> statement-breakpoint
+
+-- 3) Rebuild `nutrition_logs` con FK composita `(recipe_id, user_id) -> recipes(id, user_id)`
+-- Nota: con MATCH SIMPLE di SQLite, recipe_id NULL è ammesso anche con user_id NOT NULL.
+-- Il trigger BEFORE DELETE su recipes preserva ON DELETE SET NULL sulla sola recipe_id.
+CREATE TABLE `nutrition_logs__new` (
+
+   `id` text PRIMARY KEY NOT NULL,
+   `user_id` text NOT NULL REFERENCES `user`(`id`) ON DELETE CASCADE,
+   `date` text NOT NULL,
+   `meal_slot` text NOT NULL,
+
+
+   `recipe_id` text,
+   `description` text NOT NULL,
+   `adherence` text NOT NULL DEFAULT 'on_plan',
+   `kcal` integer NOT NULL,
+   `protein_g` real NOT NULL,
+   `carbs_g` real NOT NULL,
+   `fat_g` real NOT NULL,
+   `created_at` integer NOT NULL,
+   FOREIGN KEY (`recipe_id`, `user_id`) REFERENCES `recipes`(`id`, `user_id`) ON DELETE NO ACTION
+);
+--> statement-breakpoint
+
+INSERT INTO `nutrition_logs__new`
+SELECT `id`, `user_id`, `date`, `meal_slot`, `recipe_id`, `description`, `adherence`,
+
+           `kcal`, `protein_g`, `carbs_g`, `fat_g`, `created_at`
+FROM `nutrition_logs`;
+--> statement-breakpoint
+
+DROP TABLE `nutrition_logs`;
+--> statement-breakpoint
+ALTER TABLE `nutrition_logs__new` RENAME TO `nutrition_logs`;
+--> statement-breakpoint
+CREATE INDEX `idx_nutr_logs_user_date` ON `nutrition_logs` (`user_id`, `date`);
+--> statement-breakpoint
+
+CREATE TRIGGER IF NOT EXISTS `trg_recipes_before_delete_nullify_logs`
+BEFORE DELETE ON `recipes`
+BEGIN
+
+   UPDATE `nutrition_logs`
+   SET `recipe_id` = NULL
+   WHERE `recipe_id` = OLD.`id` AND `user_id` = OLD.`user_id`;
+END;
+--> statement-breakpoint
+
+-- 4) `foods`: vincolo strutturale G-38 (globali -> user_id NULL; custom -> user_id NOT NULL)
+-- + trigger ownership su `food_preferences` (ammette globali o propri, vieta custom altrui)
+CREATE TRIGGER IF NOT EXISTS `trg_foods_source_owner_insert`
+BEFORE INSERT ON `foods`
+BEGIN
+
+   SELECT CASE
+      WHEN NEW.`source` = 'custom' AND NEW.`user_id` IS NULL THEN
+         RAISE(ABORT, 'OWNERSHIP_VIOLATION: custom food requires user_id')
+      WHEN NEW.`source` != 'custom' AND NEW.`user_id` IS NOT NULL THEN
+         RAISE(ABORT, 'OWNERSHIP_VIOLATION: global food must have NULL user_id')
+
+   END;
+END;
+--> statement-breakpoint
+
+CREATE TRIGGER IF NOT EXISTS `trg_foods_source_owner_update`
+BEFORE UPDATE OF `source`, `user_id` ON `foods`
+BEGIN
+
+   SELECT CASE
+      WHEN NEW.`source` = 'custom' AND NEW.`user_id` IS NULL THEN
+         RAISE(ABORT, 'OWNERSHIP_VIOLATION: custom food requires user_id')
+      WHEN NEW.`source` != 'custom' AND NEW.`user_id` IS NOT NULL THEN
+         RAISE(ABORT, 'OWNERSHIP_VIOLATION: global food must have NULL user_id')
+
+   END;
+END;
+--> statement-breakpoint
+
+CREATE TRIGGER IF NOT EXISTS `trg_food_pref_ownership_insert`
+BEFORE INSERT ON `food_preferences`
+WHEN NEW.`food_id` IS NOT NULL
+BEGIN
+
+   SELECT CASE
+      WHEN NOT EXISTS (
+         SELECT 1 FROM `foods`
+         WHERE `id` = NEW.`food_id`
+             AND (`user_id` IS NULL OR `user_id` = NEW.`user_id`)
+      ) THEN RAISE(ABORT, 'OWNERSHIP_VIOLATION: cannot reference another user custom food')
+
+   END;
+END;
+--> statement-breakpoint
+
+CREATE TRIGGER IF NOT EXISTS `trg_food_pref_ownership_update`
+BEFORE UPDATE OF `food_id`, `user_id` ON `food_preferences`
+WHEN NEW.`food_id` IS NOT NULL
+BEGIN
+
+   SELECT CASE
+
+
+      WHEN NOT EXISTS (
+         SELECT 1 FROM `foods`
+         WHERE `id` = NEW.`food_id`
+             AND (`user_id` IS NULL OR `user_id` = NEW.`user_id`)
+
+      ) THEN RAISE(ABORT, 'OWNERSHIP_VIOLATION: cannot reference another user custom food')
+   END;
+END;
+--> statement-breakpoint
+
+PRAGMA foreign_keys = ON;
+--> statement-breakpoint
+PRAGMA foreign_key_check;
+
+2. Test eseguibile: utente B non può referenziare righe di A nemmeno con SQL diretto
+(server/src/core/__tests__/fkOwnership.test.ts)
+
+// server/src/core/__tests__/fkOwnership.test.ts
+import { afterEach, describe, expect, test } from "bun:test";
+import { createTempTestDb } from "../testing/db";
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+
+   while (cleanups.length) cleanups.pop()!();
+});
+
+describe("Ownership strutturale nelle FK SQLite (Q14)", () => {
+   test("utente B non può referenziare esercizi, varianti, ricette o custom foods di utente A (e i global foods resta
+      const tdb = createTempTestDb();
+      cleanups.push(tdb.cleanup);
+      tdb.seedUsers([
+         { id: "user-a", name: "Alice", email: "a@example.com" },
+         { id: "user-b", name: "Bob", email: "b@example.com" },
+      ]);
+
+      const now = Date.now();
+
+      // Seed entità di Alice e Bob
+      tdb.sqlite
+
+         .prepare(
+             "INSERT INTO exercises (id, user_id, name, primary_muscle) VALUES (?, ?, ?, ?)",
+
+         )
+         .run("ex-a", "user-a", "Panca Alice", "chest");
+      tdb.sqlite
+         .prepare(
+
+             "INSERT INTO exercise_variants (id, user_id, exercise_id, name, updated_at) VALUES (?, ?, ?, ?, ?)",
+         )
+         .run("var-a", "user-a", "ex-a", "Standard", now);
+      tdb.sqlite
+         .prepare(
+
+             "INSERT INTO workouts (id, user_id, title, status) VALUES (?, ?, ?, ?)",
+         )
+         .run("wo-b", "user-b", "Workout Bob", "active");
+      tdb.sqlite
+         .prepare(
+
+             "INSERT INTO recipes (id, user_id, name, meal_slot, ingredients_json, total_kcal, protein_g, carbs_g, fat_g,
+         )
+         .run("rec-a", "user-a", "Ricetta Alice", "lunch", now);
+
+      // 1. workout_exercises: Bob tenta di mettere l'esercizio di Alice nel proprio workout -> RIFIUTATO dal DB
+      expect(() =>
+
+         tdb.sqlite
+             .prepare(
+                `INSERT INTO workout_exercises
+                  (id, user_id, workout_id, exercise_id, variant_id, order_index, rep_min, rep_max, rep_target, target_rpe)
+                  VALUES ('we-hack', 'user-b', 'wo-b', 'ex-a', 'var-a', 0, 6, 10, 8, 8.0)`,
+             )
+             .run(),
+
+      ).toThrow(/FOREIGN KEY constraint failed/);
+
+      // 2. nutrition_logs: Bob tenta di loggare una ricetta di Alice -> RIFIUTATO dal DB
+      expect(() =>
+
+         tdb.sqlite
+             .prepare(
+                `INSERT INTO nutrition_logs
+                  (id, user_id, date, meal_slot, recipe_id, description, kcal, protein_g, carbs_g, fat_g, created_at)
+                  VALUES ('log-hack', 'user-b', '2026-12-11', 'lunch', 'rec-a', 'Furto', 500, 40, 50, 15, ?)`,
+             )
+             .run(now),
+
+      ).toThrow(/FOREIGN KEY constraint failed/);
+
+
+      // 2b. nutrition_logs: recipe_id NULL resta perfettamente valido, e delete di rec-a fa SET NULL su log di Alice
+      tdb.sqlite
+
+         .prepare(
+             `INSERT INTO nutrition_logs
+              (id, user_id, date, meal_slot, recipe_id, description, kcal, protein_g, carbs_g, fat_g, created_at)
+              VALUES ('log-a', 'user-a', '2026-12-11', 'lunch', 'rec-a', 'Pranzo Alice', 500, 40, 50, 15, ?)`,
+
+         )
+         .run(now);
+      tdb.sqlite.prepare("DELETE FROM recipes WHERE id = 'rec-a'").run();
+      const afterDel = tdb.sqlite
+         .query<{ recipe_id: string | null; user_id: string }, []>(
+
+             "SELECT recipe_id, user_id FROM nutrition_logs WHERE id = 'log-a'",
+         )
+         .get();
+      expect(afterDel).toEqual({ recipe_id: null, user_id: "user-a" });
+
+      // 3. foods: custom food senza user_id -> RIFIUTATO; globale con user_id -> RIFIUTATO
+      expect(() =>
+
+         tdb.sqlite
+             .prepare(
+                `INSERT INTO foods (id, user_id, source, name, category, kcal_per_100g, protein_per_100g, carbs_per_100g,
+                  VALUES ('f-bad-custom', NULL, 'custom', 'Bad', 'X', 100, 10, 10, 2)`,
+             )
+             .run(),
+
+      ).toThrow(/OWNERSHIP_VIOLATION/);
+
+      tdb.sqlite
+         .prepare(
+             `INSERT INTO foods (id, user_id, source, name, category, kcal_per_100g, protein_per_100g, carbs_per_100g, fa
+              VALUES ('f-global', NULL, 'crea', 'Riso', 'Cereali', 350, 7, 80, 0.5)`,
+         )
+         .run();
+
+      tdb.sqlite
+         .prepare(
+             `INSERT INTO foods (id, user_id, source, name, category, kcal_per_100g, protein_per_100g, carbs_per_100g, fa
+              VALUES ('f-custom-a', 'user-a', 'custom', 'Barretta Alice', 'Custom', 220, 20, 20, 6)`,
+         )
+         .run();
+
+      // Bob può preferire un alimento globale (user_id NULL), ma NON il custom food di Alice
+      expect(() =>
+
+         tdb.sqlite
+             .prepare(
+                "INSERT INTO food_preferences (id, user_id, food_id, preference) VALUES ('p-ok', 'user-b', 'f-global', 'pr
+             )
+             .run(),
+
+      ).not.toThrow();
+
+      expect(() =>
+         tdb.sqlite
+             .prepare(
+                "INSERT INTO food_preferences (id, user_id, food_id, preference) VALUES ('p-hack', 'user-b', 'f-custom-a',
+             )
+             .run(),
+
+      ).toThrow(/OWNERSHIP_VIOLATION/);
+   });
+});

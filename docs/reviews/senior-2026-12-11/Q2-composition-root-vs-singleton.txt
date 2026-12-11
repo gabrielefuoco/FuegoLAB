@@ -1,0 +1,715 @@
+# Q2 — Composition root vs singleton
+Fonte: docs/reviews/2026-12-11-senior-analisi-codice.pdf (estratto testuale UTF-8, non modificato).
+Nota: il testo viene da un PDF; l'indentazione del codice può essere imperfetta. Il PDF è la fonte.
+------------------------------------------------------------------------
+
+Q2 — Composition root vs singleton
+
+Analisi delle alternative
+
+Alternativa              Come funziona                                    Pro                             Contro / Trade-off
+
+A. Tenere i singleton +  env, db, piSessionHost restano globali con hook  Minimo diff.                    Stato globale condiviso tra
+setXForTest()            di override per i test.                                                          test paralleli, import che
+                                                                                                          chiamano
+
+                                                                                                          process.exit(1),
+                                                                                                          impossibile istanziare due
+                                                                                                          server nello stesso
+                                                                                                          processo per test di
+                                                                                                          caos/riavvio (Q4, Q18).
+
+B. createCore(config)    parseEnv() ritorna Result<Env, string[]>         Zero side-effect all'import,    Richiede di rimuovere gli
+esplicito + main()       senza mai fare process.exit().                   zero framework DI, shutdown     export const eager in 4
+sottile, zero DI         openDatabase(dbPath) e                           deterministico                  file (env.ts,
+container                runCoreMigrations(sqlite) sono funzioni pure                                     db/client.ts,
+(Raccomandata)           di bootstrap. createCore(options) costruisce     (core.close()), ogni test può   db/migrate.ts,
+                         sqlite, db, auth, sessionHost, registry, app     avviare un Core completo in     index.ts).
+                         (Hono) e dispose() in un solo posto.             10 righe, 244 test esistenti
+                         server/src/index.ts chiama parseEnv(),           restano verdi tenendo i vecchi
+                         logga gli errori ed esce solo se                 singleton come getter lazy
+                         import.meta.main.                                deprecati durante la
+                                                                          transizione.
+
+C. DI container          Registrazione di token e injection automatica.   Disaccoppiamento formale.       Over-engineering puro per
+(tsyringe / inversify)                                                                                    un monolite Bun; peggiora
+                                                                                                          la leggibilità degli stack
+                                                                                                          trace e aggiunge magia
+                                                                                                          non richiesta.
+
+Raccomandazione
+
+Alternativa B. Una funzione createCore(config) esplicita è il massimo della semplicità e risolve in un colpo solo testabilità, chiusura pulita su
+SIGTERM e rimozione di tutti gli effetti collaterali all'import.
+
+1. server/src/core/env.ts — Result esplicito, mai process.exit all'import
+
+// server/src/core/env.ts (diff concettuale / versione pronta)
+import path from "node:path";
+
+export type SignupMode = "invite" | "closed" | "open";
+
+export interface Env {
+   port: number;
+   dataDir: string;
+   dbPath: string;
+   publicDir?: string;
+   puid: number;
+   pgid: number;
+   betterAuthUrl: string;
+   trustedOrigins: string[];
+   betterAuthSecret: string;
+   signupMode: SignupMode;
+   inviteCode?: string;
+   llmProvider: string;
+   llmModel: string;
+   opencodeApiKey: string;
+   googleBooksApiKey: string;
+
+}
+
+export type EnvParseResult =
+   | { ok: true; value: Env }
+   | { ok: false; errors: string[] };
+
+const VALID_SIGNUP_MODES: readonly SignupMode[] = ["invite", "closed", "open"];
+
+function parseIntOrDefault(
+   raw: string | undefined,
+   fallback: number,
+   name: string,
+   errors: string[],
+
+): number {
+   if (raw === undefined || raw.trim() === "") return fallback;
+   const parsed = Number(raw);
+   if (!Number.isInteger(parsed) || parsed <= 0) {
+      errors.push(`${name}: deve essere un intero positivo (ricevuto "${raw}")`);
+
+
+      return fallback;
+   }
+   return parsed;
+}
+
+function requireNonEmpty(
+   source: Record<string, string | undefined>,
+   name: string,
+   errors: string[],
+
+): string {
+   const val = source[name]?.trim();
+   if (!val) {
+      errors.push(`${name}: variabile obbligatoria mancante o vuota`);
+      return "";
+   }
+   return val;
+
+}
+
+/**
+ * Parsing puro della configurazione: non chiama MAI `process.exit()` né scrive su stderr.
+ * La decisione di uscire spetta esclusivamente al composition root (`index.ts`).
+ */
+
+export function parseEnvResult(
+   source: Record<string, string | undefined> = process.env,
+
+): EnvParseResult {
+   const errors: string[] = [];
+
+   const port = parseIntOrDefault(source.PORT, 3000, "PORT", errors);
+   if (port > 65535) errors.push(`PORT: deve essere <= 65535 (ricevuto ${port})`);
+
+   const defaultDataDir = path.resolve(import.meta.dir, "..", "..", "..", "data");
+   const dataDir = source.DATA_DIR?.trim() || defaultDataDir;
+   const dbPath = source.DB_PATH?.trim() || path.join(dataDir, "app.db");
+   const publicDir = source.PUBLIC_DIR?.trim() || undefined;
+
+   const puid = parseIntOrDefault(source.PUID, 1000, "PUID", errors);
+   const pgid = parseIntOrDefault(source.PGID, 1000, "PGID", errors);
+
+   const rawAuthUrl = source.BETTER_AUTH_URL?.trim();
+   if (source.NODE_ENV === "production" && !rawAuthUrl) {
+
+      errors.push("BETTER_AUTH_URL: obbligatoria in produzione");
+   }
+   const betterAuthUrl = rawAuthUrl || `http://127.0.0.1:${port}`;
+   try {
+
+      new URL(betterAuthUrl);
+   } catch {
+
+      errors.push(`BETTER_AUTH_URL: URL non valido ("${betterAuthUrl}")`);
+   }
+
+   const rawTrusted = source.TRUSTED_ORIGINS?.trim();
+   const trustedOrigins = rawTrusted
+
+      ? rawTrusted.split(",").map((s) => s.trim()).filter(Boolean)
+      : [betterAuthUrl];
+
+   const betterAuthSecret = source.BETTER_AUTH_SECRET?.trim() ?? "";
+   if (!betterAuthSecret) {
+
+      errors.push("BETTER_AUTH_SECRET: variabile obbligatoria mancante");
+   } else if (Buffer.byteLength(betterAuthSecret, "utf8") < 32) {
+
+      errors.push("BETTER_AUTH_SECRET: deve essere lungo almeno 32 byte");
+   }
+
+   const rawSignupMode = (source.SIGNUP_MODE?.trim() || "invite").toLowerCase();
+   if (!VALID_SIGNUP_MODES.includes(rawSignupMode as SignupMode)) {
+
+      errors.push(`SIGNUP_MODE: valore non valido "${rawSignupMode}" (attesi: invite | closed | open)`);
+   }
+   const signupMode = (
+
+      VALID_SIGNUP_MODES.includes(rawSignupMode as SignupMode) ? rawSignupMode : "invite"
+   ) as SignupMode;
+
+   const inviteCode = source.INVITE_CODE?.trim();
+   if (signupMode === "invite") {
+
+      if (!inviteCode) {
+         errors.push("INVITE_CODE: obbligatorio quando SIGNUP_MODE=invite");
+
+      } else if (inviteCode.length < 12) {
+         errors.push("INVITE_CODE: deve avere almeno 12 caratteri quando SIGNUP_MODE=invite");
+
+      }
+   }
+
+   const llmProvider = requireNonEmpty(source, "LLM_PROVIDER", errors);
+
+
+   const llmModel = requireNonEmpty(source, "LLM_MODEL", errors);
+   const opencodeApiKey = requireNonEmpty(source, "OPENCODE_API_KEY", errors);
+   const googleBooksApiKey = requireNonEmpty(source, "GOOGLE_BOOKS_API_KEY", errors);
+
+   if (errors.length > 0) {
+      return { ok: false, errors };
+
+   }
+
+   return {
+      ok: true,
+      value: {
+         port,
+         dataDir,
+         dbPath,
+         publicDir,
+         puid,
+         pgid,
+         betterAuthUrl,
+         trustedOrigins,
+         betterAuthSecret,
+         signupMode,
+         inviteCode,
+         llmProvider,
+         llmModel,
+         opencodeApiKey,
+         googleBooksApiKey,
+      },
+
+   };
+}
+
+2. server/src/core/db/client.ts e migrate.ts — Factory pure + CLI guard
+
+// server/src/core/db/client.ts
+import fs from "node:fs";
+import path from "node:path";
+import { Database } from "bun:sqlite";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import * as schema from "./schema";
+
+export interface CoreDatabaseHandle {
+   sqlite: Database;
+   db: ReturnType<typeof drizzle<typeof schema>>;
+   close: () => void;
+
+}
+
+export function openCoreDatabase(dbPath: string): CoreDatabaseHandle {
+   if (dbPath !== ":memory:") {
+      fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+   }
+   const sqlite = new Database(dbPath, { create: true });
+   if (dbPath !== ":memory:") {
+      sqlite.exec("PRAGMA journal_mode = WAL;");
+   }
+   sqlite.exec("PRAGMA foreign_keys = ON;");
+   sqlite.exec("PRAGMA busy_timeout = 5000;");
+
+   const db = drizzle(sqlite, { schema });
+   return {
+
+      sqlite,
+      db,
+      close: () => {
+
+         try {
+             sqlite.close(false);
+
+         } catch {
+             // già chiuso
+
+         }
+      },
+   };
+}
+
+export function runCoreMigrations(
+   db: CoreDatabaseHandle["db"],
+   migrationsFolder = path.resolve(import.meta.dir, "..", "..", "..", "drizzle"),
+
+): void {
+   if (!fs.existsSync(migrationsFolder)) {
+      throw new Error(`Cartella migration non trovata: ${migrationsFolder}`);
+   }
+
+
+   migrate(db, { migrationsFolder });
+}
+
+In server/src/core/db/migrate.ts, racchiudi l'esecuzione CLI dentro if (import.meta.main) { ... } così nessun import accidentale
+apre/chiude il DB.
+
+3. Composition root (server/src/core/createCore.ts) e server/src/index.ts
+
+// server/src/core/createCore.ts
+import fs from "node:fs";
+import path from "node:path";
+import { Hono } from "hono";
+import { serveStatic } from "hono/serve-static";
+import { createAuth, createRequireAuth, type AuthInstance } from "./auth/createAuth";
+import { createTokenRoutes } from "./auth/tokenRoutes";
+import type { AppEnv } from "./auth/types";
+import { createAttachmentRoutes } from "./attachments/routes";
+import { createChatRoutes } from "./chat/routes";
+import { openCoreDatabase, runCoreMigrations, type CoreDatabaseHandle } from "./db/client";
+import * as coreSchema from "./db/schema";
+import type { Env } from "./env";
+import { createHitlRoutes } from "./hitl/routes";
+import { errorHandler, jsonError, notFoundHandler } from "./http/errors";
+import { requestLogger } from "./http/logger";
+import {
+
+   createMessageLengthCap,
+   createUserTokenBucketLimiter,
+} from "./http/rateLimit";
+import { PiSessionHost, type SessionFactory } from "./pi/sessionHost";
+import {
+   runPluginMigrations,
+   type RegisteredBackendPlugin,
+} from "./registry/defineApp";
+import type { BackendAppDefinition } from "./registry/types";
+import { readSandboxConfig, type SandboxConfig } from "./sandbox/exec";
+import { createSkillRoutes } from "./workspace/skillRoutes";
+import { createWorkspaceRoutes } from "./workspace/routes";
+
+export interface CreateCoreOptions {
+   env: Env;
+   plugins: readonly RegisteredBackendPlugin<any>[];
+   migrationsFolder?: string;
+   sandboxConfig?: SandboxConfig | null;
+   sessionFactory?: SessionFactory;
+   enableRateLimit?: boolean;
+   now?: () => Date;
+
+}
+
+export interface CoreInstance {
+   app: Hono<AppEnv>;
+   db: CoreDatabaseHandle["db"];
+   sqlite: CoreDatabaseHandle["sqlite"];
+   auth: AuthInstance;
+   sessionHost: PiSessionHost;
+   getApp: (appId: string) => BackendAppDefinition | undefined;
+   close: () => Promise<void>;
+
+}
+
+export function createCore(options: CreateCoreOptions): CoreInstance {
+   const { env } = options;
+   const now = options.now ?? (() => new Date());
+
+   // 1. Database + migrazioni core e plugin (sincrone, sulla stessa connessione)
+   const dbHandle = openCoreDatabase(env.dbPath);
+   runCoreMigrations(dbHandle.db, options.migrationsFolder);
+   runPluginMigrations(dbHandle.sqlite, options.plugins);
+
+   // 2. Istanziazione plugin con DB scoped + validazione unicità id
+   const appMap = new Map<string, BackendAppDefinition>();
+   for (const plugin of options.plugins) {
+
+      if (appMap.has(plugin.meta.id)) {
+         dbHandle.close();
+         throw new Error(`Plugin duplicato: "${plugin.meta.id}"`);
+
+      }
+      const instantiated = plugin.instantiate({
+
+         sqlite: dbHandle.sqlite,
+         hitlDb: dbHandle.db,
+         dataDir: env.dataDir,
+         now,
+
+
+   });
+   appMap.set(instantiated.id, instantiated);
+}
+const getApp = (appId: string) => appMap.get(appId);
+
+// 3. Auth + SessionHost
+const auth = createAuth({
+
+   db: dbHandle.db,
+   schema: coreSchema,
+   secret: env.betterAuthSecret,
+   baseURL: env.betterAuthUrl,
+   trustedOrigins: env.trustedOrigins,
+   signupMode: env.signupMode,
+   inviteCode: env.inviteCode,
+});
+
+const sessionHost = new PiSessionHost({
+   dataDir: env.dataDir,
+   llmProvider: env.llmProvider,
+   llmModel: env.llmModel,
+   opencodeApiKey: env.opencodeApiKey,
+   sandboxConfig:
+      options.sandboxConfig !== undefined
+         ? options.sandboxConfig
+         : readSandboxConfig(),
+   sessionFactory: options.sessionFactory,
+
+});
+
+// 4. Router Hono
+const app = new Hono<AppEnv>();
+app.onError(errorHandler);
+app.notFound(notFoundHandler);
+app.use("*", requestLogger);
+
+app.get("/api/health", (c) => c.json({ ok: true }));
+app.all("/api/auth/*", (c) => auth.handler(c.req.raw));
+
+const api = new Hono<AppEnv>();
+api.use("*", createRequireAuth(auth, { db: dbHandle.db, now }));
+if (options.enableRateLimit !== false) {
+
+   api.use(
+      "/chats/:chatId/messages",
+      createUserTokenBucketLimiter(),
+      createMessageLengthCap(),
+
+   );
+} else {
+
+   api.use("/chats/:chatId/messages", createMessageLengthCap());
+}
+
+api.route("/", createTokenRoutes({ db: dbHandle.db, now }));
+api.route(
+
+   "/",
+   createChatRoutes({
+
+      db: dbHandle.db,
+      sessionHost,
+      getApp,
+      dataDir: env.dataDir,
+   }),
+);
+api.route("/", createHitlRoutes({ database: dbHandle.db, getApp }));
+api.route("/", createAttachmentRoutes({ db: dbHandle.db, dataDir: env.dataDir, getApp }));
+api.route("/", createWorkspaceRoutes({ dataDir: env.dataDir, getApp }));
+api.route("/", createSkillRoutes({ dataDir: env.dataDir, getApp }));
+
+for (const appDef of appMap.values()) {
+   appDef.mountRoutes(api);
+
+}
+api.all("*", (c) => jsonError(c, "NOT_FOUND", "Endpoint non trovato", 404));
+app.route("/api", api);
+
+// 5. Static files + SPA fallback (se PUBLIC_DIR esiste)
+const publicDir = env.publicDir
+
+   ? path.resolve(env.publicDir)
+   : path.resolve(import.meta.dir, "..", "..", "public");
+
+if (fs.existsSync(publicDir) && fs.statSync(publicDir).isDirectory()) {
+   app.use(
+      "/*",
+      serveStatic({
+
+
+             root: publicDir,
+             join: (...parts) => path.join(...parts),
+             isDir: (target) => {
+
+                try {
+                   return fs.statSync(target).isDirectory();
+
+                } catch {
+                   return false;
+
+                }
+             },
+             getContent: async (target) => {
+
+                const resolved = path.resolve(target);
+                if (resolved !== publicDir && !resolved.startsWith(publicDir + path.sep)) {
+
+                   return null;
+                }
+                try {
+
+                   if (!fs.statSync(resolved).isFile()) return null;
+                } catch {
+
+                   return null;
+                }
+                return Bun.file(resolved);
+             },
+         }),
+      );
+
+      const indexHtml = path.join(publicDir, "index.html");
+      app.get("*", async (c, next) => {
+
+         if (c.req.path === "/api" || c.req.path.startsWith("/api/")) return next();
+         if (!fs.existsSync(indexHtml)) return next();
+         return c.html(await Bun.file(indexHtml).text());
+      });
+   }
+
+   let closed = false;
+   return {
+
+      app,
+      db: dbHandle.db,
+      sqlite: dbHandle.sqlite,
+      auth,
+      sessionHost,
+      getApp,
+      async close() {
+
+         if (closed) return;
+         closed = true;
+         sessionHost.disposeAll();
+         dbHandle.close();
+      },
+   };
+}
+
+// server/src/index.ts (entry point puro, senza side-effect se importato)
+import { createCore } from "./core/createCore";
+import { parseEnvResult } from "./core/env";
+import { discoveredBackendPlugins } from "./core/registry/generated";
+
+export async function main() {
+   const parsed = parseEnvResult(process.env);
+   if (!parsed.ok) {
+      console.error("[env] Configurazione ambiente non valida:");
+      for (const err of parsed.errors) console.error(` - ${err}`);
+      process.exit(1);
+   }
+
+   const core = createCore({
+      env: parsed.value,
+      plugins: discoveredBackendPlugins,
+
+   });
+
+   // Fail-fast sul modello LLM prima di accettare traffico
+   await core.sessionHost.init();
+
+   const server = Bun.serve({
+      port: parsed.value.port,
+      fetch: core.app.fetch,
+      idleTimeout: 120,
+
+   });
+
+   let shuttingDown = false;
+   const shutdown = async (signal: string) => {
+
+      if (shuttingDown) return;
+      shuttingDown = true;
+
+
+      console.log(JSON.stringify({ ts: new Date().toISOString(), event: "shutdown", signal }));
+      try {
+
+         server.stop();
+         await core.close();
+      } finally {
+         process.exit(0);
+      }
+   };
+
+   process.on("SIGINT", () => void shutdown("SIGINT"));
+   process.on("SIGTERM", () => void shutdown("SIGTERM"));
+
+   return { server, core };
+}
+
+if (import.meta.main) {
+   await main();
+
+}
+
+Strategia a churn minimo per tenere verdi i 244 test esistenti:
+
+    1. Tutti i test già iniettano db/sessionHost/getApp nelle factory (createChatRoutes, createHitlRoutes, createTokenRoutes,
+       createBooksBackendApp).
+
+    2. Durante la migrazione, lascia temporaneamente gli export db / sqlite in db/client.ts come getter lazy (aperti solo al primo accesso
+       reale) o rimuovili solo dopo aver tolto gli export const chatRoutes = createChatRoutes() / hitlRoutes = createHitlRoutes() /
+       tokenRoutes = createTokenRoutes() / piSessionHost = new PiSessionHost() che nessuno usa nei test.
+
+    3. Aggiorna server/scripts/e2e-fake-server.ts (che oggi importa ancora il vecchio path ../src/apps/books) per usare
+       createCore({ env, plugins: [booksPlugin], sessionFactory }).
+
+4. Test eseguibile (server/src/core/__tests__/compositionRoot.test.ts)
+
+// server/src/core/__tests__/compositionRoot.test.ts
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, test } from "bun:test";
+import { createCore } from "../createCore";
+import { parseEnvResult, type Env } from "../env";
+import { FakeAgentSession, fakeTextDeltaEvent } from "../testing/pi";
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+
+   while (cleanups.length) {
+      await cleanups.pop()!();
+
+   }
+});
+
+function makeTestEnv(dir: string): Env {
+   return {
+      port: 0,
+      dataDir: dir,
+      dbPath: path.join(dir, "app.db"),
+      puid: 1000,
+      pgid: 1000,
+      betterAuthUrl: "http://127.0.0.1:3000",
+      trustedOrigins: ["http://127.0.0.1:3000"],
+      betterAuthSecret: "test-secret-di-almeno-32-caratteri-lunghi",
+      signupMode: "open",
+      llmProvider: "opencode-go",
+      llmModel: "deepseek-v4.1-flash",
+      opencodeApiKey: "test-key",
+      googleBooksApiKey: "test-books-key",
+   };
+
+}
+
+describe("Composition root & env puro (Q2)", () => {
+   test("parseEnvResult accumula tutti gli errori senza mai chiamare process.exit", () => {
+      const res = parseEnvResult({
+         PORT: "-5",
+         SIGNUP_MODE: "invite",
+         BETTER_AUTH_SECRET: "corto",
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+         expect(res.errors.some((e) => e.includes("PORT"))).toBe(true);
+         expect(res.errors.some((e) => e.includes("BETTER_AUTH_SECRET"))).toBe(true);
+         expect(res.errors.some((e) => e.includes("INVITE_CODE"))).toBe(true);
+         expect(res.errors.some((e) => e.includes("LLM_PROVIDER"))).toBe(true);
+
+
+      }
+   });
+
+   test("due istanze createCore nello stesso processo sono isolate e close() rilascia risorse senza side-effect", asy
+      const dirA = fs.mkdtempSync(path.join(os.tmpdir(), "pos-core-a-"));
+      const dirB = fs.mkdtempSync(path.join(os.tmpdir(), "pos-core-b-"));
+
+      const coreA = createCore({
+         env: makeTestEnv(dirA),
+         plugins: [],
+         sandboxConfig: null,
+         sessionFactory: async ({ allowedToolNames }) =>
+             new FakeAgentSession({
+                activeToolNames: allowedToolNames,
+                events: [fakeTextDeltaEvent("ok")],
+             }),
+
+      });
+      const coreB = createCore({
+
+         env: makeTestEnv(dirB),
+         plugins: [],
+         sandboxConfig: null,
+      });
+
+      cleanups.push(async () => {
+         await coreA.close();
+         await coreB.close();
+         fs.rmSync(dirA, { recursive: true, force: true });
+         fs.rmSync(dirB, { recursive: true, force: true });
+
+      });
+
+      const healthA = await coreA.app.request("/api/health");
+      const healthB = await coreB.app.request("/api/health");
+      expect(healthA.status).toBe(200);
+      expect(healthB.status).toBe(200);
+
+      // Signup su A non esiste su B
+      const signupA = await coreA.app.request("/api/auth/sign-up/email", {
+
+         method: "POST",
+         headers: { "content-type": "application/json" },
+         body: JSON.stringify({
+
+             name: "Alice",
+             email: "alice@example.com",
+             password: "password-sicura-123",
+         }),
+      });
+      expect(signupA.status).toBe(200);
+
+      const loginOnB = await coreB.app.request("/api/auth/sign-in/email", {
+         method: "POST",
+         headers: { "content-type": "application/json" },
+         body: JSON.stringify({
+             email: "alice@example.com",
+             password: "password-sicura-123",
+         }),
+
+      });
+      expect(loginOnB.status).toBe(401);
+
+      // close() è idempotente
+      await coreA.close();
+      await coreA.close();
+   });
+});
+
+Dimmi quando passare al Blocco B (Q3–Q6: ordinamento/paginazione monotona, tabella turns durevole, disconnessione vs stop,
+steering idempotente).
+
+User prompt: vai
+
+Response: Blocco B — Ciclo del turno e chat (Q3–Q6)
+
+Una premessa tecnica che lega insieme Q3, Q4, Q5 e Q6: oggi POST /chats/:chatId/messages inserisce una riga chat_messages con role
+= 'assistant' e content = '' all'inizio del turno solo per soddisfare la FK attachments.message_id di deliver_file, e poi ne riscrive
+created_at alla fine. Quella scelta è la radice comune di P1 (chiave d'ordine mutabile), P2 (steer fuori ordine) e P7 (bolle vuote dopo SIGKILL).
+
+Dato che attachments.message_id è già nullable nello schema attuale, il refactor più pulito consiste nell'aggiungere turn_id e direction
+su attachments così che deliver_file leghi il file al turno, e inserire la riga chat_messages dell'assistente una sola volta, alla chiusura del
+turno, col prossimo seq monotono.
