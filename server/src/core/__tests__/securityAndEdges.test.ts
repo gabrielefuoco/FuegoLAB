@@ -372,13 +372,13 @@ describe("Review & Security Edges (Core + Books)", () => {
       })
     ).json()) as { id: string };
 
-    // Idle abort -> { aborted: false }
+    // Idle abort -> { aborted: false, turnId: null } (idempotente, nessun errore)
     const idleAbort = await app.request(`/api/chats/${chat.id}/abort`, {
       method: "POST",
       headers: { cookie },
     });
     expect(idleAbort.status).toBe(200);
-    expect(await idleAbort.json()).toEqual({ aborted: false });
+    expect(await idleAbort.json()).toEqual({ aborted: false, turnId: null });
 
     // Disconnessione a metà stream: non chiama abort(), salva tutto il messaggio
     const sseRes = await app.request(`/api/chats/${chat.id}/messages`, {
@@ -417,7 +417,7 @@ describe("Review & Security Edges (Core + Books)", () => {
       headers: { cookie },
     });
     expect(activeAbort.status).toBe(200);
-    expect(await activeAbort.json()).toEqual({ aborted: true });
+    expect(await activeAbort.json()).toMatchObject({ aborted: true });
 
     const turn2Res = await turn2Promise;
     const turn2Events = parseSseText(await turn2Res.text());

@@ -164,6 +164,10 @@ export const STRINGS_IT = {
     missingChatOrMessage: "Messaggio o chat mancante",
     networkInterrupted: "Connessione interrotta",
     abortedMarker: "⚠︎ interrotto",
+    // Messaggio stabile del timeout del turno (ticket 125): non dipende dal testo del
+    // server, così un cambio di copy lato API non muove la UI.
+    turnTimeout:
+      "Il modello ha impiegato troppo tempo a rispondere. Il parziale è salvato.",
     thinkingActive: "Pensa…",
     thinkingDone: "Ha pensato",
     thinkingWait: "Sta pensando…",

@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { consumeSseChunk, flushSseBuffer } from "../../../../web/src/core/chat/sseParser";
 import type { AppEnv } from "../auth/types";
 import { createChatRoutes } from "../chat/routes";
-import { chatMessages } from "../db/schema";
+import { chatMessages, chatTurns } from "../db/schema";
 import { errorHandler } from "../http/errors";
 import { FakeAgentSession, type FakeTurnConfig } from "../pi/fakeSession";
 import { PiSessionHost } from "../pi/sessionHost";
@@ -260,17 +260,49 @@ describe("caos SSE: il turno sopravvive alle disgrazie del client", () => {
   });
 
   /**
-   * L'evento `error { code: "TURN_TIMEOUT" }` **non esiste ancora**: lo introduce il
-   * ticket 125 (disconnessione/stop/timeout, `blocked_by: 123`), insieme agli `error_code`
-   * durevoli e alle metriche (`turns.timedOut`, ticket 138). Oggi il timeout produce solo
-   * `turn_end { aborted: true }` + parziale salvato — cioè quel che verifica il test (b)
-   * qui sopra. Quando il 123/125/138 atterrano, questo test diventa il posto dove
-   * asserire l'evento completo.
+   * (b2) — ticket 125: il timeout è un **esito dichiarato**, non solo un `turn_end`
+   * silenzioso. La sequenza è `… → error { code: "TURN_TIMEOUT" } → turn_end { aborted:
+   * true }`, con la riga `chat_turns` chiusa `aborted`/`TURN_TIMEOUT`. La metrica
+   * `turns.timedOut` resta del ticket 138: qui non c'è ancora un registro metriche.
    */
-  test.skip("(b2) timeout: evento `error { code: TURN_TIMEOUT }` + turn_end + metrica — ticket 125/138", () => {
-    // Da implementare con il ticket 125: sequenza attesa
-    //   turn_start → [eventuali delta] → error { code: "TURN_TIMEOUT" } → turn_end { aborted: true }
-    // con `metrics.snapshot().turns.timedOut === 1` (ticket 138) e `isBusy === false`.
+  test("(b2) timeout: evento `error { code: TURN_TIMEOUT }` + turn_end aborted + row durevole", async () => {
+    const h = createChaosHarness({
+      turnTimeoutMs: 40,
+      turns: () => ({
+        events: [fakeTextDeltaEvent("Sto pensando...")],
+        hangUntilAbort: true,
+      }),
+    });
+    cleanups.push(h.cleanup);
+
+    const chatId = await h.newChat();
+    const res = await h.app.request(`/api/chats/${chatId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Rispondi" }),
+    });
+    expect(res.status).toBe(200);
+
+    const events = parseSseText(await res.text());
+    const names = events.map((ev) => ev.event);
+    const errorIdx = names.indexOf("error");
+    const turnEndIdx = names.indexOf("turn_end");
+    expect(errorIdx).toBeGreaterThanOrEqual(0);
+    expect(turnEndIdx).toBeGreaterThan(errorIdx);
+    expect(events[errorIdx]!.data).toMatchObject({ code: "TURN_TIMEOUT" });
+    expect((events[turnEndIdx]!.data as { aborted: boolean }).aborted).toBe(true);
+
+    // La sessione è stata abortita davvero e il mutex è libero subito.
+    expect(h.sessions[0]!.abortCount).toBe(1);
+    expect(h.host.isBusy("u1", chatId)).toBe(false);
+
+    const turns = await h.db
+      .select()
+      .from(chatTurns)
+      .where(eq(chatTurns.chatId, chatId));
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.status).toBe("aborted");
+    expect(turns[0]!.errorCode).toBe("TURN_TIMEOUT");
   });
 
   /**

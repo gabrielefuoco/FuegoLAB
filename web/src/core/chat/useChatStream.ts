@@ -154,6 +154,12 @@ export function useChatStream(
 
       let accumulatedText = "";
       let streamErrorMessage: string | null = null;
+      /**
+       * Timeout del turno (ticket 125): è un esito **salvato** — parziale in cronologia e
+       * `turn_end` in arrivo — non un turno fallito. Il messaggio utente ottimistico non va
+       * rimosso: lo schermo deve restare uguale al refetch.
+       */
+      let turnTimedOut = false;
       /** `/compact`: nessun `turn_start`, un solo divisore. */
       let sawTurnStart = false;
       let compaction: CompactionSummary | null = null;
@@ -274,8 +280,16 @@ export function useChatStream(
           case "error":
             clearWaitTimer();
             setIsWaiting(false);
-            streamErrorMessage = ev.data.message;
-            setError(ev.data.message);
+            // `TURN_TIMEOUT` (ticket 125) ha un messaggio stabile lato client: il
+            // parziale è stato salvato e la bolla di streaming va chiusa comunque (il
+            // `turn_end { aborted: true }` che segue fa il resto).
+            if (ev.data.code === "TURN_TIMEOUT") {
+              turnTimedOut = true;
+              streamErrorMessage = t("chat.turnTimeout");
+            } else {
+              streamErrorMessage = ev.data.message;
+            }
+            setError(streamErrorMessage);
             break;
         }
       };
@@ -328,7 +342,9 @@ export function useChatStream(
           handleParsedEvent(ev);
         }
 
-        if (streamErrorMessage) {
+        // Il timeout ha già salvato il turno (parziale + `turn_end`): per la UI è un
+        // successo con avviso, non un invio fallito da annullare.
+        if (streamErrorMessage && !turnTimedOut) {
           return {
             ok: false,
             kind: "stream_error",

@@ -37,7 +37,11 @@ import {
 import { sessionsDirFor } from "../../pi/paths";
 import { PiSessionHost } from "../../pi/sessionHost";
 import type { BackendAppDefinition } from "../../registry/types";
-import { createChatRoutes, parseToolSummaryJson } from "../routes";
+import {
+  TURN_TIMEOUT_MESSAGE,
+  createChatRoutes,
+  parseToolSummaryJson,
+} from "../routes";
 
 const MIGRATIONS_DIR = path.resolve(
   import.meta.dir,
@@ -106,6 +110,8 @@ function createTestHarness(options?: {
       : never;
   turnTimeoutMs?: number;
   heartbeatIntervalMs?: number;
+  /** Politica alla disconnessione (ticket 125): default `"detach"`. */
+  disconnectPolicy?: "detach" | "abort";
   onToolCall?: (ctx: { turnId: string; emitHitlProposed: (a: PendingAction) => void }) => void;
 }) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-chat-test-"));
@@ -195,6 +201,9 @@ function createTestHarness(options?: {
       getApp: (id) => (id === "books" ? fakeApp : undefined),
       dataDir,
       heartbeatIntervalMs: options?.heartbeatIntervalMs ?? 15_000,
+      ...(options?.disconnectPolicy
+        ? { disconnectPolicy: options.disconnectPolicy }
+        : {}),
     }),
   );
 
@@ -771,7 +780,7 @@ describe("core/chat routes", () => {
     ).toBe(true);
   });
 
-  test("POST /abort salva il testo parziale con marcatore '⚠︎ interrotto' ed emette turn_end con aborted=true", async () => {
+  test("POST /abort su turno attivo: `aborted`/`USER_ABORT`, parziale + '⚠︎ interrotto', secondo Stop idempotente", async () => {
     const h = createTestHarness({
       sessionFactory: async ({ allowedToolNames }) =>
         new FakeAgentSession({
@@ -805,10 +814,24 @@ describe("core/chat routes", () => {
       method: "POST",
     });
     expect(abortRes.status).toBe(200);
-    expect(await abortRes.json()).toEqual({ aborted: true });
+    const abortBody = (await abortRes.json()) as {
+      aborted: boolean;
+      turnId: string | null;
+    };
+    expect(abortBody.aborted).toBe(true);
+    expect(typeof abortBody.turnId).toBe("string");
+
+    // Secondo Stop sullo stesso turno: idempotente, nessun errore, niente da fermare.
+    const secondAbort = await h.app.request(`/api/chats/${chat.id}/abort`, {
+      method: "POST",
+    });
+    expect(secondAbort.status).toBe(200);
+    expect(await secondAbort.json()).toEqual({ aborted: false, turnId: null });
 
     const msgRes = await msgPromise;
     const events = parseSseText(await msgRes.text());
+    // Lo Stop non è un timeout: nessun `error { code: TURN_TIMEOUT }`.
+    expect(events.some((e) => e.event === "error")).toBe(false);
     const turnEnd = events.find((e) => e.event === "turn_end");
     expect(turnEnd).toBeDefined();
     expect((turnEnd!.data as { aborted: boolean }).aborted).toBe(true);
@@ -820,6 +843,156 @@ describe("core/chat routes", () => {
     };
     expect(history.messages).toHaveLength(2);
     expect(history.messages[1]!.content).toBe("Testo parziale\n\n⚠︎ interrotto");
+
+    const turns = await h.db
+      .select()
+      .from(chatTurns)
+      .where(eq(chatTurns.chatId, chat.id));
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.status).toBe("aborted");
+    expect(turns[0]!.errorCode).toBe("USER_ABORT");
+  });
+
+  test("POST /abort su chat idle: 200 { aborted: false, turnId: null }, ripetibile e senza errori", async () => {
+    const h = createTestHarness();
+    cleanups.push(h.cleanup);
+
+    const res = await h.app.request("/api/apps/books/chats", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId: "librarian" }),
+    });
+    const chat = (await res.json()) as { id: string };
+
+    for (let i = 0; i < 2; i += 1) {
+      const idleAbort = await h.app.request(`/api/chats/${chat.id}/abort`, {
+        method: "POST",
+      });
+      expect(idleAbort.status).toBe(200);
+      expect(await idleAbort.json()).toEqual({ aborted: false, turnId: null });
+    }
+  });
+
+  test("politica 'abort': la disconnessione ferma il turno come uno Stop (aborted/USER_ABORT + marcatore)", async () => {
+    let fakeSession!: FakeAgentSession;
+
+    const h = createTestHarness({
+      disconnectPolicy: "abort",
+      sessionFactory: async ({ allowedToolNames }) => {
+        fakeSession = new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          events: [fakeTextDeltaEvent("Metà del discorso")],
+          hangUntilAbort: true,
+        });
+        return fakeSession;
+      },
+    });
+    cleanups.push(h.cleanup);
+
+    const chat = (await (
+      await h.app.request("/api/apps/books/chats", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: "librarian" }),
+      })
+    ).json()) as { id: string };
+
+    const msgRes = await h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Parla a lungo" }),
+    });
+
+    // Si disconnette a metà stream, senza leggere tutto.
+    const reader = msgRes.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+
+    // La politica `abort` chiama `session.abort()`: la sessione si sblocca e il turno
+    // chiude come uno Stop esplicito.
+    for (let i = 0; i < 200 && fakeSession.abortCount === 0; i += 1) {
+      await Bun.sleep(5);
+    }
+    expect(fakeSession.abortCount).toBe(1);
+    for (let i = 0; i < 200 && h.sessionHost.isBusy("user-1", chat.id); i += 1) {
+      await Bun.sleep(5);
+    }
+    expect(h.sessionHost.isBusy("user-1", chat.id)).toBe(false);
+
+    const history = (await (
+      await h.app.request(`/api/chats/${chat.id}/messages`)
+    ).json()) as { messages: Array<{ role: string; content: string }> };
+    expect(history.messages[1]!.content).toBe(
+      "Metà del discorso\n\n⚠︎ interrotto",
+    );
+
+    const turns = await h.db
+      .select()
+      .from(chatTurns)
+      .where(eq(chatTurns.chatId, chat.id));
+    expect(turns[0]!.status).toBe("aborted");
+    expect(turns[0]!.errorCode).toBe("USER_ABORT");
+  });
+
+  test("nessuna unhandled rejection se la socket si chiude a metà stream (detach)", async () => {
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => rejections.push(reason);
+    process.on("unhandledRejection", onRejection);
+
+    try {
+      let releaseSecondDelta!: () => void;
+      const secondDeltaGate = new Promise<void>((r) => {
+        releaseSecondDelta = r;
+      });
+      const h = createTestHarness({
+        sessionFactory: async ({ allowedToolNames }) =>
+          new FakeAgentSession({
+            activeToolNames: allowedToolNames,
+            turns: [
+              {
+                onPrompt: async ({ emit }) => {
+                  emit(fakeTextDeltaEvent("Parte 1 "));
+                  await secondDeltaGate;
+                  // Tre frame dopo la disconnessione: il writer è chiuso, nessuno
+                  // di questi `writeSSE` deve diventare una rejection non gestita.
+                  emit(fakeTextDeltaEvent("Parte 2 "));
+                  emit(fakeTextDeltaEvent("Parte 3"));
+                },
+              },
+            ],
+          }),
+      });
+      cleanups.push(h.cleanup);
+
+      const chat = (await (
+        await h.app.request("/api/apps/books/chats", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ agentId: "librarian" }),
+        })
+      ).json()) as { id: string };
+
+      const res = await h.app.request(`/api/chats/${chat.id}/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content: "Dimmi tutto" }),
+      });
+
+      const reader = res.body!.getReader();
+      await reader.read();
+      await reader.cancel();
+
+      releaseSecondDelta();
+      for (let i = 0; i < 200 && h.sessionHost.isBusy("user-1", chat.id); i += 1) {
+        await Bun.sleep(5);
+      }
+      expect(h.sessionHost.isBusy("user-1", chat.id)).toBe(false);
+      // Un giro di event loop per lasciare emergere eventuali rejection del pump.
+      await Bun.sleep(20);
+      expect(rejections).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onRejection);
+    }
   });
 
   test("timeout di turno salva il parziale con '⚠︎ interrotto' e rilascia il mutex", async () => {
@@ -849,10 +1022,26 @@ describe("core/chat routes", () => {
     });
 
     const events = parseSseText(await msgRes.text());
-    const turnEnd = events.find((e) => e.event === "turn_end");
-    expect(turnEnd).toBeDefined();
-    expect((turnEnd!.data as { aborted: boolean }).aborted).toBe(true);
+    // Timeout: `error { code: TURN_TIMEOUT }` **prima** di `turn_end { aborted: true }`,
+    // così il client mostra il messaggio stabile e chiude comunque la bolla.
+    const errorIdx = events.findIndex((e) => e.event === "error");
+    const turnEndIdx = events.findIndex((e) => e.event === "turn_end");
+    expect(errorIdx).toBeGreaterThanOrEqual(0);
+    expect(errorIdx).toBeLessThan(turnEndIdx);
+    expect(events[errorIdx]!.data).toEqual({
+      code: "TURN_TIMEOUT",
+      message: TURN_TIMEOUT_MESSAGE,
+    });
+    const turnEnd = events[turnEndIdx]!;
+    expect((turnEnd.data as { aborted: boolean }).aborted).toBe(true);
     expect(h.sessionHost.isBusy("user-1", chat.id)).toBe(false);
+
+    const timeoutTurns = await h.db
+      .select()
+      .from(chatTurns)
+      .where(eq(chatTurns.chatId, chat.id));
+    expect(timeoutTurns[0]!.status).toBe("aborted");
+    expect(timeoutTurns[0]!.errorCode).toBe("TURN_TIMEOUT");
 
     const history = (await (
       await h.app.request(`/api/chats/${chat.id}/messages`)
