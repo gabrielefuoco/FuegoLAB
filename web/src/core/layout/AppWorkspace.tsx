@@ -8,6 +8,7 @@ import { AppHeader } from "./AppHeader";
 import { useWorkspacePanel, WorkspaceShell } from "./WorkspaceShell";
 import { BottomTab } from "@/core/ui";
 import { WorkspaceFilesSheet } from "@/core/workspace/WorkspaceFilesSheet";
+import { WorkspaceSkillsSheet } from "@/core/workspace/WorkspaceSkillsSheet";
 import type { WorkspacePanelState } from "./WorkspaceShell";
 import type { FrontendAppManifest } from "@/core/registry/types";
 
@@ -67,6 +68,7 @@ export function AppWorkspace({
 }: AppWorkspaceProps) {
   const chatControls = useRef<ChatHeaderControls | null>(null);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [skillsOpen, setSkillsOpen] = useState(false);
   // Il primo agente con workspace: il pannello File è del core, non del plugin.
   const filesAgent = manifest.agents.find((agent) => agent.workspace);
   const BrandIcon = manifest.icon;
@@ -191,6 +193,7 @@ export function AppWorkspace({
           onHistory={handleHistory}
           onNewChat={handleNewChat}
           onFiles={filesAgent ? () => setFilesOpen(true) : undefined}
+          onSkills={filesAgent ? () => setSkillsOpen(true) : undefined}
         />
         <WorkspaceShell
           panel={state}
@@ -216,6 +219,15 @@ export function AppWorkspace({
           }
         />
       </div>
+      {filesAgent ? (
+        <WorkspaceSkillsSheet
+          appId={manifest.id}
+          agentId={filesAgent.id}
+          agentName={filesAgent.name}
+          open={skillsOpen}
+          onClose={() => setSkillsOpen(false)}
+        />
+      ) : null}
       {filesAgent ? (
         <WorkspaceFilesSheet
           appId={manifest.id}

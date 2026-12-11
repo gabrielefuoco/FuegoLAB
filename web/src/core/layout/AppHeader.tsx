@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowLeft, FolderOpen, BookOpen, History, Moon, Plus, Sun } from "lucide-react";
+import { ArrowLeft, FolderOpen, Sparkles, BookOpen, History, Moon, Plus, Sun } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { t } from "@/core/i18n/strings.it";
 import { useTheme } from "@/core/theme/ThemeProvider";
@@ -31,6 +31,8 @@ export interface AppHeaderProps {
   onNewChat?: () => void;
   /** Apre il foglio dei file del workspace dell'agente. */
   onFiles?: () => void;
+  /** Apre le istruzioni (skill) dell'agente. */
+  onSkills?: () => void;
   /** Slot extra a destra, prima delle icone standard. */
   actions?: ReactNode;
 }
@@ -77,6 +79,7 @@ export function AppHeader({
   onHistory,
   onNewChat,
   onFiles,
+  onSkills,
   actions,
 }: AppHeaderProps) {
   const navigate = useNavigate();
@@ -162,6 +165,11 @@ export function AppHeader({
 
         <div className="flex shrink-0 items-center gap-1.5">
           {actions}
+          {onSkills ? (
+            <PillButton label={t("skills.openPanel")} onClick={onSkills}>
+              <Sparkles className="h-4 w-4" />
+            </PillButton>
+          ) : null}
           {onFiles ? (
             <PillButton label={t("files.openPanel")} onClick={onFiles}>
               <FolderOpen className="h-4 w-4" />
