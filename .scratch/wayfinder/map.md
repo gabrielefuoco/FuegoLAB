@@ -120,6 +120,10 @@ Core, senza riscriverlo.
 - [HITL idempotenza](tickets/127-hitl-idempotenza-richiesta.md) — `requestId`/`payloadHash`,
   409 con `currentAction`, batch `partial` 207 e `atomic`.
 
+- [Harness di test](tickets/139-harness-test-sdk-sse-chaos.md) — contract Pi SDK gated,
+  golden transcript SSE, property-based sul reducer, caos disconnessione/timeout; P4 chiuso con
+  `SSE_EVENT_MAP`.
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->

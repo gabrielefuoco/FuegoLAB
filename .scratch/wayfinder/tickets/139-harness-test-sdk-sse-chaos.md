@@ -2,12 +2,12 @@
 id: 139
 title: "Harness di test: contract Pi SDK, golden SSE, property-based reducer, chaos"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [132]
 milestone: H3
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -47,3 +47,14 @@ una sequenza che non abbiamo immaginato.
 - Il property-based test può essere flaky se genera stati impossibili: restringere il dominio
   agli eventi validi per fase.
 - Il contract test richiede rete e chiave: non deve mai girare in CI senza segreti.
+
+## Resolution
+
+Commit `4e3edc4`, integrato il 2026-12-11. **18 test nuovi + 2 skip**, suite offline 322 pass in
+~13 s. Contract test Pi SDK 1.8.0 in `server/scripts/contract.ts` (`bun run test:contract`,
+gated dalla chiave: 5/5 con chiave, exit 0 "skipped" senza); 5 golden transcript SSE con
+confronto esatto e rigenerazione `GOLDEN_UPDATE=1`; property-based sul reducer (6 seed × 60
+sequenze, invarianti su testo/tool/thinking e idempotenza di `finalizeStreamParts`); caos
+disconnessione (detach, refetch completo) e timeout (parziale + `turn_end` + chat riusabile).
+P4 chiuso: `SSE_EVENT_MAP` + `isKnownSseEvent` in `shared/src/sse.ts`, parser client esaustivo.
+Skip motivati: restart con `chat_turns` (ticket 123) e `error TURN_TIMEOUT` (ticket 125).
