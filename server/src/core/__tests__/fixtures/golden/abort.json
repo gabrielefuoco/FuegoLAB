@@ -14,13 +14,7 @@
     {
       "event": "text_delta",
       "data": {
-        "delta": "Prima parte "
-      }
-    },
-    {
-      "event": "text_delta",
-      "data": {
-        "delta": "della risposta."
+        "delta": "Prima parte della risposta."
       }
     },
     {

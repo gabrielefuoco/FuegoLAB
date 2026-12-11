@@ -18,13 +18,7 @@
     {
       "event": "thinking_delta",
       "data": {
-        "delta": "Controllo la libreria. "
-      }
-    },
-    {
-      "event": "thinking_delta",
-      "data": {
-        "delta": "Poi rispondo."
+        "delta": "Controllo la libreria. Poi rispondo."
       }
     },
     {
@@ -52,13 +46,7 @@
     {
       "event": "text_delta",
       "data": {
-        "delta": "Hai letto 3 libri "
-      }
-    },
-    {
-      "event": "text_delta",
-      "data": {
-        "delta": "quest'anno."
+        "delta": "Hai letto 3 libri quest'anno."
       }
     },
     {
