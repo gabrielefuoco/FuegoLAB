@@ -349,10 +349,10 @@ export function HitlCarousel({
         ? "bg-danger-soft text-danger"
         : header?.tone === "accent"
           ? "bg-accent-soft text-accent"
-          : "bg-elevated text-secondary";
+          : "bg-surface text-secondary";
 
     const shell = cn(
-      "flex w-[86%] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-xl border p-3.5 sm:w-[340px]",
+      "flex w-[86%] shrink-0 snap-center flex-col justify-between overflow-hidden rounded-2xl border p-4 shadow-soft sm:w-[360px]",
       presentation.surfaceClassName,
     );
 
