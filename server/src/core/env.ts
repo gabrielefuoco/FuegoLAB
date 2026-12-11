@@ -19,6 +19,12 @@ export interface Env {
   llmModel: string;
   opencodeApiKey: string;
   googleBooksApiKey: string;
+  /**
+   * Tetto ai turni contemporanei (`MAX_CONCURRENT_TURNS`, default 4 lato host).
+   * Senza pool la RAM cresce con i turni attivi: oltre il tetto si risponde
+   * `PROVIDER_BUSY` in chat, non 503.
+   */
+  maxConcurrentTurns?: number;
 }
 
 export type EnvParseResult =
@@ -133,6 +139,14 @@ export function parseEnv(
   const llmModel = requireNonEmpty(source, "LLM_MODEL", errors);
   const opencodeApiKey = requireNonEmpty(source, "OPENCODE_API_KEY", errors);
   const googleBooksApiKey = requireNonEmpty(source, "GOOGLE_BOOKS_API_KEY", errors);
+  const maxConcurrentTurns = source.MAX_CONCURRENT_TURNS?.trim()
+    ? parseIntOrDefault(
+        source.MAX_CONCURRENT_TURNS,
+        4,
+        "MAX_CONCURRENT_TURNS",
+        errors,
+      )
+    : undefined;
 
   if (errors.length > 0) {
     return { ok: false, errors };
@@ -156,6 +170,7 @@ export function parseEnv(
       llmModel,
       opencodeApiKey,
       googleBooksApiKey,
+      maxConcurrentTurns,
     },
   };
 }

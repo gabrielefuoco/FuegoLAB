@@ -210,6 +210,9 @@ export function createCore(config: CoreConfig): Core {
     llmProvider: env.llmProvider,
     llmModel: env.llmModel,
     opencodeApiKey: env.opencodeApiKey,
+    ...(env.maxConcurrentTurns !== undefined
+      ? { maxConcurrentTurns: env.maxConcurrentTurns }
+      : {}),
     sandboxConfig:
       config.sandboxConfig !== undefined
         ? config.sandboxConfig

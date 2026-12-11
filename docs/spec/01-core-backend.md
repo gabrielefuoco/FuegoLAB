@@ -193,18 +193,34 @@ type SseEvent =
 Sequenza dell'handler:
 
 1. ownership check su `chatId` + `userId`
-2. lock sulla chat
+2. verifica del tetto ai turni (`MAX_CONCURRENT_TURNS`) e apertura della sessione del turno
+   (`openSession`, che è anche il mutex sulla chat: un secondo POST sulla stessa chat → `409`)
 3. insert messaggio utente + `turn_start`
-4. `acquire()` dal pool, `turnRef.current = { turnId, emitHitlProposed }`
+4. `turnRef.current = { turnId, emitHitlProposed }`
 5. `session.subscribe(...)` → traduce gli eventi Pi in eventi SSE (mappa etichette tool leggibili)
 6. `await session.prompt(text)`
 7. **su `agent_settled { aborted }`** chiude il turno: insert del messaggio assistant, titolo (primo
    turno, primi ~48 caratteri), `lastContextTokens` da `session.getContextUsage()` (campo `tokens`,
    **nullable**: non mostrare `0`), `updatedAt`
-8. `turn_end` con `aborted`, poi `unsubscribe()` e `release()` in `finally`
+8. `turn_end` con `aborted`, poi `unsubscribe()`, `release()` e `drain()` del writer in `finally`
 
 **Non chiudere il turno su `message_end`**: arriva per ogni messaggio, tool result compresi. Il
 segnale di «Pi non continuerà più da solo» è `agent_settled`.
+
+### Backpressure e saturazione
+
+- **`BoundedSseWriter`** (`server/src/core/chat/sseWriter.ts`) scrive lo stream tramite una coda di
+  slot limitati (default 64). I `text_delta` consecutivi si fondono in un solo frame (stesso testo,
+  meno scritture); a coda piena si droppano heartbeat e `thinking_*`. `turn_start`, `steer_queued`,
+  `tool_start/end`, `hitl_proposed`, `attachment_delivered`, `turn_end` ed `error` **non** si droppano
+  mai. Statistiche esposte: `maxObservedQueueDepth`, `coalescedTextDeltas`, `droppedThinkingDeltas`.
+- **Tetto ai turni**: `MAX_CONCURRENT_TURNS` (default 4). Oltre il tetto `POST /messages` persiste il
+  messaggio utente e risponde con uno stream `error { code: "PROVIDER_BUSY" }` + `turn_end
+  { aborted: true }`: nessun 503, nessun toast — l'errore compare in chat (decisione del ticket 142).
+- **JSONL**: `validateJsonlFile` legge 64 KB di testa e 64 KB di coda (header + ultime due righe)
+  invece dell'intero file; **`workspaceUsage`** è asincrono (`fs.promises`, yield ogni ~200 nodi).
+  Resta un costo non nostro: `SessionManager.open` dell'SDK riapre e parsa comunque tutto il file
+  (≈825 ms su 50 MB / 50 000 righe, misurati) — da affrontare insieme al ticket *Turni durevoli*.
 
 **Bun:** l'export del server deve includere `idleTimeout: 120`, altrimenti lo stream SSE muore a 10s
 mentre l'LLM pensa.

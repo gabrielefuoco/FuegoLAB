@@ -34,6 +34,13 @@ import {
 
 export const DEFAULT_TURN_TIMEOUT_MS = 90 * 1000;
 
+/**
+ * Tetto ai turni simultanei. Senza pool la RAM è proporzionale ai turni attivi: il tetto
+ * è la sola difesa fra "due chat" e l'OOM killer. Quattro turni coprono un uso personale
+ * normale; il quinto fallisce con `PROVIDER_BUSY` (decisione del ticket 142).
+ */
+export const DEFAULT_MAX_CONCURRENT_TURNS = 4;
+
 export interface AgentSessionLike {
   prompt(text: string, options?: PromptOptions): Promise<void>;
   steer(text: string): Promise<"queued" | "handled">;
@@ -110,6 +117,11 @@ export interface PiSessionHostOptions {
   llmModel?: string;
   opencodeApiKey?: string;
   turnTimeoutMs?: number;
+  /**
+   * Turni contemporanei ammessi in tutto il processo (default 4). Oltre il tetto
+   * `openSession` lancia `ProviderBusyError`.
+   */
+  maxConcurrentTurns?: number;
   sessionFactory?: SessionFactory;
   /** Configurazione del container officina; assente = nessun `bash` agli agenti. */
   sandboxConfig?: SandboxConfig | null;
@@ -125,6 +137,25 @@ export class ChatBusyError extends Error {
     this.name = "ChatBusyError";
     this.userId = userId;
     this.chatId = chatId;
+  }
+}
+
+/**
+ * Saturazione: troppi turni simultanei. Non è un 503 HTTP: il turno nasce `failed` con
+ * `error_code = PROVIDER_BUSY` e il messaggio compare in chat (ticket 142).
+ */
+export class ProviderBusyError extends Error {
+  readonly code = "PROVIDER_BUSY" as const;
+  readonly activeTurns: number;
+  readonly maxConcurrentTurns: number;
+
+  constructor(activeTurns: number, maxConcurrentTurns: number) {
+    super(
+      `Server occupato: ${activeTurns} turni in corso (massimo ${maxConcurrentTurns}). Riprova tra qualche secondo.`,
+    );
+    this.name = "ProviderBusyError";
+    this.activeTurns = activeTurns;
+    this.maxConcurrentTurns = maxConcurrentTurns;
   }
 }
 
@@ -243,41 +274,111 @@ function findLatestValidatableJsonl(sessionsDir: string): string | null {
   return candidates[0]?.fullPath ?? null;
 }
 
-function validateJsonlFile(filePath: string): void {
-  let content: string;
+/** Byte letti in testa e in coda al JSONL: quanto basta per header + ultime righe. */
+export const JSONL_HEAD_BYTES = 64 * 1024;
+export const JSONL_TAIL_BYTES = 64 * 1024;
+/** Tetto di sicurezza se il file non ha un `\n` nei primi 64 KB (header patologico). */
+const JSONL_MAX_HEADER_BYTES = 1024 * 1024;
+
+function readAt(fd: number, length: number, position: number): Buffer {
+  const buffer = Buffer.alloc(length);
+  let read = 0;
+  while (read < length) {
+    const n = fs.readSync(fd, buffer, read, length - read, position + read);
+    if (n <= 0) break;
+    read += n;
+  }
+  return read === length ? buffer : buffer.subarray(0, read);
+}
+
+/**
+ * Testa del file fino alla prima riga completa (di norma un solo read da 64 KB).
+ * Senza `\n` nei primi 64 KB continua a leggere, con un tetto: un header non può
+ * essere enorme, e non si ricade mai sul `readFileSync` dell'intero file.
+ */
+function readJsonlHead(fd: number, size: number): string {
+  const chunks: Buffer[] = [];
+  let readTotal = 0;
+  while (readTotal < size && readTotal < JSONL_MAX_HEADER_BYTES) {
+    const length = Math.min(JSONL_HEAD_BYTES, size - readTotal);
+    const chunk = readAt(fd, length, readTotal);
+    chunks.push(chunk);
+    readTotal += chunk.length;
+    if (chunk.length === 0 || chunk.includes(0x0a)) break;
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+function parseJsonlLine(
+  filePath: string,
+  line: string,
+  where: string,
+): unknown {
   try {
-    content = fs.readFileSync(filePath, "utf8");
+    return JSON.parse(line);
+  } catch (error) {
+    throw new SessionStorageError(
+      filePath,
+      `JSON corrotto ${where}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/**
+ * Valida un JSONL di sessione leggendo **solo testa e coda** (64 KB ciascuna): header
+ * integro e ultime due righe parseabili. Un file da 50 MB costa due read, non 50 MB di
+ * heap e un `JSON.parse` per riga a ogni apertura del turno.
+ */
+export function validateJsonlFile(filePath: string): void {
+  let fd: number;
+  try {
+    fd = fs.openSync(filePath, "r");
   } catch (error) {
     throw new SessionStorageError(filePath, error);
   }
 
-  const lines = content.split(/\r?\n/).filter((line) => line.trim().length > 0);
-  if (lines.length === 0) {
-    throw new SessionStorageError(filePath, "file JSONL vuoto");
-  }
+  try {
+    const size = fs.fstatSync(fd).size;
+    if (size === 0) {
+      throw new SessionStorageError(filePath, "file JSONL vuoto");
+    }
 
-  let parsedFirst: unknown;
-  for (let i = 0; i < lines.length; i += 1) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(lines[i]!);
-    } catch (error) {
+    const headText = readJsonlHead(fd, size);
+    const firstLine = headText.split(/\r?\n/).find((line) => line.trim().length > 0);
+    if (!firstLine) {
+      throw new SessionStorageError(filePath, "file JSONL vuoto");
+    }
+    if (!headText.includes("\n") && Buffer.byteLength(headText, "utf8") < size) {
+      throw new SessionStorageError(filePath, "header sessione troppo lungo");
+    }
+
+    const header = parseJsonlLine(filePath, firstLine, "nell'header") as {
+      type?: unknown;
+      id?: unknown;
+    } | null;
+    if (!header || header.type !== "session" || typeof header.id !== "string") {
       throw new SessionStorageError(
         filePath,
-        `JSON corrotto alla riga ${i + 1}: ${error instanceof Error ? error.message : String(error)}`,
+        "header sessione mancante o non valido",
       );
     }
-    if (i === 0) {
-      parsedFirst = parsed;
-    }
-  }
 
-  const header = parsedFirst as { type?: unknown; id?: unknown } | null;
-  if (!header || header.type !== "session" || typeof header.id !== "string") {
-    throw new SessionStorageError(
-      filePath,
-      "header sessione mancante o non valido",
-    );
+    const tailStart = Math.max(0, size - JSONL_TAIL_BYTES);
+    const tailText = readAt(fd, size - tailStart, tailStart).toString("utf8");
+    const tailLines = tailText.split(/\r?\n/).filter((line) => line.trim().length > 0);
+    // Se la coda parte a metà riga (nessun `\n` nel byte precedente) la prima è tronca:
+    // non è JSON valido per colpa del taglio, non del file.
+    if (tailStart > 0 && tailLines.length > 0) {
+      const previousByte = readAt(fd, 1, tailStart - 1);
+      if (previousByte.length === 1 && previousByte[0] !== 0x0a) {
+        tailLines.shift();
+      }
+    }
+    for (const line of tailLines.slice(-2)) {
+      parseJsonlLine(filePath, line, "in coda al file (ultime righe)");
+    }
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
@@ -399,6 +500,7 @@ export class PiSessionHost {
   private readonly defaultModel: string;
   private readonly opencodeApiKey: string;
   private readonly turnTimeoutMs: number;
+  readonly maxConcurrentTurns: number;
   private readonly customSessionFactory?: SessionFactory;
 
   private runtimePromise: Promise<ModelRuntime> | null = null;
@@ -427,6 +529,11 @@ export class PiSessionHost {
       "";
 
     this.turnTimeoutMs = options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
+    const rawMax = options.maxConcurrentTurns ?? DEFAULT_MAX_CONCURRENT_TURNS;
+    this.maxConcurrentTurns =
+      Number.isFinite(rawMax) && rawMax >= 1
+        ? Math.floor(rawMax)
+        : DEFAULT_MAX_CONCURRENT_TURNS;
     this.customSessionFactory = options.sessionFactory;
   }
 
@@ -563,6 +670,14 @@ export class PiSessionHost {
     // quindi due POST concorrenti sulla stessa chat non aprono due sessioni.
     if (this.activeTurns.has(key)) {
       throw new ChatBusyError(userId, chatId);
+    }
+    // Stesso istante, altra chat: il tetto globale sui turni si applica qui, dove la
+    // prenotazione è ancora atomica (nessun await fra il controllo e il `set`).
+    if (this.activeTurns.size >= this.maxConcurrentTurns) {
+      throw new ProviderBusyError(
+        this.activeTurns.size,
+        this.maxConcurrentTurns,
+      );
     }
 
     // Il turnRef è il ponte verso i tool: `deliver_file` e HITL leggono da qui.

@@ -61,3 +61,29 @@ In più, senza pool serve un tetto esplicito ai turni simultanei: oltre il tetto
   l'uso reale, non scelto a caso.
 - `Bun.sleep(0)` non è un vero yield su I/O: se serve, usare `fs.promises`.
 - Il turno `failed` per saturazione deve comunque liberare lo slot in `finally`.
+
+## Resolution
+
+Implementato su `activity/h-backpressure-mxj52tlh` (ticket 131, la parte `PoolMemoryBudget`/`503` non si
+applica: niente pool, ticket 150).
+
+- **`BoundedSseWriter`** (`server/src/core/chat/sseWriter.ts`): coda di 64 slot per turno (configurabile),
+  coalescing dei `text_delta` (anche attraverso thinking droppabili quando la coda è piena), drop di
+  heartbeat e `thinking_*` sotto pressione, **mai** drop di `turn_start`, `steer_queued`, `tool_start/end`,
+  `hitl_proposed`, `attachment_delivered`, `turn_end`, `error`. Statistiche: `maxObservedQueueDepth`,
+  `coalescedTextDeltas`, `droppedThinkingDeltas`, `droppedThinkingEvents`, `droppedHeartbeats`,
+  `overflowedQueue`. `drain()` prima di chiudere la risposta; `markClosed()` su abort.
+- **`validateJsonlFile`**: solo testa (64 KB) + coda (64 KB, ultime due righe), con `openSync`/`readSync`
+  e chiusura garantita. 50 MB validati in ~14 ms (prima: 85 ms e +53 MB di heap sul file intero).
+- **`workspaceUsage`**: `async`, `fs.promises`, yield ogni ~200 nodi. 20 000 nodi in ~185 ms con un gap
+  massimo dell'event loop di ~8 ms.
+- **Tetto ai turni**: `MAX_CONCURRENT_TURNS` (default 4) su `PiSessionHost.openSession` (prenotazione
+  sincrona, nessun await fra controllo e `set`). Oltre il tetto `POST /messages` persiste il messaggio
+  utente e risponde `error { code: "PROVIDER_BUSY" }` + `turn_end { aborted: true }`: niente 503, niente
+  toast, il messaggio compare in chat (decisione del ticket 142).
+- Test: `server/src/core/chat/__tests__/backpressure.test.ts`, `.../pi/__tests__/jsonlHeadTail.test.ts`,
+  `.../workspace/__tests__/usage.test.ts` (+2 test esistenti aggiornati alla granularità coalesced).
+
+Residuo: `SessionManager.open` dell'SDK riapre e parsa tutto il JSONL (~825 ms su 50 MB). Non è
+`validateJsonlFile`: va affrontato col ticket *Turni durevoli*. Metriche (`turns.active`/`turns.max`)
+restano al ticket 138.

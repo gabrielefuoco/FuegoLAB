@@ -43,15 +43,19 @@ import {
 import {
   type OpenedSession,
   ChatBusyError,
+  ProviderBusyError,
   type PiSessionHost,
   getDefaultSessionHost,
 } from "../pi/sessionHost";
+import { BoundedSseWriter, type SseWriterStats } from "./sseWriter";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
 
 const DEFAULT_PAGE_LIMIT = 50;
 const MAX_PAGE_LIMIT = 200;
 const DEFAULT_HEARTBEAT_MS = 15_000;
+/** Coda SSE per turno: oltre, si droppa/coalesce invece di crescere in memoria. */
+export const DEFAULT_SSE_QUEUE_SIZE = 64;
 
 export interface ChatRoutesDeps {
   db?: typeof defaultDb;
@@ -59,6 +63,12 @@ export interface ChatRoutesDeps {
   getApp?: (appId: string) => BackendAppDefinition | undefined;
   dataDir?: string;
   heartbeatIntervalMs?: number;
+  /** Slot della coda SSE (default 64). */
+  sseQueueSize?: number;
+  /** Da questa profondità i `thinking_delta` si droppano (default metà coda). */
+  sseThinkingDropThreshold?: number;
+  /** Osservabilità: statistiche del writer a fine turno (metriche del ticket 138). */
+  onSseStats?: (stats: SseWriterStats) => void;
 }
 
 function makeChatTitle(firstPrompt: string): string {
@@ -301,6 +311,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
   };
   const heartbeatIntervalMs =
     deps.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_MS;
+  const sseQueueSize = deps.sseQueueSize ?? DEFAULT_SSE_QUEUE_SIZE;
 
   const router = new Hono<AppEnv>();
 
@@ -791,6 +802,54 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           409,
         );
       }
+      if (err instanceof ProviderBusyError) {
+        // Saturazione (ticket 142): niente 503, niente toast. Il messaggio utente resta
+        // in cronologia, il turno nasce `failed` e l'errore compare **in chat**.
+        const busyMessage = err.message;
+        try {
+          await db.insert(chatMessages).values({
+            id: userMessageId,
+            chatId,
+            turnId,
+            role: "user",
+            content,
+            createdAt: new Date(),
+          });
+          if (attachmentIds.length > 0) {
+            await bindAttachments(db, {
+              userId: user.id,
+              chatId,
+              messageId: userMessageId,
+              attachmentIds,
+            });
+          }
+        } catch {
+          // Best effort: il turno fallisce anche se la cronologia non si aggiorna.
+        }
+
+        const busyRes = streamSSE(c, async (stream) => {
+          try {
+            await stream.writeSSE({
+              event: "error",
+              data: JSON.stringify({ code: "PROVIDER_BUSY", message: busyMessage }),
+            });
+            await stream.writeSSE({
+              event: "turn_end",
+              data: JSON.stringify({
+                turnId,
+                assistantMessageId,
+                contextTokens: null,
+                aborted: true,
+              }),
+            });
+          } catch {
+            // client disconnesso: gli eventi non servono più a nessuno
+          }
+        });
+        busyRes.headers.set("X-Accel-Buffering", "no");
+        busyRes.headers.set("Cache-Control", "no-cache, no-transform");
+        return busyRes;
+      }
       return jsonError(
         c,
         "AGENT_ERROR",
@@ -805,35 +864,37 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     try {
       res = streamSSE(c, async (stream) => {
         let streamClosed = false;
-        let writeQueue: Promise<void> = Promise.resolve();
         let unsubscribe: (() => void) | null = null;
+
+        // Coda limitata: un client lento non fa crescere la memoria, e un turno lungo non
+        // blocca l'heartbeat (il ping entra solo se la coda è vuota).
+        const writer = new BoundedSseWriter(
+          {
+            writeSSE: ({ event, data }) => stream.writeSSE({ event, data }),
+            writeRaw: (chunk) => stream.write(chunk),
+            isClosed: () => streamClosed || stream.closed || stream.aborted,
+          },
+          {
+            maxQueueSize: sseQueueSize,
+            thinkingDropThreshold: deps.sseThinkingDropThreshold,
+          },
+        );
 
         stream.onAbort(() => {
           streamClosed = true;
+          writer.markClosed();
         });
 
-        const enqueueWrite = (fn: () => Promise<unknown>): Promise<void> => {
-          writeQueue = writeQueue.then(async () => {
-            if (streamClosed || stream.closed || stream.aborted) return;
-            try {
-              await fn();
-            } catch {
-              streamClosed = true;
-            }
-          });
-          return writeQueue;
+        /** Accodare è sincrono: l'ordine resta quello di arrivo, l'attesa la fa il pump. */
+        const emit = (ev: SseEvent): Promise<void> => {
+          writer.enqueue(ev);
+          return Promise.resolve();
         };
 
-        const emit = (ev: SseEvent): Promise<void> =>
-          enqueueWrite(() =>
-            stream.writeSSE({
-              event: ev.event,
-              data: JSON.stringify(ev.data),
-            }),
-          );
-
-        const emitHeartbeat = (): Promise<void> =>
-          enqueueWrite(() => stream.write(": ping\n\n"));
+        const emitHeartbeat = (): Promise<void> => {
+          writer.enqueueHeartbeat();
+          return Promise.resolve();
+        };
 
         const heartbeatTimer = setInterval(() => {
           void emitHeartbeat();
@@ -1108,6 +1169,10 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           unsubscribe?.();
           // `release()` chiude la sessione del turno: niente pool, niente sessioni oziose.
           acquired.release();
+          // Prima di chiudere la risposta, l'ultimo frame (turn_end/error) deve uscire:
+          // l'accodamento è sincrono, il pump è l'unico che scrive davvero.
+          await writer.drain();
+          deps.onSseStats?.(writer.stats);
         }
       });
     } catch (err) {

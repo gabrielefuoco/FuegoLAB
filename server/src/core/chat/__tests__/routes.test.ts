@@ -524,7 +524,6 @@ describe("core/chat routes", () => {
       "tool_start",
       "tool_end",
       "text_delta",
-      "text_delta",
       "turn_end",
     ]);
 
@@ -538,10 +537,10 @@ describe("core/chat routes", () => {
       toolName: "search_books",
       ok: true,
     });
-    expect(events[3]!.data).toEqual({ delta: "Ti consiglio " });
-    expect(events[4]!.data).toEqual({ delta: "Solaris di Lem." });
+    // I due delta di Pi arrivano in un solo frame: stesso testo, meno scritture.
+    expect(events[3]!.data).toEqual({ delta: "Ti consiglio Solaris di Lem." });
 
-    const turnEnd = events[5]!.data as {
+    const turnEnd = events[4]!.data as {
       turnId: string;
       assistantMessageId: string;
       contextTokens: number | null;
