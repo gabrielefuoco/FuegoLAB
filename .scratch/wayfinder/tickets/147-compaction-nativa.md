@@ -86,3 +86,11 @@ solo `turn_end`, verificato nel golden `compaction-mid-turn`).
   `compaction_end`; due test con un fake che emette gli eventi (sospensione e riarmo).
 
 Verifica: `bun run typecheck`, `bun test` (426 pass, 2 skip noti), `bun run build:web`.
+
+## Resolution
+
+Commit `d089a52`, integrato il 2026-12-11 (merge `9ba814d`). `setAutoCompactionEnabled(true)` nel
+host (vale anche per i fake), eventi `compaction_start/end` in `SseEvent` + `SSE_EVENT_MAP` e
+critici nel writer, `StreamPart` `compaction` e divisore in chat, `/compact [istruzioni]` con 409
+se busy e nessun messaggio utente/assistente, timer del turno sospeso durante la compaction e
+riarmato col budget pieno. +12 test (fake, rotte, golden `compaction-mid-turn`, property).
