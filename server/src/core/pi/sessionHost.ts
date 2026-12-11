@@ -21,6 +21,7 @@ type ResolvedModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
 import type {
   BackendAgentDefinition,
   CustomToolDefinition,
+  DeliveredAttachment,
   ToolContext,
 } from "../registry/types";
 import {
@@ -52,6 +53,7 @@ export interface TurnRuntimeRef {
   emitHitlProposed: (action: PendingAction) => void;
   /** Messaggio dell'assistente del turno: i file consegnati si legano lì. */
   assistantMessageId?: string;
+  emitDelivered?: (attachment: DeliveredAttachment) => void;
 }
 
 export interface AcquireSessionParams {
@@ -621,6 +623,8 @@ export class PiSessionHost {
           },
           emitHitlProposed: (action: PendingAction) =>
             turnRef.current.emitHitlProposed(action),
+          emitDelivered: (attachment: DeliveredAttachment) =>
+            turnRef.current.emitDelivered?.(attachment),
         });
 
         // Il workspace esiste solo se l'agente lo dichiara: senza `toolbox` resta il

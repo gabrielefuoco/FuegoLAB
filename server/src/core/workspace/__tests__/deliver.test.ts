@@ -68,7 +68,8 @@ describe("deliver_file: consegnare un file all'utente", () => {
     const result = (await tool.execute("t", { path: "out/report.csv" }, undefined, undefined, {} as never)) as {
       content: Array<{ text?: string }>;
     };
-    expect(result.content[0].text).toContain("Consegnato");
+    expect(result.content[0].text).toContain("1/1 file consegnati");
+    expect(result.content[0].text).toContain("consegnato");
 
     const rows = await tdb.db.select().from(attachments);
     expect(rows).toHaveLength(1);
@@ -175,5 +176,74 @@ describe("deliver_file: consegnare un file all'utente", () => {
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     );
     expect(guessMimeFromExtension(".strano")).toBe("application/octet-stream");
+  });
+});
+
+describe("deliver_file: più file in una chiamata", () => {
+  test("consegna tre file con paths e li annuncia subito", async () => {
+    const { tdb, dataDir, ws } = await setup();
+    fs.writeFileSync(path.join(ws, "out", "a.csv"), "a");
+    fs.writeFileSync(path.join(ws, "out", "b.md"), "b");
+    fs.writeFileSync(path.join(ws, "out", "c.txt"), "c");
+
+    const announced: string[] = [];
+    const [tool] = createDeliverFileTool({
+      ctx: {
+        userId: "user-a",
+        appId: "files",
+        agentId: "file-editor",
+        chatId: "chat-1",
+        turnId: "turn-1",
+        assistantMessageId: "msg-1",
+        emitHitlProposed: () => {},
+        emitDelivered: (a) => announced.push(a.filename),
+      },
+      workspaceDir: ws,
+      assistantMessageId: () => "msg-1",
+      dataDir,
+      database: tdb.db,
+    });
+
+    const res = (await tool.execute(
+      "t",
+      { paths: ["out/a.csv", "out/b.md", "out/c.txt", "out/manca.txt"] },
+      undefined,
+      undefined,
+      {} as never,
+    )) as { content: Array<{ text?: string }> };
+
+    expect(res.content[0].text).toContain("3/4 file consegnati");
+    expect(announced).toEqual(["a.csv", "b.md", "c.txt"]);
+
+    const rows = await tdb.db.select().from(attachments);
+    expect(rows).toHaveLength(3);
+    expect(rows.every((r) => r.messageId === "msg-1")).toBe(true);
+
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  test("senza percorsi non consegna nulla", async () => {
+    const { tdb, dataDir, ws } = await setup();
+    const [tool] = createDeliverFileTool({
+      ctx: {
+        userId: "user-a",
+        appId: "files",
+        agentId: "file-editor",
+        chatId: "chat-1",
+        turnId: "turn-1",
+        assistantMessageId: "msg-1",
+        emitHitlProposed: () => {},
+      },
+      workspaceDir: ws,
+      assistantMessageId: () => "msg-1",
+      dataDir,
+      database: tdb.db,
+    });
+
+    const res = (await tool.execute("t", {}, undefined, undefined, {} as never)) as {
+      content: Array<{ text?: string }>;
+    };
+    expect(res.content[0].text).toContain("almeno un percorso");
+    expect(await tdb.db.select().from(attachments)).toHaveLength(0);
   });
 });

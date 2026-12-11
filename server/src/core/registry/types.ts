@@ -6,6 +6,15 @@ import type { TSchema } from "typebox";
 // Any generics allow both defineTool(...) and plain typed ToolDefinition objects.
 export type CustomToolDefinition = ToolDefinition<any, any, any>;
 
+/** Forma minima di un file consegnato, per l'annuncio live nello stream. */
+export interface DeliveredAttachment {
+  id: string;
+  filename: string;
+  mime: string;
+  size: number;
+  url: string;
+}
+
 export interface ToolContext {
   userId: string;
   appId: string;
@@ -18,6 +27,14 @@ export interface ToolContext {
    */
   readonly assistantMessageId?: string | undefined;
   emitHitlProposed: (action: PendingAction) => void;
+  /** Annuncia subito un file consegnato: la UI lo mostra senza ricaricare. */
+  emitDelivered?: (attachment: {
+    id: string;
+    filename: string;
+    mime: string;
+    size: number;
+    url: string;
+  }) => void;
 }
 
 export interface HitlHandler {

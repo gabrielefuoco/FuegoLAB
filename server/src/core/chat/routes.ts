@@ -848,6 +848,13 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           turnId,
           emitHitlProposed: onHitlProposed,
           assistantMessageId,
+          // Il file consegnato compare subito nella UI, non solo dopo un refresh.
+          emitDelivered: (attachment) => {
+            void emit({
+              event: "attachment_delivered",
+              data: { attachment, turnId },
+            });
+          },
         };
 
         try {

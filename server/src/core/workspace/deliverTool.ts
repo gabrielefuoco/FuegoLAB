@@ -3,8 +3,7 @@ import path from "node:path";
 import { Type } from "typebox";
 import { db as defaultDb } from "../db/client";
 import { attachments } from "../db/schema";
-import type { ToolContext } from "../registry/types";
-import type { CustomToolDefinition } from "../registry/types";
+import type { CustomToolDefinition, ToolContext } from "../registry/types";
 import {
   MAX_ATTACHMENT_BYTES,
   attachmentPathFor,
@@ -15,9 +14,9 @@ import { fromContainerWorkspacePath, isInsideWorkspace } from "./paths";
 export const DELIVER_FILE_TOOL = "deliver_file";
 
 /**
- * Consegna un file all'utente: lo copia dallo storage degli allegati (così sopravvive al
- * reset del workspace) e lo lega al messaggio dell'assistente, dove compare come
- * allegato scaricabile.
+ * Consegna uno o più file all'utente: li copia nello storage degli allegati (così
+ * sopravvivono al reset del workspace) e li lega al messaggio dell'assistente, dove
+ * compaiono come allegati scaricabili.
  *
  * Senza questo, l'agente può produrre file in `out/` ma non hai modo di prenderli: la
  * metà in uscita del giro.
@@ -32,87 +31,145 @@ export function createDeliverFileTool(params: {
 }): CustomToolDefinition[] {
   const db = params.database ?? defaultDb;
 
+  /** Consegna un singolo file e restituisce la riga da riportare al modello. */
+  const deliverOne = async (
+    raw: string,
+    shownNameOverride?: string,
+  ): Promise<{ ok: boolean; line: string }> => {
+    const fromContainer = fromContainerWorkspacePath(
+      params.ctx.userId,
+      params.ctx.agentId,
+      raw,
+    );
+    const resolved =
+      fromContainer !== null
+        ? fromContainer === ""
+          ? params.workspaceDir
+          : path.join(params.workspaceDir, fromContainer)
+        : path.isAbsolute(raw)
+          ? raw
+          : path.join(params.workspaceDir, raw);
+
+    if (!isInsideWorkspace(params.workspaceDir, resolved)) {
+      return {
+        ok: false,
+        line: `- "${raw}": fuori dal workspace dell'agente, non consegnato.`,
+      };
+    }
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+      return {
+        ok: false,
+        line: `- "${raw}": file non trovato. Controlla il percorso nel workspace.`,
+      };
+    }
+
+    const size = fs.statSync(resolved).size;
+    if (size === 0) {
+      return { ok: false, line: `- "${raw}": file vuoto, non consegnato.` };
+    }
+    if (size > MAX_ATTACHMENT_BYTES) {
+      return {
+        ok: false,
+        line: `- "${raw}": ${Math.round(size / 1024 / 1024)} MB, oltre il limite di ${Math.round(
+          MAX_ATTACHMENT_BYTES / 1024 / 1024,
+        )} MB. Riducilo o spezzalo.`,
+      };
+    }
+
+    const messageId = params.assistantMessageId();
+    if (!messageId) {
+      return {
+        ok: false,
+        line: `- "${raw}": nessun messaggio attivo a cui legarlo.`,
+      };
+    }
+
+    const shownName = sanitizeFilename(
+      shownNameOverride?.trim() ? shownNameOverride : path.basename(resolved),
+    );
+    const mime = guessMimeFromExtension(path.extname(resolved).toLowerCase());
+
+    const id = crypto.randomUUID();
+    const target = attachmentPathFor(params.ctx.userId, id, params.dataDir);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(resolved, target);
+
+    await db.insert(attachments).values({
+      id,
+      userId: params.ctx.userId,
+      chatId: params.ctx.chatId,
+      messageId,
+      filename: shownName,
+      mime,
+      size,
+      createdAt: new Date(),
+    });
+
+    // Annuncio immediato: senza questo la UI scopre l'allegato solo ricaricando.
+    params.ctx.emitDelivered?.({
+      id,
+      filename: shownName,
+      mime,
+      size,
+      url: `/api/attachments/${id}`,
+    });
+
+    return {
+      ok: true,
+      line: `- "${shownName}" (${size} byte) consegnato: l'utente lo vede sotto la risposta. Resta anche in ${raw}.`,
+    };
+  };
+
   return [
     {
       name: DELIVER_FILE_TOOL,
       label: "Consegno il file...",
       description:
-        "Consegna all'utente un file del suo workspace, che comparirà come allegato scaricabile sotto la risposta. Usa un percorso del workspace (es. out/report.pdf); il file non viene spostato né cancellato, solo copiato. Massimo 20 MB.",
+        "Consegna all'utente uno o più file del suo workspace: compaiono come allegati scaricabili sotto la risposta. Passa `paths` per più file in una volta, oppure `path` per uno solo. I file non vengono spostati né cancellati, solo copiati. Massimo 20 MB per file.",
       parameters: Type.Object({
-        path: Type.String({ description: "Percorso del file nel workspace, es. out/report.pdf" }),
+        path: Type.Optional(
+          Type.String({ description: "Percorso del file nel workspace, es. out/report.pdf" }),
+        ),
+        paths: Type.Optional(
+          Type.Array(Type.String(), {
+            description: "Più percorsi insieme, es. [\"out/a.pdf\", \"out/b.csv\"]",
+          }),
+        ),
         filename: Type.Optional(
-          Type.String({ description: "Nome da mostrare (default: nome del file)" }),
+          Type.String({ description: "Nome da mostrare (solo con un file; default: nome del file)" }),
         ),
       }),
       async execute(
         _toolCallId: string,
-        input: { path?: string; filename?: string },
+        input: { path?: string; paths?: string[]; filename?: string },
       ) {
-        const raw = typeof input?.path === "string" ? input.path : "";
-        const fromContainer = fromContainerWorkspacePath(
-          params.ctx.userId,
-          params.ctx.agentId,
-          raw,
-        );
-        const resolved =
-          fromContainer !== null
-            ? fromContainer === ""
-              ? params.workspaceDir
-              : path.join(params.workspaceDir, fromContainer)
-            : path.isAbsolute(raw)
-              ? raw
-              : path.join(params.workspaceDir, raw);
+        const targets = [
+          ...(typeof input?.path === "string" && input.path.trim() ? [input.path] : []),
+          ...(Array.isArray(input?.paths)
+            ? input.paths.filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+            : []),
+        ];
 
-        if (!isInsideWorkspace(params.workspaceDir, resolved)) {
+        if (targets.length === 0) {
           return text(
-            `Non posso consegnare "${raw}": è fuori dal workspace dell'agente.`,
-          );
-        }
-        if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
-          return text(`File non trovato: ${raw}. Controlla il percorso nel workspace.`);
-        }
-
-        const size = fs.statSync(resolved).size;
-        if (size === 0) return text(`"${raw}" è vuoto: non lo consegno.`);
-        if (size > MAX_ATTACHMENT_BYTES) {
-          return text(
-            `"${raw}" è ${Math.round(size / 1024 / 1024)} MB: oltre il limite di ${Math.round(
-              MAX_ATTACHMENT_BYTES / 1024 / 1024,
-            )} MB. Riducilo o spezzalo.`,
+            "Serve almeno un percorso: usa `path` (un file) o `paths` (più file).",
           );
         }
 
-        const messageId = params.assistantMessageId();
-        if (!messageId) {
-          return text("Non riesco a legare il file alla risposta: nessun messaggio attivo.");
+        const results: string[] = [];
+        let delivered = 0;
+        for (const target of targets.slice(0, 10)) {
+          const single =
+            targets.length === 1 && typeof input?.filename === "string"
+              ? input.filename
+              : undefined;
+          const outcome = await deliverOne(target, single);
+          if (outcome.ok) delivered += 1;
+          results.push(outcome.line);
         }
-
-        const shownName = sanitizeFilename(
-          typeof input?.filename === "string" && input.filename.trim()
-            ? input.filename
-            : path.basename(resolved),
-        );
-        // Alla rovescia: qui l'estensione dice il mime, non il contrario.
-        const mime = guessMimeFromExtension(path.extname(resolved).toLowerCase());
-
-        const id = crypto.randomUUID();
-        const target = attachmentPathFor(params.ctx.userId, id, params.dataDir);
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.copyFileSync(resolved, target);
-
-        await db.insert(attachments).values({
-          id,
-          userId: params.ctx.userId,
-          chatId: params.ctx.chatId,
-          messageId,
-          filename: shownName,
-          mime,
-          size,
-          createdAt: new Date(),
-        });
 
         return text(
-          `Consegnato "${shownName}" (${size} byte): l'utente lo vede come allegato scaricabile sotto la risposta. Il file resta anche in ${raw}.`,
+          `${delivered}/${targets.length} file consegnati.\n${results.join("\n")}`,
         );
       },
     } as CustomToolDefinition,

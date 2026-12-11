@@ -57,6 +57,19 @@ export type SseEvent =
       data: { action: PendingAction };
     }
   | {
+      event: "attachment_delivered";
+      data: {
+        attachment: {
+          id: string;
+          filename: string;
+          mime: string;
+          size: number;
+          url: string;
+        };
+        turnId: string;
+      };
+    }
+  | {
       event: "turn_end";
       data: {
         turnId: string;

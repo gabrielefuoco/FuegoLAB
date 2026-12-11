@@ -133,6 +133,16 @@ function ToolStepRow({
   );
 }
 
+/** Unisce gli allegati salvati a quelli annunciati durante il turno, senza duplicati. */
+function mergeAttachments(
+  saved: AttachmentDto[] | undefined,
+  live: AttachmentDto[] | undefined,
+): AttachmentDto[] {
+  const byId = new Map<string, AttachmentDto>();
+  for (const file of [...(saved ?? []), ...(live ?? [])]) byId.set(file.id, file);
+  return [...byId.values()];
+}
+
 function AssistantTurnContent({
   idPrefix,
   parts,
@@ -276,6 +286,10 @@ export function ChatWorkspace({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [pendingFiles, setPendingFiles] = useState<AttachmentDto[]>([]);
+  // File consegnati durante il turno: la UI li mostra subito, senza ricaricare.
+  const [deliveredByTurn, setDeliveredByTurn] = useState<
+    Record<string, AttachmentDto[]>
+  >({});
   const [uploadingFiles, setUploadingFiles] = useState(0);
   const pendingLocalMsgIdRef = useRef<string | null>(null);
   const skipNextMessagesFetchRef = useRef<string | null>(null);
@@ -472,6 +486,12 @@ export function ChatWorkspace({
     clearError,
   } = useChatStream(activeChatId, {
     onUnauthorized: handleUnauthorized,
+    onAttachmentDelivered: (attachment, turnId) => {
+      setDeliveredByTurn((prev) => ({
+        ...prev,
+        [turnId]: [...(prev[turnId] ?? []), attachment],
+      }));
+    },
     onTurnStart: (turnId, userMessageId) => {
       setCurrentTurnId(turnId);
       const localId = pendingLocalMsgIdRef.current;
@@ -853,6 +873,10 @@ export function ChatWorkspace({
         )}
 
         {messages.map((msg) => {
+          const delivered = mergeAttachments(
+            msg.attachments,
+            msg.role === "assistant" ? deliveredByTurn[msg.turnId] : undefined,
+          );
           const turnActions =
             msg.role === "assistant" ? actionsByTurn[msg.turnId] : undefined;
           return (
@@ -904,9 +928,9 @@ export function ChatWorkspace({
                     onActionsCommitted={onActionsCommitted}
                     onUnauthorized={handleUnauthorized}
                     deliveredSlot={
-                      msg.attachments && msg.attachments.length > 0 ? (
+                      delivered.length > 0 ? (
                         <div className="flex flex-wrap gap-1.5 border-t border-[var(--border-subtle)] pt-2.5">
-                          {msg.attachments.map((file) => (
+                          {delivered.map((file) => (
                             <AttachmentPill key={file.id} attachment={file} />
                           ))}
                         </div>
@@ -954,6 +978,15 @@ export function ChatWorkspace({
               isStreaming={true}
               isWaiting={isWaiting}
               steerNotice={steerNotice}
+              deliveredSlot={
+                (currentTurnId ? deliveredByTurn[currentTurnId] : undefined)?.length ? (
+                  <div className="flex flex-wrap gap-1.5 border-t border-[var(--border-subtle)] pt-2.5">
+                    {(deliveredByTurn[currentTurnId as string] ?? []).map((file) => (
+                      <AttachmentPill key={file.id} attachment={file} />
+                    ))}
+                  </div>
+                ) : undefined
+              }
               actions={currentTurnId ? actionsByTurn[currentTurnId] : undefined}
               hitlRenderers={hitlRenderers}
               onActionResolved={handleActionResolved}

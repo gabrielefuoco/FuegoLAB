@@ -13,6 +13,11 @@ import { consumeSseChunk, flushSseBuffer } from "./sseParser";
 export const PROVIDER_WAIT_THRESHOLD_MS = 1500;
 
 export interface StreamCallbacks {
+  /** Un file consegnato durante il turno: va mostrato subito. */
+  onAttachmentDelivered?: (
+    attachment: import("@personal-os/shared/apps").AttachmentDto,
+    turnId: string,
+  ) => void;
   onTurnStart?: (
     turnId: string,
     userMessageId: string,
@@ -172,6 +177,10 @@ export function useChatStream(
             }
             break;
           }
+
+          case "attachment_delivered":
+            callbacksRef.current.onAttachmentDelivered?.(ev.data.attachment, ev.data.turnId);
+            break;
 
           case "hitl_proposed":
             armWaitTimer();
