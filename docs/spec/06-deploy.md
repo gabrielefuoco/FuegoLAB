@@ -178,6 +178,10 @@ Costo dello spazio: il backup raddoppia temporaneamente `app.db`, e se ne accumu
 deploy con migration pendenti. Sono file piccoli ma vanno guardati: `ls -lt /srv/fuegolab/data/pre-migrate-*.db`
 e, a migrazione verificata, si possono rimuovere a mano (non c'è rotazione automatica).
 
+Le soglie numeriche per cui SQLite smette di bastare (dimensione di `app.db`, durata delle
+migration all'avvio, `SQLITE_BUSY`, latenza di scrittura) sono in `docs/spec/09-soglie-sqlite.md`,
+insieme alla regola «mai specificità SQLite fuori da `server/src/core/db/`» e al test che la impone.
+
 ## Backup: cosa finisce nell'archivio
 
 `scripts/backup.sh` (timer systemd `fuegolab-backup.timer`, `HOST_APP_DIR=/srv/fuegolab`) produce in
