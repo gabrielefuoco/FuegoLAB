@@ -138,6 +138,10 @@ Core, senza riscriverlo.
 - [Confine plugin](tickets/133-define-backend-app-registry.md) — capability validate,
   `defineBackendApp`, registry generato e runner di migrazioni per plugin; gate "quarta app".
 
+- [Confine tabelle](tickets/134-confine-tabelle.md) — `createScopedPluginDb` (insert/update/
+  delete fuori confine → `TABLE_BOUNDARY_VIOLATION`), plugin istanziati dal core con lo
+  scoped db, test statico sull'import graph (`Bun.Transpiler.scanImports`).
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->

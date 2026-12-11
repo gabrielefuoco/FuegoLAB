@@ -122,7 +122,10 @@ interface BackendAppDefinition {
 }
 ```
 
-`core/registry/index.ts` espone `backendApps: BackendAppDefinition[]` e `getBackendApp(appId)`.
+`core/registry/index.ts` espone `backendPluginSources` (dichiarazione + factory di ogni
+plugin), `backendApps: BackendAppDefinition[]` (le dichiarazioni) e `getBackendApp(appId)`.
+`createCore` costruisce ogni app con lo **scoped db** del plugin (ticket 134): le scritture
+fuori dalle tabelle dichiarate lanciano `TABLE_BOUNDARY_VIOLATION` invece di riuscire.
 
 ## Pi session host
 
