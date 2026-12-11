@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Backup automatico di FuegoLAB (SQLite WAL-safe + sessions/ e covers/).
+# Backup automatico di FuegoLAB (SQLite WAL-safe + sessions/, covers/, uploads/, workspaces/).
 # Nota: eseguito sul mate dal timer systemd fuegolab-backup.timer.
 # Non include .env ne' pi-home/ (nessun segreto nel backup).
 
@@ -48,7 +48,12 @@ on_error() {
 }
 trap 'on_error $LINENO' ERR
 
-command -v sqlite3 >/dev/null 2>&1 || { log ERROR "sqlite3 non trovato sull'host"; exit 1; }
+command -v sqlite3 >/dev/null 2>&1 || {
+  log ERROR "sqlite3 non trovato sull'host: il backup del DB non e' sicuro senza di lui."
+  log ERROR "Installalo (Debian/Ubuntu): sudo apt-get update && sudo apt-get install -y sqlite3"
+  log ERROR "Poi rilancia: sudo systemctl start fuegolab-backup.service"
+  exit 1
+}
 command -v tar >/dev/null 2>&1 || { log ERROR "tar non trovato sull'host"; exit 1; }
 
 DB_SRC="$HOST_DATA_DIR/app.db"
@@ -76,19 +81,58 @@ mv "$TMP_DB" "$FINAL_DB"
 DB_SIZE="$(wc -c < "$FINAL_DB" | tr -d ' ')"
 log INFO "DB salvato: $FINAL_DB (${DB_SIZE} bytes, integrity=ok)"
 
-# 2. Archivio sessions/ e covers/ (T1: possibili righe senza file per cancellazioni tra T0 e T1)
+# 2. Archivio sessions/, covers/, uploads/ e workspaces/ (T1: possibili righe senza file per
+#    cancellazioni tra T0 e T1).
+#
+# Esclusioni elencate come *installazioni note*, mai come "qualsiasi cartella con questo nome":
+#   - workspaces/<user>/<agent>/{lib,node_modules,.cache,.local} = dipendenze/installazioni
+#     ricreabili (vedi RESETTABLE_SUBDIRS in server/src/core/workspace/usage.ts). Sono ancorate
+#     alla radice del workspace e `--no-wildcards-match-slash` impedisce che il match scenda
+#     piu' in profondita' (un `lib/` dentro il lavoro dell'agente resta nel backup).
+#   - pi-home/ (contiene auth.json), .env*, *.db-wal / *.db-shm alla radice di data/
+#     (stato WAL di app.db, gia' consolidato da sqlite3 .backup: copiarlo a parte non serve e
+#     non e' consistente). Un .db-wal creato da un agente *dentro* il suo workspace resta invece
+#     nel backup: e' un suo file, non il WAL dell'app.
 TAR_TARGETS=()
 [ -d "$HOST_DATA_DIR/sessions" ] && TAR_TARGETS+=("sessions")
 [ -d "$HOST_DATA_DIR/covers" ] && TAR_TARGETS+=("covers")
+[ -d "$HOST_DATA_DIR/uploads" ] && TAR_TARGETS+=("uploads")
+[ -d "$HOST_DATA_DIR/workspaces" ] && TAR_TARGETS+=("workspaces")
 
 if [ "${#TAR_TARGETS[@]}" -eq 0 ]; then
-  log ERROR "Nessuna directory sessions/ o covers/ trovata in $HOST_DATA_DIR"
+  log ERROR "Nessuna directory dati trovata in $HOST_DATA_DIR (attese: sessions/, covers/, uploads/, workspaces/)"
   exit 1
 fi
 
+TAR_EXCLUDES=(
+  --no-wildcards-match-slash
+  # I pattern senza '/' si applicano al *nome* del file a qualsiasi profondita' (GNU tar):
+  # '*.db-wal' esclude il WAL ovunque, non solo nella radice di data/.
+  --exclude="pi-home"
+  --exclude=".env"
+  --exclude=".env.*"
+  --exclude="*.db-wal"
+  --exclude="*.db-shm"
+  --exclude="workspaces/*/*/lib"
+  --exclude="workspaces/*/*/node_modules"
+  --exclude="workspaces/*/*/.cache"
+  --exclude="workspaces/*/*/.local"
+)
+
 log INFO "Archiviazione tar (${TAR_TARGETS[*]}) da $HOST_DATA_DIR"
-tar -czf "$TMP_TAR" -C "$HOST_DATA_DIR" "${TAR_TARGETS[@]}"
-tar -tzf "$TMP_TAR" >/dev/null
+tar -czf "$TMP_TAR" -C "$HOST_DATA_DIR" "${TAR_EXCLUDES[@]}" "${TAR_TARGETS[@]}"
+
+# Verifica struttura + controllo difensivo: nessun segreto finito nell'archivio.
+TAR_LISTING="$(tar -tzf "$TMP_TAR")"
+if printf '%s\n' "$TAR_LISTING" | grep -Eq '(^|/)(pi-home|\.env[^/]*)/?$'; then
+  log ERROR "Archivio rifiutato: contiene pi-home/ o un file .env* (segreti fuori dal backup)"
+  exit 1
+fi
+
+if [ -z "$TAR_LISTING" ]; then
+  log ERROR "Archivio vuoto nonostante le directory da salvare: $HOST_DATA_DIR"
+  exit 1
+fi
 mv "$TMP_TAR" "$FINAL_TAR"
 TAR_SIZE="$(wc -c < "$FINAL_TAR" | tr -d ' ')"
 log INFO "Archivio salvato: $FINAL_TAR (${TAR_SIZE} bytes)"

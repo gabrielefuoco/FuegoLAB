@@ -11,7 +11,9 @@ host (mate)                        container                    volume ./data
 /srv/<progetto>/                   bun runtime :3000             app.db (+ -wal, -shm)
   docker-compose.yml         →      Hono: auth, API, SSE,    →    sessions/<user>/<app>/<agent>/<chat>.jsonl
   .env                             PWA statica                   covers/<user>/<book>.jpg
-  data/                                                          pi-home/  (agentDir vuoto del container, nessun segreto)
+  data/                                                          uploads/   (allegati)
+                                                                 workspaces/<user>/<agent>/  (file degli agenti)
+                                                                 pi-home/  (agentDir vuoto del container, nessun segreto)
 ```
 
 Porta bindata su `127.0.0.1:3000`: non esposta in LAN, raggiunta solo dal proxy TLS di Tailscale.
@@ -23,7 +25,7 @@ Porta bindata su `127.0.0.1:3000`: non esposta in LAN, raggiunta solo dal proxy 
 # 2 web-builder copia shared/ + web/, bun --cwd web run build  →  web/dist
 # 3 runner      copia shared/ + server/, --production, dist → ./public
 #               USER bun  (niente chown su /app/data: è un bind mount)
-#               HEALTHCHECK bun -e 'fetch("/api/health")…'
+#               HEALTHCHECK bun -e 'fetch("/api/health")…'  (--start-period=45s)
 #               CMD ["bun", "server/src/index.ts"]   ← la migration gira DENTRO index.ts
 ```
 
@@ -131,11 +133,11 @@ Tre dettagli che evitano bug subdoli:
 2. **Installazione PWA**: sempre via `https://mate.hyena-alphard.ts.net:8444`, mai via IP `100.x.y.z` e
    mai dal `:443` (dove c'è un'altra app).
 3. **Backup SQLite con WAL**: mai `cp` di `app.db` a caldo. Usare `sqlite3 … ".backup …"` e poi
-   sincronizzare `sessions/` e `covers/`. Esiste la skill `backup-drive`: il backup va impostato come
-   timer systemd sul mate, non lasciato a un cron scritto a mano.
+   archiviare `sessions/`, `covers/`, `uploads/` e `workspaces/`. Esiste la skill `backup-drive`: il
+   backup va impostato come timer systemd sul mate, non lasciato a un cron scritto a mano.
    Il `.env` dell'host (con `OPENCODE_API_KEY`, `BETTER_AUTH_SECRET`, `INVITE_CODE`) **non** va nel
    backup cloud né nel repo: è l'unico posto in cui vivono i segreti. Il volume `data/` non ne contiene.
-   Nota sulla finestra di snapshot: `sqlite3 .backup` fotografa il DB a T0 e `rsync` copia i file a T1;
+   Nota sulla finestra di snapshot: `sqlite3 .backup` fotografa il DB a T0 e il `tar` copia i file a T1;
    una cancellazione tra T0 e T1 produce righe senza JSONL. Il restore deve tollerare i file mancanti.
 
 ## Aggiornamento
@@ -145,6 +147,65 @@ cd /srv/<progetto> && git pull && docker compose up -d --build
 ```
 
 La migration gira dentro `server/src/index.ts` all'avvio, quindi un `--build` applica anche lo schema.
+
+### Migration pesanti (e backup pre-migration)
+
+`HEALTHCHECK` ha `--start-period=45s` (era 15s): un rebuild lungo (backfill, `ALTER TABLE` con
+rebuild, indice nuovo su una tabella grande) non deve far uccidere il container a metà migration.
+Sopra i ~45 s il rischio torna, e in quel caso si migra **fuori** dal ciclo di vita del container:
+
+```bash
+cd /srv/fuegolab
+docker compose stop fuegolab
+docker compose run --rm fuegolab bun run db:migrate   # migration applicate a mano, output visibile
+docker compose up -d
+```
+
+`docker compose up -d --build` resta la via normale per le migration leggere.
+
+Cosa fa il codice prima di applicare le migration (`server/src/core/db/migrate.ts`):
+
+1. confronta `server/drizzle/meta/_journal.json` con la tabella `__drizzle_migrations`
+   (`pendingMigrations` in `server/src/core/db/migrationGuard.ts`);
+2. **solo** se ci sono migration pendenti e il DB contiene già tabelle applicative, crea
+   `data/pre-migrate-<timestamp>.db` con `VACUUM INTO`;
+3. se il backup fallisce (disco pieno, permessi, DB illeggibile) **non migra**: esce con errore
+   esplicito che riporta spazio libero e path del file, e il container resta giù invece di girare
+   con uno schema incompleto;
+4. se non c'è nulla di pendente non crea nessun file: `up -d` resta un no-op sul filesystem.
+
+Costo dello spazio: il backup raddoppia temporaneamente `app.db`, e se ne accumulano uno per ogni
+deploy con migration pendenti. Sono file piccoli ma vanno guardati: `ls -lt /srv/fuegolab/data/pre-migrate-*.db`
+e, a migrazione verificata, si possono rimuovere a mano (non c'è rotazione automatica).
+
+## Backup: cosa finisce nell'archivio
+
+`scripts/backup.sh` (timer systemd `fuegolab-backup.timer`, `HOST_APP_DIR=/srv/fuegolab`) produce in
+`backups/daily` e `backups/weekly` due file per esecuzione:
+
+- `app-<stamp>.db` — snapshot a caldo con `sqlite3 .backup` + `PRAGMA integrity_check`;
+- `files-<stamp>.tar.gz` — `sessions/`, `covers/`, `uploads/` (allegati) e `workspaces/` (file
+  prodotti dagli agenti).
+
+Esclusioni volute, elencate come *installazioni note* e non come "qualsiasi cartella con quel nome":
+
+- `workspaces/<user>/<agent>/{lib,node_modules,.cache,.local}` — dipendenze e cache ricreabili
+  (`RESETTABLE_SUBDIRS` in `server/src/core/workspace/usage.ts`). Le esclusioni sono ancorate alla
+  radice del workspace: un `lib/` più in profondità (es. `workspaces/<user>/<agent>/progetti/lib/`)
+  resta **dentro** il backup;
+- `pi-home/` (contiene `auth.json`), `.env*`, `*.db-wal` / `*.db-shm` — mai nel backup, locale o
+  remoto. Lo script verifica il listing dell'archivio e lo rifiuta se uno di questi è finito dentro.
+
+Prerequisito sull'host: **`sqlite3` deve essere installato** (la CLI, non solo il modulo di Bun).
+Su Debian/Ubuntu:
+
+```bash
+sudo apt-get update && sudo apt-get install -y sqlite3
+sqlite3 --version
+```
+
+Se manca, lo script esce subito con un errore che dice come installarlo — non produce un backup senza
+DB, e quindi non sovrascrive la rotazione con un archivio mutilo.
 
 ## Migrazione del nome (`Personal OS` → `FuegoLAB`)
 
