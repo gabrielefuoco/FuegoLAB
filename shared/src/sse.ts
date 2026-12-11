@@ -40,6 +40,9 @@ export type SseEvent =
         turnId: string;
         userMessageId: string | null;
         status: "queued" | "handled";
+        /** `seq` della riga in cronologia (ticket 124: sempre persistita). */
+        seq?: number | null;
+        clientMessageId?: string | null;
       };
     }
   | {

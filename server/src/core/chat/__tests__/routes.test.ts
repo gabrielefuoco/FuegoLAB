@@ -7,6 +7,7 @@ import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import type { StreamPart } from "@fuegolab/shared/sse";
 import { drizzle } from "drizzle-orm/bun-sqlite";
+import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { Hono } from "hono";
 import { Type } from "typebox";
@@ -16,6 +17,7 @@ import * as schema from "../../db/schema";
 import {
   chatMessages,
   chatSessions,
+  chatTurns,
   pendingActions,
   user as userTable,
 } from "../../db/schema";
@@ -720,7 +722,8 @@ describe("core/chat routes", () => {
       (steerEvents1[0]!.data as { userMessageId: string | null }).userMessageId,
     ).toBeString();
 
-    // Terzo messaggio con steer="handled" -> NON crea riga in chat_messages
+    // Terzo messaggio con steer="handled": ticket 124, ora viene persistito **anche lui**
+    // (prima il testo spariva dalla cronologia).
     fakeSession.setSteerDisposition("handled");
     const steerRes2 = await h.app.request(`/api/chats/${chat.id}/messages`, {
       method: "POST",
@@ -729,11 +732,13 @@ describe("core/chat routes", () => {
     });
     const steerEvents2 = parseSseText(await steerRes2.text());
     expect(steerEvents2.map((e) => e.event)).toEqual(["steer_queued"]);
-    expect(steerEvents2[0]!.data).toEqual({
+    expect(steerEvents2[0]!.data).toMatchObject({
       turnId: activeTurnId,
-      userMessageId: null,
       status: "handled",
     });
+    expect(
+      (steerEvents2[0]!.data as { userMessageId: string | null }).userMessageId,
+    ).toBeString();
 
     expect(fakeSession.steerHistory).toEqual([
       { text: "no, intendevo Solaris" },
@@ -754,10 +759,11 @@ describe("core/chat routes", () => {
       activeTurnId: string | null;
     };
     expect(finalHistory.activeTurnId).toBeNull();
-    // 2 user ("Parlami di Lem", "no, intendevo Solaris") + 1 assistant, NON quello "handled"
+    // 3 user (il primo, lo steer "queued" e lo steer "handled") + 1 assistant.
     expect(finalHistory.messages.map((m) => m.content)).toEqual([
       "Parlami di Lem",
       "no, intendevo Solaris",
+      "/comando-estensione",
       "Prima parte... corretta con Solaris.",
     ]);
     expect(
@@ -1420,5 +1426,377 @@ describe("core/chat routes: /compact (ticket 147)", () => {
     expect(((await withAttachment.json()) as { code: string }).code).toBe(
       "VALIDATION",
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ticket 124 — steer idempotente: il secondo messaggio è **sempre** persistito.
+// ---------------------------------------------------------------------------
+
+interface SteerJson {
+  accepted: boolean;
+  deduplicated: boolean;
+  turnId: string;
+  userMessageId: string;
+  seq: number;
+  disposition: "queued" | "handled";
+}
+
+type Harness = ReturnType<typeof createTestHarness>;
+
+interface LoadedHistory {
+  messages: Array<{
+    id: string;
+    role: string;
+    content: string;
+    turnId: string;
+    seq: number | null;
+    clientMessageId?: string | null;
+  }>;
+  activeTurnId: string | null;
+}
+
+async function createChatViaApi(h: Harness): Promise<string> {
+  const res = await h.app.request("/api/apps/books/chats", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ agentId: "librarian" }),
+  });
+  expect(res.status).toBe(201);
+  return ((await res.json()) as { id: string }).id;
+}
+
+async function postSteer(
+  h: Harness,
+  chatId: string,
+  body: unknown,
+  userId?: string,
+): Promise<{ status: number; body: SteerJson & { code?: string } }> {
+  const res = await h.app.request(`/api/chats/${chatId}/steer`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(userId ? { "x-test-user": userId } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+  return {
+    status: res.status,
+    body: (await res.json()) as SteerJson & { code?: string },
+  };
+}
+
+async function loadHistory(h: Harness, chatId: string): Promise<LoadedHistory> {
+  const res = await h.app.request(`/api/chats/${chatId}/messages`);
+  expect(res.status).toBe(200);
+  return (await res.json()) as LoadedHistory;
+}
+
+function chatMessageRows(h: Harness, chatId: string) {
+  // Solo le righe numerate: la bolla dell'assistente di un turno in corso ha `seq` nullo e
+  // non fa ancora parte della cronologia paginata.
+  return h.db
+    .select()
+    .from(chatMessages)
+    .where(eq(chatMessages.chatId, chatId))
+    .all()
+    .filter((row) => row.seq !== null);
+}
+
+/** Harness con un turno che resta aperto finché il test non chiama `release()`. */
+function createGatedHarness() {
+  let fakeSession!: FakeAgentSession;
+  let releaseTurn!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseTurn = resolve;
+  });
+
+  const h = createTestHarness({
+    sessionFactory: async ({ allowedToolNames }) => {
+      fakeSession = new FakeAgentSession({
+        activeToolNames: allowedToolNames,
+        turns: [
+          {
+            onPrompt: async ({ emit }) => {
+              emit(fakeTextDeltaEvent("Prima parte. "));
+              await gate;
+              emit(fakeTextDeltaEvent("Fine."));
+            },
+          },
+        ],
+      });
+      return fakeSession;
+    },
+  });
+  cleanups.push(h.cleanup);
+
+  return {
+    h,
+    get fakeSession() {
+      return fakeSession;
+    },
+    release: () => releaseTurn(),
+  };
+}
+
+async function startFirstTurn(
+  h: Harness,
+  chatId: string,
+  content = "Parlami di Lem",
+): Promise<Response> {
+  const promise = h.app.request(`/api/chats/${chatId}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ content }),
+  });
+  for (let i = 0; i < 100 && !h.sessionHost.isBusy("user-1", chatId); i += 1) {
+    await Bun.sleep(5);
+  }
+  expect(h.sessionHost.isBusy("user-1", chatId)).toBe(true);
+  return promise;
+}
+
+describe("core/chat routes: POST /steer idempotente (ticket 124)", () => {
+  test("disposizione 'handled' → messaggio in cronologia, ordine [user, steer, assistant], stesso turn_id e steer_count a 1", async () => {
+    const g = createGatedHarness();
+    const chatId = await createChatViaApi(g.h);
+    const firstTurn = await startFirstTurn(g.h, chatId);
+
+    // Il fake risponde "handled": prima del ticket 124 il testo spariva dalla cronologia.
+    g.fakeSession.setSteerDisposition("handled");
+
+    const steer = await postSteer(g.h, chatId, {
+      content: "/skill:riassunto",
+      clientMessageId: "cmid-handled",
+    });
+    expect(steer.status).toBe(200);
+    expect(steer.body).toMatchObject({
+      accepted: true,
+      deduplicated: false,
+      disposition: "handled",
+      seq: 2,
+    });
+    expect(steer.body.turnId).toBeString();
+    expect(steer.body.userMessageId).toBeString();
+    expect(g.fakeSession.steerHistory).toEqual([{ text: "/skill:riassunto" }]);
+
+    // Visibile in cronologia **mentre** il turno gira.
+    const mid = await loadHistory(g.h, chatId);
+    expect(mid.messages.map((m) => m.content)).toEqual([
+      "Parlami di Lem",
+      "/skill:riassunto",
+    ]);
+
+    g.release();
+    const firstEvents = parseSseText(await (await firstTurn).text());
+    expect(firstEvents.filter((e) => e.event === "turn_start")).toHaveLength(1);
+    const turnEnd = firstEvents.find((e) => e.event === "turn_end")!;
+    // La risposta prende l'ultimo seq: dopo lo steer, non prima.
+    expect((turnEnd.data as { seq: number }).seq).toBe(3);
+
+    const history = await loadHistory(g.h, chatId);
+    expect(history.activeTurnId).toBeNull();
+    expect(history.messages.map((m) => m.content)).toEqual([
+      "Parlami di Lem",
+      "/skill:riassunto",
+      "Prima parte. Fine.",
+    ]);
+    expect(history.messages.map((m) => m.seq)).toEqual([1, 2, 3]);
+    expect(history.messages.map((m) => m.role)).toEqual([
+      "user",
+      "user",
+      "assistant",
+    ]);
+    // Stesso turno per tutti e tre i messaggi (steer incluso).
+    expect(new Set(history.messages.map((m) => m.turnId))).toEqual(
+      new Set([steer.body.turnId]),
+    );
+    expect(history.messages[1]!.clientMessageId).toBe("cmid-handled");
+
+    const turn = g.h.db
+      .select()
+      .from(chatTurns)
+      .where(eq(chatTurns.id, steer.body.turnId))
+      .get();
+    expect(turn?.steerCount).toBe(1);
+  });
+
+  test("doppio tap e retry (anche a turno finito): una riga sola, una sola chiamata a steer, stessa risposta", async () => {
+    const g = createGatedHarness();
+    const chatId = await createChatViaApi(g.h);
+    const firstTurn = await startFirstTurn(g.h, chatId);
+
+    const first = await postSteer(g.h, chatId, {
+      content: "Aggiungi anche Dune",
+      clientMessageId: "cmid-a",
+    });
+    expect(first.status).toBe(200);
+    expect(first.body.deduplicated).toBe(false);
+    expect(first.body.disposition).toBe("queued");
+
+    // Doppio tap: stessa richiesta, stesso id.
+    const second = await postSteer(g.h, chatId, {
+      content: "Aggiungi anche Dune",
+      clientMessageId: "cmid-a",
+    });
+    expect(second.status).toBe(200);
+    expect(second.body.deduplicated).toBe(true);
+    expect(second.body.userMessageId).toBe(first.body.userMessageId);
+    expect(second.body.seq).toBe(first.body.seq);
+    expect(second.body.turnId).toBe(first.body.turnId);
+    expect(second.body.disposition).toBe("queued");
+    expect(g.fakeSession.steerHistory).toEqual([
+      { text: "Aggiungi anche Dune" },
+    ]);
+    expect(chatMessageRows(g.h, chatId)).toHaveLength(2);
+
+    // Il turno finisce; un retry che arriva dopo (timeout di rete del client) non deve
+    // né duplicare né rispondere 409: la riga esiste, si risponde con quella.
+    g.release();
+    await (await firstTurn).text();
+
+    const retryAfterEnd = await postSteer(g.h, chatId, {
+      content: "Aggiungi anche Dune",
+      clientMessageId: "cmid-a",
+    });
+    expect(retryAfterEnd.status).toBe(200);
+    expect(retryAfterEnd.body.deduplicated).toBe(true);
+    expect(retryAfterEnd.body.userMessageId).toBe(first.body.userMessageId);
+    expect(g.fakeSession.steerHistory).toHaveLength(1);
+    expect(chatMessageRows(g.h, chatId)).toHaveLength(3); // user + steer + assistant
+    const turn = g.h.db
+      .select()
+      .from(chatTurns)
+      .where(eq(chatTurns.id, first.body.turnId))
+      .get();
+    expect(turn?.steerCount).toBe(1);
+  });
+
+  test("contenuto diverso ma stesso clientMessageId: la riga vince, la seconda non arriva a Pi", async () => {
+    const g = createGatedHarness();
+    const chatId = await createChatViaApi(g.h);
+    const firstTurn = await startFirstTurn(g.h, chatId);
+
+    const first = await postSteer(g.h, chatId, {
+      content: "prima versione",
+      clientMessageId: "cmid-race",
+    });
+    const second = await postSteer(g.h, chatId, {
+      content: "seconda versione",
+      clientMessageId: "cmid-race",
+    });
+    expect(second.body.deduplicated).toBe(true);
+    expect(second.body.userMessageId).toBe(first.body.userMessageId);
+    expect(g.fakeSession.steerHistory).toEqual([{ text: "prima versione" }]);
+    const rows = chatMessageRows(g.h, chatId);
+    expect(rows.map((r) => r.content)).toEqual([
+      "Parlami di Lem",
+      "prima versione",
+    ]);
+
+    g.release();
+    await (await firstTurn).text();
+  });
+
+  test("POST /messages resta retrocompatibile: steer con clientMessageId deduplica sullo stesso id", async () => {
+    const g = createGatedHarness();
+    const chatId = await createChatViaApi(g.h);
+    const firstTurn = await startFirstTurn(g.h, chatId);
+
+    const steerPayload = {
+      content: "no, intendevo Solaris",
+      clientMessageId: "cmid-legacy",
+    };
+    const res1 = await g.h.app.request(`/api/chats/${chatId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(steerPayload),
+    });
+    expect(res1.status).toBe(200);
+    const events1 = parseSseText(await res1.text());
+    expect(events1.map((e) => e.event)).toEqual(["steer_queued"]);
+    const data1 = events1[0]!.data as {
+      turnId: string;
+      userMessageId: string;
+      status: string;
+      seq: number;
+      clientMessageId?: string;
+    };
+    expect(data1.status).toBe("queued");
+    expect(data1.clientMessageId).toBe("cmid-legacy");
+    expect(data1.seq).toBe(2);
+
+    // Stessa richiesta via endpoint dedicato: deduplicata, una sola riga.
+    const viaDedicated = await postSteer(g.h, chatId, steerPayload);
+    expect(viaDedicated.body.deduplicated).toBe(true);
+    expect(viaDedicated.body.userMessageId).toBe(data1.userMessageId);
+    expect(g.fakeSession.steerHistory).toHaveLength(1);
+
+    // E il retry via /messages, a turno finito, non apre un secondo turno.
+    g.release();
+    await (await firstTurn).text();
+    const retry = await g.h.app.request(`/api/chats/${chatId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(steerPayload),
+    });
+    expect(retry.status).toBe(200);
+    const retryEvents = parseSseText(await retry.text());
+    expect(retryEvents.map((e) => e.event)).toEqual(["steer_queued"]);
+    expect(
+      (retryEvents[0]!.data as { userMessageId: string }).userMessageId,
+    ).toBe(data1.userMessageId);
+
+    const history = await loadHistory(g.h, chatId);
+    expect(history.activeTurnId).toBeNull();
+    expect(history.messages.map((m) => m.content)).toEqual([
+      "Parlami di Lem",
+      "no, intendevo Solaris",
+      "Prima parte. Fine.",
+    ]);
+  });
+
+  test("casi limite: idle 409, chat inesistente 404, chat di un altro 404, vuoto 400, /compact 409", async () => {
+    const h = createTestHarness();
+    cleanups.push(h.cleanup);
+    const chatId = await createChatViaApi(h);
+
+    // Nessun turno attivo -> 409 CHAT_BUSY, nessuna riga scritta.
+    const idle = await postSteer(h, chatId, { content: "ci sei?" });
+    expect(idle.status).toBe(409);
+    expect(idle.body.code).toBe("CHAT_BUSY");
+    expect(chatMessageRows(h, chatId)).toHaveLength(0);
+
+    const missing = await postSteer(h, "chat-inesistente", { content: "ciao" });
+    expect(missing.status).toBe(404);
+    expect(missing.body.code).toBe("NOT_FOUND");
+
+    const otherUser = await postSteer(h, chatId, { content: "ciao" }, "user-2");
+    expect(otherUser.status).toBe(404);
+
+    const empty = await postSteer(h, chatId, { content: "   " });
+    expect(empty.status).toBe(400);
+    expect(empty.body.code).toBe("VALIDATION");
+
+    const tooLong = await postSteer(h, chatId, { content: "x".repeat(20_001) });
+    expect(tooLong.status).toBe(413);
+
+    const compact = await postSteer(h, chatId, { content: "/compact riassumi" });
+    expect(compact.status).toBe(409);
+    expect(chatMessageRows(h, chatId)).toHaveLength(0);
+  });
+
+  test("steer su un turno vivo con /compact non arriva a Pi", async () => {
+    const g = createGatedHarness();
+    const chatId = await createChatViaApi(g.h);
+    const firstTurn = await startFirstTurn(g.h, chatId);
+
+    const compact = await postSteer(g.h, chatId, { content: "/compact" });
+    expect(compact.status).toBe(409);
+    expect(g.fakeSession.steerHistory).toEqual([]);
+    expect(chatMessageRows(g.h, chatId)).toHaveLength(1);
+
+    g.release();
+    await (await firstTurn).text();
   });
 });
