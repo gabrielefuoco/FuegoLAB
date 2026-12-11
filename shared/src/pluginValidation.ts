@@ -1,10 +1,80 @@
 import { ACCENT_COLORS } from "./apps";
-import type { PluginMeta, WorkspaceLayout } from "./plugin";
+import {
+  toPrefixList,
+  type PluginCapabilities,
+  type PluginMeta,
+  type WorkspaceLayout,
+} from "./plugin";
 
 const LAYOUTS: WorkspaceLayout[] = ["focus", "split", "tabs"];
 const FRAMES = ["core", "custom"] as const;
 const SLUG = /^[a-z][a-z0-9-]{1,23}$/;
 const BASE_PATH = /^\/[a-z][a-z0-9-]*$/;
+/** Prefisso tabella: minuscole, cifre, `_` e `-` (i nomi SQL storici sono `books`, `workout_sets`). */
+const TABLE_PREFIX = /^[a-z][a-z0-9_-]*$/;
+/** Prefisso rotta: come `basePath`, eventualmente annidato (`/fitness/gym`). */
+const ROUTE_PREFIX = /^\/[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)*$/;
+
+/**
+ * Verifica delle capability dichiarate: prefissi non vuoti, forma corretta e coerenza
+ * fra `id`, `basePath` e il prefisso di rotta principale.
+ */
+export function validateCapabilities(
+  capabilities: Partial<PluginCapabilities> | undefined,
+  who: string,
+  id?: string,
+): string[] {
+  const problems: string[] = [];
+
+  if (!capabilities) {
+    return [`capabilities ${who}: obbligatorie (tablePrefix, routePrefix)`];
+  }
+
+  const tablePrefixes = toPrefixList(capabilities.tablePrefix);
+  if (tablePrefixes.length === 0) {
+    problems.push(`capabilities ${who}: tablePrefix non può essere vuoto`);
+  }
+  for (const prefix of tablePrefixes) {
+    if (!TABLE_PREFIX.test(prefix)) {
+      problems.push(
+        `capabilities ${who}: tablePrefix "${prefix}" non valido (minuscole, cifre, _ e -)`,
+      );
+    }
+  }
+
+  const routePrefixes = toPrefixList(capabilities.routePrefix);
+  if (routePrefixes.length === 0) {
+    problems.push(`capabilities ${who}: routePrefix non può essere vuoto`);
+  }
+  for (const prefix of routePrefixes) {
+    if (!ROUTE_PREFIX.test(prefix)) {
+      problems.push(
+        `capabilities ${who}: routePrefix "${prefix}" non valido (deve iniziare con "/")`,
+      );
+    }
+  }
+  if (id && routePrefixes.length > 0 && routePrefixes[0] !== `/${id}`) {
+    problems.push(
+      `capabilities ${who}: il routePrefix principale deve essere "/${id}" (trovato "${routePrefixes[0]}")`,
+    );
+  }
+
+  if (capabilities.crossReadDeps !== undefined) {
+    if (!Array.isArray(capabilities.crossReadDeps)) {
+      problems.push(`capabilities ${who}: crossReadDeps deve essere un elenco`);
+    } else {
+      for (const dep of capabilities.crossReadDeps) {
+        if (typeof dep !== "string" || !SLUG.test(dep)) {
+          problems.push(`capabilities ${who}: crossReadDeps contiene un id non valido (${String(dep)})`);
+        } else if (dep === id) {
+          problems.push(`capabilities ${who}: crossReadDeps non può contenere il plugin stesso ("${dep}")`);
+        }
+      }
+    }
+  }
+
+  return problems;
+}
 
 /**
  * Verifica che un plugin si conformi al resto dell'app. Meglio un errore all'avvio
@@ -27,6 +97,7 @@ export function validatePlugin(plugin: Partial<PluginMeta>): string[] {
   if (plugin.basePath && `/${plugin.id}` !== plugin.basePath) {
     problems.push(`basePath ${who}: deve essere "/${plugin.id}" per coerenza con le route`);
   }
+  problems.push(...validateCapabilities(plugin.capabilities, who, plugin.id));
   if (!plugin.accent || !ACCENT_COLORS.includes(plugin.accent as never)) {
     problems.push(
       `accent ${who}: "${plugin.accent}" non esiste; usa uno fra ${ACCENT_COLORS.join(", ")}`,
@@ -80,6 +151,8 @@ export function validatePluginSet(plugins: Partial<PluginMeta>[]): string[] {
   const problems: string[] = [];
   const byId = new Map<string, Partial<PluginMeta>>();
   const byPath = new Map<string, Partial<PluginMeta>>();
+  const tablePrefixOwner = new Map<string, string>();
+  const routePrefixOwner = new Map<string, string>();
 
   for (const plugin of plugins) {
     problems.push(...validatePlugin(plugin));
@@ -93,6 +166,37 @@ export function validatePluginSet(plugins: Partial<PluginMeta>[]): string[] {
       if (existing) problems.push(`basePath duplicato: "${plugin.basePath}"`);
       byPath.set(plugin.basePath, plugin);
     }
+    const owner = plugin.id ?? "(senza id)";
+    for (const prefix of toPrefixList(plugin.capabilities?.tablePrefix)) {
+      const existing = tablePrefixOwner.get(prefix);
+      if (existing) {
+        problems.push(
+          `tablePrefix duplicato fra plugin: "${prefix}" (${existing} e ${owner})`,
+        );
+      }
+      tablePrefixOwner.set(prefix, owner);
+    }
+    for (const prefix of toPrefixList(plugin.capabilities?.routePrefix)) {
+      const existing = routePrefixOwner.get(prefix);
+      if (existing) {
+        problems.push(
+          `routePrefix duplicato fra plugin: "${prefix}" (${existing} e ${owner})`,
+        );
+      }
+      routePrefixOwner.set(prefix, owner);
+    }
   }
+
+  // Le dipendenze dichiarate devono esistere: un bridge verso il vuoto è un errore di configurazione.
+  for (const plugin of plugins) {
+    for (const dep of plugin.capabilities?.crossReadDeps ?? []) {
+      if (!byId.has(dep)) {
+        problems.push(
+          `capabilities "${plugin.id}": crossReadDeps cita il plugin sconosciuto "${dep}"`,
+        );
+      }
+    }
+  }
+
   return problems;
 }

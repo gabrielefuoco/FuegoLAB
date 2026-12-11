@@ -1,10 +1,9 @@
 import type { Hono } from "hono";
 import type { AppEnv } from "@core/auth/types";
 import type { HitlDatabase } from "@core/hitl/propose";
-import type {
-  BackendAgentDefinition,
-  BackendAppDefinition,
-} from "@core/registry/types";
+import { defineBackendApp, type RegisteredBackendApp } from "@core/registry/defineBackendApp";
+import type { BackendAgentDefinition } from "@core/registry/types";
+import { fitnessCapabilities } from "../capabilities";
 import {
   createDietService,
   dietService as defaultDietService,
@@ -27,6 +26,7 @@ import { DIETITIAN_SYSTEM_PROMPT, GYM_COACH_SYSTEM_PROMPT } from "./prompts";
 import { mountDietRoutes } from "./routes/diet";
 import { mountGymRoutes } from "./routes/gym";
 import { mountProfileRoutes } from "./routes/profile";
+import { fitnessSchema } from "./schema";
 import {
   createDietitianTools,
   createGymCoachTools,
@@ -42,7 +42,7 @@ export interface CreateFitnessBackendAppOptions {
 
 export function createFitnessBackendApp(
   options: CreateFitnessBackendAppOptions = {},
-): BackendAppDefinition {
+): RegisteredBackendApp {
   const gymSvc: GymService =
     options.db || options.now
       ? createGymService({ db: options.db, now: options.now })
@@ -116,8 +116,10 @@ export function createFitnessBackendApp(
       }),
   };
 
-  return {
+  return defineBackendApp({
     id: "fitness",
+    capabilities: fitnessCapabilities,
+    schema: fitnessSchema,
     agents: {
       "gym-coach": gymCoachAgent,
       dietitian: dietitianAgent,
@@ -134,10 +136,10 @@ export function createFitnessBackendApp(
       mountGymRoutes(api, { gymSvc });
       mountDietRoutes(api, { dietSvc });
     },
-  };
+  });
 }
 
-export const fitnessBackendApp: BackendAppDefinition = createFitnessBackendApp();
+export const fitnessBackendApp: RegisteredBackendApp = createFitnessBackendApp();
 
 export {
   createDietService,
@@ -171,6 +173,8 @@ export {
   type GymService,
   type GymServiceDeps,
 } from "./gymService";
+export { fitnessCapabilities } from "../capabilities";
+export { fitnessSchema } from "./schema";
 export {
   createFitnessHitlHandlers,
   fitnessHitlHandlers,

@@ -36,6 +36,48 @@ export interface PluginAgentMeta {
   workspace?: boolean;
 }
 
+/**
+ * Confine dichiarato di un plugin: quali tabelle SQL e quali rotte gli appartengono.
+ *
+ * Non è un'imposizione retroattiva: i plugin storici dichiarano i prefissi che già
+ * usano (`books`, `fitness_`/`workout`/…), i plugin nuovi nascono con un prefisso unico
+ * (`notes_`). Il core verifica le dichiarazioni all'avvio e rifiuta chi esce dal confine.
+ *
+ * I prefissi sono "startsWith": una tabella `notes_entries` rispetta `notes_`,
+ * una rotta `/notes/:id` rispetta `/notes`.
+ */
+export interface PluginCapabilities {
+  /** Prefisso obbligatorio delle tabelle SQL del plugin (uno o più, per i nomi storici). */
+  tablePrefix: string | readonly string[];
+  /**
+   * Prefisso obbligatorio delle rotte montate sotto `/api` (uno o più: `fitness` monta
+   * `/fitness`, `/gym` e `/diet`). Il **primo** è il principale e deve valere `/<id>`.
+   */
+  routePrefix: string | readonly string[];
+  /**
+   * Bridge di sola lettura dichiarati verso altri plugin: documentati e verificabili
+   * (`crossReadDeps: ["fitness"]`). Il core rifiuta dipendenze verso plugin assenti.
+   */
+  crossReadDeps?: readonly string[];
+}
+
+/** Normalizza un prefisso singolo o una lista in una lista non vuota. */
+export function toPrefixList(
+  value: string | readonly string[] | undefined,
+): string[] {
+  if (value === undefined) return [];
+  const list = typeof value === "string" ? [value] : [...value];
+  return list.map((entry) => entry.trim()).filter((entry) => entry.length > 0);
+}
+
+/** `true` se `name` rispetta almeno uno dei prefissi dichiarati. */
+export function matchesPrefix(
+  name: string,
+  prefixes: readonly string[],
+): boolean {
+  return prefixes.some((prefix) => name.startsWith(prefix));
+}
+
 export interface PluginMeta {
   id: string;
   name: string;
@@ -47,4 +89,6 @@ export interface PluginMeta {
   layout: WorkspaceLayout;
   frame: AppFrameMode;
   agents: PluginAgentMeta[];
+  /** Tabelle e rotte di proprietà esclusiva del plugin (verificate dal core). */
+  capabilities: PluginCapabilities;
 }

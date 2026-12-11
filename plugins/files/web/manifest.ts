@@ -3,6 +3,7 @@ import { FilePen } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { definePlugin } from "@fuegolab/shared/plugin-validation";
 import type { FrontendAppManifest } from "@/core/registry/types";
+import { filesCapabilities } from "../capabilities";
 
 export const filesManifest: FrontendAppManifest = definePlugin({
   id: "files",
@@ -25,5 +26,6 @@ export const filesManifest: FrontendAppManifest = definePlugin({
       description: t("files.editorDesc"),
     },
   ],
+  capabilities: filesCapabilities,
   RootComponent: lazy(() => import("./FilesApp")),
 });

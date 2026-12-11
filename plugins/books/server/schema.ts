@@ -33,3 +33,9 @@ export const books = sqliteTable(
     uniqueIndex("uq_books_user_external").on(t.userId, t.externalId),
   ],
 );
+
+/**
+ * Mappa delle tabelle di proprietà del plugin (ticket 133): serve a `defineBackendApp`
+ * per verificare il prefisso dichiarato in `plugins/books/capabilities.ts`.
+ */
+export const booksSchema = { books };

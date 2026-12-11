@@ -6,10 +6,9 @@ import Value from "typebox/value";
 import type { AppEnv } from "@core/auth/types";
 import type { HitlDatabase } from "@core/hitl";
 import { jsonError } from "@core/http/errors";
-import type {
-  BackendAgentDefinition,
-  BackendAppDefinition,
-} from "@core/registry/types";
+import { defineBackendApp, type RegisteredBackendApp } from "@core/registry/defineBackendApp";
+import type { BackendAgentDefinition } from "@core/registry/types";
+import { booksCapabilities } from "../capabilities";
 import {
   booksService as defaultBooksService,
   createBooksService,
@@ -23,6 +22,7 @@ import {
 } from "./googleBooks";
 import { createBooksHitlHandlers } from "./hitlHandlers";
 import { LIBRARIAN_SYSTEM_PROMPT } from "./prompt";
+import { booksSchema } from "./schema";
 import { createBooksTools } from "./tools";
 
 const BookPatchSchema = Type.Object(
@@ -57,7 +57,7 @@ export interface CreateBooksBackendAppOptions {
 
 export function createBooksBackendApp(
   options: CreateBooksBackendAppOptions = {},
-): BackendAppDefinition {
+): RegisteredBackendApp {
   const service: BooksService =
     options.db || options.coversRoot || options.fetchImpl
       ? createBooksService({
@@ -99,8 +99,10 @@ export function createBooksBackendApp(
       }),
   };
 
-  return {
+  return defineBackendApp({
     id: "books",
+    capabilities: booksCapabilities,
+    schema: booksSchema,
     agents: {
       librarian: librarianAgent,
     },
@@ -192,10 +194,10 @@ export function createBooksBackendApp(
         });
       });
     },
-  };
+  });
 }
 
-export const booksBackendApp: BackendAppDefinition = createBooksBackendApp();
+export const booksBackendApp: RegisteredBackendApp = createBooksBackendApp();
 
 export {
   booksService,
