@@ -25,6 +25,8 @@ import { setEnv, type Env } from "./env";
 import { createHitlRoutes } from "./hitl/routes";
 import { errorHandler, jsonError, notFoundHandler } from "./http/errors";
 import { requestLogger } from "./http/logger";
+import { MetricsRegistry } from "./observability/metrics";
+import { createMetricsRoutes } from "./observability/routes";
 import {
   createMessageLengthCap,
   createUserTokenBucketLimiter,
@@ -87,6 +89,8 @@ export interface Core {
   auth: AuthInstance;
   sessionHost: PiSessionHost;
   database: CoreDatabase;
+  /** Metriche in memoria del processo (ticket 138): `GET /api/metrics` ne è lo snapshot. */
+  metrics: MetricsRegistry;
   getApp: (appId: string) => BackendAppDefinition | undefined;
   /** Chiude sessioni e SQLite. Idempotente. */
   shutdown: () => Promise<void>;
@@ -240,6 +244,9 @@ export function createCore(config: CoreConfig): Core {
   const getApp = (appId: string) => appMap.get(appId);
 
   // 3. Auth + session host.
+  //    Il registro delle metriche nasce qui e viene passato a chi misura (rotte della chat,
+  //    `GET /api/metrics`): nessun singleton all'import, due core non si mescolano.
+  const metrics = new MetricsRegistry();
   const auth = createAuth({
     db: database.db,
     schema: coreSchema,
@@ -291,8 +298,10 @@ export function createCore(config: CoreConfig): Core {
       sessionHost,
       getApp,
       dataDir: env.dataDir,
+      metrics,
     }),
   );
+  api.route("/", createMetricsRoutes({ metrics, sessionHost }));
   api.route("/", createHitlRoutes({ database: database.db, getApp }));
   api.route(
     "/",
@@ -346,6 +355,7 @@ export function createCore(config: CoreConfig): Core {
     auth,
     sessionHost,
     database,
+    metrics,
     getApp,
     shutdown,
   };

@@ -397,8 +397,33 @@ mentre l'LLM pensa.
 | POST   | `/api/actions/:id/reject` | scarta |
 | POST   | `/api/actions/batch-confirm` | «Conferma tutti» |
 | GET    | `/api/apps/:appId/agents/:agentId/capabilities` | policy dei tool: tool effettivi, aree scrivibili, `maxWriteBytes` |
+| GET    | `/api/metrics` | snapshot delle metriche del Core (turni, latenza, token, tool, SSE, turni attivi, RSS) |
 
 Le route di dominio sono montate dalle app tramite `mountRoutes(api)`.
+
+## Metriche (`server/src/core/observability/`)
+
+`MetricsRegistry` è un registro **in memoria**, una istanza per `createCore`, passata alle rotte
+come dipendenza esplicita (nessun singleton all'import). Non è uno storico: si azzera a ogni
+riavvio; i totali durevoli dei turni restano in `chat_turns`.
+
+Punti di raccolta, tutti espliciti:
+
+| Evento | Metodo |
+| ------ | ------ |
+| turno accettato / chiuso (stato, durata, `contextTokens`) | `onTurnStart`, `onTurnEnd` |
+| `tool_execution_end` | `onToolEnd(toolName, ok)` |
+| apertura/chiusura stream SSE (turno e `/compact`) | `onStreamOpen`, `onStreamClose(writer.stats)` |
+| evento `error` SSE emesso | `onSseError(code)` |
+| turni attivi, tetto e RSS | letti allo snapshot (`getActiveTurnCount`, `maxConcurrentTurns`, `process.memoryUsage`) |
+
+Latenze e token usano un ring-buffer di 500 campioni preallocato: `record()` non alloca, i
+percentili si calcolano solo quando qualcuno chiede lo snapshot. Non si registra mai il contenuto
+dei messaggi, solo contatori.
+
+`GET /api/metrics` sta nel router protetto: 401 senza credenziali, 200 con sessione o token API.
+Nel progetto non esiste un ruolo admin, quindi qualsiasi utente autenticato basta. Restano fuori
+scope (e sono il seguito naturale): persistenza/export Prometheus e una pagina web che lo legga.
 
 ## HITL engine
 

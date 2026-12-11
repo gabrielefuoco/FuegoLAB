@@ -175,6 +175,15 @@ describe("composition root: parseEnv + createCore", () => {
     expect(await healthA.json()).toEqual({ ok: true });
     expect(await healthB.json()).toEqual({ ok: true });
 
+    // Metriche (ticket 138): `GET /api/metrics` è montata nel router protetto, non nel
+    // catch-all 404 né fuori dall'auth; ogni core ha il proprio registro.
+    expect(coreA.metrics).not.toBe(coreB.metrics);
+    const metricsAnon = await coreA.app.request("/api/metrics");
+    expect(metricsAnon.status).toBe(401);
+    expect((await metricsAnon.json()) as { code: string }).toMatchObject({
+      code: "UNAUTHENTICATED",
+    });
+
     // Signup su A: la riga esiste nel DB di A e non in quello di B.
     const signup = await coreA.app.request("/api/auth/sign-up/email", {
       method: "POST",
@@ -186,6 +195,24 @@ describe("composition root: parseEnv + createCore", () => {
       }),
     });
     expect(signup.status).toBe(200);
+
+    // Con la sessione la snapshot arriva: shape attesa e nessun turno ancora.
+    const setCookie =
+      (signup.headers as Headers & { getSetCookie?: () => string[] })
+        .getSetCookie?.() ?? [];
+    const cookie = setCookie.map((c) => c.split(";")[0]!).join("; ");
+    const metricsAuthed = await coreA.app.request("/api/metrics", {
+      headers: { cookie },
+    });
+    expect(metricsAuthed.status).toBe(200);
+    const snapshot = (await metricsAuthed.json()) as {
+      turns: { started: number };
+      pool: { activeTurns: number; maxTurns: number; rssMb: number };
+    };
+    expect(snapshot.turns.started).toBe(0);
+    expect(snapshot.pool.activeTurns).toBe(0);
+    expect(snapshot.pool.maxTurns).toBe(coreA.sessionHost.maxConcurrentTurns);
+    expect(snapshot.pool.rssMb).toBeGreaterThan(0);
 
     const usersA = coreA.db.select().from(coreSchema.user).all();
     const usersB = coreB.db.select().from(coreSchema.user).all();

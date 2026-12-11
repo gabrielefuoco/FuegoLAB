@@ -16,6 +16,7 @@ import { db as defaultDb, getDefaultDb } from "../db/client";
 import { chatMessages, chatSessions, pendingActions } from "../db/schema";
 import { jsonError } from "../http/errors";
 import { MAX_MESSAGE_CHARS } from "../http/rateLimit";
+import type { MetricsRegistry } from "../observability/metrics";
 import {
   findSkill,
   loadAgentSkills,
@@ -109,8 +110,13 @@ export interface ChatRoutesDeps {
   sseQueueSize?: number;
   /** Da questa profondità i `thinking_delta` si droppano (default metà coda). */
   sseThinkingDropThreshold?: number;
-  /** Osservabilità: statistiche del writer a fine turno (metriche del ticket 138). */
+  /** Osservabilità: statistiche del writer a fine turno (ticket 131). */
   onSseStats?: (stats: SseWriterStats) => void;
+  /**
+   * Registro delle metriche del Core (ticket 138). Se assente le rotte non misurano
+   * niente: i test che non le riguardano non pagano nulla.
+   */
+  metrics?: MetricsRegistry;
   /**
    * Cosa fare se il client chiude lo stream (ticket 125): `"detach"` (default) lascia
    * correre il turno e lo salva, `"abort"` chiama `session.abort()` come lo Stop.
@@ -967,6 +973,9 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           writer.markClosed();
         });
 
+        // `/compact` è uno stream SSE come un turno: conta in `activeStreams`.
+        deps.metrics?.onStreamOpen();
+
         const emit = (ev: SseEvent): Promise<void> => {
           writer.enqueue(ev);
           return Promise.resolve();
@@ -995,6 +1004,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           // Se la sessione ha emesso `compaction_end` con `errorMessage`, l'evento
           // `COMPACTION_FAILED` è già partito: qui si copre solo il caso muto.
           if (!compactionErrorEmitted) {
+            deps.metrics?.onSseError("COMPACTION_FAILED");
             await emit({
               event: "error",
               data: {
@@ -1012,6 +1022,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           compactSession.release();
           await writer.drain();
           deps.onSseStats?.(writer.stats);
+          deps.metrics?.onStreamClose(writer.stats);
         }
       });
 
@@ -1106,6 +1117,10 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       );
     }
 
+    // Il turno è accettato: da qui la durata è quella che interessa le metriche.
+    const turnStartedAtMs = Date.now();
+    deps.metrics?.onTurnStart(turnStartedAtMs);
+
     let acquired: OpenedSession | null = null;
     let bound: Awaited<ReturnType<typeof bindAttachments>> = [];
     try {
@@ -1148,6 +1163,11 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
             : "PROVIDER_ERROR",
         errorMessage: message,
       });
+      // Il turno non è mai arrivato allo stream: le metriche lo contano comunque.
+      deps.metrics?.onTurnEnd({
+        status: "failed",
+        durationMs: Date.now() - turnStartedAtMs,
+      });
 
       if (isChatBusy) {
         return jsonError(
@@ -1165,6 +1185,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
         const busyRes = streamSSE(c, async (stream) => {
           try {
+            deps.metrics?.onSseError("PROVIDER_BUSY");
             await stream.writeSSE({
               event: "error",
               data: JSON.stringify({ code: "PROVIDER_BUSY", message: busyMessage }),
@@ -1222,6 +1243,8 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           }
         });
 
+        deps.metrics?.onStreamOpen();
+
         /** Accodare è sincrono: l'ordine resta quello di arrivo, l'attesa la fa il pump. */
         const emit = (ev: SseEvent): Promise<void> => {
           writer.enqueue(ev);
@@ -1275,6 +1298,8 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         };
         /** `false` se la bolla dell'assistente è stata rimossa: la FK non deve puntarla. */
         let assistantRowPersisted = false;
+        /** Token di contesto a fine turno: li legge il `finally` per le metriche. */
+        let turnContextTokens: number | null = null;
 
         try {
 
@@ -1378,6 +1403,8 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
               parts = reduceStreamParts(parts, sseEv);
               void emit(sseEv);
             } else if (ev.type === "tool_execution_end") {
+              // Metriche per tool (ticket 138): solo il nome e l'esito, mai gli argomenti.
+              deps.metrics?.onToolEnd(ev.toolName, !ev.isError);
               const sseEv: SseEvent = {
                 event: "tool_end",
                 data: {
@@ -1475,6 +1502,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           // **prima** di `turn_end`, così mostra il messaggio d'errore e chiude comunque
           // la bolla di streaming. `turn_end { aborted: true }` arriva subito dopo.
           if (turnResult.timedOut) {
+            deps.metrics?.onSseError("TURN_TIMEOUT");
             await emit({
               event: "error",
               data: { code: "TURN_TIMEOUT", message: TURN_TIMEOUT_MESSAGE },
@@ -1502,6 +1530,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
                 errorMessage: turnResult.timedOut ? TURN_TIMEOUT_MESSAGE : null,
               }
             : { status: "completed", errorCode: null, errorMessage: null };
+          turnContextTokens = contextTokens;
         } catch (err) {
           // La riga dell'assistente è stata creata all'inizio: se il turno muore senza
           // produrre niente, non deve restare una bolla vuota nella cronologia.
@@ -1527,12 +1556,12 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
             errorCode: "PROVIDER_ERROR",
             errorMessage: message,
           };
+          const sseErrorCode =
+            err instanceof ChatBusyError ? "CHAT_BUSY" : "AGENT_ERROR";
+          deps.metrics?.onSseError(sseErrorCode);
           await emit({
             event: "error",
-            data: {
-              code: err instanceof ChatBusyError ? "CHAT_BUSY" : "AGENT_ERROR",
-              message,
-            },
+            data: { code: sseErrorCode, message },
           });
         } finally {
           clearInterval(heartbeatTimer);
@@ -1559,6 +1588,13 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           // l'accodamento è sincrono, il pump è l'unico che scrive davvero.
           await writer.drain();
           deps.onSseStats?.(writer.stats);
+          deps.metrics?.onStreamClose(writer.stats);
+          deps.metrics?.onTurnEnd({
+            status: turnOutcome.status,
+            timedOut: turnOutcome.errorCode === "TURN_TIMEOUT",
+            durationMs: Date.now() - turnStartedAtMs,
+            contextTokens: turnContextTokens,
+          });
         }
       });
     } catch (err) {
