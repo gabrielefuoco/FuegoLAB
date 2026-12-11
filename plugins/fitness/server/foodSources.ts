@@ -1,5 +1,6 @@
 import { and, eq, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db as defaultDb } from "@core/db/client";
+import type { HitlTransaction } from "@core/hitl/handlerTypes";
 import { foods } from "./schema";
 import { inferLiquidProps, inferPrepState } from "./seed/foodMetadata";
 import { formatSeasonMonthsJson } from "./seed/seasonality";
@@ -359,7 +360,22 @@ function scoreLocalFoodMatch(
 }
 
 export function createFoodSourcesService(deps: FoodSourcesDeps = {}) {
-  const db = deps.db ?? defaultDb;
+  let db = deps.db ?? defaultDb;
+
+  /**
+   * Esegue `fn` con tutte le query del service indirizzate sulla transazione HITL `tx`.
+   * `fn` è rigorosamente sincrona: il `finally` ripristina sempre il db.
+   */
+  function withTx<T>(tx: HitlTransaction, fn: () => T): T {
+    const previous = db;
+    db = tx as unknown as FitnessDatabase;
+    try {
+      return fn();
+    } finally {
+      db = previous;
+    }
+  }
+
   const fetchImpl = deps.fetchImpl ?? fetch;
   const now = deps.now ?? (() => new Date());
   const timeoutMs = deps.timeoutMs ?? OFF_DEFAULT_TIMEOUT_MS;
@@ -599,6 +615,7 @@ export function createFoodSourcesService(deps: FoodSourcesDeps = {}) {
   }
 
   return {
+    withTx,
     searchFoods,
     getByBarcode,
     upsertFromOff,

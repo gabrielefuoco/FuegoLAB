@@ -102,10 +102,11 @@ interface ToolContext {
 
 interface HitlHandler {
   payloadSchema: TSchema;                      // TypeBox: il client non è attendibile
-  resolveAssets?(payload): Promise<unknown>;   // I/O di rete/file PRIMA della transazione
-  confirm({ userId, action, editedPayload, assets }): Promise<{ result: unknown }>;
+  plan?(payload, ctx): Promise<TPlan>;         // I/O di rete/file PRIMA della transazione
+  commit(tx, plan, ctx): SyncResult<TResult>;  // SYNC: solo SQL su `tx`, mai `async`
+  afterCommit?(result, plan, ctx): void;       // cleanup DOPO il commit (rename, unlink)
+  abortPlan?(plan): void;                      // cleanup se claim perso/rollback (file temporanei)
   reject?({ userId, action }): Promise<void>;
-  cleanup?(assets): void;                      // file da rimuovere DOPO il commit
 }
 
 interface BackendAgentDefinition {
@@ -239,8 +240,11 @@ Tre regole, tutte nate da problemi reali (`90-gaps.md` G-03, G-32, G-33):
    dispositivi confermano lo stesso libro.
 2. **La transazione contiene solo SQLite sincrono.** `db.transaction` di `bun:sqlite` è sincrono: un
    `await fetch()` al suo interno (download copertina, fino a 8 s) tiene il lock oltre
-   `busy_timeout = 5000` e blocca auth e chat; i file scritti non fanno rollback. Quindi: risorse
-   esterne scaricate **prima** (`resolveAssets`), file cancellati **dopo** il commit (`cleanup`).
+   `busy_timeout = 5000` e blocca auth e chat; i file scritti non fanno rollback. Il contratto lo
+   impone a compile-time: `plan` è async e fa **tutto** l'I/O fuori transazione, `commit(tx, plan)` è
+   sincrono e il suo tipo di ritorno (`SyncResult`) esclude le Promise, quindi un `async commit` non
+   compila. `afterCommit` rinomina/cancella i file dopo il commit, `abortPlan` cancella i file
+   temporanei se il claim è perso o la transazione fa rollback (`Bun.peek` non esiste più).
 3. **`editedPayload` validato.** Arriva dal client: ogni handler dichiara uno schema TypeBox e un
    payload non conforme è `400`. `mode: "update"` con un `bookId` che non esiste o non è dell'utente
    è `409`, mai un insert silenzioso.

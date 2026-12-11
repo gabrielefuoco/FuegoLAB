@@ -9,12 +9,20 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { Hono } from "hono";
 import { Type } from "typebox";
+import Value from "typebox/value";
 import { books } from "@plugins/books/server/schema";
 import type { SessionUser } from "../../auth/auth";
 import type { AppEnv } from "../../auth/types";
 import * as coreSchema from "../../db/schema";
 import { errorHandler } from "../../http/errors";
 import type { BackendAppDefinition } from "../../registry/types";
+import { createBooksService } from "@plugins/books/server/booksService";
+import {
+  createBooksHitlHandlers,
+  BookUpsertPayloadSchema,
+} from "@plugins/books/server/hitlHandlers";
+import { runCommitSync } from "../executeHandler";
+import { defineHitlHandler } from "../handlerTypes";
 import {
   HitlConflictError,
   cleanupPendingActionsForChat,
@@ -201,9 +209,9 @@ describe("HITL Engine", () => {
       agents: {},
       mountRoutes: () => {},
       hitlHandlers: {
-        "fake.upsert": {
+        "fake.upsert": defineHitlHandler({
           payloadSchema: DraftSchema,
-          async confirm({ userId, editedPayload }) {
+          commit(tx, _plan, { userId, editedPayload }) {
             confirmCalls++;
             const p = editedPayload as {
               mode: "add" | "update";
@@ -212,8 +220,7 @@ describe("HITL Engine", () => {
             };
             const now = new Date();
             const bookId = `book-${confirmCalls}`;
-            env.db
-              .insert(books)
+            tx.insert(books)
               .values({
                 id: bookId,
                 userId,
@@ -226,12 +233,12 @@ describe("HITL Engine", () => {
                 updatedAt: now,
               })
               .run();
-            return { result: { bookId, title: p.title, rating: p.rating } };
+            return { bookId, title: p.title, rating: p.rating };
           },
-          cleanup() {
+          afterCommit() {
             cleanupCalls++;
           },
-        },
+        }),
       },
     };
 
@@ -281,27 +288,27 @@ describe("HITL Engine", () => {
     expect(savedBooks[0].rating).toBe(9);
   });
 
-  test("doppio confirm concorrente durante resolveAssets: claim atomico esegue l'handler una sola volta", async () => {
+  test("doppio confirm concorrente durante plan: claim atomico esegue l'handler una sola volta", async () => {
     const env = createTestEnv();
-    let confirmCalls = 0;
+    let commitCalls = 0;
 
     const fakeApp: BackendAppDefinition = {
       id: "fake-books",
       agents: {},
       mountRoutes: () => {},
       hitlHandlers: {
-        "fake.upsert": {
+        "fake.upsert": defineHitlHandler({
           payloadSchema: DraftSchema,
-          async resolveAssets() {
+          async plan() {
             await Bun.sleep(40);
             return { assetToken: "ok" };
           },
-          async confirm({ editedPayload, assets }) {
-            confirmCalls++;
+          commit(_tx, plan, { editedPayload }) {
+            commitCalls++;
             const p = editedPayload as { title: string; rating: number | null };
-            return { result: { title: p.title, rating: p.rating, assets } };
+            return { title: p.title, rating: p.rating, assetToken: plan.assetToken };
           },
-        },
+        }),
       },
     };
 
@@ -335,7 +342,7 @@ describe("HITL Engine", () => {
     expect(r2.status).toBe(200);
     const d1 = (await r1.json()) as PendingAction;
     const d2 = (await r2.json()) as PendingAction;
-    expect(confirmCalls).toBe(1);
+    expect(commitCalls).toBe(1);
     expect(d1).toEqual(d2);
   });
 
@@ -348,15 +355,15 @@ describe("HITL Engine", () => {
       agents: {},
       mountRoutes: () => {},
       hitlHandlers: {
-        "fake.upsert": {
+        "fake.upsert": defineHitlHandler({
           payloadSchema: DraftSchema,
-          async confirm({ editedPayload }) {
-            return { result: editedPayload };
+          commit(_tx, _plan, { editedPayload }) {
+            return editedPayload;
           },
           async reject() {
             rejectCalls++;
           },
-        },
+        }),
       },
     };
 
@@ -429,17 +436,16 @@ describe("HITL Engine", () => {
       agents: {},
       mountRoutes: () => {},
       hitlHandlers: {
-        "fake.upsert": {
+        "fake.upsert": defineHitlHandler({
           payloadSchema: DraftSchema,
-          async confirm({ userId, editedPayload }) {
+          commit(tx, _plan, { userId, editedPayload }) {
             const p = editedPayload as {
               title: string;
               rating: number | null;
               shouldFail?: boolean;
             };
             const now = new Date();
-            env.db
-              .insert(books)
+            tx.insert(books)
               .values({
                 id: crypto.randomUUID(),
                 userId,
@@ -456,12 +462,12 @@ describe("HITL Engine", () => {
             if (p.shouldFail) {
               throw new HitlConflictError("bookId inesistente per update");
             }
-            return { result: { title: p.title } };
+            return { title: p.title };
           },
-          cleanup() {
+          afterCommit() {
             cleanupCalls++;
           },
-        },
+        }),
       },
     };
 
@@ -553,12 +559,12 @@ describe("HITL Engine", () => {
       agents: {},
       mountRoutes: () => {},
       hitlHandlers: {
-        "fake.upsert": {
+        "fake.upsert": defineHitlHandler({
           payloadSchema: DraftSchema,
-          async confirm({ editedPayload }) {
-            return { result: editedPayload };
+          commit(_tx, _plan, { editedPayload }) {
+            return editedPayload;
           },
-        },
+        }),
       },
     };
 
@@ -599,9 +605,9 @@ describe("HITL Engine", () => {
       agents: {},
       mountRoutes: () => {},
       hitlHandlers: {
-        "fake.upsert": {
+        "fake.upsert": defineHitlHandler({
           payloadSchema: DraftSchema,
-          async confirm({ editedPayload }) {
+          commit(_tx, _plan, { editedPayload }) {
             confirmCalls++;
             const p = editedPayload as { mode: string; bookId?: string };
             if (p.mode === "update") {
@@ -609,9 +615,9 @@ describe("HITL Engine", () => {
                 `bookId ${p.bookId ?? ""} non trovato o non autorizzato`,
               );
             }
-            return { result: editedPayload };
+            return editedPayload;
           },
-        },
+        }),
       },
     };
 
@@ -682,10 +688,10 @@ describe("HITL Engine", () => {
     expect(missingJson.message).toContain("fake.unknown_action");
   });
 
-  test("resolveAssets con fetch lento non sta dentro db.transaction: scrittura SQLite concorrente non viene bloccata", async () => {
+  test("plan con fetch lento non sta dentro db.transaction: scrittura SQLite concorrente non viene bloccata", async () => {
     const env = createTestEnv({ fileBacked: true });
     const events: string[] = [];
-    let cleanedAssets: unknown = null;
+    let committedPlan: unknown = null;
 
     const slowServer = Bun.serve({
       port: 0,
@@ -702,25 +708,25 @@ describe("HITL Engine", () => {
       agents: {},
       mountRoutes: () => {},
       hitlHandlers: {
-        "fake.upsert": {
+        "fake.upsert": defineHitlHandler({
           payloadSchema: DraftSchema,
-          async resolveAssets(payload) {
-            events.push("resolveAssets:start");
+          async plan(payload) {
+            events.push("plan:start");
             const p = payload as { coverUrl?: string };
             const res = await fetch(p.coverUrl!);
             const data = await res.json();
-            events.push("resolveAssets:end");
+            events.push("plan:end");
             return data;
           },
-          async confirm({ editedPayload, assets }) {
-            events.push("confirm:tx");
-            return { result: { editedPayload, assets } };
+          commit(_tx, plan, { editedPayload }) {
+            events.push("commit:tx");
+            committedPlan = plan;
+            return { editedPayload, plan };
           },
-          cleanup(assets) {
-            events.push("cleanup:post-commit");
-            cleanedAssets = assets;
+          afterCommit() {
+            events.push("afterCommit:post-commit");
           },
-        },
+        }),
       },
     };
 
@@ -746,7 +752,7 @@ describe("HITL Engine", () => {
       }),
     });
 
-    // Wait 25ms so resolveAssets fetch is actively in flight
+    // Wait 25ms so the plan fetch is actively in flight
     await Bun.sleep(25);
 
     // Independent SQLite connection writes concurrently while fetch is sleeping
@@ -768,13 +774,13 @@ describe("HITL Engine", () => {
     // Concurrent write finished rapidly without blocking on the 160ms fetch lock
     expect(concurrentWriteMs).toBeLessThan(80);
     expect(events).toEqual([
-      "resolveAssets:start",
+      "plan:start",
       "concurrentWrite:done",
-      "resolveAssets:end",
-      "confirm:tx",
-      "cleanup:post-commit",
+      "plan:end",
+      "commit:tx",
+      "afterCommit:post-commit",
     ]);
-    expect(cleanedAssets).toEqual({
+    expect(committedPlan).toEqual({
       coverBytes: 2048,
       tempFile: "tmp-cover.jpg",
     });
@@ -833,7 +839,7 @@ describe("HITL Engine", () => {
     expect(env.db.select().from(coreSchema.pendingActions).all()).toHaveLength(0);
   });
 
-  test("batch-confirm happy path: risolve asset prima della tx, applica tutto atomico, esegue cleanup e resta idempotente", async () => {
+  test("batch-confirm happy path: pianifica gli asset prima della tx, applica tutto atomico, esegue afterCommit e resta idempotente", async () => {
     const env = createTestEnv();
     const order: string[] = [];
     let confirmCount = 0;
@@ -843,21 +849,20 @@ describe("HITL Engine", () => {
       agents: {},
       mountRoutes: () => {},
       hitlHandlers: {
-        "fake.upsert": {
+        "fake.upsert": defineHitlHandler({
           payloadSchema: DraftSchema,
-          async resolveAssets(payload) {
+          async plan(payload) {
             const p = payload as { title: string };
             order.push(`resolve:${p.title}`);
             await Bun.sleep(15);
             return { tag: p.title };
           },
-          async confirm({ userId, editedPayload, assets }) {
+          commit(tx, plan, { userId, editedPayload }) {
             confirmCount++;
             const p = editedPayload as { title: string; rating: number | null };
             order.push(`confirm:${p.title}`);
             const now = new Date();
-            env.db
-              .insert(books)
+            tx.insert(books)
               .values({
                 id: crypto.randomUUID(),
                 userId,
@@ -870,12 +875,12 @@ describe("HITL Engine", () => {
                 updatedAt: now,
               })
               .run();
-            return { result: { title: p.title, assets } };
+            return { title: p.title, tag: plan.tag };
           },
-          cleanup(assets) {
-            order.push(`cleanup:${(assets as { tag: string }).tag}`);
+          afterCommit(result) {
+            order.push(`cleanup:${result.tag}`);
           },
-        },
+        }),
       },
     };
 
@@ -923,7 +928,7 @@ describe("HITL Engine", () => {
     expect(list1[1].status).toBe("confirmed");
     expect((list1[1].payload as { rating: number }).rating).toBe(10);
 
-    // All resolveAssets finished before any confirm, and all cleanups ran after confirm
+    // Tutti i plan finiscono prima del primo commit, e tutti gli afterCommit dopo
     expect(order).toEqual([
       "resolve:Uno",
       "resolve:Due",
@@ -943,5 +948,191 @@ describe("HITL Engine", () => {
     const list2 = (await res2.json()) as PendingAction[];
     expect(list2).toEqual(list1);
     expect(confirmCount).toBe(2);
+  });
+
+  test("un `async commit` non compila (@ts-expect-error) e a runtime viene respinto con 500", () => {
+    const invalidHandler = defineHitlHandler({
+      payloadSchema: DraftSchema,
+      // @ts-expect-error commit deve essere sincrono: una async function restituisce una Promise
+      async commit() {
+        await Promise.resolve();
+        return { ok: true };
+      },
+    });
+
+    const action: PendingAction = {
+      id: "action-async",
+      appId: "fake-books",
+      chatId: "chat-a",
+      turnId: "turn-1",
+      actionType: "fake.async",
+      status: "pending",
+      payload: { mode: "add", title: "Solaris", rating: 7 },
+      result: null,
+      createdAt: new Date().toISOString(),
+      resolvedAt: null,
+    };
+
+    expect(() =>
+      runCommitSync(
+        "fake.async",
+        invalidHandler as never,
+        {} as never,
+        undefined,
+        {
+          userId: "user-a",
+          action,
+          editedPayload: action.payload,
+        },
+      ),
+    ).toThrow(/restituito una Promise dentro db\.transaction/);
+  });
+
+  test("errore in commit -> abortPlan cancella i file temporanei del piano", async () => {
+    const env = createTestEnv();
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-hitl-abort-"));
+    cleanups.push(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+
+    let stagedPath: string | null = null;
+    let abortCalls = 0;
+
+    const fakeApp: BackendAppDefinition = {
+      id: "fake-books",
+      agents: {},
+      mountRoutes: () => {},
+      hitlHandlers: {
+        "fake.upsert": defineHitlHandler({
+          payloadSchema: DraftSchema,
+          async plan() {
+            const staged = path.join(tempDir, "cover.stage.tmp");
+            fs.writeFileSync(staged, "magic-bytes");
+            stagedPath = staged;
+            return { staged };
+          },
+          commit(): { ok: boolean } {
+            throw new HitlConflictError(
+              "Scrittura fallita dentro la transazione",
+            );
+          },
+          abortPlan(plan) {
+            abortCalls++;
+            if (fs.existsSync(plan.staged)) fs.unlinkSync(plan.staged);
+          },
+        }),
+      },
+    };
+
+    const app = createTestServer(env, [fakeApp]);
+    const { action } = proposePendingAction(
+      {
+        userId: "user-a",
+        appId: "fake-books",
+        chatId: "chat-a",
+        turnId: "turn-1",
+        actionType: "fake.upsert",
+        payload: { mode: "add", title: "Solaris", rating: 7 },
+      },
+      { database: env.db },
+    );
+
+    const res = await app.request(`/api/actions/${action.id}/confirm`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-test-user": "user-a" },
+      body: JSON.stringify({
+        payload: { mode: "add", title: "Solaris", rating: 8 },
+      }),
+    });
+
+    expect(res.status).toBe(409);
+    expect(abortCalls).toBe(1);
+    expect(stagedPath).not.toBeNull();
+    expect(fs.existsSync(stagedPath!)).toBe(false);
+
+    // Nessuno stato persistito: l'azione resta pending
+    const row = env.db
+      .select()
+      .from(coreSchema.pendingActions)
+      .where(eq(coreSchema.pendingActions.id, action.id))
+      .get();
+    expect(row?.status).toBe("pending");
+    expect(row?.resultJson).toBeNull();
+  });
+
+  test("book.upsert reale: plan scarica la copertina, commit inserisce su tx e afterCommit scrive il file", async () => {
+    const env = createTestEnv();
+    const coversRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pos-hitl-covers-"));
+    cleanups.push(() => fs.rmSync(coversRoot, { recursive: true, force: true }));
+
+    const service = createBooksService({ db: env.db as never, coversRoot });
+
+    const jpegBytes = new Uint8Array(new ArrayBuffer(3500));
+    jpegBytes.set(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), 0);
+
+    const fetchImpl = (async () =>
+      new Response(jpegBytes, {
+        status: 200,
+        headers: {
+          "content-type": "image/jpeg",
+          "cache-control": "private, max-age=86400",
+        },
+      })) as unknown as typeof fetch;
+
+    const fakeApp: BackendAppDefinition = {
+      id: "books",
+      agents: {},
+      mountRoutes: () => {},
+      hitlHandlers: createBooksHitlHandlers({ service, fetchImpl }),
+    };
+
+    const app = createTestServer(env, [fakeApp]);
+    const payload = {
+      mode: "add" as const,
+      status: "read" as const,
+      rating: 9,
+      readAt: "2026-12-11",
+      notes: null,
+      metadata: {
+        title: "Solaris",
+        authors: ["Stanisław Lem"],
+        coverUrl:
+          "https://books.google.com/books/content?id=solaris&printsec=frontcover&img=1",
+      },
+    };
+    expect(Value.Check(BookUpsertPayloadSchema, payload)).toBe(true);
+
+    const { action } = proposePendingAction(
+      {
+        userId: "user-a",
+        appId: "books",
+        chatId: "chat-a",
+        turnId: "turn-1",
+        actionType: "book.upsert",
+        payload,
+      },
+      { database: env.db },
+    );
+
+    const res = await app.request(`/api/actions/${action.id}/confirm`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-test-user": "user-a" },
+      body: JSON.stringify({ payload }),
+    });
+    expect(res.status).toBe(200);
+    const dto = (await res.json()) as PendingAction;
+    const result = dto.result as { bookId: string; title: string };
+
+    const rows = env.db.select().from(books).all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe(result.bookId);
+    expect(rows[0].coverPath).toBe(`user-a/${result.bookId}.jpg`);
+    expect(
+      fs.existsSync(path.join(coversRoot, "user-a", `${result.bookId}.jpg`)),
+    ).toBe(true);
+
+    // Nessun file temporaneo lasciato indietro
+    const leftovers = fs
+      .readdirSync(path.join(coversRoot, "user-a"))
+      .filter((f) => f.startsWith(".stage-"));
+    expect(leftovers).toEqual([]);
   });
 });

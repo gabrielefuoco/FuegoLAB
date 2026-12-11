@@ -24,6 +24,7 @@ import type {
 } from "@fuegolab/shared/fitness";
 import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { db as defaultDb } from "@core/db/client";
+import type { HitlTransaction } from "@core/hitl/handlerTypes";
 import { AppError } from "@core/http/errors";
 import {
   calculateRecipe,
@@ -191,7 +192,28 @@ function toPreferenceDto(row: PreferenceRow): FoodPreferenceDto {
 }
 
 export function createDietService(deps: DietServiceDeps = {}) {
-  const db = deps.db ?? defaultDb;
+  let db = deps.db ?? defaultDb;
+
+  /**
+   * Esegue `fn` con tutte le query del service (e dei servizi che incapsula) indirizzate
+   * sulla transazione HITL `tx`. `HitlTransaction` non espone `$client`/`transaction`, ma i
+   * metodi di query Drizzle sono identici: basta un cast. `fn` è rigorosamente sincrona,
+   * quindi nessun `await` può intrecciarsi con altre richieste e il `finally` ripristina il db.
+   */
+  function withTx<T>(tx: HitlTransaction, fn: () => T): T {
+    return fitnessSvc.withTx(tx, () =>
+      foodSources.withTx(tx, () => {
+        const previous = db;
+        db = tx as unknown as FitnessDatabase;
+        try {
+          return fn();
+        } finally {
+          db = previous;
+        }
+      }),
+    );
+  }
+
   const now = deps.now ?? (() => new Date());
   const fitnessSvc = createFitnessService({ db, now });
   const foodSources = createFoodSourcesService({
@@ -968,6 +990,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
   }
 
   return {
+    withTx,
     getProfile,
     upsertProfile,
     listFoodPreferences,

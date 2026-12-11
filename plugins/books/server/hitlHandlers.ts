@@ -1,17 +1,19 @@
+import fs from "node:fs";
 import type {
   BookDeletePayload,
   BookUpsertPayload,
   BookUpsertResult,
 } from "@fuegolab/shared/books";
 import { Type } from "typebox";
+import { defineHitlHandler } from "@core/hitl/handlerTypes";
+import { safeResolveUnder } from "@core/pi/paths";
 import type { HitlHandler } from "@core/registry/types";
 import {
   booksService as defaultBooksService,
   fetchValidatedCover,
   removeBookCoverFilesSync,
-  writeCoverFileSync,
   type BooksService,
-  type DownloadedCover,
+  type CoverImageExt,
   type FetchLike,
 } from "./booksService";
 
@@ -45,19 +47,14 @@ export const BookDeletePayloadSchema = Type.Object({
   reason: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 });
 
-interface UpsertAssets {
-  downloadedCover: DownloadedCover | null;
-  commitTarget: {
-    userId: string;
-    bookId: string;
-  } | null;
-}
-
-interface DeleteAssets {
-  target: {
-    userId: string;
-    bookId: string;
-  } | null;
+/**
+ * Piano di `book.upsert`: la copertina è già stata scaricata e validata (magic bytes) fuori
+ * transazione e scritta in un file temporaneo dentro `coversRoot/<userId>/`.
+ */
+interface BookUpsertPlan {
+  /** File `.stage-<uuid>.<ext>.tmp`, spostato nel path definitivo dopo il commit. */
+  stagedTempPath: string | null;
+  ext: CoverImageExt | null;
 }
 
 export interface BooksHitlHandlersOptions {
@@ -72,35 +69,37 @@ export function createBooksHitlHandlers(
   const fetchImpl = options.fetchImpl;
 
   return {
-    "book.upsert": {
+    "book.upsert": defineHitlHandler({
       payloadSchema: BookUpsertPayloadSchema,
 
-      async resolveAssets(payload): Promise<UpsertAssets> {
-        const parsed = payload as BookUpsertPayload;
-        const downloadedCover = await fetchValidatedCover(
-          parsed.metadata?.coverUrl,
+      // Fase 1: I/O di rete + file temporaneo, fuori dalla transazione.
+      async plan(payload, ctx): Promise<BookUpsertPlan> {
+        const downloaded = await fetchValidatedCover(
+          payload.metadata?.coverUrl,
           { fetchImpl },
         );
-        return {
-          downloadedCover,
-          commitTarget: null,
-        };
+        if (!downloaded) {
+          return { stagedTempPath: null, ext: null };
+        }
+
+        const userDir = safeResolveUnder(service.coversRoot, ctx.userId);
+        fs.mkdirSync(userDir, { recursive: true });
+        const stagedTempPath = safeResolveUnder(
+          userDir,
+          `.stage-${crypto.randomUUID()}.${downloaded.ext}.tmp`,
+        );
+        fs.writeFileSync(stagedTempPath, downloaded.bytes);
+        return { stagedTempPath, ext: downloaded.ext };
       },
 
-      async confirm({ userId, editedPayload, assets }) {
+      // Fase 2: NIENTE `async`. Solo query sincrone, tutte sulla transazione `tx`.
+      commit(tx, plan, { userId, editedPayload }) {
         const payload = editedPayload as BookUpsertPayload;
-        const upsertAssets = assets as UpsertAssets | undefined;
-
-        const saved = service.upsertFromHitlSync(userId, payload, {
-          resolvedCoverExt: upsertAssets?.downloadedCover?.ext ?? null,
-        });
-
-        if (upsertAssets) {
-          upsertAssets.commitTarget = {
-            userId,
-            bookId: saved.id,
-          };
-        }
+        const saved = service.withTx(tx, () =>
+          service.upsertFromHitlSync(userId, payload, {
+            resolvedCoverExt: plan.ext,
+          }),
+        );
 
         const result: BookUpsertResult = {
           bookId: saved.id,
@@ -108,58 +107,58 @@ export function createBooksHitlHandlers(
           status: saved.status,
           rating: saved.rating,
         };
-        return { result };
+        return result;
       },
 
-      cleanup(assets) {
-        const upsertAssets = assets as UpsertAssets | undefined;
-        if (!upsertAssets?.downloadedCover || !upsertAssets.commitTarget) {
-          return;
-        }
-        writeCoverFileSync(
-          upsertAssets.commitTarget.userId,
-          upsertAssets.commitTarget.bookId,
-          upsertAssets.downloadedCover.ext,
-          upsertAssets.downloadedCover.bytes,
+      // Fase 3a: il file temporaneo diventa la copertina definitiva del libro.
+      afterCommit(result, plan, ctx) {
+        if (!plan.stagedTempPath || !plan.ext) return;
+        const finalPath = safeResolveUnder(
           service.coversRoot,
+          ctx.userId,
+          `${result.bookId}.${plan.ext}`,
         );
+        removeBookCoverFilesSync(ctx.userId, result.bookId, service.coversRoot);
+        fs.renameSync(plan.stagedTempPath, finalPath);
       },
-    },
 
-    "book.delete": {
+      // Fase 3b: rollback o claim perso → il file temporaneo non deve restare su disco.
+      abortPlan(plan) {
+        if (!plan.stagedTempPath) return;
+        try {
+          if (fs.existsSync(plan.stagedTempPath)) {
+            fs.unlinkSync(plan.stagedTempPath);
+          }
+        } catch {
+          // best-effort
+        }
+      },
+    }),
+
+    "book.delete": defineHitlHandler({
       payloadSchema: BookDeletePayloadSchema,
 
-      async resolveAssets(): Promise<DeleteAssets> {
-        return { target: null };
-      },
-
-      async confirm({ userId, editedPayload, assets }) {
+      commit(tx, _plan, { userId, editedPayload }) {
         const payload = editedPayload as BookDeletePayload;
-        const deleteAssets = assets as DeleteAssets | undefined;
-
-        service.removeSync(userId, payload.bookId, { skipFileDelete: true });
-        if (deleteAssets) {
-          deleteAssets.target = { userId, bookId: payload.bookId };
-        }
+        service.withTx(tx, () => service.removeSync(userId, payload.bookId, {
+          skipFileDelete: true,
+        }));
 
         return {
-          result: {
-            deletedBookId: payload.bookId,
-            title: payload.title,
-          },
+          deletedBookId: payload.bookId,
+          title: payload.title,
         };
       },
 
-      cleanup(assets) {
-        const deleteAssets = assets as DeleteAssets | undefined;
-        if (!deleteAssets?.target) return;
+      // La copertina si cancella solo dopo il commit.
+      afterCommit(result, _plan, ctx) {
         removeBookCoverFilesSync(
-          deleteAssets.target.userId,
-          deleteAssets.target.bookId,
+          ctx.userId,
+          result.deletedBookId,
           service.coversRoot,
         );
       },
-    },
+    }),
   };
 }
 

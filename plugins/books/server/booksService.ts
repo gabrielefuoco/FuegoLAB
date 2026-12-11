@@ -9,6 +9,7 @@ import type {
 import { and, desc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { db as defaultDb } from "@core/db/client";
 import { HitlConflictError } from "@core/hitl/errors";
+import type { HitlTransaction } from "@core/hitl/handlerTypes";
 import {
   InvalidPathSegmentError,
   getDataDir,
@@ -449,9 +450,26 @@ export interface UpsertSyncOptions {
 }
 
 export function createBooksService(deps: BooksServiceDeps = {}) {
-  const database = deps.db ?? defaultDb;
+  let database = deps.db ?? defaultDb;
   const coversRoot = deps.coversRoot ?? defaultCoversRoot();
   const fetchImpl = deps.fetchImpl;
+
+  /**
+   * Esegue `fn` con tutte le query del service indirizzate sulla transazione HITL `tx`.
+   *
+   * `HitlTransaction` non espone `$client`/`transaction`, ma i metodi di query Drizzle sono
+   * identici a quelli del db, quindi basta il cast. `fn` è rigorosamente sincrona: nessun
+   * `await` può intrecciarsi con altre richieste, e il `finally` ripristina sempre il db.
+   */
+  function withTx<T>(tx: HitlTransaction, fn: () => T): T {
+    const previous = database;
+    database = tx as unknown as BooksDatabase;
+    try {
+      return fn();
+    } finally {
+      database = previous;
+    }
+  }
 
   function listSync(
     userId: string,
@@ -709,6 +727,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
   return {
     dedupeKey,
     coversRoot,
+    withTx,
 
     async list(
       userId: string,
