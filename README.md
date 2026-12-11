@@ -18,12 +18,13 @@ cp .env.example .env            # compila segreti e chiavi API
 bun run db:migrate              # applica le migration SQLite
 bun run dev:server              # backend Hono su :3000
 bun run dev:web                 # frontend Vite su :5173 (proxy /api -> :3000)
-bun run typecheck && bun test   # verifica tipi e test offline (< 5 s)
+bun run typecheck && bun test   # verifica tipi e test offline (< 15 s)
 ```
 
 ## Test, Smoke ed E2E
 
-- **Suite offline (`bun test`)**: gira senza rete e senza chiavi API usando DB SQLite temporanei, `FakeAgentSession` e fixture Google Books salvate (`server/src/core/testing/`).
+- **Suite offline (`bun test`)**: gira senza rete e senza chiavi API usando DB SQLite temporanei, `FakeAgentSession` e fixture Google Books salvate (`server/src/core/testing/`). Include i golden transcript SSE (`server/src/core/__tests__/fixtures/golden/`, rigenerabili con `GOLDEN_UPDATE=1`, vedi il README lì), il property-based sul reducer (`shared/src/__tests__/sseReducer.property.test.ts`) e i test di caos (`server/src/core/__tests__/chaos.test.ts`); due casi sono `test.skip` in attesa dei ticket 123/125 (turni durevoli e `TURN_TIMEOUT`).
+- **Contract test Pi SDK (`bun run test:contract`)**: fuori da `bun test`, verifica il contratto reale di `@earendil-works/pi-coding-agent@1.8.0` (tool attivi esatti, fine turno su `agent_settled`, `getContextUsage().tokens`, `abort()` che risolve). Senza chiave API esce 0 con `skipped`: non deve mai girare in CI senza segreti.
 - **Smoke test reale (`bun run smoke`)**: fuori da `bun test`, usa `@earendil-works/pi-coding-agent` con una copia isolata di `~/.pi/agent` (o `AGENT_DIR` / `OPENCODE_API_KEY`) e verifica che `agent_settled` arrivi 1 sola volta dopo `tool_execution_end`.
 - **E2E (`scripts/e2e.sh`)**: flusso `curl` login → chat → `turn_end` → `pending_actions` → confirm → `/api/books` contro `BASE_URL` (default `http://127.0.0.1:3000`). In locale senza chiavi API si può avviare prima il finto con `bun run server/scripts/e2e-fake-server.ts`.
 

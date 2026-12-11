@@ -1,19 +1,4 @@
-import type { SseEvent } from "@fuegolab/shared/sse";
-
-const KNOWN_SSE_EVENTS = new Set<SseEvent["event"]>([
-  "turn_start",
-  "steer_queued",
-  "thinking_start",
-  "thinking_delta",
-  "thinking_end",
-  "tool_start",
-  "tool_end",
-  "text_delta",
-  "attachment_delivered",
-  "hitl_proposed",
-  "turn_end",
-  "error",
-]);
+import { isKnownSseEvent, type SseEvent } from "@fuegolab/shared/sse";
 
 export interface SseParseResult {
   events: SseEvent[];
@@ -44,7 +29,9 @@ function parseSingleFrame(
     return { kind: "ignore" };
   }
 
-  if (!KNOWN_SSE_EVENTS.has(eventName as SseEvent["event"])) {
+  // Gli eventi noti vengono da `SSE_EVENT_MAP` (esaustivo a compile-time): niente
+  // whitelist locale da tenere allineata a mano.
+  if (!isKnownSseEvent(eventName)) {
     return { kind: "unknown", eventName };
   }
 

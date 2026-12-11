@@ -84,6 +84,35 @@ export type SseEvent =
       data: { code: string; message: string };
     };
 
+/**
+ * Registro esaustivo degli eventi SSE (P4). Il tipo `Record<SseEvent["event"], true>`
+ * è la difesa: aggiungere una variante a `SseEvent` e dimenticarla qui non compila.
+ * Chi consuma il protocollo (parser del client, test) legge **questo** record invece di
+ * tenere una whitelist manuale: un evento nuovo non può più essere scartato in silenzio.
+ */
+export const SSE_EVENT_MAP: Record<SseEvent["event"], true> = {
+  turn_start: true,
+  steer_queued: true,
+  thinking_start: true,
+  thinking_delta: true,
+  thinking_end: true,
+  tool_start: true,
+  tool_end: true,
+  text_delta: true,
+  hitl_proposed: true,
+  attachment_delivered: true,
+  turn_end: true,
+  error: true,
+};
+
+/**
+ * `true` se `name` è un evento del protocollo. Legge `SSE_EVENT_MAP` a ogni chiamata
+ * (non una copia congelata) così il registro resta l'unica fonte di verità.
+ */
+export function isKnownSseEvent(name: string): name is SseEvent["event"] {
+  return Object.prototype.hasOwnProperty.call(SSE_EVENT_MAP, name);
+}
+
 function closeOpenParts(parts: StreamPart[]): StreamPart[] {
   let changed = false;
   const next: StreamPart[] = [];

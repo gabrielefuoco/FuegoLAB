@@ -1,0 +1,90 @@
+{
+  "id": "attachment-delivered",
+  "description": "`deliver_file` annuncia il file durante il tool (attachment_delivered in mezzo agli eventi del tool).",
+  "prompt": "Preparami il report e consegnamelo.",
+  "sse": [
+    {
+      "event": "turn_start",
+      "data": {
+        "turnId": "<turnId>",
+        "userMessageId": "<userMessageId>",
+        "attachments": []
+      }
+    },
+    {
+      "event": "tool_start",
+      "data": {
+        "toolCallId": "tc-file-1",
+        "toolName": "deliver_file",
+        "label": "Consegno il file..."
+      }
+    },
+    {
+      "event": "attachment_delivered",
+      "data": {
+        "attachment": {
+          "id": "att-1",
+          "filename": "report.md",
+          "mime": "text/markdown",
+          "size": 42,
+          "url": "/api/attachments/att-1/content"
+        },
+        "turnId": "<turnId>"
+      }
+    },
+    {
+      "event": "tool_end",
+      "data": {
+        "toolCallId": "tc-file-1",
+        "toolName": "deliver_file",
+        "ok": true
+      }
+    },
+    {
+      "event": "text_delta",
+      "data": {
+        "delta": "Ecco il report."
+      }
+    },
+    {
+      "event": "turn_end",
+      "data": {
+        "turnId": "<turnId>",
+        "assistantMessageId": "<assistantMessageId>",
+        "contextTokens": 120,
+        "aborted": false,
+        "chatTitle": "Preparami il report e consegnamelo."
+      }
+    }
+  ],
+  "db": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Preparami il report e consegnamelo."
+      },
+      {
+        "role": "assistant",
+        "content": "Ecco il report."
+      }
+    ],
+    "assistantParts": [
+      {
+        "kind": "tool",
+        "id": "tc-file-1",
+        "name": "deliver_file",
+        "label": "Consegno il file...",
+        "status": "done"
+      },
+      {
+        "kind": "text",
+        "text": "Ecco il report.",
+        "done": true
+      }
+    ],
+    "chat": {
+      "title": "Preparami il report e consegnamelo.",
+      "lastContextTokens": 120
+    }
+  }
+}
