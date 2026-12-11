@@ -42,3 +42,25 @@ punti dello stesso file, e le rotte del core ripetono lo stesso schema di valida
   pattern + 3 rotte + lo split dei file, non con tutte le rotte convertite.
 - L'inferenza TypeBox può richiedere `as const` sui literal: non perdere la validazione runtime.
 - Non introdurre un router DSL nuovo: è Hono con un wrapper.
+
+## Metrica (dopo la prima tranche)
+
+`plugins/fitness/server/index.ts`:
+
+| file                              | righe | handler |
+| --------------------------------- | ----: | ------: |
+| prima (`index.ts`)                |   956 |      41 |
+| dopo — `server/index.ts` (wiring)  |   189 |       0 |
+| dopo — `routes/profile.ts`         |    37 |       3 |
+| dopo — `routes/gym.ts`             |   231 |      19 (2 `defineRoute`) |
+| dopo — `routes/diet.ts`            |   234 |      19 (1 `defineRoute`) |
+| dopo — `routes/schemas.ts`         |   306 |       0 (schemi) |
+| dopo — `routes/parseBody.ts`       |    32 |       0 (validazione legacy) |
+
+Totale fitness server: 956 → 1029 righe (+73 di intestazioni/import fra sei file), ma
+`index.ts` perde 767 righe (-80%) e nessun file supera le ~310 righe.
+
+Tre rotte riscritte con `defineRoute` (path param, body, query): 71 → 43 righe (-39%).
+
+Nota: il ticket parlava di 81 handler; i `api.<method>` del file erano **41** (gli altri
+contano tool e azioni HITL del plugin). La tabella `(method, path)` è identica prima/dopo.

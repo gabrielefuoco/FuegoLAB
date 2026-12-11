@@ -55,11 +55,15 @@ export function jsonError(
   code: ErrorCode,
   message: string,
   status?: ContentfulStatusCode,
+  /** Dettagli opzionali (es. errori per campo della validazione di `defineRoute`). */
+  details?: unknown,
 ): Response {
   const requestId = getRequestId(c);
   c.header("X-Request-Id", requestId);
   return c.json(
-    { code, message, requestId },
+    details === undefined
+      ? { code, message, requestId }
+      : { code, message, requestId, details },
     status ?? ERROR_STATUS_MAP[code],
   );
 }
