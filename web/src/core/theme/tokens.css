@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* Le viste delle app vivono fuori da `web/` (plugins/<id>/web): senza questa riga
+   Tailwind non genera le loro classi e il layout si rompe (copertine a dimensione
+   naturale, form che sbordano). */
+@source "../../../../plugins";
+
 /*
  * Token del design A2.2 (docs/spec/07-design-a22.md).
  * - Palette A2 «carta morbida»: canvas crema, superfici quasi bianche, elevate più calde;
