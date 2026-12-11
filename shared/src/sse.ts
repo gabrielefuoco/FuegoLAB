@@ -104,6 +104,8 @@ export type SseEvent =
       data: {
         turnId: string;
         assistantMessageId: string;
+        /** `seq` definitivo della risposta (ticket 122): chiave d'ordine stabile. */
+        seq?: number | null;
         contextTokens: number | null;
         aborted?: boolean;
         chatTitle?: string;

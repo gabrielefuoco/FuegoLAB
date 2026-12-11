@@ -38,6 +38,8 @@ export interface StreamCallbacks {
     contextTokens: number | null;
     aborted?: boolean;
     chatTitle?: string;
+    /** `seq` definitivo della risposta: chiave d'ordine stabile (ticket 122). */
+    seq?: number | null;
   }) => void;
   onUnauthorized?: () => void;
 }
@@ -263,6 +265,7 @@ export function useChatStream(
               contextTokens: ev.data.contextTokens,
               aborted: ev.data.aborted,
               chatTitle: ev.data.chatTitle,
+              seq: ev.data.seq ?? null,
             });
             setSteerNotice(null);
             break;

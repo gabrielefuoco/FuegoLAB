@@ -51,6 +51,7 @@
       "data": {
         "turnId": "<turnId>",
         "assistantMessageId": "<assistantMessageId>",
+        "seq": 2,
         "contextTokens": 120,
         "aborted": false,
         "chatTitle": "Preparami il report e consegnamelo."

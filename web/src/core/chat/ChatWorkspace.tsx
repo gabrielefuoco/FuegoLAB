@@ -549,6 +549,7 @@ export function ChatWorkspace({
       tools,
       contextTokens,
       chatTitle,
+      seq,
     }) => {
       const toolSummary = tools.length > 0 ? tools : null;
 
@@ -563,6 +564,7 @@ export function ChatWorkspace({
           content: finalText,
           toolSummary,
           ...(endParts.length > 0 ? { parts: endParts } : {}),
+          seq: seq ?? null,
           createdAt: new Date().toISOString(),
         },
       ]);
