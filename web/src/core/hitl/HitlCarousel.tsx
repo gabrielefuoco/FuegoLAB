@@ -352,7 +352,7 @@ export function HitlCarousel({
           : "bg-elevated text-secondary";
 
     const shell = cn(
-      "flex w-[86%] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-xl bg-surface p-3.5 sm:w-[340px]",
+      "flex w-[86%] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-xl border p-3.5 sm:w-[340px]",
       presentation.surfaceClassName,
     );
 
@@ -460,7 +460,7 @@ export function HitlCarousel({
       )}
 
       {expiredActions.length > 0 && (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2 [&>div]:w-full [&>div]:sm:w-full">
           {expiredActions.map((action) =>
             renderCard(action, hitlCardPresentation(action.status)),
           )}
@@ -481,7 +481,10 @@ export function HitlCarousel({
           <div
             ref={scrollerRef}
             onScroll={handleScroll}
-            className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1"
+            className={cn(
+              "no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1",
+              pendingActions.length === 1 && "justify-center",
+            )}
           >
             {pendingActions.map((action) =>
               renderCard(action, hitlCardPresentation(action.status)),
