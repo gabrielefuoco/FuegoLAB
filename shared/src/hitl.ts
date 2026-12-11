@@ -15,19 +15,57 @@ export interface PendingAction<TPayload = unknown, TResult = unknown> {
 
 export interface ConfirmActionRequest<TPayload = unknown> {
   payload: TPayload;
+  /**
+   * Chiave di idempotenza generata dal client per la singola conferma.
+   * Opzionale: i client legacy funzionano (idempotenza sul solo payload).
+   */
+  requestId?: string;
 }
+
+/** Default deciso nel ticket 141: `partial` (207 quando l'esito è misto). */
+export type BatchConfirmMode = "atomic" | "partial";
 
 export interface BatchConfirmRequest {
   items: Array<{
     id: string;
     payload: unknown;
   }>;
+  /** Chiave di idempotenza del batch (replay dopo perdita di rete). */
+  requestId?: string;
+  /** `partial` (default): una transazione breve per item, 207 se misto. */
+  mode?: BatchConfirmMode;
+}
+
+export type BatchItemResult =
+  | {
+      id: string;
+      ok: true;
+      status: 200;
+      action: PendingAction;
+    }
+  | {
+      id: string;
+      ok: false;
+      status: 400 | 404 | 409 | 500;
+      code: string;
+      message: string;
+      /** Stato reale dell'azione sul server (429/409): la card si riconcilia subito. */
+      currentAction?: PendingAction;
+    };
+
+/** Corpo della risposta 207 Multi-Status del batch in `mode: "partial"`. */
+export interface BatchPartialResponse {
+  mode: "partial";
+  succeeded: number;
+  failed: number;
+  results: BatchItemResult[];
 }
 
 export type HitlErrorCode =
   | "VALIDATION"
   | "NOT_FOUND"
   | "HITL_CONFLICT"
+  | "IDEMPOTENCY_CONFLICT"
   | "INTERNAL";
 
 export interface HitlErrorResponse {
@@ -37,4 +75,6 @@ export interface HitlErrorResponse {
   failedActionId?: string;
   reason?: string;
   details?: unknown;
+  /** Stato reale dell'azione quando la richiesta confligge (409 HITL_CONFLICT). */
+  currentAction?: PendingAction;
 }

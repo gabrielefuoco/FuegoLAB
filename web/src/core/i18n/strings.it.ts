@@ -191,6 +191,14 @@ export const STRINGS_IT = {
     batchConfirm: "Conferma tutti ({count})",
     batchConfirming: "Conferma in corso...",
     rejected: "Scartato",
+    statusConfirmed: "confermata",
+    statusRejected: "scartata",
+    statusPending: "in attesa",
+    conflictReconciled:
+      "Azione già {status} su un altro dispositivo: card aggiornata",
+    idempotencyConflict:
+      "Richiesta duplicata con dati diversi: riprova con i dati aggiornati",
+    partialSummary: "{ok} confermate, {failed} non riuscite",
   },
   books: {
     appName: "Libri",

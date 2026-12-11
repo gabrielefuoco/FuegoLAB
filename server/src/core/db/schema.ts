@@ -118,9 +118,14 @@ export const pendingActions = sqliteTable(
       .default("pending"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     resolvedAt: integer("resolved_at", { mode: "timestamp_ms" }),
+    /** `requestId` della richiesta che ha risolto l'azione (replay idempotente). */
+    requestId: text("request_id"),
+    /** sha256 del JSON canonico del payload che ha risolto l'azione. */
+    payloadHash: text("payload_hash"),
   },
   (t) => [
     index("idx_pending_chat_turn").on(t.chatId, t.turnId),
     index("idx_pending_user_status").on(t.userId, t.appId, t.status),
+    index("idx_pending_user_request").on(t.userId, t.requestId),
   ],
 );

@@ -1,12 +1,17 @@
 import { useMemo, useRef, useState } from "react";
 import type {
   BatchConfirmRequest,
+  BatchPartialResponse,
   ConfirmActionRequest,
   HitlErrorResponse,
   PendingAction,
 } from "@fuegolab/shared/hitl";
 import { t } from "@/core/i18n/strings.it";
 import { Button, cn } from "@/core/ui";
+import {
+  HitlRequestIdStore,
+  payloadSignature,
+} from "./requestId";
 import type { HitlRendererEntry } from "./types";
 
 export interface HitlCarouselProps {
@@ -17,21 +22,38 @@ export interface HitlCarouselProps {
   onUnauthorized?: () => void;
 }
 
+const BATCH_REQUEST_KEY = "__batch__";
+
+interface HitlErrorInfo {
+  message: string;
+  code?: string;
+  currentAction?: PendingAction;
+}
+
 async function readHitlError(
   res: Response,
   fallback: string,
-): Promise<string> {
+): Promise<HitlErrorInfo> {
   if (res.status === 401) {
-    return t("chat.sessionExpired");
+    return { message: t("chat.sessionExpired") };
   }
   try {
     const body = (await res.json()) as Partial<HitlErrorResponse>;
-    if (body.reason) return body.reason;
-    if (body.message) return body.message;
+    return {
+      message: body.reason ?? body.message ?? `${fallback} (${res.status})`,
+      code: typeof body.code === "string" ? body.code : undefined,
+      currentAction: body.currentAction,
+    };
   } catch {
     // ignore non-JSON errors
   }
-  return `${fallback} (${res.status})`;
+  return { message: `${fallback} (${res.status})` };
+}
+
+function statusLabel(status: PendingAction["status"]): string {
+  if (status === "confirmed") return t("hitl.statusConfirmed");
+  if (status === "rejected") return t("hitl.statusRejected");
+  return t("hitl.statusPending");
 }
 
 export function HitlCarousel({
@@ -42,10 +64,12 @@ export function HitlCarousel({
   onUnauthorized,
 }: HitlCarouselProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const requestIdsRef = useRef(new HitlRequestIdStore());
   const [activeIndex, setActiveIndex] = useState(0);
   const [busyIds, setBusyIds] = useState<Record<string, boolean>>({});
   const [batchBusy, setBatchBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [itemErrors, setItemErrors] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Record<string, unknown>>({});
 
   const pendingActions = useMemo(
@@ -82,11 +106,54 @@ export function HitlCarousel({
     });
   };
 
+  const clearItemError = (id: string) => {
+    setItemErrors((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
+  /**
+   * 409 con `currentAction`: il server conosce già lo stato reale (un altro
+   * dispositivo ha confermato/scartato). Si aggiorna la card invece di mostrare
+   * un errore generico.
+   */
+  const reconcileConflict = (actionId: string, error: HitlErrorInfo): void => {
+    if (error.currentAction) {
+      requestIdsRef.current.forget(actionId);
+      onActionResolved(error.currentAction);
+      setErrorMessage(
+        t("hitl.conflictReconciled", {
+          status: statusLabel(error.currentAction.status),
+        }),
+      );
+      return;
+    }
+    if (error.code === "IDEMPOTENCY_CONFLICT") {
+      // Chiave riciclata con un payload diverso: la prossima conferma usa una chiave nuova.
+      requestIdsRef.current.forget(actionId);
+      setItemErrors((prev) => ({
+        ...prev,
+        [actionId]: t("hitl.idempotencyConflict"),
+      }));
+      return;
+    }
+    setErrorMessage(error.message);
+  };
+
   const handleConfirm = async (action: PendingAction) => {
     setErrorMessage(null);
+    clearItemError(action.id);
     setBusyIds((p) => ({ ...p, [action.id]: true }));
+    const draft = getDraft(action);
+    const requestId = requestIdsRef.current.get(
+      action.id,
+      payloadSignature(draft),
+    );
     try {
-      const reqBody: ConfirmActionRequest = { payload: getDraft(action) };
+      const reqBody: ConfirmActionRequest = { payload: draft, requestId };
       const res = await fetch(`/api/actions/${action.id}/confirm`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -94,14 +161,26 @@ export function HitlCarousel({
         body: JSON.stringify(reqBody),
       });
       if (!res.ok) {
-        if (res.status === 401) onUnauthorized?.();
-        setErrorMessage(await readHitlError(res, t("hitl.confirmFailed")));
+        if (res.status === 401) {
+          onUnauthorized?.();
+          setErrorMessage(t("chat.sessionExpired"));
+          return;
+        }
+        const error = await readHitlError(res, t("hitl.confirmFailed"));
+        if (res.status === 409) {
+          reconcileConflict(action.id, error);
+          return;
+        }
+        setErrorMessage(error.message);
         return;
       }
+      // Richiesta andata a buon fine: la chiave è consumata.
+      requestIdsRef.current.forget(action.id);
       const updated: PendingAction = await res.json();
       onActionResolved(updated);
       onActionsCommitted?.([updated]);
     } catch {
+      // La chiave resta: il retry riceverà la risposta salvata se il commit era passato.
       setErrorMessage(t("hitl.confirmNetworkError"));
     } finally {
       setBusyIds((p) => ({ ...p, [action.id]: false }));
@@ -110,17 +189,33 @@ export function HitlCarousel({
 
   const handleReject = async (action: PendingAction) => {
     setErrorMessage(null);
+    clearItemError(action.id);
     setBusyIds((p) => ({ ...p, [action.id]: true }));
+    const requestId = requestIdsRef.current.get(
+      action.id,
+      payloadSignature(action.payload),
+    );
     try {
       const res = await fetch(`/api/actions/${action.id}/reject`, {
         method: "POST",
+        headers: { "Idempotency-Key": requestId },
         credentials: "include",
       });
       if (!res.ok) {
-        if (res.status === 401) onUnauthorized?.();
-        setErrorMessage(await readHitlError(res, t("hitl.rejectFailed")));
+        if (res.status === 401) {
+          onUnauthorized?.();
+          setErrorMessage(t("chat.sessionExpired"));
+          return;
+        }
+        const error = await readHitlError(res, t("hitl.rejectFailed"));
+        if (res.status === 409) {
+          reconcileConflict(action.id, error);
+          return;
+        }
+        setErrorMessage(error.message);
         return;
       }
+      requestIdsRef.current.forget(action.id);
       const updated: PendingAction = await res.json();
       onActionResolved(updated);
     } catch {
@@ -130,24 +225,72 @@ export function HitlCarousel({
     }
   };
 
+  const applyBatchPartial = (body: BatchPartialResponse) => {
+    const committed: PendingAction[] = [];
+    const errors: Record<string, string> = {};
+    for (const result of body.results) {
+      if (result.ok) {
+        committed.push(result.action);
+        onActionResolved(result.action);
+        continue;
+      }
+      if (result.currentAction) {
+        onActionResolved(result.currentAction);
+      }
+      errors[result.id] = result.message;
+    }
+    setItemErrors(errors);
+    setErrorMessage(
+      t("hitl.partialSummary", {
+        ok: body.succeeded,
+        failed: body.failed,
+      }),
+    );
+    if (committed.length > 0) onActionsCommitted?.(committed);
+  };
+
   const handleBatchConfirm = async () => {
     setErrorMessage(null);
+    setItemErrors({});
     setBatchBusy(true);
+    const items = pendingActions.map((a) => ({
+      id: a.id,
+      payload: getDraft(a),
+    }));
+    // Una chiave per batch (stabile sui retry finché il batch non cambia)
+    const requestId = requestIdsRef.current.get(
+      BATCH_REQUEST_KEY,
+      payloadSignature(items),
+    );
     try {
-      const reqBody: BatchConfirmRequest = {
-        items: pendingActions.map((a) => ({ id: a.id, payload: getDraft(a) })),
-      };
+      const reqBody: BatchConfirmRequest = { items, requestId };
       const res = await fetch("/api/actions/batch-confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify(reqBody),
       });
-      if (!res.ok) {
-        if (res.status === 401) onUnauthorized?.();
-        setErrorMessage(await readHitlError(res, t("hitl.batchConfirmFailed")));
+      if (res.status === 207) {
+        const partial = (await res.json()) as BatchPartialResponse;
+        requestIdsRef.current.forget(BATCH_REQUEST_KEY);
+        applyBatchPartial(partial);
         return;
       }
+      if (!res.ok) {
+        if (res.status === 401) {
+          onUnauthorized?.();
+          setErrorMessage(t("chat.sessionExpired"));
+          return;
+        }
+        const error = await readHitlError(res, t("hitl.batchConfirmFailed"));
+        requestIdsRef.current.forget(BATCH_REQUEST_KEY);
+        if (res.status === 409 && error.currentAction) {
+          onActionResolved(error.currentAction);
+        }
+        setErrorMessage(error.message);
+        return;
+      }
+      requestIdsRef.current.forget(BATCH_REQUEST_KEY);
       const updatedList: PendingAction[] = await res.json();
       updatedList.forEach(onActionResolved);
       onActionsCommitted?.(updatedList);
@@ -223,6 +366,7 @@ export function HitlCarousel({
               const header = renderer.getHeader(draft);
               const CardBody = renderer.CardBody;
               const isBusy = Boolean(busyIds[action.id]) || batchBusy;
+              const itemError = itemErrors[action.id];
 
               const badgeTone =
                 header.tone === "danger"
@@ -281,6 +425,12 @@ export function HitlCarousel({
                         : t("hitl.confirm")}
                     </Button>
                   </div>
+
+                  {itemError && (
+                    <div className="mt-2 rounded-md border border-danger bg-danger-soft px-2 py-1 text-[11px] text-danger">
+                      {itemError}
+                    </div>
+                  )}
                 </div>
               );
             })}

@@ -1,4 +1,7 @@
-import type { HitlErrorResponse } from "@fuegolab/shared/hitl";
+import type {
+  BatchConfirmMode,
+  HitlErrorResponse,
+} from "@fuegolab/shared/hitl";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import type { AppEnv } from "../auth/types";
@@ -21,6 +24,7 @@ function hitlErrorResponse(c: Context<AppEnv>, err: HitlHttpError): Response {
     ...(err.failedActionId ? { failedActionId: err.failedActionId } : {}),
     ...(err.reason ? { reason: err.reason } : {}),
     ...(err.details !== undefined ? { details: err.details } : {}),
+    ...(err.currentAction ? { currentAction: err.currentAction } : {}),
   };
   return c.json(body, err.status);
 }
@@ -39,19 +43,48 @@ async function parseJsonBody(
   }
 }
 
+/**
+ * Chiave di idempotenza della richiesta: campo `requestId` del body oppure header
+ * `Idempotency-Key`. Opzionale: i client legacy continuano a funzionare.
+ */
+function readRequestId(c: Context<AppEnv>, raw: unknown): string | undefined {
+  const fromBody =
+    raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as { requestId?: unknown }).requestId
+      : undefined;
+  if (typeof fromBody === "string" && fromBody.trim().length > 0) {
+    return fromBody.trim();
+  }
+  const header = c.req.header("Idempotency-Key");
+  if (typeof header === "string" && header.trim().length > 0) {
+    return header.trim();
+  }
+  return undefined;
+}
+
 function parseConfirmBody(
   raw: unknown,
-): { ok: true; payload: unknown } | { ok: false; message: string } {
+):
+  | { ok: true; payload: unknown }
+  | { ok: false; message: string } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw) || !("payload" in raw)) {
     return { ok: false, message: "Campo 'payload' obbligatorio" };
   }
+  const requestId = (raw as { requestId?: unknown }).requestId;
+  if (requestId !== undefined && typeof requestId !== "string") {
+    return { ok: false, message: "Campo 'requestId' non valido" };
+  }
   return { ok: true, payload: (raw as { payload: unknown }).payload };
+}
+
+function isBatchMode(value: unknown): value is BatchConfirmMode {
+  return value === "atomic" || value === "partial";
 }
 
 function parseBatchConfirmBody(
   raw: unknown,
 ):
-  | { ok: true; items: Array<{ id: string; payload: unknown }> }
+  | { ok: true; items: Array<{ id: string; payload: unknown }>; mode?: BatchConfirmMode }
   | { ok: false; message: string } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return { ok: false, message: "Corpo della richiesta non valido" };
@@ -59,6 +92,11 @@ function parseBatchConfirmBody(
   const items = (raw as { items?: unknown }).items;
   if (!Array.isArray(items) || items.length === 0) {
     return { ok: false, message: "Nessuna azione da confermare" };
+  }
+
+  const rawMode = (raw as { mode?: unknown }).mode;
+  if (rawMode !== undefined && !isBatchMode(rawMode)) {
+    return { ok: false, message: "Campo 'mode' non valido (atomic | partial)" };
   }
 
   const parsed: Array<{ id: string; payload: unknown }> = [];
@@ -76,7 +114,7 @@ function parseBatchConfirmBody(
     }
     parsed.push({ id: rec.id, payload: rec.payload });
   }
-  return { ok: true, items: parsed };
+  return { ok: true, items: parsed, mode: rawMode };
 }
 
 /**
@@ -87,7 +125,7 @@ function parseBatchConfirmBody(
 export function createHitlRoutes(deps: HitlDeps = {}): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
 
-  // POST /api/actions/batch-confirm
+  // POST /api/actions/batch-confirm — `partial` di default (207 se misto)
   router.post("/actions/batch-confirm", async (c) => {
     const user = c.get("user");
     const parsedJson = await parseJsonBody(c);
@@ -98,12 +136,19 @@ export function createHitlRoutes(deps: HitlDeps = {}): Hono<AppEnv> {
       return jsonError(c, "VALIDATION", bodyCheck.message, 400);
     }
 
+    const requestId = readRequestId(c, parsedJson.data);
+
     try {
-      const results = await batchConfirmActions(
-        { userId: user.id, items: bodyCheck.items },
+      const result = await batchConfirmActions(
+        {
+          userId: user.id,
+          items: bodyCheck.items,
+          mode: bodyCheck.mode,
+          requestId,
+        },
         deps,
       );
-      return c.json(results, 200);
+      return c.json(result.body, result.status);
     } catch (err) {
       if (err instanceof HitlHttpError) {
         return hitlErrorResponse(c, err);
@@ -124,9 +169,16 @@ export function createHitlRoutes(deps: HitlDeps = {}): Hono<AppEnv> {
       return jsonError(c, "VALIDATION", bodyCheck.message, 400);
     }
 
+    const requestId = readRequestId(c, parsedJson.data);
+
     try {
       const updated = await confirmAction(
-        { userId: user.id, actionId, editedPayload: bodyCheck.payload },
+        {
+          userId: user.id,
+          actionId,
+          editedPayload: bodyCheck.payload,
+          requestId,
+        },
         deps,
       );
       return c.json(updated, 200);
@@ -142,9 +194,13 @@ export function createHitlRoutes(deps: HitlDeps = {}): Hono<AppEnv> {
   router.post("/actions/:actionId/reject", async (c) => {
     const user = c.get("user");
     const actionId = c.req.param("actionId");
+    const requestId = readRequestId(c, undefined);
 
     try {
-      const updated = await rejectAction({ userId: user.id, actionId }, deps);
+      const updated = await rejectAction(
+        { userId: user.id, actionId, requestId },
+        deps,
+      );
       return c.json(updated, 200);
     } catch (err) {
       if (err instanceof HitlHttpError) {

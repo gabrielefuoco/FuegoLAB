@@ -443,6 +443,8 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
       method: "POST",
       headers: { "x-test-user": "user-a", "content-type": "application/json" },
       body: JSON.stringify({
+        // Invariante #3: tutto o niente -> `atomic` esplicito (default: `partial`)
+        mode: "atomic",
         items: [
           { id: a1.id, payload: a1.payload },
           { id: a2.id, payload: a2.payload },

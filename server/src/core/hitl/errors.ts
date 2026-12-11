@@ -1,10 +1,12 @@
-import type { HitlErrorCode } from "@fuegolab/shared/hitl";
+import type { HitlErrorCode, PendingAction } from "@fuegolab/shared/hitl";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 export interface HitlErrorOptions {
   failedActionId?: string;
   reason?: string;
   details?: unknown;
+  /** Stato reale dell'azione sul server, allegato al 409 per la riconciliazione UI. */
+  currentAction?: PendingAction;
 }
 
 /**
@@ -16,6 +18,7 @@ export class HitlHttpError extends Error {
   readonly failedActionId?: string;
   readonly reason?: string;
   readonly details?: unknown;
+  readonly currentAction?: PendingAction;
 
   constructor(
     status: ContentfulStatusCode,
@@ -30,6 +33,7 @@ export class HitlHttpError extends Error {
     this.failedActionId = options.failedActionId;
     this.reason = options.reason;
     this.details = options.details;
+    this.currentAction = options.currentAction;
   }
 }
 
@@ -51,6 +55,17 @@ export class HitlConflictError extends HitlHttpError {
   constructor(message: string, options: HitlErrorOptions = {}) {
     super(409, "HITL_CONFLICT", message, options);
     this.name = "HitlConflictError";
+  }
+}
+
+/**
+ * Stessa chiave di idempotenza (`requestId`) riusata con un payload diverso:
+ * bug del client, non un conflitto di stato sull'azione.
+ */
+export class HitlIdempotencyConflictError extends HitlHttpError {
+  constructor(message: string, options: HitlErrorOptions = {}) {
+    super(409, "IDEMPOTENCY_CONFLICT", message, options);
+    this.name = "HitlIdempotencyConflictError";
   }
 }
 
