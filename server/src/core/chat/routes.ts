@@ -1141,6 +1141,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       messageId: userMessageId,
       content,
       clientMessageId,
+      title: chat.title === "Nuova chat" ? makeChatTitle(content) : undefined,
     });
     if (!started.ok) {
       return jsonError(

@@ -125,6 +125,7 @@ export const STRINGS_IT = {
     earlierSteps: "+{n} passi precedenti",
     createError: "Impossibile creare la conversazione",
     steerAdded: "Aggiunto al turno in corso",
+    turnRunning: "L'agente sta rispondendo…",
     renameError: "Impossibile rinominare la chat",
     updateError: "Impossibile aggiornare la chat",
     archivedToast: "Conversazione archiviata",

@@ -277,6 +277,8 @@ export function ChatWorkspace({
   const [hasMore, setHasMore] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  // Turno in corso sul server (anche dopo un reload: lo dice `GET /messages`).
+  const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
 
   const [input, setInput] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -334,6 +336,36 @@ export function ChatWorkspace({
     void loadChats();
   }, [loadChats]);
 
+  const loadMessages = useCallback(
+    async (chatId: string): Promise<void> => {
+      const res = await fetch(`/api/chats/${chatId}/messages`, {
+        credentials: "include",
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (!res.ok) return;
+      // Se nel frattempo l'utente ha cambiato chat, la risposta è vecchia.
+      if (activeChatIdRef.current !== chatId) return;
+
+      const data: MessagesResponse = await res.json();
+      if (activeChatIdRef.current !== chatId) return;
+
+      setMessages(data.messages);
+      setHasMore(Boolean(data.hasMore));
+      setNextCursor(data.nextCursor ?? null);
+      setActiveTurnId(data.activeTurnId ?? null);
+
+      const grouped: Record<string, PendingAction[]> = {};
+      for (const a of data.actions) {
+        (grouped[a.turnId] ??= []).push(a);
+      }
+      setActionsByTurn(grouped);
+    },
+    [handleUnauthorized],
+  );
+
   // 2. Carica messaggi e pending_actions della chat selezionata
   useEffect(() => {
     if (!activeChatId) {
@@ -341,6 +373,7 @@ export function ChatWorkspace({
       setActionsByTurn({});
       setHasMore(false);
       setNextCursor(null);
+      setActiveTurnId(null);
       return;
     }
 
@@ -349,35 +382,8 @@ export function ChatWorkspace({
       return;
     }
 
-    let cancelled = false;
-    (async () => {
-      const res = await fetch(`/api/chats/${activeChatId}/messages`, {
-        credentials: "include",
-      });
-      if (res.status === 401) {
-        handleUnauthorized();
-        return;
-      }
-      if (!res.ok || cancelled) return;
-
-      const data: MessagesResponse = await res.json();
-      if (cancelled) return;
-
-      setMessages(data.messages);
-      setHasMore(Boolean(data.hasMore));
-      setNextCursor(data.nextCursor ?? null);
-
-      const grouped: Record<string, PendingAction[]> = {};
-      for (const a of data.actions) {
-        (grouped[a.turnId] ??= []).push(a);
-      }
-      setActionsByTurn(grouped);
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeChatId, handleUnauthorized]);
+    void loadMessages(activeChatId);
+  }, [activeChatId, loadMessages]);
 
   // Caricamento pagina precedente (paginazione cursor-based)
   const loadMoreMessages = async () => {
@@ -584,6 +590,31 @@ export function ChatWorkspace({
       );
     },
   });
+
+  // Tornando sulla finestra (reload, back, cambio scheda) il turno può essere ancora vivo
+  // sul server: rileggi la chat invece di fidarti dello stato locale.
+  useEffect(() => {
+    if (!activeChatId) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void loadMessages(activeChatId);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [activeChatId, loadMessages]);
+
+  // Turno attivo senza stream (rientro/reload): rileggi ogni 3 s finché non finisce,
+  // così la risposta compare da sola.
+  useEffect(() => {
+    if (!activeChatId || !activeTurnId || isStreaming) return;
+    const timer = setInterval(() => {
+      void loadMessages(activeChatId);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [activeChatId, activeTurnId, isStreaming, loadMessages]);
 
   // Auto-scroll sui nuovi messaggi / parti in arrivo.
   // Si agisce **solo** sul contenitore dei messaggi: `scrollIntoView` risalirebbe fino
@@ -1042,6 +1073,13 @@ export function ChatWorkspace({
               onUnauthorized={handleUnauthorized}
             />
           )}
+
+        {activeTurnId && !isStreaming && (
+          <div className="flex items-center gap-2 rounded-lg border border-subtle bg-elevated/45 px-3 py-2 text-xs text-secondary">
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+            <span>{t("chat.turnRunning")}</span>
+          </div>
+        )}
 
         {error && (
           <div className="flex items-center justify-between gap-2 rounded-lg border border-danger bg-danger-soft px-3 py-2 text-xs text-danger">

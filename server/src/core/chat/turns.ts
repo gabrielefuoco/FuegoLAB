@@ -81,6 +81,8 @@ export interface StartDurableTurnInput {
   messageId: string;
   content: string;
   clientMessageId?: string | null;
+  /** Titolo da impostare se la chat è ancora "Nuova chat" (primo messaggio). */
+  title?: string;
   now?: Date;
 }
 
@@ -143,6 +145,17 @@ export function startDurableTurn(
           clientMessageId: input.clientMessageId ?? null,
           createdAt: now,
         });
+
+        // La chat diventa subito la più recente: senza questo, ricaricando durante il
+        // turno la lista chat (ordinata per `updated_at`) aprirebbe un'altra chat e il
+        // messaggio sembrerebbe perso. Il titolo si aggiorna solo al primo messaggio.
+        tx.update(chatSessions)
+          .set({
+            updatedAt: now,
+            ...(input.title ? { title: input.title } : {}),
+          })
+          .where(eq(chatSessions.id, input.chatId))
+          .run();
 
         return row.seq ?? 0;
       },

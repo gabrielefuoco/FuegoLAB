@@ -28,6 +28,7 @@ import {
   parseMessageCursor,
   type ParsedCursor,
 } from "../messagesRepo";
+import { startDurableTurn } from "../turns";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -457,5 +458,34 @@ describe("fetchMessagesPage: cursore su seq", () => {
     expect(parseMessageCursor("0").ok).toBe(false);
     expect(parseMessageCursor("non-una-data").ok).toBe(false);
     expect(parseMessageCursor("2026-12-11T10:00:00.000Z|").ok).toBe(false);
+  });
+
+  test("startDurableTurn rende la chat la più recente e imposta il titolo al primo messaggio", () => {
+    const tdb = setupChat("c-title");
+    const before = tdb.db
+      .select()
+      .from(chatSessions)
+      .where(eq(chatSessions.id, "c-title"))
+      .get()!;
+    const now = new Date(before.updatedAt.getTime() + 5_000);
+
+    const started = startDurableTurn(tdb.db, {
+      turnId: "t-title",
+      chatId: "c-title",
+      userId: "u1",
+      messageId: "m-title",
+      content: "ciao",
+      title: "ciao",
+      now,
+    });
+    expect(started.ok).toBe(true);
+
+    const after = tdb.db
+      .select()
+      .from(chatSessions)
+      .where(eq(chatSessions.id, "c-title"))
+      .get()!;
+    expect(after.title).toBe("ciao");
+    expect(after.updatedAt.getTime()).toBe(now.getTime());
   });
 });
