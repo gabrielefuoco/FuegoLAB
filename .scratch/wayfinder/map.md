@@ -132,6 +132,9 @@ Core, senza riscriverlo.
   symlink-safe, `write` rifiutata oltre 5 MB, `inbox/` in sola lettura, diagnostica
   `/api/apps/:appId/agents/:agentId/capabilities`.
 
+- [ToolPolicy](tickets/130-tool-policy-symlink.md) — policy fail-closed per agente,
+  `assertRealPathUnder` symlink-safe, limite 5 MB per `write`, diagnostica dei tool.
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->

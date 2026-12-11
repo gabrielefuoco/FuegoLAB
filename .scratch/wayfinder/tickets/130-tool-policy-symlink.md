@@ -76,3 +76,12 @@ portato in `out/` o deve dichiarare `policy.writableDirs`.
 - `realpathSync` è sincrono, un syscall per componente: se diventa caldo, cache per-turno del
 `realpath` della radice (il `realpath(root)` è già l'unico costo fisso per chiamata).
 - Nessun override d'ambiente per `maxWriteBytes`: si dichiara per agente, non globalmente.
+
+## Resolution
+
+Commit `ad8798d`, integrato il 2026-12-11. `ToolPolicy` fail-closed per agente (`notes/`,
+`scripts/`, `out/` scrivibili; `inbox/` sempre negata; `skills/` secondo il toolbox, `file-editor`
+resta `readwrite`), `assertRealPathUnder` con `realpath` del parent esistente più vicino, limite
+5 MB per `write`, guardie su `read`/`write`/`deliver_file`/cwd di `bash`, diagnostica
+`capabilitiesRoutes`. +26 test (symlink, limite, inbox, skills, bash). `typecheck` pulito,
+390 pass + 2 skip su master.
