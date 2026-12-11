@@ -143,6 +143,9 @@ Core, senza riscriverlo.
 - [Compaction nativa](tickets/147-compaction-nativa.md) — `setAutoCompactionEnabled(true)`, eventi
   `compaction_start/end` (critici in SSE), `/compact [istruzioni]`, timeout del turno sospeso durante
   la compaction.
+- [Confine tabelle](tickets/134-confine-tabelle.md) — `createScopedPluginDb` (insert/update/
+  delete fuori confine → `TABLE_BOUNDARY_VIOLATION`), plugin istanziati dal core con lo
+  scoped db, test statico sull'import graph (`Bun.Transpiler.scanImports`).
 
 ## Not yet specified
 

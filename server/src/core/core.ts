@@ -38,7 +38,9 @@ import type { BackendAppDefinition } from "./registry/types";
 import {
   createBackendRegistry,
   isRegisteredBackendApp,
+  type BackendPluginSource,
 } from "./registry/defineBackendApp";
+import { createScopedApp } from "./registry/scope";
 import { readSandboxConfig, type SandboxConfig } from "./sandbox/exec";
 import { createSkillRoutes } from "./workspace/skillRoutes";
 import { createWorkspaceRoutes } from "./workspace/routes";
@@ -54,8 +56,8 @@ export const DEFAULT_MIGRATIONS_FOLDER = path.resolve(
 export interface CoreConfig {
   /** Configurazione già validata (`loadEnv()` in `main()`, `parseEnv()` nei test). */
   env: Env;
-  /** Plugin lato server montati sul router protetto. Default: nessuno. */
-  plugins?: readonly BackendAppDefinition[];
+  /** Plugin lato server montati sul router protetto (dichiarazione + factory). Default: nessuno. */
+  plugins?: readonly BackendPluginSource[];
   /** Se `true` (default) il core diventa il DB/session host "di default" per gli export legacy. */
   installAsDefault?: boolean;
   /** Applica le migration core all'apertura. Default: `true`. */
@@ -164,12 +166,17 @@ export function createCore(config: CoreConfig): Core {
   //    migration pendenti, backup pre-migration se c'e' qualcosa da perdere, abort
   //    se il backup fallisce.
   const database = openCoreDatabase({ dbPath: env.dbPath });
-  const plugins = config.plugins ?? [];
-  const pluginMigrationSources = plugins.filter(isRegisteredBackendApp).map((plugin) => ({
-    id: plugin.id,
-    tableNames: plugin.tableNames,
-    ...(plugin.migrationsDir ? { migrationsDir: plugin.migrationsDir } : {}),
-  }));
+  // Sorgenti dei plugin: dichiarazione (per validare e migrare) + factory (per istanziare con
+  // lo scoped db). Le dichiarazioni non toccano il DB.
+  const pluginSources = config.plugins ?? [];
+  const declarations = pluginSources.map((source) => source.declaration);
+  const pluginMigrationSources = declarations
+    .filter(isRegisteredBackendApp)
+    .map((plugin) => ({
+      id: plugin.id,
+      tableNames: plugin.tableNames,
+      ...(plugin.migrationsDir ? { migrationsDir: plugin.migrationsDir } : {}),
+    }));
 
   try {
     if (config.runMigrations !== false) {
@@ -202,13 +209,16 @@ export function createCore(config: CoreConfig): Core {
   try {
     // I plugin "registrati" (`defineBackendApp`) passano dal registro forte: id unici,
     // tabelle e prefissi di rotta non sovrapposti, `crossReadDeps` esistenti.
-    createBackendRegistry(plugins.filter(isRegisteredBackendApp));
+    const registry = createBackendRegistry(declarations.filter(isRegisteredBackendApp));
 
-    for (const plugin of plugins) {
-      if (appMap.has(plugin.id)) {
-        throw new Error(`Plugin duplicato: "${plugin.id}"`);
+    // Ogni app nasce **dopo** il DB e riceve lo scoped db del suo plugin: insert/update/delete
+    // fuori dalle tabelle dichiarate sono un errore, non una query fortunata (ticket 134).
+    for (const source of pluginSources) {
+      const app = createScopedApp(database.db, registry, source);
+      if (appMap.has(app.id)) {
+        throw new Error(`Plugin duplicato: "${app.id}"`);
       }
-      appMap.set(plugin.id, plugin);
+      appMap.set(app.id, app);
     }
   } catch (err) {
     database.close();

@@ -22,7 +22,7 @@ bun run plugins:gen                           # riscrive i due registry dai pack
 `bun run plugins:gen` (`scripts/gen-plugin-registry.ts`) legge `plugins/*/package.json` e
 scrive, in ordine di cartella:
 
-- `server/src/core/registry/generated.ts` → `backendPlugins`;
+- `server/src/core/registry/generated.ts` → `backendPluginSources`;
 - `web/src/apps/generated.ts` → `discoveredFrontendApps`.
 
 Route, navigazione, launcher, tema, header e chat si costruiscono da quegli elenchi:
@@ -82,6 +82,48 @@ La verifica è all'avvio, in due punti:
 
 Un plugin che non dichiara le capability non entra nel registry forte: il confine è
 obbligatorio, non un'opzione.
+
+## Il confine delle tabelle
+
+Le capability dicono *quali* tabelle sono di un plugin; il confine dice che le altre non si
+toccano. Due strati, entrambi verificabili (ticket 134, Q13).
+
+### Strato statico: l'import graph
+
+`server/src/core/registry/__tests__/tableBoundary.test.ts` usa `Bun.Transpiler.scanImports`
+su ogni file di `plugins/<id>/server/**` (niente AST esterna, nessuna regex fragile su
+stringhe e commenti) e fallisce se un plugin:
+
+- importa un altro plugin — pacchetto (`@fuegolab/plugin-fitness/...`) o percorso
+  (`@plugins/fitness/...`) — invece di passare dalle capability;
+- importa `@core/db/schema` fuori da `schema.ts` (dove serve solo `user.id` per la FK).
+
+Gli `import type` sono esclusi (non portano valore) e i seed CLI hanno un'allowlist
+esplicita: girano fuori dal core, con `useLegacyDefaultDb`. L'errore arriva in `bun test`, non
+in produzione.
+
+### Strato runtime: lo scoped db
+
+`createCore` non passa ai plugin il `db` del core ma `createScopedPluginDb(db, pluginId,
+{tables, readTables})` (`server/src/core/registry/scopedDb.ts`): un `Proxy` sull'istanza
+Drizzle esistente — nessun ORM nuovo, nessuna connessione in più — che:
+
+- rifiuta `insert`/`update`/`delete` su una tabella non dichiarata, **anche** dentro
+  `db.transaction(tx => ...)`, con `TableBoundaryError` (`code:
+  TABLE_BOUNDARY_VIOLATION`): un errore del confine, non un `SQLITE_CONSTRAINT` a caso;
+- rifiuta `select(...).from(...)` e i join su tabelle che non siano le sue o in
+  `crossReadDeps`;
+- lascia passare tutto il resto, invariato.
+
+Il costo per query è quello di un controllo su un `Set` alla costruzione del builder, e la
+guardia si paga una volta: quando il plugin costruisce i service con il `db` ricevuto. Il
+core risolve `crossReadDeps: ["fitness"]` in **nomi di tabella** tramite la proprietà
+dichiarata nel registry (`tableOwners`), così un bridge di sola lettura non diventa mai un
+permesso di scrittura.
+
+Residui noti, documentati nel ticket: l'SQL grezzo (`db.run(sql\`…\`)`, `sqlite.exec`) e le
+transazioni HITL (`withTx(tx)`, possedute dal core) non passano dalla guardia. Per questo lo
+strato statico resta obbligatorio: da solo il runtime non basterebbe.
 
 ## Il contratto condiviso
 
@@ -153,9 +195,13 @@ scriverne una riga.
 2. **Manifest** `plugins/<id>/web/manifest.ts`, avvolto in `definePlugin({...})`, che
    importa le capability (`... , capabilities: noteCapabilities`).
 3. **Entrypoint web** `plugins/<id>/web/index.ts`: `export { noteManifest as default }`.
-4. **Server** `plugins/<id>/server/index.ts`: `defineBackendApp({ id, capabilities,
-   schema, migrationsDir, agents, hitlHandlers, mountRoutes })`, con
-   `export default` della definizione registrata.
+4. **Server** `plugins/<id>/server/index.ts`: due export, entrambi obbligatori —
+   `export function createNoteBackendApp(options: { db?: CoreDb })` che chiama
+   `defineBackendApp({ id, capabilities, schema, migrationsDir, agents, hitlHandlers,
+   mountRoutes })` usando `options.db`, e `export default noteBackendApp` (la
+   **dichiarazione**, costruita senza db). Il core chiama la factory con lo **scoped db** del
+   plugin; service, tool e handler HITL usano quello, mai il `db` globale (vedi §«Il confine
+   delle tabelle»).
 5. **Tabelle** (se servono): `plugins/<id>/server/schema.ts`, esportate anche come mappa
    (`export const notesSchema = { notesEntries }`) così `defineBackendApp` verifica i
    prefissi.

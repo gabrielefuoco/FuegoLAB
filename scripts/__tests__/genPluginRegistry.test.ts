@@ -3,7 +3,9 @@ import path from "node:path";
 import { describe, expect, test } from "bun:test";
 import {
   buildPluginRegistry,
+  declarationName,
   discoverPlugins,
+  factoryName,
   renderServerRegistry,
   renderWebRegistry,
   toIdentifier,
@@ -44,10 +46,14 @@ describe("registry dei plugin generato (ticket 133)", () => {
   test("aggiungere un plugin è solo una cartella in più: i due registry lo includono", () => {
     const generated = buildPluginRegistry({ extra: [NOTES] });
 
+    // Ogni plugin espone dichiarazione + factory: il core costruisce l'istanza con lo
+    // scoped db del plugin (ticket 134).
     expect(generated.serverRegistry).toContain(
-      'import NotesBackendApp from "@fuegolab/plugin-notes/server";',
+      'import { notesBackendApp, createNotesBackendApp } from "@fuegolab/plugin-notes/server";',
     );
-    expect(generated.serverRegistry).toContain("  NotesBackendApp,");
+    expect(generated.serverRegistry).toContain(
+      "  { declaration: notesBackendApp, create: createNotesBackendApp },",
+    );
     expect(generated.webRegistry).toContain(
       'import NotesManifest from "@fuegolab/plugin-notes/web";',
     );
@@ -56,8 +62,10 @@ describe("registry dei plugin generato (ticket 133)", () => {
     // L'ordine è deterministico: `notes` finisce dopo `fitness`.
     const entries = generated.serverRegistry
       .split("\n")
-      .filter((line) => /^ {2}\w+BackendApp,$/.test(line));
-    expect(entries[entries.length - 1]).toBe("  NotesBackendApp,");
+      .filter((line) => /^ {2}\{ declaration: \w+BackendApp, create: create\w+BackendApp \},$/.test(line));
+    expect(entries[entries.length - 1]).toBe(
+      "  { declaration: notesBackendApp, create: createNotesBackendApp },",
+    );
   });
 
   test("la generazione è deterministica e indipendente dall'ordine di scoperta", () => {
@@ -73,6 +81,12 @@ describe("registry dei plugin generato (ticket 133)", () => {
     expect(toIdentifier("books")).toBe("Books");
     expect(toIdentifier("fitness-tools")).toBe("FitnessTools");
     expect(toIdentifier("2fa")).toBe("P2fa");
+
+    expect(declarationName(NOTES)).toBe("notesBackendApp");
+    expect(factoryName(NOTES)).toBe("createNotesBackendApp");
+    expect(declarationName({ ...NOTES, dirName: "fitness-tools" })).toBe(
+      "fitnessToolsBackendApp",
+    );
   });
 
   test("un plugin senza exports è un errore di configurazione, non un silenzio", () => {

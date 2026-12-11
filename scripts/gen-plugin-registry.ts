@@ -5,8 +5,12 @@
  * La scoperta è **statica**: si leggono le cartelle in `plugins/` con un `package.json`
  * che esporta `./server` e `./web`, e si scrivono due file **committati**:
  *
- * - `server/src/core/registry/generated.ts` (`backendPlugins`)
+ * - `server/src/core/registry/generated.ts` (`backendPluginSources`)
  * - `web/src/apps/generated.ts` (`discoveredFrontendApps`)
+ *
+ * Ogni plugin lato server esporta due cose: la **dichiarazione** `<id>BackendApp`
+ * (`defineBackendApp(...)` senza db) e la **factory** `create<Id>BackendApp(options)`, che il
+ * core chiama con lo scoped db del plugin (ticket 134).
  *
  * Il core importa solo i file generati: aggiungere un'app = creare `plugins/<id>/`,
  * `bun install`, `bun run plugins:gen`. Nessun file del core cambia a mano.
@@ -70,6 +74,17 @@ export function toIdentifier(dirName: string): string {
   return /^[0-9]/.test(camel) ? `P${camel}` : camel;
 }
 
+/** `books` -> `booksBackendApp`: l'istanza di dichiarazione esportata dal plugin. */
+export function declarationName(plugin: DiscoveredPlugin): string {
+  const identifier = toIdentifier(plugin.dirName);
+  return `${identifier.charAt(0).toLowerCase()}${identifier.slice(1)}BackendApp`;
+}
+
+/** `books` -> `createBooksBackendApp`: la factory che riceve il `db` dal core. */
+export function factoryName(plugin: DiscoveredPlugin): string {
+  return `create${toIdentifier(plugin.dirName)}BackendApp`;
+}
+
 /** Legge `plugins/*` e restituisce i plugin scoperti, ordinati per cartella. */
 export function discoverPlugins(pluginsDir: string = PLUGINS_DIR): DiscoveredPlugin[] {
   if (!fs.existsSync(pluginsDir)) return [];
@@ -103,21 +118,26 @@ export function discoverPlugins(pluginsDir: string = PLUGINS_DIR): DiscoveredPlu
 export function renderServerRegistry(plugins: readonly DiscoveredPlugin[]): string {
   const serverPlugins = plugins.filter((plugin) => plugin.hasServer);
 
+  // Ogni plugin lato server esporta la sua **dichiarazione** (`<id>BackendApp`, senza db) e
+  // la sua **factory** (`create<Id>BackendApp(options)`): il core costruisce l'istanza con lo
+  // scoped db del plugin (ticket 134).
   const imports = serverPlugins.map(
-    (plugin) => `import ${toIdentifier(plugin.dirName)}BackendApp from "${plugin.pkgName}/server";`,
+    (plugin) =>
+      `import { ${declarationName(plugin)}, ${factoryName(plugin)} } from "${plugin.pkgName}/server";`,
   );
   const entries = serverPlugins.map(
-    (plugin) => `  ${toIdentifier(plugin.dirName)}BackendApp,`,
+    (plugin) =>
+      `  { declaration: ${declarationName(plugin)}, create: ${factoryName(plugin)} },`,
   );
 
   return [
     HEADER,
     ...imports,
     "",
-    'import type { RegisteredBackendApp } from "./defineBackendApp";',
+    'import type { BackendPluginSource } from "./defineBackendApp";',
     "",
-    "/** Plugin lato server, nell'ordine delle cartelle in `plugins/`. */",
-    "export const backendPlugins: readonly RegisteredBackendApp[] = [",
+    "/** Plugin lato server, nell'ordine delle cartelle in `plugins/`: dichiarazione + factory. */",
+    "export const backendPluginSources: readonly BackendPluginSource[] = [",
     ...entries,
     "];",
     "",

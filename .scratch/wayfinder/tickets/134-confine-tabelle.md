@@ -2,12 +2,12 @@
 id: 134
 title: "Confine tabelle verificabile: scoped db + test sull'import graph"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [133]
 milestone: H2
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -42,3 +42,31 @@ di core il rischio è basso; con 6 app diventa una revisione manuale a ogni PR.
 - L'import graph può avere falsi positivi su import di tipo: escludere `import type` o
   permettere un'allowlist esplicita.
 - Non trasformare il confine in un ORM: le query restano Drizzle.
+
+## Resolution
+
+Due strati, entrambi verificabili in `bun test`.
+
+**Statico** — `server/src/core/registry/__tests__/tableBoundary.test.ts` scandisce
+`plugins/<id>/server/**` con `Bun.Transpiler.scanImports` e fallisce se un plugin importa un
+altro plugin (pacchetto o `@plugins/*`) o `@core/db/schema` fuori da `schema.ts`. `import type`
+esclusi; allowlist esplicita per i seed CLI (`plugins/fitness/server/seed/exercisesCatalog.ts`,
+che gira con `useLegacyDefaultDb`). Violazioni iniziali: nessuna (i plugin erano già disciplinati).
+
+**Runtime** — `createScopedPluginDb(db, pluginId, { tables, readTables })`: un `Proxy`
+sull'istanza Drizzle esistente che rifiuta `insert`/`update`/`delete` fuori dalle tabelle
+dichiarate (anche dentro `db.transaction`) e le letture fuori da sé + `crossReadDeps`.
+`TableBoundaryError` con `code: TABLE_BOUNDARY_VIOLATION`. Costo: un lookup su `Set` per
+builder, zero per query.
+
+**Wiring** — `generated.ts` ora produce `backendPluginSources` (coppie dichiarazione + factory):
+`createCore` valida le dichiarazioni, risolve i `crossReadDeps` in nomi di tabella via
+`tableOwners` e istanzia ogni plugin con lo scoped db (`registry/scope.ts`). I tre plugin
+(books, files, fitness) sono convertiti; `files` non ha tabelle e ignora il db. Il fixture del
+gate "quarta app" è stato riscritto con la stessa forma (`createNotesBackendApp({ db })`).
+
+Test: 424 pass + 2 skip (415 prima: +8 in `tableBoundary.test.ts`, +1 in
+`scopedPluginApp.test.ts`, dove l'app fitness vera gira dietro lo scoped db).
+Residui: SQL grezzo e transazioni HITL (`withTx(tx)`, possedute dal core) non passano dalla
+guardia; i service tengono `defaultDb` come fallback, quindi il confine vale quando l'app la
+costruisce il core (sempre, in produzione e nei test che la montano).
