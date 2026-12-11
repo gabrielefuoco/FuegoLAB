@@ -2,12 +2,12 @@
 id: 148
 title: "Brand FuegoLAB: rinomina atomica di repo, web/PWA, CLI e deploy"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: H1
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -87,3 +87,12 @@ rosso/bianco con fiamme e "FUEGOLAB" sull'arco. Rosso dominante `#f02030`, ombra
   cartelle vuote.
 - **Master nel repo**: 10 MB di PNG non devono entrare in git; si committa solo il 1024².
 - **Ordine**: farlo prima dei ticket 121–147, altrimenti ogni ticket tocca gli stessi file.
+
+## Resolution
+
+Fatto in due worktree paralleli e integrato in master il 2026-12-11: scope `@fuegolab/*`
+(`87eb8a0`), CLI `fuego` + `FUEGO_TOKEN` + `~/.config/fuegolab` + prefisso `fuego_` con legacy
+`pos_`, web/PWA (`FuegoLAB`, `id: "/"`, accento `fuego #f02030`, chiavi `fuegolab:*` con
+fallback), container/immagine/label/`/srv/fuegolab`/systemd (`d5d9212`), icone dal logo e master
+1024² in `docs/brand/` (`bb898a5`), favicon 32 (`334c4c2`). 249 test verdi dopo il merge.
+La migrazione operativa sul mate resta da eseguire seguendo `docs/spec/06-deploy.md`.

@@ -103,6 +103,23 @@ Core, senza riscriverlo.
   container/path `/srv/fuegolab`/systemd, accento brand `fuego` `#f02030`, icone dal logo.
   Implementazione: ticket 148.
 
+- [Backup e migrazioni sicure](tickets/121-backup-e-migrazioni-sicure.md) — `uploads/` e
+  `workspaces/` nel backup, `sqlite3` obbligatorio, `VACUUM INTO` pre-migration, `start-period` 45 s.
+- [HITL plan/commit](tickets/126-hitl-plan-commit.md) — `plan` async fuori transazione,
+  `commit(tx, plan)` sync, 8 handler, via `Bun.peek`.
+- [createCore](tickets/132-create-core.md) — composition root, niente effetti collaterali
+  all'import, guardia migrazioni condivisa con `migrate.ts`.
+- [defineRoute e split fitness](tickets/135-define-route-e-split-fitness.md) — helper tipizzato
+  e `fitness/index.ts` da 956 a 189 righe.
+- [Auth firmata sandbox](tickets/137-auth-firmata-sandbox.md) — `/exec` con HMAC, timestamp,
+  nonce e binding `cwd`; `/reset` manuale resta sul token statico.
+- [Confine SQLite](tickets/145-niente-sqlite-specifico.md) — soglie di uscita documentate e
+  guardia sul dialetto fuori da `core/db`.
+- [Niente pool](tickets/150-niente-pool-sessione-per-turno.md) — una sessione Pi per turno,
+  registro dei turni attivi per `steer`/`abort`.
+- [HITL idempotenza](tickets/127-hitl-idempotenza-richiesta.md) — `requestId`/`payloadHash`,
+  409 con `currentAction`, batch `partial` 207 e `atomic`.
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->

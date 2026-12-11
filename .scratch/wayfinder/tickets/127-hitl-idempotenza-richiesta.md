@@ -2,12 +2,12 @@
 id: 127
 title: "HITL: idempotenza di richiesta (requestId + payloadHash) e batch esplicito"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [126, 141]
 milestone: H1
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -51,3 +51,7 @@ batch atomic vs partial*; qui si implementano i meccanismi.
   body così com'è.
 - 207 cambia il contratto della PWA: la UI deve saper mostrare l'esito per card.
 - Il replay deve restituire **la stessa** risposta, non ricalcolarla.
+
+## Resolution
+
+Commit `157dfe0`, integrato in master il 2026-12-11. Migrazione `0005` (`request_id`, `payload_hash`, indice); hash canonico; regole replay/409 con `currentAction`; batch `partial` (207) default e `atomic`; web con `requestId` e esito per card. 452 righe di test nuove.

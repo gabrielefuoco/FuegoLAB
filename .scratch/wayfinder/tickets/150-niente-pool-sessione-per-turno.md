@@ -2,12 +2,12 @@
 id: 150
 title: "Niente pool: una sessione Pi per turno, con registro dei turni attivi"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: H1
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -46,3 +46,7 @@ solo a `steer`, `abort` e `getActiveTurnId` mentre il turno è in corso.
   primo `await`, c'è una finestra in cui il secondo messaggio non trova la sessione.
 - Il timeout di 90 s deve disporre la sessione anche se `prompt()` non risolve.
 - `disposeAll` non deve lanciare se una sessione è già stata disposta.
+
+## Resolution
+
+Commit `6f4a76e`, integrato in master il 2026-12-11. Pool/TTL/LRU rimossi: `openSession` per turno, registro `activeTurns` con prenotazione sincrona, `release()` che dispone; `steer`/`abort`/`getActiveTurnId` sul registro; bench in `server/scripts/bench-open-session.ts`. 14 test riscritti.

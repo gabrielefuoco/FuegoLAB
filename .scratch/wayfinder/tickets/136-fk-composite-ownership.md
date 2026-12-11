@@ -18,9 +18,13 @@ Le FK di dominio puntano a righe che hanno un proprietario, ma la FK non include
 cioè opt-in: un service nuovo che dimentica il controllo crea un riferimento cross-utente che
 nessun test intercetta.
 
+
+> Nota: il numero della migrazione lo assegna `drizzle-kit generate` al momento della
+> generazione. `0005` è di 127; questa parte dal numero successivo disponibile.
+
 ## Material
 
-- Review senior: [Q14 — Ownership nelle FK](../../../docs/reviews/senior-2026-12-11/Q14-ownership-nelle-fk.txt) (migrazione `0007_ownership_composite_fks.sql`, `UNIQUE(id, user_id)` sui
+- Review senior: [Q14 — Ownership nelle FK](../../../docs/reviews/senior-2026-12-11/Q14-ownership-nelle-fk.txt) (migrazione con rebuild delle figlie, `UNIQUE(id, user_id)` sui
   padri, rebuild delle figlie, `CHECK`/trigger per `foods` e `recipes`)
 - `plugins/fitness/server/schema.ts`, `plugins/fitness/server/gymService.ts`,
   `dietService.ts`, `fitnessService.ts`

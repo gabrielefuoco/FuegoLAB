@@ -2,12 +2,12 @@
 id: 121
 title: "Backup completo e migrazioni che non uccidono il container all'avvio"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: H1
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -49,3 +49,7 @@ non c'è ancora molto dentro:
 - Escludere per pattern è pericoloso: un `lib/` dell'utente legittimo sparirebbe dal backup.
   Le esclusioni vanno elencate come *installazioni note*, non come "qualsiasi cartella".
 - Non mettere mai `.env`, `pi-home/` o `app.db-wal` dentro l'archivio remoto.
+
+## Resolution
+
+Commit `47b3a2d`, integrato in master il 2026-12-11. `scripts/backup.sh` archivia `uploads/` e `workspaces/` (escluse le installazioni note), rifiuta `pi-home`/`.env`/`-wal`, richiede `sqlite3`; `VACUUM INTO` pre-migration solo con migration pendenti (estratto in `migrationGuard.ts`); `start-period` 45 s. 9 test.

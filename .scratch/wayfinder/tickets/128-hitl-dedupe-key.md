@@ -17,6 +17,10 @@ memoria** tutti i candidati pending della chat/turno/azione, parsando il JSON di
 resto dei domini (dieta, palestra, ricette) la deduplica non esiste, e con 100k righe storiche
 la query degrada.
 
+
+> Nota: il numero della migrazione lo assegna `drizzle-kit generate` al momento della
+> generazione. `0005` è di 127; questa parte dal numero successivo disponibile.
+
 ## Material
 
 - Review senior: [Q12 — Ciclo di vita delle proposte](../../../docs/reviews/senior-2026-12-11/Q12-ciclo-di-vita-delle-proposte.txt) (parte `dedupe_key` + indice unico parziale)

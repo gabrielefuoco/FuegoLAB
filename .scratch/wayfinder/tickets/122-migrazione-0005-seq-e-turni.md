@@ -1,6 +1,6 @@
 ---
 id: 122
-title: "Migrazione 0005: seq monotono, chat_turns e client_message_id"
+title: "Seq monotono, chat_turns e client_message_id"
 label: wayfinder:task
 status: open
 assignee: null
@@ -20,6 +20,10 @@ per chat.
 
 Questo ticket fa **solo lo schema e il repository di scrittura**; il comportamento (turni,
 steer) sta nei ticket successivi.
+
+
+> Nota: il numero della migrazione lo assegna `drizzle-kit generate` al momento della
+> generazione. `0005` è di 127; questa parte dal numero successivo disponibile.
 
 ## Material
 

@@ -2,12 +2,12 @@
 id: 145
 title: "Niente SQLite-specifico fuori da core/db (guardia + soglie di uscita documentate)"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: H3
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -46,3 +46,7 @@ serve Postgres" diventa un'opinione.
   l'allowlist va per path, non per parole chiave.
 - Le soglie cambiano con l'uso: vanno riviste, non scolpite.
 - Non anticipare l'astrazione Postgres: la regola serve a non peggiorare, non a migrare ora.
+
+## Resolution
+
+Commit `b3611f1`, integrato in master il 2026-12-11. `docs/spec/09-soglie-sqlite.md` (soglie Q16 §1 + regola §2.4) e guardia `sqliteBoundary.test.ts`: 98 occorrenze iniziali tutte in allowlist, 0 violazioni; fallisce con `file:line` se il dialetto esce da `core/db`. 5 test.

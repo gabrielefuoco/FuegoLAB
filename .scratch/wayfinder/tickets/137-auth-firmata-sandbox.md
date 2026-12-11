@@ -2,12 +2,12 @@
 id: 137
 title: "Auth firmata app→sandbox/supervisor (HMAC, scadenza, binding cwd)"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [140]
 milestone: H3
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -45,3 +45,7 @@ sull'host.
 - L'orologio dei container può derivare: la finestra ±30 s va verificata in produzione.
 - Se il grilling *Sandbox* elimina il supervisor, questo ticket cambia forma: per questo è
   bloccato da quella decisione.
+
+## Resolution
+
+Commit `90e9f32`, integrato in master il 2026-12-11. `/exec` firmata HMAC-SHA256 (method/path/cwd/timestamp/nonce/sha256(body)), header `x-sandbox-*`, ±30 s, nonce monouso, binding `cwd`; `/reset` resta sul token statico (documentato). 13 test, cross-check app/supervisor/sandbox.

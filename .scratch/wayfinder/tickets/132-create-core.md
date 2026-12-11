@@ -2,12 +2,12 @@
 id: 132
 title: "createCore(config): togliere gli effetti collaterali all'import"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: H2
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -45,3 +45,7 @@ modulo. Non esiste un composition root: i test aggirano il problema con helper c
 - `createCore` non deve diventare un container DI: solo dipendenze esplicite, niente service
   locator.
 - Il `disposeAll()` allo shutdown deve restare: è ciò che chiude i JSONL in modo pulito.
+
+## Resolution
+
+Commit `06e9c19`, integrato in master il 2026-12-11. `createCore(config)` come composition root: `parseEnv` Result, DB lazy, `index.ts` 152→64 righe, `applyGuardedMigrations` condivisa con `migrate.ts`, due core su DB distinti nei test. 7 test nuovi.

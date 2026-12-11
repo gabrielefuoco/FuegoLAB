@@ -2,12 +2,12 @@
 id: 135
 title: "defineRoute tipizzato e split di fitness/index.ts (81 handler)"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: H2
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -64,3 +64,7 @@ Tre rotte riscritte con `defineRoute` (path param, body, query): 71 → 43 righe
 
 Nota: il ticket parlava di 81 handler; i `api.<method>` del file erano **41** (gli altri
 contano tool e azioni HITL del plugin). La tabella `(method, path)` è identica prima/dopo.
+
+## Resolution
+
+Commit `4feec9c`, integrato in master il 2026-12-11. `defineRoute` tipizzato (params/query/body TypeBox, 400 con `details`) e split di `fitness/index.ts` 956→189 righe in `routes/{profile,gym,diet,schemas,parseBody}.ts`; 3 rotte riscritte (71→43 righe). 5 test nuovi.

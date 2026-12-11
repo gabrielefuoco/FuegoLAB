@@ -2,12 +2,12 @@
 id: 126
 title: "HITL plan/commit(tx, plan): rendere impossibile il confirm asincrono"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: H1
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -50,3 +50,7 @@ handler esistenti (2 libri, 6 fitness).
   l'atomicità resta finta.
 - Il download copertina non deve finire in `commit` per nessun motivo: se serve un dato
   scaricato, sta nel `Plan`.
+
+## Resolution
+
+Commit `98c36dd`, integrato in master il 2026-12-11. Contratto `plan` (async, I/O fuori tx) / `commit(tx, plan)` (sync) / `afterCommit` / `abortPlan`; `Bun.peek` rimosso; 8 handler migrati (copertina nel plan). 3 test nuovi.
