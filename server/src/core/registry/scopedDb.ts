@@ -20,6 +20,14 @@ import { getTableName, type Table } from "drizzle-orm";
 /** Codice stabile: cercabile nei log e nei test (`error.code`). */
 export const TABLE_BOUNDARY_VIOLATION = "TABLE_BOUNDARY_VIOLATION";
 
+/**
+ * Tabelle **del core** che fanno parte del contratto di un plugin e che quindi ogni plugin
+ * può leggere e scrivere con lo scoped db. Oggi solo `pending_actions`: proporre una card
+ * HITL (`proposePendingAction`) è il modo con cui un tool di dominio scrive, e la tabella è
+ * del core, non del plugin.
+ */
+export const CORE_PLUGIN_TABLES = ["pending_actions"] as const;
+
 export class TableBoundaryError extends Error {
   readonly code = TABLE_BOUNDARY_VIOLATION;
 

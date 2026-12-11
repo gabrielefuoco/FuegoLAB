@@ -5,7 +5,7 @@ import {
   type BackendRegistry,
   type RegisteredBackendApp,
 } from "./defineBackendApp";
-import { createScopedPluginDb } from "./scopedDb";
+import { CORE_PLUGIN_TABLES, createScopedPluginDb } from "./scopedDb";
 import type { BackendAppDefinition } from "./types";
 
 /**
@@ -55,7 +55,9 @@ export function createScopedApp(
 
   const app = source.create({
     db: createScopedPluginDb(db, declaration.id, {
-      tables: declaration.tableNames,
+      // Le tabelle del plugin + quelle del core che fanno parte del contratto
+      // (`pending_actions` per le proposte HITL).
+      tables: [...declaration.tableNames, ...CORE_PLUGIN_TABLES],
       readTables: crossReadTables(registry, declaration),
     }),
   });

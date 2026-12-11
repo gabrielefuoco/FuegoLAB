@@ -10,9 +10,10 @@ import type { AppEnv } from "@core/auth/types";
 import * as coreSchema from "@core/db/schema";
 import { errorHandler } from "@core/http/errors";
 import { createFitnessBackendApp } from "@plugins/fitness/server/index";
+import { proposePendingAction } from "@core/hitl/propose";
 import * as fitnessSchema from "@plugins/fitness/server/schema";
 import { seedBaseFoods } from "@plugins/fitness/server/seed/seedBase";
-import { createScopedPluginDb } from "../scopedDb";
+import { CORE_PLUGIN_TABLES, createScopedPluginDb } from "../scopedDb";
 
 /**
  * L'app **vera** dietro lo scoped db (ticket 134): il confine non deve cambiare il
@@ -68,7 +69,12 @@ function createFitnessApi() {
 
   // Come fa `createCore`: le tabelle dichiarate in `fitnessSchema`, nient'altro.
   const scoped = createScopedPluginDb(raw, "fitness", {
-    tables: (Object.values(fitnessSchema) as Table[]).map((table) => getTableName(table)),
+    // Come `createScopedApp`: tabelle del plugin + le tabelle core del contratto
+    // (`pending_actions`, dove finiscono le proposte HITL).
+    tables: [
+      ...(Object.values(fitnessSchema) as Table[]).map((table) => getTableName(table)),
+      ...CORE_PLUGIN_TABLES,
+    ],
   });
 
   const fitnessApp = createFitnessBackendApp({ db: scoped });
@@ -83,7 +89,7 @@ function createFitnessApi() {
   fitnessApp.mountRoutes(api);
   app.route("/api", api);
 
-  return { app, sqlite, raw };
+  return { app, sqlite, raw, scoped };
 }
 
 const AUTH = { "x-test-user": "user-a" };
@@ -136,5 +142,49 @@ describe("app reale sullo scoped db", () => {
     expect(deleted.status).toBeLessThan(300);
     expect(raw.select().from(fitnessSchema.workouts).where(eq(fitnessSchema.workouts.id, workout.id)).all()).toEqual([]);
     expect(sqlite.query("SELECT COUNT(*) AS n FROM workout_exercises").get()).toEqual({ n: 0 });
+  });
+
+  test("un tool puo' proporre una card HITL: `pending_actions` e' nel confine", () => {
+    const { raw, scoped } = createFitnessApi();
+    const now = new Date();
+    raw
+      .insert(coreSchema.chatSessions)
+      .values({
+        id: "chat-a",
+        userId: "user-a",
+        appId: "fitness",
+        agentId: "gym-coach",
+        title: "x",
+        piSessionPath: "user-a/fitness/gym-coach/chat-a",
+        archived: false,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const { action } = proposePendingAction(
+      {
+        userId: "user-a",
+        appId: "fitness",
+        chatId: "chat-a",
+        turnId: "turn-a",
+        actionType: "diet.plan_patch",
+        payload: { note: "prova" },
+      },
+      { database: scoped },
+    );
+    expect(action.id).toBeTruthy();
+    expect(
+      raw
+        .select()
+        .from(coreSchema.pendingActions)
+        .where(eq(coreSchema.pendingActions.id, action.id))
+        .get(),
+    ).toBeTruthy();
+
+    // Le altre tabelle del core restano fuori dal confine.
+    expect(() => scoped.insert(coreSchema.chatMessages)).toThrow(
+      /TABLE_BOUNDARY_VIOLATION/,
+    );
   });
 });
