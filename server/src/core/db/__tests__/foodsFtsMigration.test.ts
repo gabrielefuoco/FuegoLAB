@@ -215,8 +215,10 @@ describe("migration 0006_foods_fts + applyGuardedMigrations", () => {
     expect(hasFoodsFts(harness.sqlite)).toBe(true);
 
     const insert = harness.sqlite.prepare(
+      // `source: 'crea'` (globale, `user_id` NULL): la 0009 rifiuta un `custom` senza
+      // proprietario, e qui interessa solo l'allineamento dell'indice FTS.
       `INSERT INTO foods (id, source, name, category, kcal_per_100g, protein_per_100g, carbs_per_100g, fat_per_100g)
-       VALUES (?, 'custom', ?, 'Varie', 1, 1, 1, 1)`,
+       VALUES (?, 'crea', ?, 'Varie', 1, 1, 1, 1)`,
     );
 
     insert.run("f-1", "Finocchi gratinati");
