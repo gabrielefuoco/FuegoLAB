@@ -4,7 +4,7 @@ import type {
   BookStatus,
   BookUpsertPayload,
   BookUpsertResult,
-} from "@personal-os/shared/books";
+} from "@fuegolab/shared/books";
 import { t } from "@/core/i18n/strings.it";
 
 export type RatingFilter = "all" | "9-10" | "7-8" | "1-6" | "unrated";

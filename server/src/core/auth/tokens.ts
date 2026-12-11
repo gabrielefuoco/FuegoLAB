@@ -4,7 +4,14 @@ import type { db as defaultDb } from "../db/client";
 import { apiTokens, user } from "../db/schema";
 import type { SessionUser } from "./createAuth";
 
-export const TOKEN_PREFIX = "pos_";
+/** Prefisso dei token emessi da FuegoLAB. */
+export const TOKEN_PREFIX = "fuego_";
+/**
+ * Prefisso dei token emessi prima della rinomina (Personal OS): restano validi
+ * finché non scadono o vengono revocati, così CLI e agenti configurati non si rompono.
+ */
+export const LEGACY_TOKEN_PREFIX = "pos_";
+export const TOKEN_PREFIXES = [TOKEN_PREFIX, LEGACY_TOKEN_PREFIX] as const;
 export const TOKEN_RANDOM_BYTES = 32;
 export const MAX_TOKEN_LENGTH = 256;
 export const VALID_TOKEN_SCOPES = ["read", "write"] as const;
@@ -56,7 +63,7 @@ export function constantTimeHashEqual(hashA: string, hashB: string): boolean {
 }
 
 /**
- * Genera un token casuale >= 32 byte con prefisso `pos_` e il relativo hash SHA-256.
+ * Genera un token casuale >= 32 byte con prefisso `fuego_` e il relativo hash SHA-256.
  */
 export function generateApiToken(): { token: string; tokenHash: string } {
   const secret = randomBytes(TOKEN_RANDOM_BYTES).toString("base64url");
@@ -68,18 +75,28 @@ export function generateApiToken(): { token: string; tokenHash: string } {
 }
 
 /**
+ * Il token ha un prefisso riconosciuto (`fuego_`, o `pos_` per i token legacy) ed è
+ * abbastanza lungo da contenere un segreto?
+ */
+export function hasKnownTokenPrefix(rawToken: string): boolean {
+  const prefix = TOKEN_PREFIXES.find((candidate) => rawToken.startsWith(candidate));
+  return (
+    prefix !== undefined &&
+    rawToken.length > prefix.length &&
+    rawToken.length <= MAX_TOKEN_LENGTH
+  );
+}
+
+/**
  * Estrae e valida sintatticamente il token Bearer dall'header `Authorization`.
- * Restituisce `null` per schemi non-Bearer, token privi di prefisso `pos_` o header malformati.
+ * Restituisce `null` per schemi non-Bearer, token privi di un prefisso riconosciuto
+ * (`fuego_` o il legacy `pos_`) o header malformati.
  */
 export function parseBearerHeader(authHeader: string): string | null {
   const match = /^Bearer\s+(\S+)$/i.exec(authHeader.trim());
   if (!match) return null;
   const rawToken = match[1]!;
-  if (
-    !rawToken.startsWith(TOKEN_PREFIX) ||
-    rawToken.length <= TOKEN_PREFIX.length ||
-    rawToken.length > MAX_TOKEN_LENGTH
-  ) {
+  if (!hasKnownTokenPrefix(rawToken) || rawToken.length > MAX_TOKEN_LENGTH) {
     return null;
   }
   return rawToken;
@@ -287,11 +304,7 @@ export function authenticateApiToken(
   rawToken: string,
   now: Date = new Date(),
 ): TokenAuthResult {
-  if (
-    !rawToken.startsWith(TOKEN_PREFIX) ||
-    rawToken.length <= TOKEN_PREFIX.length ||
-    rawToken.length > MAX_TOKEN_LENGTH
-  ) {
+  if (!hasKnownTokenPrefix(rawToken)) {
     return { ok: false, reason: "invalid" };
   }
 

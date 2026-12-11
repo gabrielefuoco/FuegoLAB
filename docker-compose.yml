@@ -1,7 +1,7 @@
 services:
-  personal-os:
+  fuegolab:
     build: .
-    container_name: personal-os
+    container_name: fuegolab
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"
     ports:
@@ -27,11 +27,11 @@ services:
   # Officina: dove girano i comandi degli agenti. Nessun segreto (niente env_file),
   # rete APERTA via `egress` (serve ad apt/pip/npm, decisione del ticket 140),
   # rootfs in sola lettura, un solo volume.
-  sandbox:
+  fuegolab-sandbox:
     build:
       context: .
       dockerfile: sandbox/Dockerfile
-    container_name: pos-sandbox
+    container_name: fuegolab-sandbox
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"
     read_only: true
@@ -56,17 +56,17 @@ services:
   # Supervisor: l'unico servizio con il socket di Docker. Crea un container per
   # workspace (root dentro, rete, limiti), lo ferma quando è inattivo, lo distrugge
   # su richiesta. L'app non ha mai accesso a Docker.
-  supervisor:
+  fuegolab-supervisor:
     build:
       context: .
       dockerfile: supervisor/Dockerfile
-    container_name: pos-supervisor
+    container_name: fuegolab-supervisor
     restart: unless-stopped
     environment:
       - SUPERVISOR_PORT=7100
       - SUPERVISOR_TOKEN=${SANDBOX_TOKEN}
-      - WORKSPACES_DIR=${WORKSPACES_HOST_DIR:-/srv/personal-os/data/workspaces}
-      - AGENT_IMAGE=personal-os-agent
+      - WORKSPACES_DIR=${WORKSPACES_HOST_DIR:-/srv/fuegolab/data/workspaces}
+      - AGENT_IMAGE=fuegolab-agent
       - AGENT_IDLE_MS=900000
       - AGENT_MEMORY=1g
       - AGENT_CPUS=1
@@ -87,7 +87,7 @@ services:
     build:
       context: .
       dockerfile: sandbox/Dockerfile
-    image: personal-os-agent
+    image: fuegolab-agent
     profiles: ["tools"]
     restart: "no"
     command: ["true"]

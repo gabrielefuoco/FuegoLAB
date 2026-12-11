@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { SseEvent } from "@personal-os/shared/sse";
+import type { SseEvent } from "@fuegolab/shared/sse";
 import {
   classifyChatHttpError,
   finalizeStreamParts,

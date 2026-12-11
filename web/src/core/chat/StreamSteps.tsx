@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AlertCircle, Check, ChevronDown, ChevronRight, Loader2, Wrench } from "lucide-react";
-import type { StreamPart } from "@personal-os/shared/sse";
+import type { StreamPart } from "@fuegolab/shared/sse";
 import { t } from "@/core/i18n/strings.it";
 
 export type StepEntry =

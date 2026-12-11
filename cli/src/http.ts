@@ -80,7 +80,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
     if (!res.ok) {
       if (res.status === 401) {
-        throw appError("token non valido o scaduto, esegui `pos auth login`");
+        throw appError("token non valido o scaduto, esegui `fuego auth login`");
       }
       if (res.status === 403) {
         throw appError("il token non ha lo scope `write`");

@@ -1,16 +1,16 @@
 {
-  "name": "@personal-os/cli",
+  "name": "@fuegolab/cli",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "bin": {
-    "pos": "./src/index.ts"
+    "fuego": "./src/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@personal-os/shared": "workspace:*"
+    "@fuegolab/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",

@@ -21,7 +21,7 @@ import {
   type WorkActivity,
   type WorkoutExerciseDto,
   type WorkoutSetDto,
-} from "@personal-os/shared/fitness";
+} from "@fuegolab/shared/fitness";
 import { t } from "@/core/i18n/strings.it";
 
 export interface MuscleGroupMeta {

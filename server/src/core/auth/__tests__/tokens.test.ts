@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { BookItem, BookUpsertPayload } from "@personal-os/shared/books";
+import type { BookItem, BookUpsertPayload } from "@fuegolab/shared/books";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { createBooksBackendApp } from "@plugins/books/server";
@@ -20,7 +20,11 @@ import { createTokenRoutes } from "../tokenRoutes";
 import {
   constantTimeHashEqual,
   createApiToken,
+  generateApiToken,
   hashApiToken,
+  LEGACY_TOKEN_PREFIX,
+  parseBearerHeader,
+  TOKEN_PREFIX,
 } from "../tokens";
 import type { AppEnv } from "../types";
 
@@ -114,7 +118,7 @@ function buildTokenTestApp(initialNow = new Date("2026-12-09T12:00:00.000Z")) {
 }
 
 describe("API Tokens (ticket 034)", () => {
-  test("creazione restituisce il token pos_ una sola volta; GET /api/tokens non espone token né hash; DB salva solo SHA-256", async () => {
+  test("creazione restituisce il token fuego_ una sola volta; GET /api/tokens non espone token né hash; DB salva solo SHA-256", async () => {
     const { app, tdb, signUpUser } = buildTokenTestApp();
     const alice = await signUpUser("alice@example.com", "Alice");
 
@@ -148,7 +152,7 @@ describe("API Tokens (ticket 034)", () => {
     expect(created.lastUsedAt).toBeNull();
     expect(created.revokedAt).toBeNull();
     expect(created.expiresAt).not.toBeNull();
-    expect(created.token.startsWith("pos_")).toBe(true);
+    expect(created.token.startsWith("fuego_")).toBe(true);
     // 32 byte casuali in base64url => 43 char + 4 char prefisso = 47 char
     expect(created.token.length).toBeGreaterThanOrEqual(47);
     expect((created as Record<string, unknown>).tokenHash).toBeUndefined();
@@ -359,6 +363,65 @@ describe("API Tokens (ticket 034)", () => {
       },
     });
     expect(revokedRes.status).toBe(401);
+  });
+
+  test("token legacy pos_ emesso prima della rinomina autentica ancora; i nuovi token usano fuego_", async () => {
+    const { app, tdb, signUpUser } = buildTokenTestApp();
+    const alice = await signUpUser("legacy@example.com", "Legacy");
+
+    const legacyToken = `${LEGACY_TOKEN_PREFIX}token_emesso_prima_della_rinomina`;
+    tdb.db
+      .insert(apiTokens)
+      .values({
+        id: crypto.randomUUID(),
+        userId: alice.userId,
+        name: "CLI legacy",
+        tokenHash: hashApiToken(legacyToken),
+        scopes: JSON.stringify(["read"]),
+        lastUsedAt: null,
+        expiresAt: null,
+        revokedAt: null,
+        createdAt: new Date(),
+      })
+      .run();
+
+    // Il vecchio token continua a funzionare...
+    const legacyRes = await app.request("/api/books", {
+      headers: { authorization: `Bearer ${legacyToken}` },
+    });
+    expect(legacyRes.status).toBe(200);
+
+    // ...e i token nuovi nascono con il prefisso fuego_
+    const createRes = await app.request("/api/tokens", {
+      method: "POST",
+      headers: { cookie: alice.cookie, "content-type": "application/json" },
+      body: JSON.stringify({ name: "Nuovo", scopes: ["read"] }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { token: string };
+    expect(created.token.startsWith(TOKEN_PREFIX)).toBe(true);
+  });
+
+  test("parseBearerHeader accetta fuego_ e il legacy pos_, rifiuta tutto il resto", () => {
+    const fresh = generateApiToken().token;
+    expect(fresh.startsWith(TOKEN_PREFIX)).toBe(true);
+    expect(parseBearerHeader(`Bearer ${fresh}`)).toBe(fresh);
+    expect(parseBearerHeader(`Bearer ${LEGACY_TOKEN_PREFIX}abcdef123`)).toBe(
+      `${LEGACY_TOKEN_PREFIX}abcdef123`,
+    );
+
+    for (const badHeader of [
+      "",
+      "Basic dXNlcjpwYXNz",
+      "Bearer",
+      "Bearer ",
+      "Bearer not_prefixed_token",
+      "Bearer pos_",
+      "Bearer fuego_",
+      `Bearer ${fresh} extra`,
+    ]) {
+      expect(parseBearerHeader(badHeader)).toBeNull();
+    }
   });
 
   test("scope enforcement: token read su POST /api/actions/:id/confirm -> 403 FORBIDDEN_SCOPE mentre GET funziona; read+write conferma", async () => {
@@ -610,8 +673,8 @@ describe("API Tokens (ticket 034)", () => {
   });
 
   test("confronto hash in tempo costante e mai alcun token in chiaro nei log", async () => {
-    const h1 = hashApiToken("pos_test_token_1");
-    const h2 = hashApiToken("pos_test_token_2");
+    const h1 = hashApiToken("fuego_test_token_1");
+    const h2 = hashApiToken("fuego_test_token_2");
     expect(constantTimeHashEqual(h1, h1)).toBe(true);
     expect(constantTimeHashEqual(h1, h2)).toBe(false);
     expect(constantTimeHashEqual(h1, "short")).toBe(false);

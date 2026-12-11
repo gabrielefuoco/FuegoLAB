@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarChart2, History, Play, Utensils } from "lucide-react";
-import type { WorkoutDto } from "@personal-os/shared/fitness";
+import type { WorkoutDto } from "@fuegolab/shared/fitness";
 import { t } from "@/core/i18n/strings.it";
 import { AppWorkspace } from "@/core/layout/AppWorkspace";
 import type { AppWorkspaceTab } from "@/core/layout/AppWorkspace";

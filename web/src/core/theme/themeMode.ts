@@ -1,11 +1,17 @@
-import { ACCENT_COLORS, type AccentColor } from "@personal-os/shared/apps";
+import { ACCENT_COLORS, type AccentColor } from "@fuegolab/shared/apps";
 
 export const THEME_MODES = ["system", "light", "dark"] as const;
 export type ThemeMode = (typeof THEME_MODES)[number];
 export type ResolvedTheme = "light" | "dark";
 
-export const ACCENT_STORAGE_KEY = "personal-os:accent";
-export const THEME_MODE_STORAGE_KEY = "personal-os:theme-mode";
+export const ACCENT_STORAGE_KEY = "fuegolab:accent";
+export const THEME_MODE_STORAGE_KEY = "fuegolab:theme-mode";
+/** Chiavi del brand precedente: si leggono solo come fallback, non si scrivono più. */
+export const LEGACY_ACCENT_STORAGE_KEY = "personal-os:accent";
+export const LEGACY_THEME_MODE_STORAGE_KEY = "personal-os:theme-mode";
+
+/** Accento di default per chi non ha mai scelto (allineato a `accentColor` in createAuth.ts). */
+export const DEFAULT_ACCENT: AccentColor = "fuego";
 
 /** Colore della barra di sistema = `--bg-canvas` del tema (tokens.css, index.html). */
 export const THEME_COLOR_BY_RESOLVED: Record<ResolvedTheme, string> = {
@@ -55,10 +61,12 @@ export function readStoredAccent(
           : null;
     const saved = store?.getItem(ACCENT_STORAGE_KEY);
     if (isValidAccent(saved)) return saved;
+    const legacy = store?.getItem(LEGACY_ACCENT_STORAGE_KEY);
+    if (isValidAccent(legacy)) return legacy;
   } catch {
     // ignore storage errors
   }
-  return "green";
+  return DEFAULT_ACCENT;
 }
 
 export function readStoredThemeMode(
@@ -73,6 +81,8 @@ export function readStoredThemeMode(
           : null;
     const saved = store?.getItem(THEME_MODE_STORAGE_KEY);
     if (isValidThemeMode(saved)) return saved;
+    const legacy = store?.getItem(LEGACY_THEME_MODE_STORAGE_KEY);
+    if (isValidThemeMode(legacy)) return legacy;
   } catch {
     // ignore storage errors
   }

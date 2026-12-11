@@ -1,7 +1,7 @@
 import { ChevronRight, LogOut, Moon, Palette, Sun } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import type { AccentColor } from "@personal-os/shared/apps";
+import type { AccentColor } from "@fuegolab/shared/apps";
 import { frontendApps } from "@/apps/registry";
 import { useAuth } from "@/core/auth/AuthContext";
 import { t } from "@/core/i18n/strings.it";
@@ -10,6 +10,7 @@ import type { ThemeMode } from "@/core/theme/themeMode";
 import { cn, IconButton, SegmentedControl } from "@/core/ui";
 
 const ACCENT_OPTIONS: { id: AccentColor; label: string }[] = [
+  { id: "fuego", label: t("launcher.accentFuego") },
   { id: "green", label: t("launcher.accentGreen") },
   { id: "purple", label: t("launcher.accentPurple") },
   { id: "red", label: t("launcher.accentRed") },

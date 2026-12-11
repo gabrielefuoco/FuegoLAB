@@ -1,5 +1,5 @@
 import { FileText, Image as ImageIcon, Paperclip, X } from "lucide-react";
-import type { AttachmentDto } from "@personal-os/shared/apps";
+import type { AttachmentDto } from "@fuegolab/shared/apps";
 import { t } from "@/core/i18n/strings.it";
 import { cn } from "@/core/ui/cn";
 import { downloadAttachment, formatSize } from "./api";

@@ -2,14 +2,14 @@ import fs from "node:fs";
 import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import type { ChatMessageDto, ChatSummary } from "@personal-os/shared/apps";
-import type { PendingAction } from "@personal-os/shared/hitl";
+import type { ChatMessageDto, ChatSummary } from "@fuegolab/shared/apps";
+import type { PendingAction } from "@fuegolab/shared/hitl";
 import {
   finalizeStreamParts,
   reduceStreamParts,
   type SseEvent,
   type StreamPart,
-} from "@personal-os/shared/sse";
+} from "@fuegolab/shared/sse";
 import type { AppEnv } from "../auth/types";
 import { db as defaultDb } from "../db/client";
 import { chatMessages, chatSessions, pendingActions } from "../db/schema";

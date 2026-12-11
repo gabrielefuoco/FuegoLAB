@@ -2,7 +2,7 @@
 
 ## Cos'è
 
-Una **Personal OS self-hosted**: una sola PWA installata sul telefono che all'apertura mostra un
+Una **FuegoLAB self-hosted**: una sola PWA installata sul telefono che all'apertura mostra un
 **Launcher** con le app disponibili. Ogni app eredita dal Core chat multi-sessione, carosello HITL,
 design system e autenticazione, e aggiunge solo: manifest, agenti Pi, viste di dominio e corpo delle
 proprie card HITL.

@@ -1,4 +1,4 @@
-import type { PendingAction } from "@personal-os/shared/hitl";
+import type { PendingAction } from "@fuegolab/shared/hitl";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/client";
 import { pendingActions } from "../db/schema";

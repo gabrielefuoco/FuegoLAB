@@ -1,6 +1,13 @@
 import type { StreamPart } from "./sse";
 
-export const ACCENT_COLORS = ["green", "purple", "red", "yellow", "blue"] as const;
+export const ACCENT_COLORS = [
+  "fuego",
+  "green",
+  "purple",
+  "red",
+  "yellow",
+  "blue",
+] as const;
 export type AccentColor = (typeof ACCENT_COLORS)[number];
 
 export type AppId = string;

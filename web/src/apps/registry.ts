@@ -1,11 +1,11 @@
-import booksManifest from "@personal-os/plugin-books/web";
-import fitnessManifest from "@personal-os/plugin-fitness/web";
-import filesManifest from "@personal-os/plugin-files/web";
+import booksManifest from "@fuegolab/plugin-books/web";
+import fitnessManifest from "@fuegolab/plugin-fitness/web";
+import filesManifest from "@fuegolab/plugin-files/web";
 import type { FrontendAppManifest } from "@/core/registry/types";
-import { validatePluginSet } from "@personal-os/shared/plugin-validation";
+import { validatePluginSet } from "@fuegolab/shared/plugin-validation";
 
 /**
- * Plugin installati. Aggiungerne uno = `bun add @personal-os/plugin-x` e una riga qui.
+ * Plugin installati. Aggiungerne uno = `bun add @fuegolab/plugin-x` e una riga qui.
  * Da questo elenco si costruiscono launcher, route e tema.
  */
 export const frontendApps: FrontendAppManifest[] = [

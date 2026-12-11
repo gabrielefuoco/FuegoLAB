@@ -146,6 +146,75 @@ cd /srv/<progetto> && git pull && docker compose up -d --build
 
 La migration gira dentro `server/src/index.ts` all'avvio, quindi un `--build` applica anche lo schema.
 
+## Migrazione del nome (`Personal OS` → `FuegoLAB`)
+
+Da eseguire **una sola volta** sul mate, con l'app ferma. Il nome cambia in tre punti che non si
+aggiornano da soli: la directory dell'host (`/srv/personal-os` → `/srv/fuegolab`), i nomi dei
+container/servizi compose, e le unit systemd del backup. Se si dimentica il terzo, dopo il `mv` il
+timer continua a chiamare `/srv/personal-os/scripts/backup.sh` e i backup falliscono in silenzio
+(`systemctl list-timers` mostra il timer «attivo» lo stesso).
+
+```bash
+# 1. Ferma tutto quello che scrive su ./data
+cd /srv/personal-os && docker compose down
+
+# 2. Backup a caldo PRIMA di toccare i path (service del repo, non il timer)
+sudo cp /srv/personal-os/scripts/backup.sh /tmp/backup.sh
+sudo bash /tmp/backup.sh            # usa HOST_APP_DIR=/srv/personal-os
+ls /srv/personal-os/backups/daily
+
+# 3. Rinomina la directory: dati, workspace e .env si spostano insieme
+sudo mv /srv/personal-os /srv/fuegolab
+cd /srv/fuegolab
+
+# 4. Aggiorna il .env (i path dell'host e l'hostname del sandbox cambiano)
+sudo sed -i \
+  -e 's|/srv/personal-os|/srv/fuegolab|g' \
+  -e 's|^SANDBOX_URL=.*|SANDBOX_URL=http://fuegolab-sandbox:7100|' \
+  -e 's|gdrive:personal-os-backups|gdrive:fuegolab-backups|' \
+  .env
+grep -E 'WORKSPACES_HOST_DIR|SANDBOX_URL|BACKUP_REMOTE' .env
+
+# 5. Aggiorna systemd: nuove unit, vecchie rimosse
+sudo systemctl disable --now personal-os-backup.timer 2>/dev/null || true
+sudo cp scripts/fuegolab-backup.service scripts/fuegolab-backup.timer /etc/systemd/system/
+sudo rm -f /etc/systemd/system/personal-os-backup.service /etc/systemd/system/personal-os-backup.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now fuegolab-backup.timer
+systemctl list-timers 'fuegolab-backup*'
+
+# 6. Ricostruisci con i nuovi nomi (immagine `fuegolab-agent`, container `fuegolab*`)
+docker compose up -d --build
+docker compose build --profile tools agent-image     # ri-tagga fuegolab-agent
+
+# 7. I container degli agenti del ciclo precedente hanno la vecchia label:
+#    il supervisor cerca solo `fuegolab.agent=1`, quindi vanno rimossi a mano.
+docker ps -aq --filter label=pos.agent=1 | xargs -r docker rm -f
+```
+
+Verifica (tutta a mano, nell'ordine):
+
+1. `curl -s https://mate.hyena-alphard.ts.net:8444/api/health` → `{"ok":true}`;
+2. login dal browser (la sessione cookie non dipende dal nome, l'account resta lo stesso);
+3. una chat nuova: streaming visibile e messaggio persistito;
+4. una conferma HITL (es. aggiungere un libro) → il dato compare nella sua app;
+5. `systemctl list-timers 'fuegolab-backup*'` mostra il prossimo trigger e
+   `sudo systemctl start fuegolab-backup.service` produce file nuovi in `backups/daily/`;
+6. restore di prova: apri l'ultimo `backups/daily/app-*.db` con
+   `sqlite3 <file> ".tables"` e verifica che ci siano `user`, `chat_sessions`, `books`.
+
+Effetti sui client (nessun intervento richiesto, ma va saputo):
+
+- la CLI diventa `fuego`; legge ancora `~/.config/pos/credentials.json` se
+  `~/.config/fuegolab/credentials.json` non esiste, e accetta `POS_TOKEN` come fallback di
+  `FUEGO_TOKEN`. Il primo `fuego auth login` scrive solo il file nuovo (`0600`);
+- i token `pos_` già emessi continuano ad autenticare (il parser accetta entrambi i prefissi)
+  finché non scadono o vengono revocati; quelli nuovi nascono `fuego_`;
+- la PWA installata si aggiorna sul posto: il manifest ha `id: "/"` e `start_url` invariato,
+  quindi non compare una seconda icona;
+- tema e accento scelti restano: le chiavi `personal-os:*` sono lette come fallback di
+  `fuegolab:*` (che è dove si scrive da ora in poi).
+
 ## Verifica di accettazione
 
 - `curl -s https://<mate>.<tailnet>.ts.net/api/health` → `{"ok":true}`
@@ -163,7 +232,7 @@ nessun endpoint sa più leggere né cancellare.
 Regola: ogni intervento manuale sul DB parte con
 
 ```bash
-sqlite3 /srv/personal-os/data/app.db "PRAGMA foreign_keys=ON; …"
+sqlite3 /srv/fuegolab/data/app.db "PRAGMA foreign_keys=ON; …"
 ```
 
 oppure, per uno script, `.pragma foreign_keys=ON` per prima cosa. Il server non è affetto (imposta il
@@ -182,11 +251,11 @@ chat. I backup non lo coprivano (erano precedenti alla registrazione). Non deve 
    Il filtro si scrive con **apici singoli** — le doppie virgolette in SQL sono *identificatori*, quindi
    `where email = "x@y.z"` non cancella niente e lascia credere di aver fatto il lavoro:
    ```bash
-   ssh mate "sqlite3 /srv/personal-os/data/app.db \"PRAGMA foreign_keys=ON; delete from user where email = 'x@y.z';\""
+   ssh mate "sqlite3 /srv/fuegolab/data/app.db \"PRAGMA foreign_keys=ON; delete from user where email = 'x@y.z';\""
    ```
 2. **Prima di ogni intervento distruttivo, uno snapshot a caldo**, con lo stesso comando del timer:
    ```bash
-   ssh mate 'cd /srv/personal-os && systemctl start personal-os-backup.service'
+   ssh mate 'cd /srv/fuegolab && systemctl start fuegolab-backup.service'
    ```
    Il timer gira una volta al giorno alle 04:18: tutto ciò che accade tra le 04:18 e le 04:18 successive
    **non è in nessun backup**. Per questo lo snapshot manuale prima di toccare i dati non è una formalità.
@@ -195,13 +264,13 @@ Se un account viene perso senza backup: i **JSONL** delle sessioni stanno su
 `data/sessions/<userId>/<app>/<agent>/<chat>/` e contengono la conversazione completa. Non si recuperano
 invece password, profilo fitness, libri e stato delle card HITL (stanno solo nel DB).
 
-## Officina degli agenti (servizio `sandbox`)
+## Officina degli agenti (servizio `fuegolab-sandbox`)
 
-`docker compose up -d --build` avvia due container: `personal-os` (l'app, con i segreti) e
-`pos-sandbox` (dove girano i comandi degli agenti).
+`docker compose up -d --build` avvia due container: `fuegolab` (l'app, con i segreti) e
+`fuegolab-sandbox` (dove girano i comandi degli agenti).
 
 ```yaml
-sandbox:
+fuegolab-sandbox:
   user: "${PUID}:${PGID}"
   read_only: true
   tmpfs: [/tmp]
@@ -231,7 +300,7 @@ nulla si rompe.
 L'immagine base ha `bash`, `coreutils`, `python3`. Per pandoc/ffmpeg/imagemagick:
 
 ```bash
-docker compose build --build-arg WITH_TOOLS=1 sandbox && docker compose up -d sandbox
+docker compose build --build-arg WITH_TOOLS=1 fuegolab-sandbox && docker compose up -d fuegolab-sandbox
 ```
 
 Limiti noti: un container condiviso fra utenti — un `cd` dentro un comando può leggere i
@@ -240,14 +309,14 @@ quando arriva il secondo utente.
 
 ## Due modalità del sandbox (`SANDBOX_MODE`)
 
-**`single`** — un container condiviso (`pos-sandbox`): senza root, rootfs in sola
+**`single`** — un container condiviso (`fuegolab-sandbox`): senza root, rootfs in sola
 lettura, `apt` impossibile. Si installa solo nel workspace
 (`pip install --target ./lib`, `npm --prefix .`, binari in `./bin`).
 
 **`agent`** (attuale) — il supervisor crea **un container per workspace**:
 
 ```
-app ──HTTP(sandbox-net)──> pos-supervisor ──docker.sock──> pos-agent-<hash>
+app ──HTTP(sandbox-net)──> fuegolab-supervisor ──docker.sock──> fuegolab-agent-<hash>
                                                           root, rete, 1g, 1 cpu
                                                           monta solo il suo workspace
 ```
@@ -258,15 +327,15 @@ app ──HTTP(sandbox-net)──> pos-supervisor ──docker.sock──> pos-a
   (`AGENT_IDLE_MS`), RAM a riposo zero;
 - `POST /reset` con `{ cwd: "<userId>/<agentId>" }` distrugge il container: ambiente
   pulito in un comando, file del workspace intatti;
-- **l'app non ha `docker.sock`**: ce l'ha solo `pos-supervisor`, che valida la chiave e
+- **l'app non ha `docker.sock`**: ce l'ha solo `fuegolab-supervisor`, che valida la chiave e
   impone limiti (`--memory`, `--cpus`, `--pids-limit`).
 
-Le immagini: `pos-sandbox` e `personal-os-agent` vengono dallo stesso Dockerfile
+Le immagini: `fuegolab-sandbox` e `fuegolab-agent` vengono dallo stesso Dockerfile
 (`sandbox/Dockerfile`), quindi hanno gli stessi strumenti. Il supervisor usa
-`personal-os-agent`; dopo un rebuild va ri-taggata:
+`fuegolab-agent`; dopo un rebuild va ri-taggata:
 
 ```bash
-docker compose build && docker tag personal-os-sandbox:latest personal-os-agent:latest
+docker compose build && docker tag fuegolab-sandbox:latest fuegolab-agent:latest
 ```
 
 ### Quota e reset di un workspace

@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
-import type { BookItem, BookUpsertPayload } from "@personal-os/shared/books";
-import type { PendingAction } from "@personal-os/shared/hitl";
+import type { BookItem, BookUpsertPayload } from "@fuegolab/shared/books";
+import type { PendingAction } from "@fuegolab/shared/hitl";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { createBooksBackendApp } from "@plugins/books/server";

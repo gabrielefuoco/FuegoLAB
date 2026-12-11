@@ -4,8 +4,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type {
   FitnessProfileUpsertPayload,
   FitnessProfileUpsertResult,
-} from "@personal-os/shared/fitness";
-import type { PendingAction } from "@personal-os/shared/hitl";
+} from "@fuegolab/shared/fitness";
+import type { PendingAction } from "@fuegolab/shared/hitl";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";

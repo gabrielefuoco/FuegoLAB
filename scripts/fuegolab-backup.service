@@ -1,0 +1,14 @@
+[Unit]
+Description=FuegoLAB Backup (SQLite WAL + sessions/covers)
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=gabri
+Group=gabri
+EnvironmentFile=-/srv/fuegolab/.env
+WorkingDirectory=/srv/fuegolab
+ExecStart=/bin/bash /srv/fuegolab/scripts/backup.sh
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=fuegolab-backup

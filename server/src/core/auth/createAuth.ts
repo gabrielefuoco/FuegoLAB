@@ -59,7 +59,7 @@ export function createAuth(options: CreateAuthOptions) {
         accentColor: {
           type: "string",
           required: false,
-          defaultValue: "green",
+          defaultValue: "fuego",
         },
       },
     },

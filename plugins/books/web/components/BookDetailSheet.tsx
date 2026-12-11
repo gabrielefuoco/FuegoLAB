@@ -5,7 +5,7 @@ import type {
   BookItem,
   BookPatchRequest,
   BookStatus,
-} from "@personal-os/shared/books";
+} from "@fuegolab/shared/books";
 import { t } from "@/core/i18n/strings.it";
 import {
   Button,

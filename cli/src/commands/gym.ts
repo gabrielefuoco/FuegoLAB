@@ -5,7 +5,7 @@ import type {
   LogSetRequest,
   LogSetResponse,
   SetType,
-} from "@personal-os/shared/fitness";
+} from "@fuegolab/shared/fitness";
 import { resolveClientConfig } from "../config";
 import { appError, usageError } from "../errors";
 import { GROUP_HELP } from "../help";

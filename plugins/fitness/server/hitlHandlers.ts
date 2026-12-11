@@ -12,7 +12,7 @@ import type {
   GymTemplatePayload,
   GymTemplateResult,
   UpsertFitnessProfileRequest,
-} from "@personal-os/shared/fitness";
+} from "@fuegolab/shared/fitness";
 import { Type } from "typebox";
 import type { HitlHandler } from "@core/registry/types";
 import { dietService as defaultDietService, type DietService } from "./dietService";

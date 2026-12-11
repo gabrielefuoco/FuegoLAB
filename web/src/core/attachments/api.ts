@@ -1,6 +1,6 @@
-import type { AttachmentDto } from "@personal-os/shared/apps";
+import type { AttachmentDto } from "@fuegolab/shared/apps";
 import { readErrorMessage } from "@/core/http/errorMessage";
-export { formatBytes as formatSize } from "@personal-os/shared/attachments";
+export { formatBytes as formatSize } from "@fuegolab/shared/attachments";
 
 
 /** Carica un file sulla chat e restituisce il descrittore salvato dal server. */

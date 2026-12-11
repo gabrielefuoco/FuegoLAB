@@ -1,7 +1,7 @@
 import {
   FITNESS_MUSCLE_GROUPS,
   type FitnessMuscleGroup,
-} from "@personal-os/shared/fitness";
+} from "@fuegolab/shared/fitness";
 import { eq } from "drizzle-orm";
 import { db as defaultDb } from "@core/db/client";
 import { user } from "@core/db/schema";

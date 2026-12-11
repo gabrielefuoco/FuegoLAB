@@ -22,7 +22,7 @@ import type {
   WorkoutExerciseDto,
   WorkoutSummaryDto,
   WorkoutTemplateDto,
-} from "@personal-os/shared/fitness";
+} from "@fuegolab/shared/fitness";
 import { t } from "@/core/i18n/strings.it";
 import {
   Button,

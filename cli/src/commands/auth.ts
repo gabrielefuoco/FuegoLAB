@@ -1,5 +1,5 @@
 import {
-  DEFAULT_POS_URL,
+  DEFAULT_FUEGO_URL,
   deleteCredentials,
   getCredentialsPath,
   normalizeBaseUrl,
@@ -37,11 +37,11 @@ export async function runAuthCommand(
 
     const rawToken = parsed.values.token;
     if (!rawToken) {
-      throw usageError("Opzione obbligatoria mancante: --token pos_...");
+      throw usageError("Opzione obbligatoria mancante: --token fuego_...");
     }
     const token = validateTokenFormat(rawToken);
     const url = normalizeBaseUrl(
-      parsed.values.url ?? process.env.POS_URL ?? DEFAULT_POS_URL,
+      parsed.values.url ?? process.env.FUEGO_URL ?? process.env.POS_URL ?? DEFAULT_FUEGO_URL,
     );
 
     const savedPath = saveCredentials({ url, token });

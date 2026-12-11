@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import type { HitlErrorResponse, PendingAction } from "@personal-os/shared/hitl";
+import type { HitlErrorResponse, PendingAction } from "@fuegolab/shared/hitl";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";

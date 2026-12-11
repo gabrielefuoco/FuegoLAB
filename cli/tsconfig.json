@@ -3,7 +3,7 @@
   "compilerOptions": {
     "types": ["bun"],
     "paths": {
-      "@personal-os/shared/*": ["../shared/src/*"]
+      "@fuegolab/shared/*": ["../shared/src/*"]
     }
   },
   "include": ["src"]

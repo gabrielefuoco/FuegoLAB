@@ -15,8 +15,8 @@ import type {
   MealSlot,
   WorkActivity,
   WorkoutTemplateItem,
-} from "@personal-os/shared/fitness";
-import type { PendingAction } from "@personal-os/shared/hitl";
+} from "@fuegolab/shared/fitness";
+import type { PendingAction } from "@fuegolab/shared/hitl";
 import type { HitlCardBodyProps, HitlRendererEntry } from "@/core/hitl/types";
 import { t } from "@/core/i18n/strings.it";
 import { Chip, SegmentedControl, Stepper } from "@/core/ui";

@@ -30,7 +30,7 @@ sui badge e sul focus ring. In chiaro `#197449`, in scuro `#5CC48B`. Contrasto v
 **Una riga**, ~56–64 px, con il controllo del pannello **dentro la barra**:
 
 ```
-[← Personal OS]  Libri  (Libraio)              [ Chat | Libreria (10) ]  [↺] [◐] [+]
+[← FuegoLAB]  Libri  (Libraio)              [ Chat | Libreria (10) ]  [↺] [◐] [+]
      pillola      text-2xl  badge pillola          segmented a pillola    pillole icona
      ↑ tagline in text-xs sotto il titolo, solo desktop
 ```

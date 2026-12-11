@@ -4,7 +4,7 @@ import type {
   ExerciseMetricsDto,
   MuscleAcwrDto,
   WorkoutExerciseDto,
-} from "@personal-os/shared/fitness";
+} from "@fuegolab/shared/fitness";
 import {
   countExercisesByMuscle,
   filterExercisesByMuscleAndSearch,

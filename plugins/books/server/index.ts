@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { BookPatchRequest, BookStatus } from "@personal-os/shared/books";
+import type { BookPatchRequest, BookStatus } from "@fuegolab/shared/books";
 import { Hono } from "hono";
 import { Type } from "typebox";
 import Value from "typebox/value";

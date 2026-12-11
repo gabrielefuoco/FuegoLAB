@@ -1,5 +1,5 @@
 {
-  "name": "personal-os",
+  "name": "@fuegolab/monorepo",
   "private": true,
   "workspaces": [
     "shared",

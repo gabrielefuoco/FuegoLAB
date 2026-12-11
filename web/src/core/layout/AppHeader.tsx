@@ -22,7 +22,7 @@ export interface AppHeaderProps {
   subtitle?: string;
   /** Pillola accanto al titolo: nome dell'agente attivo. */
   agentBadge?: string;
-  /** `true` mostre pillola «← Personal OS». Default `true`. */
+  /** `true` mostra la pillola «← FuegoLAB». Default `true`. */
   backToLauncher?: boolean;
   panel?: AppHeaderPanelControl;
   /** Etichetta del segmento primario. Default «Chat». */

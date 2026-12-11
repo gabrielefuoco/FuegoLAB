@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Backup automatico di Personal OS (SQLite WAL-safe + sessions/ e covers/).
-# Nota: eseguito sul mate dal timer systemd personal-os-backup.timer.
+# Backup automatico di FuegoLAB (SQLite WAL-safe + sessions/ e covers/).
+# Nota: eseguito sul mate dal timer systemd fuegolab-backup.timer.
 # Non include .env ne' pi-home/ (nessun segreto nel backup).
 
-HOST_APP_DIR="${HOST_APP_DIR:-/srv/personal-os}"
+HOST_APP_DIR="${HOST_APP_DIR:-/srv/fuegolab}"
 HOST_DATA_DIR="${HOST_DATA_DIR:-$HOST_APP_DIR/data}"
 BACKUP_ROOT="${BACKUP_ROOT:-$HOST_APP_DIR/backups}"
 DAILY_DIR="$BACKUP_ROOT/daily"
@@ -16,7 +16,7 @@ DAILY_KEEP="${DAILY_KEEP:-7}"
 WEEKLY_KEEP="${WEEKLY_KEEP:-4}"
 
 # Remote rclone (non configurato: vedi blocco commentato in fondo e skill backup-drive)
-# BACKUP_REMOTE="${BACKUP_REMOTE:-gdrive:personal-os-backups}"
+# BACKUP_REMOTE="${BACKUP_REMOTE:-gdrive:fuegolab-backups}"
 
 STAMP="$(date -u +%Y-%m-%d_%H%M%S)"
 WEEKDAY="$(date -u +%u)"
@@ -32,7 +32,7 @@ log() {
   fi
   # Se lanciato a mano (fuori da systemd), invia anche al journal
   if [ -z "${INVOCATION_ID:-}" ] && command -v logger >/dev/null 2>&1; then
-    logger -t personal-os-backup "[$level] $*" || true
+    logger -t fuegolab-backup "[$level] $*" || true
   fi
 }
 
@@ -120,7 +120,7 @@ rotate_dir "$WEEKLY_DIR" "files-*.tar.gz" "$WEEKLY_KEEP"
 # 5. Invio off-site su remote rclone (DISABILITATO: nessun remote configurato sul mate)
 # Per abilitare l'invio su Google Drive:
 #   1) Configura il remote sul mate seguendo la skill `backup-drive` (es. `gdrive:`).
-#   2) Imposta BACKUP_REMOTE=gdrive:personal-os-backups in /srv/personal-os/.env.
+#   2) Imposta BACKUP_REMOTE=gdrive:fuegolab-backups in /srv/fuegolab/.env.
 #   3) Decommenta il blocco seguente:
 #
 # if [ -n "${BACKUP_REMOTE:-}" ]; then

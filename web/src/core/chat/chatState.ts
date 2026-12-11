@@ -2,7 +2,7 @@ import {
   finalizeStreamParts,
   reduceStreamParts,
   type StreamPart,
-} from "@personal-os/shared/sse";
+} from "@fuegolab/shared/sse";
 import { t } from "@/core/i18n/strings.it";
 
 export { finalizeStreamParts, reduceStreamParts, type StreamPart };

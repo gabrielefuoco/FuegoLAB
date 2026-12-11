@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { PendingAction } from "@personal-os/shared/hitl";
-import type { SseEvent } from "@personal-os/shared/sse";
+import type { PendingAction } from "@fuegolab/shared/hitl";
+import type { SseEvent } from "@fuegolab/shared/sse";
 import { t } from "@/core/i18n/strings.it";
 import {
   classifyChatHttpError,
@@ -15,13 +15,13 @@ export const PROVIDER_WAIT_THRESHOLD_MS = 1500;
 export interface StreamCallbacks {
   /** Un file consegnato durante il turno: va mostrato subito. */
   onAttachmentDelivered?: (
-    attachment: import("@personal-os/shared/apps").AttachmentDto,
+    attachment: import("@fuegolab/shared/apps").AttachmentDto,
     turnId: string,
   ) => void;
   onTurnStart?: (
     turnId: string,
     userMessageId: string,
-    attachments?: import("@personal-os/shared/apps").AttachmentDto[],
+    attachments?: import("@fuegolab/shared/apps").AttachmentDto[],
   ) => void;
   onSteerQueued?: (payload: {
     turnId: string;

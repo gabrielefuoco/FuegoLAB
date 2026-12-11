@@ -9,7 +9,7 @@ import {
   type ContextUsage,
   type PromptOptions,
 } from "@earendil-works/pi-coding-agent";
-import type { PendingAction } from "@personal-os/shared/hitl";
+import type { PendingAction } from "@fuegolab/shared/hitl";
 import { READ_TOOL, createSandboxReadTool } from "../attachments/readTool";
 import { readSandboxConfig, type SandboxConfig } from "../sandbox/exec";
 import { ensureWorkspace } from "../workspace/paths";

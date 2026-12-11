@@ -2,7 +2,7 @@ import type {
   BookDeletePayload,
   BookUpsertPayload,
   BookUpsertResult,
-} from "@personal-os/shared/books";
+} from "@fuegolab/shared/books";
 import { Type } from "typebox";
 import type { HitlHandler } from "@core/registry/types";
 import {

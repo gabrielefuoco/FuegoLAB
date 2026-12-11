@@ -1,7 +1,7 @@
 import { lazy } from "react";
 import { FilePen } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
-import { definePlugin } from "@personal-os/shared/plugin-validation";
+import { definePlugin } from "@fuegolab/shared/plugin-validation";
 import type { FrontendAppManifest } from "@/core/registry/types";
 
 export const filesManifest: FrontendAppManifest = definePlugin({

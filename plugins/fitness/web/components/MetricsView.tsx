@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, MessageSquare } from "lucide-react";
-import type { GymMetricsSummaryDto } from "@personal-os/shared/fitness";
+import type { GymMetricsSummaryDto } from "@fuegolab/shared/fitness";
 import { t } from "@/core/i18n/strings.it";
 import { Chip, SegmentedControl } from "@/core/ui";
 import { fetchGymMetrics, FITNESS_QUERY_KEYS } from "../fitnessApi";

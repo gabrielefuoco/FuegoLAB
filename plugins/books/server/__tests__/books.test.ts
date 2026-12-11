@@ -6,8 +6,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { isPlaceholderCover, setCoverProbe } from "../googleBooks";
 
 const realProbe = isPlaceholderCover;
-import type { BookItem, BookUpsertPayload } from "@personal-os/shared/books";
-import type { PendingAction } from "@personal-os/shared/hitl";
+import type { BookItem, BookUpsertPayload } from "@fuegolab/shared/books";
+import type { PendingAction } from "@fuegolab/shared/hitl";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";

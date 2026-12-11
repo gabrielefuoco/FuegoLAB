@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Hono } from "hono";
-import type { WorkspaceEntryDto, WorkspaceListingDto } from "@personal-os/shared/workspace";
+import type { WorkspaceEntryDto, WorkspaceListingDto } from "@fuegolab/shared/workspace";
 import type { AppEnv } from "../auth/types";
 import { jsonError } from "../http/errors";
 import { getBackendApp as defaultGetBackendApp } from "../registry";

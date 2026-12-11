@@ -45,11 +45,13 @@ superfici con bordo chiuso sono le card HITL (rappresentano azioni pendenti) e i
 --text-primary:#f4f4f5  --text-secondary:#a1a1aa  --text-muted:#71717a
 --danger:#dc2626  --danger-soft:#dc26261f
 /* accenti, via [data-accent="…"] */
-green #22c55e · purple #a855f7 · red #ef4444 · yellow #eab308 · blue #3b82f6
+fuego #f02030 (chiaro: #c81524) · green #22c55e · purple #a855f7 · red #ef4444 · yellow #eab308 · blue #3b82f6
 ```
 
 `data-accent` su `<html>`, letto da `localStorage` **prima** del primo render (zero flash sulla PWA) e
-sincronizzato con `user.accentColor` di Better Auth quando la sessione è pronta.
+sincronizzato con `user.accentColor` di Better Auth quando la sessione è pronta. Le chiavi sono
+`fuegolab:accent` e `fuegolab:theme-mode`; le vecchie `personal-os:*` restano lette come fallback di
+migrazione (e `fuego` è l'accento di default dei nuovi utenti).
 
 ## Contratti
 

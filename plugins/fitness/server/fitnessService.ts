@@ -8,7 +8,7 @@ import type {
   ProfileTdeeEstimateResult,
   UpsertFitnessProfileRequest,
   WorkActivity,
-} from "@personal-os/shared/fitness";
+} from "@fuegolab/shared/fitness";
 import { eq } from "drizzle-orm";
 import { db as defaultDb } from "@core/db/client";
 import { AppError } from "@core/http/errors";

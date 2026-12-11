@@ -270,7 +270,7 @@ describe("foods seed, CREA parser & OpenFoodFacts cache (ticket 026)", () => {
     const service = createFoodSourcesService({
       db,
       now: () => currentTime,
-      userAgent: "PersonalOS-Test/1.0",
+      userAgent: "FuegoLAB-Test/1.0",
       rateLimiter: new SlidingWindowRateLimiter({
         maxRequests: 15,
         windowMs: 60_000,
@@ -290,7 +290,7 @@ describe("foods seed, CREA parser & OpenFoodFacts cache (ticket 026)", () => {
     // 1. Prima chiamata -> rete + salvataggio
     const first = await service.getByBarcode("8076800195057");
     expect(fetchCalls).toBe(1);
-    expect(capturedUserAgent).toBe("PersonalOS-Test/1.0");
+    expect(capturedUserAgent).toBe("FuegoLAB-Test/1.0");
     expect(first).not.toBeNull();
     expect(first?.source).toBe("openfoodfacts");
     expect(first?.externalCode).toBe("8076800195057");

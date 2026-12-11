@@ -1,14 +1,14 @@
-# Personal OS
+# FuegoLAB
 
 Piattaforma multi-agente self-hosted (Bun + Hono + SQLite/Drizzle + Better Auth + Pi SDK + PWA React).
-Un unico Core (chat multi-sessione, SSE, HITL Propose & Commit) condiviso tra le app (`books`, `fitness`) e la CLI `pos`.
+Un unico Core (chat multi-sessione, SSE, HITL Propose & Commit) condiviso tra le app (`books`, `fitness`) e la CLI `fuego`.
 
 ## Workspace
 
-- `shared/` — tipi e contratti condivisi (`@personal-os/shared/*`)
+- `shared/` — tipi e contratti condivisi (`@fuegolab/shared/*`)
 - `server/` — backend Bun + Hono + Drizzle + Pi SDK
 - `web/` — PWA React + Vite + Tailwind v4
-- `cli/` — CLI `pos` sui domain service
+- `cli/` — CLI `fuego` sui domain service
 
 ## Avvio rapido (sviluppo, richiede Bun >= 1.4)
 
@@ -27,14 +27,15 @@ bun run typecheck && bun test   # verifica tipi e test offline (< 5 s)
 - **Smoke test reale (`bun run smoke`)**: fuori da `bun test`, usa `@earendil-works/pi-coding-agent` con una copia isolata di `~/.pi/agent` (o `AGENT_DIR` / `OPENCODE_API_KEY`) e verifica che `agent_settled` arrivi 1 sola volta dopo `tool_execution_end`.
 - **E2E (`scripts/e2e.sh`)**: flusso `curl` login → chat → `turn_end` → `pending_actions` → confirm → `/api/books` contro `BASE_URL` (default `http://127.0.0.1:3000`). In locale senza chiavi API si può avviare prima il finto con `bun run server/scripts/e2e-fake-server.ts`.
 
-Per rigenerare le icone PWA in `web/public/icons/`: `bun web/scripts/gen-icons.ts`.
+Per rigenerare le icone PWA in `web/public/icons/` dal master del logo: `bun web/scripts/import-logo.ts`, con il master
+ridotto in `docs/brand/logo-fuegolab-1024.png` (il PNG 4096² originale non entra nel repo).
 
 ## Deploy (produzione su `mate`)
 
 1. Prepara la directory dati sul server **prima** del primo `up` (evita che Docker crei `./data` come `root:root`):
 
 ```bash
-cd /srv/personal-os
+cd /srv/fuegolab
 mkdir -p data/{sessions,covers,pi-home}
 chown -R "${PUID:-1000}:${PGID:-1000}" data
 ```
@@ -50,7 +51,7 @@ sed -i 's/\r$//' .env
 3. Costruisci e avvia il container, poi esponi la porta `3000` sulla tailnet alla `:8444` (senza toccare `:443`, `:8443`, `:10000`):
 
 ```bash
-cd /srv/personal-os && docker compose up -d --build
+cd /srv/fuegolab && docker compose up -d --build
 sudo tailscale serve --bg --https=8444 3000
 tailscale serve status
 curl -s https://mate.hyena-alphard.ts.net:8444/api/health
@@ -59,14 +60,18 @@ curl -s https://mate.hyena-alphard.ts.net:8444/api/health
 4. Aggiornamento successivo (le migration SQLite girano all'avvio dentro `server/src/index.ts`):
 
 ```bash
-cd /srv/personal-os && git pull && docker compose up -d --build
+cd /srv/fuegolab && git pull && docker compose up -d --build
 ```
 
 5. Backup sicuro con SQLite WAL (mai `cp` a caldo su `app.db`):
 
 ```bash
-sqlite3 /srv/personal-os/data/app.db ".backup /tmp/personal-os-app.db"
+sqlite3 /srv/fuegolab/data/app.db ".backup /tmp/fuegolab-app.db"
 ```
+
+6. Backup automatico: `scripts/fuegolab-backup.service` + `scripts/fuegolab-backup.timer`
+   (copia `scripts/backup.sh` sul server, `systemctl daemon-reload`, `systemctl enable --now fuegolab-backup.timer`).
+   Procedura completa di deploy e migrazione del nome: `docs/spec/06-deploy.md`.
 
 ## Mappa di lavoro
 

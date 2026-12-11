@@ -13,14 +13,14 @@ import { $ } from "bun";
 
 const PORT = Number(process.env.SUPERVISOR_PORT ?? "7100");
 const TOKEN = process.env.SUPERVISOR_TOKEN ?? "";
-const IMAGE = process.env.AGENT_IMAGE ?? "personal-os-agent";
+const IMAGE = process.env.AGENT_IMAGE ?? "fuegolab-agent";
 const WORKSPACES = process.env.WORKSPACES_DIR ?? "/workspaces";
 const IDLE_MS = Number(process.env.AGENT_IDLE_MS ?? String(15 * 60_000));
 const MEMORY = process.env.AGENT_MEMORY ?? "1g";
 const CPUS = process.env.AGENT_CPUS ?? "1";
 const NETWORK = process.env.AGENT_NETWORK ?? "bridge";
-const PREFIX = "pos-agent-";
-const LABEL = "pos.agent=1";
+const PREFIX = "fuegolab-agent-";
+const LABEL = "fuegolab.agent=1";
 
 const KEY_RE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/;
 const lastUsed = new Map<string, number>();

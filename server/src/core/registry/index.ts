@@ -1,6 +1,6 @@
-import booksBackendApp from "@personal-os/plugin-books/server";
-import fitnessBackendApp from "@personal-os/plugin-fitness/server";
-import filesBackendApp from "@personal-os/plugin-files/server";
+import booksBackendApp from "@fuegolab/plugin-books/server";
+import fitnessBackendApp from "@fuegolab/plugin-fitness/server";
+import filesBackendApp from "@fuegolab/plugin-files/server";
 import type { BackendAppDefinition } from "./types";
 
 /** Plugin lato server, allineati a `web/src/apps/registry.ts`. */

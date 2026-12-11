@@ -1,4 +1,4 @@
-import type { HitlErrorResponse } from "@personal-os/shared/hitl";
+import type { HitlErrorResponse } from "@fuegolab/shared/hitl";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import type { AppEnv } from "../auth/types";

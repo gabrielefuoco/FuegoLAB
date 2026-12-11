@@ -6,21 +6,21 @@
 
 ## Obiettivo
 
-`@personal-os/plugin-books` e `@personal-os/plugin-fitness` diventano pacchetti del
+`@fuegolab/plugin-books` e `@fuegolab/plugin-fitness` diventano pacchetti del
 workspace con due entrypoint, così un plugin può vivere in un **repo separato** ed essere
 consumato come dipendenza senza toccare il core:
 
 ```jsonc
 // plugins/books/package.json
 {
-  "name": "@personal-os/plugin-books",
+  "name": "@fuegolab/plugin-books",
   "exports": { "./web": "./web/index.tsx", "./server": "./server/index.ts" }
 }
 ```
 
 ```ts
 // web/src/apps/registry.ts
-import books from "@personal-os/plugin-books/web";
+import books from "@fuegolab/plugin-books/web";
 export const frontendApps = [books, fitness, note];
 ```
 

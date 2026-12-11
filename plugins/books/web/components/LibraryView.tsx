@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownWideNarrow, Search, X } from "lucide-react";
-import type { BookItem, BookStatus } from "@personal-os/shared/books";
+import type { BookItem, BookStatus } from "@fuegolab/shared/books";
 import { t } from "@/core/i18n/strings.it";
 import { Chip, ListRow, SegmentedControl } from "@/core/ui";
 import {

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Hono } from "hono";
-import type { SkillDto, SkillListDto } from "@personal-os/shared/skills";
+import type { SkillDto, SkillListDto } from "@fuegolab/shared/skills";
 import type { AppEnv } from "../auth/types";
 import { jsonError } from "../http/errors";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
