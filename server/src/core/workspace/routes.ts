@@ -216,21 +216,18 @@ export function createWorkspaceRoutes(deps: WorkspaceRoutesDeps = {}): Hono<AppE
       return jsonError(c, "VALIDATION", "Il workspace intero non si cancella da qui", 400);
     }
 
-    // Con le skill blindate, `skills/` non si tocca nemmeno da qui.
-    const agent = getApp(appId)?.agents[agentId];
-    const skillsLocked = agent?.toolbox?.skills === "readonly";
-    const firstSegment = path.relative(workspaceDir, target).split(path.sep)[0];
-    if (skillsLocked && firstSegment === "skills") {
-      return jsonError(c, "VALIDATION", "Le istruzioni (skills) sono in sola lettura", 400);
-    }
-
     if (!fs.existsSync(target)) return jsonError(c, "NOT_FOUND", "Non trovato", 404);
 
     const stat = fs.statSync(target);
     if (stat.isDirectory()) {
       const children = fs.readdirSync(target);
       if (children.length > 0) {
-        return jsonError(c, "VALIDATION", "La cartella non è vuota", 400);
+        return jsonError(
+          c,
+          "VALIDATION",
+          `La cartella contiene ${children.length} element${children.length === 1 ? "o" : "i"}: svuotala prima di eliminarla.`,
+          400,
+        );
       }
       fs.rmdirSync(target);
     } else {

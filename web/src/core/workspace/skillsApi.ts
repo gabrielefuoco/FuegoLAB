@@ -1,4 +1,5 @@
 import type { SkillDto, SkillListDto } from "@personal-os/shared/skills";
+import { readErrorMessage } from "@/core/http/errorMessage";
 
 export interface SkillsTarget {
   appId: string;
@@ -28,13 +29,7 @@ export async function saveSkill(
       body: JSON.stringify({ content }),
     });
     if (!res.ok) {
-      const payload = (await res.json().catch(() => null)) as
-        | { error?: { message?: string } }
-        | null;
-      return {
-        ok: false,
-        message: payload?.error?.message ?? `Salvataggio non riuscito (${res.status})`,
-      };
+      return { ok: false, message: await readErrorMessage(res, `Salvataggio non riuscito (${res.status})`) };
     }
     const payload = (await res.json()) as { warnings?: string[] };
     return { ok: true, warnings: payload.warnings ?? [] };
@@ -53,13 +48,7 @@ export async function deleteSkill(
       credentials: "include",
     });
     if (!res.ok) {
-      const payload = (await res.json().catch(() => null)) as
-        | { error?: { message?: string } }
-        | null;
-      return {
-        ok: false,
-        message: payload?.error?.message ?? `Eliminazione non riuscita (${res.status})`,
-      };
+      return { ok: false, message: await readErrorMessage(res, `Eliminazione non riuscita (${res.status})`) };
     }
     return { ok: true };
   } catch {

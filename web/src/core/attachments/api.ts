@@ -1,4 +1,5 @@
 import type { AttachmentDto } from "@personal-os/shared/apps";
+import { readErrorMessage } from "@/core/http/errorMessage";
 export { formatBytes as formatSize } from "@personal-os/shared/attachments";
 
 
@@ -22,13 +23,7 @@ export async function uploadAttachment(
   }
 
   if (!res.ok) {
-    const payload = (await res.json().catch(() => null)) as
-      | { error?: { message?: string } }
-      | null;
-    return {
-      ok: false,
-      message: payload?.error?.message ?? `Caricamento non riuscito (${res.status})`,
-    };
+    return { ok: false, message: await readErrorMessage(res, `Caricamento non riuscito (${res.status})`) };
   }
 
   const payload = (await res.json()) as { attachment: AttachmentDto };

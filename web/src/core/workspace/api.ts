@@ -1,4 +1,5 @@
 import type { WorkspaceEntryDto, WorkspaceListingDto } from "@personal-os/shared/workspace";
+import { readErrorMessage } from "@/core/http/errorMessage";
 
 export interface WorkspaceTarget {
   appId: string;
@@ -62,13 +63,7 @@ export async function uploadWorkspaceFile(
       body,
     });
     if (!res.ok) {
-      const payload = (await res.json().catch(() => null)) as
-        | { error?: { message?: string } }
-        | null;
-      return {
-        ok: false,
-        message: payload?.error?.message ?? `Caricamento non riuscito (${res.status})`,
-      };
+      return { ok: false, message: await readErrorMessage(res, `Caricamento non riuscito (${res.status})`) };
     }
     const payload = (await res.json()) as { entry: WorkspaceEntryDto };
     return { ok: true, entry: payload.entry };
@@ -87,13 +82,7 @@ export async function deleteWorkspaceEntry(
       credentials: "include",
     });
     if (!res.ok) {
-      const payload = (await res.json().catch(() => null)) as
-        | { error?: { message?: string } }
-        | null;
-      return {
-        ok: false,
-        message: payload?.error?.message ?? `Eliminazione non riuscita (${res.status})`,
-      };
+      return { ok: false, message: await readErrorMessage(res, `Eliminazione non riuscita (${res.status})`) };
     }
     return { ok: true };
   } catch {

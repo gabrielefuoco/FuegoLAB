@@ -188,6 +188,9 @@ describe("workspace — eliminazione", () => {
       method: "DELETE",
     });
     expect(dir.status).toBe(400);
+    const body = (await dir.json()) as { message?: string };
+    // il messaggio deve dire **cosa fare**, non solo che è vietato
+    expect(body.message ?? "").toContain("svuotala prima");
 
     const root = await app.request("/api/workspace?appId=files&agentId=file-editor&path=", {
       method: "DELETE",
@@ -195,17 +198,19 @@ describe("workspace — eliminazione", () => {
     expect([400, 404]).toContain(root.status);
   });
 
-  test("con skills readonly non si tocca skills/", async () => {
+  test("il proprietario può eliminare una skill anche con skills: readonly", async () => {
     seedAgent("librarian");
     const skill = path.join(dataDir, "workspaces/user-1/librarian/skills/x/SKILL.md");
     fs.mkdirSync(path.dirname(skill), { recursive: true });
     fs.writeFileSync(skill, "# x");
 
+    // Il blocco `skills: readonly` vale per i **tool dell'agente**, non per l'utente:
+    // altrimenti lo stesso file sarebbe cancellabile dal pannello Istruzioni e non da qui.
     const res = await makeApp().request(
       "/api/workspace?appId=books&agentId=librarian&path=skills/x/SKILL.md",
       { method: "DELETE" },
     );
-    expect(res.status).toBe(400);
-    expect(fs.existsSync(skill)).toBe(true);
+    expect(res.status).toBe(200);
+    expect(fs.existsSync(skill)).toBe(false);
   });
 });
