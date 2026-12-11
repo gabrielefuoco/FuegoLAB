@@ -165,6 +165,9 @@ Core, senza riscriverlo.
   `turnId`, timeout con `error { code: TURN_TIMEOUT }` prima di `turn_end { aborted: true }`
   e chat riusabile subito.
 
+- [Metriche](tickets/138-metriche-core.md) — registro in memoria e `GET /api/metrics`
+  (turni, tool, SSE, turni attivi, RSS).
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->

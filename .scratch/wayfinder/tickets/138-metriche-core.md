@@ -2,12 +2,12 @@
 id: 138
 title: "Metriche del Core e GET /api/metrics"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [131]
 milestone: H3
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -43,3 +43,11 @@ SSE, l'RSS del processo. Quando il container sul mate rallenta, l'unica fonte è
 - Il calcolo dei percentili non deve allocare su ogni richiesta: campioni circolari, come nel
   codice del senior.
 - Non loggare contenuti di messaggi: solo contatori.
+
+## Resolution
+
+Commit `158bf65`, integrato il 2026-12-11. `MetricsRegistry` in memoria (ring-buffer 500, nessuna
+allocazione per campione) con turni/latenza/token, tool `byTool`, SSE (stream, coda, coalescing,
+drop, errori), turni attivi e RSS; `GET /api/metrics` dentro il router protetto (401 senza
+credenziali); registro creato in `createCore` e iniettato, niente singleton. +7 test.
+Limite dichiarato: in memoria, si azzera al riavvio.
