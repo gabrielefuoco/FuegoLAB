@@ -46,6 +46,12 @@ export const chatSessions = sqliteTable(
     piSessionPath: text("pi_session_path").notNull(),
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
     lastContextTokens: integer("last_context_tokens"),
+    /**
+     * Contatore monotono dei messaggi della chat (ticket 122). È l'unica sorgente del
+     * `chat_messages.seq`: si incrementa in transazione `IMMEDIATE`, mai con `MAX(seq)+1`,
+     * così la cancellazione di un messaggio non ricicla mai un `seq` già usato.
+     */
+    lastSeq: integer("last_seq").notNull().default(0),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
@@ -65,9 +71,71 @@ export const chatMessages = sqliteTable(
     role: text("role", { enum: ["user", "assistant"] }).notNull(),
     content: text("content").notNull(),
     toolSummaryJson: text("tool_summary_json"),
+    /**
+     * Chiave d'ordine **immutabile** per chat (ticket 122): assegnata una sola volta dal
+     * contatore `chat_sessions.last_seq`, mai riscritta. `createdAt` resta un timestamp di
+     * comodo (e cambia: la bolla dell'assistente nasce vuota e si riempie a fine turno).
+     *
+     * `null` solo per la bolla dell'assistente mentre il turno è in corso: la riga deve
+     * esistere da subito per la FK di `deliver_file`, ma il suo `seq` si assegna alla fine,
+     * così resta l'ultimo messaggio del turno anche se nel frattempo è arrivato uno steer.
+     */
+    seq: integer("seq"),
+    /** Idempotenza dello steer (ticket 124): id del messaggio scelto dal client. */
+    clientMessageId: text("client_message_id"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
-  (t) => [index("idx_messages_chat").on(t.chatId, t.createdAt)],
+  (t) => [
+    index("idx_messages_chat").on(t.chatId, t.createdAt),
+    /**
+     * Cursore O(log n) su `(chat_id, seq)` e garanzia strutturale di unicità. In SQLite i
+     * `NULL` sono distinti in un indice unico, quindi più bolle in attesa non collidono.
+     */
+    uniqueIndex("uq_messages_chat_seq").on(t.chatId, t.seq),
+    uniqueIndex("uq_messages_chat_client_id")
+      .on(t.chatId, t.clientMessageId)
+      .where(sql`${t.clientMessageId} IS NOT NULL`),
+  ],
+);
+
+/**
+ * Turni durevoli (ticket 122 per lo schema, 123 per la macchina a stati).
+ *
+ * L'indice unico **parziale** su `chat_id` dei soli `running` è il mutex del turno: al
+ * massimo un turno in corso per chat, imposto dal DB e non dalla memoria del processo.
+ */
+export const chatTurns = sqliteTable(
+  "chat_turns",
+  {
+    id: text("id").primaryKey(),
+    chatId: text("chat_id")
+      .notNull()
+      .references(() => chatSessions.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    status: text("status", {
+      enum: ["running", "completed", "aborted", "failed"],
+    }).notNull(),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+    lastHeartbeatAt: integer("last_heartbeat_at", {
+      mode: "timestamp_ms",
+    }).notNull(),
+    finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+    assistantMessageId: text("assistant_message_id").references(
+      () => chatMessages.id,
+      { onDelete: "set null" },
+    ),
+    steerCount: integer("steer_count").notNull().default(0),
+    errorCode: text("error_code"),
+    errorMessage: text("error_message"),
+  },
+  (t) => [
+    index("idx_turns_chat_status").on(t.chatId, t.status),
+    uniqueIndex("uq_turns_single_running_per_chat")
+      .on(t.chatId)
+      .where(sql`${t.status} = 'running'`),
+  ],
 );
 
 /**

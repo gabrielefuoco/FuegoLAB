@@ -50,5 +50,11 @@ export interface ChatMessageDto {
   toolSummary?: Array<{ toolName: string; ok: boolean }> | null;
   parts?: StreamPart[] | null;
   attachments?: AttachmentDto[];
+  /**
+   * Posizione immutabile nella chat (ticket 122): è la chiave d'ordine e il cursore di
+   * paginazione. `null`/assente = bolla dell'assistente di un turno ancora in corso
+   * (o messaggio ottimistico mai confermato dal server).
+   */
+  seq?: number | null;
   createdAt: string;
 }

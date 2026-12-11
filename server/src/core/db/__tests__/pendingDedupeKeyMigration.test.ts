@@ -149,20 +149,21 @@ function seedPendingActions(sqlite: Database): void {
 }
 
 describe("migration 0007 dedupe_key + applyGuardedMigrations", () => {
-  test("il journal reale elenca 0007 come ultima voce, con `when` successivo a 0006", () => {
+  test("il journal reale elenca 0007 con `when` successivo a 0006", () => {
     const entries = readJournalEntries(MIGRATIONS_DIR);
-    const last = entries[entries.length - 1]!;
-    const previous = entries[entries.length - 2]!;
+    const index = entries.findIndex((entry) => entry.tag === TARGET_TAG);
+    expect(index).toBeGreaterThan(0);
+    const entry = entries[index]!;
+    const previous = entries[index - 1]!;
 
-    expect(last.tag).toBe(TARGET_TAG);
     expect(previous.tag).toBe(PREVIOUS_TAG);
     expect(fs.existsSync(path.join(MIGRATIONS_DIR, `${TARGET_TAG}.sql`))).toBe(
       true,
     );
-    expect(last.idx).toBe(previous.idx + 1);
+    expect(entry.idx).toBe(previous.idx + 1);
     // Il migrator Drizzle (e la guardia) considerano pendente una migration solo se
     // `when > last_applied`: un `when` più vecchio della 0006 non verrebbe mai applicata.
-    expect(last.when).toBeGreaterThan(previous.when);
+    expect(entry.when).toBeGreaterThan(previous.when);
   });
 
   test("la guardia applica 0007 su un DB con righe storiche: colonna nullable + indice parziale", () => {
@@ -188,7 +189,7 @@ describe("migration 0007 dedupe_key + applyGuardedMigrations", () => {
       { sqlite: harness.sqlite, db: harness.db },
       { ...options, now: new Date("2026-12-12T09:00:00.000Z") },
     );
-    expect(applied.pending.map((entry) => entry.tag)).toEqual([TARGET_TAG]);
+    expect(applied.pending[0]!.tag).toBe(TARGET_TAG);
     expect(applied.backup).not.toBeNull();
     expect(fs.existsSync(applied.backup!.path)).toBe(true);
 
@@ -273,7 +274,7 @@ describe("migration 0007 dedupe_key + applyGuardedMigrations", () => {
       { sqlite: harness.sqlite, db: harness.db },
       options,
     );
-    expect(first.pending.map((entry) => entry.tag)).toEqual([TARGET_TAG]);
+    expect(first.pending[0]!.tag).toBe(TARGET_TAG);
     expect(first.backup).not.toBeNull();
 
     const second = applyGuardedMigrations(

@@ -22,6 +22,7 @@
       "data": {
         "turnId": "<turnId>",
         "assistantMessageId": "<assistantMessageId>",
+        "seq": 2,
         "contextTokens": 120,
         "aborted": true,
         "chatTitle": "Scrivi un saggio molto lungo."

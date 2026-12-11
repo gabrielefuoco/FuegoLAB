@@ -463,6 +463,7 @@ describe("Review & Security Edges (Core + Books)", () => {
           turnId: "t1",
           role: "user",
           content: "m1",
+          seq: 1,
           createdAt: new Date(1_700_000_005_000),
         },
         {
@@ -471,6 +472,7 @@ describe("Review & Security Edges (Core + Books)", () => {
           turnId: "t1",
           role: "assistant",
           content: "m2",
+          seq: 2,
           createdAt: tSame,
         },
         {
@@ -479,6 +481,7 @@ describe("Review & Security Edges (Core + Books)", () => {
           turnId: "t2",
           role: "user",
           content: "m3",
+          seq: 3,
           createdAt: tSame,
         },
         {
@@ -487,6 +490,7 @@ describe("Review & Security Edges (Core + Books)", () => {
           turnId: "t2",
           role: "assistant",
           content: "m4",
+          seq: 4,
           createdAt: new Date(1_700_000_020_000),
         },
       ])

@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { ChatMessageDto, ChatSummary } from "@fuegolab/shared/apps";
@@ -49,6 +49,12 @@ import {
 } from "../pi/sessionHost";
 import { BoundedSseWriter, type SseWriterStats } from "./sseWriter";
 import { parseCompactCommand, toSseCompactionEvents } from "./compaction";
+import {
+  fetchMessagesPage,
+  finalizeChatMessageWithSeq,
+  insertChatMessageWithSeq,
+  parseMessageCursor,
+} from "./messagesRepo";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
 
@@ -182,6 +188,7 @@ function serializeMessage(
     ...(toolSummary ? { toolSummary } : {}),
     ...(parts ? { parts } : {}),
     ...(attachments && attachments.length > 0 ? { attachments } : {}),
+    seq: row.seq ?? null,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -243,18 +250,9 @@ function removeResolvedSessionPath(resolvedPath: string): void {
   }
 }
 
-function parsePaginationParams(
-  beforeRaw: string | undefined,
-  beforeIdRaw: string | undefined,
+function parsePaginationLimit(
   limitRaw: string | undefined,
-):
-  | {
-      ok: true;
-      limit: number;
-      beforeDate: Date | null;
-      beforeId: string | null;
-    }
-  | { ok: false; message: string } {
+): { ok: true; limit: number } | { ok: false; message: string } {
   let limit = DEFAULT_PAGE_LIMIT;
   if (limitRaw !== undefined && limitRaw.trim() !== "") {
     const parsed = Number(limitRaw);
@@ -263,31 +261,7 @@ function parsePaginationParams(
     }
     limit = Math.min(parsed, MAX_PAGE_LIMIT);
   }
-
-  if (beforeRaw === undefined || beforeRaw.trim() === "") {
-    return { ok: true, limit, beforeDate: null, beforeId: null };
-  }
-
-  const trimmed = beforeRaw.trim();
-  const pipeIdx = trimmed.indexOf("|");
-  let isoPart = trimmed;
-  let idPart: string | null = beforeIdRaw?.trim() || null;
-
-  if (pipeIdx !== -1) {
-    isoPart = trimmed.slice(0, pipeIdx);
-    const cursorId = trimmed.slice(pipeIdx + 1).trim();
-    if (!cursorId) {
-      return { ok: false, message: "Cursore before non valido" };
-    }
-    idPart = cursorId;
-  }
-
-  const beforeDate = new Date(isoPart);
-  if (Number.isNaN(beforeDate.getTime())) {
-    return { ok: false, message: "Parametro before non valido" };
-  }
-
-  return { ok: true, limit, beforeDate, beforeId: idPart };
+  return { ok: true, limit };
 }
 
 export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
@@ -451,53 +425,35 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
     }
 
-    const parsed = parsePaginationParams(
+    const parsedCursor = parseMessageCursor(
       c.req.query("before"),
       c.req.query("beforeId"),
-      c.req.query("limit"),
     );
-    if (!parsed.ok) {
-      return jsonError(c, "VALIDATION", parsed.message, 400);
+    if (!parsedCursor.ok) {
+      return jsonError(c, "VALIDATION", parsedCursor.message, 400);
+    }
+    const parsedLimit = parsePaginationLimit(c.req.query("limit"));
+    if (!parsedLimit.ok) {
+      return jsonError(c, "VALIDATION", parsedLimit.message, 400);
     }
 
-    const { limit, beforeDate, beforeId } = parsed;
+    const { limit } = parsedLimit;
+    const cursor = parsedCursor.cursor;
+    // Sta paginando all'indietro? Le azioni HITL non devono essere richieste di nuovo a
+    // ogni pagina vecchia: il flag sostituisce il vecchio `beforeDate != null`.
+    const pagingBackwards = cursor.kind !== "none";
 
-    const cursorCond = beforeDate
-      ? beforeId
-        ? or(
-            lt(chatMessages.createdAt, beforeDate),
-            and(
-              eq(chatMessages.createdAt, beforeDate),
-              lt(chatMessages.id, beforeId),
-            ),
-          )
-        : lt(chatMessages.createdAt, beforeDate)
-      : undefined;
-
-    const msgRowsDesc = await db
-      .select()
-      .from(chatMessages)
-      .where(
-        cursorCond
-          ? and(eq(chatMessages.chatId, chatId), cursorCond)
-          : eq(chatMessages.chatId, chatId),
-      )
-      .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id))
-      .limit(limit + 1);
-
-    const hasMore = msgRowsDesc.length > limit;
-    const pageDesc = hasMore ? msgRowsDesc.slice(0, limit) : msgRowsDesc;
+    const page = fetchMessagesPage(db, chatId, cursor, limit);
     const attachmentMap = await attachmentsForMessages(
       db,
-      pageDesc.map((row) => row.id),
+      page.rows.map((row) => row.id),
     );
-    const messages = pageDesc
-      .reverse()
-      .map((row) => serializeMessage(row, attachmentMap.get(row.id)));
+    const messages = page.rows.map((row) =>
+      serializeMessage(row, attachmentMap.get(row.id)),
+    );
 
-    const oldest = messages[0];
-    const nextCursor =
-      hasMore && oldest ? `${oldest.createdAt}|${oldest.id}` : null;
+    const hasMore = page.hasMore;
+    const nextCursor = page.nextCursor;
 
     const activeTurnId = sessionHost.getActiveTurnId(user.id, chatId);
     const turnIds = Array.from(
@@ -507,7 +463,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       ]),
     );
 
-    const actionWhere = beforeDate
+    const actionWhere = pagingBackwards
       ? turnIds.length > 0
         ? and(
             eq(pendingActions.chatId, chatId),
@@ -890,13 +846,15 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       let userMessageId: string | null = null;
       if (steerStatus === "queued") {
         userMessageId = crypto.randomUUID();
-        await db.insert(chatMessages).values({
+        // Steer: il messaggio entra in cronologia subito, quindi prende `seq` adesso. La
+        // bolla dell'assistente del turno non ha ancora `seq` (arriva a fine turno), per
+        // cui la risposta resta comunque l'ultimo messaggio.
+        insertChatMessageWithSeq(db, {
           id: userMessageId,
           chatId,
           turnId: activeTurnId,
           role: "user",
           content,
-          createdAt: new Date(),
         });
       }
 
@@ -955,13 +913,12 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         // in cronologia, il turno nasce `failed` e l'errore compare **in chat**.
         const busyMessage = err.message;
         try {
-          await db.insert(chatMessages).values({
+          insertChatMessageWithSeq(db, {
             id: userMessageId,
             chatId,
             turnId,
             role: "user",
             content,
-            createdAt: new Date(),
           });
           if (attachmentIds.length > 0) {
             await bindAttachments(db, {
@@ -1067,27 +1024,29 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         };
 
         try {
-          const userCreatedAt = new Date();
-          await db.insert(chatMessages).values({
+          insertChatMessageWithSeq(db, {
             id: userMessageId,
             chatId,
             turnId,
             role: "user",
             content,
-            createdAt: userCreatedAt,
           });
 
           // Il messaggio dell'assistente esiste **da subito**: `deliver_file` ci lega i
-          // file durante il turno, e la FK ha bisogno della riga. Il contenuto si scrive
-          // alla fine.
-          await db.insert(chatMessages).values({
-            id: assistantMessageId,
-            chatId,
-            turnId,
-            role: "assistant",
-            content: "",
-            createdAt: new Date(userCreatedAt.getTime() + 1),
-          });
+          // file durante il turno, e la FK ha bisogno della riga. Il contenuto e il `seq`
+          // arrivano alla fine (`finalizeChatMessageWithSeq`), così la risposta resta
+          // l'ultimo messaggio del turno anche se nel frattempo è arrivato uno steer.
+          // `seq` nullo = bolla in attesa: non è né un cursore né una posizione stabile.
+          db.insert(chatMessages)
+            .values({
+              id: assistantMessageId,
+              chatId,
+              turnId,
+              role: "assistant",
+              content: "",
+              createdAt: new Date(),
+            })
+            .run();
 
           const bound =
             attachmentIds.length > 0
@@ -1234,18 +1193,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
             finalizedParts.some((p) => p.kind !== "text") ||
             finalizedParts.length > 1;
 
-          const [latestRow] = await db
-            .select({ maxCreatedAt: sql<number | null>`max(${chatMessages.createdAt})` })
-            .from(chatMessages)
-            .where(eq(chatMessages.chatId, chatId));
-          const latestMsgMs =
-            latestRow?.maxCreatedAt != null ? Number(latestRow.maxCreatedAt) : 0;
-          const minNextMs = Math.max(
-            userCreatedAt.getTime(),
-            Number.isFinite(latestMsgMs) ? latestMsgMs : 0,
-          );
-          const nowMs = Date.now();
-          const finishedAt = new Date(nowMs <= minNextMs ? minNextMs + 1 : nowMs);
+          const finishedAt = new Date();
 
           const contextTokens =
             acquired.session.getContextUsage()?.tokens ?? null;
@@ -1256,16 +1204,16 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
               ? candidateTitle
               : undefined;
 
-          await db
-            .update(chatMessages)
-            .set({
-              content: finalText,
-              toolSummaryJson: shouldPersistParts
-                ? JSON.stringify({ parts: finalizedParts })
-                : null,
-              createdAt: finishedAt,
-            })
-            .where(eq(chatMessages.id, assistantMessageId));
+          // Contenuto definitivo + `seq` finale in una sola transazione IMMEDIATE: è
+          // l'unica scrittura che decide la posizione della risposta, e non cambia più.
+          const finalized = finalizeChatMessageWithSeq(db, {
+            chatId,
+            messageId: assistantMessageId,
+            content: finalText,
+            toolSummaryJson: shouldPersistParts
+              ? JSON.stringify({ parts: finalizedParts })
+              : null,
+          });
 
           await db
             .update(chatSessions)
@@ -1288,6 +1236,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
             data: {
               turnId,
               assistantMessageId,
+              seq: finalized.seq,
               contextTokens,
               aborted: isAborted,
               ...(newTitle ? { chatTitle: newTitle } : {}),

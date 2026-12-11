@@ -364,7 +364,11 @@ async function runGoldenCase(tc: GoldenCase): Promise<GoldenSnapshot> {
   }
 
   const rows = await tdb.db.select().from(chatMessages).where(eq(chatMessages.chatId, chat.id));
-  rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+  // L'ordine della cronologia è `seq` (ticket 122): `createdAt` non è più una chiave
+  // d'ordine (la bolla dell'assistente nasce vuota e viene riempita a fine turno).
+  rows.sort(
+    (a, b) => (a.seq ?? -1) - (b.seq ?? -1) || a.createdAt.getTime() - b.createdAt.getTime(),
+  );
   const chatRows = await tdb.db
     .select()
     .from(chatSessions)

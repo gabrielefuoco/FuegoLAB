@@ -48,18 +48,31 @@ account         id, accountId, providerId, userId→user, password, tokens…
 verification    id, identifier, value, expiresAt, timestamps
 
 chat_sessions   id, userId→user, appId, agentId, title, piSessionPath,
-                archived, lastContextTokens, createdAt, updatedAt
+                archived, lastContextTokens, lastSeq, createdAt, updatedAt
                 idx (userId, appId, archived, updatedAt)
 
 chat_messages   id, chatId→chat_sessions (cascade), turnId, role('user'|'assistant'),
-                content, toolSummaryJson, createdAt
-                idx (chatId, createdAt)
+                content, toolSummaryJson, seq, clientMessageId, createdAt
+                idx (chatId, createdAt) · uniq (chatId, seq)
+                uniq (chatId, clientMessageId) WHERE clientMessageId IS NOT NULL
+
+chat_turns      id, chatId→chat_sessions (cascade), userId→user (cascade),
+                status('running'|'completed'|'aborted'|'failed'), startedAt,
+                lastHeartbeatAt, finishedAt, assistantMessageId→chat_messages (set null),
+                steerCount, errorCode, errorMessage
+                idx (chatId, status) · uniq (chatId) WHERE status = 'running'
 
 pending_actions id, userId→user, appId, chatId→chat_sessions (cascade), turnId,
                 actionType, payloadJson, resultJson,
                 status('pending'|'confirmed'|'rejected'), createdAt, resolvedAt
                 idx (chatId, turnId) · idx (userId, appId, status)
 ```
+
+**Ordine dei messaggi (ticket 122):** la chiave è `chat_messages.seq`, un contatore monotono per chat
+tenuto da `chat_sessions.last_seq` e incrementato in transazione `IMMEDIATE` (`insertChatMessageWithSeq`).
+Mai `MAX(seq)+1`: cancellare l'ultimo messaggio non ricicla un `seq`. `createdAt` non è più una chiave
+d'ordine — la bolla dell'assistente nasce vuota e cambia `createdAt` a fine turno, mentre `seq` viene
+assegnato una volta sola (`seq = NULL` solo mentre il turno è in corso) e non cambia più.
 
 `turnId` è il legame tra il messaggio assistant e le card HITL di quel turno: `chat_messages.turnId`
 e `pending_actions.turnId` condividono lo stesso valore generato dal server a inizio turno.
@@ -300,7 +313,7 @@ mentre l'LLM pensa.
 | ALL    | `/api/auth/*` | Better Auth |
 | GET    | `/api/apps/:appId/chats` | lista chat + `pendingCount` + `lastContextTokens` |
 | POST   | `/api/apps/:appId/chats` | nuova chat `{ agentId }` |
-| GET    | `/api/chats/:chatId/messages` | messaggi + pending actions raggruppabili per `turnId` |
+| GET    | `/api/chats/:chatId/messages` | messaggi + pending actions raggruppabili per `turnId`; cursore `?before=<seq>&limit=` (accetta il legacy `<iso>|<id>`), `nextCursor` numerico |
 | PATCH  | `/api/chats/:chatId` | rinomina / archivia |
 | DELETE | `/api/chats/:chatId` | cancella DB + file JSONL |
 | POST   | `/api/chats/:chatId/messages` | SSO streaming (o `/compact` per compattare il contesto) |

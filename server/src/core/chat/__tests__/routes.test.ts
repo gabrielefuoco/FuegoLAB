@@ -380,6 +380,7 @@ describe("core/chat routes", () => {
           turnId: "turn-a",
           role: "user",
           content: "primo",
+          seq: 1,
           createdAt: t1,
         },
         {
@@ -388,6 +389,7 @@ describe("core/chat routes", () => {
           turnId: "turn-b",
           role: "user",
           content: "secondo-a",
+          seq: 2,
           createdAt: tSame,
         },
         {
@@ -396,6 +398,7 @@ describe("core/chat routes", () => {
           turnId: "turn-b",
           role: "assistant",
           content: "secondo-b",
+          seq: 3,
           createdAt: tSame,
         },
         {
@@ -404,6 +407,7 @@ describe("core/chat routes", () => {
           turnId: "turn-c",
           role: "user",
           content: "terzo",
+          seq: 4,
           createdAt: t3,
         },
       ])
@@ -438,6 +442,66 @@ describe("core/chat routes", () => {
 
     // Nessuno perso, nessun duplicato, ordine esatto (createdAt, id)
     expect(collectedIds).toEqual(["m-1", "m-2-a", "m-2-b", "m-3"]);
+  });
+
+  test("GET /messages espone `seq` e restituisce un cursore numerico stabile", async () => {
+    const h = createTestHarness();
+    cleanups.push(h.cleanup);
+
+    const chatRes = await h.app.request("/api/apps/books/chats", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId: "librarian" }),
+    });
+    const chat = (await chatRes.json()) as { id: string };
+
+    // Tre turni reali via SSE: il `seq` lo assegna il server, non il test.
+    for (const prompt of ["primo", "secondo", "terzo"]) {
+      const res = await h.app.request(`/api/chats/${chat.id}/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content: prompt }),
+      });
+      expect(res.status).toBe(200);
+      await res.text();
+    }
+
+    const readPage = async (qs: string) => {
+      const res = await h.app.request(`/api/chats/${chat.id}/messages${qs}`);
+      expect(res.status).toBe(200);
+      return (await res.json()) as {
+        messages: Array<{ id: string; role: string; content: string; seq: number | null }>;
+        hasMore: boolean;
+        nextCursor: string | null;
+      };
+    };
+
+    const first = await readPage("?limit=2");
+    expect(first.messages.map((m) => m.seq)).toEqual([5, 6]);
+    expect(first.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(first.hasMore).toBe(true);
+    expect(first.nextCursor).toBe("5");
+
+    const second = await readPage(`?limit=2&before=${first.nextCursor}`);
+    expect(second.messages.map((m) => m.seq)).toEqual([3, 4]);
+    expect(second.nextCursor).toBe("3");
+
+    const third = await readPage(`?limit=2&before=${second.nextCursor}`);
+    expect(third.messages.map((m) => m.seq)).toEqual([1, 2]);
+    expect(third.hasMore).toBe(false);
+    expect(third.nextCursor).toBeNull();
+
+    // Cursore legacy (PWA non ancora aggiornata): continua a funzionare.
+    const legacyPage = await readPage(
+      `?limit=2&before=${encodeURIComponent(`${new Date(2_000_000_000_000).toISOString()}|zzz`)}`,
+    );
+    expect(legacyPage.messages.map((m) => m.seq)).toEqual([5, 6]);
+
+    // Cursore non valido: 400, non una pagina vuota silenziosa.
+    const bad = await h.app.request(
+      `/api/chats/${chat.id}/messages?before=non-una-data`,
+    );
+    expect(bad.status).toBe(400);
   });
 
   test("POST /messages emette sequenza SSE turn_start -> tool_start -> tool_end -> text_delta* -> turn_end ignorando turn_end/message_end intermedi di Pi", async () => {
@@ -1091,6 +1155,7 @@ describe("core/chat routes", () => {
         turnId: "legacy-turn",
         role: "assistant",
         content: "Risposta storica",
+        seq: 3,
         toolSummaryJson: JSON.stringify([
           { toolName: "search_books", ok: true },
         ]),
