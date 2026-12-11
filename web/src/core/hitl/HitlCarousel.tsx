@@ -329,14 +329,30 @@ export function HitlCarousel({
   /**
    * Una card HITL: `pending` interattiva, `expired` grigia e chiusa. Cosa mostrare lo decide
    * `hitlCardPresentation`, non il chiamante: una scaduta non può sembrare confermabile.
+   *
+   * La card vive dentro la bolla dell'assistente: `BookUpsertBody` & co. mostrerebbero i loro
+   * blocchi con i soli `gap` come "box" figli. Qui si neutralizzano gli stili da bolla
+   * (`bg-surface`, `rounded-*`, `border-*`, `shadow-*`) che vengono ereditati dal contenitore.
    */
   const renderCard = (
     action: PendingAction,
     presentation: HitlCardPresentation,
   ) => {
     const renderer = renderers[action.actionType];
+    const draft = getDraft(action);
+
+    /* Il badge vive solo nella bolla: dentro la card il `getHeader` del renderer serve
+       la sua etichetta, senza badge duplicati. */
+    const header = renderer?.getHeader(draft);
+    const headerBadgeTone =
+      header?.tone === "danger"
+        ? "bg-danger-soft text-danger"
+        : header?.tone === "accent"
+          ? "bg-accent-soft text-accent"
+          : "bg-elevated text-secondary";
+
     const shell = cn(
-      "flex w-[86%] shrink-0 snap-start flex-col justify-between rounded-xl border p-3.5 sm:w-[340px]",
+      "flex w-[86%] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-xl bg-surface p-3.5 sm:w-[340px]",
       presentation.surfaceClassName,
     );
 
@@ -348,18 +364,9 @@ export function HitlCarousel({
       );
     }
 
-    const draft = getDraft(action);
-    const header = renderer.getHeader(draft);
-    const CardBody = renderer.CardBody;
+    const CardBody = renderer!.CardBody;
     const isBusy = Boolean(busyIds[action.id]) || batchBusy;
     const itemError = itemErrors[action.id];
-
-    const badgeTone =
-      header.tone === "danger"
-        ? "bg-danger-soft text-danger"
-        : header.tone === "accent"
-          ? "bg-accent-soft text-accent"
-          : "bg-elevated text-secondary";
 
     return (
       <div key={action.id} className={shell}>
@@ -368,10 +375,10 @@ export function HitlCarousel({
             <span
               className={cn(
                 "rounded-md px-2 py-0.5 text-xs font-medium",
-                badgeTone,
+                headerBadgeTone,
               )}
             >
-              {header.label}
+              {header?.label}
             </span>
             {presentation.showExpiredBadge && (
               <span className="rounded-md bg-elevated px-2 py-0.5 text-xs font-medium text-muted">
@@ -380,7 +387,9 @@ export function HitlCarousel({
             )}
           </div>
 
-          {/* `pointer-events-none`: non modificabile anche se un renderer ignora `disabled`. */}
+          {/* Fondale neutro per il corpo della scheda: neutralizza i blocchi
+              `bg-surface`/`rounded-*`/`border-*`/`shadow-*` che il renderer del plugin usa
+              quando vive fuori dalla card, così non si vedono box annidati. */}
           <div
             className={cn(!presentation.editable && "pointer-events-none")}
             aria-disabled={!presentation.editable}
