@@ -27,6 +27,8 @@ RUN if [ "$WITH_TOOLS" = "1" ]; then \
 
 WORKDIR /app
 COPY sandbox/exec-server.ts ./exec-server.ts
+# Verifica della firma delle richieste (ticket 137): file suo, accanto all'executor.
+COPY sandbox/auth.ts ./auth.ts
 
 # Gira con lo stesso uid dell'app (`user:` nel compose): il volume è condiviso, quindi
 # identità uguale = nessun muro di permessi fra chi scrive e chi legge.
