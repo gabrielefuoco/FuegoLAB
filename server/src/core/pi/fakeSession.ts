@@ -4,7 +4,7 @@ import type {
   ContextUsage,
   PromptOptions,
 } from "@earendil-works/pi-coding-agent";
-import type { AgentSessionLike } from "./sessionHost";
+import type { AgentSessionLike, CompactionResultLike } from "./sessionHost";
 
 type MessageUpdateEvent = Extract<
   AgentSessionEvent,
@@ -152,6 +152,50 @@ export function fakeAgentSettledEvent(aborted = false): AgentSessionEvent {
   };
 }
 
+export function fakeCompactionStartEvent(
+  reason: "manual" | "threshold" | "overflow" = "threshold",
+): AgentSessionEvent {
+  return { type: "compaction_start", reason };
+}
+
+export function fakeCompactionEndEvent(options: {
+  reason?: "manual" | "threshold" | "overflow";
+  tokensBefore?: number;
+  tokensAfter?: number;
+  aborted?: boolean;
+  willRetry?: boolean;
+  errorMessage?: string;
+  /** `false` per simulare una compaction che non ha prodotto un risultato. */
+  withResult?: boolean;
+} = {}): AgentSessionEvent {
+  const {
+    reason = "threshold",
+    tokensBefore = 120_000,
+    tokensAfter,
+    aborted = false,
+    willRetry = false,
+    errorMessage,
+    withResult = errorMessage === undefined,
+  } = options;
+  return {
+    type: "compaction_end",
+    reason,
+    result: withResult
+      ? {
+          summary: "riassunto finto",
+          firstKeptEntryId: "entry-1",
+          tokensBefore,
+          ...(tokensAfter !== undefined
+            ? { estimatedTokensAfter: tokensAfter }
+            : {}),
+        }
+      : undefined,
+    aborted,
+    willRetry,
+    ...(errorMessage ? { errorMessage } : {}),
+  };
+}
+
 export interface FakePromptContext {
   text: string;
   options?: PromptOptions;
@@ -178,6 +222,12 @@ export interface FakeAgentSessionOptions {
   hangUntilAbort?: boolean;
   onPrompt?: FakeTurnConfig["onPrompt"];
   steerDisposition?: "queued" | "handled";
+  /** Risultato di `compact()`: di default una compaction riuscita. */
+  onCompact?: (ctx: {
+    instructions: string | undefined;
+    emit: (event: AgentSessionEvent) => void;
+    session: FakeAgentSession;
+  }) => Promise<FakeCompactOutcome> | FakeCompactOutcome;
   onSteer?: (
     text: string,
     ctx: {
@@ -185,6 +235,13 @@ export interface FakeAgentSessionOptions {
       session: FakeAgentSession;
     },
   ) => Promise<"queued" | "handled"> | "queued" | "handled";
+}
+
+export interface FakeCompactOutcome {
+  tokensBefore?: number;
+  tokensAfter?: number;
+  /** Se presente, `compact()` rigetta con questo messaggio. */
+  error?: string;
 }
 
 function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
@@ -212,8 +269,16 @@ function waitForAbort(signal: AbortSignal): Promise<void> {
 export class FakeAgentSession implements AgentSessionLike {
   readonly promptHistory: Array<{ text: string; options?: PromptOptions }> = [];
   readonly steerHistory: Array<{ text: string }> = [];
+  /** Istruzioni ricevute da `compact()`: `undefined` quando non ce ne sono. */
+  readonly compactHistory: Array<{ instructions: string | undefined }> = [];
   disposed = false;
   abortCount = 0;
+  /**
+   * Come nel SDK vero: parte dal default e cambia con `setAutoCompactionEnabled()`.
+   * Il default è `false` perché `createDefaultSession` lo alza esplicitamente a `true`:
+   * un test può così verificare che la chiamata avvenga davvero.
+   */
+  private autoCompaction = false;
 
   private listeners = new Set<AgentSessionEventListener>();
   private activeToolNames: string[];
@@ -222,6 +287,7 @@ export class FakeAgentSession implements AgentSessionLike {
   private defaultTurn: FakeTurnConfig;
   private steerDisposition: "queued" | "handled";
   private onSteer?: FakeAgentSessionOptions["onSteer"];
+  private onCompact?: FakeAgentSessionOptions["onCompact"];
 
   private lastAssistantText: string | undefined;
   private currentTurnBuffer = "";
@@ -245,6 +311,74 @@ export class FakeAgentSession implements AgentSessionLike {
     };
     this.steerDisposition = options.steerDisposition ?? "queued";
     this.onSteer = options.onSteer;
+    this.onCompact = options.onCompact;
+  }
+
+  setAutoCompactionEnabled(enabled: boolean): void {
+    this.autoCompaction = enabled;
+  }
+
+  get autoCompactionEnabled(): boolean {
+    return this.autoCompaction;
+  }
+
+  /**
+   * `compact()` come nel SDK: emette `compaction_start`/`compaction_end` e restituisce il
+   * risultato. Di default compatta 120k → 8k token senza istruzioni.
+   */
+  async compact(customInstructions?: string): Promise<CompactionResultLike> {
+    if (this.disposed) {
+      throw new Error("FakeAgentSession è già stata dismessa");
+    }
+    this.compactHistory.push({ instructions: customInstructions });
+
+    const emit = (event: AgentSessionEvent) => this.emit(event);
+    emit(fakeCompactionStartEvent("manual"));
+
+    let outcome: FakeCompactOutcome = {
+      tokensBefore: 120_000,
+      tokensAfter: 8_000,
+    };
+    if (this.onCompact) {
+      outcome = await this.onCompact({
+        instructions: customInstructions,
+        emit,
+        session: this,
+      });
+    }
+
+    if (outcome.error) {
+      emit(
+        fakeCompactionEndEvent({
+          reason: "manual",
+          errorMessage: outcome.error,
+        }),
+      );
+      throw new Error(outcome.error);
+    }
+
+    const tokensBefore = outcome.tokensBefore ?? 120_000;
+    emit(
+      fakeCompactionEndEvent({
+        reason: "manual",
+        tokensBefore,
+        tokensAfter: outcome.tokensAfter ?? 8_000,
+      }),
+    );
+    if (outcome.tokensAfter !== undefined) {
+      this.contextUsage = {
+        tokens: outcome.tokensAfter,
+        contextWindow: this.contextUsage?.contextWindow ?? 1_000_000,
+        percent: 0,
+      };
+    }
+    return {
+      summary: "riassunto finto",
+      tokensBefore,
+      ...(outcome.tokensAfter !== undefined
+        ? { estimatedTokensAfter: outcome.tokensAfter }
+        : {}),
+    };
   }
 
   setSteerDisposition(disposition: "queued" | "handled"): void {

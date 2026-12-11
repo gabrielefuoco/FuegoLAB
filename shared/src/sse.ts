@@ -1,7 +1,21 @@
 import type { PendingAction } from "./hitl";
 
+/** Perché Pi ha compattato: comando esplicito, soglia o overflow del provider. */
+export type CompactionReason = "manual" | "threshold" | "overflow";
+
 export type StreamPart =
   | { kind: "thinking"; text: string; done?: boolean }
+  /**
+   * Divisore di compaction (ticket 147): "Contesto compattato: X → Y token". Non è
+   * testo dell'assistente, quindi non viene toccato da `finalizeStreamParts`.
+   */
+  | {
+      kind: "compaction";
+      reason: CompactionReason;
+      tokensBefore: number | null;
+      tokensAfter: number | null;
+      status: "running" | "done" | "error";
+    }
   | {
       kind: "tool";
       id: string;
@@ -53,6 +67,22 @@ export type SseEvent =
       data: { delta: string };
     }
   | {
+      event: "compaction_start";
+      data: { reason: CompactionReason };
+    }
+  | {
+      event: "compaction_end";
+      data: {
+        reason: CompactionReason;
+        tokensBefore: number | null;
+        tokensAfter: number | null;
+        aborted: boolean;
+        /** Overflow: Pi riprova il turno. Non deve produrre un secondo `turn_end`. */
+        willRetry?: boolean;
+        errorMessage?: string;
+      };
+    }
+  | {
       event: "hitl_proposed";
       data: { action: PendingAction };
     }
@@ -99,6 +129,8 @@ export const SSE_EVENT_MAP: Record<SseEvent["event"], true> = {
   tool_start: true,
   tool_end: true,
   text_delta: true,
+  compaction_start: true,
+  compaction_end: true,
   hitl_proposed: true,
   attachment_delivered: true,
   turn_end: true,
@@ -184,6 +216,14 @@ export function finalizeStreamParts(
   }
 
   return next;
+}
+
+function findRunningCompaction(parts: StreamPart[]): number {
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const part = parts[i]!;
+    if (part.kind === "compaction" && part.status === "running") return i;
+  }
+  return -1;
 }
 
 /** Pure reducer that accumulates an ordered list of StreamPart from SSE events. */
@@ -297,6 +337,46 @@ export function reduceStreamParts(
         };
       });
       return matched ? next : prev;
+    }
+
+    case "compaction_start": {
+      // La compaction è una chiamata LLM a sé: chiude le parti aperte (il testo non si
+      // perde) e mette un divisore in stato "compattazione…".
+      const base = closeOpenParts(prev);
+      return [
+        ...base,
+        {
+          kind: "compaction",
+          reason: event.data.reason,
+          tokensBefore: null,
+          tokensAfter: null,
+          status: "running",
+        },
+      ];
+    }
+
+    case "compaction_end": {
+      const data = event.data;
+      const runningIdx = findRunningCompaction(prev);
+
+      // Annullata senza errore: non è successo niente, il divisore non ha senso.
+      if (data.aborted && !data.errorMessage) {
+        return runningIdx === -1
+          ? prev
+          : prev.filter((_, idx) => idx !== runningIdx);
+      }
+
+      const finished: StreamPart = {
+        kind: "compaction",
+        reason: data.reason,
+        tokensBefore: data.tokensBefore,
+        tokensAfter: data.tokensAfter,
+        status: data.errorMessage ? "error" : "done",
+      };
+      if (runningIdx !== -1) {
+        return prev.map((part, idx) => (idx === runningIdx ? finished : part));
+      }
+      return [...closeOpenParts(prev), finished];
     }
 
     case "text_delta": {

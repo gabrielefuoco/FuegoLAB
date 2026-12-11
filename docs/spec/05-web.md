@@ -91,6 +91,12 @@ frame SSE **anche se spezzati tra due chunk TCP**. Vedi `transcript.txt:2155-341
 di `useChatStream`. Errori noti da correggere: dipendenza `isStreaming` nelle deps del `useCallback`,
 `toolsSnapshot` catturato per chiusura stale (`90-gaps.md` G-11).
 
+`reduceStreamParts` (`shared/src/sse.ts`) produce le parti del messaggio: `text`, `thinking`, `tool` e
+`compaction`. Il divisore di compaction mostra «compattazione…» durante la chiamata e «Contesto
+compattato: X → Y token» alla fine; con un errore diventa «Compattazione non riuscita». Il divisore di
+un `/compact` manuale vive solo nello stato locale del client (nessun messaggio in DB): **non
+sopravvive al reload**, mentre uno scattato dentro un turno resta fra le `parts` dell'assistente.
+
 ## PWA
 
 `registerType: "autoUpdate"`, `navigateFallback: "/index.html"` con

@@ -48,6 +48,7 @@ import {
   getDefaultSessionHost,
 } from "../pi/sessionHost";
 import { BoundedSseWriter, type SseWriterStats } from "./sseWriter";
+import { parseCompactCommand, toSseCompactionEvents } from "./compaction";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
 
@@ -105,6 +106,25 @@ function sanitizePersistedParts(rawParts: unknown[]): StreamPart[] {
       });
     } else if (item.kind === "text" && typeof item.text === "string") {
       result.push({ kind: "text", text: item.text, done: true });
+    } else if (
+      item.kind === "compaction" &&
+      (item.status === "running" ||
+        item.status === "done" ||
+        item.status === "error")
+    ) {
+      // Il divisore di compaction sopravvive al reload dentro il messaggio in cui è
+      // avvenuto (auto-compaction a metà turno). Il `/compact` manuale non crea messaggi:
+      // lì il divisore è solo live, ed è documentato che non torni dopo un refresh.
+      result.push({
+        kind: "compaction",
+        reason:
+          item.reason === "manual" || item.reason === "overflow"
+            ? item.reason
+            : "threshold",
+        tokensBefore: typeof item.tokensBefore === "number" ? item.tokensBefore : null,
+        tokensAfter: typeof item.tokensAfter === "number" ? item.tokensAfter : null,
+        status: item.status === "running" ? "done" : item.status,
+      });
     }
   }
   return result;
@@ -730,6 +750,134 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       return jsonError(c, "INTERNAL", "Agente non disponibile", 500);
     }
 
+    /**
+     * `/compact [istruzioni]` (ticket 147). È un **comando**, non un messaggio: apre la
+     * sessione dal JSONL, fa compattare Pi e chiude lo stream. Nessuna riga in
+     * `chat_messages`: il riassunto vero vive nel JSONL della sessione (`CompactionEntry`),
+     * quindi il contesto resta compattato al reload anche se il divisore sparisce.
+     *
+     * Mai chiamarlo mentre un turno gira: `compact()` abortisce l'operazione in corso.
+     */
+    const compactCommand = parseCompactCommand(content);
+    if (compactCommand) {
+      if (attachmentIds.length > 0) {
+        return jsonError(c, "VALIDATION", "/compact non accetta allegati", 400);
+      }
+      if (sessionHost.isBusy(user.id, chatId)) {
+        return jsonError(
+          c,
+          "CHAT_BUSY",
+          "Attendi il completamento della risposta precedente.",
+          409,
+        );
+      }
+
+      let compactSession: OpenedSession;
+      try {
+        compactSession = await sessionHost.openSession({
+          userId: user.id,
+          appId: chat.appId,
+          agent,
+          chatId,
+          turnRuntime: { turnId: crypto.randomUUID(), emitHitlProposed: () => {} },
+        });
+      } catch (err) {
+        if (err instanceof ChatBusyError) {
+          return jsonError(
+            c,
+            "CHAT_BUSY",
+            "Attendi il completamento della risposta precedente.",
+            409,
+          );
+        }
+        if (err instanceof ProviderBusyError) {
+          return jsonError(c, "AGENT_ERROR", err.message, 503);
+        }
+        return jsonError(
+          c,
+          "AGENT_ERROR",
+          err instanceof Error
+            ? err.message
+            : "Errore durante l'apertura della sessione.",
+          502,
+        );
+      }
+
+      const compactRes = streamSSE(c, async (stream) => {
+        let streamClosed = false;
+        let unsubscribe: (() => void) | null = null;
+        let compactionErrorEmitted = false;
+
+        const writer = new BoundedSseWriter(
+          {
+            writeSSE: ({ event, data }) => stream.writeSSE({ event, data }),
+            writeRaw: (chunk) => stream.write(chunk),
+            isClosed: () => streamClosed || stream.closed || stream.aborted,
+          },
+          {
+            maxQueueSize: sseQueueSize,
+            thinkingDropThreshold: deps.sseThinkingDropThreshold,
+          },
+        );
+
+        stream.onAbort(() => {
+          streamClosed = true;
+          writer.markClosed();
+        });
+
+        const emit = (ev: SseEvent): Promise<void> => {
+          writer.enqueue(ev);
+          return Promise.resolve();
+        };
+
+        // Una compaction può durare minuti: senza heartbeat un proxy può chiudere lo
+        // stream prima che arrivi `compaction_end`.
+        const heartbeatTimer = setInterval(() => {
+          writer.enqueueHeartbeat();
+        }, heartbeatIntervalMs);
+        heartbeatTimer.unref?.();
+
+        unsubscribe = compactSession.session.subscribe((ev) => {
+          if (ev.type !== "compaction_start" && ev.type !== "compaction_end") return;
+          if (ev.type === "compaction_end" && ev.errorMessage) {
+            compactionErrorEmitted = true;
+          }
+          for (const sseEv of toSseCompactionEvents(ev)) void emit(sseEv);
+        });
+
+        try {
+          await compactSession.session.compact(
+            compactCommand.instructions || undefined,
+          );
+        } catch (err) {
+          // Se la sessione ha emesso `compaction_end` con `errorMessage`, l'evento
+          // `COMPACTION_FAILED` è già partito: qui si copre solo il caso muto.
+          if (!compactionErrorEmitted) {
+            await emit({
+              event: "error",
+              data: {
+                code: "COMPACTION_FAILED",
+                message:
+                  err instanceof Error && err.message
+                    ? err.message
+                    : "Errore durante la compattazione.",
+              },
+            });
+          }
+        } finally {
+          clearInterval(heartbeatTimer);
+          unsubscribe?.();
+          compactSession.release();
+          await writer.drain();
+          deps.onSseStats?.(writer.stats);
+        }
+      });
+
+      compactRes.headers.set("X-Accel-Buffering", "no");
+      compactRes.headers.set("Cache-Control", "no-cache, no-transform");
+      return compactRes;
+    }
+
     // Se un run è già attivo, instrada con steer() sullo stesso turnId.
     const activeTurnIdBefore = sessionHost.getActiveTurnId(user.id, chatId);
     const steerStatus = await sessionHost.steer(user.id, chatId, content);
@@ -1041,6 +1189,13 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
               };
               parts = reduceStreamParts(parts, sseEv);
               void emit(sseEv);
+            } else if (ev.type === "compaction_start" || ev.type === "compaction_end") {
+              // Il timer dei 90 s vive in `runTurn` e si sospende da sé su questi eventi:
+              // qui si emette solo il divisore per il client.
+              for (const sseEv of toSseCompactionEvents(ev)) {
+                parts = reduceStreamParts(parts, sseEv);
+                void emit(sseEv);
+              }
             } else if (ev.type === "agent_settled") {
               settledAborted = Boolean(ev.aborted);
             }

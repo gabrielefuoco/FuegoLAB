@@ -1,0 +1,88 @@
+{
+  "id": "compaction-mid-turn",
+  "description": "Auto-compaction dentro il turno: divisore fra i delta di testo, turno che prosegue e un solo `turn_end` (anche con `willRetry`).",
+  "prompt": "Continua la ricerca.",
+  "sse": [
+    {
+      "event": "turn_start",
+      "data": {
+        "turnId": "<turnId>",
+        "userMessageId": "<userMessageId>",
+        "attachments": []
+      }
+    },
+    {
+      "event": "text_delta",
+      "data": {
+        "delta": "Ho riletto la libreria. "
+      }
+    },
+    {
+      "event": "compaction_start",
+      "data": {
+        "reason": "threshold"
+      }
+    },
+    {
+      "event": "compaction_end",
+      "data": {
+        "reason": "threshold",
+        "tokensBefore": 120000,
+        "tokensAfter": 8000,
+        "aborted": false,
+        "willRetry": false
+      }
+    },
+    {
+      "event": "text_delta",
+      "data": {
+        "delta": "Riprendo da qui: hai letto 3 libri."
+      }
+    },
+    {
+      "event": "turn_end",
+      "data": {
+        "turnId": "<turnId>",
+        "assistantMessageId": "<assistantMessageId>",
+        "contextTokens": 120,
+        "aborted": false,
+        "chatTitle": "Continua la ricerca."
+      }
+    }
+  ],
+  "db": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Continua la ricerca."
+      },
+      {
+        "role": "assistant",
+        "content": "Riprendo da qui: hai letto 3 libri."
+      }
+    ],
+    "assistantParts": [
+      {
+        "kind": "text",
+        "text": "Ho riletto la libreria. ",
+        "done": true
+      },
+      {
+        "kind": "compaction",
+        "reason": "threshold",
+        "tokensBefore": 120000,
+        "tokensAfter": 8000,
+        "status": "done"
+      },
+      {
+        "kind": "text",
+        "text": "Riprendo da qui: hai letto 3 libri.",
+        "done": true
+      }
+    ],
+    "chat": {
+      "title": "Continua la ricerca.",
+      "lastContextTokens": 120
+    }
+  }
+}

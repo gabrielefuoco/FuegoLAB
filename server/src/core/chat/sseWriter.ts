@@ -40,6 +40,10 @@ const UNDROPPABLE_EVENTS = new Set<SseEvent["event"]>([
   "steer_queued",
   "tool_start",
   "tool_end",
+  // La compaction cambia il contesto del turno: perdere il divisore vorrebbe dire non
+  // poter spiegare perché il modello "ha dimenticato" la conversazione precedente.
+  "compaction_start",
+  "compaction_end",
   "hitl_proposed",
   "attachment_delivered",
   "turn_end",
@@ -65,7 +69,8 @@ const isThinkingItem = (item: QueueItem): boolean =>
  *   consegnato è identico, i frame sono molti meno.
  * - **Drop controllato**: a coda piena si buttano heartbeat e thinking (il pensiero non è
  *   la risposta). `text_delta` e gli eventi critici (`turn_end`, `error`, `hitl_proposed`,
- *   `attachment_delivered`, …) non si droppano **mai**, nemmeno oltre il tetto.
+ *   `attachment_delivered`, `compaction_start`/`compaction_end`, …) non si droppano
+ *   **mai**, nemmeno oltre il tetto.
  * - **Statistiche**: `maxObservedQueueDepth`, `coalescedTextDeltas`,
  *   `droppedThinkingDeltas` e compagne.
  */

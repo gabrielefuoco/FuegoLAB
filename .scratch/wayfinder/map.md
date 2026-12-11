@@ -138,6 +138,10 @@ Core, senza riscriverlo.
 - [Confine plugin](tickets/133-define-backend-app-registry.md) — capability validate,
   `defineBackendApp`, registry generato e runner di migrazioni per plugin; gate "quarta app".
 
+- [Compaction nativa](tickets/147-compaction-nativa.md) — `setAutoCompactionEnabled(true)`, eventi
+  `compaction_start/end` (critici in SSE), `/compact [istruzioni]`, timeout del turno sospeso durante
+  la compaction.
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->

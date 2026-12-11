@@ -45,6 +45,13 @@ export const DEFAULT_TURN_TIMEOUT_MS = 90 * 1000;
  */
 export const DEFAULT_MAX_CONCURRENT_TURNS = 4;
 
+/** Il sottoinsieme di `CompactionResult` che il server usa per gli eventi SSE. */
+export interface CompactionResultLike {
+  tokensBefore: number;
+  estimatedTokensAfter?: number;
+  summary: string;
+}
+
 export interface AgentSessionLike {
   prompt(text: string, options?: PromptOptions): Promise<void>;
   steer(text: string): Promise<"queued" | "handled">;
@@ -54,6 +61,11 @@ export interface AgentSessionLike {
   getActiveToolNames(): string[];
   getContextUsage(): ContextUsage | undefined;
   getLastAssistantText(): string | undefined;
+  /** `/compact [istruzioni]`: riassume il contesto e scrive un `CompactionEntry`. */
+  compact(customInstructions?: string): Promise<CompactionResultLike>;
+  /** Auto-compaction su soglia/overflow (ticket 147): nativa di Pi, non nostra. */
+  setAutoCompactionEnabled(enabled: boolean): void;
+  readonly autoCompactionEnabled: boolean;
 }
 
 export interface TurnRuntimeRef {
@@ -474,6 +486,13 @@ function parseModelSpec(
 
 /**
  * Execute a single prompt turn with a bounded timeout (default 90s).
+ *
+ * Il timeout **si sospende** durante una compaction (ticket 147): compattare è una
+ * chiamata LLM a sé, con un suo prompt lungo, e non deve consumare il budget del turno.
+ * Alla ricezione di `compaction_start` il timer viene disarmato; a `compaction_end` viene
+ * riarmato **pieno** (non con il residuo): se la compaction ha mangiato 3 minuti, il turno
+ * che riprende deve avere di nuovo i suoi 90 s, non i 3 s che restavano.
+ *
  * Note: `session.abort()` in Pi SDK v1.8.0 does NOT reject `prompt()`; it resolves
  * normally after emitting `agent_settled { aborted: true }` and keeps partial output
  * readable via `getLastAssistantText()`.
@@ -486,38 +505,57 @@ export async function runTurn(
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
   let timedOut = false;
   let settledAborted = false;
+  let compacting = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const disarm = (): void => {
+    if (timer === null) return;
+    clearTimeout(timer);
+    timer = null;
+  };
+
+  const arm = (): void => {
+    disarm();
+    timer = setTimeout(() => {
+      timer = null;
+      timedOut = true;
+      opts.onTimeout?.();
+      void session.abort().catch(() => {});
+    }, timeoutMs);
+    timer.unref?.();
+  };
 
   const unsubscribe = session.subscribe((event) => {
     if (event.type === "agent_settled") {
       settledAborted = Boolean(event.aborted);
+    } else if (event.type === "compaction_start") {
+      compacting = true;
+      disarm();
+    } else if (event.type === "compaction_end") {
+      // `compaction_end` arriva anche quando la compaction è annullata o fallisce: da lì
+      // in poi il turno è di nuovo sotto il suo timeout, comunque sia andata.
+      if (!compacting) return;
+      compacting = false;
+      if (!timedOut) arm();
     }
   });
-
-  const triggerAbort = () => {
-    void session.abort().catch(() => {});
-  };
 
   let onSignalAbort: (() => void) | undefined;
   if (opts.signal) {
     if (opts.signal.aborted) {
-      triggerAbort();
+      void session.abort().catch(() => {});
     } else {
-      onSignalAbort = () => triggerAbort();
+      onSignalAbort = () => void session.abort().catch(() => {});
       opts.signal.addEventListener("abort", onSignalAbort, { once: true });
     }
   }
 
-  const timer = setTimeout(() => {
-    timedOut = true;
-    opts.onTimeout?.();
-    triggerAbort();
-  }, timeoutMs);
-  timer.unref?.();
+  arm();
 
   try {
     await session.prompt(text, opts.promptOptions);
   } finally {
-    clearTimeout(timer);
+    disarm();
     if (opts.signal && onSignalAbort) {
       opts.signal.removeEventListener("abort", onSignalAbort);
     }
@@ -701,7 +739,6 @@ export class PiSessionHost {
       thinkingLevel: input.agent.thinkingLevel ?? "low",
     });
 
-    session.setAutoCompactionEnabled(false);
     return session;
   }
 
@@ -906,6 +943,13 @@ export class PiSessionHost {
     const session = this.customSessionFactory
       ? await this.customSessionFactory(factoryInput)
       : await this.createDefaultSession(factoryInput);
+
+    // Auto-compaction **nativa** (ticket 147): Pi compatta da sé alla soglia
+    // (`contextWindow - reserveTokens`, reserve 16k) e recupera dall'overflow con un
+    // retry. Prima era disattivata: il contesto cresceva finché il provider non
+    // rifiutava il turno. Sta qui, non in `createDefaultSession`, perché vale anche per
+    // le sessioni di un `sessionFactory` custom (fake dei test compresi).
+    session.setAutoCompactionEnabled(true);
 
     const activeTools = session.getActiveToolNames();
     if (!sameToolSet(activeTools, allowedToolNames)) {

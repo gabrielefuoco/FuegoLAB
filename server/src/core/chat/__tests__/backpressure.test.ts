@@ -329,6 +329,65 @@ describe(`${SLOW_MARK} — BoundedSseWriter`, () => {
     expect(writer.stats.maxObservedQueueDepth).toBeLessThanOrEqual(4);
   });
 
+  test("compaction_start/compaction_end sono critici: sopravvivono a una coda piena di thinking", async () => {
+    const received: string[] = [];
+    let gate!: () => void;
+    const blocked = new Promise<void>((r) => {
+      gate = r;
+    });
+    let first = true;
+    const writer = new BoundedSseWriter(
+      {
+        writeSSE: async ({ event }) => {
+          if (first) {
+            first = false;
+            await blocked;
+          }
+          received.push(event);
+        },
+        writeRaw: async () => {},
+        isClosed: () => false,
+      },
+      { maxQueueSize: 4 },
+    );
+
+    writer.enqueue({ event: "turn_start", data: { turnId: "t3", userMessageId: "u3" } });
+    // Coda saturata con eventi droppabili: il pump è fermo sul primo frame.
+    for (let i = 0; i < 20; i += 1) {
+      writer.enqueue({ event: "thinking_start", data: {} });
+      writer.enqueue({ event: "thinking_delta", data: { delta: `p${i}` } });
+    }
+    writer.enqueue({ event: "compaction_start", data: { reason: "threshold" } });
+    writer.enqueue({
+      event: "compaction_end",
+      data: {
+        reason: "threshold",
+        tokensBefore: 120_000,
+        tokensAfter: 8_000,
+        aborted: false,
+      },
+    });
+    writer.enqueue({ event: "turn_end", data: { turnId: "t3", assistantMessageId: "a3", contextTokens: 8_000 } });
+
+    gate();
+    await writer.drain();
+
+    const critical = received.filter(
+      (name) =>
+        name !== "text_delta" &&
+        name !== "thinking_start" &&
+        name !== "thinking_delta" &&
+        name !== "thinking_end",
+    );
+    expect(critical).toEqual([
+      "turn_start",
+      "compaction_start",
+      "compaction_end",
+      "turn_end",
+    ]);
+    expect(writer.stats.droppedThinkingDeltas).toBeGreaterThan(0);
+  });
+
   test("markClosed() svuota la coda e sblocca drain()", async () => {
     const writer = new BoundedSseWriter(
       {

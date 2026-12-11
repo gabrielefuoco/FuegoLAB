@@ -11,7 +11,8 @@ export function hasActiveStreamPart(parts: StreamPart[]): boolean {
   return parts.some(
     (part) =>
       (part.kind === "tool" && part.status === "running") ||
-      (part.kind === "thinking" && part.done === false),
+      (part.kind === "thinking" && part.done === false) ||
+      (part.kind === "compaction" && part.status === "running"),
   );
 }
 

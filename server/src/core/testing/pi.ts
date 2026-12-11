@@ -2,6 +2,8 @@ export {
   FakeAgentSession,
   createFakeAssistantMessage,
   fakeAgentSettledEvent,
+  fakeCompactionEndEvent,
+  fakeCompactionStartEvent,
   fakeMessageEndEvent,
   fakeTextDeltaEvent,
   fakeThinkingDeltaEvent,

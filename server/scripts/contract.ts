@@ -7,14 +7,16 @@
  * offline resta verde e l'app si rompe in produzione. Questo script è l'unico posto che
  * parla con l'SDK vero.
  *
- * Verifica quattro assunzioni su cui è costruito `server/src/core/pi/sessionHost.ts`:
+ * Verifica cinque assunzioni su cui è costruito `server/src/core/pi/sessionHost.ts`:
  *
  *  1. `noTools: "all"` + `customTools` espone **esattamente** i tool dichiarati
  *     (`getActiveToolNames()`), niente tool di default nascosti;
  *  2. il fine turno è l'evento `agent_settled` (l'ultimo, uno solo);
  *  3. `getContextUsage()?.tokens` è un numero dopo un turno;
  *  4. `abort()` risolve e `prompt()` risolve comunque (non rigetta): è l'assunzione su
- *     cui si regge `runTurn()` per Stop e timeout.
+ *     cui si regge `runTurn()` per Stop e timeout;
+ *  5. `setAutoCompactionEnabled(true)` / `autoCompactionEnabled` e `compact()` esistono e
+ *     si comportano come dice la doc della compaction (ticket 147).
  *
  * ## Come si lancia
  *
@@ -181,6 +183,19 @@ async function main(): Promise<void> {
     });
 
     const checks: Check[] = [
+      {
+        name: "auto-compaction nativa disponibile e attivabile (ticket 147)",
+        run: () => {
+          assert.equal(typeof session!.setAutoCompactionEnabled, "function");
+          assert.equal(typeof session!.compact, "function");
+          session!.setAutoCompactionEnabled(true);
+          assert.equal(
+            session!.autoCompactionEnabled,
+            true,
+            "setAutoCompactionEnabled(true) non ha effetto sul getter",
+          );
+        },
+      },
       {
         name: "tool attivi esatti (nessun tool di default nascosto)",
         run: () => {

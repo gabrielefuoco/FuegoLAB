@@ -2,12 +2,12 @@
 id: 147
 title: "Compaction nativa di Pi: auto su soglia/overflow e comando /compact"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [150]
 milestone: H2
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -62,3 +62,27 @@ eventi `compaction_start { reason: manual|threshold|overflow }` e
   che il contesto viene riassunto, non solo troncato.
 - `compact()` abortisce l'operazione in corso: non va chiamato mentre un turno è attivo (il
   comando `/compact` deve rispondere 409 se la chat è busy).
+
+## Resolution
+
+Implementato il 2026-12-11. `setAutoCompactionEnabled(false)` rimosso; l'auto-compaction si attiva in
+`createSessionForTurn` (quindi anche per un `sessionFactory` custom) e un test la asserisce sul fake,
+più un check sul contratto dell'SDK in `server/scripts/contract.ts`.
+
+- **Eventi**: `compaction_start { reason }` e `compaction_end { reason, tokensBefore, tokensAfter,
+  aborted, willRetry?, errorMessage? }` in `SseEvent` e in `SSE_EVENT_MAP`; `BoundedSseWriter` li
+tratta come critici (test dedicato a coda piena). `compaction_end` con `errorMessage` emette anche
+`error { code: "COMPACTION_FAILED" }`; `willRetry` non produce un secondo `turn_end` (il turno ha un
+solo `turn_end`, verificato nel golden `compaction-mid-turn`).
+- **UI**: nuova `StreamPart` `compaction` + `CompactionDivider` — «Compattazione del contesto…»
+  durante la chiamata, «Contesto compattato: X → Y token» alla fine, «Compattazione non riuscita» con
+  errore. Il testo prima e dopo il divisore resta intatto (`buildGroups` chiude i passi aperti).
+- **`/compact [istruzioni]`** in `POST /messages`: 409 `CHAT_BUSY` se la chat è occupata, 400
+  `VALIDATION` con allegati; apre la sessione dal JSONL, chiama `session.compact(istruzioni)`, emette
+  gli eventi e chiude lo stream. Nessun messaggio utente/assistente: il divisore è solo live e non
+  sopravvive al reload, mentre la compaction resta nel JSONL di Pi. Una compaction avvenuta dentro un
+  turno è invece persistita nelle `parts` dell'assistente (sanitize aggiornato) e torna al reload.
+- **Timeout**: `runTurn` sospende il timer dei 90 s su `compaction_start` e lo riarma pieno su
+  `compaction_end`; due test con un fake che emette gli eventi (sospensione e riarmo).
+
+Verifica: `bun run typecheck`, `bun test` (426 pass, 2 skip noti), `bun run build:web`.
