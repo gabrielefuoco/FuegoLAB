@@ -18,46 +18,85 @@ export interface WorkspaceUsage {
   partial: boolean;
 }
 
+/** Le sole due operazioni che servono al conteggio: iniettabili nei test. */
+export interface WorkspaceUsageFs {
+  readdir(dir: string): Promise<
+    Array<{ name: string; isDirectory(): boolean; isFile(): boolean }>
+  >;
+  stat(target: string): Promise<{ size: number }>;
+}
+
+export interface WorkspaceUsageOptions {
+  /** Nodi massimi visitati prima di fermarsi (default 20 000). */
+  maxEntries?: number;
+  /** Ogni quanti nodi cedere esplicitamente il turno (default 200). */
+  yieldEvery?: number;
+  /** Default `fs.promises`: l'astrazione esiste per i test, non per l'app. */
+  fs?: WorkspaceUsageFs;
+}
+
+/** Cede il turno all'event loop: nessun `readdir` sincrono, mai. */
+const yieldToEventLoop = (): Promise<void> =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
+const defaultWorkspaceFs: WorkspaceUsageFs = {
+  readdir: (dir) => fs.promises.readdir(dir, { withFileTypes: true }),
+  stat: (target) => fs.promises.stat(target),
+};
+
 /**
- * Dimensione del workspace. Cammina i file con un tetto di nodi: serve un avviso, non
- * un `du` esaustivo, e non deve rallentare un comando.
+ * Dimensione del workspace, in modo **asincrono**. Cammina i file con un tetto di nodi:
+ * serve un avviso, non un `du` esaustivo, e una scansione da 20 000 file non deve
+ * congelare le SSE né le transazioni mentre gira.
  */
-export function workspaceUsage(
+export async function workspaceUsage(
   workspaceDir: string,
-  maxEntries = 20_000,
-): WorkspaceUsage {
+  options: number | WorkspaceUsageOptions = {},
+): Promise<WorkspaceUsage> {
+  const opts: WorkspaceUsageOptions =
+    typeof options === "number" ? { maxEntries: options } : options;
+  const maxEntries = opts.maxEntries ?? 20_000;
+  const yieldEvery = Math.max(1, opts.yieldEvery ?? 200);
+  const io: WorkspaceUsageFs = opts.fs ?? defaultWorkspaceFs;
+
   let bytes = 0;
   let files = 0;
   let visited = 0;
   let partial = false;
 
-  const walk = (dir: string) => {
-    let entries: fs.Dirent[];
+  const pending: string[] = [workspaceDir];
+  while (pending.length > 0) {
+    const dir = pending.pop()!;
+    let entries: Array<{ name: string; isDirectory(): boolean; isFile(): boolean }>;
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = await io.readdir(dir);
     } catch {
-      return;
+      continue;
     }
     for (const entry of entries) {
-      if (visited++ >= maxEntries) {
+      if (visited >= maxEntries) {
         partial = true;
-        return;
+        break;
       }
+      visited += 1;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        walk(full);
+        pending.push(full);
       } else if (entry.isFile()) {
         try {
-          bytes += fs.statSync(full).size;
+          bytes += (await io.stat(full)).size;
           files += 1;
         } catch {
           // file sparito durante il conteggio
         }
       }
+      if (visited % yieldEvery === 0) await yieldToEventLoop();
     }
-  };
+    if (partial) break;
+  }
 
-  walk(workspaceDir);
   return { bytes, mb: Math.round((bytes / 1024 / 1024) * 10) / 10, files, partial };
 }
 

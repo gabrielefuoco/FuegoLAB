@@ -82,16 +82,17 @@ export function createSandboxBashOperations(params: {
   // Il conteggio costa (cammina i file): si rifà al massimo una volta al minuto.
   let usageCheckedAt = 0;
 
-  const assertQuota = () => {
+  const assertQuota = async () => {
     if (Date.now() - usageCheckedAt < 60_000) return;
     usageCheckedAt = Date.now();
-    const usage = workspaceUsage(params.workspaceDir);
+    // Asincrono: 20 000 file non devono bloccare le SSE degli altri turni.
+    const usage = await workspaceUsage(params.workspaceDir);
     if (usage.mb >= quotaMb) throw new WorkspaceQuotaExceeded(usage.mb, quotaMb);
   };
 
   return {
     async exec(command, cwd, options) {
-      assertQuota();
+      await assertQuota();
       // La cwd la sceglie il runtime, non il modello: se non è nel workspace (di solito
       // è la sandbox della sessione) si esegue nella radice del workspace. Il confine
       // vero resta il volume montato nel container: fuori da lì non esiste nulla.

@@ -719,6 +719,8 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     expect(msgRes.headers.get("cache-control")).toBe("no-cache, no-transform");
 
     const events = parseSseText(await msgRes.text());
+    // Il writer con coda limitata fonde i `text_delta` consecutivi in un frame: la
+    // granularità cambia, il testo consegnato no.
     expect(events.map((e) => e.event)).toEqual([
       "turn_start",
       "tool_start",
@@ -726,9 +728,13 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
       "tool_start",
       "tool_end",
       "text_delta",
-      "text_delta",
       "turn_end",
     ]);
+    const text = events
+      .filter((e) => e.event === "text_delta")
+      .map((e) => (e.data as { delta: string }).delta)
+      .join("");
+    expect(text).toBe("Ecco Solaris.");
   });
 
   test("7. delete chat → cascade su pending_actions e chat_messages + JSONL rimosso", async () => {
