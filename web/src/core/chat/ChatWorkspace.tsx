@@ -665,12 +665,24 @@ export function ChatWorkspace({
   };
 
   const handleActionResolved = (updated: PendingAction) => {
-    setActionsByTurn((prev) => ({
-      ...prev,
-      [updated.turnId]: (prev[updated.turnId] ?? []).map((a) =>
-        a.id === updated.id ? updated : a,
-      ),
-    }));
+    // Riconciliazione da 409 (`currentAction`): la card può essere già stata
+    // aggiornata da un'altra risposta, il `pendingCount` si decrementa una volta sola.
+    const previous = (actionsByTurn[updated.turnId] ?? []).find(
+      (a) => a.id === updated.id,
+    );
+    const wasPending = !previous || previous.status === "pending";
+
+    setActionsByTurn((prev) => {
+      const list = prev[updated.turnId] ?? [];
+      const exists = list.some((a) => a.id === updated.id);
+      return {
+        ...prev,
+        [updated.turnId]: exists
+          ? list.map((a) => (a.id === updated.id ? updated : a))
+          : [...list, updated],
+      };
+    });
+    if (!wasPending) return;
     setChats((prev) =>
       prev.map((c) =>
         c.id === updated.chatId

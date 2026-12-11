@@ -510,6 +510,8 @@ describe("HITL Engine", () => {
       method: "POST",
       headers: { "content-type": "application/json", "x-test-user": "user-a" },
       body: JSON.stringify({
+        // `atomic` esplicito: il default è `partial` (ticket 141)
+        mode: "atomic",
         items: [
           { id: a1.id, payload: { mode: "add", title: "Libro Uno", rating: 9 } },
           {
@@ -909,6 +911,8 @@ describe("HITL Engine", () => {
     ).action;
 
     const reqBody = JSON.stringify({
+      // `atomic` esplicito: tutti i piani prima del primo commit (default: `partial`)
+      mode: "atomic",
       items: [
         { id: a1.id, payload: { mode: "add", title: "Uno", rating: 9 } },
         { id: a2.id, payload: { mode: "add", title: "Due", rating: 10 } },
