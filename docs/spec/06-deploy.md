@@ -326,9 +326,50 @@ app ──HTTP(sandbox-net)──> fuegolab-supervisor ──docker.sock──> 
 - il container nasce al primo comando e **si ferma dopo 15 min** di inattività
   (`AGENT_IDLE_MS`), RAM a riposo zero;
 - `POST /reset` con `{ cwd: "<userId>/<agentId>" }` distrugge il container: ambiente
-  pulito in un comando, file del workspace intatti;
+  pulito in un comando, file del workspace intatti (rotta manuale, resta sul token statico:
+  vedi *Richieste firmate*);
 - **l'app non ha `docker.sock`**: ce l'ha solo `fuegolab-supervisor`, che valida la chiave e
   impone limiti (`--memory`, `--cpus`, `--pids-limit`).
+
+### Richieste firmate (`/exec`)
+
+`SANDBOX_TOKEN` non è più una credenziale bearer: è il **segreto HMAC** condiviso da app,
+`sandbox` e `supervisor`, e non viaggia sulla rete. Ogni `POST /exec` porta tre header:
+
+| header | contenuto |
+| --- | --- |
+| `x-sandbox-signature` | HMAC-SHA256 esadecimale della canonica qui sotto |
+| `x-sandbox-timestamp` | secondi epoch in cui la richiesta è stata firmata |
+| `x-sandbox-nonce` | 16 byte casuali (hex), monouso |
+
+```
+HMAC-SHA256(secret, method + "\n" + path + "\n" + cwd + "\n" +
+                    timestamp + "\n" + nonce + "\n" + sha256(body))
+```
+
+La canonica è identica in tre file, deliberatamente duplicati perché le immagini copiano
+solo la propria cartella: `server/src/core/sandbox/hmac.ts` (firma),
+`supervisor/auth.ts` e `sandbox/auth.ts` (verifica). `__tests__/hmac.test.ts` le confronta.
+
+Cosa chiude, in pratica:
+
+- **scadenza**: fuori da ±30 s sull'orologio la richiesta è rifiutata (401). App e container
+  girano sullo stesso host, quindi l'orologio è lo stesso; la finestra serve se un giorno il
+  supervisor finisce su un'altra macchina;
+- **replay**: il nonce resta in cache 60 s e la seconda richiesta con lo stesso nonce è 401;
+- **binding al workspace**: `cwd` (e `sha256(body)`, che la contiene) sono dentro la firma:
+  una firma per `u1/file-editor` non esegue niente in `u2/altro`;
+- il body alterato invalida la firma.
+
+`/health` resta pubblico. `POST /reset` **resta sul token statico** `x-sandbox-token`: è
+un'azione manuale dell'operatore (`curl -H "x-sandbox-token: …" -d '{"cwd":"<u>/<a>"}'`),
+non una chiamata dell'app, e non esegue comandi dentro il container — lo butta via. Se un
+giorno anche il reset dovrà essere firmato, si aggiunge un comando CLI che firma.
+
+Rotazione del segreto: oggi è una chiave sola, quindi si cambia `SANDBOX_TOKEN` nel `.env`
+e si riavviano **app, sandbox e supervisor** insieme (`docker compose up -d`). La doppia
+chiave attiva (vecchia+nuova) è un follow-up: senza, la rotazione ha una finestra di
+errori di pochi secondi, non un down.
 
 Le immagini: `fuegolab-sandbox` e `fuegolab-agent` vengono dallo stesso Dockerfile
 (`sandbox/Dockerfile`), quindi hanno gli stessi strumenti. Il supervisor usa

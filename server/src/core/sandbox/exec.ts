@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 import { workspaceRelativePath } from "../workspace/paths";
+import { signSandboxRequest } from "./hmac";
 import {
   DEFAULT_QUOTA_MB,
   workspaceUsage,
@@ -9,6 +10,7 @@ import {
 
 export interface SandboxConfig {
   url: string;
+  /** Segreto HMAC condiviso con sandbox/supervisor (`SANDBOX_TOKEN`): non viaggia più. */
   token: string;
   /**
    * `single`: un solo container condiviso, senza root e con filesystem in sola lettura →
@@ -99,19 +101,30 @@ export function createSandboxBashOperations(params: {
           ? relativeWorkspace
           : `${relativeWorkspace}/${inside}`;
 
+      // La cwd che il container esegue è anche quella dentro la firma: senza quella
+      // stringa identica la richiesta non verifica, che è esattamente il binding voluto.
+      const execCwd = volumeCwd || relativeWorkspace;
+      const body = JSON.stringify({
+        cmd: command,
+        cwd: execCwd,
+        timeoutMs: options.timeout,
+      });
+      // `SANDBOX_TOKEN` è il segreto di firma, non più una credenziale bearer: il token
+      // non viaggia, viaggiano la firma e un nonce che muore dopo un uso.
+      const signed = signSandboxRequest({
+        secret: params.config.token,
+        method: "POST",
+        path: "/exec",
+        cwd: execCwd,
+        body,
+      });
+
       let res: Response;
       try {
         res = await fetchImpl(`${params.config.url}/exec`, {
           method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-sandbox-token": params.config.token,
-          },
-          body: JSON.stringify({
-            cmd: command,
-            cwd: volumeCwd || relativeWorkspace,
-            timeoutMs: options.timeout,
-          }),
+          headers: { "content-type": "application/json", ...signed.headers },
+          body,
           signal: options.signal,
         });
       } catch (error) {

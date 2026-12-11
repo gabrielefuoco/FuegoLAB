@@ -1,4 +1,11 @@
 import { $ } from "bun";
+import { timingSafeEqual } from "node:crypto";
+import {
+  SANDBOX_NONCE_HEADER,
+  SANDBOX_SIGNATURE_HEADER,
+  SANDBOX_TIMESTAMP_HEADER,
+  verifySandboxRequest,
+} from "./auth";
 
 /**
  * Supervisor dei container per agente.
@@ -9,9 +16,16 @@ import { $ } from "bun";
  *
  * Protocollo identico all'executor semplice (`POST /exec`, NDJSON), così l'app non
  * deve sapere in quale modalità sta girando.
+ *
+ * Autenticazione (ticket 137): `/exec` richiede una **firma** HMAC-SHA256 della richiesta
+ * (metodo, path, cwd, timestamp, nonce, sha256 del body), verificata da `./auth`.
+ * `SUPERVISOR_TOKEN` è il segreto di firma e non viaggia mai in chiaro. `/reset` resta
+ * sul token statico `x-sandbox-token`: è un'azione manuale dell'operatore, non una
+ * chiamata dell'app, e non tocca comandi dentro un container. `/health` è pubblico.
  */
 
 const PORT = Number(process.env.SUPERVISOR_PORT ?? "7100");
+/** Segreto di firma (in `docker-compose.yml` arriva da `SANDBOX_TOKEN`). */
 const TOKEN = process.env.SUPERVISOR_TOKEN ?? "";
 const IMAGE = process.env.AGENT_IMAGE ?? "fuegolab-agent";
 const WORKSPACES = process.env.WORKSPACES_DIR ?? "/workspaces";
@@ -24,6 +38,14 @@ const LABEL = "fuegolab.agent=1";
 
 const KEY_RE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/;
 const lastUsed = new Map<string, number>();
+
+/** Confronto a tempo costante: serve solo a `/reset`, rimasto sul token statico. */
+function staticTokenOk(header: string | null): boolean {
+  if (!TOKEN || !header) return false;
+  const given = Buffer.from(header, "utf8");
+  const expected = Buffer.from(TOKEN, "utf8");
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
 
 export function containerName(key: string): string {
   const hash = new Bun.CryptoHasher("sha256").update(key).digest("hex").slice(0, 12);
@@ -124,12 +146,13 @@ export function startServer() {
       const url = new URL(req.url);
       if (url.pathname === "/health") return Response.json({ ok: true });
 
-      if (req.headers.get("x-sandbox-token") !== TOKEN || !TOKEN) {
-        return new Response("unauthorized", { status: 401 });
-      }
-
-      // reset: distrugge il container (l'ambiente torna pulito, i file restano)
+      // reset: distrugge il container (l'ambiente torna pulito, i file restano).
+      // Token statico, deliberatamente: l'operatore non sa firmare, e questa rotta non
+      // esegue niente dentro il container — lo butta via.
       if (url.pathname === "/reset" && req.method === "POST") {
+        if (!staticTokenOk(req.headers.get("x-sandbox-token"))) {
+          return new Response("unauthorized", { status: 401 });
+        }
         const body = (await req.json().catch(() => null)) as { cwd?: string } | null;
         const parsed = parseKey(typeof body?.cwd === "string" ? body.cwd : "");
         if (!parsed) return new Response("cwd non valida", { status: 400 });
@@ -141,14 +164,32 @@ export function startServer() {
         return new Response("not found", { status: 404 });
       }
 
-      const body = (await req.json().catch(() => null)) as {
-        cmd?: unknown;
-        cwd?: unknown;
-      } | null;
-      const cmd = typeof body?.cmd === "string" ? body.cmd : "";
+      // Il body serve **in chiaro** alla verifica (la cwd e il suo hash stanno nella
+      // firma), quindi si legge una volta sola e si parsa dopo.
+      const raw = await req.text();
+      let payload: { cmd?: unknown; cwd?: unknown } | null = null;
+      try {
+        payload = JSON.parse(raw) as { cmd?: unknown; cwd?: unknown } | null;
+      } catch {
+        payload = null;
+      }
+
+      const auth = verifySandboxRequest({
+        secret: TOKEN,
+        method: req.method,
+        path: url.pathname,
+        cwd: typeof payload?.cwd === "string" ? payload.cwd : "",
+        body: raw,
+        signature: req.headers.get(SANDBOX_SIGNATURE_HEADER),
+        timestamp: req.headers.get(SANDBOX_TIMESTAMP_HEADER),
+        nonce: req.headers.get(SANDBOX_NONCE_HEADER),
+      });
+      if (!auth.ok) return new Response("unauthorized", { status: 401 });
+
+      const cmd = typeof payload?.cmd === "string" ? payload.cmd : "";
       if (!cmd.trim()) return new Response("cmd mancante", { status: 400 });
 
-      const parsed = parseKey(typeof body?.cwd === "string" ? body.cwd : "");
+      const parsed = parseKey(typeof payload?.cwd === "string" ? payload.cwd : "");
       if (!parsed) return new Response("cwd non consentita", { status: 400 });
 
       let name: string;

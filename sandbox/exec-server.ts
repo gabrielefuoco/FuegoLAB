@@ -1,4 +1,10 @@
 import path from "node:path";
+import {
+  SANDBOX_NONCE_HEADER,
+  SANDBOX_SIGNATURE_HEADER,
+  SANDBOX_TIMESTAMP_HEADER,
+  verifySandboxRequest,
+} from "./auth";
 
 /**
  * Executor dentro il container "officina".
@@ -10,9 +16,15 @@ import path from "node:path";
  * Protocollo: `POST /exec` con `{ cmd, cwd, timeoutMs }`, risposta NDJSON:
  *   {"type":"out","data":"..."}  ripetuto
  *   {"type":"exit","code":0}
+ *
+ * Autenticazione (ticket 137): `POST /exec` vuole una **firma** HMAC-SHA256 della
+ * richiesta (metodo, path, cwd, timestamp, nonce, sha256 del body) verificata da
+ * `./auth`. `SANDBOX_TOKEN` è il segreto di firma: non viaggia più in chiaro, scade in
+ * 30 s e un nonce vale una volta sola. `/health` resta pubblico.
  */
 
 const WORKSPACES_ROOT = process.env.SANDBOX_WORKSPACES ?? "/work";
+/** Segreto di firma delle richieste, non una credenziale bearer. */
 const TOKEN = process.env.SANDBOX_TOKEN ?? "";
 const PORT = Number(process.env.SANDBOX_PORT ?? "7100");
 const MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -139,18 +151,33 @@ export function startServer() {
         return new Response("not found", { status: 404 });
       }
 
-      if (!TOKEN || req.headers.get("x-sandbox-token") !== TOKEN) {
-        return new Response("unauthorized", { status: 401 });
+      // La firma copre il body esatto: si legge una volta, si verifica, poi si parsa.
+      const raw = await req.text();
+      let payload: { cmd?: unknown; cwd?: unknown; timeoutMs?: unknown } | null = null;
+      try {
+        payload = JSON.parse(raw) as {
+          cmd?: unknown;
+          cwd?: unknown;
+          timeoutMs?: unknown;
+        } | null;
+      } catch {
+        payload = null;
       }
 
-      const body = (await req.json().catch(() => null)) as {
-        cmd?: unknown;
-        cwd?: unknown;
-        timeoutMs?: unknown;
-      } | null;
+      const auth = verifySandboxRequest({
+        secret: TOKEN,
+        method: req.method,
+        path: url.pathname,
+        cwd: typeof payload?.cwd === "string" ? payload.cwd : "",
+        body: raw,
+        signature: req.headers.get(SANDBOX_SIGNATURE_HEADER),
+        timestamp: req.headers.get(SANDBOX_TIMESTAMP_HEADER),
+        nonce: req.headers.get(SANDBOX_NONCE_HEADER),
+      });
+      if (!auth.ok) return new Response("unauthorized", { status: 401 });
 
-      const cmd = typeof body?.cmd === "string" ? body.cmd : "";
-      const cwdRelative = typeof body?.cwd === "string" ? body.cwd : "";
+      const cmd = typeof payload?.cmd === "string" ? payload.cmd : "";
+      const cwdRelative = typeof payload?.cwd === "string" ? payload.cwd : "";
       if (!cmd.trim()) return new Response("cmd mancante", { status: 400 });
 
       const cwd = resolveCwd(cwdRelative);
@@ -167,7 +194,7 @@ export function startServer() {
               cmd,
               cwd,
               timeoutMs:
-                typeof body?.timeoutMs === "number" ? body.timeoutMs : undefined,
+                typeof payload?.timeoutMs === "number" ? payload.timeoutMs : undefined,
               onData: (data) => send({ type: "out", data }),
             });
             send({ type: "exit", code: exitCode, truncated });
