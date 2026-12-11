@@ -349,7 +349,7 @@ export function HitlCarousel({
         ? "bg-danger-soft text-danger"
         : header?.tone === "accent"
           ? "bg-accent-soft text-accent"
-          : "bg-surface text-secondary";
+          : "bg-elevated text-secondary";
 
     const shell = cn(
       "flex w-full shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl border p-4 shadow-soft sm:w-[440px]",
@@ -468,7 +468,12 @@ export function HitlCarousel({
       )}
 
       {pendingActions.length > 0 && (
-        <div className="space-y-2">
+        <div
+          className={cn(
+            "space-y-2",
+            pendingActions.length === 1 && "mx-auto max-w-[440px]",
+          )}
+        >
           {pendingActions.length > 0 && (
             <div className="flex items-center justify-between px-1 text-xs text-muted">
               <span>{t("hitl.pendingHeader")}</span>
