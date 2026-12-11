@@ -2,12 +2,12 @@
 id: 122
 title: "Seq monotono, chat_turns e client_message_id"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: H1
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -64,3 +64,12 @@ Test:
   eseguito **fuori** dalla transazione di Drizzle se il runner la apre: verificarlo.
 - L'indice unico su `(chat_id, seq)` fallisce se il backfill produce buchi: va creato dopo.
 - La migrazione tocca tabelle grandi: misurare il tempo su una copia realistica prima del deploy.
+
+## Resolution
+
+Commit `3e01e95` + `368cc08`, integrato il 2026-12-11. Migrazione `0008`: `last_seq`, `seq`,
+`client_message_id`, backfill `ROW_NUMBER` prima dell'indice unico, `chat_turns` con un solo
+`running` per chat. `insertChatMessageWithSeq`/`finalizeChatMessageWithSeq` in transazione
+IMMEDIATE (niente `MAX+1`); cursore `?before=<seq>` con traduzione del vecchio `<iso>|<id>` e
+tiebreak deterministico su `seq`; client aggiornato. +14 test; corretto anche il `when` del journal
+(0008 dopo 0007) e uno script flaky sul cursore legacy (riprodotto 20/20 verde dopo il fix).

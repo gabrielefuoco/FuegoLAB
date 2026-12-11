@@ -147,6 +147,9 @@ Core, senza riscriverlo.
   delete fuori confine → `TABLE_BOUNDARY_VIOLATION`), plugin istanziati dal core con lo
   scoped db, test statico sull'import graph (`Bun.Transpiler.scanImports`).
 
+- [Seq e chat_turns](tickets/122-migrazione-0005-seq-e-turni.md) — chiave d'ordine immutabile,
+  cursore numerico con fallback legacy, tabella `chat_turns` (schema) e `client_message_id`.
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->
