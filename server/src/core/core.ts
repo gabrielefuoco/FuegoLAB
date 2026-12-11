@@ -11,6 +11,7 @@ import {
 import { createTokenRoutes } from "./auth/tokenRoutes";
 import type { AppEnv } from "./auth/types";
 import { createChatRoutes } from "./chat/routes";
+import { recoverOrphanedTurns } from "./chat/turns";
 import {
   openCoreDatabase,
   setDefaultDb,
@@ -197,6 +198,18 @@ export function createCore(config: CoreConfig): Core {
         applyGuardedMigrations(
           { sqlite: database.sqlite, db: database.db },
           { dbPath: database.path, migrationsFolder, log },
+        );
+      }
+
+      // 1b. Turni durevoli (ticket 123): un `running` rimasto in tabella appartiene a un
+      //     processo morto (SIGKILL, deploy, OOM). Va chiuso **prima** di accettare
+      //     traffico, altrimenti il mutex nel DB lascia la chat occupata per sempre e il
+      //     client crede che la risposta sia ancora in corso.
+      const recovered = recoverOrphanedTurns(database.db);
+      if (recovered.length > 0) {
+        console.log(
+          `[turns] ${recovered.length} turni orfani chiusi (PROCESS_RESTART): ` +
+            recovered.map((turn) => turn.turnId).join(", "),
         );
       }
     }

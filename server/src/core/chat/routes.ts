@@ -55,6 +55,15 @@ import {
   insertChatMessageWithSeq,
   parseMessageCursor,
 } from "./messagesRepo";
+import {
+  bumpTurnSteerCount,
+  findRunningTurn,
+  finishDurableTurn,
+  startDurableTurn,
+  touchTurnHeartbeat,
+  type TerminalTurnStatus,
+  type TurnErrorCode,
+} from "./turns";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
 
@@ -455,7 +464,10 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     const hasMore = page.hasMore;
     const nextCursor = page.nextCursor;
 
-    const activeTurnId = sessionHost.getActiveTurnId(user.id, chatId);
+    // Fonte di verità: la riga `running` di `chat_turns`, non il registro in memoria.
+    // Dopo un riavvio del processo il registro è vuoto ma il DB no (finché il recovery non
+    // gira), quindi il client non perde mai il turno che stava seguendo.
+    const activeTurnId = findRunningTurn(db, chatId)?.id ?? null;
     const turnIds = Array.from(
       new Set([
         ...messages.map((m) => m.turnId),
@@ -856,6 +868,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           role: "user",
           content,
         });
+        bumpTurnSteerCount(db, activeTurnId);
       }
 
       const steerRes = streamSSE(c, async (stream) => {
@@ -887,8 +900,49 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     const assistantMessageId = crypto.randomUUID();
     let onHitlProposed: (action: PendingAction) => void = () => {};
 
-    let acquired: OpenedSession;
+    /**
+     * Mutex e avvio in un colpo solo (ticket 123). Il turno `running` e il primo messaggio
+     * utente nascono nella stessa transazione `IMMEDIATE`: se c'è già un `running` per
+     * questa chat, l'indice unico parziale fa fallire l'insert e si risponde 409 senza
+     * aver scritto nulla. Il registro in memoria resta la via veloce per `steer`/`abort`,
+     * ma l'arbitro è il DB — quindi vale anche fra processi diversi.
+     */
+    if (sessionHost.isBusy(user.id, chatId)) {
+      return jsonError(
+        c,
+        "CHAT_BUSY",
+        "Attendi il completamento della risposta precedente.",
+        409,
+      );
+    }
+
+    const started = startDurableTurn(db, {
+      turnId,
+      chatId,
+      userId: user.id,
+      messageId: userMessageId,
+      content,
+    });
+    if (!started.ok) {
+      return jsonError(
+        c,
+        "CHAT_BUSY",
+        "Attendi il completamento della risposta precedente.",
+        409,
+      );
+    }
+
+    let acquired: OpenedSession | null = null;
+    let bound: Awaited<ReturnType<typeof bindAttachments>> = [];
     try {
+      if (attachmentIds.length > 0) {
+        bound = await bindAttachments(db, {
+          userId: user.id,
+          chatId,
+          messageId: userMessageId,
+          attachmentIds,
+        });
+      }
       acquired = await sessionHost.openSession({
         userId: user.id,
         appId: chat.appId,
@@ -900,7 +954,28 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         },
       });
     } catch (err) {
-      if (err instanceof ChatBusyError) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "Errore durante l'inizializzazione dell'agente.";
+      const isChatBusy = err instanceof ChatBusyError;
+      const isProviderBusy = err instanceof ProviderBusyError;
+
+      // Il turno durevole esiste già: va chiuso subito, altrimenti il mutex nel DB
+      // lascerebbe la chat occupata fino al prossimo riavvio.
+      finishDurableTurn(db, {
+        turnId,
+        status: "failed",
+        assistantMessageId: null,
+        errorCode: isProviderBusy
+          ? "PROVIDER_BUSY"
+          : isChatBusy
+            ? "CHAT_BUSY"
+            : "PROVIDER_ERROR",
+        errorMessage: message,
+      });
+
+      if (isChatBusy) {
         return jsonError(
           c,
           "CHAT_BUSY",
@@ -908,29 +983,11 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           409,
         );
       }
-      if (err instanceof ProviderBusyError) {
+      if (isProviderBusy) {
         // Saturazione (ticket 142): niente 503, niente toast. Il messaggio utente resta
-        // in cronologia, il turno nasce `failed` e l'errore compare **in chat**.
-        const busyMessage = err.message;
-        try {
-          insertChatMessageWithSeq(db, {
-            id: userMessageId,
-            chatId,
-            turnId,
-            role: "user",
-            content,
-          });
-          if (attachmentIds.length > 0) {
-            await bindAttachments(db, {
-              userId: user.id,
-              chatId,
-              messageId: userMessageId,
-              attachmentIds,
-            });
-          }
-        } catch {
-          // Best effort: il turno fallisce anche se la cronologia non si aggiorna.
-        }
+        // in cronologia, il turno è `failed` con `PROVIDER_BUSY` e l'errore compare
+        // **in chat** (ticket 123: non solo SSE).
+        const busyMessage = message;
 
         const busyRes = streamSSE(c, async (stream) => {
           try {
@@ -955,15 +1012,11 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         busyRes.headers.set("Cache-Control", "no-cache, no-transform");
         return busyRes;
       }
-      return jsonError(
-        c,
-        "AGENT_ERROR",
-        err instanceof Error
-          ? err.message
-          : "Errore durante l'inizializzazione dell'agente.",
-        502,
-      );
+      return jsonError(c, "AGENT_ERROR", message, 502);
     }
+
+    // Sessione aperta: da qui in poi il turno è vivo e va chiuso comunque nel `finally`.
+    const opened = acquired;
 
     let res: Response;
     try {
@@ -1003,6 +1056,14 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
         const heartbeatTimer = setInterval(() => {
           void emitHeartbeat();
+          // Heartbeat **durevole**: `last_heartbeat_at` dice quanto era viva la risposta se
+          // il processo muore, e il recovery non deve indovinare. Mai fatale: la chiusura
+          // del turno passa comunque dal `finally`.
+          try {
+            touchTurnHeartbeat(db, turnId);
+          } catch {
+            // DB chiuso o in errore: l'heartbeat è il primo a poter essere sacrificato.
+          }
         }, heartbeatIntervalMs);
         heartbeatTimer.unref?.();
 
@@ -1010,7 +1071,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           void emit({ event: "hitl_proposed", data: { action } });
         };
 
-        acquired.turnRef.current = {
+        opened.turnRef.current = {
           turnId,
           emitHitlProposed: onHitlProposed,
           assistantMessageId,
@@ -1023,20 +1084,28 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           },
         };
 
+        /** Esito durevole del turno: deciso in `try`, scritto nel `finally`. */
+        let turnOutcome: {
+          status: TerminalTurnStatus;
+          errorCode: TurnErrorCode | null;
+          errorMessage: string | null;
+        } = {
+          status: "failed",
+          errorCode: "PROVIDER_ERROR",
+          errorMessage: "Turno interrotto senza esito.",
+        };
+        /** `false` se la bolla dell'assistente è stata rimossa: la FK non deve puntarla. */
+        let assistantRowPersisted = false;
+
         try {
-          insertChatMessageWithSeq(db, {
-            id: userMessageId,
-            chatId,
-            turnId,
-            role: "user",
-            content,
-          });
 
           // Il messaggio dell'assistente esiste **da subito**: `deliver_file` ci lega i
           // file durante il turno, e la FK ha bisogno della riga. Il contenuto e il `seq`
           // arrivano alla fine (`finalizeChatMessageWithSeq`), così la risposta resta
           // l'ultimo messaggio del turno anche se nel frattempo è arrivato uno steer.
           // `seq` nullo = bolla in attesa: non è né un cursore né una posizione stabile.
+          // Spostare la nascita a fine turno richiede `attachments.turn_id` (migrazione
+          // dedicata): fuori dallo scope del ticket 123.
           db.insert(chatMessages)
             .values({
               id: assistantMessageId,
@@ -1047,16 +1116,8 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
               createdAt: new Date(),
             })
             .run();
+          assistantRowPersisted = true;
 
-          const bound =
-            attachmentIds.length > 0
-              ? await bindAttachments(db, {
-                  userId: user.id,
-                  chatId,
-                  messageId: userMessageId,
-                  attachmentIds,
-                })
-              : [];
           const attachmentNote =
             bound.length > 0
               ? stageAttachmentsForAgent({
@@ -1086,7 +1147,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           let settledAborted = false;
           let parts: StreamPart[] = [];
 
-          unsubscribe = acquired.session.subscribe((ev) => {
+          unsubscribe = opened.session.subscribe((ev) => {
             if (ev.type === "message_update") {
               const ame = ev.assistantMessageEvent;
               if (ame?.type === "thinking_start") {
@@ -1161,13 +1222,13 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           });
 
           const turnResult = await sessionHost.runTurn(
-            acquired.session,
+            opened.session,
             resolvePromptText(content, agent, user.id) + attachmentNote,
           );
 
           const isAborted = turnResult.aborted || settledAborted;
           const rawText =
-            acquired.session.getLastAssistantText() ?? deltaBuffer;
+            opened.session.getLastAssistantText() ?? deltaBuffer;
           const finalText = isAborted
             ? rawText.trimEnd()
               ? `${rawText.trimEnd()}\n\n⚠︎ interrotto`
@@ -1196,7 +1257,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           const finishedAt = new Date();
 
           const contextTokens =
-            acquired.session.getContextUsage()?.tokens ?? null;
+            opened.session.getContextUsage()?.tokens ?? null;
           const candidateTitle =
             chat.title === "Nuova chat" ? makeChatTitle(content) : undefined;
           const newTitle =
@@ -1242,6 +1303,18 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
               ...(newTitle ? { chatTitle: newTitle } : {}),
             },
           });
+
+          // Transizioni esplicite: il testo «aborted» del client non basta, la riga
+          // `chat_turns` deve dire *perché* il turno è finito.
+          turnOutcome = isAborted
+            ? {
+                status: "aborted",
+                errorCode: turnResult.timedOut ? "TURN_TIMEOUT" : "USER_ABORT",
+                errorMessage: turnResult.timedOut
+                  ? "Il turno ha superato il tempo massimo."
+                  : null,
+              }
+            : { status: "completed", errorCode: null, errorMessage: null };
         } catch (err) {
           // La riga dell'assistente è stata creata all'inizio: se il turno muore senza
           // produrre niente, non deve restare una bolla vuota nella cronologia.
@@ -1252,6 +1325,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
               .where(eq(chatMessages.id, assistantMessageId));
             if (row && row.content === "") {
               await db.delete(chatMessages).where(eq(chatMessages.id, assistantMessageId));
+              assistantRowPersisted = false;
             }
           } catch {
             // best effort: non mascherare l'errore vero
@@ -1261,6 +1335,11 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
             err instanceof Error && err.message
               ? err.message
               : "Errore durante la generazione.";
+          turnOutcome = {
+            status: "failed",
+            errorCode: "PROVIDER_ERROR",
+            errorMessage: message,
+          };
           await emit({
             event: "error",
             data: {
@@ -1271,8 +1350,24 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         } finally {
           clearInterval(heartbeatTimer);
           unsubscribe?.();
+          // Chiusura durevole **prima** del rilascio: finché la riga è `running`, la chat
+          // è occupata anche per un altro processo. `WHERE status='running'` rende questa
+          // scrittura un no-op se il turno è già stato chiuso (es. dal recovery).
+          try {
+            finishDurableTurn(db, {
+              turnId,
+              status: turnOutcome.status,
+              assistantMessageId: assistantRowPersisted
+                ? assistantMessageId
+                : null,
+              errorCode: turnOutcome.errorCode,
+              errorMessage: turnOutcome.errorMessage,
+            });
+          } catch {
+            // DB chiuso: il turno verrà chiuso dal recovery al prossimo avvio.
+          }
           // `release()` chiude la sessione del turno: niente pool, niente sessioni oziose.
-          acquired.release();
+          opened.release();
           // Prima di chiudere la risposta, l'ultimo frame (turn_end/error) deve uscire:
           // l'accodamento è sincrono, il pump è l'unico che scrive davvero.
           await writer.drain();
@@ -1280,7 +1375,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         }
       });
     } catch (err) {
-      acquired.release();
+      opened.release();
       throw err;
     }
 

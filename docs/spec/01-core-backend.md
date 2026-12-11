@@ -77,6 +77,32 @@ assegnato una volta sola (`seq = NULL` solo mentre il turno è in corso) e non c
 `turnId` è il legame tra il messaggio assistant e le card HITL di quel turno: `chat_messages.turnId`
 e `pending_actions.turnId` condividono lo stesso valore generato dal server a inizio turno.
 
+**Turni durevoli (ticket 123):** `chat_turns` è la fonte di verità dello stato «sto generando»,
+non il registro in memoria di `PiSessionHost` (`server/src/core/chat/turns.ts`).
+
+- **Avvio.** `POST /messages` inserisce la riga `chat_turns(status='running', started_at,
+  last_heartbeat_at, user_id)` **e** il primo messaggio utente nella stessa transazione `IMMEDIATE`
+  (`startDurableTurn`). Il mutex è l'indice unico parziale `uq_turns_single_running_per_chat`: due
+  POST concorrenti sulla stessa chat producono un solo turno, l'altro prende `409 CHAT_BUSY` — anche
+  fra processi diversi, perché l'arbitro è il DB.
+- **Heartbeat.** Ogni 15 s (lo stesso timer del ping SSE) `UPDATE chat_turns SET last_heartbeat_at =
+  now WHERE id = ? AND status = 'running'`; il timer si ferma nel `finally`.
+- **Transizioni terminali** (tutte con `WHERE status = 'running'`, quindi idempotenti): `completed`,
+  `aborted` con `error_code = USER_ABORT`, `failed` con `TURN_TIMEOUT` | `PROVIDER_ERROR` |
+  `PROVIDER_BUSY` | `PROCESS_RESTART`. Il `finally` scrive `status`, `finished_at`,
+  `assistant_message_id` **prima** di `release()`: finché la riga è `running` la chat è occupata anche
+  per un altro processo. `steer_count` è incrementato dal ramo steer, non riscritto alla fine.
+- **`activeTurnId`** in `GET /messages` viene dalla riga `running` (`findRunningTurn`), non dal
+  registro in memoria: dopo un riavvio del processo il client vede ancora il turno che stava seguendo.
+- **Recovery.** `recoverOrphanedTurns(db)` gira in `createCore` subito dopo le migrazioni, prima di
+  accettare traffico: ogni `running` rimasto è di un processo morto e diventa `failed` /
+  `PROCESS_RESTART`, con una bolla dell'assistente visibile («⚠︎ interrotto: il server è stato
+  riavviato…») al posto del placeholder vuoto. La chat si sblocca: il turno successivo riparte.
+
+Fuori scope per ora (serve una migrazione dedicata): il messaggio dell'assistente nasce ancora come
+placeholder a inizio turno — la FK di `deliver_file` ne ha bisogno — e riceve contenuto e `seq` alla
+fine. Spostarlo a fine turno richiede `attachments.turn_id` + `direction`.
+
 **Regola tipi temporali (correzione, vedi `90-gaps.md` G-01):** tutte le colonne timestamp usano
 `integer(..., { mode: "timestamp_ms" })`. Il transcript mescola `timestamp` (secondi) e `timestamp_ms`,
 il che rompe l'ordinamento della libreria. Un solo tipo, ovunque. Le date di dominio "da calendario"
@@ -250,16 +276,19 @@ type SseEvent =
 Sequenza dell'handler:
 
 1. ownership check su `chatId` + `userId`
-2. verifica del tetto ai turni (`MAX_CONCURRENT_TURNS`) e apertura della sessione del turno
-   (`openSession`, che è anche il mutex sulla chat: un secondo POST sulla stessa chat → `409`)
-3. insert messaggio utente + `turn_start`
-4. `turnRef.current = { turnId, emitHitlProposed }`
-5. `session.subscribe(...)` → traduce gli eventi Pi in eventi SSE (mappa etichette tool leggibili)
-6. `await session.prompt(text)`
-7. **su `agent_settled { aborted }`** chiude il turno: insert del messaggio assistant, titolo (primo
-   turno, primi ~48 caratteri), `lastContextTokens` da `session.getContextUsage()` (campo `tokens`,
-   **nullable**: non mostrare `0`), `updatedAt`
-8. `turn_end` con `aborted`, poi `unsubscribe()`, `release()` e `drain()` del writer in `finally`
+2. `startDurableTurn`: riga `chat_turns(status='running')` + primo messaggio utente in una sola
+   transazione. Un `running` già presente → `409 CHAT_BUSY` (il mutex vive nel DB)
+3. verifica del tetto ai turni (`MAX_CONCURRENT_TURNS`) e apertura della sessione del turno
+   (`openSession`); oltre il tetto il turno viene chiuso `failed` / `PROVIDER_BUSY`
+4. placeholder del messaggio assistant + `turn_start`
+5. `turnRef.current = { turnId, emitHitlProposed }`
+6. `session.subscribe(...)` → traduce gli eventi Pi in eventi SSE (mappa etichette tool leggibili)
+7. `await session.prompt(text)`
+8. **su `agent_settled { aborted }`** chiude il turno: contenuto definitivo + `seq` del messaggio
+   assistant, titolo (primo turno, primi ~48 caratteri), `lastContextTokens` da
+   `session.getContextUsage()` (campo `tokens`, **nullable**: non mostrare `0`), `updatedAt`
+9. `turn_end` con `aborted`, poi nel `finally`: stop dell'heartbeat, `finishDurableTurn(...)`,
+   `unsubscribe()`, `release()` e `drain()` del writer
 
 **Non chiudere il turno su `message_end`**: arriva per ogni messaggio, tool result compresi. Il
 segnale di «Pi non continuerà più da solo» è `agent_settled`.
@@ -294,9 +323,10 @@ La compaction è **nativa di Pi**: `setAutoCompactionEnabled(true)` sulla sessio
   `tool_start/end`, `hitl_proposed`, `attachment_delivered`, `compaction_start`, `compaction_end`,
   `turn_end` ed `error` **non** si droppano mai. Statistiche esposte: `maxObservedQueueDepth`,
   `coalescedTextDeltas`, `droppedThinkingDeltas`.
-- **Tetto ai turni**: `MAX_CONCURRENT_TURNS` (default 4). Oltre il tetto `POST /messages` persiste il
-  messaggio utente e risponde con uno stream `error { code: "PROVIDER_BUSY" }` + `turn_end
-  { aborted: true }`: nessun 503, nessun toast — l'errore compare in chat (decisione del ticket 142).
+- **Tetto ai turni**: `MAX_CONCURRENT_TURNS` (default 4). Oltre il tetto `POST /messages` risponde con
+  uno stream `error { code: "PROVIDER_BUSY" }` + `turn_end { aborted: true }` e chiude il turno durevole
+  come `failed` / `PROVIDER_BUSY`, **mantenendo** il messaggio utente: nessun 503, nessun toast —
+  l'errore compare in chat (decisione del ticket 142, riga durevole dal 123).
 - **JSONL**: `validateJsonlFile` legge 64 KB di testa e 64 KB di coda (header + ultime due righe)
   invece dell'intero file; **`workspaceUsage`** è asincrono (`fs.promises`, yield ogni ~200 nodi).
   Resta un costo non nostro: `SessionManager.open` dell'SDK riapre e parsa comunque tutto il file
