@@ -43,8 +43,16 @@ export interface StreamCallbacks {
 }
 
 export type SendMessageResult =
-  | { ok: true; mode: "turn" | "steer" }
+  | { ok: true; mode: "turn" | "steer" | "compact"; compaction?: CompactionSummary }
   | { ok: false; kind: string; message: string };
+
+export interface CompactionSummary {
+  reason: string;
+  tokensBefore: number | null;
+  tokensAfter: number | null;
+  aborted: boolean;
+  errorMessage?: string;
+}
 
 async function readErrorBody(
   res: Response,
@@ -144,16 +152,48 @@ export function useChatStream(
 
       let accumulatedText = "";
       let streamErrorMessage: string | null = null;
+      /** `/compact`: nessun `turn_start`, un solo divisore. */
+      let sawTurnStart = false;
+      let compaction: CompactionSummary | null = null;
 
       const handleParsedEvent = (ev: SseEvent) => {
         switch (ev.event) {
           case "turn_start":
+            sawTurnStart = true;
             callbacksRef.current.onTurnStart?.(
               ev.data.turnId,
               ev.data.userMessageId,
               ev.data.attachments,
             );
             break;
+
+          case "compaction_start": {
+            // La compaction può durare minuti: niente "sto aspettando il provider".
+            clearWaitTimer();
+            setIsWaiting(false);
+            const next = reduceStreamParts(partsRef.current, ev);
+            partsRef.current = next;
+            setParts(next);
+            break;
+          }
+
+          case "compaction_end": {
+            const next = reduceStreamParts(partsRef.current, ev);
+            partsRef.current = next;
+            setParts(next);
+            armWaitTimer();
+            const summary: CompactionSummary = {
+              reason: ev.data.reason,
+              tokensBefore: ev.data.tokensBefore,
+              tokensAfter: ev.data.tokensAfter,
+              aborted: ev.data.aborted,
+              ...(ev.data.errorMessage
+                ? { errorMessage: ev.data.errorMessage }
+                : {}),
+            };
+            compaction = summary;
+            break;
+          }
 
           case "steer_queued":
             setSteerNotice(t("chat.steerAdded"));
@@ -293,7 +333,15 @@ export function useChatStream(
           };
         }
 
-        return { ok: true, mode: isSteerRequest ? "steer" : "turn" };
+        return {
+          ok: true,
+          mode: !sawTurnStart && compaction
+            ? "compact"
+            : isSteerRequest
+              ? "steer"
+              : "turn",
+          ...(compaction && !sawTurnStart ? { compaction } : {}),
+        };
       } catch (err) {
         if ((err as Error).name === "AbortError") {
           return { ok: true, mode: isSteerRequest ? "steer" : "turn" };

@@ -140,6 +140,9 @@ Core, senza riscriverlo.
 
 - [HITL dedupe_key](tickets/128-hitl-dedupe-key.md) — chiave generica e indice unico parziale,
   deduplica O(log n) senza scansione; corretta l'invariante `when` del journal.
+- [Compaction nativa](tickets/147-compaction-nativa.md) — `setAutoCompactionEnabled(true)`, eventi
+  `compaction_start/end` (critici in SSE), `/compact [istruzioni]`, timeout del turno sospeso durante
+  la compaction.
 
 ## Not yet specified
 

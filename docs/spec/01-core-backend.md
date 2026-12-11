@@ -225,6 +225,8 @@ type SseEvent =
   | { event: "tool_end";     data: { toolCallId, toolName, ok, summary? } }
   | { event: "text_delta";   data: { delta } }
   | { event: "hitl_proposed";data: { action: PendingAction } }
+  | { event: "compaction_start"; data: { reason: "manual" | "threshold" | "overflow" } }
+  | { event: "compaction_end";   data: { reason, tokensBefore, tokensAfter, aborted, willRetry?, errorMessage? } }
   | { event: "turn_end";     data: { turnId, assistantMessageId, contextTokens, chatTitle? } }
   | { event: "error";        data: { code, message } };
 ```
@@ -246,13 +248,36 @@ Sequenza dell'handler:
 **Non chiudere il turno su `message_end`**: arriva per ogni messaggio, tool result compresi. Il
 segnale di «Pi non continuerà più da solo» è `agent_settled`.
 
+### Compaction (ticket 147)
+
+La compaction è **nativa di Pi**: `setAutoCompactionEnabled(true)` sulla sessione del turno (in
+`openSession`, quindi vale anche per un `sessionFactory` custom). Pi compatta da sé quando
+`contextTokens > contextWindow - reserveTokens` (reserve 16k) e recupera dall'overflow con un retry.
+
+- `compaction_start` / `compaction_end` sono mappati in SSE e sono **critici** per `BoundedSseWriter`:
+  mai droppati. `compaction_end` con `errorMessage` emette anche `error { code: "COMPACTION_FAILED" }`;
+  il turno resta utilizzabile. `willRetry` (overflow) **non** produce un secondo `turn_end`.
+- **Il timeout dei 90 s si sospende durante la compaction** (`runTurn`): `compaction_start` disarma il
+  timer, `compaction_end` lo riarma **pieno**. Compattare è una chiamata LLM a sé e non deve consumare
+  il budget del turno.
+- **`/compact [istruzioni]`** in `POST /messages` è un comando, non un messaggio: se la chat è occupata
+  risponde `409 CHAT_BUSY`; altrimenti apre la sessione dal JSONL, chiama `session.compact(istruzioni)`,
+  emette `compaction_start/end` e chiude lo stream. **Non** crea righe in `chat_messages` e non emette
+  `turn_start`/`turn_end`: il divisore «Contesto compattato: X → Y token» è solo live e **non
+  sopravvive al reload**. La compaction vera è nel JSONL di Pi (`CompactionEntry`), quindi il contesto
+  resta compattato: si perde la traccia, non l'effetto. Una compaction avvenuta **dentro** un turno
+  invece è parte del messaggio dell'assistente e torna anche dopo un refresh.
+- Con allegati `/compact` risponde `400 VALIDATION`; `/compact` dentro un testo (`guarda /compact`) è un
+  messaggio normale.
+
 ### Backpressure e saturazione
 
 - **`BoundedSseWriter`** (`server/src/core/chat/sseWriter.ts`) scrive lo stream tramite una coda di
   slot limitati (default 64). I `text_delta` consecutivi si fondono in un solo frame (stesso testo,
   meno scritture); a coda piena si droppano heartbeat e `thinking_*`. `turn_start`, `steer_queued`,
-  `tool_start/end`, `hitl_proposed`, `attachment_delivered`, `turn_end` ed `error` **non** si droppano
-  mai. Statistiche esposte: `maxObservedQueueDepth`, `coalescedTextDeltas`, `droppedThinkingDeltas`.
+  `tool_start/end`, `hitl_proposed`, `attachment_delivered`, `compaction_start`, `compaction_end`,
+  `turn_end` ed `error` **non** si droppano mai. Statistiche esposte: `maxObservedQueueDepth`,
+  `coalescedTextDeltas`, `droppedThinkingDeltas`.
 - **Tetto ai turni**: `MAX_CONCURRENT_TURNS` (default 4). Oltre il tetto `POST /messages` persiste il
   messaggio utente e risponde con uno stream `error { code: "PROVIDER_BUSY" }` + `turn_end
   { aborted: true }`: nessun 503, nessun toast — l'errore compare in chat (decisione del ticket 142).
@@ -275,7 +300,7 @@ mentre l'LLM pensa.
 | GET    | `/api/chats/:chatId/messages` | messaggi + pending actions raggruppabili per `turnId` |
 | PATCH  | `/api/chats/:chatId` | rinomina / archivia |
 | DELETE | `/api/chats/:chatId` | cancella DB + file JSONL |
-| POST   | `/api/chats/:chatId/messages` | SSO streaming |
+| POST   | `/api/chats/:chatId/messages` | SSO streaming (o `/compact` per compattare il contesto) |
 | POST   | `/api/chats/:chatId/abort` | `session.abort()` |
 | POST   | `/api/actions/:id/confirm` | applica il draft modificato |
 | POST   | `/api/actions/:id/reject` | scarta |

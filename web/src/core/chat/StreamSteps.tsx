@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertCircle, Check, ChevronDown, ChevronRight, Loader2, Wrench } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, ChevronRight, Loader2, Scissors, Wrench } from "lucide-react";
 import type { StreamPart } from "@fuegolab/shared/sse";
 import { t } from "@/core/i18n/strings.it";
 
@@ -13,9 +13,12 @@ export type StepEntry =
       count: number;
     };
 
+export type CompactionPart = Extract<StreamPart, { kind: "compaction" }>;
+
 export type RenderGroup =
   | { type: "text"; key: string; text: string }
-  | { type: "steps"; key: string; entries: StepEntry[] };
+  | { type: "steps"; key: string; entries: StepEntry[] }
+  | { type: "compaction"; key: string; part: CompactionPart };
 
 /**
  * Raggruppa le parti del turno in due tipi di blocco: il testo (markdown) e i «passi»
@@ -35,6 +38,18 @@ export function buildGroups(parts: StreamPart[], idPrefix: string): RenderGroup[
   };
 
   parts.forEach((part, idx) => {
+    if (part.kind === "compaction") {
+      // Il divisore sta dove la compaction è avvenuta: chiudere i passi aperti prima
+      // evita che un tool "in corso" sembri appartenere al contesto nuovo.
+      flush();
+      groups.push({
+        type: "compaction",
+        key: `${idPrefix}-compaction-${idx}`,
+        part,
+      });
+      return;
+    }
+
     if (part.kind === "text") {
       flush();
       if (part.text.trim()) {
@@ -180,6 +195,54 @@ export function StepsBlock({
           )}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Divisore di compaction (ticket 147). Durante la chiamata mostra lo stato
+ * «compattazione…»; alla fine mostra il conto dei token, non il riassunto: il contesto
+ * **viene riassunto**, non troncato, e questo è il solo punto in cui l'utente lo vede.
+ */
+export function CompactionDivider({ part }: { part: CompactionPart }) {
+  const failed = part.status === "error";
+  const running = part.status === "running";
+
+  const label = running
+    ? t("chat.compactionRunning")
+    : failed
+      ? t("chat.compactionFailed")
+      : part.tokensBefore !== null && part.tokensAfter !== null
+        ? t("chat.compactionDone", {
+            before: part.tokensBefore,
+            after: part.tokensAfter,
+          })
+        : t("chat.compactionDoneUnknown");
+
+  return (
+    <div
+      role="separator"
+      aria-live="polite"
+      className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]"
+    >
+      <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+      <span
+        className={
+          failed
+            ? "flex items-center gap-1.5 text-[var(--danger)]"
+            : "flex items-center gap-1.5"
+        }
+      >
+        {running ? (
+          <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[var(--accent)]" />
+        ) : failed ? (
+          <AlertCircle className="h-3 w-3 shrink-0" />
+        ) : (
+          <Scissors className="h-3 w-3 shrink-0" />
+        )}
+        {label}
+      </span>
+      <span className="h-px flex-1 bg-[var(--border-subtle)]" />
     </div>
   );
 }

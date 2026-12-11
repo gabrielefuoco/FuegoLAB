@@ -281,6 +281,91 @@ describe("reduceStreamParts", () => {
       { kind: "text", text: "Parziale\n\n⚠︎ interrotto", done: true },
     ]);
   });
+
+  test("compaction: divisore con i token, nessun testo perso, e abort senza errore non lascia tracce", () => {
+    let parts: StreamPart[] = [];
+    const events: SseEvent[] = [
+      { event: "text_delta", data: { delta: "Prima " } },
+      { event: "compaction_start", data: { reason: "threshold" } },
+      { event: "text_delta", data: { delta: "dopo" } },
+      {
+        event: "compaction_end",
+        data: {
+          reason: "threshold",
+          tokensBefore: 120_000,
+          tokensAfter: 8_000,
+          aborted: false,
+        },
+      },
+    ];
+    for (const ev of events) {
+      parts = reduceStreamParts(parts, ev);
+    }
+
+    // Il testo prima della compaction resta: il divisore non lo sostituisce.
+    expect(parts.filter((p) => p.kind === "text").map((p) => p.text)).toEqual([
+      "Prima ",
+      "dopo",
+    ]);
+    const compaction = parts.find((p) => p.kind === "compaction");
+    expect(compaction).toEqual({
+      kind: "compaction",
+      reason: "threshold",
+      tokensBefore: 120_000,
+      tokensAfter: 8_000,
+      status: "done",
+    });
+    expect(hasActiveStreamPart(parts)).toBe(false);
+
+    // Durante la compaction il divisore è attivo (la UI non deve mostrare "sto pensando").
+    const running = reduceStreamParts([], {
+      event: "compaction_start",
+      data: { reason: "manual" },
+    });
+    expect(running).toEqual([
+      {
+        kind: "compaction",
+        reason: "manual",
+        tokensBefore: null,
+        tokensAfter: null,
+        status: "running",
+      },
+    ]);
+    expect(hasActiveStreamPart(running)).toBe(true);
+
+    // Annullata senza errore: non è successo niente, il divisore sparisce.
+    const cancelled = reduceStreamParts(running, {
+      event: "compaction_end",
+      data: {
+        reason: "manual",
+        tokensBefore: 0,
+        tokensAfter: null,
+        aborted: true,
+      },
+    });
+    expect(cancelled).toEqual([]);
+
+    // Errore: il divisore resta, in stato "error", con i token di partenza.
+    const failed = reduceStreamParts(running, {
+      event: "compaction_end",
+      data: {
+        reason: "manual",
+        tokensBefore: 50_000,
+        tokensAfter: null,
+        aborted: false,
+        errorMessage: "summarization failed",
+      },
+    });
+    expect(failed).toEqual([
+      {
+        kind: "compaction",
+        reason: "manual",
+        tokensBefore: 50_000,
+        tokensAfter: null,
+        status: "error",
+      },
+    ]);
+  });
 });
 
 describe("formatContextTokens (nullable)", () => {

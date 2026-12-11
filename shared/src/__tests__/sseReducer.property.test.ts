@@ -218,6 +218,8 @@ describe("property-based reducer SSE (seed fissi, niente fast-check)", () => {
     expect(Object.keys(SSE_EVENT_MAP).sort()).toEqual(
       [
         "attachment_delivered",
+        "compaction_end",
+        "compaction_start",
         "error",
         "hitl_proposed",
         "steer_queued",

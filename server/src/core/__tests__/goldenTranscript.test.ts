@@ -16,6 +16,8 @@ import { makeFakeSessionUser } from "../testing/fakeApp";
 import {
   FakeAgentSession,
   fakeAgentSettledEvent,
+  fakeCompactionEndEvent,
+  fakeCompactionStartEvent,
   fakeMessageEndEvent,
   fakeTextDeltaEvent,
   fakeThinkingDeltaEvent,
@@ -137,6 +139,29 @@ const GOLDEN_CASES: GoldenCase[] = [
           emit(fakeMessageEndEvent("Ho preparato la scheda: confermala tu.", "stop"));
           emit(fakeAgentSettledEvent(false));
         },
+      },
+    ],
+  },
+  {
+    id: "compaction-mid-turn",
+    description:
+      "Auto-compaction dentro il turno: divisore fra i delta di testo, turno che prosegue e un solo `turn_end` (anche con `willRetry`).",
+    prompt: "Continua la ricerca.",
+    turns: () => [
+      {
+        events: [
+          fakeTextDeltaEvent("Ho riletto la libreria. "),
+          fakeCompactionStartEvent("threshold"),
+          fakeCompactionEndEvent({
+            reason: "threshold",
+            tokensBefore: 120_000,
+            tokensAfter: 8_000,
+            willRetry: false,
+          }),
+          fakeTextDeltaEvent("Riprendo da qui: hai letto 3 libri."),
+          fakeMessageEndEvent("Riprendo da qui: hai letto 3 libri.", "stop"),
+          fakeAgentSettledEvent(false),
+        ],
       },
     ],
   },

@@ -10,6 +10,8 @@ import type { BackendAgentDefinition, ToolContext } from "../../registry/types";
 import {
   FakeAgentSession,
   fakeAgentSettledEvent,
+  fakeCompactionEndEvent,
+  fakeCompactionStartEvent,
   fakeTextDeltaEvent,
   fakeToolExecutionEndEvent,
   fakeToolExecutionStartEvent,
@@ -710,5 +712,106 @@ describe("PiSessionHost: una sessione per turno, niente pool", () => {
       // l'apertura fallita non lascia prenotazioni appese
       expect(host.getActiveTurnCount()).toBe(0);
     }
+  });
+});
+
+describe("PiSessionHost: compaction nativa (ticket 147)", () => {
+  test("la sessione del turno ha l'auto-compaction attiva (setAutoCompactionEnabled(true) chiamato dal host)", async () => {
+    const dataDir = mkTempDir();
+    let created: FakeAgentSession | undefined;
+    const host = makeHost({
+      dataDir,
+      sessionFactory: async ({ allowedToolNames }) => {
+        created = new FakeAgentSession({ activeToolNames: allowedToolNames });
+        // Prima della chiamata del host il fake è spento: la differenza è la prova.
+        expect(created.autoCompactionEnabled).toBe(false);
+        return created;
+      },
+    });
+
+    const acquired = await host.openSession({
+      userId: "u1",
+      appId: "books",
+      agent: makeAgent(),
+      chatId: "c-compaction",
+    });
+
+    expect(acquired.session.autoCompactionEnabled).toBe(true);
+    expect(created!.autoCompactionEnabled).toBe(true);
+    acquired.release();
+  });
+
+  test("runTurn sospende il timeout durante la compaction e lo riarma pieno alla fine", async () => {
+    const fake = new FakeAgentSession({
+      onPrompt: async ({ emit }) => {
+        emit(fakeCompactionStartEvent("threshold"));
+        // Tre volte il timeout: senza la sospensione il turno morirebbe qui.
+        await Bun.sleep(90);
+        emit(
+          fakeCompactionEndEvent({
+            reason: "threshold",
+            tokensBefore: 120_000,
+            tokensAfter: 9_000,
+          }),
+        );
+        // Il turno prosegue normalmente dopo la compaction.
+        emit(fakeTextDeltaEvent("contesto compattato, procedo"));
+      },
+    });
+
+    let timeouts = 0;
+    const result = await runTurn(fake, "ciao", {
+      timeoutMs: 30,
+      onTimeout: () => {
+        timeouts += 1;
+      },
+    });
+
+    expect(result.timedOut).toBe(false);
+    expect(timeouts).toBe(0);
+    expect(fake.abortCount).toBe(0);
+    expect(result.partialText).toBe("contesto compattato, procedo");
+  });
+
+  test("dopo compaction_end il timer riparte: un turno che resta appeso scade comunque", async () => {
+    const fake = new FakeAgentSession({
+      onPrompt: async ({ emit }) => {
+        emit(fakeCompactionStartEvent("overflow"));
+        await Bun.sleep(60);
+        emit(fakeCompactionEndEvent({ reason: "overflow", tokensBefore: 200_000 }));
+        // Da qui in poi niente eventi: deve scattare il timer riarmato.
+        await Bun.sleep(160);
+      },
+    });
+
+    let timeouts = 0;
+    const result = await runTurn(fake, "turno appeso dopo la compaction", {
+      timeoutMs: 30,
+      onTimeout: () => {
+        timeouts += 1;
+      },
+    });
+
+    expect(timeouts).toBe(1);
+    expect(result.timedOut).toBe(true);
+    expect(fake.abortCount).toBe(1);
+  });
+
+  test("compact() della sessione emette compaction_start/end e riporta i token", async () => {
+    const fake = new FakeAgentSession();
+    fake.setAutoCompactionEnabled(true);
+
+    const events: string[] = [];
+    fake.subscribe((ev) => {
+      if (ev.type === "compaction_start" || ev.type === "compaction_end") {
+        events.push(ev.type);
+      }
+    });
+
+    const result = await fake.compact("riassumi le decisioni");
+    expect(fake.compactHistory).toEqual([{ instructions: "riassumi le decisioni" }]);
+    expect(events).toEqual(["compaction_start", "compaction_end"]);
+    expect(result.tokensBefore).toBe(120_000);
+    expect(result.estimatedTokensAfter).toBe(8_000);
   });
 });

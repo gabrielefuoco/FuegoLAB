@@ -52,7 +52,7 @@ import {
 import { HistoryDrawer } from "./HistoryDrawer";
 import type { ChatWorkspaceProps } from "./types";
 import { useChatStream } from "./useChatStream";
-import { buildGroups, StepsBlock } from "./StreamSteps";
+import { buildGroups, CompactionDivider, StepsBlock } from "./StreamSteps";
 
 const Markdown = lazy(() => import("@/core/markdown/Markdown"));
 
@@ -185,7 +185,9 @@ function AssistantTurnContent({
     <div className="relative min-w-0 space-y-2.5 rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-3 text-sm leading-relaxed text-[var(--text-primary)] shadow-[var(--shadow-soft)]">
       {hasParts ? (
         buildGroups(parts!, idPrefix).map((group) =>
-          group.type === "text" ? (
+          group.type === "compaction" ? (
+            <CompactionDivider key={group.key} part={group.part} />
+          ) : group.type === "text" ? (
             <Suspense
               key={group.key}
               fallback={<div className="whitespace-pre-wrap">{group.text}</div>}
@@ -598,6 +600,9 @@ export function ChatWorkspace({
     e?.preventDefault();
     const text = input.trim();
     const attached = pendingFiles;
+    // `/compact` è un comando, non un messaggio: non produce una bolla utente né una
+    // bolla dell'assistente (solo un divisore locale, che non sopravvive al reload).
+    const isCompactCommand = /^\/compact(\s|$)/.test(text);
     if (!text && attached.length === 0) return;
     if (uploadingFiles > 0) return;
 
@@ -608,27 +613,29 @@ export function ChatWorkspace({
     }
 
     const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    pendingLocalMsgIdRef.current = localId;
+    pendingLocalMsgIdRef.current = isCompactCommand ? null : localId;
 
     setInput("");
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: localId,
-        chatId: targetChatId,
-        turnId: currentTurnId ?? "pending",
-        role: "user",
-        content: text,
-        ...(attached.length > 0 ? { attachments: attached } : {}),
-        createdAt: new Date().toISOString(),
-      },
-    ]);
-    setPendingFiles([]);
+    if (!isCompactCommand) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: localId,
+          chatId: targetChatId,
+          turnId: currentTurnId ?? "pending",
+          role: "user",
+          content: text,
+          ...(attached.length > 0 ? { attachments: attached } : {}),
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      setPendingFiles([]);
+    }
 
     const result = await sendMessage(
       text,
       targetChatId,
-      attached.map((a) => a.id),
+      isCompactCommand ? [] : attached.map((a) => a.id),
     );
     if (!result.ok) {
       // Rimuovi il messaggio ottimistico non accettato dal server (es. 409 CHAT_BUSY, 413, 401)
@@ -637,7 +644,34 @@ export function ChatWorkspace({
       }
       setMessages((prev) => prev.filter((m) => m.id !== localId));
       setInput(text);
-      setPendingFiles(attached);
+      if (!isCompactCommand) setPendingFiles(attached);
+      return;
+    }
+
+    // Compaction manuale andata a buon fine (o fallita): l'unica traccia visibile è il
+    // divisore, che vive solo in memoria. Il riassunto vero è nel JSONL di Pi.
+    const compaction = result.mode === "compact" ? result.compaction : null;
+    if (compaction && !compaction.aborted) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `${localId}-compaction`,
+          chatId: targetChatId,
+          turnId: "compaction",
+          role: "assistant",
+          content: "",
+          parts: [
+            {
+              kind: "compaction",
+              reason: compaction.reason as "manual" | "threshold" | "overflow",
+              tokensBefore: compaction.tokensBefore,
+              tokensAfter: compaction.tokensAfter,
+              status: compaction.errorMessage ? "error" : "done",
+            },
+          ],
+          createdAt: new Date().toISOString(),
+        },
+      ]);
     }
   };
 

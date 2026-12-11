@@ -21,6 +21,14 @@ const SAMPLE_DATA: Record<SseEvent["event"], unknown> = {
   tool_start: { toolCallId: "tc1", toolName: "ping", label: "Ping" },
   tool_end: { toolCallId: "tc1", toolName: "ping", ok: true },
   text_delta: { delta: "ciao" },
+  compaction_start: { reason: "threshold" },
+  compaction_end: {
+    reason: "threshold",
+    tokensBefore: 120_000,
+    tokensAfter: 8_000,
+    aborted: false,
+    willRetry: false,
+  },
   hitl_proposed: {
     action: {
       id: "a1",

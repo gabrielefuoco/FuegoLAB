@@ -23,6 +23,7 @@ import { errorHandler } from "../../http/errors";
 import {
   FakeAgentSession,
   fakeAgentSettledEvent,
+  fakeCompactionEndEvent,
   fakeMessageEndEvent,
   fakeTextDeltaEvent,
   fakeThinkingDeltaEvent,
@@ -1145,5 +1146,214 @@ describe("core/chat routes", () => {
       toolSummary: null,
       parts: null,
     });
+  });
+});
+
+describe("core/chat routes: /compact (ticket 147)", () => {
+  async function createChat(h: ReturnType<typeof createTestHarness>): Promise<string> {
+    const res = await h.app.request("/api/apps/books/chats", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId: "librarian" }),
+    });
+    const chat = (await res.json()) as { id: string };
+    return chat.id;
+  }
+
+  test("`/compact` senza istruzioni: emette compaction_start/end, non crea messaggi e rilascia la chat", async () => {
+    let fake!: FakeAgentSession;
+    const h = createTestHarness({
+      sessionFactory: async ({ allowedToolNames }) => {
+        fake = new FakeAgentSession({ activeToolNames: allowedToolNames });
+        return fake;
+      },
+    });
+    cleanups.push(h.cleanup);
+    const chatId = await createChat(h);
+
+    const res = await h.app.request(`/api/chats/${chatId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "/compact" }),
+    });
+    expect(res.status).toBe(200);
+
+    const events = parseSseText(await res.text());
+    expect(events.map((e) => e.event)).toEqual([
+      "compaction_start",
+      "compaction_end",
+    ]);
+    expect(events[0]!.data).toEqual({ reason: "manual" });
+    expect(events[1]!.data).toEqual({
+      reason: "manual",
+      tokensBefore: 120_000,
+      tokensAfter: 8_000,
+      aborted: false,
+      willRetry: false,
+    });
+
+    // Nessuna istruzione, nessuna bolla in cronologia, nessun turn_end.
+    expect(fake.compactHistory).toEqual([{ instructions: undefined }]);
+    const history = (await (
+      await h.app.request(`/api/chats/${chatId}/messages`)
+    ).json()) as { messages: unknown[] };
+    expect(history.messages).toHaveLength(0);
+    expect(h.sessionHost.isBusy("user-1", chatId)).toBe(false);
+  });
+
+  test("`/compact istruzioni` passa il testo a session.compact() e la compaction resta nel JSONL", async () => {
+    let fake!: FakeAgentSession;
+    const h = createTestHarness({
+      sessionFactory: async ({ allowedToolNames }) => {
+        fake = new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          onCompact: ({ instructions, emit }) => {
+            emit(
+              fakeCompactionEndEvent({
+                reason: "manual",
+                tokensBefore: 42_000,
+                tokensAfter: 3_100,
+              }),
+            );
+            // `compact()` emette da sé start/end: qui ne emettiamo uno in più solo per
+            // verificare che il testo delle istruzioni arrivi intatto.
+            expect(instructions).toBe("riassumi solo le decisioni prese");
+            return { tokensBefore: 42_000, tokensAfter: 3_100 };
+          },
+        });
+        return fake;
+      },
+    });
+    cleanups.push(h.cleanup);
+    const chatId = await createChat(h);
+
+    const res = await h.app.request(`/api/chats/${chatId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "  /compact riassumi solo le decisioni prese  " }),
+    });
+    expect(res.status).toBe(200);
+
+    const events = parseSseText(await res.text()).filter(
+      (e) => e.event === "compaction_end",
+    );
+    // Un solo `compaction_end` finale con i token veri (quello del fake ha i suoi).
+    expect(events).toHaveLength(2);
+    expect((events[1]!.data as { tokensAfter: number }).tokensAfter).toBe(3_100);
+    expect(fake.compactHistory).toEqual([
+      { instructions: "riassumi solo le decisioni prese" },
+    ]);
+  });
+
+  test("`/compact` su chat occupata risponde 409 CHAT_BUSY senza toccare la sessione", async () => {
+    let fake!: FakeAgentSession;
+    const h = createTestHarness({
+      sessionFactory: async ({ allowedToolNames }) => {
+        fake = new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          events: [fakeTextDeltaEvent("sto lavorando")],
+          hangUntilAbort: true,
+        });
+        return fake;
+      },
+    });
+    cleanups.push(h.cleanup);
+    const chatId = await createChat(h);
+
+    const turnPromise = h.app.request(`/api/chats/${chatId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Scrivi molto" }),
+    });
+    for (let i = 0; i < 100 && !h.sessionHost.isBusy("user-1", chatId); i += 1) {
+      await Bun.sleep(5);
+    }
+    expect(h.sessionHost.isBusy("user-1", chatId)).toBe(true);
+
+    const compactRes = await h.app.request(`/api/chats/${chatId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "/compact" }),
+    });
+    expect(compactRes.status).toBe(409);
+    expect(((await compactRes.json()) as { code: string }).code).toBe("CHAT_BUSY");
+    expect(fake.compactHistory).toEqual([]);
+
+    await h.app.request(`/api/chats/${chatId}/abort`, { method: "POST" });
+    await turnPromise;
+  });
+
+  test("compaction fallita: evento error COMPACTION_FAILED, chat ancora usabile", async () => {
+    let compactCalls = 0;
+    const h = createTestHarness({
+      sessionFactory: async ({ allowedToolNames }) =>
+        new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          onCompact: () => {
+            compactCalls += 1;
+            return { error: "summarization failed: generation hit the token cap" };
+          },
+        }),
+    });
+    cleanups.push(h.cleanup);
+    const chatId = await createChat(h);
+
+    const res = await h.app.request(`/api/chats/${chatId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "/compact" }),
+    });
+    expect(res.status).toBe(200);
+
+    const events = parseSseText(await res.text());
+    expect(events.map((e) => e.event)).toEqual([
+      "compaction_start",
+      "compaction_end",
+      "error",
+    ]);
+    expect(events[2]!.data).toEqual({
+      code: "COMPACTION_FAILED",
+      message: "summarization failed: generation hit the token cap",
+    });
+    expect((events[1]!.data as { aborted: boolean }).aborted).toBe(false);
+    expect(compactCalls).toBe(1);
+    expect(h.sessionHost.isBusy("user-1", chatId)).toBe(false);
+
+    // Il turno dopo funziona: la sessione è stata rilasciata davvero.
+    const next = await h.app.request(`/api/chats/${chatId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Ciao" }),
+    });
+    expect(next.status).toBe(200);
+    expect(parseSseText(await next.text()).some((e) => e.event === "turn_end")).toBe(
+      true,
+    );
+  });
+
+  test("`/compact` non è un comando se è dentro un testo, e con allegati è VALIDATION", async () => {
+    const h = createTestHarness();
+    cleanups.push(h.cleanup);
+    const chatId = await createChat(h);
+
+    // "guarda /compact" è un messaggio normale: nessuna compaction.
+    const normal = await h.app.request(`/api/chats/${chatId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "guarda /compact" }),
+    });
+    const normalEvents = parseSseText(await normal.text()).map((e) => e.event);
+    expect(normalEvents).toContain("turn_start");
+    expect(normalEvents).not.toContain("compaction_start");
+
+    const withAttachment = await h.app.request(`/api/chats/${chatId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "/compact", attachmentIds: ["a1"] }),
+    });
+    expect(withAttachment.status).toBe(400);
+    expect(((await withAttachment.json()) as { code: string }).code).toBe(
+      "VALIDATION",
+    );
   });
 });

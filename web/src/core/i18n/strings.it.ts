@@ -175,6 +175,10 @@ export const STRINGS_IT = {
     serverError: "Errore server ({status})",
     ctxShort: "{value} ctx",
     ctxKilo: "{value}k ctx",
+    compactionRunning: "Compattazione del contesto…",
+    compactionDone: "Contesto compattato: {before} → {after} token",
+    compactionDoneUnknown: "Contesto compattato",
+    compactionFailed: "Compattazione non riuscita",
   },
   hitl: {
     confirmFailed: "Conferma fallita",
