@@ -56,5 +56,34 @@ export interface ChatMessageDto {
    * (o messaggio ottimistico mai confermato dal server).
    */
   seq?: number | null;
+  /**
+   * Id scelto dal client per l'invio (ticket 124): chiave di idempotenza dello steer e
+   * ancora per riconoscere la bolla ottimistica quando arriva la riga dal server.
+   */
+  clientMessageId?: string | null;
   createdAt: string;
+}
+
+/**
+ * Steer idempotente (ticket 124).
+ *
+ * `POST /api/chats/:chatId/steer` risponde JSON (un solo evento non merita uno stream):
+ * il messaggio utente è persistito **sempre**, anche quando la disposizione è `"handled"`
+ * e quindi Pi non lo accoda al turno in corso.
+ */
+export interface SteerRequest {
+  content: string;
+  /** Deduplica doppio tap e retry dopo un timeout di rete. */
+  clientMessageId?: string;
+}
+
+export interface SteerResponse {
+  accepted: boolean;
+  /** `true` = riga già esistente per questo `clientMessageId`: nessun secondo `steer()`. */
+  deduplicated: boolean;
+  turnId: string;
+  userMessageId: string;
+  /** `seq` della riga in cronologia (assegnato dal repository, ticket 122). */
+  seq: number;
+  disposition: "queued" | "handled";
 }

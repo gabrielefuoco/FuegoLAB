@@ -270,8 +270,25 @@ type SseEvent =
   | { event: "compaction_start"; data: { reason: "manual" | "threshold" | "overflow" } }
   | { event: "compaction_end";   data: { reason, tokensBefore, tokensAfter, aborted, willRetry?, errorMessage? } }
   | { event: "turn_end";     data: { turnId, assistantMessageId, contextTokens, chatTitle? } }
+  | { event: "steer_queued"; data: { turnId, userMessageId, status, seq?, clientMessageId? } }
   | { event: "error";        data: { code, message } };
 ```
+
+### Steer idempotente (ticket 124)
+
+Durante un turno attivo `POST /messages` non apre un secondo turno: persiste il messaggio utente
+con lo stesso `turn_id` e risponde con **un solo** evento `steer_queued` (`status` è la
+disposizione del SDK, `"queued"` o `"handled"`). Il messaggio è persistito **sempre**, anche per
+`"handled"`, quindi la cronologia non perde il testo; la bolla dell'assistente prende il suo `seq`
+solo al finalize, così la risposta resta l'ultima.
+
+`POST /api/chats/:chatId/steer` fa la stessa cosa con risposta **JSON**
+`{ accepted, deduplicated, turnId, userMessageId, seq, disposition }`: la conferma sincrona evita
+uno stream di un evento solo. `clientMessageId` (opzionale, max 80 caratteri) è la chiave di
+idempotenza — `UNIQUE(chat_id, client_message_id)` — quindi doppio tap e retry dopo un timeout
+non duplicano la riga, non chiamano `steer()` due volte e ricevono la stessa risposta
+(`deduplicated: true`) anche se il turno nel frattempo è finito. Nessun turno attivo →
+`409 CHAT_BUSY`; `/compact` non è uno steer → `409`.
 
 Sequenza dell'handler:
 
@@ -346,7 +363,8 @@ mentre l'LLM pensa.
 | GET    | `/api/chats/:chatId/messages` | messaggi + pending actions raggruppabili per `turnId`; cursore `?before=<seq>&limit=` (accetta il legacy `<iso>|<id>`), `nextCursor` numerico |
 | PATCH  | `/api/chats/:chatId` | rinomina / archivia |
 | DELETE | `/api/chats/:chatId` | cancella DB + file JSONL |
-| POST   | `/api/chats/:chatId/messages` | SSO streaming (o `/compact` per compattare il contesto) |
+| POST   | `/api/chats/:chatId/messages` | SSO streaming (o `/compact` per compattare il contesto); con un turno attivo diventa uno steer |
+| POST   | `/api/chats/:chatId/steer` | steer idempotente `{ content, clientMessageId? }` → JSON `{ accepted, deduplicated, turnId, userMessageId, seq, disposition }` |
 | POST   | `/api/chats/:chatId/abort` | `session.abort()` |
 | POST   | `/api/actions/:id/confirm` | applica il draft modificato |
 | POST   | `/api/actions/:id/reject` | scarta |

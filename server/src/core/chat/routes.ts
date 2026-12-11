@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import type { Context } from "hono";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { ChatMessageDto, ChatSummary } from "@fuegolab/shared/apps";
@@ -52,11 +53,14 @@ import { parseCompactCommand, toSseCompactionEvents } from "./compaction";
 import {
   fetchMessagesPage,
   finalizeChatMessageWithSeq,
-  insertChatMessageWithSeq,
   parseMessageCursor,
 } from "./messagesRepo";
 import {
-  bumpTurnSteerCount,
+  findAcceptedSteer,
+  performIdempotentSteer,
+  steerDispositionOf,
+} from "./steer";
+import {
   findRunningTurn,
   finishDurableTurn,
   startDurableTurn,
@@ -70,6 +74,8 @@ import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/t
 const DEFAULT_PAGE_LIMIT = 50;
 const MAX_PAGE_LIMIT = 200;
 const DEFAULT_HEARTBEAT_MS = 15_000;
+/** Lunghezza massima di `clientMessageId` (ticket 124): è una chiave, non un payload. */
+export const MAX_CLIENT_MESSAGE_ID_CHARS = 80;
 /** Coda SSE per turno: oltre, si droppa/coalesce invece di crescere in memoria. */
 export const DEFAULT_SSE_QUEUE_SIZE = 64;
 
@@ -95,6 +101,61 @@ function makeChatTitle(firstPrompt: string): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * `clientMessageId` (ticket 124): è una chiave di idempotenza, non un payload. Vuoto o
+ * non stringa = `null` (nessuna deduplica, comportamento di sempre); troppo lungo viene
+ * troncato perché due id diversi non devono collidere per un errore del client.
+ */
+function parseClientMessageId(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, MAX_CLIENT_MESSAGE_ID_CHARS);
+}
+
+/**
+ * Risposta del ramo steer di `POST /messages`: **un solo evento** `steer_queued`, con la
+ * forma di prima (i campi `seq` e `clientMessageId` sono additivi). Retrocompatibile con
+ * la PWA e la CLI già installate, che leggono `turnId`/`userMessageId`/`status`.
+ */
+function steerQueuedSseResponse(
+  c: Context<AppEnv>,
+  data: {
+    turnId: string;
+    userMessageId: string;
+    status: "queued" | "handled";
+    seq: number | null;
+    clientMessageId: string | null;
+  },
+): Response {
+  const res = streamSSE(c, async (stream) => {
+    let closed = false;
+    stream.onAbort(() => {
+      closed = true;
+    });
+    if (closed || stream.closed || stream.aborted) return;
+    try {
+      await stream.writeSSE({
+        event: "steer_queued",
+        data: JSON.stringify({
+          turnId: data.turnId,
+          userMessageId: data.userMessageId,
+          status: data.status,
+          seq: data.seq,
+          ...(data.clientMessageId
+            ? { clientMessageId: data.clientMessageId }
+            : {}),
+        }),
+      });
+    } catch {
+      closed = true;
+    }
+  });
+  res.headers.set("X-Accel-Buffering", "no");
+  res.headers.set("Cache-Control", "no-cache, no-transform");
+  return res;
 }
 
 function sanitizePersistedParts(rawParts: unknown[]): StreamPart[] {
@@ -198,6 +259,7 @@ function serializeMessage(
     ...(parts ? { parts } : {}),
     ...(attachments && attachments.length > 0 ? { attachments } : {}),
     seq: row.seq ?? null,
+    ...(row.clientMessageId ? { clientMessageId: row.clientMessageId } : {}),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -674,17 +736,88 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     return c.json({ aborted });
   });
 
+  // POST /api/chats/:chatId/steer
+  //
+  // Steer idempotente (ticket 124). Risponde **JSON** e non SSE: un solo evento non
+  // merita uno stream. Il messaggio utente è persistito sempre (anche `"handled"`),
+  // `clientMessageId` è la chiave di idempotenza e non c'è `steer()` doppio su retry.
+  // `POST /messages` resta retrocompatibile e delega qui quando il turno è attivo.
+  router.post("/chats/:chatId/steer", async (c) => {
+    const user = c.get("user");
+    const chatId = c.req.param("chatId");
+
+    const body = await c.req
+      .json<{ content?: unknown; clientMessageId?: unknown }>()
+      .catch(() => null);
+    const content = typeof body?.content === "string" ? body.content.trim() : "";
+    const clientMessageId = parseClientMessageId(body?.clientMessageId);
+
+    if (!content) {
+      return jsonError(c, "VALIDATION", "Messaggio vuoto", 400);
+    }
+    if (content.length > MAX_MESSAGE_CHARS) {
+      return jsonError(
+        c,
+        "VALIDATION",
+        `Messaggio troppo lungo (massimo ${MAX_MESSAGE_CHARS} caratteri)`,
+        413,
+      );
+    }
+    // `/compact` è un comando che abortisce il turno in corso: non è uno steer e non si
+    // può incrociare con uno. Il posto giusto è `POST /messages`, a chat libera.
+    if (parseCompactCommand(content)) {
+      return jsonError(
+        c,
+        "CHAT_BUSY",
+        "/compact non può essere inviato come steer: attendi la fine del turno.",
+        409,
+      );
+    }
+
+    const [chat] = await db
+      .select({ id: chatSessions.id })
+      .from(chatSessions)
+      .where(
+        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
+      );
+
+    if (!chat) {
+      return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
+    }
+
+    const outcome = await performIdempotentSteer({
+      db,
+      sessionHost,
+      userId: user.id,
+      chatId,
+      content,
+      clientMessageId,
+    });
+
+    if (outcome.kind === "no_active_turn") {
+      return jsonError(
+        c,
+        "CHAT_BUSY",
+        "Nessun turno attivo su cui inviare steer.",
+        409,
+      );
+    }
+
+    return c.json(outcome.response, 200);
+  });
+
   // POST /api/chats/:chatId/messages
   router.post("/chats/:chatId/messages", async (c) => {
     const user = c.get("user");
     const chatId = c.req.param("chatId");
 
     const body = await c.req
-      .json<{ content?: unknown; attachmentIds?: unknown }>()
+      .json<{ content?: unknown; attachmentIds?: unknown; clientMessageId?: unknown }>()
       .catch(() => null);
     const rawContent =
       body && typeof body.content === "string" ? body.content : "";
     const content = rawContent.trim();
+    const clientMessageId = parseClientMessageId(body?.clientMessageId);
     const attachmentIds = Array.isArray(body?.attachmentIds)
       ? body.attachmentIds.filter((id): id is string => typeof id === "string").slice(0, 20)
       : [];
@@ -846,53 +979,52 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       return compactRes;
     }
 
-    // Se un run è già attivo, instrada con steer() sullo stesso turnId.
-    const activeTurnIdBefore = sessionHost.getActiveTurnId(user.id, chatId);
-    const steerStatus = await sessionHost.steer(user.id, chatId, content);
-    if (steerStatus !== "no_session") {
-      const activeTurnId =
-        sessionHost.getActiveTurnId(user.id, chatId) ??
-        activeTurnIdBefore ??
-        "";
-
-      let userMessageId: string | null = null;
-      if (steerStatus === "queued") {
-        userMessageId = crypto.randomUUID();
-        // Steer: il messaggio entra in cronologia subito, quindi prende `seq` adesso. La
-        // bolla dell'assistente del turno non ha ancora `seq` (arriva a fine turno), per
-        // cui la risposta resta comunque l'ultimo messaggio.
-        insertChatMessageWithSeq(db, {
-          id: userMessageId,
-          chatId,
-          turnId: activeTurnId,
-          role: "user",
-          content,
-        });
-        bumpTurnSteerCount(db, activeTurnId);
+    // Se un run è già attivo, instrada con steer() sullo stesso turnId (ticket 124:
+    // idempotente e con persistenza **sempre**, anche per disposizione `"handled"`).
+    const activeTurnId = sessionHost.getActiveTurnId(user.id, chatId);
+    if (activeTurnId) {
+      if (!content) {
+        // Un turno in corso non può ricevere allegati (non esiste un turno nuovo a cui
+        // legarli) e senza testo non c'è niente da steerare.
+        return jsonError(
+          c,
+          "CHAT_BUSY",
+          "Attendi il completamento della risposta precedente.",
+          409,
+        );
       }
-
-      const steerRes = streamSSE(c, async (stream) => {
-        let closed = false;
-        stream.onAbort(() => {
-          closed = true;
-        });
-        if (closed || stream.closed || stream.aborted) return;
-        try {
-          await stream.writeSSE({
-            event: "steer_queued",
-            data: JSON.stringify({
-              turnId: activeTurnId,
-              userMessageId,
-              status: steerStatus,
-            }),
-          });
-        } catch {
-          closed = true;
-        }
+      const outcome = await performIdempotentSteer({
+        db,
+        sessionHost,
+        userId: user.id,
+        chatId,
+        content,
+        clientMessageId,
       });
-      steerRes.headers.set("X-Accel-Buffering", "no");
-      steerRes.headers.set("Cache-Control", "no-cache, no-transform");
-      return steerRes;
+      if (outcome.kind === "ok") {
+        return steerQueuedSseResponse(c, {
+          turnId: outcome.response.turnId,
+          userMessageId: outcome.response.userMessageId,
+          status: outcome.response.disposition,
+          seq: outcome.response.seq,
+          clientMessageId,
+        });
+      }
+      // `no_active_turn`: la sessione sta ancora aprendo. Si prosegue e il mutex del DB
+      // risponde 409, esattamente come prima.
+    } else if (clientMessageId) {
+      // Retry di un messaggio già accettato (anche a turno finito): stessa bolla, nessun
+      // secondo turno e nessun secondo prompt all'agente.
+      const persisted = findAcceptedSteer(db, chatId, clientMessageId);
+      if (persisted) {
+        return steerQueuedSseResponse(c, {
+          turnId: persisted.turnId,
+          userMessageId: persisted.id,
+          status: steerDispositionOf(persisted.toolSummaryJson),
+          seq: persisted.seq ?? null,
+          clientMessageId,
+        });
+      }
     }
 
     const turnId = crypto.randomUUID();
@@ -922,6 +1054,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       userId: user.id,
       messageId: userMessageId,
       content,
+      clientMessageId,
     });
     if (!started.ok) {
       return jsonError(
