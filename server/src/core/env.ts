@@ -6,6 +6,8 @@ export interface Env {
   port: number;
   dataDir: string;
   dbPath: string;
+  /** Cartella dei file statici (SPA). `undefined` = default `<repo>/public`. */
+  publicDir?: string;
   puid: number;
   pgid: number;
   betterAuthUrl: string;
@@ -18,6 +20,10 @@ export interface Env {
   opencodeApiKey: string;
   googleBooksApiKey: string;
 }
+
+export type EnvParseResult =
+  | { ok: true; value: Env }
+  | { ok: false; errors: string[] };
 
 const VALID_SIGNUP_MODES: readonly SignupMode[] = ["invite", "closed", "open"];
 
@@ -49,9 +55,14 @@ function requireNonEmpty(
   return val;
 }
 
+/**
+ * Parsing **puro** della configurazione: non chiama mai `process.exit()`, non scrive su
+ * stderr e non tocca il filesystem. La decisione di uscire spetta al composition root
+ * (`main()` in `index.ts`, via `loadEnv`).
+ */
 export function parseEnv(
   source: Record<string, string | undefined> = process.env,
-): Env {
+): EnvParseResult {
   const errors: string[] = [];
 
   const port = parseIntOrDefault(source.PORT, 3000, "PORT", errors);
@@ -62,6 +73,7 @@ export function parseEnv(
   const defaultDataDir = path.resolve(import.meta.dir, "..", "..", "..", "data");
   const dataDir = source.DATA_DIR?.trim() || defaultDataDir;
   const dbPath = source.DB_PATH?.trim() || path.join(dataDir, "app.db");
+  const publicDir = source.PUBLIC_DIR?.trim() || undefined;
 
   const puid = parseIntOrDefault(source.PUID, 1000, "PUID", errors);
   const pgid = parseIntOrDefault(source.PGID, 1000, "PGID", errors);
@@ -123,29 +135,71 @@ export function parseEnv(
   const googleBooksApiKey = requireNonEmpty(source, "GOOGLE_BOOKS_API_KEY", errors);
 
   if (errors.length > 0) {
+    return { ok: false, errors };
+  }
+
+  return {
+    ok: true,
+    value: {
+      port,
+      dataDir,
+      dbPath,
+      publicDir,
+      puid,
+      pgid,
+      betterAuthUrl,
+      trustedOrigins,
+      betterAuthSecret,
+      signupMode,
+      inviteCode,
+      llmProvider,
+      llmModel,
+      opencodeApiKey,
+      googleBooksApiKey,
+    },
+  };
+}
+
+/**
+ * Unico punto in cui una configurazione non valida termina il processo.
+ * Da chiamare **solo** da `main()`: i test e `createCore` usano `parseEnv`.
+ */
+export function loadEnv(
+  source: Record<string, string | undefined> = process.env,
+): Env {
+  const result = parseEnv(source);
+  if (!result.ok) {
     console.error("[env] Configurazione ambiente non valida:");
-    for (const err of errors) {
+    for (const err of result.errors) {
       console.error(`  - ${err}`);
     }
     process.exit(1);
   }
-
-  return {
-    port,
-    dataDir,
-    dbPath,
-    puid,
-    pgid,
-    betterAuthUrl,
-    trustedOrigins,
-    betterAuthSecret,
-    signupMode,
-    inviteCode,
-    llmProvider,
-    llmModel,
-    opencodeApiKey,
-    googleBooksApiKey,
-  };
+  return result.value;
 }
 
-export const env: Env = parseEnv();
+let currentEnv: Env | null = null;
+
+/** Registra la config corrente per gli accessi legacy (`getEnv`, export `env`). */
+export function setEnv(next: Env | null): void {
+  currentEnv = next;
+}
+
+export function getEnv(): Env {
+  if (!currentEnv) {
+    throw new Error(
+      "[core/env] Configurazione non inizializzata: crea il core con createCore(config) " +
+        "oppure passa `config.env` esplicitamente (nessun accesso implicito a process.env).",
+    );
+  }
+  return currentEnv;
+}
+
+/**
+ * @deprecated Export storico, risolto pigramente per non avere side-effect all'import.
+ * Preferisci `createCore(config)` e la sua `config.env`.
+ */
+export const env: Env = new Proxy({} as Env, {
+  get: (_target, prop) => Reflect.get(getEnv(), prop),
+  has: (_target, prop) => prop in getEnv(),
+});

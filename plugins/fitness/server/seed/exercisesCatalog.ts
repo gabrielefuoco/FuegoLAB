@@ -3,7 +3,7 @@ import {
   type FitnessMuscleGroup,
 } from "@fuegolab/shared/fitness";
 import { eq } from "drizzle-orm";
-import { db as defaultDb } from "@core/db/client";
+import { db as defaultDb, useLegacyDefaultDb } from "@core/db/client";
 import { user } from "@core/db/schema";
 import { exerciseVariants, exercises } from "../schema";
 import type { FitnessDatabase } from "./seedBase";
@@ -792,6 +792,8 @@ function parseUserArg(argv: string[]): string | undefined {
 }
 
 if (import.meta.main) {
+  // Nessun DB viene più aperto all'import: la CLI installa l'istanza da `DB_PATH`/`DATA_DIR`.
+  useLegacyDefaultDb();
   const targetUserId = parseUserArg(process.argv.slice(2));
   const summaries = targetUserId
     ? [seedExercisesForUser(targetUserId)]

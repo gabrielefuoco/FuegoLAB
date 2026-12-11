@@ -156,5 +156,3 @@ export function createHitlRoutes(deps: HitlDeps = {}): Hono<AppEnv> {
 
   return router;
 }
-
-export const hitlRoutes = createHitlRoutes();

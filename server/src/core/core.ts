@@ -1,0 +1,294 @@
+import fs from "node:fs";
+import path from "node:path";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { Hono } from "hono";
+import { serveStatic } from "hono/serve-static";
+import { createAttachmentRoutes } from "./attachments/routes";
+import {
+  createAuth,
+  createRequireAuth,
+  type AuthInstance,
+} from "./auth/createAuth";
+import { createTokenRoutes } from "./auth/tokenRoutes";
+import type { AppEnv } from "./auth/types";
+import { createChatRoutes } from "./chat/routes";
+import {
+  openCoreDatabase,
+  setDefaultDb,
+  type CoreDatabase,
+  type CoreDb,
+} from "./db/client";
+import * as coreSchema from "./db/schema";
+import { setEnv, type Env } from "./env";
+import { createHitlRoutes } from "./hitl/routes";
+import { errorHandler, jsonError, notFoundHandler } from "./http/errors";
+import { requestLogger } from "./http/logger";
+import {
+  createMessageLengthCap,
+  createUserTokenBucketLimiter,
+} from "./http/rateLimit";
+import {
+  PiSessionHost,
+  setDefaultSessionHost,
+  type SessionFactory,
+} from "./pi/sessionHost";
+import type { BackendAppDefinition } from "./registry/types";
+import { readSandboxConfig, type SandboxConfig } from "./sandbox/exec";
+import { createSkillRoutes } from "./workspace/skillRoutes";
+import { createWorkspaceRoutes } from "./workspace/routes";
+
+/** Cartella delle migration Drizzle (`server/drizzle`). */
+export const DEFAULT_MIGRATIONS_FOLDER = path.resolve(
+  import.meta.dir,
+  "..",
+  "..",
+  "drizzle",
+);
+
+export interface CoreConfig {
+  /** Configurazione già validata (`loadEnv()` in `main()`, `parseEnv()` nei test). */
+  env: Env;
+  /** Plugin lato server montati sul router protetto. Default: nessuno. */
+  plugins?: readonly BackendAppDefinition[];
+  /** Se `true` (default) il core diventa il DB/session host "di default" per gli export legacy. */
+  installAsDefault?: boolean;
+  /** Applica le migration core all'apertura. Default: `true`. */
+  runMigrations?: boolean;
+  /** Override della cartella migration (test). */
+  migrationsFolder?: string;
+  /**
+   * Config sandbox. `undefined` = leggila dall'ambiente come prima;
+   * `null` = nessuna sandbox (gli agenti non hanno `bash`).
+   */
+  sandboxConfig?: SandboxConfig | null;
+  /** Iniettabile nei test per non creare sessioni vere. */
+  sessionFactory?: SessionFactory;
+  /** Rate limit sui messaggi. Default: `true` (comportamento del server). */
+  enableRateLimit?: boolean;
+  /** Cartella dei file statici/SPA. `undefined` = `env.publicDir` o `<repo>/public`. */
+  publicDir?: string;
+  now?: () => Date;
+}
+
+export interface Core {
+  app: Hono<AppEnv>;
+  db: CoreDb;
+  sqlite: CoreDatabase["sqlite"];
+  env: Env;
+  auth: AuthInstance;
+  sessionHost: PiSessionHost;
+  database: CoreDatabase;
+  getApp: (appId: string) => BackendAppDefinition | undefined;
+  /** Chiude sessioni e SQLite. Idempotente. */
+  shutdown: () => Promise<void>;
+}
+
+function resolvePublicDir(config: CoreConfig): string {
+  const configured = config.publicDir?.trim() || config.env.publicDir?.trim();
+  if (configured) return path.resolve(configured);
+  return path.resolve(import.meta.dir, "..", "..", "..", "public");
+}
+
+/** Monta i file statici della SPA senza mai intercettare `/api/*`. */
+function mountStatic(app: Hono<AppEnv>, publicDir: string): void {
+  let isDirectory = false;
+  try {
+    isDirectory = fs.statSync(publicDir).isDirectory();
+  } catch {
+    isDirectory = false;
+  }
+  if (!isDirectory) return;
+
+  app.use(
+    "/*",
+    serveStatic({
+      root: publicDir,
+      join: (...paths) => path.join(...paths),
+      isDir: (targetPath) => {
+        try {
+          return fs.statSync(targetPath).isDirectory();
+        } catch {
+          return false;
+        }
+      },
+      getContent: async (targetPath) => {
+        const resolved = path.resolve(targetPath);
+        if (
+          resolved !== publicDir &&
+          !resolved.startsWith(publicDir + path.sep)
+        ) {
+          return null;
+        }
+        try {
+          if (!fs.statSync(resolved).isFile()) return null;
+        } catch {
+          return null;
+        }
+        return Bun.file(resolved);
+      },
+    }),
+  );
+
+  const indexHtmlPath = path.join(publicDir, "index.html");
+  app.get("*", async (c, next) => {
+    if (c.req.path === "/api" || c.req.path.startsWith("/api/")) {
+      return next();
+    }
+    if (!fs.existsSync(indexHtmlPath)) {
+      return next();
+    }
+    const html = await Bun.file(indexHtmlPath).text();
+    return c.html(html);
+  });
+}
+
+/**
+ * Composition root: **l'unico** punto che costruisce DB, auth, session host, registry e
+ * router. Nessun framework DI: solo dipendenze esplicite passate alle factory.
+ *
+ * Non ha effetti collaterali all'import; ogni core è indipendente, quindi due istanze
+ * possono convivere nello stesso processo (con `installAsDefault: false`).
+ */
+export function createCore(config: CoreConfig): Core {
+  const { env } = config;
+  const now = config.now ?? (() => new Date());
+
+  // 1. Database + migration (sincrone, sulla stessa connessione).
+  const database = openCoreDatabase({ dbPath: env.dbPath });
+  try {
+    if (config.runMigrations !== false) {
+      const migrationsFolder =
+        config.migrationsFolder ?? DEFAULT_MIGRATIONS_FOLDER;
+      if (!fs.existsSync(migrationsFolder)) {
+        throw new Error(`Cartella migration non trovata: ${migrationsFolder}`);
+      }
+      migrate(drizzle(database.sqlite), { migrationsFolder });
+    }
+  } catch (err) {
+    database.close();
+    throw err;
+  }
+
+  // 2. Registry dei plugin, con controllo di unicità degli id.
+  const appMap = new Map<string, BackendAppDefinition>();
+  try {
+    for (const plugin of config.plugins ?? []) {
+      if (appMap.has(plugin.id)) {
+        throw new Error(`Plugin duplicato: "${plugin.id}"`);
+      }
+      appMap.set(plugin.id, plugin);
+    }
+  } catch (err) {
+    database.close();
+    throw err;
+  }
+  const getApp = (appId: string) => appMap.get(appId);
+
+  // 3. Auth + session host.
+  const auth = createAuth({
+    db: database.db,
+    schema: coreSchema,
+    secret: env.betterAuthSecret,
+    baseURL: env.betterAuthUrl,
+    trustedOrigins: env.trustedOrigins,
+    signupMode: env.signupMode,
+    inviteCode: env.inviteCode,
+  });
+
+  const sessionHost = new PiSessionHost({
+    dataDir: env.dataDir,
+    llmProvider: env.llmProvider,
+    llmModel: env.llmModel,
+    opencodeApiKey: env.opencodeApiKey,
+    sandboxConfig:
+      config.sandboxConfig !== undefined
+        ? config.sandboxConfig
+        : readSandboxConfig(),
+    sessionFactory: config.sessionFactory,
+  });
+
+  // 4. Router Hono: pubbliche, protette, 404 JSON, statiche.
+  const app = new Hono<AppEnv>();
+  app.onError(errorHandler);
+  app.notFound(notFoundHandler);
+  app.use("*", requestLogger);
+
+  app.get("/api/health", (c) => c.json({ ok: true }));
+  app.all("/api/auth/*", (c) => auth.handler(c.req.raw));
+
+  const api = new Hono<AppEnv>();
+  api.use("*", createRequireAuth(auth, { db: database.db, now }));
+  api.use(
+    "/chats/:chatId/messages",
+    ...(config.enableRateLimit === false
+      ? [createMessageLengthCap()]
+      : [createUserTokenBucketLimiter(), createMessageLengthCap()]),
+  );
+
+  api.route("/", createTokenRoutes({ db: database.db, now }));
+  api.route(
+    "/",
+    createChatRoutes({
+      db: database.db,
+      sessionHost,
+      getApp,
+      dataDir: env.dataDir,
+    }),
+  );
+  api.route("/", createHitlRoutes({ database: database.db, getApp }));
+  api.route(
+    "/",
+    createAttachmentRoutes({
+      db: database.db,
+      dataDir: env.dataDir,
+      getApp,
+    }),
+  );
+  api.route("/", createWorkspaceRoutes({ dataDir: env.dataDir, getApp }));
+  api.route("/", createSkillRoutes({ dataDir: env.dataDir, getApp }));
+
+  for (const appDefinition of appMap.values()) {
+    appDefinition.mountRoutes(api);
+  }
+
+  // Qualsiasi rotta /api/* inesistente risponde 404 JSON (mai fallback SPA HTML).
+  api.all("*", (c) => jsonError(c, "NOT_FOUND", "Endpoint non trovato", 404));
+  app.route("/api", api);
+
+  mountStatic(app, resolvePublicDir(config));
+
+  // 5. Installazione degli accessi legacy (opt-out per i test multi-core).
+  const installAsDefault = config.installAsDefault !== false;
+  if (installAsDefault) {
+    setDefaultDb(database);
+    setDefaultSessionHost(sessionHost);
+    setEnv(env);
+  }
+
+  let closed = false;
+  const shutdown = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    sessionHost.disposeAll();
+    database.close();
+    if (installAsDefault) {
+      // Non lasciare puntatori a risorse chiuse.
+      setDefaultDb(null);
+      setDefaultSessionHost(null);
+      setEnv(null);
+    }
+  };
+
+  return {
+    app,
+    db: database.db,
+    sqlite: database.sqlite,
+    env,
+    auth,
+    sessionHost,
+    database,
+    getApp,
+    shutdown,
+  };
+}

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { db as defaultDb } from "@core/db/client";
+import { db as defaultDb, useLegacyDefaultDb } from "@core/db/client";
 import {
   CREA_KAGGLE_ZIP_URL,
   extractCreaCsvFromZip,
@@ -92,6 +92,8 @@ function parseCliArgs(argv: string[]): { filePath?: string; url?: string } {
 }
 
 if (import.meta.main) {
+  // Nessun DB viene più aperto all'import: la CLI installa l'istanza da `DB_PATH`/`DATA_DIR`.
+  useLegacyDefaultDb();
   const args = parseCliArgs(process.argv.slice(2));
   const summary = await seedCreaFoods(args);
   const reasonsStr =

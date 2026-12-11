@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { db as defaultDb } from "@core/db/client";
+import { db as defaultDb, useLegacyDefaultDb } from "@core/db/client";
 import { foods } from "../schema";
 import { buildUsdaFoodInsertRows } from "./usdaBaseFoods";
 
@@ -54,6 +54,8 @@ export function seedBaseFoods(db: FitnessDatabase = defaultDb): SeedSummary {
 }
 
 if (import.meta.main) {
+  // Nessun DB viene più aperto all'import: la CLI installa l'istanza da `DB_PATH`/`DATA_DIR`.
+  useLegacyDefaultDb();
   const summary = seedBaseFoods();
   console.log(
     `[seed:base] Importati ${summary.imported} alimenti base USDA (CC0) su foods (scartati: ${summary.skipped}).`,

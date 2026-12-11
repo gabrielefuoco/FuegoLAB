@@ -1,5 +1,5 @@
 import { Hono, type MiddlewareHandler } from "hono";
-import { db as defaultDb } from "../db/client";
+import { getDefaultDb } from "../db/client";
 import { jsonError } from "../http/errors";
 import {
   createApiToken,
@@ -36,7 +36,7 @@ const requireSessionOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
  * Tutte le rotte richiedono una sessione utente autenticata via cookie (mai token API).
  */
 export function createTokenRoutes(deps: TokenRoutesDeps = {}): Hono<AppEnv> {
-  const db = deps.db ?? defaultDb;
+  const db = deps.db ?? getDefaultDb();
   const router = new Hono<AppEnv>();
 
   router.use("/tokens", requireSessionOnly);
@@ -146,5 +146,3 @@ export function createTokenRoutes(deps: TokenRoutesDeps = {}): Hono<AppEnv> {
 
   return router;
 }
-
-export const tokenRoutes = createTokenRoutes();
