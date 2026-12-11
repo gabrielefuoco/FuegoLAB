@@ -9,8 +9,28 @@ import {
 import { user } from "@core/db/schema";
 
 // Tutte le colonne temporali usano mode: "timestamp_ms" (coerenza G-01).
-// Le tabelle di dettaglio (workout_exercises, workout_sets) non hanno user_id e
-// ereditano l'isolamento multi-utente dalla riga padre (workouts.user_id, G-37).
+//
+// OWNERSHIP STRUTTURALE (ticket 136, Q14). L'isolamento multi-utente non è più
+// affidato solo ai service: il DB lo impone con
+//   1. `UNIQUE INDEX (id, user_id)` sui padri (workouts, exercises, exercise_variants,
+//      recipes): prerequisito SQLite per una FK composita;
+//   2. `workout_exercises.user_id` denormalizzato dal padre + FK composite
+//      `(workout_id, user_id)`, `(exercise_id, user_id)`, `(variant_id, user_id)`;
+//   3. `nutrition_logs` con FK composita `(recipe_id, user_id)` + trigger
+//      `trg_recipes_before_delete_nullify_logs` (SET NULL sulla sola `recipe_id`:
+//      `ON DELETE SET NULL` su FK composita azzererebbe anche `user_id`, NOT NULL);
+//   4. `foods` (user_id NULL = catalogo globale) con trigger di coerenza
+//      `source`/`user_id` e trigger di ownership su `food_preferences`.
+//
+// ATTENZIONE: Drizzle **non** sa esprimere una FK composita in sqlite-core. Le FK
+// composite 1-3 vivono solo nel DDL della migration (`server/drizzle/0009_*`). Un
+// `drizzle-kit generate` futuro che ricostruisse queste tabelle le cancellerebbe in
+// silenzio: la migration `0009` e `fkOwnership.test.ts` verificano la loro presenza
+// nello schema reale, quindi la regressione fa fallire i test invece di passare
+// inosservata. Le `.references()` qui sotto restano le FK a colonna singola che il
+// DB aveva prima: sono documentazione della relazione, non il vincolo effettivo.
+// Resta invariato: `workout_sets` non ha user_id, eredita l'isolamento dalla riga
+// padre (`workout_exercises` -> `workouts`).
 
 // ============================================================================
 // A. SHARED (Profilo metabolico/atletico e storico peso/BF)
@@ -81,7 +101,11 @@ export const exercises = sqliteTable(
     loadIncrementKg: real("load_increment_kg").notNull().default(2.5),
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
   },
-  (t) => [index("idx_ex_user_muscle").on(t.userId, t.primaryMuscle)],
+  (t) => [
+    index("idx_ex_user_muscle").on(t.userId, t.primaryMuscle),
+    // Q14: chiave del padre per le FK composite delle figlie.
+    uniqueIndex("uq_exercises_id_user").on(t.id, t.userId),
+  ],
 );
 
 export const exerciseVariants = sqliteTable(
@@ -110,6 +134,8 @@ export const exerciseVariants = sqliteTable(
   (t) => [
     index("idx_var_ex").on(t.exerciseId),
     index("idx_var_user_ex").on(t.userId, t.exerciseId),
+    // Q14: chiave del padre per le FK composite delle figlie.
+    uniqueIndex("uq_exercise_variants_id_user").on(t.id, t.userId),
   ],
 );
 
@@ -150,6 +176,8 @@ export const workouts = sqliteTable(
   },
   (t) => [
     index("idx_wo_user_status_date").on(t.userId, t.status, t.startedAt),
+    // Q14: chiave del padre per le FK composite delle figlie.
+    uniqueIndex("uq_workouts_id_user").on(t.id, t.userId),
   ],
 );
 
@@ -157,6 +185,12 @@ export const workoutExercises = sqliteTable(
   "workout_exercises",
   {
     id: text("id").primaryKey(),
+    // Q14/ticket 136: denormalizzato da `workouts.user_id`. Il valore effettivo lo
+    // impone la FK composita `(workout_id, user_id) -> workouts(id, user_id)`:
+    // qui la colonna esiste per poterla includere nelle FK composite.
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
     workoutId: text("workout_id")
       .notNull()
       .references(() => workouts.id, { onDelete: "cascade" }),
@@ -173,7 +207,10 @@ export const workoutExercises = sqliteTable(
     targetRpe: real("target_rpe").notNull(),
     preExerciseFatigue: real("pre_exercise_fatigue").notNull().default(0),
   },
-  (t) => [index("idx_wo_ex_workout").on(t.workoutId, t.orderIndex)],
+  (t) => [
+    index("idx_wo_ex_workout").on(t.workoutId, t.orderIndex),
+    index("idx_wo_ex_user").on(t.userId, t.workoutId),
+  ],
 );
 
 export const workoutSets = sqliteTable(
@@ -206,7 +243,11 @@ export const foods = sqliteTable(
   "foods",
   {
     id: text("id").primaryKey(),
-    // G-38: NULL per CREA, USDA e OpenFoodFacts (catalogo condiviso), obbligatorio per source: "custom" (verificato nei service)
+    // G-38 / Q14: NULL per CREA, USDA e OpenFoodFacts (catalogo condiviso),
+    // obbligatorio per source: "custom". Non è un CHECK ma due trigger
+    // (`trg_foods_source_owner_insert`/`_update`): un CHECK richiederebbe un table
+    // rebuild di `foods`, e `food_preferences.food_id` ha ON DELETE CASCADE — il
+    // DROP TABLE del rebuild cancellerebbe le preferenze di tutti gli utenti.
     userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     source: text("source", {
       enum: ["crea", "openfoodfacts", "usda", "custom"],
@@ -272,7 +313,11 @@ export const recipes = sqliteTable(
     tagsJson: text("tags_json").notNull().default("[]"),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
-  (t) => [index("idx_recipes_user_slot").on(t.userId, t.mealSlot)],
+  (t) => [
+    index("idx_recipes_user_slot").on(t.userId, t.mealSlot),
+    // Q14: chiave del padre per la FK composita di `nutrition_logs`.
+    uniqueIndex("uq_recipes_id_user").on(t.id, t.userId),
+  ],
 );
 
 export const nutritionPlans = sqliteTable(
@@ -305,6 +350,9 @@ export const nutritionLogs = sqliteTable(
     mealSlot: text("meal_slot", {
       enum: ["breakfast", "snack", "lunch", "dinner", "cheat"],
     }).notNull(),
+    // Q14/ticket 136: nel DB la FK è composita, `(recipe_id, user_id) ->
+    // recipes(id, user_id)` con `ON DELETE NO ACTION` + trigger BEFORE DELETE che
+    // azzera la sola `recipe_id`. `recipe_id = NULL` resta ammesso (MATCH SIMPLE).
     recipeId: text("recipe_id").references(() => recipes.id, {
       onDelete: "set null",
     }),

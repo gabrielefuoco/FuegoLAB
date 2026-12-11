@@ -103,7 +103,9 @@ function createHarness(): Harness {
     const current = JSON.parse(
       fs.readFileSync(journalPath, "utf8"),
     ) as { entries: JournalEntry[] };
-    for (const item of removedSql) {
+    // Solo la migration sotto test: le successive (0009, ...) restano fuori dal journal,
+    // così questo test verifica la 0008 e non fallisce quando ne arriva una nuova.
+    for (const item of removedSql.slice(0, 1)) {
       fs.writeFileSync(
         path.join(migrationsFolder, `${item.entry.tag}.sql`),
         item.sql,

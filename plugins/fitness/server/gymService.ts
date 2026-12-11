@@ -1017,6 +1017,9 @@ export function createGymService(deps: GymServiceDeps = {}) {
       db.insert(workoutExercises)
         .values({
           id: crypto.randomUUID(),
+          // Moderazione Q14/ticket 136: `user_id` è NOT NULL e le FK composite
+          // (workout_id, exercise_id, variant_id, user_id) lo legano al padre.
+          userId,
           workoutId,
           exerciseId: item.exerciseId,
           variantId: item.variantId,
@@ -1240,6 +1243,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
     db.insert(workoutExercises)
       .values({
         id: woExId,
+        userId,
         workoutId,
         exerciseId: ex.id,
         variantId: variant.id,

@@ -838,6 +838,7 @@ describe("fitness schema & migration", () => {
     db.insert(fitnessSchema.workoutExercises)
       .values({
         id: "wex1",
+        userId: "u1",
         workoutId: "wo1",
         exerciseId: "ex1",
         variantId: "var1",
