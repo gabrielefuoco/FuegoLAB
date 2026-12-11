@@ -138,6 +138,9 @@ Core, senza riscriverlo.
 - [Confine plugin](tickets/133-define-backend-app-registry.md) — capability validate,
   `defineBackendApp`, registry generato e runner di migrazioni per plugin; gate "quarta app".
 
+- [HITL dedupe_key](tickets/128-hitl-dedupe-key.md) — chiave generica e indice unico parziale,
+  deduplica O(log n) senza scansione; corretta l'invariante `when` del journal.
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->

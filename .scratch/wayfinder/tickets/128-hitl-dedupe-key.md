@@ -2,12 +2,12 @@
 id: 128
 title: "HITL: dedupe_key generica e deduplica O(log n)"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: H1
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -49,3 +49,13 @@ chiave di deduplica; lo stato `expired` e i suoi trigger stanno nel ticket 146.
 - Una chiave sbagliata **nasconde** proposte legittime: meglio `null` che una chiave ambigua.
 - La migrazione deve lasciare `dedupe_key` nullo sulle righe esistenti (indice parziale).
 - Il `dedupe_key` non sostituisce l'idempotenza di conferma (ticket 127): sono due livelli.
+
+## Resolution
+
+Commit `6fad5c0`, integrato il 2026-12-11. `pending_actions.dedupe_key` nullable + indice unico
+parziale `(chat_id, turn_id, action_type, dedupe_key) WHERE status='pending'` (migrazione `0007`);
+`computeDedupeKey` sul contratto handler; chiavi pure per plugin in `dedupeKeys.ts` (usate da
+handler e tool, senza il ciclo `registry → plugin → propose`); `proposePendingAction` usa l'indice,
+niente scansione in memoria. +14 test (10k pending, `EXPLAIN`, upgrade da 0006).
+Trovato e corretto un bug del journal: `0006` aveva un `when` nel futuro e `0007` sarebbe stata
+saltata; ora l'invariante `when` crescente è testata.
