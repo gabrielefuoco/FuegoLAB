@@ -23,6 +23,7 @@ import {
   textResult,
   type FitnessToolsDeps,
 } from "./shared";
+import { dietDailyLogDedupeKey, dietRecipeDedupeKey } from "../dedupeKeys";
 
 const DietSearchFoodsParamsSchema = Type.Object({
   query: Type.String({
@@ -451,7 +452,8 @@ export function createDietitianTools(
             turnId: ctx.turnId,
             actionType: "fitness.profile_upsert",
             payload,
-            dedupeEntityId: null,
+            // Patch di profilo: nessuna chiave (payload diversi sono proposte diverse).
+            dedupeKey: null,
           },
           { database },
         );
@@ -567,7 +569,8 @@ export function createDietitianTools(
             turnId: ctx.turnId,
             actionType: "diet.plan_patch",
             payload,
-            dedupeEntityId: null,
+            // Patch di piano: nessuna chiave, un secondo giro è una correzione da mostrare.
+            dedupeKey: null,
           },
           { database },
         );
@@ -650,7 +653,7 @@ export function createDietitianTools(
             turnId: ctx.turnId,
             actionType: "diet.recipe",
             payload,
-            dedupeEntityId: null,
+            dedupeKey: dietRecipeDedupeKey(payload),
           },
           { database },
         );
@@ -772,7 +775,7 @@ export function createDietitianTools(
             turnId: ctx.turnId,
             actionType: "diet.daily_log",
             payload,
-            dedupeEntityId: null,
+            dedupeKey: dietDailyLogDedupeKey(payload),
           },
           { database },
         );

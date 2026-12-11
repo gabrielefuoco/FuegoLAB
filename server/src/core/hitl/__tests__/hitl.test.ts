@@ -788,7 +788,7 @@ describe("HITL Engine", () => {
     });
   });
 
-  test("deduplica su (chatId, turnId, actionType, bookId) e cleanup alla cancellazione chat", async () => {
+  test("deduplica su (chatId, turnId, actionType, dedupeKey) e cleanup alla cancellazione chat", async () => {
     const env = createTestEnv();
 
     const first = proposePendingAction(
@@ -799,12 +799,13 @@ describe("HITL Engine", () => {
         turnId: "turn-1",
         actionType: "fake.upsert",
         payload: { mode: "update", bookId: "book-42", title: "Titolo", rating: 7 },
+        dedupeKey: "book-id:book-42",
       },
       { database: env.db },
     );
     expect(first.deduplicated).toBe(false);
 
-    // Same (chatId, turnId, actionType, bookId) -> deduplicated
+    // Stessa chiave nello stesso turno -> deduplicata (payload diverso, stessa entità)
     const duplicate = proposePendingAction(
       {
         userId: "user-a",
@@ -813,6 +814,7 @@ describe("HITL Engine", () => {
         turnId: "turn-1",
         actionType: "fake.upsert",
         payload: { mode: "update", bookId: "book-42", title: "Titolo", rating: 9 },
+        dedupeKey: "book-id:book-42",
       },
       { database: env.db },
     );
@@ -828,6 +830,7 @@ describe("HITL Engine", () => {
         turnId: "turn-2",
         actionType: "fake.upsert",
         payload: { mode: "update", bookId: "book-42", title: "Titolo", rating: 9 },
+        dedupeKey: "book-id:book-42",
       },
       { database: env.db },
     );

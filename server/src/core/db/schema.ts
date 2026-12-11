@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   sqliteTable,
   text,
@@ -122,10 +123,24 @@ export const pendingActions = sqliteTable(
     requestId: text("request_id"),
     /** sha256 del JSON canonico del payload che ha risolto l'azione. */
     payloadHash: text("payload_hash"),
+    /**
+     * Chiave di deduplica dichiarata dal dominio (ticket 128): identifica l'entità che la
+     * proposta rappresenta. `null` = nessuna deduplica (default: meglio nessuna deduplica
+     * che una chiave ambigua che nasconde proposte legittime).
+     */
+    dedupeKey: text("dedupe_key"),
   },
   (t) => [
     index("idx_pending_chat_turn").on(t.chatId, t.turnId),
     index("idx_pending_user_status").on(t.userId, t.appId, t.status),
     index("idx_pending_user_request").on(t.userId, t.requestId),
+    /**
+     * Deduplica O(log n) delle proposte attive (ticket 128). Indice **parziale**: le righe
+     * risolte (`confirmed`/`rejected`) e quelle senza chiave non entrano nell'indice, quindi
+     * la storia della chat non occupa spazio né collide con le nuove proposte.
+     */
+    uniqueIndex("uq_pending_active_dedupe")
+      .on(t.chatId, t.turnId, t.actionType, t.dedupeKey)
+      .where(sql`${t.status} = 'pending' AND ${t.dedupeKey} IS NOT NULL`),
   ],
 );

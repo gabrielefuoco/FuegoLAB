@@ -145,17 +145,18 @@ function matchIds(harness: Harness, match: string): string[] {
 }
 
 describe("migration 0006_foods_fts + applyGuardedMigrations", () => {
-  test("il journal reale elenca 0006_foods_fts come ultima voce, con `when` crescente", () => {
+  test("il journal reale elenca 0006_foods_fts con `when` crescente rispetto alla voce precedente", () => {
     const entries = readJournalEntries(MIGRATIONS_DIR);
-    const last = entries[entries.length - 1]!;
-    const previous = entries[entries.length - 2]!;
+    const index = entries.findIndex((entry) => entry.tag === TARGET_TAG);
+    expect(index).toBeGreaterThan(0);
+    const entry = entries[index]!;
+    const previous = entries[index - 1]!;
 
-    expect(last.tag).toBe(TARGET_TAG);
     expect(fs.existsSync(path.join(MIGRATIONS_DIR, `${TARGET_TAG}.sql`))).toBe(
       true,
     );
-    expect(last.idx).toBe(previous.idx + 1);
-    expect(last.when).toBeGreaterThan(previous.when);
+    expect(entry.idx).toBe(previous.idx + 1);
+    expect(entry.when).toBeGreaterThan(previous.when);
   });
 
   test("la guardia vede 0006 come pendente, fa il backup, applica tabella + backfill", () => {
@@ -189,7 +190,7 @@ describe("migration 0006_foods_fts + applyGuardedMigrations", () => {
       },
     );
 
-    expect(second.pending.map((entry) => entry.tag)).toEqual([TARGET_TAG]);
+    expect(second.pending[0]!.tag).toBe(TARGET_TAG);
     expect(second.backup).not.toBeNull();
     expect(fs.existsSync(second.backup!.path)).toBe(true);
     expect(second.backup!.bytes).toBeGreaterThan(0);
@@ -252,7 +253,7 @@ describe("migration 0006_foods_fts + applyGuardedMigrations", () => {
       { sqlite: harness.sqlite, db: harness.db },
       options,
     );
-    expect(first.pending.map((entry) => entry.tag)).toEqual([TARGET_TAG]);
+    expect(first.pending[0]!.tag).toBe(TARGET_TAG);
     expect(first.backup).not.toBeNull();
 
     const second = applyGuardedMigrations(

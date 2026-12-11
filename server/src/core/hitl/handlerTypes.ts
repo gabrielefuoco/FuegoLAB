@@ -42,6 +42,15 @@ export interface TypedHitlHandler<
   TResult = any,
 > {
   readonly payloadSchema: TSchemaDef;
+  /**
+   * Identità di dominio della proposta (ticket 128): due proposte con la stessa chiave,
+   * nello stesso turno e per lo stesso `actionType`, sono la stessa card.
+   *
+   * Si calcola **solo** dal payload: nessuna query, nessun I/O (viene chiamata prima
+   * dell'INSERT). Restituire `null` quando l'identità non è certa: meglio nessuna
+   * deduplica che una chiave ambigua che nasconde una proposta legittima.
+   */
+  readonly computeDedupeKey?: (payload: Static<TSchemaDef>) => string | null;
   /** Fase 1: pianificazione con I/O, fuori transazione. */
   readonly plan?: (
     payload: Static<TSchemaDef>,
@@ -74,6 +83,8 @@ export interface TypedHitlHandler<
  */
 export interface HitlHandler {
   readonly payloadSchema: TSchema;
+  /** Identità di dominio della proposta (ticket 128); default: nessuna deduplica. */
+  readonly computeDedupeKey?: (payload: any) => string | null;
   readonly plan?: (payload: any, ctx: HitlActionContext<any>) => Promise<any>;
   readonly commit: (
     tx: HitlTransaction,

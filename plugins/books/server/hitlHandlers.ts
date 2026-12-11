@@ -16,6 +16,7 @@ import {
   type CoverImageExt,
   type FetchLike,
 } from "./booksService";
+import { bookDeleteDedupeKey, bookUpsertDedupeKey } from "./dedupeKeys";
 
 export const EditionSchema = Type.Object({
   externalId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
@@ -71,6 +72,7 @@ export function createBooksHitlHandlers(
   return {
     "book.upsert": defineHitlHandler({
       payloadSchema: BookUpsertPayloadSchema,
+      computeDedupeKey: bookUpsertDedupeKey,
 
       // Fase 1: I/O di rete + file temporaneo, fuori dalla transazione.
       async plan(payload, ctx): Promise<BookUpsertPlan> {
@@ -137,6 +139,7 @@ export function createBooksHitlHandlers(
 
     "book.delete": defineHitlHandler({
       payloadSchema: BookDeletePayloadSchema,
+      computeDedupeKey: bookDeleteDedupeKey,
 
       commit(tx, _plan, { userId, editedPayload }) {
         const payload = editedPayload as BookDeletePayload;
