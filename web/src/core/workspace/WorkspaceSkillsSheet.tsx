@@ -264,15 +264,17 @@ export function WorkspaceSkillsSheet({
                 {t("common.cancel")}
               </button>
               <span className="flex-1" />
+              {newName === "" ? null : (
               <button
                 type="button"
-                disabled={busy || draft.trim().length === 0 || (newName !== null && newName.trim() === "")}
+                disabled={busy || draft.trim().length === 0}
                 onClick={() => void handleSave()}
                 className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-xs font-medium text-[var(--accent-fg)] disabled:opacity-40"
               >
                 {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                 {t("common.save")}
               </button>
+              )}
             </div>
 
             <p className="px-1 text-[11px] text-[var(--text-muted)]">{t("skills.saveHint")}</p>
