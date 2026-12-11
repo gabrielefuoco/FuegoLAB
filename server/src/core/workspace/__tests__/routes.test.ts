@@ -165,6 +165,67 @@ describe("workspace — file", () => {
   });
 });
 
+describe("workspace — spazio usato (nessuna quota)", () => {
+  test("il conteggio corrisponde ai file su disco", async () => {
+    seedAgent();
+    const ws = path.join(dataDir, "workspaces/user-1/file-editor");
+    // 3 file dentro il workspace, uno fuori: solo i primi contano
+    fs.writeFileSync(path.join(ws, "out/a.txt"), "x".repeat(1024));
+    fs.writeFileSync(path.join(ws, "notes/b.md"), "y".repeat(512));
+    fs.writeFileSync(path.join(ws, "inbox/c.txt"), "z");
+    fs.writeFileSync(path.join(dataDir, "fuori.txt"), "w".repeat(4096));
+
+    const res = await makeApp().request(
+      "/api/workspace/usage?appId=files&agentId=file-editor",
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      bytes: number;
+      mb: number;
+      files: number;
+      partial: boolean;
+      limit?: unknown;
+      quota?: unknown;
+    };
+    expect(body.files).toBe(3);
+    expect(body.bytes).toBe(1024 + 512 + 1);
+    expect(body.mb).toBeCloseTo(0, 1);
+    expect(body.partial).toBe(false);
+    // La cifra non porta con sé una soglia: non esiste una quota da confrontare.
+    expect(body.limit).toBeUndefined();
+    expect(body.quota).toBeUndefined();
+  });
+
+  test("un upload non trova mai una quota: cresce e basta", async () => {
+    seedAgent();
+    const app = makeApp();
+    const upload = () =>
+      app.request("/api/workspace/upload?appId=files&agentId=file-editor", {
+        method: "POST",
+        body: (() => {
+          const body = new FormData();
+          body.append(
+            "file",
+            new File([new Uint8Array(2048)], "grande.bin", { type: "application/octet-stream" }),
+          );
+          return body;
+        })(),
+      });
+    expect((await upload()).status).toBe(201);
+    expect((await upload()).status).toBe(201);
+
+    const res = await app.request("/api/workspace/usage?appId=files&agentId=file-editor");
+    const body = (await res.json()) as { files: number; bytes: number };
+    expect(body.files).toBe(2);
+    expect(body.bytes).toBe(4096);
+  });
+
+  test("agente senza workspace → 404, come le altre rotte", async () => {
+    const res = await makeApp().request("/api/workspace/usage?appId=fitness&agentId=dietitian");
+    expect(res.status).toBe(404);
+  });
+});
+
 describe("workspace — eliminazione", () => {
   test("elimina un file", async () => {
     seedAgent();

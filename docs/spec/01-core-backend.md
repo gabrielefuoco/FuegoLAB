@@ -391,7 +391,7 @@ mentre l'LLM pensa.
 | POST   | `/api/apps/:appId/chats` | nuova chat `{ agentId }` |
 | GET    | `/api/chats/:chatId/messages` | messaggi + pending actions raggruppabili per `turnId`; cursore `?before=<seq>&limit=` (accetta il legacy `<iso>|<id>`), `nextCursor` numerico |
 | PATCH  | `/api/chats/:chatId` | rinomina / archivia (archiviare scade le proposte `pending` della chat) |
-| DELETE | `/api/chats/:chatId` | cancella DB + file JSONL |
+| DELETE | `/api/chats/:chatId` | cancella DB + file JSONL + allegati (`uploads/` e le copie in `<ws>/inbox/` di *quella* chat: i file dell'agente restano) |
 | POST   | `/api/chats/:chatId/messages` | SSO streaming (o `/compact` per compattare il contesto); con un turno attivo diventa uno steer |
 | POST   | `/api/chats/:chatId/steer` | steer idempotente `{ content, clientMessageId? }` → JSON `{ accepted, deduplicated, turnId, userMessageId, seq, disposition }` |
 | POST   | `/api/chats/:chatId/abort` | Stop idempotente → `{ aborted, turnId }` (idle: `{ aborted: false, turnId: null }`) |

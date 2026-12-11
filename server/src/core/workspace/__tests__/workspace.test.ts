@@ -132,6 +132,39 @@ describe("sandbox — client e confinamento", () => {
     expect(chunks.join("")).toBe("hello mondo\n");
   });
 
+  test("nessuna quota: un workspace pieno non blocca `bash`", async () => {
+    // La soglia non esiste più (ticket 149). Se restasse un controllo, un ambiente con la
+    // vecchia variabile a zero lo farebbe scattare subito: qui non deve succedere nulla.
+    const previous = process.env.SANDBOX_QUOTA_MB;
+    process.env.SANDBOX_QUOTA_MB = "0";
+    try {
+      const dataDir = tempDataDir();
+      const ws = ensureWorkspace("user-a", "librarian", dataDir);
+      fs.writeFileSync(path.join(ws, "out", "grosso.bin"), Buffer.alloc(4096));
+
+      let called = 0;
+      const ops = createSandboxBashOperations({
+        config: { url: "http://sandbox", token: "t", mode: "agent", bashEnabled: true },
+        userId: "user-a",
+        agentId: "librarian",
+        workspaceDir: ws,
+        fetchImpl: (async () => {
+          called += 1;
+          return new Response(`${JSON.stringify({ type: "exit", code: 0 })}\n`, {
+            status: 200,
+          });
+        }) as unknown as typeof fetch,
+      });
+
+      const result = await ops.exec("ls", ws, { onData: () => {} });
+      expect(result.exitCode).toBe(0);
+      expect(called).toBe(1);
+    } finally {
+      if (previous === undefined) delete process.env.SANDBOX_QUOTA_MB;
+      else process.env.SANDBOX_QUOTA_MB = previous;
+    }
+  });
+
   test("se il sandbox non risponde, l'errore è esplicito", async () => {
     const ops = createSandboxBashOperations({
       config: { url: "http://sandbox", token: "t", mode: "agent", bashEnabled: true },

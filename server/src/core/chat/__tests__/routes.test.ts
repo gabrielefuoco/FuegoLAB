@@ -15,6 +15,7 @@ import type { SessionUser } from "../../auth/auth";
 import type { AppEnv } from "../../auth/types";
 import * as schema from "../../db/schema";
 import {
+  attachments,
   chatMessages,
   chatSessions,
   chatTurns,
@@ -37,6 +38,13 @@ import {
 import { sessionsDirFor } from "../../pi/paths";
 import { PiSessionHost } from "../../pi/sessionHost";
 import type { BackendAppDefinition } from "../../registry/types";
+import {
+  stageAttachmentsForAgent,
+  stagedAttachmentsDir,
+  stagedAttachmentName,
+} from "../../attachments/routes";
+import { attachmentPathFor, writeAttachment } from "../../attachments/storage";
+import { workspaceDirFor } from "../../workspace/paths";
 import {
   TURN_TIMEOUT_MESSAGE,
   createChatRoutes,
@@ -113,6 +121,8 @@ function createTestHarness(options?: {
   /** Politica alla disconnessione (ticket 125): default `"detach"`. */
   disconnectPolicy?: "detach" | "abort";
   onToolCall?: (ctx: { turnId: string; emitHitlProposed: (a: PendingAction) => void }) => void;
+  /** Il Libraio ha un workspace: serve solo ai test che toccano `inbox/` (ticket 149). */
+  workspace?: boolean;
 }) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-chat-test-"));
   const sqlite = new Database(":memory:");
@@ -149,6 +159,7 @@ function createTestHarness(options?: {
         id: "librarian",
         name: "Libraio",
         systemPrompt: "Sei un libraio.",
+        ...(options?.workspace ? { toolbox: { workspace: true, sandbox: false } } : {}),
         toolLabels: {
           search_books: "Cerco metadati libri...",
           propose_book_actions: "Preparo le schede...",
@@ -1987,5 +1998,66 @@ describe("core/chat routes: POST /steer idempotente (ticket 124)", () => {
 
     g.release();
     await (await firstTurn).text();
+  });
+});
+
+describe("core/chat routes: inbox del workspace alla cancellazione (ticket 149)", () => {
+  test("DELETE /chats/:id toglie le copie di quella chat e lascia il resto", async () => {
+    const h = createTestHarness({ workspace: true });
+    cleanups.push(h.cleanup);
+
+    const chatRes = await h.app.request("/api/apps/books/chats", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId: "librarian" }),
+    });
+    expect(chatRes.status).toBe(201);
+    const chat = (await chatRes.json()) as { id: string };
+
+    const workspaceDir = workspaceDirFor("user-1", "librarian", h.dataDir);
+    const file = { id: "dddddddd-4444-4444-8444-444444444444", filename: "mia nota.txt" };
+    writeAttachment("user-1", file.id, new Uint8Array([1, 2]), h.dataDir);
+    h.db
+      .insert(attachments)
+      .values({
+        id: file.id,
+        userId: "user-1",
+        chatId: chat.id,
+        messageId: null,
+        filename: file.filename,
+        mime: "text/plain",
+        size: 2,
+        createdAt: new Date(),
+      })
+      .run();
+
+    // come fa il turno: copia in <ws>/inbox
+    stageAttachmentsForAgent({
+      userId: "user-1",
+      agentId: "librarian",
+      sandboxDir: path.join(h.dataDir, "sandbox"),
+      workspaceDir,
+      files: [{ ...file, mime: "text/plain" }],
+      dataDir: h.dataDir,
+    });
+
+    const staged = path.join(
+      stagedAttachmentsDir({ userId: "user-1", sandboxDir: "", workspaceDir }),
+      stagedAttachmentName(file),
+    );
+    expect(fs.existsSync(staged)).toBe(true);
+
+    // file dell'agente: non è una copia di un allegato, deve restare
+    const produced = path.join(workspaceDir, "out", "report.csv");
+    fs.mkdirSync(path.dirname(produced), { recursive: true });
+    fs.writeFileSync(produced, "a,b\n");
+
+    const del = await h.app.request(`/api/chats/${chat.id}`, { method: "DELETE" });
+    expect(del.status).toBe(200);
+
+    expect(fs.existsSync(staged)).toBe(false);
+    expect(fs.existsSync(produced)).toBe(true);
+    // e la copia in uploads sparisce come sempre
+    expect(fs.existsSync(attachmentPathFor("user-1", file.id, h.dataDir))).toBe(false);
   });
 });

@@ -1,11 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Hono } from "hono";
-import type { WorkspaceEntryDto, WorkspaceListingDto } from "@fuegolab/shared/workspace";
+import type {
+  WorkspaceEntryDto,
+  WorkspaceListingDto,
+  WorkspaceUsageDto,
+} from "@fuegolab/shared/workspace";
 import type { AppEnv } from "../auth/types";
 import { jsonError } from "../http/errors";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
 import { workspaceDirFor, isInsideWorkspace } from "./paths";
+import { workspaceUsage } from "./usage";
 import { ALLOWED_MIME, MAX_ATTACHMENT_BYTES, sanitizeFilename } from "../attachments/storage";
 
 export interface WorkspaceRoutesDeps {
@@ -66,6 +71,27 @@ export function createWorkspaceRoutes(deps: WorkspaceRoutesDeps = {}): Hono<AppE
       return null;
     }
   };
+
+  // GET /api/workspace/usage?appId&agentId — spazio usato, **senza** quota
+  //
+  // Asincrono e con un tetto di nodi (`workspaceUsage`): è una cifra da mostrare, non un
+  // controllo da fare a ogni scrittura. `partial` dice che il numero è per difetto.
+  router.get("/workspace/usage", async (c) => {
+    const user = c.get("user");
+    const appId = c.req.query("appId") ?? "";
+    const agentId = c.req.query("agentId") ?? "";
+
+    const workspaceDir = resolveWorkspace(user.id, appId, agentId);
+    if (!workspaceDir) return jsonError(c, "NOT_FOUND", "Workspace non disponibile", 404);
+
+    const usage = await workspaceUsage(workspaceDir);
+    return c.json({
+      bytes: usage.bytes,
+      mb: usage.mb,
+      files: usage.files,
+      partial: usage.partial,
+    } satisfies WorkspaceUsageDto);
+  });
 
   // GET /api/workspace?appId&agentId&path=... — elenco di una cartella
   router.get("/workspace", async (c) => {

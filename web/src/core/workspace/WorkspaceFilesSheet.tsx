@@ -8,7 +8,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import type { WorkspaceEntryDto } from "@fuegolab/shared/workspace";
+import type { WorkspaceEntryDto, WorkspaceUsageDto } from "@fuegolab/shared/workspace";
 import { ResponsiveSheet, useToast } from "@/core/ui";
 import { t } from "@/core/i18n/strings.it";
 import { formatSize } from "@/core/attachments/api";
@@ -17,6 +17,7 @@ import {
   downloadWorkspaceFile,
   listWorkspace,
   uploadWorkspaceFile,
+  workspaceUsage,
   type WorkspaceTarget,
 } from "./api";
 
@@ -45,8 +46,17 @@ export function WorkspaceFilesSheet({
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [usage, setUsage] = useState<WorkspaceUsageDto | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const target: WorkspaceTarget = { appId, agentId };
+
+  /**
+   * Cifra "spazio usato": non c'è una quota, e non c'è una barra. Si ricalcola dopo ogni
+   * modifica (upload, cancellazione) perché è l'unico momento in cui cambia davvero.
+   */
+  const refreshUsage = useCallback(async () => {
+    setUsage(await workspaceUsage({ appId, agentId }));
+  }, [appId, agentId]);
 
   const load = useCallback(
     async (nextPath: string) => {
@@ -69,8 +79,16 @@ export function WorkspaceFilesSheet({
     if (!open) return;
     setConfirming(null);
     void load(path);
+    void refreshUsage();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  const usageLine = usage
+    ? t(usage.partial ? "files.usagePartial" : "files.usage", {
+        size: formatSize(usage.bytes),
+        files: usage.files,
+      })
+    : null;
 
   const goUp = () => {
     const parent = path.split("/").slice(0, -1).join("/");
@@ -96,6 +114,7 @@ export function WorkspaceFilesSheet({
     if (result.ok) {
       showToast(t("files.deletedToast"), "info");
       void load(path);
+      void refreshUsage();
     } else {
       showToast(result.message ?? t("common.unknownError"), "error");
     }
@@ -111,6 +130,7 @@ export function WorkspaceFilesSheet({
     setBusy(null);
     showToast(t("files.uploadedToast"), "info");
     await load(path);
+    await refreshUsage();
   };
 
   return (
@@ -139,7 +159,10 @@ export function WorkspaceFilesSheet({
           ) : null}
           <button
             type="button"
-            onClick={() => void load(path)}
+            onClick={() => {
+              void load(path);
+              void refreshUsage();
+            }}
             aria-label={t("files.refresh")}
             title={t("files.refresh")}
             className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -170,6 +193,10 @@ export function WorkspaceFilesSheet({
             }}
           />
         </div>
+
+        {usageLine ? (
+          <p className="px-2 text-[11px] tabular-nums text-[var(--text-muted)]">{usageLine}</p>
+        ) : null}
 
         {entries.length === 0 && !loading ? (
           <p className="px-2 py-6 text-center text-xs text-[var(--text-muted)]">

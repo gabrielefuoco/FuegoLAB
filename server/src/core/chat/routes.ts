@@ -31,6 +31,7 @@ import {
   deleteChatAttachmentFiles,
   serializeAttachment,
   stageAttachmentsForAgent,
+  stagedAttachmentsDir,
 } from "../attachments/routes";
 import {
   InvalidPathSegmentError,
@@ -754,8 +755,23 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
     sessionHost.dispose(user.id, chatId);
 
-    // I file su disco non seguono il cascade SQL: si tolgono esplicitamente.
-    await deleteChatAttachmentFiles(db, { userId: user.id, chatId, dataDir });
+    // I file su disco non seguono il cascade SQL: si tolgono esplicitamente. Oltre a
+    // `uploads/`, si portano via le **copie fatte per l'agente** in `<ws>/inbox/`: senza
+    // questo il workspace cresceva per sempre, una chat cancellata alla volta (ticket 149).
+    // Solo quelle: il nome deriva dall'`attachmentId`, i file dell'agente restano.
+    const agent = getApp(chat.appId)?.agents[chat.agentId];
+    await deleteChatAttachmentFiles(db, {
+      userId: user.id,
+      chatId,
+      dataDir,
+      stagedDir: stagedAttachmentsDir({
+        userId: user.id,
+        sandboxDir: sandboxDirFor(dataDir),
+        workspaceDir: agent?.toolbox?.workspace
+          ? workspaceDirFor(user.id, chat.agentId, dataDir)
+          : undefined,
+      }),
+    });
 
     await db
       .delete(chatSessions)

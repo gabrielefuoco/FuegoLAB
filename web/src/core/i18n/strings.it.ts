@@ -40,6 +40,8 @@ export const STRINGS_IT = {
     uploadedToast: "File caricato in inbox",
     deletedToast: "Elemento eliminato",
     empty: "Nessun file qui.",
+    usage: "Spazio usato: {size} ({files} file)",
+    usagePartial: "Spazio usato: {size} ({files} file, almeno)",
     open: "Apri cartella",
     download: "Scarica",
     delete: "Elimina",
