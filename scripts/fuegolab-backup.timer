@@ -1,5 +1,5 @@
 [Unit]
-Description=Timer giornaliero per il backup di Personal OS
+Description=Timer giornaliero per il backup di FuegoLAB
 
 [Timer]
 OnCalendar=*-*-* 04:15:00
