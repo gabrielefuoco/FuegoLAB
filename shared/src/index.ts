@@ -1,6 +1,7 @@
 export * from "./apps";
 export * from "./plugin";
 export * from "./attachments";
+export * from "./workspace";
 export * from "./pluginValidation";
 export * from "./hitl";
 export * from "./sse";

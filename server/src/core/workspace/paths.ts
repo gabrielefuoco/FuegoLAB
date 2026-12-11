@@ -9,7 +9,11 @@ import { getDataDir, safeResolveUnder } from "../pi/paths";
  * Lo stesso volume è montato nel sandbox (`/work`), quindi ciò che l'agente produce con
  * un comando è immediatamente visibile all'app — e scaricabile — senza copiare nulla.
  */
-export const WORKSPACE_SUBDIRS = ["notes", "scripts", "out", "skills"] as const;
+/**
+ * Cartelle che ogni workspace ha sempre: `inbox` è dove arrivano i file dell'utente,
+ * `out` dove l'agente consegna. Esistono anche vuote, così il pannello File ha una mappa.
+ */
+export const WORKSPACE_SUBDIRS = ["inbox", "notes", "scripts", "out", "skills"] as const;
 
 export function workspacesRootDir(dataDir?: string): string {
   return safeResolveUnder(getDataDir(dataDir), "workspaces");

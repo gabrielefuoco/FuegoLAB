@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowLeft, BookOpen, History, Moon, Plus, Sun } from "lucide-react";
+import { ArrowLeft, FolderOpen, BookOpen, History, Moon, Plus, Sun } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { t } from "@/core/i18n/strings.it";
 import { useTheme } from "@/core/theme/ThemeProvider";
@@ -29,6 +29,8 @@ export interface AppHeaderProps {
   primaryLabel?: string;
   onHistory?: () => void;
   onNewChat?: () => void;
+  /** Apre il foglio dei file del workspace dell'agente. */
+  onFiles?: () => void;
   /** Slot extra a destra, prima delle icone standard. */
   actions?: ReactNode;
 }
@@ -74,6 +76,7 @@ export function AppHeader({
   primaryLabel,
   onHistory,
   onNewChat,
+  onFiles,
   actions,
 }: AppHeaderProps) {
   const navigate = useNavigate();
@@ -159,6 +162,11 @@ export function AppHeader({
 
         <div className="flex shrink-0 items-center gap-1.5">
           {actions}
+          {onFiles ? (
+            <PillButton label={t("files.openPanel")} onClick={onFiles}>
+              <FolderOpen className="h-4 w-4" />
+            </PillButton>
+          ) : null}
           {onHistory ? (
             <PillButton label={t("chat.historyAria")} onClick={onHistory}>
               <History className="h-4 w-4" />

@@ -17,6 +17,7 @@ export const booksManifest: FrontendAppManifest = definePlugin({
   agents: [
     {
       id: "librarian",
+      workspace: true,
       name: t("books.librarianName"),
       description: t("books.librarianDesc"),
     },

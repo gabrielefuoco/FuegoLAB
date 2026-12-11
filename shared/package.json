@@ -10,6 +10,7 @@
     "./apps": "./src/apps.ts",
     "./plugin": "./src/plugin.ts",
     "./attachments": "./src/attachments.ts",
+    "./workspace": "./src/workspace.ts",
     "./plugin-validation": "./src/pluginValidation.ts",
     "./hitl": "./src/hitl.ts",
     "./sse": "./src/sse.ts",

@@ -32,6 +32,8 @@ export interface PluginAgentMeta {
    * toolbox, questo campo serve solo al selettore di file nel browser.
    */
   attachments?: "list" | "any";
+  /** Ha un workspace su disco: il pannello File del core si mostra da solo. */
+  workspace?: boolean;
 }
 
 export interface PluginMeta {

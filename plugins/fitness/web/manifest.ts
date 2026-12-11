@@ -17,6 +17,7 @@ export const fitnessManifest: FrontendAppManifest = definePlugin({
   agents: [
     {
       id: "gym-coach",
+      workspace: true,
       name: t("fitness.coachName"),
       badgeLabel: t("fitness.coachBadge"),
       description: t("fitness.coachDesc"),

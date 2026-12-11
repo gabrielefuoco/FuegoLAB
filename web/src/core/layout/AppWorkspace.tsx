@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Maximize2, MessageSquare, Minimize2, X } from "lucide-react";
 import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
@@ -7,6 +7,7 @@ import { t } from "@/core/i18n/strings.it";
 import { AppHeader } from "./AppHeader";
 import { useWorkspacePanel, WorkspaceShell } from "./WorkspaceShell";
 import { BottomTab } from "@/core/ui";
+import { WorkspaceFilesSheet } from "@/core/workspace/WorkspaceFilesSheet";
 import type { WorkspacePanelState } from "./WorkspaceShell";
 import type { FrontendAppManifest } from "@/core/registry/types";
 
@@ -65,6 +66,9 @@ export function AppWorkspace({
   panelStateRef,
 }: AppWorkspaceProps) {
   const chatControls = useRef<ChatHeaderControls | null>(null);
+  const [filesOpen, setFilesOpen] = useState(false);
+  // Il primo agente con workspace: il pannello File è del core, non del plugin.
+  const filesAgent = manifest.agents.find((agent) => agent.workspace);
   const BrandIcon = manifest.icon;
 
   const state = useWorkspacePanel({
@@ -186,6 +190,7 @@ export function AppWorkspace({
           panel={panel ? state.headerPanel : undefined}
           onHistory={handleHistory}
           onNewChat={handleNewChat}
+          onFiles={filesAgent ? () => setFilesOpen(true) : undefined}
         />
         <WorkspaceShell
           panel={state}
@@ -211,6 +216,15 @@ export function AppWorkspace({
           }
         />
       </div>
+      {filesAgent ? (
+        <WorkspaceFilesSheet
+          appId={manifest.id}
+          agentId={filesAgent.id}
+          agentName={filesAgent.name}
+          open={filesOpen}
+          onClose={() => setFilesOpen(false)}
+        />
+      ) : null}
       {overlay}
     </>
   );
