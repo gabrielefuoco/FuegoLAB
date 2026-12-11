@@ -2,12 +2,12 @@
 id: 131
 title: "Backpressure SSE, I/O non bloccante e tetto ai turni concorrenti"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: H2
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -87,3 +87,7 @@ applica: niente pool, ticket 150).
 Residuo: `SessionManager.open` dell'SDK riapre e parsa tutto il JSONL (~825 ms su 50 MB). Non è
 `validateJsonlFile`: va affrontato col ticket *Turni durevoli*. Metriche (`turns.active`/`turns.max`)
 restano al ticket 138.
+
+## Resolution
+
+Commit `a1bc78e`, integrato il 2026-12-11. `BoundedSseWriter` (coda 64, coalescing text, drop thinking, mai drop critici), `validateJsonlFile` head/tail (50 MB: 85→13,6 ms), `workspaceUsage` async (gap event loop < 8 ms su 20k file), tetto 4 turni con `PROVIDER_BUSY` via SSE e messaggio utente persistito. +16 test; fixture golden rigenerate per il coalescing.

@@ -124,6 +124,11 @@ Core, senza riscriverlo.
   golden transcript SSE, property-based sul reducer, caos disconnessione/timeout; P4 chiuso con
   `SSE_EVENT_MAP`.
 
+- [Ricerca e FTS5](tickets/144-ricerca-service-fts5.md) — soglia 5.000 alimenti, FTS5
+  external-content con trigger e fallback LIKE; migrazione `0006`.
+- [Backpressure SSE](tickets/131-memoria-pool-backpressure.md) — `BoundedSseWriter`, JSONL
+  head/tail, `workspaceUsage` async, tetto 4 turni con `PROVIDER_BUSY`.
+
 ## Not yet specified
 
 <!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->

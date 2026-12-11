@@ -53,3 +53,12 @@ creata dalla migrazione del ticket 122.
   `deliver_file`: va rifattorizzato nello stesso ticket, non dopo.
 - La PWA installata deve tollerare un `assistantMessageId` che arriva solo a fine turno.
 - Heartbeat e recovery devono essere economici: niente scan periodici su tutta la tabella.
+
+## Note da 131/139
+
+- il ramo `PROVIDER_BUSY` del tetto turni (ticket 131) oggi emette solo eventi SSE: quando esiste
+  `chat_turns`, deve scrivere `status='failed', error_code='PROVIDER_BUSY'` invece di lasciare
+  solo il messaggio utente in cronologia;
+- `SessionManager.open` dell'SDK rilegge tutto il JSONL (misurato ~825 ms su 50 MB): il recovery e
+  il costo per turno vanno affrontati qui (snapshot/compaction o sessioni più corte), non solo con
+  la validazione head/tail.

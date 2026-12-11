@@ -2,12 +2,12 @@
 id: 144
 title: "Ricerca dietro un'interfaccia di service e FTS5 oltre le 5.000 righe"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: H3
 created: 2026-12-11
-closed: null
+closed: 2026-12-11
 ---
 
 ## Question
@@ -43,3 +43,7 @@ la ricerca è **sparsa** nei service, quindi cambiarla domani significa toccare 
 - Il ranking cambia l'ordine dei risultati: la UI potrebbe mostrare alimenti diversi.
 - La tokenizzazione italiana non è banale (`unicode61` + rimozione accenti): provarla sui dati
   reali CREA.
+
+## Resolution
+
+Commit `6b2fb7c`, integrato il 2026-12-11. Ricerca dietro il service; soglia 5.000 righe in `foods`; FTS5 external-content con trigger e backfill nella migrazione `0006_foods_fts.sql` (journal, nessuno snapshot: Drizzle non vede FTS5); fallback LIKE sotto soglia e completamento per sottostringhe. +26 test, misure LIKE vs FTS5 a 1k/5k/50k.
