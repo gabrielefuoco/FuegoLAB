@@ -54,8 +54,13 @@ USER bun
 
 EXPOSE 3000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+# start-period 45s: le migration girano sincrone dentro index.ts e un rebuild lungo
+# (backfill, ALTER TABLE con rebuild) non deve far uccidere il container a meta' migration.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
   CMD ["bun", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/health').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1))"]
 
 # La migration gira sincronamente all'avvio dentro server/src/index.ts (nessun sh -c PID 1).
+# Se ci sono migration pendenti, prima di applicarle viene creato un backup
+# VACUUM INTO /app/data/pre-migrate-<timestamp>.db; se il backup fallisce il container
+# esce invece di migrare. Per migration pesanti vedi docs/spec/06-deploy.md.
 CMD ["bun", "server/src/index.ts"]
