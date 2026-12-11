@@ -6,6 +6,20 @@ export {
   HitlValidationError,
   type HitlErrorOptions,
 } from "./errors";
+export {
+  runCommitSync,
+  runPlan,
+  safeAbortPlan,
+  safeAfterCommit,
+} from "./executeHandler";
+export {
+  defineHitlHandler,
+  type HitlActionContext,
+  type HitlHandler,
+  type HitlTransaction,
+  type SyncResult,
+  type TypedHitlHandler,
+} from "./handlerTypes";
 export { createHitlRoutes, hitlRoutes } from "./routes";
 export {
   batchConfirmActions,

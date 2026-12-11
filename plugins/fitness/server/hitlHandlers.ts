@@ -15,6 +15,7 @@ import type {
 } from "@fuegolab/shared/fitness";
 import { Type } from "typebox";
 import type { HitlHandler } from "@core/registry/types";
+import { defineHitlHandler } from "@core/hitl/handlerTypes";
 import { dietService as defaultDietService, type DietService } from "./dietService";
 import {
   profileCompleteness,
@@ -252,16 +253,16 @@ export function createFitnessHitlHandlers(
 ): Record<string, HitlHandler> {
   const gymSvc = options.gymService ?? defaultGymService;
   const dietSvc = options.dietService ?? defaultDietService;
+  const profileSvc = options.fitnessService ?? dietSvc;
 
   return {
-    "gym.template": {
+    "gym.template": defineHitlHandler({
       payloadSchema: GymTemplatePayloadSchema,
 
-      async confirm({ userId, editedPayload }) {
+      commit(tx, _plan, { userId, editedPayload }) {
         const payload = editedPayload as GymTemplatePayload;
-        const { template, scheduledWorkout } = gymSvc.upsertTemplateSync(
-          userId,
-          payload,
+        const { template, scheduledWorkout } = gymSvc.withTx(tx, () =>
+          gymSvc.upsertTemplateSync(userId, payload),
         );
         const result: GymTemplateResult = {
           templateId: template.id,
@@ -270,37 +271,41 @@ export function createFitnessHitlHandlers(
           scheduledWorkoutId: scheduledWorkout?.id ?? null,
           scheduledFor: scheduledWorkout?.scheduledFor ?? null,
         };
-        return { result };
+        return result;
       },
-    },
+    }),
 
-    "gym.exercise_tuning": {
+    "gym.exercise_tuning": defineHitlHandler({
       payloadSchema: GymExerciseTuningPayloadSchema,
 
-      async confirm({ userId, editedPayload }) {
+      commit(tx, _plan, { userId, editedPayload }) {
         const payload = editedPayload as GymExerciseTuningPayload;
-        const variant = gymSvc.tuneExerciseSync(userId, payload);
-        const ex = gymSvc.getExercise(userId, payload.exerciseId);
-        const result: GymExerciseTuningResult = {
-          exerciseId: ex.id,
-          variantId: variant.id,
-          variantName: variant.name,
-          repMin: variant.repMin,
-          repMax: variant.repMax,
-          repTarget: variant.repTarget,
-          targetLoadKg: variant.targetLoadKg,
-          targetRpe: ex.defaultTargetRpe,
-        };
-        return { result };
+        const result: GymExerciseTuningResult = gymSvc.withTx(tx, () => {
+          const variant = gymSvc.tuneExerciseSync(userId, payload);
+          const ex = gymSvc.getExercise(userId, payload.exerciseId);
+          return {
+            exerciseId: ex.id,
+            variantId: variant.id,
+            variantName: variant.name,
+            repMin: variant.repMin,
+            repMax: variant.repMax,
+            repTarget: variant.repTarget,
+            targetLoadKg: variant.targetLoadKg,
+            targetRpe: ex.defaultTargetRpe,
+          };
+        });
+        return result;
       },
-    },
+    }),
 
-    "diet.plan_patch": {
+    "diet.plan_patch": defineHitlHandler({
       payloadSchema: DietPlanPatchPayloadSchema,
 
-      async confirm({ userId, editedPayload }) {
+      commit(tx, _plan, { userId, editedPayload }) {
         const payload = editedPayload as DietPlanPatchPayload;
-        const plan = dietSvc.upsertPlanSync(userId, payload);
+        const plan = dietSvc.withTx(tx, () =>
+          dietSvc.upsertPlanSync(userId, payload),
+        );
         const result: DietPlanPatchResult = {
           planId: plan.id,
           name: plan.name,
@@ -308,16 +313,18 @@ export function createFitnessHitlHandlers(
           trainingDayKcal: plan.trainingDayTargets.kcal,
           restDayKcal: plan.restDayTargets.kcal,
         };
-        return { result };
+        return result;
       },
-    },
+    }),
 
-    "diet.recipe": {
+    "diet.recipe": defineHitlHandler({
       payloadSchema: DietRecipePayloadSchema,
 
-      async confirm({ userId, editedPayload }) {
+      commit(tx, _plan, { userId, editedPayload }) {
         const payload = editedPayload as DietRecipePayload;
-        const recipe = dietSvc.upsertRecipeSync(userId, payload);
+        const recipe = dietSvc.withTx(tx, () =>
+          dietSvc.upsertRecipeSync(userId, payload),
+        );
         const result: DietRecipeResult = {
           recipeId: recipe.id,
           name: recipe.name,
@@ -327,24 +334,26 @@ export function createFitnessHitlHandlers(
           carbsG: recipe.carbsG,
           fatG: recipe.fatG,
         };
-        return { result };
+        return result;
       },
-    },
+    }),
 
-    "diet.daily_log": {
+    "diet.daily_log": defineHitlHandler({
       payloadSchema: DietDailyLogPayloadSchema,
 
-      async confirm({ userId, editedPayload }) {
+      commit(tx, _plan, { userId, editedPayload }) {
         const payload = editedPayload as DietDailyLogPayload;
         if (payload.kind === "checkin") {
-          const checkin = dietSvc.createCheckinSync(userId, {
-            date: payload.date,
-            weightKg: payload.weightKg,
-            bfPct: payload.bfPct ?? null,
-            waistCm: payload.waistCm ?? null,
-            energyLevel: payload.energyLevel ?? null,
-            notes: payload.notes ?? null,
-          });
+          const checkin = dietSvc.withTx(tx, () =>
+            dietSvc.createCheckinSync(userId, {
+              date: payload.date,
+              weightKg: payload.weightKg,
+              bfPct: payload.bfPct ?? null,
+              waistCm: payload.waistCm ?? null,
+              energyLevel: payload.energyLevel ?? null,
+              notes: payload.notes ?? null,
+            }),
+          );
           const result: DietDailyLogResult = {
             kind: "checkin",
             checkinId: checkin.id,
@@ -352,20 +361,22 @@ export function createFitnessHitlHandlers(
             weightKg: checkin.weightKg,
             bfPct: checkin.bfPct,
           };
-          return { result };
+          return result;
         }
 
-        const log = dietSvc.logMealSync(userId, {
-          date: payload.date,
-          mealSlot: payload.mealSlot,
-          recipeId: payload.recipeId ?? null,
-          description: payload.description,
-          adherence: payload.adherence,
-          kcal: payload.kcal,
-          proteinG: payload.proteinG,
-          carbsG: payload.carbsG,
-          fatG: payload.fatG,
-        });
+        const log = dietSvc.withTx(tx, () =>
+          dietSvc.logMealSync(userId, {
+            date: payload.date,
+            mealSlot: payload.mealSlot,
+            recipeId: payload.recipeId ?? null,
+            description: payload.description,
+            adherence: payload.adherence,
+            kcal: payload.kcal,
+            proteinG: payload.proteinG,
+            carbsG: payload.carbsG,
+            fatG: payload.fatG,
+          }),
+        );
         const result: DietDailyLogResult = {
           kind: "meal",
           logId: log.id,
@@ -373,14 +384,14 @@ export function createFitnessHitlHandlers(
           mealSlot: log.mealSlot,
           kcal: log.kcal,
         };
-        return { result };
+        return result;
       },
-    },
+    }),
 
-    "fitness.profile_upsert": {
+    "fitness.profile_upsert": defineHitlHandler({
       payloadSchema: FitnessProfileUpsertPayloadSchema,
 
-      async confirm({ userId, editedPayload }) {
+      commit(tx, _plan, { userId, editedPayload }) {
         const payload = editedPayload as FitnessProfileUpsertPayload;
         const patch: UpsertFitnessProfileRequest = {
           ...(payload.sex !== undefined ? { sex: payload.sex } : {}),
@@ -421,10 +432,9 @@ export function createFitnessHitlHandlers(
             : {}),
         };
 
-        const upsertFn = options.fitnessService
-          ? options.fitnessService.upsertProfile
-          : dietSvc.upsertProfile;
-        const saved = upsertFn(userId, patch);
+        const saved = profileSvc.withTx(tx, () =>
+          profileSvc.upsertProfile(userId, patch),
+        );
         const completeness = profileCompleteness(saved);
         const result: FitnessProfileUpsertResult = {
           userId: saved.userId,
@@ -438,9 +448,9 @@ export function createFitnessHitlHandlers(
           complete: completeness.complete,
           missingRequired: completeness.missingRequired,
         };
-        return { result };
+        return result;
       },
-    },
+    }),
   };
 }
 

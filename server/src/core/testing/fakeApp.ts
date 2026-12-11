@@ -4,6 +4,7 @@ import { Type } from "typebox";
 import type { SessionUser } from "../auth/createAuth";
 import type { AppEnv } from "../auth/types";
 import { HitlConflictError } from "../hitl";
+import { defineHitlHandler } from "../hitl/handlerTypes";
 import { errorHandler } from "../http/errors";
 import type { BackendAppDefinition } from "../registry/types";
 
@@ -106,16 +107,16 @@ export function createFakeTestApp(sqlite?: Database): {
       },
     },
     hitlHandlers: {
-      [FAKE_ACTION_TYPE]: {
+      [FAKE_ACTION_TYPE]: defineHitlHandler({
         payloadSchema: FakeActionPayloadSchema,
-        async resolveAssets(payload) {
+        async plan(payload): Promise<{ path: string } | null> {
           const p = payload as { assetKey?: string };
           if (!p.assetKey) return null;
           const assetPath = `/tmp/fake-assets/${p.assetKey}`;
           state.resolvedAssets.push(assetPath);
           return { path: assetPath };
         },
-        async confirm({ userId, action, editedPayload, assets }) {
+        commit(tx, plan, { userId, action, editedPayload }) {
           state.confirmCalls += 1;
           const p = editedPayload as {
             itemId?: string;
@@ -123,17 +124,19 @@ export function createFakeTestApp(sqlite?: Database): {
             shouldFail?: boolean;
           };
           if (p.shouldFail) {
-            throw new HitlConflictError("Fallimento simulato in confirm", {
+            throw new HitlConflictError("Fallimento simulato in commit", {
               reason: "shouldFail=true",
             });
           }
-          const asset = assets as { path: string } | null;
+          // Il fake non ha uno schema Drizzle: scrive su SQLite grezzo, ma dentro la
+          // transazione HITL quando il test usa un db file-backed.
+          void tx;
           const id = p.itemId ?? `item-${action.id}`;
           const item: FakeDomainItem = {
             id,
             userId,
             title: p.title,
-            assetPath: asset?.path ?? null,
+            assetPath: plan?.path ?? null,
           };
           if (sqlite) {
             sqlite
@@ -144,15 +147,14 @@ export function createFakeTestApp(sqlite?: Database): {
           } else {
             memoryItems.push(item);
           }
-          return { result: item };
+          return item;
         },
-        cleanup(assets) {
-          const asset = assets as { path: string } | null;
-          if (asset?.path) {
-            state.cleanedAssets.push(asset.path);
+        afterCommit(_result, plan) {
+          if (plan?.path) {
+            state.cleanedAssets.push(plan.path);
           }
         },
-      },
+      }),
     },
     mountRoutes(api: Hono<AppEnv>) {
       api.get("/fake-items", (c) => {

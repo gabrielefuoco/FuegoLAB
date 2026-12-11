@@ -1,7 +1,7 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import type { Hono } from "hono";
-import type { TSchema } from "typebox";
+import type { HitlHandler } from "../hitl/handlerTypes";
 
 // Any generics allow both defineTool(...) and plain typed ToolDefinition objects.
 export type CustomToolDefinition = ToolDefinition<any, any, any>;
@@ -37,18 +37,7 @@ export interface ToolContext {
   }) => void;
 }
 
-export interface HitlHandler {
-  payloadSchema: TSchema;
-  resolveAssets?: (payload: unknown) => Promise<unknown>;
-  confirm: (ctx: {
-    userId: string;
-    action: PendingAction;
-    editedPayload: unknown;
-    assets: unknown;
-  }) => Promise<{ result: unknown }>;
-  reject?: (ctx: { userId: string; action: PendingAction }) => Promise<void>;
-  cleanup?: (assets: unknown) => void;
-}
+export type { HitlHandler } from "../hitl/handlerTypes";
 
 /**
  * Cosa può fare un agente sul suo workspace. Tutto spento di default: un agente che non

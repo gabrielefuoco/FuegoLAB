@@ -463,7 +463,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
       .where(eq(pendingActions.chatId, "chat-batch"))
       .all();
     expect(rows.every((r) => r.status === "pending" && r.resultJson === null)).toBe(true);
-    // resolveAssets eseguito prima della tx, ma post-commit cleanup NON eseguito dopo rollback
+    // plan eseguito prima della tx, ma afterCommit NON eseguito dopo il rollback
     expect(state.resolvedAssets).toHaveLength(3);
     expect(state.cleanedAssets).toEqual([]);
   });

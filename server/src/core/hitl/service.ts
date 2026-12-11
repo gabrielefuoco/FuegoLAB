@@ -13,6 +13,13 @@ import {
   HitlValidationError,
 } from "./errors";
 import {
+  runCommitSync,
+  runPlan,
+  safeAbortPlan,
+  safeAfterCommit,
+} from "./executeHandler";
+import type { HitlActionContext } from "./handlerTypes";
+import {
   cleanupPendingActionsForChat,
   proposePendingAction,
   toPendingActionDto,
@@ -55,36 +62,6 @@ function resolveHandler(
   return handler;
 }
 
-/**
- * Invokes `handler.confirm` inside a synchronous SQLite transaction.
- * Because `HitlHandler.confirm` is typed as returning `Promise<{ result }>` while
- * `bun:sqlite` transactions are strictly synchronous, we inspect the settled Promise
- * via `Bun.peek` and reject immediately if the handler suspends on an `await`.
- */
-function runSyncConfirmHandler(
-  actionType: string,
-  fn: () => Promise<{ result: unknown }>,
-): { result: unknown } {
-  const promise = fn();
-  const status = Bun.peek.status(promise);
-
-  if (status === "fulfilled") {
-    return Bun.peek(promise) as { result: unknown };
-  }
-
-  if (status === "rejected") {
-    promise.catch(() => {});
-    throw Bun.peek(promise);
-  }
-
-  promise.catch(() => {});
-  throw new HitlHttpError(
-    500,
-    "INTERNAL",
-    `Handler HITL "${actionType}.confirm" ha eseguito un await asincrono dentro db.transaction; spostare I/O in resolveAssets/cleanup`,
-  );
-}
-
 function mapSingleConfirmError(err: unknown): never {
   if (err instanceof HitlHttpError) {
     throw err;
@@ -108,27 +85,23 @@ function mapSingleConfirmError(err: unknown): never {
   throw err;
 }
 
-function safeCleanup(handler: HitlHandler, assets: unknown): void {
-  if (!handler.cleanup) return;
-  try {
-    handler.cleanup(assets);
-  } catch (err) {
-    console.error(
-      JSON.stringify({
-        ts: new Date().toISOString(),
-        level: "error",
-        event: "hitl_cleanup_error",
-        message: err instanceof Error ? err.message : String(err),
-      }),
-    );
+function abortSettledPlans(
+  prepared: Array<{ handler: HitlHandler }>,
+  settledPlans: Array<PromiseSettledResult<unknown>>,
+): void {
+  for (let i = 0; i < settledPlans.length; i++) {
+    const settled = settledPlans[i];
+    if (settled.status === "fulfilled") {
+      safeAbortPlan(prepared[i].handler, settled.value);
+    }
   }
 }
 
 /**
- * Confirms a single pending action using:
- * 1) pre-transaction validation and `resolveAssets`
- * 2) atomic claim (`WHERE status = 'pending'`) inside a synchronous SQLite transaction
- * 3) post-commit `cleanup`
+ * Confirms a single pending action with the three-phase contract:
+ * 1) `plan` (async, fuori transazione: I/O, download, file temporanei)
+ * 2) atomic claim + `commit(tx, plan)` (sync, dentro una transazione SQLite)
+ * 3) `afterCommit` se il commit riesce, `abortPlan` se il claim è perso o la tx fallisce
  */
 export async function confirmAction(
   params: { userId: string; actionId: string; editedPayload: unknown },
@@ -173,88 +146,96 @@ export async function confirmAction(
     });
   }
 
-  const assets = handler.resolveAssets
-    ? await handler.resolveAssets(editedPayload)
-    : undefined;
+  const action = toPendingActionDto(row);
+  const ctx: HitlActionContext = { userId, action, editedPayload };
 
-  const txOutcome = database.transaction(
-    (tx) => {
-      const resolvedAt = new Date();
-      const claimedRows = tx
-        .update(pendingActions)
-        .set({
-          payloadJson: JSON.stringify(editedPayload),
-          status: "confirmed",
-          resolvedAt,
-        })
-        .where(
-          and(
-            eq(pendingActions.id, actionId),
-            eq(pendingActions.userId, userId),
-            eq(pendingActions.status, "pending"),
-          ),
-        )
-        .returning({ id: pendingActions.id })
-        .all();
+  // Fase 1: pianificazione async, fuori transazione (I/O, download, file temporanei).
+  const plan = await runPlan(handler, editedPayload, ctx);
 
-      if (claimedRows.length === 0) {
-        const current = tx
-          .select()
-          .from(pendingActions)
+  let result: unknown;
+  let txOutcome: { dto: PendingAction; claimed: boolean };
+  try {
+    txOutcome = database.transaction(
+      (tx) => {
+        const resolvedAt = new Date();
+        const claimedRows = tx
+          .update(pendingActions)
+          .set({
+            payloadJson: JSON.stringify(editedPayload),
+            status: "confirmed",
+            resolvedAt,
+          })
+          .where(
+            and(
+              eq(pendingActions.id, actionId),
+              eq(pendingActions.userId, userId),
+              eq(pendingActions.status, "pending"),
+            ),
+          )
+          .returning({ id: pendingActions.id })
+          .all();
+
+        if (claimedRows.length === 0) {
+          const current = tx
+            .select()
+            .from(pendingActions)
+            .where(
+              and(
+                eq(pendingActions.id, actionId),
+                eq(pendingActions.userId, userId),
+              ),
+            )
+            .get();
+
+          if (!current) {
+            throw new HitlNotFoundError("Azione non trovata");
+          }
+          if (current.status === "rejected") {
+            throw new HitlConflictError("Azione già rifiutata", {
+              failedActionId: actionId,
+              reason: "Azione già rifiutata",
+            });
+          }
+          return { dto: toPendingActionDto(current), claimed: false };
+        }
+
+        // Fase 2: commit sincrono dentro la transazione, con la transazione esplicita.
+        try {
+          result = runCommitSync(row.actionType, handler, tx, plan, ctx);
+        } catch (err) {
+          mapSingleConfirmError(err);
+        }
+
+        const [updated] = tx
+          .update(pendingActions)
+          .set({ resultJson: JSON.stringify(result) })
           .where(
             and(
               eq(pendingActions.id, actionId),
               eq(pendingActions.userId, userId),
             ),
           )
-          .get();
+          .returning()
+          .all();
 
-        if (!current) {
-          throw new HitlNotFoundError("Azione non trovata");
-        }
-        if (current.status === "rejected") {
-          throw new HitlConflictError("Azione già rifiutata", {
-            failedActionId: actionId,
-            reason: "Azione già rifiutata",
-          });
-        }
-        return { dto: toPendingActionDto(current), claimed: false as const };
-      }
-
-      let result: unknown;
-      try {
-        ({ result } = runSyncConfirmHandler(row.actionType, () =>
-          handler.confirm({
-            userId,
-            action: toPendingActionDto(row),
-            editedPayload,
-            assets,
-          }),
-        ));
-      } catch (err) {
-        mapSingleConfirmError(err);
-      }
-
-      const [updated] = tx
-        .update(pendingActions)
-        .set({ resultJson: JSON.stringify(result) })
-        .where(
-          and(
-            eq(pendingActions.id, actionId),
-            eq(pendingActions.userId, userId),
-          ),
-        )
-        .returning()
-        .all();
-
-      return { dto: toPendingActionDto(updated), claimed: true as const };
-    },
-    { behavior: "immediate" },
-  );
-
-  if (txOutcome.claimed) {
-    safeCleanup(handler, assets);
+        return { dto: toPendingActionDto(updated), claimed: true };
+      },
+      { behavior: "immediate" },
+    );
+  } catch (err) {
+    // Rollback o claim perso: i file temporanei del piano non devono restare su disco.
+    safeAbortPlan(handler, plan);
+    throw err;
   }
+
+  if (!txOutcome.claimed) {
+    // Un'altra richiesta ha già confermato: il piano di questa richiesta è sprecato.
+    safeAbortPlan(handler, plan);
+    return txOutcome.dto;
+  }
+
+  // Fase 3: cleanup post-commit (rename copertina, unlink vecchi file).
+  safeAfterCommit(handler, result, plan, ctx);
 
   return txOutcome.dto;
 }
@@ -437,158 +418,174 @@ export async function batchConfirmActions(
     return { item, row, handler };
   });
 
-  // Resolve all external assets outside SQLite transaction
-  const settledAssets = await Promise.allSettled(
+  // Fase 1 del batch: pianifica tutto l'I/O fuori dalla transazione SQLite.
+  const settledPlans = await Promise.allSettled(
     prepared.map(async ({ item, row, handler }) => {
-      if (row.status !== "pending" || !handler.resolveAssets) {
-        return undefined;
-      }
-      return handler.resolveAssets(item.payload);
+      if (row.status !== "pending") return undefined;
+      return runPlan(handler, item.payload, {
+        userId,
+        action: toPendingActionDto(row),
+        editedPayload: item.payload,
+      });
     }),
   );
 
-  const assetsList: unknown[] = [];
-  for (let i = 0; i < settledAssets.length; i++) {
-    const settled = settledAssets[i];
+  const plansList: unknown[] = [];
+  for (let i = 0; i < settledPlans.length; i++) {
+    const settled = settledPlans[i];
     if (settled.status === "rejected") {
       const failedId = prepared[i].item.id;
       const reason =
         settled.reason instanceof Error
           ? settled.reason.message
           : String(settled.reason);
+      // I piani già creati dagli altri item non devono lasciare file orfani.
+      abortSettledPlans(prepared, settledPlans);
       throw new HitlConflictError(
         `Batch confirm fallito sull'item ${failedId}: ${reason}`,
         { failedActionId: failedId, reason },
       );
     }
-    assetsList.push(settled.value);
+    plansList.push(settled.value);
   }
 
-  const cleanupTargets: Array<{ handler: HitlHandler; assets: unknown }> = [];
+  const postCommitTargets: Array<{
+    handler: HitlHandler;
+    result: unknown;
+    plan: unknown;
+    ctx: HitlActionContext;
+  }> = [];
 
-  const results = database.transaction(
-    (tx) => {
-      const committed: PendingAction[] = [];
-      const resolvedAt = new Date();
+  let results: PendingAction[];
+  try {
+    results = database.transaction(
+      (tx) => {
+        const committed: PendingAction[] = [];
+        const resolvedAt = new Date();
 
-      for (let i = 0; i < prepared.length; i++) {
-        const { item, row, handler } = prepared[i];
-        const assets = assetsList[i];
+        for (let i = 0; i < prepared.length; i++) {
+          const { item, row, handler } = prepared[i];
+          const plan = plansList[i];
+          const ctx: HitlActionContext = {
+            userId,
+            action: toPendingActionDto(row),
+            editedPayload: item.payload,
+          };
 
-        if (row.status === "confirmed") {
-          const current = tx
-            .select()
-            .from(pendingActions)
+          if (row.status === "confirmed") {
+            const current = tx
+              .select()
+              .from(pendingActions)
+              .where(
+                and(
+                  eq(pendingActions.id, item.id),
+                  eq(pendingActions.userId, userId),
+                ),
+              )
+              .get();
+            if (!current) {
+              throw new HitlNotFoundError("Azione non trovata", {
+                failedActionId: item.id,
+              });
+            }
+            if (current.status === "rejected") {
+              throw new HitlConflictError(
+                `Batch confirm fallito sull'item ${item.id}: Azione già rifiutata`,
+                { failedActionId: item.id, reason: "Azione già rifiutata" },
+              );
+            }
+            committed.push(toPendingActionDto(current));
+            continue;
+          }
+
+          const claimedRows = tx
+            .update(pendingActions)
+            .set({
+              payloadJson: JSON.stringify(item.payload),
+              status: "confirmed",
+              resolvedAt,
+            })
+            .where(
+              and(
+                eq(pendingActions.id, item.id),
+                eq(pendingActions.userId, userId),
+                eq(pendingActions.status, "pending"),
+              ),
+            )
+            .returning({ id: pendingActions.id })
+            .all();
+
+          if (claimedRows.length === 0) {
+            const current = tx
+              .select()
+              .from(pendingActions)
+              .where(
+                and(
+                  eq(pendingActions.id, item.id),
+                  eq(pendingActions.userId, userId),
+                ),
+              )
+              .get();
+
+            if (!current) {
+              throw new HitlNotFoundError("Azione non trovata", {
+                failedActionId: item.id,
+              });
+            }
+            if (current.status === "rejected") {
+              throw new HitlConflictError(
+                `Batch confirm fallito sull'item ${item.id}: Azione già rifiutata`,
+                { failedActionId: item.id, reason: "Azione già rifiutata" },
+              );
+            }
+            committed.push(toPendingActionDto(current));
+            continue;
+          }
+
+          let result: unknown;
+          try {
+            result = runCommitSync(row.actionType, handler, tx, plan, ctx);
+          } catch (err) {
+            if (err instanceof HitlHttpError && err.status === 500) {
+              throw err;
+            }
+            const reason = err instanceof Error ? err.message : String(err);
+            throw new HitlConflictError(
+              `Batch confirm fallito sull'item ${item.id}: ${reason}`,
+              { failedActionId: item.id, reason },
+            );
+          }
+
+          const [updated] = tx
+            .update(pendingActions)
+            .set({ resultJson: JSON.stringify(result) })
             .where(
               and(
                 eq(pendingActions.id, item.id),
                 eq(pendingActions.userId, userId),
               ),
             )
-            .get();
-          if (!current) {
-            throw new HitlNotFoundError("Azione non trovata", {
-              failedActionId: item.id,
-            });
-          }
-          if (current.status === "rejected") {
-            throw new HitlConflictError(
-              `Batch confirm fallito sull'item ${item.id}: Azione già rifiutata`,
-              { failedActionId: item.id, reason: "Azione già rifiutata" },
-            );
-          }
-          committed.push(toPendingActionDto(current));
-          continue;
+            .returning()
+            .all();
+
+          postCommitTargets.push({ handler, result, plan, ctx });
+          committed.push(toPendingActionDto(updated));
         }
 
-        const claimedRows = tx
-          .update(pendingActions)
-          .set({
-            payloadJson: JSON.stringify(item.payload),
-            status: "confirmed",
-            resolvedAt,
-          })
-          .where(
-            and(
-              eq(pendingActions.id, item.id),
-              eq(pendingActions.userId, userId),
-              eq(pendingActions.status, "pending"),
-            ),
-          )
-          .returning({ id: pendingActions.id })
-          .all();
+        return committed;
+      },
+      { behavior: "immediate" },
+    );
+  } catch (err) {
+    // Rollback del batch: nessun effetto, quindi tutti i piani vanno abortiti.
+    for (let i = 0; i < prepared.length; i++) {
+      safeAbortPlan(prepared[i].handler, plansList[i]);
+    }
+    throw err;
+  }
 
-        if (claimedRows.length === 0) {
-          const current = tx
-            .select()
-            .from(pendingActions)
-            .where(
-              and(
-                eq(pendingActions.id, item.id),
-                eq(pendingActions.userId, userId),
-              ),
-            )
-            .get();
-
-          if (!current) {
-            throw new HitlNotFoundError("Azione non trovata", {
-              failedActionId: item.id,
-            });
-          }
-          if (current.status === "rejected") {
-            throw new HitlConflictError(
-              `Batch confirm fallito sull'item ${item.id}: Azione già rifiutata`,
-              { failedActionId: item.id, reason: "Azione già rifiutata" },
-            );
-          }
-          committed.push(toPendingActionDto(current));
-          continue;
-        }
-
-        let result: unknown;
-        try {
-          ({ result } = runSyncConfirmHandler(row.actionType, () =>
-            handler.confirm({
-              userId,
-              action: toPendingActionDto(row),
-              editedPayload: item.payload,
-              assets,
-            }),
-          ));
-        } catch (err) {
-          if (err instanceof HitlHttpError && err.status === 500) {
-            throw err;
-          }
-          const reason = err instanceof Error ? err.message : String(err);
-          throw new HitlConflictError(
-            `Batch confirm fallito sull'item ${item.id}: ${reason}`,
-            { failedActionId: item.id, reason },
-          );
-        }
-
-        const [updated] = tx
-          .update(pendingActions)
-          .set({ resultJson: JSON.stringify(result) })
-          .where(
-            and(
-              eq(pendingActions.id, item.id),
-              eq(pendingActions.userId, userId),
-            ),
-          )
-          .returning()
-          .all();
-
-        cleanupTargets.push({ handler, assets });
-        committed.push(toPendingActionDto(updated));
-      }
-
-      return committed;
-    },
-    { behavior: "immediate" },
-  );
-
-  for (const target of cleanupTargets) {
-    safeCleanup(target.handler, target.assets);
+  for (const target of postCommitTargets) {
+    safeAfterCommit(target.handler, target.result, target.plan, target.ctx);
   }
 
   return results;
