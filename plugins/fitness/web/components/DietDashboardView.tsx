@@ -87,7 +87,7 @@ function MacroBar({
       : 0;
   return (
     <div className="space-y-1">
-      <div className="flex items-baseline justify-between text-xs tabular-nums">
+      <div className="flex items-baseline justify-between text-meta tabular-nums">
         <span className="text-secondary">{label}</span>
         <span>
           <span className="font-semibold text-primary">
@@ -413,7 +413,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
       <header className="shrink-0 space-y-2.5 border-b border-subtle bg-surface px-4 py-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-primary">
+            <h2 className="text-body font-semibold text-primary">
               {t("fitnessDiet.title")}
             </h2>
             {nutritionState && (
@@ -466,7 +466,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
           <div className="flex flex-col gap-2 border-b border-subtle bg-surface/60 px-4 py-3">
             <div className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-              <div className="min-w-0 flex-1 text-xs">
+              <div className="min-w-0 flex-1 text-meta">
                 <p className="font-medium text-primary">
                   {t("fitnessDiet.incompleteProfileTitle")}
                 </p>
@@ -523,14 +523,14 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
         )}
 
         {loadingNutrition ? (
-          <div className="px-4 py-10 text-center text-xs text-muted">
+          <div className="px-4 py-10 text-center text-meta text-muted">
             {t("fitnessDiet.loadingData")}
           </div>
         ) : subTab === "today" ? (
           <div className="divide-y divide-subtle">
             {/* Target del giorno */}
             <section className="space-y-3 px-4 py-4">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center justify-between text-meta">
                 <span className="font-semibold uppercase tracking-wider text-muted">
                   {t("fitnessDiet.todayTargets")}
                 </span>
@@ -585,7 +585,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             </section>
 
             {/* Stato peso & BF */}
-            <section className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
+            <section className="flex items-center justify-between gap-3 px-4 py-3 text-meta">
               <div>
                 <div className="text-muted">{t("fitnessDiet.latestWeight")}</div>
                 <div className="mt-0.5 font-semibold tabular-nums text-primary">
@@ -650,7 +650,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                 })}
               </div>
               {!nutritionState?.todayLogs.length ? (
-                <div className="px-4 py-6 text-center text-xs text-muted">
+                <div className="px-4 py-6 text-center text-meta text-muted">
                   {t("fitnessDiet.noMealsToday")}
                 </div>
               ) : (
@@ -695,7 +695,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
         ) : subTab === "plan" ? (
           <div className="divide-y divide-subtle">
             {!activePlan ? (
-              <div className="px-6 py-12 text-center text-xs">
+              <div className="px-6 py-12 text-center text-meta">
                 <p className="text-secondary">{t("fitnessDiet.noActivePlan")}</p>
                 <button
                   type="button"
@@ -712,7 +712,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               </div>
             ) : (
               <>
-                <div className="space-y-2 px-4 py-3 text-xs">
+                <div className="space-y-2 px-4 py-3 text-meta">
                   <div className="font-semibold text-primary">
                     {activePlan.name}
                   </div>
@@ -751,7 +751,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                         {WEEKDAY_LABELS[day.toLowerCase()] ?? day}
                       </div>
                       {slots.length === 0 ? (
-                        <div className="px-4 py-2.5 text-xs text-muted">
+                        <div className="px-4 py-2.5 text-meta text-muted">
                           {t("fitnessDiet.noSlotsConfigured")}
                         </div>
                       ) : (
@@ -762,7 +762,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                             subtitle={MEAL_SLOT_LABELS[slot.slot]}
                             trailing={
                               slot.targetKcal ? (
-                                <span className="text-xs tabular-nums text-secondary">
+                                <span className="text-meta tabular-nums text-secondary">
                                   {slot.targetKcal} kcal
                                 </span>
                               ) : undefined
@@ -799,7 +799,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             </div>
 
             {filteredRecipes.length === 0 ? (
-              <div className="px-6 py-12 text-center text-xs text-muted">
+              <div className="px-6 py-12 text-center text-meta text-muted">
                 {t("fitnessDiet.noRecipes")}
               </div>
             ) : (
@@ -813,10 +813,10 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                     onClick={() => setSelectedRecipe(r)}
                     className="min-w-0 flex-1 text-left"
                   >
-                    <div className="truncate text-sm font-medium text-primary">
+                    <div className="truncate text-body font-medium text-primary">
                       {r.name}
                     </div>
-                    <div className="truncate text-xs text-secondary">
+                    <div className="truncate text-meta text-secondary">
                       {MEAL_SLOT_LABELS[r.mealSlot]} · {Math.round(r.totalKcal)}{" "}
                       kcal · P {Math.round(r.proteinG)} C{" "}
                       {Math.round(r.carbsG)} G {Math.round(r.fatG)}
@@ -840,7 +840,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
           <div className="divide-y divide-subtle">
             <div className="space-y-2 px-4 py-3">
               <div className="flex gap-2">
-                <div className="flex flex-1 items-center gap-2 rounded-lg border border-subtle bg-surface px-2.5 py-1.5">
+                <div className="flex flex-1 items-center gap-2 rounded-control border border-subtle bg-surface px-2.5 py-1.5">
                   <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
                   <input
                     type="text"
@@ -850,7 +850,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                       setBarcodeQuery("");
                     }}
                     placeholder={t("fitnessDiet.foodSearchPlaceholder")}
-                    className="w-full bg-transparent text-xs text-primary placeholder:text-muted focus:outline-none"
+                    className="w-full bg-transparent text-meta text-primary placeholder:text-muted focus:outline-none"
                   />
                   {foodQuery && (
                     <button
@@ -881,7 +881,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                     setFoodQuery("");
                   }}
                   placeholder={t("fitnessDiet.barcodePlaceholder")}
-                  className="flex-1 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none"
+                  className="flex-1 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none"
                 />
                 <Button
                   variant="secondary"
@@ -895,11 +895,11 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             </div>
 
             {foodResults === null ? (
-              <div className="px-4 py-8 text-center text-xs text-muted">
+              <div className="px-4 py-8 text-center text-meta text-muted">
                 {t("fitnessDiet.foodSearchHint")}
               </div>
             ) : foodResults.length === 0 ? (
-              <div className="px-4 py-8 text-center text-xs text-muted">
+              <div className="px-4 py-8 text-center text-meta text-muted">
                 {t("fitnessDiet.noFoodsFound")}
               </div>
             ) : (
@@ -955,7 +955,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
         }
       >
         {selectedRecipe && (
-          <div className="space-y-4 text-xs">
+          <div className="space-y-4 text-meta">
             <div className="flex items-center justify-between border-b border-subtle pb-3 tabular-nums">
               <span className="font-semibold text-primary">
                 {Math.round(selectedRecipe.totalKcal)} kcal
@@ -1013,7 +1013,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
           </Button>
         }
       >
-        <div className="space-y-4 text-xs">
+        <div className="space-y-4 text-meta">
           <div className="flex items-center justify-between gap-2">
             <span className="text-secondary">
               {t("fitnessDiet.weightLabel")}
@@ -1075,7 +1075,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               step={0.5}
               value={checkinWaist}
               onChange={(e) => setCheckinWaist(e.target.value)}
-              className="w-full rounded-lg border border-subtle bg-canvas px-3 py-2 text-xs text-primary focus:border-strong focus:outline-none"
+              className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary focus:border-strong focus:outline-none"
             />
           </label>
 
@@ -1084,7 +1084,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             value={checkinNotes}
             onChange={(e) => setCheckinNotes(e.target.value)}
             placeholder={t("fitnessDiet.checkinNotesPlaceholder")}
-            className="w-full resize-none rounded-lg border border-subtle bg-canvas px-3 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none"
+            className="w-full resize-none rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none"
           />
         </div>
       </ResponsiveSheet>
@@ -1108,12 +1108,12 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
           </Button>
         }
       >
-        <div className="space-y-3 text-xs">
+        <div className="space-y-3 text-meta">
           <select
             value={mealSlot}
             onChange={(e) => setMealSlot(e.target.value as LogMealSlot)}
             aria-label={t("fitnessDiet.mealSlotAria")}
-            className="w-full rounded-lg border border-subtle bg-canvas px-3 py-2 text-xs text-primary focus:border-strong focus:outline-none"
+            className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary focus:border-strong focus:outline-none"
           >
             {(Object.keys(MEAL_SLOT_LABELS) as LogMealSlot[]).map((slot) => (
               <option key={slot} value={slot}>
@@ -1127,7 +1127,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             value={mealDesc}
             onChange={(e) => setMealDesc(e.target.value)}
             placeholder={t("fitnessDiet.mealDescPlaceholder")}
-            className="w-full rounded-lg border border-subtle bg-canvas px-3 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none"
+            className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none"
           />
 
           <SegmentedControl
@@ -1149,7 +1149,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                 type="number"
                 value={mealKcal}
                 onChange={(e) => setMealKcal(e.target.value)}
-                className="w-full rounded-md border border-subtle bg-canvas px-2 py-1.5 text-xs tabular-nums text-primary"
+                className="w-full rounded-control border border-subtle bg-canvas px-2 py-1.5 text-meta tabular-nums text-primary"
               />
             </label>
             <label className="space-y-0.5">
@@ -1160,7 +1160,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                 type="number"
                 value={mealP}
                 onChange={(e) => setMealP(e.target.value)}
-                className="w-full rounded-md border border-subtle bg-canvas px-2 py-1.5 text-xs tabular-nums text-primary"
+                className="w-full rounded-control border border-subtle bg-canvas px-2 py-1.5 text-meta tabular-nums text-primary"
               />
             </label>
             <label className="space-y-0.5">
@@ -1169,7 +1169,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                 type="number"
                 value={mealC}
                 onChange={(e) => setMealC(e.target.value)}
-                className="w-full rounded-md border border-subtle bg-canvas px-2 py-1.5 text-xs tabular-nums text-primary"
+                className="w-full rounded-control border border-subtle bg-canvas px-2 py-1.5 text-meta tabular-nums text-primary"
               />
             </label>
             <label className="space-y-0.5">
@@ -1178,7 +1178,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                 type="number"
                 value={mealG}
                 onChange={(e) => setMealG(e.target.value)}
-                className="w-full rounded-md border border-subtle bg-canvas px-2 py-1.5 text-xs tabular-nums text-primary"
+                className="w-full rounded-control border border-subtle bg-canvas px-2 py-1.5 text-meta tabular-nums text-primary"
               />
             </label>
           </div>

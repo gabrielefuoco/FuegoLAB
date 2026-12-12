@@ -59,10 +59,10 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
       <header className="shrink-0 space-y-2.5 border-b border-subtle bg-surface px-4 py-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-primary">
+            <h2 className="text-body font-semibold text-primary">
               {t("fitnessMetrics.title")}
             </h2>
-            <p className="text-xs text-secondary">
+            <p className="text-meta text-secondary">
               {t("fitnessMetrics.subtitle")}
             </p>
           </div>
@@ -79,11 +79,11 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {isLoading ? (
-          <div className="px-4 py-10 text-center text-xs text-muted">
+          <div className="px-4 py-10 text-center text-meta text-muted">
             {t("fitnessMetrics.loading")}
           </div>
         ) : isError ? (
-          <div className="px-6 py-10 text-center text-xs">
+          <div className="px-6 py-10 text-center text-meta">
             <p className="text-secondary">{t("fitnessMetrics.loadError")}</p>
             <button
               type="button"
@@ -96,7 +96,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
         ) : !metrics ||
           (metrics.exercises.length === 0 &&
             metrics.muscleGroups.length === 0) ? (
-          <div className="px-6 py-12 text-center text-xs text-muted">
+          <div className="px-6 py-12 text-center text-meta text-muted">
             {t("fitnessMetrics.empty")}
           </div>
         ) : (
@@ -118,7 +118,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                   return (
                     <div
                       key={group.muscle}
-                      className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs"
+                      className="flex items-center justify-between gap-2 px-4 py-2.5 text-meta"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
@@ -144,7 +144,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
 
                       <div className="flex shrink-0 items-center gap-2">
                         {group.acwr.status !== "insufficient_data" && (
-                          <span className="text-xs font-semibold tabular-nums text-primary">
+                          <span className="text-meta font-semibold tabular-nums text-primary">
                             {roundStep(group.acwr.acwr, 2)}
                           </span>
                         )}
@@ -209,7 +209,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-sm font-medium text-primary">
+                            <span className="text-body font-medium text-primary">
                               {ex.exerciseName}
                             </span>
                             <Chip size="sm">{ex.variantName}</Chip>
@@ -219,7 +219,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                               </Chip>
                             )}
                           </div>
-                          <div className="mt-0.5 text-xs tabular-nums text-secondary">
+                          <div className="mt-0.5 text-meta tabular-nums text-secondary">
                             {t("fitnessMetrics.e1rmSummary", {
                               value: formatWeightKg(ex.latestE1rmKg),
                             })}

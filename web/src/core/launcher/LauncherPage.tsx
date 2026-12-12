@@ -42,7 +42,7 @@ export function LauncherPage() {
           <p className="text-meta uppercase tracking-wider text-muted">
             {t("common.appName")}
           </p>
-          <h1 className="truncate text-base font-medium text-primary">
+          <h1 className="truncate text-title font-medium text-primary">
             {user?.name}
           </h1>
         </div>

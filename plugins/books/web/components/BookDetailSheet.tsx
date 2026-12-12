@@ -181,10 +181,10 @@ export function BookDetailSheet({
               iconClass="h-6 w-6"
             />
             <div className="min-w-0 flex-1">
-              <h3 className="text-base font-semibold leading-snug text-primary">
+              <h3 className="text-title font-semibold leading-snug text-primary">
                 {book.title}
               </h3>
-              <p className="mt-1 text-xs text-secondary">
+              <p className="mt-1 text-meta text-secondary">
                 {book.authors.join(", ") || t("books.unknownAuthor")}
                 {book.publishedYear ? ` · ${book.publishedYear}` : ""}
               </p>
@@ -232,7 +232,7 @@ export function BookDetailSheet({
           {/* Controlli stato, voto, data e nota */}
           <div className="space-y-3.5 border-t border-subtle pt-4">
             <div className="flex items-center justify-between gap-3">
-              <span className="text-xs text-secondary">
+              <span className="text-meta text-secondary">
                 {t("books.statusLabel")}
               </span>
               <SegmentedControl
@@ -249,7 +249,7 @@ export function BookDetailSheet({
             {status === "read" && (
               <>
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs text-secondary">
+                  <span className="text-meta text-secondary">
                     {t("books.ratingLabel")}
                   </span>
                   <Stepper
@@ -269,7 +269,7 @@ export function BookDetailSheet({
                 <div className="flex items-center justify-between gap-3">
                   <label
                     htmlFor={dateInputId}
-                    className="text-xs text-secondary"
+                    className="text-meta text-secondary"
                   >
                     {t("books.readDateLabel")}
                   </label>
@@ -279,14 +279,14 @@ export function BookDetailSheet({
                     disabled={saving}
                     value={readAt}
                     onChange={(e) => setReadAt(e.target.value)}
-                    className="rounded-lg border border-subtle bg-canvas px-2.5 py-1.5 text-xs text-primary focus:border-strong focus:outline-none disabled:opacity-50"
+                    className="rounded-control border border-subtle bg-canvas px-2.5 py-1.5 text-meta text-primary focus:border-strong focus:outline-none disabled:opacity-50"
                   />
                 </div>
               </>
             )}
 
             <div className="space-y-1.5">
-              <label htmlFor={notesInputId} className="text-xs text-secondary">
+              <label htmlFor={notesInputId} className="text-meta text-secondary">
                 {t("books.notesLabel")}
               </label>
               <textarea
@@ -296,7 +296,7 @@ export function BookDetailSheet({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder={t("books.notesPlaceholder")}
-                className="w-full resize-none rounded-lg border border-subtle bg-canvas px-3 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none disabled:opacity-50"
+                className="w-full resize-none rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none disabled:opacity-50"
               />
             </div>
           </div>
@@ -304,10 +304,10 @@ export function BookDetailSheet({
           {/* Sinossi */}
           {book.description && (
             <div className="space-y-1.5 border-t border-subtle pt-4">
-              <p className="text-xs font-medium text-muted">
+              <p className="text-meta font-medium text-muted">
                 {t("books.synopsisLabel")}
               </p>
-              <p className="text-xs leading-relaxed text-secondary">
+              <p className="text-meta leading-relaxed text-secondary">
                 {book.description}
               </p>
             </div>

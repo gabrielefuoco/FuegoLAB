@@ -163,7 +163,7 @@ export function AppWorkspace({
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-5">
         <div className="flex min-w-0 items-center gap-2">
-          <h2 className="truncate text-lg font-light leading-none tracking-tight text-primary">
+          <h2 className="truncate text-display font-light leading-none tracking-tight text-primary">
             {panel.label}
           </h2>
           {panel.count !== undefined ? (

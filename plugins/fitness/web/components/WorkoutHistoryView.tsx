@@ -135,10 +135,10 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
       <header className="shrink-0 border-b border-subtle bg-surface px-4 py-3">
-        <h2 className="text-sm font-semibold text-primary">
+        <h2 className="text-body font-semibold text-primary">
           {t("fitnessHistory.title")}
         </h2>
-        <p className="mt-0.5 text-xs text-secondary">
+        <p className="mt-0.5 text-meta text-secondary">
           {t("fitnessHistory.subtitle")}
         </p>
       </header>
@@ -161,10 +161,10 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                 >
                   <Calendar className="h-4 w-4 shrink-0 text-accent" />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium text-primary">
+                    <div className="truncate text-body font-medium text-primary">
                       {w.title}
                     </div>
-                    <div className="truncate text-xs text-secondary">
+                    <div className="truncate text-meta text-secondary">
                       {w.scheduledFor
                         ? formatShortDate(w.scheduledFor)
                         : t("fitnessHistory.dateTbd")}{" "}
@@ -208,11 +208,11 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
           </div>
 
           {isLoading ? (
-            <div className="px-4 py-10 text-center text-xs text-muted">
+            <div className="px-4 py-10 text-center text-meta text-muted">
               {t("fitnessHistory.loading")}
             </div>
           ) : isError ? (
-            <div className="px-6 py-10 text-center text-xs">
+            <div className="px-6 py-10 text-center text-meta">
               <p className="text-secondary">{t("fitnessHistory.loadError")}</p>
               <button
                 type="button"
@@ -223,7 +223,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
               </button>
             </div>
           ) : completed.length === 0 ? (
-            <div className="px-6 py-12 text-center text-xs text-muted">
+            <div className="px-6 py-12 text-center text-meta text-muted">
               {t("fitnessHistory.empty")}
             </div>
           ) : (
@@ -237,10 +237,10 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                   onClick={() => setSelectedWorkoutId(w.id)}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <div className="truncate text-sm font-medium text-primary">
+                  <div className="truncate text-body font-medium text-primary">
                     {w.title}
                   </div>
-                  <div className="mt-0.5 text-xs tabular-nums text-secondary">
+                  <div className="mt-0.5 text-meta tabular-nums text-secondary">
                     {t("fitnessHistory.workoutSummary", {
                       date: formatShortDate(w.endedAt ?? w.startedAt),
                       exercises: w.exerciseCount,
@@ -317,18 +317,18 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
         }
       >
         {loadingDetail ? (
-          <div className="py-8 text-center text-xs text-muted">
+          <div className="py-8 text-center text-meta text-muted">
             {t("fitnessHistory.loadingDetail")}
           </div>
         ) : detail ? (
           <div className="divide-y divide-subtle">
             {detail.notes && (
-              <p className="pb-3 text-xs text-secondary">{detail.notes}</p>
+              <p className="pb-3 text-meta text-secondary">{detail.notes}</p>
             )}
             {groupedExercises.map((ex) => (
               <div key={ex.workoutExerciseId} className="space-y-1.5 py-3">
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-sm font-medium text-primary">
+                  <span className="text-body font-medium text-primary">
                     {ex.exerciseName}
                   </span>
                   <span className="text-[11px] text-muted">
@@ -336,11 +336,11 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                   </span>
                 </div>
                 {ex.workingSets.length === 0 && ex.warmupSets.length === 0 ? (
-                  <p className="text-xs text-muted">
+                  <p className="text-meta text-muted">
                     {t("fitnessHistory.noSetsLogged")}
                   </p>
                 ) : (
-                  <div className="space-y-1 text-xs tabular-nums">
+                  <div className="space-y-1 text-meta tabular-nums">
                     {[...ex.warmupSets, ...ex.workingSets].map((s) => (
                       <div
                         key={s.id}

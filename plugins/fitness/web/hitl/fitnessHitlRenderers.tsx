@@ -39,7 +39,7 @@ import {
 } from "../fitnessUtils";
 
 const INPUT_CLASS =
-  "rounded-md border border-subtle bg-canvas px-2 py-1 text-xs text-primary focus:border-strong focus:outline-none disabled:opacity-50";
+  "rounded-control border border-subtle bg-canvas px-2 py-1 text-meta text-primary focus:border-strong focus:outline-none disabled:opacity-50";
 
 function toNum(raw: string, fallback: number, min = 0): number {
   const n = Number(raw);
@@ -88,7 +88,7 @@ function GymTemplateBody({
         {draft.items.map((item, idx) => (
           <div key={`${item.exerciseId}-${idx}`} className="space-y-1.5 py-2">
             <div className="flex items-baseline justify-between gap-2">
-              <span className="truncate text-xs font-medium text-primary">
+              <span className="truncate text-meta font-medium text-primary">
                 {item.exerciseName ?? item.exerciseId}
               </span>
               {item.variantName && (
@@ -192,7 +192,7 @@ function GymTemplateBody({
         ))}
       </div>
 
-      <div className="flex items-center justify-between gap-2 text-xs">
+      <div className="flex items-center justify-between gap-2 text-meta">
         <label htmlFor={dateId} className="text-muted">
           {t("fitnessHitl.scheduleDateLabel")}
         </label>
@@ -251,7 +251,7 @@ function GymTemplateReceipt({
 
   if (action.status === "rejected") {
     return (
-      <div className="flex items-center gap-2 text-xs text-muted">
+      <div className="flex items-center gap-2 text-meta text-muted">
         <X className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate line-through">{name}</span>
         <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
@@ -260,7 +260,7 @@ function GymTemplateReceipt({
   }
 
   return (
-    <div className="flex items-center gap-2 text-xs">
+    <div className="flex items-center gap-2 text-meta">
       <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
       <span className="truncate font-medium text-primary">{name}</span>
       <span className="ml-auto shrink-0 tabular-nums text-secondary">
@@ -283,16 +283,16 @@ function GymExerciseTuningBody({
   return (
     <div className="space-y-3">
       <div>
-        <div className="text-sm font-semibold text-primary">
+        <div className="text-body font-semibold text-primary">
           {draft.exerciseName ?? draft.exerciseId}
         </div>
         {draft.variantName && (
-          <div className="text-xs text-secondary">{draft.variantName}</div>
+          <div className="text-meta text-secondary">{draft.variantName}</div>
         )}
-        <p className="mt-1 text-xs text-muted">{draft.reason}</p>
+        <p className="mt-1 text-meta text-muted">{draft.reason}</p>
       </div>
 
-      <div className="space-y-2 border-t border-subtle pt-2.5 text-xs">
+      <div className="space-y-2 border-t border-subtle pt-2.5 text-meta">
         <div className="flex items-center justify-between gap-2">
           <span className="text-secondary">
             {t("fitnessHitl.targetLoadLabel")}
@@ -418,7 +418,7 @@ function GymExerciseTuningReceipt({
 
   if (action.status === "rejected") {
     return (
-      <div className="flex items-center gap-2 text-xs text-muted">
+      <div className="flex items-center gap-2 text-meta text-muted">
         <X className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate line-through">{name}</span>
         <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
@@ -427,7 +427,7 @@ function GymExerciseTuningReceipt({
   }
 
   return (
-    <div className="flex items-center gap-2 text-xs">
+    <div className="flex items-center gap-2 text-meta">
       <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
       <span className="truncate font-medium text-primary">
         {name}
@@ -653,7 +653,7 @@ function DietPlanPatchReceipt({
 
   if (action.status === "rejected") {
     return (
-      <div className="flex items-center gap-2 text-xs text-muted">
+      <div className="flex items-center gap-2 text-meta text-muted">
         <X className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate line-through">{name}</span>
         <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
@@ -662,7 +662,7 @@ function DietPlanPatchReceipt({
   }
 
   return (
-    <div className="flex items-center gap-2 text-xs">
+    <div className="flex items-center gap-2 text-meta">
       <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
       <span className="truncate font-medium text-primary">{name}</span>
       <span className="ml-auto shrink-0 tabular-nums text-secondary">
@@ -719,7 +719,7 @@ function DietRecipeBody({
         {draft.ingredients.map((ing, idx) => (
           <div
             key={`${ing.foodId}-${idx}`}
-            className="flex items-center justify-between gap-2 py-1.5 text-xs"
+            className="flex items-center justify-between gap-2 py-1.5 text-meta"
           >
             <div className="min-w-0 flex-1">
               <div className="truncate text-primary">{ing.name}</div>
@@ -765,7 +765,7 @@ function DietRecipeBody({
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-2 text-xs">
+      <div className="flex items-center justify-between gap-2 text-meta">
         <span className="text-muted">{t("fitnessHitl.prepMinutesLabel")}</span>
         <input
           type="number"
@@ -808,7 +808,7 @@ function DietRecipeReceipt({
 
   if (action.status === "rejected") {
     return (
-      <div className="flex items-center gap-2 text-xs text-muted">
+      <div className="flex items-center gap-2 text-meta text-muted">
         <X className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate line-through">{name}</span>
         <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
@@ -817,7 +817,7 @@ function DietRecipeReceipt({
   }
 
   return (
-    <div className="flex items-center gap-2 text-xs">
+    <div className="flex items-center gap-2 text-meta">
       <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
       <span className="truncate font-medium text-primary">{name}</span>
       <span className="ml-auto shrink-0 tabular-nums text-secondary">
@@ -840,7 +840,7 @@ function DietDailyLogBody({
   if (draft.kind === "checkin") {
     return (
       <div className="space-y-3">
-        <div className="flex items-center justify-between gap-2 text-xs">
+        <div className="flex items-center justify-between gap-2 text-meta">
           <span className="text-muted">
             {t("fitnessHitl.checkinDateLabel")}
           </span>
@@ -853,7 +853,7 @@ function DietDailyLogBody({
           />
         </div>
 
-        <div className="flex items-center justify-between gap-2 text-xs">
+        <div className="flex items-center justify-between gap-2 text-meta">
           <span className="text-secondary">
             {t("fitnessHitl.checkinWeightLabel")}
           </span>
@@ -871,7 +871,7 @@ function DietDailyLogBody({
           />
         </div>
 
-        <div className="flex items-center justify-between gap-2 text-xs">
+        <div className="flex items-center justify-between gap-2 text-meta">
           <span className="text-secondary">
             {t("fitnessHitl.checkinBfLabel")}
           </span>
@@ -948,7 +948,7 @@ function DietDailyLogBody({
 
   return (
     <div className="space-y-2.5">
-      <div className="flex items-center justify-between gap-2 text-xs">
+      <div className="flex items-center justify-between gap-2 text-meta">
         <input
           type="date"
           disabled={disabled}
@@ -1081,7 +1081,7 @@ function DietDailyLogReceipt({
 
   if (action.status === "rejected") {
     return (
-      <div className="flex items-center gap-2 text-xs text-muted">
+      <div className="flex items-center gap-2 text-meta text-muted">
         <X className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate line-through">{label}</span>
         <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
@@ -1090,7 +1090,7 @@ function DietDailyLogReceipt({
   }
 
   return (
-    <div className="flex items-center gap-2 text-xs">
+    <div className="flex items-center gap-2 text-meta">
       <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
       <span className="truncate font-medium text-primary">{label}</span>
       <span className="ml-auto shrink-0 tabular-nums text-secondary">
@@ -1114,7 +1114,7 @@ function FitnessProfileUpsertBody({
   disabled,
 }: HitlCardBodyProps<FitnessProfileUpsertPayload>) {
   return (
-    <div className="space-y-2.5 text-xs">
+    <div className="space-y-2.5 text-meta">
       <div className="flex flex-wrap items-center gap-1.5">
         {draft.computedTdeeKcal !== undefined && draft.computedTdeeKcal !== null && (
           <Chip size="sm" tone="accent" active>
@@ -1349,7 +1349,7 @@ function FitnessProfileUpsertReceipt({
 
   if (action.status === "rejected") {
     return (
-      <div className="flex items-center gap-2 text-xs text-muted">
+      <div className="flex items-center gap-2 text-meta text-muted">
         <X className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate line-through">
           {t("fitnessHitl.profileTitle")}
@@ -1360,7 +1360,7 @@ function FitnessProfileUpsertReceipt({
   }
 
   return (
-    <div className="flex items-center gap-2 text-xs">
+    <div className="flex items-center gap-2 text-meta">
       <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
       <span className="truncate font-medium text-primary">
         {t("fitnessHitl.profileUpdated")}

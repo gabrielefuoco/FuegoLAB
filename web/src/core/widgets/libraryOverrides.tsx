@@ -115,13 +115,11 @@ function OverviewCardBlockOverride({
       className={cn(
         carousel
           ? "flex gap-2 overflow-x-auto pb-1"
-          : /* due colonne: con tre card la terza prende la riga. Da `lg` in su ci sta anche la
-               terza accanto, e a piena larghezza lo spazio vuoto fra etichetta e metrica spariva
-               in una riga di due. Sotto `lg` resta a due: lì la terza colonna sovrapporrebbe. */
-            cn(
-              "grid gap-2 sm:grid-cols-2",
-              items.length >= 3 && "lg:grid-cols-3",
-            ),
+          : /* Il numero di colonne lo decide **lo spazio che c'è**, non la larghezza della finestra:
+               con il pannello laterale aperto la colonna della chat si stringe e `lg:grid-cols-3`
+               scattava lo stesso, schiacciando «Da leggere» su due righe. Con `flex-wrap` e una
+               base di 15rem le card si dispongono a 3, a 2 o a 1 secondo il contenitore. */
+            "flex flex-wrap gap-2 [&>*]:min-w-0 [&>*]:flex-1 [&>*]:basis-[15rem]",
       )}
     >
       {items.map((item, index) => {
@@ -132,7 +130,10 @@ function OverviewCardBlockOverride({
           <div
             key={id ?? index}
             className={cn(
-              "flex items-center justify-between gap-3 rounded-control bg-elevated/60 px-3 py-2.5",
+              // Etichetta sopra, metrica sotto: **sempre**. Con due card su tre che andavano a
+              // capo e una no, la fila di KPI sembrava sbagliata invece che adattiva. Una KPI su
+              // due righe è una forma, non un incidente, e regge a ogni larghezza di colonna.
+              "flex flex-col gap-0.5 rounded-control bg-elevated/60 px-3 py-2.5",
               carousel && "min-w-[220px] shrink-0",
               clickable && "cursor-pointer transition-colors hover:bg-elevated/70",
             )}
@@ -149,13 +150,10 @@ function OverviewCardBlockOverride({
                 }
               : {})}
           >
-            {/* `overflow-hidden` sul lato sinistro: a larghezze strette il sottotitolo di
-                `IconText` usciva dal proprio riquadro e si sovrapponeva alla metrica. Meglio
-                tagliato con l'ellissi che sovrapposto. */}
-            <div className="min-w-0 flex-1 overflow-hidden">{top ? renderNode(top) : null}</div>
-            {bottom ? (
-              <div className="shrink-0 text-right tabular-nums">{renderNode(bottom)}</div>
-            ) : null}
+            {/* `overflow-hidden`: a larghezze strette il sottotitolo di `IconText` usciva dal
+                proprio riquadro. Meglio tagliato con l'ellissi che sovrapposto. */}
+            <div className="min-w-0 overflow-hidden">{top ? renderNode(top) : null}</div>
+            {bottom ? <div className="tabular-nums">{renderNode(bottom)}</div> : null}
           </div>
         );
       })}

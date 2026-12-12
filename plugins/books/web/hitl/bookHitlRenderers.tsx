@@ -38,7 +38,7 @@ export function BookCoverThumb({
 
   return (
     <div
-      className={`${sizeClass} shrink-0 overflow-hidden rounded-md border border-subtle bg-canvas`}
+      className={`${sizeClass} shrink-0 overflow-hidden rounded-control border border-subtle bg-canvas`}
     >
       {src && !failed ? (
         <img
@@ -102,10 +102,10 @@ function BookUpsertBody({
               iconClass="h-4 w-4"
             />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium text-primary">
+              <div className="truncate text-body font-medium text-primary">
                 {alt.title}
               </div>
-              <div className="truncate text-xs text-secondary">
+              <div className="truncate text-meta text-secondary">
                 {alt.authors.join(", ") || t("books.unknownAuthor")}
                 {alt.publishedYear ? ` · ${alt.publishedYear}` : ""}
               </div>
@@ -133,10 +133,10 @@ function BookUpsertBody({
         />
 
         <div className="min-w-0 flex-1">
-          <div className="line-clamp-2 text-base font-semibold leading-snug text-primary">
+          <div className="line-clamp-2 text-title font-semibold leading-snug text-primary">
             {draft.metadata.title}
           </div>
-          <div className="mt-0.5 truncate text-xs text-secondary">
+          <div className="mt-0.5 truncate text-meta text-secondary">
             {draft.metadata.authors.join(", ") || t("books.unknownAuthor")}
           </div>
           <div className="mt-1 text-[11px] text-muted">
@@ -201,7 +201,7 @@ function BookUpsertBody({
           {draft.status === "read" && (
             <>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-muted">
+                <span className="text-meta text-muted">
                   {t("books.ratingLabel")}
                 </span>
                 <Stepper
@@ -218,7 +218,7 @@ function BookUpsertBody({
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center justify-between gap-2 text-meta">
                 <label htmlFor={dateInputId} className="text-muted">
                   {t("books.readDateLabel")}
                 </label>
@@ -230,7 +230,7 @@ function BookUpsertBody({
                   onChange={(e) =>
                     onDraftChange({ readAt: e.target.value || null })
                   }
-                  className="rounded-md border border-subtle bg-canvas px-2 py-1 text-xs text-primary focus:border-strong focus:outline-none disabled:opacity-50"
+                  className="rounded-control border border-subtle bg-canvas px-2 py-1 text-meta text-primary focus:border-strong focus:outline-none disabled:opacity-50"
                 />
               </div>
             </>
@@ -242,7 +242,7 @@ function BookUpsertBody({
             value={draft.notes ?? ""}
             onChange={(e) => onDraftChange({ notes: e.target.value || null })}
             placeholder={t("books.personalNotePlaceholder")}
-            className="w-full resize-none rounded-lg border border-subtle bg-canvas px-2.5 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none disabled:opacity-50"
+            className="w-full resize-none rounded-control border border-subtle bg-canvas px-2.5 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none disabled:opacity-50"
           />
         </div>
       )}
@@ -271,7 +271,7 @@ function BookUpsertReceipt({
 
   if (action.status === "rejected") {
     return (
-      <div className="flex items-center gap-2 text-xs text-muted">
+      <div className="flex items-center gap-2 text-meta text-muted">
         <X className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate line-through">{title}</span>
         <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
@@ -286,7 +286,7 @@ function BookUpsertReceipt({
       : undefined);
 
   return (
-    <div className="flex items-center gap-2 text-xs">
+    <div className="flex items-center gap-2 text-meta">
       <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
       <span className="truncate font-medium text-primary">{title}</span>
       <span className="ml-auto shrink-0 text-secondary tabular-nums">
@@ -319,16 +319,16 @@ function BookDeleteBody({ draft }: HitlCardBodyProps<BookDeletePayload>) {
           iconClass="h-4 w-4"
         />
         <div className="min-w-0 flex-1">
-          <div className="line-clamp-2 text-sm font-semibold text-primary">
+          <div className="line-clamp-2 text-body font-semibold text-primary">
             {draft.title}
           </div>
-          <div className="mt-0.5 truncate text-xs text-secondary">
+          <div className="mt-0.5 truncate text-meta text-secondary">
             {draft.authors.join(", ") || t("books.unknownAuthor")}
           </div>
         </div>
       </div>
       {draft.reason && (
-        <p className="rounded-lg bg-canvas px-2.5 py-2 text-xs text-muted">
+        <p className="rounded-control bg-canvas px-2.5 py-2 text-meta text-muted">
           {draft.reason}
         </p>
       )}
@@ -342,7 +342,7 @@ function BookDeleteReceipt({
   action: PendingAction<BookDeletePayload>;
 }) {
   return (
-    <div className="flex items-center gap-2 text-xs text-secondary">
+    <div className="flex items-center gap-2 text-meta text-secondary">
       {action.status === "confirmed" ? (
         <>
           <Check className="h-3.5 w-3.5 shrink-0 text-danger" />

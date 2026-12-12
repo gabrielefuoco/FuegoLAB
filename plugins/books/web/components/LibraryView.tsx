@@ -89,7 +89,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("books.searchPlaceholder")}
             aria-label={t("books.searchAria")}
-            className="w-full bg-transparent text-xs text-primary placeholder:text-muted outline-none focus:outline-none focus-visible:outline-none!"
+            className="w-full bg-transparent text-meta text-primary placeholder:text-muted outline-none focus:outline-none focus-visible:outline-none!"
           />
           {search && (
             <button
@@ -145,30 +145,30 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
       {/* Elenco piatto (zero card annidate, solo hairline) */}
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
         {isLoading ? (
-          <div className="px-4 py-10 text-center text-xs text-muted">
+          <div className="px-4 py-10 text-center text-meta text-muted">
             {t("books.loadingLibrary")}
           </div>
         ) : isError ? (
           <div className="px-6 py-12 text-center">
-            <p className="text-sm text-secondary">{t("books.loadError")}</p>
+            <p className="text-body text-secondary">{t("books.loadError")}</p>
             <button
               type="button"
               onClick={() => void refetch()}
-              className="mt-2 text-xs font-medium text-accent hover:underline"
+              className="mt-2 text-meta font-medium text-accent hover:underline"
             >
               {t("common.retry")}
             </button>
           </div>
         ) : filteredBooks.length === 0 ? (
           <div className="px-6 py-12 text-center">
-            <p className="text-sm text-secondary">
+            <p className="text-body text-secondary">
               {hasActiveFilters
                 ? t("books.emptyFiltered")
                 : statusTab === "read"
                   ? t("books.emptyRead")
                   : t("books.emptyToRead")}
             </p>
-            <p className="mt-1.5 text-xs leading-relaxed text-muted">
+            <p className="mt-1.5 text-meta leading-relaxed text-muted">
               {hasActiveFilters ? (
                 <button
                   type="button"
@@ -203,10 +203,10 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
                 />
 
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium text-primary">
+                  <div className="truncate text-body font-medium text-primary">
                     {book.title}
                   </div>
-                  <div className="mt-0.5 truncate text-xs text-secondary">
+                  <div className="mt-0.5 truncate text-meta text-secondary">
                     {book.authors.join(", ") || t("books.unknownAuthor")}
                   </div>
                   {book.status === "read" && book.readAt && (
@@ -219,14 +219,14 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
                 {book.status === "read" && (
                   <div className="shrink-0">
                     {book.rating !== null ? (
-                      <span className="inline-flex items-baseline rounded-md bg-accent-soft px-2 py-1 text-xs font-semibold tabular-nums text-accent">
+                      <span className="inline-flex items-baseline rounded-control bg-accent-soft px-2 py-1 text-meta font-semibold tabular-nums text-accent">
                         {book.rating}
                         <span className="ml-0.5 text-[10px] font-normal opacity-75">
                           {t("books.ratingOutOfTen")}
                         </span>
                       </span>
                     ) : (
-                      <span className="text-xs text-muted">--</span>
+                      <span className="text-meta text-muted">--</span>
                     )}
                   </div>
                 )}

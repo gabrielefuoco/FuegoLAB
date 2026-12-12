@@ -352,6 +352,27 @@ body {
   }
 }
 
+/*
+ * Campi a 16px su mobile.
+ *
+ * iOS ingrandisce la pagina quando un campo riceve il focus sotto i 16px: con i nostri campi a
+ * 12–14px, ogni tocco sul form faceva saltare lo zoom e l'utente doveva rientrare. Il composer
+ * lo evitava già (`text-field`); gli altri 75 campi no. Qui la regola è una e vale per tutti,
+ * **solo su schermi stretti**: sul desktop la densità resta quella dei token.
+ */
+@layer utilities {
+  @media (max-width: 640px) {
+    /* Specificità: elemento + attributo (0,1,1) batte `.text-meta` (0,1,0) **nello stesso
+       layer**. In `base` questa regola perdeva contro l'utility del campo, e i campi restavano
+       a 12px. */
+    input:not([type="checkbox"]):not([type="radio"]),
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

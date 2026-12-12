@@ -111,7 +111,7 @@ export function HistoryDrawer({
       >
         <div className="relative z-10 shrink-0 space-y-3 bg-surface px-4 pb-3 pt-4 shadow-[var(--ui-bar-shadow)]">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-lg font-light leading-none tracking-tight text-primary">
+            <h2 className="text-display font-light leading-none tracking-tight text-primary">
               {t("chat.historyTitle")}
             </h2>
             <div className="flex items-center gap-2">

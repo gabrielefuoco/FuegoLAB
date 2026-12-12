@@ -477,7 +477,7 @@ export function LiveWorkoutView() {
 
   if (loadingActive) {
     return (
-      <div className="flex h-full items-center justify-center bg-canvas text-xs text-muted">
+      <div className="flex h-full items-center justify-center bg-canvas text-meta text-muted">
         {t("fitnessLive.loadingSession")}
       </div>
     );
@@ -490,10 +490,10 @@ export function LiveWorkoutView() {
     return (
       <div className="flex h-full min-h-0 flex-col bg-canvas">
         <header className="shrink-0 border-b border-subtle bg-surface px-4 py-3">
-          <h2 className="text-sm font-semibold text-primary">
+          <h2 className="text-body font-semibold text-primary">
             {t("fitnessLive.title")}
           </h2>
-          <p className="mt-0.5 text-xs text-secondary">
+          <p className="mt-0.5 text-meta text-secondary">
             {t("fitnessLive.subtitle")}
           </p>
         </header>
@@ -508,7 +508,7 @@ export function LiveWorkoutView() {
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder={t("fitnessLive.newTitlePlaceholder")}
                 aria-label={t("fitnessLive.newTitleAria")}
-                className="min-w-0 flex-1 rounded-lg border border-subtle bg-surface px-3 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none"
+                className="min-w-0 flex-1 rounded-control border border-subtle bg-surface px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none"
               />
               <Button
                 variant="primary"
@@ -638,7 +638,7 @@ export function LiveWorkoutView() {
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 shrink-0 rounded-full bg-accent" />
-            <h2 className="truncate text-sm font-semibold text-primary">
+            <h2 className="truncate text-body font-semibold text-primary">
               {activeWorkout.title}
             </h2>
           </div>
@@ -685,7 +685,7 @@ export function LiveWorkoutView() {
                 setExerciseSearch("");
               }
             }}
-            className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-medium text-accent transition-colors hover:bg-elevated"
+            className="flex w-full items-center justify-between px-4 py-3 text-left text-meta font-medium text-accent transition-colors hover:bg-elevated"
           >
             <span className="inline-flex items-center gap-1.5">
               <Plus className="h-4 w-4" />
@@ -710,7 +710,7 @@ export function LiveWorkoutView() {
                   onClick={() => setSelectedMuscle(mg.id)}
                   className="flex flex-col items-start justify-between border-b border-r border-subtle px-3 py-3 text-left transition-colors hover:bg-elevated [&:nth-child(3n)]:border-r-0"
                 >
-                  <span className="text-xs font-medium text-primary">
+                  <span className="text-meta font-medium text-primary">
                     {mg.label}
                   </span>
                   <span className="mt-0.5 text-[11px] tabular-nums text-muted">
@@ -732,7 +732,7 @@ export function LiveWorkoutView() {
                     setSelectedMuscle(null);
                     setExerciseSearch("");
                   }}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+                  className="inline-flex items-center gap-1 text-meta font-medium text-accent hover:underline"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   {getMuscleLabel(selectedMuscle)}
@@ -756,7 +756,7 @@ export function LiveWorkoutView() {
                   placeholder={t("fitnessLive.searchInMusclePlaceholder", {
                     muscle: getMuscleLabel(selectedMuscle),
                   })}
-                  className="w-full bg-transparent text-xs text-primary placeholder:text-muted focus:outline-none"
+                  className="w-full bg-transparent text-meta text-primary placeholder:text-muted focus:outline-none"
                 />
                 {exerciseSearch && (
                   <button
@@ -772,7 +772,7 @@ export function LiveWorkoutView() {
 
               <div className="max-h-72 divide-y divide-subtle overflow-y-auto">
                 {filteredMuscleExercises.length === 0 ? (
-                  <div className="px-4 py-6 text-center text-xs text-muted">
+                  <div className="px-4 py-6 text-center text-meta text-muted">
                     {t("fitnessLive.noExerciseFound")}
                   </div>
                 ) : (
@@ -789,7 +789,7 @@ export function LiveWorkoutView() {
                           }
                           className="flex w-full items-center justify-between gap-2 text-left transition-colors hover:text-accent disabled:opacity-50"
                         >
-                          <span className="truncate text-sm font-medium text-primary">
+                          <span className="truncate text-body font-medium text-primary">
                             {ex.name}
                           </span>
                           <span className="shrink-0 text-[11px] tabular-nums text-muted">
@@ -828,7 +828,7 @@ export function LiveWorkoutView() {
 
         {/* Lista esercizi in corso */}
         {activeWorkout.exercises.length === 0 ? (
-          <div className="px-6 py-10 text-center text-xs text-muted">
+          <div className="px-6 py-10 text-center text-meta text-muted">
             {t("fitnessLive.emptyExercises")}
           </div>
         ) : (
@@ -850,7 +850,7 @@ export function LiveWorkoutView() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <h3 className="text-sm font-semibold text-primary">
+                        <h3 className="text-body font-semibold text-primary">
                           {we.exerciseName}
                         </h3>
                         <Chip size="sm">{we.variantName}</Chip>
@@ -899,7 +899,7 @@ export function LiveWorkoutView() {
                       {we.sets.map((s) => (
                         <div
                           key={s.id}
-                          className="flex items-center justify-between gap-2 py-1.5 text-xs tabular-nums"
+                          className="flex items-center justify-between gap-2 py-1.5 text-meta tabular-nums"
                         >
                           <div className="flex items-center gap-2 text-primary">
                             <span className="w-5 text-muted">#{s.setNumber}</span>
@@ -947,7 +947,7 @@ export function LiveWorkoutView() {
                   {/* Stepper kg / reps / RPE + conferma serie */}
                   <div className="space-y-2.5 pt-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs text-secondary">
+                      <span className="text-meta text-secondary">
                         {t("fitnessLive.loadLabel")}
                       </span>
                       <Stepper
@@ -969,7 +969,7 @@ export function LiveWorkoutView() {
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs text-secondary">
+                      <span className="text-meta text-secondary">
                         {t("fitnessLive.repsLabel")}
                       </span>
                       <Stepper
@@ -989,7 +989,7 @@ export function LiveWorkoutView() {
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs text-secondary">
+                      <span className="text-meta text-secondary">
                         {t("fitnessLive.rpeLabel")}
                       </span>
                       <Stepper
@@ -1060,7 +1060,7 @@ export function LiveWorkoutView() {
       >
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-secondary">
+            <span className="text-meta text-secondary">
               {t("fitnessLive.sessionRpe")}
             </span>
             <Stepper
@@ -1083,7 +1083,7 @@ export function LiveWorkoutView() {
             value={sessionNotes}
             onChange={(e) => setSessionNotes(e.target.value)}
             placeholder={t("fitnessLive.sessionNotesPlaceholder")}
-            className="w-full resize-none rounded-lg border border-subtle bg-canvas px-3 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none"
+            className="w-full resize-none rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none"
           />
         </div>
       </ResponsiveSheet>
@@ -1107,7 +1107,7 @@ export function LiveWorkoutView() {
           </Button>
         }
       >
-        <div className="space-y-3 text-xs">
+        <div className="space-y-3 text-meta">
           <label className="block space-y-1">
             <span className="text-secondary">
               {t("fitnessLive.exerciseNameLabel")}
@@ -1117,7 +1117,7 @@ export function LiveWorkoutView() {
               value={customExName}
               onChange={(e) => setCustomExName(e.target.value)}
               placeholder={t("fitnessLive.exerciseNamePlaceholder")}
-              className="w-full rounded-lg border border-subtle bg-canvas px-3 py-2 text-xs text-primary placeholder:text-muted focus:border-strong focus:outline-none"
+              className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none"
             />
           </label>
 
@@ -1128,7 +1128,7 @@ export function LiveWorkoutView() {
             <select
               value={customExEquipment}
               onChange={(e) => setCustomExEquipment(e.target.value)}
-              className="w-full rounded-lg border border-subtle bg-canvas px-3 py-2 text-xs text-primary focus:border-strong focus:outline-none"
+              className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary focus:border-strong focus:outline-none"
             >
               <option value="barbell">{t("fitnessLive.eqBarbell")}</option>
               <option value="dumbbell">{t("fitnessLive.eqDumbbell")}</option>

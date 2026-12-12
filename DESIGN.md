@@ -513,3 +513,25 @@ derive, tutte nate dallo stesso meccanismo: **il primitivo giusto esisteva e non
 Non c'è un harness di test di rendering: queste regole si verificano con `typecheck`, `build` e
 un giro in browser (`py -3 .scratch/vedi.py`). Se un giorno devono essere l'ultima parola, manca
 quel pezzo.
+
+### Le schermate dei plugin (stessa revisione, altro lato)
+
+I primitivi erano a posto; le schermate che li usano no. 5.669 righe in `plugins/*/web` con **160
+sostituzioni**: 134 fra `text-xs/sm/base/lg/xl` e 22 fra `rounded-md/lg/xl/2xl`, tutti sui campi
+di input e sulle dashboard di fitness. Stessa mappa dei primitivi.
+
+Altri due difetti trovati guardando le schermate vere:
+
+- **KPI a 3 colonne con `lg:`**: la soglia era sulla *finestra*, non sulla colonna. Con il
+  pannello laterale aperto la chat si stringeva e le card si schiacciavano («Da / leggere»). Ora
+  il blocco è `flex-wrap` con base 15rem: 3, 2 o 1 per riga secondo lo spazio reale.
+- **Due card su tre andavano a capo e una no**: la fila sembrava sbagliata invece che adattiva.
+  La KPI è ora **impilata per costruzione** (etichetta sopra, metrica sotto), uguale a ogni
+  larghezza. Una forma, non un incidente.
+- **Campi a 12px su mobile**: iOS ingrandisce la pagina al focus sotto i 16px, quindi ogni tocco
+  su un form faceva saltare lo zoom. Regola unica in `@layer utilities` (specificità
+  `input:not(...)` batte `.text-meta`), solo sotto 640px: il desktop resta denso. 75 campi
+  coperti da una regola, non da 75 modifiche.
+
+Nota: in sviluppo la libreria OpenUI monta il suo devtools (bolla in basso a destra, campi a
+12px, font proprio). Non entra nel build di produzione — verificato su `web/dist`.

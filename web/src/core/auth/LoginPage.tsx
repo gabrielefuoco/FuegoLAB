@@ -73,7 +73,7 @@ export function LoginPage() {
           <p className="text-meta uppercase tracking-wider text-muted">
             {t("common.appName")}
           </p>
-          <h1 className="text-xl font-semibold text-primary">
+          <h1 className="text-display font-semibold text-primary">
             {mode === "login" ? t("auth.loginTitle") : t("auth.signupTitle")}
           </h1>
         </div>
