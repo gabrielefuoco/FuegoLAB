@@ -29,8 +29,14 @@ export const booksCapabilities: PluginCapabilities = {
       {
         name: "library",
         route: "/books",
+        // La forma fa parte del contratto: il modello scrive `Query("library")` e poi legge
+        // i campi nello spec. Dire solo "elenco dei libri" lo portava a scrivere `lib.books`
+        // (la forma del suo tool `get_library`) su un array, e la pagina usciva vuota.
         description:
-          "La libreria dell'utente: elenco dei libri con stato (read/to_read), voto 1-10, anno, autori, data di lettura.",
+          "La libreria dell'utente: **array** di libri, non un oggetto. Campi: title, authors, " +
+          "status (read/to_read), rating (1-10), publishedYear, readAt, categories. " +
+          "Si usa così: `books = Query(\"library\", {})`, poi `@Count(books)` / " +
+          "`@Filter(books, \"status\", \"to_read\")`.",
       },
     ],
   },

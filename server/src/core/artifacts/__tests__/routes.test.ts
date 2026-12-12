@@ -50,8 +50,10 @@ function makeApp(options: { views?: boolean } = {}) {
     c.set("user", fakeUser(c.req.header("x-test-user") ?? "user-1"));
     await next();
   });
+  // Montato sotto `/api` **come fa il core**: montarlo a radice nascondeva un prefisso
+  // doppio nelle rotte (`/api/api/...`) che in produzione rispondeva «Endpoint non trovato».
   app.route(
-    "/",
+    "/api",
     createArtifactRoutes({
       db,
       ...(options.views ? { getApp: () => ({ views: [VISTA_GENERALE] }) } : {}),

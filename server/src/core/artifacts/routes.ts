@@ -37,7 +37,7 @@ export function createArtifactRoutes(deps: ArtifactRoutesDeps = {}) {
   const api = new Hono<AppEnv>();
 
   /** POST /api/apps/:appId/artifacts — fissa un widget. */
-  api.post("/api/apps/:appId/artifacts", async (c) => {
+  api.post("/apps/:appId/artifacts", async (c) => {
     const user = c.get("user");
     const appId = c.req.param("appId");
 
@@ -113,7 +113,7 @@ export function createArtifactRoutes(deps: ArtifactRoutesDeps = {}) {
   });
 
   /** GET /api/apps/:appId/artifacts — i suoi artefatti per quell'app, dal più recente. */
-  api.get("/api/apps/:appId/artifacts", async (c) => {
+  api.get("/apps/:appId/artifacts", async (c) => {
     const user = c.get("user");
     const appId = c.req.param("appId");
 
@@ -145,7 +145,7 @@ export function createArtifactRoutes(deps: ArtifactRoutesDeps = {}) {
   });
 
   /** GET /api/artifacts/:id — uno solo, per riaprirlo. */
-  api.get("/api/artifacts/:id", async (c) => {
+  api.get("/artifacts/:id", async (c) => {
     const user = c.get("user");
     const [row] = await db
       .select()
@@ -156,7 +156,7 @@ export function createArtifactRoutes(deps: ArtifactRoutesDeps = {}) {
   });
 
   /** PATCH /api/artifacts/:id — rinomina. La spec non si modifica a mano: si rigenera. */
-  api.patch("/api/artifacts/:id", async (c) => {
+  api.patch("/artifacts/:id", async (c) => {
     const user = c.get("user");
 
     let body: unknown;
@@ -183,7 +183,7 @@ export function createArtifactRoutes(deps: ArtifactRoutesDeps = {}) {
   });
 
   /** DELETE /api/artifacts/:id — lo toglie dal pannello. La chat resta com'era. */
-  api.delete("/api/artifacts/:id", async (c) => {
+  api.delete("/artifacts/:id", async (c) => {
     const user = c.get("user");
     const [row] = await db
       .delete(artifacts)
