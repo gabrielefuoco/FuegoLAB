@@ -79,8 +79,10 @@ export function Stepper({
         type="button"
         disabled={disabled || !allowClear || value === null}
         onClick={handleClear}
-        title={allowClear && value !== null ? t("common.tapToClear") : undefined}
-        className="min-w-[3.25rem] px-1.5 text-center text-sm font-semibold tabular-nums text-primary disabled:cursor-default"
+        title={
+          allowClear && value !== null ? t("common.tapToClear") : undefined
+        }
+        className="min-w-[3.25rem] px-1.5 text-center text-body font-semibold tabular-nums text-primary disabled:cursor-default"
       >
         {value === null ? (
           <span className="font-normal text-muted">--</span>
@@ -88,7 +90,7 @@ export function Stepper({
           <>
             <span className="text-accent">{value}</span>
             {suffix && (
-              <span className="text-xs font-normal text-muted">{suffix}</span>
+              <span className="text-meta font-normal text-muted">{suffix}</span>
             )}
           </>
         )}

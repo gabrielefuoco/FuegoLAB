@@ -4,6 +4,7 @@ import { Maximize2, MessageSquare, Minimize2, X } from "lucide-react";
 import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
 import type { ChatHeaderControls, ChatWorkspaceProps } from "@/core/chat/types";
 import { t } from "@/core/i18n/strings.it";
+import { Chip } from "@/core/ui";
 import { AppHeader } from "./AppHeader";
 import { ArtifactsSheet } from "@/core/artifacts/ArtifactsSheet";
 import { fetchArtifacts } from "@/core/artifacts/api";
@@ -166,31 +167,33 @@ export function AppWorkspace({
             {panel.label}
           </h2>
           {panel.count !== undefined ? (
-            <span className="shrink-0 rounded-full bg-elevated px-2 py-0.5 text-micro font-medium tabular-nums text-secondary">
+            <Chip size="sm" className="tabular-nums">
               {panel.count}
-            </span>
+            </Chip>
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {state.mode !== "exclusive" ? (
-          <button
-            type="button"
-            onClick={state.toggleFullscreen}
-            aria-pressed={state.fullscreen}
-            title={
-              state.fullscreen ? t("common.shrinkHint") : t("common.expandHint")
-            }
-            aria-label={
-              state.fullscreen ? t("common.shrink") : t("common.expand")
-            }
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-elevated text-secondary transition-colors hover:text-primary"
-          >
-            {state.fullscreen ? (
-              <Minimize2 className="h-4 w-4" />
-            ) : (
-              <Maximize2 className="h-4 w-4" />
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={state.toggleFullscreen}
+              aria-pressed={state.fullscreen}
+              title={
+                state.fullscreen
+                  ? t("common.shrinkHint")
+                  : t("common.expandHint")
+              }
+              aria-label={
+                state.fullscreen ? t("common.shrink") : t("common.expand")
+              }
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-elevated text-secondary transition-colors hover:text-primary"
+            >
+              {state.fullscreen ? (
+                <Minimize2 className="h-4 w-4" />
+              ) : (
+                <Maximize2 className="h-4 w-4" />
+              )}
+            </button>
           ) : null}
           <button
             type="button"
@@ -218,8 +221,8 @@ export function AppWorkspace({
                 aria-current={active ? "page" : undefined}
                 className={
                   active
-                    ? "inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-xs font-semibold text-accent-fg"
-                    : "inline-flex items-center gap-1.5 rounded-full bg-elevated px-3 py-1.5 text-xs font-medium text-secondary transition-colors hover:text-primary"
+                    ? "inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-meta font-semibold text-accent-fg"
+                    : "inline-flex items-center gap-1.5 rounded-full bg-elevated px-3 py-1.5 text-meta font-medium text-secondary transition-colors hover:text-primary"
                 }
               >
                 {tab.icon}
@@ -254,14 +257,14 @@ export function AppWorkspace({
           artifactsCount={artifactsCount}
         />
         <ArtifactsSheet
-        open={artifactsOpen}
-        onClose={() => setArtifactsOpen(false)}
-        appId={manifest.id}
-        revision={artifactsRevision}
-        onCountChange={setArtifactsCount}
-        {...(widgetToolProvider ? { toolProvider: widgetToolProvider } : {})}
-      />
-      <WorkspaceShell
+          open={artifactsOpen}
+          onClose={() => setArtifactsOpen(false)}
+          appId={manifest.id}
+          revision={artifactsRevision}
+          onCountChange={setArtifactsCount}
+          {...(widgetToolProvider ? { toolProvider: widgetToolProvider } : {})}
+        />
+        <WorkspaceShell
           panel={state}
           primary={chat}
           secondary={panelBody}
@@ -307,4 +310,3 @@ export function AppWorkspace({
     </WidgetSourcesProvider>
   );
 }
-

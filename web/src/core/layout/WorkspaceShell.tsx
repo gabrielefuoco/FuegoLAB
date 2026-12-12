@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 import { cn } from "@/core/ui/cn";
 
@@ -53,7 +59,10 @@ export function clampPanelWidth(px: number, containerWidth = 1280): number {
 
 /** Larghezza oltre la quale la chat sparisce e il pannello prende tutto. */
 export function collapseThreshold(containerWidth: number): number {
-  return Math.max(COLLAPSE_MIN_PX, Math.round(containerWidth * COLLAPSE_FRACTION));
+  return Math.max(
+    COLLAPSE_MIN_PX,
+    Math.round(containerWidth * COLLAPSE_FRACTION),
+  );
 }
 
 /** Decide il nuovo stato di collasso applicando l'isteresi (evita sfarfallii al bordo). */
@@ -128,7 +137,8 @@ export function useWorkspacePanel(params: {
   secondaryLabel: string;
   secondaryCount?: number;
 }): WorkspacePanelState {
-  const { appId, layout, hasSecondary, secondaryLabel, secondaryCount } = params;
+  const { appId, layout, hasSecondary, secondaryLabel, secondaryCount } =
+    params;
 
   const initial = useRef<StoredPanel | null>(null);
   if (initial.current === null) initial.current = readStored(appId);
@@ -147,7 +157,10 @@ export function useWorkspacePanel(params: {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORE_PREFIX + appId, JSON.stringify({ open, width }));
+      localStorage.setItem(
+        STORE_PREFIX + appId,
+        JSON.stringify({ open, width }),
+      );
     } catch {
       // storage non disponibile: lo stato resta in memoria
     }
@@ -178,7 +191,14 @@ export function useWorkspacePanel(params: {
   useEffect(() => {
     if (containerWidth <= 0 || exclusive) return;
     setFullscreenState((prev) =>
-      nextCollapsed({ collapsed: prev, width, threshold, open, layout, exclusive }),
+      nextCollapsed({
+        collapsed: prev,
+        width,
+        threshold,
+        open,
+        layout,
+        exclusive,
+      }),
     );
   }, [containerWidth, exclusive, width, threshold, open, layout]);
 
@@ -227,14 +247,21 @@ export interface WorkspaceShellProps {
  * - **desktop (≥1200 px)**: pannello trascinabile fino all'80%, chat mai sotto i 320 px;
  *   oltre l'85% la libreria va a tutto schermo (reversibile: la barra resta).
  */
-export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: WorkspaceShellProps) {
+export function WorkspaceShell({
+  primary,
+  secondary,
+  panel,
+  mobileTabBar,
+}: WorkspaceShellProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const dragging = useRef(false);
 
   useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const observer = new ResizeObserver(() => panel.observeContainer(el.clientWidth));
+    const observer = new ResizeObserver(() =>
+      panel.observeContainer(el.clientWidth),
+    );
     observer.observe(el);
     panel.observeContainer(el.clientWidth);
     return () => observer.disconnect();
@@ -250,7 +277,8 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
       }
       // `F`: espande/riduce la libreria a tutto schermo.
       const target = event.target as HTMLElement | null;
-      const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA");
+      const typing =
+        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA");
       if (!typing && (event.key === "f" || event.key === "F")) {
         event.preventDefault();
         panel.toggleFullscreen();
@@ -307,7 +335,10 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas">
-      <div ref={containerRef} className="relative flex min-h-0 flex-1 overflow-hidden overscroll-contain">
+      <div
+        ref={containerRef}
+        className="relative flex min-h-0 flex-1 overflow-hidden overscroll-contain"
+      >
         {/* Telefono: una pagina per volta. Nessun pop-up sopra la chat. */}
         {exclusive ? (
           showSecondary ? (
@@ -315,11 +346,18 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
               {secondary}
             </section>
           ) : (
-            <section className="flex min-h-0 w-full flex-1 flex-col">{primary}</section>
+            <section className="flex min-h-0 w-full flex-1 flex-col">
+              {primary}
+            </section>
           )
         ) : layout === "tabs" ? (
           <>
-            <section className={cn("min-h-0 flex-1 flex-col", showSecondary ? "hidden" : "flex")}>
+            <section
+              className={cn(
+                "min-h-0 flex-1 flex-col",
+                showSecondary ? "hidden" : "flex",
+              )}
+            >
               {primary}
             </section>
             {showSecondary ? (
@@ -336,13 +374,19 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
                 layout === "split" ? "flex flex-1" : "flex",
                 fullScreen && "hidden",
               )}
-              style={layout === "focus" && !fullScreen ? { flex: "1 1 0%", minWidth: 0 } : undefined}
+              style={
+                layout === "focus" && !fullScreen
+                  ? { flex: "1 1 0%", minWidth: 0 }
+                  : undefined
+              }
             >
               <div
                 className={cn(
                   "flex min-h-0 w-full flex-1 flex-col",
                   layout === "focus" &&
-                    (showSecondary ? "mx-auto w-full" : "mx-auto w-full max-w-[var(--ui-reading-wide)]"),
+                    (showSecondary
+                      ? "mx-auto w-full"
+                      : "mx-auto w-full max-w-[var(--ui-reading-wide)]"),
                 )}
               >
                 {primary}
@@ -380,7 +424,10 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
                   style={
                     layout === "split"
                       ? undefined
-                      : { width: fullScreen ? "100%" : `${panel.width}px`, maxWidth: "100%" }
+                      : {
+                          width: fullScreen ? "100%" : `${panel.width}px`,
+                          maxWidth: "100%",
+                        }
                   }
                 >
                   {secondary}

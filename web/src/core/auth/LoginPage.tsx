@@ -70,7 +70,7 @@ export function LoginPage() {
     <div className="flex h-full min-h-[100svh] items-center justify-center overflow-y-auto bg-canvas px-5 py-8 text-primary">
       <div className="w-full max-w-sm space-y-6 rounded-sheet bg-surface px-6 py-7 shadow-lift">
         <div className="space-y-1">
-          <p className="text-xs uppercase tracking-wider text-muted">
+          <p className="text-meta uppercase tracking-wider text-muted">
             {t("common.appName")}
           </p>
           <h1 className="text-xl font-semibold text-primary">
@@ -91,7 +91,7 @@ export function LoginPage() {
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
           {mode === "signup" && (
             <div className="space-y-1">
-              <label className="text-xs text-secondary" htmlFor="auth-name">
+              <label className="text-meta text-secondary" htmlFor="auth-name">
                 {t("auth.nameLabel")}
               </label>
               <input
@@ -101,13 +101,13 @@ export function LoginPage() {
                 autoComplete="name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-control bg-elevated px-4 py-2.5 text-sm text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="w-full rounded-control bg-elevated px-4 py-2.5 text-body text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent"
               />
             </div>
           )}
 
           <div className="space-y-1">
-            <label className="text-xs text-secondary" htmlFor="auth-email">
+            <label className="text-meta text-secondary" htmlFor="auth-email">
               {t("auth.emailLabel")}
             </label>
             <input
@@ -117,12 +117,12 @@ export function LoginPage() {
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-control bg-elevated px-4 py-2.5 text-sm text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="w-full rounded-control bg-elevated px-4 py-2.5 text-body text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent"
             />
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs text-secondary" htmlFor="auth-password">
+            <label className="text-meta text-secondary" htmlFor="auth-password">
               {t("auth.passwordLabel")}
             </label>
             <input
@@ -133,13 +133,13 @@ export function LoginPage() {
               autoComplete={mode === "login" ? "current-password" : "new-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-control bg-elevated px-4 py-2.5 text-sm text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="w-full rounded-control bg-elevated px-4 py-2.5 text-body text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent"
             />
           </div>
 
           {mode === "signup" && signupMode !== "open" && (
             <div className="space-y-1">
-              <label className="text-xs text-secondary" htmlFor="auth-invite">
+              <label className="text-meta text-secondary" htmlFor="auth-invite">
                 {t("auth.inviteCodeLabel")}
               </label>
               <input
@@ -149,13 +149,13 @@ export function LoginPage() {
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value)}
                 placeholder={t("auth.inviteCodePlaceholder")}
-                className="w-full rounded-control bg-elevated px-4 py-2.5 text-sm text-primary placeholder:text-muted outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="w-full rounded-control bg-elevated px-4 py-2.5 text-body text-primary placeholder:text-muted outline-none focus-visible:ring-2 focus-visible:ring-accent"
               />
             </div>
           )}
 
           {error && (
-            <div className="rounded-lg border border-danger bg-danger-soft px-3 py-2 text-xs text-danger">
+            <div className="rounded-control border border-danger bg-danger-soft px-3 py-2 text-meta text-danger">
               {error}
             </div>
           )}

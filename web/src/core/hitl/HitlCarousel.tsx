@@ -8,11 +8,9 @@ import type {
 } from "@fuegolab/shared/hitl";
 import { t } from "@/core/i18n/strings.it";
 import { PIN_PAGE_ACTION_TYPE } from "@fuegolab/shared/artifacts";
-import { Button, cn } from "@/core/ui";
-import {
-  HitlRequestIdStore,
-  payloadSignature,
-} from "./requestId";
+import { Button, Chip, cn } from "@/core/ui";
+import type { ChipTone } from "@/core/ui";
+import { HitlRequestIdStore, payloadSignature } from "./requestId";
 import { hitlCardPresentation, type HitlCardPresentation } from "./cardState";
 import type { HitlRendererEntry } from "./types";
 
@@ -91,7 +89,9 @@ export function HitlCarousel({
 
   const resolvedActions = useMemo(
     () =>
-      actions.filter((a) => a.status === "confirmed" || a.status === "rejected"),
+      actions.filter(
+        (a) => a.status === "confirmed" || a.status === "rejected",
+      ),
     [actions],
   );
 
@@ -104,14 +104,9 @@ export function HitlCarousel({
     patch: Partial<unknown>,
   ) => {
     setDrafts((prev) => {
-      const base =
-        id in prev
-          ? prev[id]
-          : current;
-      const baseObj =
-        typeof base === "object" && base !== null ? base : {};
-      const patchObj =
-        typeof patch === "object" && patch !== null ? patch : {};
+      const base = id in prev ? prev[id] : current;
+      const baseObj = typeof base === "object" && base !== null ? base : {};
+      const patchObj = typeof patch === "object" && patch !== null ? patch : {};
       return {
         ...prev,
         [id]: { ...baseObj, ...patchObj },
@@ -345,15 +340,18 @@ export function HitlCarousel({
     /* Il badge vive solo nella bolla: dentro la card il `getHeader` del renderer serve
        la sua etichetta, senza badge duplicati. */
     const header = renderer?.getHeader(draft);
-    const headerBadgeTone =
+    // Il tono si passa a `Chip`, non come classi: due utility di colore si contendono la
+    // vittoria per ordine nel CSS, non per ordine nell'attributo — e il badge usciva del
+    // colore sbagliato a seconda di come Tailwind ordinava il foglio.
+    const headerTone: ChipTone | undefined =
       header?.tone === "danger"
-        ? "bg-danger-soft text-danger"
+        ? "danger"
         : header?.tone === "accent"
-          ? "bg-accent-soft text-accent"
-          : "bg-elevated text-secondary";
+          ? "accent"
+          : undefined;
 
     const shell = cn(
-      "flex w-full shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl border p-4 shadow-soft",
+      "flex w-full shrink-0 snap-start flex-col justify-between overflow-hidden rounded-panel border p-4 shadow-soft",
       // La proposta di pagina non è una scheda dati: contiene un widget, e i widget sono
       // disegnati per la colonna della chat. A 440px le card KPI si sovrappongono e la tabella
       // scorre di lato, quindi questa prende tutta la larghezza.
@@ -363,7 +361,7 @@ export function HitlCarousel({
 
     if (!renderer) {
       return (
-        <div key={action.id} className={cn(shell, "text-xs text-muted")}>
+        <div key={action.id} className={cn(shell, "text-meta text-muted")}>
           {t("hitl.unsupportedAction", { actionType: action.actionType })}
         </div>
       );
@@ -377,18 +375,11 @@ export function HitlCarousel({
       <div key={action.id} className={shell}>
         <div>
           <div className="mb-3 flex items-center justify-between gap-2">
-            <span
-              className={cn(
-                "rounded-md px-2 py-0.5 text-xs font-medium",
-                headerBadgeTone,
-              )}
-            >
+            <Chip size="sm" {...(headerTone ? { tone: headerTone } : {})}>
               {header?.label}
-            </span>
+            </Chip>
             {presentation.showExpiredBadge && (
-              <span className="rounded-md bg-elevated px-2 py-0.5 text-xs font-medium text-muted">
-                {statusLabel(action.status)}
-              </span>
+              <Chip size="sm">{statusLabel(action.status)}</Chip>
             )}
           </div>
 
@@ -439,7 +430,7 @@ export function HitlCarousel({
         )}
 
         {itemError && (
-          <div className="mt-2 rounded-md border border-danger bg-danger-soft px-2 py-1 text-micro text-danger">
+          <div className="mt-2 rounded-control border border-danger bg-danger-soft px-2 py-1 text-micro text-danger">
             {itemError}
           </div>
         )}
@@ -450,7 +441,7 @@ export function HitlCarousel({
   return (
     <div className="mt-3 space-y-2">
       {resolvedActions.length > 0 && (
-        <div className="divide-y divide-subtle rounded-lg border border-subtle bg-surface">
+        <div className="divide-y divide-subtle rounded-card border border-subtle bg-surface">
           {resolvedActions.map((action) => {
             const renderer = renderers[action.actionType];
             if (!renderer) return null;
@@ -486,7 +477,7 @@ export function HitlCarousel({
           )}
         >
           {pendingActions.length > 0 && (
-            <div className="flex items-center justify-between px-1 text-xs text-muted">
+            <div className="flex items-center justify-between px-1 text-meta text-muted">
               <span>{t("hitl.pendingHeader")}</span>
               {pendingActions.length > 1 && (
                 <span className="tabular-nums text-secondary">
@@ -509,7 +500,7 @@ export function HitlCarousel({
           </div>
 
           {errorMessage && (
-            <div className="rounded-lg border border-danger bg-danger-soft px-3 py-2 text-xs text-danger">
+            <div className="rounded-control border border-danger bg-danger-soft px-3 py-2 text-meta text-danger">
               {errorMessage}
             </div>
           )}

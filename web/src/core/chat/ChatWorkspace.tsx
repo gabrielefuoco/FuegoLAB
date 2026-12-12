@@ -106,7 +106,7 @@ function ThinkingPartBlock({
         </div>
       )}
       {isExpanded && part.text && (
-        <div className="mt-1.5 whitespace-pre-wrap border-l-2 border-subtle pl-2.5 text-xs italic leading-relaxed text-muted">
+        <div className="mt-1.5 whitespace-pre-wrap border-l-2 border-subtle pl-2.5 text-meta italic leading-relaxed text-muted">
           {part.text}
         </div>
       )}
@@ -246,7 +246,7 @@ function AssistantTurnContent({
       )}
 
       {showWaiting && (
-        <div className="flex items-center gap-2 text-xs italic text-muted">
+        <div className="flex items-center gap-2 text-meta italic text-muted">
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
           <span>{t("chat.thinkingWait")}</span>
         </div>
@@ -1019,7 +1019,7 @@ export function ChatWorkspace({
         </div>
 
         <div className="min-w-0 flex-1 px-2 text-center">
-          <div className="truncate text-sm font-medium text-primary">
+          <div className="truncate text-body font-medium text-primary">
             {activeChat?.title ?? t("chat.newChatTitle")}
           </div>
           {headerCtxLabel && (
@@ -1059,7 +1059,7 @@ export function ChatWorkspace({
         )}
 
         {messages.length === 0 && !isStreaming && (
-          <div className="py-12 text-center text-xs text-muted">
+          <div className="py-12 text-center text-meta text-muted">
             {t("chat.emptyState")}
           </div>
         )}
@@ -1201,14 +1201,14 @@ export function ChatWorkspace({
           )}
 
         {activeTurnId && !isStreaming && (
-          <div className="flex items-center gap-2 rounded-lg border border-subtle bg-elevated/45 px-3 py-2 text-xs text-secondary">
+          <div className="flex items-center gap-2 rounded-control border border-subtle bg-elevated/45 px-3 py-2 text-meta text-secondary">
             <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
             <span>{t("chat.turnRunning")}</span>
           </div>
         )}
 
         {error && (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-danger bg-danger-soft px-3 py-2 text-xs text-danger">
+          <div className="flex items-center justify-between gap-2 rounded-control border border-danger bg-danger-soft px-3 py-2 text-meta text-danger">
             <span>{error}</span>
             <button
               type="button"
@@ -1363,10 +1363,10 @@ export function ChatWorkspace({
               onClick={() => void createChat(agent.id)}
               className="flex w-full flex-col gap-0.5 py-3 text-left transition-colors hover:bg-elevated"
             >
-              <div className="text-sm font-medium text-primary">
+              <div className="text-body font-medium text-primary">
                 {agent.name}
               </div>
-              <div className="text-xs text-secondary">{agent.description}</div>
+              <div className="text-meta text-secondary">{agent.description}</div>
             </button>
           ))}
         </div>

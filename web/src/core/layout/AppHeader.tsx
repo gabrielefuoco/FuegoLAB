@@ -1,9 +1,19 @@
 import type { ReactNode } from "react";
-import { ArrowLeft, FolderOpen, Sparkles, BookOpen, History, Moon, Pin, Plus, Sun } from "lucide-react";
+import {
+  ArrowLeft,
+  FolderOpen,
+  Sparkles,
+  BookOpen,
+  History,
+  Moon,
+  Pin,
+  Plus,
+  Sun,
+} from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { t } from "@/core/i18n/strings.it";
 import { useTheme } from "@/core/theme/ThemeProvider";
-import { cn, SegmentedControl } from "@/core/ui";
+import { Chip, cn, SegmentedControl } from "@/core/ui";
 
 export interface AppHeaderPanelControl {
   /** Etichetta del segmento che rappresenta la vista secondaria, es. «Libreria». */
@@ -114,13 +124,15 @@ export function AppHeader({
               {title}
             </h1>
             {agentBadge ? (
-              <span className="shrink-0 rounded-pill bg-accent-soft px-2 py-0.5 text-micro font-medium text-accent">
+              <Chip size="sm" tone="accent">
                 {agentBadge}
-              </span>
+              </Chip>
             ) : null}
           </div>
           {subtitle ? (
-            <p className="mt-1 hidden truncate text-meta text-muted sm:block">{subtitle}</p>
+            <p className="mt-1 hidden truncate text-meta text-muted sm:block">
+              {subtitle}
+            </p>
           ) : null}
         </div>
 
@@ -133,14 +145,17 @@ export function AppHeader({
               semantics="tabs"
               value={panel.open ? "panel" : "chat"}
               onChange={(next) => {
-                if (next === "chat" ? panel.open : !panel.open) panel.onToggle();
+                if (next === "chat" ? panel.open : !panel.open)
+                  panel.onToggle();
               }}
               options={[
                 { value: "chat", label: chatLabel },
                 {
                   value: "panel",
                   label: panel.label,
-                  ...(typeof panel.count === "number" ? { count: panel.count } : {}),
+                  ...(typeof panel.count === "number"
+                    ? { count: panel.count }
+                    : {}),
                   icon: BookOpen,
                 },
               ]}
@@ -162,7 +177,9 @@ export function AppHeader({
           ) : null}
           {onArtifacts ? (
             <PillButton
-              label={artifactsCount ? `Artefatti (${artifactsCount})` : "Artefatti"}
+              label={
+                artifactsCount ? `Artefatti (${artifactsCount})` : "Artefatti"
+              }
               onClick={onArtifacts}
             >
               <span className="relative inline-flex">
@@ -179,10 +196,20 @@ export function AppHeader({
             </PillButton>
           ) : null}
           <PillButton
-            label={resolvedTheme === "dark" ? t("launcher.switchToLight") : t("launcher.switchToDark")}
-            onClick={() => setThemeMode(resolvedTheme === "dark" ? "light" : "dark")}
+            label={
+              resolvedTheme === "dark"
+                ? t("launcher.switchToLight")
+                : t("launcher.switchToDark")
+            }
+            onClick={() =>
+              setThemeMode(resolvedTheme === "dark" ? "light" : "dark")
+            }
           >
-            {resolvedTheme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {resolvedTheme === "dark" ? (
+              <Sun className="h-4 w-4" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
           </PillButton>
           {onNewChat ? (
             <PillButton label={t("chat.newChatAria")} onClick={onNewChat}>

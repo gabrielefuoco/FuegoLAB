@@ -485,3 +485,31 @@ altra modifica.
 spec spedito dal plugin. È una scelta di prodotto che cambia una schermata visibile, quindi
 va fatta **con gli occhi davanti** — l'infrastruttura è pronta, lo switch è una riga di
 `defineBackendApp` più la spec.
+
+## Regole dei componenti UI (revisione del 12/12/2026)
+
+Dieci componenti in `web/src/core/ui/` (756 righe), tutti usati. L'audit ha trovato cinque
+derive, tutte nate dallo stesso meccanismo: **il primitivo giusto esisteva e non veniva usato**.
+
+1. **Raggi: solo token.** `pill`, `control`, `card`, `panel`, `sheet`, `composer`. I primitivi
+   Tailwind (`rounded-md/lg/2xl`) sono vietati: la card HITL usava `rounded-2xl` mentre la sheet
+   usava `--radius-panel`, e le due superfici sembravano famiglie diverse.
+2. **Tipografia: solo token.** `text-micro/meta/body/title/display`. `text-xs` e `text-sm`
+   hanno la stessa dimensione dei token ma **interlinea diversa** (1.25 contro 1.45): è il motivo
+   per cui il testo ballava fra le superfici. 55 sostituzioni in 15 file.
+3. **Un badge è `Chip size="sm"`**, non uno `<span>` con le classi copiate. Il tono si passa per
+   prop (`tone`), mai come classi: due utility di colore si contendono la vittoria per ordine nel
+   CSS, non per ordine nell'attributo.
+4. **Un bottone è `Button`/`IconButton`.** «Riprova» e «Fissa» erano `<button>` con classi a mano:
+   non ereditavano `disabled`, `loading`, `type`. Il padding di una riga cliccabile sta **dentro**
+   il bottone, non sulla riga: l'area toccabile delle voci del pannello artefatti era di 17px.
+5. **Bersagli da 44px col dito.** `.tap-target` e `.tap-target-square` (in `@layer components`)
+   alzano `min-height`/`min-width` solo sotto `@media (pointer: coarse)`: il desktop resta denso.
+   Il pattern `after:-inset-1` dell'header fa la stessa cosa allargando l'area senza muovere il
+   layout — va bene per i controlli che non possono crescere.
+6. **Una sheet si dichiara `aria-modal` e lo è**: focus dentro all'apertura, `Tab` che non esce,
+   focus restituito a chi l'ha aperta (`ResponsiveSheet`).
+
+Non c'è un harness di test di rendering: queste regole si verificano con `typecheck`, `build` e
+un giro in browser (`py -3 .scratch/vedi.py`). Se un giorno devono essere l'ultima parola, manca
+quel pezzo.

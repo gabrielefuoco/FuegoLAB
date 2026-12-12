@@ -37,7 +37,7 @@ export function Chip({
 
   const sharedClass = cn(
     "inline-flex shrink-0 items-center gap-1.5 rounded-pill font-medium transition-colors whitespace-nowrap",
-    size === "sm" ? "px-2.5 py-0.5 text-micro" : "px-3.5 py-1 text-xs",
+    size === "sm" ? "px-2.5 py-0.5 text-micro" : "px-3.5 py-1 text-meta",
     toneClass,
     className,
   );
@@ -47,7 +47,12 @@ export function Chip({
   }
 
   return (
-    <button type={type} onClick={onClick} className={sharedClass} {...rest}>
+    <button
+      type={type}
+      onClick={onClick}
+      className={cn("tap-target", sharedClass)}
+      {...rest}
+    >
       {children}
     </button>
   );

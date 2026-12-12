@@ -1,8 +1,22 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { cn } from "./cn";
 import { IconButton } from "./IconButton";
+
+/**
+ * Gli elementi che possono ricevere il focus dentro la sheet. Il selettore è volutamente
+ * esplicito: `:not([disabled])` da solo non basta perché `[inert]` e `hidden` non sono
+ * esclusi, e un elemento nascosto che riceve il focus è peggio di nessun trap.
+ */
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function focusabili(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (el) => el.offsetParent !== null || el === document.activeElement,
+  );
+}
 
 export interface ResponsiveSheetProps {
   open: boolean;
@@ -23,13 +37,55 @@ export function ResponsiveSheet({
   footer,
   className,
 }: ResponsiveSheetProps) {
+  const pannelloRef = useRef<HTMLDivElement | null>(null);
+
+  /**
+   * La sheet si dichiara `aria-modal`: deve esserlo anche per la tastiera.
+   *
+   * Tre cose, nell'ordine in cui servono: il focus entra nel pannello all'apertura, il `Tab`
+   * ci gira dentro senza uscire nella pagina dietro, e alla chiusura torna **dov'era** (il
+   * bottone che l'ha aperta). Senza la terza, chi chiude la sheet si ritrova in cima al
+   * documento e perde il segno.
+   */
   useEffect(() => {
     if (!open) return;
+    const provenienza = document.activeElement as HTMLElement | null;
+    const pannello = pannelloRef.current;
+
+    const primo = pannello ? focusabili(pannello)[0] : null;
+    (primo ?? pannello)?.focus({ preventScroll: true });
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (e.key !== "Tab" || !pannello) return;
+      const vivi = focusabili(pannello);
+      if (vivi.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const primoEl = vivi[0]!;
+      const ultimoEl = vivi[vivi.length - 1]!;
+      const attivo = document.activeElement as HTMLElement | null;
+      const fuori = !pannello.contains(attivo);
+      if (e.shiftKey && (attivo === primoEl || fuori)) {
+        e.preventDefault();
+        ultimoEl.focus();
+      } else if (!e.shiftKey && (attivo === ultimoEl || fuori)) {
+        e.preventDefault();
+        primoEl.focus();
+      }
     };
+
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      // Se l'elemento di partenza è sparito (es. il bottone che ha aperto era nella lista
+      // appena cambiata), non si ruba il focus: si lascia dove sta.
+      if (provenienza?.isConnected) provenienza.focus({ preventScroll: true });
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -43,9 +99,11 @@ export function ResponsiveSheet({
       aria-label={title}
     >
       <div
+        ref={pannelloRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          "flex max-h-[88dvh] w-full flex-col rounded-t-[var(--radius-sheet)] bg-surface text-primary shadow-[var(--panel-shadow)] ring-1 ring-[var(--panel-ring)]",
+          "flex max-h-[88dvh] w-full flex-col rounded-t-[var(--radius-sheet)] bg-surface text-primary shadow-[var(--panel-shadow)] ring-1 ring-[var(--panel-ring)] focus:outline-none",
           "sm:h-full sm:max-h-none sm:max-w-md sm:rounded-l-[var(--radius-panel)] sm:rounded-tr-none",
           className,
         )}
@@ -54,12 +112,12 @@ export function ResponsiveSheet({
           <div className="relative z-10 flex shrink-0 items-center justify-between px-4 py-3 shadow-[var(--ui-bar-shadow)]">
             <div className="min-w-0 pr-3">
               {title && (
-                <h2 className="truncate text-sm font-semibold text-primary">
+                <h2 className="truncate text-body font-semibold text-primary">
                   {title}
                 </h2>
               )}
               {subtitle && (
-                <p className="truncate text-xs text-secondary">{subtitle}</p>
+                <p className="truncate text-meta text-secondary">{subtitle}</p>
               )}
             </div>
             <IconButton

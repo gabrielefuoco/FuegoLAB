@@ -1,7 +1,8 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { cn } from "./cn";
 
-export type IconButtonVariant = "ghost" | "surface" | "soft" | "accent" | "danger";
+export type IconButtonVariant =
+  "ghost" | "surface" | "soft" | "accent" | "danger";
 export type IconButtonSize = "sm" | "md" | "lg";
 
 export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -17,14 +18,11 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
 const VARIANT_CLASSES: Record<IconButtonVariant, string> = {
   ghost:
     "text-secondary hover:bg-elevated hover:text-primary disabled:opacity-40",
-  surface:
-    "bg-elevated text-secondary hover:text-primary disabled:opacity-40",
-  soft:
-    "bg-accent-soft text-accent hover:bg-accent hover:text-accent-fg disabled:opacity-40",
+  surface: "bg-elevated text-secondary hover:text-primary disabled:opacity-40",
+  soft: "bg-accent-soft text-accent hover:bg-accent hover:text-accent-fg disabled:opacity-40",
   accent:
     "bg-accent text-accent-fg shadow-soft hover:opacity-90 disabled:opacity-40",
-  danger:
-    "bg-danger-soft text-danger hover:opacity-90 disabled:opacity-40",
+  danger: "bg-danger-soft text-danger hover:opacity-90 disabled:opacity-40",
 };
 
 const SIZE_CLASSES: Record<IconButtonSize, string> = {
@@ -45,7 +43,7 @@ export function IconButton({
     <button
       type={type}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-pill transition-colors disabled:cursor-not-allowed",
+        "tap-target tap-target-square inline-flex shrink-0 items-center justify-center rounded-pill transition-colors disabled:cursor-not-allowed",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         className,

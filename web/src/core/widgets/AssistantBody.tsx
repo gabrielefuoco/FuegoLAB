@@ -1,5 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { Pin } from "lucide-react";
+import { Button } from "@/core/ui";
 import { WidgetRenderer } from "./WidgetRenderer";
 import { splitFences } from "./splitFences";
 import type { WidgetAction } from "./types";
@@ -65,7 +66,11 @@ function WidgetPart({
   // che poi si «aggiustano da soli», e la persona vede un widget che si rompe e rinasce.
   if (!closed) {
     return (
-      <div role="status" aria-live="polite" className="space-y-2 rounded-card bg-surface p-4 shadow-soft">
+      <div
+        role="status"
+        aria-live="polite"
+        className="space-y-2 rounded-card bg-surface p-4 shadow-soft"
+      >
         <div className="h-3 w-24 animate-pulse rounded-pill bg-elevated" />
         <div className="h-16 w-full animate-pulse rounded-control bg-elevated" />
         <p className="text-micro text-muted">Sto preparando il widget…</p>
@@ -76,21 +81,23 @@ function WidgetPart({
   if (error) {
     return (
       <div className="space-y-2">
-        <p className="text-meta text-danger">Non riesco a disegnare questo widget: {error}</p>
+        <p className="text-meta text-danger">
+          Non riesco a disegnare questo widget: {error}
+        </p>
         <pre className="scroll-slim max-h-56 overflow-auto rounded-control bg-elevated px-3 py-2 text-micro text-muted">
           {spec}
         </pre>
         {onRepair ? (
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="secondary"
             onClick={() => {
               setError(null);
               onRepair(error);
             }}
-            className="rounded-pill bg-elevated px-3 py-1.5 text-meta font-medium text-secondary transition-colors hover:text-primary"
           >
             Riprova
-          </button>
+          </Button>
         ) : null}
       </div>
     );
@@ -100,16 +107,17 @@ function WidgetPart({
     <div className="group/widget relative rounded-card bg-surface p-4 shadow-soft">
       {onPin ? (
         // Fissare è un gesto deliberato: presente ma discreto, come la copia dei messaggi.
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant="secondary"
           onClick={() => onPin(spec)}
           title="Fissa negli artefatti"
           aria-label="Fissa il widget negli artefatti"
-          className="tap-actions absolute right-2 top-2 z-10 inline-flex items-center gap-1 rounded-pill bg-elevated px-2 py-1 text-micro font-medium text-secondary transition-colors hover:text-primary"
+          className="tap-actions absolute right-2 top-2 z-10 text-micro"
+          leadingIcon={<Pin className="h-3 w-3" aria-hidden />}
         >
-          <Pin className="h-3 w-3" aria-hidden />
           Fissa
-        </button>
+        </Button>
       ) : null}
       <WidgetRenderer
         response={spec}

@@ -27,12 +27,12 @@ export function ListRow({
       {leading && <div className="shrink-0">{leading}</div>}
       <div className="min-w-0 flex-1">
         {title !== undefined && (
-          <div className="truncate text-sm font-medium text-primary">
+          <div className="truncate text-body font-medium text-primary">
             {title}
           </div>
         )}
         {subtitle !== undefined && (
-          <div className="truncate text-xs text-secondary">{subtitle}</div>
+          <div className="truncate text-meta text-secondary">{subtitle}</div>
         )}
       </div>
       {trailing && <div className="shrink-0">{trailing}</div>}

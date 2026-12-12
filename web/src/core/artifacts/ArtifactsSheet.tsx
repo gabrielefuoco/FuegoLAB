@@ -106,13 +106,15 @@ export function ArtifactsSheet({
           {items.map((artifact) => (
             <div
               key={artifact.id}
-              className="flex items-center gap-2 rounded-control bg-elevated/50 px-3 py-2"
+              // Il padding sta **dentro** il bottone e non sulla riga: prima l'area toccabile era
+              // la sola scritta (17px) mentre la riga sembrava alta il doppio. Su touch si sbagliava.
+              className="flex items-center gap-2 rounded-control bg-elevated/50 pl-3"
             >
               <Pin className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
               <button
                 type="button"
                 onClick={() => setApertoId(artifact.id)}
-                className="min-w-0 flex-1 truncate text-left text-meta font-medium text-primary hover:underline"
+                className="tap-target min-w-0 flex-1 truncate py-2.5 text-left text-meta font-medium text-primary hover:underline"
               >
                 {artifact.title}
               </button>
@@ -128,7 +130,7 @@ export function ArtifactsSheet({
                   type="button"
                   onClick={() => void rimuovi(artifact)}
                   aria-label={`Rimuovi ${artifact.title}`}
-                  className="shrink-0 rounded-full p-1.5 text-muted transition-colors hover:bg-danger-soft hover:text-danger"
+                  className="tap-target tap-target-square mr-1 shrink-0 rounded-full p-1.5 text-muted transition-colors hover:bg-danger-soft hover:text-danger"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>

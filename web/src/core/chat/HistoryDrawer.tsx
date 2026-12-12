@@ -118,7 +118,7 @@ export function HistoryDrawer({
               <button
                 type="button"
                 onClick={onNewChat}
-                className="rounded-full bg-accent-soft px-3 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent hover:text-accent-fg"
+                className="rounded-full bg-accent-soft px-3 py-1 text-meta font-medium text-accent transition-colors hover:bg-accent hover:text-accent-fg"
               >
                 {t("chat.historyNew")}
               </button>
@@ -159,7 +159,7 @@ export function HistoryDrawer({
 
         <div className="scroll-slim flex-1 divide-y divide-subtle overflow-y-auto">
           {visibleChats.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-muted">
+            <div className="px-4 py-8 text-center text-meta text-muted">
               {tab === "active"
                 ? t("chat.noActiveChats")
                 : t("chat.noArchivedChats")}
@@ -200,7 +200,7 @@ export function HistoryDrawer({
                         onKeyDown={(e) => {
                           if (e.key === "Escape") setEditingId(null);
                         }}
-                        className="min-w-0 flex-1 rounded-md border border-strong bg-canvas px-2 py-1 text-xs text-primary focus:border-accent focus:outline-none"
+                        className="min-w-0 flex-1 rounded-control border border-strong bg-canvas px-2 py-1 text-meta text-primary focus:border-accent focus:outline-none"
                       />
                       <IconButton
                         type="submit"
@@ -232,7 +232,7 @@ export function HistoryDrawer({
                         className="min-w-0 flex-1 text-left"
                       >
                         <div className="flex items-center gap-2">
-                          <span className="truncate text-sm text-primary">
+                          <span className="truncate text-body text-primary">
                             {chat.title}
                           </span>
                           {chat.pendingCount > 0 && (

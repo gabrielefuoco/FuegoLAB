@@ -151,7 +151,7 @@ export function WorkspaceFilesSheet({
             <button
               type="button"
               onClick={goUp}
-              className="inline-flex h-8 items-center gap-1 rounded-full bg-elevated px-2.5 text-xs text-secondary hover:text-primary"
+              className="inline-flex h-8 items-center gap-1 rounded-full bg-elevated px-2.5 text-meta text-secondary hover:text-primary"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               {t("files.up")}
@@ -177,7 +177,7 @@ export function WorkspaceFilesSheet({
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-xs font-medium text-accent hover:opacity-90"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-meta font-medium text-accent hover:opacity-90"
           >
             <Upload className="h-3.5 w-3.5" />
             {t("files.upload")}
@@ -199,7 +199,7 @@ export function WorkspaceFilesSheet({
         ) : null}
 
         {entries.length === 0 && !loading ? (
-          <p className="px-2 py-6 text-center text-xs text-muted">
+          <p className="px-2 py-6 text-center text-meta text-muted">
             {t("files.empty")}
           </p>
         ) : null}
@@ -220,7 +220,7 @@ export function WorkspaceFilesSheet({
                 ) : (
                   <FileText className="h-4 w-4 shrink-0 text-muted" />
                 )}
-                <span className="min-w-0 truncate text-sm text-primary">
+                <span className="min-w-0 truncate text-body text-primary">
                   {entry.name}
                 </span>
                 {entry.type === "file" ? (

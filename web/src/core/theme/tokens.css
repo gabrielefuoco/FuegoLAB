@@ -409,6 +409,27 @@ body {
 }
 
 /*
+ * Bersagli comodi col dito.
+ *
+ * Sul desktop la densità è un pregio: un bottone da 32px in una barra comandi è giusto. Col
+ * dito no — sotto i 44px si sbaglia il tocco, e non è un'opinione (linea guida WCAG 2.5.5 /
+ * Apple HIG). La regola vale solo per `pointer: coarse`, quindi non tocca il desktop, e sta in
+ * `components` per non combattere con le utility dei singoli componenti: `min-height` vince
+ * su un `h-8` perché è un vincolo minimo, non un'altezza fissa.
+ */
+@layer components {
+  @media (pointer: coarse) {
+    .tap-target {
+      min-height: 2.75rem;
+    }
+
+    .tap-target-square {
+      min-width: 2.75rem;
+    }
+  }
+}
+
+/*
  * Azioni discrete (copia, altre icone) accanto a un messaggio: compaiono col puntatore
  * e sono sempre visibili dove il puntatore non c'è (touch), dove l'hover non esiste.
  */

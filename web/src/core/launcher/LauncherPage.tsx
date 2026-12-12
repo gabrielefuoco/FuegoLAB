@@ -39,7 +39,7 @@ export function LauncherPage() {
     <div className="flex h-full min-h-[100svh] flex-col overflow-hidden bg-canvas text-primary">
       <header className="flex shrink-0 items-center justify-between border-b border-subtle px-5 py-4">
         <div className="min-w-0">
-          <p className="text-xs uppercase tracking-wider text-muted">
+          <p className="text-meta uppercase tracking-wider text-muted">
             {t("common.appName")}
           </p>
           <h1 className="truncate text-base font-medium text-primary">
@@ -89,7 +89,7 @@ export function LauncherPage() {
       {showAppearance && (
         <div className="mx-auto mb-2 flex w-full max-w-4xl shrink-0 flex-col gap-3 rounded-card bg-surface px-4 py-3 shadow-soft sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs text-secondary">
+            <span className="text-meta text-secondary">
               {t("launcher.themeLabel")}
             </span>
             <SegmentedControl
@@ -103,7 +103,7 @@ export function LauncherPage() {
           </div>
 
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs text-secondary">
+            <span className="text-meta text-secondary">
               {t("launcher.accentLabel")}
             </span>
             <div className="flex items-center gap-2.5">
@@ -129,12 +129,12 @@ export function LauncherPage() {
       )}
 
       <main className="mx-auto w-full max-w-4xl flex-1 overflow-y-auto px-5 py-6">
-        <p className="mb-3 text-xs font-medium uppercase tracking-wider text-muted">
+        <p className="mb-3 text-meta font-medium uppercase tracking-wider text-muted">
           {t("launcher.yourApps")}
         </p>
 
         {frontendApps.length === 0 ? (
-          <div className="rounded-card bg-surface py-10 text-center text-sm text-secondary shadow-soft">
+          <div className="rounded-card bg-surface py-10 text-center text-body text-secondary shadow-soft">
             {t("launcher.noApps")}
           </div>
         ) : (
@@ -156,7 +156,7 @@ export function LauncherPage() {
                       <div className="truncate text-title text-primary">
                         {app.name}
                       </div>
-                      <div className="truncate text-xs text-secondary">
+                      <div className="truncate text-meta text-secondary">
                         {app.tagline}
                       </div>
                     </div>

@@ -26,9 +26,9 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: "h-8 px-3.5 text-xs gap-1.5",
-  md: "h-9 px-4 text-sm gap-2",
-  lg: "h-11 px-6 text-sm gap-2",
+  sm: "h-8 px-3.5 text-meta gap-1.5",
+  md: "h-9 px-4 text-body gap-2",
+  lg: "h-11 px-6 text-body gap-2",
 };
 
 export function Button({
@@ -48,7 +48,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       className={cn(
-        "inline-flex items-center justify-center rounded-pill whitespace-nowrap transition-colors disabled:cursor-not-allowed",
+        "tap-target inline-flex items-center justify-center rounded-pill whitespace-nowrap transition-colors disabled:cursor-not-allowed",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         fullWidth && "w-full",
