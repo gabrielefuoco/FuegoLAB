@@ -139,15 +139,45 @@ function gruppiFirme(corpo: string): { intro: string; gruppi: { nome: string; te
   };
 }
 
+/**
+ * Spezza una sezione di firme in righe-componente. Una riga-componente è
+ * `Nome(...) — descrizione`; le righe che iniziano con `- ` sono note e vengono agganciate
+ * al componente che nominano (o al primo del gruppo, se sono regole generali).
+ */
+function righeFirme(corpo: string): { nome: string; riga: string; note: string[] }[] {
+  const { gruppi } = gruppiFirme(corpo);
+  const righe: { nome: string; riga: string; note: string[] }[] = [];
+
+  for (const gruppo of gruppi) {
+    const componenti: { nome: string; riga: string; note: string[] }[] = [];
+    const note: string[] = [];
+    for (const riga of gruppo.testo.split("\n")) {
+      const firma = /^([A-Z][A-Za-z0-9]*)\s*\(/.exec(riga);
+      if (firma) {
+        componenti.push({ nome: firma[1]!, riga, note: [] });
+        continue;
+      }
+      if (/^-\s/.test(riga)) note.push(riga);
+    }
+    for (const riga of note) {
+      const bersaglio = /^-\s*([A-Z][A-Za-z0-9]*)[\s:—-]/.exec(riga)?.[1];
+      const scelta = componenti.find((c) => c.nome === bersaglio) ?? componenti[0];
+      if (scelta) scelta.note.push(riga);
+    }
+    righe.push(...componenti);
+  }
+  return righe;
+}
+
 // ── Il contratto: la parte di SKILL.md che non dipende dalla libreria ────────────
 
 const SKILL_FRONTMATTER = `---
-name: openui
+name: widget
 description: Show data or ask structured input inside the chat as a live widget, using OpenUI Lang. Use when numbers, tables, charts, cards or forms communicate better than prose.
 ---
 `;
 
-function skillMd(sintassi: string, indice: { file: string; quando: string }[]): string {
+function skillMd(sintassi: string, indice: { file: string; quando: string; routing: boolean }[]): string {
   return `${SKILL_FRONTMATTER}
 # OpenUI widgets
 
@@ -166,6 +196,8 @@ an image: the person sees it rendered in the message and can interact with it.
   "neutral", "m", "Letture", "oggi", false, "horizontal")\` — **not** \`IconText("book-open", …)\`.
 - **Never \`null\`**: if an optional argument is not needed, omit it from the end. \`null\` fails
   validation and the widget does not appear at all.
+- The first arguments are **positional and constrained**. If you have not read a signature, do
+  not guess: a label in a \`variant\` slot makes the whole widget disappear.
 
 ## Minimal syntax
 
@@ -175,7 +207,10 @@ ${sintassi}
 
 | You need\u2026 | Read |
 | --- | --- |
-${indice.map((v) => `| ${v.quando} | \`references/${v.file}\` |`).join("\n")}
+${indice.filter((v) => v.routing).map((v) => `| ${v.quando} | \`references/${v.file}\` |`).join("\n")}
+
+Anything else — layout, sections, tags, the other charts, the other card kinds — is in
+\`references/index.md\`, one line per component: \`grep -i barre references/index.md\`.
 
 Read **before** writing the first fence of the conversation: an argument out of place is
 dropped silently and the person sees nothing.
@@ -184,21 +219,45 @@ dropped silently and the person sees nothing.
 
 // ── Costruzione degli artefatti ──────────────────────────────────────────────────
 
-const QUANDO: Record<string, string> = {
-  content: "headings and text (CardHeader, TextContent, Callout)",
-  tables: "a table",
-  "charts-2d": "a bar, line or area chart",
-  "charts-1d": "a pie or radial gauge",
-  "charts-scatter": "a scatter or radar chart",
-  forms: "a form or input field",
-  buttons: "buttons and actions",
-  lists: "lists, sections, follow-up suggestions",
-  sections: "collapsible sections",
-  layout: "carousels, tabs, steps, modals",
-  "data-display": "data display, tags, icons",
-  cards: "KPI, composite, context, visual cards",
-  other: "the remaining components",
-};
+/**
+ * Le guide sono divise **per compito**, non per gruppo della libreria: i gruppi sono dei
+ * fornitori (le card stanno in un file da 6 kB), i compiti sono le scelte che il modello deve
+ * fare davvero ("voglio un KPI"). Ogni file resta sotto i ~1,5 kB, così se ne legge uno solo.
+ *
+ * `routing: true` = compare anche nella tabella di `SKILL.md`, che deve restare corta: le
+ * rotte di tutti gli altri stanno in `references/index.md`, che si interroga col grep.
+ */
+const FAMIGLIE: {
+  file: string;
+  titolo: string;
+  quando: string;
+  componenti: string[];
+  routing?: boolean;
+  /** Avviso in testa al file: serve dove il modello sbaglia per analogia con un'altra guida. */
+  avviso?: string;
+}[] = [
+  { file: "tela.md", titolo: "La tela: card, intestazione, primitivi", componenti: ["Card", "CardHeader", "InlineHeader", "Separator", "Icon"], quando: "the card frame every widget lives in", routing: true },
+  { file: "testo.md", titolo: "Testo", componenti: ["TextContent", "MarkDownRenderer", "Text", "BoldText"], quando: "plain or bold text, markdown", routing: true, avviso: "In \`Text\` and \`BoldText\` the text is the **second** argument: \`Text(\"text\", \"ciao\")\`. The first is the variant, and it accepts only \`\"text\"\` or \`\"number\"\`. For a paragraph of prose use \`TextContent\`." },
+  { file: "kpi.md", titolo: "KPI e metriche", componenti: ["OverviewCardBlock", "OverviewCardItem", "MetricIndicatorInline", "MetricIndicatorWithStrikethrough", "IconText"], quando: "KPI cards and headline metrics", routing: true },
+  { file: "card-elenco.md", titolo: "Card compatte: snippet e contesto", componenti: ["SnippetCardBlock", "SnippetCardItem", "ContextCardBlock", "ContextCardItem"], quando: "compact label/value or summary cards" },
+  { file: "card-ricche.md", titolo: "Card ricche e visive", componenti: ["CompositeCardBlock", "CompositeCardItem", "VisualCardBlock", "VisualCardItem", "ImageText", "ImageTextLarge"], quando: "rich product cards, photo-first cards" },
+  { file: "immagini.md", titolo: "Immagini e codice", componenti: ["Image", "ImageBlock", "ImageGallery", "CodeBlock"], quando: "an image, a gallery, a code block" },
+  { file: "callout.md", titolo: "Callout", componenti: ["Callout"], quando: "a highlighted note or warning" },
+  { file: "tabella.md", titolo: "Tabelle", componenti: ["Table", "Col", "EditableTable"], quando: "a table, editable or not", routing: true, avviso: "\`Col\` exists only inside \`Table\`. Charts do **not** take columns: see \`grafico-cartesiano.md\`." },
+  { file: "grafico-cartesiano.md", titolo: "Grafici cartesiani: barre, linee, aree", componenti: ["BarChart", "LineChart", "AreaChart", "HorizontalBarChart", "RadarChart", "Series"], quando: "bar, line, area, horizontal, radar", routing: true, avviso: "Charts take **labels + Series**, never columns: \`BarChart([\"2025\", \"2026\"], [Series(\"Letti\", [3, 6])])\`. \`Col\` belongs to tables only. The third argument of every chart is \`variant\` (only \`\"grouped\"\` or \`\"stacked\"\`), then \`xLabel\`, \`yLabel\`, \`height\` — never a title: a chart has no title slot, put it in \`CardHeader\`." },
+  { file: "grafico-radiale.md", titolo: "Grafici radiali", componenti: ["PieChart", "RadialChart", "SingleStackedBarChart", "Slice"], quando: "pie, donut, gauge" },
+  { file: "grafico-dispersione.md", titolo: "Dispersione", componenti: ["ScatterChart", "ScatterSeries", "Point"], quando: "scatter plot" },
+  { file: "form.md", titolo: "Form", componenti: ["Form", "FormControl", "Label"], quando: "a form that asks the person something", routing: true },
+  { file: "campi-testo.md", titolo: "Campi di testo e data", componenti: ["Input", "TextArea", "Select", "SelectItem", "DatePicker", "Slider"], quando: "text, number, date, slider fields" },
+  { file: "campi-scelta.md", titolo: "Campi di scelta", componenti: ["CheckBoxGroup", "CheckBoxItem", "RadioGroup", "RadioItem", "SwitchGroup", "SwitchItem"], quando: "checkbox, radio, switch" },
+  { file: "campi-visivi.md", titolo: "Scelte visive", componenti: ["Chips", "ChipItem", "OptionCards", "OptionCard"], quando: "chips, option cards" },
+  { file: "bottoni.md", titolo: "Bottoni", componenti: ["Button", "Buttons", "IconButton"], quando: "a button, a row of buttons", routing: true },
+  { file: "liste.md", titolo: "Liste e domande di rilancio", componenti: ["ListBlock", "ListItem", "FollowUpBlock", "FollowUpItem"], quando: "a list, suggested follow-ups", routing: true },
+  { file: "sezioni.md", titolo: "Sezioni", componenti: ["SectionBlock", "SectionItem"], quando: "a boxed section" },
+  { file: "tab-e-accordion.md", titolo: "Tab e accordion", componenti: ["Tabs", "TabItem", "Accordion", "AccordionItem"], quando: "tabs, collapsible panels" },
+  { file: "passi-e-carosello.md", titolo: "Passi e carosello", componenti: ["Steps", "StepsItem", "Carousel"], quando: "a stepper, a carousel" },
+  { file: "dati.md", titolo: "Etichette ed elenchi di entità", componenti: ["TagBlock", "Tag", "EntityList"], quando: "tags, entity lists" },
+];
 
 export function buildArtifacts(): Record<string, string> {
   const vocabolario = openuiChatLibrary.extend({
@@ -219,7 +278,7 @@ export function buildArtifacts(): Record<string, string> {
  * caratteri. Il resto lo legge il modello quando gli serve.
  */
 export const WIDGET_PREAMBLE = ${JSON.stringify(
-      "When numbers, a comparison or structured input would explain better than prose, answer with an OpenUI widget: read the `openui` skill first, then reply with a ```openui-lang block. " +
+      "When numbers, a comparison or structured input would explain better than prose, answer with an OpenUI widget: read the `widget` skill first, then reply with a ```openui-lang block. " +
         PREAMBOLO_FRASE,
     )};
 `,
@@ -236,14 +295,67 @@ export const WIDGET_PREAMBLE = ${JSON.stringify(
     throw new Error("Il formato del prompt di OpenUI è cambiato: mancano le sezioni attese.");
   }
 
-  const { gruppi } = gruppiFirme(firme.corpo);
-  const indice: { file: string; quando: string }[] = [];
-
-  for (const gruppo of gruppi) {
-    const file = `signatures-${slug(gruppo.nome)}.md`;
-    files[`skill/references/${file}`] = `# ${gruppo.nome}\n\n${gruppo.testo}\n`;
-    indice.push({ file, quando: QUANDO[slug(gruppo.nome)] ?? `${gruppo.nome} components` });
+  const righe = righeFirme(firme.corpo);
+  const perNome = new Map(righe.map((r) => [r.nome, r]));
+  const famigliaDi = new Map<string, (typeof FAMIGLIE)[number]>();
+  for (const famiglia of FAMIGLIE) {
+    for (const nome of famiglia.componenti) famigliaDi.set(nome, famiglia);
   }
+
+  // Invariante: ogni componente del vocabolario sta in una e una sola famiglia. Se la
+  // libreria aggiunge un componente, questo test esplode invece di lasciarlo invisibile.
+  const fuori = Object.keys(vocabolario.components).filter((n) => !famigliaDi.has(n));
+  if (fuori.length) throw new Error(`Componenti senza guida: ${fuori.join(", ")}`);
+
+  // Seconda metà dell'invariante: nessuna famiglia può nominare un componente che poi non ha
+  // una riga di firma. Senza questo controllo il file uscirebbe più corto e zitto.
+  const righePerNome = new Set(righe.map((r) => r.nome));
+  const fantasmi = FAMIGLIE.flatMap((f) => f.componenti).filter((n) => !righePerNome.has(n));
+  if (fantasmi.length) throw new Error(`Famiglie con componenti inesistenti: ${fantasmi.join(", ")}`);
+
+  const notePerFamiglia = new Map<string, string[]>();
+  for (const riga of righe) {
+    const famiglia = famigliaDi.get(riga.nome);
+    if (!famiglia) continue;
+    const elenco = notePerFamiglia.get(famiglia.file) ?? [];
+    elenco.push(...riga.note);
+    notePerFamiglia.set(famiglia.file, elenco);
+  }
+
+  // Le note generiche (che non iniziano con un componente) vanno alla famiglia del primo
+  // componente che nominano; se non ne nominano nessuno, restano nel file della famiglia
+  // che le ha ricevute per prime.
+  const indice: { file: string; quando: string; routing: boolean }[] = [];
+  for (const famiglia of FAMIGLIE) {
+    const corpi = famiglia.componenti
+      .map((nome) => perNome.get(nome)?.riga)
+      .filter((r): r is string => Boolean(r));
+    const note = (notePerFamiglia.get(famiglia.file) ?? []).filter((n) => !corpi.includes(n));
+    const generale = note.filter((n) => !/^- [A-Z]/.test(n));
+    const specifiche = note.filter((n) => /^- [A-Z]/.test(n));
+    const testo = [
+      `# ${famiglia.titolo}`,
+      "",
+      ...(famiglia.avviso ? [famiglia.avviso, ""] : []),
+      ...corpi,
+      ...(specifiche.length ? ["", ...specifiche] : []),
+      ...(generale.length ? ["", ...generale] : []),
+    ].join("\n");
+    files[`skill/references/${famiglia.file}`] = `${testo}\n`;
+    indice.push({ file: famiglia.file, quando: famiglia.quando, routing: Boolean(famiglia.routing) });
+  }
+
+  // L'indice completo: un componente per riga. È il file da interrogare col grep quando la
+  // tabella di SKILL.md non basta.
+  files["skill/references/index.md"] = `# Indice: dove sta ogni componente
+
+\`grep\` qui quando non sai quale guida leggere: la seconda colonna è il file da aprire.
+
+| Componente | Guida |
+| --- | --- |
+${FAMIGLIE.flatMap((f) => f.componenti.map((c) => `| \`${c}\` | \`${f.file}\` |`)).join("\n")}
+`;
+  indice.push({ file: "index.md", quando: "find which guide holds a component", routing: false });
 
   files["skill/references/rules.md"] = `# Regole e vincoli\n\n${regole.corpo}\n`;
   indice.push({ file: "rules.md", quando: "the rules and constraints" });
@@ -300,14 +412,11 @@ s1 = Series("Pagine", [320, 410, 280])
   // se un componente entra nel minimal, entra anche il suo file di firme.
   // Reference non di firme: nel minimal restano solo quelle di contratto
   // (`verification.md` sono 6,7 kB di checklist, ha senso solo col vocabolario completo).
-  const CONTRATTO = ["rules.md", "actions.md", "inline-mode.md", "examples.md"];
+  const CONTRATTO = ["rules.md", "actions.md", "inline-mode.md", "examples.md", "index.md"];
   const semprePresenti = indice.filter((v) => CONTRATTO.includes(v.file));
-  const firmePerGruppo = indice.filter((v) => v.file.startsWith("signatures-"));
-
-  const refsMinimal = firmePerGruppo.filter((voce) => {
-    const testo = files[`skill/references/${voce.file}`] ?? "";
-    return PRESET_MINIMAL.some((nome) => new RegExp(`\\b${nome}\\(`).test(testo));
-  });
+  const refsMinimal = FAMIGLIE.filter((f) =>
+    f.componenti.some((nome) => PRESET_MINIMAL.includes(nome)),
+  ).map((f) => ({ file: f.file, quando: f.quando, routing: Boolean(f.routing) }));
   const indiceMinimal = [...refsMinimal, ...semprePresenti];
   files["skill/SKILL.minimal.md"] = skillMd(sintassi.corpo, indiceMinimal);
 
@@ -358,6 +467,21 @@ if (import.meta.main) {
     const esito = scrivi(relativo, contenuto);
     if (esito === "scritto") scritti += 1;
   }
+  // Le guide sono state riorganizzate più volte: un file rimasto da un giro precedente
+  // resterebbe nel workspace e confonderebbe il modello. La cartella è generata per intero.
+  const attesi = new Set(Object.keys(files).filter((f) => f.startsWith("skill/")).map((f) => path.join(OUT_DIR, f)));
+  const cartella = path.join(OUT_DIR, "skill");
+  const avanzi: string[] = [];
+  const cammina = (dir: string) => {
+    if (!fs.existsSync(dir)) return;
+    for (const voce of fs.readdirSync(dir, { withFileTypes: true })) {
+      const pieno = path.join(dir, voce.name);
+      if (voce.isDirectory()) cammina(pieno);
+      else if (!attesi.has(pieno)) fs.rmSync(pieno, { force: true });
+    }
+  };
+  cammina(cartella);
+
   // Il prompt piatto non serve più: il suo contenuto è nell'albero della skill.
   const vecchio = path.join(OUT_DIR, "chat.prompt.ts");
   if (fs.existsSync(vecchio)) fs.unlinkSync(vecchio);

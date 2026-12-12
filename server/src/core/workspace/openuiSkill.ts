@@ -20,7 +20,12 @@ import type { UiPreset } from "@fuegolab/shared/plugin";
  * - **non solleva**: se il filesystem è in sola lettura, l'agente resta senza skill e il
  *   turno non fallisce per questo.
  */
-export const OPENUI_SKILL_DIRNAME = "openui";
+/**
+ * Il nome è `widget` e non `openui`: esiste anche una skill `openui` a livello utente
+ * (`~/.agents/skills/openui`), che parla della libreria e del Gateway. Due skill con lo stesso
+ * nome nello stesso prompt confondono il modello — misurato: leggeva l'una credendo l'altra.
+ */
+export const OPENUI_SKILL_DIRNAME = "widget";
 
 export interface SeedResult {
   /** File scritti o aggiornati in questo giro. */
@@ -54,6 +59,9 @@ export function seedOpenUiSkill(
   ];
 
   try {
+    const legacy = path.join(workspaceDir, "skills", "openui");
+    if (fs.existsSync(legacy)) fs.rmSync(legacy, { recursive: true, force: true });
+
     // Cambiare preset (full → minimal) deve togliere i file di troppo, non lasciarli lì.
     const refsDir = path.join(root, "references");
     if (fs.existsSync(refsDir)) {

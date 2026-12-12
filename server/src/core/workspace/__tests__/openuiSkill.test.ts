@@ -31,7 +31,7 @@ describe("seedOpenUiSkill", () => {
     const skillFile = path.join(ws, "skills", OPENUI_SKILL_DIRNAME, "SKILL.md");
     expect(fs.existsSync(skillFile)).toBe(true);
     // Il frontmatter è ciò che il Pi SDK legge per nome e descrizione.
-    expect(fs.readFileSync(skillFile, "utf8").startsWith("---\nname: openui\n")).toBe(true);
+    expect(fs.readFileSync(skillFile, "utf8").startsWith("---\nname: widget\n")).toBe(true);
   });
 
   test("è idempotente: la seconda volta non scrive niente", () => {
@@ -85,17 +85,17 @@ describe("seedOpenUiSkill", () => {
     expect(fs.readdirSync(refs).length).toBe(OPENUI_SKILL_PRESETS.minimal.references.length);
     // Una firma esclusa dal preset non deve esistere nel workspace: così il modello non
     // può leggerla nemmeno per sbaglio.
-    expect(fs.existsSync(path.join(refs, "signatures-forms.md"))).toBe(false);
+    expect(fs.existsSync(path.join(refs, "verification.md"))).toBe(false);
   });
 
   test("passando da full a minimal toglie i file di troppo", () => {
     const ws = workspace();
     seedOpenUiSkill(ws, { preset: "full" });
     const refs = path.join(ws, "skills", OPENUI_SKILL_DIRNAME, "references");
-    expect(fs.existsSync(path.join(refs, "signatures-forms.md"))).toBe(true);
+    expect(fs.existsSync(path.join(refs, "verification.md"))).toBe(true);
 
     seedOpenUiSkill(ws, { preset: "minimal" });
-    expect(fs.existsSync(path.join(refs, "signatures-forms.md"))).toBe(false);
+    expect(fs.existsSync(path.join(refs, "verification.md"))).toBe(false);
     expect(fs.readdirSync(refs).length).toBe(OPENUI_SKILL_PRESETS.minimal.references.length);
   });
 

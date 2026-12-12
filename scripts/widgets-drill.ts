@@ -32,6 +32,7 @@ const PASSWORD = arg("password", "drill-password-1234")!;
 const NAME = arg("name", "Drill")!;
 const TURNO_TIMEOUT_S = Number(arg("timeout", "240"));
 const PRIMI_N = Number(arg("turns", "0")) || 0;
+const FRESH = process.argv.includes("--fresh");
 
 const PROMPTS = [
   "Mostrami la mia libreria",
@@ -100,13 +101,17 @@ async function assicuraUtente(): Promise<void> {
 }
 
 async function assicuraChat(): Promise<string> {
-  const res = await call(`/api/apps/${APP}/chats`);
-  if (!res.ok) throw new Error(`lista chat: ${res.status}`);
-  const chats = (await res.json()) as { id: string; archived?: boolean }[];
-  const esistente = chats.find((c) => !c.archived);
-  if (esistente) {
-    console.log(`chat: ${esistente.id} (esistente)`);
-    return esistente.id;
+  // `--fresh` apre una chat nuova: serve per misurare le letture della skill da zero, perché
+  // in una chat già avviata il modello ha le guide in contesto e non rilegge nulla.
+  if (!FRESH) {
+    const res = await call(`/api/apps/${APP}/chats`);
+    if (!res.ok) throw new Error(`lista chat: ${res.status}`);
+    const chats = (await res.json()) as { id: string; archived?: boolean }[];
+    const esistente = chats.find((c) => !c.archived);
+    if (esistente) {
+      console.log(`chat: ${esistente.id} (esistente)`);
+      return esistente.id;
+    }
   }
 
   const creata = await call(`/api/apps/${APP}/chats`, {

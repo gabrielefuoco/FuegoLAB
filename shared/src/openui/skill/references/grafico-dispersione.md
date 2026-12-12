@@ -1,4 +1,4 @@
-# Charts (Scatter)
+# Dispersione
 
 ScatterChart(datasets: ScatterSeries[], xLabel?: string, yLabel?: string) — X/Y scatter plot; use for correlations, distributions, and clustering
 ScatterSeries(name: string, points: Point[]) — Named dataset

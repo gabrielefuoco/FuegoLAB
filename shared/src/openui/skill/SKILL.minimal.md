@@ -1,5 +1,5 @@
 ---
-name: openui
+name: widget
 description: Show data or ask structured input inside the chat as a live widget, using OpenUI Lang. Use when numbers, tables, charts, cards or forms communicate better than prose.
 ---
 
@@ -20,6 +20,8 @@ an image: the person sees it rendered in the message and can interact with it.
   "neutral", "m", "Letture", "oggi", false, "horizontal")` — **not** `IconText("book-open", …)`.
 - **Never `null`**: if an optional argument is not needed, omit it from the end. `null` fails
   validation and the widget does not appear at all.
+- The first arguments are **positional and constrained**. If you have not read a signature, do
+  not guess: a label in a `variant` slot makes the whole widget disappear.
 
 ## Minimal syntax
 
@@ -36,16 +38,14 @@ an image: the person sees it rendered in the message and can interact with it.
 
 | You need… | Read |
 | --- | --- |
-| headings and text (CardHeader, TextContent, Callout) | `references/signatures-content.md` |
-| a table | `references/signatures-tables.md` |
-| a bar, line or area chart | `references/signatures-charts-2d.md` |
-| buttons and actions | `references/signatures-buttons.md` |
-| KPI, composite, context, visual cards | `references/signatures-cards.md` |
-| the remaining components | `references/signatures-other.md` |
-| the rules and constraints | `references/rules.md` |
-| make a button do something | `references/actions.md` |
-| decide between text and widget | `references/inline-mode.md` |
-| see a complete program that works | `references/examples.md` |
+| the card frame every widget lives in | `references/tela.md` |
+| plain or bold text, markdown | `references/testo.md` |
+| KPI cards and headline metrics | `references/kpi.md` |
+| a table, editable or not | `references/tabella.md` |
+| bar, line, area, horizontal, radar | `references/grafico-cartesiano.md` |
+
+Anything else — layout, sections, tags, the other charts, the other card kinds — is in
+`references/index.md`, one line per component: `grep -i barre references/index.md`.
 
 Read **before** writing the first fence of the conversation: an argument out of place is
 dropped silently and the person sees nothing.

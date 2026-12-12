@@ -1,9 +1,10 @@
-# Lists & Follow-ups
+# Liste e domande di rilancio
 
 ListBlock(items: ListItem[], variant?: "number" | "image", size?: "default" | "small") — A list of items with number or image indicators. Each item can optionally have an action. size small renders a compact list.
 ListItem(title: string, subtitle?: string, image?: {src: string, alt: string}, actionLabel?: string, action?: ActionExpression) — Item in a ListBlock — displays a title with an optional subtitle and image. When action is provided, the item becomes clickable.
 FollowUpBlock(items: FollowUpItem[]) — List of clickable follow-up suggestions placed at the end of a response
 FollowUpItem(text: string) — Clickable follow-up suggestion — when clicked, sends text as user message
+
 - Use ListBlock with ListItem references for numbered lists.
 - Use FollowUpBlock with FollowUpItem references at the end of a response to suggest next actions.
 - A ListItem is clickable ONLY when given an action (5th argument); without one it is plain text.
