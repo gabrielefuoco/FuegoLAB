@@ -36,6 +36,19 @@ const HITL_KEY = /^[a-z][a-z0-9-]*\.[a-z][a-z0-9_-]*$/;
  * agenti, handler); le rotte vengono verificate quando il core monta il plugin, perché
  * è lì che esistono davvero.
  */
+/**
+ * Una vista **generale**: uno spec che il plugin spedisce nel suo pacchetto, uguale per
+ * tutti e versionato in git. È il terzo livello degli artefatti (DESIGN.md): non è una
+ * riga per utente, quindi non si crea dalla chat — si scrive qui e si rivede come codice.
+ */
+export interface PluginGlobalView {
+  id: string;
+  title: string;
+  library: "chat" | "canvas" | "dashboard";
+  /** Programma OpenUI Lang, lo stesso formato che scrive il modello. */
+  spec: string;
+}
+
 export interface BackendAppConfig {
   /** Id del plugin: slug, deve coincidere con `/<id>` nel prefisso di rotta principale. */
   id: string;
@@ -51,6 +64,8 @@ export interface BackendAppConfig {
   schema?: PluginSchemaMap;
   /** Cartella delle migration SQL del solo plugin (`plugins/<id>/server/drizzle`). */
   migrationsDir?: string;
+  /** Viste generali spedite col plugin: appaiono a tutti, in sola lettura. */
+  views?: PluginGlobalView[];
 }
 
 /** Plugin lato server già validato, con il suo confine dichiarato. */
@@ -60,6 +75,8 @@ export interface RegisteredBackendApp extends BackendAppDefinition {
   readonly tableNames: readonly string[];
   /** Cartella delle migration del plugin, se dichiarata. */
   readonly migrationsDir?: string;
+  /** Viste generali spedite col plugin (terzo livello degli artefatti). */
+  readonly views?: readonly PluginGlobalView[];
 }
 
 /**
@@ -184,6 +201,7 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
     capabilities: config.capabilities,
     tableNames,
     ...(config.migrationsDir ? { migrationsDir: config.migrationsDir } : {}),
+    ...(config.views?.length ? { views: config.views } : {}),
   };
 }
 

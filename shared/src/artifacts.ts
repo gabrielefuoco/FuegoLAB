@@ -26,10 +26,13 @@ export interface ArtifactDto {
   title: string;
   /** Programma OpenUI Lang, così com'era nel messaggio. */
   spec: string;
+  /** Titolo mostrato nel pannello: per le generali è quello dichiarato dal plugin. */
   /** `true` se ha sorgenti collegate: i dati si rileggono all'apertura. */
   hasLiveData: boolean;
-  pinnedAt: string;
-  updatedAt: string;
+  /** `null` per le viste generali: non le ha fissate nessuno. */
+  pinnedAt: string | null;
+  /** `null` per le viste generali. */
+  updatedAt: string | null;
 }
 
 export interface PinArtifactInput {

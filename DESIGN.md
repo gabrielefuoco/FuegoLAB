@@ -467,3 +467,21 @@ errore; cambiare preset rimuove i file di troppo invece di lasciarli lì.
 
 Scelta per `books`: `minimal`. Il bibliotecario mostra tabelle, card e grafici; form, gallerie e
 modali non gli servono, e ogni componente in più è una scelta sbagliata in più.
+
+### Terzo livello: le viste generali (infrastruttura pronta)
+
+Un plugin può dichiarare `views: [{ id, title, library, spec }]` nella sua
+`defineBackendApp`. Non sono righe del database: **sono codice nel pacchetto**
+(`plugins/<id>/server`), uguali per tutti, versionate in git, revisionabili come qualsiasi
+altra modifica.
+
+- `GET /api/apps/:appId/artifacts` le restituisce **prima** delle proprie, con `scope: "global"`,
+  `pinnedAt: null` e id `global:<appId>:<viewId>`
+- non si cancellano né si rinominano: `DELETE`/`PATCH` su quell'id rispondono 404, perché
+  quelle rotte lavorano su righe e una vista generale non lo è
+- la sheet degli artefatti le mostra marcate «generale», senza il cestino
+
+**Manca il pilota**: sostituire la vista scritta a mano (`LibraryView` di `books`) con uno
+spec spedito dal plugin. È una scelta di prodotto che cambia una schermata visibile, quindi
+va fatta **con gli occhi davanti** — l'infrastruttura è pronta, lo switch è una riga di
+`defineBackendApp` più la spec.

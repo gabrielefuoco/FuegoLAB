@@ -315,7 +315,7 @@ export function createCore(config: CoreConfig): Core {
       getApp,
     }),
   );
-  api.route("/", createArtifactRoutes({ db: database.db }));
+  api.route("/", createArtifactRoutes({ db: database.db, getApp }));
   api.route("/", createWorkspaceRoutes({ dataDir: env.dataDir, getApp }));
   api.route("/", createSkillRoutes({ dataDir: env.dataDir, getApp }));
   api.route("/", createCapabilitiesRoutes({ getApp, sessionHost }));

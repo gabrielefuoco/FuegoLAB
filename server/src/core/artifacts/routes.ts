@@ -11,11 +11,14 @@ import type { AppEnv } from "../auth/types";
 import { db as defaultDb } from "../db/client";
 import { artifacts, chatMessages, chatSessions } from "../db/schema";
 import { jsonError } from "../http/errors";
+import type { PluginGlobalView } from "../registry/defineBackendApp";
 
 export interface ArtifactRoutesDeps {
   db?: typeof defaultDb;
   now?: () => Date;
   newId?: () => string;
+  /** Le viste generali vivono nel pacchetto del plugin, non nel database. */
+  getApp?: (appId: string) => unknown;
 }
 
 type ArtifactRow = typeof artifacts.$inferSelect;
@@ -139,7 +142,24 @@ export function createArtifactRoutes(deps: ArtifactRoutesDeps = {}) {
       .orderBy(desc(artifacts.pinnedAt))
       .limit(100);
 
-    return c.json(rows.map(serializeArtifact));
+    // Terzo livello: le viste **generali** del plugin. Non sono righe e non hanno un
+    // proprietario: stanno nel suo pacchetto, valgono per tutti, e non si toccano da qui.
+    const app = deps.getApp?.(appId) as { views?: readonly PluginGlobalView[] } | undefined;
+    const globali = (app?.views ?? []).map<ArtifactDto>((view) => ({
+      id: `global:${appId}:${view.id}`,
+      appId,
+      chatId: null,
+      messageId: null,
+      scope: "global",
+      library: view.library,
+      title: view.title,
+      spec: view.spec,
+      hasLiveData: false,
+      pinnedAt: null,
+      updatedAt: null,
+    }));
+
+    return c.json([...globali, ...rows.map(serializeArtifact)]);
   });
 
   /** GET /api/artifacts/:id — uno solo, per riaprirlo. */

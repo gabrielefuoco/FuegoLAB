@@ -107,16 +107,22 @@ export function ArtifactsSheet({
                 {artifact.title}
               </button>
               <span className="shrink-0 text-micro text-muted">
-                {new Date(artifact.pinnedAt).toLocaleDateString("it-IT")}
+                {artifact.scope === "global"
+                  ? "generale"
+                  : artifact.pinnedAt
+                    ? new Date(artifact.pinnedAt).toLocaleDateString("it-IT")
+                    : ""}
               </span>
-              <button
-                type="button"
-                onClick={() => void rimuovi(artifact)}
-                aria-label={`Rimuovi ${artifact.title}`}
-                className="shrink-0 rounded-full p-1.5 text-muted transition-colors hover:bg-danger-soft hover:text-danger"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
+              {artifact.scope === "global" ? null : (
+                <button
+                  type="button"
+                  onClick={() => void rimuovi(artifact)}
+                  aria-label={`Rimuovi ${artifact.title}`}
+                  className="shrink-0 rounded-full p-1.5 text-muted transition-colors hover:bg-danger-soft hover:text-danger"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           ))}
         </div>

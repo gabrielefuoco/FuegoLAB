@@ -36,14 +36,27 @@ function fakeUser(id: string): SessionUser {
   } as SessionUser;
 }
 
-function makeApp() {
+const VISTA_GENERALE = {
+  id: "library",
+  title: "Libreria",
+  library: "chat" as const,
+  spec: "root = Card([head])\nhead = CardHeader(\"Libreria\", \"1 volume\")",
+};
+
+function makeApp(options: { views?: boolean } = {}) {
   const app = new Hono<AppEnv>();
   app.onError(errorHandler);
   app.use("/api/*", async (c, next) => {
     c.set("user", fakeUser(c.req.header("x-test-user") ?? "user-1"));
     await next();
   });
-  app.route("/", createArtifactRoutes({ db }));
+  app.route(
+    "/",
+    createArtifactRoutes({
+      db,
+      ...(options.views ? { getApp: () => ({ views: [VISTA_GENERALE] }) } : {}),
+    }),
+  );
   return app;
 }
 
@@ -183,6 +196,39 @@ describe("artefatti", () => {
     await seedChat("chat-fitness", "user-1", "fitness");
     const res = await pin(app, { title: "X", spec: SPEC, chatId: "chat-fitness" });
     expect(res.status).toBe(404);
+  });
+
+  test("le viste generali del plugin compaiono nell elenco, in sola lettura", async () => {
+    const app = makeApp({ views: true });
+    await pin(app, { title: "Mio", spec: SPEC });
+
+    const res = await app.request("/api/apps/books/artifacts", {
+      headers: { "x-test-user": "user-1" },
+    });
+    const list = (await res.json()) as { scope: string; title: string; pinnedAt: string | null }[];
+
+    // Prima le generali (valgono per tutti), poi le proprie.
+    expect(list.map((a) => a.title)).toEqual(["Libreria", "Mio"]);
+    expect(list[0]?.scope).toBe("global");
+    expect(list[0]?.pinnedAt).toBeNull();
+  });
+
+  test("una vista generale non si cancella e non si rinomina", async () => {
+    const app = makeApp({ views: true });
+    const id = "global:books:library";
+
+    const del = await app.request(`/api/artifacts/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { "x-test-user": "user-1" },
+    });
+    expect(del.status).toBe(404);
+
+    const patch = await app.request(`/api/artifacts/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "x-test-user": "user-1" },
+      body: JSON.stringify({ title: "Hack" }),
+    });
+    expect(patch.status).toBe(404);
   });
 
   test("accetta la provenienza quando la chat è sua", async () => {
