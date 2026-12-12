@@ -125,8 +125,9 @@ describe("composition root: parseEnv + createCore", () => {
     );
     expect(result.errors.some((e) => e.includes("INVITE_CODE"))).toBe(true);
     expect(result.errors.some((e) => e.includes("LLM_PROVIDER"))).toBe(true);
+    // La chiave di Google Books è di un plugin e **non** deve bloccare il boot.
     expect(result.errors.some((e) => e.includes("GOOGLE_BOOKS_API_KEY"))).toBe(
-      true,
+      false,
     );
   });
 

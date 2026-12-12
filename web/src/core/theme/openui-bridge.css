@@ -1,0 +1,54 @@
+/*
+ * GENERATO — non modificare a mano.
+ *
+ * Ponte tipografico fra `@openuidev/react-ui` e il sistema di FuegoLAB:
+ * sostituisce la famiglia incorporata nelle shorthand `--openui-text-*`
+ * con `var(--font-sans)` / `var(--font-mono)` e normalizza il peso 560 → 500.
+ *
+ * Sorgente: web\node_modules\@openuidev\react-ui\dist\styles\index.css
+ * Rigenera con: bun run scripts/gen-openui-theme.ts
+ *
+ * Specificità: `:root [data-openui-theme]` (0,2,0) batte sia il CSS statico del
+ * pacchetto `[data-openui-theme=light]` sia lo <style> iniettato a runtime dal
+ * loro ThemeProvider `[data-openui-theme="<id>"]` (entrambi 0,1,0).
+ */
+
+:root [data-openui-theme] {
+  --openui-text-body-default: 400 14px/1.5 var(--font-sans);
+  --openui-text-body-default-heavy: 500 14px/1.5 var(--font-sans);
+  --openui-text-body-lg: 400 16px/1.5 var(--font-sans);
+  --openui-text-body-lg-heavy: 500 16px/1.5 var(--font-sans);
+  --openui-text-body-sm: 400 14px/1.5 var(--font-sans);
+  --openui-text-body-sm-heavy: 500 14px/1.5 var(--font-sans);
+  --openui-text-body-xs: 400 12px/1.5 var(--font-sans);
+  --openui-text-body-xs-heavy: 500 12px/1.5 var(--font-sans);
+  --openui-text-code-default: 400 14px/1.5 var(--font-mono);
+  --openui-text-code-default-heavy: 700 14px/1.5 var(--font-mono);
+  --openui-text-code-sm: 400 12px/1.5 var(--font-mono);
+  --openui-text-code-sm-heavy: 700 12px/1.5 var(--font-mono);
+  --openui-text-heading-lg: 600 20px/1.1 var(--font-sans);
+  --openui-text-heading-md: 600 16px/1.1 var(--font-sans);
+  --openui-text-heading-sm: 600 16px/1.25 var(--font-sans);
+  --openui-text-heading-xl: 700 20px/1.1 var(--font-sans);
+  --openui-text-heading-xs: 600 14px/1.25 var(--font-sans);
+  --openui-text-label-default: 400 14px/1.25 var(--font-sans);
+  --openui-text-label-default-heavy: 500 14px/1.25 var(--font-sans);
+  --openui-text-label-lg: 400 16px/1.25 var(--font-sans);
+  --openui-text-label-lg-heavy: 500 16px/1.25 var(--font-sans);
+  --openui-text-label-sm: 400 14px/1.25 var(--font-sans);
+  --openui-text-label-sm-heavy: 500 14px/1.25 var(--font-sans);
+  --openui-text-label-xs: 400 12px/1.25 var(--font-sans);
+  --openui-text-label-xs-heavy: 500 12px/1.25 var(--font-sans);
+  --openui-text-numbers-default: 400 14px/1.5 var(--font-sans);
+  --openui-text-numbers-default-heavy: 500 14px/1.5 var(--font-sans);
+  --openui-text-numbers-heading-lg: 600 20px/1.1 var(--font-sans);
+  --openui-text-numbers-heading-md: 600 16px/1.1 var(--font-sans);
+  --openui-text-numbers-heading-sm: 600 16px/1.25 var(--font-sans);
+  --openui-text-numbers-heading-xl: 600 20px/1.1 var(--font-sans);
+  --openui-text-numbers-lg: 400 16px/1.5 var(--font-sans);
+  --openui-text-numbers-lg-heavy: 500 16px/1.5 var(--font-sans);
+  --openui-text-numbers-sm: 400 14px/1.5 var(--font-sans);
+  --openui-text-numbers-sm-heavy: 500 14px/1.5 var(--font-sans);
+  --openui-text-numbers-xs: 400 12px/1.5 var(--font-sans);
+  --openui-text-numbers-xs-heavy: 500 12px/1.5 var(--font-sans);
+}

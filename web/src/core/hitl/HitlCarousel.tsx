@@ -427,14 +427,14 @@ export function HitlCarousel({
           </div>
         ) : (
           presentation.showExpiredBadge && (
-            <div className="mt-4 border-t border-subtle pt-3 text-[11px] text-muted">
+            <div className="mt-4 border-t border-subtle pt-3 text-micro text-muted">
               {t("hitl.expiredHint")}
             </div>
           )
         )}
 
         {itemError && (
-          <div className="mt-2 rounded-md border border-danger bg-danger-soft px-2 py-1 text-[11px] text-danger">
+          <div className="mt-2 rounded-md border border-danger bg-danger-soft px-2 py-1 text-micro text-danger">
             {itemError}
           </div>
         )}

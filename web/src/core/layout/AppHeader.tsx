@@ -3,7 +3,7 @@ import { ArrowLeft, FolderOpen, Sparkles, BookOpen, History, Moon, Plus, Sun } f
 import { useNavigate } from "react-router-dom";
 import { t } from "@/core/i18n/strings.it";
 import { useTheme } from "@/core/theme/ThemeProvider";
-import { cn } from "@/core/ui/cn";
+import { cn, SegmentedControl } from "@/core/ui";
 
 export interface AppHeaderPanelControl {
   /** Etichetta del segmento che rappresenta la vista secondaria, es. «Libreria». */
@@ -54,7 +54,8 @@ function PillButton({
       onClick={onClick}
       aria-label={label}
       title={title ?? label}
-      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+      /* 36px visibili, 44px di area toccabile: il marchio resta compatto, il dito no. */
+      className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-elevated text-secondary transition-colors after:absolute after:-inset-1 after:content-[''] hover:bg-elevated hover:text-primary"
     >
       {children}
     </button>
@@ -88,14 +89,14 @@ export function AppHeader({
   const chatLabel = primaryLabel ?? t("books.tabChat");
 
   return (
-    <header className="relative z-10 shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 sm:px-5 lg:px-7 lg:py-3">
+    <header className="relative z-10 shrink-0 border-b border-subtle bg-surface px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 md:px-6 md:pb-3">
       <div className="flex items-center gap-2.5">
         {backToLauncher ? (
           <button
             type="button"
             onClick={() => navigate("/")}
             aria-label={t("launcher.backToLauncher")}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[var(--bg-elevated)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full bg-elevated px-3 text-meta font-medium text-secondary transition-colors hover:text-primary"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">{t("common.appName")}</span>
@@ -104,66 +105,45 @@ export function AppHeader({
 
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
-            <h1 className="truncate text-2xl font-extralight leading-none tracking-tight text-[var(--text-primary)]">
+            <h1 className="truncate text-display font-medium text-primary">
               {title}
             </h1>
             {agentBadge ? (
-              <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+              <span className="shrink-0 rounded-pill bg-accent-soft px-2 py-0.5 text-micro font-medium text-accent">
                 {agentBadge}
               </span>
             ) : null}
           </div>
           {subtitle ? (
-            <p className="mt-1 hidden truncate text-xs text-[var(--text-muted)] sm:block">{subtitle}</p>
+            <p className="mt-1 hidden truncate text-meta text-muted sm:block">{subtitle}</p>
           ) : null}
         </div>
 
         {panel?.enabled ? (
-          <div
-            role="tablist"
-            aria-label={panel.label}
-            className="hidden shrink-0 items-center gap-0.5 rounded-full bg-[var(--bg-elevated)] p-1 md:flex"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!panel.open}
-              onClick={() => panel.open && panel.onToggle()}
-              className={cn(
-                "rounded-full px-3 py-1.5 text-[11px] font-medium transition-colors",
-                panel.open
-                  ? "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  : "bg-[var(--accent)] text-[var(--accent-fg)] shadow-[var(--shadow-soft)]",
-              )}
-            >
-              <span className="hidden sm:inline">{chatLabel}</span>
-              <span aria-hidden className="sm:hidden">
-                {chatLabel.slice(0, 1)}
-              </span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={panel.open}
-              aria-expanded={panel.open}
-              onClick={panel.onToggle}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium transition-colors",
-                panel.open
-                  ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-[var(--shadow-soft)]"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
-              )}
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              <span>{panel.label}</span>
-              {typeof panel.count === "number" ? (
-                <span className="tabular-nums opacity-80">{panel.count}</span>
-              ) : null}
-            </button>
+          /* Un solo controllo segmentato in tutto il prodotto: lo stesso componente del
+             Launcher, non una seconda implementazione di div+button. */
+          <div className="hidden shrink-0 md:block">
+            <SegmentedControl
+              ariaLabel={panel.label}
+              semantics="tabs"
+              value={panel.open ? "panel" : "chat"}
+              onChange={(next) => {
+                if (next === "chat" ? panel.open : !panel.open) panel.onToggle();
+              }}
+              options={[
+                { value: "chat", label: chatLabel },
+                {
+                  value: "panel",
+                  label: panel.label,
+                  ...(typeof panel.count === "number" ? { count: panel.count } : {}),
+                  icon: BookOpen,
+                },
+              ]}
+            />
           </div>
         ) : null}
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-2">
           {actions}
           {onSkills ? (
             <PillButton label={t("skills.openPanel")} onClick={onSkills}>
@@ -181,7 +161,7 @@ export function AppHeader({
             </PillButton>
           ) : null}
           <PillButton
-            label={resolvedTheme === "dark" ? "Tema chiaro" : "Tema scuro"}
+            label={resolvedTheme === "dark" ? t("launcher.switchToLight") : t("launcher.switchToDark")}
             onClick={() => setThemeMode(resolvedTheme === "dark" ? "light" : "dark")}
           >
             {resolvedTheme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}

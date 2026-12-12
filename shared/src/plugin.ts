@@ -59,6 +59,42 @@ export interface PluginCapabilities {
    * (`crossReadDeps: ["fitness"]`). Il core rifiuta dipendenze verso plugin assenti.
    */
   crossReadDeps?: readonly string[];
+  /**
+   * Superficie generata (DESIGN.md): quale libreria il plugin accende, quali sorgenti
+   * dati i widget possono leggere a runtime e quali scritture possono invocare.
+   * Assente = gli agenti del plugin non generano UI.
+   */
+  ui?: PluginUiCapability;
+}
+
+/** Le librerie di OpenUI: una per superficie, non tutte insieme (costano prompt). */
+export type UiLibraryId = "chat" | "canvas" | "dashboard";
+
+/**
+ * Una sorgente dati che un widget può referenziare a runtime (`kind: "query"`).
+ * `route` è relativa al `routePrefix` del plugin: il core non inventa destinazioni.
+ */
+export interface PluginUiQuery {
+  /** Nome usato nello spec del widget (`Query("books.recent", …)`). */
+  name: string;
+  /** Rotta del plugin che risponde, sotto il suo `routePrefix` (es. `/recent`). */
+  route: string;
+  /** Cosa restituisce, in una frase: finisce nel prompt come descrizione del tool. */
+  description: string;
+}
+
+/**
+ * Cosa un plugin può far generare, e con quali confini.
+ *
+ * Regola (DESIGN.md → «Scritture e letture»): **il plugin dichiara, il modello compone.**
+ * Le letture stanno in `queries`, le scritture in `actions`; il modello sceglie *quale*,
+ * mai *dove*: nessuna destinazione è output del modello.
+ */
+export interface PluginUiCapability {
+  library: UiLibraryId;
+  queries?: readonly PluginUiQuery[];
+  /** Nomi delle azioni di scrittura: lo schema è validato lato server dal plugin. */
+  actions?: readonly string[];
 }
 
 /** Normalizza un prefisso singolo o una lista in una lista non vuota. */

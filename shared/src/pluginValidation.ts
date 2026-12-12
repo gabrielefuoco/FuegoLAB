@@ -3,10 +3,12 @@ import {
   toPrefixList,
   type PluginCapabilities,
   type PluginMeta,
+  type UiLibraryId,
   type WorkspaceLayout,
 } from "./plugin";
 
 const LAYOUTS: WorkspaceLayout[] = ["focus", "split", "tabs"];
+const UI_LIBRARIES: UiLibraryId[] = ["chat", "canvas", "dashboard"];
 const FRAMES = ["core", "custom"] as const;
 const SLUG = /^[a-z][a-z0-9-]{1,23}$/;
 const BASE_PATH = /^\/[a-z][a-z0-9-]*$/;
@@ -57,6 +59,44 @@ export function validateCapabilities(
     problems.push(
       `capabilities ${who}: il routePrefix principale deve essere "/${id}" (trovato "${routePrefixes[0]}")`,
     );
+  }
+
+  if (capabilities.ui !== undefined) {
+    const ui = capabilities.ui;
+    if (!UI_LIBRARIES.includes(ui?.library as UiLibraryId)) {
+      problems.push(
+        `capabilities ${who}: ui.library deve essere una fra ${UI_LIBRARIES.join(", ")}`,
+      );
+    }
+    if (ui?.queries !== undefined) {
+      if (!Array.isArray(ui.queries)) {
+        problems.push(`capabilities ${who}: ui.queries deve essere un array`);
+      } else {
+        for (const query of ui.queries) {
+          const name = query?.name ?? "?";
+          if (!query?.name || !SLUG.test(query.name)) {
+            problems.push(`capabilities ${who}: ui.queries ha un nome non valido (${name})`);
+          }
+          if (!query?.route?.startsWith("/")) {
+            problems.push(`capabilities ${who}: ui.queries[${name}].route deve iniziare con "/"`);
+          }
+          if (!query?.description?.trim()) {
+            problems.push(`capabilities ${who}: ui.queries[${name}].description mancante`);
+          }
+        }
+      }
+    }
+    if (ui?.actions !== undefined) {
+      if (!Array.isArray(ui.actions)) {
+        problems.push(`capabilities ${who}: ui.actions deve essere un array`);
+      } else {
+        for (const action of ui.actions) {
+          if (typeof action !== "string" || !SLUG.test(action)) {
+            problems.push(`capabilities ${who}: ui.actions contiene un nome non valido (${String(action)})`);
+          }
+        }
+      }
+    }
   }
 
   if (capabilities.crossReadDeps !== undefined) {
@@ -128,6 +168,13 @@ export function validatePlugin(plugin: Partial<PluginMeta>): string[] {
       if (!agent?.description?.trim()) {
         problems.push(`agents ${who}: descrizione mancante per "${agent?.id}"`);
       }
+    }
+    // La skill OpenUI si legge col tool `read`, che esiste solo con un workspace: senza,
+    // il modello non potrebbe mai leggere le istruzioni che gli diamo.
+    if (plugin.capabilities?.ui && !plugin.agents.some((agent) => agent.workspace === true)) {
+      problems.push(
+        `capabilities ${who}: ui richiede almeno un agente con workspace: true (la skill si legge con \`read\`)`,
+      );
     }
   }
 

@@ -1,0 +1,234 @@
+import { openuiChatLibrary } from "@openuidev/react-ui/genui-lib";
+import type { ComponentRenderProps } from "@openuidev/react-lang";
+import { useFormName, useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
+import { AlertCircle, Check, ChevronRight, Info, TriangleAlert } from "lucide-react";
+import { cn } from "@/core/ui/cn";
+
+/**
+ * **Override mirati** sulla libreria di OpenUI.
+ *
+ * Regola: si sovrascrive solo il `component`, mai lo schema. Lo schema resta lo stesso
+ * oggetto (spread di quello originale), quindi il contratto per il modello non cambia,
+ * `library.json` non cambia, e il prompt non va rigenerato. Il giorno in cui un override
+ * non basta più, si passa al componente scritto a mano.
+ *
+ * Tre casi, tutti nati dagli screen:
+ * 1. i grafici erano alti 400px+ dentro una chat → altezza di default e tetto;
+ * 2. le card KPI erano ~145px per un numero → `top` a sinistra, metrica a destra;
+ * 3. il `Callout` usava la barra colorata sul lato sinistro, che il craft floor rifiuta.
+ */
+
+/** Altezza: i grafici in chat non devono mangiarsi il messaggio. */
+const CHART_HEIGHT_DEFAULT = 220;
+const CHART_HEIGHT_MAX = 280;
+
+type ChartProps = { height?: number } & Record<string, unknown>;
+
+/**
+ * Non riscrive il grafico: chiama il renderer originale con l'altezza corretta.
+ * `component` è una funzione `({ props, renderNode })` → nodo.
+ */
+function clampHeight<C extends { component: unknown }>(def: C): C {
+  const original = def.component as (ctx: ComponentRenderProps<ChartProps>) => unknown;
+  return {
+    ...def,
+    component: (ctx: ComponentRenderProps<ChartProps>) => {
+      const height = Number(ctx.props.height ?? CHART_HEIGHT_DEFAULT);
+      const clamped = Number.isFinite(height)
+        ? Math.min(Math.max(height, 140), CHART_HEIGHT_MAX)
+        : CHART_HEIGHT_DEFAULT;
+      return original({ ...ctx, props: { ...ctx.props, height: clamped } });
+    },
+  } as C;
+}
+
+// ── Callout senza barra laterale ────────────────────────────────────────────────
+
+const CALLOUT_TONES = {
+  success: { icon: Check, className: "bg-success-soft text-success" },
+  error: { icon: AlertCircle, className: "bg-danger-soft text-danger" },
+  danger: { icon: AlertCircle, className: "bg-danger-soft text-danger" },
+  alert: { icon: TriangleAlert, className: "bg-warning-soft text-warning" },
+  warning: { icon: TriangleAlert, className: "bg-warning-soft text-warning" },
+  info: { icon: Info, className: "bg-info-soft text-info" },
+} as const;
+
+type CalloutVariant = keyof typeof CALLOUT_TONES;
+
+function CalloutOverride({
+  props,
+  renderNode,
+}: ComponentRenderProps<{ variant?: string; title?: string; description?: string; visible?: boolean }>) {
+  // `visible` è una $variable: se è falsa il callout non c'è (nessun box vuoto).
+  if (props.visible === false) return null;
+
+  const tone = CALLOUT_TONES[(props.variant as CalloutVariant) ?? "info"] ?? CALLOUT_TONES.info;
+  const Icon = tone.icon;
+
+  return (
+    <div className={cn("flex items-start gap-2 rounded-control px-3 py-2.5", tone.className)}>
+      <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+      <div className="min-w-0 space-y-0.5">
+        {props.title ? <p className="text-meta font-medium">{props.title}</p> : null}
+        {props.description ? (
+          <p className="text-meta leading-relaxed opacity-90">{renderNode(props.description)}</p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+// ── Card KPI dense ─────────────────────────────────────────────────────────────
+
+/**
+ * ATTENZIONE (trappola documentata): `OverviewCardItem` **non disegna niente**.
+ * `OverviewCardBlock` legge le props degli item e le passa a un componente interno, quindi
+ * sovrascrivere l item non ha alcun effetto. Il layout lo possiede il blocco: si sovrascrive
+ * quello.
+ *
+ * Da verticale (icona, titolo, sottotitolo, metrica — ~145px per un numero) a una riga:
+ * descrizione a sinistra, metrica a destra. Su mobile resta una colonna, su schermo largo
+ * due colonne.
+ */
+interface OverviewItemNode {
+  props: {
+    id?: string;
+    top?: unknown;
+    bottom?: { props?: { value?: unknown } } & Record<string, unknown>;
+  };
+}
+
+function OverviewCardBlockOverride({
+  props,
+  renderNode,
+}: ComponentRenderProps<{ items?: OverviewItemNode[]; layout?: string; gap?: number; action?: unknown }>) {
+  const triggerAction = useTriggerAction();
+  const formName = useFormName();
+  const isStreaming = useIsStreaming();
+
+  const items = props.items ?? [];
+  const carousel = props.layout === "carousel";
+  const clickable = Boolean(props.action) && !isStreaming;
+
+  return (
+    <div
+      className={cn(
+        carousel
+          ? "flex gap-2 overflow-x-auto pb-1"
+          : /* due colonne: con tre card la terza prende la riga. A tre colonne la metrica
+               si sovrapponeva al sottotitolo — meglio un orfano che testo sovrapposto. */
+            "grid gap-2 sm:grid-cols-2",
+      )}
+    >
+      {items.map((item, index) => {
+        const { id, top, bottom } = item.props;
+        const value = bottom?.props?.value;
+        const label = typeof value === "string" || typeof value === "number" ? String(value) : "";
+        return (
+          <div
+            key={id ?? index}
+            className={cn(
+              "flex items-center justify-between gap-3 rounded-control bg-elevated/60 px-3 py-2.5",
+              carousel && "min-w-[220px] shrink-0",
+              clickable && "cursor-pointer transition-colors hover:bg-elevated/70",
+            )}
+            {...(clickable
+              ? {
+                  role: "button" as const,
+                  tabIndex: 0,
+                  onClick: () => triggerAction(label || `KPI ${index + 1}`, formName, props.action as never),
+                  onKeyDown: (event: React.KeyboardEvent) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    triggerAction(label || `KPI ${index + 1}`, formName, props.action as never);
+                  },
+                }
+              : {})}
+          >
+            <div className="min-w-0 flex-1">{top ? renderNode(top) : null}</div>
+            {bottom ? (
+              <div className="shrink-0 text-right tabular-nums">{renderNode(bottom)}</div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── Follow-up: etichetta italiana, righe cliccabili ────────────────────────────
+
+/**
+ * Il loro `FollowUpBlock` rende un contenitore interno che stampa **"Related Queries"**:
+ * testo inglese, hardcoded, dentro un prodotto italiano. Non è personalizzabile, quindi
+ * qui il blocco è riscritto — è di 20 righe e usa lo stesso schema.
+ */
+function FollowUpBlockOverride({
+  props,
+}: ComponentRenderProps<{ items?: Array<{ props?: { text?: unknown } }> }>) {
+  const triggerAction = useTriggerAction();
+  const items = props.items ?? [];
+  if (items.length === 0) return null;
+
+  return (
+    <div className="space-y-1">
+      <p className="text-micro font-medium text-muted">Puoi chiedermi</p>
+      <div className="flex flex-col">
+        {items.map((item, index) => {
+          const text = String(item?.props?.text ?? "");
+          if (!text) return null;
+          return (
+            <button
+              key={index}
+              type="button"
+              onClick={() => triggerAction(text)}
+              className="flex items-center justify-between gap-2 border-t border-subtle py-2 text-left text-meta text-secondary transition-colors hover:text-primary"
+            >
+              <span className="min-w-0">{text}</span>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * La libreria della superficie chat: quella di OpenUI con i tre override sopra.
+ * **Modulo scope**: una sola istanza, altrimenti il renderer riparsa da capo a ogni render.
+ */
+export const chatLibrary = openuiChatLibrary.extend({
+  components: {
+    override: [
+      clampHeight(openuiChatLibrary.components.BarChart as never),
+      clampHeight(openuiChatLibrary.components.LineChart as never),
+      clampHeight(openuiChatLibrary.components.AreaChart as never),
+      clampHeight(openuiChatLibrary.components.HorizontalBarChart as never),
+      clampHeight(openuiChatLibrary.components.PieChart as never),
+      clampHeight(openuiChatLibrary.components.RadarChart as never),
+      clampHeight(openuiChatLibrary.components.RadialChart as never),
+      clampHeight(openuiChatLibrary.components.ScatterChart as never),
+      {
+        ...openuiChatLibrary.components.Callout!,
+        component: CalloutOverride,
+      },
+      // `TextCallout` è il doppione che il modello sceglie metà delle volte: ha la barra
+      // laterale che il craft floor rifiuta. Il vocabolario non lo offre più (vedi
+      // gen-openui-artifacts), ma il renderer lo conosce ancora: i messaggi già salvati
+      // che lo usano devono continuare a disegnarsi, con lo stesso aspetto.
+      {
+        ...openuiChatLibrary.components.TextCallout!,
+        component: CalloutOverride,
+      },
+      {
+        ...openuiChatLibrary.components.OverviewCardBlock!,
+        component: OverviewCardBlockOverride,
+      },
+      {
+        ...openuiChatLibrary.components.FollowUpBlock!,
+        component: FollowUpBlockOverride,
+      },
+    ] as never,
+  },
+});

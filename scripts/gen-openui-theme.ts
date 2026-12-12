@@ -1,0 +1,134 @@
+#!/usr/bin/env bun
+/**
+ * Genera il ponte tipografico verso `@openuidev/react-ui`.
+ *
+ * I componenti di OpenUI leggono `--openui-text-*`, che sono **shorthand `font`
+ * complete**: `400 14px/1.5 "Inter", sans-serif`. Il font è quindi incorporato in
+ * ogni variabile, e sovrascrivere solo `--openui-font-body` non cambierebbe niente:
+ * i widget resterebbero in Inter → fallback `sans-serif` (Arial su Windows), mentre
+ * il resto dell'app usa lo stack di sistema.
+ *
+ * Questo script legge il CSS del pacchetto installato e riscrive ogni shorthand con
+ * `var(--font-sans)` (o `var(--font-mono)` per il codice), normalizzando il peso
+ * medio 560 → 500 (la scala di DESIGN.md usa 400 e 500; il 560 esiste come valore
+ * di un variable font che qui non abbiamo).
+ *
+ * Output: `web/src/core/theme/openui-bridge.css`, committato. Rigenerare dopo ogni
+ * aggiornamento di `@openuidev/react-ui`:
+ *
+ *   bun run scripts/gen-openui-theme.ts
+ */
+import fs from "node:fs";
+import path from "node:path";
+
+const REPO_ROOT = path.resolve(import.meta.dir, "..");
+const OUT = path.join(REPO_ROOT, "web", "src", "core", "theme", "openui-bridge.css");
+
+function findPackageCss(): string {
+  const candidates = [
+    "web/node_modules/@openuidev/react-ui/dist/styles/index.css",
+    "node_modules/@openuidev/react-ui/dist/styles/index.css",
+  ];
+  for (const rel of candidates) {
+    const abs = path.join(REPO_ROOT, rel);
+    if (fs.existsSync(abs)) return abs;
+  }
+  // bun installs into .bun/<pkg>+<hash>/node_modules/... — cerca lì dentro.
+  const bunDir = path.join(REPO_ROOT, "node_modules", ".bun");
+  if (fs.existsSync(bunDir)) {
+    for (const entry of fs.readdirSync(bunDir)) {
+      if (!entry.startsWith("@openuidev+react-ui@")) continue;
+      const abs = path.join(
+        bunDir,
+        entry,
+        "node_modules",
+        "@openuidev",
+        "react-ui",
+        "dist",
+        "styles",
+        "index.css",
+      );
+      if (fs.existsSync(abs)) return abs;
+    }
+  }
+  throw new Error(
+    "CSS di @openuidev/react-ui non trovato: installa il pacchetto prima di generare il ponte.",
+  );
+}
+
+const cssPath = findPackageCss();
+const css = fs.readFileSync(cssPath, "utf8");
+
+/** `--openui-text-body-sm: 400 14px/1.5 "Inter", sans-serif` → normalizzato. */
+const COMPOSITE = /(--openui-text-[a-z0-9-]+)\s*:\s*([^;}]+)/g;
+
+const seen = new Map<string, string>();
+for (const match of css.matchAll(COMPOSITE)) {
+  const [, name, raw] = match;
+  const value = raw.trim();
+  // Solo shorthand `font`: peso, dimensione/line-height, famiglia.
+  if (!/^\d{3}\s/.test(value)) continue;
+  if (seen.has(name!)) continue;
+  seen.set(name!, value);
+}
+
+/**
+ * Rampa di OpenUI → rampa di DESIGN.md.
+ *
+ * Loro hanno 10/12/14/16/18/20/24/28/32/36; noi 11/12/14/16/20. Non è una differenza
+ * cosmetica: dentro un widget un titolo era 24px mentre nell app è 16px, e la gerarchia
+ * dei widget non corrispondeva a quella del prodotto. Qui le taglie collassano sulla
+ * nostra scala; l ordine resta monotono, quindi le gerarchie interne non si rompono.
+ */
+const SIZE_MAP: Record<string, string> = {
+  "36": "20",
+  "32": "20",
+  "28": "20",
+  "24": "16",
+  "20": "20",
+  "18": "16",
+  "16": "14",
+  "14": "14",
+  "12": "12",
+  "10": "11",
+};
+
+function normalize(name: string, value: string): string {
+  const isCode = name.includes("code");
+  const family = isCode ? "var(--font-mono)" : "var(--font-sans)";
+  return value
+    .replace(/\s*"?Inter"?\s*,\s*sans-serif\s*$/, ` ${family}`)
+    .replace(/\s*"SFMono-Regular"\s*,\s*Menlo\s*,\s*monospace\s*$/, ` ${family}`)
+    .replace(/^560\s/, "500 ")
+    // taglia sul posto, es. `400 24px/1.1 var(--font-sans)` → `400 16px/1.1 …`
+    .replace(/(\s)(\d+)px(\/)/, (_m, sp, size, slash) => `${sp}${SIZE_MAP[size] ?? size}px${slash}`);
+}
+
+const lines = [...seen.entries()]
+  .sort(([a], [b]) => a.localeCompare(b))
+  .map(([name, value]) => `  ${name}: ${normalize(name, value)};`);
+
+if (lines.length === 0) {
+  throw new Error("Nessuna shorthand `--openui-text-*` trovata: il formato del pacchetto è cambiato.");
+}
+
+const header = `/*
+ * GENERATO — non modificare a mano.
+ *
+ * Ponte tipografico fra \`@openuidev/react-ui\` e il sistema di FuegoLAB:
+ * sostituisce la famiglia incorporata nelle shorthand \`--openui-text-*\`
+ * con \`var(--font-sans)\` / \`var(--font-mono)\` e normalizza il peso 560 → 500.
+ *
+ * Sorgente: ${path.relative(REPO_ROOT, cssPath).replace(/\\\\/g, "/")}
+ * Rigenera con: bun run scripts/gen-openui-theme.ts
+ *
+ * Specificità: \`:root [data-openui-theme]\` (0,2,0) batte sia il CSS statico del
+ * pacchetto \`[data-openui-theme=light]\` sia lo <style> iniettato a runtime dal
+ * loro ThemeProvider \`[data-openui-theme="<id>"]\` (entrambi 0,1,0).
+ */
+
+:root [data-openui-theme] {
+`;
+
+fs.writeFileSync(OUT, `${header}${lines.join("\n")}\n}\n`);
+console.log(`ok ${path.relative(REPO_ROOT, OUT)} — ${lines.length} shorthand tipografiche`);

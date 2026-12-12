@@ -87,7 +87,7 @@ export function LauncherPage() {
       </header>
 
       {showAppearance && (
-        <div className="mx-auto mb-2 flex w-full max-w-4xl shrink-0 flex-col gap-3 rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-3 shadow-[var(--shadow-soft)] sm:flex-row sm:items-center sm:justify-between">
+        <div className="mx-auto mb-2 flex w-full max-w-4xl shrink-0 flex-col gap-3 rounded-card bg-surface px-4 py-3 shadow-soft sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs text-secondary">
               {t("launcher.themeLabel")}
@@ -134,7 +134,7 @@ export function LauncherPage() {
         </p>
 
         {frontendApps.length === 0 ? (
-          <div className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] py-10 text-center text-sm text-secondary shadow-[var(--shadow-soft)]">
+          <div className="rounded-card bg-surface py-10 text-center text-sm text-secondary shadow-soft">
             {t("launcher.noApps")}
           </div>
         ) : (
@@ -146,14 +146,14 @@ export function LauncherPage() {
                   key={app.id}
                   type="button"
                   onClick={() => navigate(app.basePath)}
-                  className="group flex items-center justify-between rounded-[var(--radius-card)] bg-[var(--bg-surface)] px-4 py-4 text-left shadow-[var(--shadow-soft)] transition-transform hover:shadow-[var(--shadow-lift)] active:scale-[0.99] lg:px-5 lg:py-5"
+                  className="group flex items-center justify-between rounded-card bg-surface px-4 py-4 text-left shadow-soft transition-transform hover:shadow-lift active:scale-[0.99] lg:px-5 lg:py-5"
                 >
                   <div className="flex items-center gap-3.5">
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
                       <Icon className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">
-                      <div className="truncate text-[15px] font-medium text-primary">
+                      <div className="truncate text-title text-primary">
                         {app.name}
                       </div>
                       <div className="truncate text-xs text-secondary">

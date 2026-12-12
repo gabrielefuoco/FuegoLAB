@@ -51,8 +51,8 @@ export function CopyButton({
         aria-label={copied ? t("common.copied") : copyLabel}
         title={copied ? t("common.copied") : copyLabel}
         className={cn(
-          "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]",
-          copied && "text-[var(--accent)] hover:text-[var(--accent)]",
+          "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-elevated hover:text-primary",
+          copied && "text-accent hover:text-accent",
           className,
         )}
       >

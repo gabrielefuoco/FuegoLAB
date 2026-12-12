@@ -1,4 +1,21 @@
+/*
+ * Ordine dei layer: dichiararlo per primo stabilisce la precedenza. I componenti di
+ * OpenUI vivono in `openui`, sotto le utility Tailwind: le classi dell'app possono
+ * sempre correggerli, e un reset non li travolge.
+ */
+@layer theme, base, openui, components, utilities;
+
 @import "tailwindcss";
+
+/* JetBrains Mono, self-hosted (nessuna CDN: il font è un asset del prodotto). */
+@import "@fontsource-variable/jetbrains-mono";
+
+/* Componenti e token di OpenUI: il foglio è importato dal modulo lazy `core/widgets/OpenUIRenderer`,
+   così i suoi ~48 kB gz non stanno nel CSS d'ingresso. Qui resta solo l'ordine dei layer. */
+
+/* Ponte tipografico generato: shorthand --openui-text-* → var(--font-sans).
+   Rigenerabile con `bun run scripts/gen-openui-theme.ts`. */
+@import "./openui-bridge.css";
 
 /* Le viste delle app vivono fuori da `web/` (plugins/<id>/web): senza questa riga
    Tailwind non genera le loro classi e il layout si rompe (copertine a dimensione
@@ -17,6 +34,15 @@
 /* Raggi e misure del pannello: uguali nei due temi. Registrati in @theme, quindi
    esistono sia come variabili CSS sia come utility (`rounded-card`, `rounded-pill`...). */
 @theme {
+  /*
+   * Una sola famiglia: JetBrains Mono. È una scelta di mondo, non un vezzo: FuegoLAB è
+   * uno strumento tecnico (agenti, file, shell) e il monospazio dà allineamento verticale
+   * gratis e un tono da strumento. Costo: la prosa lunga si legge meno velocemente di un
+   * sans, quindi la misura di lettura resta stretta (72ch) e i pesi si fermano a 500.
+   */
+  --font-sans: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
   --radius-pill: 9999px;
   --radius-card: 24px;
   --radius-sheet: 28px;
@@ -25,7 +51,51 @@
   /* Aggiunte di polish (composer + pannello): additive, non sostituiscono i raggi sopra. */
   --radius-panel: 22px;
   --radius-composer: 26px;
+
+  /*
+   * Scala tipografica per **ruoli**, non per taglie. Cinque ruoli e due pesi (400, più
+   * `font-medium` dove serve enfasi): la gerarchia la porta la scala, non il contrasto di
+   * peso. Prima di questa scala convivevano sei taglie scelte per punto (24/16/15/14/12/11)
+   * e `font-extralight` su un titolo operativo, che è una scelta da display.
+   *
+   * Registrate in @theme: esistono come variabili CSS e come utility (`text-display`…).
+   */
+
+  /* Titolo di workspace (header). Un solo display per schermata. */
+  --text-display: 1.25rem;
+  --text-display--line-height: 1.25;
+  --text-display--letter-spacing: 0;
+
+  /* Titolo di blocco o di card. */
+  --text-title: 1rem;
+  --text-title--line-height: 1.35;
+  --text-title--letter-spacing: 0;
+
+  /* Testo corrente: messaggi, prosa, etichette di campo. */
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.65;
+
+  /* Metadati: sottotitoli, stati, conteggi secondari. */
+  --text-meta: 0.75rem;
+  --text-meta--line-height: 1.45;
+
+  /* Micro: badge, pillole, divisori. Mai per testo da leggere. */
+  --text-micro: 0.6875rem;
+  --text-micro--line-height: 1.3;
+  --text-micro--letter-spacing: 0;
+
+  /* Campi di input: 16px non è una taglia, è un requisito — sotto i 16px iOS
+     ingrandisce la pagina al focus e l'utente perde il contesto. */
+  --text-field: 1rem;
+  --text-field--line-height: 1.5;
 }
+
+/*
+ * Spaziatura: un solo passo (4px), e si usano solo i multipli che stanno sulla griglia
+ * — 1 (4), 2 (8), 3 (12), 4 (16), 6 (24), 8 (32). Prima convivevano 0.5/1/1.5/2/2.5 con lo
+ * stesso ruolo semantico (gap di lista, padding di bolla, margine di sezione).
+ * Non serve un token nuovo: serve non uscire dalla scala (vedi DESIGN.md).
+ */
 
 :root {
   color-scheme: dark;
@@ -35,7 +105,9 @@
   --panel-min: 360px;
   --panel-max: 820px;
   --panel-default: 520px;
-  --reading-column: 72ch;
+  /* Misura di lettura del messaggio: testo e widget sulla stessa larghezza (vedi
+     AssistantBody). Mono a 14px ≈ 8,4px per carattere: 96ch ≈ 810px. */
+  --reading-column: 96ch;
 
   --bg-canvas: #141210;
   --bg-surface: #1d1a17;
@@ -50,6 +122,15 @@
 
   --danger: #e88282;
   --danger-soft: #331d1d;
+
+  /* Semantici di stato: tre colori mancavano, e i componenti di OpenUI li chiedono
+     (Callout, Toast, form). Tinte prese dagli accenti esistenti, non inventate. */
+  --success: #5cc48b;
+  --success-soft: #1b3023;
+  --warning: #deb354;
+  --warning-soft: #2e2412;
+  --info: #7aaee8;
+  --info-soft: #182536;
 
   --accent: #5cc48b;
   --accent-soft: #1b3023;
@@ -94,6 +175,13 @@
 
   --danger: #b5383e;
   --danger-soft: #f5e1e1;
+
+  --success: #197449;
+  --success-soft: #dcece2;
+  --warning: #8e6112;
+  --warning-soft: #f3ead6;
+  --info: #2d5c96;
+  --info-soft: #e0eaf5;
 
   --accent: #197449;
   --accent-soft: #dcece2;
@@ -215,6 +303,12 @@
   --color-accent-fg: var(--accent-fg);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
 }
 
 /* Ombre come utility (`shadow-soft`, `shadow-lift`): leggono il token del tema attivo. */
@@ -243,10 +337,19 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Focus ring visibile con l'accento (requisito «accento visibile» della spec) */
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+/*
+ * Focus ring visibile con l'accento (requisito «accento visibile» della spec).
+ *
+ * **Deve stare in `base`**: una regola unlayered vince su *qualsiasi* layer, quindi anche su
+ * `utilities` — e nessun `focus-visible:outline-none` potrebbe mai sovrascriverla (da qui il
+ * box rosso sul composer). Con la regola in `base`, i controlli che disegnano un proprio
+ * focus (il composer ha un anello soffice sul wrapper) possono farlo.
+ */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -326,4 +429,96 @@ body {
       opacity: 1;
     }
   }
+}
+
+/*
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Ponte OpenUI ↔ A2.2 (manuale)
+ *
+ * I widget generati usano i componenti di `@openuidev/react-ui`, che leggono
+ * `--openui-*`. Qui quei token vengono agganciati al sistema di FuegoLAB, così un
+ * widget reso in chat ha le stesse superfici, gli stessi testi, gli stessi raggi e
+ * le stesse ombre del resto dell'app: una sola grammatica visiva, due
+ * implementazioni.
+ *
+ * Specificità: `:root [data-openui-theme]` (0,2,0) vince sia sul CSS statico del
+ * pacchetto (`[data-openui-theme=light]`) sia sullo `<style>` iniettato a runtime
+ * dal loro ThemeProvider (`[data-openui-theme="<uuid>"]`), entrambi (0,1,0).
+ *
+ * Non mappati di proposito: `sunk*`, `elevated*`, `highlight*` — sono velature
+ * alpha che si adattano da sole al tema scelto, e sovrascriverle romperebbe la
+ * stratificazione delle loro card.
+ * ─────────────────────────────────────────────────────────────────────────────
+ */
+:root [data-openui-theme] {
+  /* Superfici */
+  --openui-background: var(--bg-canvas);
+  --openui-foreground: var(--bg-surface);
+  --openui-popover-background: var(--bg-elevated);
+  --openui-overlay: var(--bg-backdrop);
+
+  /* Testo */
+  --openui-text-neutral-primary: var(--text-primary);
+  --openui-text-neutral-secondary: var(--text-secondary);
+  --openui-text-neutral-tertiary: var(--text-muted);
+  --openui-text-neutral-link: var(--accent);
+  --openui-text-brand: var(--accent);
+  --openui-text-accent-primary: var(--accent-fg);
+  --openui-text-danger-primary: var(--danger);
+  --openui-text-success-primary: var(--success);
+  --openui-text-alert-primary: var(--warning);
+  --openui-text-info-primary: var(--info);
+
+  /* Sfondi semantici */
+  --openui-success-background: var(--success-soft);
+  --openui-alert-background: var(--warning-soft);
+  --openui-danger-background: var(--danger-soft);
+  --openui-info-background: var(--info-soft);
+
+  /* Interattivo: l'accento del tema, non il loro blu */
+  --openui-interactive-accent-default: var(--accent);
+  --openui-interactive-accent-hover: color-mix(in oklab, var(--accent) 85%, transparent);
+  --openui-interactive-accent-pressed: var(--accent);
+  --openui-interactive-accent-disabled: color-mix(in oklab, var(--accent) 40%, transparent);
+  --openui-interactive-destructive-accent-default: var(--danger);
+  --openui-interactive-destructive-accent-hover: color-mix(in oklab, var(--danger) 85%, transparent);
+  --openui-interactive-destructive-accent-pressed: var(--danger);
+  --openui-interactive-destructive-accent-disabled: color-mix(in oklab, var(--danger) 40%, transparent);
+
+  /* Bordi */
+  --openui-border-default: var(--border-subtle);
+  --openui-border-interactive: var(--border-strong);
+  --openui-border-interactive-emphasis: var(--border-strong);
+  --openui-border-interactive-selected: var(--text-primary);
+  --openui-border-accent: color-mix(in oklab, var(--accent) 30%, transparent);
+  --openui-border-accent-emphasis: var(--accent);
+  --openui-border-danger: color-mix(in oklab, var(--danger) 30%, transparent);
+  --openui-border-danger-emphasis: var(--danger);
+  --openui-border-success: color-mix(in oklab, var(--success) 30%, transparent);
+  --openui-border-success-emphasis: var(--success);
+  --openui-border-alert: color-mix(in oklab, var(--warning) 30%, transparent);
+  --openui-border-alert-emphasis: var(--warning);
+  --openui-border-info: color-mix(in oklab, var(--info) 30%, transparent);
+  --openui-border-info-emphasis: var(--info);
+
+  /* Raggi: la loro scala contiene già 14/24/28/9999, ma i tre semantici li lego
+     ai nostri token, così un cambio di DESIGN.md si propaga anche ai widget. */
+  --openui-radius-2xl: var(--radius-control);
+  --openui-radius-5xl: var(--radius-card);
+  --openui-radius-6xl: var(--radius-sheet);
+  --openui-radius-full: var(--radius-pill);
+
+  /* Ombre: le loro sono molto più leggere; le aggancio alle nostre due. */
+  --openui-shadow-s: var(--shadow-soft);
+  --openui-shadow-m: var(--shadow-soft);
+  --openui-shadow-l: var(--shadow-lift);
+  --openui-shadow-xl: var(--shadow-lift);
+  --openui-shadow-2xl: var(--shadow-lift);
+
+  /* Famiglie: le shorthand composite sono nel file generato accanto. */
+  --openui-font-body: var(--font-sans);
+  --openui-font-heading: var(--font-sans);
+  --openui-font-label: var(--font-sans);
+  --openui-font-numbers: var(--font-sans);
+  --openui-font-code: var(--font-mono);
 }

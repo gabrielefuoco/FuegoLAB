@@ -14,6 +14,8 @@ import { READ_TOOL, createSandboxReadTool } from "../attachments/readTool";
 import type { SandboxConfig } from "../sandbox/exec";
 import { ensureWorkspace } from "../workspace/paths";
 import { loadAgentSkills, skillsDirsFor } from "../workspace/skills";
+import { seedOpenUiSkill } from "../workspace/openuiSkill";
+import { WIDGET_PREAMBLE } from "@fuegolab/shared/openui";
 import { createWorkspaceBashTool, createWorkspaceWriteTool, BASH_TOOL } from "../workspace/tools";
 import { createDeliverFileTool, DELIVER_FILE_TOOL } from "../workspace/deliverTool";
 import {
@@ -82,6 +84,8 @@ export interface OpenSessionParams {
   agent: BackendAgentDefinition & { toolNames?: string[] };
   chatId: string;
   turnRuntime?: TurnRuntimeRef;
+  /** Il plugin dichiara `ui`: l agente riceve la skill OpenUI e il preambolo. */
+  ui?: boolean;
 }
 
 /**
@@ -119,6 +123,8 @@ export interface SessionFactoryInput {
   /** Presente solo per gli agenti con toolbox.workspace: skill e file vivono lì. */
   workspaceDir?: string;
   agentDir: string;
+  /** Superficie OpenUI dichiarata dal plugin (capability `ui`). */
+  ui?: boolean;
 }
 
 export type SessionFactory = (
@@ -699,6 +705,13 @@ export class PiSessionHost {
       await rt.setRuntimeApiKey(provider, this.opencodeApiKey);
     }
 
+    // La skill OpenUI va **su disco prima** di `loadAgentSkills`: è il loader a scoprirla.
+    // Idempotente, e solo per i plugin che dichiarano `ui`.
+    if (input.ui && input.workspaceDir) {
+      const seeded = seedOpenUiSkill(input.workspaceDir);
+      if (seeded.error) console.warn(`[openui:${input.agent.id}] skill non scritta: ${seeded.error}`);
+    }
+
     const agentSkills = loadAgentSkills({
       workspaceDir: input.workspaceDir,
       sandboxDir: input.sandboxDir,
@@ -722,7 +735,9 @@ export class PiSessionHost {
         const base = input.agent.systemPrompt;
         return skillPrompt ? `${base}\n\n${skillPrompt}` : base;
       },
-      appendSystemPromptOverride: () => [],
+      appendSystemPromptOverride: () =>
+        // Le due righe che restano nel prompt: la grammatica è nella skill, non qui.
+        input.ui ? [WIDGET_PREAMBLE] : [],
       noExtensions: true,
     });
     await loader.reload();
@@ -805,6 +820,7 @@ export class PiSessionHost {
         agent,
         chatId,
         turnRef,
+        ...(params.ui ? { ui: true } : {}),
       });
       // `disposeAll`/`dispose` possono aver chiuso il turno mentre la sessione nasceva.
       if (released || this.activeTurns.get(key) !== entry) {
@@ -830,8 +846,10 @@ export class PiSessionHost {
     agent: BackendAgentDefinition & { toolNames?: string[] };
     chatId: string;
     turnRef: { current: TurnRuntimeRef };
+    /** Il plugin dichiara `ui`: skill OpenUI nel workspace + preambolo nel prompt. */
+    ui?: boolean;
   }): Promise<AgentSessionLike> {
-    const { userId, appId, agent, chatId, turnRef } = input;
+    const { userId, appId, agent, chatId, turnRef, ui } = input;
 
     // Validate path segments up-front before touching disk.
     const sessionsDir = sessionsDirFor(
@@ -945,6 +963,7 @@ export class PiSessionHost {
       workspaceDir,
       sandboxDir: this.sandboxDir,
       agentDir: this.agentDir,
+      ...(ui ? { ui: true } : {}),
     };
 
     const session = this.customSessionFactory

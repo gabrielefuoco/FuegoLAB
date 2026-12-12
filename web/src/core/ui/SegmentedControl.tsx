@@ -1,9 +1,12 @@
+import type { ComponentType } from "react";
 import { cn } from "./cn";
 
 export interface SegmentedOption<T extends string> {
   value: T;
   label: string;
   count?: number;
+  /** Icona della libreria icone (lucide): stessa dimensione e peso in ogni uso. */
+  icon?: ComponentType<{ className?: string }>;
 }
 
 export interface SegmentedControlProps<T extends string> {
@@ -62,12 +65,13 @@ export function SegmentedControl<T extends string>({
             className={cn(
               "inline-flex items-center justify-center gap-1 rounded-pill font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed",
               fullWidth && "flex-1",
-              size === "sm" ? "px-3 py-1 text-xs" : "px-4 py-1.5 text-xs",
+              size === "sm" ? "px-3 py-1 text-meta" : "px-4 py-1.5 text-meta",
               active
                 ? "bg-accent text-accent-fg shadow-soft"
                 : "text-secondary hover:text-primary",
             )}
           >
+            {opt.icon ? <opt.icon className="h-3.5 w-3.5 shrink-0" /> : null}
             <span>{opt.label}</span>
             {opt.count !== undefined && (
               <span className="tabular-nums opacity-85">({opt.count})</span>

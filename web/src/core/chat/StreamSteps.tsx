@@ -131,31 +131,31 @@ export function StepsBlock({
   const hidden = entries.length - visible.length;
 
   return (
-    <div className="rounded-[var(--radius-control)] border border-subtle bg-[var(--bg-elevated)]/50">
+    <div className="rounded-control border border-subtle bg-elevated/50">
       <button
         type="button"
         onClick={() => setOpen(!expanded)}
         aria-expanded={expanded}
-        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-[var(--text-secondary)]"
+        className="flex w-full items-center gap-2 px-3 py-2 text-left text-meta text-secondary"
       >
         {expanded ? (
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" />
         ) : (
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted" />
         )}
         <span className="min-w-0 flex-1 truncate">{stepsSummary(entries)}</span>
         {active ? (
-          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent)]" />
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
         ) : null}
       </button>
 
       {expanded ? (
-        <div className="space-y-1.5 px-2 pb-2">
+        <div className="space-y-2 px-2 pb-2">
           {hidden > 0 ? (
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="w-full rounded-[var(--radius-control)] px-2 py-1 text-left text-[11px] text-[var(--text-muted)]"
+              className="w-full rounded-control px-2 py-1 text-left text-micro text-muted"
             >
               {t("chat.earlierSteps", { n: String(hidden) })}
             </button>
@@ -165,30 +165,30 @@ export function StepsBlock({
               <details
                 key={entry.key}
                 open={!entry.done && isStreaming}
-                className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] px-3 py-1.5"
+                className="rounded-control bg-surface px-3 py-2"
               >
-                <summary className="cursor-pointer list-none text-[11px] font-medium text-[var(--text-muted)]">
+                <summary className="cursor-pointer list-none text-micro font-medium text-muted">
                   {entry.done ? t("chat.thoughtOnce") : t("chat.thinkingNow")}
                 </summary>
-                <p className="mt-1 whitespace-pre-wrap text-[11px] italic leading-relaxed text-[var(--text-muted)]">
+                <p className="mt-1 whitespace-pre-wrap text-micro italic leading-relaxed text-muted">
                   {entry.text}
                 </p>
               </details>
             ) : (
-              <div key={entry.key} className="flex items-center gap-2 rounded-[var(--radius-control)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-secondary)]">
-                <Wrench className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+              <div key={entry.key} className="flex items-center gap-2 rounded-control bg-surface px-3 py-2 text-meta text-secondary">
+                <Wrench className="h-3.5 w-3.5 shrink-0 text-muted" />
                 <span className="min-w-0 flex-1 truncate">{entry.label}</span>
                 {entry.count > 1 ? (
-                  <span className="shrink-0 rounded-full bg-[var(--bg-elevated)] px-1.5 text-[10px] tabular-nums text-[var(--text-muted)]">
+                  <span className="shrink-0 rounded-pill bg-elevated px-2 text-micro tabular-nums text-muted">
                     ×{entry.count}
                   </span>
                 ) : null}
                 {entry.status === "running" ? (
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent)]" />
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
                 ) : entry.status === "done" ? (
-                  <Check className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                  <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
                 ) : (
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[var(--text-danger,var(--danger))]" />
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0 text-danger" />
                 )}
               </div>
             ),
@@ -223,18 +223,26 @@ export function CompactionDivider({ part }: { part: CompactionPart }) {
     <div
       role="separator"
       aria-live="polite"
-      className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]"
+      className="flex items-center gap-2 text-micro text-muted"
+      title={
+        part.tokensBefore !== null && part.tokensAfter !== null
+          ? t("chat.compactionTokens", {
+              before: part.tokensBefore,
+              after: part.tokensAfter,
+            })
+          : undefined
+      }
     >
-      <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+      <span className="h-px flex-1 bg-subtle" />
       <span
         className={
           failed
-            ? "flex items-center gap-1.5 text-[var(--danger)]"
-            : "flex items-center gap-1.5"
+            ? "flex items-center gap-2 text-danger"
+            : "flex items-center gap-2"
         }
       >
         {running ? (
-          <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[var(--accent)]" />
+          <Loader2 className="h-3 w-3 shrink-0 animate-spin text-accent" />
         ) : failed ? (
           <AlertCircle className="h-3 w-3 shrink-0" />
         ) : (
@@ -242,7 +250,7 @@ export function CompactionDivider({ part }: { part: CompactionPart }) {
         )}
         {label}
       </span>
-      <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+      <span className="h-px flex-1 bg-subtle" />
     </div>
   );
 }

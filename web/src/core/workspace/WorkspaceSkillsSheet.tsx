@@ -141,7 +141,7 @@ export function WorkspaceSkillsSheet({
             onClick={() => void load()}
             aria-label={t("skills.refresh")}
             title={t("skills.refresh")}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-elevated text-secondary hover:text-primary"
           >
             {loading ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -153,7 +153,7 @@ export function WorkspaceSkillsSheet({
           <button
             type="button"
             onClick={startNew}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 text-xs font-medium text-[var(--accent)] hover:opacity-90"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-xs font-medium text-accent hover:opacity-90"
           >
             <Plus className="h-3.5 w-3.5" />
             {t("skills.new")}
@@ -161,7 +161,7 @@ export function WorkspaceSkillsSheet({
         </div>
 
         {warnings.length > 0 ? (
-          <ul className="rounded-2xl bg-[var(--bg-elevated)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+          <ul className="rounded-2xl bg-elevated px-3 py-2 text-micro text-secondary">
             {warnings.map((warning) => (
               <li key={warning}>⚠︎ {warning}</li>
             ))}
@@ -171,7 +171,7 @@ export function WorkspaceSkillsSheet({
         {!editing ? (
           <>
             {skills.length === 0 && !loading ? (
-              <p className="px-2 py-6 text-center text-xs text-[var(--text-muted)]">
+              <p className="px-2 py-6 text-center text-xs text-muted">
                 {t("skills.empty")}
               </p>
             ) : null}
@@ -183,16 +183,16 @@ export function WorkspaceSkillsSheet({
                     onClick={() => openSkill(skill)}
                     className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left"
                   >
-                    <span className="flex items-center gap-1.5 text-sm text-[var(--text-primary)]">
-                      <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    <span className="flex items-center gap-1.5 text-sm text-primary">
+                      <Sparkles className="h-3.5 w-3.5 text-accent" />
                       {skill.dirName}
                       {skill.modelInvocation ? null : (
-                        <span className="rounded-full bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+                        <span className="rounded-full bg-elevated px-1.5 py-0.5 text-micro text-muted">
                           {t("skills.manualOnly")}
                         </span>
                       )}
                     </span>
-                    <span className="line-clamp-2 text-[11px] text-[var(--text-secondary)]">
+                    <span className="line-clamp-2 text-micro text-secondary">
                       {skill.description || t("skills.missingDescription")}
                     </span>
                   </button>
@@ -203,8 +203,8 @@ export function WorkspaceSkillsSheet({
                     title={confirming === skill.dirName ? t("skills.confirmDelete") : t("skills.delete")}
                     className={
                       confirming === skill.dirName
-                        ? "inline-flex h-7 shrink-0 items-center rounded-full bg-[var(--danger-soft)] px-2 text-[11px] font-medium text-[var(--danger)]"
-                        : "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--danger)]"
+                        ? "inline-flex h-7 shrink-0 items-center rounded-full bg-danger-soft px-2 text-micro font-medium text-danger"
+                        : "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted hover:bg-elevated hover:text-danger"
                     }
                   >
                     {confirming === skill.dirName ? t("skills.confirmShort") : <Trash2 className="h-3.5 w-3.5" />}
@@ -212,7 +212,7 @@ export function WorkspaceSkillsSheet({
                 </li>
               ))}
             </ul>
-            <p className="px-2 pt-2 text-[11px] text-[var(--text-muted)]">{t("skills.hint")}</p>
+            <p className="px-2 pt-2 text-micro text-muted">{t("skills.hint")}</p>
           </>
         ) : (
           <>
@@ -227,18 +227,18 @@ export function WorkspaceSkillsSheet({
                   }}
                   placeholder={t("skills.namePlaceholder")}
                   aria-label={t("skills.nameLabel")}
-                  className="min-w-0 flex-1 rounded-full bg-[var(--bg-elevated)] px-3 py-1.5 text-sm text-[var(--text-primary)] outline-none"
+                  className="min-w-0 flex-1 rounded-full bg-elevated px-3 py-1.5 text-sm text-primary outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => createNew(newName)}
-                  className="inline-flex h-8 items-center rounded-full bg-[var(--accent)] px-3 text-xs font-medium text-[var(--accent-fg)]"
+                  className="inline-flex h-8 items-center rounded-full bg-accent px-3 text-xs font-medium text-accent-fg"
                 >
                   {t("common.save")}
                 </button>
               </div>
             ) : (
-              <p className="px-1 text-xs text-[var(--text-secondary)]">
+              <p className="px-1 text-xs text-secondary">
                 {t("skills.editing")} <span className="font-medium">{selected?.dirName}</span>
               </p>
             )}
@@ -249,7 +249,7 @@ export function WorkspaceSkillsSheet({
               rows={14}
               spellCheck={false}
               aria-label={t("skills.editorLabel")}
-              className="min-h-[280px] w-full resize-y rounded-2xl bg-[var(--bg-elevated)] p-3 font-mono text-[12px] leading-relaxed text-[var(--text-primary)] outline-none"
+              className="min-h-[280px] w-full resize-y rounded-2xl bg-elevated p-3 font-mono text-meta leading-relaxed text-primary outline-none"
             />
 
             <div className="flex items-center gap-2">
@@ -259,7 +259,7 @@ export function WorkspaceSkillsSheet({
                   setSelected(null);
                   setNewName(null);
                 }}
-                className="inline-flex h-8 items-center rounded-full bg-[var(--bg-elevated)] px-3 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-8 items-center rounded-full bg-elevated px-3 text-xs text-secondary hover:text-primary"
               >
                 {t("common.cancel")}
               </button>
@@ -269,7 +269,7 @@ export function WorkspaceSkillsSheet({
                 type="button"
                 disabled={busy || draft.trim().length === 0}
                 onClick={() => void handleSave()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-xs font-medium text-[var(--accent-fg)] disabled:opacity-40"
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent px-4 text-xs font-medium text-accent-fg disabled:opacity-40"
               >
                 {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                 {t("common.save")}
@@ -277,7 +277,7 @@ export function WorkspaceSkillsSheet({
               )}
             </div>
 
-            <p className="px-1 text-[11px] text-[var(--text-muted)]">{t("skills.saveHint")}</p>
+            <p className="px-1 text-micro text-muted">{t("skills.saveHint")}</p>
           </>
         )}
       </div>

@@ -182,10 +182,12 @@ export const STRINGS_IT = {
     serverError: "Errore server ({status})",
     ctxShort: "{value} ctx",
     ctxKilo: "{value}k ctx",
-    compactionRunning: "Compattazione del contesto…",
-    compactionDone: "Contesto compattato: {before} → {after} token",
-    compactionDoneUnknown: "Contesto compattato",
-    compactionFailed: "Compattazione non riuscita",
+    compactionRunning: "Sto riassumendo la conversazione…",
+    compactionDone: "Conversazione riassunta",
+    compactionDoneUnknown: "Conversazione riassunta",
+    compactionFailed: "Non sono riuscito a riassumere",
+    /* Il dettaglio tecnico (token prima/dopo) resta nel tooltip, non nel flusso della chat. */
+    compactionTokens: "Contesto: {before} → {after} token",
   },
   hitl: {
     confirmFailed: "Conferma fallita",

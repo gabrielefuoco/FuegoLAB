@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun --watch src/index.ts",
-    "start": "bun src/index.ts",
+    "dev": "bun --env-file=../.env --watch src/index.ts",
+    "start": "bun --env-file=../.env src/index.ts",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "bun run src/core/db/migrate.ts",
+    "db:migrate": "bun --env-file=../.env run src/core/db/migrate.ts",
     "db:studio": "drizzle-kit studio",
     "seed:base": "bun run src/apps/fitness/seed/seedBase.ts",
     "seed:crea": "bun run src/apps/fitness/seed/seedCrea.ts",

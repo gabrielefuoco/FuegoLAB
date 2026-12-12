@@ -1,0 +1,127 @@
+import { useEffect, useState } from "react";
+import { useTheme } from "@/core/theme/ThemeProvider";
+import { Button, SegmentedControl } from "@/core/ui";
+import { AssistantBody } from "./AssistantBody";
+import { hasWidget } from "./splitFences";
+import { WidgetRenderer } from "./WidgetRenderer";
+import { SAMPLE_WIDGETS } from "./sampleWidgets";
+
+/**
+ * Banco di prova dei widget (`/__dev/widgets`, solo in sviluppo).
+ *
+ * Non fa parte del prodotto: serve a guardare i widget con i token di FuegoLAB,
+ * nei due temi, senza dover passare da un turno del modello. È anche il posto dove
+ * incollare una spec generata per capire perché non parsa.
+ */
+export function WidgetDevPage() {
+  const { resolvedTheme, setThemeMode } = useTheme();
+
+  // ?theme=light|dark forza il tema: serve agli screen e a verificare il ponte in entrambi.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("theme");
+    if (wanted === "light" || wanted === "dark") setThemeMode(wanted);
+  }, [setThemeMode]);
+  // ?sample=<id> permette di fotografare un widget preciso (utile per gli screen).
+  // `#chat` oppure `?sample=chat`: la hash evita la "&" negli URL passati alla shell.
+  const daHash = window.location.hash.replace(/^#/, "");
+  const daQuery = new URLSearchParams(window.location.search).get("sample");
+  const initial = SAMPLE_WIDGETS.find((s) => s.id === (daHash || daQuery)) ?? SAMPLE_WIDGETS[0]!;
+  const [active, setActive] = useState(initial.id);
+  const [spec, setSpec] = useState(initial.spec);
+  const [parseError, setParseError] = useState<string | null>(null);
+
+  const sample = SAMPLE_WIDGETS.find((s) => s.id === active);
+
+  const selectSample = (id: string) => {
+    setActive(id);
+    const next = SAMPLE_WIDGETS.find((s) => s.id === id);
+    if (next) setSpec(next.spec);
+    setParseError(null);
+  };
+
+  return (
+    <div className="min-h-[100svh] bg-canvas px-4 pb-16 pt-[max(1rem,env(safe-area-inset-top))] text-primary">
+      {/* larghezza della colonna chat su desktop: lo screen deve dire la verità */}
+      <div className="w-full">
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-micro uppercase tracking-wider text-muted">Solo sviluppo</p>
+            <h1 className="text-display font-medium">Banco di prova widget</h1>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setThemeMode(resolvedTheme === "dark" ? "light" : "dark")}
+          >
+            Tema {resolvedTheme === "dark" ? "chiaro" : "scuro"}
+          </Button>
+        </header>
+
+        {/* Sopra sm: segmentato. Sotto: select nativa — cinque voci non stanno in 390px
+            e un controllo tagliato sembra rotto, non scorrevole. */}
+        <div className="mb-4 hidden sm:block">
+          <SegmentedControl
+            ariaLabel="Widget di esempio"
+            value={active}
+            onChange={(id) => {
+              setActive(id);
+              const next = SAMPLE_WIDGETS.find((s) => s.id === id);
+              if (next) setSpec(next.spec);
+              setParseError(null);
+            }}
+            options={SAMPLE_WIDGETS.map((s) => ({ value: s.id, label: s.title }))}
+          />
+        </div>
+        <label className="mb-4 block sm:hidden">
+          <span className="sr-only">Widget di esempio</span>
+          <select
+            value={active}
+            onChange={(e) => selectSample(e.target.value)}
+            className="w-full rounded-control bg-elevated px-3 py-2.5 text-meta text-primary outline-none ring-1 ring-subtle focus:ring-2 focus:ring-accent"
+          >
+            {SAMPLE_WIDGETS.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.title}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {sample ? <p className="mb-3 text-meta text-secondary">{sample.note}</p> : null}
+
+        <section>
+          {/* Gli esempi che contengono un fence passano dal percorso vero della chat:
+              spezzatura testo/widget, cornice che si ritira, markdown attorno. */}
+          {hasWidget(spec) ? (
+            <AssistantBody text={spec} onRepair={(e) => setParseError(e)} />
+          ) : (
+            <WidgetRenderer
+              response={spec}
+              onParseError={(message) => setParseError(message)}
+            />
+          )}
+        </section>
+
+        {parseError ? (
+          <p className="mt-3 rounded-control bg-danger-soft px-3 py-2 text-meta text-danger">
+            {parseError}
+          </p>
+        ) : null}
+
+        <label className="mt-6 block">
+          <span className="text-meta font-medium text-secondary">Spec OpenUI Lang</span>
+          <textarea
+            value={spec}
+            onChange={(e) => {
+              setSpec(e.target.value);
+              setParseError(null);
+            }}
+            rows={12}
+            spellCheck={false}
+            className="mt-2 w-full resize-y rounded-control bg-elevated px-4 py-3 font-mono text-meta leading-relaxed text-primary outline-none ring-1 ring-subtle focus:ring-2 focus:ring-accent"
+          />
+        </label>
+      </div>
+    </div>
+  );
+}

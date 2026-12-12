@@ -1,4 +1,4 @@
-import { Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { frontendApps } from "@/apps/registry";
@@ -8,6 +8,13 @@ import { LoginPage } from "@/core/auth/LoginPage";
 import { LauncherPage } from "@/core/launcher/LauncherPage";
 import { ThemeProvider } from "@/core/theme/ThemeProvider";
 import { ToastProvider } from "@/core/ui";
+
+/** Banco di prova dei widget: solo in sviluppo, tree-shaken in build. */
+const WidgetDevPage = import.meta.env.DEV
+  ? lazy(() =>
+      import("@/core/widgets/WidgetDevPage").then((m) => ({ default: m.WidgetDevPage })),
+    )
+  : null;
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -60,6 +67,11 @@ export function App() {
               <Suspense fallback={<FullscreenLoader />}>
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
+
+                  {/* Banco di prova dei widget (solo sviluppo, tree-shaken in build). */}
+                  {WidgetDevPage ? (
+                    <Route path="/__dev/widgets" element={<WidgetDevPage />} />
+                  ) : null}
 
 
                   <Route

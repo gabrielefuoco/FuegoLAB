@@ -109,11 +109,11 @@ export function AppWorkspace({
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-5">
         <div className="flex min-w-0 items-center gap-2">
-          <h2 className="truncate text-lg font-light leading-none tracking-tight text-[var(--text-primary)]">
+          <h2 className="truncate text-lg font-light leading-none tracking-tight text-primary">
             {panel.label}
           </h2>
           {panel.count !== undefined ? (
-            <span className="shrink-0 rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
+            <span className="shrink-0 rounded-full bg-elevated px-2 py-0.5 text-micro font-medium tabular-nums text-secondary">
               {panel.count}
             </span>
           ) : null}
@@ -130,7 +130,7 @@ export function AppWorkspace({
             aria-label={
               state.fullscreen ? t("common.shrink") : t("common.expand")
             }
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-elevated text-secondary transition-colors hover:text-primary"
           >
             {state.fullscreen ? (
               <Minimize2 className="h-4 w-4" />
@@ -143,7 +143,7 @@ export function AppWorkspace({
             type="button"
             onClick={state.close}
             aria-label={t("common.close")}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-elevated text-secondary transition-colors hover:text-primary"
           >
             <X className="h-4 w-4" />
           </button>
@@ -165,8 +165,8 @@ export function AppWorkspace({
                 aria-current={active ? "page" : undefined}
                 className={
                   active
-                    ? "inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)]"
-                    : "inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                    ? "inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-xs font-semibold text-accent-fg"
+                    : "inline-flex items-center gap-1.5 rounded-full bg-elevated px-3 py-1.5 text-xs font-medium text-secondary transition-colors hover:text-primary"
                 }
               >
                 {tab.icon}
@@ -184,7 +184,7 @@ export function AppWorkspace({
 
   return (
     <>
-      <div className="flex h-full min-h-[100svh] flex-col overflow-hidden bg-[var(--bg-canvas)]">
+      <div className="flex h-full min-h-[100svh] flex-col overflow-hidden bg-canvas">
         <AppHeader
           title={manifest.name}
           subtitle={manifest.tagline}
@@ -201,7 +201,7 @@ export function AppWorkspace({
           secondary={panelBody}
           mobileTabBar={
             panel ? (
-              <nav className="relative z-10 flex shrink-0 bg-[var(--bg-surface)] px-2 pt-0.5 pb-[env(safe-area-inset-bottom)] shadow-[var(--ui-bottom-shadow)] md:hidden">
+              <nav className="relative z-10 flex shrink-0 bg-surface px-2 pt-0.5 pb-[env(safe-area-inset-bottom)] shadow-[var(--ui-bottom-shadow)] md:hidden">
                 <BottomTab
                   active={!state.open}
                   onClick={state.close}

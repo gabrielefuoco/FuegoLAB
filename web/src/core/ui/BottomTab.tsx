@@ -22,7 +22,7 @@ export function BottomTab({
       onClick={onClick}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "group relative flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition-colors",
+        "group relative flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-micro font-medium transition-colors",
         active ? "text-accent" : "text-muted hover:text-secondary",
       )}
     >
@@ -36,7 +36,7 @@ export function BottomTab({
       >
         {icon}
         {badge !== undefined && badge > 0 && (
-          <span className="absolute -right-1.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-accent-fg tabular-nums">
+          <span className="absolute -right-1.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-micro font-bold text-accent-fg tabular-nums">
             {badge}
           </span>
         )}

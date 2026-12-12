@@ -1,0 +1,452 @@
+# DESIGN.md — FuegoLAB
+
+Il sistema visivo della cornice (`web/src/core`). Le app dei plugin (`plugins/*/web`) **usano lo
+stesso sistema**: è il motivo per cui esiste. Questo file è la fonte delle decisioni; il codice è
+l'implementazione. Se divergono, vince questo file e il codice è da correggere.
+
+Origine: identità **A2.2 «carta morbida»** (palette calda, superfici quasi bianche, pillole, card
+morbide), raffinata — non sostituita. La specifica storica resta in `docs/spec/07-design-a22.md`;
+qui ci sono le regole che la rendono applicabile.
+
+## Modalità
+
+**Operate.** La persona sta completando un compito, ripetutamente, spesso su telefono. Quindi:
+prevedibilità, densità, scanability, stati veri. Non colpi di scena, non display, non decorazione.
+
+## Colori
+
+Semantici, mai letterali. Ogni componente legge token, non valori.
+
+| Ruolo | Token | Utility |
+| --- | --- | --- |
+| Canvas (fondo) | `--bg-canvas` | `bg-canvas` |
+| Superficie (card, bolla) | `--bg-surface` | `bg-surface` |
+| Elevata (barre, pillole) | `--bg-elevated` | `bg-elevated` |
+| Bordo leggero / marcato | `--border-subtle` / `--border-strong` | `border-subtle` / `border-strong` |
+| Testo primario / secondario / spento | `--text-primary` / `--text-secondary` / `--text-muted` | `text-primary` / `text-secondary` / `text-muted` |
+| Accento | `--accent` | `bg-accent`, `text-accent`, `ring-accent` |
+| Pericolo | `--danger` | `text-danger`, `bg-danger-soft` |
+
+Due temi (`:root` scuro, `[data-theme="light"]`), sei accenti, contrasti AA misurati e documentati
+riga per riga in `tokens.css`. Un accento nuovo si aggiunge **solo** lì, in entrambi i temi.
+
+## Tipografia
+
+**Una sola famiglia: JetBrains Mono**, self-hosted via `@fontsource-variable/jetbrains-mono` (nessuna CDN: il font è un asset del prodotto). È una scelta di mondo — FuegoLAB è uno strumento tecnico e il monospazio dà allineamento verticale gratis e un tono da strumento. Costo: la prosa lunga si legge più lentamente di un sans, quindi la misura resta stretta (72ch), i pesi si fermano a 500 e il tracking è 0 (il monospazio non va stretto).
+
+Cinque ruoli, non taglie. Pesi: 400, più `font-medium` dove serve enfasi. **Niente `font-extralight`
+e niente display**: la gerarchia la porta la scala, non il contrasto di peso.
+
+| Ruolo | Utility | Uso |
+| --- | --- | --- |
+| Display | `text-display` (20/1.25/−0.02em) | un solo titolo di workspace, nell'header |
+| Titolo | `text-title` (16/1.35) | titolo di card o di blocco |
+| Testo | `text-body` (14/1.6) | messaggi, prosa, etichette |
+| Meta | `text-meta` (12/1.45) | sottotitoli, stati, conteggi |
+| Micro | `text-micro` (11/1.3) | badge, pillole, divisori. **Mai** testo da leggere |
+| Campo | `text-field` (16/1.5) | **solo** input: sotto i 16px iOS ingrandisce la pagina al focus |
+
+Regola: se una taglia non è in questa tabella, non esiste. `text-[15px]` è un bug, non una scelta.
+
+## Spaziatura
+
+Base **4px**, e si usano solo i multipli sulla griglia: `1` (4) · `2` (8) · `3` (12) · `4` (16) ·
+`6` (24) · `8` (32).
+
+Eccezione ammessa: i **mezzi passi (`1.5` = 6px, `0.5` = 2px) solo per gruppi inline densi** —
+gap tra icona e etichetta, padding di una pillola. Mai per padding di bolla, inset di sezione o
+ritmo verticale: lì il passo è pieno.
+
+Ruoli ricorrenti: inset di barra `px-4 py-2` (mobile) / `px-6 py-3` (desktop); padding di bolla
+`px-4 py-3`; pila di messaggi `space-y-3`; gruppo di azioni `gap-2`.
+
+## Forme e profondità
+
+Raggi dalla scala: `rounded-pill` (pillole, tab), `rounded-card` (card e bolle), `rounded-sheet`
+(28, fogli), `rounded-control` (14, controlli), `rounded-panel` (22, pannello), `rounded-composer`
+(26). **Nessun raggio inventato** (`rounded-[22px]` era un bug).
+
+Due ombre: `shadow-soft` (a riposo) e `shadow-lift` (sollevato), tinte col colore del canvas.
+Ombre dedicate a pannello e barre (`--panel-shadow`, `--ui-bar-shadow`) restano variabili CSS
+perché cambiano col tema.
+
+## Componenti
+
+- **Un solo controllo segmentato**: `SegmentedControl` (icona opzionale, `semantics="tabs"`).
+  L'header e il Launcher usano lo stesso. Due implementazioni dello stesso controllo = bug.
+- **Pillole icona**: 36px visibili, **44px di area toccabile** (pseudo-elemento `after:-inset-1`).
+  Il marchio resta compatto, il dito no.
+- **Bolla utente**: `rounded-card` + `rounded-br-control`, `bg-accent-soft`, `text-body`.
+- **Bolla assistente**: `rounded-card bg-surface px-4 py-3 shadow-soft`, pila `space-y-3`.
+- **Azioni HITL**: fuori dalla bolla. La bolla è la risposta, la card è un oggetto su cui agire.
+- **Azioni discrete** (copia): dentro il flusso, non sovrapposte al testo; compaiono con
+  `.tap-actions` (hover/focus, sempre visibili su touch).
+
+## Stati
+
+Un solo vocabolario: in attesa → sto scrivendo → eseguo uno strumento → fatto / errore.
+Ogni stato ha un'icona distinta e una frase che dice **cosa sta succedendo**, non come funziona
+dentro. Un errore nomina il problema e offre il recupero («Riprova»), non solo la chiusura.
+
+## Copy
+
+Italiano, seconda persona, verbo all'azione: «Apri i file», non «File». Gli errori dicono cosa è
+successo e cosa fare. **Niente unità interne all'utente**: i token del contesto stanno nel tooltip
+(`chat.compactionTokens`), nel flusso si legge «Conversazione riassunta».
+
+## Anti-pattern (regressioni note)
+
+1. Valori arbitrari per token registrati: `text-[var(--text-primary)]`, `bg-[var(--bg-surface)]`,
+   `rounded-[var(--radius-card)]`. Esistono le utility: usarle. (Restano legittimi solo i token
+   non registrati in `@theme`: ombre di pannello/barra, raggi direzionali come `rounded-t-[…]`.)
+2. Taglie fuori scala (`text-[15px]`, `text-[10px]`).
+3. Raggi inventati.
+4. Un secondo componente per un ruolo che ne ha già uno.
+5. Copy tecnico nel flusso della chat.
+6. Più di 4 azioni dello stesso peso in un punto di decisione (header): una primaria, il resto
+   raggruppato o in overflow.
+
+## Superfici e widget
+
+Le due superfici — **chat** e **schermate dei plugin** — sono pari: il lavoro dell'utente sta metà
+e metà. Conseguenza: i widget non sono decorazione della chat, sono viste che possono diventare
+definitive.
+
+### Due stati di cornice del messaggio
+
+| Il messaggio contiene | Cornice |
+| --- | --- |
+| solo testo | **bolla**: `bg-surface`, `rounded-card`, `px-4 py-3`, `shadow-soft` |
+| un widget | **superficie**: la bolla perde sfondo, ombra e padding orizzontale; il widget è la card |
+
+Mai card dentro card. È l'errore che rende riconoscibile a colpo d'occhio l'UI generata: se il
+widget è già una card, la bolla deve ritirarsi.
+
+### Larghezza
+
+**Nessun cap.** Testo, widget e composer usano la larghezza della colonna chat. Con il
+pannello aperto la colonna è già stretta; su schermo largo un cap a 96ch spezzava le righe a
+metà frase lasciando mezzo schermo vuoto — segnalato due volte, quindi il cap è stato tolto.
+
+Conseguenza dichiarata: su monitor molto larghi le righe di prosa diventano lunghe (~170
+caratteri) e i grafici si allargano. Se dà fastidio, la leva è **una**: reintrodurre un cap
+solo sui widget (che non hanno bisogno di tutta la larghezza) lasciando la prosa piena.
+
+### Navigazione
+
+L'header ha **tre segmenti**: `Chat · <Vista> · Artefatti`. Gli artefatti sono **contestuali
+all'app**: il pannello mostra i widget fissati di quell'app, non un elenco trasversale.
+
+### Grafici
+
+Palette categorica di **sei tinte prese dai sei accenti** (`--accent` per famiglia: fuego, verde,
+viola, rosso, giallo, blu), in **ordine fisso** che alterna le famiglie (nessun rosso accanto a un
+verde), così le serie restano distinguibili anche con deuteranopia. Regola: il colore non è mai
+l'unico portatore d'informazione — etichetta, legenda o valore accanto alla serie.
+
+### Voce
+
+**Ibrida.** In chat e dentro i widget parla **l'agente**, in prima persona («Ti mostro i tuoi
+ordini», «Ho riassunto la conversazione»). Nelle schermate e negli stati parla il **prodotto**,
+impersonale («Nessun ordine oggi», «Salvato»). È la stessa distinzione dell'HITL: la bolla è
+l'agente, la card è un oggetto. Italiano, seconda persona singolare, verbo all'azione.
+
+## Ciclo di vita degli artefatti
+
+Tre livelli con proprietari diversi. Un widget nasce effimero e può salire di livello.
+
+| Livello | Chi decide | Dove vive | Dati |
+| --- | --- | --- | --- |
+| **turno** | l'agente | nel messaggio (spec Lang persistita) | inline o query |
+| **personale** | utente («fissa») o agente | riga `scope='user'` + `owner_user_id` | freschi all'apertura |
+| **generale** | voi (dev, con review) | **file nel pacchetto del plugin**, versionato in git, seed al boot | freschi all'apertura |
+
+Un widget generale **non** è una riga per utente: se finisce nel DB per utente, il livello che deve
+essere stabile perde versionabilità.
+
+**Promozione.** Default: si congela lo **spec** e lo si rende con lo stesso renderer — nessuna
+riscrittura, resta allineato ai componenti. Si scrive un componente React a mano **solo** quando
+servono interazioni che il vocabolario non esprime (editing inline, drag, scorciatoie).
+
+**Libreria.** Ogni artefatto ricorda **quale libreria** l'ha generato (`chat` · `canvas` ·
+`dashboard`): una spec è valida solo contro la sua grammatica. La promozione **tiene** la libreria;
+convertirla a un'altra è una **rigenerazione**, mai una trasformazione silenziosa.
+
+## Scritture e letture
+
+Simmetria: il plugin dichiara, il modello compone.
+
+- **Letture** — la sorgente sta nello spec: `inline` (calcolata nel turno, per l'effimero) o
+  `query` (rotta dichiarata dal plugin, riletta all'apertura, con `params` legati a `$variables`).
+  Al momento del fissare si sceglie *congela* o *collega a sorgente*.
+- **Scritture** — default `continue_conversation`: i valori sono un turno utente. Il plugin può
+  dichiarare **azioni di commit** con schema lato server: il modello sceglie *quale*, non *dove*.
+  Un form generato non inventa mai la destinazione dei dati.
+
+## Librerie per superficie
+
+| Libreria | Root | Superficie | Quando è attiva |
+| --- | --- | --- | --- |
+| `openuiChatLibrary` | `Card` | chat | subito |
+| `openuiLibrary` | `Stack` | canvas (viste piene) | quando il canvas **genera**, non solo renderizza |
+| `dashboard-library` | `Dashboard` | preset di un plugin con dashboard live | per plugin, mai per tutti |
+
+Ogni libreria attiva costa la sua spec nel system prompt: si accendono a stadi, non tutte insieme.
+
+## Default tecnici
+
+- Tema all'avvio: **sistema**. Densità: **una sola**, nessun toggle.
+- Streaming: il widget si disegna **parzialmente** (è il punto di forza del renderer), i form sono
+  disabilitati finché il turno non chiude.
+- Telefono: tabelle in **scroll orizzontale** con fade; grafici ad aspect fisso. Nessun reflow
+  inventato dentro il widget.
+- Stati del widget: **caricamento** (skeleton), **vuoto** (copy di prodotto), **errore** (copy +
+  Riprova). Mai schermo bianco.
+- Accessibilità: ogni grafico ha un titolo, ogni tabella le intestazioni, nessun significato
+  affidato al solo colore. Verifica con il detector.
+- Tipografia nei widget: `--openui-text-*` mappata sulla scala qui sopra, così i widget usano
+  `text-body`/`text-meta` come il resto dell'app.
+
+## Verifica
+
+`bun run --cwd web typecheck` · `bun test web/` · `bun run build:web` (le utility nuove devono
+comparire nel CSS: `text-display`, `text-meta`, `rounded-card`, `shadow-soft`).
+
+## Ponte OpenUI (misurato)
+
+Il sistema visivo dei widget non è un secondo design system: è **lo stesso**, agganciato ai token
+`--openui-*`. Due implementazioni, una grammatica.
+
+- `web/src/core/theme/tokens.css` → blocco «Ponte OpenUI ↔ A2.2» (colori, superfici, bordi,
+  interattivi, raggi, ombre, famiglie). Specificità `:root [data-openui-theme]` (0,2,0): vince sia
+  sul CSS statico del pacchetto sia sullo `<style>` iniettato dal loro ThemeProvider.
+- `web/src/core/theme/openui-bridge.css` → **generato** da `bun run scripts/gen-openui-theme.ts`:
+  riscrive le 37 shorthand `--openui-text-*` con `var(--font-sans)` / `var(--font-mono)` e
+  normalizza il peso 560 → 500.
+- Ordine dei layer in testa a `tokens.css`: `theme, base, openui, components, utilities`. I loro
+  componenti stanno in `openui`, sotto le utility: le classi dell'app possono sempre correggerli.
+- Il foglio di stile di OpenUI è importato **dal modulo lazy** (`core/widgets/OpenUIRenderer`), non
+  dal CSS globale: i suoi 37 kB gz non sono costo d'ingresso.
+
+### Token semantici aggiunti
+
+Mancavano tre colori di stato, chiesti dai componenti (Callout, Toast, form): `--success`,
+`--warning`, `--info`, con le rispettive `-soft`, derivate dagli accenti esistenti e registrate in
+`@theme inline` (`text-success`, `bg-warning-soft`…).
+
+### Numeri (build di produzione, misurati)
+
+| Voce | Prima | Dopo |
+| --- | --- | --- |
+| JS d'ingresso | 376,19 kB (120,71 gz) | **376,19 kB (120,71 gz)** — invariato |
+| CSS d'ingresso | — | **48,52 kB (9,29 gz)** — il loro è nel chunk |
+| Chunk widget (lazy) | — | **627 kB gz JS + 37 kB gz CSS = 664 kB gz** |
+| Precache PWA | — | il chunk widget **non** è precachato |
+
+Da fare: il chunk lazy porta anche ~1.650 file di icone (una per icona `lucide`), da consolidare;
+e la verifica visiva del render, che è la prima cosa da guardare.
+
+### Cosa non è ancora mappato (verificato sugli screen)
+
+1. **Palette dei grafici.** I colori delle serie non passano dal `ThemeProvider`: il wrapper genui
+   passa una `customPalette` per chiamata, che in `resolvePalette` vince sul tema. Le barre escono
+   verdi, non blu. Per avere le sei tinte serve un `override` dei renderer dei grafici: è il primo
+   caso concreto di «override quando serve».
+2. **Densità delle card KPI.** `OverviewCardItem` in verticale è alto ~145px per un numero: tre
+   card occupano 435px su mobile. Parte è colpa della spec (orizzontale è più denso), parte del
+   componente.
+3. **Callout con barra laterale.** È la loro forma; il craft floor la rifiuta (una barra su un lato
+   di un box arrotondato). Da sostituire con tinta di fondo o icona in testa.
+4. **Altezza dei grafici** fissa e molto alta (400px+ su desktop, metà schermo su telefono).
+
+### Override: cosa si è scoperto
+
+Tre override in `web/src/core/widgets/libraryOverrides.tsx`, **solo `component`, mai lo schema**:
+lo schema resta lo stesso oggetto, quindi il contratto per il modello — e `library.spec.json` —
+non cambia.
+
+1. **Grafici**: altezza di default 220, tetto 280. Non riscritti: il renderer originale viene
+   chiamato con `height` corretto.
+2. **Callout**: tinta di fondo + icona in testa, niente barra laterale.
+3. **`OverviewCardBlock`**: card su una riga, descrizione a sinistra e metrica a destra — da
+   ~145px a ~62px per numero, tre card da 435px a 200px su telefono. Colonne pari al numero di
+   card, così con tre non resta un orfano a tutta larghezza.
+
+**Trappola da ricordare:** `OverviewCardItem` non disegna nulla. `OverviewCardBlock` legge le
+sue props e le passa a un componente interno, quindi sovrascrivere l'item non ha effetto: il
+layout lo possiede il blocco. Vale come regola generale — *il componente che vedi non è sempre
+quello che disegna*; prima di un override, si guarda chi possiede il layout.
+
+**Palette dei grafici:** `getDistributedColors` con **una sola serie** prende l'indice centrale
+(`Math.floor(n/2)`), non il primo. Con sei tinte la serie singola riceveva la quarta. Ora
+l'accento attivo è **in posizione centrale** (letto da `--accent` a runtime, non duplicato in
+JS), quindi una barra sola è del colore del prodotto — libri giallo, palestra rosso, file blu.
+
+### Altri card block (guardati a screen)
+
+| Blocco | Verdetto |
+| --- | --- |
+| `SnippetCardBlock` | **Buono così**: compatto, metrica a destra, delta colorato |
+| `ListBlock` (`variant: "number"`) | Buono: numerato, denso. Attenzione: `variant` accetta solo `"number"` o `"image"`, e l'immagine vuole un oggetto, non un componente |
+| `SectionBlock` | Buono: titolo 16 + corpo 14, separazione netta |
+| `ContextCardBlock` | Accettabile ma alto: titolo in alto e corpo in basso lasciano un vuoto in mezzo |
+| `CompositeCardBlock` | **Da rivedere se lo usiamo**: il footer `{price, button}` si impila, con CTA a tutta larghezza. Su telefono è difendibile (pollice), su desktop no. L'override del blocco costa ~40 righe e perde la normalizzazione delle taglie interne: rimandato |
+
+### Microcopy inglese nella libreria (rischio trasversale)
+
+I componenti di OpenUI contengono **stringhe inglesi hardcoded**: trovate `Related Queries`
+(risolto con un override: ora «Puoi chiedermi»), `Show more`, `Show less`, `Cancel`, `Submit`.
+Per un prodotto italiano è una classe di problema, non un caso: **ogni blocco che adottiamo va
+guardato a schermo**, perché le stringhe non sono localizzabili e alcune non sono sovrascrivibili
+senza riscrivere il blocco.
+
+### Verifiche chiuse
+
+- **Tema chiaro: verificato a schermo.** Canvas crema, superfici calde, callout verde leggibile,
+  barre con l'accento chiaro (`#c81524`). Il ponte tiene anche dove i token cambiano di più.
+  Per rifarlo: `/__dev/widgets?theme=light`.
+- **Assi dei grafici: non correggibili.** I chart sono SVG custom (solo `d3-shape`), la tipografia
+  degli assi è inline, senza variabili CSS né props. Si può solo riscrivere il componente; a
+  11px l'etichetta resta leggibile, quindi si lascia documentato.
+- **1.650 file di icone: artefatto di build, non costo per l'utente.** `lucide-react/dynamicIconImports`
+  genera un file per icona e il browser ne scarica solo le 3-4 usate. Fonderle in un chunk unico
+  farebbe scaricare tutto il set (~1 MB) invece di ~10 kB: **non si fonde**.
+- **Shell su mobile: non verificabile da qui.** Serve una sessione autenticata: `.env` assente →
+  backend non avviabile, e lo strumento di screenshot non conserva cookie. I difetti mobili noti
+  della cornice sono già stati corretti (safe area in alto, aree toccabili 44px, header a 3
+  segmenti); la verifica visiva resta da fare con un browser loggato.
+
+## Artefatti OpenUI (ticket 2, rivisto in skill)
+
+Il prompt completo era **36.014 caratteri su ogni turno** (~9,5k token), anche quando l'agente
+rispondeva in prosa. Ora OpenUI è una **skill**: il system prompt porta 272 caratteri, e il
+modello legge solo i file che gli servono.
+
+| Artefatto | Cosa | Peso |
+| --- | --- | --- |
+| `chat.json-schema.json` | input del parser (`createParser`): valida l'output senza React e senza Zod | 84 componenti, 88 kB |
+| `chat.spec.json` | libreria serializzata, per varianti di prompt a runtime quando servirà | 128 kB |
+| `preamble.ts` | le due righe che restano nel system prompt | **272 caratteri** |
+| `skill/SKILL.md` | frontmatter (nome + descrizione), contratto testo/widget, sintassi minima, tabella di routing | 3.241 caratteri |
+| `skill/references/*.md` | 18 file: firme per gruppo, regole, azioni, inline mode, verifica, esempi | 305–6.666 caratteri l'uno |
+
+`bun run openui:gen` rigenera; il test rigenera in memoria e fallisce se i file divergono, se la
+tabella di routing non cita una reference, se una reference supera gli 8k caratteri o se il
+preambolo sfonda i 600.
+
+**Perché funziona:** `loadSkills` del Pi SDK scopre `<workspace>/skills/<nome>/SKILL.md` e
+`formatSkillsForPrompt` mette nel prompt **solo nome e descrizione**; il corpo si legge col tool
+`read`, quando serve. La disclosure progressiva è del SDK, non nostra.
+
+**La skill è in inglese** (cornice compresa): il 90% del materiale è estratto dal prompt di OpenUI,
+che è inglese e non si traduce in automatico; mescolare le lingue dentro lo stesso file è peggio di
+sceglierne una. L'italiano resta dove lo vede l'utente: system prompt degli agenti e testi
+dell'interfaccia.
+
+**Conseguenze da tenere presenti:**
+
+- **Un agente con `ui` deve avere `workspace: true`**: senza `read` non potrebbe leggere la
+  skill. È una regola di validazione, non un consiglio.
+- Ogni widget costa **una lettura in più** (SKILL.md 3,2k + 1–3 reference, ~2k l'una): si paga solo
+  sui turni che disegnano, non su quelli che parlano.
+- Senza il prompt nel contesto il modello **deve** leggere: lo dice il preambolo, e il fallback su
+  parse fallito deve suggerire di leggere la skill e riprovare.
+- Il taglio del vocabolario resta la leva principale: le 84 firme sono 23,5k caratteri distribuiti
+  nei file. Un preset che ne usa 25 legge ~7k invece di 23,5k.
+
+### Capability dichiarata
+
+`PluginCapabilities` ha ora un campo opzionale `ui`:
+
+```ts
+capabilities: {
+  tablePrefix: "studio_",
+  routePrefix: "/studio",
+  ui: {
+    library: "chat",                         // "chat" | "canvas" | "dashboard"
+    queries: [{ name: "recent", route: "/recent", description: "Ultimi 20 libri" }],
+    actions: ["save-answer"],                // schema validato lato server dal plugin
+  },
+}
+```
+
+Assente = gli agenti del plugin non generano UI. Validato in `pluginValidation.ts` (libreria
+ammessa, nomi `SLUG`, rotte che iniziano con `/`, descrizioni obbligatorie): il modello può
+referenziare solo sorgenti e azioni che esistono.
+
+## Il giro completo (ticket 3)
+
+Come un widget arriva sullo schermo, pezzo per pezzo:
+
+1. **Il plugin dichiara** `capabilities.ui.library`. Nient'altro.
+2. **Al primo turno** il core scrive la skill in `<workspace>/skills/openui/`
+   (`seedOpenUiSkill`, idempotente: solo i file cambiati) e il Pi SDK la scopre.
+3. **Nel system prompt** entrano due cose: il prompt dell'agente (con le sue skill) e
+   `WIDGET_PREAMBLE`, 272 caratteri, via `appendSystemPromptOverride`.
+4. **Il modello legge** `SKILL.md` e 1–3 reference quando deve disegnare; risponde in prosa
+   quando non serve.
+5. **La risposta arriva come testo**, con il blocco ```openui-lang dentro.
+6. **`AssistantBody`** spezza il testo (`splitFences`, 8 test) e monta il `<Renderer>` in un
+   chunk lazy, con la cornice che si ritira sul widget (una sola card, non card dentro card).
+7. **Un bottone o un form** diventa un **turno utente** (`sendWidgetTurn`): il widget non ha
+   un canale di scrittura proprio. Le scritture vere passano dai tool dell'agente e dall'HITL.
+8. **Se il widget non parsa** la persona vede il testo dell'agente, l'errore e «Riprova»;
+   «Riprova» manda un turno di riparazione che nomina la skill: *«Il blocco openui-lang non è
+   valido: … Leggi la skill `openui` e riscrivilo.»*
+
+Il confine resta quello deciso: **la shell non importa `@openuidev/*`**, solo due file
+(`WidgetRenderer`, `OpenUIRenderer`) e un tipo nostro (`WidgetAction`). Cambiare motore =
+riscrivere due file.
+
+**Da misurare appena c'è una chiave LLM:** il tasso di parse fallito su dieci prompt veri. È il
+numero che dice se la skill viene letta; se è alto, le leve sono (in ordine) esempi più
+espliciti, vocabolario più corto, `verification.md` citata nel preambolo.
+
+### Quattro correzioni dal primo turno vero
+
+1. **Il box rosso sul composer** aveva una causa precisa: la regola globale
+   `:focus-visible { outline: 2px solid var(--accent) }` era **unlayered**, e una regola
+   unlayered vince su *qualsiasi* layer — anche su `utilities`. Quindi nessun
+   `focus-visible:outline-none` poteva funzionare (il `!` che c'era prima era portante,
+   non un vezzo). Ora la regola sta in `@layer base`: le utility tornano a poterla
+   sovrascrivere, e il ring d'accento resta dove nessuno lo disattiva.
+2. **Il widget riceve una superficie sola.** La loro `Card` è trasparente per progetto
+   (l'host fornisce lo sfondo) e con la cornice ritirata il widget restava senza: ora lo
+   avvolge **una** card nostra (`bg-surface` + `shadow-soft`), e dentro le card KPI usano
+   `bg-elevated/60` invece di `/40`, che su crema era invisibile.
+3. **Caricamento invece di render parziale**: finché il blocco non si chiude, il widget
+   mostra uno scheletro («Sto preparando il widget…»). Un programma a metà produce errori
+   che poi «si aggiustano da soli», e la persona vede un widget rompersi e rinascere.
+4. **Padding del testo anche senza cornice**: ritirare la cornice non significa toccare il
+   bordo. Il messaggio mantiene `px-4`, il widget resta a piena larghezza.
+
+### Il doppione del callout (trovato sul campo)
+
+Il primo widget vero mostrava un callout con la **barra laterale blu**: non era cache né un
+override rotto — il modello aveva usato **`TextCallout`**, il doppione di `Callout` (stessi
+props meno `visible`, stile diverso). Avevo corretto un componente su due.
+
+Lezione, ora regola: **quando due componenti coprono lo stesso ruolo, il vocabolario ne tiene
+uno.** Ma la separazione è fra due cose che sembravano una:
+
+| | Contenuto | Perché |
+| --- | --- | --- |
+| **Schema** (`chat.json-schema.json`) | **tutto**, 84 | è il contratto del parser e deve validare anche i messaggi già salvati |
+| **Vocabolario** (spec + skill) | 83, senza `TextCallout` | è ciò che il modello *vede*: meno scelta, niente doppioni |
+| **Renderer** (web) | 84, `TextCallout` reso come `Callout` | una chat vecchia continua a disegnarsi, con lo stile giusto |
+
+`FUORI_VOCABOLARIO` in `gen-openui-artifacts.ts` è la lista: si aggiunge lì, e il test
+verifica che il doppione resti nello schema e sparisca dalla skill.
+
+### Lezione sui miei script di verifica
+
+Due modifiche sono state date per fatte senza esserlo, perché lo script stampava «ok» senza
+controllare nulla:
+
+1. lo spostamento di `:focus-visible` in `@layer base` — il `replace` non trovava il testo
+   (l'apostrofo in `l'accenzo` era diverso) e il messaggio di successo era hardcoded: il box
+   rosso sul composer è rimasto per due giri;
+2. la stessa cosa era già successa con il cap di lettura.
+
+Regola: **dopo ogni modifica testuale, verificare rileggendo il file o il CSS compilato**, non
+fidarsi del messaggio dello script. `grep -c` dopo l'edit è il minimo.

@@ -106,7 +106,7 @@ export function HistoryDrawer({
       aria-label={t("chat.historyDialogAria")}
     >
       <aside
-        className="flex h-full w-80 max-w-[85vw] flex-col rounded-r-[var(--radius-panel)] bg-surface shadow-[var(--panel-shadow)] ring-1 ring-[var(--panel-ring)]"
+        className="flex h-full w-80 max-w-[85vw] flex-col rounded-r-panel bg-surface shadow-[var(--panel-shadow)] ring-1 ring-[var(--panel-ring)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="relative z-10 shrink-0 space-y-3 bg-surface px-4 pb-3 pt-4 shadow-[var(--ui-bar-shadow)]">
@@ -242,7 +242,7 @@ export function HistoryDrawer({
                             />
                           )}
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-micro text-muted">
                           {agents.length > 1 && agent && (
                             <span className="rounded bg-canvas px-1.5 py-0.5 text-secondary">
                               {agent.badgeLabel ?? agent.name}
@@ -261,7 +261,7 @@ export function HistoryDrawer({
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleDelete(chat.id)}
-                              className="rounded px-2 py-1 text-[11px] font-medium bg-danger-soft text-danger hover:opacity-90"
+                              className="rounded px-2 py-1 text-micro font-medium bg-danger-soft text-danger hover:opacity-90"
                             >
                               {t("chat.deleteAction")}
                             </button>

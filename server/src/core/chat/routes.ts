@@ -73,6 +73,7 @@ import {
 import { getBackendApp as defaultGetBackendApp } from "../registry";
 import { expirePendingActionsForChat } from "../hitl/expiry";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
+import type { PluginCapabilities } from "@fuegolab/shared/plugin";
 
 const DEFAULT_PAGE_LIMIT = 50;
 const MAX_PAGE_LIMIT = 200;
@@ -105,7 +106,10 @@ export const TURN_TIMEOUT_MESSAGE =
 export interface ChatRoutesDeps {
   db?: typeof defaultDb;
   sessionHost?: PiSessionHost;
-  getApp?: (appId: string) => BackendAppDefinition | undefined;
+  /** Le capability servono per sapere se il plugin accende la superficie OpenUI. */
+  getApp?: (
+    appId: string,
+  ) => (BackendAppDefinition & { capabilities?: PluginCapabilities }) | undefined;
   dataDir?: string;
   heartbeatIntervalMs?: number;
   /** Slot della coda SSE (default 64). */
@@ -371,7 +375,10 @@ function parsePaginationLimit(
 export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
   const db = deps.db ?? getDefaultDb();
   const sessionHost = deps.sessionHost ?? getDefaultSessionHost();
-  const getApp = deps.getApp ?? defaultGetBackendApp;
+  // `defaultGetBackendApp` restituisce l app registrata, che porta le capability: il cast
+  // serve solo perché il tipo pubblico di `BackendAppDefinition` non le espone.
+  const getApp: NonNullable<ChatRoutesDeps["getApp"]> =
+    deps.getApp ?? (defaultGetBackendApp as NonNullable<ChatRoutesDeps["getApp"]>);
   const dataDir = deps.dataDir ? getDataDir(deps.dataDir) : undefined;
   // Politica dichiarativa (ticket 125): letta una volta sola, non può cambiare a metà.
   const disconnectPolicy: ClientDisconnectPolicy =
@@ -1176,6 +1183,9 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           turnId,
           emitHitlProposed: (action) => onHitlProposed(action),
         },
+        // La superficie si accende solo se il plugin la dichiara: nessun costo per
+        // gli agenti che non generano UI.
+        ...(getApp(chat.appId)?.capabilities?.ui ? { ui: true } : {}),
       });
     } catch (err) {
       const message =

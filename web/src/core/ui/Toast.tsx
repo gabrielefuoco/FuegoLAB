@@ -20,7 +20,7 @@ export interface ToastProps {
 }
 
 const TONE_CLASSES: Record<ToastTone, string> = {
-  info: "ring-[var(--border-subtle)] bg-surface text-primary",
+  info: "ring-subtle bg-surface text-primary",
   success: "ring-accent/30 bg-surface text-primary",
   error: "ring-danger/35 bg-danger-soft text-danger",
 };
@@ -38,7 +38,7 @@ export function Toast({
     <div
       role="status"
       className={cn(
-        "flex items-center gap-2.5 rounded-[var(--radius-panel)] px-4 py-2.5 text-xs font-medium shadow-lift ring-1",
+        "flex items-center gap-2.5 rounded-panel px-4 py-2.5 text-xs font-medium shadow-lift ring-1",
         TONE_CLASSES[tone],
         className,
       )}

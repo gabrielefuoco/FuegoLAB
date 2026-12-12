@@ -306,12 +306,12 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg-canvas)]">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas">
       <div ref={containerRef} className="relative flex min-h-0 flex-1 overflow-hidden overscroll-contain">
         {/* Telefono: una pagina per volta. Nessun pop-up sopra la chat. */}
         {exclusive ? (
           showSecondary ? (
-            <section className="flex min-h-0 w-full flex-1 flex-col bg-[var(--bg-surface)]">
+            <section className="flex min-h-0 w-full flex-1 flex-col bg-surface">
               {secondary}
             </section>
           ) : (
@@ -323,7 +323,7 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
               {primary}
             </section>
             {showSecondary ? (
-              <section className="flex min-h-0 flex-1 flex-col bg-[var(--bg-surface)]">
+              <section className="flex min-h-0 flex-1 flex-col bg-surface">
                 {secondary}
               </section>
             ) : null}
@@ -367,15 +367,15 @@ export function WorkspaceShell({ primary, secondary, panel, mobileTabBar }: Work
                     onKeyDown={onHandleKeyDown}
                     className="group relative z-20 -mr-3 w-3 shrink-0 cursor-col-resize touch-none"
                   >
-                    <span className="absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-transparent transition-colors group-hover:bg-[var(--border-strong)] group-focus-visible:bg-[var(--accent)]" />
+                    <span className="absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-transparent transition-colors group-hover:bg-strong group-focus-visible:bg-accent" />
                   </div>
                 ) : null}
 
                 <section
                   className={cn(
-                    "flex min-h-0 shrink-0 flex-col overflow-hidden bg-[var(--bg-surface)]",
+                    "flex min-h-0 shrink-0 flex-col overflow-hidden bg-surface",
                     layout === "split" && "w-[45%]",
-                    !overlaylessBorderless(mode) && "border-l border-[var(--border-subtle)]",
+                    !overlaylessBorderless(mode) && "border-l border-subtle",
                   )}
                   style={
                     layout === "split"

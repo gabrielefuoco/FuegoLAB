@@ -138,7 +138,11 @@ export function parseEnv(
   const llmProvider = requireNonEmpty(source, "LLM_PROVIDER", errors);
   const llmModel = requireNonEmpty(source, "LLM_MODEL", errors);
   const opencodeApiKey = requireNonEmpty(source, "OPENCODE_API_KEY", errors);
-  const googleBooksApiKey = requireNonEmpty(source, "GOOGLE_BOOKS_API_KEY", errors);
+  // **Opzionale di proposito.** È il segreto di un plugin (Libri), che se lo legge da
+  // `process.env` quando gli serve — e se manca risponde con un errore chiaro al primo uso.
+  // Renderlo obbligatorio qui significava: il Core non parte per un plugin che magari non
+  // usi, e una quarta app con un segreto proprio non potrebbe esistere senza toccare il Core.
+  const googleBooksApiKey = source.GOOGLE_BOOKS_API_KEY?.trim() ?? "";
   const maxConcurrentTurns = source.MAX_CONCURRENT_TURNS?.trim()
     ? parseIntOrDefault(
         source.MAX_CONCURRENT_TURNS,

@@ -68,6 +68,14 @@ export default defineConfig({
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,
+        /*
+         * Il renderer dei widget (React + i componenti di OpenUI) è un chunk lazy da
+         * ~2,2 MB: non deve entrare nel precache, o la PWA se lo scaricherebbe
+         * all'installazione e la build fallirebbe sul limite di 2 MiB. Si scarica alla
+         * prima apertura di un widget e poi lo tiene la cache HTTP del browser.
+         */
+        globIgnores: ["**/OpenUIRenderer-*.js", "**/OpenUIRenderer-*.css"],
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         runtimeCaching: [
           {
             urlPattern: ({ url }) =>
@@ -78,6 +86,19 @@ export default defineConfig({
       },
     }),
   ],
+  /*
+   * OpenUI è pesante e in dev veniva servito modulo per modulo: migliaia di richieste
+   * (una per icona lucide) e il primo render di un widget arrivava dopo secondi, il che
+   * rendeva impossibile capire se il codice nuovo fosse attivo. Pre-bundlato diventa uno
+   * o due file.
+   */
+  optimizeDeps: {
+    include: [
+      "@openuidev/react-lang",
+      "@openuidev/react-ui/genui-lib",
+      "@openuidev/react-ui",
+    ],
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

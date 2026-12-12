@@ -151,7 +151,7 @@ export function WorkspaceFilesSheet({
             <button
               type="button"
               onClick={goUp}
-              className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--bg-elevated)] px-2.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              className="inline-flex h-8 items-center gap-1 rounded-full bg-elevated px-2.5 text-xs text-secondary hover:text-primary"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               {t("files.up")}
@@ -165,7 +165,7 @@ export function WorkspaceFilesSheet({
             }}
             aria-label={t("files.refresh")}
             title={t("files.refresh")}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-elevated text-secondary hover:text-primary"
           >
             {loading ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -177,7 +177,7 @@ export function WorkspaceFilesSheet({
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 text-xs font-medium text-[var(--accent)] hover:opacity-90"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-xs font-medium text-accent hover:opacity-90"
           >
             <Upload className="h-3.5 w-3.5" />
             {t("files.upload")}
@@ -195,11 +195,11 @@ export function WorkspaceFilesSheet({
         </div>
 
         {usageLine ? (
-          <p className="px-2 text-[11px] tabular-nums text-[var(--text-muted)]">{usageLine}</p>
+          <p className="px-2 text-micro tabular-nums text-muted">{usageLine}</p>
         ) : null}
 
         {entries.length === 0 && !loading ? (
-          <p className="px-2 py-6 text-center text-xs text-[var(--text-muted)]">
+          <p className="px-2 py-6 text-center text-xs text-muted">
             {t("files.empty")}
           </p>
         ) : null}
@@ -216,22 +216,22 @@ export function WorkspaceFilesSheet({
                 title={entry.type === "dir" ? t("files.open") : t("files.download")}
               >
                 {entry.type === "dir" ? (
-                  <Folder className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+                  <Folder className="h-4 w-4 shrink-0 text-accent" />
                 ) : (
-                  <FileText className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                  <FileText className="h-4 w-4 shrink-0 text-muted" />
                 )}
-                <span className="min-w-0 truncate text-sm text-[var(--text-primary)]">
+                <span className="min-w-0 truncate text-sm text-primary">
                   {entry.name}
                 </span>
                 {entry.type === "file" ? (
-                  <span className="shrink-0 text-[11px] tabular-nums text-[var(--text-muted)]">
+                  <span className="shrink-0 text-micro tabular-nums text-muted">
                     {formatSize(entry.size)}
                   </span>
                 ) : null}
               </button>
 
               {busy === entry.path || busy === entry.name ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--text-muted)]" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-muted" />
               ) : null}
 
               <button
@@ -243,8 +243,8 @@ export function WorkspaceFilesSheet({
                 title={confirming === entry.path ? t("files.confirmDelete") : t("files.delete")}
                 className={
                   confirming === entry.path
-                    ? "inline-flex h-7 items-center rounded-full bg-[var(--danger-soft)] px-2 text-[11px] font-medium text-[var(--danger)]"
-                    : "inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--danger)]"
+                    ? "inline-flex h-7 items-center rounded-full bg-danger-soft px-2 text-micro font-medium text-danger"
+                    : "inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-elevated hover:text-danger"
                 }
               >
                 {confirming === entry.path ? t("files.confirmShort") : <Trash2 className="h-3.5 w-3.5" />}
@@ -253,7 +253,7 @@ export function WorkspaceFilesSheet({
           ))}
         </ul>
 
-        <p className="px-2 pt-2 text-[11px] text-[var(--text-muted)]">
+        <p className="px-2 pt-2 text-micro text-muted">
           {t("files.hint")}
         </p>
       </div>
