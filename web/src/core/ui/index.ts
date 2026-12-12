@@ -24,3 +24,4 @@ export {
   type ToastProps,
   type ToastTone,
 } from "./Toast";
+export { useFocusTrap } from "./useFocusTrap";

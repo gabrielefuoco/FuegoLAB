@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import type { AgentMeta, ChatSummary } from "@fuegolab/shared/apps";
 import { t } from "@/core/i18n/strings.it";
-import { cn, IconButton, SegmentedControl } from "@/core/ui";
+import { cn, IconButton, SegmentedControl, useFocusTrap } from "@/core/ui";
 import { formatContextTokens } from "./chatState";
 
 export interface HistoryDrawerProps {
@@ -42,6 +42,13 @@ export function HistoryDrawer({
   const [editingTitle, setEditingTitle] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyChatId, setBusyChatId] = useState<string | null>(null);
+
+  /**
+   * Il drawer è un overlay con `aria-modal`: senza trap il `Tab` usciva nella chat dietro, che
+   * per la tastiera restava raggiungibile mentre lo schermo la copriva. La logica è la stessa
+   * della sheet, quindi sta in un hook solo (`core/ui/useFocusTrap`).
+   */
+  const pannelloRef = useFocusTrap<HTMLElement>(open, onClose);
 
   const activeChats = useMemo(
     () => chats.filter((c) => !c.archived),
@@ -106,7 +113,10 @@ export function HistoryDrawer({
       aria-label={t("chat.historyDialogAria")}
     >
       <aside
-        className="flex h-full w-80 max-w-[85vw] flex-col rounded-r-panel bg-surface shadow-[var(--panel-shadow)] ring-1 ring-[var(--panel-ring)]"
+        ref={pannelloRef}
+        tabIndex={-1}
+        aria-label={t("chat.historyDialogAria")}
+        className="flex h-full w-80 max-w-[85vw] flex-col rounded-r-panel bg-surface shadow-[var(--panel-shadow)] ring-1 ring-[var(--panel-ring)] focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="relative z-10 shrink-0 space-y-3 bg-surface px-4 pb-3 pt-4 shadow-[var(--ui-bar-shadow)]">
