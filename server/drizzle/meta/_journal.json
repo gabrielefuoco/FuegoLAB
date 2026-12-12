@@ -71,6 +71,13 @@
       "when": 1797389200000,
       "tag": "0009_ownership_composite_fks",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797475600000,
+      "tag": "0010_sloppy_jackpot",
+      "breakpoints": true
     }
   ]
 }

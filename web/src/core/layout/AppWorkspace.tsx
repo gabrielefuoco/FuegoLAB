@@ -1,10 +1,13 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Maximize2, MessageSquare, Minimize2, X } from "lucide-react";
 import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
 import type { ChatHeaderControls, ChatWorkspaceProps } from "@/core/chat/types";
 import { t } from "@/core/i18n/strings.it";
 import { AppHeader } from "./AppHeader";
+import { ArtifactsSheet } from "@/core/artifacts/ArtifactsSheet";
+import { fetchArtifacts } from "@/core/artifacts/api";
+import { onArtifactsChanged } from "@/core/artifacts/events";
 import { useWorkspacePanel, WorkspaceShell } from "./WorkspaceShell";
 import { BottomTab } from "@/core/ui";
 import { WorkspaceFilesSheet } from "@/core/workspace/WorkspaceFilesSheet";
@@ -69,6 +72,26 @@ export function AppWorkspace({
   const chatControls = useRef<ChatHeaderControls | null>(null);
   const [filesOpen, setFilesOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
+
+  // Artefatti: sono del core, non del plugin. La sheet si apre dall header, e il
+  // contatore si aggiorna quando un widget viene fissato dalla chat (evento sul window).
+  const [artifactsOpen, setArtifactsOpen] = useState(false);
+  const [artifactsCount, setArtifactsCount] = useState(0);
+  const [artifactsRevision, setArtifactsRevision] = useState(0);
+
+  const refreshArtifacts = useCallback(() => {
+    fetchArtifacts(manifest.id)
+      .then((list) => setArtifactsCount(list.length))
+      .catch(() => setArtifactsCount(0));
+  }, [manifest.id]);
+
+  useEffect(() => {
+    refreshArtifacts();
+    return onArtifactsChanged(() => {
+      setArtifactsRevision((n) => n + 1);
+      refreshArtifacts();
+    });
+  }, [refreshArtifacts]);
   // Il primo agente con workspace: il pannello File è del core, non del plugin.
   const filesAgent = manifest.agents.find((agent) => agent.workspace);
   const BrandIcon = manifest.icon;
@@ -194,8 +217,17 @@ export function AppWorkspace({
           onNewChat={handleNewChat}
           onFiles={filesAgent ? () => setFilesOpen(true) : undefined}
           onSkills={filesAgent ? () => setSkillsOpen(true) : undefined}
+          onArtifacts={() => setArtifactsOpen(true)}
+          artifactsCount={artifactsCount}
         />
-        <WorkspaceShell
+        <ArtifactsSheet
+        open={artifactsOpen}
+        onClose={() => setArtifactsOpen(false)}
+        appId={manifest.id}
+        revision={artifactsRevision}
+        onCountChange={setArtifactsCount}
+      />
+      <WorkspaceShell
           panel={state}
           primary={chat}
           secondary={panelBody}

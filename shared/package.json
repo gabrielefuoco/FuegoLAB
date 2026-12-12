@@ -17,7 +17,8 @@
     "./sse": "./src/sse.ts",
     "./books": "./src/books.ts",
     "./fitness": "./src/fitness.ts",
-    "./openui": "./src/openui/index.ts"
+    "./openui": "./src/openui/index.ts",
+    "./artifacts": "./src/artifacts.ts"
   },
   "devDependencies": {
     "typescript": "7.0.2",

@@ -219,3 +219,48 @@ export const pendingActions = sqliteTable(
       .where(sql`${t.status} = 'pending' AND ${t.dedupeKey} IS NOT NULL`),
   ],
 );
+
+/**
+ * Artefatti: un widget che la persona ha **fissato**.
+ *
+ * Tre livelli (DESIGN.md → «Ciclo di vita degli artefatti»): il turno vive nel messaggio e
+ * non ha riga qui; `user` è questo (fissato da un utente); `global` non è una riga per
+ * utente ma uno spec nel pacchetto del plugin. Lo `scope` esiste già per non dover
+ * migrare quando arriva il terzo livello.
+ *
+ * `chatId`/`messageId` sono la provenienza, non la proprietà: se la chat viene cancellata
+ * l'artefatto resta, perché è stato fissato proprio per non perderlo.
+ */
+export const artifacts = sqliteTable(
+  "artifacts",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    appId: text("app_id").notNull(),
+    chatId: text("chat_id").references(() => chatSessions.id, {
+      onDelete: "set null",
+    }),
+    messageId: text("message_id").references(() => chatMessages.id, {
+      onDelete: "set null",
+    }),
+    scope: text("scope", { enum: ["user", "global"] })
+      .notNull()
+      .default("user"),
+    /** Quale libreria ha generato la spec: una spec è valida solo contro la sua. */
+    library: text("library", { enum: ["chat", "canvas", "dashboard"] })
+      .notNull()
+      .default("chat"),
+    title: text("title").notNull(),
+    spec: text("spec").notNull(),
+    /** Sorgenti `query` collegate (fase «collega sorgente»): JSON, null = dati congelati. */
+    dataBindingsJson: text("data_bindings_json"),
+    pinnedAt: integer("pinned_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    index("idx_artifacts_user_app").on(t.userId, t.appId, t.pinnedAt),
+    index("idx_artifacts_chat").on(t.chatId),
+  ],
+);

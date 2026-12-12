@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from "react";
+import { Pin } from "lucide-react";
 import { WidgetRenderer } from "./WidgetRenderer";
 import { splitFences } from "./splitFences";
 import type { WidgetAction } from "./types";
@@ -19,6 +20,8 @@ export interface AssistantBodyProps {
   onAction?: (action: WidgetAction) => void;
   /** Chiamato quando un widget non parsa: di solito invia un turno di riparazione. */
   onRepair?: (error: string) => void;
+  /** Fissa il widget negli artefatti dell app. Assente = nessun pulsante. */
+  onPin?: (spec: string) => void;
 }
 
 function MarkdownPart({ value }: { value: string }) {
@@ -41,6 +44,7 @@ function WidgetPart({
   isStreaming,
   onAction,
   onRepair,
+  onPin,
 }: {
   spec: string;
   /** Il blocco è chiuso? Se no è ancora in streaming. */
@@ -48,6 +52,7 @@ function WidgetPart({
   isStreaming?: boolean;
   onAction?: (action: WidgetAction) => void;
   onRepair?: (error: string) => void;
+  onPin?: (spec: string) => void;
 }) {
   const [error, setError] = useState<string | null>(null);
 
@@ -87,7 +92,20 @@ function WidgetPart({
   }
 
   return (
-    <div className="rounded-card bg-surface p-4 shadow-soft">
+    <div className="group/widget relative rounded-card bg-surface p-4 shadow-soft">
+      {onPin ? (
+        // Fissare è un gesto deliberato: presente ma discreto, come la copia dei messaggi.
+        <button
+          type="button"
+          onClick={() => onPin(spec)}
+          title="Fissa negli artefatti"
+          aria-label="Fissa il widget negli artefatti"
+          className="tap-actions absolute right-2 top-2 z-10 inline-flex items-center gap-1 rounded-pill bg-elevated px-2 py-1 text-micro font-medium text-secondary transition-colors hover:text-primary"
+        >
+          <Pin className="h-3 w-3" aria-hidden />
+          Fissa
+        </button>
+      ) : null}
       <WidgetRenderer
         response={spec}
         isStreaming={isStreaming ?? false}
@@ -98,7 +116,7 @@ function WidgetPart({
   );
 }
 
-export function AssistantBody({ text, isStreaming, onAction, onRepair }: AssistantBodyProps) {
+export function AssistantBody({ text, isStreaming, onAction, onRepair, onPin }: AssistantBodyProps) {
   const segments = useMemo(() => splitFences(text), [text]);
 
   // Il caso normale — tutta prosa — non deve pagare nemmeno un contenitore in più.
@@ -123,6 +141,7 @@ export function AssistantBody({ text, isStreaming, onAction, onRepair }: Assista
             isStreaming={isStreaming}
             {...(onAction ? { onAction } : {})}
             {...(onRepair ? { onRepair } : {})}
+            {...(onPin && segment.closed && !isStreaming ? { onPin } : {})}
           />
         ),
       )}

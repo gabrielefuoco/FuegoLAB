@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { t } from "@/core/i18n/strings.it";
 import { Button, SegmentedControl } from "@/core/ui";
@@ -21,6 +21,22 @@ export function LoginPage() {
   const [inviteCode, setInviteCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // La modalità di registrazione la decide il server: se è `open` il campo invito non si
+  // mostra (prima c era sempre, e chi si registrava si chiedeva cosa metterci).
+  const [signupMode, setSignupMode] = useState<"invite" | "open" | "closed" | null>(null);
+
+  useEffect(() => {
+    let annullato = false;
+    fetch("/api/config", { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg: { signupMode?: "invite" | "open" | "closed" } | null) => {
+        if (!annullato && cfg?.signupMode) setSignupMode(cfg.signupMode);
+      })
+      .catch(() => undefined);
+    return () => {
+      annullato = true;
+    };
+  }, []);
 
   if (!isLoading && user) {
     return <Navigate to={from} replace />;
@@ -121,7 +137,7 @@ export function LoginPage() {
             />
           </div>
 
-          {mode === "signup" && (
+          {mode === "signup" && signupMode !== "open" && (
             <div className="space-y-1">
               <label className="text-xs text-secondary" htmlFor="auth-invite">
                 {t("auth.inviteCodeLabel")}

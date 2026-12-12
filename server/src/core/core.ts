@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Hono } from "hono";
 import { serveStatic } from "hono/serve-static";
+import { createArtifactRoutes } from "./artifacts/routes";
 import { createAttachmentRoutes } from "./attachments/routes";
 import {
   createAuth,
@@ -279,6 +280,9 @@ export function createCore(config: CoreConfig): Core {
   app.use("*", requestLogger);
 
   app.get("/api/health", (c) => c.json({ ok: true }));
+  // Configurazione **pubblica** (prima dell auth): la pagina di registrazione deve sapere
+  // se chiedere il codice invito. Senza, mostrava sempre un campo inutile.
+  app.get("/api/config", (c) => c.json({ signupMode: env.signupMode }));
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw));
 
   const api = new Hono<AppEnv>();
@@ -311,6 +315,7 @@ export function createCore(config: CoreConfig): Core {
       getApp,
     }),
   );
+  api.route("/", createArtifactRoutes({ db: database.db }));
   api.route("/", createWorkspaceRoutes({ dataDir: env.dataDir, getApp }));
   api.route("/", createSkillRoutes({ dataDir: env.dataDir, getApp }));
   api.route("/", createCapabilitiesRoutes({ getApp, sessionHost }));

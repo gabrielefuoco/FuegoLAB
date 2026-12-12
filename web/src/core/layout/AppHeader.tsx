@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowLeft, FolderOpen, Sparkles, BookOpen, History, Moon, Plus, Sun } from "lucide-react";
+import { ArrowLeft, FolderOpen, Sparkles, BookOpen, History, Moon, Pin, Plus, Sun } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { t } from "@/core/i18n/strings.it";
 import { useTheme } from "@/core/theme/ThemeProvider";
@@ -29,6 +29,9 @@ export interface AppHeaderProps {
   primaryLabel?: string;
   onHistory?: () => void;
   onNewChat?: () => void;
+  /** Apre gli artefatti dell app (i widget fissati). */
+  onArtifacts?: () => void;
+  artifactsCount?: number;
   /** Apre il foglio dei file del workspace dell'agente. */
   onFiles?: () => void;
   /** Apre le istruzioni (skill) dell'agente. */
@@ -79,6 +82,8 @@ export function AppHeader({
   primaryLabel,
   onHistory,
   onNewChat,
+  onArtifacts,
+  artifactsCount,
   onFiles,
   onSkills,
   actions,
@@ -153,6 +158,19 @@ export function AppHeader({
           {onFiles ? (
             <PillButton label={t("files.openPanel")} onClick={onFiles}>
               <FolderOpen className="h-4 w-4" />
+            </PillButton>
+          ) : null}
+          {onArtifacts ? (
+            <PillButton
+              label={artifactsCount ? `Artefatti (${artifactsCount})` : "Artefatti"}
+              onClick={onArtifacts}
+            >
+              <span className="relative inline-flex">
+                <Pin className="h-4 w-4" />
+                {artifactsCount ? (
+                  <span className="absolute -right-1.5 -top-1 h-1.5 w-1.5 rounded-pill bg-accent" />
+                ) : null}
+              </span>
             </PillButton>
           ) : null}
           {onHistory ? (

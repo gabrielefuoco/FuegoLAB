@@ -390,7 +390,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la cartella migration del core resta la catena storica 0000–0009", () => {
+  test("la catena del core è quella attesa (0000–0010, artefatti inclusi)", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -406,6 +406,10 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       "0007_shallow_phalanx.sql",
       "0008_absent_the_watchers.sql",
       "0009_ownership_composite_fks.sql",
+      // 0010: `artifacts`. È una tabella del **core** (chat + pannello), non di un
+      // plugin: il confine dei plugin resta quello che era, ma la catena storica del
+      // core può crescere quando serve uno stato che non appartiene a un dominio.
+      "0010_sloppy_jackpot.sql",
     ]);
   });
 });

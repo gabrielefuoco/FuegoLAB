@@ -31,6 +31,8 @@ import type {
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import { HitlCarousel } from "@/core/hitl/HitlCarousel";
 import { AssistantBody } from "@/core/widgets/AssistantBody";
+import { pinArtifact, titleFromSpec } from "@/core/artifacts/api";
+import { notifyArtifactsChanged } from "@/core/artifacts/events";
 import { hasWidget } from "@/core/widgets/splitFences";
 import type { WidgetAction } from "@/core/widgets/types";
 import { cn } from "@/core/ui/cn";
@@ -155,6 +157,7 @@ function AssistantTurnContent({
   deliveredSlot,
   onWidgetAction,
   onWidgetRepair,
+  onWidgetPin,
 }: {
   idPrefix: string;
   parts?: StreamPart[] | null;
@@ -169,6 +172,8 @@ function AssistantTurnContent({
   deliveredSlot?: ReactNode;
   /** Azione di un widget (bottone o form): diventa un turno utente. */
   onWidgetAction?: (action: WidgetAction) => void;
+  /** Fissa il widget negli artefatti dell app. */
+  onWidgetPin?: (spec: string) => void;
   /** Widget non parsato: si manda un turno di riparazione. */
   onWidgetRepair?: (error: string) => void;
 }) {
@@ -200,6 +205,7 @@ function AssistantTurnContent({
               isStreaming={isStreaming}
               {...(onWidgetAction ? { onAction: onWidgetAction } : {})}
               {...(onWidgetRepair ? { onRepair: onWidgetRepair } : {})}
+              {...(onWidgetPin ? { onPin: onWidgetPin } : {})}
             />
           ) : (
             <StepsBlock
@@ -696,6 +702,30 @@ export function ChatWorkspace({
     [sendWidgetTurn],
   );
 
+  /**
+   * Fissa un widget negli artefatti. Il titolo lo ricava dalla spec (il `CardHeader` che
+   * il modello ha già scritto): un gesto, nessun campo da compilare.
+   */
+  const handleWidgetPin = useCallback(
+    async (spec: string, messageId: string | undefined) => {
+      const target = activeChatId;
+      if (!target) return;
+      try {
+        await pinArtifact(appId, {
+          title: titleFromSpec(spec),
+          spec,
+          chatId: target,
+          ...(messageId ? { messageId } : {}),
+        });
+        notifyArtifactsChanged();
+        showToast("Fissato negli artefatti");
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : "Non sono riuscito a fissarlo", "error");
+      }
+    },
+    [activeChatId, appId, showToast],
+  );
+
   const handleWidgetRepair = useCallback(
     (error: string) => {
       void sendWidgetTurn(
@@ -1079,6 +1109,7 @@ export function ChatWorkspace({
                     isStreaming={false}
                     onWidgetAction={handleWidgetAction}
                     onWidgetRepair={handleWidgetRepair}
+                    onWidgetPin={(spec) => void handleWidgetPin(spec, msg.id)}
                     deliveredSlot={
                       delivered.length > 0 ? (
                         <div className="flex flex-wrap gap-2 border-t border-subtle pt-3">

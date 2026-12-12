@@ -300,7 +300,10 @@ describe("migration 0009: ownership strutturale nelle FK (Q14)", () => {
       { sqlite: harness.sqlite, db: harness.db },
       { ...options, now: new Date("2026-12-16T10:00:00.000Z") },
     );
-    expect(applied.pending.map((entry) => entry.tag)).toEqual([TARGET_TAG]);
+    // La 0009 è pendente e viene applicata; altre migration successive possono essere
+    // pendenti in questo scenario (il fixture è fermo a prima della 0009) e non sono
+    // oggetto del test: si verifica la 0009, non l assenza di tutto il resto.
+    expect(applied.pending.map((entry) => entry.tag)).toContain(TARGET_TAG);
     expect(applied.backup).not.toBeNull();
     expect(fs.statSync(applied.backup!.path).size).toBeGreaterThan(0);
 
