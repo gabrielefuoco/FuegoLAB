@@ -1,3 +1,4 @@
+import { resolveUi } from "@fuegolab/shared/plugin";
 import fs from "node:fs";
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { Context } from "hono";
@@ -1183,10 +1184,10 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           turnId,
           emitHitlProposed: (action) => onHitlProposed(action),
         },
-        // La superficie si accende solo se il plugin la dichiara: nessun costo per
-        // gli agenti che non generano UI.
-        ...(getApp(chat.appId)?.capabilities?.ui
-          ? { ui: { preset: getApp(chat.appId)!.capabilities!.ui!.preset ?? "full" } }
+        // La superficie è di default (vedi `resolveUi`): `ui: false` è la via d'uscita
+        // esplicita per un agente senza workspace, che la skill non potrebbe leggere.
+        ...(resolveUi(getApp(chat.appId)?.capabilities)
+          ? { ui: { preset: resolveUi(getApp(chat.appId)?.capabilities)!.preset ?? "minimal" } }
           : {}),
       });
     } catch (err) {

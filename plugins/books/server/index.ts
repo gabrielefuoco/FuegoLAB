@@ -149,6 +149,15 @@ export function createBooksBackendApp(
         return c.json(await service.stats(user.id));
       });
 
+      // GET /api/books/rows
+      //
+      // Le stesse righe di `/books`, ma già pronte per una tabella: autore unito in una stringa,
+      // anno/voto/data come testo, stato in italiano. Registrata prima di `/books/:id`.
+      api.get("/books/rows", async (c) => {
+        const user = c.get("user");
+        return c.json(await service.widgetRows(user.id));
+      });
+
       // PATCH /api/books/:id
       api.patch("/books/:id", async (c) => {
         const user = c.get("user");

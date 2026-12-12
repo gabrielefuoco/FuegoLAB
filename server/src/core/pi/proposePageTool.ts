@@ -7,7 +7,11 @@ import {
   hasLiveDataSource,
   type PinPagePayload,
 } from "@fuegolab/shared/artifacts";
-import { pinPageDedupeKey, PIN_PAGE_NEEDS_QUERY } from "../artifacts/pinPage";
+import {
+  findFrozenNumbers,
+  pinPageDedupeKey,
+  PIN_PAGE_NEEDS_QUERY,
+} from "../artifacts/pinPage";
 import { proposePendingAction, type HitlDatabase } from "../hitl/propose";
 import type { CustomToolDefinition, ToolContext } from "../registry/types";
 
@@ -80,6 +84,18 @@ export function createProposePageTool(params: {
           return textResult({
             status: "error",
             message: `Rifiutato: la spec non contiene \`Query(...)\`. ${PIN_PAGE_NEEDS_QUERY}`,
+          });
+        }
+        // Avere una `Query` non basta: accanto ci possono essere cifre copiate da questo turno.
+        const congelati = findFrozenNumbers(spec);
+        if (congelati.length > 0) {
+          return textResult({
+            status: "error",
+            message:
+              "Rifiutato: questa pagina ha numeri scritti dentro invece di leggerli dalla " +
+              `sorgente (${congelati[0]}). Al primo dato nuovo sarebbero sbagliati: leggi il ` +
+              'valore da `Query(...)` e passalo alla metrica come stringa interpolata, ' +
+              'per esempio `MetricIndicatorInline("" + stats.read, …)`.',
           });
         }
 

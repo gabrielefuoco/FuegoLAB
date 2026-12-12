@@ -741,7 +741,9 @@ export class PiSessionHost {
       },
       appendSystemPromptOverride: () =>
         // Le due righe che restano nel prompt: la grammatica è nella skill, non qui.
-        input.ui ? [WIDGET_PREAMBLE] : [],
+        // Solo con un workspace: senza, la skill non esiste e il modello cercherebbe un file
+        // che non c'è. Un agente senza workspace resta un agente che non disegna.
+        input.ui && input.workspaceDir ? [WIDGET_PREAMBLE] : [],
       noExtensions: true,
     });
     await loader.reload();

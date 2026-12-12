@@ -49,6 +49,17 @@ export const booksCapabilities: PluginCapabilities = {
           "`total`, `read`, `toRead`, `avgRating` (numero o null), `ratedCount`. " +
           "Per i KPI usa questi campi, non aggregare a mano con `@Filter`/`@Avg`.",
       },
+      {
+        name: "rows",
+        route: "/books/rows",
+        // Righe **già pronte** per una tabella: la colonna autore è una stringa, lo stato è in
+        // italiano, anno/voto/data sono testo. Serve perché dentro lo spec l'agente non può
+        // unire un array né tradurre un valore: mostrarlo grezzo era l'unica alternativa.
+        description:
+          "Le stesse righe di `library`, ma pronte da disegnare: **array** di `{title, author, " +
+          "year, status, rating, readOn}` dove tutto è già una stringa e lo stato è in italiano " +
+          "(«letto»/«da leggere»). Usala per le tabelle: `rows = Query(\"rows\", {})`.",
+      },
     ],
   },
 };

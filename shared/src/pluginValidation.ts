@@ -1,6 +1,8 @@
 import { ACCENT_COLORS } from "./apps";
 import {
+  resolveUi,
   toPrefixList,
+  withDefaultUi,
   type PluginCapabilities,
   type PluginMeta,
   type UiLibraryId,
@@ -61,8 +63,11 @@ export function validateCapabilities(
     );
   }
 
-  if (capabilities.ui !== undefined) {
-    const ui = capabilities.ui;
+  // Si valida ciò che l'autore ha **scritto**: il default del prodotto è una costante del core,
+  // non può essere invalido, e pretendere un workspace per un'agente che non disegna sarebbe
+  // un errore inventato.
+  const ui = capabilities.ui === false ? undefined : capabilities.ui;
+  if (ui) {
     if (!UI_LIBRARIES.includes(ui?.library as UiLibraryId)) {
       problems.push(
         `capabilities ${who}: ui.library deve essere una fra ${UI_LIBRARIES.join(", ")}`,
@@ -174,7 +179,8 @@ export function validatePlugin(plugin: Partial<PluginMeta>): string[] {
     }
     // La skill OpenUI si legge col tool `read`, che esiste solo con un workspace: senza,
     // il modello non potrebbe mai leggere le istruzioni che gli diamo.
-    if (plugin.capabilities?.ui && !plugin.agents.some((agent) => agent.workspace === true)) {
+    const dichiarata: unknown = plugin.capabilities?.ui;
+    if (dichiarata && !plugin.agents.some((agent) => agent.workspace === true)) {
       problems.push(
         `capabilities ${who}: ui richiede almeno un agente con workspace: true (la skill si legge con \`read\`)`,
       );
@@ -188,12 +194,28 @@ export function validatePlugin(plugin: Partial<PluginMeta>): string[] {
  * Dichiarazione di un plugin: restituisce l'oggetto se è conforme, altrimenti solleva
  * un errore che elenca tutto ciò che non va (non solo il primo problema).
  */
+/**
+ * Il manifest del client porta le capability **risolte**: se il default lo applicasse solo il
+ * server, la cornice web non saprebbe che l'app ha una superficie generata.
+ */
+export function withResolvedCapabilities<
+  T extends { capabilities?: Partial<PluginCapabilities>; agents?: readonly { workspace?: boolean }[] },
+>(plugin: T): T {
+  if (!plugin.capabilities) return plugin;
+  const capabilities = withDefaultUi(plugin.capabilities as PluginCapabilities, {
+    hasWorkspace: (plugin.agents ?? []).some((agent) => agent.workspace === true),
+  });
+  // Nessun cambiamento = stessa identità: chi confronta l'oggetto non deve vedere un diff.
+  if (capabilities === plugin.capabilities) return plugin;
+  return { ...plugin, capabilities };
+}
+
 export function definePlugin<T extends PluginMeta>(plugin: T): T {
   const problems = validatePlugin(plugin);
   if (problems.length > 0) {
     throw new Error(`Plugin non conforme:\n- ${problems.join("\n- ")}`);
   }
-  return plugin;
+  return withResolvedCapabilities(plugin);
 }
 
 /** Controlla l'insieme: id e percorsi non possono collidere fra plugin diversi. */

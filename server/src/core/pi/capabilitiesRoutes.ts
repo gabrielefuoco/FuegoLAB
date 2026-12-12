@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../auth/types";
 import { jsonError } from "../http/errors";
 import type { BackendAppDefinition } from "../registry/types";
+import { resolveUi } from "@fuegolab/shared/plugin";
 import type { PiSessionHost } from "./sessionHost";
 import { describeWritableAreas } from "./toolPolicy";
 
@@ -18,7 +19,7 @@ export interface CapabilitiesRoutesDeps {
 function declaresUi(appDef: BackendAppDefinition | undefined): boolean {
   const capabilities = (appDef as { capabilities?: { ui?: unknown } } | undefined)
     ?.capabilities;
-  return Boolean(capabilities?.ui);
+  return Boolean(resolveUi(capabilities as { ui?: unknown } as never));
 }
 
 /**

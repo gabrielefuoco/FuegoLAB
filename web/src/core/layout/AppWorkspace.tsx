@@ -12,6 +12,7 @@ import { buildToolProvider } from "@/core/widgets/toolProvider";
 import { WidgetSourcesProvider } from "@/core/widgets/SourcesContext";
 import { coreHitlRenderers } from "@/core/hitl/renderers";
 import { useWorkspacePanel, WorkspaceShell } from "./WorkspaceShell";
+import { resolveUi } from "@fuegolab/shared/plugin";
 import { BottomTab } from "@/core/ui";
 import { WorkspaceFilesSheet } from "@/core/workspace/WorkspaceFilesSheet";
 import { WorkspaceSkillsSheet } from "@/core/workspace/WorkspaceSkillsSheet";
@@ -122,7 +123,7 @@ export function AppWorkspace({
   // dichiara `capabilities.ui.queries`, qui diventa `{ nome → fetch }`.
   const widgetToolProvider = useMemo(
     () =>
-      buildToolProvider(manifest.capabilities.ui?.queries, {
+      buildToolProvider(resolveUi(manifest.capabilities)?.queries, {
         routePrefix: manifest.capabilities.routePrefix,
       }),
     [manifest.capabilities],
@@ -136,7 +137,7 @@ export function AppWorkspace({
    */
   const renderers = useMemo(
     () =>
-      manifest.capabilities.ui
+      resolveUi(manifest.capabilities)
         ? { ...coreHitlRenderers, ...hitlRenderers }
         : hitlRenderers,
     [manifest.capabilities, hitlRenderers],

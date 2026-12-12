@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ACCENT_COLORS } from "../apps";
 import type { PluginMeta } from "../plugin";
+import { resolveUi } from "../plugin";
 import { definePlugin, validatePlugin, validatePluginSet } from "../pluginValidation";
 
 const good: PluginMeta = {
@@ -139,5 +140,55 @@ describe("contratto plugin", () => {
       },
     };
     expect(validatePlugin(fitness)).toEqual([]);
+  });
+});
+
+describe("la superficie generata è di default", () => {
+  const base = {
+    id: "studio",
+    name: "Studio",
+    tagline: "Appunti",
+    basePath: "/studio",
+    accent: "blue" as const,
+    hasPanel: true,
+    layout: "focus" as const,
+    frame: "core" as const,
+    capabilities: { tablePrefix: "studio", routePrefix: "/studio" } as PluginMeta["capabilities"],
+  };
+
+  test("un plugin con agente in workspace riceve ui senza dichiararla", () => {
+    const plugin = definePlugin({
+      ...base,
+      agents: [{ id: "tutor", name: "Tutor", description: "Spiega", workspace: true }],
+    });
+    expect(plugin.capabilities.ui).toEqual({ library: "chat", preset: "minimal" });
+  });
+
+  test("senza workspace il default non si applica: nessuna skill da leggere", () => {
+    const plugin = definePlugin({
+      ...base,
+      agents: [{ id: "tutor", name: "Tutor", description: "Spiega" }],
+    });
+    expect(plugin.capabilities.ui).toBeUndefined();
+    expect(validatePlugin({ ...base, agents: [{ id: "tutor", name: "Tutor", description: "Spiega" }] })).toEqual([]);
+  });
+
+  test("ui: false è la rinuncia esplicita, e non viene sovrascritta", () => {
+    const plugin = definePlugin({
+      ...base,
+      capabilities: { ...base.capabilities, ui: false as const },
+      agents: [{ id: "tutor", name: "Tutor", description: "Spiega", workspace: true }],
+    });
+    expect(plugin.capabilities.ui).toBe(false);
+    expect(resolveUi(plugin.capabilities)).toBeUndefined();
+  });
+
+  test("una ui dichiarata senza workspace resta un errore", () => {
+    const problems = validatePlugin({
+      ...base,
+      capabilities: { ...base.capabilities, ui: { library: "chat" } },
+      agents: [{ id: "tutor", name: "Tutor", description: "Spiega" }],
+    });
+    expect(problems.join(" ")).toContain("workspace: true");
   });
 });

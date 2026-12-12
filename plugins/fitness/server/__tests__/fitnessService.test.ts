@@ -276,9 +276,14 @@ describe("Fitness App: Segregazione Agenti, Registry & Prompt", () => {
       "fitness.profile_upsert",
       "gym.exercise_tuning",
       "gym.template",
+      // Del core, non del plugin: la superficie generata è di default per ogni app, e porta
+      // con sé il gesto «proponi una pagina». Il plugin non lo dichiara e non lo implementa.
+      "pin_page",
     ]);
 
+    // Gli actionType del plugin restano suoi: solo `pin_page` è condiviso, ed è il core.
     for (const actionType of fitnessActions) {
+      if (actionType === "pin_page") continue;
       expect(bookActions.has(actionType)).toBe(false);
     }
 

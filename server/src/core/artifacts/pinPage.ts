@@ -62,6 +62,32 @@ export const PIN_PAGE_NEEDS_QUERY =
   'Query(\\"library\\", {})" e poi disegna da `dati` (conta con @Count, filtra con @Filter); ' +
   "le sorgenti disponibili sono quelle elencate nelle tue istruzioni.";
 
+/**
+ * Numeri **scritti dentro**: il difetto che la regola «leggi da Query» non vede.
+ *
+ * `hasLiveDataSource` controlla che ci sia una `Query(...)`, ma uno spec può averla **e**
+ * mostrare cifre congelate accanto: `Query("stats")` + `MetricIndicatorInline("9", "letti")`.
+ * Un KPI con un valore letterale è quasi sempre un numero copiato da un turno precedente.
+ *
+ * Il controllo è sui casi che contano davvero (le metriche e le serie dei grafici), non un
+ * parser: un numero in un'etichetta o in un asse è legittimo.
+ */
+export function findFrozenNumbers(spec: string): string[] {
+  const sospetti: string[] = [];
+  const righe = spec.split("\n");
+  for (const riga of righe) {
+    const testo = riga.trim();
+    if (!testo) continue;
+    // MetricIndicatorInline("9", …) o MetricIndicatorInline(9, …): il valore è una costante.
+    const metrica = /MetricIndicator\w*\s*\(\s*("\d[\d.,]*"|\d[\d.,]*)/.exec(testo);
+    if (metrica) sospetti.push(testo.slice(0, 120));
+    // Series("nome", [3, 6]) o Col("x", [1, 2, 3]): i dati di un grafico/tabella inline.
+    const serie = /(Series|Col)\s*\(\s*"[^"]*"\s*,\s*\[\s*\d/.exec(testo);
+    if (serie) sospetti.push(testo.slice(0, 120));
+  }
+  return sospetti;
+}
+
 function assertConfirmable(payload: PinPagePayload): void {
   if (payload.title.trim().length === 0) {
     throw new HitlValidationError("Serve un titolo per la pagina", {
@@ -77,6 +103,15 @@ function assertConfirmable(payload: PinPagePayload): void {
     throw new HitlValidationError(
       `Una pagina deve leggere i dati, non contenerli: ${PIN_PAGE_NEEDS_QUERY}`,
       { reason: "spec senza Query(" },
+    );
+  }
+  const congelati = findFrozenNumbers(payload.spec);
+  if (congelati.length > 0) {
+    throw new HitlValidationError(
+      `Questa pagina ha numeri scritti dentro (${congelati[0]}): al primo dato nuovo sarebbero ` +
+        "sbagliati. Leggi il valore dalla sorgente — per esempio `stats = Query(\"stats\", {})` e " +
+        'poi `MetricIndicatorInline("" + stats.read, …)` — invece di copiarlo.',
+      { reason: "valori congelati" },
     );
   }
 }

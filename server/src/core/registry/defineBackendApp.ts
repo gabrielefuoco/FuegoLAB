@@ -2,7 +2,9 @@ import { getTableName, type Table } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   matchesPrefix,
+  resolveUi,
   toPrefixList,
+  withDefaultUi,
   type PluginCapabilities,
 } from "@fuegolab/shared/plugin";
 import { validateCapabilities } from "@fuegolab/shared/plugin-validation";
@@ -184,7 +186,9 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
   // proposta di pagina (`pin_page`) senza doverla dichiarare né implementare. Ci mette la
   // superficie generata, il prodotto ci mette il gesto che la rende una pagina fissa —
   // ed è per questo che aggiungerla a un plugin non richiede di toccare il plugin.
-  if (config.capabilities.ui) {
+  const capabilities = withDefaultUi(config.capabilities);
+  const ui = resolveUi(capabilities);
+  if (ui) {
     hitlHandlers[PIN_PAGE_ACTION_TYPE] = pinPageHitlHandler;
   }
 
@@ -211,7 +215,9 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
     agents: config.agents,
     hitlHandlers,
     mountRoutes,
-    capabilities: config.capabilities,
+    // Le capability escono **risolte**: chi legge `app.capabilities.ui` deve vedere il default
+    // del prodotto, non un `undefined` che ognuno interpreta a modo suo.
+    capabilities,
     tableNames,
     ...(config.migrationsDir ? { migrationsDir: config.migrationsDir } : {}),
     ...(config.views?.length ? { views: config.views } : {}),

@@ -13,6 +13,7 @@ import { artifacts, chatSessions, pendingActions } from "../../db/schema";
 import { confirmAction } from "../../hitl/service";
 import { FakeAgentSession } from "../../pi/fakeSession";
 import { PROPOSE_PAGE_TOOL, createProposePageTool } from "../../pi/proposePageTool";
+import { findFrozenNumbers } from "../pinPage";
 import { PiSessionHost } from "../../pi/sessionHost";
 import { defineBackendApp } from "../../registry/defineBackendApp";
 import type { BackendAgentDefinition, ToolContext } from "../../registry/types";
@@ -83,7 +84,7 @@ function demoApp(options: { ui?: boolean } = {}) {
       tablePrefix: "demo_",
       routePrefix: "/demo",
       ...(options.ui === false
-        ? {}
+        ? { ui: false as const }
         : {
             ui: {
               library: "chat" as const,
@@ -226,6 +227,7 @@ describe("conferma di pin_page", () => {
 
   test("l'app con ui riceve l'handler pin_page senza dichiararlo", () => {
     expect(demoApp().hitlHandlers[PIN_PAGE_ACTION_TYPE]).toBeDefined();
+    // La superficie è di default: per toglierla serve `ui: false` esplicito.
     expect(demoApp({ ui: false }).hitlHandlers[PIN_PAGE_ACTION_TYPE]).toBeUndefined();
   });
 
@@ -389,5 +391,34 @@ describe("la spec proposta parsa", () => {
 
     expect(esito.root).toBeTruthy();
     expect((esito.meta?.errors ?? []).map((e) => String(e.message))).toEqual([]);
+  });
+});
+
+describe("findFrozenNumbers: i numeri scritti dentro una pagina", () => {
+  test("vede una metrica con un valore letterale", () => {
+    const spec = [
+      'stats = Query("stats", {})',
+      'k1 = OverviewCardItem("a", IconText(Icon("book", "text"), "success", "m", "Letti"), MetricIndicatorInline("9", "volumi"))',
+    ].join("\n");
+    expect(findFrozenNumbers(spec).length).toBe(1);
+  });
+
+  test("vede un grafico con le serie inline", () => {
+    const spec = ['Chart = BarChart(["2025"], [Series("Letti", [3, 6])])'].join("\n");
+    expect(findFrozenNumbers(spec).length).toBe(1);
+  });
+
+  test("accetta il valore interpolato dalla sorgente", () => {
+    const spec = [
+      'stats = Query("stats", {})',
+      'k1 = OverviewCardItem("a", IconText(Icon("book", "text"), "success", "m", "Letti"), MetricIndicatorInline("" + stats.read, "volumi"))',
+      'chart = BarChart(["2025"], [Series("Letti", stats.byYear)])',
+    ].join("\n");
+    expect(findFrozenNumbers(spec)).toEqual([]);
+  });
+
+  test("accetta i numeri che non sono dati (anni, altezze)", () => {
+    const spec = ['h = CardHeader("Letture 2026", "9 volumi")', 'c = BarChart(["2025", "2026"], [Series("x", stats.v)], "grouped", "Anno")'].join("\n");
+    expect(findFrozenNumbers(spec)).toEqual([]);
   });
 });

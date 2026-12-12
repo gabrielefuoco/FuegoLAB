@@ -64,7 +64,7 @@ export interface PluginCapabilities {
    * dati i widget possono leggere a runtime e quali scritture possono invocare.
    * Assente = gli agenti del plugin non generano UI.
    */
-  ui?: PluginUiCapability;
+  ui?: PluginUiCapability | false;
 }
 
 /** Le librerie di OpenUI: una per superficie, non tutte insieme (costano prompt). */
@@ -101,6 +101,44 @@ export interface PluginUiQuery {
  *   caroselli, modali e date picker: meno scelta è anche meno errore.
  */
 export type UiPreset = "minimal" | "full";
+
+/**
+ * La superficie generata è **di default per ogni app**: un widget in chat non è un extra da
+ * attivare, è il modo in cui un agente mostra dei numeri. Il plugin dichiara le sue sorgenti
+ * (`queries`) e, se vuole, cambia preset; non deve dichiarare che i widget esistono.
+ *
+ * `ui: false` è la via d'uscita esplicita, per un'agente senza workspace (la skill si legge
+ * col tool `read`, che senza workspace non esiste).
+ */
+export const DEFAULT_UI_CAPABILITY: PluginUiCapability = { library: "chat", preset: "minimal" };
+
+/**
+ * Applica il default **solo dove può funzionare**: serve un agente con workspace, perché la
+ * skill si legge col tool `read`. Senza, l'app resta com'era invece di fallire la validazione
+ * — un'agente di sola conversazione non è un errore, è un'agente che non disegna.
+ *
+ * `ui: false` resta `false`: è la rinuncia esplicita, e non va sovrascritta.
+ */
+export function withDefaultUi<C extends Pick<PluginCapabilities, "ui">>(
+  capabilities: C,
+  options: { hasWorkspace?: boolean } = {},
+): C {
+  if (capabilities.ui === false) return capabilities;
+  if (capabilities.ui) return capabilities;
+  // Il server non sa se l'agente avrà un workspace (lo decide la cornice web): lì il default
+  // è acceso e la skill si semina solo quando il workspace c'è davvero.
+  if (options.hasWorkspace === false) return capabilities;
+  return { ...capabilities, ui: DEFAULT_UI_CAPABILITY };
+}
+
+/** La capability effettiva: quella dichiarata, il default, o niente se è spenta. */
+export function resolveUi(
+  capabilities: Pick<PluginCapabilities, "ui"> | undefined | null,
+): PluginUiCapability | undefined {
+  if (!capabilities) return undefined;
+  if (capabilities.ui === false) return undefined;
+  return capabilities.ui ?? DEFAULT_UI_CAPABILITY;
+}
 
 export interface PluginUiCapability {
   library: UiLibraryId;

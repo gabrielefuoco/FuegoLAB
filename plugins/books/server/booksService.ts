@@ -754,6 +754,38 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
     },
 
     /**
+     * Le righe **per un widget**, non per l'app.
+     *
+     * `BookItem` è il dominio: `authors` è un array (in una tabella esce vuoto) e `status` è
+     * `read`/`to_read` (l'agente non può tradurlo dentro lo spec: non ha una mappa). Qui il
+     * plugin fa la traduzione che gli appartiene — è lui che sa come si chiama uno stato in
+     * italiano — e il modello si limita a mostrare i campi.
+     */
+    async widgetRows(userId: string): Promise<
+      Array<{
+        title: string;
+        author: string;
+        year: string;
+        status: string;
+        rating: string;
+        readOn: string;
+      }>
+    > {
+      const etichette: Record<string, string> = { read: "letto", to_read: "da leggere" };
+      return listSync(userId)
+        .slice()
+        .sort((a, b) => (b.readAt ?? "").localeCompare(a.readAt ?? ""))
+        .map((b) => ({
+          title: b.title,
+          author: b.authors.join(", "),
+          year: b.publishedYear ? String(b.publishedYear) : "—",
+          status: etichette[b.status] ?? b.status,
+          rating: b.rating === null ? "—" : String(b.rating),
+          readOn: b.readAt ?? "—",
+        }));
+    },
+
+    /**
      * I numeri che l'agente chiede sempre, calcolati dove stanno i dati.
      *
      * `avgRating` è la media dei voti **presenti**: un libro letto senza voto non conta come

@@ -1,3 +1,4 @@
+import { resolveUi } from "@fuegolab/shared/plugin";
 import { booksCapabilities } from "../capabilities";
 
 /**
@@ -8,7 +9,7 @@ import { booksCapabilities } from "../capabilities";
  * query li conosce solo il plugin, quindi stanno nel suo prompt; la skill spiega soltanto la
  * sintassi di `Query()`.
  */
-const QUERY_LINES = (booksCapabilities.ui?.queries ?? [])
+const QUERY_LINES = (resolveUi(booksCapabilities)?.queries ?? [])
   .map((query) => `- \`Query("${query.name}", {})\` — ${query.description}`)
   .join("\n");
 
