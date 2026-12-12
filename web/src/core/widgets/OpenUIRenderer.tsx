@@ -16,12 +16,15 @@ import { ThemeProvider } from "@openuidev/react-ui";
 import { useTheme } from "@/core/theme/ThemeProvider";
 import { chartColors, chartPalette } from "./chartPalette";
 import { chatLibrary } from "./libraryOverrides";
+import type { WidgetToolProvider } from "./toolProvider";
 
 export interface OpenUIRendererProps {
   response: string;
   isStreaming?: boolean;
   onAction?: (event: ActionEvent) => void;
   onParseError?: (message: string) => void;
+  /** Risolve le `Query(...)` dello spec: passthrough al `toolProvider` del renderer. */
+  toolProvider?: WidgetToolProvider;
 }
 
 /** L'accento attivo vive nel CSS (`[data-accent]`): lo leggo invece di duplicarlo in JS. */
@@ -47,6 +50,7 @@ export default function OpenUIRenderer({
   isStreaming = false,
   onAction,
   onParseError,
+  toolProvider,
 }: OpenUIRendererProps) {
   const { resolvedTheme } = useTheme();
   const mode = resolvedTheme === "dark" ? "dark" : "light";
@@ -67,6 +71,7 @@ export default function OpenUIRenderer({
           library={chatLibrary}
           isStreaming={isStreaming}
           {...(onAction ? { onAction } : {})}
+          {...(toolProvider ? { toolProvider } : {})}
           onParseResult={(result) => {
             if (!result) return;
             const first = result.meta?.errors?.[0];

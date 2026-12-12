@@ -20,6 +20,8 @@ an image: the person sees it rendered in the message and can interact with it.
   "neutral", "m", "Letture", "oggi", false, "horizontal")` — **not** `IconText("book-open", …)`.
 - **Never `null`**: if an optional argument is not needed, omit it from the end. `null` fails
   validation and the widget does not appear at all.
+- Live data comes from `Query("<name>", {})`: the names are exactly the ones listed in your
+  instructions, and that list is the whole vocabulary. Never `Mutation(...)`.
 - The first arguments are **positional and constrained**. If you have not read a signature, do
   not guess: a label in a `variant` slot makes the whole widget disappear.
 
@@ -32,12 +34,21 @@ an image: the person sees it rendered in the message and can interact with it.
 5. EVERY variable (except root) MUST be referenced by at least one other variable. Unreferenced variables are silently dropped and will NOT render. Always include defined variables in their parent's children/items array.
 6. Arguments are POSITIONAL (order matters, not names). Write `SomeComp([children], "row", "l")` NOT `SomeComp([children], direction: "row", gap: "l")` — colon syntax is NOT supported and silently breaks
 7. Optional arguments can be omitted from the end
+8. String concatenation: `"text" + $var + "more"`
+9. Dot member access: `query.field` reads a field; on arrays it extracts that field from every element
+10. Index access: `arr[0]`, `data[index]`
+11. Arithmetic operators: +, -, *, /, % (work on numbers; + is string concat when either side is a string)
+12. Comparison: ==, !=, >, <, >=, <=
+13. Logical: &&, ||, ! (prefix)
+14. Ternary: `condition ? valueIfTrue : valueIfFalse`
+15. Parentheses for grouping: `(a + b) * c`
 - Strings use double quotes with backslash escaping
 
 ## Read what you need, and only when you need it
 
 | You need… | Read |
 | --- | --- |
+| show live app data instead of numbers written by hand | `references/query.md` |
 | the card frame every widget lives in | `references/tela.md` |
 | plain or bold text, markdown | `references/testo.md` |
 | KPI cards and headline metrics | `references/kpi.md` |

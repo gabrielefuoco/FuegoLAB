@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Maximize2, MessageSquare, Minimize2, X } from "lucide-react";
 import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
@@ -8,6 +8,7 @@ import { AppHeader } from "./AppHeader";
 import { ArtifactsSheet } from "@/core/artifacts/ArtifactsSheet";
 import { fetchArtifacts } from "@/core/artifacts/api";
 import { onArtifactsChanged } from "@/core/artifacts/events";
+import { buildToolProvider } from "@/core/widgets/toolProvider";
 import { useWorkspacePanel, WorkspaceShell } from "./WorkspaceShell";
 import { BottomTab } from "@/core/ui";
 import { WorkspaceFilesSheet } from "@/core/workspace/WorkspaceFilesSheet";
@@ -110,9 +111,20 @@ export function AppWorkspace({
     () => chatControls.current?.openHistory(),
     [],
   );
+
   const newChat = useCallback(() => chatControls.current?.newChat(), []);
   const handleHistory = onHistory ?? openHistory;
   const handleNewChat = onNewChat ?? newChat;
+
+  // Sorgenti dati dei widget: **un solo costruttore** per chat e artefatti. Il plugin
+  // dichiara `capabilities.ui.queries`, qui diventa `{ nome → fetch }`.
+  const widgetToolProvider = useMemo(
+    () =>
+      buildToolProvider(manifest.capabilities.ui?.queries, {
+        routePrefix: manifest.capabilities.routePrefix,
+      }),
+    [manifest.capabilities],
+  );
 
   const chat = (
     <div className="flex h-full min-h-0 flex-col">
@@ -124,6 +136,7 @@ export function AppWorkspace({
         onActionsCommitted={onActionsCommitted}
         headerless
         controlsRef={chatControls}
+        {...(widgetToolProvider ? { toolProvider: widgetToolProvider } : {})}
       />
     </div>
   );
@@ -226,6 +239,7 @@ export function AppWorkspace({
         appId={manifest.id}
         revision={artifactsRevision}
         onCountChange={setArtifactsCount}
+        {...(widgetToolProvider ? { toolProvider: widgetToolProvider } : {})}
       />
       <WorkspaceShell
           panel={state}

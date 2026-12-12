@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import type { ActionEvent } from "@openuidev/react-lang";
 import type { WidgetAction } from "./types";
+import type { WidgetToolProvider } from "./toolProvider";
 import { cn } from "@/core/ui/cn";
 
 /**
@@ -23,6 +24,11 @@ export interface WidgetRendererProps {
   onAction?: (event: WidgetAction) => void;
   /** Diagnostica: l'errore di parse più il testo grezzo, invece di uno schermo vuoto. */
   onParseError?: (message: string) => void;
+  /**
+   * Sorgenti dati delle `Query(...)` dello spec: `{ nome: async (args) => dati }`.
+   * Si costruisce **solo** in `toolProvider.ts`. Assente = nessuna query risolvibile.
+   */
+  toolProvider?: WidgetToolProvider;
   className?: string;
 }
 
@@ -45,6 +51,7 @@ export function WidgetRenderer({
   isStreaming = false,
   onAction,
   onParseError,
+  toolProvider,
   className,
 }: WidgetRendererProps) {
   if (!response.trim()) return null;
@@ -57,6 +64,7 @@ export function WidgetRenderer({
           isStreaming={isStreaming}
           {...(onAction ? { onAction: (event: ActionEvent) => onAction(event as WidgetAction) } : {})}
           {...(onParseError ? { onParseError } : {})}
+          {...(toolProvider ? { toolProvider } : {})}
         />
       </Suspense>
     </div>

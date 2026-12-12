@@ -3,6 +3,7 @@ import { Pin } from "lucide-react";
 import { WidgetRenderer } from "./WidgetRenderer";
 import { splitFences } from "./splitFences";
 import type { WidgetAction } from "./types";
+import type { WidgetToolProvider } from "./toolProvider";
 
 const Markdown = lazy(() => import("@/core/markdown/Markdown"));
 
@@ -22,6 +23,8 @@ export interface AssistantBodyProps {
   onRepair?: (error: string) => void;
   /** Fissa il widget negli artefatti dell app. Assente = nessun pulsante. */
   onPin?: (spec: string) => void;
+  /** Sorgenti dati delle `Query(...)`: si costruiscono in `toolProvider.ts`. */
+  toolProvider?: WidgetToolProvider;
 }
 
 function MarkdownPart({ value }: { value: string }) {
@@ -45,6 +48,7 @@ function WidgetPart({
   onAction,
   onRepair,
   onPin,
+  toolProvider,
 }: {
   spec: string;
   /** Il blocco è chiuso? Se no è ancora in streaming. */
@@ -53,6 +57,7 @@ function WidgetPart({
   onAction?: (action: WidgetAction) => void;
   onRepair?: (error: string) => void;
   onPin?: (spec: string) => void;
+  toolProvider?: WidgetToolProvider;
 }) {
   const [error, setError] = useState<string | null>(null);
 
@@ -111,12 +116,20 @@ function WidgetPart({
         isStreaming={isStreaming ?? false}
         onParseError={setError}
         {...(onAction ? { onAction } : {})}
+        {...(toolProvider ? { toolProvider } : {})}
       />
     </div>
   );
 }
 
-export function AssistantBody({ text, isStreaming, onAction, onRepair, onPin }: AssistantBodyProps) {
+export function AssistantBody({
+  text,
+  isStreaming,
+  onAction,
+  onRepair,
+  onPin,
+  toolProvider,
+}: AssistantBodyProps) {
   const segments = useMemo(() => splitFences(text), [text]);
 
   // Il caso normale — tutta prosa — non deve pagare nemmeno un contenitore in più.
@@ -142,6 +155,7 @@ export function AssistantBody({ text, isStreaming, onAction, onRepair, onPin }: 
             {...(onAction ? { onAction } : {})}
             {...(onRepair ? { onRepair } : {})}
             {...(onPin && segment.closed && !isStreaming ? { onPin } : {})}
+            {...(toolProvider ? { toolProvider } : {})}
           />
         ),
       )}

@@ -35,6 +35,7 @@ import { pinArtifact, titleFromSpec } from "@/core/artifacts/api";
 import { notifyArtifactsChanged } from "@/core/artifacts/events";
 import { hasWidget } from "@/core/widgets/splitFences";
 import type { WidgetAction } from "@/core/widgets/types";
+import type { WidgetToolProvider } from "@/core/widgets/toolProvider";
 import { cn } from "@/core/ui/cn";
 import { t } from "@/core/i18n/strings.it";
 import { LauncherButton } from "@/core/launcher/LauncherButton";
@@ -158,6 +159,7 @@ function AssistantTurnContent({
   onWidgetAction,
   onWidgetRepair,
   onWidgetPin,
+  toolProvider,
 }: {
   idPrefix: string;
   parts?: StreamPart[] | null;
@@ -176,6 +178,8 @@ function AssistantTurnContent({
   onWidgetPin?: (spec: string) => void;
   /** Widget non parsato: si manda un turno di riparazione. */
   onWidgetRepair?: (error: string) => void;
+  /** Sorgenti dati delle `Query(...)` dello spec: vedi `toolProvider.ts`. */
+  toolProvider?: WidgetToolProvider;
 }) {
   const hasParts = Boolean(parts && parts.length > 0);
   const containsWidget =
@@ -206,6 +210,7 @@ function AssistantTurnContent({
               {...(onWidgetAction ? { onAction: onWidgetAction } : {})}
               {...(onWidgetRepair ? { onRepair: onWidgetRepair } : {})}
               {...(onWidgetPin ? { onPin: onWidgetPin } : {})}
+              {...(toolProvider ? { toolProvider } : {})}
             />
           ) : (
             <StepsBlock
@@ -234,6 +239,7 @@ function AssistantTurnContent({
               isStreaming={isStreaming}
               {...(onWidgetAction ? { onAction: onWidgetAction } : {})}
               {...(onWidgetRepair ? { onRepair: onWidgetRepair } : {})}
+              {...(toolProvider ? { toolProvider } : {})}
             />
           )}
         </>
@@ -300,6 +306,7 @@ export function ChatWorkspace({
   showLauncherButton = true,
   headerless = false,
   controlsRef,
+  toolProvider,
 }: ChatWorkspaceProps) {
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -1110,6 +1117,7 @@ export function ChatWorkspace({
                     onWidgetAction={handleWidgetAction}
                     onWidgetRepair={handleWidgetRepair}
                     onWidgetPin={(spec) => void handleWidgetPin(spec, msg.id)}
+                    {...(toolProvider ? { toolProvider } : {})}
                     deliveredSlot={
                       delivered.length > 0 ? (
                         <div className="flex flex-wrap gap-2 border-t border-subtle pt-3">
@@ -1171,6 +1179,7 @@ export function ChatWorkspace({
               onWidgetRepair={handleWidgetRepair}
               isWaiting={isWaiting}
               steerNotice={steerNotice}
+              {...(toolProvider ? { toolProvider } : {})}
               deliveredSlot={
                 (currentTurnId ? deliveredByTurn[currentTurnId] : undefined)?.length ? (
                   <div className="flex flex-wrap gap-2 border-t border-subtle pt-3">

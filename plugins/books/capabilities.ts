@@ -16,5 +16,22 @@ export const booksCapabilities: PluginCapabilities = {
    */
   // `minimal`: l agente legge ~17 kB di firme invece di ~36 kB, e non può scegliere
   // componenti che non servono (form, gallerie, modali). Vedi DESIGN.md → preset.
-  ui: { library: "chat", preset: "minimal" },
+  ui: {
+    library: "chat",
+    preset: "minimal",
+    /**
+     * Sorgenti dati dei widget: il widget scrive `Query("library", {})` e il renderer
+     * chiama `GET /api/books` all'apertura, con i cookie della persona. Così una vista
+     * generale mostra la libreria vera invece di numeri scritti a mano. La rotta è quella
+     * del plugin (`/books`, montata sotto `/api`): la compone il core, il modello non la vede.
+     */
+    queries: [
+      {
+        name: "library",
+        route: "/books",
+        description:
+          "La libreria dell'utente: elenco dei libri con stato (read/to_read), voto 1-10, anno, autori, data di lettura.",
+      },
+    ],
+  },
 };

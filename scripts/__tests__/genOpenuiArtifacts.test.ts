@@ -109,6 +109,16 @@ describe("artefatti OpenUI", () => {
     expect(skill.length).toBeLessThan(4000);
   });
 
+  test("la skill spiega Query() ma non le scritture: nessuna Mutation", () => {
+    const tutto = Object.values(files).join("\n");
+    expect(files["skill/references/query.md"]).toContain("Query(");
+    // Il plugin non dichiara `actions`: un `Mutation()` non avrebbe nessuno da chiamare.
+    expect(tutto).not.toContain("Mutation — Write Operations");
+    expect(files["skill/references/query.md"]!.length).toBeLessThan(1500);
+    // I nomi delle query sono del plugin, non della skill globale: qui non compaiono.
+    expect(tutto).not.toContain('"library"');
+  });
+
   test("le rotte frequenti stanno in SKILL.md, il resto nell'indice", () => {
     const skill = files["skill/SKILL.md"]!;
     // Le guide che si usano spesso devono essere raggiungibili senza un grep.

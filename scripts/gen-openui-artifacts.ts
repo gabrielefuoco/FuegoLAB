@@ -36,7 +36,10 @@ const OPZIONI = {
     (rule) => !REGOLE_CONTRARIE.some((bad) => rule.toLowerCase().includes(bad)),
   ),
   inlineMode: true,
-  toolCalls: false,
+  // `Query()` è il motivo per cui i widget possono leggere dati a runtime. Le sezioni che
+  // aggiunge finiscono in `references/`, non nel prompt: si leggono solo quando il modello
+  // disegna. `Mutation` resta fuori: le scritture sono un turno dell'agente, non un widget.
+  toolCalls: true,
   bindings: false,
 } as const;
 
@@ -196,6 +199,8 @@ an image: the person sees it rendered in the message and can interact with it.
   "neutral", "m", "Letture", "oggi", false, "horizontal")\` — **not** \`IconText("book-open", …)\`.
 - **Never \`null\`**: if an optional argument is not needed, omit it from the end. \`null\` fails
   validation and the widget does not appear at all.
+- Live data comes from \`Query("<name>", {})\`: the names are exactly the ones listed in your
+  instructions, and that list is the whole vocabulary. Never \`Mutation(...)\`.
 - The first arguments are **positional and constrained**. If you have not read a signature, do
   not guess: a label in a \`variant\` slot makes the whole widget disappear.
 
@@ -326,6 +331,33 @@ export const WIDGET_PREAMBLE = ${JSON.stringify(
   // componente che nominano; se non ne nominano nessuno, restano nel file della famiglia
   // che le ha ricevute per prime.
   const indice: { file: string; quando: string; routing: boolean }[] = [];
+
+  // ── Sorgenti dati a runtime ────────────────────────────────────────────────
+  // Esistono nel prompt solo con `toolCalls: true`. **Quali** query esistono non lo sa la
+  // skill (è globale): lo dice il system prompt del plugin, una riga per query. Qui sta la
+  // sola sintassi di `Query()`, e le funzioni per derivarne i numeri.
+  const query = trovata.find((s) => s.titolo.startsWith("Query"));
+  if (query) {
+    files["skill/references/query.md"] = `# Leggere dati a runtime\n\n${query.corpo}\n`;
+    indice.push({
+      file: "query.md",
+      quando: "show live app data instead of numbers written by hand",
+      routing: true,
+    });
+  }
+
+  const funzioni = trovata.find((s) => s.titolo === "Built-in Functions");
+  if (funzioni) {
+    files["skill/references/functions.md"] = `# Funzioni (@Count, @Filter, …)\n\n${funzioni.corpo}\n`;
+    indice.push({
+      file: "functions.md",
+      quando: "count, average, filter or sort query results",
+      routing: false,
+    });
+  }
+
+  // `Mutation — Write Operations` e `Data Workflow` restano **fuori**: il plugin non dichiara
+  // azioni di scrittura, quindi un `Mutation()` non avrebbe nessuno da chiamare.
   for (const famiglia of FAMIGLIE) {
     const corpi = famiglia.componenti
       .map((nome) => perNome.get(nome)?.riga)
@@ -412,7 +444,15 @@ s1 = Series("Pagine", [320, 410, 280])
   // se un componente entra nel minimal, entra anche il suo file di firme.
   // Reference non di firme: nel minimal restano solo quelle di contratto
   // (`verification.md` sono 6,7 kB di checklist, ha senso solo col vocabolario completo).
-  const CONTRATTO = ["rules.md", "actions.md", "inline-mode.md", "examples.md", "index.md"];
+  const CONTRATTO = [
+    "rules.md",
+    "actions.md",
+    "inline-mode.md",
+    "examples.md",
+    "index.md",
+    "query.md",
+    "functions.md",
+  ];
   const semprePresenti = indice.filter((v) => CONTRATTO.includes(v.file));
   const refsMinimal = FAMIGLIE.filter((f) =>
     f.componenti.some((nome) => PRESET_MINIMAL.includes(nome)),

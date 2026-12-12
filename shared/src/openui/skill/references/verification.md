@@ -3,6 +3,7 @@
 Before finishing, walk your output and verify:
 1. root = Card(...) is the FIRST line (for optimal streaming).
 2. Every referenced name is defined. Every defined name (other than root) is reachable from root.
+3. Every Query result is referenced by at least one component.
 
 - Every response is a single Card(children) — children stack vertically automatically. No layout params are needed on Card.
 - Card is the only layout container. Do NOT use Stack. Use Tabs to switch between sections, Carousel for horizontal scroll.

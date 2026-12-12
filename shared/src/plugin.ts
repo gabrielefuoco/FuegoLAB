@@ -72,12 +72,14 @@ export type UiLibraryId = "chat" | "canvas" | "dashboard";
 
 /**
  * Una sorgente dati che un widget può referenziare a runtime (`kind: "query"`).
- * `route` è relativa al `routePrefix` del plugin: il core non inventa destinazioni.
+ * `route` è una rotta **del plugin**: relativa al suo `routePrefix` (`/recent` →
+ * `/api/studio/recent`) oppure già prefissata (`/books` → `GET /api/books`). Il core non
+ * inventa destinazioni: una query non può leggere fuori dal plugin.
  */
 export interface PluginUiQuery {
-  /** Nome usato nello spec del widget (`Query("books.recent", …)`). */
+  /** Nome usato nello spec del widget (`Query("library", …)`). */
   name: string;
-  /** Rotta del plugin che risponde, sotto il suo `routePrefix` (es. `/recent`). */
+  /** Rotta che risponde, dentro il `routePrefix` del plugin (es. `/recent` o `/books`). */
   route: string;
   /** Cosa restituisce, in una frase: finisce nel prompt come descrizione del tool. */
   description: string;

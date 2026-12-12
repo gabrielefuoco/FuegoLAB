@@ -3,6 +3,7 @@ import { Pin, Trash2 } from "lucide-react";
 import type { ArtifactDto } from "@fuegolab/shared/artifacts";
 import { ResponsiveSheet, useToast } from "@/core/ui";
 import { WidgetRenderer } from "@/core/widgets/WidgetRenderer";
+import type { WidgetToolProvider } from "@/core/widgets/toolProvider";
 import { deleteArtifact, fetchArtifacts } from "./api";
 
 /**
@@ -21,6 +22,11 @@ export interface ArtifactsSheetProps {
   /** Incrementato da chi pinna, per far ricaricare la lista. */
   revision?: number;
   onCountChange?: (count: number) => void;
+  /**
+   * Sorgenti dati dei widget fissati che contengono `Query(...)`: "dati freschi
+   * all'apertura", come dice DESIGN.md. Arriva dal workspace, non si ricostruisce qui.
+   */
+  toolProvider?: WidgetToolProvider;
 }
 
 export function ArtifactsSheet({
@@ -29,6 +35,7 @@ export function ArtifactsSheet({
   appId,
   revision = 0,
   onCountChange,
+  toolProvider,
 }: ArtifactsSheetProps) {
   const [items, setItems] = useState<ArtifactDto[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +89,10 @@ export function ArtifactsSheet({
             ← Tutti gli artefatti
           </button>
           <h3 className="text-title font-medium text-primary">{aperto.title}</h3>
-          <WidgetRenderer response={aperto.spec} />
+          <WidgetRenderer
+            response={aperto.spec}
+            {...(toolProvider ? { toolProvider } : {})}
+          />
         </div>
       ) : (
         <div className="space-y-2">
