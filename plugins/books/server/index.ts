@@ -135,6 +135,20 @@ export function createBooksBackendApp(
         return c.json(list);
       });
 
+      // GET /api/books/stats
+      //
+      // Gli aggregati che l'agente chiede sempre (quanti letti, quanti in coda, voto medio).
+      // Esistono perché chiederglieli a lui significa chiedergli di scrivere `@Filter` e `@Avg`
+      // dentro lo spec, e sbagliarli in silenzio: `@Filter` con tre argomenti invece di quattro
+      // restituisce una lista vuota, e la pagina mostra 0 come se fosse un dato. Qui il conto
+      // lo fa il plugin, il modello lo mostra soltanto.
+      //
+      // Registrata **prima** di `/books/:id`, che altrimenti catturerebbe "stats" come id.
+      api.get("/books/stats", async (c) => {
+        const user = c.get("user");
+        return c.json(await service.stats(user.id));
+      });
+
       // PATCH /api/books/:id
       api.patch("/books/:id", async (c) => {
         const user = c.get("user");

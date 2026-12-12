@@ -84,7 +84,7 @@ describe("artefatti OpenUI", () => {
   test("le guide sono piccole: ognuna si legge da sola", () => {
     // Le guide per compito, non il contratto: `verification.md` è una checklist da leggere
     // tutta insieme prima di consegnare un widget complesso, e sta fuori dal preset minimo.
-    const contratto = ["index.md", "verification.md", "examples.md", "rules.md", "actions.md", "inline-mode.md"];
+    const contratto = ["index.md", "verification.md", "examples.md", "rules.md", "actions.md", "inline-mode.md", "functions.md"];
     const guide = Object.entries(files).filter(
       ([rel]) => rel.startsWith("skill/references/") && !contratto.some((c) => rel.endsWith(c)),
     );

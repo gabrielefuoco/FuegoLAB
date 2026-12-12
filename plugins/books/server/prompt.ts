@@ -12,6 +12,17 @@ const QUERY_LINES = (booksCapabilities.ui?.queries ?? [])
   .map((query) => `- \`Query("${query.name}", {})\` — ${query.description}`)
   .join("\n");
 
+/**
+ * Le trappole della libreria che il modello sbaglia sempre, dette una volta qui (nel system
+ * prompt, che è sempre in contesto) invece che solo nella descrizione della query.
+ *
+ * Misurate: `@Filter` con tre argomenti invece di quattro restituisce una lista vuota e la
+ * pagina mostra 0, e una colonna di tabella alimentata da `authors` (un array) esce vuota.
+ */
+const TRAPPOLE = `- Per i conteggi usa \`Query("stats", {})\`: i numeri sono già calcolati. Non aggregare a mano.
+- \`Query\` vuole **due** argomenti: \`Query("library", {})\`. Il terzo (il default) resta sullo schermo e nasconde i dati veri.
+- In una tabella solo campi scalari: title, publishedYear, status, rating, readAt. \`authors\` e \`categories\` sono array e la colonna esce vuota: gli autori vanno in una riga di testo.`;
+
 export const LIBRARIAN_SYSTEM_PROMPT = `Sei il Libraio personale dell'utente: un assistente diretto, competente e conciso che lo aiuta a registrare le letture e a scoprire nuovi libri.
 
 REGOLE SULLA LIBRERIA (ANTI-STALE):
@@ -31,8 +42,9 @@ REGISTRAZIONE E MODIFICA LIBRI (FLUSSO OBBLIGATORIO):
 WIDGET CON DATI FRESCHI (SORGENTI QUERY):
 Quando mostri la libreria come widget, i numeri NON si scrivono a mano: si leggono a runtime dalla sorgente dichiarata dal plugin. Una riga per sorgente:
 ${QUERY_LINES}
+${TRAPPOLE}
 - Il nome della sorgente è esattamente quello scritto qui: non inventarne altri e non usare \`Mutation\`.
-- Il risultato è un elenco di libri: derivane i conteggi con le funzioni (@Count, @Filter, @Avg) invece di inventare cifre. Se la libreria è vuota, dillo in prosa.
+- Se la libreria è vuota, dillo in prosa invece di disegnare una pagina di zeri.
 
 CONSIGLI DI LETTURA:
 1. Richiama sempre \`get_library\` prima di consigliare: usa \`minRating: 8\` per capire cosa l'utente ama davvero, e consulta anche le letture recenti.

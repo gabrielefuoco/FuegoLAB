@@ -343,7 +343,15 @@ export const WIDGET_PREAMBLE = ${JSON.stringify(
   // sola sintassi di `Query()`, e le funzioni per derivarne i numeri.
   const query = trovata.find((s) => s.titolo.startsWith("Query"));
   if (query) {
-    files["skill/references/query.md"] = `# Leggere dati a runtime\n\n${query.corpo}\n`;
+    // Il terzo argomento di `Query` è documentato come «valore mostrato finché i dati non
+    // arrivano», ma **resta sullo schermo** anche dopo: misurato, `Query("library", {}, {versioni: []})`
+    // non ha mai mostrato i libri veri, mentre `Query("library", {})` sì. Due argomenti e basta.
+    const avvisoQuery = [
+      "**Due argomenti, sempre**: `Query(\"name\", {})`. Il terzo argomento (il default) non",
+      "viene sostituito dai dati veri: resta sullo schermo e nasconde tutto. Nessun default.",
+      "Se i dati tardano, il widget mostra da solo il caricamento.",
+    ].join("\n");
+    files["skill/references/query.md"] = `# Leggere dati a runtime\n\n${avvisoQuery}\n\n${query.corpo}\n`;
     indice.push({
       file: "query.md",
       quando: "show live app data instead of numbers written by hand",
@@ -353,7 +361,19 @@ export const WIDGET_PREAMBLE = ${JSON.stringify(
 
   const funzioni = trovata.find((s) => s.titolo === "Built-in Functions");
   if (funzioni) {
-    files["skill/references/functions.md"] = `# Funzioni (@Count, @Filter, …)\n\n${funzioni.corpo}\n`;
+    // Due errori misurati, entrambi **silenziosi**: il widget non fallisce, mostra 0. Un numero
+    // sbagliato che sembra un dato è peggio di un widget rotto, quindi l'avviso sta in testa.
+    const avvisoFunzioni = [
+      "Due errori che valgono zero, in silenzio — il widget si disegna lo stesso:",
+      "",
+      '- `@Filter` vuole **quattro** argomenti, con l\'operatore: `@Filter(books, "status", "==", "read")`.',
+      '  Con tre argomenti il risultato è una lista vuota, e la card mostra 0.',
+      "- `@Avg`/`@Sum`/`@Min`/`@Max` vogliono un **array di numeri**: `@Avg(books.rating)`,",
+      '  non `@Avg(books, "rating")`.',
+      "",
+      "Se un numero esce 0 e i dati ci sono, è quasi sempre uno di questi due.",
+    ].join("\n");
+    files["skill/references/functions.md"] = `# Funzioni (@Count, @Filter, …)\n\n${avvisoFunzioni}\n\n${funzioni.corpo}\n`;
     indice.push({
       file: "functions.md",
       quando: "count, average, filter or sort query results",

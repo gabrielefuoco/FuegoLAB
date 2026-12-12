@@ -753,6 +753,34 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
       return listSync(userId, filters);
     },
 
+    /**
+     * I numeri che l'agente chiede sempre, calcolati dove stanno i dati.
+     *
+     * `avgRating` è la media dei voti **presenti**: un libro letto senza voto non conta come
+     * zero, altrimenti la media racconta una storia che non è quella dei voti dati.
+     */
+    async stats(userId: string): Promise<{
+      total: number;
+      read: number;
+      toRead: number;
+      avgRating: number | null;
+      ratedCount: number;
+    }> {
+      const libri = listSync(userId);
+      const letti = libri.filter((b) => b.status === "read");
+      const voti = letti
+        .map((b) => b.rating)
+        .filter((v): v is number => typeof v === "number");
+      const somma = voti.reduce((acc, v) => acc + v, 0);
+      return {
+        total: libri.length,
+        read: letti.length,
+        toRead: libri.length - letti.length,
+        avgRating: voti.length ? Math.round((somma / voti.length) * 10) / 10 : null,
+        ratedCount: voti.length,
+      };
+    },
+
     listSync,
 
     async getById(userId: string, bookId: string): Promise<BookItem | null> {

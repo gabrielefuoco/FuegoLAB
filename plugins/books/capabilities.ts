@@ -35,8 +35,19 @@ export const booksCapabilities: PluginCapabilities = {
         description:
           "La libreria dell'utente: **array** di libri, non un oggetto. Campi: title, authors, " +
           "status (read/to_read), rating (1-10), publishedYear, readAt, categories. " +
-          "Si usa così: `books = Query(\"library\", {})`, poi `@Count(books)` / " +
-          "`@Filter(books, \"status\", \"to_read\")`.",
+          "Si usa così: `books = Query(\"library\", {})`. `authors` e `categories` sono array: " +
+          "non si stampano da soli in una tabella.",
+      },
+      {
+        name: "stats",
+        route: "/books/stats",
+        // Il conto lo fa il plugin. Chiedere al modello di aggregare con `@Filter`/`@Avg`
+        // dentro lo spec significava vedergli sbagliare gli argomenti e mostrare 0 — un numero
+        // falso che sembra un dato, il difetto peggiore per questa app.
+        description:
+          "I conteggi della libreria, **già calcolati**: `stats = Query(\"stats\", {})` restituisce " +
+          "`total`, `read`, `toRead`, `avgRating` (numero o null), `ratedCount`. " +
+          "Per i KPI usa questi campi, non aggregare a mano con `@Filter`/`@Avg`.",
       },
     ],
   },

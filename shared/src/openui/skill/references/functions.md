@@ -1,5 +1,14 @@
 # Funzioni (@Count, @Filter, …)
 
+Due errori che valgono zero, in silenzio — il widget si disegna lo stesso:
+
+- `@Filter` vuole **quattro** argomenti, con l'operatore: `@Filter(books, "status", "==", "read")`.
+  Con tre argomenti il risultato è una lista vuota, e la card mostra 0.
+- `@Avg`/`@Sum`/`@Min`/`@Max` vogliono un **array di numeri**: `@Avg(books.rating)`,
+  non `@Avg(books, "rating")`.
+
+Se un numero esce 0 e i dati ci sono, è quasi sempre uno di questi due.
+
 Data functions prefixed with `@` to distinguish from components. These are the ONLY functions available — do NOT invent new ones.
 Use @-prefixed built-in functions (@Count, @Sum, @Avg, @Min, @Max, @Round) on Query results. Do NOT hardcode computed values.
 

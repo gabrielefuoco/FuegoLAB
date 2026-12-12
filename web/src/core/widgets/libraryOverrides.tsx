@@ -115,9 +115,13 @@ function OverviewCardBlockOverride({
       className={cn(
         carousel
           ? "flex gap-2 overflow-x-auto pb-1"
-          : /* due colonne: con tre card la terza prende la riga. A tre colonne la metrica
-               si sovrapponeva al sottotitolo — meglio un orfano che testo sovrapposto. */
-            "grid gap-2 sm:grid-cols-2",
+          : /* due colonne: con tre card la terza prende la riga. Da `lg` in su ci sta anche la
+               terza accanto, e a piena larghezza lo spazio vuoto fra etichetta e metrica spariva
+               in una riga di due. Sotto `lg` resta a due: lì la terza colonna sovrapporrebbe. */
+            cn(
+              "grid gap-2 sm:grid-cols-2",
+              items.length >= 3 && "lg:grid-cols-3",
+            ),
       )}
     >
       {items.map((item, index) => {
@@ -145,7 +149,10 @@ function OverviewCardBlockOverride({
                 }
               : {})}
           >
-            <div className="min-w-0 flex-1">{top ? renderNode(top) : null}</div>
+            {/* `overflow-hidden` sul lato sinistro: a larghezze strette il sottotitolo di
+                `IconText` usciva dal proprio riquadro e si sovrapponeva alla metrica. Meglio
+                tagliato con l'ellissi che sovrapposto. */}
+            <div className="min-w-0 flex-1 overflow-hidden">{top ? renderNode(top) : null}</div>
             {bottom ? (
               <div className="shrink-0 text-right tabular-nums">{renderNode(bottom)}</div>
             ) : null}

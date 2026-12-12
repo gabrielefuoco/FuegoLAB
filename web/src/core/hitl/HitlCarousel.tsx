@@ -353,7 +353,11 @@ export function HitlCarousel({
           : "bg-elevated text-secondary";
 
     const shell = cn(
-      "flex w-full shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl border p-4 shadow-soft sm:w-[440px]",
+      "flex w-full shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl border p-4 shadow-soft",
+      // La proposta di pagina non è una scheda dati: contiene un widget, e i widget sono
+      // disegnati per la colonna della chat. A 440px le card KPI si sovrappongono e la tabella
+      // scorre di lato, quindi questa prende tutta la larghezza.
+      action.actionType === PIN_PAGE_ACTION_TYPE ? "sm:w-full" : "sm:w-[440px]",
       presentation.surfaceClassName,
     );
 

@@ -1,5 +1,9 @@
 # Leggere dati a runtime
 
+**Due argomenti, sempre**: `Query("name", {})`. Il terzo argomento (il default) non
+viene sostituito dai dati veri: resta sullo schermo e nasconde tutto. Nessun default.
+Se i dati tardano, il widget mostra da solo il caricamento.
+
 Fetch data from available tools. Returns defaults instantly, swaps in real data when it arrives.
 
 ```
