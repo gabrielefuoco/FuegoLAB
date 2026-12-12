@@ -103,7 +103,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
           <div className="divide-y divide-subtle">
             {/* ACWR & Stallo per gruppo muscolare */}
             <section>
-              <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+              <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
                 {t("fitnessMetrics.acwrSection")}
               </div>
 
@@ -131,7 +131,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                             </Chip>
                           )}
                         </div>
-                        <div className="mt-0.5 text-[11px] tabular-nums text-muted">
+                        <div className="mt-0.5 text-micro tabular-nums text-muted">
                           {t("fitnessMetrics.acwrLoadLine", {
                             acute: roundStep(group.acwr.acuteLoad7d, 1),
                             chronic: roundStep(
@@ -250,7 +250,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                       </button>
 
                       {ex.stalled && ex.stallReason && (
-                        <div className="mt-2 flex items-center justify-between gap-2 border-t border-subtle pt-2 text-[11px]">
+                        <div className="mt-2 flex items-center justify-between gap-2 border-t border-subtle pt-2 text-micro">
                           <span className="text-secondary">{ex.stallReason}</span>
                           <button
                             type="button"
@@ -273,7 +273,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                       )}
 
                       {expanded && ex.rmTable && (
-                        <div className="mt-2.5 grid grid-cols-5 border-l border-t border-subtle text-[11px] tabular-nums">
+                        <div className="mt-2.5 grid grid-cols-5 border-l border-t border-subtle text-micro tabular-nums">
                           {Array.from({ length: 10 }, (_, idx) => idx + 1).map(
                             (rm) => (
                               <div

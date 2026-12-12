@@ -131,7 +131,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
                     ? t("books.sortRecent")
                     : t("books.sortRating"),
               })}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-elevated px-3 py-1 text-[11px] font-medium text-secondary shadow-[var(--shadow-soft)] transition-colors hover:text-primary"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-elevated px-3 py-1 text-micro font-medium text-secondary shadow-[var(--shadow-soft)] transition-colors hover:text-primary"
             >
               <ArrowDownWideNarrow className="h-3 w-3 text-accent" />
               {sortMode === "recent"
@@ -210,7 +210,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
                     {book.authors.join(", ") || t("books.unknownAuthor")}
                   </div>
                   {book.status === "read" && book.readAt && (
-                    <div className="mt-0.5 text-[11px] capitalize text-muted">
+                    <div className="mt-0.5 text-micro capitalize text-muted">
                       {formatReadDate(book.readAt)}
                     </div>
                   )}
@@ -221,7 +221,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
                     {book.rating !== null ? (
                       <span className="inline-flex items-baseline rounded-control bg-accent-soft px-2 py-1 text-meta font-semibold tabular-nums text-accent">
                         {book.rating}
-                        <span className="ml-0.5 text-[10px] font-normal opacity-75">
+                        <span className="ml-0.5 text-micro font-normal opacity-75">
                           {t("books.ratingOutOfTen")}
                         </span>
                       </span>

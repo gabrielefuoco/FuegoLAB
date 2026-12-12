@@ -71,7 +71,7 @@ function GymTemplateBody({
   return (
     <div className="space-y-3">
       <div>
-        <label htmlFor={nameId} className="mb-1 block text-[11px] text-muted">
+        <label htmlFor={nameId} className="mb-1 block text-micro text-muted">
           {t("fitnessHitl.templateNameLabel")}
         </label>
         <input
@@ -92,13 +92,13 @@ function GymTemplateBody({
                 {item.exerciseName ?? item.exerciseId}
               </span>
               {item.variantName && (
-                <span className="shrink-0 text-[11px] text-muted">
+                <span className="shrink-0 text-micro text-muted">
                   {item.variantName}
                 </span>
               )}
             </div>
 
-            <div className="grid grid-cols-4 gap-1.5 text-[11px]">
+            <div className="grid grid-cols-4 gap-1.5 text-micro">
               <label className="space-y-0.5">
                 <span className="block text-muted">
                   {t("fitnessHitl.setsLabel")}
@@ -335,7 +335,7 @@ function GymExerciseTuningBody({
           />
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5 pt-1 text-[11px]">
+        <div className="grid grid-cols-3 gap-1.5 pt-1 text-micro">
           <label className="space-y-0.5">
             <span className="block text-muted">
               {t("fitnessHitl.repMinLabel")}
@@ -458,8 +458,8 @@ function MacroTargetsEditor({
 }) {
   return (
     <div className="space-y-1">
-      <div className="text-[11px] font-medium text-secondary">{label}</div>
-      <div className="grid grid-cols-4 gap-1.5 text-[11px]">
+      <div className="text-micro font-medium text-secondary">{label}</div>
+      <div className="grid grid-cols-4 gap-1.5 text-micro">
         <label className="space-y-0.5">
           <span className="block text-muted">{t("fitnessDiet.kcalLabel")}</span>
           <input
@@ -585,7 +585,7 @@ function DietPlanPatchBody({
         onChange={(restDayTargets) => onDraftChange({ restDayTargets })}
       />
 
-      <div className="grid grid-cols-2 gap-2 border-t border-subtle pt-2 text-[11px]">
+      <div className="grid grid-cols-2 gap-2 border-t border-subtle pt-2 text-micro">
         <label className="space-y-0.5">
           <span className="block text-muted">
             {t("fitnessHitl.cheatsPerWeekLabel")}
@@ -724,7 +724,7 @@ function DietRecipeBody({
             <div className="min-w-0 flex-1">
               <div className="truncate text-primary">{ing.name}</div>
               {ing.scalable && (
-                <span className="text-[10px] text-accent">
+                <span className="text-micro text-accent">
                   {t("fitnessHitl.scalableLabel")}
                 </span>
               )}
@@ -746,14 +746,14 @@ function DietRecipeBody({
                 aria-label={t("fitnessHitl.gramsAria", { name: ing.name })}
                 className={`${INPUT_CLASS} w-16 text-right tabular-nums`}
               />
-              <span className="text-[11px] text-muted">g</span>
+              <span className="text-micro text-muted">g</span>
             </div>
           </div>
         ))}
       </div>
 
       {draft.computedMacros && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums text-secondary">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-micro tabular-nums text-secondary">
           <span className="font-medium text-primary">
             {Math.round(draft.computedMacros.totalKcal)} kcal
           </span>
@@ -892,7 +892,7 @@ function DietDailyLogBody({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2 text-[11px]">
+        <div className="grid grid-cols-2 gap-2 text-micro">
           <label className="space-y-0.5">
             <span className="block text-muted">
               {t("fitnessHitl.checkinWaistLabel")}
@@ -996,7 +996,7 @@ function DietDailyLogBody({
         )}
       />
 
-      <div className="grid grid-cols-4 gap-1.5 text-[11px]">
+      <div className="grid grid-cols-4 gap-1.5 text-micro">
         <label className="space-y-0.5">
           <span className="block text-muted">{t("fitnessDiet.kcalLabel")}</span>
           <input
@@ -1130,7 +1130,7 @@ function FitnessProfileUpsertBody({
         ) : null}
       </div>
 
-      <div className="grid grid-cols-2 gap-2 text-[11px]">
+      <div className="grid grid-cols-2 gap-2 text-micro">
         <label className="space-y-0.5">
           <span className="block text-muted">
             {t("fitnessHitl.profileSexLabel")}

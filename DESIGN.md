@@ -535,3 +535,17 @@ Altri due difetti trovati guardando le schermate vere:
 
 Nota: in sviluppo la libreria OpenUI monta il suo devtools (bolla in basso a destra, campi a
 12px, font proprio). Non entra nel build di produzione — verificato su `web/dist`.
+
+### Lotti della revisione
+
+- **Lotto 1 — a11y dei modali**: fatto. `useFocusTrap` in `core/ui`, usato da `ResponsiveSheet` e
+  `HistoryDrawer`. Ascoltatore in *capture*: in sviluppo il devtools della libreria ferma
+  l'evento in bubbling e `Escape` non arrivava.
+- **Lotto 2 — duplicati dei primitivi**: fatto in parte. 49 font arbitrari (`text-[11px]`,
+  `text-[10px]`) → `text-micro`; bottoni e icone di `WorkspaceSkillsSheet` (5) e
+  `WorkspaceFilesSheet` (3) → `Button`/`IconButton`.
+- **Lotto 3 — cosa resta**: **39** `<button>` a mano in `web/src` fuori dai primitivi e **25** in
+  `plugins/*/web`. Classificati: 15 sembrano `Button`, 8 sono righe cliccabili (→ `ListRow`),
+  14 sono icone (→ `IconButton`), 26 sono superfici proprie (card, barre dei grafici, righe di
+  tabella) che **devono** restare `<button>` ma vanno riviste una per una per stati e focus.
+  Poi `ChatWorkspace` (1.376 righe) e `WorkspaceShell` (449): stati, empty state, errori.

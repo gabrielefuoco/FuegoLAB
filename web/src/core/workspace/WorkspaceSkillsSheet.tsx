@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import type { SkillDto } from "@fuegolab/shared/skills";
 import { SKILL_TEMPLATE } from "@fuegolab/shared/skills";
-import { ResponsiveSheet, useToast } from "@/core/ui";
+import { Button, IconButton, ResponsiveSheet, useToast } from "@/core/ui";
 import { t } from "@/core/i18n/strings.it";
 import { deleteSkill, listSkills, saveSkill, sortSkills } from "./skillsApi";
 import type { SkillsTarget } from "./skillsApi";
@@ -136,28 +136,28 @@ export function WorkspaceSkillsSheet({
     >
       <div className="flex flex-col gap-2 p-1">
         <div className="flex items-center gap-2">
-          <button
-            type="button"
+          <IconButton
+            size="sm"
+            variant="ghost"
             onClick={() => void load()}
             aria-label={t("skills.refresh")}
             title={t("skills.refresh")}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-elevated text-secondary hover:text-primary"
           >
             {loading ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
-          </button>
+          </IconButton>
           <span className="flex-1" />
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="secondary"
             onClick={startNew}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-meta font-medium text-accent hover:opacity-90"
+            leadingIcon={<Plus className="h-3.5 w-3.5" />}
           >
-            <Plus className="h-3.5 w-3.5" />
             {t("skills.new")}
-          </button>
+          </Button>
         </div>
 
         {warnings.length > 0 ? (
@@ -229,13 +229,9 @@ export function WorkspaceSkillsSheet({
                   aria-label={t("skills.nameLabel")}
                   className="min-w-0 flex-1 rounded-full bg-elevated px-3 py-1.5 text-body text-primary outline-none"
                 />
-                <button
-                  type="button"
-                  onClick={() => createNew(newName)}
-                  className="inline-flex h-8 items-center rounded-full bg-accent px-3 text-meta font-medium text-accent-fg"
-                >
+                <Button size="sm" onClick={() => createNew(newName)}>
                   {t("common.save")}
-                </button>
+                </Button>
               </div>
             ) : (
               <p className="px-1 text-meta text-secondary">
@@ -253,27 +249,26 @@ export function WorkspaceSkillsSheet({
             />
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
+              <Button
+                size="sm"
+                variant="secondary"
                 onClick={() => {
                   setSelected(null);
                   setNewName(null);
                 }}
-                className="inline-flex h-8 items-center rounded-full bg-elevated px-3 text-meta text-secondary hover:text-primary"
               >
                 {t("common.cancel")}
-              </button>
+              </Button>
               <span className="flex-1" />
               {newName === "" ? null : (
-              <button
-                type="button"
+              <Button
+                size="sm"
+                loading={busy}
                 disabled={busy || draft.trim().length === 0}
                 onClick={() => void handleSave()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent px-4 text-meta font-medium text-accent-fg disabled:opacity-40"
               >
-                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                 {t("common.save")}
-              </button>
+              </Button>
               )}
             </div>
 

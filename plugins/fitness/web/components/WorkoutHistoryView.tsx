@@ -146,7 +146,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         {planned.length > 0 && (
           <section>
-            <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+            <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
               {t("fitnessHistory.plannedSection", { count: planned.length })}
             </div>
             {planned.map((w) => (
@@ -203,7 +203,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
         )}
 
         <section>
-          <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+          <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
             {t("fitnessHistory.completedSection", { count: completed.length })}
           </div>
 
@@ -259,7 +259,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                 </button>
                 <div className="flex shrink-0 items-center gap-2">
                   {w.sessionRpe !== null && (
-                    <span className="text-[11px] tabular-nums text-muted">
+                    <span className="text-micro tabular-nums text-muted">
                       {t("fitnessHistory.rpeSummary", { rpe: w.sessionRpe })}
                     </span>
                   )}
@@ -331,7 +331,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                   <span className="text-body font-medium text-primary">
                     {ex.exerciseName}
                   </span>
-                  <span className="text-[11px] text-muted">
+                  <span className="text-micro text-muted">
                     {ex.variantName}
                   </span>
                 </div>
@@ -356,7 +356,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                             : ""}
                         </span>
                         {s.e1rmKg !== null && (
-                          <span className="text-[11px] text-muted">
+                          <span className="text-micro text-muted">
                             {t("fitnessHistory.e1rmPrefix", {
                               value: roundStep(s.e1rmKg, 1),
                             })}

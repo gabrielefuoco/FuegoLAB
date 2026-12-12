@@ -110,7 +110,7 @@ function BookUpsertBody({
                 {alt.publishedYear ? ` · ${alt.publishedYear}` : ""}
               </div>
               {alt.isbn13 && (
-                <div className="mt-0.5 text-[11px] tabular-nums text-muted">
+                <div className="mt-0.5 text-micro tabular-nums text-muted">
                   {t("books.isbnLabel", { isbn: alt.isbn13 })}
                 </div>
               )}
@@ -139,7 +139,7 @@ function BookUpsertBody({
           <div className="mt-0.5 truncate text-meta text-secondary">
             {draft.metadata.authors.join(", ") || t("books.unknownAuthor")}
           </div>
-          <div className="mt-1 text-[11px] text-muted">
+          <div className="mt-1 text-micro text-muted">
             {[
               draft.metadata.publishedYear
                 ? String(draft.metadata.publishedYear)
@@ -171,7 +171,7 @@ function BookUpsertBody({
           disabled={disabled}
           aria-expanded={detailsOpen}
           onClick={() => setDetailsOpen((v) => !v)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium text-accent transition-colors hover:bg-accent-soft disabled:opacity-45"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-micro font-medium text-accent transition-colors hover:bg-accent-soft disabled:opacity-45"
         >
           {detailsOpen ? t("books.closeDetails") : t("books.editDetails")}
           <ChevronDown

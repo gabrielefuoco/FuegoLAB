@@ -9,7 +9,7 @@ import {
   Upload,
 } from "lucide-react";
 import type { WorkspaceEntryDto, WorkspaceUsageDto } from "@fuegolab/shared/workspace";
-import { ResponsiveSheet, useToast } from "@/core/ui";
+import { Button, IconButton, ResponsiveSheet, useToast } from "@/core/ui";
 import { t } from "@/core/i18n/strings.it";
 import { formatSize } from "@/core/attachments/api";
 import {
@@ -148,40 +148,40 @@ export function WorkspaceFilesSheet({
       <div className="flex flex-col gap-2 p-1">
         <div className="flex items-center gap-2">
           {path !== "" ? (
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="secondary"
               onClick={goUp}
-              className="inline-flex h-8 items-center gap-1 rounded-full bg-elevated px-2.5 text-meta text-secondary hover:text-primary"
+              leadingIcon={<ArrowLeft className="h-3.5 w-3.5" />}
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
               {t("files.up")}
-            </button>
+            </Button>
           ) : null}
-          <button
-            type="button"
+          <IconButton
+            size="sm"
+            variant="ghost"
             onClick={() => {
               void load(path);
               void refreshUsage();
             }}
             aria-label={t("files.refresh")}
             title={t("files.refresh")}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-elevated text-secondary hover:text-primary"
           >
             {loading ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
-          </button>
+          </IconButton>
           <span className="flex-1" />
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="secondary"
             onClick={() => inputRef.current?.click()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-meta font-medium text-accent hover:opacity-90"
+            leadingIcon={<Upload className="h-3.5 w-3.5" />}
           >
-            <Upload className="h-3.5 w-3.5" />
             {t("files.upload")}
-          </button>
+          </Button>
           <input
             ref={inputRef}
             type="file"

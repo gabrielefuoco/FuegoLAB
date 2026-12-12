@@ -478,7 +478,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                   </p>
                 )}
                 {missingLabels.recommendedLabels.length > 0 && (
-                  <p className="mt-0.5 text-[11px] text-muted">
+                  <p className="mt-0.5 text-micro text-muted">
                     {t("fitnessDiet.recommendedFields", {
                       fields: missingLabels.recommendedLabels.join(", "),
                     })}
@@ -506,7 +506,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
 
         {/* Riepilogo TDEE se profilo completo */}
         {completeness?.complete && profileData?.tdeeEstimate.ok && (
-          <div className="flex items-center justify-between border-b border-subtle px-4 py-2 text-[11px] text-secondary">
+          <div className="flex items-center justify-between border-b border-subtle px-4 py-2 text-micro text-secondary">
             <span>
               {t("fitnessDiet.estimatedTdee")}{" "}
               <strong className="tabular-nums text-primary">
@@ -619,7 +619,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             {/* Spunta rapida pasti dal piano di oggi */}
             {todayPlannedSlots.length > 0 && (
               <section>
-                <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
                   {t("fitnessDiet.quickCheckoff")}
                 </div>
                 {todayPlannedSlots.map((slot, idx) => (
@@ -644,7 +644,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
 
             {/* Pasti registrati oggi */}
             <section>
-              <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+              <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
                 {t("fitnessDiet.loggedToday", {
                   count: nutritionState?.todayLogs.length ?? 0,
                 })}
@@ -679,7 +679,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             {/* Ultimi check-in */}
             {(nutritionState?.recentCheckins.length ?? 0) > 0 && (
               <section>
-                <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
                   {t("fitnessDiet.recentCheckins")}
                 </div>
                 {nutritionState!.recentCheckins.slice(0, 5).map((ci) => (
@@ -736,7 +736,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                       {activePlan.restDayTargets.fatG})
                     </div>
                   </div>
-                  <div className="text-[11px] text-muted">
+                  <div className="text-micro text-muted">
                     {t("fitnessDiet.cheatBudget", {
                       meals: activePlan.cheatConfig.mealsPerWeek,
                       kcal: activePlan.cheatConfig.bufferKcalPerMeal,
@@ -747,7 +747,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                 {Object.entries(activePlan.weeklyTemplate).map(
                   ([day, slots]) => (
                     <section key={day}>
-                      <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                      <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
                         {WEEKDAY_LABELS[day.toLowerCase()] ?? day}
                       </div>
                       {slots.length === 0 ? (
@@ -1142,7 +1142,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             )}
           />
 
-          <div className="grid grid-cols-4 gap-2 text-[11px]">
+          <div className="grid grid-cols-4 gap-2 text-micro">
             <label className="space-y-0.5">
               <span className="text-muted">{t("fitnessDiet.kcalLabel")}</span>
               <input

@@ -525,7 +525,7 @@ export function LiveWorkoutView() {
           {/* Sessioni programmate */}
           {plannedWorkouts.length > 0 && (
             <section>
-              <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+              <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
                 {t("fitnessLive.plannedSection")}
               </div>
               {plannedWorkouts.map((w) => (
@@ -564,7 +564,7 @@ export function LiveWorkoutView() {
           {/* Template salvati */}
           {templates.length > 0 && (
             <section>
-              <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+              <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
                 {t("fitnessLive.templatesSection")}
               </div>
               {templates.map((tpl) => (
@@ -594,7 +594,7 @@ export function LiveWorkoutView() {
           {/* Copia precedente */}
           {completedWorkouts.length > 0 && (
             <section>
-              <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+              <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
                 {t("fitnessLive.copyPrevSection")}
               </div>
               {completedWorkouts.map((w) => (
@@ -642,7 +642,7 @@ export function LiveWorkoutView() {
               {activeWorkout.title}
             </h2>
           </div>
-          <p className="text-[11px] text-muted">
+          <p className="text-micro text-muted">
             {t("fitnessLive.activeSummary", {
               exercises: activeWorkout.exercises.length,
               sets: activeWorkout.exercises.reduce(
@@ -693,7 +693,7 @@ export function LiveWorkoutView() {
                 ? t("fitnessLive.closePicker")
                 : t("fitnessLive.addExercise")}
             </span>
-            <span className="text-[11px] text-muted">
+            <span className="text-micro text-muted">
               {t("fitnessLive.twoTapHint")}
             </span>
           </button>
@@ -713,7 +713,7 @@ export function LiveWorkoutView() {
                   <span className="text-meta font-medium text-primary">
                     {mg.label}
                   </span>
-                  <span className="mt-0.5 text-[11px] tabular-nums text-muted">
+                  <span className="mt-0.5 text-micro tabular-nums text-muted">
                     {t("fitnessLive.exercisesCount", {
                       count: muscleCounts[mg.id],
                     })}
@@ -741,7 +741,7 @@ export function LiveWorkoutView() {
                 <button
                   type="button"
                   onClick={() => setCustomExOpen(true)}
-                  className="text-[11px] font-medium text-secondary hover:text-primary"
+                  className="text-micro font-medium text-secondary hover:text-primary"
                 >
                   {t("fitnessLive.newExerciseLink")}
                 </button>
@@ -792,7 +792,7 @@ export function LiveWorkoutView() {
                           <span className="truncate text-body font-medium text-primary">
                             {ex.name}
                           </span>
-                          <span className="shrink-0 text-[11px] tabular-nums text-muted">
+                          <span className="shrink-0 text-micro tabular-nums text-muted">
                             {t("fitnessLive.repsRpeTarget", {
                               min: ex.defaultRepMin,
                               max: ex.defaultRepMax,
@@ -855,7 +855,7 @@ export function LiveWorkoutView() {
                         </h3>
                         <Chip size="sm">{we.variantName}</Chip>
                       </div>
-                      <p className="mt-0.5 text-[11px] tabular-nums text-muted">
+                      <p className="mt-0.5 text-micro tabular-nums text-muted">
                         {t("fitnessLive.exerciseTargetLine", {
                           muscle: getMuscleLabel(we.primaryMuscle),
                           min: we.repMin,
@@ -870,7 +870,7 @@ export function LiveWorkoutView() {
                   {nextSug ? (
                     <p
                       data-testid="next-set-suggestion"
-                      className="text-[11px] text-accent"
+                      className="text-micro text-accent"
                     >
                       {t("fitnessLive.nextSetSuggestion", {
                         weight: formatWeightKg(nextSug.suggestedWeightKg),
@@ -881,7 +881,7 @@ export function LiveWorkoutView() {
                   ) : initialSug ? (
                     <p
                       data-testid="initial-load-suggestion"
-                      className="text-[11px] text-secondary"
+                      className="text-micro text-secondary"
                     >
                       {t("fitnessLive.suggestedLoad")}{" "}
                       <span className="font-medium text-accent">
@@ -915,14 +915,14 @@ export function LiveWorkoutView() {
                               </span>
                             )}
                             {s.setType !== "working" && (
-                              <span className="text-[11px] text-muted">
+                              <span className="text-micro text-muted">
                                 ({SET_TYPE_LABELS[s.setType]})
                               </span>
                             )}
                           </div>
                           <div className="flex items-center gap-2">
                             {s.e1rmKg !== null && (
-                              <span className="text-[11px] text-muted">
+                              <span className="text-micro text-muted">
                                 {t("fitnessLive.e1rmLabel", {
                                   value: roundStep(s.e1rmKg, 1),
                                 })}
