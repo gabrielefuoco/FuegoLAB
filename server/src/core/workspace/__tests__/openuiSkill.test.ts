@@ -2,10 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { OPENUI_SKILL_FILES } from "@fuegolab/shared/openui";
+import { OPENUI_SKILL_FILES, OPENUI_SKILL_PRESETS } from "@fuegolab/shared/openui";
 import { OPENUI_SKILL_DIRNAME, seedOpenUiSkill } from "../openuiSkill";
 
 const dirs: string[] = [];
+
+/** File scritti con il preset completo: SKILL.md + le sue reference. */
+const TOTALE_FULL = OPENUI_SKILL_PRESETS.full.references.length + 1;
 
 function workspace(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openui-skill-"));
@@ -23,7 +26,7 @@ describe("seedOpenUiSkill", () => {
     const result = seedOpenUiSkill(ws);
 
     expect(result.error).toBeUndefined();
-    expect(result.written).toBe(Object.keys(OPENUI_SKILL_FILES).length);
+    expect(result.written).toBe(TOTALE_FULL);
 
     const skillFile = path.join(ws, "skills", OPENUI_SKILL_DIRNAME, "SKILL.md");
     expect(fs.existsSync(skillFile)).toBe(true);
@@ -37,7 +40,7 @@ describe("seedOpenUiSkill", () => {
     const second = seedOpenUiSkill(ws);
 
     expect(second.written).toBe(0);
-    expect(second.unchanged).toBe(Object.keys(OPENUI_SKILL_FILES).length);
+    expect(second.unchanged).toBe(TOTALE_FULL);
   });
 
   test("aggiorna solo i file cambiati (es. dopo un aggiornamento del pacchetto)", () => {
@@ -64,11 +67,36 @@ describe("seedOpenUiSkill", () => {
     const secondo = seedOpenUiSkill(relativo);
     expect(secondo.error).toBeUndefined();
     expect(secondo.written).toBe(0);
-    expect(secondo.unchanged).toBe(Object.keys(OPENUI_SKILL_FILES).length);
+    expect(secondo.unchanged).toBe(TOTALE_FULL);
   });
 
   test("senza workspace non fa niente e non lancia", () => {
     expect(seedOpenUiSkill(undefined)).toEqual({ written: 0, unchanged: 0 });
+  });
+
+  test("il preset minimal scrive meno file: le firme che non servono non esistono", () => {
+    const ws = workspace();
+    const r = seedOpenUiSkill(ws, { preset: "minimal" });
+
+    expect(r.error).toBeUndefined();
+    expect(r.written).toBe(OPENUI_SKILL_PRESETS.minimal.references.length + 1);
+
+    const refs = path.join(ws, "skills", OPENUI_SKILL_DIRNAME, "references");
+    expect(fs.readdirSync(refs).length).toBe(OPENUI_SKILL_PRESETS.minimal.references.length);
+    // Una firma esclusa dal preset non deve esistere nel workspace: così il modello non
+    // può leggerla nemmeno per sbaglio.
+    expect(fs.existsSync(path.join(refs, "signatures-forms.md"))).toBe(false);
+  });
+
+  test("passando da full a minimal toglie i file di troppo", () => {
+    const ws = workspace();
+    seedOpenUiSkill(ws, { preset: "full" });
+    const refs = path.join(ws, "skills", OPENUI_SKILL_DIRNAME, "references");
+    expect(fs.existsSync(path.join(refs, "signatures-forms.md"))).toBe(true);
+
+    seedOpenUiSkill(ws, { preset: "minimal" });
+    expect(fs.existsSync(path.join(refs, "signatures-forms.md"))).toBe(false);
+    expect(fs.readdirSync(refs).length).toBe(OPENUI_SKILL_PRESETS.minimal.references.length);
   });
 
   test("non tocca i file dell'utente fuori dalla cartella della skill", () => {

@@ -450,3 +450,20 @@ controllare nulla:
 
 Regola: **dopo ogni modifica testuale, verificare rileggendo il file o il CSS compilato**, non
 fidarsi del messaggio dello script. `grep -c` dopo l'edit è il minimo.
+
+### Preset del vocabolario
+
+`ui.preset` decide **quanto** vocabolario l'agente trova nel workspace:
+
+| Preset | Reference | Da leggere | Contenuto |
+| --- | --- | --- | --- |
+| `full` (default) | 18 | **35.644** caratteri | tutto: form, liste, layout, gallerie, scatter, verifica finale |
+| `minimal` | 10 | **16.957** caratteri (−52%) | testo, card, tabelle, grafici 2D, bottoni, regole, esempi, inline mode |
+
+Il calcolo dei file è **automatico**: un gruppo di firme entra nel preset se contiene almeno un
+componente del vocabolario minimo — non c'è una seconda lista da tenere allineata. Le firme
+escluse **non vengono scritte** nel workspace, quindi il modello non può leggerle nemmeno per
+errore; cambiare preset rimuove i file di troppo invece di lasciarli lì.
+
+Scelta per `books`: `minimal`. Il bibliotecario mostra tabelle, card e grafici; form, gallerie e
+modali non gli servono, e ogni componente in più è una scelta sbagliata in più.

@@ -14,5 +14,7 @@ export const booksCapabilities: PluginCapabilities = {
    * La grammatica non sta nel prompt: è una skill seminata nel suo workspace
    * (`skills/openui/`) e lui la legge quando deve disegnare. Vedi DESIGN.md.
    */
-  ui: { library: "chat" },
+  // `minimal`: l agente legge ~17 kB di firme invece di ~36 kB, e non può scegliere
+  // componenti che non servono (form, gallerie, modali). Vedi DESIGN.md → preset.
+  ui: { library: "chat", preset: "minimal" },
 };

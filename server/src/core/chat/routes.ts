@@ -1185,7 +1185,9 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         },
         // La superficie si accende solo se il plugin la dichiara: nessun costo per
         // gli agenti che non generano UI.
-        ...(getApp(chat.appId)?.capabilities?.ui ? { ui: true } : {}),
+        ...(getApp(chat.appId)?.capabilities?.ui
+          ? { ui: { preset: getApp(chat.appId)!.capabilities!.ui!.preset ?? "full" } }
+          : {}),
       });
     } catch (err) {
       const message =

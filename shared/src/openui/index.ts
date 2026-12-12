@@ -10,4 +10,4 @@
  * validare l'output del modello, senza importare React.
  */
 export { WIDGET_PREAMBLE } from "./preamble";
-export { OPENUI_SKILL_FILES } from "./skillFiles";
+export { OPENUI_SKILL_FILES, OPENUI_SKILL_PRESETS } from "./skillFiles";

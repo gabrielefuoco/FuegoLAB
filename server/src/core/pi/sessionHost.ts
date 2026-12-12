@@ -84,8 +84,8 @@ export interface OpenSessionParams {
   agent: BackendAgentDefinition & { toolNames?: string[] };
   chatId: string;
   turnRuntime?: TurnRuntimeRef;
-  /** Il plugin dichiara `ui`: l agente riceve la skill OpenUI e il preambolo. */
-  ui?: boolean;
+  /** Il plugin dichiara `ui`: preset del vocabolario che l agente riceve. */
+  ui?: { preset: "minimal" | "full" };
 }
 
 /**
@@ -123,8 +123,8 @@ export interface SessionFactoryInput {
   /** Presente solo per gli agenti con toolbox.workspace: skill e file vivono lì. */
   workspaceDir?: string;
   agentDir: string;
-  /** Superficie OpenUI dichiarata dal plugin (capability `ui`). */
-  ui?: boolean;
+  /** Superficie OpenUI dichiarata dal plugin (capability `ui`): preset del vocabolario. */
+  ui?: { preset: "minimal" | "full" };
 }
 
 export type SessionFactory = (
@@ -708,7 +708,7 @@ export class PiSessionHost {
     // La skill OpenUI va **su disco prima** di `loadAgentSkills`: è il loader a scoprirla.
     // Idempotente, e solo per i plugin che dichiarano `ui`.
     if (input.ui && input.workspaceDir) {
-      const seeded = seedOpenUiSkill(input.workspaceDir);
+      const seeded = seedOpenUiSkill(input.workspaceDir, { preset: input.ui.preset });
       if (seeded.error) console.warn(`[openui:${input.agent.id}] skill non scritta: ${seeded.error}`);
     }
 
@@ -820,7 +820,7 @@ export class PiSessionHost {
         agent,
         chatId,
         turnRef,
-        ...(params.ui ? { ui: true } : {}),
+        ...(params.ui ? { ui: params.ui } : {}),
       });
       // `disposeAll`/`dispose` possono aver chiuso il turno mentre la sessione nasceva.
       if (released || this.activeTurns.get(key) !== entry) {
@@ -847,7 +847,7 @@ export class PiSessionHost {
     chatId: string;
     turnRef: { current: TurnRuntimeRef };
     /** Il plugin dichiara `ui`: skill OpenUI nel workspace + preambolo nel prompt. */
-    ui?: boolean;
+    ui?: { preset: "minimal" | "full" };
   }): Promise<AgentSessionLike> {
     const { userId, appId, agent, chatId, turnRef, ui } = input;
 
@@ -963,7 +963,7 @@ export class PiSessionHost {
       workspaceDir,
       sandboxDir: this.sandboxDir,
       agentDir: this.agentDir,
-      ...(ui ? { ui: true } : {}),
+      ...(ui ? { ui } : {}),
     };
 
     const session = this.customSessionFactory

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { OPENUI_SKILL_FILES } from "@fuegolab/shared/openui";
+import { OPENUI_SKILL_FILES, OPENUI_SKILL_PRESETS } from "@fuegolab/shared/openui";
+import type { UiPreset } from "@fuegolab/shared/plugin";
 
 /**
  * Scrive la skill OpenUI nel workspace dell'agente, perché il Pi SDK la scopra.
@@ -30,15 +31,41 @@ export interface SeedResult {
   error?: string;
 }
 
-export function seedOpenUiSkill(workspaceDir: string | undefined): SeedResult {
+export function seedOpenUiSkill(
+  workspaceDir: string | undefined,
+  options: { preset?: UiPreset } = {},
+): SeedResult {
   if (!workspaceDir) return { written: 0, unchanged: 0 };
 
+  const preset = options.preset ?? "full";
+  const piano = OPENUI_SKILL_PRESETS[preset];
   const root = path.join(workspaceDir, "skills", OPENUI_SKILL_DIRNAME);
   let written = 0;
   let unchanged = 0;
 
+  // Solo i file del preset: le firme che l agente non deve vedere **non esistono** nel suo
+  // workspace, così non può leggerle nemmeno per sbaglio. La skill però si chiama sempre
+  // `SKILL.md`, che è il nome cercato da `loadSkills`.
+  const daScrivere: [string, string][] = [
+    ["SKILL.md", OPENUI_SKILL_FILES[piano.skill] ?? ""],
+    ...piano.references.map(
+      (ref: string) => [`references/${ref}`, OPENUI_SKILL_FILES[`references/${ref}`] ?? ""] as [string, string],
+    ),
+  ];
+
   try {
-    for (const [relative, content] of Object.entries(OPENUI_SKILL_FILES)) {
+    // Cambiare preset (full → minimal) deve togliere i file di troppo, non lasciarli lì.
+    const refsDir = path.join(root, "references");
+    if (fs.existsSync(refsDir)) {
+      const ammessi = new Set<string>(piano.references);
+      for (const nome of fs.readdirSync(refsDir)) {
+        if (nome.endsWith(".md") && !ammessi.has(nome)) {
+          fs.rmSync(path.join(refsDir, nome), { force: true });
+        }
+      }
+    }
+
+    for (const [relative, content] of daScrivere) {
       // Nessun percorso arbitrario: le chiavi vengono dal generatore, ma il controllo
       // evita che un artefatto malformato scriva fuori dalla cartella della skill.
       if (relative.includes("..") || path.isAbsolute(relative)) continue;

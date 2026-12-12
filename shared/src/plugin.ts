@@ -90,8 +90,20 @@ export interface PluginUiQuery {
  * Le letture stanno in `queries`, le scritture in `actions`; il modello sceglie *quale*,
  * mai *dove*: nessuna destinazione è output del modello.
  */
+/**
+ * Quanto vocabolario riceve l agente.
+ *
+ * - `full` (default): tutte le 83 firme — ~23,5 kB da leggere quando disegna.
+ * - `minimal`: il sottoinsieme che copre testo, card, tabelle, grafici, form e liste
+ *   — ~7 kB. Un agente che deve mostrare i libri non ha bisogno di scegliere fra
+ *   caroselli, modali e date picker: meno scelta è anche meno errore.
+ */
+export type UiPreset = "minimal" | "full";
+
 export interface PluginUiCapability {
   library: UiLibraryId;
+  /** Default: `full` (comportamento storico). */
+  preset?: UiPreset;
   queries?: readonly PluginUiQuery[];
   /** Nomi delle azioni di scrittura: lo schema è validato lato server dal plugin. */
   actions?: readonly string[];

@@ -49,6 +49,35 @@ const OPZIONI = {
  */
 const FUORI_VOCABOLARIO = ["TextCallout"];
 
+/**
+ * Vocabolario minimo: quello che serve per una risposta con dati. Fuori restano i
+ * componenti che nella pratica non si usano (caroselli, modali, date picker, slider,
+ * gallerie, radar, scatter…) e che quindi costano prompt e offrono solo scelte sbagliate.
+ * Misurato: le firme passano da ~23,5 kB a ~7 kB.
+ */
+const PRESET_MINIMAL = [
+  "Card",
+  "CardHeader",
+  "InlineHeader",
+  "TextContent",
+  "Callout",
+  "Separator",
+  "Table",
+  "Col",
+  "BarChart",
+  "LineChart",
+  "AreaChart",
+  "Series",
+  "OverviewCardBlock",
+  "OverviewCardItem",
+  "SnippetCardBlock",
+  "SnippetCardItem",
+  "MetricIndicatorInline",
+  "IconText",
+  "Icon",
+  "BoldText",
+];
+
 // ── Ritaglio del prompt in sezioni ───────────────────────────────────────────────
 
 type Sezione = { titolo: string; corpo: string };
@@ -261,6 +290,28 @@ s1 = Series("Pagine", [320, 410, 280])
 
   files["skill/SKILL.md"] = skillMd(sintassi.corpo, indice);
 
+  // ── Preset ──────────────────────────────────────────────────────────────────
+  // `minimal`: solo i gruppi che contengono almeno un componente del vocabolario
+  // minimo. Il calcolo è **automatico** (niente lista di file a mano da tenere allineata):
+  // se un componente entra nel minimal, entra anche il suo file di firme.
+  // Reference non di firme: nel minimal restano solo quelle di contratto
+  // (`verification.md` sono 6,7 kB di checklist, ha senso solo col vocabolario completo).
+  const CONTRATTO = ["rules.md", "actions.md", "inline-mode.md", "examples.md"];
+  const semprePresenti = indice.filter((v) => CONTRATTO.includes(v.file));
+  const firmePerGruppo = indice.filter((v) => v.file.startsWith("signatures-"));
+
+  const refsMinimal = firmePerGruppo.filter((voce) => {
+    const testo = files[`skill/references/${voce.file}`] ?? "";
+    return PRESET_MINIMAL.some((nome) => new RegExp(`\\b${nome}\\(`).test(testo));
+  });
+  const indiceMinimal = [...refsMinimal, ...semprePresenti];
+  files["skill/SKILL.minimal.md"] = skillMd(sintassi.corpo, indiceMinimal);
+
+  const presets = {
+    full: { skill: "SKILL.md", references: indice.map((v) => v.file) },
+    minimal: { skill: "SKILL.minimal.md", references: indiceMinimal.map((v) => v.file) },
+  };
+
   // Forma runtime: la skill intera come mappa di stringhe. Il server la scrive nel
   // workspace senza dipendere da percorsi del repo (gira anche in container).
   const skillFiles = Object.entries(files)
@@ -277,6 +328,13 @@ s1 = Series("Pagine", [320, 410, 280])
 export const OPENUI_SKILL_FILES: Readonly<Record<string, string>> = {
 ${skillFiles.map(([rel, contenuto]) => `  "${rel}": ${JSON.stringify(contenuto)},`).join("\n")}
 };
+
+/**
+ * Quali file scrivere per ogni preset: il seeder usa questa mappa. Per \`minimal\` porta nel
+ * workspace solo le firme che servono; il file della skill cambia nome perché \`loadSkills\`
+ * cerca sempre \`SKILL.md\`.
+ */
+export const OPENUI_SKILL_PRESETS = ${JSON.stringify(presets, null, 2)} as const;
 `;
   return files;
 }

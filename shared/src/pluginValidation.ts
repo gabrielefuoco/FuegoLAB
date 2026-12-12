@@ -68,6 +68,9 @@ export function validateCapabilities(
         `capabilities ${who}: ui.library deve essere una fra ${UI_LIBRARIES.join(", ")}`,
       );
     }
+    if (ui?.preset !== undefined && ui.preset !== "minimal" && ui.preset !== "full") {
+      problems.push(`capabilities ${who}: ui.preset deve essere "minimal" o "full"`);
+    }
     if (ui?.queries !== undefined) {
       if (!Array.isArray(ui.queries)) {
         problems.push(`capabilities ${who}: ui.queries deve essere un array`);
