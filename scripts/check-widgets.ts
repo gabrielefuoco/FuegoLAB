@@ -126,4 +126,45 @@ if (invalidi.length > 0 && verbose) {
 } else if (invalidi.length > 0) {
   console.log(`\n${invalidi.length} widget non validi: rilanciare con --verbose per il dettaglio.`);
 }
+// ── Letture della skill ───────────────────────────────────────────────────────
+// Dai transcript delle sessioni (`data/sessions/**/*.jsonl`) si vede **cosa** il modello
+// ha letto: è la risposta alla domanda «la skill viene letta?», senza guardare lo schermo.
+const sessionsDir = path.join(REPO_ROOT, "data", "sessions");
+const letture = new Map<string, number>();
+let sessioniConSkill = 0;
+let sessioni = 0;
+
+function cammina(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const voce of fs.readdirSync(dir, { withFileTypes: true })) {
+    const pieno = path.join(dir, voce.name);
+    if (voce.isDirectory()) out.push(...cammina(pieno));
+    else if (voce.name.endsWith(".jsonl")) out.push(pieno);
+  }
+  return out;
+}
+
+for (const file of cammina(sessionsDir)) {
+  sessioni += 1;
+  const testo = fs.readFileSync(file, "utf8");
+  let letta = false;
+  for (const m of testo.matchAll(/"name":"read","arguments":{[^}]*"path":"([^"]*skills[/\\]+openui[/\\]+[^"]*)"/g)) {
+    const relativo = m[1]!.split(/skills[/\\]+openui[/\\]+/)[1]?.replace(/[\\/]+/g, "/") ?? "?";
+    letture.set(relativo, (letture.get(relativo) ?? 0) + 1);
+    letta = true;
+  }
+  if (letta) sessioniConSkill += 1;
+}
+
+if (sessioni > 0) {
+  console.log(`\nSessioni con transcript: ${sessioni} · che hanno letto la skill: ${sessioniConSkill} (${pct(sessioniConSkill, sessioni)})`);
+  if (letture.size > 0) {
+    console.log("File della skill letti (occorrenze):");
+    for (const [nome, n] of [...letture].sort((a, b) => b[1] - a[1])) console.log(`  ${String(n).padStart(3)}  ${nome}`);
+  } else {
+    console.log("Nessuna lettura della skill: i widget sono stati scritti a memoria.");
+  }
+}
+
 console.log();
