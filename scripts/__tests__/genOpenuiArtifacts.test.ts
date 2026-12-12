@@ -106,7 +106,10 @@ describe("artefatti OpenUI", () => {
     expect(skill.startsWith("---\nname: widget\n")).toBe(true);
     expect(skill).toContain("\ndescription: ");
     expect(skill).toContain("## Minimal syntax");
-    expect(skill.length).toBeLessThan(4000);
+    // La soglia difende il vantaggio vero: `SKILL.md` si legge **intero** a ogni widget, le
+    // firme stanno nelle reference. Con `Query()` accesa e la regola sui dati freschi cresce
+    // di ~1.100 caratteri: resta una lettura sola.
+    expect(skill.length).toBeLessThan(5000);
   });
 
   test("la skill spiega Query() ma non le scritture: nessuna Mutation", () => {

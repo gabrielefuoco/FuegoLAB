@@ -201,6 +201,11 @@ an image: the person sees it rendered in the message and can interact with it.
   validation and the widget does not appear at all.
 - Live data comes from \`Query("<name>", {})\`: the names are exactly the ones listed in your
   instructions, and that list is the whole vocabulary. Never \`Mutation(...)\`.
+- A widget **answers this turn**: numbers you computed now are fine, and the widget is a
+  picture of that answer.
+- A widget that becomes a **page** keeps living after the turn: it must draw from
+  \`Query("name", {})\` and never from numbers written into the spec, or it turns into a lie
+  the first time the person adds a row. Never propose a page whose spec has frozen numbers.
 - The first arguments are **positional and constrained**. If you have not read a signature, do
   not guess: a label in a \`variant\` slot makes the whole widget disappear.
 
