@@ -215,6 +215,12 @@ export const STRINGS_IT = {
     idempotencyConflict:
       "Richiesta duplicata con dati diversi: riprova con i dati aggiornati",
     partialSummary: "{ok} confermate, {failed} non riuscite",
+    pinPageLabel: "Pagina",
+    pinPageProposal:
+      "L'agente propone di fissare questo widget come pagina: resta in Artefatti e riapre i dati veri.",
+    pinPagePinned: "Pagina fissata",
+    pinPageRejected: "Non fissata",
+    pinPageFallbackTitle: "Widget",
   },
   books: {
     appName: "Libri",

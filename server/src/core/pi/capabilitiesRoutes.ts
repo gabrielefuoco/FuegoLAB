@@ -11,6 +11,17 @@ export interface CapabilitiesRoutesDeps {
 }
 
 /**
+ * La capability `ui` vive sulla **dichiarazione** del plugin (`defineBackendApp`), non
+ * sull'app istanziata: qui la si legge quando c'è, senza rendere obbligatorio il tipo
+ * forte (`BackendAppDefinition` basta a tutto il resto).
+ */
+function declaresUi(appDef: BackendAppDefinition | undefined): boolean {
+  const capabilities = (appDef as { capabilities?: { ui?: unknown } } | undefined)
+    ?.capabilities;
+  return Boolean(capabilities?.ui);
+}
+
+/**
  * `GET /api/apps/:appId/agents/:agentId/capabilities` — la diagnostica del ticket 130.
  *
  * La superficie dei tool e i confini di scrittura non devono essere impliciti nel codice:
@@ -29,7 +40,9 @@ export function createCapabilitiesRoutes(
       return jsonError(c, "NOT_FOUND", "Agente non trovato", 404);
     }
 
-    const policy = deps.sessionHost.inspectAgentPolicy(agent);
+    const policy = deps.sessionHost.inspectAgentPolicy(agent, {
+      ui: declaresUi(appDef),
+    });
     return c.json({
       appId: appDef.id,
       agentId: policy.agentId,

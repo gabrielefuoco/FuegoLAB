@@ -47,6 +47,42 @@ export interface RenameArtifactInput {
   title: string;
 }
 
+/**
+ * La proposta di una pagina: HITL, non una scrittura.
+ *
+ * Il secondo livello degli artefatti (DESIGN.md → «Ciclo di vita degli artefatti») è
+ * **personale**: la riga `scope='user'` nasce da un gesto della persona («Fissa»), non
+ * dall'agente. L'agente può solo *proporre*: scrive una `pending_action` di questo tipo,
+ * la card mostra il widget vero, e la riga in `artifacts` esiste solo dopo la conferma.
+ *
+ * Il perché di un percorso HITL invece di una scrittura silenziosa: fissare è una
+ * decisione sulla persona (quella pagina le resta davanti anche dopo la chat), e una
+ * pagina con numeri congelati diventa bugiarda al primo dato nuovo. Quindi la proposta
+ * è visibile, rifiutabile e — se non legge da `Query(...)` — rifiutata dal tool.
+ */
+export interface PinPagePayload {
+  /** Titolo della pagina, come compare nel pannello degli artefatti. */
+  title: string;
+  /** Programma OpenUI Lang, con almeno una `Query(...)`: dati freschi all'apertura. */
+  spec: string;
+}
+
+/** Nome del tipo di azione HITL che propone una pagina (una sola definizione). */
+export const PIN_PAGE_ACTION_TYPE = "pin_page";
+
+/**
+ * Il segno che una spec legge i dati invece di contenerli.
+ *
+ * Una pagina sopravvive al turno: se i numeri sono scritti dentro la spec, il primo dato
+ * nuovo la rende falsa. Sta qui perché lo usano il tool (che rifiuta la proposta),
+ * l'handler (che rifiuta la conferma) e la UI (che non può contraddirli).
+ */
+export const PIN_PAGE_LIVE_DATA_MARKER = "Query(";
+
+export function hasLiveDataSource(spec: string): boolean {
+  return spec.includes(PIN_PAGE_LIVE_DATA_MARKER);
+}
+
 export const ARTIFACT_LIBRARIES: readonly ArtifactLibrary[] = ["chat", "canvas", "dashboard"];
 
 /** Tetti: una spec oltre questa dimensione è un errore del modello, non un artefatto. */

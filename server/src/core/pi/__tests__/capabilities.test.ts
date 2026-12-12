@@ -62,6 +62,18 @@ function makeApp() {
       hitlHandlers: {},
       mountRoutes: () => {},
     },
+    // Un'app che dichiara la superficie generata: `propose_page` fa parte del suo turno.
+    studio: {
+      id: "studio",
+      agents: { assistente: agent({ id: "assistente", name: "Assistente" }) },
+      hitlHandlers: {},
+      mountRoutes: () => {},
+      capabilities: {
+        tablePrefix: "studio_",
+        routePrefix: "/studio",
+        ui: { library: "chat" },
+      },
+    } as BackendAppDefinition,
   };
 
   const app = new Hono<AppEnv>();
@@ -120,6 +132,16 @@ describe("GET /api/apps/:appId/agents/:agentId/capabilities", () => {
     expect(body.writes.writableDirs).toContain("skills");
     expect(body.writes.deniedWriteDirs).not.toContain("skills");
     expect(body.writes.deniedWriteDirs).toContain("inbox");
+  });
+
+  test("un'app con `ui` dichiara anche `propose_page` fra i tool del core", async () => {
+    const res = await makeApp().request(
+      "/api/apps/studio/agents/assistente/capabilities",
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { tools: { core: string[]; allowed: string[] } };
+    expect(body.tools.core).toContain("propose_page");
+    expect(body.tools.allowed).toContain("propose_page");
   });
 
   test("agente o app sconosciuti: 404", async () => {

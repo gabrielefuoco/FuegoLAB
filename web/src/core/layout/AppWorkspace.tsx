@@ -9,6 +9,8 @@ import { ArtifactsSheet } from "@/core/artifacts/ArtifactsSheet";
 import { fetchArtifacts } from "@/core/artifacts/api";
 import { onArtifactsChanged } from "@/core/artifacts/events";
 import { buildToolProvider } from "@/core/widgets/toolProvider";
+import { WidgetSourcesProvider } from "@/core/widgets/SourcesContext";
+import { coreHitlRenderers } from "@/core/hitl/renderers";
 import { useWorkspacePanel, WorkspaceShell } from "./WorkspaceShell";
 import { BottomTab } from "@/core/ui";
 import { WorkspaceFilesSheet } from "@/core/workspace/WorkspaceFilesSheet";
@@ -126,12 +128,26 @@ export function AppWorkspace({
     [manifest.capabilities],
   );
 
+  /**
+   * I renderer HITL del core si aggiungono a quelli del plugin **solo** se l'app dichiara
+   * `ui`: un'app senza superficie generata non ha widget da fissare, quindi non deve
+   * vedere la card `pin_page` (né il tool che la propone, lato server). Il plugin non
+   * registra niente: la fusione è della cornice.
+   */
+  const renderers = useMemo(
+    () =>
+      manifest.capabilities.ui
+        ? { ...coreHitlRenderers, ...hitlRenderers }
+        : hitlRenderers,
+    [manifest.capabilities, hitlRenderers],
+  );
+
   const chat = (
     <div className="flex h-full min-h-0 flex-col">
       <ChatWorkspace
         appId={manifest.id}
         agents={manifest.agents}
-        hitlRenderers={hitlRenderers}
+        hitlRenderers={renderers}
         pendingDraft={pendingDraft}
         onActionsCommitted={onActionsCommitted}
         headerless
@@ -219,7 +235,10 @@ export function AppWorkspace({
   ) : undefined;
 
   return (
-    <>
+    // Le sorgenti dei widget valgono per tutto ciò che la cornice disegna: chat,
+    // artefatti e anteprime dentro le card HITL (`pin_page`), che senza sorgenti
+    // mostrerebbero un widget vuoto.
+    <WidgetSourcesProvider value={widgetToolProvider}>
       <div className="flex h-full min-h-[100svh] flex-col overflow-hidden bg-canvas">
         <AppHeader
           title={manifest.name}
@@ -284,7 +303,7 @@ export function AppWorkspace({
         />
       ) : null}
       {overlay}
-    </>
+    </WidgetSourcesProvider>
   );
 }
 

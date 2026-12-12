@@ -6,6 +6,8 @@ import {
   type PluginCapabilities,
 } from "@fuegolab/shared/plugin";
 import { validateCapabilities } from "@fuegolab/shared/plugin-validation";
+import { PIN_PAGE_ACTION_TYPE } from "@fuegolab/shared/artifacts";
+import { pinPageHitlHandler } from "../artifacts/pinPage";
 import type { AppEnv } from "../auth/types";
 import type { CoreDb } from "../db/client";
 import type {
@@ -174,7 +176,18 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
     throw new Error(`Plugin server non conforme:\n- ${problems.join("\n- ")}`);
   }
 
-  const hitlHandlers = config.hitlHandlers ?? {};
+  const hitlHandlers: Record<string, HitlHandler> = {
+    ...(config.hitlHandlers ?? {}),
+  };
+
+  // Il terzo livello degli artefatti è **del core**: un'app che dichiara `ui` riceve la
+  // proposta di pagina (`pin_page`) senza doverla dichiarare né implementare. Ci mette la
+  // superficie generata, il prodotto ci mette il gesto che la rende una pagina fissa —
+  // ed è per questo che aggiungerla a un plugin non richiede di toccare il plugin.
+  if (config.capabilities.ui) {
+    hitlHandlers[PIN_PAGE_ACTION_TYPE] = pinPageHitlHandler;
+  }
+
   const mountRoutes = (api: Hono<AppEnv>): void => {
     if (!config.mountRoutes) return;
     // Il plugin monta su un router "cieco": poi si verifica che tutto stia nel confine

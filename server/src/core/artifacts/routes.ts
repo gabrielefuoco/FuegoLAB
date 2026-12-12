@@ -12,6 +12,7 @@ import { db as defaultDb } from "../db/client";
 import { artifacts, chatMessages, chatSessions } from "../db/schema";
 import { jsonError } from "../http/errors";
 import type { PluginGlobalView } from "../registry/defineBackendApp";
+import { insertArtifact, serializeArtifact } from "./store";
 
 export interface ArtifactRoutesDeps {
   db?: typeof defaultDb;
@@ -19,24 +20,6 @@ export interface ArtifactRoutesDeps {
   newId?: () => string;
   /** Le viste generali vivono nel pacchetto del plugin, non nel database. */
   getApp?: (appId: string) => unknown;
-}
-
-type ArtifactRow = typeof artifacts.$inferSelect;
-
-export function serializeArtifact(row: ArtifactRow): ArtifactDto {
-  return {
-    id: row.id,
-    appId: row.appId,
-    chatId: row.chatId ?? null,
-    messageId: row.messageId ?? null,
-    scope: row.scope,
-    library: row.library,
-    title: row.title,
-    spec: row.spec,
-    hasLiveData: Boolean(row.dataBindingsJson),
-    pinnedAt: new Date(row.pinnedAt).toISOString(),
-    updatedAt: new Date(row.updatedAt).toISOString(),
-  };
 }
 
 /**
@@ -125,9 +108,8 @@ export function createArtifactRoutes(deps: ArtifactRoutesDeps = {}) {
       pinnedAt: at,
       updatedAt: at,
     };
-    await db.insert(artifacts).values(row);
-
-    return c.json(serializeArtifact({ ...row, dataBindingsJson: null } as ArtifactRow), 201);
+    // Stessa funzione che usa la conferma di `pin_page`: una sola riga, una sola forma.
+    return c.json(insertArtifact(db, row), 201);
   });
 
   /** GET /api/apps/:appId/artifacts — i suoi artefatti per quell'app, dal più recente. */

@@ -18,6 +18,7 @@ import { seedOpenUiSkill } from "../workspace/openuiSkill";
 import { WIDGET_PREAMBLE } from "@fuegolab/shared/openui";
 import { createWorkspaceBashTool, createWorkspaceWriteTool, BASH_TOOL } from "../workspace/tools";
 import { createDeliverFileTool, DELIVER_FILE_TOOL } from "../workspace/deliverTool";
+import { createProposePageTool, PROPOSE_PAGE_TOOL } from "./proposePageTool";
 import {
   resolveAgentToolPolicy,
   type ResolvedToolPolicy,
@@ -260,12 +261,15 @@ function makeTurnKey(userId: string, chatId: string): string {
 export function planCoreToolNames(params: {
   workspaceEnabled: boolean;
   sandboxBashEnabled: boolean;
+  /** Il plugin dichiara `ui`: il turno include anche `propose_page`. */
+  uiEnabled?: boolean;
 }): string[] {
   const names = [READ_TOOL];
   if (params.workspaceEnabled) {
     names.push("write", DELIVER_FILE_TOOL);
     if (params.sandboxBashEnabled) names.push(BASH_TOOL);
   }
+  if (params.uiEnabled) names.push(PROPOSE_PAGE_TOOL);
   return names;
 }
 
@@ -898,6 +902,7 @@ export class PiSessionHost {
       coreToolNames: planCoreToolNames({
         workspaceEnabled: Boolean(workspaceDir),
         sandboxBashEnabled,
+        uiEnabled: Boolean(ui),
       }),
       pluginToolNames: pluginTools.map((tool) => tool.name),
       bashGloballyEnabled: this.bashGloballyEnabled(),
@@ -911,6 +916,10 @@ export class PiSessionHost {
         workspaceDir,
       }),
     ];
+    // Proporre una pagina è un gesto del prodotto, non di un plugin: si accende con la
+    // capability `ui` e per nessun'altra app (un agente che non genera widget non ha
+    // niente da proporre). Il plugin non lo dichiara e non lo implementa.
+    if (ui) coreTools.push(...createProposePageTool({ ctx: toolCtx }));
     if (workspaceDir) {
       coreTools.push(
         ...createWorkspaceWriteTool({
@@ -1105,9 +1114,14 @@ export class PiSessionHost {
    * Policy risolta **senza aprire un turno**: la diagnostica per agente (ticket 130).
    * Elenca i tool effettivi e le aree scrivibili, così il confine è ispezionabile da CLI,
    * UI e audit invece di essere implicito nel codice dei tool.
+   *
+   * `ui` è l'unica cosa che non si legge dall'agente: la dichiara l'**app**
+   * (`capabilities.ui`), e senza di lei la diagnostica racconterebbe un turno senza
+   * `propose_page`. Chi chiama la conosce, quindi la passa.
    */
   inspectAgentPolicy(
     agent: BackendAgentDefinition & { toolNames?: string[] },
+    options: { ui?: boolean } = {},
   ): ResolvedToolPolicy {
     const toolbox = agent.toolbox ?? {};
     const workspaceEnabled = toolbox.workspace === true;
@@ -1117,6 +1131,7 @@ export class PiSessionHost {
     const coreToolNames = planCoreToolNames({
       workspaceEnabled,
       sandboxBashEnabled,
+      uiEnabled: options.ui === true,
     });
     const pluginToolNames = pluginToolNamesFor(agent);
     const policy = resolveAgentToolPolicy({
