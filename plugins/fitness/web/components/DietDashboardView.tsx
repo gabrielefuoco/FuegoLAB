@@ -881,7 +881,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                     setFoodQuery("");
                   }}
                   placeholder={t("fitnessDiet.barcodePlaceholder")}
-                  className="flex-1 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none"
+                  className="flex-1 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
                 />
                 <Button
                   variant="secondary"
@@ -1075,7 +1075,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               step={0.5}
               value={checkinWaist}
               onChange={(e) => setCheckinWaist(e.target.value)}
-              className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary focus:border-strong focus:outline-none"
+              className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
             />
           </label>
 
@@ -1084,7 +1084,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             value={checkinNotes}
             onChange={(e) => setCheckinNotes(e.target.value)}
             placeholder={t("fitnessDiet.checkinNotesPlaceholder")}
-            className="w-full resize-none rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none"
+            className="w-full resize-none rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
           />
         </div>
       </ResponsiveSheet>
@@ -1113,7 +1113,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             value={mealSlot}
             onChange={(e) => setMealSlot(e.target.value as LogMealSlot)}
             aria-label={t("fitnessDiet.mealSlotAria")}
-            className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary focus:border-strong focus:outline-none"
+            className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
           >
             {(Object.keys(MEAL_SLOT_LABELS) as LogMealSlot[]).map((slot) => (
               <option key={slot} value={slot}>
@@ -1127,7 +1127,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             value={mealDesc}
             onChange={(e) => setMealDesc(e.target.value)}
             placeholder={t("fitnessDiet.mealDescPlaceholder")}
-            className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none"
+            className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
           />
 
           <SegmentedControl

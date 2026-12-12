@@ -279,7 +279,7 @@ export function BookDetailSheet({
                     disabled={saving}
                     value={readAt}
                     onChange={(e) => setReadAt(e.target.value)}
-                    className="rounded-control border border-subtle bg-canvas px-2.5 py-1.5 text-meta text-primary focus:border-strong focus:outline-none disabled:opacity-50"
+                    className="rounded-control border border-subtle bg-canvas px-2.5 py-1.5 text-meta text-primary focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50"
                   />
                 </div>
               </>
@@ -296,7 +296,7 @@ export function BookDetailSheet({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder={t("books.notesPlaceholder")}
-                className="w-full resize-none rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none disabled:opacity-50"
+                className="w-full resize-none rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50"
               />
             </div>
           </div>

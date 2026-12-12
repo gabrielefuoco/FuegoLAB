@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pin, Trash2 } from "lucide-react";
 import type { ArtifactDto } from "@fuegolab/shared/artifacts";
+import { t } from "@/core/i18n/strings.it";
 import { ResponsiveSheet, useToast } from "@/core/ui";
 import { WidgetRenderer } from "@/core/widgets/WidgetRenderer";
 import type { WidgetToolProvider } from "@/core/widgets/toolProvider";
@@ -78,7 +79,7 @@ export function ArtifactsSheet({
   };
 
   return (
-    <ResponsiveSheet open={open} onClose={onClose} title="Artefatti">
+    <ResponsiveSheet open={open} onClose={onClose} title={t("artifacts.title")}>
       {aperto ? (
         <div className="space-y-3">
           <button

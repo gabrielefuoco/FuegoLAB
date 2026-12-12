@@ -549,3 +549,17 @@ Nota: in sviluppo la libreria OpenUI monta il suo devtools (bolla in basso a des
   14 sono icone (→ `IconButton`), 26 sono superfici proprie (card, barre dei grafici, righe di
   tabella) che **devono** restare `<button>` ma vanno riviste una per una per stati e focus.
   Poi `ChatWorkspace` (1.376 righe) e `WorkspaceShell` (449): stati, empty state, errori.
+
+- **Lotto 3 — fatto**: le 4 icone e le 8 righe cliccabili classificate nel lotto 2 sono
+  convertite o rese comodе al dito. `AppHeader` non ha più il trucco locale `after:-inset-1`:
+  usa `IconButton`, che porta `tap-target`. Il selettore agente e le edizioni alternative di un
+  libro sono `ListRow`. Le righe che restano `<button>` (disclosure dei passi, righe di fitness)
+  hanno `tap-target` e `aria-expanded` dove serve.
+- **Lotto 3 — i campi avevano il focus invisibile**: 15 campi spegnevano l'outline globale e
+  mostravano solo un cambio di bordo, che per la tastiera è quasi nulla. Ora `focus:border-*` **più**
+  l'anello morbido del composer (`--composer-focus-ring`).
+- **Lotto 3 — stringhe**: chiusi anche gli ultimi due casi (`Artefatti`, `Ridimensiona il pannello`).
+  Nei JSX non resta **nessuna** stringa italiana scritta a mano (0 su 4.900 righe).
+- **Cosa resta**: 35 `<button>` in `web/src` e 24 nei plugin sono **superfici proprie** (card, barre
+  dei grafici, righe di tabella, toggle del tema) che devono restare `<button>`; vanno riviste una
+  per una, non convertite. E `ChatWorkspace` (1.376 righe) resta il file meno letto del progetto.

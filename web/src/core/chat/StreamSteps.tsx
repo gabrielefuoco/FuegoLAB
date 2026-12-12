@@ -136,7 +136,7 @@ export function StepsBlock({
         type="button"
         onClick={() => setOpen(!expanded)}
         aria-expanded={expanded}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left text-meta text-secondary"
+        className="tap-target flex w-full items-center gap-2 px-3 py-2 text-left text-meta text-secondary"
       >
         {expanded ? (
           <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" />
@@ -155,7 +155,7 @@ export function StepsBlock({
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="w-full rounded-control px-2 py-1 text-left text-micro text-muted"
+              className="tap-target w-full rounded-control px-2 py-1 text-left text-micro text-muted"
             >
               {t("chat.earlierSteps", { n: String(hidden) })}
             </button>

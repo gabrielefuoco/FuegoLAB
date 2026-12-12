@@ -4,7 +4,7 @@ import { Maximize2, MessageSquare, Minimize2, X } from "lucide-react";
 import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
 import type { ChatHeaderControls, ChatWorkspaceProps } from "@/core/chat/types";
 import { t } from "@/core/i18n/strings.it";
-import { Chip } from "@/core/ui";
+import { Chip, IconButton } from "@/core/ui";
 import { AppHeader } from "./AppHeader";
 import { ArtifactsSheet } from "@/core/artifacts/ArtifactsSheet";
 import { fetchArtifacts } from "@/core/artifacts/api";
@@ -174,35 +174,29 @@ export function AppWorkspace({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {state.mode !== "exclusive" ? (
-            <button
-              type="button"
+            <IconButton
+              size="sm"
+              variant="surface"
               onClick={state.toggleFullscreen}
               aria-pressed={state.fullscreen}
-              title={
-                state.fullscreen
-                  ? t("common.shrinkHint")
-                  : t("common.expandHint")
-              }
-              aria-label={
-                state.fullscreen ? t("common.shrink") : t("common.expand")
-              }
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-elevated text-secondary transition-colors hover:text-primary"
+              title={state.fullscreen ? t("common.shrinkHint") : t("common.expandHint")}
+              aria-label={state.fullscreen ? t("common.shrink") : t("common.expand")}
             >
               {state.fullscreen ? (
                 <Minimize2 className="h-4 w-4" />
               ) : (
                 <Maximize2 className="h-4 w-4" />
               )}
-            </button>
+            </IconButton>
           ) : null}
-          <button
-            type="button"
+          <IconButton
+            size="sm"
+            variant="surface"
             onClick={state.close}
             aria-label={t("common.close")}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-elevated text-secondary transition-colors hover:text-primary"
           >
             <X className="h-4 w-4" />
-          </button>
+          </IconButton>
         </div>
       </div>
 

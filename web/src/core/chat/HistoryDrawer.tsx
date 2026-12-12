@@ -210,7 +210,7 @@ export function HistoryDrawer({
                         onKeyDown={(e) => {
                           if (e.key === "Escape") setEditingId(null);
                         }}
-                        className="min-w-0 flex-1 rounded-control border border-strong bg-canvas px-2 py-1 text-meta text-primary focus:border-accent focus:outline-none"
+                        className="min-w-0 flex-1 rounded-control border border-strong bg-canvas px-2 py-1 text-meta text-primary focus:border-accent focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
                       />
                       <IconButton
                         type="submit"

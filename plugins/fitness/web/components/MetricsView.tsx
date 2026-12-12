@@ -205,7 +205,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                             prev === key ? null : key,
                           )
                         }
-                        className="flex w-full items-start justify-between gap-2 text-left"
+                        className="tap-target flex w-full items-start justify-between gap-2 text-left"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">

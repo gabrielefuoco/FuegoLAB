@@ -13,7 +13,7 @@ import {
 import { useNavigate } from "react-router-dom";
 import { t } from "@/core/i18n/strings.it";
 import { useTheme } from "@/core/theme/ThemeProvider";
-import { Chip, cn, SegmentedControl } from "@/core/ui";
+import { Chip, cn, IconButton, SegmentedControl } from "@/core/ui";
 
 export interface AppHeaderPanelControl {
   /** Etichetta del segmento che rappresenta la vista secondaria, es. «Libreria». */
@@ -62,16 +62,17 @@ function PillButton({
   title?: string;
 }) {
   return (
-    <button
-      type="button"
+    /* 36px visibili sul puntatore, 44px col dito: ci pensa `tap-target` di `IconButton`.
+       Prima era un trucco locale (`after:-inset-1`), riscritto qui e in nessun altro posto. */
+    <IconButton
+      size="md"
+      variant="surface"
       onClick={onClick}
       aria-label={label}
       title={title ?? label}
-      /* 36px visibili, 44px di area toccabile: il marchio resta compatto, il dito no. */
-      className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-elevated text-secondary transition-colors after:absolute after:-inset-1 after:content-[''] hover:bg-elevated hover:text-primary"
     >
       {children}
-    </button>
+    </IconButton>
   );
 }
 

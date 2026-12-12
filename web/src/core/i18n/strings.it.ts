@@ -22,6 +22,7 @@ export const STRINGS_IT = {
     shrink: "Riduci",
     expandHint: "Tutto schermo (F)",
     shrinkHint: "Riduci (F)",
+    resizePanel: "Ridimensiona il pannello",
     tabChat: "Chat",
   },
   files: {
@@ -221,6 +222,13 @@ export const STRINGS_IT = {
     pinPagePinned: "Pagina fissata",
     pinPageRejected: "Non fissata",
     pinPageFallbackTitle: "Widget",
+  },
+  artifacts: {
+    title: "Artefatti",
+    empty: "Nessuna pagina fissata. Chiedi un widget e fissalo con «Fissa».",
+    global: "generale",
+    removeAria: "Rimuovi {title}",
+    openAria: "Apri {title}",
   },
   widget: {
     preparing: "Sto preparando il widget…",

@@ -39,7 +39,7 @@ import {
 } from "../fitnessUtils";
 
 const INPUT_CLASS =
-  "rounded-control border border-subtle bg-canvas px-2 py-1 text-meta text-primary focus:border-strong focus:outline-none disabled:opacity-50";
+  "rounded-control border border-subtle bg-canvas px-2 py-1 text-meta text-primary focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50";
 
 function toNum(raw: string, fallback: number, min = 0): number {
   const n = Number(raw);

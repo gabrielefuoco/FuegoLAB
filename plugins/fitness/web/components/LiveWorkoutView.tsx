@@ -508,7 +508,7 @@ export function LiveWorkoutView() {
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder={t("fitnessLive.newTitlePlaceholder")}
                 aria-label={t("fitnessLive.newTitleAria")}
-                className="min-w-0 flex-1 rounded-control border border-subtle bg-surface px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none"
+                className="min-w-0 flex-1 rounded-control border border-subtle bg-surface px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
               />
               <Button
                 variant="primary"
@@ -685,7 +685,7 @@ export function LiveWorkoutView() {
                 setExerciseSearch("");
               }
             }}
-            className="flex w-full items-center justify-between px-4 py-3 text-left text-meta font-medium text-accent transition-colors hover:bg-elevated"
+            className="tap-target flex w-full items-center justify-between px-4 py-3 text-left text-meta font-medium text-accent transition-colors hover:bg-elevated"
           >
             <span className="inline-flex items-center gap-1.5">
               <Plus className="h-4 w-4" />
@@ -787,7 +787,7 @@ export function LiveWorkoutView() {
                           onClick={() =>
                             void handlePickExercise(ex, defaultVariant?.id)
                           }
-                          className="flex w-full items-center justify-between gap-2 text-left transition-colors hover:text-accent disabled:opacity-50"
+                          className="tap-target flex w-full items-center justify-between gap-2 text-left transition-colors hover:text-accent disabled:opacity-50"
                         >
                           <span className="truncate text-body font-medium text-primary">
                             {ex.name}
@@ -1083,7 +1083,7 @@ export function LiveWorkoutView() {
             value={sessionNotes}
             onChange={(e) => setSessionNotes(e.target.value)}
             placeholder={t("fitnessLive.sessionNotesPlaceholder")}
-            className="w-full resize-none rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none"
+            className="w-full resize-none rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
           />
         </div>
       </ResponsiveSheet>
@@ -1117,7 +1117,7 @@ export function LiveWorkoutView() {
               value={customExName}
               onChange={(e) => setCustomExName(e.target.value)}
               placeholder={t("fitnessLive.exerciseNamePlaceholder")}
-              className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none"
+              className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
             />
           </label>
 
@@ -1128,7 +1128,7 @@ export function LiveWorkoutView() {
             <select
               value={customExEquipment}
               onChange={(e) => setCustomExEquipment(e.target.value)}
-              className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary focus:border-strong focus:outline-none"
+              className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
             >
               <option value="barbell">{t("fitnessLive.eqBarbell")}</option>
               <option value="dumbbell">{t("fitnessLive.eqDumbbell")}</option>

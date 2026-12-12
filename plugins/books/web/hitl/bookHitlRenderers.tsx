@@ -10,7 +10,7 @@ import type {
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import type { HitlCardBodyProps, HitlRendererEntry } from "@/core/hitl/types";
 import { t } from "@/core/i18n/strings.it";
-import { Button, ResponsiveSheet, SegmentedControl, Stepper, cn } from "@/core/ui";
+import { Button, ResponsiveSheet, SegmentedControl, Stepper, cn, ListRow } from "@/core/ui";
 import { useBookDetailOpener } from "../booksContext";
 import {
   applyEditionToDraft,
@@ -89,33 +89,25 @@ function BookUpsertBody({
     >
       <div className="divide-y divide-subtle">
         {alternatives.map((alt, idx) => (
-          <button
+          <ListRow
             key={alt.externalId ?? `${alt.title}-${idx}`}
-            type="button"
             onClick={() => handleSelectEdition(alt)}
-            className="flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-elevated"
-          >
-            <BookCoverThumb
-              src={alt.coverUrl}
-              title={alt.title}
-              sizeClass="h-14 w-10"
-              iconClass="h-4 w-4"
-            />
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-body font-medium text-primary">
-                {alt.title}
-              </div>
-              <div className="truncate text-meta text-secondary">
+            leading={
+              <BookCoverThumb
+                src={alt.coverUrl}
+                title={alt.title}
+                sizeClass="h-14 w-10"
+                iconClass="h-4 w-4"
+              />
+            }
+            title={alt.title}
+            subtitle={
+              <>
                 {alt.authors.join(", ") || t("books.unknownAuthor")}
                 {alt.publishedYear ? ` · ${alt.publishedYear}` : ""}
-              </div>
-              {alt.isbn13 && (
-                <div className="mt-0.5 text-micro tabular-nums text-muted">
-                  {t("books.isbnLabel", { isbn: alt.isbn13 })}
-                </div>
-              )}
-            </div>
-          </button>
+              </>
+            }
+          />
         ))}
       </div>
     </ResponsiveSheet>
@@ -230,7 +222,7 @@ function BookUpsertBody({
                   onChange={(e) =>
                     onDraftChange({ readAt: e.target.value || null })
                   }
-                  className="rounded-control border border-subtle bg-canvas px-2 py-1 text-meta text-primary focus:border-strong focus:outline-none disabled:opacity-50"
+                  className="rounded-control border border-subtle bg-canvas px-2 py-1 text-meta text-primary focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50"
                 />
               </div>
             </>
@@ -242,7 +234,7 @@ function BookUpsertBody({
             value={draft.notes ?? ""}
             onChange={(e) => onDraftChange({ notes: e.target.value || null })}
             placeholder={t("books.personalNotePlaceholder")}
-            className="w-full resize-none rounded-control border border-subtle bg-canvas px-2.5 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus:outline-none disabled:opacity-50"
+            className="w-full resize-none rounded-control border border-subtle bg-canvas px-2.5 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50"
           />
         </div>
       )}

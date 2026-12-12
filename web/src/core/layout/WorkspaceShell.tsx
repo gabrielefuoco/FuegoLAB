@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
+import { t } from "@/core/i18n/strings.it";
 import { cn } from "@/core/ui/cn";
 
 /** Come l'app vuole dividere chat e parte secondaria. Dichiarato nel manifest, sovrascrivibile. */
@@ -398,7 +399,7 @@ export function WorkspaceShell({
                 {draggable ? (
                   <div
                     role="separator"
-                    aria-label="Ridimensiona il pannello"
+                    aria-label={t("common.resizePanel")}
                     aria-orientation="vertical"
                     aria-valuenow={panel.width}
                     aria-valuemin={PANEL_MIN}
