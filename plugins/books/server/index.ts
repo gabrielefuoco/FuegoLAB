@@ -103,6 +103,32 @@ export function createBooksBackendApp(
     id: "books",
     capabilities: booksCapabilities,
     schema: booksSchema,
+    /**
+     * Vista **generale**: vive nel pacchetto, vale per tutti, si rivede come codice.
+     * Nessun dato dell utente dentro: una spec con numeri veri sarebbe una fotografia di
+     * una persona servita a tutti. Per dati freschi serve una sorgente \`query\`, che non
+     * è ancora accesa (DESIGN.md → «Collegare sorgenti»).
+     */
+    views: [
+      {
+        id: "guida",
+        title: "Cosa puoi chiedermi",
+        library: "chat",
+        spec: [
+          'root = Card([head, intro, list, follow])',
+          'head = CardHeader("La tua libreria", "Cosa posso mostrarti")',
+          'intro = TextContent("Registro i libri che leggi e ti mostro i dati come widget: tabelle, card e grafici dentro la chat. Nessun modulo da compilare.")',
+          'list = ListBlock([l1, l2, l3, l4], "number", "default")',
+          'l1 = ListItem("La mia libreria", "Quanti libri, letti e da leggere, con i voti")',
+          'l2 = ListItem("Un libro in particolare", "Trama, dati e se ce l ho già")',
+          'l3 = ListItem("Aggiungi una lettura", "Basta titolo e voto: la registro io")',
+          'l4 = ListItem("Come sto leggendo", "Ritmo, generi e andamento dei voti")',
+          'follow = FollowUpBlock([f1, f2])',
+          'f1 = FollowUpItem("Mostrami la mia libreria")',
+          'f2 = FollowUpItem("Quanti libri ho letto quest anno?")',
+        ].join("\n"),
+      },
+    ],
     agents: {
       librarian: librarianAgent,
     },
