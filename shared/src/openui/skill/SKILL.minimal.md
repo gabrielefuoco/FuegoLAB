@@ -16,6 +16,10 @@ an image: the person sees it rendered in the message and can interact with it.
 - **Never invent data.** If a number is not available, say so in text instead of drawing.
 - At most 3 KPI cards per block. `BarChart` for comparisons, `LineChart` for trends.
 - Keep the text around the fence short: the widget is the content, not an illustration.
+- Arguments that are **components** are calls, not strings: `IconText(Icon("book-open", "text"),
+  "neutral", "m", "Letture", "oggi", false, "horizontal")` — **not** `IconText("book-open", …)`.
+- **Never `null`**: if an optional argument is not needed, omit it from the end. `null` fails
+  validation and the widget does not appear at all.
 
 ## Minimal syntax
 

@@ -194,6 +194,40 @@ function FollowUpBlockOverride({
   );
 }
 
+// ── Icona come stringa: tolleranza ───────────────────────────────────────────────
+
+/**
+ * Il modello sbaglia ricorrentemente questo: `IconText("book-open", …)` invece di
+ * `IconText(Icon("book-open", "text"), …)`. La regola nella skill lo riduce ma non lo
+ * elimina (misurato: 1 volta su 8 dopo la regola).
+ *
+ * Invece di lasciare il widget rotto — e un `null-required` a cascata su `OverviewCardItem`
+ * — qui la stringa diventa il nodo `Icon` che il renderer sa già disegnare. Il contratto
+ * per il modello non cambia: si accetta qualcosa in più, non si chiede qualcosa in meno.
+ */
+function conIconaCoerente(props: Record<string, unknown>): Record<string, unknown> {
+  const icona = props.icon;
+  if (typeof icona !== "string" || !icona.trim()) return props;
+  return {
+    ...props,
+    icon: {
+      type: "element",
+      typeName: "Icon",
+      partial: false,
+      props: { name: icona, category: "text" },
+    },
+  };
+}
+
+function conIconaTollerante<C extends { component: unknown }>(def: C): C {
+  const originale = def.component as (ctx: { props: Record<string, unknown> }) => unknown;
+  return {
+    ...def,
+    component: (ctx: { props: Record<string, unknown> }) =>
+      originale({ ...ctx, props: conIconaCoerente(ctx.props) }),
+  } as C;
+}
+
 /**
  * La libreria della superficie chat: quella di OpenUI con i tre override sopra.
  * **Modulo scope**: una sola istanza, altrimenti il renderer riparsa da capo a ogni render.
@@ -229,6 +263,9 @@ export const chatLibrary = openuiChatLibrary.extend({
         ...openuiChatLibrary.components.FollowUpBlock!,
         component: FollowUpBlockOverride,
       },
+      conIconaTollerante(openuiChatLibrary.components.IconText as never),
+      conIconaTollerante(openuiChatLibrary.components.ImageText as never),
+      conIconaTollerante(openuiChatLibrary.components.ImageTextLarge as never),
     ] as never,
   },
 });
