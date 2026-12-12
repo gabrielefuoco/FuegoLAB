@@ -222,6 +222,15 @@ export const STRINGS_IT = {
     pinPageRejected: "Non fissata",
     pinPageFallbackTitle: "Widget",
   },
+  widget: {
+    preparing: "Sto preparando il widget…",
+    renderError: "Non riesco a disegnare questo widget: {error}",
+    retry: "Riprova",
+    pin: "Fissa",
+    pinTitle: "Fissa negli artefatti",
+    pinAria: "Fissa il widget negli artefatti",
+    followUpLabel: "Puoi chiedermi",
+  },
   books: {
     appName: "Libri",
     appTagline: "Cronologia letture e consigli",

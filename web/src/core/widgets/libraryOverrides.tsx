@@ -2,6 +2,7 @@ import { openuiChatLibrary } from "@openuidev/react-ui/genui-lib";
 import type { ComponentRenderProps } from "@openuidev/react-lang";
 import { useFormName, useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
 import { AlertCircle, Check, ChevronRight, Info, TriangleAlert } from "lucide-react";
+import { t } from "@/core/i18n/strings.it";
 import { cn } from "@/core/ui/cn";
 
 /**
@@ -177,7 +178,7 @@ function FollowUpBlockOverride({
 
   return (
     <div className="space-y-1">
-      <p className="text-micro font-medium text-muted">Puoi chiedermi</p>
+      <p className="text-micro font-medium text-muted">{t("widget.followUpLabel")}</p>
       <div className="flex flex-col">
         {items.map((item, index) => {
           const text = String(item?.props?.text ?? "");

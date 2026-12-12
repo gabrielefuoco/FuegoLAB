@@ -1,5 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { Pin } from "lucide-react";
+import { t } from "@/core/i18n/strings.it";
 import { Button } from "@/core/ui";
 import { WidgetRenderer } from "./WidgetRenderer";
 import { splitFences } from "./splitFences";
@@ -73,7 +74,7 @@ function WidgetPart({
       >
         <div className="h-3 w-24 animate-pulse rounded-pill bg-elevated" />
         <div className="h-16 w-full animate-pulse rounded-control bg-elevated" />
-        <p className="text-micro text-muted">Sto preparando il widget…</p>
+        <p className="text-micro text-muted">{t("widget.preparing")}</p>
       </div>
     );
   }
@@ -82,7 +83,7 @@ function WidgetPart({
     return (
       <div className="space-y-2">
         <p className="text-meta text-danger">
-          Non riesco a disegnare questo widget: {error}
+          {t("widget.renderError", { error: String(error) })}
         </p>
         <pre className="scroll-slim max-h-56 overflow-auto rounded-control bg-elevated px-3 py-2 text-micro text-muted">
           {spec}
@@ -96,7 +97,7 @@ function WidgetPart({
               onRepair(error);
             }}
           >
-            Riprova
+            {t("widget.retry")}
           </Button>
         ) : null}
       </div>
@@ -111,12 +112,12 @@ function WidgetPart({
           size="sm"
           variant="secondary"
           onClick={() => onPin(spec)}
-          title="Fissa negli artefatti"
-          aria-label="Fissa il widget negli artefatti"
+          title={t("widget.pinTitle")}
+          aria-label={t("widget.pinAria")}
           className="tap-actions absolute right-2 top-2 z-10 text-micro"
           leadingIcon={<Pin className="h-3 w-3" aria-hidden />}
         >
-          Fissa
+          {t("widget.pin")}
         </Button>
       ) : null}
       <WidgetRenderer
