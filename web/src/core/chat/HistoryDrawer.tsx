@@ -79,6 +79,10 @@ export function HistoryDrawer({
     try {
       await onRenameChat(chatId, trimmed);
       setEditingId(null);
+    } catch {
+      // `onRenameChat` solleva quando la PATCH non riesce: il toast lo ha già mostrato lui. Qui
+      // si resta in modifica (così si può riprovare) e **non** si lascia andare l'eccezione, che
+      // altrimenti finiva come promessa rifiutata non gestita.
     } finally {
       setBusyChatId(null);
     }
@@ -89,6 +93,8 @@ export function HistoryDrawer({
     setBusyChatId(chat.id);
     try {
       await onToggleArchive(chat.id, !chat.archived);
+    } catch {
+      // Il toast lo mostra il chiamante; qui si evita solo la promessa rifiutata.
     } finally {
       setBusyChatId(null);
     }
@@ -99,6 +105,8 @@ export function HistoryDrawer({
     try {
       await onDeleteChat(chatId);
       setConfirmDeleteId(null);
+    } catch {
+      // Come sopra: l'errore è già raccontato dal toast del chiamante.
     } finally {
       setBusyChatId(null);
     }

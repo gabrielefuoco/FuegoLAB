@@ -631,3 +631,25 @@ Verificato non vacuo: tolto il ripristino del focus in `useFocusTrap`, un test f
 Limite noto: `happy-dom` non fa layout, quindi non si può verificare "il bottone è visibile" né
 misurare bersagli. Per quello l'unica prova resta il browser, e ce l'ha detto: è così che sono
 state trovate le due regressioni dei 44px.
+
+### Lotto 5 — `ChatWorkspace` letto: le letture fallivano in silenzio
+
+Leggendo il file (1.376 righe) invece di lavorarci dentro a pezzi, è emerso un pattern:
+
+| percorso | prima | ora |
+|---|---|---|
+| carica conversazioni | `if (!res.ok) return;` | toast «Impossibile caricare le conversazioni» |
+| carica messaggi | `if (!res.ok) return;` | toast «Impossibile caricare i messaggi» |
+| pagina precedente | `if (!res.ok) return;` | toast + `loadingMore` azzerato nel `finally` |
+| rete assente (tutte e tre) | promessa rifiutata, schermo vuoto e muto | toast «Rete non raggiungibile: riprova» |
+
+**Le scritture avevano il toast, le letture no.** Un 500 lasciava la chat vuota, indistinguibile da
+una conversazione nuova: il difetto più difficile da diagnosticare per chi lo subisce.
+
+E `HistoryDrawer` non catturava il `throw` di `onRenameChat`: l'intenzione era «resta in modifica
+per riprovare», il risultato era una promessa rifiutata non gestita nel log della console. Ora il
+`catch` c'è, con il commento che dice perché non rilancia.
+
+Le 59 `<button>` che restano sono superfici proprie e passano i controlli che si possono fare
+senza guardare: **tutte** hanno `type` (nessuna invia un form per sbaglio), nessuna icona senza
+`aria-label`, nessun `div` con `role="button"` senza gestione di Enter/Spazio.

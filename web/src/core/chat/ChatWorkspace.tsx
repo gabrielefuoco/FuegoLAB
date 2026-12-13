@@ -360,21 +360,31 @@ export function ChatWorkspace({
 
   // 1. Carica lista chat dell'app e apre la più recente attiva
   const loadChats = useCallback(async () => {
-    const res = await fetch(`/api/apps/${appId}/chats`, {
-      credentials: "include",
-    });
+    let res: Response;
+    try {
+      res = await fetch(`/api/apps/${appId}/chats`, { credentials: "include" });
+    } catch {
+      // Rete assente: senza questo, la promessa rifiutava e la schermata restava vuota e muta.
+      showToast(t("chat.networkError"), "error");
+      return;
+    }
     if (res.status === 401) {
       handleUnauthorized();
       return;
     }
-    if (!res.ok) return;
+    // Un 500 silenzioso lasciava la schermata vuota senza dire niente: le scritture avevano il
+    // toast, le letture no.
+    if (!res.ok) {
+      showToast(t("chat.chatsLoadError"), "error");
+      return;
+    }
     const list: ChatSummary[] = await res.json();
     setChats(list);
     setActiveChatId((prev) => {
       if (prev && list.some((c) => c.id === prev)) return prev;
       return list.find((c) => !c.archived)?.id ?? null;
     });
-  }, [appId, handleUnauthorized]);
+  }, [appId, handleUnauthorized, showToast]);
 
   useEffect(() => {
     void loadChats();
@@ -382,14 +392,21 @@ export function ChatWorkspace({
 
   const loadMessages = useCallback(
     async (chatId: string): Promise<void> => {
-      const res = await fetch(`/api/chats/${chatId}/messages`, {
-        credentials: "include",
-      });
+      let res: Response;
+      try {
+        res = await fetch(`/api/chats/${chatId}/messages`, { credentials: "include" });
+      } catch {
+        showToast(t("chat.networkError"), "error");
+        return;
+      }
       if (res.status === 401) {
         handleUnauthorized();
         return;
       }
-      if (!res.ok) return;
+      if (!res.ok) {
+        showToast(t("chat.messagesLoadError"), "error");
+        return;
+      }
       // Se nel frattempo l'utente ha cambiato chat, la risposta è vecchia.
       if (activeChatIdRef.current !== chatId) return;
 
@@ -407,7 +424,7 @@ export function ChatWorkspace({
       }
       setActionsByTurn(grouped);
     },
-    [handleUnauthorized],
+    [handleUnauthorized, showToast],
   );
 
   // 2. Carica messaggi e pending_actions della chat selezionata
@@ -435,15 +452,24 @@ export function ChatWorkspace({
     setLoadingMore(true);
     try {
       const params = new URLSearchParams({ before: nextCursor });
-      const res = await fetch(
-        `/api/chats/${activeChatId}/messages?${params.toString()}`,
-        { credentials: "include" },
-      );
+      let res: Response;
+      try {
+        res = await fetch(
+          `/api/chats/${activeChatId}/messages?${params.toString()}`,
+          { credentials: "include" },
+        );
+      } catch {
+        showToast(t("chat.networkError"), "error");
+        return;
+      }
       if (res.status === 401) {
         handleUnauthorized();
         return;
       }
-      if (!res.ok) return;
+      if (!res.ok) {
+        showToast(t("chat.messagesLoadMoreError"), "error");
+        return;
+      }
       const data: MessagesResponse = await res.json();
       setMessages((prev) => {
         const existingIds = new Set(prev.map((m) => m.id));
