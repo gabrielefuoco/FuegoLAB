@@ -24,4 +24,5 @@ export {
   type ToastProps,
   type ToastTone,
 } from "./Toast";
+export { Tooltip, type TooltipProps } from "./Tooltip";
 export { useFocusTrap } from "./useFocusTrap";

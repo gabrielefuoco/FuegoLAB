@@ -1,6 +1,6 @@
-import { ArrowLeft, PanelLeftClose, PanelLeftOpen, Settings } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Settings } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
-import { IconButton, cn } from "@/core/ui";
+import { IconButton, Tooltip, cn } from "@/core/ui";
 import { agentInitial } from "./shell";
 import type { AgentLike } from "./shell";
 
@@ -44,69 +44,85 @@ export function AgentRail({
   return (
     <nav
       aria-label={t("shell.agentsAria")}
-      className="flex w-14 shrink-0 flex-col items-center gap-1 bg-surface py-2 shadow-[1px_0_0_0_var(--border-subtle)]"
+      // `z-40`: sopra la colonna della cronologia (`z-20`), o i popup finiscono **sotto** la
+      // colonna accanto — si vede solo un pezzo di chip al bordo.
+      className="relative z-40 flex w-14 shrink-0 flex-col items-center gap-1 bg-surface py-2 shadow-[1px_0_0_0_var(--border-subtle)]"
     >
-      {onToggleHistory ? (
+      <Tooltip label={t("launcher.backToLauncher")}>
         <IconButton
           size="md"
           variant="ghost"
-          onClick={onToggleHistory}
-          aria-label={historyOpen ? t("shell.collapseAria") : t("shell.expandAria")}
-          title={historyOpen ? t("shell.collapseAria") : t("shell.expandAria")}
+          onClick={onLauncher}
+          aria-label={t("launcher.backToLauncher")}
         >
-          {historyOpen ? (
-            <PanelLeftClose className="h-4 w-4" />
-          ) : (
-            <PanelLeftOpen className="h-4 w-4" />
-          )}
+          <span
+            aria-hidden="true"
+            className="flex h-7 w-7 items-center justify-center rounded-full bg-accent-soft text-meta font-semibold text-accent"
+          >
+            {t("common.appMonogram")}
+          </span>
         </IconButton>
+      </Tooltip>
+
+{onToggleHistory ? (
+        <Tooltip label={historyOpen ? t("shell.collapseAria") : t("shell.expandAria")}>
+          <IconButton
+            size="md"
+            variant="ghost"
+            onClick={onToggleHistory}
+            aria-label={historyOpen ? t("shell.collapseAria") : t("shell.expandAria")}
+          >
+            {historyOpen ? (
+              <PanelLeftClose className="h-4 w-4" />
+            ) : (
+              <PanelLeftOpen className="h-4 w-4" />
+            )}
+          </IconButton>
+        </Tooltip>
       ) : null}
 
-      <IconButton
-        size="md"
-        variant="ghost"
-        onClick={onLauncher}
-        aria-label={t("launcher.backToLauncher")}
-        title={t("launcher.backToLauncher")}
-      >
-        <ArrowLeft className="h-4 w-4" />
-      </IconButton>
 
-      <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto">
+      {/*
+       * Niente `overflow` qui: un contenitore scorrevole taglia **anche** in orizzontale, e i
+       * popup delle icone uscivano mozzati. Gli agenti di un manifest sono pochi per disegno
+       * (uno per dominio): se un giorno fossero troppi, il problema è il manifest, non il rail.
+       */}
+      <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-1">
         {agents.map((agent) => {
           const attivo = agent.id === activeAgentId;
           const etichetta = [agent.name ?? agent.id, agent.badgeLabel]
             .filter((parte, indice, tutte) => Boolean(parte) && tutte.indexOf(parte) === indice)
             .join(" · ");
           return (
-            <IconButton
-              key={agent.id}
-              size="md"
-              variant={attivo ? "accent" : "ghost"}
-              onClick={() => onSelect(agent.id)}
-              aria-pressed={attivo}
-              aria-label={t("shell.selectAgent", { name: agent.name ?? agent.id })}
-              title={etichetta}
-              className={cn("text-meta font-semibold uppercase")}
-            >
-              {/* L'iniziale: due agenti si distinguono con una lettera, senza avatar da
-                  inventare (e senza un'immagine che a 36 px non si legge). */}
-              <span aria-hidden="true">{agentInitial(agent)}</span>
-            </IconButton>
+            <Tooltip key={agent.id} label={etichetta}>
+              <IconButton
+                size="md"
+                variant={attivo ? "accent" : "ghost"}
+                onClick={() => onSelect(agent.id)}
+                aria-pressed={attivo}
+                aria-label={t("shell.selectAgent", { name: agent.name ?? agent.id })}
+                className={cn("text-meta font-semibold uppercase")}
+              >
+                {/* L'iniziale: due agenti si distinguono con una lettera, senza avatar da
+                    inventare (e senza un'immagine che a 36 px non si legge). */}
+                <span aria-hidden="true">{agentInitial(agent)}</span>
+              </IconButton>
+            </Tooltip>
           );
         })}
       </div>
 
       <div className="flex flex-col items-center gap-1">
-        <IconButton
-          size="md"
-          variant="ghost"
-          onClick={onSettings}
-          aria-label={t("shell.settings")}
-          title={t("shell.settings")}
-        >
-          <Settings className="h-4 w-4" />
-        </IconButton>
+        <Tooltip label={t("shell.settings")}>
+          <IconButton
+            size="md"
+            variant="ghost"
+            onClick={onSettings}
+            aria-label={t("shell.settings")}
+          >
+            <Settings className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
       </div>
     </nav>
   );

@@ -686,14 +686,28 @@ collassata — con un agente solo **non compare**, e `books` resta identica. La 
 attivo: un agente e le sue chat sono la stessa cosa. A cronologia chiusa resta il rail, quindi si
 cambia agente anche senza la lista.
 
-**Chi sta dove, senza doppioni.** Launcher e impostazioni stanno **solo** nel rail: la colonna da 240
-px ha perso la testata `← Launcher + FuegoLAB` e la voce «Impostazioni» in fondo, e in testata tiene
-l'unico controllo che le appartiene — il titolo breve «Conversazioni» e il chevron che la chiude. Da
-chiusa, **la striscia intera è il bottone che la riapre**, con l'etichetta «Conversazioni» in
-verticale: nella prima versione ci convivevano quattro icone, e chi voleva aprire la cronologia
-premeva «nuova chat» o l'ingranaggio — due azioni che non stava chiedendo. Con il rail degli agenti
-la striscia non può essere un bottone solo (gli agenti sono una scelta vera), quindi lì il comando
-sta in cima, sempre nello stesso posto. Su **telefono** il rail non esiste, quindi indietro e
+**Chi sta dove, senza doppioni.** Con il rail accanto, Launcher e impostazioni stanno **solo** là: la
+colonna da 240 px ha perso il `←`, il nome dell'app e la voce «Impostazioni» in fondo, e tiene il
+solo controllo che le appartiene — il titolo breve «Conversazioni» e il chevron che la chiude. Senza
+rail (un agente solo) il marchio sta in testata ed è lui il tasto indietro.
+
+Chiusa, la colonna è **una barra di icone, ognuna con il suo nome in un popup**. Due tentativi sbagliati prima di questo: con quattro icone mute si finiva per premere «nuova chat» credendo di
+aprire la cronologia; con la striscia-bottone unica si apriva, ma non si poteva fare nient'altro
+senza due click. La forma giusta è quella di sempre: icone + nome che compare. Il primo simbolo è
+il **marchio**, ed è il tasto indietro (un `←` accanto al nome diceva due volte la stessa cosa);
+il secondo apre la cronologia, sempre nello stesso posto.
+
+**Il popup non è il `title` del browser** (`core/ui/Tooltip.tsx`): quello arriva dopo un secondo,
+lo disegna il sistema operativo e non ha i token del tema. È un `span[role=tooltip]` che compare
+su `hover` **e** su `focus-within`, quindi anche da tastiera, senza una riga di JavaScript: un
+popup che costa un render per ogni passaggio del puntatore sarebbe la cosa più lenta del rail. È
+`aria-hidden` perché ripete l'`aria-label` del bottone che avvolge, e `pointer-events-none`
+perché non deve rubare il puntatore a ciò che descrive.
+
+Due trappole trovate guardando: un contenitore con `overflow-y-auto` taglia **anche** in
+orizzontale (i popup degli agenti uscivano mozzati), e un popup dentro un rail con `z-20` finisce
+**sotto** la colonna accanto anche con `z-50` — il contesto di stacking lo decide il padre, quindi
+il rail sta a `z-40` e la colonna a `z-20`. Su **telefono** il rail non esiste, quindi indietro e
 impostazioni restano nella sidebar a vista piena: lì sono l'unico posto. Gli agenti, sul telefono,
 sono una riga di avatar in cima a quella vista, e la chip in top bar dice chi è attivo.
 

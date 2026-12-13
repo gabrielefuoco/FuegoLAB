@@ -551,7 +551,8 @@ export function AppWorkspace({
           {historyVisible ? (
             <div
               className={cn(
-                "relative hidden shrink-0 overflow-hidden md:block",
+                // Niente `overflow-hidden`: serve lasciar uscire i popup delle icone del rail.
+                "relative hidden shrink-0 md:block",
                 sidebarCollapsed ? "w-14" : "w-60",
               )}
             >

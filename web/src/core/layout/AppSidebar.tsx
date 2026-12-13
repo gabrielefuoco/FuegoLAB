@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import {
   Archive,
-  ArrowLeft,
   ChevronLeft,
   Loader2,
   MessageSquare,
@@ -15,7 +14,7 @@ import type { ChatSummary } from "@fuegolab/shared/apps";
 import { formatContextTokens } from "@/core/chat/chatState";
 import { t } from "@/core/i18n/strings.it";
 import type { StringKey } from "@/core/i18n/strings.it";
-import { Button, IconButton, SegmentedControl, cn } from "@/core/ui";
+import { Button, IconButton, SegmentedControl, Tooltip, cn } from "@/core/ui";
 import { agentBadgeLabel, agentInitial, agentRailVisible, chatTimeLabel, groupChats } from "./shell";
 import type { AgentLike, ChatGroupKey } from "./shell";
 
@@ -199,31 +198,59 @@ export function AppSidebar({
   const testata =
     mobile || !collapsed ? (
       <div className="flex h-14 shrink-0 items-center gap-2 px-2">
-        {/* Con il rail accanto, l'unico controllo della colonna è il suo collasso:
-            l'indietro e l'ingranaggio stanno nel rail, una volta sola. */}
-        {railMode && !mobile ? null : (
-          <IconButton
-            size="sm"
-            variant="ghost"
+        {/* Il marchio **è** il tasto indietro: prima c'erano una freccia e il nome, che dicevano
+            due volte la stessa cosa senza far capire quale si dovesse premere. Con il rail
+            accanto il marchio sta là, quindi qui resta il titolo breve. */}
+        {railMode && !mobile ? (
+          <span className="min-w-0 flex-1 truncate pl-1 text-title font-medium">
+            {t("shell.sidebarTitle")}
+          </span>
+        ) : mobile ? (
+          <>
+            <span className="min-w-0 flex-1 truncate pl-1 text-title font-medium">
+              {t("shell.sidebarTitle")}
+            </span>
+            <Tooltip label={t("shell.closeSidebarAria")} side="top">
+              <IconButton
+                size="sm"
+                variant="ghost"
+                onClick={onClose}
+                aria-label={t("shell.closeSidebarAria")}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </IconButton>
+            </Tooltip>
+          </>
+        ) : (
+          <button
+            type="button"
             onClick={() => navigate("/")}
             aria-label={t("launcher.backToLauncher")}
-            title={t("launcher.backToLauncher")}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-control px-1.5 py-1 text-left transition-colors hover:bg-elevated"
           >
-            <ArrowLeft className="h-4 w-4" />
-          </IconButton>
+            <span
+              aria-hidden="true"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-meta font-semibold text-accent"
+            >
+              {t("common.appMonogram")}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-title font-medium text-primary">
+              {t("common.appName")}
+            </span>
+          </button>
         )}
-        <span className="min-w-0 flex-1 truncate text-title font-medium">
-          {mobile ? t("shell.sidebarTitle") : railMode ? t("shell.sidebarTitle") : t("common.appName")}
-        </span>
-        <IconButton
-          size="sm"
-          variant="ghost"
-          onClick={mobile ? onClose : onCollapse}
-          aria-label={mobile ? t("shell.closeSidebarAria") : t("shell.collapseAria")}
-          title={mobile ? t("shell.closeSidebarAria") : t("shell.collapseAria")}
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </IconButton>
+        {mobile || railMode ? null : (
+          <Tooltip label={t("shell.collapseAria")} side="top">
+            <IconButton
+              size="sm"
+              variant="ghost"
+              onClick={onCollapse}
+              aria-label={t("shell.collapseAria")}
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </IconButton>
+          </Tooltip>
+        )}
       </div>
     ) : null;
 
@@ -292,29 +319,65 @@ export function AppSidebar({
   return (
     <aside
       className={cn(
-        "absolute inset-y-0 left-0 flex flex-col bg-surface shadow-[1px_0_12px_-6px_rgba(0,0,0,0.28)]",
+        "absolute inset-y-0 left-0 z-20 flex flex-col bg-surface shadow-[1px_0_12px_-6px_rgba(0,0,0,0.28)]",
         collapsed ? "w-14" : "w-60",
       )}
     >
       {collapsed ? (
         /*
-         * Una barra chiusa è **un bottone**, non un mini-menu. Prima ci convivevano quattro
-         * icone e chi voleva aprire la cronologia finiva su «nuova chat» o sull'ingranaggio —
-         * due azioni che non stava chiedendo. Qui non c'è altro da premere: la striscia intera
-         * apre, e l'etichetta in verticale dice cosa apre.
+         * Chiusa, la colonna sono **icone con il loro nome in un popup**. Una striscia di simboli
+         * muti costringe a indovinare (il `title` nativo arriva dopo un secondo e non lo disegniamo
+         * noi). Il primo simbolo è il marchio ed è il tasto indietro; il secondo apre la cronologia,
+         * sempre nello stesso posto, così non si cerca.
          */
-        <button
-          type="button"
-          onClick={onExpand}
-          aria-label={t("shell.expandAria")}
-          title={t("shell.expandAria")}
-          className="group flex h-full w-full cursor-pointer flex-col items-center gap-3 pt-3 text-muted transition-colors hover:bg-elevated hover:text-primary"
-        >
-          <PanelLeftOpen className="h-4 w-4 shrink-0" />
-          <span className="text-micro uppercase tracking-wider [writing-mode:vertical-rl]">
-            {t("shell.sidebarTitle")}
-          </span>
-        </button>
+        <div className="flex h-full w-14 flex-col items-center gap-1 py-2">
+          <Tooltip label={t("launcher.backToLauncher")}>
+            <IconButton
+              size="md"
+              variant="ghost"
+              onClick={() => navigate("/")}
+              aria-label={t("launcher.backToLauncher")}
+            >
+              <span
+                aria-hidden="true"
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-accent-soft text-meta font-semibold text-accent"
+              >
+                {t("common.appMonogram")}
+              </span>
+            </IconButton>
+          </Tooltip>
+          <Tooltip label={t("shell.expandAria")}>
+            <IconButton
+              size="md"
+              variant="ghost"
+              onClick={onExpand}
+              aria-label={t("shell.expandAria")}
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip label={t("shell.newChat")}>
+            <IconButton
+              size="md"
+              variant="accent"
+              onClick={onNewChat}
+              aria-label={t("chat.newChatAria")}
+            >
+              <Plus className="h-4 w-4" />
+            </IconButton>
+          </Tooltip>
+          <span className="flex-1" />
+          <Tooltip label={t("shell.settings")}>
+            <IconButton
+              size="md"
+              variant="ghost"
+              onClick={onOpenSettings}
+              aria-label={t("shell.settings")}
+            >
+              <Settings className="h-4 w-4" />
+            </IconButton>
+          </Tooltip>
+        </div>
       ) : (
         <>
           {testata}

@@ -45,14 +45,29 @@ const base = {
 };
 
 describe("AppSidebar chiusa", () => {
-  test("la striscia da 56 px contiene un solo bottone, ed è «apri»", () => {
+  test("è una barra di icone, ognuna con il suo nome in un popup", () => {
     const host = monta(<AppSidebar {...base} collapsed onCollapse={() => {}} onExpand={() => {}} />);
-    const bottoni = [...host.querySelectorAll("button")];
-    expect(bottoni).toHaveLength(1);
-    expect(bottoni[0]!.getAttribute("aria-label")).toBe("Apri le conversazioni");
+    const bottoni = [...host.querySelectorAll("aside button")];
+    expect(bottoni.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Torna al Launcher",
+      "Apri le conversazioni",
+      "Nuova conversazione",
+      "Impostazioni",
+    ]);
+    // Ogni icona ha il popup accanto: un simbolo muto costringe a indovinare.
+    // Il popup è un fratello del bottone (lo avvolge): si legge dal genitore.
+    const popup = bottoni.map(
+      (b) => b.parentElement?.querySelector('[role="tooltip"]')?.textContent ?? null,
+    );
+    expect(popup).toEqual([
+      "Torna al Launcher",
+      "Apri le conversazioni",
+      "Nuova chat",
+      "Impostazioni",
+    ]);
   });
 
-  test("cliccare la striscia apre, e non fa altro", () => {
+  test("il marchio è il tasto indietro, e aprire la cronologia non fa altro", () => {
     let aperte = 0;
     let nuove = 0;
     const host = monta(
@@ -64,9 +79,19 @@ describe("AppSidebar chiusa", () => {
         onExpand={() => (aperte += 1)}
       />,
     );
-    clicca(host.querySelector("button")!);
+    const apri = [...host.querySelectorAll("aside button")].find(
+      (b) => b.getAttribute("aria-label") === "Apri le conversazioni",
+    )!;
+    clicca(apri);
     expect(aperte).toBe(1);
     expect(nuove).toBe(0);
+    // Il primo bottone è il marchio, non una freccia anonima.
+    const marchio = host.querySelector("aside button")!;
+    expect(marchio.getAttribute("aria-label")).toBe("Torna al Launcher");
+    expect(marchio.textContent).toContain("F");
+    expect(marchio.parentElement?.querySelector('[role="tooltip"]')?.textContent).toBe(
+      "Torna al Launcher",
+    );
   });
 });
 

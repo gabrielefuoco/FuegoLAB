@@ -6,6 +6,7 @@ import { IconButton } from "../IconButton";
 import { ListRow } from "../ListRow";
 import { ResponsiveSheet } from "../ResponsiveSheet";
 import { SegmentedControl } from "../SegmentedControl";
+import { Tooltip } from "../Tooltip";
 
 /**
  * Contratto dei primitivi, verificato sul markup.
@@ -144,6 +145,39 @@ describe("SegmentedControl", () => {
       />,
     );
     expect(html).toContain(">Scuro<");
+  });
+});
+
+describe("Tooltip", () => {
+  test("è un popup con il nome dell'azione, e non un secondo nome accessibile", () => {
+    const html = render(
+      <Tooltip label="Apri le conversazioni">
+        <button type="button" aria-label="Apri le conversazioni">
+          <svg />
+        </button>
+      </Tooltip>,
+    );
+    expect(html).toContain('role="tooltip"');
+    expect(html).toContain("Apri le conversazioni");
+    // Ripetere l'`aria-label` in un `aria-describedby` sarebbe rumore: il popup è `aria-hidden`.
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).not.toContain("aria-describedby");
+  });
+
+  test("compare su hover con i token del tema, non con colori suoi", () => {
+    const html = render(
+      <Tooltip label="Impostazioni">
+        <button type="button" aria-label="Impostazioni">
+          x
+        </button>
+      </Tooltip>,
+    );
+    expect(html).toContain("bg-tooltip");
+    expect(html).toContain("text-tooltip-fg");
+    expect(html).toContain("group-hover/tt:opacity-100");
+    expect(html).toContain("group-focus-within/tt:opacity-100");
+    // `pointer-events-none`: il popup non deve rubare il puntatore al bottone.
+    expect(html).toContain("pointer-events-none");
   });
 });
 
