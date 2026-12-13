@@ -6,5 +6,6 @@ export * from "./skills";
 export * from "./pluginValidation";
 export * from "./hitl";
 export * from "./sse";
+export * from "./provider";
 export * from "./books";
 export * from "./fitness";

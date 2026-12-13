@@ -42,6 +42,12 @@ export interface Env {
   maxConcurrentTurns?: number;
   /** Porta locale per script (ticket 151). Default: spenta. */
   automation: AutomationEnv;
+  /**
+   * Chi esegue gli agenti (`AGENT_PROVIDER`, default `"pi"`). Lo risolve il registro dei
+   * provider all'avvio: qui resta la stringa, la validazione sta in
+   * `providers/registry.ts` (un solo elenco di id ammessi).
+   */
+  agentProvider?: string;
 }
 
 export type EnvParseResult =
@@ -168,6 +174,7 @@ export function parseEnv(
         errors,
       )
     : undefined;
+  const agentProvider = source.AGENT_PROVIDER?.trim() || undefined;
 
   const automation = parseAutomation(source, errors);
 
@@ -195,6 +202,7 @@ export function parseEnv(
       googleBooksApiKey,
       maxConcurrentTurns,
       automation,
+      ...(agentProvider !== undefined ? { agentProvider } : {}),
     },
   };
 }

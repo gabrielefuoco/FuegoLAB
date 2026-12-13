@@ -1,0 +1,130 @@
+import type { PendingAction } from "@fuegolab/shared/hitl";
+import type { ProviderSession, TurnOutcome } from "@fuegolab/shared/provider";
+import type {
+  BackendAgentDefinition,
+  DeliveredAttachment,
+} from "../registry/types";
+import type { ResolvedToolPolicy } from "../pi/toolPolicy";
+
+/**
+ * Il lato **Core** del confine con i provider (ticket `155`).
+ *
+ * `shared/src/provider.ts` ha il vocabolario (eventi, descriptor, sessione); qui c'è
+ * l'apertura della sessione, che riceve tipi del server (l'agente, il turno) e quindi non
+ * può stare in `shared`. Nessun import di Pi: chi implementa questo contratto è un
+ * adapter, sotto `providers/<id>/`.
+ */
+
+export const DEFAULT_TURN_TIMEOUT_MS = 90 * 1000;
+
+/**
+ * Tetto ai turni simultanei. Senza pool la RAM è proporzionale ai turni attivi: il tetto
+ * è la sola difesa fra "due chat" e l'OOM killer. Quattro turni coprono un uso personale
+ * normale; il quinto fallisce con `PROVIDER_BUSY` (decisione del ticket 142).
+ *
+ * È una politica del **Core**: il descriptor del provider dice se una sessione regge turni
+ * concorrenti (`capabilities.concurrentTurns`), non quanti turni regge il processo.
+ */
+export const DEFAULT_MAX_CONCURRENT_TURNS = 4;
+
+export interface TurnRuntimeRef {
+  turnId: string;
+  emitHitlProposed: (action: PendingAction) => void;
+  /** Messaggio dell'assistente del turno: i file consegnati si legano lì. */
+  assistantMessageId?: string;
+  emitDelivered?: (attachment: DeliveredAttachment) => void;
+}
+
+export interface OpenSessionParams {
+  userId: string;
+  appId: string;
+  agent: BackendAgentDefinition & { toolNames?: string[] };
+  chatId: string;
+  turnRuntime?: TurnRuntimeRef;
+  /** Il plugin dichiara `ui`: preset del vocabolario che l agente riceve. */
+  ui?: { preset: "minimal" | "full" };
+}
+
+/**
+ * Sessione di **un** turno: `release()` la dispone e libera la chat. Idempotente.
+ */
+export interface OpenedSession {
+  session: ProviderSession;
+  turnRef: { current: TurnRuntimeRef };
+  release: () => void;
+}
+
+/** Il budget del turno e la sua scadenza: il resto dell'input è del provider. */
+export interface ProviderRunTurnOptions {
+  timeoutMs?: number;
+  onTimeout?: () => void;
+}
+
+/** `"no_session"`: la sessione sta ancora aprendo (semantica del ticket 125). */
+export type SteerResult = "queued" | "handled" | "no_session";
+
+/**
+ * Ciò che il Core chiede a un provider. Una sola interfaccia, **chiusa**: un metodo nuovo
+ * è un ticket, non un `optional` (la lezione di `AgentClient`).
+ */
+export interface ProviderHost {
+  openSession(params: OpenSessionParams): Promise<OpenedSession>;
+  runTurn(
+    session: ProviderSession,
+    text: string,
+    opts?: ProviderRunTurnOptions,
+  ): Promise<TurnOutcome>;
+  steer(userId: string, chatId: string, text: string): Promise<SteerResult>;
+  abort(chatId: string): Promise<boolean>;
+  abort(userId: string, chatId: string): Promise<boolean>;
+  dispose(chatId: string): boolean;
+  dispose(userId: string, chatId: string): boolean;
+  isBusy(userId: string, chatId: string): boolean;
+  getActiveTurnId(userId: string, chatId: string): string | null;
+  getActiveTurnCount(): number;
+  /** Shutdown: chiude tutte le sessioni attive (e i loro JSONL). Idempotente. */
+  disposeAll(): void;
+  /**
+   * La policy dei tool di un agente **senza** aprire un turno (diagnostica del ticket 130).
+   * La regola è del Core (`toolPolicy.ts`), il calcolo della superficie effettiva è di chi
+   * conosce i tool del provider: per questo è un metodo dell'host.
+   */
+  inspectAgentPolicy(
+    agent: BackendAgentDefinition & { toolNames?: string[] },
+    options?: { ui?: boolean },
+  ): ResolvedToolPolicy;
+  readonly maxConcurrentTurns: number;
+}
+
+/** Una chat sola per volta: il turno è già in corso (ticket 123). */
+export class ChatBusyError extends Error {
+  readonly code = "CHAT_BUSY" as const;
+  readonly userId: string;
+  readonly chatId: string;
+
+  constructor(userId: string, chatId: string) {
+    super(`CHAT_BUSY: chat "${chatId}" per utente "${userId}" è già occupata`);
+    this.name = "ChatBusyError";
+    this.userId = userId;
+    this.chatId = chatId;
+  }
+}
+
+/**
+ * Saturazione: troppi turni simultanei. Non è un 503 HTTP: il turno nasce `failed` con
+ * `error_code = PROVIDER_BUSY` e il messaggio compare in chat (ticket 142).
+ */
+export class ProviderBusyError extends Error {
+  readonly code = "PROVIDER_BUSY" as const;
+  readonly activeTurns: number;
+  readonly maxConcurrentTurns: number;
+
+  constructor(activeTurns: number, maxConcurrentTurns: number) {
+    super(
+      `Server occupato: ${activeTurns} turni in corso (massimo ${maxConcurrentTurns}). Riprova tra qualche secondo.`,
+    );
+    this.name = "ProviderBusyError";
+    this.activeTurns = activeTurns;
+    this.maxConcurrentTurns = maxConcurrentTurns;
+  }
+}

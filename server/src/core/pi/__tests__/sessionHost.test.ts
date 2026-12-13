@@ -131,7 +131,9 @@ describe("PiSessionHost: una sessione per turno, niente pool", () => {
 
     // Nessun riuso: dopo release() la sessione è disposta e il turno dopo la ricrea.
     first.release();
-    expect((first.session as FakeAgentSession).disposed).toBe(true);
+    // La sessione aperta è la faccia neutra del provider (ticket 155): il cast scende al
+    // tipo concreto solo per leggere lo stato interno del fake. L'asserzione non cambia.
+    expect((first.session as unknown as FakeAgentSession).disposed).toBe(true);
     expect(host.isBusy("user-a", "chat-1")).toBe(false);
     expect(host.getActiveTurnCount()).toBe(1);
 
@@ -143,7 +145,7 @@ describe("PiSessionHost: una sessione per turno, niente pool", () => {
     });
     expect(second.session).not.toBe(first.session);
     expect(createdSessions).toHaveLength(3);
-    expect((first.session as FakeAgentSession).disposed).toBe(true);
+    expect((first.session as unknown as FakeAgentSession).disposed).toBe(true);
 
     second.release();
     otherUser.release();

@@ -30,7 +30,8 @@ server/
       db/{client.ts,schema.ts,migrate.ts}
       auth/{auth.ts,middleware.ts}
       registry/{types.ts,index.ts}
-      pi/{sessionHost.ts,paths.ts}
+      pi/{sessionHost.ts,paths.ts}  # sessionHost.ts = alias di providers/pi/adapter.ts
+      providers/{types.ts,registry.ts,defaultHost.ts, pi/{adapter.ts,translate.ts}}
       chat/routes.ts
       hitl/routes.ts
     apps/<appId>/               # schema.ts, service, tools.ts, hitlHandlers.ts, prompt.ts, index.ts
@@ -169,6 +170,9 @@ plugin), `backendApps: BackendAppDefinition[]` (le dichiarazioni) e `getBackendA
 fuori dalle tabelle dichiarate lanciano `TABLE_BOUNDARY_VIOLATION` invece di riuscire.
 
 ## Pi session host
+
+Il codice è in `server/src/core/providers/pi/adapter.ts` e il confine con il Core (contratto,
+descriptor, eventi) è in `docs/spec/09-provider.md`: qui restano i vincoli del SDK.
 
 Il pezzo più delicato. I vincoli contemporanei:
 

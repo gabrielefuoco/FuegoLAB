@@ -17,7 +17,7 @@ import {
   getDataDir,
   sessionsDirFor,
 } from "../pi/paths";
-import type { PiSessionHost } from "../pi/sessionHost";
+import type { ProviderHost } from "../providers/types";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
 
 /**
@@ -321,7 +321,7 @@ export function chatBusyRetryAfterMs(
 
 export interface AutomationTurnDeps {
   db: AutomationDb;
-  sessionHost: PiSessionHost;
+  sessionHost: ProviderHost;
   getApp: (
     appId: string,
   ) => (BackendAppDefinition & { capabilities?: PluginCapabilities }) | undefined;
@@ -352,7 +352,7 @@ export async function runAutomationTurn(
   input: AutomationTurnInput,
 ): Promise<void> {
   const { db } = deps;
-  let opened: Awaited<ReturnType<PiSessionHost["openSession"]>> | null = null;
+  let opened: Awaited<ReturnType<ProviderHost["openSession"]>> | null = null;
   let assistantRowPersisted = false;
 
   try {
@@ -416,7 +416,7 @@ export async function runAutomationTurn(
     );
     const turnResult = await deps.sessionHost.runTurn(opened.session, prompt);
 
-    const rawText = opened.session.getLastAssistantText() ?? "";
+    const rawText = opened.session.assistantText() ?? "";
     const isAborted = turnResult.timedOut || turnResult.aborted;
     const finalText = isAborted
       ? rawText.trimEnd()
@@ -425,7 +425,7 @@ export async function runAutomationTurn(
       : rawText;
 
     const finishedAt = new Date();
-    const contextTokens = opened.session.getContextUsage()?.tokens ?? null;
+    const contextTokens = opened.session.contextTokens() ?? null;
     const candidateTitle =
       input.chatTitle === "Nuova chat" ? makeChatTitle(input.content) : undefined;
 

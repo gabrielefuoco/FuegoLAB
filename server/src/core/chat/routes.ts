@@ -38,15 +38,19 @@ import {
   sessionsRootDir,
 } from "../pi/paths";
 import {
-  type OpenedSession,
   ChatBusyError,
   ProviderBusyError,
-  type PiSessionHost,
-  getDefaultSessionHost,
-} from "../pi/sessionHost";
+  type OpenedSession,
+  type ProviderHost,
+} from "../providers/types";
+import {
+  getDefaultProviderHost,
+} from "../providers/defaultHost";
+import type { ProviderEvent } from "@fuegolab/shared/provider";
 import { BoundedSseWriter, type SseWriterStats } from "./sseWriter";
 import { makeChatTitle, resolvePromptText } from "./prompt";
-import { parseCompactCommand, toSseCompactionEvents } from "./compaction";
+import { parseCompactCommand, isCompactionProviderEvent, toSseCompactionEvents } from "./compaction";
+import { toSseEvents } from "./turnEvents";
 import {
   fetchMessagesPage,
   finalizeChatMessageWithSeq,
@@ -100,7 +104,11 @@ export const TURN_TIMEOUT_MESSAGE =
 
 export interface ChatRoutesDeps {
   db?: typeof defaultDb;
-  sessionHost?: PiSessionHost;
+  /**
+   * Il provider degli agenti (ticket 155). Il Core parla solo `ProviderHost`:
+   * chi apre le sessioni è un adapter, non questa rotta.
+   */
+  sessionHost?: ProviderHost;
   /** Le capability servono per sapere se il plugin accende la superficie OpenUI. */
   getApp?: (
     appId: string,
@@ -363,7 +371,7 @@ function parsePaginationLimit(
 
 export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
   const db = deps.db ?? getDefaultDb();
-  const sessionHost = deps.sessionHost ?? getDefaultSessionHost();
+  const sessionHost = deps.sessionHost ?? getDefaultProviderHost();
   // `defaultGetBackendApp` restituisce l app registrata, che porta le capability: il cast
   // serve solo perché il tipo pubblico di `BackendAppDefinition` non le espone.
   const getApp: NonNullable<ChatRoutesDeps["getApp"]> =
@@ -995,7 +1003,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         heartbeatTimer.unref?.();
 
         unsubscribe = compactSession.session.subscribe((ev) => {
-          if (ev.type !== "compaction_start" && ev.type !== "compaction_end") return;
+          if (!isCompactionProviderEvent(ev)) return;
           if (ev.type === "compaction_end" && ev.errorMessage) {
             compactionErrorEmitted = true;
           }
@@ -1362,80 +1370,23 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           let deltaBuffer = "";
           let settledAborted = false;
           let parts: StreamPart[] = [];
+          // Le etichette dei tool sono copy del Core (i plugin possono dichiararle):
+          // l'adapter manda solo il nome (ticket 155).
+          const turnSseContext = { toolLabels: agent.toolLabels };
 
           unsubscribe = opened.session.subscribe((ev) => {
-            if (ev.type === "message_update") {
-              const ame = ev.assistantMessageEvent;
-              if (ame?.type === "thinking_start") {
-                const sseEv: SseEvent = { event: "thinking_start", data: {} };
-                parts = reduceStreamParts(parts, sseEv);
-                void emit(sseEv);
-              } else if (ame?.type === "thinking_delta") {
-                const delta = ame.delta ?? "";
-                if (delta) {
-                  const sseEv: SseEvent = {
-                    event: "thinking_delta",
-                    data: { delta },
-                  };
-                  parts = reduceStreamParts(parts, sseEv);
-                  void emit(sseEv);
-                }
-              } else if (ame?.type === "thinking_end") {
-                const content = ame.content ?? "";
-                const sseEv: SseEvent = {
-                  event: "thinking_end",
-                  data: content ? { content } : {},
-                };
-                parts = reduceStreamParts(parts, sseEv);
-                void emit(sseEv);
-              } else if (ame?.type === "text_delta") {
-                const delta = ame.delta ?? "";
-                if (delta) {
-                  deltaBuffer += delta;
-                  const sseEv: SseEvent = {
-                    event: "text_delta",
-                    data: { delta },
-                  };
-                  parts = reduceStreamParts(parts, sseEv);
-                  void emit(sseEv);
-                }
-              }
-            } else if (ev.type === "tool_execution_start") {
-              const label =
-                agent.toolLabels?.[ev.toolName] ??
-                CORE_TOOL_LABELS[ev.toolName] ?? `Eseguo ${ev.toolName}...`;
-              const sseEv: SseEvent = {
-                event: "tool_start",
-                data: {
-                  toolCallId: ev.toolCallId,
-                  toolName: ev.toolName,
-                  label,
-                },
-              };
+            // Il Core non conosce nessun evento di vendor (ticket 155):
+            // `ProviderEvent` → SSE è una traduzione pura, in `turnEvents.ts`.
+            if (ev.type === "turn_settled") {
+              settledAborted = ev.aborted;
+              return;
+            }
+            if (ev.type === "text_delta") deltaBuffer += ev.delta;
+            // Metriche per tool (ticket 138): solo il nome e l'esito, mai gli argomenti.
+            if (ev.type === "tool_end") deps.metrics?.onToolEnd(ev.toolName, ev.ok);
+            for (const sseEv of toSseEvents(ev, turnSseContext)) {
               parts = reduceStreamParts(parts, sseEv);
               void emit(sseEv);
-            } else if (ev.type === "tool_execution_end") {
-              // Metriche per tool (ticket 138): solo il nome e l'esito, mai gli argomenti.
-              deps.metrics?.onToolEnd(ev.toolName, !ev.isError);
-              const sseEv: SseEvent = {
-                event: "tool_end",
-                data: {
-                  toolCallId: ev.toolCallId,
-                  toolName: ev.toolName,
-                  ok: !ev.isError,
-                },
-              };
-              parts = reduceStreamParts(parts, sseEv);
-              void emit(sseEv);
-            } else if (ev.type === "compaction_start" || ev.type === "compaction_end") {
-              // Il timer dei 90 s vive in `runTurn` e si sospende da sé su questi eventi:
-              // qui si emette solo il divisore per il client.
-              for (const sseEv of toSseCompactionEvents(ev)) {
-                parts = reduceStreamParts(parts, sseEv);
-                void emit(sseEv);
-              }
-            } else if (ev.type === "agent_settled") {
-              settledAborted = Boolean(ev.aborted);
             }
           });
 
@@ -1446,7 +1397,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
           const isAborted = turnResult.aborted || settledAborted;
           const rawText =
-            opened.session.getLastAssistantText() ?? deltaBuffer;
+            opened.session.assistantText() ?? deltaBuffer;
           const finalText = isAborted
             ? rawText.trimEnd()
               ? `${rawText.trimEnd()}\n\n⚠︎ interrotto`
@@ -1475,7 +1426,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           const finishedAt = new Date();
 
           const contextTokens =
-            opened.session.getContextUsage()?.tokens ?? null;
+            opened.session.contextTokens() ?? null;
           const candidateTitle =
             chat.title === "Nuova chat" ? makeChatTitle(content) : undefined;
           const newTitle =

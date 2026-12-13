@@ -3,12 +3,12 @@ import type { AppEnv } from "../auth/types";
 import { jsonError } from "../http/errors";
 import type { BackendAppDefinition } from "../registry/types";
 import { resolveUi } from "@fuegolab/shared/plugin";
-import type { PiSessionHost } from "./sessionHost";
+import type { ProviderHost } from "../providers/types";
 import { describeWritableAreas } from "./toolPolicy";
 
 export interface CapabilitiesRoutesDeps {
   getApp: (appId: string) => BackendAppDefinition | undefined;
-  sessionHost: Pick<PiSessionHost, "inspectAgentPolicy">;
+  sessionHost: Pick<ProviderHost, "inspectAgentPolicy">;
 }
 
 /**

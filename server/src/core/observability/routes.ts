@@ -1,12 +1,12 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../auth/types";
-import type { PiSessionHost } from "../pi/sessionHost";
+import type { ProviderHost } from "../providers/types";
 import type { CoreMetricsSnapshot, MetricsRegistry } from "./metrics";
 
 export interface MetricsRoutesDeps {
   metrics: MetricsRegistry;
   /** Da qui arrivano i turni attivi e il tetto (`maxConcurrentTurns`). */
-  sessionHost?: Pick<PiSessionHost, "getActiveTurnCount"> & {
+  sessionHost?: Pick<ProviderHost, "getActiveTurnCount"> & {
     readonly maxConcurrentTurns: number;
   };
   /** Iniettabile nei test: `uptimeSec` e `perMinuteLast5m` devono essere deterministici. */

@@ -18,7 +18,7 @@ punto di tutta l'architettura, ed è quello che spiega la [guida qui sotto](#agg
 | Percorso | Cos'è |
 | --- | --- |
 | `shared/src/` | Contratti condivisi server/client: `plugin.ts`, `pluginValidation.ts`, `apps.ts`, `sse.ts`, `hitl.ts`, DTO di dominio (`books.ts`, `fitness.ts`, …). Niente React, niente DB. |
-| `server/src/core/` | Il motore: auth, DB + migration, Pi session host, chat/SSE, HITL, workspace, sandbox, registry dei plugin, metriche. |
+| `server/src/core/` | Il motore: auth, DB + migration, provider degli agenti (adapter Pi), chat/SSE, HITL, workspace, sandbox, registry dei plugin, metriche. |
 | `server/src/index.ts` | Entry point: `parseEnv` → `createCore` → `Bun.serve`. |
 | `server/drizzle/` | Catena migration **del Core** (0000–0009, include le tabelle storiche di books/fitness). |
 | `web/src/core/` | La cornice: layout (`AppWorkspace`, pannello, barra mobile), chat, HITL carousel, design system, i18n, PWA. |
@@ -707,7 +707,7 @@ Backup su Google Drive con `rclone`: skill `backup-drive`.
 ## Dove guardare
 
 - Specifica tecnica per area: `docs/spec/` (`01-core-backend.md`, `08-plugins.md`,
-  `06-deploy.md`, `09-soglie-sqlite.md`, …).
+  `09-provider.md`, `06-deploy.md`, `09-soglie-sqlite.md`, …).
 - Mappa di lavoro e ticket aperti: `.scratch/wayfinder/map.md` + `.scratch/wayfinder/tickets/`
   (`bash .scratch/wayfinder/frontier.sh`).
 - Esempio minimo completo di plugin: `scripts/fixtures/fourth-app/plugins/notes/`.

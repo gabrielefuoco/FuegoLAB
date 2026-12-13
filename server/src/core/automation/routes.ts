@@ -18,7 +18,7 @@ import {
   toPendingActionDto,
   type HitlDeps,
 } from "../hitl";
-import type { PiSessionHost } from "../pi/sessionHost";
+import type { ProviderHost } from "../providers/types";
 import type { BackendAppDefinition } from "../registry/types";
 import { createAutomationQuota } from "./quota";
 import {
@@ -52,7 +52,7 @@ export const MAX_AUTOMATION_KEY_CHARS = 128;
 
 export interface AutomationRoutesDeps {
   db?: typeof defaultDb;
-  sessionHost: PiSessionHost;
+  sessionHost: ProviderHost;
   getApp: (appId: string) => BackendAppDefinition | undefined;
   env: AutomationEnv;
   dataDir?: string;

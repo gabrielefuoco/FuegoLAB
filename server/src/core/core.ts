@@ -35,10 +35,12 @@ import {
   createUserTokenBucketLimiter,
 } from "./http/rateLimit";
 import {
-  PiSessionHost,
-  setDefaultSessionHost,
   type SessionFactory,
-} from "./pi/sessionHost";
+} from "./providers/pi/adapter";
+import { setDefaultProviderHost } from "./providers/defaultHost";
+import { resolveProvider } from "./providers/registry";
+import type { ProviderHost } from "./providers/types";
+import type { ProviderDescriptor } from "@fuegolab/shared/provider";
 import { createCapabilitiesRoutes } from "./pi/capabilitiesRoutes";
 import type { BackendAppDefinition } from "./registry/types";
 import {
@@ -90,7 +92,9 @@ export interface Core {
   sqlite: CoreDatabase["sqlite"];
   env: Env;
   auth: AuthInstance;
-  sessionHost: PiSessionHost;
+  /** Il provider degli agenti, risolto una volta sola all'avvio (`providers/registry.ts`). */
+  provider: ProviderDescriptor;
+  sessionHost: ProviderHost;
   database: CoreDatabase;
   /** Metriche in memoria del processo (ticket 138): `GET /api/metrics` ne è lo snapshot. */
   metrics: MetricsRegistry;
@@ -168,6 +172,12 @@ function mountStatic(app: Hono<AppEnv>, publicDir: string): void {
 export function createCore(config: CoreConfig): Core {
   const { env } = config;
   const now = config.now ?? (() => new Date());
+
+  // Il provider degli agenti è un **dato** letto all'avvio (ticket 155): un id sconosciuto
+  // ferma il processo qui — prima di aprire il DB — con un messaggio esplicito, invece di
+  // far fallire il primo turno dell'utente. Da questa riga in poi il Core conosce solo
+  // `ProviderHost`.
+  const provider = resolveProvider(env.agentProvider);
 
   // 1. Database + migration (sincrone, sulla stessa connessione).
   //    Stessa guardia della CLI `migrate.ts`: nessun backup su DB vuoto o senza
@@ -260,7 +270,7 @@ export function createCore(config: CoreConfig): Core {
     inviteCode: env.inviteCode,
   });
 
-  const sessionHost = new PiSessionHost({
+  const sessionHost = provider.createHost({
     dataDir: env.dataDir,
     llmProvider: env.llmProvider,
     llmModel: env.llmModel,
@@ -361,7 +371,7 @@ export function createCore(config: CoreConfig): Core {
   const installAsDefault = config.installAsDefault !== false;
   if (installAsDefault) {
     setDefaultDb(database);
-    setDefaultSessionHost(sessionHost);
+    setDefaultProviderHost(sessionHost);
     setEnv(env);
   }
 
@@ -374,7 +384,7 @@ export function createCore(config: CoreConfig): Core {
     if (installAsDefault) {
       // Non lasciare puntatori a risorse chiuse.
       setDefaultDb(null);
-      setDefaultSessionHost(null);
+      setDefaultProviderHost(null);
       setEnv(null);
     }
   };
@@ -385,6 +395,7 @@ export function createCore(config: CoreConfig): Core {
     sqlite: database.sqlite,
     env,
     auth,
+    provider: provider.descriptor,
     sessionHost,
     database,
     metrics,

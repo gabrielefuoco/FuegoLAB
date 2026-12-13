@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { SteerResponse } from "@fuegolab/shared/apps";
 import { chatMessages } from "../db/schema";
-import type { PiSessionHost } from "../pi/sessionHost";
+import type { ProviderHost } from "../providers/types";
 import { insertChatMessageWithSeq, type ChatDb } from "./messagesRepo";
 import { bumpTurnSteerCount } from "./turns";
 
@@ -97,7 +97,7 @@ function responseFromRow(
 
 export interface PerformIdempotentSteerInput {
   db: ChatDb;
-  sessionHost: Pick<PiSessionHost, "steer" | "getActiveTurnId">;
+  sessionHost: Pick<ProviderHost, "steer" | "getActiveTurnId">;
   userId: string;
   chatId: string;
   content: string;

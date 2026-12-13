@@ -1,4 +1,4 @@
-import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { ProviderEvent } from "@fuegolab/shared/provider";
 import type { SseEvent } from "@fuegolab/shared/sse";
 
 /** Il comando `/compact` e le sue istruzioni opzionali (ticket 147). */
@@ -20,17 +20,31 @@ export function parseCompactCommand(text: string): CompactCommand | null {
   return { instructions: rest.trim() };
 }
 
-export type CompactionSessionEvent = Extract<
-  AgentSessionEvent,
+/**
+ * I due eventi di compaction, presi dal vocabolario **dei provider**
+ * (`@fuegolab/shared/provider`): qui non si legge più la forma di un evento Pi.
+ */
+export type CompactionProviderEvent = Extract<
+  ProviderEvent,
   { type: "compaction_start" | "compaction_end" }
 >;
 
+/** `true` per i due eventi di compaction: comodo nel ciclo di sottoscrizione. */
+export function isCompactionProviderEvent(
+  event: ProviderEvent,
+): event is CompactionProviderEvent {
+  return event.type === "compaction_start" || event.type === "compaction_end";
+}
+
 /**
- * Traduce un evento di compaction della sessione Pi in eventi SSE. Un errore di
- * compaction diventa anche `error { code: COMPACTION_FAILED }`: il turno resta
- * utilizzabile, ma l'utente deve sapere che il contesto **non** è stato riassunto.
+ * Traduce un evento di compaction in eventi SSE. Un errore di compaction diventa anche
+ * `error { code: COMPACTION_FAILED }`: il turno resta utilizzabile, ma l'utente deve sapere
+ * che il contesto **non** è stato riassunto.
+ *
+ * Chi compatta è dichiarato nel descriptor (`capabilities.compaction`): con `"native"` il
+ * Core non decide niente, traduce soltanto.
  */
-export function toSseCompactionEvents(ev: CompactionSessionEvent): SseEvent[] {
+export function toSseCompactionEvents(ev: CompactionProviderEvent): SseEvent[] {
   if (ev.type === "compaction_start") {
     return [{ event: "compaction_start", data: { reason: ev.reason } }];
   }
@@ -40,8 +54,8 @@ export function toSseCompactionEvents(ev: CompactionSessionEvent): SseEvent[] {
       event: "compaction_end",
       data: {
         reason: ev.reason,
-        tokensBefore: ev.result?.tokensBefore ?? null,
-        tokensAfter: ev.result?.estimatedTokensAfter ?? null,
+        tokensBefore: ev.tokensBefore,
+        tokensAfter: ev.tokensAfter,
         aborted: ev.aborted,
         willRetry: ev.willRetry,
         ...(ev.errorMessage ? { errorMessage: ev.errorMessage } : {}),
