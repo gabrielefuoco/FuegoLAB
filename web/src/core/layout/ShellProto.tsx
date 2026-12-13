@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Archive,
   ArrowLeft,
   BookOpen,
   ChevronLeft,
   FileText,
+  Loader2,
+  Search,
   FolderOpen,
   Maximize2,
   MessageSquare,
   Minimize2,
-  Moon,
   Palette,
   Pin,
   Plus,
   Settings,
   Sparkles,
-  Sun,
   User,
   X,
 } from "lucide-react";
@@ -41,11 +42,30 @@ import {
  * 7. tutto lo **stile morbido** della chat: superfici `bg-surface` + `shadow-soft` + `ring-subtle`,
  *    mai bordi netti.
  */
-const CHAT_ATTIVE = [
-  { id: "1", titolo: "Mostrami la mia libreria", quando: "oggi", ctx: "22.2k" },
-  { id: "2", titolo: "Proponimi una pagina della libreria", quando: "ieri", ctx: "32.3k" },
-  { id: "3", titolo: "Quanti libri ho letto per anno?", quando: "ieri", ctx: "19.6k" },
-  { id: "4", titolo: "Il sentiero dei nidi di ragno", quando: "10 dic", ctx: "14.0k" },
+type Giorno = "oggi" | "ieri" | "settimana";
+
+const CHAT_ATTIVE: {
+  id: string;
+  titolo: string;
+  quando: string;
+  ctx: string;
+  giorno: Giorno;
+  /** Card HITL in attesa: è già nel dato (`ChatSummary.pendingCount`). */
+  pending?: number;
+  /** Il turno sta girando adesso. */
+  streaming?: boolean;
+}[] = [
+  { id: "1", titolo: "Mostrami la mia libreria", quando: "14:02", ctx: "22.2k", giorno: "oggi", streaming: true },
+  { id: "2", titolo: "Proponimi una pagina della libreria", quando: "ieri", ctx: "32.3k", giorno: "ieri", pending: 1 },
+  { id: "3", titolo: "Quanti libri ho letto per anno?", quando: "ieri", ctx: "19.6k", giorno: "ieri" },
+  { id: "4", titolo: "Il sentiero dei nidi di ragno", quando: "10 dic", ctx: "14.0k", giorno: "settimana" },
+  { id: "5", titolo: "Confronta letti e da leggere", quando: "9 dic", ctx: "18.1k", giorno: "settimana" },
+];
+
+const GRUPPI: { chiave: Giorno; etichetta: string }[] = [
+  { chiave: "oggi", etichetta: "Oggi" },
+  { chiave: "ieri", etichetta: "Ieri" },
+  { chiave: "settimana", etichetta: "Ultimi 7 giorni" },
 ];
 
 const LIBRI = [
@@ -76,9 +96,11 @@ export function ShellProto() {
   const [larghezza, setLarghezza] = useState(PANNELLO_INIZIALE);
   const [scheda, setScheda] = useState<Scheda>("file");
   const [impostazioni, setImpostazioni] = useState(false);
+  const [ricerca, setRicerca] = useState("");
+  const filtrate = CHAT_ATTIVE.filter((c) =>
+    c.titolo.toLowerCase().includes(ricerca.trim().toLowerCase()),
+  );
   const [sidebarMobile, setSidebarMobile] = useState(false);
-  const [tema, setTema] = useState<"chiaro" | "scuro">("chiaro");
-  const [accento, setAccento] = useState("rosso");
 
   const pannelloAperto = vista === "libreria";
   // «File» è una **pagina**: sostituisce la chat, non le si affianca.
@@ -172,29 +194,83 @@ export function ShellProto() {
 
           {!collassata && (
             <>
-              <p className="px-3 pb-1 pt-2 text-micro font-medium uppercase tracking-wider text-muted">
-                Conversazioni
-              </p>
-              <div className="scroll-slim min-h-0 flex-1 overflow-y-auto px-2">
-                {CHAT_ATTIVE.map((c, i) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    className={cn(
-                      "flex w-full items-center gap-2 rounded-control px-2 py-2 text-left text-meta transition-colors",
-                      i === 0 ? "bg-elevated text-primary" : "text-secondary hover:bg-elevated/60",
-                    )}
-                    title={c.titolo}
-                  >
-                    <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate">{c.titolo}</span>
-                      <span className="block truncate text-micro text-muted">
-                        {c.quando} · {c.ctx} ctx
-                      </span>
-                    </span>
-                  </button>
-                ))}
+              {/* RICERCA: con diciassette conversazioni la lista senza filtro è un muro */}
+              <div className="px-2 pb-2">
+                <div className="flex items-center gap-2 rounded-control bg-canvas px-2.5 py-1.5">
+                  <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
+                  <input
+                    type="search"
+                    value={ricerca}
+                    onChange={(e) => setRicerca(e.target.value)}
+                    placeholder="Cerca nelle conversazioni"
+                    aria-label="Cerca nelle conversazioni"
+                    className="min-w-0 flex-1 bg-transparent text-meta text-primary placeholder:text-muted focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="scroll-slim min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+                {GRUPPI.map((gruppo) => {
+                  const lista = filtrate.filter((c) => c.giorno === gruppo.chiave);
+                  if (lista.length === 0) return null;
+                  return (
+                    <div key={gruppo.chiave} className="pb-1">
+                      <p className="px-2 pb-1 pt-1.5 text-micro font-medium uppercase tracking-wider text-muted">
+                        {gruppo.etichetta}
+                      </p>
+                      {lista.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className={cn(
+                            "flex w-full items-center gap-2 rounded-control px-2 py-2 text-left text-meta transition-colors",
+                            c.id === "1"
+                              ? "bg-elevated text-primary"
+                              : "text-secondary hover:bg-elevated/60",
+                          )}
+                          title={c.titolo}
+                        >
+                          <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate">{c.titolo}</span>
+                            <span className="block truncate text-micro text-muted">
+                              {c.quando} · {c.ctx} ctx
+                            </span>
+                          </span>
+                          {/* stato: una proposta in attesa o un turno in corso */}
+                          {c.pending ? (
+                            <span
+                              className="h-1.5 w-1.5 shrink-0 rounded-pill bg-accent"
+                              title="Una proposta da confermare"
+                              aria-label="Una proposta da confermare"
+                            />
+                          ) : null}
+                          {c.streaming ? (
+                            <Loader2
+                              className="h-3 w-3 shrink-0 animate-spin text-accent"
+                              aria-label="Sta rispondendo"
+                            />
+                          ) : null}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })}
+
+                {filtrate.length === 0 ? (
+                  <p className="px-2 py-6 text-center text-meta text-muted">
+                    Nessuna conversazione per «{ricerca}»
+                  </p>
+                ) : null}
+
+                <button
+                  type="button"
+                  className="mt-1 flex w-full items-center gap-2 rounded-control px-2 py-2 text-left text-meta text-secondary transition-colors hover:bg-elevated/60"
+                >
+                  <Archive className="h-3.5 w-3.5 shrink-0" />
+                  <span className="flex-1">Archiviate</span>
+                  <span className="text-micro text-muted">0</span>
+                </button>
               </div>
             </>
           )}
@@ -479,60 +555,16 @@ export function ShellProto() {
                 </h3>
                 <div className="overflow-hidden rounded-card bg-canvas">
                   <ListRow
-                    leading={<Palette className="h-4 w-4 text-muted" />}
-                    title="Tema"
-                    subtitle={tema === "chiaro" ? "Chiaro" : "Scuro"}
-                    trailing={
-                      <IconButton
-                        size="sm"
-                        variant="surface"
-                        aria-label="Cambia tema"
-                        onClick={() => setTema((t) => (t === "chiaro" ? "scuro" : "chiaro"))}
-                      >
-                        {tema === "chiaro" ? (
-                          <Moon className="h-4 w-4" />
-                        ) : (
-                          <Sun className="h-4 w-4" />
-                        )}
-                      </IconButton>
-                    }
-                  />
-                  <ListRow
-                    leading={<Sparkles className="h-4 w-4 text-muted" />}
-                    title="Accento"
-                    subtitle="Il colore delle azioni e dei focus"
-                    trailing={
-                      <div className="flex gap-1.5">
-                        {["rosso", "blu", "verde", "ambra"].map((a) => (
-                          <button
-                            key={a}
-                            type="button"
-                            aria-label={`Accento ${a}`}
-                            onClick={() => setAccento(a)}
-                            className={cn(
-                              "tap-target tap-target-square h-6 w-6 rounded-pill ring-offset-2",
-                              a === accento && "ring-2 ring-strong",
-                            )}
-                            style={{
-                              background:
-                                a === "rosso"
-                                  ? "#b3261e"
-                                  : a === "blu"
-                                    ? "#1e5bb3"
-                                    : a === "verde"
-                                      ? "#2e6b3a"
-                                      : "#a86a12",
-                            }}
-                          />
-                        ))}
-                      </div>
-                    }
-                  />
-                  <ListRow
                     leading={<Sparkles className="h-4 w-4 text-muted" />}
                     title="Modello e agenti attivi"
                     subtitle="In arrivo"
                     className="opacity-60"
+                  />
+                  {/* Tema, accento e uscita restano nel Launcher: un solo posto, non due. */}
+                  <ListRow
+                    leading={<Palette className="h-4 w-4 text-muted" />}
+                    title="Tema, accento e uscita"
+                    subtitle="Si cambiano dal Launcher"
                   />
                 </div>
               </section>
