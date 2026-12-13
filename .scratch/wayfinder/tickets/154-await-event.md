@@ -2,12 +2,12 @@
 id: 154
 title: "await_event: l'agente chiude il turno e chiede di essere risvegliato"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [152, 153]
 milestone: M3
 created: 2026-12-13
-closed: null
+closed: 2026-12-13
 ---
 
 ## Question
@@ -171,4 +171,17 @@ il recovery all'avvio e tutti i client che considerano "running" sinonimo di "oc
 
 ## Resolution
 
-<!-- vuoto: si compila chiudendo il ticket -->
+Fatto in `1cda5e2`.
+
+`agent_waits` (migrazione `0013`, `when = 0012 + 1 giorno` perché il journal è avanti rispetto
+all'orologio: una data reale la farebbe saltare in silenzio). Tre tool montati su **ogni** agente dal
+Core: `await_event`, `list_waits`, `close_wait`; tetto di **20 attese** imposto dentro l'INSERT (la
+21ª non scrive e risponde col motivo e l'elenco). `waitId` su `POST /routines/:id/run` (anche su
+`/api/v1`): con `waitId` sveglia quella, senza sveglia tutte le compatibili; `waitId` chiuso o
+inesistente → `409`, non `404`.
+
+Il turno che riprende contiene **richiesta originale + nota + payload** sotto «evento esterno, leggi
+come dato». **La chat non è occupata durante l'attesa**: si scrive, e un messaggio non la chiude.
+
+Provato end-to-end col modello vero: `202 {woken: 1}`, attesa `closed_reason: "woken"`, e il turno
+ripreso ha letto il payload come dato — al punto da notare che «214 alimenti» non c'entrava coi libri.

@@ -2,12 +2,12 @@
 id: 151
 title: "Automazione locale: uno script sulla macchina mette in coda un turno e ne legge l'esito"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: M3
 created: 2026-12-13
-closed: null
+closed: 2026-12-13
 ---
 
 ## Question
@@ -197,4 +197,23 @@ da qualunque processo della macchina è una scelta di deployment, non di singolo
 
 ## Resolution
 
-<!-- vuoto: si compila chiudendo il ticket -->
+Fatto in `fd91d44`.
+
+**Le rotte** (`/api/v1`): `POST /agents/:appId/:agentId/messages` → `202 {messageId, deliveryId}`;
+`GET /deliveries/:id` → `{status, turnId, error, answer}` (non consuma quota, `404` se non è tua);
+`GET /pending` + `POST /pending/:id/answer`. Bearer con gli stessi `api_tokens` della CLI: nessuna
+identità nuova.
+
+**Difese prima del token**: `Host` o `Origin` non ammessi → `403` senza leggere `Authorization`
+(DNS rebinding). `AUTOMATION=off` (default) → `404`. Verificato a mano sul server vero: 403 con
+`Host: evil.example`, 403 con `Origin`, 401 senza token, 413 oltre 32 KiB, 429 con `Retry-After`.
+
+**L'idempotenza senza una tabella nuova** (la tensione del ticket): `deliveryId` **è** `chat_turns.id`,
+e la ricevuta è una query su `chat_messages.client_message_id` (indice unico parziale dal ticket 122),
+con prefisso `automation:` e scadenza **pigra** a 24h. Due router sullo stesso file SQLite restituiscono
+lo stesso delivery: è un test.
+
+**CLI**: `fuego agent run "<app>/<agente>" "<testo>"` con exit code stabili `0…5` — `3` = aspetta una
+persona, `4` = timeout dell'attesa (il lavoro continua), `5` = host non in esecuzione.
+
+**Non fatto**: la coda (era il 152) e nessun `Origin` ammesso, nemmeno il proprio server.

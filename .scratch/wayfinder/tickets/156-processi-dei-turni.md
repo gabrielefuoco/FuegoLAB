@@ -2,12 +2,12 @@
 id: 156
 title: "Processi dei turni: gruppo, spegnimento pulito e una riga di misura per turno"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: M3
 created: 2026-12-13
-closed: null
+closed: 2026-12-13
 ---
 
 ## Question
@@ -197,4 +197,31 @@ la distinzione comando/server.
 
 ## Resolution
 
-<!-- vuoto: si compila chiudendo il ticket -->
+Fatto in due metà, `5d77d5b` (misura) e `c231b50` (processi).
+
+**Misura**: una riga `[turn]` JSON per turno finito (durata, `turnMs`, `toolMs`, comandi, richieste,
+token per tipo) e `bun run turns:report <file…>` con tabella per agente e per esito, mediane.
+**`interrupted` non è `failed`** — un timeout non è un bug del modello. Nessuna tabella: i dati si
+ricavano in memoria da un secondo lettore degli eventi Pi, e il vocabolario chiuso `ProviderEvent`
+**non** è stato allargato (una metrica non deve diventare un evento SSE che il client ignora).
+
+*Buco trovato provando, non leggendo*: la prima riga non usciva per i turni della **porta locale**, e
+quelli sono esattamente i turni che nessuno guarda. Ora il turno headless chiude il conto nel suo
+`finally`.
+
+**Processi**: la premessa del ticket («ogni processo Pi nasce leader del suo gruppo») **non si applica** —
+in questo repo il SDK gira *dentro* il server e i comandi vanno via HTTP all'officina. Quindi il gruppo
+si chiude dove i processi esistono: `shared/src/process.ts` (spawn in gruppo, `pgrp` da
+`/proc/<pid>/stat`, TERM → grazia → KILL, `taskkill /T` su Windows), il registro per turno, il sandbox
+e il supervisor. `sleep 300` non sopravvive; due figli ostinati costano **una** grazia.
+
+**Shutdown**: stop richieste → turni a `failed`/`PROCESS_RESTART` → `disposeAll()` → DB chiuso subito →
+grazia 2,5 s → `SIGKILL`. **2319 ms misurati**, con scadenza dura a 5 s che esce 1 invece di restare
+appesa.
+
+**Decisione**: chiudiamo tutto, anche un comando dichiarato «server». Il rischio vero non è uccidere
+troppo, è che sopravvivere sia **casuale**. Scritto nella `description` del tool `bash`.
+
+**Non fatto (debito dichiarato, ora nel ticket 159)**: chiudere i processi *dentro* il container con
+`SANDBOX_MODE=agent`, e la nota di ripresa dopo `PROCESS_RESTART`. **6 test POSIX** sono
+`skipIf(win32)`: qui si dichiarano saltati, sul `mate` devono essere verdi.

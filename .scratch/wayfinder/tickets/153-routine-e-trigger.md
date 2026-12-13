@@ -2,12 +2,12 @@
 id: 153
 title: "Routine: un agente lavora a orario o su webhook, con storico dei run"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [152]
 milestone: M3
 created: 2026-12-13
-closed: null
+closed: 2026-12-13
 ---
 
 ## Question
@@ -199,4 +199,16 @@ Il modello che vale la pena prendere:
 
 ## Resolution
 
-<!-- vuoto: si compila chiudendo il ticket -->
+Fatto in `3b784eb`, con **un punto chiuso dopo** (vedi sotto).
+
+`routines` e `routine_runs` (migrazione `0012`); cron **in casa** (5 campi, liste/range/passi) con
+fuso via `Intl` e `preview` che calcola la prossima occorrenza **sul server**. Un tick ogni 30 s che
+**accoda** sulla chat dell'agente — non apre un turno a forza: è il motivo per cui 152 e 153 sono un
+progetto solo. Segreto del webhook come `sha256` con confronto a tempo costante, rotazione e revoca,
+**redatto dai log** (sta nell'URL); rotta montata **fuori** da `requireAuth`. Pagina `/routines` con
+stato, ultimo run, «esegui adesso», campo cron con la prossima occorrenza dal server.
+
+**Il punto che il ticket chiedeva e che era rimasto scoperto**: una domanda HITL aperta in un run
+scade col run e il run finisce `HITL_NO_ANSWER` — implementato dopo, perché il turno headless è
+condiviso con la porta locale (151), dove la card **deve** restare aperta per uno script. Due politiche
+(`keep` per `/api/v1`, `require-answer` per la coda e le routine), non un cambio di comportamento.

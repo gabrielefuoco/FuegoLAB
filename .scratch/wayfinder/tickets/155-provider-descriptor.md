@@ -2,12 +2,12 @@
 id: 155
 title: "ProviderDescriptor: il Core smette di sapere come funziona Pi"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: M3
 created: 2026-12-13
-closed: null
+closed: 2026-12-13
 ---
 
 ## Question
@@ -202,4 +202,27 @@ Pi), e `chat/` non importa più nulla da `core/pi/`.
 
 ## Resolution
 
-<!-- vuoto: si compila chiudendo il ticket -->
+Fatto in `940752c`.
+
+Il confine, con **comportamento costante**:
+
+```
+shared/src/provider.ts                      il contratto (descriptor, capabilities, 9 ProviderEvent)
+server/src/core/providers/types.ts          cosa il Core ha il diritto di chiedere
+server/src/core/providers/registry.ts       AGENT_PROVIDER → adapter; id sconosciuto = errore all'avvio
+server/src/core/providers/pi/adapter.ts     il provider
+server/src/core/providers/pi/translate.ts   evento Pi → ProviderEvent (l'unico che legge l'SDK)
+server/src/core/pi/sessionHost.ts           14 righe, alias deprecato
+```
+
+`chat/routes.ts` perde **111 righe nette**: niente più `if` su Pi.
+
+**Il criterio di verità è soddisfatto**: `twoAdapters.test.ts` monta il Pi vero e un adapter **finto** che
+emette `ProviderEvent`, e fa passare **lo stesso** scenario su entrambi — stessi eventi, stesse SSE,
+stesso esito, stesso testo. Se servisse un `if (provider.id === …)`, non compilerebbe.
+
+`boundary.test.ts` trasforma il grep in guardia: la lista dei file che importano il SDK è dichiarata, e
+aggiungerne uno fa fallire il test finché non scrivi perché.
+
+**Il segno che il seam è nel posto giusto**: quando il 151 (scritto sull'API vecchia) è stato integrato,
+l'adattamento è stato **due rinomine nel chiamante** — zero modifiche al contratto.

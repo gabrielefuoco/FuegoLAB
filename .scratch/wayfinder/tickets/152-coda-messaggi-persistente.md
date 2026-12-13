@@ -2,12 +2,12 @@
 id: 152
 title: "Coda persistente per chat: il secondo messaggio aspetta invece di ricevere un 409"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: M3
 created: 2026-12-13
-closed: null
+closed: 2026-12-13
 ---
 
 ## Question
@@ -193,4 +193,22 @@ Il modello che vale la pena prendere:
 
 ## Resolution
 
-<!-- vuoto: si compila chiudendo il ticket -->
+Fatto in `3b784eb`.
+
+`chat_queue` (migrazione `0011`) con **un solo punto di claim**: `UPDATE … WHERE status='queued'
+RETURNING` in transazione `IMMEDIATE`. Il test lancia **10 drain simultanei e pretende 1 turno**.
+Drain a fine turno nel `finally` che già chiudeva il turno, e ripresa all'avvio degli elementi
+`queued`/`starting`.
+
+`POST /messages` → `202 {status:"queued", position, holdReason}`; `pause`/`resume`/`DELETE` di un
+elemento non partito (che non crea un turno). SSE `queue_changed` e `delivery_updated`, additivi.
+
+**`PROVIDER_BUSY` resta solo per il tetto globale**: in quel caso l'elemento aspetta con
+`holdReason: "server-busy"` e nessun turno nasce `failed`. Una chat occupata è un caso normale, il
+server saturo no.
+
+Verificato da me: due POST su una chat senza slot → `queued` pos 1 e 2; a fine turno la coda si
+svuota da sola e le righe diventano `completed` col loro `turn_id`.
+
+**Lasciato (dichiarato)**: l'elenco chat resta stato locale (`pendingCount` si decrementa a mano, il
+titolo arriva dall'SSE); e un refetch di `useInfiniteQuery` rifà tutte le pagine caricate.

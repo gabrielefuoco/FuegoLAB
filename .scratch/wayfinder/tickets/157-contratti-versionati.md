@@ -2,12 +2,12 @@
 id: 157
 title: "Contratti versionati: una feature nuova è una route nuova, non un campo in più"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: M3
 created: 2026-12-13
-closed: null
+closed: 2026-12-13
 ---
 
 ## Question
@@ -193,4 +193,23 @@ Non copiamo il Team API (noi non federiamo host). Adottiamo tre regole minime e 
 
 ## Resolution
 
-<!-- vuoto: si compila chiudendo il ticket -->
+Fatto in `fe8da7c`.
+
+`PROTOCOL_VERSION = 1`, `MIN_SUPPORTED_CLIENT = 1`, `X-Client-Version` da SSE e CLI, tabella
+«versione → cosa aggiunge», `@since v1` su **ogni** evento, e il server che **logga senza rifiutare** chi
+sta sotto il minimo (`/api/metrics` → `clients: {byVersion, belowMinimum, minSupported}`).
+
+**La regola è eseguibile, non un proposito**: `protocolSnapshot.test.ts` confronta un golden di 19 righe.
+Togliere `chatTitle` da `turn_end` fa fallire **due** difese in ordine — il `typecheck` (il `Record`
+esaustivo non compila) e, se si «aggiusta», lo snapshot con un messaggio che dice cosa fare. Provato
+rompendo e ripristinando.
+
+**La PWA che si accorge di essere vecchia**: `registerSW` non esisteva e `autoUpdate` ricaricava la
+pagina **da sola**, potenzialmente a metà risposta. Ora c'è una striscia `role="status"` con
+«Ricarica»/«Dopo», che **aspetta** se c'è uno stream attivo (`streamGate` conta gli stream, non un
+booleano; la regola è una funzione pura, testata senza DOM).
+
+**Non fatto, dichiarato**: `426 client_update_required` (senza conteggio per versione non si sceglie la
+soglia, e rifiutare adesso romperebbe la PWA che vogliamo non rompere — la condizione per aggiungerlo è
+il test `clientVersion.test.ts`, che oggi afferma il contrario); rotte `/api/v1/…` versionate (non c'è
+oggi una rotta da cambiare); `X-Client-Version` su tutte le fetch del web (il ticket diceva SSE e CLI).
