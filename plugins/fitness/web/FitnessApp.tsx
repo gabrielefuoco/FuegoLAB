@@ -2,6 +2,12 @@ import { useCallback, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarChart2, History, Play, Utensils } from "lucide-react";
 import type { WorkoutDto } from "@fuegolab/shared/fitness";
+import {
+  invalidateApp,
+  invalidateDomain,
+  useCurrentUserId,
+  volatileQueryOptions,
+} from "@/core/data";
 import { t } from "@/core/i18n/strings.it";
 import { AppWorkspace } from "@/core/layout/AppWorkspace";
 import type { AppWorkspaceTab } from "@/core/layout/AppWorkspace";
@@ -9,7 +15,7 @@ import { DietDashboardView } from "./components/DietDashboardView";
 import { LiveWorkoutView } from "./components/LiveWorkoutView";
 import { MetricsView } from "./components/MetricsView";
 import { WorkoutHistoryView } from "./components/WorkoutHistoryView";
-import { fetchActiveWorkout, FITNESS_QUERY_KEYS } from "./fitnessApi";
+import { fetchActiveWorkout, useFitnessKeys } from "./fitnessApi";
 import { fitnessHitlRenderers } from "./hitl/fitnessHitlRenderers";
 import { fitnessManifest } from "./manifest";
 
@@ -23,6 +29,8 @@ type DomainTab = "live" | "diet" | "history" | "metrics";
  */
 export default function FitnessApp() {
   const queryClient = useQueryClient();
+  const userId = useCurrentUserId();
+  const keys = useFitnessKeys();
   const [activeTab, setActiveTab] = useState<DomainTab>("live");
   const [draft, setDraft] = useState<{
     text: string;
@@ -31,14 +39,21 @@ export default function FitnessApp() {
   } | null>(null);
 
   const { data: activeWorkout } = useQuery<WorkoutDto | null>({
-    queryKey: FITNESS_QUERY_KEYS.activeWorkout,
+    queryKey: keys.activeWorkout,
     queryFn: fetchActiveWorkout,
+    ...volatileQueryOptions,
   });
   const hasActiveWorkout = Boolean(activeWorkout);
 
+  /**
+   * Dopo una conferma HITL c'è **una** chiamata: l'invalidazione condivisa (libri,
+   * artefatti, chat) più il dominio del fitness, che è nostro. Prima erano quattro
+   * `invalidateQueries` copiati a mano in ogni vista.
+   */
   const handleActionsCommitted = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: FITNESS_QUERY_KEYS.all });
-  }, [queryClient]);
+    void invalidateApp(queryClient, { userId, appId: fitnessManifest.id });
+    void invalidateDomain(queryClient, keys.root);
+  }, [queryClient, userId, keys.root]);
 
   const openChatDraft = useCallback(
     (text: string, agentId: "gym-coach" | "dietitian") => {

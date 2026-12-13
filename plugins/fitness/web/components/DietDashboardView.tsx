@@ -41,7 +41,7 @@ import {
   fetchProfileCompleteness,
   fetchRecipes,
   FitnessApiError,
-  FITNESS_QUERY_KEYS,
+  useFitnessKeys,
   logNutritionMeal,
   type ProfileCompletenessResponse,
   searchFoods,
@@ -146,6 +146,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const keys = useFitnessKeys();
 
   const [subTab, setSubTab] = useState<DietSubTab>("today");
   const [recipeSlotFilter, setRecipeSlotFilter] = useState<MealSlot | "all">(
@@ -189,23 +190,23 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
   };
 
   const { data: profileData } = useQuery<ProfileCompletenessResponse>({
-    queryKey: FITNESS_QUERY_KEYS.profileCompleteness,
+    queryKey: keys.profileCompleteness,
     queryFn: fetchProfileCompleteness,
   });
 
   const { data: nutritionState, isLoading: loadingNutrition } =
     useQuery<NutritionStateDto>({
-      queryKey: FITNESS_QUERY_KEYS.nutritionState,
+      queryKey: keys.nutritionState,
       queryFn: fetchNutritionState,
     });
 
   const { data: activePlan } = useQuery<NutritionPlanDto | null>({
-    queryKey: FITNESS_QUERY_KEYS.activePlan,
+    queryKey: keys.activePlan,
     queryFn: fetchActivePlan,
   });
 
   const { data: recipes = [] } = useQuery<RecipeDto[]>({
-    queryKey: FITNESS_QUERY_KEYS.recipes,
+    queryKey: keys.recipes,
     queryFn: fetchRecipes,
   });
 
@@ -230,16 +231,16 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
 
   const invalidateDiet = () => {
     void queryClient.invalidateQueries({
-      queryKey: FITNESS_QUERY_KEYS.nutritionState,
+      queryKey: keys.nutritionState,
     });
     void queryClient.invalidateQueries({
-      queryKey: FITNESS_QUERY_KEYS.activePlan,
+      queryKey: keys.activePlan,
     });
     void queryClient.invalidateQueries({
-      queryKey: FITNESS_QUERY_KEYS.recipes,
+      queryKey: keys.recipes,
     });
     void queryClient.invalidateQueries({
-      queryKey: FITNESS_QUERY_KEYS.profileCompleteness,
+      queryKey: keys.profileCompleteness,
     });
   };
 

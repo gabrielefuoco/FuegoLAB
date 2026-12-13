@@ -17,7 +17,7 @@ import {
   fetchWorkoutDetail,
   fetchWorkouts,
   FitnessApiError,
-  FITNESS_QUERY_KEYS,
+  useFitnessKeys,
   startPlannedWorkout,
 } from "../fitnessApi";
 import {
@@ -36,6 +36,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const keys = useFitnessKeys();
 
   const [selectedWorkoutId, setSelectedWorkoutId] = useState<string | null>(
     null,
@@ -51,7 +52,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
   };
 
   const { data: planned = [] } = useQuery<WorkoutSummaryDto[]>({
-    queryKey: FITNESS_QUERY_KEYS.plannedWorkouts,
+    queryKey: keys.plannedWorkouts,
     queryFn: () => fetchWorkouts("planned", 20),
   });
 
@@ -61,28 +62,28 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
     isError,
     refetch,
   } = useQuery<WorkoutSummaryDto[]>({
-    queryKey: FITNESS_QUERY_KEYS.completedWorkouts,
+    queryKey: keys.completedWorkouts,
     queryFn: () => fetchWorkouts("completed", 40),
   });
 
   const { data: detail, isLoading: loadingDetail } = useQuery<WorkoutDto>({
-    queryKey: FITNESS_QUERY_KEYS.workoutDetail(selectedWorkoutId ?? ""),
+    queryKey: keys.workoutDetail(selectedWorkoutId ?? ""),
     queryFn: () => fetchWorkoutDetail(selectedWorkoutId!),
     enabled: Boolean(selectedWorkoutId),
   });
 
   const invalidateAllWorkouts = () => {
     void queryClient.invalidateQueries({
-      queryKey: FITNESS_QUERY_KEYS.activeWorkout,
+      queryKey: keys.activeWorkout,
     });
     void queryClient.invalidateQueries({
-      queryKey: FITNESS_QUERY_KEYS.plannedWorkouts,
+      queryKey: keys.plannedWorkouts,
     });
     void queryClient.invalidateQueries({
-      queryKey: FITNESS_QUERY_KEYS.completedWorkouts,
+      queryKey: keys.completedWorkouts,
     });
     void queryClient.invalidateQueries({
-      queryKey: FITNESS_QUERY_KEYS.todaySchedule,
+      queryKey: keys.todaySchedule,
     });
   };
 

@@ -1,22 +1,27 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BookItem } from "@fuegolab/shared/books";
+import {
+  invalidateApp,
+  invalidateDomain,
+  useCurrentUserId,
+  volatileQueryOptions,
+} from "@/core/data";
 import { t } from "@/core/i18n/strings.it";
 import { AppWorkspace } from "@/core/layout/AppWorkspace";
 import type { WorkspacePanelState } from "@/core/layout";
+import { booksLibraryKey, fetchBooksLibrary } from "./booksApi";
 import { BooksDetailContext } from "./booksContext";
 import { buildSimilarBooksPrompt } from "./bookUtils";
 import { BookDetailSheet } from "./components/BookDetailSheet";
-import {
-  BOOKS_LIBRARY_QUERY_KEY,
-  fetchBooksLibrary,
-  LibraryView,
-} from "./components/LibraryView";
+import { LibraryView } from "./components/LibraryView";
 import { bookHitlRenderers } from "./hitl/bookHitlRenderers";
 import { booksManifest } from "./manifest";
 
 export default function BooksApp() {
   const queryClient = useQueryClient();
+  const userId = useCurrentUserId();
+  const libraryKey = booksLibraryKey(userId);
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null);
   const [fallbackBook, setFallbackBook] = useState<BookItem | null>(null);
   const [draft, setDraft] = useState<{ text: string; nonce: number } | null>(
@@ -25,8 +30,9 @@ export default function BooksApp() {
   const panelState = useRef<WorkspacePanelState | null>(null);
 
   const { data: books = [] } = useQuery<BookItem[]>({
-    queryKey: BOOKS_LIBRARY_QUERY_KEY,
+    queryKey: libraryKey,
     queryFn: fetchBooksLibrary,
+    ...volatileQueryOptions,
   });
 
   const selectedBook = useMemo(() => {
@@ -37,9 +43,13 @@ export default function BooksApp() {
     );
   }, [books, selectedBookId, fallbackBook]);
 
+  /**
+   * Una conferma HITL tocca **tre** famiglie (libri, artefatti, chat): non si rifà a mano
+   * la sola libreria, si chiama l'invalidazione condivisa del core.
+   */
   const handleActionsCommitted = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: BOOKS_LIBRARY_QUERY_KEY });
-  }, [queryClient]);
+    void invalidateApp(queryClient, { userId, appId: booksManifest.id });
+  }, [queryClient, userId]);
 
   const handleSelectBook = useCallback((book: BookItem) => {
     setFallbackBook(book);
@@ -50,17 +60,15 @@ export default function BooksApp() {
     (bookId: string) => {
       setSelectedBookId(bookId);
       const cached = queryClient
-        .getQueryData<BookItem[]>(BOOKS_LIBRARY_QUERY_KEY)
+        .getQueryData<BookItem[]>(libraryKey)
         ?.find((b) => b.id === bookId);
       if (cached) {
         setFallbackBook(cached);
       } else {
-        void queryClient.invalidateQueries({
-          queryKey: BOOKS_LIBRARY_QUERY_KEY,
-        });
+        void invalidateDomain(queryClient, libraryKey);
       }
     },
-    [queryClient],
+    [queryClient, libraryKey],
   );
 
   const handleAskSimilar = useCallback((book: BookItem) => {
@@ -96,9 +104,7 @@ export default function BooksApp() {
               setFallbackBook(null);
             }}
             onUpdated={() => {
-              void queryClient.invalidateQueries({
-                queryKey: BOOKS_LIBRARY_QUERY_KEY,
-              });
+              void invalidateDomain(queryClient, libraryKey);
             }}
             onAskSimilar={handleAskSimilar}
           />

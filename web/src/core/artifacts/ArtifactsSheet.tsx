@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pin, Trash2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { ArtifactDto } from "@fuegolab/shared/artifacts";
+import { artifactsKeys, useCurrentUserId, useDataVersion } from "@/core/data";
 import { t } from "@/core/i18n/strings.it";
 import { ResponsiveSheet, useToast } from "@/core/ui";
 import { WidgetRenderer } from "@/core/widgets/WidgetRenderer";
 import type { WidgetToolProvider } from "@/core/widgets/toolProvider";
-import { deleteArtifact, fetchArtifacts } from "./api";
+import { useArtifactMutations, useArtifactsQuery } from "./queries";
 
 /**
  * Gli artefatti dell'app: i widget che la persona ha fissato.
@@ -15,12 +17,22 @@ import { deleteArtifact, fetchArtifacts } from "./api";
  * significherebbe che ogni plugin deve conoscere il meccanismo degli artefatti, cioè
  * rompere il confine che `gate:fourth-app` difende. La sheet è del core, si apre
  * dall'header e funziona su telefono.
+ *
+ * Da dove vengono i dati: da React Query (`useArtifactsQuery`), non più da un `fetch`
+ * dentro un `useEffect` con un contatore `revision`. La lista si rilegge quando la sheet
+ * si apre (`enabled`), quando la finestra torna in primo piano, e quando `pin`/`delete`
+ * invalidano la chiave.
  */
 export interface ArtifactsSheetProps {
   open: boolean;
   onClose: () => void;
   appId: string;
-  /** Incrementato da chi pinna, per far ricaricare la lista. */
+  /**
+   * @deprecated Non serve più: la freschezza la decide l'invalidazione (React Query).
+   * Resta accettato perché `core/layout/AppWorkspace` lo passa ancora (e questo lavoro
+   * non tocca la cornice): un suo cambiamento forza una rilettura, che è innocuo.
+   * Da togliere quando la cornice nuova è dentro.
+   */
   revision?: number;
   onCountChange?: (count: number) => void;
   /**
@@ -38,44 +50,46 @@ export function ArtifactsSheet({
   onCountChange,
   toolProvider,
 }: ArtifactsSheetProps) {
-  const [items, setItems] = useState<ArtifactDto[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const userId = useCurrentUserId();
+  const dataVersion = useDataVersion();
+  const { remove } = useArtifactMutations(appId);
   const [apertoId, setApertoId] = useState<string | null>(null);
   const { showToast } = useToast();
 
+  const { data: items = [], error } = useArtifactsQuery(appId, { enabled: open });
+
+  // Il contatore nell'header è della cornice: lo alimentiamo noi quando la lista cambia.
+  const onCountChangeRef = useRef(onCountChange);
+  onCountChangeRef.current = onCountChange;
   useEffect(() => {
     if (!open) return;
-    let annullato = false;
-    fetchArtifacts(appId)
-      .then((list) => {
-        if (annullato) return;
-        setItems(list);
-        setError(null);
-        onCountChange?.(list.length);
-      })
-      .catch((e: unknown) => {
-        if (!annullato) setError(e instanceof Error ? e.message : "Errore nel caricamento");
-      });
-    return () => {
-      annullato = true;
-    };
-  }, [open, appId, revision, onCountChange]);
+    if (!items) return;
+    onCountChangeRef.current?.(items.length);
+  }, [items, open]);
+
+  // Compatibilità con la cornice vecchia (`revision`): un suo scatto vale una rilettura.
+  useEffect(() => {
+    if (!open || revision === 0) return;
+    void queryClient.invalidateQueries({
+      queryKey: artifactsKeys.byApp(userId, appId),
+    });
+  }, [revision, open, appId, queryClient, userId]);
 
   const aperto = items.find((a) => a.id === apertoId) ?? null;
 
-  const rimuovi = async (artifact: ArtifactDto) => {
-    try {
-      await deleteArtifact(artifact.id);
-      setItems((prev) => {
-        const next = prev.filter((a) => a.id !== artifact.id);
-        onCountChange?.(next.length);
-        return next;
-      });
-      if (apertoId === artifact.id) setApertoId(null);
-      showToast("Artefatto rimosso");
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Non sono riuscito a rimuoverlo", "error");
-    }
+  const rimuovi = (artifact: ArtifactDto) => {
+    remove.mutate(artifact.id, {
+      onSuccess: () => {
+        if (apertoId === artifact.id) setApertoId(null);
+        showToast("Artefatto rimosso");
+      },
+      onError: (e) =>
+        showToast(
+          e instanceof Error ? e.message : "Non sono riuscito a rimuoverlo",
+          "error",
+        ),
+    });
   };
 
   return (
@@ -90,14 +104,25 @@ export function ArtifactsSheet({
             ← Tutti gli artefatti
           </button>
           <h3 className="text-title font-medium text-primary">{aperto.title}</h3>
+          {/*
+            La `key` contiene la `dataVersion`: quando qualcosa viene invalidato il widget
+            si rimonta e il suo `Query()` rilegge. Senza, con il pannello sempre montato,
+            resterebbe il dato di quando è stato aperto (DESIGN.md → «Il caso che si
+            dimentica»).
+          */}
           <WidgetRenderer
+            key={`${aperto.id}-${dataVersion}`}
             response={aperto.spec}
             {...(toolProvider ? { toolProvider } : {})}
           />
         </div>
       ) : (
         <div className="space-y-2">
-          {error ? <p className="text-meta text-danger">{error}</p> : null}
+          {error ? (
+            <p className="text-meta text-danger">
+              {error instanceof Error ? error.message : "Errore nel caricamento"}
+            </p>
+          ) : null}
           {items.length === 0 && !error ? (
             <p className="text-meta text-muted">
               Niente di fissato in questa app. Quando un widget ti serve, usa «Fissa» sulla
@@ -129,7 +154,7 @@ export function ArtifactsSheet({
               {artifact.scope === "global" ? null : (
                 <button
                   type="button"
-                  onClick={() => void rimuovi(artifact)}
+                  onClick={() => rimuovi(artifact)}
                   aria-label={`Rimuovi ${artifact.title}`}
                   className="tap-target tap-target-square mr-1 shrink-0 rounded-full p-1.5 text-muted transition-colors hover:bg-danger-soft hover:text-danger"
                 >

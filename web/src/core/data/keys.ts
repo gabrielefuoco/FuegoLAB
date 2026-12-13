@@ -1,0 +1,94 @@
+/**
+ * Le chiavi di React Query: **sempre** per utente (e per app quando la cosa è dell'app).
+ *
+ * Perché non una chiave costante come `["books", "library"]`: la cache vive nel browser e
+ * sopravvive al logout. Con una chiave costante due account sullo stesso telefono
+ * finiscono sulla stessa voce di cache, e il secondo vede i libri del primo finché la
+ * richiesta non torna. Mettendo `userId` nella chiave, cambiare account cambia la chiave:
+ * la cache del primo utente resta dov'è (e `queryClient.clear()` alla fine della sessione
+ * la butta), ma nessuno la legge per sbaglio.
+ *
+ * Il primo segmento della chiave è la **famiglia** (`books`, `fitness`, `artifacts`,
+ * `chat`): serve a invalidare un intero gruppo partendo dalla famiglia più l'utente, che
+ * è esattamente quello che fanno `invalidateApp` e `useSurfaceRefresh`.
+ */
+
+/** Utente non ancora noto (sessione in caricamento): segnaposto esplicito, non `undefined`. */
+export const ANON_USER = "anon";
+
+export const booksKeys = {
+  /** Tutta la libreria dell'utente. */
+  root: (userId: string) => ["books", userId] as const,
+  library: (userId: string) => ["books", userId, "library"] as const,
+};
+
+export const artifactsKeys = {
+  /** Gli artefatti di tutti gli utenti… di uno solo. */
+  root: (userId: string) => ["artifacts", userId] as const,
+  /** Gli artefatti fissati **in questa app**, per questo utente. */
+  byApp: (userId: string, appId: string) =>
+    ["artifacts", userId, "app", appId] as const,
+};
+
+export const chatKeys = {
+  root: (userId: string) => ["chat", userId] as const,
+  /** Elenco chat dell'app (finestra di storico). */
+  chats: (userId: string, appId: string) =>
+    ["chat", userId, "chats", appId] as const,
+  /** Messaggi di una chat: la chiave che l'SSE e le conferme HITL invalidano. */
+  messages: (userId: string, chatId: string) =>
+    ["chat", userId, "messages", chatId] as const,
+};
+
+/**
+ * Le chiavi del fitness, **risolte** per l'utente: dodici voci, e ripetere `userId`
+ * dodici volte a ogni call site è il modo più facile per dimenticarne una.
+ */
+export function fitnessKeys(userId: string) {
+  return {
+    root: ["fitness", userId] as const,
+    profileCompleteness: ["fitness", userId, "profile", "completeness"] as const,
+    exercises: ["fitness", userId, "exercises"] as const,
+    templates: ["fitness", userId, "templates"] as const,
+    activeWorkout: ["fitness", userId, "workouts", "active"] as const,
+    todaySchedule: ["fitness", userId, "workouts", "today"] as const,
+    completedWorkouts: ["fitness", userId, "workouts", "completed"] as const,
+    plannedWorkouts: ["fitness", userId, "workouts", "planned"] as const,
+    workoutDetail: (id: string) =>
+      ["fitness", userId, "workouts", "detail", id] as const,
+    metrics: (windowDays: number) =>
+      ["fitness", userId, "metrics", windowDays] as const,
+    nutritionState: ["fitness", userId, "nutrition-state"] as const,
+    activePlan: ["fitness", userId, "plans", "active"] as const,
+    recipes: ["fitness", userId, "recipes"] as const,
+  };
+}
+
+/** Le superfici della cornice. Una superficie si rilegge quando diventa attiva. */
+export type Surface = "chat" | "libreria" | "file";
+
+/**
+ * Quali famiglie rifare quando una superficie diventa attiva.
+ *
+ * `libreria` comprende libri e fitness: sono i due pannelli che mostrano «i dati
+ * dell'app». Se un plugin nuovo ha un pannello con dati propri, aggiunge qui la sua
+ * famiglia (una riga) invece di rifare le query a mano.
+ */
+export function surfaceRoots(
+  userId: string,
+  surface: Surface,
+): readonly (readonly unknown[])[] {
+  switch (surface) {
+    case "chat":
+      return [chatKeys.root(userId)];
+    case "libreria":
+      return [booksKeys.root(userId), fitnessKeys(userId).root];
+    case "file":
+      return [artifactsKeys.root(userId)];
+  }
+}
+
+/** `true` se la chiave contiene l'utente: serve ai test e alle revisioni. */
+export function keyHasUser(key: readonly unknown[], userId: string): boolean {
+  return key.includes(userId);
+}

@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from "react";
 import { useNavigate } from "react-router-dom";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
   Check,
@@ -31,8 +32,9 @@ import type {
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import { HitlCarousel } from "@/core/hitl/HitlCarousel";
 import { AssistantBody } from "@/core/widgets/AssistantBody";
-import { pinArtifact, titleFromSpec } from "@/core/artifacts/api";
-import { notifyArtifactsChanged } from "@/core/artifacts/events";
+import { chatKeys, useCurrentUserId, volatileQueryOptions } from "@/core/data";
+import { titleFromSpec } from "@/core/artifacts/api";
+import { useArtifactMutations } from "@/core/artifacts/queries";
 import { hasWidget } from "@/core/widgets/splitFences";
 import type { WidgetAction } from "@/core/widgets/types";
 import type { WidgetToolProvider } from "@/core/widgets/toolProvider";
@@ -56,6 +58,11 @@ import {
   type StreamPart,
 } from "./chatState";
 import { HistoryDrawer } from "./HistoryDrawer";
+import {
+  fetchMessagesPage,
+  groupActionsByTurn,
+  MessagesFetchError,
+} from "./messagesApi";
 import type { ChatWorkspaceProps } from "./types";
 import { useChatStream } from "./useChatStream";
 import { buildGroups, CompactionDivider, StepsBlock } from "./StreamSteps";
@@ -64,13 +71,8 @@ interface LocalChatMessage extends ChatMessageDto {
   steerNote?: string;
 }
 
-interface MessagesResponse {
-  messages: ChatMessageDto[];
-  actions: PendingAction[];
-  activeTurnId: string | null;
-  hasMore: boolean;
-  nextCursor: string | null;
-}
+/** Ogni quanto si rilegge la chat mentre un turno gira sul server senza stream. */
+const TURN_POLL_MS = 3000;
 
 function ThinkingPartBlock({
   part,
@@ -314,15 +316,16 @@ export function ChatWorkspace({
 
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<LocalChatMessage[]>([]);
+  /**
+   * I messaggi che il server **non** ha ancora (o che l'SSE ha già portato): bolla
+   * ottimistica del turno in corso, risposta appena finita, divisore di compaction.
+   * Il resto — la storia — viene da React Query (`messagesQuery`); `messages` è la fusione
+   * delle due, e l'SSE resta la precedenza perché scrive qui.
+   */
+  const [localMessages, setLocalMessages] = useState<LocalChatMessage[]>([]);
   const [actionsByTurn, setActionsByTurn] = useState<
     Record<string, PendingAction[]>
   >({});
-  const [hasMore, setHasMore] = useState(false);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  // Turno in corso sul server (anche dopo un reload: lo dice `GET /messages`).
-  const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
 
   const [input, setInput] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -340,7 +343,6 @@ export function ChatWorkspace({
   >({});
   const [uploadingFiles, setUploadingFiles] = useState(0);
   const pendingLocalMsgIdRef = useRef<string | null>(null);
-  const skipNextMessagesFetchRef = useRef<string | null>(null);
   const activeChatIdRef = useRef<string | null>(activeChatId);
   activeChatIdRef.current = activeChatId;
 
@@ -390,107 +392,84 @@ export function ChatWorkspace({
     void loadChats();
   }, [loadChats]);
 
-  const loadMessages = useCallback(
-    async (chatId: string): Promise<void> => {
-      let res: Response;
-      try {
-        res = await fetch(`/api/chats/${chatId}/messages`, { credentials: "include" });
-      } catch {
-        showToast(t("chat.networkError"), "error");
-        return;
-      }
-      if (res.status === 401) {
-        handleUnauthorized();
-        return;
-      }
-      if (!res.ok) {
-        showToast(t("chat.messagesLoadError"), "error");
-        return;
-      }
-      // Se nel frattempo l'utente ha cambiato chat, la risposta è vecchia.
-      if (activeChatIdRef.current !== chatId) return;
+  // 2. Messaggi e pending_actions: **una** sorgente server (React Query), con l'SSE che
+  //    resta la precedenza perché scrive nell'overlay locale (`localMessages`).
+  //
+  //    La chiave contiene chat **e** utente: creando una chat nuova cambia la chiave, quindi
+  //    non serve più nessun «salta il prossimo fetch» (`skipNextMessagesFetchRef`, sparito).
+  //    Il turno che continua senza stream lo segue `refetchInterval`, non un `setInterval`.
+  const userId = useCurrentUserId();
+  const isStreamingRef = useRef(false);
 
-      const data: MessagesResponse = await res.json();
-      if (activeChatIdRef.current !== chatId) return;
-
-      setMessages(data.messages);
-      setHasMore(Boolean(data.hasMore));
-      setNextCursor(data.nextCursor ?? null);
-      setActiveTurnId(data.activeTurnId ?? null);
-
-      const grouped: Record<string, PendingAction[]> = {};
-      for (const a of data.actions) {
-        (grouped[a.turnId] ??= []).push(a);
-      }
-      setActionsByTurn(grouped);
+  const messagesQuery = useInfiniteQuery({
+    queryKey: chatKeys.messages(userId, activeChatId ?? "nessuna"),
+    queryFn: ({ pageParam }) =>
+      fetchMessagesPage(activeChatId as string, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? null,
+    enabled: Boolean(activeChatId),
+    ...volatileQueryOptions,
+    refetchInterval: (query) => {
+      if (isStreamingRef.current) return false;
+      return query.state.data?.pages[0]?.activeTurnId ? TURN_POLL_MS : false;
     },
-    [handleUnauthorized, showToast],
-  );
+  });
 
-  // 2. Carica messaggi e pending_actions della chat selezionata
+  /** La storia, in ordine cronologico: `pages[0]` è la pagina **più recente**. */
+  const serverMessages = useMemo<LocalChatMessage[] | null>(() => {
+    const pages = messagesQuery.data?.pages;
+    if (!pages) return null;
+    return [...pages].reverse().flatMap((page) => page.messages);
+  }, [messagesQuery.data]);
+
+  /** Storia del server + quello che il server non ha ancora (turno in corso). */
+  const messages = useMemo<LocalChatMessage[]>(() => {
+    const dalServer = serverMessages ?? [];
+    const idDelServer = new Set(dalServer.map((m) => m.id));
+    const soloLocali = localMessages.filter(
+      (m) => m.chatId === activeChatId && !idDelServer.has(m.id),
+    );
+    return dalServer.length === 0 ? soloLocali : [...dalServer, ...soloLocali];
+  }, [serverMessages, localMessages, activeChatId]);
+
+  // Turno in corso sul server (anche dopo un reload: lo dice `GET /messages`).
+  const activeTurnId = messagesQuery.data?.pages[0]?.activeTurnId ?? null;
+  const hasMore = Boolean(messagesQuery.hasNextPage);
+  const loadingMore = messagesQuery.isFetchingNextPage;
+
+  const serverActions = messagesQuery.data?.pages[0]?.actions;
   useEffect(() => {
-    if (!activeChatId) {
-      setMessages([]);
-      setActionsByTurn({});
-      setHasMore(false);
-      setNextCursor(null);
-      setActiveTurnId(null);
+    if (!serverActions) return;
+    setActionsByTurn(groupActionsByTurn(serverActions));
+  }, [serverActions]);
+
+  // Cambio chat: quello che sta nell'overlay è della chat di prima, si butta.
+  //
+  // `filter` e non `[]`: creando una chat e scrivendo subito, `setActiveChatId` e la bolla
+  // ottimistica finiscono nello stesso batch, e svuotare qui cancellerebbe il messaggio
+  // appena scritto (che il server non ha ancora, quindi non tornerebbe fino a fine turno).
+  useEffect(() => {
+    setLocalMessages((prev) => prev.filter((m) => m.chatId === activeChatId));
+    setActionsByTurn({});
+  }, [activeChatId]);
+
+  // Errore di lettura: 401 → login, il resto → toast **una volta**, non a ogni render.
+  const ultimoErroreMessaggi = useRef<unknown>(null);
+  useEffect(() => {
+    const errore = messagesQuery.error;
+    if (!errore || ultimoErroreMessaggi.current === errore) return;
+    ultimoErroreMessaggi.current = errore;
+    if (errore instanceof MessagesFetchError && errore.status === 401) {
+      handleUnauthorized();
       return;
     }
+    showToast(t("chat.messagesLoadError"), "error");
+  }, [messagesQuery.error, handleUnauthorized, showToast]);
 
-    if (skipNextMessagesFetchRef.current === activeChatId) {
-      skipNextMessagesFetchRef.current = null;
-      return;
-    }
-
-    void loadMessages(activeChatId);
-  }, [activeChatId, loadMessages]);
-
-  // Caricamento pagina precedente (paginazione cursor-based)
+  // Paginazione: la pagina precedente la chiede il bottone «Carica precedenti».
   const loadMoreMessages = async () => {
-    if (!activeChatId || !nextCursor || loadingMore) return;
-    setLoadingMore(true);
-    try {
-      const params = new URLSearchParams({ before: nextCursor });
-      let res: Response;
-      try {
-        res = await fetch(
-          `/api/chats/${activeChatId}/messages?${params.toString()}`,
-          { credentials: "include" },
-        );
-      } catch {
-        showToast(t("chat.networkError"), "error");
-        return;
-      }
-      if (res.status === 401) {
-        handleUnauthorized();
-        return;
-      }
-      if (!res.ok) {
-        showToast(t("chat.messagesLoadMoreError"), "error");
-        return;
-      }
-      const data: MessagesResponse = await res.json();
-      setMessages((prev) => {
-        const existingIds = new Set(prev.map((m) => m.id));
-        const older = data.messages.filter((m) => !existingIds.has(m.id));
-        return [...older, ...prev];
-      });
-      setHasMore(Boolean(data.hasMore));
-      setNextCursor(data.nextCursor ?? null);
-      setActionsByTurn((prev) => {
-        const next = { ...prev };
-        for (const a of data.actions) {
-          const list = next[a.turnId] ?? [];
-          if (!list.some((existing) => existing.id === a.id)) {
-            next[a.turnId] = [...list, a];
-          }
-        }
-        return next;
-      });
-    } finally {
-      setLoadingMore(false);
-    }
+    if (!activeChatId || !messagesQuery.hasNextPage) return;
+    await messagesQuery.fetchNextPage();
   };
 
   // 3. Crea una nuova chat con l'agente indicato
@@ -511,13 +490,8 @@ export function ChatWorkspace({
         return null;
       }
       const created: ChatSummary = await res.json();
-      skipNextMessagesFetchRef.current = created.id;
       setChats((prev) => [created, ...prev]);
       setActiveChatId(created.id);
-      setMessages([]);
-      setActionsByTurn({});
-      setHasMore(false);
-      setNextCursor(null);
       setAgentPickerOpen(false);
       setHistoryOpen(false);
       return created.id;
@@ -574,7 +548,7 @@ export function ChatWorkspace({
       setCurrentTurnId(turnId);
       const localId = pendingLocalMsgIdRef.current;
       if (localId) {
-        setMessages((prev) =>
+        setLocalMessages((prev) =>
           prev.map((m) =>
             m.id === localId ? { ...m, id: userMessageId, turnId } : m,
           ),
@@ -585,7 +559,7 @@ export function ChatWorkspace({
     onSteerQueued: ({ turnId, userMessageId }) => {
       const localId = pendingLocalMsgIdRef.current;
       if (localId) {
-        setMessages((prev) =>
+        setLocalMessages((prev) =>
           prev.map((m) =>
             m.id === localId
               ? {
@@ -630,7 +604,7 @@ export function ChatWorkspace({
       const toolSummary = tools.length > 0 ? tools : null;
 
       const resolvedChatId = activeChatIdRef.current ?? "";
-      setMessages((prev) => [
+      setLocalMessages((prev) => [
         ...prev,
         {
           id: assistantMessageId,
@@ -661,30 +635,12 @@ export function ChatWorkspace({
     },
   });
 
-  // Tornando sulla finestra (reload, back, cambio scheda) il turno può essere ancora vivo
-  // sul server: rileggi la chat invece di fidarti dello stato locale.
+  // Il turno che continua senza stream (rientro, reload) non ha più un `setInterval` qui:
+  // lo segue `refetchInterval` sulla query dei messaggi. Serve solo sapere allo stream se
+  // sta scrivendo, perché mentre lo stream è vivo la precedenza è sua.
   useEffect(() => {
-    if (!activeChatId) return;
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void loadMessages(activeChatId);
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", onVisible);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", onVisible);
-    };
-  }, [activeChatId, loadMessages]);
-
-  // Turno attivo senza stream (rientro/reload): rileggi ogni 3 s finché non finisce,
-  // così la risposta compare da sola.
-  useEffect(() => {
-    if (!activeChatId || !activeTurnId || isStreaming) return;
-    const timer = setInterval(() => {
-      void loadMessages(activeChatId);
-    }, 3000);
-    return () => clearInterval(timer);
-  }, [activeChatId, activeTurnId, isStreaming, loadMessages]);
+    isStreamingRef.current = isStreaming;
+  }, [isStreaming]);
 
   // Auto-scroll sui nuovi messaggi / parti in arrivo.
   // Si agisce **solo** sul contenitore dei messaggi: `scrollIntoView` risalirebbe fino
@@ -708,7 +664,7 @@ export function ChatWorkspace({
     const target = activeChatId;
     if (!target || !text.trim()) return;
     const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setMessages((prev) => [
+    setLocalMessages((prev) => [
       ...prev,
       {
         id: localId,
@@ -720,7 +676,7 @@ export function ChatWorkspace({
       },
     ]);
     const result = await sendMessage(text, target, []);
-    if (!result.ok) setMessages((prev) => prev.filter((m) => m.id !== localId));
+    if (!result.ok) setLocalMessages((prev) => prev.filter((m) => m.id !== localId));
   }, [activeChatId, currentTurnId]);
 
   const handleWidgetAction = useCallback(
@@ -739,25 +695,28 @@ export function ChatWorkspace({
   /**
    * Fissa un widget negli artefatti. Il titolo lo ricava dalla spec (il `CardHeader` che
    * il modello ha già scritto): un gesto, nessun campo da compilare.
+   *
+   * È una `useMutation` come le altre: chi pinna invalida la chiave degli artefatti (e fa
+   * avanzare `dataVersion`), quindi la sheet e i widget si rileggono da soli.
    */
+  const { pin: pinMutation } = useArtifactMutations(appId);
   const handleWidgetPin = useCallback(
     async (spec: string, messageId: string | undefined) => {
       const target = activeChatId;
       if (!target) return;
       try {
-        await pinArtifact(appId, {
+        await pinMutation.mutateAsync({
           title: titleFromSpec(spec),
           spec,
           chatId: target,
           ...(messageId ? { messageId } : {}),
         });
-        notifyArtifactsChanged();
         showToast(t("widget.pinDone"));
       } catch (e) {
         showToast(e instanceof Error ? e.message : t("widget.pinFailed"), "error");
       }
     },
-    [activeChatId, appId, showToast],
+    [activeChatId, pinMutation, showToast],
   );
 
   const handleWidgetRepair = useCallback(
@@ -790,7 +749,7 @@ export function ChatWorkspace({
 
     setInput("");
     if (!isCompactCommand) {
-      setMessages((prev) => [
+      setLocalMessages((prev) => [
         ...prev,
         {
           id: localId,
@@ -815,7 +774,7 @@ export function ChatWorkspace({
       if (pendingLocalMsgIdRef.current === localId) {
         pendingLocalMsgIdRef.current = null;
       }
-      setMessages((prev) => prev.filter((m) => m.id !== localId));
+      setLocalMessages((prev) => prev.filter((m) => m.id !== localId));
       setInput(text);
       if (!isCompactCommand) setPendingFiles(attached);
       return;
@@ -825,7 +784,7 @@ export function ChatWorkspace({
     // divisore, che vive solo in memoria. Il riassunto vero è nel JSONL di Pi.
     const compaction = result.mode === "compact" ? result.compaction : null;
     if (compaction && !compaction.aborted) {
-      setMessages((prev) => [
+      setLocalMessages((prev) => [
         ...prev,
         {
           id: `${localId}-compaction`,

@@ -148,3 +148,14 @@ export function useAuth() {
   if (!ctx) throw new Error("useAuth deve essere usato dentro AuthProvider");
   return ctx;
 }
+
+/**
+ * Come `useAuth`, ma senza esplodere fuori dal provider.
+ *
+ * Serve a chi costruisce **chiavi** di query (o un `userId` per una chiave): girare fuori
+ * da una sessione è normale (login, smontaggio durante il logout) e un errore lì dentro
+ * romperebbe il render per niente.
+ */
+export function useAuthOptional(): AuthContextValue | null {
+  return useContext(AuthContext);
+}

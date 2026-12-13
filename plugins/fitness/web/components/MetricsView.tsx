@@ -4,7 +4,7 @@ import { ChevronDown, ChevronUp, MessageSquare } from "lucide-react";
 import type { GymMetricsSummaryDto } from "@fuegolab/shared/fitness";
 import { t } from "@/core/i18n/strings.it";
 import { Chip, SegmentedControl } from "@/core/ui";
-import { fetchGymMetrics, FITNESS_QUERY_KEYS } from "../fitnessApi";
+import { fetchGymMetrics, useFitnessKeys } from "../fitnessApi";
 import {
   formatAcwrStatus,
   formatStallBadge,
@@ -25,6 +25,7 @@ const WINDOW_OPTIONS = [
 ] as const;
 
 export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
+  const keys = useFitnessKeys();
   const [windowStr, setWindowStr] = useState<"28" | "42" | "90">("42");
   const [muscleFilter, setMuscleFilter] = useState<string>("all");
   const [expandedRmKey, setExpandedRmKey] = useState<string | null>(null);
@@ -37,7 +38,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
     isError,
     refetch,
   } = useQuery<GymMetricsSummaryDto>({
-    queryKey: FITNESS_QUERY_KEYS.metrics(windowDays),
+    queryKey: keys.metrics(windowDays),
     queryFn: () => fetchGymMetrics(windowDays),
   });
 

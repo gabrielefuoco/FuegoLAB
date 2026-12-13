@@ -25,6 +25,8 @@ import type {
   WorkoutSummaryDto,
   WorkoutTemplateDto,
 } from "@fuegolab/shared/fitness";
+import { useMemo } from "react";
+import { useCurrentUserId, fitnessKeys } from "@/core/data";
 import { t } from "@/core/i18n/strings.it";
 
 export class FitnessApiError extends Error {
@@ -41,21 +43,24 @@ export interface ProfileCompletenessResponse {
   tdeeEstimate: ProfileTdeeEstimateResult;
 }
 
-export const FITNESS_QUERY_KEYS = {
-  all: ["fitness"] as const,
-  profileCompleteness: ["fitness", "profile", "completeness"] as const,
-  exercises: ["fitness", "exercises"] as const,
-  templates: ["fitness", "templates"] as const,
-  activeWorkout: ["fitness", "workouts", "active"] as const,
-  todaySchedule: ["fitness", "workouts", "today"] as const,
-  completedWorkouts: ["fitness", "workouts", "completed"] as const,
-  plannedWorkouts: ["fitness", "workouts", "planned"] as const,
-  workoutDetail: (id: string) => ["fitness", "workouts", "detail", id] as const,
-  metrics: (windowDays: number) => ["fitness", "metrics", windowDays] as const,
-  nutritionState: ["fitness", "nutrition-state"] as const,
-  activePlan: ["fitness", "plans", "active"] as const,
-  recipes: ["fitness", "recipes"] as const,
-};
+/**
+ * Le chiavi del fitness, per **utente**: la tabella di verità sta in `@/core/data/keys`,
+ * qui solo l'aggancio comodo per i componenti del plugin.
+ *
+ * Perché sono cambiate: prima erano `["fitness", "workouts", "active"]`, uguali per
+ * tutti. Sul mismo browser, due account che si alternano si vedevano l'allenamento (e la
+ * dieta) l'uno dell'altro finché la richiesta non tornava. Con l'id nella chiave, al
+ * cambio account cambia la chiave e la cache del primo resta la sua.
+ */
+export function fitnessQueryKeys(userId: string) {
+  return fitnessKeys(userId);
+}
+
+/** Le chiavi dell'utente corrente, già legate al suo id. */
+export function useFitnessKeys() {
+  const userId = useCurrentUserId();
+  return useMemo(() => fitnessQueryKeys(userId), [userId]);
+}
 
 async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownWideNarrow, Search, X } from "lucide-react";
 import type { BookItem, BookStatus } from "@fuegolab/shared/books";
+import { useCurrentUserId, volatileQueryOptions } from "@/core/data";
 import { t } from "@/core/i18n/strings.it";
 import { Chip, ListRow, SegmentedControl } from "@/core/ui";
 import {
@@ -13,22 +14,14 @@ import {
   type SortMode,
 } from "../bookUtils";
 import { BookCoverThumb } from "../hitl/bookHitlRenderers";
-
-export const BOOKS_LIBRARY_QUERY_KEY = ["books", "library"] as const;
-
-export async function fetchBooksLibrary(): Promise<BookItem[]> {
-  const res = await fetch("/api/books", { credentials: "include" });
-  if (!res.ok) {
-    throw new Error(t("books.loadLibraryError", { status: res.status }));
-  }
-  return res.json();
-}
+import { booksLibraryKey, fetchBooksLibrary } from "../booksApi";
 
 export interface LibraryViewProps {
   onSelectBook: (book: BookItem) => void;
 }
 
 export function LibraryView({ onSelectBook }: LibraryViewProps) {
+  const userId = useCurrentUserId();
   const [statusTab, setStatusTab] = useState<BookStatus>("read");
   const [search, setSearch] = useState("");
   const [ratingFilter, setRatingFilter] = useState<RatingFilter>("all");
@@ -40,8 +33,9 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
     isError,
     refetch,
   } = useQuery<BookItem[]>({
-    queryKey: BOOKS_LIBRARY_QUERY_KEY,
+    queryKey: booksLibraryKey(userId),
     queryFn: fetchBooksLibrary,
+    ...volatileQueryOptions,
   });
 
   const counts = useMemo(() => computeLibraryCounts(books), [books]);

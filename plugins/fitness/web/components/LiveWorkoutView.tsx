@@ -47,7 +47,7 @@ import {
   fetchTemplates,
   fetchWorkouts,
   FitnessApiError,
-  FITNESS_QUERY_KEYS,
+  useFitnessKeys,
   logWorkoutSet,
   startPlannedWorkout,
 } from "../fitnessApi";
@@ -81,6 +81,7 @@ export function LiveWorkoutView() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const keys = useFitnessKeys();
 
   // Picker state (2-tap flow)
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -129,29 +130,29 @@ export function LiveWorkoutView() {
 
   const { data: activeWorkout, isLoading: loadingActive } =
     useQuery<WorkoutDto | null>({
-      queryKey: FITNESS_QUERY_KEYS.activeWorkout,
+      queryKey: keys.activeWorkout,
       queryFn: fetchActiveWorkout,
     });
 
   const { data: exercises = [] } = useQuery<ExerciseDto[]>({
-    queryKey: FITNESS_QUERY_KEYS.exercises,
+    queryKey: keys.exercises,
     queryFn: fetchExercises,
   });
 
   const { data: plannedWorkouts = [] } = useQuery<WorkoutSummaryDto[]>({
-    queryKey: FITNESS_QUERY_KEYS.plannedWorkouts,
+    queryKey: keys.plannedWorkouts,
     queryFn: () => fetchWorkouts("planned", 10),
     enabled: !activeWorkout,
   });
 
   const { data: completedWorkouts = [] } = useQuery<WorkoutSummaryDto[]>({
-    queryKey: FITNESS_QUERY_KEYS.completedWorkouts,
+    queryKey: keys.completedWorkouts,
     queryFn: () => fetchWorkouts("completed", 5),
     enabled: !activeWorkout,
   });
 
   const { data: templates = [] } = useQuery<WorkoutTemplateDto[]>({
-    queryKey: FITNESS_QUERY_KEYS.templates,
+    queryKey: keys.templates,
     queryFn: fetchTemplates,
     enabled: !activeWorkout,
   });
@@ -234,16 +235,16 @@ export function LiveWorkoutView() {
 
   const invalidateWorkoutQueries = () => {
     void queryClient.invalidateQueries({
-      queryKey: FITNESS_QUERY_KEYS.activeWorkout,
+      queryKey: keys.activeWorkout,
     });
     void queryClient.invalidateQueries({
-      queryKey: FITNESS_QUERY_KEYS.plannedWorkouts,
+      queryKey: keys.plannedWorkouts,
     });
     void queryClient.invalidateQueries({
-      queryKey: FITNESS_QUERY_KEYS.completedWorkouts,
+      queryKey: keys.completedWorkouts,
     });
     void queryClient.invalidateQueries({
-      queryKey: FITNESS_QUERY_KEYS.todaySchedule,
+      queryKey: keys.todaySchedule,
     });
   };
 
@@ -334,7 +335,7 @@ export function LiveWorkoutView() {
       setPickerOpen(false);
       setSelectedMuscle(null);
       invalidateWorkoutQueries();
-      void queryClient.invalidateQueries({ queryKey: ["fitness", "metrics"] });
+      void queryClient.invalidateQueries({ queryKey: keys.root });
       showToast(t("fitnessLive.completeWorkoutToast"), "success");
     } catch (err) {
       handleApiError(err, t("fitnessLive.completeWorkoutError"));
@@ -376,7 +377,7 @@ export function LiveWorkoutView() {
       setSelectedMuscle(null);
       setExerciseSearch("");
       await queryClient.invalidateQueries({
-        queryKey: FITNESS_QUERY_KEYS.activeWorkout,
+        queryKey: keys.activeWorkout,
       });
     } catch (err) {
       handleApiError(err, t("fitnessLive.addExerciseError"));
@@ -398,7 +399,7 @@ export function LiveWorkoutView() {
       setCustomExOpen(false);
       setCustomExName("");
       await queryClient.invalidateQueries({
-        queryKey: FITNESS_QUERY_KEYS.exercises,
+        queryKey: keys.exercises,
       });
       if (activeWorkout) {
         await handlePickExercise(created);
@@ -455,7 +456,7 @@ export function LiveWorkoutView() {
       }
 
       await queryClient.invalidateQueries({
-        queryKey: FITNESS_QUERY_KEYS.activeWorkout,
+        queryKey: keys.activeWorkout,
       });
     } catch (err) {
       handleApiError(err, t("fitnessLive.logSetError"));
@@ -468,7 +469,7 @@ export function LiveWorkoutView() {
     try {
       await deleteWorkoutSet(setId);
       await queryClient.invalidateQueries({
-        queryKey: FITNESS_QUERY_KEYS.activeWorkout,
+        queryKey: keys.activeWorkout,
       });
     } catch (err) {
       handleApiError(err, t("fitnessLive.deleteSetError"));

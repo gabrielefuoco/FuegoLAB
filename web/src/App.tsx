@@ -8,6 +8,7 @@ import { LoginPage } from "@/core/auth/LoginPage";
 import { LauncherPage } from "@/core/launcher/LauncherPage";
 import { ThemeProvider } from "@/core/theme/ThemeProvider";
 import { ToastProvider } from "@/core/ui";
+import { bindQueryCacheToDataVersion, queryClientOptions } from "@/core/data";
 
 /** Banco di prova dei widget: solo in sviluppo, tree-shaken in build. */
 const WidgetDevPage = import.meta.env.DEV
@@ -23,15 +24,10 @@ const ShellProto = import.meta.env.DEV
     )
   : null;
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30_000,
-      retry: 1,
-      refetchOnWindowFocus: false,
-    },
-  },
-});
+const queryClient = new QueryClient({ defaultOptions: queryClientOptions });
+// Ogni invalidazione fa avanzare `dataVersion`: i widget la usano come `key`, così si
+// ridisegnano con dati freschi senza rimontare il pannello che li contiene.
+bindQueryCacheToDataVersion(queryClient);
 
 /**
  * La scrollbar appare solo mentre si scorre (o col puntatore sopra) e sparisce dopo
