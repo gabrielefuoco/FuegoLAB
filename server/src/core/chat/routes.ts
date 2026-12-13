@@ -18,12 +18,6 @@ import { chatMessages, chatSessions, pendingActions } from "../db/schema";
 import { jsonError } from "../http/errors";
 import { MAX_MESSAGE_CHARS } from "../http/rateLimit";
 import type { MetricsRegistry } from "../observability/metrics";
-import {
-  findSkill,
-  loadAgentSkills,
-  parseSkillCommand,
-  skillBody,
-} from "../workspace/skills";
 import { workspaceDirFor } from "../workspace/paths";
 import { CORE_TOOL_LABELS } from "../attachments/readTool";
 import {
@@ -36,7 +30,6 @@ import {
 } from "../attachments/routes";
 import {
   InvalidPathSegmentError,
-  agentDirFor,
   buildPiSessionPath,
   getDataDir,
   safeResolveUnder,
@@ -52,6 +45,7 @@ import {
   getDefaultSessionHost,
 } from "../pi/sessionHost";
 import { BoundedSseWriter, type SseWriterStats } from "./sseWriter";
+import { makeChatTitle, resolvePromptText } from "./prompt";
 import { parseCompactCommand, toSseCompactionEvents } from "./compaction";
 import {
   fetchMessagesPage,
@@ -129,12 +123,6 @@ export interface ChatRoutesDeps {
    * correre il turno e lo salva, `"abort"` chiama `session.abort()` come lo Stop.
    */
   disconnectPolicy?: ClientDisconnectPolicy;
-}
-
-function makeChatTitle(firstPrompt: string): string {
-  const cleaned = firstPrompt.replace(/\s+/g, " ").trim();
-  if (!cleaned) return "Nuova chat";
-  return cleaned.length > 48 ? `${cleaned.slice(0, 45)}...` : cleaned;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -386,38 +374,14 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     deps.disconnectPolicy ?? "detach";
 
   /**
-   * `/skill:nome richiesta` → il corpo della skill davanti alla richiesta, così il modello
-   * la applica anche quando non l'avrebbe scelta da sé. Il messaggio salvato resta quello
-   * scritto dall'utente: l'espansione vale solo per il turno.
+   * `/skill:nome richiesta` (ticket 151): l'espansione vive in `chat/prompt.ts`, così il
+   * turno headless dell'automazione applica esattamente la stessa regola.
    */
-  const resolvePromptText = (
+  const resolvePrompt = (
     text: string,
     agent: BackendAgentDefinition,
     userId: string,
-  ): string => {
-    const parsed = parseSkillCommand(text);
-    if (!parsed || !agent.toolbox?.workspace) return text;
-
-    const workspaceDir = workspaceDirFor(userId, agent.id, dataDir);
-    const { skills } = loadAgentSkills({
-      workspaceDir,
-      sandboxDir: sandboxDirFor(dataDir),
-      agentDir: agentDirFor(dataDir),
-    });
-    const skill = findSkill(skills, parsed.name);
-    if (!skill) return text;
-
-    return [
-      `Segui questa procedura (skill "${skill.name}").`,
-      "",
-      skillBody(skill),
-      "",
-      "---",
-      parsed.request
-        ? `Richiesta: ${parsed.request}`
-        : "Richiesta: applica la procedura.",
-    ].join("\n");
-  };
+  ): string => resolvePromptText(text, agent, userId, dataDir);
   const heartbeatIntervalMs =
     deps.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_MS;
   const sseQueueSize = deps.sseQueueSize ?? DEFAULT_SSE_QUEUE_SIZE;
@@ -1477,7 +1441,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
           const turnResult = await sessionHost.runTurn(
             opened.session,
-            resolvePromptText(content, agent, user.id) + attachmentNote,
+            resolvePrompt(content, agent, user.id) + attachmentNote,
           );
 
           const isAborted = turnResult.aborted || settledAborted;

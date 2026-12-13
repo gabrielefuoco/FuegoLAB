@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { runAgentCommand } from "./commands/agent";
 import { runAuthCommand } from "./commands/auth";
 import { runBooksCommand } from "./commands/books";
 import { runDietCommand } from "./commands/diet";
@@ -36,6 +37,9 @@ export async function runCli(
     switch (group) {
       case "auth":
         await runAuthCommand(rest, writers);
+        return 0;
+      case "agent":
+        await runAgentCommand(rest, writers, options.fetchImpl);
         return 0;
       case "gym":
         await runGymCommand(rest, writers, options.fetchImpl);

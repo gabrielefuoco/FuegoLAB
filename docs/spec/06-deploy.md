@@ -456,3 +456,12 @@ Per liberare solo le installazioni, tenendo note e output:
 ```bash
 bun run reset:workspace <userId> <agentId>
 ```
+
+Porta locale per cron e script (`docs/automation.md`). Spenta di default; `on` = «mi fido di ogni
+processo di questo utente OS», perché il token API è leggibile da `~/.config/fuegolab/`:
+
+```bash
+AUTOMATION=off                       # on | off (default off → /api/v1/* risponde 404)
+AUTOMATION_AGENTS=fitness/gym-coach,books/librarian
+AUTOMATION_REQUESTS_PER_HOUR=30      # per token; le letture non consumano
+```

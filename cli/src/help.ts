@@ -6,6 +6,7 @@ Uso:
 
 Gruppi disponibili:
   auth    Gestione credenziali e token API (~/.config/fuegolab/credentials.json)
+  agent   Far lavorare un agente da uno script, e leggere l'esito
   gym     Esercizi, suggerimenti carico, log serie e metriche palestra
   diet    Stato nutrizionale, check-in, ricerca alimenti e calcolo ricette
   books   Libreria personale
@@ -16,6 +17,24 @@ Opzioni globali:
   -h, --help      Mostra questo aiuto`;
 
 export const GROUP_HELP: Record<string, string> = {
+  agent: `fuego agent — la porta locale per gli script (ticket 151)
+
+Comandi:
+  fuego agent run "<app>/<agente>" "<testo>" [--wait] [--json]
+      [--id <chiave>] [--timeout <s>] [--url <url>]
+
+  Senza --wait esce appena il messaggio è accodato (202 + deliveryId).
+  Con --wait legge il delivery fino alla fine e stampa l'answer.
+  --id è la retry key: lo stesso id, entro 24h, è lo stesso delivery.
+  --timeout scade l'attesa (default 120s), mai il turno: il lavoro continua.
+
+Exit code:
+  0  fatto                     3  l'agente aspetta una persona
+  1  turno fallito/rifiutato    4  timeout dell'attesa (il lavoro continua)
+  2  uso sbagliato              5  host non in esecuzione (o AUTOMATION=off)
+
+Richiede AUTOMATION=on sul server: senza, la porta risponde 404.`,
+
   auth: `fuego auth — Autenticazione con token API
 
 Comandi:

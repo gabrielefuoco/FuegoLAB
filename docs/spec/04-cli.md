@@ -64,3 +64,18 @@ Il DB conserva **solo** l'hash SHA-256; il confronto è in tempo costante; il to
 Non è una scorciatoia per aggirare l'autorizzazione, e non è un secondo modo di accedere al DB. Se un
 giorno serve un accesso diretto (es. un job di manutenzione sul mate), è un'altra cosa: uno script con
 `docker exec`, dichiarato come operazione amministrativa, non come interfaccia per agenti.
+
+## La porta locale: `fuego agent run` (ticket 151)
+
+La CLI parla ai **domain service** (`fuego books add` scrive una riga). Per far *lavorare un agente* da
+uno script c'è una porta dedicata, `/api/v1/*`, con la stessa identità (`Authorization: Bearer`,
+`api_tokens`) e un comando:
+
+```bash
+fuego agent run "<app>/<agente>" "<testo>" [--wait] [--json] [--id <chiave>] [--timeout <s>]
+```
+
+Exit code `0…5` (`0` fatto, `1` turno fallito/rifiutato, `2` uso sbagliato, `3` l'agente aspetta una
+persona, `4` timeout dell'attesa — il lavoro continua, `5` host non in esecuzione). Richiede
+`AUTOMATION=on` sul server: senza, le rotte rispondono `404` come se non esistessero. Contratto completo
+delle rotte, difese e limiti: [docs/automation.md](../automation.md).

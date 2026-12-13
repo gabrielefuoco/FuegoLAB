@@ -2,6 +2,21 @@ import path from "node:path";
 
 export type SignupMode = "invite" | "closed" | "open";
 
+/**
+ * La porta locale (ticket 151): route `/api/v1/*` per cron, hook di git e script bash.
+ *
+ * **Spenta di default.** `AUTOMATION=on` significa «mi fido di ogni processo di questo
+ * utente OS»: chi legge un token API può far parlare gli agenti. L'allowlist è una scelta
+ * di deployment, non di singolo agente: un agente non può aprirsi la porta da solo.
+ */
+export interface AutomationEnv {
+  enabled: boolean;
+  /** Allowlist `app/agent`. `null` = nessuna allowlist (tutti gli agenti del registry). */
+  agents: string[] | null;
+  /** Tetto di richieste/ora per token; le letture (`GET`) non consumano quota. */
+  requestsPerHour: number;
+}
+
 export interface Env {
   port: number;
   dataDir: string;
@@ -25,6 +40,8 @@ export interface Env {
    * `PROVIDER_BUSY` in chat, non 503.
    */
   maxConcurrentTurns?: number;
+  /** Porta locale per script (ticket 151). Default: spenta. */
+  automation: AutomationEnv;
 }
 
 export type EnvParseResult =
@@ -152,6 +169,8 @@ export function parseEnv(
       )
     : undefined;
 
+  const automation = parseAutomation(source, errors);
+
   if (errors.length > 0) {
     return { ok: false, errors };
   }
@@ -175,8 +194,53 @@ export function parseEnv(
       opencodeApiKey,
       googleBooksApiKey,
       maxConcurrentTurns,
+      automation,
     },
   };
+}
+
+/**
+ * `AUTOMATION=off|on` (default `off`), `AUTOMATION_AGENTS` = allowlist `app/agent`
+ * separata da virgole (vuota o `*` = tutti), `AUTOMATION_REQUESTS_PER_HOUR` (default 30).
+ */
+function parseAutomation(
+  source: Record<string, string | undefined>,
+  errors: string[],
+): AutomationEnv {
+  const rawMode = (source.AUTOMATION?.trim() || "off").toLowerCase();
+  if (rawMode !== "on" && rawMode !== "off") {
+    errors.push(
+      `AUTOMATION: valore non valido "${rawMode}" (attesi: on | off)`,
+    );
+  }
+  const enabled = rawMode === "on";
+
+  const rawAgents = source.AUTOMATION_AGENTS?.trim() ?? "";
+  let agents: string[] | null = null;
+  if (rawAgents && rawAgents !== "*") {
+    const parsed = rawAgents
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    for (const entry of parsed) {
+      const [appId, agentId, ...rest] = entry.split("/");
+      if (!appId || !agentId || rest.length > 0) {
+        errors.push(
+          `AUTOMATION_AGENTS: voce non valida "${entry}" (atteso app/agente)`,
+        );
+      }
+    }
+    agents = parsed;
+  }
+
+  const requestsPerHour = parseIntOrDefault(
+    source.AUTOMATION_REQUESTS_PER_HOUR,
+    30,
+    "AUTOMATION_REQUESTS_PER_HOUR",
+    errors,
+  );
+
+  return { enabled, agents, requestsPerHour };
 }
 
 /**

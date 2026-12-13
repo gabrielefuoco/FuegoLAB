@@ -138,6 +138,71 @@ describe("composition root: parseEnv + createCore", () => {
     expect(env.dbPath).toBe(path.join(dir, "app.db"));
     expect(env.publicDir).toBe(path.join(dir, "public"));
     expect(env.signupMode).toBe("open");
+    // La porta locale (ticket 151) nasce **spenta**: il prodotto di default non cambia.
+    expect(env.automation).toEqual({
+      enabled: false,
+      agents: null,
+      requestsPerHour: 30,
+    });
+  });
+
+  test("AUTOMATION e la sua allowlist si leggono dall'ambiente, con errori espliciti", () => {
+    const dir = tempDir("pos-core-automation-env-");
+    const base = {
+      PORT: "3000",
+      DATA_DIR: dir,
+      DB_PATH: path.join(dir, "app.db"),
+      BETTER_AUTH_URL: "http://127.0.0.1:3000",
+      BETTER_AUTH_SECRET: "segreto-di-test-lungo-almeno-32-byte!!",
+      SIGNUP_MODE: "closed",
+      LLM_PROVIDER: "opencode-go",
+      LLM_MODEL: "deepseek-v4.1-flash",
+      OPENCODE_API_KEY: "test-key",
+    };
+
+    const on = parseEnv({
+      ...base,
+      AUTOMATION: "on",
+      AUTOMATION_AGENTS: "books/librarian, fitness/gym-coach",
+      AUTOMATION_REQUESTS_PER_HOUR: "5",
+    });
+    expect(on.ok).toBe(true);
+    if (on.ok) {
+      expect(on.value.automation).toEqual({
+        enabled: true,
+        agents: ["books/librarian", "fitness/gym-coach"],
+        requestsPerHour: 5,
+      });
+    }
+
+    const bad = parseEnv({
+      ...base,
+      AUTOMATION: "forse",
+      AUTOMATION_AGENTS: "librarian",
+    });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) {
+      expect(bad.errors.some((e) => e.includes("AUTOMATION:"))).toBe(true);
+      expect(
+        bad.errors.some((e) => e.includes("AUTOMATION_AGENTS:")),
+      ).toBe(true);
+    }
+  });
+
+  test("AUTOMATION=off: le route della porta non esistono (404 JSON, non HTML)", async () => {
+    const dir = tempDir("pos-core-off-");
+    const core = buildCore(dir);
+
+    // Default: la porta è spenta, e «spenta» significa 404 — come se non ci fosse.
+    for (const routePath of ["/api/v1/pending", "/api/v1/deliveries/qualsiasi"]) {
+      const res = await core.app.request(routePath, {
+        headers: { host: "127.0.0.1:3000" },
+      });
+      expect(res.status).toBe(404);
+      expect((await res.json()) as { code: string }).toMatchObject({
+        code: "NOT_FOUND",
+      });
+    }
   });
 
   test("l'export legacy `db` è lazy: lancia un errore chiaro se nessuno ha registrato l'istanza", () => {

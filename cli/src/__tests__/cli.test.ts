@@ -69,6 +69,7 @@ describe("fuego CLI", () => {
   test("fuego --help e fuego <gruppo> --help escono 0 e restano entro 60 righe", async () => {
     for (const args of [
       ["--help"],
+      ["agent", "--help"],
       ["auth", "--help"],
       ["gym", "--help"],
       ["diet", "--help"],
@@ -473,5 +474,327 @@ describe("fuego CLI", () => {
       }),
     ).toBe(0);
     expect(calls[1]).toBe("Bearer fuego_env_token");
+  });
+});
+
+describe("fuego agent run (porta locale, ticket 151)", () => {
+  const env = {
+    token: "FUEGO_TOKEN",
+    url: "FUEGO_URL",
+    credentials: "FUEGO_CREDENTIALS_PATH",
+    legacy: "FUEGO_LEGACY_CREDENTIALS_PATH",
+  } as const;
+  const original: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    for (const key of Object.values(env)) original[key] = process.env[key];
+    process.env[env.token] = "fuego_token_agente";
+    process.env[env.url] = "http://127.0.0.1:3010";
+    process.env[env.credentials] = path.join(
+      os.tmpdir(),
+      `fuego-agent-${crypto.randomUUID()}.json`,
+    );
+  });
+
+  afterEach(() => {
+    for (const key of Object.values(env)) {
+      if (original[key] === undefined) delete process.env[key];
+      else process.env[key] = original[key];
+    }
+  });
+
+  test("uso sbagliato esce 2 e non tocca la rete", async () => {
+    let called = 0;
+    const mockFetch: FetchLike = async () => {
+      called += 1;
+      return new Response("{}", { status: 200 });
+    };
+
+    const cases: string[][] = [
+      ["agent", "run"],
+      ["agent", "run", "fitness"],
+      ["agent", "run", "fitness/gym-coach"],
+      ["agent", "run", "fitness/gym-coach", "  "],
+      ["agent", "run", "fitness/gym-coach", "ciao", "--timeout", "zero"],
+      ["agent", "run", "fitness/gym-coach", "ciao", "in-più"],
+    ];
+
+    for (const args of cases) {
+      const out = capture();
+      const code = await runCli(args, {
+        writers: out.writers,
+        fetchImpl: mockFetch,
+      });
+      expect(code).toBe(2);
+      expect(out.stdout).toBe("");
+      expect(out.stderr).toContain("Errore:");
+    }
+    expect(called).toBe(0);
+  });
+
+  test("senza --wait esce 0 appena il messaggio è accodato, con un solo oggetto JSON", async () => {
+    const calls: Array<{ url: string; method: string; body?: unknown }> = [];
+    const mockFetch: FetchLike = async (input, init) => {
+      calls.push({
+        url: String(input),
+        method: init?.method ?? "GET",
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      });
+      return new Response(
+        JSON.stringify({ messageId: "m-1", deliveryId: "d-1" }),
+        { status: 202 },
+      );
+    };
+
+    const out = capture();
+    const code = await runCli(
+      ["agent", "run", "fitness/gym-coach", "che ne pensi?", "--id", "cron-7", "--json"],
+      { writers: out.writers, fetchImpl: mockFetch },
+    );
+
+    expect(code).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.method).toBe("POST");
+    expect(calls[0]!.url).toBe(
+      "http://127.0.0.1:3010/api/v1/agents/fitness/gym-coach/messages",
+    );
+    expect(calls[0]!.body).toEqual({
+      content: "che ne pensi?",
+      clientMessageId: "cron-7",
+    });
+    expect(JSON.parse(out.stdout)).toEqual({
+      ok: true,
+      messageId: "m-1",
+      deliveryId: "d-1",
+      status: "queued",
+    });
+  });
+
+  test("--wait stampa l'answer ed esce 0 quando il turno è finito e nessuno aspetta", async () => {
+    const seen: string[] = [];
+    const mockFetch: FetchLike = async (input, init) => {
+      const url = String(input);
+      seen.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.endsWith("/messages")) {
+        return new Response(
+          JSON.stringify({ messageId: "m-2", deliveryId: "d-2" }),
+          { status: 202 },
+        );
+      }
+      if (url.includes("/api/v1/deliveries/")) {
+        return new Response(
+          JSON.stringify({
+            status: "completed",
+            turnId: "d-2",
+            error: null,
+            answer: "tutto ok, 3 serie registrate",
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ pending: [] }), { status: 200 });
+    };
+
+    const out = capture();
+    const code = await runCli(
+      ["agent", "run", "fitness/gym-coach", "registra", "--wait"],
+      { writers: out.writers, fetchImpl: mockFetch },
+    );
+
+    expect(code).toBe(0);
+    expect(out.stdout).toContain("tutto ok, 3 serie registrate");
+    expect(seen).toEqual([
+      "POST http://127.0.0.1:3010/api/v1/agents/fitness/gym-coach/messages",
+      "GET http://127.0.0.1:3010/api/v1/deliveries/d-2",
+      "GET http://127.0.0.1:3010/api/v1/pending",
+    ]);
+  });
+
+  test("se l'agente aspetta una persona esce 3, con un solo oggetto JSON", async () => {
+    const mockFetch: FetchLike = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/messages")) {
+        return new Response(
+          JSON.stringify({ messageId: "m-3", deliveryId: "d-3" }),
+          { status: 202 },
+        );
+      }
+      if (url.includes("/api/v1/deliveries/")) {
+        return new Response(
+          JSON.stringify({
+            status: "completed",
+            turnId: "d-3",
+            error: null,
+            answer: "ho preparato una proposta",
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          pending: [
+            { id: "pa-1", turnId: "d-3", actionType: "book.upsert" },
+            { id: "pa-2", turnId: "altro-turno", actionType: "x.y" },
+          ],
+        }),
+        { status: 200 },
+      );
+    };
+
+    const out = capture();
+    const code = await runCli(
+      ["agent", "run", "books/librarian", "aggiungi Solaris", "--wait", "--json"],
+      { writers: out.writers, fetchImpl: mockFetch },
+    );
+
+    expect(code).toBe(3);
+    const payload = JSON.parse(out.stdout) as {
+      ok: boolean;
+      status: string;
+      pending: unknown[];
+    };
+    expect(payload.ok).toBe(false);
+    expect(payload.status).toBe("awaiting_human");
+    expect(payload.pending).toHaveLength(1);
+  });
+
+  test("--timeout scade l'attesa (4) e non il lavoro", async () => {
+    const mockFetch: FetchLike = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/messages")) {
+        return new Response(
+          JSON.stringify({ messageId: "m-4", deliveryId: "d-4" }),
+          { status: 202 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          status: "running",
+          turnId: "d-4",
+          error: null,
+          answer: null,
+        }),
+        { status: 200 },
+      );
+    };
+
+    const out = capture();
+    const code = await runCli(
+      [
+        "agent",
+        "run",
+        "fitness/gym-coach",
+        "lavoro lungo",
+        "--wait",
+        "--timeout",
+        "1",
+        "--json",
+      ],
+      { writers: out.writers, fetchImpl: mockFetch },
+    );
+
+    expect(code).toBe(4);
+    expect(JSON.parse(out.stdout)).toEqual({
+      ok: false,
+      deliveryId: "d-4",
+      status: "running",
+    });
+  });
+
+  test("host non in esecuzione (fetch che lancia) esce 5", async () => {
+    const mockFetch: FetchLike = async () => {
+      throw new Error("connect ECONNREFUSED 127.0.0.1:3010");
+    };
+
+    const out = capture();
+    const code = await runCli(
+      ["agent", "run", "fitness/gym-coach", "ciao", "--json"],
+      { writers: out.writers, fetchImpl: mockFetch },
+    );
+
+    expect(code).toBe(5);
+    expect((JSON.parse(out.stdout) as { ok: boolean }).ok).toBe(false);
+  });
+
+  test("AUTOMATION=off (404) esce 5; agente sconosciuto esce 1; 409 esce 1 con retryAfterMs", async () => {
+    const offFetch: FetchLike = async () =>
+      new Response(
+        JSON.stringify({ code: "NOT_FOUND", message: "Endpoint non trovato" }),
+        { status: 404 },
+      );
+    const off = capture();
+    expect(
+      await runCli(["agent", "run", "fitness/gym-coach", "ciao"], {
+        writers: off.writers,
+        fetchImpl: offFetch,
+      }),
+    ).toBe(5);
+
+    const unknownAgentFetch: FetchLike = async () =>
+      new Response(
+        JSON.stringify({ code: "NOT_FOUND", message: "Agente non trovato" }),
+        { status: 404 },
+      );
+    expect(
+      await runCli(["agent", "run", "fitness/nessuno", "ciao"], {
+        writers: capture().writers,
+        fetchImpl: unknownAgentFetch,
+      }),
+    ).toBe(1);
+
+    const busyFetch: FetchLike = async () =>
+      new Response(
+        JSON.stringify({
+          code: "CHAT_BUSY",
+          message: "La chat dell'agente è occupata",
+          retryAfterMs: 4200,
+        }),
+        { status: 409 },
+      );
+    const busy = capture();
+    const code = await runCli(
+      ["agent", "run", "fitness/gym-coach", "ciao", "--json"],
+      { writers: busy.writers, fetchImpl: busyFetch },
+    );
+    expect(code).toBe(1);
+    expect(JSON.parse(busy.stdout)).toMatchObject({
+      ok: false,
+      status: 409,
+      retryAfterMs: 4200,
+    });
+  });
+
+  test("turno fallito esce 1 e riporta il codice d'errore del server", async () => {
+    const mockFetch: FetchLike = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/messages")) {
+        return new Response(
+          JSON.stringify({ messageId: "m-5", deliveryId: "d-5" }),
+          { status: 202 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          status: "failed",
+          turnId: "d-5",
+          error: { code: "PROVIDER_BUSY", message: "Server occupato" },
+          answer: null,
+        }),
+        { status: 200 },
+      );
+    };
+
+    const out = capture();
+    const code = await runCli(
+      ["agent", "run", "fitness/gym-coach", "ciao", "--wait", "--json"],
+      { writers: out.writers, fetchImpl: mockFetch },
+    );
+
+    expect(code).toBe(1);
+    expect(JSON.parse(out.stdout)).toMatchObject({
+      ok: false,
+      status: "failed",
+      error: { code: "PROVIDER_BUSY" },
+    });
   });
 });

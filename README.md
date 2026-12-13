@@ -66,6 +66,7 @@ davvero la chat servono `LLM_PROVIDER`, `LLM_MODEL` e `OPENCODE_API_KEY`.
 | `SANDBOX_URL`, `SANDBOX_TOKEN` | Officina degli agenti. `SANDBOX_TOKEN` è un segreto HMAC condiviso, non un token in chiaro. |
 | `SANDBOX_MODE`, `SANDBOX_BASH`, `WORKSPACES_HOST_DIR` | `single`/`agent`, interruttore globale di `bash`, path **host** dei workspace (servono al supervisor per montarli). |
 | `MAX_CONCURRENT_TURNS` | Tetto ai turni contemporanei; oltre, il turno nasce fallito con `PROVIDER_BUSY` in chat. |
+| `AUTOMATION`, `AUTOMATION_AGENTS`, `AUTOMATION_REQUESTS_PER_HOUR` | Porta locale per cron e script (`POST /api/v1/agents/…/messages`). Default `off`: le rotte rispondono `404`. `on` = «mi fido di ogni processo di questo utente OS». Vedi [docs/automation.md](docs/automation.md). |
 
 Se `SANDBOX_URL`/`SANDBOX_TOKEN` mancano (o `SANDBOX_BASH=off`), nessun agente ha `bash`:
 `read`/`write` continuano a funzionare.

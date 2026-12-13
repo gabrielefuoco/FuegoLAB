@@ -138,6 +138,7 @@ export function createRequireAuth(
       c.set("user", authResult.user);
       c.set("authMethod", "token");
       c.set("tokenScopes", authResult.scopes);
+      c.set("tokenId", authResult.tokenId);
 
       const requiredScope = requiredScopeForMethod(c.req.method);
       if (!authResult.scopes.includes(requiredScope)) {

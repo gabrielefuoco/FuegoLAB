@@ -4,6 +4,8 @@ import { Hono } from "hono";
 import { serveStatic } from "hono/serve-static";
 import { createArtifactRoutes } from "./artifacts/routes";
 import { createAttachmentRoutes } from "./attachments/routes";
+import { createAutomationGuard } from "./automation/guard";
+import { createAutomationRoutes } from "./automation/routes";
 import {
   createAuth,
   createRequireAuth,
@@ -286,6 +288,18 @@ export function createCore(config: CoreConfig): Core {
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw));
 
   const api = new Hono<AppEnv>();
+  // La porta locale (ticket 151) si difende **prima** del token: `AUTOMATION=off` risponde
+  // `404`, `Origin`/`Host` non ammessi `403` senza leggere `Authorization`. Il middleware
+  // sta qui, non dentro le rotte, perché l'ordine è parte del contratto — e con `off`
+  // risponde `404` anche a chi non ha un token, come se la rotta non esistesse.
+  api.use(
+    "/v1/*",
+    createAutomationGuard({
+      enabled: env.automation.enabled,
+      port: env.port,
+      trustedOrigins: env.trustedOrigins,
+    }),
+  );
   api.use("*", createRequireAuth(auth, { db: database.db, now }));
   api.use(
     "/chats/:chatId/messages",
@@ -307,6 +321,19 @@ export function createCore(config: CoreConfig): Core {
   );
   api.route("/", createMetricsRoutes({ metrics, sessionHost }));
   api.route("/", createHitlRoutes({ database: database.db, getApp }));
+  if (env.automation.enabled) {
+    api.route(
+      "/",
+      createAutomationRoutes({
+        db: database.db,
+        sessionHost,
+        getApp,
+        env: env.automation,
+        dataDir: env.dataDir,
+        now,
+      }),
+    );
+  }
   api.route(
     "/",
     createAttachmentRoutes({
