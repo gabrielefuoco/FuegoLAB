@@ -653,3 +653,49 @@ per riprovare», il risultato era una promessa rifiutata non gestita nel log del
 Le 59 `<button>` che restano sono superfici proprie e passano i controlli che si possono fare
 senza guardare: **tutte** hanno `type` (nessuna invia un form per sbaglio), nessuna icona senza
 `aria-label`, nessun `div` con `role="button"` senza gestione di Enter/Spazio.
+
+## La cornice nuova: dove vive lo stato (deciso il 13/12/2026)
+
+La top bar si svuota: sidebar a sinistra (collassabile) con la cronologia, top bar con **identità e
+superficie**, pillola a tre voci (`Chat` · `Libreria` · `File`). Prototipo in
+`core/layout/ShellProto.tsx` (`/__dev/shell`).
+
+**Dove si salva cosa** — tre posti, con criteri diversi:
+
+| stato | dove | perché |
+|---|---|---|
+| superficie (chat/libreria/file), scheda, chat aperta | **URL** (`/books/libreria`, `/books/file/artefatti`) | è navigazione: indietro, refresh e link devono funzionare |
+| sidebar collassata, larghezza pannello | **`localStorage`**, chiave `fuegolab:shell:<userId>:<appId>` | è chrome del dispositivo, non contenuto |
+| ricerca, drawer mobile, full screen | **da nessuna parte** | full screen persistito = ricarichi e la chat è sparita senza motivo |
+
+Due trappole: la larghezza salvata va **clampata al mount e al resize** (salvi 720, riapri su 1024 e
+il pannello mangia tutto), e la chiave deve contenere `userId` (due account nello stesso browser si
+scambierebbero il layout) — quindi si legge **dopo** il login.
+
+## Fluido e aggiornato (due requisiti, tre regole)
+
+1. **Il drag non passa da React.** Durante il trascinamento si scrive solo una CSS var sul nodo
+   (`--pw`), `setState` una volta al `pointerup`. Un `setState` per `pointermove` re-renderizza la
+   chat a 60–120 fps.
+2. **Il collasso non anima `width`.** Si muove la sidebar con `translate` e il contenuto compensa:
+   animare la larghezza rifà il layout dell'albero intero, widget compresi.
+3. **La chat non si smonta mai.** Non è performance, è correttezza: lo stream SSE vive dentro
+   `ChatWorkspace`, e smontarlo a metà turno **perde la risposta**. Le superfici si nascondono
+   (`hidden` + `inert`).
+
+**Aggiornamento**: una sola regola — *una superficie si rilegge quando diventa visibile* (refetch
+della **sola** superficie attiva al cambio, più `visibilitychange`/focus), e **invalidazione di
+tutte** dopo una mutazione (una conferma HITL tocca libri, artefatti e conteggi insieme).
+
+Oggi l'app è configurata al contrario: `staleTime: 30s`, `refetchOnWindowFocus: false`, e **tre
+meccanismi** per la stessa cosa (React Query per i libri, `revision` per gli artefatti, `skipNext`
+per i messaggi). Si unificano su React Query: la freschezza diventa una conseguenza
+dell'invalidazione, non di impianti a mano.
+
+**Il caso che si dimentica**: i widget usano `Query()` e risolvono al mount. Con il pannello sempre
+montato, il widget **non si rilegge** tornando sulla libreria: serve una `dataVersion` che cambia
+con l'invalidazione e va come `key` al renderer. Il widget si ridisegna, il pannello no.
+
+**Come si dimostra**: `PerformanceObserver` su `longtask` durante 2 secondi di drag + conteggio dei
+frame oltre 20 ms (se non ci sono long task, è fluido); e un libro aggiunto via HITL che deve
+comparire su Libreria **e** File senza refresh manuale.
