@@ -173,9 +173,22 @@ export function FilePage({
                         </IconButton>
                       )}
                     </div>
-                    <div className="mt-3 flex h-24 items-center justify-center rounded-control bg-elevated/50 text-micro text-muted">
-                      {t("shell.artifactPreview")}
-                    </div>
+                    {/* La card **mostra** il widget, non un invito a un click che non si sa dove
+                        porta. L'anteprima non è interattiva (pointer-events-none) e la card intera
+                        apre il dettaglio: prima quel riquadro grigio era un vicolo cieco. */}
+                    <button
+                      type="button"
+                      onClick={() => setApertoId(artifact.id)}
+                      aria-label={t("shell.artifactPreview")}
+                      className="mt-3 block w-full cursor-pointer overflow-hidden rounded-control bg-canvas text-left"
+                    >
+                      <div className="pointer-events-none max-h-40 overflow-hidden px-2 py-2">
+                        <WidgetRenderer
+                          {...(toolProvider ? { toolProvider } : {})}
+                          response={artifact.spec}
+                        />
+                      </div>
+                    </button>
                   </div>
                 ))}
               </div>

@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   Loader2,
   MessageSquare,
+  PanelLeftOpen,
   Plus,
   Search,
   Settings,
@@ -249,19 +250,22 @@ export function AppSidebar({
   }
 
   /*
-   * Collassata, la colonna resta larga 56 px: il pannello da 240 px ci scorre dentro e
-   * `overflow-hidden` tiene nascosto quello che esce. Il rail sta sul **bordo destro** del
-   * pannello, così dopo il `translate` finisce esattamente nella colonna visibile.
+   * Due forme, non un pannello che scorre: espansa è la colonna da 240px, collassata È la
+   * colonna da 56px. Traslare un pannello dentro una finestra più stretta faceva vedere il
+   * contenuto scivolare via tagliato — e trascinava fuori schermo anche le icone del rail.
+   *
+   * L'ombra sul bordo destro stacca la colonna dalla tela: a 56px senza ombra il rail sembra
+   * parte del contenuto.
    */
   return (
     <aside
       className={cn(
-        "absolute inset-y-0 left-0 flex w-60 flex-col bg-surface shadow-[1px_0_0_0_var(--border-subtle)] transition-transform duration-200 ease-out",
-        collapsed && "-translate-x-[11.5rem]",
+        "absolute inset-y-0 left-0 flex flex-col bg-surface shadow-[1px_0_12px_-6px_rgba(0,0,0,0.28)]",
+        collapsed ? "w-14" : "w-60",
       )}
     >
       {collapsed ? (
-        <div className="absolute inset-y-0 right-0 flex w-14 flex-col items-center gap-1 py-2">
+        <div className="flex w-14 flex-col items-center gap-1 py-2">
           <IconButton
             size="sm"
             variant="ghost"
@@ -280,14 +284,16 @@ export function AppSidebar({
           >
             <Plus className="h-4 w-4" />
           </IconButton>
+          {/* Riaprire è il gesto che mancava: prima c'era una nuvoletta di chat, che non
+              diceva di riaprire niente. */}
           <IconButton
             size="md"
             variant="ghost"
             onClick={onExpand}
             aria-label={t("shell.expandAria")}
-            title={t("shell.sidebarTitle")}
+            title={t("shell.expandAria")}
           >
-            <MessageSquare className="h-4 w-4" />
+            <PanelLeftOpen className="h-4 w-4" />
           </IconButton>
           <span className="flex-1" />
           <IconButton

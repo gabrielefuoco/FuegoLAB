@@ -1,4 +1,4 @@
-import { ChevronRight, Clock, LogOut, Moon, Palette, Sun } from "lucide-react";
+import { ChevronRight, Clock, LogOut, Settings, X } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { AccentColor } from "@fuegolab/shared/apps";
@@ -7,7 +7,7 @@ import { useAuth } from "@/core/auth/AuthContext";
 import { t } from "@/core/i18n/strings.it";
 import { useTheme } from "@/core/theme/ThemeProvider";
 import type { ThemeMode } from "@/core/theme/themeMode";
-import { cn, IconButton, SegmentedControl } from "@/core/ui";
+import { Button, cn, IconButton, SegmentedControl, useFocusTrap } from "@/core/ui";
 
 const ACCENT_OPTIONS: { id: AccentColor; label: string }[] = [
   { id: "fuego", label: t("launcher.accentFuego") },
@@ -30,10 +30,11 @@ export function LauncherPage() {
   const { accent, setAccent, themeMode, setThemeMode, resolvedTheme } =
     useTheme();
   const [showAppearance, setShowAppearance] = useState(false);
+  // Stesso hook dei modali della cornice: Escape chiude e il focus torna al bottone.
+  const impostazioniRef = useFocusTrap<HTMLDivElement>(showAppearance, () =>
+    setShowAppearance(false),
+  );
 
-  const toggleQuickTheme = () => {
-    setThemeMode(resolvedTheme === "dark" ? "light" : "dark");
-  };
 
   return (
     <div className="flex h-full min-h-[100svh] flex-col overflow-hidden bg-canvas text-primary">
@@ -58,81 +59,93 @@ export function LauncherPage() {
           >
             <Clock className="h-4 w-4 text-accent" />
           </IconButton>
+          {/* Tema, accento e uscita vivono in un popup solo: sono **impostazioni**, non tre
+              azioni di pari livello accanto alle routine. */}
           <IconButton
             variant="surface"
-            onClick={toggleQuickTheme}
-            aria-label={
-              resolvedTheme === "dark"
-                ? t("launcher.switchToLight")
-                : t("launcher.switchToDark")
-            }
-            title={
-              resolvedTheme === "dark"
-                ? t("launcher.switchToLight")
-                : t("launcher.switchToDark")
-            }
+            onClick={() => setShowAppearance(true)}
+            aria-label={t("shell.settings")}
+            title={t("shell.settings")}
           >
-            {resolvedTheme === "dark" ? (
-              <Sun className="h-4 w-4" />
-            ) : (
-              <Moon className="h-4 w-4" />
-            )}
-          </IconButton>
-          <IconButton
-            variant="surface"
-            onClick={() => setShowAppearance((v) => !v)}
-            aria-label={t("launcher.appearanceAria")}
-            aria-expanded={showAppearance}
-          >
-            <Palette className="h-4 w-4 text-accent" />
-          </IconButton>
-          <IconButton
-            variant="surface"
-            onClick={() => void logout()}
-            aria-label={t("launcher.logout")}
-          >
-            <LogOut className="h-4 w-4" />
+            <Settings className="h-4 w-4" />
           </IconButton>
         </div>
       </header>
 
+      {/* Impostazioni: popup centrato come quello della cornice, così «dove si cambia il tema»
+          è una risposta sola in tutto il prodotto. */}
       {showAppearance && (
-        <div className="mx-auto mb-2 flex w-full max-w-4xl shrink-0 flex-col gap-3 rounded-card bg-surface px-4 py-3 shadow-soft sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-meta text-secondary">
-              {t("launcher.themeLabel")}
-            </span>
-            <SegmentedControl
-              size="sm"
-              className="bg-canvas"
-              ariaLabel={t("launcher.themeLabel")}
-              value={themeMode}
-              onChange={setThemeMode}
-              options={THEME_OPTIONS}
-            />
-          </div>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-backdrop p-4"
+          onClick={() => setShowAppearance(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("shell.settings")}
+        >
+          <div
+            ref={impostazioniRef}
+            tabIndex={-1}
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-md rounded-panel bg-surface p-5 shadow-[var(--panel-shadow)] focus:outline-none"
+          >
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-display font-medium text-primary">{t("shell.settings")}</h2>
+                <p className="text-meta text-muted">{user?.email}</p>
+              </div>
+              <IconButton
+                size="sm"
+                variant="ghost"
+                onClick={() => setShowAppearance(false)}
+                aria-label={t("common.close")}
+              >
+                <X className="h-4 w-4" />
+              </IconButton>
+            </div>
 
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-meta text-secondary">
-              {t("launcher.accentLabel")}
-            </span>
-            <div className="flex items-center gap-2.5">
-              {ACCENT_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  data-accent={opt.id}
-                  aria-label={opt.label}
-                  aria-pressed={accent === opt.id}
-                  onClick={() => setAccent(opt.id)}
-                  className={cn(
-                    "h-6 w-6 rounded-full transition-transform",
-                    accent === opt.id &&
-                      "scale-110 ring-2 ring-primary ring-offset-2 ring-offset-surface",
-                  )}
-                  style={{ backgroundColor: "var(--accent)" }}
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-meta text-secondary">{t("launcher.themeLabel")}</span>
+                <SegmentedControl
+                  size="sm"
+                  className="bg-canvas"
+                  ariaLabel={t("launcher.themeLabel")}
+                  value={themeMode}
+                  onChange={setThemeMode}
+                  options={THEME_OPTIONS}
                 />
-              ))}
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-meta text-secondary">{t("launcher.accentLabel")}</span>
+                <div className="flex items-center gap-2.5">
+                  {ACCENT_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-accent={opt.id}
+                      aria-label={opt.label}
+                      aria-pressed={accent === opt.id}
+                      onClick={() => setAccent(opt.id)}
+                      className={cn(
+                        "h-6 w-6 rounded-full transition-transform",
+                        accent === opt.id &&
+                          "scale-110 ring-2 ring-primary ring-offset-2 ring-offset-surface",
+                      )}
+                      style={{ backgroundColor: "var(--accent)" }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <Button
+                fullWidth
+                variant="secondary"
+                onClick={() => void logout()}
+                leadingIcon={<LogOut className="h-4 w-4" />}
+              >
+                {t("launcher.logout")}
+              </Button>
             </div>
           </div>
         </div>
