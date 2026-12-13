@@ -5,6 +5,7 @@ import { Type } from "typebox";
 import type { AppEnv } from "../auth/types";
 import { makeChatTitle } from "../chat/prompt";
 import { startDurableTurn } from "../chat/turns";
+import { afterTurnDrain } from "../chat/queueDrain";
 import { db as defaultDb } from "../db/client";
 import { pendingActions } from "../db/schema";
 import type { AutomationEnv } from "../env";
@@ -250,20 +251,36 @@ export function createAutomationRoutes(deps: AutomationRoutesDeps): Hono<AppEnv>
       }
 
       // Il turno corre senza client: la risposta `202` è già la ricevuta, e chi vuole
-      // l'esito legge `/api/v1/deliveries/:id`. Nessuna attesa, nessun SSE.
-      void launchTurn(
-        { db, sessionHost: deps.sessionHost, getApp: deps.getApp, dataDir },
-        {
-          userId: user.id,
-          appId: params.appId,
-          agentId: params.agentId,
-          chatId: chat.id,
-          chatTitle: chat.title,
-          turnId,
-          assistantMessageId: crypto.randomUUID(),
-          content,
-        },
-      );
+      // l'esito legge `/api/v1/deliveries/:id`. Nessuna attesa, nessun SSE. A turno finito
+      // il drain riprende la coda della chat (ticket 152): uno script non deve lasciare in
+      // fila i messaggi che aspettavano il suo turno.
+      void Promise.resolve(
+        launchTurn(
+          { db, sessionHost: deps.sessionHost, getApp: deps.getApp, dataDir },
+          {
+            userId: user.id,
+            appId: params.appId,
+            agentId: params.agentId,
+            chatId: chat.id,
+            chatTitle: chat.title,
+            turnId,
+            assistantMessageId: crypto.randomUUID(),
+            content,
+          },
+        ),
+      )
+        .catch(() => {})
+        .finally(() => {
+          afterTurnDrain(
+            {
+              db,
+              sessionHost: deps.sessionHost,
+              getApp: deps.getApp,
+              dataDir,
+            },
+            chat.id,
+          );
+        });
 
       return { messageId, deliveryId: turnId };
     },

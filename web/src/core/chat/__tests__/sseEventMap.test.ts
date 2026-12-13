@@ -58,6 +58,39 @@ const SAMPLE_DATA: Record<SseEvent["event"], unknown> = {
     aborted: false,
   },
   error: { code: "AGENT_ERROR", message: "boom" },
+  queue_changed: {
+    chatId: "c1",
+    paused: false,
+    waiting: 1,
+    items: [
+      {
+        id: "q1",
+        chatId: "c1",
+        text: "ciao",
+        clientMessageId: null,
+        status: "queued",
+        holdReason: null,
+        position: 1,
+        turnId: null,
+        errorCode: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ],
+  },
+  delivery_updated: {
+    id: "q1",
+    chatId: "c1",
+    text: "ciao",
+    clientMessageId: null,
+    status: "running",
+    holdReason: null,
+    position: null,
+    turnId: "t1",
+    errorCode: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  },
 };
 
 /**

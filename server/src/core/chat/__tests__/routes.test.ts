@@ -1251,7 +1251,7 @@ describe("core/chat routes", () => {
     );
   });
 
-  test("due POST /messages simultanei in fase di acquire(): il secondo riceve 409 CHAT_BUSY", async () => {
+  test("due POST /messages simultanei in fase di acquire(): il secondo va in coda con la sua posizione", async () => {
     let releaseFactory!: () => void;
     const factoryGate = new Promise<void>((r) => {
       releaseFactory = r;
@@ -1288,15 +1288,41 @@ describe("core/chat routes", () => {
       body: JSON.stringify({ content: "Secondo simultaneo" }),
     });
 
+    // Ticket 152: la chat è occupata a metà acquire (turno durevole aperto, sessione non
+    // ancora registrata) e il secondo messaggio non prende più 409 — prende la coda.
     const res2 = await p2;
-    expect(res2.status).toBe(409);
-    const errBody = (await res2.json()) as { code: string };
-    expect(errBody.code).toBe("CHAT_BUSY");
+    expect(res2.status).toBe(202);
+    const receipt = (await res2.json()) as {
+      messageId: string;
+      delivery: { status: string; position: number | null };
+    };
+    expect(receipt.delivery.status).toBe("queued");
+    expect(receipt.delivery.position).toBe(1);
+    expect(receipt.messageId).toBeString();
 
     releaseFactory();
     const res1 = await p1;
     expect(res1.status).toBe(200);
-    await res1.text();
+    const firstEvents = parseSseText(await res1.text());
+    // Il client che sta guardando il turno riceve la coda sullo stesso stream: la
+    // fotografia (`queue_changed`) e il passaggio di consegna (`delivery_updated`) con il
+    // turno appena nato. Nessuna seconda connessione, nessun polling.
+    const queueEvent = firstEvents.find((ev) => ev.event === "queue_changed");
+    expect(queueEvent).toBeDefined();
+    const snapshot = queueEvent!.data as {
+      waiting: number;
+      items: Array<{ position: number | null; status: string; turnId: string | null }>;
+    };
+    expect(snapshot.items.length).toBeGreaterThanOrEqual(1);
+
+    const deliveryEvent = firstEvents.find(
+      (ev) => ev.event === "delivery_updated",
+    );
+    expect(deliveryEvent).toBeDefined();
+    expect(deliveryEvent!.data).toMatchObject({
+      status: "running",
+      text: "Secondo simultaneo",
+    });
   });
 
   test("emette eventi SSE thinking_* e persiste parti ordinate pensiero -> tool -> testo (e testo->tool->testo) leggendo anche il formato vecchio", async () => {

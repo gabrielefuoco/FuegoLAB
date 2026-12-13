@@ -78,6 +78,20 @@
       "when": 1797475600000,
       "tag": "0010_sloppy_jackpot",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797562000000,
+      "tag": "0011_coda_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797648400000,
+      "tag": "0012_routine",
+      "breakpoints": true
     }
   ]
 }

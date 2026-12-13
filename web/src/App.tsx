@@ -6,6 +6,7 @@ import { AuthProvider } from "@/core/auth/AuthContext";
 import { AuthGuard, FullscreenLoader } from "@/core/auth/AuthGuard";
 import { LoginPage } from "@/core/auth/LoginPage";
 import { LauncherPage } from "@/core/launcher/LauncherPage";
+import { RoutinesPage } from "@/core/routines/RoutinesPage";
 import { ThemeProvider } from "@/core/theme/ThemeProvider";
 import { ToastProvider } from "@/core/ui";
 import { bindQueryCacheToDataVersion, queryClientOptions } from "@/core/data";
@@ -70,6 +71,16 @@ export function App() {
               <Suspense fallback={<FullscreenLoader />}>
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
+
+                  {/* Routine (ticket 153): lavori che succedono senza aprire l'app. */}
+                  <Route
+                    path="/routines"
+                    element={
+                      <AuthGuard>
+                        <RoutinesPage />
+                      </AuthGuard>
+                    }
+                  />
 
                   {/* Banco di prova dei widget (solo sviluppo, tree-shaken in build). */}
                   {WidgetDevPage ? (

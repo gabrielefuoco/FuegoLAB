@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PendingAction } from "@fuegolab/shared/hitl";
+import type { ChatQueueItemDto, ChatQueueSnapshot } from "@fuegolab/shared/queue";
 import type { SseEvent } from "@fuegolab/shared/sse";
 import { t } from "@/core/i18n/strings.it";
 import {
@@ -29,6 +30,19 @@ export interface StreamCallbacks {
     status: "queued" | "handled";
   }) => void;
   onHitlProposed?: (action: PendingAction) => void;
+  /** Coda (ticket 152): la fotografia dopo ogni cambio. */
+  onQueueChanged?: (snapshot: ChatQueueSnapshot) => void;
+  /** Un elemento della coda ha cambiato stato (stessa informazione, un elemento). */
+  onDeliveryUpdated?: (item: ChatQueueItemDto) => void;
+  /**
+   * Il messaggio è stato **accodato** (`202`): il server non ha aperto un turno. La bolla
+   * ottimistica va tolta e il posto del messaggio lo prende la striscia della coda.
+   */
+  onQueued?: (receipt: {
+    messageId: string;
+    position: number | null;
+    holdReason: string | null;
+  }) => void;
   onTurnEnd?: (payload: {
     turnId: string;
     assistantMessageId: string;
@@ -45,7 +59,11 @@ export interface StreamCallbacks {
 }
 
 export type SendMessageResult =
-  | { ok: true; mode: "turn" | "steer" | "compact"; compaction?: CompactionSummary }
+  | {
+      ok: true;
+      mode: "turn" | "steer" | "compact" | "queued";
+      compaction?: CompactionSummary;
+    }
   | { ok: false; kind: string; message: string };
 
 export interface CompactionSummary {
@@ -235,6 +253,19 @@ export function useChatStream(
             callbacksRef.current.onHitlProposed?.(ev.data.action);
             break;
 
+          /**
+           * Coda (ticket 152): due eventi additivi. Un client che non li conosce li
+           * ignora (non entrano nel reducer dello stream) — ma questa PWA li usa per
+           * mostrare la fila e il passaggio di consegna senza interrogare il DB.
+           */
+          case "queue_changed":
+            callbacksRef.current.onQueueChanged?.(ev.data);
+            break;
+
+          case "delivery_updated":
+            callbacksRef.current.onDeliveryUpdated?.(ev.data);
+            break;
+
           case "turn_end": {
             clearWaitTimer();
             setIsWaiting(false);
@@ -319,6 +350,24 @@ export function useChatStream(
             kind: classified.kind,
             message: classified.message,
           };
+        }
+
+        /**
+         * `202` = messaggio **accodato** (ticket 152): non c'è nessuno stream da leggere,
+         * c'è una ricevuta con la posizione in fila. Non è un errore e non è un turno:
+         * la bolla ottimistica sparisce e la fila la mostra la striscia della coda.
+         */
+        if (res.status === 202) {
+          const receipt = (await res.json().catch(() => null)) as {
+            messageId?: string;
+            delivery?: { position?: number | null; holdReason?: string | null };
+          } | null;
+          callbacksRef.current.onQueued?.({
+            messageId: receipt?.messageId ?? "",
+            position: receipt?.delivery?.position ?? null,
+            holdReason: receipt?.delivery?.holdReason ?? null,
+          });
+          return { ok: true, mode: "queued" };
         }
 
         const reader = res.body.getReader();

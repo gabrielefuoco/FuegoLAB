@@ -1,6 +1,18 @@
 import type { MiddlewareHandler } from "hono";
 import type { AppEnv } from "../auth/types";
 
+/**
+ * Il percorso di un webhook **è** un segreto (`/api/hooks/:routineId/:secret`): finire nei
+ * log vorrebbe dire stamparlo su disco a ogni consegna. Si redige il segmento del segreto
+ * prima di scrivere la riga, e la regola sta qui perché il logger è l'unico che vede tutti
+ * i percorsi.
+ */
+export function redactLoggedPath(path: string): string {
+  const match = /^(\/api\/hooks\/[^/]+)\/[^/]+(.*)$/.exec(path);
+  if (match) return `${match[1]}/[redacted]${match[2]}`;
+  return path;
+}
+
 export const requestLogger: MiddlewareHandler<AppEnv> = async (c, next) => {
   const requestId = crypto.randomUUID();
   c.set("requestId", requestId);
@@ -24,7 +36,7 @@ export const requestLogger: MiddlewareHandler<AppEnv> = async (c, next) => {
       ts: new Date().toISOString(),
       requestId,
       method: c.req.method,
-      path: c.req.path,
+      path: redactLoggedPath(c.req.path),
       status: c.res.status,
       ms,
     };

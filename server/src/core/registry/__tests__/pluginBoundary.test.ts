@@ -390,7 +390,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la catena del core è quella attesa (0000–0010, artefatti inclusi)", () => {
+  test("la catena del core è quella attesa (0000–0012, coda e routine incluse)", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -410,6 +410,11 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       // plugin: il confine dei plugin resta quello che era, ma la catena storica del
       // core può crescere quando serve uno stato che non appartiene a un dominio.
       "0010_sloppy_jackpot.sql",
+      // 0011: `chat_queue` + `chat_sessions.queue_paused`. Coda durevole per chat
+      // (ticket 152): stato del core, non di un dominio.
+      "0011_coda_chat.sql",
+      // 0012: `routines` + `routine_runs` (ticket 153).
+      "0012_routine.sql",
     ]);
   });
 });

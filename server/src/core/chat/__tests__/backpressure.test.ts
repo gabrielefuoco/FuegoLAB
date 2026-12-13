@@ -10,7 +10,7 @@ import { Type } from "typebox";
 import type { SessionUser } from "../../auth/auth";
 import type { AppEnv } from "../../auth/types";
 import * as schema from "../../db/schema";
-import { chatMessages, user as userTable } from "../../db/schema";
+import { chatMessages, chatTurns, user as userTable } from "../../db/schema";
 import { errorHandler } from "../../http/errors";
 import {
   FakeAgentSession,
@@ -541,7 +541,7 @@ describe(`${SLOW_MARK} — rotte SSE`, () => {
     expect(Math.max(...gaps, 0)).toBeLessThan(100);
   });
 
-  test("quinto turno simultaneo: fallisce con PROVIDER_BUSY, il messaggio utente resta in cronologia", async () => {
+  test("quinto turno simultaneo: resta in coda con `server-busy`, nessun turno fallito e nessuna richiesta persa", async () => {
     const h = createHarness({
       maxConcurrentTurns: 4,
       heartbeatIntervalMs: 100,
@@ -580,27 +580,27 @@ describe(`${SLOW_MARK} — rotte SSE`, () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ content: "quinto turno" }),
     });
-    // Nessun 503: la risposta è uno stream con l'errore dentro, da mostrare in chat.
-    expect(res.status).toBe(200);
-    const events = parseSseText(await res.text());
-    expect(events.map((e) => e.event)).toEqual(["error", "turn_end"]);
+    // Ticket 152: non un 503 e non uno stream d'errore — una ricevuta della coda.
+    expect(res.status).toBe(202);
+    const receipt = (await res.json()) as {
+      delivery: { status: string; position: number | null; holdReason: string | null };
+    };
+    expect(receipt.delivery.status).toBe("queued");
+    expect(receipt.delivery.position).toBe(1);
+    expect(receipt.delivery.holdReason).toBe("server-busy");
 
-    const error = events[0]!.data as { code: string; message: string };
-    expect(error.code).toBe("PROVIDER_BUSY");
-    expect(error.message).toContain("Server occupato");
-    expect((events[1]!.data as { aborted: boolean }).aborted).toBe(true);
-
-    // Il messaggio utente è persistito: la cronologia non perde la richiesta.
+    // Nessun turno creato e nessun messaggio scritto: la richiesta non è persa, aspetta.
     const rows = h.db
       .select()
       .from(chatMessages)
       .all()
       .filter((row) => row.chatId === fifthChat);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.role).toBe("user");
-    expect(rows[0]!.content).toBe("quinto turno");
+    expect(rows).toHaveLength(0);
+    expect(
+      h.db.select().from(chatTurns).all().filter((row) => row.chatId === fifthChat),
+    ).toHaveLength(0);
 
-    // Il turno rifiutato non ha consumato uno slot.
+    // Il turno accodato non ha consumato uno slot.
     expect(h.sessionHost.getActiveTurnCount()).toBe(4);
 
     h.sessionHost.disposeAll();

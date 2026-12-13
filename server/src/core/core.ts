@@ -15,6 +15,7 @@ import { createTokenRoutes } from "./auth/tokenRoutes";
 import type { AppEnv } from "./auth/types";
 import { createChatRoutes } from "./chat/routes";
 import { recoverOrphanedTurns } from "./chat/turns";
+import { recoverQueueOnBoot } from "./chat/queueDrain";
 import {
   openCoreDatabase,
   setDefaultDb,
@@ -30,6 +31,8 @@ import { errorHandler, jsonError, notFoundHandler } from "./http/errors";
 import { requestLogger } from "./http/logger";
 import { MetricsRegistry } from "./observability/metrics";
 import { createMetricsRoutes } from "./observability/routes";
+import { createRoutineRoutes, createWebhookRoutes } from "./routines/routes";
+import { startRoutineScheduler } from "./routines/scheduler";
 import {
   createMessageLengthCap,
   createUserTokenBucketLimiter,
@@ -353,6 +356,17 @@ export function createCore(config: CoreConfig): Core {
     }),
   );
   api.route("/", createArtifactRoutes({ db: database.db, getApp }));
+  // Routine e trigger (ticket 153): CRUD, «esegui adesso», storico dei run.
+  api.route(
+    "/",
+    createRoutineRoutes({
+      db: database.db,
+      sessionHost,
+      getApp,
+      dataDir: env.dataDir,
+      now,
+    }),
+  );
   api.route("/", createWorkspaceRoutes({ dataDir: env.dataDir, getApp }));
   api.route("/", createSkillRoutes({ dataDir: env.dataDir, getApp }));
   api.route("/", createCapabilitiesRoutes({ getApp, sessionHost }));
@@ -361,9 +375,68 @@ export function createCore(config: CoreConfig): Core {
     appDefinition.mountRoutes(api);
   }
 
+  // 4b. Coda durevole (ticket 152): un elemento `starting` senza turno è un processo morto
+  //     fra il claim e l'apertura del turno — torna in fila, e ogni chat con elementi in
+  //     attesa riparte. Si esegue **dopo** il recovery dei turni: chi era `running` è già
+  //     stato chiuso `PROCESS_RESTART`, quindi la riconciliazione trova esiti coerenti.
+  //     Mai fatale: se la tabella non c'è (DB senza migration in un test) il server parte
+  //     lo stesso e la coda resta vuota.
+  if (config.runMigrations !== false) {
+    try {
+      const queueRecovery = recoverQueueOnBoot({
+        db: database.db,
+        sessionHost,
+        getApp,
+        dataDir: env.dataDir,
+      });
+      if (queueRecovery.requeued > 0 || queueRecovery.chats.length > 0) {
+        console.log(
+          `[queue] ${queueRecovery.requeued} elementi rimessi in fila; ` +
+            `${queueRecovery.chats.length} chat da drenare all'avvio.`,
+        );
+      }
+    } catch (err) {
+      console.warn(
+        `[queue] recovery all'avvio saltato: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
   // Qualsiasi rotta /api/* inesistente risponde 404 JSON (mai fallback SPA HTML).
   api.all("*", (c) => jsonError(c, "NOT_FOUND", "Endpoint non trovato", 404));
   app.route("/api", api);
+
+  /**
+   * Webhook delle routine (ticket 153): **pubblico**, quindi registrato sull'app prima del
+   * router protetto — chi consegna un evento non ha una sessione, ha un segreto. Il segreto
+   * sta nel path e il logger lo redige; il corpo non si logga mai.
+   */
+  app.route(
+    "/api",
+    createWebhookRoutes({
+      db: database.db,
+      sessionHost,
+      getApp,
+      dataDir: env.dataDir,
+      now,
+    }),
+  );
+
+  /**
+   * Il **tick** delle routine: uno nel processo, ogni 30 s, senza leader election (il server
+   * è uno). Parte con un giro immediato: dopo un riavvio le occorrenze perse si recuperano
+   * **una** volta (l'avanzamento salta al futuro), non tutte.
+   */
+  const routineScheduler = startRoutineScheduler({
+    db: database.db,
+    sessionHost,
+    getApp,
+    dataDir: env.dataDir,
+    now,
+  });
+  void routineScheduler.tick().catch(() => {
+    // Un tick fallito all'avvio non ferma il server: il prossimo riprova.
+  });
 
   mountStatic(app, resolvePublicDir(config));
 
@@ -379,6 +452,7 @@ export function createCore(config: CoreConfig): Core {
   const shutdown = async (): Promise<void> => {
     if (closed) return;
     closed = true;
+    routineScheduler.stop();
     sessionHost.disposeAll();
     database.close();
     if (installAsDefault) {

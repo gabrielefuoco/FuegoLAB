@@ -1,4 +1,5 @@
 import type { PendingAction } from "./hitl";
+import type { ChatQueueItemDto, ChatQueueSnapshot } from "./queue";
 
 /** Perché Pi ha compattato: comando esplicito, soglia o overflow del provider. */
 export type CompactionReason = "manual" | "threshold" | "overflow";
@@ -117,6 +118,24 @@ export type SseEvent =
   | {
       event: "error";
       data: { code: string; message: string };
+    }
+  /**
+   * Coda della chat (ticket 152): fotografia **dopo** il commit, con posizioni e stati.
+   * Un elemento che aspetta non è un messaggio in cronologia: senza questa fotografia il
+   * client non saprebbe che il suo messaggio è accodato e non perso.
+   */
+  | {
+      event: "queue_changed";
+      data: ChatQueueSnapshot;
+    }
+  /**
+   * Un elemento della coda ha cambiato stato (`queued → starting → running → esito`).
+   * Porta il `turnId` appena esiste, così il client può seguire l'esito senza rifare la
+   * fotografia della coda.
+   */
+  | {
+      event: "delivery_updated";
+      data: ChatQueueItemDto;
     };
 
 /**
@@ -140,6 +159,8 @@ export const SSE_EVENT_MAP: Record<SseEvent["event"], true> = {
   attachment_delivered: true,
   turn_end: true,
   error: true,
+  queue_changed: true,
+  delivery_updated: true,
 };
 
 /**

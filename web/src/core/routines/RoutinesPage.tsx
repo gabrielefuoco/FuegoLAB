@@ -1,0 +1,511 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { ArrowLeft, Loader2, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
+import type { RoutineDto, RoutineRunStatus } from "@fuegolab/shared/routine";
+import { frontendApps } from "@/apps/registry";
+import { t, type StringKey } from "@/core/i18n/strings.it";
+import { Button, useToast } from "@/core/ui";
+import { cn } from "@/core/ui/cn";
+
+/**
+ * La pagina delle routine (ticket 153). **Minima di proposito**:
+ *
+ * - elenco con stato, trigger e ultimo run;
+ * - «esegui adesso», pausa/riprendi, elimina;
+ * - per l'orario un campo di testo con l'espressione **e la prossima occorrenza calcolata**,
+ *   che arriva dal server (`GET /routines/preview`) perché il parser del cron vive là.
+ *
+ * Niente editor visuale di cron, niente calendario, niente riordino: sono feature, non
+ * dettagli mancanti per distrazione.
+ */
+const RUN_STATUS_LABEL: Record<RoutineRunStatus, StringKey> = {
+  queued: "routines.runStatusQueued",
+  running: "routines.runStatusRunning",
+  completed: "routines.runStatusCompleted",
+  failed: "routines.runStatusFailed",
+  cancelled: "routines.runStatusCancelled",
+  skipped: "routines.runStatusSkipped",
+};
+
+function formatWhen(iso: string | null): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("it-IT", {
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+interface AgentOption {
+  key: string;
+  appId: string;
+  agentId: string;
+  label: string;
+}
+
+function agentOptions(): AgentOption[] {
+  const options: AgentOption[] = [];
+  for (const app of frontendApps) {
+    for (const agent of app.agents) {
+      options.push({
+        key: `${app.id}/${agent.id}`,
+        appId: app.id,
+        agentId: agent.id,
+        label: `${app.name} · ${agent.name}`,
+      });
+    }
+  }
+  return options;
+}
+
+export function RoutinesPage() {
+  const navigate = useNavigate();
+  const { showToast } = useToast();
+  const options = useMemo(agentOptions, []);
+
+  const [routines, setRoutines] = useState<RoutineDto[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [secret, setSecret] = useState<{ routineId: string; value: string } | null>(
+    null,
+  );
+
+  // Form
+  const [name, setName] = useState("");
+  const [agentKey, setAgentKey] = useState(options[0]?.key ?? "");
+  const [instruction, setInstruction] = useState("");
+  const [triggerKind, setTriggerKind] = useState<"schedule" | "webhook">("schedule");
+  const [cron, setCron] = useState("0 9 * * 0");
+  const [timezone, setTimezone] = useState(
+    Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Rome",
+  );
+  const [preview, setPreview] = useState<
+    { ok: true; at: string | null } | { ok: false } | null
+  >(null);
+  const [creating, setCreating] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/routines", { credentials: "include" });
+      if (res.status === 401) {
+        navigate("/login");
+        return;
+      }
+      if (!res.ok) {
+        showToast(t("routines.loadError"), "error");
+        return;
+      }
+      const body = (await res.json()) as { routines: RoutineDto[] };
+      setRoutines(body.routines);
+    } catch {
+      showToast(t("routines.loadError"), "error");
+    }
+  }, [navigate, showToast]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Anteprima della prossima occorrenza: si ricalcola a ogni modifica dell'espressione.
+  useEffect(() => {
+    if (triggerKind !== "schedule" || !cron.trim()) {
+      setPreview(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      const qs = new URLSearchParams({ cron, timezone }).toString();
+      void fetch(`/api/routines/preview?${qs}`, { credentials: "include" })
+        .then(async (res) => {
+          if (cancelled) return;
+          if (!res.ok) {
+            setPreview({ ok: false });
+            return;
+          }
+          const body = (await res.json()) as { nextRunAt: string | null };
+          setPreview({ ok: true, at: body.nextRunAt });
+        })
+        .catch(() => {
+          if (!cancelled) setPreview({ ok: false });
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [cron, timezone, triggerKind]);
+
+  const create = async () => {
+    const option = options.find((candidate) => candidate.key === agentKey);
+    if (!option) {
+      showToast(t("routines.noAgent"), "error");
+      return;
+    }
+    setCreating(true);
+    try {
+      const res = await fetch("/api/routines", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim() || t("routines.namePlaceholder"),
+          instruction: instruction.trim(),
+          appId: option.appId,
+          agentId: option.agentId,
+          triggerKind,
+          timezone,
+          ...(triggerKind === "schedule" ? { cron: cron.trim() } : {}),
+        }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { message?: string } | null;
+        showToast(body?.message ?? t("routines.createError"), "error");
+        return;
+      }
+      const body = (await res.json()) as {
+        routine: RoutineDto;
+        webhookSecret?: string;
+      };
+      showToast(t("routines.created"));
+      if (body.webhookSecret) {
+        setSecret({ routineId: body.routine.id, value: body.webhookSecret });
+      }
+      setName("");
+      setInstruction("");
+      await load();
+    } catch {
+      showToast(t("routines.createError"), "error");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const act = async (id: string, path: string, method = "POST") => {
+    setBusy(id);
+    try {
+      const res = await fetch(`/api/routines/${id}${path}`, {
+        method,
+        credentials: "include",
+      });
+      return res;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runNow = async (id: string) => {
+    const res = await act(id, "/run");
+    if (!res?.ok) {
+      showToast(t("routines.runError"), "error");
+      return;
+    }
+    showToast(t("routines.runStarted"));
+    await load();
+  };
+
+  const togglePause = async (routine: RoutineDto) => {
+    await act(routine.id, routine.paused ? "/resume" : "/pause");
+    await load();
+  };
+
+  const remove = async (routine: RoutineDto) => {
+    if (!window.confirm(t("routines.removeConfirm"))) return;
+    const res = await act(routine.id, "", "DELETE");
+    if (res?.ok) {
+      showToast(t("routines.removed"));
+      await load();
+    }
+  };
+
+  const rotateSecret = async (id: string) => {
+    const res = await act(id, "/secret/rotate");
+    if (!res?.ok) return;
+    const body = (await res.json()) as { webhookSecret: string };
+    setSecret({ routineId: id, value: body.webhookSecret });
+    showToast(t("routines.rotated"));
+    await load();
+  };
+
+  const revokeSecret = async (id: string) => {
+    const res = await act(id, "/secret/revoke");
+    if (!res?.ok) return;
+    showToast(t("routines.revoked"));
+    setSecret((prev) => (prev?.routineId === id ? null : prev));
+    await load();
+  };
+
+  return (
+    <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-4 overflow-y-auto px-4 py-5">
+      <header className="flex items-center gap-3">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate("/")}
+          aria-label={t("routines.backAria")}
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </Button>
+        <div className="min-w-0">
+          <h1 className="truncate text-title font-medium text-primary">
+            {t("routines.title")}
+          </h1>
+          <p className="text-meta text-muted">{t("routines.subtitle")}</p>
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto"
+          onClick={() => void load()}
+          aria-label={t("routines.loadError")}
+        >
+          <RefreshCw className="h-4 w-4" />
+        </Button>
+      </header>
+
+      {secret && (
+        <div className="rounded-card bg-surface p-3 ring-1 ring-subtle">
+          <p className="text-meta font-medium text-primary">
+            {t("routines.secretTitle")}
+          </p>
+          <p className="mt-1 text-micro text-secondary">{t("routines.secretHint")}</p>
+          <code className="mt-2 block break-all rounded-md bg-elevated p-2 text-micro text-primary">
+            {secret.value}
+          </code>
+          <div className="mt-2 flex gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void rotateSecret(secret.routineId)}
+            >
+              {t("routines.rotate")}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => void revokeSecret(secret.routineId)}
+            >
+              {t("routines.revoke")}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <section className="rounded-card bg-surface p-4 ring-1 ring-subtle">
+        <h2 className="text-body font-medium text-primary">{t("routines.newTitle")}</h2>
+        <div className="mt-3 flex flex-col gap-3">
+          <label className="flex flex-col gap-1">
+            <span className="text-meta text-secondary">{t("routines.nameLabel")}</span>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={t("routines.namePlaceholder")}
+              className="rounded-md bg-elevated px-3 py-2 text-body text-primary outline-none ring-1 ring-subtle focus:ring-2 focus:ring-[var(--composer-focus-ring)]"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-meta text-secondary">{t("routines.agentLabel")}</span>
+            <select
+              value={agentKey}
+              onChange={(e) => setAgentKey(e.target.value)}
+              className="rounded-md bg-elevated px-3 py-2 text-body text-primary outline-none ring-1 ring-subtle"
+            >
+              {options.map((option) => (
+                <option key={option.key} value={option.key}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-meta text-secondary">
+              {t("routines.instructionLabel")}
+            </span>
+            <textarea
+              value={instruction}
+              onChange={(e) => setInstruction(e.target.value)}
+              rows={3}
+              placeholder={t("routines.instructionPlaceholder")}
+              className="resize-none rounded-md bg-elevated px-3 py-2 text-body text-primary outline-none ring-1 ring-subtle focus:ring-2 focus:ring-[var(--composer-focus-ring)]"
+            />
+          </label>
+
+          <div className="flex flex-col gap-1">
+            <span className="text-meta text-secondary">{t("routines.triggerLabel")}</span>
+            <div className="flex gap-2">
+              {(["schedule", "webhook"] as const).map((kind) => (
+                <Button
+                  key={kind}
+                  size="sm"
+                  variant={triggerKind === kind ? "primary" : "secondary"}
+                  onClick={() => setTriggerKind(kind)}
+                >
+                  {kind === "schedule"
+                    ? t("routines.triggerSchedule")
+                    : t("routines.triggerWebhook")}
+                </Button>
+              ))}
+            </div>
+          </div>
+
+          {triggerKind === "schedule" && (
+            <>
+              <label className="flex flex-col gap-1">
+                <span className="text-meta text-secondary">{t("routines.cronLabel")}</span>
+                <input
+                  value={cron}
+                  onChange={(e) => setCron(e.target.value)}
+                  placeholder={t("routines.cronPlaceholder")}
+                  className="rounded-md bg-elevated px-3 py-2 font-mono text-body text-primary outline-none ring-1 ring-subtle focus:ring-2 focus:ring-[var(--composer-focus-ring)]"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-meta text-secondary">
+                  {t("routines.timezoneLabel")}
+                </span>
+                <input
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                  className="rounded-md bg-elevated px-3 py-2 text-body text-primary outline-none ring-1 ring-subtle"
+                />
+              </label>
+              <p className="text-micro text-muted">
+                {preview === null
+                  ? ""
+                  : preview.ok
+                    ? preview.at
+                      ? t("routines.nextRunLabel", { when: formatWhen(preview.at) })
+                      : t("routines.nextRunUnknown")
+                    : t("routines.nextRunInvalid")}
+              </p>
+            </>
+          )}
+
+          <Button
+            onClick={() => void create()}
+            loading={creating}
+            disabled={!instruction.trim() || options.length === 0}
+            leadingIcon={!creating ? <Plus className="h-4 w-4" /> : undefined}
+          >
+            {creating ? t("routines.creating") : t("routines.create")}
+          </Button>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        {routines === null && (
+          <div className="flex items-center gap-2 text-meta text-muted">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <span>{t("routines.loadError")}</span>
+          </div>
+        )}
+
+        {routines !== null && routines.length === 0 && (
+          <p className="text-meta text-muted">{t("routines.empty")}</p>
+        )}
+
+        {routines?.map((routine) => (
+          <article
+            key={routine.id}
+            className="rounded-card bg-surface p-3 ring-1 ring-subtle"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="min-w-0 flex-1 truncate text-body font-medium text-primary">
+                {routine.name}
+              </h3>
+              <span
+                className={cn(
+                  "rounded-pill px-2 py-0.5 text-micro",
+                  routine.paused
+                    ? "bg-elevated text-muted"
+                    : "bg-accent-soft text-accent",
+                )}
+              >
+                {routine.paused ? t("routines.paused") : t("routines.active")}
+              </span>
+            </div>
+
+            <p className="mt-1 text-micro text-secondary">
+              {routine.triggerKind === "schedule"
+                ? t("routines.scheduleAria", {
+                    cron: routine.cron ?? "",
+                    timezone: routine.timezone,
+                  })
+                : t("routines.webhookAria")}
+              {routine.triggerKind === "schedule" && routine.nextRunAt
+                ? ` · ${t("routines.nextRunLabel", {
+                    when: formatWhen(routine.nextRunAt),
+                  })}`
+                : ""}
+            </p>
+
+            <p className="mt-1 text-micro text-muted">
+              {routine.lastRun
+                ? t("routines.lastRun", {
+                    status: t(RUN_STATUS_LABEL[routine.lastRun.status]),
+                    when: formatWhen(
+                      routine.lastRun.endedAt ??
+                        routine.lastRun.startedAt ??
+                        routine.lastRun.createdAt,
+                    ),
+                  })
+                : t("routines.lastRunNever")}
+            </p>
+
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={busy === routine.id}
+                leadingIcon={<Play className="h-3.5 w-3.5" />}
+                onClick={() => void runNow(routine.id)}
+              >
+                {t("routines.runNow")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void togglePause(routine)}
+              >
+                {routine.paused ? t("routines.resume") : t("routines.pause")}
+              </Button>
+              {routine.triggerKind === "webhook" && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void rotateSecret(routine.id)}
+                  >
+                    {t("routines.rotate")}
+                  </Button>
+                  {routine.hasWebhookSecret && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void revokeSecret(routine.id)}
+                    >
+                      {t("routines.revoke")}
+                    </Button>
+                  )}
+                </>
+              )}
+              <Button
+                size="sm"
+                variant="danger"
+                className="ml-auto"
+                leadingIcon={<Trash2 className="h-3.5 w-3.5" />}
+                onClick={() => void remove(routine)}
+              >
+                {t("routines.remove")}
+              </Button>
+            </div>
+          </article>
+        ))}
+      </section>
+    </div>
+  );
+}

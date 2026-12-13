@@ -52,6 +52,14 @@ export const chatSessions = sqliteTable(
      * così la cancellazione di un messaggio non ricicla mai un `seq` già usato.
      */
     lastSeq: integer("last_seq").notNull().default(0),
+    /**
+     * Coda in pausa (ticket 152): il drain non parte e gli elementi restano `queued` con
+     * `hold_reason = "paused"`. Vive sulla chat, non su un elemento: "ferma la coda" è una
+     * proprietà della conversazione, non del singolo messaggio.
+     */
+    queuePaused: integer("queue_paused", { mode: "boolean" })
+      .notNull()
+      .default(false),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
@@ -135,6 +143,60 @@ export const chatTurns = sqliteTable(
     uniqueIndex("uq_turns_single_running_per_chat")
       .on(t.chatId)
       .where(sql`${t.status} = 'running'`),
+  ],
+);
+
+/**
+ * Coda durevole per chat (ticket 152): i **desideri di turno**, non i turni.
+ *
+ * `chat_turns` dice chi lavora (il mutex vive la, indice unico parziale sui `running`),
+ * `chat_queue` dice chi aspetta. Un elemento non è un messaggio in cronologia finché non
+ * parte: `chat_messages` compare solo quando il turno nasce (`turn_id` qui è il legame).
+ *
+ * Ordine: `position` è la posizione in fila (1 = prossimo), `0` = non aspetta più. Si
+ * rinumera dentro la stessa transazione `IMMEDIATE` di ogni uscita dalla fila, così due
+ * letture consecutive non possono mostrare due elementi con la stessa posizione.
+ *
+ * Idempotenza: indice unico `(chat_id, client_message_id)`; `expires_at` è la finestra di
+ * 24h (oltre, la stessa chiave è lavoro nuovo). In SQLite i `NULL` sono distinti in un
+ * indice unico, quindi i messaggi senza chiave non collidono.
+ */
+export const chatQueue = sqliteTable(
+  "chat_queue",
+  {
+    id: text("id").primaryKey(),
+    chatId: text("chat_id")
+      .notNull()
+      .references(() => chatSessions.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    clientMessageId: text("client_message_id"),
+    status: text("status", {
+      enum: [
+        "queued",
+        "starting",
+        "running",
+        "completed",
+        "failed",
+        "cancelled",
+        "interrupted",
+      ],
+    })
+      .notNull()
+      .default("queued"),
+    holdReason: text("hold_reason"),
+    position: integer("position").notNull().default(0),
+    turnId: text("turn_id"),
+    errorCode: text("error_code"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("uq_chat_queue_client_id").on(t.chatId, t.clientMessageId),
+    index("idx_chat_queue_chat_status").on(t.chatId, t.status, t.position),
   ],
 );
 
@@ -262,5 +324,104 @@ export const artifacts = sqliteTable(
   (t) => [
     index("idx_artifacts_user_app").on(t.userId, t.appId, t.pinnedAt),
     index("idx_artifacts_chat").on(t.chatId),
+  ],
+);
+
+/**
+ * **Routine** (ticket 153): un'istruzione legata a un agente che deve succedere *senza che
+ * nessuno apra l'app*.
+ *
+ * Un trigger solo per routine, e il trigger appartiene alla routine: `schedule` (un
+ * `cron` di cinque campi, letto in casa) **oppure** `webhook` (un segreto). Cambiare tipo
+ * di trigger non cambia l'`id` né lo storico dei run: è un `UPDATE`, non un delete+insert.
+ *
+ * Il segreto del webhook **non** è in chiaro: si salva `sha256(secret)` in
+ * `webhook_secret_hash` e si confronta a tempo costante. Ruotarlo sostituisce l'hash
+ * (il vecchio smette di funzionare subito), revocarlo lo azzera — la routine resta, il
+ * canale no.
+ */
+export const routines = sqliteTable(
+  "routines",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    appId: text("app_id").notNull(),
+    agentId: text("agent_id").notNull(),
+    name: text("name").notNull(),
+    instruction: text("instruction").notNull(),
+    triggerKind: text("trigger_kind", {
+      enum: ["schedule", "webhook"],
+    }).notNull(),
+    /** `m h dom mon dow` — obbligatorio per `schedule`, `NULL` per `webhook`. */
+    cron: text("cron"),
+    /** Obbligatorio: un cron senza fuso sbaglia di un'ora due volte l'anno. */
+    timezone: text("timezone").notNull().default("Europe/Rome"),
+    /** `sha256(secret)`: il segreto in chiaro si vede una volta sola, alla creazione. */
+    webhookSecretHash: text("webhook_secret_hash"),
+    /** Al tetto globale di turni: aspetta in coda (`wait`) o salta il run (`skip`). */
+    limitPolicy: text("limit_policy", { enum: ["wait", "skip"] })
+      .notNull()
+      .default("wait"),
+    paused: integer("paused", { mode: "boolean" }).notNull().default(false),
+    /** Prossima occorrenza (solo `schedule`): la calcola il cron, non un timer. */
+    nextRunAt: integer("next_run_at", { mode: "timestamp_ms" }),
+    lastRunAt: integer("last_run_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    index("idx_routines_due").on(t.paused, t.triggerKind, t.nextRunAt),
+    index("idx_routines_user_app").on(t.userId, t.appId, t.agentId),
+  ],
+);
+
+/**
+ * Lo **storico dei run**: una riga per occorrenza, non per turno.
+ *
+ * Il run è un normale turno **in coda** (`queue_item_id`), non un meccanismo parallelo: lo
+ * stato qui è una proiezione di quello dell'elemento in coda, e `turn_id` arriva quando il
+ * drain lo fa partire. L'indice unico su `(routine_id, scheduled_for)` è la chiave di
+ * idempotenza dello scheduler: due tick non accodano la stessa occorrenza due volte.
+ *
+ * `wait_id` esiste già (nullable) per il ticket `154` (routine interattiva): un run che
+ * risveglia un'attesa. Non lo valorizza nessuno in questa iterazione.
+ */
+export const routineRuns = sqliteTable(
+  "routine_runs",
+  {
+    id: text("id").primaryKey(),
+    routineId: text("routine_id")
+      .notNull()
+      .references(() => routines.id, { onDelete: "cascade" }),
+    status: text("status", {
+      enum: ["queued", "running", "completed", "failed", "cancelled", "skipped"],
+    }).notNull(),
+    /** `schedule` | `webhook` | `manual` («esegui adesso»). */
+    source: text("source", { enum: ["schedule", "webhook", "manual"] }).notNull(),
+    /** Payload del trigger (webhook o «esegui adesso»). Mai salvato se troppo grande. */
+    payload: text("payload"),
+    /** Occorrenza che ha generato il run: `NULL` per webhook e «esegui adesso». */
+    scheduledFor: integer("scheduled_for", { mode: "timestamp_ms" }),
+    /** L'elemento di `chat_queue` che il run è diventato. */
+    queueItemId: text("queue_item_id"),
+    turnId: text("turn_id"),
+    /** Ticket 154: il run che risveglia un'attesa. Sempre `NULL` oggi. */
+    waitId: text("wait_id"),
+    /** Quanti tentativi: un riavvio lo rimette in fila **una** volta, poi fallisce. */
+    attempt: integer("attempt").notNull().default(0),
+    errorCode: text("error_code"),
+    errorMessage: text("error_message"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }),
+    endedAt: integer("ended_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [
+    uniqueIndex("uq_routine_runs_occurrence")
+      .on(t.routineId, t.scheduledFor)
+      .where(sql`${t.scheduledFor} IS NOT NULL`),
+    index("idx_routine_runs_routine").on(t.routineId, t.createdAt),
+    index("idx_routine_runs_open").on(t.status),
   ],
 );

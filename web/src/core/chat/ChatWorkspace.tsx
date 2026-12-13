@@ -29,6 +29,7 @@ import type {
   ChatSummary,
 } from "@fuegolab/shared/apps";
 import type { PendingAction } from "@fuegolab/shared/hitl";
+import type { ChatQueueItemDto, ChatQueueSnapshot } from "@fuegolab/shared/queue";
 import { HitlCarousel } from "@/core/hitl/HitlCarousel";
 import { AssistantBody } from "@/core/widgets/AssistantBody";
 import { chatKeys, useCurrentUserId, volatileQueryOptions } from "@/core/data";
@@ -325,6 +326,12 @@ export function ChatWorkspace({
    * delle due, e l'SSE resta la precedenza perché scrive qui.
    */
   const [localMessages, setLocalMessages] = useState<LocalChatMessage[]>([]);
+  /**
+   * Coda della chat (ticket 152): **solo** il numero e il pulsante, come deciso nel ticket.
+   * Lo stato arriva dal server (`GET /chats/:id/queue` all'apertura) e dagli eventi
+   * `queue_changed`/`delivery_updated` sullo stream del turno: nessun polling dedicato.
+   */
+  const [queue, setQueue] = useState<ChatQueueSnapshot | null>(null);
   const [actionsByTurn, setActionsByTurn] = useState<
     Record<string, PendingAction[]>
   >({});
@@ -560,6 +567,63 @@ export function ChatWorkspace({
     el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
   }, [input]);
 
+  /**
+   * La coda della chat (ticket 152). Si legge una volta all'apertura e si rilegge a fine
+   * turno (il drain può averla svuotata o riempita). Durante lo stream gli eventi
+   * `queue_changed` la tengono già allineata: questo è il caso "non c'era nessuno stream".
+   */
+  const refreshQueue = useCallback(
+    async (chatId: string | null) => {
+      if (!chatId) {
+        setQueue(null);
+        return;
+      }
+      try {
+        const res = await fetch(
+          `/api/chats/${encodeURIComponent(chatId)}/queue`,
+          { credentials: "include" },
+        );
+        if (res.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        if (!res.ok) return;
+        setQueue((await res.json()) as ChatQueueSnapshot);
+      } catch {
+        // rete assente: la striscia resta com'era, il prossimo turno la riallinea
+      }
+    },
+    [handleUnauthorized],
+  );
+
+  useEffect(() => {
+    void refreshQueue(activeChatId);
+  }, [activeChatId, refreshQueue]);
+
+  /** «Ferma la coda» / «Riprendi»: una rotta, uno stato, nessun editor. */
+  const toggleQueuePaused = useCallback(async () => {
+    const chatId = activeChatIdRef.current;
+    if (!chatId) return;
+    const paused = queue?.paused ?? false;
+    try {
+      const res = await fetch(
+        `/api/chats/${encodeURIComponent(chatId)}/queue/${paused ? "resume" : "pause"}`,
+        { method: "POST", credentials: "include" },
+      );
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (!res.ok) {
+        showToast(t("chat.queueError"), "error");
+        return;
+      }
+      setQueue((await res.json()) as ChatQueueSnapshot);
+    } catch {
+      showToast(t("chat.queueError"), "error");
+    }
+  }, [handleUnauthorized, queue?.paused, showToast]);
+
   // 6. Hook SSE streaming (con supporto steer_queued sullo stesso turno)
   const {
     isStreaming,
@@ -625,6 +689,21 @@ export function ChatWorkspace({
         ),
       );
     },
+    // Coda (ticket 152): la fotografia arriva già committata dal server.
+    onQueueChanged: (snapshot) => setQueue(snapshot),
+    onDeliveryUpdated: (item: ChatQueueItemDto) => {
+      setQueue((prev) => {
+        if (!prev || prev.chatId !== item.chatId) return prev;
+        const others = prev.items.filter((x) => x.id !== item.id);
+        const items = item.position === null ? others : [...others, item];
+        items.sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+        return {
+          ...prev,
+          items,
+          waiting: items.filter((x) => x.position !== null).length,
+        };
+      });
+    },
     onTurnEnd: ({
       turnId,
       assistantMessageId,
@@ -653,6 +732,9 @@ export function ChatWorkspace({
         },
       ]);
       setCurrentTurnId(null);
+      // La coda può essere cambiata mentre il turno finiva (drain): la fotografia
+      // autorevole è quella del server, non quella locale.
+      void refreshQueue(resolvedChatId || null);
       setChats((prev) =>
         prev.map((c) =>
           c.id === resolvedChatId
@@ -812,6 +894,18 @@ export function ChatWorkspace({
       setLocalMessages((prev) => prev.filter((m) => m.id !== localId));
       setInput(text);
       if (!isCompactCommand) setPendingFiles(attached);
+      return;
+    }
+
+    /**
+     * Accodato (ticket 152): `202`, nessun turno aperto. La bolla ottimistica non ha un
+     * turno a cui appartenere — resta solo nella striscia della coda, che dice quante
+     * richieste aspettano. È l'unica differenza visibile fra "inviato" e "accodato".
+     */
+    if (result.mode === "queued") {
+      pendingLocalMsgIdRef.current = null;
+      setLocalMessages((prev) => prev.filter((m) => m.id !== localId));
+      void refreshQueue(targetChatId);
       return;
     }
 
@@ -1302,6 +1396,32 @@ export function ChatWorkspace({
         }}
         className="shrink-0 bg-canvas px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2"
       >
+        {/* Coda della chat (ticket 152): quante richieste aspettano, e "ferma la coda".
+            Niente editor, niente riordino: quello che manca è una feature, non una svista. */}
+        {queue && (queue.waiting > 0 || queue.paused) && (
+          <div
+            aria-label={t("chat.queueAria")}
+            className="mb-2 flex items-center justify-between gap-2 rounded-pill bg-surface px-3 py-1 text-micro text-secondary ring-1 ring-subtle"
+          >
+            <span className="min-w-0 truncate">
+              {queue.waiting === 1
+                ? t("chat.queueWaitingOne")
+                : t("chat.queueWaitingMany", { n: String(queue.waiting) })}
+              {queue.paused ? ` \u00b7 ${t("chat.queuePausedLabel")}` : ""}
+              {queue.items.some((item) => item.holdReason === "server-busy")
+                ? ` \u00b7 ${t("chat.queueHeldServerBusy")}`
+                : ""}
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="shrink-0"
+              onClick={() => void toggleQueuePaused()}
+            >
+              {queue.paused ? t("chat.queueResume") : t("chat.queuePause")}
+            </Button>
+          </div>
+        )}
         {(pendingFiles.length > 0 || uploadingFiles > 0) && (
           <div className="mb-2 flex flex-wrap items-center gap-1.5">
             {pendingFiles.map((file) => (

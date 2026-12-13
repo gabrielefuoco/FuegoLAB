@@ -62,6 +62,15 @@ import {
   steerDispositionOf,
 } from "./steer";
 import {
+  deleteQueueItem,
+  enqueueChatMessage,
+  readQueueSnapshot,
+  setQueuePaused,
+} from "./queue";
+import { MAX_CHAT_QUEUE_ITEMS } from "@fuegolab/shared/queue";
+import { afterTurnDrain } from "./queueDrain";
+import { publishQueueChanged, subscribeChatQueue } from "./queueEvents";
+import {
   findRunningTurn,
   finishDurableTurn,
   startDurableTurn,
@@ -395,6 +404,70 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
   const sseQueueSize = deps.sseQueueSize ?? DEFAULT_SSE_QUEUE_SIZE;
 
   const router = new Hono<AppEnv>();
+
+  /**
+   * Il **drain** della coda (ticket 152). Una chiamata sola, nel punto in cui il turno
+   * finisce: niente polling, come il `release()` della sessione. Mai `await`: il client
+   * non deve aspettare il turno successivo per ricevere `turn_end`.
+   */
+  const drainQueue = (chatId: string): void => {
+    afterTurnDrain({ db, sessionHost, getApp, dataDir }, chatId);
+  };
+
+  /**
+   * `POST /messages` su chat occupata: `202` con la ricevuta della coda, non più `409`.
+   *
+   * Il `409 CHAT_BUSY` sparisce **solo** da qui: allegati in coda non ci vanno (una
+   * transazione in più = un rischio in più) e il tetto globale resta `PROVIDER_BUSY`
+   * dentro lo stream, perché lì non c'è nessun elemento da accodare.
+   */
+  const enqueueResponse = (
+    c: Context<AppEnv>,
+    params: {
+      chatId: string;
+      userId: string;
+      text: string;
+      clientMessageId: string | null;
+      holdReason?: "paused" | "server-busy" | null;
+    },
+  ): Response => {
+    const result = enqueueChatMessage(db, {
+      chatId: params.chatId,
+      userId: params.userId,
+      text: params.text,
+      clientMessageId: params.clientMessageId,
+      holdReason: params.holdReason ?? null,
+    });
+
+    if (!result.ok) {
+      return jsonError(
+        c,
+        "VALIDATION",
+        `La coda di questa chat è piena (${MAX_CHAT_QUEUE_ITEMS} messaggi): attendi che finisca.`,
+        429,
+      );
+    }
+
+    // La coda è cambiata: chi ha uno stream aperto su questa chat lo sa subito, senza
+    // interrogare il DB. Chi non conosce l'evento lo ignora (SSE_EVENT_MAP).
+    publishQueueChanged(db, params.chatId);
+
+    return c.json(
+      {
+        messageId: result.item.id,
+        delivery: {
+          id: result.item.id,
+          status: result.item.status,
+          position: result.item.position,
+          holdReason: result.item.holdReason,
+          turnId: result.item.turnId,
+          clientMessageId: result.item.clientMessageId,
+          deduped: result.deduped,
+        },
+      },
+      202,
+    );
+  };
 
   // GET /api/apps/:appId/chats
   router.get("/apps/:appId/chats", async (c) => {
@@ -867,6 +940,96 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     return c.json(outcome.response, 200);
   });
 
+  /**
+   * Coda della chat (ticket 152).
+   *
+   * Quattro rotte minime e nessun editor: leggere la fila, fermarla, riprenderla, togliere
+   * un elemento che non è ancora partito. Il riordino e la modifica di un elemento trattenuto
+   * non ci sono di proposito: sono una feature, non una conseguenza della coda.
+   */
+  router.get("/chats/:chatId/queue", async (c) => {
+    const user = c.get("user");
+    const chatId = c.req.param("chatId");
+    const [chat] = await db
+      .select({ id: chatSessions.id })
+      .from(chatSessions)
+      .where(
+        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
+      );
+    if (!chat) {
+      return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
+    }
+    return c.json(readQueueSnapshot(db, chatId));
+  });
+
+  // POST /api/chats/:chatId/queue/pause — il drain non parte, gli elementi restano `queued`.
+  router.post("/chats/:chatId/queue/pause", async (c) => {
+    const user = c.get("user");
+    const chatId = c.req.param("chatId");
+    const [chat] = await db
+      .select({ id: chatSessions.id })
+      .from(chatSessions)
+      .where(
+        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
+      );
+    if (!chat) {
+      return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
+    }
+    setQueuePaused(db, { chatId, paused: true });
+    publishQueueChanged(db, chatId);
+    return c.json(readQueueSnapshot(db, chatId));
+  });
+
+  // POST /api/chats/:chatId/queue/resume — riparte subito, senza aspettare il prossimo turno.
+  router.post("/chats/:chatId/queue/resume", async (c) => {
+    const user = c.get("user");
+    const chatId = c.req.param("chatId");
+    const [chat] = await db
+      .select({ id: chatSessions.id })
+      .from(chatSessions)
+      .where(
+        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
+      );
+    if (!chat) {
+      return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
+    }
+    setQueuePaused(db, { chatId, paused: false });
+    publishQueueChanged(db, chatId);
+    drainQueue(chatId);
+    return c.json(readQueueSnapshot(db, chatId));
+  });
+
+  /**
+   * DELETE /api/chats/:chatId/queue/:itemId — cancella un elemento **non ancora partito** e
+   * non crea nessun turno. Un elemento già in corso non si cancella da qui (404): il turno
+   * esiste, e fermarlo è `POST /abort`, non una cancellazione a tradimento.
+   */
+  router.delete("/chats/:chatId/queue/:itemId", async (c) => {
+    const user = c.get("user");
+    const chatId = c.req.param("chatId");
+    const itemId = c.req.param("itemId");
+    const [chat] = await db
+      .select({ id: chatSessions.id })
+      .from(chatSessions)
+      .where(
+        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
+      );
+    if (!chat) {
+      return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
+    }
+    const removed = deleteQueueItem(db, { chatId, itemId });
+    if (!removed) {
+      return jsonError(
+        c,
+        "NOT_FOUND",
+        "Elemento non in coda (già partito o inesistente)",
+        404,
+      );
+    }
+    publishQueueChanged(db, chatId);
+    return c.json({ ok: true, queue: readQueueSnapshot(db, chatId) });
+  });
+
   // POST /api/chats/:chatId/messages
   router.post("/chats/:chatId/messages", async (c) => {
     const user = c.get("user");
@@ -911,6 +1074,15 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     if (!appDef || !agent) {
       return jsonError(c, "INTERNAL", "Agente non disponibile", 500);
     }
+
+    /**
+     * Tetto **globale** di turni simultanei (`MAX_CONCURRENT_TURNS`). Si controlla qui,
+     * prima di aprire il turno durevole: così il messaggio resta `queued` con
+     * `hold_reason = "server-busy"` e **nessun** turno nasce `failed` per un limite che non
+     * è colpa sua (ticket 142 → 152). La guardia dentro il provider resta l'arbitro finale.
+     */
+    const atCapacity = (): boolean =>
+      sessionHost.getActiveTurnCount() >= sessionHost.maxConcurrentTurns;
 
     /**
      * `/compact [istruzioni]` (ticket 147). È un **comando**, non un messaggio: apre la
@@ -1101,17 +1273,30 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     /**
      * Mutex e avvio in un colpo solo (ticket 123). Il turno `running` e il primo messaggio
      * utente nascono nella stessa transazione `IMMEDIATE`: se c'è già un `running` per
-     * questa chat, l'indice unico parziale fa fallire l'insert e si risponde 409 senza
-     * aver scritto nulla. Il registro in memoria resta la via veloce per `steer`/`abort`,
-     * ma l'arbitro è il DB — quindi vale anche fra processi diversi.
+     * questa chat, l'indice unico parziale fa fallire l'insert. Il registro in memoria resta
+     * la via veloce per `steer`/`abort`, ma l'arbitro è il DB — quindi vale anche fra
+     * processi diversi.
+     *
+     * Ticket 152: quando l'arbitro dice "occupata", il messaggio va **in coda** (`202`), non
+     * in un `409`. Il `409` resta solo per gli allegati, che hanno una transazione propria e
+     * non si accodano in questa iterazione.
      */
-    if (sessionHost.isBusy(user.id, chatId)) {
-      return jsonError(
-        c,
-        "CHAT_BUSY",
-        "Attendi il completamento della risposta precedente.",
-        409,
-      );
+    if (sessionHost.isBusy(user.id, chatId) || atCapacity()) {
+      if (attachmentIds.length > 0) {
+        return jsonError(
+          c,
+          "CHAT_BUSY",
+          "Attendi il completamento della risposta precedente.",
+          409,
+        );
+      }
+      return enqueueResponse(c, {
+        chatId,
+        userId: user.id,
+        text: content,
+        clientMessageId,
+        holdReason: atCapacity() ? "server-busy" : null,
+      });
     }
 
     const started = startDurableTurn(db, {
@@ -1124,12 +1309,21 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       title: chat.title === "Nuova chat" ? makeChatTitle(content) : undefined,
     });
     if (!started.ok) {
-      return jsonError(
-        c,
-        "CHAT_BUSY",
-        "Attendi il completamento della risposta precedente.",
-        409,
-      );
+      // Corsa persa: un altro processo ha aperto il turno fra il controllo e l'insert.
+      if (attachmentIds.length > 0) {
+        return jsonError(
+          c,
+          "CHAT_BUSY",
+          "Attendi il completamento della risposta precedente.",
+          409,
+        );
+      }
+      return enqueueResponse(c, {
+        chatId,
+        userId: user.id,
+        text: content,
+        clientMessageId,
+      });
     }
 
     // Il turno è accettato: da qui la durata è quella che interessa le metriche.
@@ -1238,6 +1432,8 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       res = streamSSE(c, async (stream) => {
         let streamClosed = false;
         let unsubscribe: (() => void) | null = null;
+        /** Coda (ticket 152): gli eventi che nascono **fuori** da questo turno. */
+        let unsubscribeQueue: (() => void) | null = null;
 
         // Coda limitata: un client lento non fa crescere la memoria, e un turno lungo non
         // blocca l'heartbeat (il ping entra solo se la coda è vuota).
@@ -1270,6 +1466,15 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           writer.enqueue(ev);
           return Promise.resolve();
         };
+
+        /**
+         * La coda cambia anche fuori da questo turno (un messaggio accodato dalla stessa
+         * persona, il drain che parte): gli eventi arrivano qui e prendono la stessa strada
+         * degli altri, con lo stesso buffer. Un client che non li conosce li ignora.
+         */
+        unsubscribeQueue = subscribeChatQueue(chatId, (ev) => {
+          void emit(ev);
+        });
 
         const emitHeartbeat = (): Promise<void> => {
           writer.enqueueHeartbeat();
@@ -1547,6 +1752,16 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           }
           // `release()` chiude la sessione del turno: niente pool, niente sessioni oziose.
           opened.release();
+          /**
+           * Ticket 152: il drain della coda parte **qui**, senza polling, come il `release`.
+           * Non si aspetta: il turno accodato può durare minuti e questo stream deve
+           * chiudersi adesso. La prologue del drain (claim + turno durevole + eventi) è
+           * sincrona, quindi `queue_changed`/`delivery_updated` finiscono nella coda del
+           * writer **prima** del `drain()` qui sotto.
+           */
+          drainQueue(chatId);
+          unsubscribeQueue?.();
+          unsubscribeQueue = null;
           // Prima di chiudere la risposta, l'ultimo frame (turn_end/error) deve uscire:
           // l'accodamento è sincrono, il pump è l'unico che scrive davvero.
           await writer.drain();

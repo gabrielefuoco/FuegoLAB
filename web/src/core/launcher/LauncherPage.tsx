@@ -1,4 +1,4 @@
-import { ChevronRight, LogOut, Moon, Palette, Sun } from "lucide-react";
+import { ChevronRight, Clock, LogOut, Moon, Palette, Sun } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { AccentColor } from "@fuegolab/shared/apps";
@@ -48,6 +48,16 @@ export function LauncherPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          {/* Routine (ticket 153): l'ingresso è qui, non dentro un'app: una routine
+              appartiene a un agente, non a un pannello. */}
+          <IconButton
+            variant="surface"
+            onClick={() => navigate("/routines")}
+            aria-label={t("routines.openAria")}
+            title={t("routines.title")}
+          >
+            <Clock className="h-4 w-4 text-accent" />
+          </IconButton>
           <IconButton
             variant="surface"
             onClick={toggleQuickTheme}

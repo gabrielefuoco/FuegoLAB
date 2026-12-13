@@ -41,6 +41,7 @@ import {
   startDurableTurn,
 } from "../turns";
 import { createChatRoutes } from "../routes";
+import { drainChatQueue } from "../queueDrain";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -235,7 +236,7 @@ describe("ticket 123 — turni durevoli", () => {
     ).toBeUndefined();
   });
 
-  test("due POST /messages concorrenti sulla stessa chat → un solo turno, l'altro 409 CHAT_BUSY", async () => {
+  test("due POST /messages concorrenti sulla stessa chat → un solo turno, l'altro va in coda", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -256,10 +257,18 @@ describe("ticket 123 — turni durevoli", () => {
       h.post(chatId, "secondo"),
     ]);
 
+    // Ticket 152: il secondo non prende più `409 CHAT_BUSY`, prende `202` con la ricevuta
+    // della coda. Il mutex non si è indebolito: c'è **un** turno durevole.
     const statuses = [first.status, second.status].sort();
-    expect(statuses).toEqual([200, 409]);
-    const busy = first.status === 409 ? first : second;
-    expect(((await busy.json()) as { code: string }).code).toBe("CHAT_BUSY");
+    expect(statuses).toEqual([200, 202]);
+    const queuedRes = first.status === 202 ? first : second;
+    const receipt = (await queuedRes.json()) as {
+      messageId: string;
+      delivery: { status: string; position: number | null };
+    };
+    expect(receipt.delivery.status).toBe("queued");
+    expect(receipt.delivery.position).toBe(1);
+    expect(receipt.messageId).toBeString();
 
     // Un solo turno durevole, e un solo messaggio utente scritto.
     expect(h.turnRows(chatId)).toHaveLength(1);
@@ -276,11 +285,20 @@ describe("ticket 123 — turni durevoli", () => {
     const ok = first.status === 200 ? first : second;
     await ok.text();
 
-    const [turn] = h.turnRows(chatId);
-    expect(turn?.status).toBe("completed");
-    expect(turn?.finishedAt).toBeInstanceOf(Date);
-    expect(turn?.assistantMessageId).toBeString();
-    expect(turn?.errorCode).toBeNull();
+    // A fine turno il drain parte da solo: l'elemento accodato diventa un turno.
+    await waitFor(() => h.turnRows(chatId).length === 2, 3_000);
+    await waitFor(
+      () => h.turnRows(chatId).every((row) => row.status !== "running"),
+      3_000,
+    );
+
+    const rows = h.turnRows(chatId);
+    expect(rows).toHaveLength(2);
+    for (const turn of rows) {
+      expect(turn.status).toBe("completed");
+      expect(turn.finishedAt).toBeInstanceOf(Date);
+      expect(turn.errorCode).toBeNull();
+    }
     expect(h.host.getActiveTurnCount()).toBe(0);
   });
 
@@ -512,11 +530,31 @@ describe("ticket 123 — turni durevoli", () => {
     });
     expect(h.host.isBusy("u1", chatId)).toBe(false);
 
-    // Prima del recovery il mutex nel DB blocca (è il suo mestiere), dopo no.
-    expect((await h.post(chatId, "ci sei?")).status).toBe(409);
+    // Prima del recovery il mutex nel DB blocca: il messaggio va **in coda** (ticket 152),
+    // non in un 409 — ma nessun turno nuovo nasce.
+    const queued = await h.post(chatId, "ci sei?");
+    expect(queued.status).toBe(202);
+    expect(h.turnRows(chatId)).toHaveLength(1);
+
     expect(recoverOrphanedTurns(h.tdb.db).map((r) => r.turnId)).toEqual([
       "t-dead",
     ]);
+
+    // Il turno orfano è chiuso e il drain dell'avvio può riprendere la fila: qui lo si
+    // chiama esplicitamente, perché l'harness non passa da `createCore`.
+    await drainChatQueue(
+      {
+        db: h.tdb.db,
+        sessionHost: h.host,
+        getApp: (id) => (id === APP_ID ? appDef : undefined),
+        dataDir: h.tdb.dataDir,
+      },
+      chatId,
+    );
+    await waitFor(
+      () => h.turnRows(chatId).every((row) => row.status !== "running"),
+      3_000,
+    );
 
     const res = await h.post(chatId, "ci sei?");
     expect(res.status).toBe(200);
@@ -634,7 +672,7 @@ describe("ticket 123 — turni durevoli", () => {
     expect(h.turnRows(chatId).filter((r) => r.status === "running")).toHaveLength(0);
   });
 
-  test("tetto turni (PROVIDER_BUSY): riga `failed` con error_code, messaggio utente conservato", async () => {
+  test("tetto turni globale: il messaggio resta `queued` con `server-busy`, nessun turno nasce failed", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -654,39 +692,39 @@ describe("ticket 123 — turni durevoli", () => {
     const pending = h.post(busyChat, "occupa il server");
     await waitFor(() => h.host.getActiveTurnCount() === 1);
 
+    // Ticket 152: al tetto **globale** non si fallisce e non si apre un turno — si aspetta.
     const res = await h.post(otherChat, "ci provo lo stesso");
-    expect(res.status).toBe(200);
-    const events = parseSseText(await res.text());
-    expect(events.map((ev) => ev.event)).toEqual(["error", "turn_end"]);
-    expect(events[0]!.data).toMatchObject({ code: "PROVIDER_BUSY" });
+    expect(res.status).toBe(202);
+    const receipt = (await res.json()) as {
+      delivery: {
+        status: string;
+        position: number | null;
+        holdReason: string | null;
+      };
+    };
+    expect(receipt.delivery.status).toBe("queued");
+    expect(receipt.delivery.position).toBe(1);
+    expect(receipt.delivery.holdReason).toBe("server-busy");
 
-    const [turn] = h.turnRows(otherChat);
-    expect(turn?.status).toBe("failed");
-    expect(turn?.errorCode).toBe("PROVIDER_BUSY");
-    expect(turn?.errorMessage).toBeString();
-    expect(turn?.assistantMessageId).toBeNull();
-
-    // Il messaggio utente resta in cronologia (nessun buco: la richiesta non si perde).
-    const userMessages = h.tdb.db
-      .select()
-      .from(chatMessages)
-      .where(
-        and(eq(chatMessages.chatId, otherChat), eq(chatMessages.role, "user")),
-      )
-      .all();
-    expect(userMessages.map((m) => m.content)).toEqual(["ci provo lo stesso"]);
-    // Nessuna riga dell'assistente: `assistantMessageId` è null e non c'è un placeholder orfano.
+    // Nessun turno e nessun messaggio: l'elemento in coda non è ancora un turno.
+    expect(h.turnRows(otherChat)).toHaveLength(0);
     expect(
       h.tdb.db
         .select()
         .from(chatMessages)
         .where(eq(chatMessages.chatId, otherChat))
-        .all()
-        .filter((m) => m.role === "assistant"),
+        .all(),
     ).toHaveLength(0);
 
+    // Quando lo slot si libera, il drain fa partire l'elemento accodato.
     release();
     await (await pending).text();
+    await waitFor(() => h.turnRows(otherChat).length === 1, 3_000);
+    await waitFor(
+      () => h.turnRows(otherChat).every((row) => row.status !== "running"),
+      3_000,
+    );
+    expect(h.turnRows(otherChat)[0]?.status).toBe("completed");
     expect(h.turnRows(busyChat)[0]?.status).toBe("completed");
   });
 });

@@ -1,17 +1,9 @@
 import fs from "node:fs";
 import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
-import type { PluginCapabilities } from "@fuegolab/shared/plugin";
-import { resolveUi } from "@fuegolab/shared/plugin";
 import { db as defaultDb } from "../db/client";
 import { chatMessages, chatSessions, chatTurns } from "../db/schema";
 import { finalizeChatMessageWithSeq } from "../chat/messagesRepo";
-import { makeChatTitle, resolvePromptText } from "../chat/prompt";
-import {
-  findRunningTurn,
-  finishDurableTurn,
-  type TerminalTurnStatus,
-  type TurnErrorCode,
-} from "../chat/turns";
+import { findRunningTurn } from "../chat/turns";
 import {
   buildPiSessionPath,
   getDataDir,
@@ -19,6 +11,8 @@ import {
 } from "../pi/paths";
 import type { ProviderHost } from "../providers/types";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
+import { runHeadlessTurn } from "../chat/headlessTurn";
+import type { HeadlessTurnDeps, HeadlessTurnInput } from "../chat/headlessTurn";
 
 /**
  * Il **delivery** dell'automazione (ticket 151).
@@ -319,200 +313,16 @@ export function chatBusyRetryAfterMs(
   return Math.max(500, Math.min(remaining, turnTimeoutMs));
 }
 
-export interface AutomationTurnDeps {
-  db: AutomationDb;
-  sessionHost: ProviderHost;
-  getApp: (
-    appId: string,
-  ) => (BackendAppDefinition & { capabilities?: PluginCapabilities }) | undefined;
-  dataDir?: string | undefined;
-}
+/** Le deps del turno headless: le stesse della porta locale (ticket 151). */
+export type AutomationTurnDeps = HeadlessTurnDeps;
 
-export interface AutomationTurnInput {
-  userId: string;
-  appId: string;
-  agentId: string;
-  chatId: string;
-  chatTitle: string;
-  turnId: string;
-  assistantMessageId: string;
-  content: string;
-}
+/** L'input di un turno accodato dalla porta locale. */
+export type AutomationTurnInput = HeadlessTurnInput;
 
 /**
- * Il turno headless: la stessa macchina a stati della chat, senza SSE.
- *
- * Non può lanciare: chi lo chiama lo fa con `void …` dopo aver già risposto `202`, quindi
- * ogni esito — compreso un errore — deve finire in `chat_turns`, che è la sola cosa che un
- * cron legge. Nessuna bolla in streaming, nessun `seq` provvisorio: la riga dell'assistente
- * nasce vuota (serve alla FK di `deliver_file`) e riceve contenuto e `seq` alla fine.
+ * Il turno **headless** ora vive in `chat/headlessTurn.ts` (ticket 152): la coda durevole ne
+ * ha bisogno quanto la porta locale, e due copie della stessa macchina a stati divergono
+ * sempre. Qui resta il nome con cui la porta lo chiama (e `launchTurn` dei test continua a
+ * essere iniettabile con questa firma).
  */
-export async function runAutomationTurn(
-  deps: AutomationTurnDeps,
-  input: AutomationTurnInput,
-): Promise<void> {
-  const { db } = deps;
-  let opened: Awaited<ReturnType<ProviderHost["openSession"]>> | null = null;
-  /** Esito per la riga `[turn]`: impostato in ogni ramo, letto nel `finally`. */
-  let esitoMisura: { status: TerminalTurnStatus; errorCode: TurnErrorCode | null } = {
-    status: "failed",
-    errorCode: "PROVIDER_ERROR",
-  };
-  let turnStartedAtMs = Date.now();
-  let assistantRowPersisted = false;
-
-  try {
-    const appDef = deps.getApp(input.appId);
-    const agent: (BackendAgentDefinition & { toolNames?: string[] }) | undefined =
-      appDef?.agents[input.agentId];
-    if (!agent) {
-      finishDurableTurn(db, {
-        turnId: input.turnId,
-        status: "failed",
-        assistantMessageId: null,
-        errorCode: "PROVIDER_ERROR",
-        errorMessage: `Agente "${input.appId}/${input.agentId}" non disponibile.`,
-      });
-      return;
-    }
-
-    db.insert(chatMessages)
-      .values({
-        id: input.assistantMessageId,
-        chatId: input.chatId,
-        turnId: input.turnId,
-        role: "assistant",
-        content: "",
-        createdAt: new Date(),
-      })
-      .run();
-    assistantRowPersisted = true;
-
-    opened = await deps.sessionHost.openSession({
-      userId: input.userId,
-      appId: input.appId,
-      agent,
-      chatId: input.chatId,
-      turnRuntime: {
-        turnId: input.turnId,
-        // Nessuna UI da aggiornare: la proposta vive in `pending_actions`, che è dove la
-        // legge `GET /api/v1/pending`.
-        emitHitlProposed: () => {},
-      },
-      ...(resolveUi(appDef?.capabilities)
-        ? {
-            ui: {
-              preset: resolveUi(appDef?.capabilities)!.preset ?? "minimal",
-            },
-          }
-        : {}),
-    });
-
-    opened.turnRef.current = {
-      turnId: input.turnId,
-      emitHitlProposed: () => {},
-      assistantMessageId: input.assistantMessageId,
-    };
-
-    const turnStartedAtMs = Date.now();
-    const prompt = resolvePromptText(
-      input.content,
-      agent,
-      input.userId,
-      deps.dataDir,
-    );
-    const turnResult = await deps.sessionHost.runTurn(opened.session, prompt);
-
-    const rawText = opened.session.assistantText() ?? "";
-    const isAborted = turnResult.timedOut || turnResult.aborted;
-    const finalText = isAborted
-      ? rawText.trimEnd()
-        ? `${rawText.trimEnd()}\n\n⚠︎ interrotto`
-        : "⚠︎ interrotto"
-      : rawText;
-
-    const finishedAt = new Date();
-    const contextTokens = opened.session.contextTokens() ?? null;
-    const candidateTitle =
-      input.chatTitle === "Nuova chat" ? makeChatTitle(input.content) : undefined;
-
-    finalizeChatMessageWithSeq(db, {
-      chatId: input.chatId,
-      messageId: input.assistantMessageId,
-      content: finalText,
-    });
-
-    db.update(chatSessions)
-      .set({
-        ...(candidateTitle ? { title: candidateTitle } : {}),
-        ...(contextTokens !== null ? { lastContextTokens: contextTokens } : {}),
-        updatedAt: finishedAt,
-      })
-      .where(eq(chatSessions.id, input.chatId))
-      .run();
-
-    const status: TerminalTurnStatus = isAborted ? "aborted" : "completed";
-    esitoMisura = { status, errorCode: turnResult.timedOut ? "TURN_TIMEOUT" : isAborted ? "USER_ABORT" : null };
-    const errorCode: TurnErrorCode | null = isAborted
-      ? turnResult.timedOut
-        ? "TURN_TIMEOUT"
-        : "USER_ABORT"
-      : null;
-
-    finishDurableTurn(db, {
-      turnId: input.turnId,
-      status,
-      assistantMessageId: input.assistantMessageId,
-      errorCode,
-      errorMessage: turnResult.timedOut
-        ? "Il modello ha impiegato troppo tempo a rispondere."
-        : null,
-    });
-  } catch (err) {
-    esitoMisura = { status: "failed", errorCode: "PROVIDER_ERROR" };
-    const message =
-      err instanceof Error && err.message
-        ? err.message
-        : "Errore durante la generazione.";
-    try {
-      if (assistantRowPersisted) {
-        // Turno morto senza testo: niente bolla vuota in cronologia.
-        const row = db
-          .select({ content: chatMessages.content })
-          .from(chatMessages)
-          .where(eq(chatMessages.id, input.assistantMessageId))
-          .get();
-        if (row && row.content === "") {
-          db.delete(chatMessages)
-            .where(eq(chatMessages.id, input.assistantMessageId))
-            .run();
-          assistantRowPersisted = false;
-        }
-      }
-      finishDurableTurn(db, {
-        turnId: input.turnId,
-        status: "failed",
-        assistantMessageId: assistantRowPersisted
-          ? input.assistantMessageId
-          : null,
-        errorCode: "PROVIDER_ERROR",
-        errorMessage: message,
-      });
-    } catch {
-      // DB chiuso: il recovery all'avvio chiuderà il turno (PROCESS_RESTART).
-    }
-  } finally {
-    // Il turno headless non passa da `chat/routes.ts`, quindi la riga `[turn]` andrebbe persa
-    // proprio per i turni che nessuno guarda (script, routine). Qui è dove si chiude il conto.
-    try {
-      opened?.measure.finish({
-        status: esitoMisura.status,
-        errorCode: esitoMisura.errorCode,
-        elapsedMs: Date.now() - turnStartedAtMs,
-      });
-    } catch {
-      // La misura non deve mai far fallire un turno.
-    }
-    opened?.release();
-  }
-}
+export const runAutomationTurn = runHeadlessTurn;
