@@ -1,4 +1,5 @@
 import { appError } from "./errors";
+import { clientVersionHeaders } from "@fuegolab/shared/version";
 
 export type FetchLike = (
   input: RequestInfo | URL,
@@ -60,6 +61,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${options.token}`,
       Accept: "application/json",
+      // Ticket 157: ogni richiesta della CLI dichiara la versione del protocollo. Il server
+      // la conta e logga un client vecchio (una CLI distribuita non si aggiorna da sola):
+      // il conteggio è ciò che permette di sapere quando alzare `MIN_SUPPORTED_CLIENT`.
+      ...clientVersionHeaders(),
     };
 
     const init: RequestInit = { method, headers };

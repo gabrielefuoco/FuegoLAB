@@ -50,6 +50,12 @@ export const STRINGS_IT = {
     confirmShort: "Elimina?",
     hint: "I file caricati finiscono in inbox/. L'agente li vede subito e può usarli con i suoi strumenti.",
   },
+  pwa: {
+    // La PWA installata che si accorge di essere vecchia (ticket 157).
+    updateAvailable: "Nuova versione disponibile.",
+    reload: "Ricarica",
+    later: "Dopo",
+  },
   skills: {
     openPanel: "Istruzioni dell'agente",
     panelTitle: "Istruzioni",

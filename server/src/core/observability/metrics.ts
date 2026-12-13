@@ -11,6 +11,8 @@
  * preallocato) e nessun contenuto di messaggio: solo contatori e numeri.
  */
 
+import { isClientVersionSupported, MIN_SUPPORTED_CLIENT } from "@fuegolab/shared/version";
+
 export interface LatencyStats {
   count: number;
   p50Ms: number;
@@ -61,6 +63,21 @@ export interface PoolMetricsSnapshot {
   rssMb: number;
 }
 
+/**
+ * Chi parla con questo server e con quale versione del protocollo (ticket 157).
+ *
+ * È il pezzo che rende viva la regola: senza il conteggio, `MIN_SUPPORTED_CLIENT` non si può
+ * alzare con cognizione — si alzerebbe a naso, rompendo la PWA di qualcuno. `byVersion` ha
+ * una chiave per versione dichiarata più `0` = «non dichiarata» (header assente o invalido).
+ */
+export interface ClientVersionSnapshot {
+  /** Richieste per versione dichiarata (`"1"`, `"2"`, …); `"0"` = non dichiarata. */
+  byVersion: Record<string, number>;
+  /** Richieste da un client sotto il minimo servito: da guardare prima di alzare la soglia. */
+  belowMinimum: number;
+  minSupported: number;
+}
+
 /** Snapshot JSON-serializzabile: è il corpo di `GET /api/metrics`. */
 export interface CoreMetricsSnapshot {
   uptimeSec: number;
@@ -68,6 +85,7 @@ export interface CoreMetricsSnapshot {
   tools: ToolMetricsSnapshot;
   sse: SseMetricsSnapshot;
   pool: PoolMetricsSnapshot;
+  clients: ClientVersionSnapshot;
 }
 
 /** Statistiche del writer SSE che le metriche consumano (sottoinsieme di `SseWriterStats`). */
@@ -199,6 +217,9 @@ export class MetricsRegistry {
   private droppedThinking = 0;
   private readonly sseErrorCodes = new Map<string, number>();
 
+  private clientsBelowMinimum = 0;
+  private readonly clientsByVersion = new Map<number, number>();
+
   constructor(options: { startedAtMs?: number; sampleCapacity?: number } = {}) {
     this.startedAtMs = options.startedAtMs ?? Date.now();
     this.turnLatency = new RollingSamples(options.sampleCapacity);
@@ -261,6 +282,17 @@ export class MetricsRegistry {
     this.sseErrorCodes.set(code, (this.sseErrorCodes.get(code) ?? 0) + 1);
   }
 
+  /**
+   * Una richiesta ha dichiarato `X-Client-Version` (o non l'ha dichiarata: `0`). Si conta
+   * **sempre**, anche quando la versione è sotto il minimo: il conteggio è la ragione per
+   * cui il server logga e non rifiuta (ticket 157).
+   */
+  onClientVersion(version: number): void {
+    const key = Number.isSafeInteger(version) && version > 0 ? version : 0;
+    this.clientsByVersion.set(key, (this.clientsByVersion.get(key) ?? 0) + 1);
+    if (!isClientVersionSupported(version)) this.clientsBelowMinimum += 1;
+  }
+
   private pruneRecentTurns(nowMs: number): void {
     const cutoff = nowMs - RATE_WINDOW_MS;
     while (
@@ -288,6 +320,10 @@ export class MetricsRegistry {
     const errorCodes: Record<string, number> = {};
     for (const [code, count] of this.sseErrorCodes.entries()) {
       errorCodes[code] = count;
+    }
+    const clientsByVersion: Record<string, number> = {};
+    for (const [version, count] of this.clientsByVersion.entries()) {
+      clientsByVersion[String(version)] = count;
     }
 
     return {
@@ -323,6 +359,11 @@ export class MetricsRegistry {
         activeTurns: pool.activeTurns,
         maxTurns: pool.maxTurns,
         rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+      },
+      clients: {
+        byVersion: clientsByVersion,
+        belowMinimum: this.clientsBelowMinimum,
+        minSupported: MIN_SUPPORTED_CLIENT,
       },
     };
   }

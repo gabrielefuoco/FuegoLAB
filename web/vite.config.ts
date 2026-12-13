@@ -9,7 +9,16 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: "autoUpdate",
+      /*
+       * `prompt`, non `autoUpdate` (ticket 157). Con `autoUpdate` il worker nuovo prende il
+       * controllo e la pagina si ricarica **da sola**: se stavi guardando un turno che
+       * scorre, la risposta sparisce a metà. Con `prompt` l'evento `needRefresh` arriva a
+       * `core/pwa/useAppUpdate.ts`, che mostra la striscia «nuova versione disponibile» — e
+       * la ricarica parte quando la premi tu, o quando nessuno sta streammando.
+       * `injectRegister: null` perché la registrazione la fa l'app (niente doppio script).
+       */
+      registerType: "prompt",
+      injectRegister: null,
       includeAssets: ["icons/apple-touch-icon.png"],
       manifest: {
         // `id` esplicito: la PWA installata si aggiorna invece di creare una seconda icona

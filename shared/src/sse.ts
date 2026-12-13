@@ -26,7 +26,19 @@ export type StreamPart =
     }
   | { kind: "text"; text: string; done: boolean };
 
+/**
+ * Il vocabolario SSE. Ogni evento dichiara **la versione che l'ha introdotto**
+ * (`@since vN`): gli eventi esistenti al ticket 157 sono tutti `v1` (retroattivo, il
+ * numero parte da lì). Un evento nuovo è additivo e porta `PROTOCOL_VERSION` avanti in
+ * `shared/src/version.ts` + una riga nella tabella.
+ *
+ * Le regole che tengono in piedi un client vecchio (la PWA installata che resta indietro
+ * di una settimana) sono due e sono testate in `shared/src/__tests__/`:
+ *  - un tipo **sconosciuto** non lancia e non fa perdere gli eventi successivi;
+ *  - un campo **in più** dentro un `data` noto viene ignorato, non rifiutato.
+ */
 export type SseEvent =
+  /** @since v1 — inizio turno, con gli allegati già consegnati al modello. */
   | {
       event: "turn_start";
       data: {
@@ -35,6 +47,7 @@ export type SseEvent =
         attachments?: Array<{ id: string; filename: string; mime: string; size: number; url: string }>;
       };
     }
+  /** @since v1 — uno steer preso in carico (o accodato) mentre il turno corre. */
   | {
       event: "steer_queued";
       data: {
@@ -46,34 +59,42 @@ export type SseEvent =
         clientMessageId?: string | null;
       };
     }
+  /** @since v1 — apertura del blocco di ragionamento. */
   | {
       event: "thinking_start";
       data: Record<string, never>;
     }
+  /** @since v1 — un pezzo di ragionamento. */
   | {
       event: "thinking_delta";
       data: { delta: string };
     }
+  /** @since v1 — chiusura del blocco di ragionamento (con il testo finale, se c'è). */
   | {
       event: "thinking_end";
       data: { content?: string };
     }
+  /** @since v1 — un tool ha iniziato a girare. */
   | {
       event: "tool_start";
       data: { toolCallId: string; toolName: string; label: string };
     }
+  /** @since v1 — un tool è finito, ok o in errore. */
   | {
       event: "tool_end";
       data: { toolCallId: string; toolName: string; ok: boolean; summary?: string };
     }
+  /** @since v1 — un pezzo di testo dell'assistente. */
   | {
       event: "text_delta";
       data: { delta: string };
     }
+  /** @since v1 — inizio compattazione del contesto (ticket 147). */
   | {
       event: "compaction_start";
       data: { reason: CompactionReason };
     }
+  /** @since v1 — fine compattazione: riuscita, annullata o in errore. */
   | {
       event: "compaction_end";
       data: {
@@ -86,10 +107,12 @@ export type SseEvent =
         errorMessage?: string;
       };
     }
+  /** @since v1 — un'azione in attesa di conferma umana. */
   | {
       event: "hitl_proposed";
       data: { action: PendingAction };
     }
+  /** @since v1 — un file prodotto durante il turno, consegnato al client. */
   | {
       event: "attachment_delivered";
       data: {
@@ -103,6 +126,7 @@ export type SseEvent =
         turnId: string;
       };
     }
+  /** @since v1 — fine turno: id del messaggio, `seq`, token di contesto. */
   | {
       event: "turn_end";
       data: {
@@ -115,6 +139,7 @@ export type SseEvent =
         chatTitle?: string;
       };
     }
+  /** @since v1 — errore con codice stabile (`TURN_TIMEOUT`, `AGENT_ERROR`, …). */
   | {
       event: "error";
       data: { code: string; message: string };
@@ -123,6 +148,9 @@ export type SseEvent =
    * Coda della chat (ticket 152): fotografia **dopo** il commit, con posizioni e stati.
    * Un elemento che aspetta non è un messaggio in cronologia: senza questa fotografia il
    * client non saprebbe che il suo messaggio è accodato e non perso.
+   *
+   * @since v1 (arriva con il ticket 152: il protocollo era ancora 1, la coda ha aggiunto
+   * eventi **additivi**, e per questo un client v1 che non li conosce li ignora).
    */
   | {
       event: "queue_changed";
@@ -132,6 +160,8 @@ export type SseEvent =
    * Un elemento della coda ha cambiato stato (`queued → starting → running → esito`).
    * Porta il `turnId` appena esiste, così il client può seguire l'esito senza rifare la
    * fotografia della coda.
+   *
+   * @since v1 — stessa ragione di `queue_changed`: additivo, ignorabile.
    */
   | {
       event: "delivery_updated";
@@ -167,6 +197,31 @@ export const SSE_EVENT_MAP: Record<SseEvent["event"], true> = {
  * `true` se `name` è un evento del protocollo. Legge `SSE_EVENT_MAP` a ogni chiamata
  * (non una copia congelata) così il registro resta l'unica fonte di verità.
  */
+/**
+ * La versione che ha introdotto ogni evento, sullo stesso registro esaustivo di
+ * `SSE_EVENT_MAP`: aggiungere una variante a `SseEvent` e dimenticarla qui **non compila**.
+ * È la tabella "versione → cosa aggiunge" di `shared/src/version.ts` resa eseguibile: un
+ * test verifica che nessun evento dichiari una versione più nuova di `PROTOCOL_VERSION`.
+ */
+export const SSE_EVENT_VERSIONS: Record<SseEvent["event"], number> = {
+  turn_start: 1,
+  steer_queued: 1,
+  thinking_start: 1,
+  thinking_delta: 1,
+  thinking_end: 1,
+  tool_start: 1,
+  tool_end: 1,
+  text_delta: 1,
+  compaction_start: 1,
+  compaction_end: 1,
+  hitl_proposed: 1,
+  attachment_delivered: 1,
+  turn_end: 1,
+  error: 1,
+  queue_changed: 1,
+  delivery_updated: 1,
+};
+
 export function isKnownSseEvent(name: string): name is SseEvent["event"] {
   return Object.prototype.hasOwnProperty.call(SSE_EVENT_MAP, name);
 }

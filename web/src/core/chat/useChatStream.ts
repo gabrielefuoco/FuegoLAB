@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import type { ChatQueueItemDto, ChatQueueSnapshot } from "@fuegolab/shared/queue";
 import type { SseEvent } from "@fuegolab/shared/sse";
+import { clientVersionHeaders } from "@fuegolab/shared/version";
 import { t } from "@/core/i18n/strings.it";
+import { enterStream } from "@/core/pwa/streamGate";
 import {
   classifyChatHttpError,
   finalizeStreamParts,
@@ -328,7 +330,9 @@ export function useChatStream(
       try {
         const res = await fetch(`/api/chats/${targetChatId}/messages`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          // Ticket 157: la versione del protocollo viaggia con la richiesta SSE. Il server
+          // la conta (e logga un client vecchio), non la usa per rifiutare.
+          headers: { "Content-Type": "application/json", ...clientVersionHeaders() },
           credentials: "include",
           body: JSON.stringify(
             attachmentIds.length > 0
@@ -437,6 +441,7 @@ export function useChatStream(
     if (chatId) {
       const res = await fetch(`/api/chats/${chatId}/abort`, {
         method: "POST",
+        headers: clientVersionHeaders(),
         credentials: "include",
       }).catch(() => null);
       if (res?.status === 401) {
@@ -446,6 +451,13 @@ export function useChatStream(
   }, [chatId]);
 
   const clearError = useCallback(() => setError(null), []);
+
+  /**
+   * PWA (ticket 157): mentre uno stream è aperto, l'avviso «nuova versione disponibile»
+   * aspetta. La ricarica è la sola cosa che può buttare via un turno a metà, e questo è
+   * l'unico punto che sa quando un turno sta correndo.
+   */
+  useEffect(() => (isStreaming ? enterStream() : undefined), [isStreaming]);
 
   return {
     isStreaming,

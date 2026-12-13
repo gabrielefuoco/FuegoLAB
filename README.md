@@ -112,6 +112,25 @@ Se `SANDBOX_URL`/`SANDBOX_TOKEN` mancano (o `SANDBOX_BASH=off`), nessun agente h
 
 ---
 
+## Contratti (versione minima)
+
+I client sono due e mezzo (la PWA installata, la CLI `fuego`, il web) e non si aggiornano insieme:
+per questo il vocabolario condiviso ha un numero di versione, `PROTOCOL_VERSION` in
+`shared/src/version.ts`, che ogni richiesta dichiara in `X-Client-Version`.
+
+> **Una feature che cambia il protocollo aggiorna `PROTOCOL_VERSION` e la tabella; una che non lo
+> cambia non tocca niente.**
+
+In pratica: un evento SSE nuovo o un campo **opzionale** nuovo sono additivi (un client vecchio li
+ignora, e il test lo dimostra); togliere o rinominare un campo richiede una rotta nuova o una
+`-v(N+1)`. Il server **conta e logga** i client sotto `MIN_SUPPORTED_CLIENT` — `GET /api/metrics` →
+`clients.byVersion` — e non li rifiuta: la soglia si alza guardando quel numero.
+
+La regola intera, i tre test che la rendono eseguibile e il comportamento della PWA (avviso «nuova
+versione disponibile», che **aspetta** un turno in corso) stanno in `docs/spec/10-contratti.md`.
+
+---
+
 ## Aggiungere un agente (il meccanismo dei plugin)
 
 ### L'idea in cinque righe
@@ -707,7 +726,7 @@ Backup su Google Drive con `rclone`: skill `backup-drive`.
 ## Dove guardare
 
 - Specifica tecnica per area: `docs/spec/` (`01-core-backend.md`, `08-plugins.md`,
-  `09-provider.md`, `06-deploy.md`, `09-soglie-sqlite.md`, …).
+  `09-provider.md`, `10-contratti.md`, `06-deploy.md`, `09-soglie-sqlite.md`, …).
 - Mappa di lavoro e ticket aperti: `.scratch/wayfinder/map.md` + `.scratch/wayfinder/tickets/`
   (`bash .scratch/wayfinder/frontier.sh`).
 - Esempio minimo completo di plugin: `scripts/fixtures/fourth-app/plugins/notes/`.

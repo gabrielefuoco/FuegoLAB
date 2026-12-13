@@ -28,6 +28,7 @@ import * as coreSchema from "./db/schema";
 import { setEnv, type Env } from "./env";
 import { createHitlRoutes } from "./hitl/routes";
 import { errorHandler, jsonError, notFoundHandler } from "./http/errors";
+import { createClientVersionGuard } from "./http/clientVersion";
 import { requestLogger } from "./http/logger";
 import { MetricsRegistry } from "./observability/metrics";
 import { createMetricsRoutes } from "./observability/routes";
@@ -313,6 +314,7 @@ export function createCore(config: CoreConfig): Core {
       trustedOrigins: env.trustedOrigins,
     }),
   );
+  api.use("*", createClientVersionGuard(metrics));
   api.use("*", createRequireAuth(auth, { db: database.db, now }));
   api.use(
     "/chats/:chatId/messages",

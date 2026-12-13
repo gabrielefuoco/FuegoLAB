@@ -165,6 +165,7 @@ describe("core/observability — MetricsRegistry", () => {
     const snap = metrics.snapshot();
     expect(JSON.parse(JSON.stringify(snap))).toEqual(snap);
     expect(Object.keys(snap).sort()).toEqual([
+      "clients",
       "pool",
       "sse",
       "tools",
@@ -425,6 +426,7 @@ describe("core/observability — wiring nelle rotte della chat", () => {
     expect(authed.status).toBe(200);
     const body = (await authed.json()) as Record<string, unknown>;
     expect(Object.keys(body).sort()).toEqual([
+      "clients",
       "pool",
       "sse",
       "tools",

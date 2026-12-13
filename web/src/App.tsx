@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { frontendApps } from "@/apps/registry";
 import { AuthProvider } from "@/core/auth/AuthContext";
+import { UpdateBannerSlot } from "@/core/pwa/UpdateBanner";
 import { AuthGuard, FullscreenLoader } from "@/core/auth/AuthGuard";
 import { LoginPage } from "@/core/auth/LoginPage";
 import { LauncherPage } from "@/core/launcher/LauncherPage";
@@ -126,6 +127,8 @@ export function App() {
 
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
+                {/* PWA (ticket 157): avviso di versione nuova, sopra la barra in basso. */}
+                <UpdateBannerSlot />
               </Suspense>
             </ToastProvider>
           </ThemeProvider>
