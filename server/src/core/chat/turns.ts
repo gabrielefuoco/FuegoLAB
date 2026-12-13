@@ -53,6 +53,12 @@ export type TurnErrorCode =
   | "PROVIDER_ERROR"
   | "PROCESS_RESTART"
   | "PROVIDER_BUSY"
+  /**
+   * Ticket 153: il turno è finito `completed`, ma nella chat c'era una card HITL che
+   * nessuno poteva confermare (un run di routine non aspetta una persona). Non è un
+   * errore del modello: è un lavoro che si è fermato in attesa di una firma.
+   */
+  | "HITL_NO_ANSWER"
   /** Solo guardia: corsa con una sessione di `/compact` (nessun turno durevole). */
   | "CHAT_BUSY";
 

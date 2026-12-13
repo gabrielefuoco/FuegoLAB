@@ -8,6 +8,7 @@ import type { ProviderHost } from "../providers/types";
 import type { BackendAppDefinition } from "../registry/types";
 import { findOrCreateAutomationChat } from "../automation/turns";
 import { enqueueChatMessage } from "../chat/queue";
+import { HITL_NO_ANSWER, HITL_NO_ANSWER_MESSAGE } from "../chat/hitlPolicy";
 import { wakeWaitsForRoutineRun, type WakeFailure } from "../waits/wake";
 import { nextOccurrenceFor, parseCron } from "./cron";
 import {
@@ -332,7 +333,14 @@ export function syncRuns(deps: RoutineSchedulerDeps): number {
             ? null
             : status === "cancelled"
               ? "Il turno è stato interrotto."
-              : "Il turno è fallito.",
+              : /**
+                 * Ticket 153: una card HITL che nessuno ha confermato non è «il turno è
+                 * fallito», è una cosa che si può dire con parole sue — e chi guarda lo
+                 * storico deve capire che non c'è niente da riparare.
+                 */
+                errorCode === HITL_NO_ANSWER
+                ? HITL_NO_ANSWER_MESSAGE
+                : "Il turno è fallito.",
         endedAt: now(),
       },
     });

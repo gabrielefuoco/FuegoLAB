@@ -19,6 +19,7 @@ import {
 } from "./queue";import { publishDeliveryUpdated, publishQueueChanged } from "./queueEvents";
 import { findRunningTurn, startDurableTurn } from "./turns";
 import { makeChatTitle } from "./prompt";
+import { HITL_NO_ANSWER, hitlPolicyForQueueItem } from "./hitlPolicy";
 
 /**
  * Il **drain** della coda (ticket 152): il pezzo che rende la coda qualcosa di più di una
@@ -108,12 +109,21 @@ function readChat(db: ChatDb, chatId: string): ChatRow | null {
  * Mappa l'esito del turno sullo stato dell'elemento. `completed` non è l'unico esito
  * possibile e gli altri non sono tutti uguali: `interrupted` (timeout) non è un lavoro
  * sbagliato, `cancelled` (stop della persona) nemmeno.
+ *
+ * `completed` + `HITL_NO_ANSWER` (ticket 153) è l'eccezione che vale la pena leggere: il
+ * turno dell'agente è finito bene, ma un run di routine **non poteva** aspettare la
+ * conferma di una persona, quindi il lavoro è fallito per una ragione che non è un errore
+ * del modello. L'elemento lo dice con il suo `error_code`, così il run lo proietta uguale.
  */
 function outcomeOfTurn(
   status: "running" | "completed" | "aborted" | "failed",
   errorCode: string | null,
 ): { status: Extract<ChatQueueStatus, "completed" | "failed" | "cancelled" | "interrupted">; errorCode: string | null } {
-  if (status === "completed") return { status: "completed", errorCode: null };
+  if (status === "completed") {
+    return errorCode === HITL_NO_ANSWER
+      ? { status: "failed", errorCode: HITL_NO_ANSWER }
+      : { status: "completed", errorCode: null };
+  }
   if (status === "failed") return { status: "failed", errorCode };
   return errorCode === "TURN_TIMEOUT"
     ? { status: "interrupted", errorCode }
@@ -265,6 +275,12 @@ async function drainOnce(
       turnId,
       assistantMessageId: crypto.randomUUID(),
       content: item.text,
+      /**
+       * Chi decide la politica è **l'origine dell'elemento**, non chi chiama il drain
+       * (ticket 153): un run di routine non aspetta una persona, un messaggio accodato da
+       * una persona sì. Vedi `./hitlPolicy.ts` per il perché di questa forma.
+       */
+      hitlPolicy: hitlPolicyForQueueItem(db, item.id),
     },
   );
 

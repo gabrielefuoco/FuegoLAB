@@ -8,6 +8,8 @@ import { makeChatTitle, resolvePromptText } from "./prompt";
 import { finishDurableTurn, type TerminalTurnStatus, type TurnErrorCode } from "./turns";
 import type { ProviderHost } from "../providers/types";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
+import { expireUnansweredPendingActions } from "../hitl/expiry";
+import { HITL_NO_ANSWER, HITL_NO_ANSWER_MESSAGE, type HitlPolicy } from "./hitlPolicy";
 
 /**
  * Il turno **headless**: la stessa macchina a stati della chat, senza SSE e senza client.
@@ -36,6 +38,11 @@ export interface HeadlessTurnInput {
   turnId: string;
   assistantMessageId: string;
   content: string;
+  /**
+   * Cosa fare con una card proposta durante il turno: `keep` (default, porta locale e
+   * automation) o `require-answer` (run di routine). Vedi `./hitlPolicy.ts`.
+   */
+  hitlPolicy?: HitlPolicy;
 }
 
 export async function runHeadlessTurn(
@@ -145,16 +152,35 @@ export async function runHeadlessTurn(
       .where(eq(chatSessions.id, input.chatId))
       .run();
 
+    /**
+     * La politica HITL si applica **a fine turno**, quando la risposta c'è già: `keep`
+     * lascia la card `pending` (chi risponde esiste: uno script o una persona),
+     * `require-answer` la scade e trasforma l'esito in `HITL_NO_ANSWER`.
+     */
+    const hitlPolicy: HitlPolicy = input.hitlPolicy ?? "keep";
+    const unanswered =
+      hitlPolicy === "require-answer"
+        ? expireUnansweredPendingActions(
+            db,
+            { chatId: input.chatId, turnId: input.turnId },
+            finishedAt,
+          )
+        : 0;
+
     const status: TerminalTurnStatus = isAborted ? "aborted" : "completed";
-    esitoMisura = {
-      status,
-      errorCode: turnResult.timedOut ? "TURN_TIMEOUT" : isAborted ? "USER_ABORT" : null,
-    };
-    const errorCode: TurnErrorCode | null = isAborted
-      ? turnResult.timedOut
-        ? "TURN_TIMEOUT"
-        : "USER_ABORT"
-      : null;
+    /**
+     * Il turno resta `completed` anche con `HITL_NO_ANSWER`: la risposta dell'agente c'è,
+     * è la **conferma** che manca. `errorCode` è quello che la coda legge per chiudere
+     * l'elemento `failed` e per far finire il run con la ragione giusta.
+     */
+    const errorCode: TurnErrorCode | null = turnResult.timedOut
+      ? "TURN_TIMEOUT"
+      : isAborted
+        ? "USER_ABORT"
+        : unanswered > 0
+          ? HITL_NO_ANSWER
+          : null;
+    esitoMisura = { status, errorCode };
 
     finishDurableTurn(db, {
       turnId: input.turnId,
@@ -163,7 +189,9 @@ export async function runHeadlessTurn(
       errorCode,
       errorMessage: turnResult.timedOut
         ? "Il modello ha impiegato troppo tempo a rispondere."
-        : null,
+        : unanswered > 0
+          ? HITL_NO_ANSWER_MESSAGE
+          : null,
     });
   } catch (err) {
     esitoMisura = { status: "failed", errorCode: "PROVIDER_ERROR" };

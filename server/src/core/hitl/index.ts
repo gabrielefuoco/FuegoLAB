@@ -34,6 +34,7 @@ export { createHitlRoutes } from "./routes";
 export {
   expirePendingActionsForChat,
   expirePendingActionsOfOtherTurns,
+  expireUnansweredPendingActions,
   type ExpiryWriter,
 } from "./expiry";
 export {
