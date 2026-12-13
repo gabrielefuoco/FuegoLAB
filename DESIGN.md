@@ -134,8 +134,11 @@ solo sui widget (che non hanno bisogno di tutta la larghezza) lasciando la prosa
 
 ### Navigazione
 
-L'header ha **tre segmenti**: `Chat · <Vista> · Artefatti`. Gli artefatti sono **contestuali
-all'app**: il pannello mostra i widget fissati di quell'app, non un elenco trasversale.
+La **pillola** della top bar ha **tre voci**: `Chat` · `<Vista>` · `File`, con icona e nome
+breve. La semantica è quella decisa il 13/12/2026: `Chat` è la sola chat, `<Vista>` è la chat
+**più** il pannello affiancato, `File` è una **pagina** che sostituisce la chat. Gli artefatti
+sono **contestuali all'app** e vivono nella seconda scheda di `File`, non in un elenco
+trasversale. Su telefono le stesse tre voci sono la barra in basso.
 
 ### Grafici
 
@@ -654,11 +657,12 @@ Le 59 `<button>` che restano sono superfici proprie e passano i controlli che si
 senza guardare: **tutte** hanno `type` (nessuna invia un form per sbaglio), nessuna icona senza
 `aria-label`, nessun `div` con `role="button"` senza gestione di Enter/Spazio.
 
-## La cornice nuova: dove vive lo stato (deciso il 13/12/2026)
+## La cornice nuova: dove vive lo stato (deciso il 13/12/2026, **implementato**)
 
 La top bar si svuota: sidebar a sinistra (collassabile) con la cronologia, top bar con **identità e
-superficie**, pillola a tre voci (`Chat` · `Libreria` · `File`). Prototipo in
-`core/layout/ShellProto.tsx` (`/__dev/shell`).
+superficie**, pillola a tre voci (`Chat` · `Libreria` · `File`). Il prototipo resta su `/__dev/shell`
+(`core/layout/ShellProto.tsx`), ma la cornice vera è `AppWorkspace` + `AppSidebar` + `AppTopBar` +
+`FilePage` + `SettingsDialog`, con le regole pure in `core/layout/shell.ts`.
 
 **Dove si salva cosa** — tre posti, con criteri diversi:
 
@@ -682,6 +686,19 @@ scambierebbero il layout) — quindi si legge **dopo** il login.
 3. **La chat non si smonta mai.** Non è performance, è correttezza: lo stream SSE vive dentro
    `ChatWorkspace`, e smontarlo a metà turno **perde la risposta**. Le superfici si nascondono
    (`hidden` + `inert`).
+
+Come sono fatte, in concreto (13/12/2026):
+
+- **Un solo scrittore per verso.** Il drag scrive `--panel-width` sul nodo del pannello (non sulla
+  cornice: un re-render durante lo stream rimetterebbe l'inline della cornice) e fa `setState` una
+  volta al `pointerup`. Misurato: 120 `pointermove` in 2 s → **0–1 long task**, quello dell'ultimo
+  commit, non uno per frame.
+- **URL → chat** lo fa `ChatWorkspace` (quando l'id nell'URL cambia); **chat → URL** lo fa la cornice
+  solo su un **evento** (`onChatActivated`, cioè una chat appena creata). Due effetti speculari su
+  «activeChatId ≠ id nell'URL» si rincorrono, e React lo dice con «Maximum update depth exceeded».
+- **Il collasso** cambia la larghezza della colonna in un colpo solo (nessuna transizione su `width`)
+  e anima `translate` del pannello da 240 px dentro la colonna da 56 px, con il rail allineato al
+  bordo destro: dopo il `translate` cade esattamente nella parte visibile.
 
 **Aggiornamento**: una sola regola — *una superficie si rilegge quando diventa visibile* (refetch
 della **sola** superficie attiva al cambio, più `visibilitychange`/focus), e **invalidazione di

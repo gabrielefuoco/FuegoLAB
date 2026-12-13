@@ -17,10 +17,10 @@ const WidgetDevPage = import.meta.env.DEV
     )
   : null;
 
-/** Prototipo della cornice: solo in sviluppo. Vedi `core/layout/ShellProto.tsx`. */
-const ShellProto = import.meta.env.DEV
+/** Prototipo delle aggiunte da OpenBot: solo in sviluppo. Vedi `core/proto/OpenBotProto.tsx`. */
+const OpenBotProto = import.meta.env.DEV
   ? lazy(() =>
-      import("@/core/layout/ShellProto").then((m) => ({ default: m.ShellProto })),
+      import("@/core/proto/OpenBotProto").then((m) => ({ default: m.OpenBotProto })),
     )
   : null;
 
@@ -76,12 +76,13 @@ export function App() {
                     <Route path="/__dev/widgets" element={<WidgetDevPage />} />
                   ) : null}
 
-                  {ShellProto ? (
+
+                  {OpenBotProto ? (
                     <Route
-                      path="/__dev/shell"
+                      path="/__dev/proto"
                       element={
                         <AuthGuard>
-                          <ShellProto />
+                          <OpenBotProto />
                         </AuthGuard>
                       }
                     />

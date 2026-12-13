@@ -67,5 +67,5 @@ export function useArtifactMutations(appId: string) {
     onSuccess: refresh,
   });
 
-  return { pin, rename, remove };
+  return { pin, rename, remove, invalidate: refresh };
 }

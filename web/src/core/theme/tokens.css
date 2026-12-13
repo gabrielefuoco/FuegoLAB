@@ -100,11 +100,9 @@
 :root {
   color-scheme: dark;
 
-  /* Pannello laterale del WorkspaceShell (le stesse costanti stanno in
-     core/layout/workspaceLayout.ts: un test le tiene allineate). */
-  --panel-min: 360px;
-  --panel-max: 820px;
-  --panel-default: 520px;
+  /* Il pannello affiancato non ha token qui: i suoi numeri (300–720 px, 420 di partenza)
+     stanno in `core/layout/shell.ts`, dove c'è il test che li difende. Due posti con lo
+     stesso numero sono due cornici che divergono. */
   /* Misura di lettura del messaggio: testo e widget sulla stessa larghezza (vedi
      AssistantBody). Mono a 14px ≈ 8,4px per carattere: 96ch ≈ 810px. */
   --reading-column: 96ch;

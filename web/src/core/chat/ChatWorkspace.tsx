@@ -308,6 +308,9 @@ export function ChatWorkspace({
   onActionsCommitted,
   showLauncherButton = true,
   headerless = false,
+  initialChatId,
+  onShellSnapshot,
+  onChatActivated,
   controlsRef,
   toolProvider,
 }: ChatWorkspaceProps) {
@@ -329,6 +332,7 @@ export function ChatWorkspace({
 
   const [input, setInput] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyTab, setHistoryTab] = useState<"active" | "archived">("active");
   const [agentPickerOpen, setAgentPickerOpen] = useState(false);
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
 
@@ -415,6 +419,16 @@ export function ChatWorkspace({
     },
   });
 
+  /*
+   * La chat aperta viene dall'URL e ci torna: la cornice legge `/books/chat/<id>` e la passa
+   * qui. Se cambia (indietro/avanti sul browser) si segue; se è la stessa non si fa niente,
+   * o il rimbalzo fra URL e stato non finirebbe mai.
+   */
+  useEffect(() => {
+    if (!initialChatId) return;
+    setActiveChatId((prev) => (prev === initialChatId ? prev : initialChatId));
+  }, [initialChatId]);
+
   /** La storia, in ordine cronologico: `pages[0]` è la pagina **più recente**. */
   const serverMessages = useMemo<LocalChatMessage[] | null>(() => {
     const pages = messagesQuery.data?.pages;
@@ -492,11 +506,14 @@ export function ChatWorkspace({
       const created: ChatSummary = await res.json();
       setChats((prev) => [created, ...prev]);
       setActiveChatId(created.id);
+      // La cornice deve saperlo: aggiorna l'URL su `/books/chat/<id>`.
+      onChatActivated?.(created.id);
+      setActionsByTurn({})
       setAgentPickerOpen(false);
       setHistoryOpen(false);
       return created.id;
     },
-    [appId, handleUnauthorized, showToast],
+    [appId, handleUnauthorized, showToast, onChatActivated],
   );
 
   const handleNewChatClick = () => {
@@ -978,8 +995,16 @@ export function ChatWorkspace({
   useEffect(() => {
     if (!controlsRef) return;
     controlsRef.current = {
-      openHistory: () => setHistoryOpen(true),
+      openHistory: () => {
+        setHistoryTab("active");
+        setHistoryOpen(true);
+      },
+      openArchived: () => {
+        setHistoryTab("archived");
+        setHistoryOpen(true);
+      },
       newChat: handleNewChatClick,
+      selectChat: (chatId: string) => setActiveChatId(chatId),
       title: activeChat?.title ?? null,
       contextLabel: headerCtxLabel,
     };
@@ -987,6 +1012,19 @@ export function ChatWorkspace({
       controlsRef.current = null;
     };
   });
+
+  /**
+   * La sidebar ha bisogno della cronologia e di chi sta rispondendo: sono dati di questo
+   * componente, quindi salgono da qui invece di essere ricaricati dalla cornice (due letture
+   * della stessa lista divergono sempre). Un solo effetto, e solo dati.
+   */
+  useEffect(() => {
+    onShellSnapshot?.({
+      chats,
+      activeChatId,
+      streamingChatId: isStreaming || activeTurnId ? activeChatId : null,
+    });
+  }, [chats, activeChatId, isStreaming, activeTurnId, onShellSnapshot]);
 
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-canvas">
@@ -1324,6 +1362,8 @@ export function ChatWorkspace({
       <HistoryDrawer
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
+        tab={historyTab}
+        onTabChange={setHistoryTab}
         chats={chats}
         activeChatId={activeChatId}
         agents={agents}

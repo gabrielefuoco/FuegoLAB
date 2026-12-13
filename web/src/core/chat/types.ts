@@ -1,13 +1,29 @@
-import type { AgentMeta, AppId } from "@fuegolab/shared/apps";
+import type { AgentMeta, AppId, ChatSummary } from "@fuegolab/shared/apps";
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import type { HitlRendererEntry } from "@/core/hitl/types";
 import type { WidgetToolProvider } from "@/core/widgets/toolProvider";
 
 export interface ChatHeaderControls {
   openHistory: () => void;
+  /** Apre la cronologia già sulla scheda «Archiviate». */
+  openArchived: () => void;
   newChat: () => void;
+  /** Apre una chat precisa: lo chiede la sidebar, che parla all'URL. */
+  selectChat: (chatId: string) => void;
   title: string | null;
   contextLabel: string | null;
+}
+
+/**
+ * Quello che la sidebar deve sapere della chat, e che solo la chat sa: la cronologia con i
+ * suoi stati. Tiene solo **dati** (niente callback): la cornice lo salva in uno stato e lo
+ * passa alla sidebar, i comandi viaggiano in `controlsRef`.
+ */
+export interface ChatShellSnapshot {
+  chats: ChatSummary[];
+  activeChatId: string | null;
+  /** Chat con un turno in corso adesso: la sua riga nella sidebar porta lo spinner. */
+  streamingChatId: string | null;
 }
 
 export interface ChatWorkspaceProps {
@@ -25,11 +41,24 @@ export interface ChatWorkspaceProps {
   /** Nasconde la barra interna: il workspace la sostituisce con la sua. */
   headerless?: boolean;
   /**
+   * Chat da aprire per prima. Viene dall'URL (`/books/chat/<id>`): indietro/avanti e il
+   * refresh devono riaprire quella, non l'ultima.
+   */
+  initialChatId?: string | null;
+  /** Stato per la sidebar: la cronologia resta qui, la cornice la disegna. */
+  onShellSnapshot?: (snapshot: ChatShellSnapshot) => void;
+  /**
+   * Una chat **creata qui dentro** (dal composer, da un prompt esterno o dal tasto «Nuova
+   * chat»): solo adesso la cornice deve scriverne l'id nell'URL. Non è un effetto su
+   * «activeChatId cambia», è un evento — ed è il motivo per cui URL e stato non si rincorrono.
+   */
+  onChatActivated?: (chatId: string) => void;
+  /**
    * Sorgenti dati delle `Query(...)` dei widget: si costruiscono in
    * `core/widgets/toolProvider.ts` a partire da `capabilities.ui.queries` del plugin.
    * Assente = i widget non leggono dati a runtime.
    */
   toolProvider?: WidgetToolProvider;
-  /** Ponte per i comandi che vivono nella barra unica. */
+  /** Ponte per i comandi che vivono nella cornice (sidebar, top bar). */
   controlsRef?: { current: ChatHeaderControls | null };
 }

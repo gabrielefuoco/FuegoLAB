@@ -1,14 +1,30 @@
-export { AppWorkspace, type AppWorkspacePanel, type AppWorkspaceProps, type AppWorkspaceTab } from "./AppWorkspace";
-export { AppHeader, type AppHeaderProps, type AppHeaderPanelControl } from "./AppHeader";
 export {
-  WorkspaceShell,
-  useWorkspacePanel,
-  PANEL_DEFAULT,
-  panelMaxWidth,
-  workspaceMode,
-  PANEL_MIN,
-  type WorkspaceLayout,
-  type WorkspaceMode,
+  AppWorkspace,
+  type AppWorkspacePanel,
+  type AppWorkspaceProps,
+  type AppWorkspaceTab,
   type WorkspacePanelState,
-  type WorkspaceShellProps,
-} from "./WorkspaceShell";
+} from "./AppWorkspace";
+export { AppSidebar, type AppSidebarProps } from "./AppSidebar";
+export { AppTopBar, type AppTopBarProps } from "./AppTopBar";
+export { FilePage, type FilePageProps } from "./FilePage";
+export { SettingsDialog, type SettingsDialogProps } from "./SettingsDialog";
+export {
+  CHAT_MIN,
+  PANEL_DEFAULT,
+  PANEL_MAX,
+  PANEL_MIN,
+  chatTimeLabel,
+  clampPanelWidth,
+  dayBucket,
+  groupChats,
+  panelMaxWidth,
+  panelSegment,
+  parseShellPath,
+  shellPath,
+  subPath,
+  type ChatGroup,
+  type FileTab,
+  type ShellRoute,
+  type ShellSurface,
+} from "./shell";

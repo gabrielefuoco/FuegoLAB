@@ -14,6 +14,13 @@ import { formatContextTokens } from "./chatState";
 
 export interface HistoryDrawerProps {
   open: boolean;
+  /**
+   * Scheda corrente. Controllata: la cornice apre la cronologia **direttamente sulle
+   * archiviate** dalla voce in fondo alla sidebar, e una sheet che riparte sempre da «Attive»
+   * sarebbe una seconda navigazione per niente.
+   */
+  tab?: "active" | "archived";
+  onTabChange?: (tab: "active" | "archived") => void;
   onClose: () => void;
   chats: ChatSummary[];
   activeChatId: string | null;
@@ -27,6 +34,8 @@ export interface HistoryDrawerProps {
 
 export function HistoryDrawer({
   open,
+  tab: tabControllata,
+  onTabChange,
   onClose,
   chats,
   activeChatId,
@@ -37,7 +46,12 @@ export function HistoryDrawer({
   onToggleArchive,
   onDeleteChat,
 }: HistoryDrawerProps) {
-  const [tab, setTab] = useState<"active" | "archived">("active");
+  const [tabInterna, setTabInterna] = useState<"active" | "archived">("active");
+  const tab = tabControllata ?? tabInterna;
+  const setTab = (next: "active" | "archived") => {
+    setTabInterna(next);
+    onTabChange?.(next);
+  };
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);

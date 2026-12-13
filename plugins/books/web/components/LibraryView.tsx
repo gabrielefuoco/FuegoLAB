@@ -182,12 +182,15 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
             </p>
           </div>
         ) : (
-          <div className="lg:grid lg:grid-cols-2">
+          /* Due colonne quando **c'è spazio**, non quando la finestra è larga: con il pannello
+             affiancato a 420px i titoli diventavano «Fondazio…». `@container` misura il
+             contenitore, quindi il pannello a tutta larghezza torna a due colonne da solo. */
+          <div className="@container grid grid-cols-1 @[34rem]:grid-cols-2">
             {filteredBooks.map((book) => (
               <ListRow
                 key={book.id}
                 onClick={() => onSelectBook(book)}
-                className="lg:odd:border-r lg:odd:border-subtle"
+                className="@[34rem]:odd:border-r @[34rem]:odd:border-subtle"
               >
                 <BookCoverThumb
                   src={book.coverUrl}

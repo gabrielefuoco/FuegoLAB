@@ -108,7 +108,9 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:3000",
+        // Sovrascrivibile per far girare due worktree in parallelo (porte diverse): il
+        // default resta quello di sempre.
+        target: process.env.API_PROXY_TARGET ?? "http://127.0.0.1:3000",
         changeOrigin: true,
       },
     },
