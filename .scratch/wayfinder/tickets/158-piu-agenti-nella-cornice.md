@@ -2,12 +2,12 @@
 id: 158
 title: "Più agenti nella stessa app: rail degli agenti e chat nuova per l'agente giusto"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: M4
 created: 2026-12-13
-closed: null
+closed: 2026-12-13
 ---
 
 ## Question
@@ -126,4 +126,36 @@ La variante `D` **importa i componenti veri** (`AppTopBar`, `AppSidebar`) con da
 
 ## Resolution
 
-<!-- vuoto: si compila chiudendo il ticket -->
+Fatto in `b3b530b` (dopo `38f394c`, che porta in git i ticket).
+
+**Come è stato risolto.** Rail da 56px (`AgentRail`) con Launcher e ingranaggio in cima e in fondo,
+un `IconButton` per agente; **con un solo agente il rail non compare** (`books` è identico a prima).
+L'agente attivo è una **conseguenza**: chat aperta → il suo `agentId`; senza chat → `/fitness/a/<id>`;
+`/fitness` nudo → `localStorage` per utente; poi il primo del manifest. Il prefisso `/a/` si consuma
+**prima** di leggere la superficie, quindi un agente chiamato `file` non diventa mai la pagina File, e
+un id sconosciuto ricade sul primo senza crash. La cronologia (comprese le archiviate) è filtrata
+sull'agente attivo e la chip in top bar nomina l'agente della **chat aperta**. `createChat` usa
+l'agente attivo nei tre punti e `pendingDraft.agentId` — il canale che esisteva e nessuno scriveva —
+ora è vivo.
+
+**Doppioni tolti** (segnalazione dell'utente sullo schermo del prototipo): indietro e impostazioni
+stanno **solo** nel rail; la colonna da 240px tiene «Conversazioni» + chevron. Su telefono il rail non
+c'è, quindi lì restano entrambi: è l'unico posto.
+
+**Un bug vero trovato dal prototipo E, non dal codice.** `panelMaxWidth` misurava la **shell**
+(1024 → 704) invece dello spazio che resta dopo rail e cronologia (728 → 408): a 1024 col pannello al
+default la chat scendeva a **308px**, sotto il `CHAT_MIN = 320` che il codice dichiara. Corretto con
+il clamp e il `ResizeObserver` sulla colonna del contenuto, più un test dedicato.
+
+**Test**: `scripts/__tests__/agentIds.test.ts` confronta gli id agenti dei manifest web con quelli
+delle definizioni server per ogni plugin — un id presente solo nel manifest produceva un `POST /chats`
+rifiutato con `VALIDATION`, e si scopriva solo provando. Più 11 test puri sulla grammatica dell'URL.
+
+**Lasciato aperto, dichiarato.** La pagina File del **dietista** è vuota: in `plugins/fitness` il
+dietista non dichiara `toolbox`, quindi non ha un workspace. Mostrare i file del coach sotto la chip
+«Dieta» avrebbe mentito. Per fargli avere i suoi file serve una riga **nel plugin**
+(`toolbox: { workspace: true, … }` + `workspace: true` nel manifest): capability di un agente, non
+cornice. Non è stato aperto un ticket: si fa quando il dietista dovrà scrivere sul disco.
+
+Il prototipo `/__dev/proto?variant=E` resta come pagina dev: la sua variante `D` è il reperto della
+cornice precedente, e `ShellProto.tsx` è già stato cancellato quando la cornice vera è arrivata.
