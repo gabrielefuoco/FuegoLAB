@@ -1,0 +1,156 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Button } from "../Button";
+import { Chip } from "../Chip";
+import { IconButton } from "../IconButton";
+import { ListRow } from "../ListRow";
+import { ResponsiveSheet } from "../ResponsiveSheet";
+import { SegmentedControl } from "../SegmentedControl";
+
+/**
+ * Contratto dei primitivi, verificato sul markup.
+ *
+ * Non serve un DOM: `renderToStaticMarkup` produce l'HTML vero dei componenti, e le regole che
+ * ci siamo dati (DESIGN.md → «Regole dei componenti UI») si leggono lì. È il pezzo che mancava
+ * quando ogni difetto veniva trovato guardando uno screenshot: qui le regole sono asserzioni, e
+ * una regressione si vede in un test invece che fra un mese.
+ *
+ * Copre il *markup*: classi dei token, ruoli, attributi di stato. Non copre il comportamento
+ * (focus trap, click): per quello serve un DOM, ed è un altro lavoro.
+ */
+const render = (node: React.ReactElement) => renderToStaticMarkup(node);
+
+describe("Button", () => {
+  test("porta i token: pillola, tap-target, altezza della taglia", () => {
+    const html = render(<Button>Salva</Button>);
+    expect(html).toContain("rounded-pill");
+    expect(html).toContain("tap-target");
+    expect(html).toContain("text-body");
+    expect(html).toContain("Salva");
+  });
+
+  test("è un bottone, non un div, e il type predefinito non invia form", () => {
+    expect(render(<Button>Ciao</Button>)).toContain('type="button"');
+  });
+
+  test("disabled e loading producono uno stato disabilitato", () => {
+    expect(render(<Button disabled>Ciao</Button>)).toContain("disabled");
+    const caricamento = render(<Button loading>Ciao</Button>);
+    expect(caricamento).toContain("disabled");
+    expect(caricamento).toContain("animate-spin");
+  });
+
+  test("le taglie usano i token tipografici, mai `text-xs`/`text-sm`", () => {
+    for (const size of ["sm", "md", "lg"] as const) {
+      const html = render(<Button size={size}>x</Button>);
+      expect(html).not.toContain("text-xs");
+      expect(html).not.toContain("text-sm");
+    }
+  });
+});
+
+describe("IconButton", () => {
+  test("è quadrato e comodo col dito", () => {
+    const html = render(<IconButton aria-label="Chiudi">×</IconButton>);
+    expect(html).toContain("tap-target");
+    expect(html).toContain("tap-target-square");
+    expect(html).toContain('aria-label="Chiudi"');
+  });
+});
+
+describe("Chip", () => {
+  test("senza onClick è un badge: span, non bottone", () => {
+    const html = render(<Chip>generale</Chip>);
+    expect(html.startsWith("<span")).toBe(true);
+    expect(html).not.toContain("tap-target");
+  });
+
+  test("con onClick è un bottone e prende il bersaglio comodo", () => {
+    const html = render(<Chip onClick={() => {}}>Tutti</Chip>);
+    expect(html.startsWith("<button")).toBe(true);
+    expect(html).toContain("tap-target");
+  });
+
+  test("il tono si passa per prop, non come classi", () => {
+    const html = render(<Chip tone="accent">x</Chip>);
+    expect(html).toContain("bg-accent-soft");
+    expect(html).not.toContain("bg-elevated");
+  });
+});
+
+describe("ListRow", () => {
+  test("senza onClick è un contenitore, non un bottone", () => {
+    const html = render(<ListRow title="Titolo" subtitle="Sotto" />);
+    expect(html.startsWith("<div")).toBe(true);
+    expect(html).toContain("Titolo");
+    expect(html).toContain("Sotto");
+  });
+
+  test("con onClick è un bottone, quindi raggiungibile da tastiera", () => {
+    const html = render(<ListRow title="Apri" onClick={() => {}} />);
+    expect(html.startsWith("<button")).toBe(true);
+    expect(html).toContain('type="button"');
+  });
+});
+
+describe("SegmentedControl", () => {
+  test("tabs per viste alternative: ruolo e stato sul selezionato", () => {
+    const html = render(
+      <SegmentedControl
+        options={[
+          { value: "a", label: "Uno" },
+          { value: "b", label: "Due" },
+        ]}
+        value="a"
+        onChange={() => {}}
+        ariaLabel="Viste"
+      />,
+    );
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('role="tab"');
+    expect(html).toContain('aria-selected="true"');
+  });
+});
+
+describe("ResponsiveSheet", () => {
+  test("chiusa non produce markup", () => {
+    expect(
+      render(
+        <ResponsiveSheet open={false} onClose={() => {}} title="No">
+          <p>x</p>
+        </ResponsiveSheet>,
+      ),
+    ).toBe("");
+  });
+
+  test("aperta è un dialogo modale con il titolo come nome accessibile", () => {
+    const html = render(
+      <ResponsiveSheet open onClose={() => {}} title="Artefatti">
+        <p>contenuto</p>
+      </ResponsiveSheet>,
+    );
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('aria-label="Artefatti"');
+  });
+});
+
+describe("nessun raggio primitivo nei primitivi", () => {
+  test("il markup non contiene rounded-md/lg/xl/2xl", () => {
+    const html = [
+      render(<Button>x</Button>),
+      render(<IconButton aria-label="x">x</IconButton>),
+      render(<Chip onClick={() => {}}>x</Chip>),
+      render(<ListRow title="x" onClick={() => {}} />),
+      render(
+        <ResponsiveSheet open onClose={() => {}} title="x">
+          <p>x</p>
+        </ResponsiveSheet>,
+      ),
+    ].join("");
+    for (const classe of ["rounded-md", "rounded-lg", "rounded-xl", "rounded-2xl"]) {
+      // Un primitivo al posto di un token: la regressione si vede qui, non fra un mese.
+      expect(html.includes(classe)).toBe(false);
+    }
+  });
+});

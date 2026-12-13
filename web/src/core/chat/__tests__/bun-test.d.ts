@@ -6,7 +6,10 @@ declare module "bun:test" {
     toBe(expected: unknown): void;
     toEqual(expected: unknown): void;
     toHaveLength(length: number): void;
+    toContain(expected: unknown): void;
+    toStartWith(expected: unknown): void;
+    toBeDefined(): void;
     toBeNull(): void;
   }
-  export function expect(actual: unknown): ExpectMatcher;
+  export function expect(actual: unknown): ExpectMatcher & { not: ExpectMatcher };
 }

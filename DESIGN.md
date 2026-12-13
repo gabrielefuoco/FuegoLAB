@@ -563,3 +563,51 @@ Nota: in sviluppo la libreria OpenUI monta il suo devtools (bolla in basso a des
 - **Cosa resta**: 35 `<button>` in `web/src` e 24 nei plugin sono **superfici proprie** (card, barre
   dei grafici, righe di tabella, toggle del tema) che devono restare `<button>`; vanno riviste una
   per una, non convertite. E `ChatWorkspace` (1.376 righe) resta il file meno letto del progetto.
+
+### Lotto 4 — la microcopy inglese: correzione di una nota sbagliata
+
+Avevo scritto che `ListBlock`, `EntityList`, `SectionBlock`, `TagBlock` e `Form` mostrano testo
+inglese («Show more», «Submit», «Cancel»). **Era falso**, e l'ho scoperto provandolo invece di
+fidarmi del grep sul bundle:
+
+- reso dal vivo il preset «Form + azione», «Liste e sezioni», «Card ricche» → **nessuna** stringa
+  inglese;
+- reso un `BarChart` con **otto serie** → nemmeno lì;
+- l'unico «Show more/less» del codice sta in `StackedLegend`, e serve più di 6 serie in una
+  variante che noi non produciamo.
+
+Quindi non servono quattro override: serviva una misura. Restano due punti veri, già chiusi:
+`FollowUpBlock` (sovrascritto, «Puoi chiedermi») e le stringhe del prodotto (i18n).
+
+**La lezione**: cercare una stringa nel bundle dice che esiste, non che si vede. Le due cose si
+distinguono solo rendendo il componente.
+
+### Lotto 4 — il contratto dei primitivi, finalmente un test
+
+`web/src/core/ui/__tests__/render.test.tsx`: 14 test su `renderToStaticMarkup`, **zero dipendenze
+nuove** (niente jsdom, niente testing-library). Il markup è la prova:
+
+- `Button` porta `rounded-pill`, `tap-target`, i token tipografici e `type="button"`;
+- `disabled` e `loading` producono uno stato disabilitato;
+- `Chip` senza `onClick` è `<span>` e **non** ha `tap-target`; con `onClick` è `<button>`;
+- `ListRow` senza `onClick` è un contenitore, con `onClick` è un bottone raggiungibile;
+- `SegmentedControl` espone `role="tablist"`/`tab`/`aria-selected`;
+- `ResponsiveSheet` chiusa non produce markup, aperta è un dialogo con il titolo come nome;
+- **nessun** primitivo contiene `rounded-md/lg/xl/2xl`.
+
+Verificato che non sia un test vacuo: rotto di proposito un `rounded-pill` in `rounded-lg` e tolto
+`tap-target` da `Button`, due test falliscono; ripristinato, tornano verdi.
+
+Non copre il comportamento (focus trap, click): per quello serve un DOM, ed è un altro lavoro.
+
+### Lotto 4 — due regressioni mie, trovate guardando
+
+1. **`min-width: 44px` sulle icone ha rotto l'header a 390px**: sette icone da 44 + titolo non ci
+   stanno, e il nome dell'app spariva. La regola giusta distingue i due casi: un bottone **con
+   testo** può crescere (`min-height`), un bottone **quadrato** no — lì la scatola resta e si
+   allarga l'area che risponde, con `::after { inset: -0.25rem }` (36 + 8 = 44). Era esattamente
+   il trucco scritto a mano nell'header: ora è un'utility.
+2. **`hidden` sul `Chip` non ha funzionato**: il Chip ha `inline-flex` fra le sue classi e vince
+   per ordine nel foglio, non per ordine nell'attributo — la stessa trappola dei toni. Il
+   `hidden` va sul **contenitore**. Terza volta in questa revisione; vale come regola: mai
+   aggiungere una classe che contraddice una classe base del primitivo, wrappare.

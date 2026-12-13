@@ -238,6 +238,15 @@ export const STRINGS_IT = {
     pinTitle: "Fissa negli artefatti",
     pinAria: "Fissa il widget negli artefatti",
     followUpLabel: "Puoi chiedermi",
+    pinDone: "Fissato negli artefatti",
+    pinFailed: "Non sono riuscito a fissarlo",
+    /**
+     * Il turno che chiede al modello di correggersi. Il nome della skill è `widget`: quando si
+     * chiamava `openui` questa frase puntava a un'altra skill, quella di documentazione della
+     * libreria, installata a livello utente.
+     */
+    repairPrompt:
+      "Il blocco openui-lang non è valido: {error}. Leggi la skill \`widget\` e riscrivilo.",
   },
   books: {
     appName: "Libri",

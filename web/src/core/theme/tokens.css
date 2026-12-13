@@ -440,12 +440,28 @@ body {
  */
 @layer components {
   @media (pointer: coarse) {
+    /*
+     * Due modi, non uno.
+     *
+     * Un bottone **con testo** può crescere: 44px di altezza non sposta nulla, e il dito ci
+     * arriva comodo. Un bottone **quadrato** no: in una barra di sette icone, portarle tutte a
+     * 44px di lato fa uscire il titolo dallo schermo (misurato: a 390px il nome dell'app
+     * spariva). Lì la scatola resta 36px e si allarga l'**area che risponde** con un
+     * pseudo-elemento — stessa cosa che faceva `after:-inset-1` scritto a mano nell'header.
+     */
     .tap-target {
       min-height: 2.75rem;
     }
 
     .tap-target-square {
-      min-width: 2.75rem;
+      position: relative;
+    }
+
+    .tap-target-square::after {
+      content: "";
+      position: absolute;
+      /* Quattro per lato: 36 + 8 = 44px di bersaglio, senza toccare il layout. */
+      inset: -0.25rem;
     }
   }
 }

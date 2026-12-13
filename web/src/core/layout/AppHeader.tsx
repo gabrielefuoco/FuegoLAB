@@ -125,9 +125,15 @@ export function AppHeader({
               {title}
             </h1>
             {agentBadge ? (
-              <Chip size="sm" tone="accent">
-                {agentBadge}
-              </Chip>
+              /* Su schermo stretto il badge esce e si porta dietro il titolo: l'agente si legge
+                 comunque nel selettore e nella cronologia. Il titolo dell'app, no.
+                 Il `hidden` sta sul contenitore e non sul Chip: il Chip ha `inline-flex` fra le
+                 sue classi e vince lui, per ordine nel foglio — la trappola dei toni, di nuovo. */
+              <span className="hidden shrink-0 sm:block">
+                <Chip size="sm" tone="accent">
+                  {agentBadge}
+                </Chip>
+              </span>
             ) : null}
           </div>
           {subtitle ? (

@@ -726,9 +726,9 @@ export function ChatWorkspace({
           ...(messageId ? { messageId } : {}),
         });
         notifyArtifactsChanged();
-        showToast("Fissato negli artefatti");
+        showToast(t("widget.pinDone"));
       } catch (e) {
-        showToast(e instanceof Error ? e.message : "Non sono riuscito a fissarlo", "error");
+        showToast(e instanceof Error ? e.message : t("widget.pinFailed"), "error");
       }
     },
     [activeChatId, appId, showToast],
@@ -737,7 +737,7 @@ export function ChatWorkspace({
   const handleWidgetRepair = useCallback(
     (error: string) => {
       void sendWidgetTurn(
-        `Il blocco openui-lang non è valido: ${error}. Leggi la skill \`openui\` e riscrivilo.`,
+        t("widget.repairPrompt", { error }),
       );
     },
     [sendWidgetTurn],
@@ -1266,15 +1266,15 @@ export function ChatWorkspace({
           }}
         />
         <div className="flex w-full items-end gap-2 rounded-composer bg-surface py-2 pl-4 pr-2 ring-1 ring-subtle shadow-soft transition-shadow focus-within:shadow-[0_0_0_4px_var(--composer-focus-glow),var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)]">
-          <button
-            type="button"
+          <IconButton
+            variant="ghost"
             onClick={() => fileInputRef.current?.click()}
             aria-label={t("chat.attachmentAttach")}
             title={t("chat.attachmentAttach")}
-            className="relative mb-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-secondary after:absolute after:-inset-1 after:content-[''] transition-colors hover:bg-elevated hover:text-primary"
+            className="mb-0.5"
           >
             <Paperclip className="h-4 w-4" />
-          </button>
+          </IconButton>
 
           <textarea
             ref={textareaRef}
@@ -1297,16 +1297,16 @@ export function ChatWorkspace({
 
           {/* Messaggi vocali: posto riservato, funzione non ancora attiva.
               Non invia il form e non apre nulla: `type="button"` + disabled. */}
-          <button
-            type="button"
+          <IconButton
+            variant="surface"
             disabled
             aria-disabled="true"
             aria-label={t("chat.voiceAria")}
             title={t("chat.voiceSoon")}
-            className="relative mb-0.5 inline-flex h-9 w-9 shrink-0 cursor-not-allowed items-center justify-center rounded-full bg-elevated text-muted opacity-60"
+            className="mb-0.5 opacity-60"
           >
             <Mic className="h-4 w-4" />
-          </button>
+          </IconButton>
 
           {isStreaming && (
             <IconButton
@@ -1322,17 +1322,16 @@ export function ChatWorkspace({
           )}
 
           {(!isStreaming || input.trim().length > 0) && (
-            <button
+            <IconButton
               type="submit"
+              variant="accent"
               disabled={(!input.trim() && pendingFiles.length === 0) || uploadingFiles > 0}
               aria-label={t("chat.sendAria")}
-              title={
-                isStreaming ? t("chat.sendSteerTitle") : t("chat.sendAria")
-              }
-              className="relative mb-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg after:absolute after:-inset-1 after:content-[''] shadow-soft transition-colors enabled:hover:opacity-90 disabled:cursor-not-allowed disabled:bg-elevated disabled:text-muted disabled:shadow-none"
+              title={isStreaming ? t("chat.sendSteerTitle") : t("chat.sendAria")}
+              className="mb-0.5"
             >
               <Send className="h-4 w-4" />
-            </button>
+            </IconButton>
           )}
         </div>
       </form>
