@@ -553,7 +553,6 @@ function VariantD() {
             streamingChatId={null}
             onSelectChat={() => undefined}
             onNewChat={() => undefined}
-            onOpenArchived={() => undefined}
             onOpenSettings={() => undefined}
             onCollapse={() => setStoricoAperto(false)}
           />
@@ -1005,7 +1004,6 @@ function VariantE() {
                 setAttivaPerAgente((prev) => ({ ...prev, [agente.id]: chatId }))
               }
               onNewChat={nuovaChat}
-              onOpenArchived={() => undefined}
               onOpenSettings={() => undefined}
               onCollapse={() => setStoricoAperto(false)}
             />

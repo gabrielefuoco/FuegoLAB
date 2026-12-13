@@ -82,6 +82,9 @@ export function AppTopBar({
           <SegmentedControl
             ariaLabel={t("shell.surfaceAria")}
             semantics="tabs"
+            /* La superficie attiva porta il nome, le altre il segno: con tre etichette la
+               pillola rubava 260px all'identità dell'app per dire dove si è già. */
+            collapseInactive
             value={surface}
             onChange={(next) => onSurface(next as ShellSurface)}
             options={[

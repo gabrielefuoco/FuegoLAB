@@ -1,4 +1,4 @@
-import { ArrowLeft, MessageSquare, Settings } from "lucide-react";
+import { ArrowLeft, PanelLeftClose, PanelLeftOpen, Settings } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { IconButton, cn } from "@/core/ui";
 import { agentInitial } from "./shell";
@@ -46,6 +46,22 @@ export function AgentRail({
       aria-label={t("shell.agentsAria")}
       className="flex w-14 shrink-0 flex-col items-center gap-1 bg-surface py-2 shadow-[1px_0_0_0_var(--border-subtle)]"
     >
+      {onToggleHistory ? (
+        <IconButton
+          size="md"
+          variant="ghost"
+          onClick={onToggleHistory}
+          aria-label={historyOpen ? t("shell.collapseAria") : t("shell.expandAria")}
+          title={historyOpen ? t("shell.collapseAria") : t("shell.expandAria")}
+        >
+          {historyOpen ? (
+            <PanelLeftClose className="h-4 w-4" />
+          ) : (
+            <PanelLeftOpen className="h-4 w-4" />
+          )}
+        </IconButton>
+      ) : null}
+
       <IconButton
         size="md"
         variant="ghost"
@@ -82,19 +98,6 @@ export function AgentRail({
       </div>
 
       <div className="flex flex-col items-center gap-1">
-        {/* Solo da chiusa: aperta, il controllo del collasso è il chevron nella sua
-            testata. Due bottoni per la stessa cosa sono il difetto che si vuole evitare. */}
-        {onToggleHistory && !historyOpen ? (
-          <IconButton
-            size="md"
-            variant="ghost"
-            onClick={onToggleHistory}
-            aria-label={t("shell.expandAria")}
-            title={t("shell.sidebarTitle")}
-          >
-            <MessageSquare className="h-4 w-4" />
-          </IconButton>
-        ) : null}
         <IconButton
           size="md"
           variant="ghost"

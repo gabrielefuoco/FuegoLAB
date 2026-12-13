@@ -89,6 +89,10 @@ export const STRINGS_IT = {
     closeSidebarAria: "Chiudi le conversazioni",
     sidebarTitle: "Conversazioni",
     newChat: "Nuova chat",
+    /** La pillola della cronologia: recenti / archiviate / cerca. */
+    recentChats: "Recenti",
+    search: "Cerca",
+    noArchived: "Nessuna conversazione archiviata.",
     searchPlaceholder: "Cerca nelle conversazioni",
     searchAria: "Cerca nelle conversazioni",
     noChats: "Nessuna conversazione.",

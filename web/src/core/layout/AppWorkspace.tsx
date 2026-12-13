@@ -78,7 +78,6 @@ export interface AppWorkspaceProps {
   hitlRenderers: ChatWorkspaceProps["hitlRenderers"];
   pendingDraft?: ChatWorkspaceProps["pendingDraft"];
   onActionsCommitted?: ChatWorkspaceProps["onActionsCommitted"];
-  onHistory?: () => void;
   onNewChat?: () => void;
   /** Contenuti fuori dalla cornice (fogli, dialoghi) resi accanto a tutto il resto. */
   overlay?: ReactNode;
@@ -114,7 +113,6 @@ export function AppWorkspace({
   hitlRenderers,
   pendingDraft,
   onActionsCommitted,
-  onHistory,
   onNewChat,
   overlay,
   panelStateRef,
@@ -293,12 +291,6 @@ export function AppWorkspace({
     go({ surface: "chat", fileTab: route.fileTab, chatId: null, agentId: null });
     setSidebarMobileOpen(false);
   }, [go, onNewChat, route.fileTab]);
-
-  const openArchived = useCallback(() => {
-    if (onHistory) onHistory();
-    else chatControls.current?.openArchived();
-    setSidebarMobileOpen(false);
-  }, [onHistory]);
 
   /*
    * La chat appena **creata** non ha un id finché il server non risponde: l'unico momento in
@@ -525,7 +517,6 @@ export function AppWorkspace({
       streamingChatId={snapshot.streamingChatId}
       onSelectChat={selectChat}
       onNewChat={newChat}
-      onOpenArchived={openArchived}
       onOpenSettings={() => setSettingsOpen(true)}
       collapsed={sidebarCollapsed}
       railMode={multiAgent}
@@ -752,7 +743,6 @@ export function AppWorkspace({
               streamingChatId={snapshot.streamingChatId}
               onSelectChat={selectChat}
               onNewChat={newChat}
-              onOpenArchived={openArchived}
               onOpenSettings={() => {
                 setSidebarMobileOpen(false);
                 setSettingsOpen(true);

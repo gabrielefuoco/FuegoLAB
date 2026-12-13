@@ -15,9 +15,12 @@ import type { ChatSummary } from "@fuegolab/shared/apps";
 import { formatContextTokens } from "@/core/chat/chatState";
 import { t } from "@/core/i18n/strings.it";
 import type { StringKey } from "@/core/i18n/strings.it";
-import { Button, IconButton, cn } from "@/core/ui";
+import { Button, IconButton, SegmentedControl, cn } from "@/core/ui";
 import { agentBadgeLabel, agentInitial, agentRailVisible, chatTimeLabel, groupChats } from "./shell";
 import type { AgentLike, ChatGroupKey } from "./shell";
+
+/** Le tre cose che la colonna può mostrare: è la pillola, non tre comandi sparsi. */
+type Vista = "recenti" | "archiviate" | "cerca";
 
 const ETICHETTE_GRUPPO: Record<ChatGroupKey, StringKey> = {
   today: "shell.groupToday",
@@ -34,7 +37,6 @@ export interface AppSidebarProps {
   streamingChatId: string | null;
   onSelectChat: (chatId: string) => void;
   onNewChat: () => void;
-  onOpenArchived: () => void;
   onOpenSettings: () => void;
   /** Solo desktop: il rail che si chiude. La sidebar mobile è una vista piena. */
   collapsed?: boolean;
@@ -73,7 +75,6 @@ export function AppSidebar({
   streamingChatId,
   onSelectChat,
   onNewChat,
-  onOpenArchived,
   onOpenSettings,
   collapsed = false,
   onCollapse,
@@ -86,27 +87,68 @@ export function AppSidebar({
   railMode = false,
 }: AppSidebarProps) {
   const navigate = useNavigate();
+  const [vista, setVista] = useState<Vista>("recenti");
   const [ricerca, setRicerca] = useState("");
 
   const mobile = variant === "mobile";
   const attive = useMemo(() => chats.filter((c) => !c.archived), [chats]);
   const archiviate = useMemo(() => chats.filter((c) => c.archived), [chats]);
 
+  /* Cercare è una **vista**, non un campo sempre aperto: prima il campo stava sopra la lista e
+     «Archiviate» in fondo, fuori dallo sguardo e in una posizione che dipendeva da quante chat
+     avevi — più chat, più in basso il comando. Ora sono un comando solo, fermo in cima, e la
+     lista mostra la scelta. */
+  const elenco = vista === "archiviate" ? archiviate : attive;
+
   const filtrate = useMemo(() => {
     const query = ricerca.trim().toLowerCase();
-    if (!query) return attive;
-    return attive.filter((chat) => chat.title.toLowerCase().includes(query));
-  }, [attive, ricerca]);
+    if (!query) return elenco;
+    return elenco.filter((chat) => chat.title.toLowerCase().includes(query));
+  }, [elenco, ricerca]);
+
+  const cambiaVista = (next: Vista) => {
+    setVista(next);
+    // Il testo di ricerca appartiene alla vista «cerca»: portarlo altrove filtra di nascosto.
+    if (next !== "cerca") setRicerca("");
+  };
 
   const gruppi = useMemo(() => groupChats(filtrate), [filtrate]);
 
-  const lista = (
-    <>
-      <div className="px-2 pb-2">
+  const pillola = (
+    <div className="shrink-0 px-2 pb-2">
+      <SegmentedControl
+        ariaLabel={t("chat.historyAria")}
+        semantics="tabs"
+        size="sm"
+        fullWidth
+        className="bg-canvas"
+        collapseInactive
+        value={vista}
+        onChange={cambiaVista}
+        options={[
+          { value: "recenti", label: t("shell.recentChats"), icon: MessageSquare },
+          {
+            value: "archiviate",
+            label: t("shell.archived"),
+            icon: Archive,
+            // Zero non è un dato: è il segno che la vista esiste ed è vuota, e lo dice la
+            // lista quando la apri.
+            ...(archiviate.length > 0 ? { count: archiviate.length } : {}),
+          },
+          { value: "cerca", label: t("shell.search"), icon: Search },
+        ]}
+      />
+    </div>
+  );
+
+  const campoRicerca =
+    vista === "cerca" ? (
+      <div className="shrink-0 px-2 pb-2">
         <div className="flex items-center gap-2 rounded-control bg-canvas px-2.5 py-1.5">
           <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
           <input
             type="search"
+            autoFocus
             value={ricerca}
             onChange={(event) => setRicerca(event.target.value)}
             placeholder={t("shell.searchPlaceholder")}
@@ -115,6 +157,12 @@ export function AppSidebar({
           />
         </div>
       </div>
+    ) : null;
+
+  const lista = (
+    <>
+      {pillola}
+      {campoRicerca}
 
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {gruppi.map((gruppo) => (
@@ -134,16 +182,16 @@ export function AppSidebar({
           </div>
         ))}
 
-        {attive.length === 0 ? (
-          <p className="px-2 py-6 text-center text-meta text-muted">{t("shell.noChats")}</p>
+        {elenco.length === 0 ? (
+          <p className="px-2 py-6 text-center text-meta text-muted">
+            {vista === "archiviate" ? t("chat.noArchivedChats") : t("shell.noChats")}
+          </p>
         ) : null}
-        {attive.length > 0 && filtrate.length === 0 ? (
+        {elenco.length > 0 && filtrate.length === 0 ? (
           <p className="px-2 py-6 text-center text-meta text-muted">
             {t("shell.noResults", { query: ricerca })}
           </p>
         ) : null}
-
-        <ListaPiede archiviate={archiviate.length} onOpen={onOpenArchived} />
       </div>
     </>
   );
@@ -180,26 +228,10 @@ export function AppSidebar({
     ) : null;
 
   const nuovaChat = (
-    <div className={cn("px-2 pb-2", collapsed && !mobile && "flex justify-center")}>
-      {collapsed && !mobile ? (
-        <IconButton
-          size="md"
-          variant="accent"
-          onClick={onNewChat}
-          aria-label={t("chat.newChatAria")}
-          title={t("shell.newChat")}
-        >
-          <Plus className="h-4 w-4" />
-        </IconButton>
-      ) : (
-        <Button
-          fullWidth
-          onClick={onNewChat}
-          leadingIcon={<Plus className="h-4 w-4" />}
-        >
-          {t("shell.newChat")}
-        </Button>
-      )}
+    <div className="shrink-0 px-2 pb-2">
+      <Button fullWidth onClick={onNewChat} leadingIcon={<Plus className="h-4 w-4" />}>
+        {t("shell.newChat")}
+      </Button>
     </div>
   );
 
@@ -265,47 +297,24 @@ export function AppSidebar({
       )}
     >
       {collapsed ? (
-        <div className="flex w-14 flex-col items-center gap-1 py-2">
-          <IconButton
-            size="sm"
-            variant="ghost"
-            onClick={() => navigate("/")}
-            aria-label={t("launcher.backToLauncher")}
-            title={t("launcher.backToLauncher")}
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </IconButton>
-          <IconButton
-            size="md"
-            variant="accent"
-            onClick={onNewChat}
-            aria-label={t("chat.newChatAria")}
-            title={t("shell.newChat")}
-          >
-            <Plus className="h-4 w-4" />
-          </IconButton>
-          {/* Riaprire è il gesto che mancava: prima c'era una nuvoletta di chat, che non
-              diceva di riaprire niente. */}
-          <IconButton
-            size="md"
-            variant="ghost"
-            onClick={onExpand}
-            aria-label={t("shell.expandAria")}
-            title={t("shell.expandAria")}
-          >
-            <PanelLeftOpen className="h-4 w-4" />
-          </IconButton>
-          <span className="flex-1" />
-          <IconButton
-            size="md"
-            variant="ghost"
-            onClick={onOpenSettings}
-            aria-label={t("shell.settings")}
-            title={t("shell.settings")}
-          >
-            <Settings className="h-4 w-4" />
-          </IconButton>
-        </div>
+        /*
+         * Una barra chiusa è **un bottone**, non un mini-menu. Prima ci convivevano quattro
+         * icone e chi voleva aprire la cronologia finiva su «nuova chat» o sull'ingranaggio —
+         * due azioni che non stava chiedendo. Qui non c'è altro da premere: la striscia intera
+         * apre, e l'etichetta in verticale dice cosa apre.
+         */
+        <button
+          type="button"
+          onClick={onExpand}
+          aria-label={t("shell.expandAria")}
+          title={t("shell.expandAria")}
+          className="group flex h-full w-full cursor-pointer flex-col items-center gap-3 pt-3 text-muted transition-colors hover:bg-elevated hover:text-primary"
+        >
+          <PanelLeftOpen className="h-4 w-4 shrink-0" />
+          <span className="text-micro uppercase tracking-wider [writing-mode:vertical-rl]">
+            {t("shell.sidebarTitle")}
+          </span>
+        </button>
       ) : (
         <>
           {testata}
@@ -365,26 +374,6 @@ function ChatRow({
           aria-label={t("shell.responding")}
         />
       ) : null}
-    </button>
-  );
-}
-
-function ListaPiede({
-  archiviate,
-  onOpen,
-}: {
-  archiviate: number;
-  onOpen: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="mt-1 flex w-full items-center gap-2 rounded-control px-2 py-2 text-left text-meta text-secondary transition-colors hover:bg-elevated/60"
-    >
-      <Archive className="h-3.5 w-3.5 shrink-0" />
-      <span className="flex-1">{t("shell.archived")}</span>
-      <span className="text-micro tabular-nums text-muted">{archiviate}</span>
     </button>
   );
 }

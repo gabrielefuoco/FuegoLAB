@@ -20,6 +20,12 @@ export interface SegmentedControlProps<T extends string> {
   className?: string;
   /** `tablist` (default) per viste alternative; `group` + `aria-pressed` per toggle. */
   semantics?: "tabs" | "toggle";
+  /**
+   * Il segmento attivo porta icona **e** etichetta; gli altri solo l'icona. Il nome resta
+   * nel `title` e nell'`aria-label`, quindi la schermata non perde nulla: si risparmia la
+   * larghezza che tre etichette affiancate si mangiavano per dire una cosa sola.
+   */
+  collapseInactive?: boolean;
 }
 
 /**
@@ -36,6 +42,7 @@ export function SegmentedControl<T extends string>({
   ariaLabel,
   className,
   semantics = "tabs",
+  collapseInactive = false,
 }: SegmentedControlProps<T>) {
   const isTabs = semantics === "tabs";
   return (
@@ -51,6 +58,10 @@ export function SegmentedControl<T extends string>({
     >
       {options.map((opt) => {
         const active = opt.value === value;
+        // Chiuso vale solo dove c'è un'icona: senza icona un segmento vuoto è un buco.
+        const soloIcona = collapseInactive && !active && Boolean(opt.icon);
+        const nome =
+          opt.count === undefined ? opt.label : `${opt.label} (${opt.count})`;
         return (
           <button
             key={opt.value}
@@ -58,6 +69,8 @@ export function SegmentedControl<T extends string>({
             role={isTabs ? "tab" : undefined}
             aria-selected={isTabs ? active : undefined}
             aria-pressed={isTabs ? undefined : active}
+            aria-label={soloIcona ? nome : undefined}
+            title={soloIcona ? nome : undefined}
             disabled={disabled}
             onClick={() => {
               if (!disabled && opt.value !== value) onChange(opt.value);
@@ -72,9 +85,13 @@ export function SegmentedControl<T extends string>({
             )}
           >
             {opt.icon ? <opt.icon className="h-3.5 w-3.5 shrink-0" /> : null}
-            <span>{opt.label}</span>
-            {opt.count !== undefined && (
-              <span className="tabular-nums opacity-85">({opt.count})</span>
+            {soloIcona ? null : (
+              <>
+                <span>{opt.label}</span>
+                {opt.count !== undefined && (
+                  <span className="tabular-nums opacity-85">({opt.count})</span>
+                )}
+              </>
             )}
           </button>
         );

@@ -110,6 +110,41 @@ describe("SegmentedControl", () => {
     expect(html).toContain('role="tab"');
     expect(html).toContain('aria-selected="true"');
   });
+
+  test("collapseInactive: il nome resta accessibile, il testo no", () => {
+    const html = render(
+      <SegmentedControl
+        options={[
+          { value: "a", label: "Recenti", icon: () => <svg /> },
+          { value: "b", label: "Archiviate", icon: () => <svg />, count: 12 },
+        ]}
+        value="a"
+        onChange={() => {}}
+        ariaLabel="Cronologia"
+        collapseInactive
+      />,
+    );
+    // L'attivo porta l'etichetta; l'altro solo l'icona, col nome nell'aria-label.
+    expect(html).toContain(">Recenti<");
+    expect(html).not.toContain(">Archiviate<");
+    expect(html).toContain('aria-label="Archiviate (12)"');
+    expect(html).toContain('title="Archiviate (12)"');
+  });
+
+  test("collapseInactive non svuota un segmento senza icona", () => {
+    const html = render(
+      <SegmentedControl
+        options={[
+          { value: "a", label: "Sistema" },
+          { value: "b", label: "Scuro" },
+        ]}
+        value="a"
+        onChange={() => {}}
+        collapseInactive
+      />,
+    );
+    expect(html).toContain(">Scuro<");
+  });
 });
 
 describe("ResponsiveSheet", () => {
