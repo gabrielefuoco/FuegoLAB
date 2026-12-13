@@ -60,6 +60,14 @@ export type TurnErrorCode =
 export const PROCESS_RESTART_MESSAGE =
   "⚠︎ interrotto: il server è stato riavviato mentre la risposta era in corso";
 
+/**
+ * Lo stesso esito (`PROCESS_RESTART`) visto dallo **spegnimento ordinato** (ticket `156`):
+ * il server non è caduto, si sta riavviando, e dirlo con le parole giuste evita di far
+ * sembrare un deploy un bug.
+ */
+export const PROCESS_SHUTDOWN_MESSAGE =
+  "⚠︎ interrotto: il server si è spento mentre la risposta era in corso";
+
 export type TurnRow = typeof chatTurns.$inferSelect;
 
 /** Il `running` della chat, se c'è: al massimo uno per l'indice unico parziale. */
@@ -257,7 +265,11 @@ export interface RecoveredTurn {
 export function recoverOrphanedTurns(
   db: ChatDb,
   now = new Date(),
+  options: { message?: string; errorMessage?: string } = {},
 ): RecoveredTurn[] {
+  const message = options.message ?? PROCESS_RESTART_MESSAGE;
+  const errorMessage =
+    options.errorMessage ?? "Il server è stato riavviato mentre la risposta era in corso.";
   const orphans = db
     .select()
     .from(chatTurns)
@@ -277,7 +289,7 @@ export function recoverOrphanedTurns(
         chatId: turn.chatId,
         turnId: turn.id,
         role: "assistant",
-        content: PROCESS_RESTART_MESSAGE,
+        content: message,
         createdAt: now,
       });
     }
@@ -287,8 +299,7 @@ export function recoverOrphanedTurns(
       status: "failed",
       assistantMessageId,
       errorCode: "PROCESS_RESTART",
-      errorMessage:
-        "Il server è stato riavviato mentre la risposta era in corso.",
+      errorMessage,
       now,
     });
 
@@ -309,6 +320,26 @@ export function recoverOrphanedTurns(
   }
 
   return recovered;
+}
+
+/**
+ * Spegnimento ordinato (ticket `156`): gli stessi turni del recovery, chiusi **adesso**
+ * invece che al prossimo avvio.
+ *
+ * Serve perché il DB si chiude mentre il processo è ancora vivo: lasciare righe `running`
+ * significa che il riavvio successivo deve recuperarle — e significa anche che, fino a
+ * quel momento, la chat risulta occupata a chiunque guardi. L'esito è lo stesso
+ * (`failed` + `PROCESS_RESTART`, che il report conta come `interrupted`), le parole no.
+ * Idempotente come il recovery: `WHERE status = 'running'`.
+ */
+export function closeRunningTurnsForShutdown(
+  db: ChatDb,
+  now = new Date(),
+): RecoveredTurn[] {
+  return recoverOrphanedTurns(db, now, {
+    message: PROCESS_SHUTDOWN_MESSAGE,
+    errorMessage: "Il server si è spento mentre la risposta era in corso.",
+  });
 }
 
 /**

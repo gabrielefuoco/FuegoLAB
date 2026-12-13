@@ -14,7 +14,7 @@ import {
 import { createTokenRoutes } from "./auth/tokenRoutes";
 import type { AppEnv } from "./auth/types";
 import { createChatRoutes } from "./chat/routes";
-import { recoverOrphanedTurns } from "./chat/turns";
+import { closeRunningTurnsForShutdown, recoverOrphanedTurns } from "./chat/turns";
 import { recoverQueueOnBoot } from "./chat/queueDrain";
 import {
   openCoreDatabase,
@@ -54,6 +54,9 @@ import {
 } from "./registry/defineBackendApp";
 import { createScopedApp } from "./registry/scope";
 import { readSandboxConfig, type SandboxConfig } from "./sandbox/exec";
+import { GROUP_KILL_GRACE_MS } from "@fuegolab/shared/process";
+import { EMPTY_TURN_PROCESSES_REPORT, type TurnProcessesReport } from "./process/turnProcesses";
+import { withWaitTools } from "./waits/tools";
 import { createSkillRoutes } from "./workspace/skillRoutes";
 import { createWorkspaceRoutes } from "./workspace/routes";
 
@@ -103,9 +106,28 @@ export interface Core {
   /** Metriche in memoria del processo (ticket 138): `GET /api/metrics` ne è lo snapshot. */
   metrics: MetricsRegistry;
   getApp: (appId: string) => BackendAppDefinition | undefined;
-  /** Chiude sessioni e SQLite. Idempotente. */
-  shutdown: () => Promise<void>;
+  /** Chiude turni, sessioni, gruppi di processi e SQLite. Idempotente. */
+  shutdown: () => Promise<ShutdownReport>;
 }
+
+/** Cosa è successo spegnendosi: il chiamante (`main()`) lo mette nel log con il tempo. */
+export interface ShutdownReport {
+  /** Turni attivi chiusi `PROCESS_RESTART` (vedi `closeRunningTurnsForShutdown`). */
+  interruptedTurns: number;
+  /** Gruppi di processi chiusi: `closed` senza KILL, `killed` con, `remaining` ancora vivi. */
+  processes: TurnProcessesReport;
+  /** Durata di `core.shutdown()`, in millisecondi. */
+  ms: number;
+}
+
+/**
+ * Il budget dello spegnimento (ticket `156`): il DB si chiude **entro 5 s**, e la parte
+ * che può allungarsi è solo la grazia dei gruppi di processi (2 s) più il margine per
+ * leggere l'esito. Non è una speranza: è il numero che `main()` fa rispettare con una
+ * scadenza dura, se qualcosa si incastra.
+ */
+export const SHUTDOWN_DEADLINE_MS = 5_000;
+export const SHUTDOWN_PROCESS_BUDGET_MS = GROUP_KILL_GRACE_MS + 500;
 
 function resolvePublicDir(config: CoreConfig): string {
   const configured = config.publicDir?.trim() || config.env.publicDir?.trim();
@@ -252,7 +274,10 @@ export function createCore(config: CoreConfig): Core {
       if (appMap.has(app.id)) {
         throw new Error(`Plugin duplicato: "${app.id}"`);
       }
-      appMap.set(app.id, app);
+      // Attese (ticket 154): i tre tool vivono nel Core e si montano su ogni agente, come
+      // `read` e `deliver_file`. Il plugin resta il solo posto dove un agente dichiara i
+      // **suoi** tool.
+      appMap.set(app.id, withWaitTools(app, { db: database.db, now }));
     }
   } catch (err) {
     database.close();
@@ -371,7 +396,7 @@ export function createCore(config: CoreConfig): Core {
   );
   api.route("/", createWorkspaceRoutes({ dataDir: env.dataDir, getApp }));
   api.route("/", createSkillRoutes({ dataDir: env.dataDir, getApp }));
-  api.route("/", createCapabilitiesRoutes({ getApp, sessionHost }));
+  api.route("/", createCapabilitiesRoutes({ db: database.db, getApp, sessionHost }));
 
   for (const appDefinition of appMap.values()) {
     appDefinition.mountRoutes(api);
@@ -451,18 +476,57 @@ export function createCore(config: CoreConfig): Core {
   }
 
   let closed = false;
-  const shutdown = async (): Promise<void> => {
-    if (closed) return;
+  /**
+   * Spegnimento (ticket `156`). L'ordine è il contratto, non un dettaglio:
+   *
+   * 1. chi chiama ("main()") ha già smesso di accettare richieste (`server.stop()`);
+   * 2. i turni attivi si chiudono `PROCESS_RESTART` **prima** del DB, così la chat non resta
+   *    occupata e il riavvio successivo non deve recuperare niente;
+   * 3. le sessioni si chiudono: `SIGTERM` ai gruppi di processi dei turni, abort dei comandi
+   *    ancora in volo verso l'officina (che chiude il gruppo del comando nel container);
+   * 4. il DB si chiude — subito, entro 5 s (`SHUTDOWN_DEADLINE_MS`, fatto rispettare da
+   *    `main()`), senza aspettare la grazia;
+   * 5. si aspetta la grazia dei gruppi (`SHUTDOWN_PROCESS_BUDGET_MS`): senza questa attesa
+   *    il `SIGKILL` non arriverebbe mai e i figli resterebbero orfani.
+   */
+  const shutdown = async (): Promise<ShutdownReport> => {
+    if (closed) {
+      return { interruptedTurns: 0, processes: { ...EMPTY_TURN_PROCESSES_REPORT }, ms: 0 };
+    }
     closed = true;
+    const startedAt = Date.now();
     routineScheduler.stop();
+
+    let interruptedTurns = 0;
+    try {
+      interruptedTurns = closeRunningTurnsForShutdown(database.db).length;
+    } catch (err) {
+      // Un turno che non si chiude non impedisce di spegnersi: al prossimo avvio il recovery
+      // lo trova `running` e fa lo stesso lavoro.
+      console.error(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          level: "warn",
+          event: "shutdown_turns_error",
+          message: err instanceof Error ? err.message : String(err),
+        }),
+      );
+    }
+
     sessionHost.disposeAll();
+    // Il DB si chiude **subito** dopo: da qui in poi nessuno scrive più, e l'unica cosa
+    // che aspetta è la grazia dei gruppi di processi (che non tocca il disco). Così
+    // «il DB è chiuso» è vero nel momento in cui lo spegnimento comincia, non 2 secondi dopo.
     database.close();
+    const processes = await sessionHost.closeTurnProcesses(SHUTDOWN_PROCESS_BUDGET_MS);
+
     if (installAsDefault) {
       // Non lasciare puntatori a risorse chiuse.
       setDefaultDb(null);
       setDefaultProviderHost(null);
       setEnv(null);
     }
+    return { interruptedTurns, processes, ms: Date.now() - startedAt };
   };
 
   return {

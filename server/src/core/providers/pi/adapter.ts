@@ -46,6 +46,12 @@ import {
 } from "../types";
 import { toMeasureSignal, toProviderEvents } from "./translate";
 import { setDefaultProviderHost } from "../defaultHost";
+import { GROUP_KILL_GRACE_MS } from "@fuegolab/shared/process";
+import {
+  EMPTY_TURN_PROCESSES_REPORT,
+  TurnProcesses,
+  type TurnProcessesReport,
+} from "../../process/turnProcesses";
 
 type ResolvedModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
 import type {
@@ -589,6 +595,11 @@ export class PiProviderSession implements ProviderSession {
    */
   readonly measure: TurnMeasure;
   private readonly unsubscribeMeasure: () => void;
+  /**
+   * I processi del turno (ticket `156`). Nascono qui e muoiono con `dispose()`: la sessione
+   * è l'unità di vita del turno, quindi è il posto giusto per il registro.
+   */
+  private readonly processGroup: TurnProcesses;
 
   constructor(
     private readonly session: AgentSessionLike,
@@ -596,8 +607,11 @@ export class PiProviderSession implements ProviderSession {
       turnTimeoutMs?: number;
       /** Identità del turno: la conosce chi apre la sessione, non chi la usa. */
       measure?: TurnMeasure;
+      /** Il registro dei processi del turno: lo crea l'host, lo chiude il `dispose`. */
+      processes?: TurnProcesses;
     } = {},
   ) {
+    this.processGroup = options.processes ?? new TurnProcesses();
     // Adapter montato fuori da un turno (test del contratto): la misura esiste e non
     // emette niente, perché nessuno chiama `finish()` su un turno che non c'è.
     this.measure =
@@ -679,11 +693,31 @@ export class PiProviderSession implements ProviderSession {
     return this.disposedFlag;
   }
 
+  /**
+   * I processi avviati in questo turno. Li registra chi lancia comandi (il tool `bash`
+   * dell'officina, o un futuro comando locale); nessuno li chiude a mano: `dispose()` sì.
+   */
+  get processes(): TurnProcesses {
+    return this.processGroup;
+  }
+
+  /**
+   * Chiude i gruppi del turno e **aspetta** la grazia. `dispose()` non può aspettare (è
+   * sincrono nel contratto del Core), quindi chi ha bisogno della prova — lo shutdown, i
+   * test — chiama questa. Idempotente: è la stessa chiusura di `dispose()`.
+   */
+  closeProcesses(): Promise<TurnProcessesReport> {
+    return this.processGroup.close();
+  }
+
   dispose(): void {
     if (this.disposedFlag) return;
     this.disposedFlag = true;
     this.unsubscribeMeasure();
     this.session.dispose();
+    // Il turno è finito: quello che ha avviato non deve restare vivo. `SIGTERM` parte al
+    // tick dopo, `SIGKILL` alla scadenza della grazia (ticket 156).
+    this.processGroup.closeInBackground();
   }
 
   /**
@@ -714,6 +748,14 @@ export class PiSessionHost implements ProviderHost {
   private readonly turnTimeoutMs: number;
   readonly maxConcurrentTurns: number;
   private readonly customSessionFactory?: SessionFactory;
+
+  /**
+   * Le chiusure dei gruppi di processi dei turni già chiusi (ticket `156`). Il `release()`
+   * di un turno è sincrono e non aspetta la grazia: la promessa resta qui, così lo shutdown
+   * può aspettarla **prima** di `process.exit` (altrimenti il `SIGKILL` non arriverebbe mai
+   * e i figli resterebbero orfani proprio mentre si spegne il server).
+   */
+  private pendingProcessClosures: Array<Promise<TurnProcessesReport>> = [];
 
   private runtimePromise: Promise<ModelRuntime> | null = null;
 
@@ -926,22 +968,28 @@ export class PiSessionHost implements ProviderHost {
       const session = entry.session;
       entry.session = null;
       entry.turnRef.current = emptyTurnRuntime();
+      this.trackProcessClosure(session);
       disposeQuietly(session);
     };
 
     try {
+      // Il registro dei processi del turno nasce **prima** della sessione: i tool che
+      // lanciano comandi lo ricevono alla costruzione, e il `dispose` lo chiude.
+      const processes = new TurnProcesses();
       const raw = await this.createSessionForTurn({
         userId,
         appId,
         agent,
         chatId,
         turnRef,
+        processes,
         ...(params.ui ? { ui: params.ui } : {}),
       });
       // Da qui in poi il Core vede solo la faccia neutra della sessione (ticket 155).
       // La misura nasce qui perché l'identità del turno è di chi apre (ticket 156).
       const session = new PiProviderSession(raw, {
         turnTimeoutMs: this.turnTimeoutMs,
+        processes,
         measure: new TurnMeasure({
           turnId: turnRuntime?.turnId ?? "",
           appId,
@@ -951,6 +999,7 @@ export class PiSessionHost implements ProviderHost {
       });
       // `disposeAll`/`dispose` possono aver chiuso il turno mentre la sessione nasceva.
       if (released || this.activeTurns.get(key) !== entry) {
+        this.trackProcessClosure(session);
         disposeQuietly(session);
         throw new Error("Turno annullato durante l'apertura della sessione");
       }
@@ -966,6 +1015,60 @@ export class PiSessionHost implements ProviderHost {
     }
   }
 
+  /**
+   * Mette in fila la chiusura dei processi della sessione. `null`/fake senza registro non
+   * è un errore: la sessione neutra di un provider che non spawna non ha gruppi da chiudere.
+   */
+  private trackProcessClosure(session: { closeProcesses?(): Promise<TurnProcessesReport> } | null): void {
+    if (!session?.closeProcesses) return;
+    this.pendingProcessClosures.push(
+      session.closeProcesses().catch(() => EMPTY_TURN_PROCESSES_REPORT),
+    );
+  }
+
+  /**
+   * Shutdown: aspetta che i gruppi dei turni chiusi siano **spariti davvero** (entro il
+   * budget dato). Ritorna il totale delle chiusure, così il log dello shutdown racconta
+   * quanti processi sono stati chiusi e se qualcuno ha resistito.
+   */
+  async closeTurnProcesses(
+    timeoutMs = GROUP_KILL_GRACE_MS + 500,
+  ): Promise<TurnProcessesReport> {
+    const pending = this.pendingProcessClosures.splice(0);
+    if (pending.length === 0) return EMPTY_TURN_PROCESSES_REPORT;
+    const flush = Promise.all(pending).then((reports) =>
+      reports.reduce<TurnProcessesReport>(
+        (total, report) => ({
+          closed: total.closed + report.closed,
+          killed: total.killed + report.killed,
+          remaining: total.remaining + report.remaining,
+          ms: Math.max(total.ms, report.ms),
+        }),
+        { ...EMPTY_TURN_PROCESSES_REPORT },
+      ),
+    );
+    // Il budget è del chiamante, non della somma delle grazie: un gruppo bloccato non
+    // allunga lo shutdown, viene riportato come `remaining`.
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const deadline = new Promise<TurnProcessesReport>((resolve) => {
+      timer = setTimeout(
+        () =>
+          resolve({
+            ...EMPTY_TURN_PROCESSES_REPORT,
+            ms: timeoutMs,
+            remaining: pending.length,
+          }),
+        timeoutMs,
+      );
+      timer.unref?.();
+    });
+    try {
+      return await Promise.race([flush, deadline]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   /** Costruisce la sessione Pi del turno (tool, workspace, JSONL). */
   private async createSessionForTurn(input: {
     userId: string;
@@ -973,6 +1076,8 @@ export class PiSessionHost implements ProviderHost {
     agent: BackendAgentDefinition & { toolNames?: string[] };
     chatId: string;
     turnRef: { current: TurnRuntimeRef };
+    /** I processi del turno: il tool `bash` li registra, il `dispose` li chiude. */
+    processes?: TurnProcesses;
     /** Il plugin dichiara `ui`: skill OpenUI nel workspace + preambolo nel prompt. */
     ui?: { preset: "minimal" | "full" };
   }): Promise<AgentSessionLike> {
@@ -1071,6 +1176,7 @@ export class PiSessionHost implements ProviderHost {
             userId,
             agentId: agent.id,
             workspaceDir,
+            ...(input.processes ? { processes: input.processes } : {}),
           }),
         );
       }
@@ -1210,13 +1316,18 @@ export class PiSessionHost implements ProviderHost {
       const session = entry.session;
       entry.session = null;
       entry.turnRef.current = emptyTurnRuntime();
+      this.trackProcessClosure(session);
       disposeQuietly(session);
       disposedAny = true;
     }
     return disposedAny;
   }
 
-  /** Shutdown: chiude tutte le sessioni attive (e i loro JSONL). Idempotente. */
+  /**
+   * Shutdown: chiude tutte le sessioni attive (e i loro JSONL) e i processi dei turni.
+   * Idempotente. La parte asincrona (la grazia dei gruppi) la aspetta
+   * `closeTurnProcesses()`, che il Core chiama prima di chiudere il DB.
+   */
   disposeAll(): void {
     const entries = [...this.activeTurns.values()];
     this.activeTurns.clear();
@@ -1224,6 +1335,7 @@ export class PiSessionHost implements ProviderHost {
       const session = entry.session;
       entry.session = null;
       entry.turnRef.current = emptyTurnRuntime();
+      this.trackProcessClosure(session);
       disposeQuietly(session);
     }
   }

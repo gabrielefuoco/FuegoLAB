@@ -1,5 +1,7 @@
 import { $ } from "bun";
 import { timingSafeEqual } from "node:crypto";
+import type { Readable } from "node:stream";
+import { endProcessGroup, spawnInOwnGroup, waitForExit } from "./process.ts";
 import {
   SANDBOX_NONCE_HEADER,
   SANDBOX_SIGNATURE_HEADER,
@@ -38,6 +40,17 @@ const LABEL = "fuegolab.agent=1";
 
 const KEY_RE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/;
 const lastUsed = new Map<string, number>();
+
+/**
+ * I `docker exec` in volo adesso (ticket `156`). Ognuno è leader del proprio gruppo: allo
+ * spegnimento del supervisor si chiudono, invece di restare appesi al socket di Docker.
+ *
+ * Cosa **non** fa questo elenco: chiudere il processo dentro il container. Il client
+ * `docker exec` è un processo nostro, il comando è del container (`SANDBOX_MODE=agent`):
+ * per chiudere quello serve un verbo in più nel protocollo del supervisor, ed è la ragione
+ * per cui il caso è documentato invece di essere improvvisato qui.
+ */
+const inFlight = new Set<number>();
 
 /** Confronto a tempo costante: serve solo a `/reset`, rimasto sul token statico. */
 function staticTokenOk(header: string | null): boolean {
@@ -206,25 +219,42 @@ export function startServer() {
         async start(controller) {
           const send = (obj: unknown) =>
             controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+          let pid: number | null = null;
+          // Il client se ne va (turno chiuso dal server): il `docker exec` non ha più un
+          // lettore, quindi si chiude — insieme al suo gruppo, non solo al padre.
+          const onAbort = (): void => {
+            if (pid !== null) void endProcessGroup(pid);
+          };
+          req.signal?.addEventListener("abort", onAbort, { once: true });
           try {
-            const proc = Bun.spawn(
-              ["docker", "exec", "-i", "-w", workdir, ...execEnv(parsed.key), name, "bash", "-lc", cmd],
-              { stdout: "pipe", stderr: "pipe" },
+            const proc = spawnInOwnGroup(
+              "docker",
+              ["exec", "-i", "-w", workdir, ...execEnv(parsed.key), name, "bash", "-lc", cmd],
+              { stdio: "pipe" },
             );
-            const pump = async (s: ReadableStream<Uint8Array>) => {
-              const reader = s.getReader();
+            pid = proc.pid ?? null;
+            if (pid !== null) inFlight.add(pid);
+            const pump = async (stream: Readable | null) => {
+              if (!stream) return;
               const dec = new TextDecoder();
-              for (;;) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                send({ type: "out", data: dec.decode(value, { stream: true }) });
+              for await (const chunk of stream as AsyncIterable<Buffer>) {
+                send({ type: "out", data: dec.decode(chunk, { stream: true }) });
               }
             };
-            await Promise.all([pump(proc.stdout), pump(proc.stderr)]);
-            send({ type: "exit", code: await proc.exited });
+            await Promise.all([
+              pump(proc.stdout as Readable | null),
+              pump(proc.stderr as Readable | null),
+            ]);
+            send({ type: "exit", code: (await waitForExit(proc)) ?? -1 });
           } catch (error) {
             send({ type: "error", message: String(error) });
           } finally {
+            req.signal?.removeEventListener("abort", onAbort);
+            if (pid !== null) {
+              inFlight.delete(pid);
+              // Residui del comando (un `&`, un `nohup`): si chiudono con il client.
+              await endProcessGroup(pid, { graceMs: 250 });
+            }
             lastUsed.set(parsed.key, Date.now());
             controller.close();
           }
@@ -247,6 +277,16 @@ if (import.meta.main) {
 
   const timer = setInterval(() => void sweepIdle(), 60_000);
   timer.unref?.();
+
+  // Spegnimento (ticket 156): i `docker exec` in volo sono gruppi nostri, e si chiudono
+  // prima che il servizio esca.
+  const shutdown = async (): Promise<void> => {
+    const closing = [...inFlight].map((pid) => endProcessGroup(pid));
+    await Promise.all(closing);
+    process.exit(0);
+  };
+  process.on("SIGTERM", () => void shutdown());
+  process.on("SIGINT", () => void shutdown());
 
   const server = startServer();
   console.log(

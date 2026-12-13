@@ -390,7 +390,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la catena del core è quella attesa (0000–0012, coda e routine incluse)", () => {
+  test("la catena del core è quella attesa (0000–0013, coda, routine e attese incluse)", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -415,6 +415,9 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       "0011_coda_chat.sql",
       // 0012: `routines` + `routine_runs` (ticket 153).
       "0012_routine.sql",
+      // 0013: `agent_waits` (ticket 154). L'attesa è del core: vive accanto al turno, non
+      // dentro, e non appartiene a un dominio.
+      "0013_agent_waits.sql",
     ]);
   });
 });

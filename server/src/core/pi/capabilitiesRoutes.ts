@@ -1,5 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../auth/types";
+import type { ChatDb } from "../chat/messagesRepo";
+import { countOpenWaits, listOpenWaits } from "../waits/store";
 import { jsonError } from "../http/errors";
 import type { BackendAppDefinition } from "../registry/types";
 import { resolveUi } from "@fuegolab/shared/plugin";
@@ -9,6 +11,11 @@ import { describeWritableAreas } from "./toolPolicy";
 export interface CapabilitiesRoutesDeps {
   getApp: (appId: string) => BackendAppDefinition | undefined;
   sessionHost: Pick<ProviderHost, "inspectAgentPolicy">;
+  /**
+   * Le attese aperte (ticket 154) sono un dato dell'agente, non del plugin: la diagnostica
+   * che elenca agenti le mostra qui. Opzionale: senza DB (test di sola policy) vale 0.
+   */
+  db?: ChatDb;
 }
 
 /**
@@ -41,6 +48,15 @@ export function createCapabilitiesRoutes(
       return jsonError(c, "NOT_FOUND", "Agente non trovato", 404);
     }
 
+    const user = c.get("user");
+    const openWaits = deps.db
+      ? countOpenWaits(deps.db, {
+          userId: user.id,
+          appId: appDef.id,
+          agentId: agent.id,
+        })
+      : 0;
+
     const policy = deps.sessionHost.inspectAgentPolicy(agent, {
       ui: declaresUi(appDef),
     });
@@ -50,6 +66,25 @@ export function createCapabilitiesRoutes(
       workspaceEnabled: policy.workspaceEnabled,
       skillsMode: policy.skillsMode,
       sandboxBashEnabled: policy.sandboxBashEnabled,
+      /**
+       * Ticket 154: quante attese sono aperte per questo agente. `open_waits` in snake_case
+       * come nel contratto del ticket, così uno script non deve indovinare il nome.
+       */
+      openWaits,
+      open_waits: openWaits,
+      waits: deps.db
+        ? listOpenWaits(deps.db, {
+            userId: user.id,
+            appId: appDef.id,
+            agentId: agent.id,
+          }).map((wait) => ({
+            id: wait.id,
+            note: wait.note,
+            chatId: wait.chatId,
+            routineId: wait.routineId,
+            openedAt: wait.openedAt.toISOString(),
+          }))
+        : [],
       tools: {
         core: [...policy.coreToolNames],
         plugin: [...policy.pluginToolNames],

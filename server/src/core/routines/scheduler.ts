@@ -8,6 +8,7 @@ import type { ProviderHost } from "../providers/types";
 import type { BackendAppDefinition } from "../registry/types";
 import { findOrCreateAutomationChat } from "../automation/turns";
 import { enqueueChatMessage } from "../chat/queue";
+import { wakeWaitsForRoutineRun, type WakeFailure } from "../waits/wake";
 import { nextOccurrenceFor, parseCron } from "./cron";
 import {
   createRun,
@@ -57,8 +58,18 @@ export const ROUTINE_TICK_MS = 30_000;
 
 export interface EnqueueRunResult {
   ok: boolean;
-  reason?: "duplicate" | "payload_too_large" | "queue_full" | "skipped-limit" | "not_found";
+  reason?:
+    | "duplicate"
+    | "payload_too_large"
+    | "queue_full"
+    | "skipped-limit"
+    | "not_found"
+    | WakeFailure;
   runId?: string;
+  /** Ticket 154: un run senza `waitId` può svegliare più attese, una per chat. */
+  runIds?: string[];
+  /** Quante attese ha svegliato questo run (0 = il run ha fatto il suo lavoro normale). */
+  woken?: number;
   chatId?: string;
 }
 
@@ -413,11 +424,37 @@ export function startRoutineScheduler(
  * «Esegui adesso»: stesso percorso, `source = manual`, nessuna occorrenza (quindi nessun
  * vincolo di idempotenza sull'orario) e `next_run_at` **non** toccato — chiedere un run
  * fuori orario non sposta il calendario.
+ *
+ * Con `waitId` (ticket 154) il run **sveglia**, invece di lavorare: apre un turno nuovo
+ * nella chat dove l'attesa è nata, con la richiesta originale, la nota e il payload. Senza
+ * `waitId` sveglia tutte le attese compatibili dell'agente; se non ce n'è nessuna, il run fa
+ * il suo lavoro normale (una routine che nessuno aspetta non cambia comportamento).
  */
 export async function runRoutineNow(
   deps: RoutineSchedulerDeps,
-  params: { routine: RoutineRow; payload?: string | null },
+  params: { routine: RoutineRow; payload?: string | null; waitId?: string | null },
 ): Promise<EnqueueRunResult> {
+  const wake = await wakeWaitsForRoutineRun(deps, {
+    routine: params.routine,
+    payload: params.payload ?? null,
+    waitId: params.waitId ?? null,
+  });
+
+  if (!wake.ok) return { ok: false, reason: wake.reason };
+
+  if (wake.woken > 0) {
+    return {
+      ok: true,
+      runId: wake.runIds[0],
+      runIds: wake.runIds,
+      woken: wake.woken,
+    };
+  }
+
+  // Con un `waitId` esplicito e nessun risveglio la richiesta non era «fai il tuo lavoro»:
+  // l'attesa è sparita in mezzo (chat cancellata) o l'ha già presa un altro run.
+  if (params.waitId) return { ok: false, reason: "wait_not_open" };
+
   return enqueueRoutineRun(deps, {
     routine: params.routine,
     source: "manual",

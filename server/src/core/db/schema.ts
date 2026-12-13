@@ -425,3 +425,64 @@ export const routineRuns = sqliteTable(
     index("idx_routine_runs_open").on(t.status),
   ],
 );
+
+/**
+ * **Attese** (ticket 154): una riga per «sto aspettando un evento».
+ *
+ * Non è uno stato del turno, ed è la decisione che tiene in piedi il ticket: `chat_turns`
+ * resta invariante (un solo `running` per chat, chiuso quando il modello tace) e l'attesa
+ * vive **accanto** al turno, in una riga con un id che l'agente mostra all'utente. La chat
+ * quindi non è occupata: si può scrivere, e nessun messaggio chiude l'attesa.
+ *
+ * Tre proprietà che si leggono dallo schema:
+ *
+ * 1. **Aperta = `closed_at IS NULL`.** `closed_at`/`closed_reason` sono ciò che OpenBot non
+ *    ha (lì un'attesa chiusa viene cancellata): qui si può dire «l'ha chiusa l'agente il 3
+ *    marzo». `expired` è nel vocabolario ma in v1 non lo scrive nessuno: un'attesa non
+ *    scade da sola (nessun `expires_at`), la chiudono solo `close_wait`, il risveglio e la
+ *    cancellazione della chat.
+ * 2. **`chat_deleted` è il `CASCADE`**, non una scrittura: cancellando la chat la riga
+ *    sparisce (con `closed_reason` non valorizzato). Il valore resta nell'enum perché il
+ *    vocabolario è quello del ticket, e perché chi legge le righe *chiuse* non deve
+ *    dedurre «che fine ha fatto» da un'assenza.
+ * 3. **`routine_id` è `ON DELETE SET NULL`**: cancellare la routine *libera* l'attesa, e da
+ *    lì la sveglia qualunque run dell'agente (stessa scelta di OpenBot, ed è una scelta).
+ *
+ * `opened_turn_id` non ha FK: il turno è dentro la stessa chat, quindi il `CASCADE` della
+ * chat copre già la riga, e un turno non si cancella da solo (`chat_turns` non ha delete
+ * nel codice). Da lì il risveglio rilegge la richiesta originale.
+ */
+export const agentWaits = sqliteTable(
+  "agent_waits",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    appId: text("app_id").notNull(),
+    agentId: text("agent_id").notNull(),
+    chatId: text("chat_id")
+      .notNull()
+      .references(() => chatSessions.id, { onDelete: "cascade" }),
+    /** Il turno che ha aperto l'attesa: da qui si rilegge la richiesta originale. */
+    openedTurnId: text("opened_turn_id").notNull(),
+    /** Cosa aspetta l'agente, in chiaro: finisce nel turno che riprende. */
+    note: text("note").notNull(),
+    /** `NULL` = la sveglia qualunque routine dell'agente (vedi `run` con `waitId`). */
+    routineId: text("routine_id").references(() => routines.id, {
+      onDelete: "set null",
+    }),
+    openedAt: integer("opened_at", { mode: "timestamp_ms" }).notNull(),
+    closedAt: integer("closed_at", { mode: "timestamp_ms" }),
+    closedReason: text("closed_reason", {
+      enum: ["woken", "closed_by_agent", "chat_deleted", "expired"],
+    }),
+  },
+  (t) => [
+    /** Le attese aperte di un agente: il tetto di 20 conta su questo indice. */
+    index("idx_agent_waits_open").on(t.userId, t.appId, t.agentId, t.closedAt),
+    /** Le attese di una chat: la UI le mostra, la cancellazione le porta via. */
+    index("idx_agent_waits_chat").on(t.chatId, t.closedAt),
+    index("idx_agent_waits_routine").on(t.routineId),
+  ],
+);

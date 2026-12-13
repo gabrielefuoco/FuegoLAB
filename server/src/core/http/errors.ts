@@ -12,6 +12,8 @@ export type ErrorCode =
   | "RATE_LIMITED"
   | "VALIDATION"
   | "AGENT_ERROR"
+  /** Ticket 154: l'id c'è ma l'attesa no (chiusa, o di un altro agente/routine). */
+  | "WAIT_NOT_OPEN"
   | "INTERNAL";
 
 export const ERROR_STATUS_MAP: Record<ErrorCode, ContentfulStatusCode> = {
@@ -23,6 +25,7 @@ export const ERROR_STATUS_MAP: Record<ErrorCode, ContentfulStatusCode> = {
   RATE_LIMITED: 429,
   VALIDATION: 400,
   AGENT_ERROR: 502,
+  WAIT_NOT_OPEN: 409,
   INTERNAL: 500,
 };
 

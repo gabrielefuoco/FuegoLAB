@@ -6,6 +6,7 @@ import type {
 } from "../registry/types";
 import type { TurnMeasure } from "../observability/turnMetrics";
 import type { ResolvedToolPolicy } from "../pi/toolPolicy";
+import type { TurnProcessesReport } from "../process/turnProcesses";
 
 /**
  * Il lato **Core** del confine con i provider (ticket `155`).
@@ -90,6 +91,13 @@ export interface ProviderHost {
   getActiveTurnCount(): number;
   /** Shutdown: chiude tutte le sessioni attive (e i loro JSONL). Idempotente. */
   disposeAll(): void;
+  /**
+   * Shutdown (ticket `156`): aspetta che i gruppi di processi dei turni chiusi siano
+   * **davvero** spariti, entro il budget dato. Il `disposeAll()` chiude le sessioni in modo
+   * sincrono e consegna il `SIGTERM`; senza questa attesa il `SIGKILL` dopo la grazia non
+   * arriverebbe mai (il processo host esce prima) e i figli resterebbero orfani.
+   */
+  closeTurnProcesses(timeoutMs?: number): Promise<TurnProcessesReport>;
   /**
    * La policy dei tool di un agente **senza** aprire un turno (diagnostica del ticket 130).
    * La regola è del Core (`toolPolicy.ts`), il calcolo della superficie effettiva è di chi

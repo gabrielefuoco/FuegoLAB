@@ -1,4 +1,10 @@
 import path from "node:path";
+import type { Readable } from "node:stream";
+import {
+  endProcessGroup,
+  spawnInOwnGroup,
+  waitForExit,
+} from "./process.ts";
 import {
   SANDBOX_NONCE_HEADER,
   SANDBOX_SIGNATURE_HEADER,
@@ -30,6 +36,11 @@ const PORT = Number(process.env.SANDBOX_PORT ?? "7100");
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_TIMEOUT_MS = 600_000;
+/**
+ * La grazia con cui si chiude il gruppo di un comando **finito** (ticket `156`). Corta di
+ * proposito: qui si sta raccogliendo un residuo (`sleep 300 &`), non aspettando un turno.
+ */
+const COMMAND_GROUP_GRACE_MS = 250;
 
 /** Solo un path relativo, senza risalite: il sandbox non accetta path dell'host. */
 export function resolveCwd(relative: string): string | null {
@@ -77,10 +88,23 @@ function sandboxEnv(cwd: string): Record<string, string> {
   };
 }
 
+/**
+ * Esegue un comando del turno e **chiude il suo gruppo** quando ha finito (ticket `156`).
+ *
+ * Un `bash -lc` non è un processo, è una radice: `pip install` compila, `ffmpeg` transcodifica,
+ * e un `server &` resta in ascolto. I figli non sono nel registro del server (i loro pid sono
+ * di questo namespace), quindi chi li chiude è **questo** processo, sul posto: `bash` nasce
+ * leader del proprio gruppo, e alla fine — normale, timeout o disconnessione del client — al
+ * gruppo si manda `SIGTERM`, si aspetta la grazia e si manda `SIGKILL`.
+ *
+ * `signal` è la disconnessione del client (`req.signal`): il server ha chiuso il turno, quindi
+ * il comando non ha più un lettore e non deve continuare a lavorare per nessuno.
+ */
 export async function runExec(input: {
   cmd: string;
   cwd: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
   onData: (chunk: string) => void;
 }): Promise<{ exitCode: number; truncated: boolean }> {
   const timeoutMs = Math.min(
@@ -88,28 +112,26 @@ export async function runExec(input: {
     MAX_TIMEOUT_MS,
   );
 
-  const proc = Bun.spawn(["bash", "-lc", input.cmd], {
+  const proc = spawnInOwnGroup("bash", ["-lc", input.cmd], {
     cwd: input.cwd,
     env: sandboxEnv(input.cwd),
-    stdout: "pipe",
-    stderr: "pipe",
+    stdio: "pipe",
   });
+  const pid = proc.pid;
 
   let written = 0;
   let truncated = false;
 
-  const pump = async (stream: ReadableStream<Uint8Array>) => {
-    const reader = stream.getReader();
+  const pump = async (stream: Readable | null) => {
+    if (!stream) return;
     const decoder = new TextDecoder();
     try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
+      for await (const chunk of stream as AsyncIterable<Buffer>) {
         if (written >= MAX_OUTPUT_BYTES) {
           truncated = true;
           continue;
         }
-        const text = decoder.decode(value, { stream: true });
+        const text = decoder.decode(chunk, { stream: true });
         written += text.length;
         input.onData(text);
       }
@@ -118,20 +140,27 @@ export async function runExec(input: {
     }
   };
 
+  const closeGroup = async (graceMs: number): Promise<void> => {
+    if (pid === undefined) return;
+    await endProcessGroup(pid, { graceMs });
+  };
+
   const timer = setTimeout(() => {
-    try {
-      proc.kill("SIGKILL");
-    } catch {
-      // già terminato
-    }
+    // Timeout del comando: si chiude il **gruppo**, non il solo `bash`.
+    void closeGroup(COMMAND_GROUP_GRACE_MS);
   }, timeoutMs);
+  const onAbort = (): void => void closeGroup(COMMAND_GROUP_GRACE_MS);
+  input.signal?.addEventListener("abort", onAbort, { once: true });
 
   try {
-    await Promise.all([pump(proc.stdout), pump(proc.stderr)]);
-    const exitCode = await proc.exited;
-    return { exitCode, truncated };
+    await Promise.all([pump(proc.stdout as Readable | null), pump(proc.stderr as Readable | null)]);
+    const exitCode = await waitForExit(proc);
+    return { exitCode: exitCode ?? -1, truncated };
   } finally {
     clearTimeout(timer);
+    input.signal?.removeEventListener("abort", onAbort);
+    // Anche a comando finito: quello che ha lasciato in background non sopravvive al turno.
+    await closeGroup(COMMAND_GROUP_GRACE_MS);
   }
 }
 
@@ -195,6 +224,9 @@ export function startServer() {
               cwd,
               timeoutMs:
                 typeof payload?.timeoutMs === "number" ? payload.timeoutMs : undefined,
+              // Il client che se ne va (turno chiuso dal server, ticket 156) ferma il
+              // comando: nessuno sta più leggendo questo output.
+              signal: req.signal,
               onData: (data) => send({ type: "out", data }),
             });
             send({ type: "exit", code: exitCode, truncated });

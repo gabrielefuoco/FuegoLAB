@@ -11,6 +11,7 @@ import {
   type ResolvedToolPolicy,
 } from "../pi/toolPolicy";
 import { createSandboxBashOperations, type SandboxConfig } from "../sandbox/exec";
+import type { TurnProcesses } from "../process/turnProcesses";
 import {
   containerWorkspacePath,
   fromContainerWorkspacePath,
@@ -20,6 +21,17 @@ import {
 
 export const WRITE_TOOL = "write";
 export const BASH_TOOL = "bash";
+
+/**
+ * La regola sui processi, scritta **nel tool** (ticket `156`): un agente che crede di aver
+ * lasciato un server acceso prende decisioni sbagliate, e un server che sopravvive a caso è
+ * peggio da diagnosticare di uno che muore sempre. La scelta è «chiudiamo tutto», ed è
+ * dichiarata qui perché è l'unico posto che l'agente legge davvero.
+ */
+export const TURN_PROCESS_NOTE =
+  "Quando il turno finisce, i processi avviati da questi comandi vengono chiusi (SIGTERM, poi SIGKILL dopo 2 secondi): " +
+  "un server che avvii vive solo per il turno in cui lo avvii. Non contare su `nohup`, `&` o un demone che resta acceso " +
+  "dopo la risposta: se l'utente deve poter usare qualcosa dopo, digli come avviarlo lui.";
 
 export class ReadOnlyArea extends Error {
   readonly code = "READ_ONLY_AREA" as const;
@@ -147,6 +159,8 @@ export function createWorkspaceBashTool(params: {
   userId: string;
   agentId: string;
   workspaceDir: string;
+  /** I processi del turno: un comando ancora in volo viene interrotto quando il turno chiude. */
+  processes?: TurnProcesses;
 }): CustomToolDefinition[] {
   if (!params.config) return [];
 
@@ -155,6 +169,7 @@ export function createWorkspaceBashTool(params: {
     userId: params.userId,
     agentId: params.agentId,
     workspaceDir: params.workspaceDir,
+    ...(params.processes ? { processes: params.processes } : {}),
   });
 
   const base = createBashToolDefinition(params.workspaceDir, { operations });
@@ -180,6 +195,7 @@ export function createWorkspaceBashTool(params: {
               "- binari singoli: scaricali in `./bin` e `chmod +x`.",
             ].join(" "),
         "Annota le dipendenze in `requirements.txt` o `package.json` nel workspace, così l'ambiente si può ricreare.",
+        TURN_PROCESS_NOTE,
       ].join(" "),
     } as CustomToolDefinition,
   ];

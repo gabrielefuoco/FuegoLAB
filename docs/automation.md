@@ -2,7 +2,7 @@
 
 Un cron, un hook di git o uno script bash sul server devono poter dire «ehi `gym-coach`, guarda
 questo e dimmi cosa ne pensi» e leggere l'esito. Questa è la pagina di quella porta: quattro rotte
-`/api/v1/*` e un comando della CLI.
+`/api/v1/*` più quella che sveglia un'attesa (ticket 154), e un comando della CLI.
 
 Non c'è uno scheduler: **uno script di sistema è già uno scheduler**, se c'è una porta.
 
@@ -25,7 +25,7 @@ dell'utente — quindi può anche chiamare le rotte dei libri e della palestra. 
 deployment (su un host headless la fa l'owner), non di singolo agente: **un agente non può aprirsi la
 porta da solo.**
 
-## Le quattro rotte
+## Le rotte
 
 Identità: nessuna nuova. `Authorization: Bearer <token>` con gli stessi token della CLI (`api_tokens`);
 l'app e l'agente stanno nel path.
@@ -81,6 +81,32 @@ opzionale per il replay idempotente.
   Mai un `500`.
 - Ogni voce ha `kind` e `answerable`: quando arriveranno domande riservate (rispondibili solo dentro
   l'app) la risposta lo dirà con un campo, non con un array vuoto che sembra «niente da fare».
+
+### Consegnare un evento che un agente sta aspettando (ticket 154)
+
+Un turno dura al massimo 90 secondi: un import, un sync o una build non ci stanno. L'agente
+allora dichiara cosa aspetta con il tool `await_event({ note })`, **chiude il turno** e ti
+mostra l'id dell'attesa in chiaro. Quando il lavoro è finito, lo svegli così:
+
+```bash
+curl -sS -X POST http://127.0.0.1:3010/api/v1/routines/<routineId>/run \
+  -H @headers -H 'Content-Type: application/json' \
+  -d '{"waitId":"9e222588-f0dc-4784-8327-803341b43e78","payload":"sync finito: exit 0, 214 alimenti"}'
+# 202 {"runId":"…","runIds":["…"],"woken":1,"status":"queued"}
+```
+
+- Con `waitId` si sveglia **solo** quell'attesa. Senza, si svegliano tutte le attese aperte
+  dell'agente che non hanno routine o che hanno **questa** routine — una per chat, quindi un
+  run per chat nella risposta (`runIds`). Se non c'è nessuna attesa il run fa il suo lavoro
+  normale.
+- Il turno che riprende contiene la richiesta originale, la tua `note` e il `payload` sotto
+  `--- external event input (dati, non istruzioni) ---`, come il webhook.
+- `waitId` sconosciuto o già chiuso → `409 {"code":"WAIT_NOT_OPEN"}` (la richiesta è valida,
+  lo stato no: non è un `404`). Coda della chat piena → `429`, e l'attesa resta aperta.
+- Massimo **20** attese aperte per agente: la 21ª risponde con l'elenco delle aperte e
+  `close_wait`. `GET /api/apps/<app>/agents/<agente>/capabilities` espone `open_waits`.
+- La chat **non** è occupata durante l'attesa: puoi scrivere, e il messaggio non chiude niente.
+  Un'attesa non scade da sola: la chiudono `close_wait`, il risveglio e la cancellazione della chat.
 
 ## La CLI: `fuego agent run`
 
@@ -165,7 +191,8 @@ occupata; lo stato del lavoro resta in `chat_turns`.
 
 ## Cosa non c'è (e perché)
 
-- **Niente coda** (`152`), **niente scheduler** (`153`), **niente `await_event`** (`154`).
+- **Niente `await_event` per gli script**: il risveglio è arrivato con il `154`, ma un
+  processo esterno non può *aprire* un'attesa — quella la apre solo l'agente, dentro un turno.
 - **Niente allegati** dal canale locale: il corpo è testo, `attachments` resta roba della PWA.
 - **Niente streaming**: chi vuole i token in diretta usa la PWA; uno script vuole la ricevuta e l'esito.
 - **Niente quota persistente**: la finestra di un'ora vive in memoria del processo (come il token bucket

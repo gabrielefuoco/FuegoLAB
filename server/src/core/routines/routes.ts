@@ -109,6 +109,91 @@ export function createRoutineRoutes(deps: RoutineRoutesDeps): Hono<AppEnv> {
     return routine;
   };
 
+  /**
+   * «Esegui adesso», con l'aggiunta del ticket 154: `waitId`.
+   *
+   * | corpo                        | cosa succede                                                |
+   * | ---------------------------- | ----------------------------------------------------------- |
+   * | niente / `{ payload }`       | sveglia le attese compatibili; **se non ce ne sono**, fa il |
+   * |                              | suo lavoro normale (una routine nessuno la aspetta)          |
+   * | `{ payload, waitId }`        | sveglia **solo** quell'attesa                               |
+   * | `waitId` non stringa/vuoto   | `400` (solo il formato è una domanda di validazione)        |
+   * | `waitId` inesistente/chiuso  | `409 WAIT_NOT_OPEN`, non `404`: la richiesta è valida, lo    |
+   * |                              | stato no (OpenBot invece l'id lo ignora: è una loro scelta)  |
+   * | `waitId` di un'altra routine | `409 WAIT_NOT_OPEN`, con il messaggio che dice perché        |
+   * | coda della chat piena        | `429`: il risveglio non è partito, l'attesa resta aperta     |
+   */
+  const runHandler = async (c: Context<AppEnv>) => {
+    const user = c.get("user");
+    const routine = loadOwned(c.req.param("id") ?? "", user.id);
+    if (!routine) return jsonError(c, "NOT_FOUND", "Routine non trovata", 404);
+
+    const body = (await c.req.json<unknown>().catch(() => null)) as
+      | { payload?: unknown; waitId?: unknown }
+      | null;
+    let payload: string | null = null;
+    if (body && typeof body === "object" && body.payload !== undefined) {
+      if (typeof body.payload === "string") {
+        payload = body.payload;
+      } else {
+        payload = JSON.stringify(body.payload);
+      }
+      if (payload.length > MAX_ROUTINE_PAYLOAD_CHARS) {
+        return jsonError(
+          c,
+          "VALIDATION",
+          `Payload troppo grande (massimo ${MAX_ROUTINE_PAYLOAD_CHARS} caratteri)`,
+          413,
+        );
+      }
+    }
+
+    // Solo il **formato** qui (`400`): se l'id esista è una domanda sullo stato, e la
+    // risposta è `409` (come una proposta HITL già risolta).
+    let waitId: string | null = null;
+    if (body && typeof body === "object" && body.waitId !== undefined) {
+      if (typeof body.waitId !== "string" || !body.waitId.trim()) {
+        return jsonError(c, "VALIDATION", "`waitId` deve essere una stringa non vuota", 400);
+      }
+      waitId = body.waitId.trim();
+    }
+
+    const result = await runRoutineNow(schedDeps, { routine, payload, waitId });
+    if (!result.ok) {
+      if (result.reason === "skipped-limit") {
+        return c.json({ runId: result.runId, status: "cancelled" }, 202);
+      }
+      if (result.reason === "wait_not_open" || result.reason === "wait_not_wakeable") {
+        return jsonError(
+          c,
+          "WAIT_NOT_OPEN",
+          result.reason === "wait_not_open"
+            ? "L'attesa non esiste o è già chiusa: non c'è niente da svegliare."
+            : "Quest'attesa appartiene a un altro agente o è legata a un'altra routine.",
+          409,
+        );
+      }
+      if (result.reason === "queue_full") {
+        return jsonError(
+          c,
+          "RATE_LIMITED",
+          "La coda della chat è piena: il risveglio non è partito, l'attesa è ancora aperta. Riprova quando la coda si svuota.",
+          429,
+        );
+      }
+      return jsonError(c, "INTERNAL", "Impossibile avviare il run", 500);
+    }
+    return c.json(
+      {
+        runId: result.runId,
+        ...(result.runIds ? { runIds: result.runIds } : {}),
+        ...(result.woken ? { woken: result.woken } : {}),
+        status: "queued",
+      },
+      202,
+    );
+  };
+
   router.get("/routines", async (c) => {
     const user = c.get("user");
     const appId = c.req.query("appId");
@@ -383,40 +468,13 @@ export function createRoutineRoutes(deps: RoutineRoutesDeps): Hono<AppEnv> {
     return c.json({ routine: serializeRoutine(updated ?? routine) });
   });
 
-  router.post("/routines/:id/run", async (c) => {
-    const user = c.get("user");
-    const routine = loadOwned(c.req.param("id"), user.id);
-    if (!routine) return jsonError(c, "NOT_FOUND", "Routine non trovata", 404);
-
-    const body = (await c.req.json<unknown>().catch(() => null)) as
-      | { payload?: unknown }
-      | null;
-    let payload: string | null = null;
-    if (body && typeof body === "object" && body.payload !== undefined) {
-      if (typeof body.payload === "string") {
-        payload = body.payload;
-      } else {
-        payload = JSON.stringify(body.payload);
-      }
-      if (payload.length > MAX_ROUTINE_PAYLOAD_CHARS) {
-        return jsonError(
-          c,
-          "VALIDATION",
-          `Payload troppo grande (massimo ${MAX_ROUTINE_PAYLOAD_CHARS} caratteri)`,
-          413,
-        );
-      }
-    }
-
-    const result = await runRoutineNow(schedDeps, { routine, payload });
-    if (!result.ok) {
-      if (result.reason === "skipped-limit") {
-        return c.json({ runId: result.runId, status: "cancelled" }, 202);
-      }
-      return jsonError(c, "INTERNAL", "Impossibile avviare il run", 500);
-    }
-    return c.json({ runId: result.runId, status: "queued" }, 202);
-  });
+  router.post("/routines/:id/run", runHandler);
+  /**
+   * La stessa cosa sulla porta locale (ticket 151): uno script che consegna l'evento ha in
+   * mano il `waitId` che l'agente gli ha mostrato. `AUTOMATION=off` la fa sparire (la
+   * guardia su `/v1/*`), perché è la stessa promessa delle altre rotte `/api/v1`.
+   */
+  router.post("/v1/routines/:id/run", runHandler);
 
   router.get("/routines/:id/runs", async (c) => {
     const user = c.get("user");

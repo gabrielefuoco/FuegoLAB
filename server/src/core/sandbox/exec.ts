@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 import { workspaceRelativePath } from "../workspace/paths";
+import type { TurnProcesses } from "../process/turnProcesses";
 import { signSandboxRequest } from "./hmac";
 
 export interface SandboxConfig {
@@ -84,6 +85,13 @@ export function createSandboxBashOperations(params: {
   userId: string;
   agentId: string;
   workspaceDir: string;
+  /**
+   * I processi del turno (ticket `156`). Qui non c'è un pid nostro — il comando gira in un
+   * container — quindi il registro custodisce una chiusura **cooperativa**: alla fine del
+   * turno la richiesta HTTP viene abortita, l'executor dall'altra parte vede la
+   * disconnessione e chiude il gruppo del comando (`SIGTERM`, 2 s, `SIGKILL`).
+   */
+  processes?: TurnProcesses;
   fetchImpl?: typeof fetch;
 }): BashOperations {
   const fetchImpl = params.fetchImpl ?? fetch;
@@ -91,6 +99,18 @@ export function createSandboxBashOperations(params: {
 
   return {
     async exec(command, cwd, options) {
+      // Un comando che gira quando il turno finisce viene interrotto: l'abort chiude la
+      // connessione e l'officina chiude il gruppo del comando (ticket 156). La registrazione
+      // si toglie nel `finally`, così i comandi finiti non restano nel registro.
+      const turnClosing = new AbortController();
+      const untrack = params.processes?.trackCloser(
+        () => turnClosing.abort(new Error("turno chiuso")),
+        "sandbox-command",
+      );
+      const signal = options.signal
+        ? AbortSignal.any([options.signal, turnClosing.signal])
+        : turnClosing.signal;
+
       // La cwd la sceglie il runtime, non il modello: se non è nel workspace (di solito
       // è la sandbox della sessione) si esegue nella radice del workspace. Il confine
       // vero resta il volume montato nel container: fuori da lì non esiste nulla.
@@ -124,15 +144,24 @@ export function createSandboxBashOperations(params: {
           method: "POST",
           headers: { "content-type": "application/json", ...signed.headers },
           body,
-          signal: options.signal,
+          signal,
         });
       } catch (error) {
+        untrack?.();
+        // Abortito perché il turno si è chiuso: non è un'officina irraggiungibile, è la
+        // chiusura che il ticket vuole (il comando è stato interrotto, non è un guasto).
+        if (turnClosing.signal.aborted) {
+          throw new SandboxUnavailable(
+            "Comando interrotto: il turno è finito (i suoi processi si chiudono con lui).",
+          );
+        }
         throw new SandboxUnavailable(
           `Officina non raggiungibile: ${error instanceof Error ? error.message : "errore di rete"}`,
         );
       }
 
       if (!res.ok || !res.body) {
+        untrack?.();
         throw new SandboxUnavailable(
           `Officina ha risposto ${res.status}. Controlla che il servizio sandbox sia attivo.`,
         );
@@ -143,28 +172,39 @@ export function createSandboxBashOperations(params: {
       let buffer = "";
       let exitCode: number | null = null;
 
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          let evt: { type?: string; data?: string; code?: number; message?: string };
-          try {
-            evt = JSON.parse(line);
-          } catch {
-            continue;
-          }
-          if (evt.type === "out" && typeof evt.data === "string") {
-            options.onData(Buffer.from(evt.data, "utf8"));
-          } else if (evt.type === "exit") {
-            exitCode = typeof evt.code === "number" ? evt.code : null;
-          } else if (evt.type === "error") {
-            options.onData(Buffer.from(`\n[officina] ${evt.message ?? "errore"}\n`, "utf8"));
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            let evt: { type?: string; data?: string; code?: number; message?: string };
+            try {
+              evt = JSON.parse(line);
+            } catch {
+              continue;
+            }
+            if (evt.type === "out" && typeof evt.data === "string") {
+              options.onData(Buffer.from(evt.data, "utf8"));
+            } else if (evt.type === "exit") {
+              exitCode = typeof evt.code === "number" ? evt.code : null;
+            } else if (evt.type === "error") {
+              options.onData(Buffer.from(`\n[officina] ${evt.message ?? "errore"}\n`, "utf8"));
+            }
           }
         }
+      } finally {
+        // Comando finito (o interrotto): non è più un processo del turno.
+        untrack?.();
+      }
+
+      if (turnClosing.signal.aborted) {
+        throw new SandboxUnavailable(
+          "Comando interrotto: il turno è finito (i suoi processi si chiudono con lui).",
+        );
       }
 
       if (exitCode === null) {

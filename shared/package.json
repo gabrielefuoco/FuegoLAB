@@ -21,6 +21,7 @@
     "./queue": "./src/queue.ts",
     "./routine": "./src/routine.ts",
     "./provider": "./src/provider.ts",
+    "./process": "./src/process.ts",
     "./books": "./src/books.ts",
     "./fitness": "./src/fitness.ts",
     "./openui": "./src/openui/index.ts",

@@ -29,6 +29,10 @@ WORKDIR /app
 COPY sandbox/exec-server.ts ./exec-server.ts
 # Verifica della firma delle richieste (ticket 137): file suo, accanto all'executor.
 COPY sandbox/auth.ts ./auth.ts
+# I gruppi di processi (ticket 156): l'executor chiude il gruppo del comando quando il
+# comando finisce o il client sparisce. **Una sola** implementazione, in `shared/`; qui si
+# copia sopra il file che `./process.ts` (lo shim nel repo) esporta in sviluppo.
+COPY shared/src/process.ts ./process.ts
 
 # Gira con lo stesso uid dell'app (`user:` nel compose): il volume è condiviso, quindi
 # identità uguale = nessun muro di permessi fra chi scrive e chi legge.
