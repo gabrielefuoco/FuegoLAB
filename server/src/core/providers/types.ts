@@ -4,6 +4,7 @@ import type {
   BackendAgentDefinition,
   DeliveredAttachment,
 } from "../registry/types";
+import type { TurnMeasure } from "../observability/turnMetrics";
 import type { ResolvedToolPolicy } from "../pi/toolPolicy";
 
 /**
@@ -52,6 +53,11 @@ export interface OpenedSession {
   session: ProviderSession;
   turnRef: { current: TurnRuntimeRef };
   release: () => void;
+  /**
+   * La misura del turno (ticket `156`): chi apre la sessione la crea (l'identità è sua),
+   * chi chiude il turno la chiude con `finish()` — una riga `[turn]`, una volta sola.
+   */
+  measure: TurnMeasure;
 }
 
 /** Il budget del turno e la sua scadenza: il resto dell'input è del provider. */

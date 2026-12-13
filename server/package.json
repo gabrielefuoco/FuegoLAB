@@ -15,6 +15,7 @@
     "db:seed:foods": "bun run seed:base && bun run seed:crea",
     "smoke": "bun run scripts/smoke.ts",
     "test:contract": "bun run scripts/contract.ts",
+    "turns:report": "bun run scripts/turn-report.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

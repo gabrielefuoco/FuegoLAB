@@ -16,6 +16,7 @@
     "db:migrate": "bun run --cwd server db:migrate",
     "plugins:gen": "bun run scripts/gen-plugin-registry.ts",
     "gate:fourth-app": "bun run scripts/gate-fourth-app.ts",
+    "turns:report": "bun run --cwd server turns:report",
     "typecheck": "bun run --cwd shared typecheck && bun run --cwd server typecheck && bun run --cwd web typecheck && bun run --cwd cli typecheck",
     "test": "bun test",
     "smoke": "bun run --cwd server smoke",

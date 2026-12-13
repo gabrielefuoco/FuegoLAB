@@ -353,6 +353,12 @@ export async function runAutomationTurn(
 ): Promise<void> {
   const { db } = deps;
   let opened: Awaited<ReturnType<ProviderHost["openSession"]>> | null = null;
+  /** Esito per la riga `[turn]`: impostato in ogni ramo, letto nel `finally`. */
+  let esitoMisura: { status: TerminalTurnStatus; errorCode: TurnErrorCode | null } = {
+    status: "failed",
+    errorCode: "PROVIDER_ERROR",
+  };
+  let turnStartedAtMs = Date.now();
   let assistantRowPersisted = false;
 
   try {
@@ -408,6 +414,7 @@ export async function runAutomationTurn(
       assistantMessageId: input.assistantMessageId,
     };
 
+    const turnStartedAtMs = Date.now();
     const prompt = resolvePromptText(
       input.content,
       agent,
@@ -445,6 +452,7 @@ export async function runAutomationTurn(
       .run();
 
     const status: TerminalTurnStatus = isAborted ? "aborted" : "completed";
+    esitoMisura = { status, errorCode: turnResult.timedOut ? "TURN_TIMEOUT" : isAborted ? "USER_ABORT" : null };
     const errorCode: TurnErrorCode | null = isAborted
       ? turnResult.timedOut
         ? "TURN_TIMEOUT"
@@ -461,6 +469,7 @@ export async function runAutomationTurn(
         : null,
     });
   } catch (err) {
+    esitoMisura = { status: "failed", errorCode: "PROVIDER_ERROR" };
     const message =
       err instanceof Error && err.message
         ? err.message
@@ -493,6 +502,17 @@ export async function runAutomationTurn(
       // DB chiuso: il recovery all'avvio chiuderà il turno (PROCESS_RESTART).
     }
   } finally {
+    // Il turno headless non passa da `chat/routes.ts`, quindi la riga `[turn]` andrebbe persa
+    // proprio per i turni che nessuno guarda (script, routine). Qui è dove si chiude il conto.
+    try {
+      opened?.measure.finish({
+        status: esitoMisura.status,
+        errorCode: esitoMisura.errorCode,
+        elapsedMs: Date.now() - turnStartedAtMs,
+      });
+    } catch {
+      // La misura non deve mai far fallire un turno.
+    }
     opened?.release();
   }
 }

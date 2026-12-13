@@ -10,6 +10,7 @@ import {
   type PromptOptions,
 } from "@earendil-works/pi-coding-agent";
 import type { PendingAction } from "@fuegolab/shared/hitl";
+import { TurnMeasure } from "../../observability/turnMetrics";
 import type {
   ProviderDescriptor,
   ProviderEvent,
@@ -43,7 +44,7 @@ import {
   type SteerResult,
   type TurnRuntimeRef,
 } from "../types";
-import { toProviderEvents } from "./translate";
+import { toMeasureSignal, toProviderEvents } from "./translate";
 import { setDefaultProviderHost } from "../defaultHost";
 
 type ResolvedModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
@@ -582,11 +583,49 @@ export async function runTurn(
  */
 export class PiProviderSession implements ProviderSession {
   private disposedFlag = false;
+  /**
+   * La contabilità del turno (ticket `156`). La sessione la **riempie** — è l'unico posto
+   * che vede gli eventi Pi — e il Core la chiude con `finish()` a turno finito.
+   */
+  readonly measure: TurnMeasure;
+  private readonly unsubscribeMeasure: () => void;
 
   constructor(
     private readonly session: AgentSessionLike,
-    private readonly options: { turnTimeoutMs?: number } = {},
-  ) {}
+    private readonly options: {
+      turnTimeoutMs?: number;
+      /** Identità del turno: la conosce chi apre la sessione, non chi la usa. */
+      measure?: TurnMeasure;
+    } = {},
+  ) {
+    // Adapter montato fuori da un turno (test del contratto): la misura esiste e non
+    // emette niente, perché nessuno chiama `finish()` su un turno che non c'è.
+    this.measure =
+      options.measure ??
+      new TurnMeasure({ turnId: "", appId: "", agentId: "", provider: PI_DESCRIPTOR.id });
+    this.unsubscribeMeasure = this.session.subscribe((event) => {
+      const signal = toMeasureSignal(event);
+      if (!signal) return;
+      switch (signal.kind) {
+        case "turn_start":
+          this.measure.onTurnStarted();
+          return;
+        case "turn_settled":
+          this.measure.onTurnSettled();
+          return;
+        case "tool_start":
+          this.measure.onToolStarted(signal.toolCallId);
+          return;
+        case "tool_end":
+          if (signal.command) this.measure.onCommand();
+          this.measure.onToolEnded(signal.toolCallId, signal.durationMs);
+          return;
+        case "model_request":
+          this.measure.onModelRequest(signal.tokens);
+          return;
+      }
+    });
+  }
 
   subscribe(listener: (event: ProviderEvent) => void): () => void {
     return this.session.subscribe((event) => {
@@ -643,6 +682,7 @@ export class PiProviderSession implements ProviderSession {
   dispose(): void {
     if (this.disposedFlag) return;
     this.disposedFlag = true;
+    this.unsubscribeMeasure();
     this.session.dispose();
   }
 
@@ -899,8 +939,15 @@ export class PiSessionHost implements ProviderHost {
         ...(params.ui ? { ui: params.ui } : {}),
       });
       // Da qui in poi il Core vede solo la faccia neutra della sessione (ticket 155).
+      // La misura nasce qui perché l'identità del turno è di chi apre (ticket 156).
       const session = new PiProviderSession(raw, {
         turnTimeoutMs: this.turnTimeoutMs,
+        measure: new TurnMeasure({
+          turnId: turnRuntime?.turnId ?? "",
+          appId,
+          agentId: agent.id,
+          provider: PI_DESCRIPTOR.id,
+        }),
       });
       // `disposeAll`/`dispose` possono aver chiuso il turno mentre la sessione nasceva.
       if (released || this.activeTurns.get(key) !== entry) {
@@ -908,7 +955,7 @@ export class PiSessionHost implements ProviderHost {
         throw new Error("Turno annullato durante l'apertura della sessione");
       }
       entry.session = session;
-      return { session, turnRef, release };
+      return { session, turnRef, release, measure: session.measure };
     } catch (error) {
       // Apertura fallita: nessuna prenotazione appesa, nessuna sessione da chiudere.
       if (this.activeTurns.get(key) === entry) {

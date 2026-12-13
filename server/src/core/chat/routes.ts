@@ -1558,6 +1558,13 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
             durationMs: Date.now() - turnStartedAtMs,
             contextTokens: turnContextTokens,
           });
+          // Una riga `[turn]` per turno finito (ticket 156): la misura l'ha riempita
+          // l'adapter, l'esito lo decide questo blocco. Una chiamata sola, di proposito.
+          opened.measure.finish({
+            status: turnOutcome.status,
+            errorCode: turnOutcome.errorCode,
+            elapsedMs: Date.now() - turnStartedAtMs,
+          });
         }
       });
     } catch (err) {

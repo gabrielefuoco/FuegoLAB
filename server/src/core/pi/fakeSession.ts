@@ -152,6 +152,22 @@ export function fakeAgentSettledEvent(aborted = false): AgentSessionEvent {
   };
 }
 
+/**
+ * `turn_start`/`turn_end` come li emette il SDK a ogni giro dell'agente (ticket 156):
+ * sono i due eventi da cui la riga `[turn]` ricava `turnMs`.
+ */
+export function fakeTurnStartEvent(): AgentSessionEvent {
+  return { type: "turn_start" };
+}
+
+export function fakeTurnEndEvent(): AgentSessionEvent {
+  return {
+    type: "turn_end",
+    message: createFakeAssistantMessage(""),
+    toolResults: [],
+  };
+}
+
 export function fakeCompactionStartEvent(
   reason: "manual" | "threshold" | "overflow" = "threshold",
 ): AgentSessionEvent {
@@ -438,6 +454,7 @@ export class FakeAgentSession implements AgentSessionLike {
     const turn = this.turnQueue.shift() ?? this.defaultTurn;
 
     const run = (async () => {
+      this.emit(fakeTurnStartEvent());
       if (turn.onPrompt) {
         await turn.onPrompt({
           text,
@@ -471,6 +488,7 @@ export class FakeAgentSession implements AgentSessionLike {
       }
 
       if (!this.settledCurrentTurn) {
+        this.emit(fakeTurnEndEvent());
         this.emit(fakeAgentSettledEvent(controller.signal.aborted));
       }
     })();
