@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   BookOpen,
   ChevronLeft,
-  ChevronRight,
   FileText,
-  History,
+  FolderOpen,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Moon,
   Palette,
   Pin,
@@ -14,32 +15,32 @@ import {
   Settings,
   Sparkles,
   Sun,
-  Trash2,
   User,
+  X,
 } from "lucide-react";
 import {
   Button,
   Chip,
   IconButton,
   ListRow,
-  ResponsiveSheet,
   SegmentedControl,
   cn,
 } from "@/core/ui";
 
 /**
- * PROTOTIPO — non è il prodotto.
+ * PROTOTIPO — non è il prodotto. `/__dev/shell`, solo in sviluppo.
  *
- * Serve a rispondere a una domanda di layout prima di toccare la cornice vera: la top bar è
- * troppo piena, e le cose dentro stanno lì per ragioni storiche, non di gerarchia.
- *
- * Questa pagina non usa dati reali e non chiama niente: è un foglio di carta con i nostri
- * primitivi veri (`Button`, `Chip`, `ListRow`, `SegmentedControl`), così quello che si vede è il
- * prodotto e non un disegno.
- *
- * Come si guarda: `/__dev/shell` in sviluppo. Non entra nel build (`import.meta.env.DEV`).
+ * Decisioni prese guardandolo con l'utente:
+ * 1. titolo della top bar = **l'app** (Libri), l'agente è la pillola accanto;
+ * 2. sidebar collassata: **niente chat**, solo navigazione;
+ * 3. «File» è **una pagina con due schede** a vista grande, e le **skill** stanno lì;
+ * 4. pillola con **icone e nomi brevi**;
+ * 5. la pillola «Libreria» fa quello che faceva prima: apre il pannello **a fianco** della chat,
+ *    **ridimensionabile**, con **full screen**;
+ * 6. le impostazioni sono un **popup centrato**;
+ * 7. tutto lo **stile morbido** della chat: superfici `bg-surface` + `shadow-soft` + `ring-subtle`,
+ *    mai bordi netti.
  */
-
 const CHAT_ATTIVE = [
   { id: "1", titolo: "Mostrami la mia libreria", quando: "oggi", ctx: "22.2k" },
   { id: "2", titolo: "Proponimi una pagina della libreria", quando: "ieri", ctx: "32.3k" },
@@ -55,59 +56,113 @@ const LIBRI = [
   ["Fondazione", "Isaac Asimov", "1951", "letto"],
 ];
 
-type Vista = "chat" | "pagina" | "file";
+const SKILL = [
+  ["widget", "Show data inside the chat as a live widget (OpenUI Lang)"],
+  ["stile-casa", "Preferenze di tono e formato per le risposte"],
+  ["citazioni", "Come citare i libri e le fonti"],
+];
+
+type Vista = "chat" | "libreria" | "file";
+type Scheda = "file" | "artefatti";
+
+const PANNELLO_MIN = 300;
+const PANNELLO_MAX = 720;
+const PANNELLO_INIZIALE = 420;
 
 export function ShellProto() {
   const [collassata, setCollassata] = useState(false);
   const [vista, setVista] = useState<Vista>("chat");
+  const [fullscreen, setFullscreen] = useState(false);
+  const [larghezza, setLarghezza] = useState(PANNELLO_INIZIALE);
+  const [scheda, setScheda] = useState<Scheda>("file");
   const [impostazioni, setImpostazioni] = useState(false);
   const [sidebarMobile, setSidebarMobile] = useState(false);
   const [tema, setTema] = useState<"chiaro" | "scuro">("chiaro");
   const [accento, setAccento] = useState("rosso");
 
+  const pannelloAperto = vista === "libreria";
+  // «File» è una **pagina**: sostituisce la chat, non le si affianca.
+  const chatVisibile = vista !== "file" && (!pannelloAperto || !fullscreen);
+
+  /* ── ridimensionamento del pannello (mouse + tastiera) ────────────── */
+  const trascina = useRef<{ x: number; w: number } | null>(null);
+  const iniziaTrascina = (e: React.PointerEvent) => {
+    trascina.current = { x: e.clientX, w: larghezza };
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const muovi = (e: React.PointerEvent) => {
+    if (!trascina.current) return;
+    const delta = trascina.current.x - e.clientX; // trascinare a sinistra allarga
+    setLarghezza(
+      Math.min(PANNELLO_MAX, Math.max(PANNELLO_MIN, trascina.current.w + delta)),
+    );
+  };
+  const fine = () => {
+    trascina.current = null;
+  };
+  const daTastiera = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const passo = e.key === "ArrowLeft" ? 32 : -32;
+    setLarghezza((w) => Math.min(PANNELLO_MAX, Math.max(PANNELLO_MIN, w + passo)));
+  };
+
+  useEffect(() => {
+    if (!impostazioni) return;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setImpostazioni(false);
+    };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [impostazioni]);
+
   return (
     <div className="flex h-[100dvh] flex-col bg-canvas text-primary">
       <div className="flex min-h-0 flex-1">
-        {/* ── SIDEBAR (desktop) ─────────────────────────────────────────── */}
+        {/* ── SIDEBAR ─────────────────────────────────────────────────── */}
         <aside
           className={cn(
-            "hidden shrink-0 flex-col border-r border-subtle bg-surface transition-[width] duration-200 md:flex",
+            "hidden shrink-0 flex-col bg-surface transition-[width] duration-200 md:flex",
+            "shadow-[1px_0_0_0_var(--border-subtle)]",
             collassata ? "w-14" : "w-60",
           )}
         >
-          <div className="flex h-14 items-center gap-2 px-2">
-            <IconButton
-              size="sm"
-              variant="ghost"
-              aria-label="Torna alle app"
-              title="Torna alle app"
-            >
+          <div className={cn("flex h-14 items-center gap-2", collassata ? "justify-center" : "px-2")}>
+            <IconButton size="sm" variant="ghost" aria-label="Torna alle app" title="Torna alle app">
               <ArrowLeft className="h-4 w-4" />
             </IconButton>
             {!collassata && (
-              <span className="min-w-0 flex-1 truncate text-title font-medium">FuegoLAB</span>
+              <>
+                <span className="min-w-0 flex-1 truncate text-title font-medium">FuegoLAB</span>
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setCollassata(true)}
+                  aria-label="Richhiudi la barra"
+                  title="Richhiudi"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </IconButton>
+              </>
             )}
-            <IconButton
-              size="sm"
-              variant="ghost"
-              onClick={() => setCollassata((v) => !v)}
-              aria-label={collassata ? "Espandi la barra" : "Richhiudi la barra"}
-              title={collassata ? "Espandi" : "Richhiudi"}
-              className={collassata ? "mx-auto" : undefined}
-            >
-              {collassata ? (
-                <ChevronRight className="h-4 w-4" />
-              ) : (
-                <ChevronLeft className="h-4 w-4" />
-              )}
-            </IconButton>
           </div>
 
-          <div className="px-2 pb-2">
+          <div className={collassata ? "flex flex-col items-center gap-1 px-2 pb-2" : "px-2 pb-2"}>
             {collassata ? (
-              <IconButton size="md" variant="accent" aria-label="Nuova chat" className="w-full">
-                <Plus className="h-4 w-4" />
-              </IconButton>
+              <>
+                <IconButton size="md" variant="accent" aria-label="Nuova chat" title="Nuova chat">
+                  <Plus className="h-4 w-4" />
+                </IconButton>
+                <IconButton
+                  size="md"
+                  variant="ghost"
+                  onClick={() => setCollassata(false)}
+                  aria-label="Apri le conversazioni"
+                  title="Conversazioni"
+                >
+                  <MessageSquare className="h-4 w-4" />
+                </IconButton>
+              </>
             ) : (
               <Button fullWidth leadingIcon={<Plus className="h-4 w-4" />}>
                 Nuova chat
@@ -116,43 +171,42 @@ export function ShellProto() {
           </div>
 
           {!collassata && (
-            <p className="px-3 pb-1 pt-2 text-micro font-medium uppercase tracking-wider text-muted">
-              Conversazioni
-            </p>
-          )}
-
-          <div className="scroll-slim min-h-0 flex-1 overflow-y-auto px-2">
-            {CHAT_ATTIVE.map((c, i) => (
-              <button
-                key={c.id}
-                type="button"
-                className={cn(
-                  "flex w-full items-center gap-2 rounded-control px-2 py-2 text-left text-meta transition-colors",
-                  i === 0 ? "bg-elevated text-primary" : "text-secondary hover:bg-elevated/60",
-                  collassata && "justify-center",
-                )}
-                title={c.titolo}
-              >
-                <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-                {!collassata && (
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{c.titolo}</span>
-                    <span className="block truncate text-micro text-muted">
-                      {c.quando} · {c.ctx} ctx
+            <>
+              <p className="px-3 pb-1 pt-2 text-micro font-medium uppercase tracking-wider text-muted">
+                Conversazioni
+              </p>
+              <div className="scroll-slim min-h-0 flex-1 overflow-y-auto px-2">
+                {CHAT_ATTIVE.map((c, i) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={cn(
+                      "flex w-full items-center gap-2 rounded-control px-2 py-2 text-left text-meta transition-colors",
+                      i === 0 ? "bg-elevated text-primary" : "text-secondary hover:bg-elevated/60",
+                    )}
+                    title={c.titolo}
+                  >
+                    <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{c.titolo}</span>
+                      <span className="block truncate text-micro text-muted">
+                        {c.quando} · {c.ctx} ctx
+                      </span>
                     </span>
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {collassata && <div className="flex-1" />}
 
-          <div className="border-t border-subtle p-2">
+          <div className={cn("p-2", collassata && "flex justify-center")}>
             <button
               type="button"
               onClick={() => setImpostazioni(true)}
               className={cn(
                 "flex w-full items-center gap-2 rounded-control px-2 py-2 text-meta text-secondary transition-colors hover:bg-elevated hover:text-primary",
-                collassata && "justify-center",
+                collassata && "w-auto justify-center",
               )}
               title="Impostazioni"
             >
@@ -162,10 +216,9 @@ export function ShellProto() {
           </div>
         </aside>
 
-        {/* ── COLONNA PRINCIPALE ───────────────────────────────────────── */}
+        {/* ── COLONNA PRINCIPALE ──────────────────────────────────────── */}
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* TOP BAR: solo identità + superficie */}
-          <header className="flex h-14 shrink-0 items-center gap-3 border-b border-subtle bg-surface px-3 md:px-5">
+          <header className="flex h-14 shrink-0 items-center gap-3 bg-surface px-3 shadow-[0_1px_0_0_var(--border-subtle)] md:px-5">
             <IconButton
               size="md"
               variant="ghost"
@@ -173,7 +226,7 @@ export function ShellProto() {
               onClick={() => setSidebarMobile(true)}
               aria-label="Apri le conversazioni"
             >
-              <History className="h-4 w-4" />
+              <MessageSquare className="h-4 w-4" />
             </IconButton>
 
             <div className="min-w-0 flex-1">
@@ -188,7 +241,6 @@ export function ShellProto() {
               </p>
             </div>
 
-            {/* LA PILLOLA: tre superfici, una sola scelta */}
             <div className="hidden md:block">
               <SegmentedControl
                 ariaLabel="Superficie"
@@ -197,40 +249,120 @@ export function ShellProto() {
                 onChange={(v) => setVista(v as Vista)}
                 options={[
                   { value: "chat", label: "Chat", icon: MessageSquare },
-                  { value: "pagina", label: "Libreria", icon: BookOpen, count: 12 },
-                  { value: "file", label: "File e artefatti", icon: Pin, count: 3 },
+                  { value: "libreria", label: "Libreria", icon: BookOpen, count: 12 },
+                  { value: "file", label: "File", icon: FolderOpen, count: 3 },
                 ]}
               />
             </div>
           </header>
 
-          {/* CONTENUTO */}
-          <main className="scroll-slim min-h-0 flex-1 overflow-y-auto">
-            {vista === "chat" && <VistaChat />}
-            {vista === "pagina" && <VistaPagina />}
-            {vista === "file" && <VistaFile />}
-          </main>
-
-          {/* COMPOSER (solo chat) */}
-          {vista === "chat" && (
-            <div className="shrink-0 px-3 pb-3 md:px-5 md:pb-4">
-              <div className="flex items-end gap-2 rounded-composer bg-surface py-2 pl-4 pr-2 ring-1 ring-subtle shadow-soft">
-                <span className="flex-1 py-1 text-field text-muted">Scrivi un messaggio…</span>
-                <IconButton size="md" variant="accent" aria-label="Invia">
-                  <ChevronRight className="h-4 w-4" />
-                </IconButton>
+          {/* CHAT + PANNELLO affiancati */}
+          <div className="flex min-h-0 flex-1">
+            {chatVisibile && (
+              <div
+                className={cn(
+                  "flex min-w-0 flex-1 flex-col",
+                  // Su telefono il pannello è una vista piena: la chat non resta dietro a 0px.
+                  pannelloAperto && "hidden md:flex",
+                )}
+              >
+                <main className="scroll-slim min-h-0 flex-1 overflow-y-auto">
+                  <VistaChat />
+                </main>
+                <div className="shrink-0 px-3 pb-3 md:px-5 md:pb-4">
+                  <div className="flex items-end gap-2 rounded-composer bg-surface py-2 pl-4 pr-2 shadow-soft ring-1 ring-subtle">
+                    <span className="flex-1 py-1 text-field text-muted">Scrivi un messaggio…</span>
+                    <IconButton size="md" variant="accent" aria-label="Invia">
+                      <ChevronLeft className="h-4 w-4 rotate-180" />
+                    </IconButton>
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            )}
+
+            {pannelloAperto && !fullscreen && (
+              <>
+                {/* maniglia: 3px visibili, 12px di presa, accento in hover/focus */}
+                <div
+                  role="separator"
+                  aria-label="Ridimensiona la libreria"
+                  aria-orientation="vertical"
+                  aria-valuenow={larghezza}
+                  aria-valuemin={PANNELLO_MIN}
+                  aria-valuemax={PANNELLO_MAX}
+                  tabIndex={0}
+                  onPointerDown={iniziaTrascina}
+                  onPointerMove={muovi}
+                  onPointerUp={fine}
+                  onPointerCancel={fine}
+                  onKeyDown={daTastiera}
+                  className="group relative z-10 -mx-1.5 hidden w-3 shrink-0 cursor-col-resize touch-none md:block"
+                >
+                  <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-subtle transition-colors group-hover:bg-accent group-focus-visible:bg-accent" />
+                </div>
+              </>
+            )}
+
+            {pannelloAperto && (
+              <section
+                className={cn(
+                  "flex min-h-0 flex-col bg-surface",
+                  fullscreen ? "flex-1" : "w-full shrink-0 md:w-[var(--pw)]",
+                )}
+                style={{ "--pw": `${larghezza}px` } as React.CSSProperties}
+              >
+                <div className="flex h-12 shrink-0 items-center gap-2 px-3">
+                  <BookOpen className="h-4 w-4 shrink-0 text-muted" />
+                  <h2 className="min-w-0 flex-1 truncate text-title font-medium">Libreria</h2>
+                  <Chip size="sm">12</Chip>
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    className="hidden md:inline-flex"
+                    onClick={() => setFullscreen((f) => !f)}
+                    aria-label={fullscreen ? "Riduci" : "Espandi"}
+                    title={fullscreen ? "Riduci" : "Espandi a tutto schermo"}
+                  >
+                    {fullscreen ? (
+                      <Minimize2 className="h-4 w-4" />
+                    ) : (
+                      <Maximize2 className="h-4 w-4" />
+                    )}
+                  </IconButton>
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setFullscreen(false);
+                      setVista("chat");
+                    }}
+                    aria-label="Chiudi la libreria"
+                    title="Chiudi"
+                  >
+                    <X className="h-4 w-4" />
+                  </IconButton>
+                </div>
+                <div className="scroll-slim min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+                  <VistaPagina />
+                </div>
+              </section>
+            )}
+
+            {vista === "file" && (
+              <section className="flex min-h-0 flex-1 flex-col bg-surface">
+                <VistaFile scheda={scheda} onScheda={setScheda} />
+              </section>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* ── BOTTOM BAR (mobile): tre elementi ─────────────────────────── */}
-      <nav className="flex shrink-0 items-stretch border-t border-subtle bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
+      {/* ── BOTTOM BAR (mobile) ─────────────────────────────────────── */}
+      <nav className="flex shrink-0 items-stretch bg-surface pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_0_0_var(--border-subtle)] md:hidden">
         {[
           { v: "chat" as Vista, label: "Chat", icon: MessageSquare },
-          { v: "pagina" as Vista, label: "Libreria", icon: BookOpen },
-          { v: "file" as Vista, label: "File", icon: Pin },
+          { v: "libreria" as Vista, label: "Libreria", icon: BookOpen },
+          { v: "file" as Vista, label: "File", icon: FolderOpen },
         ].map(({ v, label, icon: Icon }) => (
           <button
             key={v}
@@ -248,7 +380,7 @@ export function ShellProto() {
         ))}
       </nav>
 
-      {/* ── SIDEBAR MOBILE: vista piena che entra di lato ─────────────── */}
+      {/* ── SIDEBAR MOBILE ──────────────────────────────────────────── */}
       <div
         className={cn(
           "fixed inset-0 z-50 flex transition-transform duration-300 md:hidden",
@@ -290,7 +422,7 @@ export function ShellProto() {
               </button>
             ))}
           </div>
-          <div className="border-t border-subtle p-3">
+          <div className="p-3">
             <Button
               fullWidth
               variant="secondary"
@@ -312,103 +444,129 @@ export function ShellProto() {
         />
       </div>
 
-      {/* ── IMPOSTAZIONI: due gruppi, non due pagine ──────────────────── */}
-      <ResponsiveSheet
-        open={impostazioni}
-        onClose={() => setImpostazioni(false)}
-        title="Impostazioni"
-        subtitle="Profilo e agente, in due gruppi"
-      >
-        <div className="space-y-6 py-1">
-          <section className="space-y-2">
-            <h3 className="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wider text-muted">
-              <User className="h-3.5 w-3.5" /> Profilo
-            </h3>
-            <ListRow
-              leading={<Palette className="h-4 w-4 text-muted" />}
-              title="Tema"
-              subtitle={tema === "chiaro" ? "Chiaro" : "Scuro"}
-              trailing={
-                <IconButton
-                  size="sm"
-                  variant="surface"
-                  aria-label="Cambia tema"
-                  onClick={() => setTema((t) => (t === "chiaro" ? "scuro" : "chiaro"))}
-                >
-                  {tema === "chiaro" ? (
-                    <Moon className="h-4 w-4" />
-                  ) : (
-                    <Sun className="h-4 w-4" />
-                  )}
-                </IconButton>
-              }
-            />
-            <ListRow
-              leading={<Sparkles className="h-4 w-4 text-muted" />}
-              title="Accento"
-              subtitle="Il colore delle azioni e dei focus"
-              trailing={
-                <div className="flex gap-1.5">
-                  {["rosso", "blu", "verde", "ambra"].map((a) => (
-                    <button
-                      key={a}
-                      type="button"
-                      aria-label={`Accento ${a}`}
-                      onClick={() => setAccento(a)}
-                      className={cn(
-                        "tap-target tap-target-square h-6 w-6 rounded-pill ring-offset-2",
-                        a === accento && "ring-2 ring-strong",
-                      )}
-                      style={{
-                        background:
-                          a === "rosso"
-                            ? "#b3261e"
-                            : a === "blu"
-                              ? "#1e5bb3"
-                              : a === "verde"
-                                ? "#2e6b3a"
-                                : "#a86a12",
-                      }}
-                    />
-                  ))}
-                </div>
-              }
-            />
-            <ListRow
-              leading={<Sparkles className="h-4 w-4 text-muted" />}
-              title="Modello e agenti attivi"
-              subtitle="In arrivo"
-              className="opacity-60"
-            />
-          </section>
+      {/* ── IMPOSTAZIONI: POPUP CENTRATO ────────────────────────────── */}
+      {impostazioni && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-backdrop p-4"
+          onClick={() => setImpostazioni(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Impostazioni"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="scroll-slim flex max-h-[85dvh] w-full max-w-lg flex-col overflow-y-auto rounded-panel bg-surface p-5 shadow-[var(--panel-shadow)]"
+          >
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-display font-medium">Impostazioni</h2>
+                <p className="text-meta text-muted">Profilo e agente, in due gruppi</p>
+              </div>
+              <IconButton
+                size="sm"
+                variant="ghost"
+                onClick={() => setImpostazioni(false)}
+                aria-label="Chiudi"
+              >
+                <X className="h-4 w-4" />
+              </IconButton>
+            </div>
 
-          <section className="space-y-2">
-            <h3 className="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wider text-muted">
-              <Sparkles className="h-3.5 w-3.5" /> Agente · Libraio
-            </h3>
-            <ListRow
-              leading={<FileText className="h-4 w-4 text-muted" />}
-              title="Istruzioni dell'agente"
-              subtitle="Skill e prompt di questo agente"
-            />
-            <ListRow
-              leading={<FileText className="h-4 w-4 text-muted" />}
-              title="File dell'agente"
-              subtitle="Workspace, cartelle e file"
-            />
-            <ListRow
-              leading={<Trash2 className="h-4 w-4 text-muted" />}
-              title="Cronologia"
-              subtitle="Archiviate · 0"
-            />
-          </section>
+            <div className="space-y-6">
+              <section className="space-y-1">
+                <h3 className="flex items-center gap-1.5 px-1 pb-1 text-micro font-medium uppercase tracking-wider text-muted">
+                  <User className="h-3.5 w-3.5" /> Profilo
+                </h3>
+                <div className="overflow-hidden rounded-card bg-canvas">
+                  <ListRow
+                    leading={<Palette className="h-4 w-4 text-muted" />}
+                    title="Tema"
+                    subtitle={tema === "chiaro" ? "Chiaro" : "Scuro"}
+                    trailing={
+                      <IconButton
+                        size="sm"
+                        variant="surface"
+                        aria-label="Cambia tema"
+                        onClick={() => setTema((t) => (t === "chiaro" ? "scuro" : "chiaro"))}
+                      >
+                        {tema === "chiaro" ? (
+                          <Moon className="h-4 w-4" />
+                        ) : (
+                          <Sun className="h-4 w-4" />
+                        )}
+                      </IconButton>
+                    }
+                  />
+                  <ListRow
+                    leading={<Sparkles className="h-4 w-4 text-muted" />}
+                    title="Accento"
+                    subtitle="Il colore delle azioni e dei focus"
+                    trailing={
+                      <div className="flex gap-1.5">
+                        {["rosso", "blu", "verde", "ambra"].map((a) => (
+                          <button
+                            key={a}
+                            type="button"
+                            aria-label={`Accento ${a}`}
+                            onClick={() => setAccento(a)}
+                            className={cn(
+                              "tap-target tap-target-square h-6 w-6 rounded-pill ring-offset-2",
+                              a === accento && "ring-2 ring-strong",
+                            )}
+                            style={{
+                              background:
+                                a === "rosso"
+                                  ? "#b3261e"
+                                  : a === "blu"
+                                    ? "#1e5bb3"
+                                    : a === "verde"
+                                      ? "#2e6b3a"
+                                      : "#a86a12",
+                            }}
+                          />
+                        ))}
+                      </div>
+                    }
+                  />
+                  <ListRow
+                    leading={<Sparkles className="h-4 w-4 text-muted" />}
+                    title="Modello e agenti attivi"
+                    subtitle="In arrivo"
+                    className="opacity-60"
+                  />
+                </div>
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="flex items-center gap-1.5 px-1 pb-1 text-micro font-medium uppercase tracking-wider text-muted">
+                  <Sparkles className="h-3.5 w-3.5" /> Agente · Libraio
+                </h3>
+                <div className="overflow-hidden rounded-card bg-canvas">
+                  <ListRow
+                    leading={<FileText className="h-4 w-4 text-muted" />}
+                    title="File, skill e artefatti"
+                    subtitle="Nella superficie «File»"
+                    onClick={() => {
+                      setImpostazioni(false);
+                      setVista("file");
+                    }}
+                  />
+                  <ListRow
+                    leading={<Pin className="h-4 w-4 text-muted" />}
+                    title="Cronologia"
+                    subtitle="Archiviate · 0"
+                  />
+                </div>
+              </section>
+            </div>
+          </div>
         </div>
-      </ResponsiveSheet>
+      )}
     </div>
   );
 }
 
-/* ── LE TRE SUPERFICI (contenuti finti, ma con la densità vera) ───────── */
+/* ── CONTENUTI ───────────────────────────────────────────────────────── */
 
 function VistaChat() {
   return (
@@ -443,36 +601,28 @@ function VistaChat() {
 
 function VistaPagina() {
   return (
-    <div className="space-y-3 p-4 md:p-6">
-      <div className="flex items-center gap-2">
-        <SegmentedControl
-          ariaLabel="Filtro"
-          value="letti"
-          onChange={() => {}}
-          options={[
-            { value: "letti", label: "Letti (9)" },
-            { value: "coda", label: "Da leggere (3)" },
-          ]}
-        />
-      </div>
-      <div className="overflow-hidden rounded-card border border-subtle">
+    <div className="space-y-3">
+      <SegmentedControl
+        ariaLabel="Filtro"
+        value="letti"
+        onChange={() => {}}
+        options={[
+          { value: "letti", label: "Letti (9)" },
+          { value: "coda", label: "Da leggere (3)" },
+        ]}
+      />
+      <div className="overflow-hidden rounded-card bg-canvas">
         <table className="w-full text-meta">
-          <thead className="bg-elevated/50 text-left text-micro uppercase tracking-wider text-muted">
-            <tr>
-              {["Titolo", "Autore", "Anno", "Stato"].map((h) => (
-                <th key={h} className="px-3 py-2 font-medium">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-subtle">
-            {LIBRI.map(([t, a, y, s]) => (
-              <tr key={t}>
-                <td className="px-3 py-2">{t}</td>
-                <td className="px-3 py-2 text-secondary">{a}</td>
-                <td className="px-3 py-2 tabular-nums text-secondary">{y}</td>
-                <td className="px-3 py-2">
+          <tbody>
+            {LIBRI.map(([t, a, y, s], i) => (
+              <tr key={t} className={cn(i > 0 && "border-t border-subtle/60")}>
+                <td className="px-3 py-2.5">
+                  <div className="truncate">{t}</div>
+                  <div className="truncate text-micro text-muted">
+                    {a} · {y}
+                  </div>
+                </td>
+                <td className="px-3 py-2.5 text-right">
                   <Chip size="sm">{s}</Chip>
                 </td>
               </tr>
@@ -484,29 +634,75 @@ function VistaPagina() {
   );
 }
 
-function VistaFile() {
+/** Una pagina, due schede: ognuna prende tutta la larghezza e l'altezza. */
+function VistaFile({ scheda, onScheda }: { scheda: Scheda; onScheda: (s: Scheda) => void }) {
   return (
-    <div className="grid gap-4 p-4 md:grid-cols-2 md:p-6">
-      <section className="space-y-2">
-        <h2 className="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wider text-muted">
-          <FileText className="h-3.5 w-3.5" /> File dell'agente · 4
-        </h2>
-        <div className="rounded-card border border-subtle bg-surface">
-          {["inbox/", "notes/", "out/", "scripts/"].map((f) => (
-            <ListRow key={f} title={f} subtitle="cartella del workspace" />
-          ))}
-        </div>
-      </section>
-      <section className="space-y-2">
-        <h2 className="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wider text-muted">
-          <Pin className="h-3.5 w-3.5" /> Artefatti · 3
-        </h2>
-        <div className="rounded-card border border-subtle bg-surface">
-          <ListRow title="La mia libreria" subtitle="pagina fissata · oggi" />
-          <ListRow title="Cosa puoi chiedermi" subtitle="vista generale" />
-          <ListRow title="Voti per anno" subtitle="pagina fissata · ieri" />
-        </div>
-      </section>
+    <div className="flex h-full flex-col">
+      <div className="flex shrink-0 items-center gap-2 px-4 py-3 shadow-[0_1px_0_0_var(--border-subtle)] md:px-6">
+        <SegmentedControl
+          ariaLabel="Contenuto dell'agente"
+          semantics="tabs"
+          value={scheda}
+          onChange={(v) => onScheda(v as Scheda)}
+          options={[
+            { value: "file", label: "File e skill", icon: FolderOpen },
+            { value: "artefatti", label: "Artefatti", icon: Pin, count: 3 },
+          ]}
+        />
+      </div>
+
+      <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
+        {scheda === "file" ? (
+          <div className="grid gap-6 p-4 md:grid-cols-2 md:p-6">
+            <section className="space-y-2">
+              <h2 className="flex items-center gap-1.5 px-1 text-micro font-medium uppercase tracking-wider text-muted">
+                <FolderOpen className="h-3.5 w-3.5" /> Workspace · 4
+              </h2>
+              <div className="overflow-hidden rounded-card bg-surface shadow-soft">
+                {["inbox/", "notes/", "out/", "skills/"].map((f) => (
+                  <ListRow key={f} title={f} subtitle="cartella" />
+                ))}
+              </div>
+            </section>
+
+            <section className="space-y-2">
+              <h2 className="flex items-center gap-1.5 px-1 text-micro font-medium uppercase tracking-wider text-muted">
+                <Sparkles className="h-3.5 w-3.5" /> Skill dell'agente · {SKILL.length}
+              </h2>
+              <div className="overflow-hidden rounded-card bg-surface shadow-soft">
+                {SKILL.map(([nome, descr]) => (
+                  <ListRow key={nome} title={nome} subtitle={descr} />
+                ))}
+              </div>
+              <p className="px-1 text-micro text-muted">
+                Le skill vivono in <span className="font-mono">skills/</span> del workspace: stanno
+                qui, non in una sheet, perché sono file come gli altri.
+              </p>
+            </section>
+          </div>
+        ) : (
+          <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3 md:p-6">
+            {[
+              ["La mia libreria", "pagina fissata · oggi", "user"],
+              ["Cosa puoi chiedermi", "vista generale", "global"],
+              ["Voti per anno", "pagina fissata · ieri", "user"],
+            ].map(([titolo, sotto, tipo]) => (
+              <div key={titolo} className="rounded-card bg-surface p-4 shadow-soft">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-title font-medium">{titolo}</h3>
+                  <Chip size="sm" tone={tipo === "global" ? "accent" : "neutral"}>
+                    {tipo === "global" ? "generale" : "tua"}
+                  </Chip>
+                </div>
+                <p className="mt-1 text-meta text-muted">{sotto}</p>
+                <div className="mt-3 flex h-24 items-center justify-center rounded-control bg-elevated/50 text-micro text-muted">
+                  anteprima del widget
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
