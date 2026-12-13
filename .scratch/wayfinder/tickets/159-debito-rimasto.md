@@ -26,6 +26,18 @@ adesso».
   (`keep` per la porta locale, `require-answer` per i run di routine), dedotta **dal dato**
   (`routine_runs.queue_item_id`) invece che passata da quattro punti di chiamata.
 
+## Aperto dal deploy del 2026-12-13
+
+- **I 6 test POSIX non passano nell'immagine runtime.** Sul `mate` (Linux, finalmente) i due test sul
+  gruppo di processi **vanno in timeout a 20 s** dentro `fuegolab-fuegolab:latest`, mentre i test
+  iniettati (parser, sequenza dei segnali, degradazione Windows) passano. Il primo expect passa e
+  rileva il `pgid` correttamente (`readProcessGroupId` funziona nel container): il blocco è in
+  **`endProcessGroup` / `waitForExit`**. Cioè: la *rilevazione* del gruppo è verificata in produzione,
+  la **chiusura** no.
+  Da indagare: l'immagine è slim (`ps` assente — verificato), e la chiusura potrebbe dipendere da un
+  comando che lì non c'è. Se è così, il difetto è **del prodotto**, non del test: in un container
+  l'agente lascerebbe processi dietro esattamente dove servono i gruppi.
+
 ## Le cinque cose
 
 ### 1. Processi *dentro* il container con `SANDBOX_MODE=agent` — *dal 156*
