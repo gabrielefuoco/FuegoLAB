@@ -24,7 +24,6 @@ import {
   Wrench,
 } from "lucide-react";
 import type {
-  AgentMeta,
   AttachmentDto,
   ChatMessageDto,
   ChatSummary,
@@ -48,8 +47,6 @@ import {
   Button,
   CopyButton,
   IconButton,
-  ListRow,
-  ResponsiveSheet,
   useToast,
 } from "@/core/ui";
 import {
@@ -303,6 +300,8 @@ function TurnActions({
 export function ChatWorkspace({
   appId,
   agents,
+  activeAgentId,
+  routeAgentId,
   hitlRenderers,
   pendingDraft,
   onActionsCommitted,
@@ -333,7 +332,6 @@ export function ChatWorkspace({
   const [input, setInput] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyTab, setHistoryTab] = useState<"active" | "archived">("active");
-  const [agentPickerOpen, setAgentPickerOpen] = useState(false);
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -349,6 +347,16 @@ export function ChatWorkspace({
   const pendingLocalMsgIdRef = useRef<string | null>(null);
   const activeChatIdRef = useRef<string | null>(activeChatId);
   activeChatIdRef.current = activeChatId;
+
+  // L'agente che riceve «Nuova chat», il primo messaggio e gli allegati. Lo decide la
+  // cornice (URL / chat aperta / memoria); senza, il primo del manifest come prima.
+  const currentAgentId = activeAgentId ?? agents[0]?.id ?? null;
+  // In ref perché `loadChats` deve restare stabile: se dipendesse dall'agente, ogni cambio
+  // rileggerebbe la lista e riaprirebbe una chat, contro `selectChat(null)`.
+  const agentRef = useRef<string | null>(currentAgentId);
+  agentRef.current = currentAgentId;
+  const initialChatRef = useRef<string | null>(initialChatId ?? null);
+  initialChatRef.current = initialChatId ?? null;
 
   const activeChat = useMemo(
     () => chats.find((c) => c.id === activeChatId) ?? null,
@@ -388,7 +396,19 @@ export function ChatWorkspace({
     setChats(list);
     setActiveChatId((prev) => {
       if (prev && list.some((c) => c.id === prev)) return prev;
-      return list.find((c) => !c.archived)?.id ?? null;
+      /*
+       * Quale chat si apre da sola: l'ultima **dell'agente attivo**.
+       *
+       * Con una chat nell'URL la scelta è già fatta (e la fa l'effetto qui sotto): il
+       * filtro non si applica. Senza, l'agente viene dall'URL (`/fitness/a/dietitian`) o
+       * dalla memoria (`/fitness` nudo) — e allora è lui a decidere: altrimenti aprendo
+       * `/fitness/a/dietitian` in una scheda nuova si apriva l'ultima chat del coach e
+       * l'agente mostrato tornava a essere lui, e su `/fitness` nudo il `localStorage`
+       * veniva scavalcato dalla chat più recente di un altro agente.
+       */
+      const agente = initialChatRef.current ? null : agentRef.current;
+      const candidate = agente ? list.filter((c) => c.agentId === agente) : list;
+      return candidate.find((c) => !c.archived)?.id ?? null;
     });
   }, [appId, handleUnauthorized, showToast]);
 
@@ -509,7 +529,6 @@ export function ChatWorkspace({
       // La cornice deve saperlo: aggiorna l'URL su `/books/chat/<id>`.
       onChatActivated?.(created.id);
       setActionsByTurn({})
-      setAgentPickerOpen(false);
       setHistoryOpen(false);
       return created.id;
     },
@@ -517,11 +536,9 @@ export function ChatWorkspace({
   );
 
   const handleNewChatClick = () => {
-    if (agents.length === 1) {
-      void createChat(agents[0].id);
-    } else {
-      setAgentPickerOpen(true);
-    }
+    // «Nuova chat» è **dell'agente attivo**: il rail è a un click, e un foglio con le card
+    // degli agenti dentro l'app sarebbe un secondo modo di fare la stessa scelta.
+    if (currentAgentId) void createChat(currentAgentId);
   };
 
   // 4. Supporto per prompt iniettati da altre viste
@@ -529,11 +546,11 @@ export function ChatWorkspace({
     if (!pendingDraft) return;
     (async () => {
       if (pendingDraft.forceNewChat) {
-        await createChat(pendingDraft.agentId ?? agents[0].id);
+        await createChat(pendingDraft.agentId ?? currentAgentId ?? agents[0]?.id);
       }
       setInput(pendingDraft.text);
     })();
-  }, [pendingDraft?.nonce, agents, createChat, pendingDraft]);
+  }, [pendingDraft?.nonce, agents, currentAgentId, createChat, pendingDraft]);
 
   // 5. Auto-grow textarea fino a ~5 righe (max-h-32)
   useEffect(() => {
@@ -757,7 +774,8 @@ export function ChatWorkspace({
 
     let targetChatId = activeChatId;
     if (!targetChatId) {
-      targetChatId = await createChat(agents[0].id);
+      if (!currentAgentId) return;
+      targetChatId = await createChat(currentAgentId);
       if (!targetChatId) return;
     }
 
@@ -830,7 +848,8 @@ export function ChatWorkspace({
 
     let chatId = activeChatId;
     if (!chatId) {
-      chatId = await createChat(agents[0].id);
+      if (!currentAgentId) return;
+      chatId = await createChat(currentAgentId);
       if (!chatId) return;
     }
 
@@ -1004,7 +1023,7 @@ export function ChatWorkspace({
         setHistoryOpen(true);
       },
       newChat: handleNewChatClick,
-      selectChat: (chatId: string) => setActiveChatId(chatId),
+      selectChat: (chatId: string | null) => setActiveChatId(chatId),
       title: activeChat?.title ?? null,
       contextLabel: headerCtxLabel,
     };
@@ -1025,6 +1044,30 @@ export function ChatWorkspace({
       streamingChatId: isStreaming || activeTurnId ? activeChatId : null,
     });
   }, [chats, activeChatId, isStreaming, activeTurnId, onShellSnapshot]);
+
+  /*
+   * `/app/a/<agente>` senza chat: se resta aperta una chat di un **altro** agente (indietro
+   * o avanti del browser, URL incollato) si torna a nessuna chat — l'agente scelto è quello
+   * che creerà la prossima. Non è un effetto speculare a quello dell'URL: scatta solo quando
+   * il segmento d'agente **cambia**, quindi una chat appena creata non viene cancellata.
+   */
+  const chatsRef = useRef(chats);
+  chatsRef.current = chats;
+  useEffect(() => {
+    if (!routeAgentId) return;
+    setActiveChatId((prev) => {
+      if (!prev) return prev;
+      const aperta = chatsRef.current.find((chat) => chat.id === prev);
+      return aperta && aperta.agentId !== routeAgentId ? null : prev;
+    });
+  }, [routeAgentId]);
+
+  // Ogni chat appartiene a un agente: il drawer che si apre dalle «Archiviate» parla dello
+  // stesso agente del resto della cornice, non di tutti.
+  const agentChats = useMemo(
+    () => (currentAgentId ? chats.filter((c) => c.agentId === currentAgentId) : chats),
+    [chats, currentAgentId],
+  );
 
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-canvas">
@@ -1364,7 +1407,7 @@ export function ChatWorkspace({
         onClose={() => setHistoryOpen(false)}
         tab={historyTab}
         onTabChange={setHistoryTab}
-        chats={chats}
+        chats={agentChats}
         activeChatId={activeChatId}
         agents={agents}
         onSelectChat={(id) => setActiveChatId(id)}
@@ -1373,24 +1416,6 @@ export function ChatWorkspace({
         onToggleArchive={handleToggleArchive}
         onDeleteChat={handleDeleteChat}
       />
-
-      <ResponsiveSheet
-        open={agentPickerOpen}
-        onClose={() => setAgentPickerOpen(false)}
-        title={t("chat.chooseAgentTitle")}
-        subtitle={t("chat.chooseAgentSubtitle")}
-      >
-        <div className="divide-y divide-subtle">
-          {agents.map((agent: AgentMeta) => (
-            <ListRow
-              key={agent.id}
-              title={agent.name}
-              subtitle={agent.description}
-              onClick={() => void createChat(agent.id)}
-            />
-          ))}
-        </div>
-      </ResponsiveSheet>
     </div>
   );
 }

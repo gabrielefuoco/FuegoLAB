@@ -109,6 +109,8 @@ export const STRINGS_IT = {
     historyTitle: "Cronologia",
     historyHint: "Archiviate · {count}",
     surfaceAria: "Superficie",
+    agentsAria: "Agenti dell'app",
+    selectAgent: "Parla con {name}",
     tabFile: "File",
     fileTabFiles: "File e skill",
     fileTabsAria: "Contenuto dell'agente",

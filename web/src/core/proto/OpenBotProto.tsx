@@ -6,7 +6,15 @@
  * DECISIONE: **D** — doppia sidebar laterale, rail degli agenti a sinistra e cronologia dopo.
  * Il popup degli agenti resta solo al Launcher; dentro l'app non serve. A/B/C restano come reperto
  * delle strade scartate.
- * Route: `/__dev/proto?variant=D|A|B|C` (solo sviluppo).
+ * Route: `/__dev/proto?variant=E|D|A|B|C` (solo sviluppo).
+ *
+ * E — «Il rail degli agenti» (ticket 158, la variante viva): rail 56 px, cronologia 240 px
+ *     **filtrata** sull'agente attivo, chat. È `D` più il rail: gli agenti stanno nei 56 px che
+ *     la sidebar collassata occupa già, quindi a cronologia chiusa resta il rail e si cambia
+ *     agente lo stesso. D resta com'è: è il reperto di quello che c'era.
+ *     Prove di spazio: `?variant=E&w=1024` disegna la cornice dentro una finestra da 1024 px e
+ *     **misura** i px che restano alla chat; `&p=420` porta il pannello alla sua larghezza vera
+ *     di default (300 è il minimo).
  *
  * D — «Doppia sidebar» (DECISA): rail di agenti a sinistra, cronologia dell'agente dopo, chat a
  *     destra. Il rail **sopravvive** al collasso della cronologia: si cambia agente anche a storico
@@ -23,15 +31,16 @@
  * In tutte e tre c'è un riquadro «Dati condivisi»: coach e dietista leggono la stessa sorgente, e la
  * superficie deve dirlo — altrimenti l'utente crede che cambiando agente cambi anche il dato.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ArrowLeft, MessageSquare, Settings } from "lucide-react";
+import { ArrowLeft, ChevronLeft, MessageSquare, Plus, Settings } from "lucide-react";
 import type { ChatSummary } from "@fuegolab/shared/apps";
 import { AppSidebar } from "@/core/layout/AppSidebar";
 import { AppTopBar } from "@/core/layout/AppTopBar";
-import type { ShellSurface } from "@/core/layout/shell";
+import { chatTimeLabel, type ShellSurface } from "@/core/layout/shell";
+import { formatContextTokens } from "@/core/chat/chatState";
 import { t } from "@/core/i18n/strings.it";
-import { Chip, IconButton } from "@/core/ui";
+import { Button, Chip, IconButton, ListRow, cn } from "@/core/ui";
 
 /* ------------------------------------------------------------------ dati finti */
 
@@ -617,9 +626,505 @@ function VariantD() {
   );
 }
 
+/* ------------------------------------------------------------------ E — rail degli agenti */
+
+/**
+ * E (ticket 158) — il rail da 56 px che tiene gli agenti, la cronologia da 240 px dopo, la chat.
+ *
+ * Le tre cose che questa variante deve far vedere, e che `D` non mostrava:
+ * 1. il rail **sopravvive** al collasso della cronologia: a storico chiuso si cambia agente;
+ * 2. la cronologia è **filtrata** sull'agente attivo (chat diverse per i due agenti) e
+ *    `Nuova chat` crea per lui (qui: un contatore finto, nessun backend);
+ * 3. la chip in top bar dice **di chi** è la chat aperta.
+ *
+ * Sul telefono il rail non c'è: gli agenti sono una riga di avatar in cima alla cronologia a
+ * vista piena. `AppSidebar` non sa disegnare quella riga (la sta cambiando un altro slave),
+ * quindi qui la colonna del telefono è ridisegnata con i primitivi veri.
+ */
+
+type AgenteE = {
+  id: string;
+  nome: string;
+  ruolo: string;
+  /** Testo della chip in top bar. Nel manifest è il `badgeLabel` (`Coach`, `Dieta`); qui è più
+   *  esteso perché il ticket chiede di leggere a colpo d'occhio nome **e** ruolo. */
+  chip: string;
+  iniziale: string;
+};
+
+const AGENTI_E: AgenteE[] = [
+  { id: "coach", nome: "Gym Coach", ruolo: "Palestra", chip: "Coach Palestra", iniziale: "G" },
+  { id: "dieta", nome: "Nutrizionista", ruolo: "Dieta", chip: "Nutrizionista", iniziale: "N" },
+];
+
+function chatE(
+  id: string,
+  agentId: string,
+  title: string,
+  minutiFa: number,
+  ctx: number,
+  pending = 0,
+): ChatSummary {
+  return {
+    id,
+    appId: "fitness",
+    agentId,
+    title,
+    archived: false,
+    lastContextTokens: ctx,
+    pendingCount: pending,
+    updatedAt: ora(minutiFa),
+  };
+}
+
+/** Due agenti, due cronologie: è il punto del filtro (nessuna chat compare in entrambe). */
+const CHATS_E: Record<string, ChatSummary[]> = {
+  coach: [
+    chatE("e-c1", "coach", "Scheda di questa settimana", 6, 22_200, 1),
+    chatE("e-c2", "coach", "Il ginocchio mi dà fastidio in accosciata", 60 * 26, 31_400),
+    chatE("e-c3", "coach", "Sostituisci la panca con i manubri", 60 * 24 * 4, 18_000),
+  ],
+  dieta: [
+    chatE("e-d1", "dieta", "Ricalcola i macro dopo il taglio", 30, 12_600, 1),
+    chatE("e-d2", "dieta", "Cosa mangio prima dell'allenamento?", 60 * 24 * 2, 9_400),
+    chatE("e-d3", "dieta", "La spesa di questa settimana", 60 * 24 * 9, 5_800),
+  ],
+};
+
+/** Minimo e default veri del pannello (`shell.ts`: `PANEL_MIN`, `PANEL_DEFAULT`). */
+const PANNELLO_MIN = 300;
+const PANNELLO_DEFAULT = 420;
+
+type Scambio = { utente: string; agente: string };
+
+/** Le bolle finte: cambiano con l'agente, come cambia la cronologia. */
+function testoChat(agentId: string): Scambio[] {
+  return agentId === "coach"
+    ? [
+        {
+          utente: "Che scheda faccio questa settimana?",
+          agente:
+            "Tre giorni: spinta, trazione, gambe. Ho alzato la panca a 62,5 perché l'ultima serie è uscita pulita.",
+        },
+        {
+          utente: "E se salto un giorno?",
+          agente:
+            "Sposta la seduta, non accavallarla: il volume settimanale resta quello. Se salti le gambe, mettile prima della trazione.",
+        },
+      ]
+    : [
+        {
+          utente: "Ricalcola i macro dopo il taglio.",
+          agente:
+            "Proteine a 2,1 g/kg, grassi a 0,9. Restiamo a 1.840 kcal finché il peso non si muove per due settimane.",
+        },
+        {
+          utente: "Posso prendere il caffè a digiuno?",
+          agente:
+            "Sì, senza zucchero. Non sposta i macro e non rompe il digiuno: conta solo se lo accompagni a qualcosa.",
+        },
+      ];
+}
+
+/** Larghezza del pannello chiesta dall'URL (`p`), clampata come fa la cornice vera. */
+function pannelloDaParam(param: string | null): number {
+  const n = param === null ? NaN : Number(param);
+  if (!Number.isFinite(n)) return PANNELLO_DEFAULT;
+  return Math.min(720, Math.max(PANNELLO_MIN, Math.round(n)));
+}
+
+/**
+ * Il rail: 56 px, gli stessi che la sidebar collassata occupa già. Dentro sta ciò che **non**
+ * cambia con l'agente (Launcher in alto, impostazioni in fondo); gli agenti in mezzo, e — solo
+ * a cronologia chiusa — il bottone che la riapre.
+ *
+ * Niente animazione: il collasso della cronologia non anima la larghezza (DESIGN.md).
+ */
+function AgentRailE({
+  attivoId,
+  cambia,
+  storicoAperto,
+  onExpand,
+}: {
+  attivoId: string;
+  cambia: (id: string) => void;
+  storicoAperto: boolean;
+  onExpand: () => void;
+}) {
+  return (
+    <div
+      data-proto="rail"
+      className="hidden w-14 shrink-0 flex-col items-center gap-1 bg-surface py-2 shadow-[1px_0_0_0_var(--border-subtle)] md:flex"
+    >
+      <IconButton
+        size="sm"
+        variant="ghost"
+        aria-label={t("launcher.backToLauncher")}
+        title={t("launcher.backToLauncher")}
+      >
+        <ArrowLeft className="h-4 w-4" />
+      </IconButton>
+
+      <div className="flex flex-col items-center gap-1 pt-1">
+        {AGENTI_E.map((agente) => (
+          <IconButton
+            key={agente.id}
+            size="md"
+            variant={agente.id === attivoId ? "accent" : "surface"}
+            onClick={() => cambia(agente.id)}
+            aria-label={`${agente.nome} — ${agente.ruolo}`}
+            title={`${agente.nome} · ${agente.ruolo}`}
+          >
+            <span className="text-meta font-semibold">{agente.iniziale}</span>
+          </IconButton>
+        ))}
+      </div>
+
+      <span className="flex-1" />
+
+      {!storicoAperto ? (
+        <IconButton
+          size="md"
+          variant="ghost"
+          onClick={onExpand}
+          aria-label={t("shell.expandAria")}
+          title={t("shell.sidebarTitle")}
+        >
+          <MessageSquare className="h-4 w-4" />
+        </IconButton>
+      ) : null}
+
+      <IconButton
+        size="md"
+        variant="ghost"
+        aria-label={t("shell.settings")}
+        title={t("shell.settings")}
+      >
+        <Settings className="h-4 w-4" />
+      </IconButton>
+    </div>
+  );
+}
+
+/**
+ * Il telefono: cronologia a vista piena, **con la riga di avatar in cima** (il rail qui non
+ * c'è). Ridisegnata qui — coi primitivi veri: `Chip` per gli agenti, `ListRow` per le chat,
+ * `Button` per «Nuova chat» — perché `AppSidebar` non ha ancora quel punto di innesto.
+ */
+function SidebarTelefonoE({
+  chats,
+  attivoId,
+  attivaChatId,
+  onAgente,
+  onChiudi,
+  onNuova,
+  onSeleziona,
+}: {
+  chats: ChatSummary[];
+  attivoId: string;
+  attivaChatId: string | null;
+  onAgente: (id: string) => void;
+  onChiudi: () => void;
+  onNuova: () => void;
+  onSeleziona: (id: string) => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-40 flex flex-col bg-surface md:hidden">
+      <div className="flex h-14 shrink-0 items-center gap-2 px-2">
+        <IconButton
+          size="sm"
+          variant="ghost"
+          onClick={onChiudi}
+          aria-label={t("shell.closeSidebarAria")}
+          title={t("shell.closeSidebarAria")}
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </IconButton>
+        <span className="min-w-0 flex-1 truncate text-title font-medium">
+          {t("shell.sidebarTitle")}
+        </span>
+      </div>
+
+      {/* La riga di avatar: sul telefono gli agenti stanno qui, non in un rail. */}
+      <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-subtle px-3 py-2">
+        {AGENTI_E.map((agente) => (
+          <Chip
+            key={agente.id}
+            active={agente.id === attivoId}
+            tone="accent"
+            size="sm"
+            onClick={() => onAgente(agente.id)}
+            aria-label={`${agente.nome} — ${agente.ruolo}`}
+            title={`${agente.nome} · ${agente.ruolo}`}
+          >
+            <span className="grid size-4 shrink-0 place-items-center rounded-pill bg-canvas/25 text-micro font-semibold">
+              {agente.iniziale}
+            </span>
+            {agente.nome}
+          </Chip>
+        ))}
+      </div>
+
+      <div className="shrink-0 px-3 py-2">
+        <Button fullWidth onClick={onNuova} leadingIcon={<Plus className="h-4 w-4" />}>
+          {t("shell.newChat")}
+        </Button>
+      </div>
+
+      <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
+        {chats.length === 0 ? (
+          <p className="px-2 py-6 text-center text-meta text-muted">{t("shell.noChats")}</p>
+        ) : (
+          chats.map((chat) => (
+            <ListRow
+              key={chat.id}
+              title={chat.title}
+              subtitle={`${chatTimeLabel(chat.updatedAt)}${formatContextTokens(chat.lastContextTokens) ? ` · ${formatContextTokens(chat.lastContextTokens)}` : ""}`}
+              leading={<MessageSquare className="h-3.5 w-3.5 text-muted" />}
+              active={chat.id === attivaChatId}
+              onClick={() => onSeleziona(chat.id)}
+            />
+          ))
+        )}
+      </div>
+
+      <div className="shrink-0 border-t border-subtle p-2">
+        <ListRow
+          leading={<Settings className="h-4 w-4 text-secondary" />}
+          title={t("shell.settings")}
+          className="border-0"
+          onClick={() => undefined}
+        />
+      </div>
+    </div>
+  );
+}
+
+function VariantE() {
+  const [params] = useSearchParams();
+
+  /** `w=1024`: la cornice disegnata dentro una finestra larga 1024 px (viewport grande, così i
+   *  breakpoint `md:` restano quelli del desktop). `null` = tutta la finestra. */
+  const larghezzaSimulata = useMemo(() => {
+    const raw = params.get("w");
+    const n = raw === null ? NaN : Number(raw);
+    return Number.isFinite(n) && n >= 320 ? Math.round(n) : null;
+  }, [params]);
+  const pannelloPx = pannelloDaParam(params.get("p"));
+
+  const [attivoId, setAttivoId] = useState<string>(AGENTI_E[0]!.id);
+  const [storicoAperto, setStoricoAperto] = useState(true);
+  /** Sul telefono il prototipo parte con la cronologia aperta, per far vedere la riga di
+   *  avatar; nell'app vera parte chiusa (si apre dalla top bar). */
+  const [vista, setVista] = useState(
+    () => typeof window !== "undefined" && window.innerWidth < 768,
+  );
+  const [surface, setSurface] = useState<ShellSurface>("chat");
+  const [chats, setChats] = useState<Record<string, ChatSummary[]>>(CHATS_E);
+  const [nuove, setNuove] = useState<Record<string, number>>({ coach: 0, dieta: 0 });
+  const [attivaPerAgente, setAttivaPerAgente] = useState<Record<string, string | null>>({
+    coach: "e-c1",
+    dieta: "e-d1",
+  });
+
+  const agente = AGENTI_E.find((a) => a.id === attivoId) ?? AGENTI_E[0]!;
+  const chatsAgente = chats[agente.id] ?? [];
+  const attivaChatId = attivaPerAgente[agente.id] ?? null;
+
+  /** `Nuova chat` crea **per l'agente attivo**: un contatore finto, nessun backend. */
+  const nuovaChat = () => {
+    const n = (nuove[agente.id] ?? 0) + 1;
+    setNuove((prev) => ({ ...prev, [agente.id]: n }));
+    const id = `e-new-${agente.id}-${n}`;
+    setChats((prev) => ({
+      ...prev,
+      [agente.id]: [chatE(id, agente.id, `${t("shell.newChat")} ${n}`, 0, 0), ...(prev[agente.id] ?? [])],
+    }));
+    setAttivaPerAgente((prev) => ({ ...prev, [agente.id]: id }));
+    setVista(false);
+  };
+
+  /* La chat si misura davvero: è la prova del ticket, non una stima. */
+  const chatRef = useRef<HTMLDivElement | null>(null);
+  const [chatPx, setChatPx] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const nodo = chatRef.current;
+    if (!nodo) return;
+    const misura = () => setChatPx(Math.round(nodo.getBoundingClientRect().width));
+    misura();
+    const osservatore = new ResizeObserver(misura);
+    osservatore.observe(nodo);
+    return () => osservatore.disconnect();
+  }, [larghezzaSimulata, pannelloPx, surface, storicoAperto]);
+
+  const testo = testoChat(agente.id);
+
+  return (
+    <div
+      className={cn(
+        "flex h-dvh w-full flex-col bg-canvas",
+        larghezzaSimulata !== null && "items-center gap-2 p-3",
+      )}
+    >
+      {larghezzaSimulata !== null ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-micro text-muted">
+          <span>
+            prova di spazio · cornice simulata a{" "}
+            <b className="tabular-nums text-primary">{larghezzaSimulata} px</b>
+          </span>
+          <span>· rail 56</span>
+          <span>· cronologia {storicoAperto ? 240 : 0}</span>
+          {surface === "panel" ? <span>· pannello {pannelloPx}</span> : null}
+          <span>
+            · chat{" "}
+            <b className="tabular-nums text-primary">{chatPx === null ? "…" : `${chatPx} px`}</b>
+          </span>
+        </div>
+      ) : null}
+
+      <div
+        className="relative flex min-h-0 w-full flex-1 overflow-hidden bg-canvas"
+        style={larghezzaSimulata !== null ? { width: larghezzaSimulata } : undefined}
+      >
+        <AgentRailE
+          attivoId={agente.id}
+          cambia={setAttivoId}
+          storicoAperto={storicoAperto}
+          onExpand={() => setStoricoAperto(true)}
+        />
+
+        {/* La colonna da 240 px: `AppSidebar` **con le chat già filtrate** sull'agente attivo —
+            nessuna logica di filtro qui dentro, come prescrive il ticket. */}
+        {storicoAperto ? (
+          <div data-proto="cronologia" className="relative hidden w-60 shrink-0 self-stretch md:block">
+            <AppSidebar
+              chats={chatsAgente}
+              activeChatId={attivaChatId}
+              streamingChatId={null}
+              onSelectChat={(chatId) =>
+                setAttivaPerAgente((prev) => ({ ...prev, [agente.id]: chatId }))
+              }
+              onNewChat={nuovaChat}
+              onOpenArchived={() => undefined}
+              onOpenSettings={() => undefined}
+              onCollapse={() => setStoricoAperto(false)}
+            />
+          </div>
+        ) : null}
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <AppTopBar
+            appName="Fitness"
+            tagline="Allenamento e alimentazione"
+            agentName={agente.chip}
+            panelLabel="Dati"
+            panelCount={2}
+            artifactsCount={0}
+            surface={surface}
+            onSurface={setSurface}
+            onOpenSidebar={() => setVista(true)}
+            showSurfaceSwitch
+          />
+
+          <div className="flex min-h-0 flex-1">
+            <div
+              ref={chatRef}
+              data-proto="chat"
+              className={cn(
+                "flex min-w-0 flex-1 flex-col gap-3 overflow-auto px-4 py-3",
+                surface === "panel" && "hidden md:flex",
+              )}
+            >
+              {surface === "file" ? (
+                <div className="max-w-2xl rounded-card bg-surface px-4 py-3 text-meta text-secondary shadow-soft">
+                  <b className="text-primary">Pagina File</b> — punto aperto del ticket 158: il
+                  workspace dei file è per agente, ma oggi la pagina «File» legge sempre il primo
+                  agente del manifest. Con l&apos;agente attivo su «Nutrizionista» qui non sappiamo
+                  ancora cosa mostrare.
+                </div>
+              ) : (
+                <>
+                  {testo.map((scambio) => (
+                    <div key={scambio.utente} className="flex flex-col gap-3">
+                      <BollaUtente>{scambio.utente}</BollaUtente>
+                      <Bolla>{scambio.agente}</Bolla>
+                    </div>
+                  ))}
+                </>
+              )}
+
+              <div className="mt-auto rounded-card bg-surface px-3 py-2 text-micro text-muted shadow-soft">
+                <b className="text-secondary">Rail 56 px</b> = i px che la sidebar collassata
+                occupa già: invece di svuotarsi, tiene gli agenti. La chip in top bar è
+                l&apos;unico indicatore persistente (sul telefono il rail non c&apos;è: gli agenti
+                sono la riga di avatar in cima alla cronologia).
+              </div>
+
+              <div className="flex items-center gap-2 rounded-composer bg-surface px-4 py-2 text-meta text-muted shadow-soft">
+                <span className="grid size-5 shrink-0 place-items-center rounded-control bg-accent text-micro font-semibold text-accent-fg">
+                  {agente.iniziale}
+                </span>
+                <span>{`Scrivi a ${agente.nome}…`}</span>
+              </div>
+            </div>
+
+            {/* Il pannello affiancato: a 1024 è la voce che mangia la chat, quindi qui la sua
+                larghezza si sceglie dall'URL (`p`) invece di indovinarla. */}
+            {surface === "panel" ? (
+              <div
+                data-proto="pannello"
+                className="flex w-full shrink-0 flex-col bg-surface md:w-[var(--panel-w)] md:border-l md:border-subtle"
+                style={{ "--panel-w": `${pannelloPx}px` } as React.CSSProperties}
+              >
+                <div className="flex h-12 shrink-0 items-center gap-2 px-3">
+                  <span className="min-w-0 flex-1 truncate text-meta font-medium text-primary">
+                    Dati <span className="text-muted">(2)</span>
+                  </span>
+                  <span className="text-micro tabular-nums text-muted">{pannelloPx} px</span>
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setSurface("chat")}
+                    aria-label={t("shell.closePanel", { label: "Dati" })}
+                    title={t("shell.closePanel", { label: "Dati" })}
+                  >
+                    <ChevronLeft className="h-4 w-4 rotate-180" />
+                  </IconButton>
+                </div>
+                <div className="scroll-slim min-h-0 flex-1 overflow-auto p-3">
+                  <DatiCondivisi stretto />
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        {vista ? (
+          <SidebarTelefonoE
+            chats={chatsAgente}
+            attivoId={agente.id}
+            attivaChatId={attivaChatId}
+            onAgente={(id) => {
+              setAttivoId(id);
+              setVista(false);
+            }}
+            onChiudi={() => setVista(false)}
+            onNuova={nuovaChat}
+            onSeleziona={(chatId) => {
+              setAttivaPerAgente((prev) => ({ ...prev, [agente.id]: chatId }));
+              setVista(false);
+            }}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ switch */
 
 const VARIANTS = {
+  E: { nome: "Rail degli agenti — 158 (viva)", Component: VariantE },
   D: { nome: "Doppia sidebar — DECISA", Component: VariantD },
   A: { nome: "Agente come filtro (scartata)", Component: VariantA },
   B: { nome: "Agente come gruppo (scartata)", Component: VariantB },
@@ -645,7 +1150,8 @@ function Switcher({ corrente, cambia }: { corrente: Chiave; cambia: (k: Chiave) 
   });
 
   return (
-    <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2">
+    <div className="fixed bottom-4 left-1/2 z-50 hidden -translate-x-1/2 md:block">
+      {/* Chrome di sviluppo: sul telefono coprirebbe la cronologia a vista piena, quindi da 768 px in su. */}
       <div className="flex items-center gap-2 rounded-pill bg-primary px-2 py-1 text-canvas shadow-lift">
         <button type="button" onClick={() => passo(-1)} className="px-2 text-meta">
           ←
@@ -665,7 +1171,7 @@ export function OpenBotProto() {
   const [params, setParams] = useSearchParams();
   const corrente = useMemo<Chiave>(() => {
     const v = params.get("variant");
-    return v && v in VARIANTS ? (v as Chiave) : "D";
+    return v && v in VARIANTS ? (v as Chiave) : "E";
   }, [params]);
 
   const { Component } = VARIANTS[corrente];

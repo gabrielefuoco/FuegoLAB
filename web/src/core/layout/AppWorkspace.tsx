@@ -14,6 +14,7 @@ import { buildToolProvider } from "@/core/widgets/toolProvider";
 import { WidgetSourcesProvider } from "@/core/widgets/SourcesContext";
 import { coreHitlRenderers } from "@/core/hitl/renderers";
 import { resolveUi } from "@fuegolab/shared/plugin";
+import { AgentRail } from "./AgentRail";
 import { AppSidebar } from "./AppSidebar";
 import { AppTopBar } from "./AppTopBar";
 import { FilePage } from "./FilePage";
@@ -21,15 +22,18 @@ import { SettingsDialog } from "./SettingsDialog";
 import {
   PANEL_MAX,
   PANEL_MIN,
+  agentBadgeLabel,
+  agentRailVisible,
   clampPanelWidth,
   panelMaxWidth,
   panelSegment,
   parseShellPath,
+  pickActiveAgentId,
   shellPath,
   subPath,
 } from "./shell";
 import type { ShellPrefs, ShellRoute, ShellSurface } from "./shell";
-import { readShellPrefs, writeShellPrefs } from "./shell";
+import { readShellPrefs, readStoredAgent, writeShellPrefs, writeStoredAgent } from "./shell";
 import type { FrontendAppManifest } from "@/core/registry/types";
 
 /** Una linguetta dentro il pannello laterale (es. Allenamento · Dieta · Storico). */
@@ -134,8 +138,45 @@ export function AppWorkspace({
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<ChatShellSnapshot>(SNAPSHOT_INIZIALE);
 
+  // ── agente attivo: una conseguenza, non un quarto posto dove vive lo stato ─────
+  //    Ordine: la chat aperta (dato vero), l'URL (`/app/a/<id>`), l'ultimo usato in
+  //    `localStorage`, il primo del manifest. Vedi `pickActiveAgentId`.
+  const agents = manifest.agents;
+  const multiAgent = agentRailVisible(agents);
+  const [storedAgentId, setStoredAgentId] = useState<string | null>(null);
+  useEffect(() => {
+    // La chiave porta lo `userId`: si legge **dopo** il login, o sarebbe dell'anonimo.
+    if (!user?.id) return;
+    setStoredAgentId(readStoredAgent(user.id, manifest.id));
+  }, [user?.id, manifest.id]);
+
+  const chatAgentId =
+    snapshot.chats.find((chat) => chat.id === snapshot.activeChatId)?.agentId ?? null;
+  const activeAgentId = pickActiveAgentId(agents, {
+    chatAgentId,
+    routeAgentId: route.agentId,
+    storedAgentId,
+  });
+  // Letto da un ref dentro `go`: la callback resta **stabile**, o cambierebbe identità a
+  // ogni cambio agente (e `createChat` con lei, e l'effetto del prompt esterno).
+  const activeAgentRef = useRef<string | null>(activeAgentId);
+  activeAgentRef.current = activeAgentId;
+
+  // «L'ultimo agente usato» si scrive quando cambia: è memoria, non navigazione.
+  useEffect(() => {
+    if (!user?.id || !activeAgentId) return;
+    writeStoredAgent(user.id, manifest.id, activeAgentId);
+  }, [user?.id, manifest.id, activeAgentId]);
+
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const shellRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * La colonna del **contenuto** (top bar, chat, pannello): la shell meno rail e
+   * cronologia. È questa che si misura, non la shell: con 56 px di rail e 240 di
+   * cronologia, clampare sulla shell darebbe un pannello che mangia la chat (misurato:
+   * 1024 − 56 − 240 − 420 = 308 px di chat, sotto il `CHAT_MIN` di 320).
+   */
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
   const chatControls = useRef<ChatHeaderControls | null>(null);
 
@@ -148,9 +189,11 @@ export function AppWorkspace({
   /*
    * Clamp al mount **e** al resize: salvi 720 px su un monitor da 1024 e il pannello mangia
    * la chat. Il valore salvato non si corregge a mano: si limita qui, una volta per misura.
+   * L'observer sta sulla colonna del contenuto, così il collasso della cronologia (che la
+   * allarga di 240 px) riclampa da solo.
    */
   useEffect(() => {
-    const node = shellRef.current;
+    const node = contentRef.current;
     if (!node) return;
     const limita = () => {
       const max = panelMaxWidth(node.clientWidth);
@@ -164,7 +207,14 @@ export function AppWorkspace({
 
   const go = useCallback(
     (next: ShellRoute, options?: { replace?: boolean }) => {
-      navigate(shellPath(manifest.basePath, panelSlug, next), options);
+      // L'agente entra nell'URL solo dove serve (chat aperta = si deriva da lei).
+      navigate(
+        shellPath(manifest.basePath, panelSlug, {
+          ...next,
+          agentId: next.agentId ?? activeAgentRef.current,
+        }),
+        options,
+      );
     },
     [navigate, manifest.basePath, panelSlug],
   );
@@ -177,13 +227,15 @@ export function AppWorkspace({
         surface: next,
         fileTab: route.fileTab,
         chatId: next === "chat" ? route.chatId : null,
+        agentId: activeAgentRef.current,
       });
     },
     [go, panelAvailable, route.chatId, route.fileTab],
   );
 
   const setFileTab = useCallback(
-    (tab: ShellRoute["fileTab"]) => go({ surface: "file", fileTab: tab, chatId: null }),
+    (tab: ShellRoute["fileTab"]) =>
+      go({ surface: "file", fileTab: tab, chatId: null, agentId: activeAgentRef.current }),
     [go],
   );
 
@@ -204,16 +256,41 @@ export function AppWorkspace({
   const selectChat = useCallback(
     (chatId: string) => {
       chatControls.current?.selectChat(chatId);
-      go({ surface: "chat", fileTab: route.fileTab, chatId });
+      go({ surface: "chat", fileTab: route.fileTab, chatId, agentId: null });
       setSidebarMobileOpen(false);
     },
     [go, route.fileTab],
   );
 
+  /**
+   * Cambio agente: si apre l'**ultima chat** di quell'agente, o nessuna chat.
+   *
+   * Il cambio passa da `selectChat` (lo stesso canale della sidebar) invece che da un
+   * effetto che sorvegli «la chat aperta è di un altro agente»: `ChatWorkspace` non si
+   * monta mai e non si smonta mai, e c'è **un solo scrittore per verso** — la cornice
+   * scrive, la chat esegue.
+   */
+  const selectAgent = useCallback(
+    (agentId: string) => {
+      const ultima = [...snapshot.chats]
+        .filter((chat) => !chat.archived && chat.agentId === agentId)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      chatControls.current?.selectChat(ultima?.id ?? null);
+      go({
+        surface: "chat",
+        fileTab: route.fileTab,
+        chatId: ultima?.id ?? null,
+        agentId,
+      });
+      setSidebarMobileOpen(false);
+    },
+    [go, route.fileTab, snapshot.chats],
+  );
+
   const newChat = useCallback(() => {
     if (onNewChat) onNewChat();
     else chatControls.current?.newChat();
-    go({ surface: "chat", fileTab: route.fileTab, chatId: null });
+    go({ surface: "chat", fileTab: route.fileTab, chatId: null, agentId: null });
     setSidebarMobileOpen(false);
   }, [go, onNewChat, route.fileTab]);
 
@@ -238,17 +315,17 @@ export function AppWorkspace({
   fileTabRef.current = route.fileTab;
   const chatAttivata = useCallback(
     (chatId: string) => {
-      go({ surface: "chat", fileTab: fileTabRef.current, chatId }, { replace: true });
+      go({ surface: "chat", fileTab: fileTabRef.current, chatId, agentId: null }, { replace: true });
     },
     [go],
   );
 
   // ── pannello: larghezza, drag e scorciatoie ────────────────────────────────
-  const maxWidth = panelMaxWidth(shellRef.current?.clientWidth ?? 0);
+  const maxWidth = panelMaxWidth(contentRef.current?.clientWidth ?? 0);
   const drag = useRef<{ startX: number; startW: number; width: number } | null>(null);
 
   const updateWidth = useCallback((px: number) => {
-    const container = shellRef.current?.clientWidth ?? 0;
+    const container = contentRef.current?.clientWidth ?? 0;
     setPrefs((prev) => {
       const next = clampPanelWidth(px, container);
       return prev.panelWidth === next ? prev : { ...prev, panelWidth: next };
@@ -272,7 +349,7 @@ export function AppWorkspace({
     const stato = drag.current;
     const node = panelRef.current;
     if (!stato || !node) return;
-    const container = shellRef.current?.clientWidth ?? 0;
+    const container = contentRef.current?.clientWidth ?? 0;
     // Trascinare a sinistra allarga il pannello.
     const next = clampPanelWidth(stato.startW + (stato.startX - event.clientX), container);
     stato.width = next;
@@ -392,16 +469,34 @@ export function AppWorkspace({
     [manifest.capabilities, hitlRenderers],
   );
 
-  // Il primo agente con workspace: la pagina File è del core, non del plugin.
-  const filesAgent = manifest.agents.find((agent) => agent.workspace);
-  const archivedCount = snapshot.chats.filter((chat) => chat.archived).length;
+  // La pagina File è **dell'agente attivo**: il workspace è per agente
+  // (`data/workspaces/<user>/<agent>/`), quindi i file e le skill sono i suoi. Un agente
+  // che non dichiara `workspace` non ne ha uno: la pagina lo dice, non mostra quelli di un
+  // altro (non c'è un "workspace condiviso" da cui pescare).
+  const filesAgent =
+    agents.find((agent) => agent.id === activeAgentId && agent.workspace) ?? null;
+  const agentChats = useMemo(
+    () =>
+      multiAgent
+        ? snapshot.chats.filter((chat) => chat.agentId === activeAgentId)
+        : snapshot.chats,
+    [multiAgent, snapshot.chats, activeAgentId],
+  );
+  // La cronologia è già filtrata: una chat di un altro agente non è «aperta» per la sidebar.
+  const sidebarActiveChatId = agentChats.some((chat) => chat.id === snapshot.activeChatId)
+    ? snapshot.activeChatId
+    : null;
+  const archivedCount = agentChats.filter((chat) => chat.archived).length;
+  const activeAgentLabel = agentBadgeLabel(agents, activeAgentId);
   const BrandIcon = manifest.icon;
 
   const chat = (
     <div className="flex h-full min-h-0 flex-col">
       <ChatWorkspace
         appId={manifest.id}
-        agents={manifest.agents}
+        agents={agents}
+        activeAgentId={activeAgentId}
+        routeAgentId={route.agentId}
         hitlRenderers={renderers}
         pendingDraft={pendingDraft}
         onActionsCommitted={onActionsCommitted}
@@ -415,16 +510,25 @@ export function AppWorkspace({
     </div>
   );
 
+  /*
+   * Con il rail la cronologia non ha un «rail suo»: chiusa, **non si disegna** (i 56 px
+   * sono già del rail, e due rail sarebbero una colonna in più). Con un agente solo
+   * resta la colonna da 56 px che il pannello usa per scorrere dentro, come prima.
+   */
+  const sidebarCollapsed = multiAgent ? false : prefs.collapsed;
+  const historyVisible = !multiAgent || !prefs.collapsed;
+
   const sidebar = (
     <AppSidebar
-      chats={snapshot.chats}
-      activeChatId={snapshot.activeChatId}
+      chats={agentChats}
+      activeChatId={sidebarActiveChatId}
       streamingChatId={snapshot.streamingChatId}
       onSelectChat={selectChat}
       onNewChat={newChat}
       onOpenArchived={openArchived}
       onOpenSettings={() => setSettingsOpen(true)}
-      collapsed={prefs.collapsed}
+      collapsed={sidebarCollapsed}
+      railMode={multiAgent}
       onCollapse={() => setPrefs((prev) => ({ ...prev, collapsed: true }))}
       onExpand={() => setPrefs((prev) => ({ ...prev, collapsed: false }))}
     />
@@ -438,21 +542,37 @@ export function AppWorkspace({
           className="flex min-h-0 flex-1"
           style={{ "--panel-width": `${prefs.panelWidth}px` } as CSSProperties}
         >
-          {/* Il rail collassato resta largo 56 px: il pannello ci scorre dentro. */}
-          <div
-            className={cn(
-              "relative hidden shrink-0 overflow-hidden md:block",
-              prefs.collapsed ? "w-14" : "w-60",
-            )}
-          >
-            {isDesktop ? sidebar : null}
-          </div>
+          {/* Rail degli agenti (56 px): solo desktop e solo con più di un agente. Con uno
+              solo non compare — è la verifica che `books` non cambia di una colonna. */}
+          {isDesktop && multiAgent ? (
+            <AgentRail
+              agents={agents}
+              activeAgentId={activeAgentId}
+              onSelect={selectAgent}
+              onLauncher={() => navigate("/")}
+              onSettings={() => setSettingsOpen(true)}
+              onToggleHistory={() => setPrefs((prev) => ({ ...prev, collapsed: !prev.collapsed }))}
+              historyOpen={!prefs.collapsed}
+            />
+          ) : null}
 
-          <div className="flex min-w-0 flex-1 flex-col">
+          {/* Con il rail accanto, la cronologia chiusa non si disegna affatto. */}
+          {historyVisible ? (
+            <div
+              className={cn(
+                "relative hidden shrink-0 overflow-hidden md:block",
+                sidebarCollapsed ? "w-14" : "w-60",
+              )}
+            >
+              {isDesktop ? sidebar : null}
+            </div>
+          ) : null}
+
+          <div ref={contentRef} className="flex min-w-0 flex-1 flex-col">
             <AppTopBar
               appName={manifest.name}
               tagline={manifest.tagline}
-              agentName={manifest.agents[0]?.badgeLabel ?? manifest.agents[0]?.name}
+              agentName={activeAgentLabel ?? undefined}
               {...(panel ? { panelLabel: panel.label } : {})}
               {...(typeof panel?.count === "number" && panel ? { panelCount: panel.count } : {})}
               artifactsCount={artifacts.length}
@@ -627,8 +747,8 @@ export function AppWorkspace({
           <div className="flex w-[85%] max-w-sm flex-col bg-surface shadow-[var(--panel-shadow)]">
             <AppSidebar
               variant="mobile"
-              chats={snapshot.chats}
-              activeChatId={snapshot.activeChatId}
+              chats={agentChats}
+              activeChatId={sidebarActiveChatId}
               streamingChatId={snapshot.streamingChatId}
               onSelectChat={selectChat}
               onNewChat={newChat}
@@ -638,6 +758,9 @@ export function AppWorkspace({
                 setSettingsOpen(true);
               }}
               onClose={() => setSidebarMobileOpen(false)}
+              agents={agents}
+              activeAgentId={activeAgentId}
+              onSelectAgent={selectAgent}
             />
           </div>
           <button
@@ -651,11 +774,11 @@ export function AppWorkspace({
         <SettingsDialog
           open={settingsOpen}
           onClose={() => setSettingsOpen(false)}
-          {...(filesAgent ? { agentName: filesAgent.name } : {})}
+          agentName={agents.find((agent) => agent.id === activeAgentId)?.name}
           archivedCount={archivedCount}
           onOpenFiles={() => {
             setSettingsOpen(false);
-            go({ surface: "file", fileTab: "file", chatId: null });
+            go({ surface: "file", fileTab: "file", chatId: null, agentId: null });
           }}
         />
       </div>

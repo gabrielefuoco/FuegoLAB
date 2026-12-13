@@ -8,8 +8,11 @@ export interface ChatHeaderControls {
   /** Apre la cronologia già sulla scheda «Archiviate». */
   openArchived: () => void;
   newChat: () => void;
-  /** Apre una chat precisa: lo chiede la sidebar, che parla all'URL. */
-  selectChat: (chatId: string) => void;
+  /**
+   * Apre una chat precisa: lo chiede la sidebar, che parla all'URL. `null` = nessuna chat
+   * aperta (cambio agente: la chat di un altro agente non resta a schermo).
+   */
+  selectChat: (chatId: string | null) => void;
   title: string | null;
   contextLabel: string | null;
 }
@@ -29,9 +32,27 @@ export interface ChatShellSnapshot {
 export interface ChatWorkspaceProps {
   appId: AppId;
   agents: AgentMeta[];
+  /**
+   * L'agente scelto dalla cornice (URL, chat aperta o memoria). È lui che riceve
+   * «Nuova chat» e i prompt esterni senza `agentId`; se la chat aperta è di un altro
+   * agente, la cornice la cambia passando da `selectChat`.
+   */
+  activeAgentId?: string | null;
+  /**
+   * Solo la parte d'agente che sta **nell'URL** (`/app/a/<id>`): quando cambia per una
+   * navigazione (indietro/avanti, URL incollato) una chat di un altro agente non deve
+   * restare a schermo. Separato da `activeAgentId`, che è una conseguenza della chat e
+   * quindi cambia *dopo* aver creato o aperto una chat.
+   */
+  routeAgentId?: string | null;
   hitlRenderers: Record<string, HitlRendererEntry<any>>;
   pendingDraft?: {
     text: string;
+    /**
+     * Per chi è il testo. Valorizzato dal plugin quando la richiesta nasce da una vista
+     * di dominio (`FitnessApp`: la scheda Dieta parla al dietista). Senza, vale l'agente
+     * attivo. È vivo: lo legge il ramo `forceNewChat` qui sotto.
+     */
     agentId?: string;
     forceNewChat?: boolean;
     nonce: number;

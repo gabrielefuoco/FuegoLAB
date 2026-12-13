@@ -15,8 +15,8 @@ import { formatContextTokens } from "@/core/chat/chatState";
 import { t } from "@/core/i18n/strings.it";
 import type { StringKey } from "@/core/i18n/strings.it";
 import { Button, IconButton, cn } from "@/core/ui";
-import { chatTimeLabel, groupChats } from "./shell";
-import type { ChatGroupKey } from "./shell";
+import { agentBadgeLabel, agentInitial, agentRailVisible, chatTimeLabel, groupChats } from "./shell";
+import type { AgentLike, ChatGroupKey } from "./shell";
 
 const ETICHETTE_GRUPPO: Record<ChatGroupKey, StringKey> = {
   today: "shell.groupToday",
@@ -42,6 +42,21 @@ export interface AppSidebarProps {
   /** Mobile: la testata chiude la vista invece di richiuderla a rail. */
   variant?: "desktop" | "mobile";
   onClose?: () => void;
+  /**
+   * Mobile: gli agenti sono una riga di avatar in cima alla vista piena (il rail da
+   * 56 px è solo desktop — su un telefono sarebbe una colonna rubata alla chat).
+   * Assenti o uno solo = nessuna riga.
+   */
+  agents?: readonly AgentLike[];
+  activeAgentId?: string | null;
+  onSelectAgent?: (agentId: string) => void;
+  /**
+   * Il rail ha già Launcher e impostazioni: la colonna da 240 px **non li ripete**. In
+   * testata resta solo ciò che le appartiene — il titolo breve («Conversazioni») e il
+   * chevron che la chiude. Su telefono il rail non esiste, quindi la variante `mobile`
+   * tiene indietro e impostazioni (sono l'unico posto).
+   */
+  railMode?: boolean;
 }
 
 /**
@@ -64,6 +79,10 @@ export function AppSidebar({
   onExpand,
   variant = "desktop",
   onClose,
+  agents = [],
+  activeAgentId = null,
+  onSelectAgent,
+  railMode = false,
 }: AppSidebarProps) {
   const navigate = useNavigate();
   const [ricerca, setRicerca] = useState("");
@@ -131,17 +150,21 @@ export function AppSidebar({
   const testata =
     mobile || !collapsed ? (
       <div className="flex h-14 shrink-0 items-center gap-2 px-2">
-        <IconButton
-          size="sm"
-          variant="ghost"
-          onClick={() => navigate("/")}
-          aria-label={t("launcher.backToLauncher")}
-          title={t("launcher.backToLauncher")}
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </IconButton>
+        {/* Con il rail accanto, l'unico controllo della colonna è il suo collasso:
+            l'indietro e l'ingranaggio stanno nel rail, una volta sola. */}
+        {railMode && !mobile ? null : (
+          <IconButton
+            size="sm"
+            variant="ghost"
+            onClick={() => navigate("/")}
+            aria-label={t("launcher.backToLauncher")}
+            title={t("launcher.backToLauncher")}
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </IconButton>
+        )}
         <span className="min-w-0 flex-1 truncate text-title font-medium">
-          {mobile ? t("shell.sidebarTitle") : t("common.appName")}
+          {mobile ? t("shell.sidebarTitle") : railMode ? t("shell.sidebarTitle") : t("common.appName")}
         </span>
         <IconButton
           size="sm"
@@ -197,6 +220,27 @@ export function AppSidebar({
     return (
       <div className="flex h-full flex-col bg-surface">
         {testata}
+        {agentRailVisible(agents) && onSelectAgent ? (
+          <div className="flex shrink-0 flex-wrap items-center gap-1 px-2 pb-2">
+            {agents.map((agent) => (
+              <IconButton
+                key={agent.id}
+                size="md"
+                variant={agent.id === activeAgentId ? "accent" : "ghost"}
+                onClick={() => onSelectAgent(agent.id)}
+                aria-pressed={agent.id === activeAgentId}
+                aria-label={t("shell.selectAgent", { name: agent.name ?? agent.id })}
+                title={agent.badgeLabel ?? agent.name ?? agent.id}
+                className="text-meta font-semibold uppercase"
+              >
+                <span aria-hidden="true">{agentInitial(agent)}</span>
+              </IconButton>
+            ))}
+            <span className="min-w-0 flex-1 truncate pl-1 text-micro text-muted">
+              {agentBadgeLabel(agents, activeAgentId)}
+            </span>
+          </div>
+        ) : null}
         {nuovaChat}
         {lista}
         {impostazioni}
@@ -261,7 +305,7 @@ export function AppSidebar({
           {testata}
           {nuovaChat}
           {lista}
-          {impostazioni}
+          {railMode ? null : impostazioni}
         </>
       )}
     </aside>

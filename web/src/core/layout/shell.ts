@@ -32,9 +32,23 @@ export interface ShellRoute {
   fileTab: FileTab;
   /** Chat aperta. `null` = la più recente (o nessuna). */
   chatId: string | null;
+  /**
+   * Agente scelto **esplicitamente** (`/books/a/<agentId>`). Con una chat aperta è
+   * `null`: l'agente si deriva da `chat.agentId`, che è il dato vero. Non è una terza
+   * fonte di stato, è la parte di URL che manca quando la chat non c'è.
+   */
+  agentId: string | null;
 }
 
-export const CHAT_ROUTE: ShellRoute = { surface: "chat", fileTab: "file", chatId: null };
+export const CHAT_ROUTE: ShellRoute = {
+  surface: "chat",
+  fileTab: "file",
+  chatId: null,
+  agentId: null,
+};
+
+/** Prefisso dell'agente nell'URL: `/books/a/dietitian`. `a` non è mai una superficie. */
+export const AGENT_SEGMENT = "a";
 
 /** Lo spazio che il pannello può occupare, lasciando `CHAT_MIN` alla chat. */
 export function panelMaxWidth(containerWidth: number): number {
@@ -69,7 +83,7 @@ export function panelSegment(label: string): string {
 
 /** Percorso sotto `basePath` → stato della cornice. */
 export function parseShellPath(sub: string, panelSlug: string): ShellRoute {
-  const [first, second] = sub
+  const segments = sub
     .split("/")
     .filter(Boolean)
     .map((segment) => {
@@ -80,30 +94,45 @@ export function parseShellPath(sub: string, panelSlug: string): ShellRoute {
       }
     });
 
+  // `/a/<agentId>` è un **prefisso**, non una superficie: si consuma prima di leggere il
+  // resto, così un agente che si chiama `file` o `chat` non diventa mai una pagina.
+  const conAgente = segments[0] === AGENT_SEGMENT && Boolean(segments[1]);
+  const agentId = conAgente ? segments[1]! : null;
+  const [first, second] = conAgente ? segments.slice(2) : segments;
+
   if (first === "file") {
     return {
       surface: "file",
       fileTab: second === "artefatti" ? "artifacts" : "file",
       chatId: null,
+      agentId,
     };
   }
   if (first === "chat") {
-    return { surface: "chat", fileTab: "file", chatId: second ?? null };
+    return { surface: "chat", fileTab: "file", chatId: second ?? null, agentId };
   }
   if (first === panelSlug) {
-    return { surface: "panel", fileTab: "file", chatId: null };
+    return { surface: "panel", fileTab: "file", chatId: null, agentId };
   }
-  return CHAT_ROUTE;
+  return { ...CHAT_ROUTE, agentId };
 }
 
-/** Stato della cornice → percorso completo, `basePath` compreso. */
+/**
+ * Stato della cornice → percorso completo, `basePath` compreso.
+ *
+ * L'agente finisce nell'URL **solo quando la chat non c'è** (o si è su File/pannello):
+ * con una chat aperta l'agente si deriva da lei, e ripeterlo sarebbe una seconda verità
+ * che può divergere.
+ */
 export function shellPath(basePath: string, panelSlug: string, route: ShellRoute): string {
   const base = basePath.replace(/\/+$/, "");
-  if (route.surface === "panel") return `${base}/${panelSlug}`;
+  const agente = route.agentId ? `/${AGENT_SEGMENT}/${encodeURIComponent(route.agentId)}` : "";
+  if (route.surface === "panel") return `${base}${agente}/${panelSlug}`;
   if (route.surface === "file") {
-    return `${base}/file${route.fileTab === "artifacts" ? "/artefatti" : ""}`;
+    return `${base}${agente}/file${route.fileTab === "artifacts" ? "/artefatti" : ""}`;
   }
-  return route.chatId ? `${base}/chat/${encodeURIComponent(route.chatId)}` : base || "/";
+  if (route.chatId) return `${base}/chat/${encodeURIComponent(route.chatId)}`;
+  return `${base}${agente}` || "/";
 }
 
 /** Il percorso che il router ci ha dato, senza il `basePath` dell'app. */
@@ -161,6 +190,100 @@ export function writeShellPrefs(userId: string, appId: string, prefs: ShellPrefs
     store.setItem(shellStoreKey(userId, appId), JSON.stringify(prefs));
   } catch {
     // storage pieno o negato: la cornice resta usabile, perde solo la memoria
+  }
+}
+
+/** La forma minima di un agente per queste regole: il manifest ne dichiara di più. */
+export interface AgentLike {
+  id: string;
+  name?: string;
+  badgeLabel?: string;
+}
+
+/**
+ * L'agente con quell'id, o **il primo** se non esiste.
+ *
+ * Un URL vecchio (`/app/a/agente-rimosso`) non deve rompere la cornice: si mostra il
+ * primo agente come se il segmento non ci fosse.
+ */
+export function resolveAgentId(
+  agents: readonly AgentLike[],
+  wanted: string | null | undefined,
+): string | null {
+  const primo = agents[0]?.id ?? null;
+  if (!wanted) return primo;
+  return agents.some((agent) => agent.id === wanted) ? wanted : primo;
+}
+
+/**
+ * Chi è l'agente attivo, in ordine di autorevolezza: **la chat aperta**, poi l'**URL**
+ * (`/a/<id>`), poi il **`localStorage`** (l'ultimo usato), poi il primo del manifest.
+ *
+ * Nessun candidato è un quarto posto dove vive lo stato: sono le fonti di prima, lette
+ * una dopo l'altra. Un id che il manifest non conosce viene saltato (e alla peggio si
+ * finisce sul primo), mai un crash.
+ */
+export function pickActiveAgentId(
+  agents: readonly AgentLike[],
+  choice: {
+    chatAgentId?: string | null;
+    routeAgentId?: string | null;
+    storedAgentId?: string | null;
+  },
+): string | null {
+  for (const candidate of [choice.chatAgentId, choice.routeAgentId, choice.storedAgentId]) {
+    if (candidate && agents.some((agent) => agent.id === candidate)) return candidate;
+  }
+  return agents[0]?.id ?? null;
+}
+
+/** L'etichetta che la top bar mostra: `badgeLabel`, altrimenti il nome. */
+export function agentBadgeLabel(
+  agents: readonly AgentLike[],
+  agentId: string | null | undefined,
+): string | null {
+  const agent = agents.find((a) => a.id === agentId);
+  return agent ? (agent.badgeLabel ?? agent.name ?? null) : null;
+}
+
+/** La lettera del bottone dell'agente: la prima del nome (o dell'id), mai un `?` vuoto. */
+export function agentInitial(agent: AgentLike): string {
+  const sorgente = (agent.name ?? agent.id).trim();
+  return sorgente.charAt(0).toUpperCase() || "?";
+}
+
+/**
+ * Il rail degli agenti si mostra **solo** con più di un agente: con un agente solo è una
+ * colonna da 56 px che non fa niente (libri, file).
+ */
+export function agentRailVisible(agents: readonly AgentLike[]): boolean {
+  return agents.length > 1;
+}
+
+export const AGENT_STORE_PREFIX = "fuegolab:agent:";
+
+/** L'ultimo agente usato, per account e app: due utenti non se lo scambiano. */
+export function agentStoreKey(userId: string, appId: string): string {
+  return `${AGENT_STORE_PREFIX}${userId}:${appId}`;
+}
+
+export function readStoredAgent(userId: string, appId: string): string | null {
+  const store = storage();
+  if (!store) return null;
+  try {
+    return store.getItem(agentStoreKey(userId, appId)) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredAgent(userId: string, appId: string, agentId: string): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    store.setItem(agentStoreKey(userId, appId), agentId);
+  } catch {
+    // storage pieno o negato: si perde solo la memoria dell'ultimo agente
   }
 }
 

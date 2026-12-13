@@ -669,12 +669,46 @@ superficie**, pillola a tre voci (`Chat` · `Libreria` · `File`). Il prototipo 
 | stato | dove | perché |
 |---|---|---|
 | superficie (chat/libreria/file), scheda, chat aperta | **URL** (`/books/libreria`, `/books/file/artefatti`) | è navigazione: indietro, refresh e link devono funzionare |
+| agente attivo, quando non c'è una chat | **URL** (`/fitness/a/dietitian`) | con una chat aperta si deriva da lei (`chat.agentId`): l'agente è una **conseguenza** di una delle due fonti, non un terzo posto |
+| ultimo agente usato | **`localStorage`**, chiave `fuegolab:agent:<userId>:<appId>` | è memoria del dispositivo, non navigazione: si usa **solo** quando l'URL non dice niente (`/fitness` nudo) |
 | sidebar collassata, larghezza pannello | **`localStorage`**, chiave `fuegolab:shell:<userId>:<appId>` | è chrome del dispositivo, non contenuto |
 | ricerca, drawer mobile, full screen | **da nessuna parte** | full screen persistito = ricarichi e la chat è sparita senza motivo |
 
 Due trappole: la larghezza salvata va **clampata al mount e al resize** (salvi 720, riapri su 1024 e
 il pannello mangia tutto), e la chiave deve contenere `userId` (due account nello stesso browser si
 scambierebbero il layout) — quindi si legge **dopo** il login.
+
+**Più agenti nella stessa app** (ticket 158, 13/12/2026). Un'app può dichiarare più agenti
+(`fitness`: coach e dietista, domini separati e dati condivisi). Il rail da **56 px** a sinistra
+(`AgentRail`) sceglie l'agente: `←` Launcher, un bottone per agente, in fondo l'ingranaggio. È la
+colonna che prima restava alla sidebar collassata — con un agente solo **non compare**, e `books`
+resta identica. La cronologia entra in una seconda colonna da 240 px, già filtrata sull'agente
+attivo: un agente e le sue chat sono la stessa cosa. A cronologia chiusa resta il rail, quindi si
+cambia agente anche senza la lista.
+
+**Chi sta dove, senza doppioni.** Launcher e impostazioni stanno **solo** nel rail: la colonna da 240
+px ha perso la testata `← Launcher + FuegoLAB` e la voce «Impostazioni» in fondo, e in testata tiene
+l'unico controllo che le appartiene — il titolo breve «Conversazioni» e il chevron che la chiude. Da
+chiusa, il rail mostra l'unico bottone che la riapre (e non lo mostra quando è aperta: due comandi per
+la stessa cosa sono il difetto da evitare). Su **telefono** il rail non esiste, quindi indietro e
+impostazioni restano nella sidebar a vista piena: lì sono l'unico posto. Gli agenti, sul telefono,
+sono una riga di avatar in cima a quella vista, e la chip in top bar dice chi è attivo.
+
+L'URL impara un prefisso **esplicito**: `/fitness/a/dietitian` (mai `/fitness/dietitian`, che
+colliderebbe con le parole riservate `chat`, `file` e con il segmento del pannello). Con una chat
+aperta l'agente **non** si scrive: si deriva da `chat.agentId`, e l'URL resta `/fitness/chat/<id>`.
+Il prefisso si consuma prima di leggere la superficie, quindi un agente chiamato `file` non diventa
+mai la pagina File; un id che il manifest non conosce ricade sul primo senza rompere niente.
+
+Il cambio agente **non rimonta la chat** (lo stream SSE vive lì): la cornice apre l'ultima chat di
+quell'agente, o nessuna, passando dal canale che parla a `ChatWorkspace` (`selectChat`). Un solo
+scrittore per verso, come per l'URL.
+
+**Il clamp misura la colonna del contenuto**, non la shell: `panelMaxWidth` riceve la larghezza che
+resta dopo rail e cronologia (1024 − 56 − 240 = 728), quindi al pannello restano 408 px e alla chat
+esattamente i `CHAT_MIN` = 320. Misurando la shell intera il pannello arrivava a 704 e alla chat
+restavano 24 px: il difetto si vede solo con due colonne, ed è per questo che la misura sta su un
+`ResizeObserver` della colonna (che si allarga anche quando la cronologia si chiude).
 
 ## Fluido e aggiornato (due requisiti, tre regole)
 
@@ -698,7 +732,9 @@ Come sono fatte, in concreto (13/12/2026):
   «activeChatId ≠ id nell'URL» si rincorrono, e React lo dice con «Maximum update depth exceeded».
 - **Il collasso** cambia la larghezza della colonna in un colpo solo (nessuna transizione su `width`)
   e anima `translate` del pannello da 240 px dentro la colonna da 56 px, con il rail allineato al
-  bordo destro: dopo il `translate` cade esattamente nella parte visibile.
+  bordo destro: dopo il `translate` cade esattamente nella parte visibile. Con l'app a **più agenti**
+  la colonna chiusa non si disegna affatto (i 56 px sono del rail degli agenti, e due rail sarebbero
+  una colonna in più).
 
 **Aggiornamento**: una sola regola — *una superficie si rilegge quando diventa visibile* (refetch
 della **sola** superficie attiva al cambio, più `visibilitychange`/focus), e **invalidazione di

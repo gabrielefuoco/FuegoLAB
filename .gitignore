@@ -20,3 +20,4 @@ Thumbs.db
 # materiale di lavoro dei revisori
 .scratch/wayfinder/briefs/logs/
 .shot-cornice/
+.shot-*/
