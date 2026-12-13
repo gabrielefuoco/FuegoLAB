@@ -16,6 +16,13 @@ const WidgetDevPage = import.meta.env.DEV
     )
   : null;
 
+/** Prototipo della cornice: solo in sviluppo. Vedi `core/layout/ShellProto.tsx`. */
+const ShellProto = import.meta.env.DEV
+  ? lazy(() =>
+      import("@/core/layout/ShellProto").then((m) => ({ default: m.ShellProto })),
+    )
+  : null;
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -71,6 +78,17 @@ export function App() {
                   {/* Banco di prova dei widget (solo sviluppo, tree-shaken in build). */}
                   {WidgetDevPage ? (
                     <Route path="/__dev/widgets" element={<WidgetDevPage />} />
+                  ) : null}
+
+                  {ShellProto ? (
+                    <Route
+                      path="/__dev/shell"
+                      element={
+                        <AuthGuard>
+                          <ShellProto />
+                        </AuthGuard>
+                      }
+                    />
                   ) : null}
 
 
