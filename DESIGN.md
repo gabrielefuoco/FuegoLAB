@@ -611,3 +611,23 @@ Non copre il comportamento (focus trap, click): per quello serve un DOM, ed è u
    per ordine nel foglio, non per ordine nell'attributo — la stessa trappola dei toni. Il
    `hidden` va sul **contenitore**. Terza volta in questa revisione; vale come regola: mai
    aggiungere una classe che contraddice una classe base del primitivo, wrappare.
+
+### Lotto 5 — il comportamento, non solo il markup
+
+`happy-dom` (una dipendenza, niente da compilare) e un file `dom.ts` che registra i globali a mano:
+`@happy-dom/global-registrator` è un progetto a parte e non serve. `IS_REACT_ACT_ENVIRONMENT`
+acceso, altrimenti React 19 trasforma i warning di `act` in fallimenti.
+
+Due file, 10 test:
+
+- `focusTrap.test.tsx` — il focus entra all'apertura, `Tab` dall'ultimo torna al primo, `Shift+Tab`
+  al contrario, `Escape` chiama `onClose`, alla chiusura il focus torna a chi aveva aperto, e con
+  `attivo` falso l'hook non tocca né focus né tastiera.
+- `interaction.test.tsx` — `Chip` con `onClick` chiama la funzione e senza `onClick` **non esiste
+  un bottone** nel documento; `IconButton` disabilitato non chiama niente.
+
+Verificato non vacuo: tolto il ripristino del focus in `useFocusTrap`, un test fallisce.
+
+Limite noto: `happy-dom` non fa layout, quindi non si può verificare "il bottone è visibile" né
+misurare bersagli. Per quello l'unica prova resta il browser, e ce l'ha detto: è così che sono
+state trovate le due regressioni dei 44px.
