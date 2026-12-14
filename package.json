@@ -25,11 +25,13 @@
     "reset:workspace": "bash scripts/reset-workspace.sh",
     "openui:gen": "bun run scripts/gen-openui-artifacts.ts",
     "widgets:check": "bun run scripts/check-widgets.ts",
-    "widgets:drill": "bun run scripts/widgets-drill.ts"
+    "widgets:drill": "bun run scripts/widgets-drill.ts",
+    "ui:check": "bun run scripts/ui-invariants.ts"
   },
   "devDependencies": {
     "@openuidev/lang-core": "1.3.0",
     "@openuidev/react-lang": "1.3.0",
-    "@openuidev/react-ui": "0.20.3"
+    "@openuidev/react-ui": "0.20.3",
+    "playwright": "^1.66.0"
   }
 }
