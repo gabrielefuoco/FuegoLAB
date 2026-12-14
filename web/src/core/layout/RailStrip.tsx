@@ -119,9 +119,16 @@ export function RailStrip({
                 aria-label={t("shell.selectAgent", { name: agent.name ?? agent.id })}
                 className={cn("text-meta font-semibold uppercase", !attivo && "hover:bg-elevated")}
               >
-                {/* L'iniziale: due agenti si distinguono con una lettera, senza avatar da
-                    inventare (e senza un'immagine che a 36 px non si legge). */}
-                <span aria-hidden="true">{agentInitial(agent)}</span>
+                {/*
+                 * L'icona del dominio, se il plugin la dichiara (manubrio, foglia…): una «C» e
+                 * una «N» in due cerchi dicono chi è solo passandoci sopra. Senza icona resta
+                 * l'iniziale — un avatar da inventare a 36 px non si legge.
+                 */}
+                {agent.icon ? (
+                  <agent.icon className="h-4 w-4" />
+                ) : (
+                  <span aria-hidden="true">{agentInitial(agent)}</span>
+                )}
               </IconButton>
             </Tooltip>
           );

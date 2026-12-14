@@ -136,7 +136,8 @@ export function FilePage({
               <ArrowLeft className="h-3.5 w-3.5" />
               {t("shell.artifactBackToAll")}
             </button>
-            <h2 className="text-title font-medium text-primary">{aperto.title}</h2>
+            {/* Il titolo dell'artefatto è il `CardHeader` del widget: un `h2` sopra lo ripeteva
+                due volte (visto a schermo: «La mia libreria» in sans e poi in mono). */}
             <WidgetShell variant="page">
               <WidgetRenderer
                 key={`artifact-${aperto.id}-${dataVersion}`}
@@ -193,38 +194,29 @@ export function FilePage({
                       )}
                     </div>
                     {/*
-                     * L'anteprima è una **sintesi**, non un ritaglio. Prima era un
-                     * `WidgetRenderer` intero dentro 160 px con `overflow-hidden` e
-                     * `pointer-events-none`: la tabella cominciava a y=511 e il 50–100% delle
-                     * colonne era irraggiungibile — oltre a far partire una `Query()` per card.
+                     * La sintesi sta **nella** card, senza un secondo riquadro: chip dei blocchi e
+                     * sottotitolo in riga. «Apri →» era ridondante — la card intera apre.
                      */}
                     <button
                       type="button"
                       onClick={() => setApertoId(artifact.id)}
                       aria-label={t("artifacts.openAria", { title: artifact.title })}
-                      className="mt-3 block w-full cursor-pointer rounded-control bg-canvas px-3 py-3 text-left transition-colors hover:bg-elevated"
+                      className="mt-2 flex flex-wrap items-center gap-1.5 text-left"
                     >
                       {sintesi.blocks.length > 0 ? (
-                        <span className="flex flex-wrap items-center gap-1">
-                          {sintesi.blocks.map((blocco) => (
-                            <Chip key={blocco} size="sm">
-                              {t(ETICHETTA_BLOCCO[blocco])}
-                            </Chip>
-                          ))}
-                        </span>
+                        sintesi.blocks.map((blocco) => (
+                          <Chip key={blocco} size="sm">
+                            {t(ETICHETTA_BLOCCO[blocco])}
+                          </Chip>
+                        ))
                       ) : (
-                        <span className="text-micro text-muted">
-                          {t("artifacts.blockText")}
-                        </span>
+                        <span className="text-micro text-muted">{t("artifacts.blockText")}</span>
                       )}
                       {sintesi.subtitle ? (
-                        <span className="mt-2 block truncate text-micro text-muted">
+                        <span className="min-w-0 flex-1 truncate text-micro text-muted">
                           {sintesi.subtitle}
                         </span>
                       ) : null}
-                      <span className="mt-1 block text-micro text-accent">
-                        {t("artifacts.open")}
-                      </span>
                     </button>
                   </div>
                   );

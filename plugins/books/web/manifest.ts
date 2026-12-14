@@ -19,6 +19,7 @@ export const booksManifest: FrontendAppManifest = definePlugin({
     {
       id: "librarian",
       workspace: true,
+      icon: BookOpen,
       name: t("books.librarianName"),
       description: t("books.librarianDesc"),
       starters: [

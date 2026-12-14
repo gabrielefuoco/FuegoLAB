@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { chatMessages, chatSessions, chatTurns } from "../db/schema";
 import { expirePendingActionsOfOtherTurns } from "../hitl/expiry";
 import {
@@ -65,6 +65,33 @@ export type TurnErrorCode =
 /** Testo del messaggio di chiusura scritto dal recovery. */
 export const PROCESS_RESTART_MESSAGE =
   "⚠︎ interrotto: il server è stato riavviato mentre la risposta era in corso";
+
+/**
+ * Cosa dire all'agente quando riprende dopo un riavvio (voce 2 del ticket 159).
+ *
+ * Senza, il turno nuovo comincia nel vuoto: l'agente vede il proprio storico ma non sa che il
+ * processo è stato ucciso, e può annunciare una perdita che non c'è (o peggio, credere che i
+ * processi che aveva avviato siano ancora vivi). Una riga, in testa al turno, che dice cosa è
+ * rimasto e cosa no.
+ */
+export const RESUME_AFTER_RESTART_NOTE =
+  "[sistema] Il server è stato riavviato mentre lavoravi: il workspace e i file sono intatti, i processi che avevi avviato no. Non annunciare perdite di dati.";
+
+/**
+ * `true` se il turno **immediatamente precedente** di questa chat è morto per un riavvio: è la
+ * condizione per cui il turno nuovo porta la nota di ripresa. Guarda solo l'ultimo turno chiuso,
+ * non tutto lo storico: dopo un turno riuscito la nota non serve più.
+ */
+export function needsResumeNote(db: ChatDb, chatId: string, currentTurnId: string): boolean {
+  const precedente = db
+    .select({ errorCode: chatTurns.errorCode })
+    .from(chatTurns)
+    .where(and(eq(chatTurns.chatId, chatId), ne(chatTurns.id, currentTurnId)))
+    .orderBy(desc(chatTurns.startedAt))
+    .limit(1)
+    .get();
+  return precedente?.errorCode === "PROCESS_RESTART";
+}
 
 /**
  * Lo stesso esito (`PROCESS_RESTART`) visto dallo **spegnimento ordinato** (ticket `156`):

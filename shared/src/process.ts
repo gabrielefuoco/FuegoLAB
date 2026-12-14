@@ -294,7 +294,16 @@ export function spawnInOwnGroup(
 
 /** L'uscita come promise: `code` è `null` quando il processo è morto per segnale. */
 export function waitForExit(child: ChildProcess): Promise<number | null> {
-  if (child.exitCode !== null) return Promise.resolve(child.exitCode);
+  /*
+   * Già uscito — con un codice **o per segnale**. `exitCode` resta `null` quando il figlio muore
+   * di segnale, ed è il caso normale dopo `endProcessGroup` (SIGTERM/SIGKILL): guardando solo
+   * `exitCode` si aspettava un evento `exit` che era già passato, e la promessa non si risolveva
+   * mai. Su Windows non si vedeva (taskkill lascia un codice); nel container POSIX sì: i test del
+   * gruppo andavano in timeout a 20 s, e un chiamante che chiude e poi aspetta restava appeso.
+   */
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve(child.exitCode);
+  }
   return new Promise<number | null>((resolve) => {
     child.once("exit", (code) => resolve(code));
     child.once("error", () => resolve(null));

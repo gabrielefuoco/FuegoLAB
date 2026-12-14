@@ -131,6 +131,27 @@ export function AppWorkspace({
     readShellPrefs(userId, manifest.id),
   );
   const [fullscreen, setFullscreen] = useState(false);
+
+  /*
+   * Il chunk dei widget (OpenUI + 84 componenti) pesa: caricato solo quando serve, la prima
+   * scheda con un widget mostra lo scheletro per **2–4 secondi** (misurato). Qui si scarica
+   * nell'idle, dopo che la cornice è dipinta: non toglie niente al primo render e toglie
+   * l'attesa a chi apre un widget. Si importa il **nostro** modulo, non `@openuidev/*` — il
+   * confine del gate resta dov'è.
+   */
+  useEffect(() => {
+    const carica = () => void import("@/core/widgets/OpenUIRenderer");
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === "function") {
+      const id = w.requestIdleCallback(carica, { timeout: 2500 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = setTimeout(carica, 1500);
+    return () => clearTimeout(timer);
+  }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<ChatShellSnapshot>(SNAPSHOT_INIZIALE);

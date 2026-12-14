@@ -192,6 +192,31 @@ describe("endProcessGroup: SIGTERM, grazia, SIGKILL", () => {
   });
 });
 
+describe("waitForExit: chi è già uscito non fa aspettare", () => {
+  /** Un ChildProcess finto: basta quello che `waitForExit` guarda. */
+  const finto = (campi: { exitCode: number | null; signalCode?: string | null }) =>
+    ({
+      exitCode: campi.exitCode,
+      signalCode: campi.signalCode ?? null,
+      once: () => {
+        throw new Error("non deve ascoltare: il processo è già uscito");
+      },
+    }) as unknown as Parameters<typeof waitForExit>[0];
+
+  test("uscito con un codice: risolve subito", async () => {
+    expect(await waitForExit(finto({ exitCode: 0 }))).toBe(0);
+  });
+
+  /**
+   * Il caso che faceva timeout nel container: dopo `endProcessGroup` il figlio è morto **di
+   * segnale**, `exitCode` resta `null` e l'evento `exit` è già passato. Guardando solo
+   * `exitCode`, `waitForExit` aspettava per sempre.
+   */
+  test("ucciso da un segnale: risolve subito con null, non aspetta l'evento", async () => {
+    expect(await waitForExit(finto({ exitCode: null, signalCode: "SIGTERM" }))).toBeNull();
+  });
+});
+
 describe("gruppo vero (POSIX): il leader è il gruppo", () => {
   /**
    * La prova che il ticket chiede: `/proc/<pid>/pgid == <pid>`.

@@ -5,7 +5,13 @@ import { chatMessages, chatSessions } from "../db/schema";
 import type { ChatDb } from "./messagesRepo";
 import { finalizeChatMessageWithSeq } from "./messagesRepo";
 import { makeChatTitle, resolvePromptText } from "./prompt";
-import { finishDurableTurn, type TerminalTurnStatus, type TurnErrorCode } from "./turns";
+import {
+  finishDurableTurn,
+  needsResumeNote,
+  RESUME_AFTER_RESTART_NOTE,
+  type TerminalTurnStatus,
+  type TurnErrorCode,
+} from "./turns";
 import type { ProviderHost } from "../providers/types";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
 import { expireUnansweredPendingActions } from "../hitl/expiry";
@@ -116,12 +122,19 @@ export async function runHeadlessTurn(
       assistantMessageId: input.assistantMessageId,
     };
 
-    const prompt = resolvePromptText(
+    const promptBase = resolvePromptText(
       input.content,
       agent,
       input.userId,
       deps.dataDir,
     );
+    /*
+     * Se il turno precedente è morto per un riavvio, il nuovo comincia dicendolo: il workspace
+     * è intatto, i processi no. Una riga in testa — il resto del turno è quello dell'utente.
+     */
+    const prompt = needsResumeNote(db, input.chatId, input.turnId)
+      ? `${RESUME_AFTER_RESTART_NOTE}\n\n${promptBase}`
+      : promptBase;
     const turnResult = await deps.sessionHost.runTurn(opened.session, prompt);
 
     const rawText = opened.session.assistantText() ?? "";

@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { Dumbbell } from "lucide-react";
+import { Dumbbell, Leaf } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { definePlugin } from "@fuegolab/shared/plugin-validation";
 import type { FrontendAppManifest } from "@/core/registry/types";
@@ -19,6 +19,7 @@ export const fitnessManifest: FrontendAppManifest = definePlugin({
     {
       id: "gym-coach",
       workspace: true,
+      icon: Dumbbell,
       name: t("fitness.coachName"),
       badgeLabel: t("fitness.coachBadge"),
       description: t("fitness.coachDesc"),
@@ -26,6 +27,8 @@ export const fitnessManifest: FrontendAppManifest = definePlugin({
     },
     {
       id: "dietitian",
+      workspace: true,
+      icon: Leaf,
       name: t("fitness.dietitianName"),
       badgeLabel: t("fitness.dietitianBadge"),
       description: t("fitness.dietitianDesc"),

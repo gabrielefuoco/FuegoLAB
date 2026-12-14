@@ -1553,7 +1553,11 @@ export function ChatWorkspace({
           {(!isStreaming || input.trim().length > 0) && (
             <IconButton
               type="submit"
-              variant="accent"
+              variant={
+                (!input.trim() && pendingFiles.length === 0) || uploadingFiles > 0
+                  ? "surface"
+                  : "accent"
+              }
               disabled={(!input.trim() && pendingFiles.length === 0) || uploadingFiles > 0}
               aria-label={t("chat.sendAria")}
               title={isStreaming ? t("chat.sendSteerTitle") : t("chat.sendAria")}

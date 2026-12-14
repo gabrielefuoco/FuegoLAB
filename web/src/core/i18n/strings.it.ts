@@ -219,7 +219,7 @@ export const STRINGS_IT = {
     emptyStateTitle: "Da dove cominciamo",
     closeError: "Chiudi",
     steerPlaceholder: "Aggiungi istruzione al turno in corso...",
-    placeholder: "Scrivi un messaggio...",
+    placeholder: "Scrivi un messaggio…",
     abortAria: "Interrompi",
     sendAria: "Invia",
     sendSteerTitle: "Invia al turno in corso",

@@ -106,6 +106,9 @@ export function createFitnessBackendApp(
       "gym_get_metrics",
       "gym_get_today_schedule",
     ],
+    // File sì, comandi no (come il Libraio e il coach): la pagina File del dietista mostrava
+    // «questo agente non ha un workspace» — vera come stato, inutile come prodotto.
+    toolbox: { workspace: true, sandbox: false, skills: "readonly" },
     toolLabels: DIET_TOOL_LABELS,
     createTools: (ctx) =>
       createDietitianTools(ctx, {

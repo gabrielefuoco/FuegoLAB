@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import type { ChatSummary } from "@fuegolab/shared/apps";
 
 /**
@@ -277,6 +278,8 @@ export interface AgentLike {
   id: string;
   name?: string;
   badgeLabel?: string;
+  /** Icona del dominio, dichiarata dal plugin. Senza, la striscia mostra l'iniziale. */
+  icon?: ComponentType<{ className?: string }>;
 }
 
 /**

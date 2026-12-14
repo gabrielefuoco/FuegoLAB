@@ -38,6 +38,20 @@ adesso».
   comando che lì non c'è. Se è così, il difetto è **del prodotto**, non del test: in un container
   l'agente lascerebbe processi dietro esattamente dove servono i gruppi.
 
+## Chiuso il 14/12/2026 (ondata 5 + «tutto il resto»)
+
+- **I test POSIX nel container — causa trovata.** `waitForExit` guardava solo `exitCode`: un
+  figlio ucciso **da segnale** (SIGTERM/SIGKILL, cioè sempre dopo `endProcessGroup`) ha
+  `exitCode === null` e `signalCode` valorizzato, e l'evento `exit` era già passato → la promessa
+  non si risolveva mai. Su Windows non si vedeva (taskkill lascia un codice); nel container sì.
+  Fix in `shared/src/process.ts` + due test che non dipendono dal sistema. Non era del test: era
+  del prodotto — un chiamante che chiude e poi aspetta restava appeso.
+- **Voce 2 — nota di ripresa.** `needsResumeNote` in `chat/turns.ts` guarda l'ultimo turno chiuso:
+  se è `PROCESS_RESTART`, il turno headless comincia con `RESUME_AFTER_RESTART_NOTE` (workspace e
+  file intatti, processi no). 5 test in `chat/__tests__/resumeNote.test.ts`.
+- **Voce 3 — File del dietista.** `toolbox: { workspace: true, sandbox: false, skills: "readonly" }`
+  nel plugin + `workspace: true` nel manifest. Test in `fitness/server/__tests__/dietitianWorkspace.test.ts`.
+
 ## Le cinque cose
 
 ### 1. Processi *dentro* il container con `SANDBOX_MODE=agent` — *dal 156*

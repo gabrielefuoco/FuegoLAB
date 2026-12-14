@@ -216,7 +216,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
                 {book.status === "read" && (
                   <div className="shrink-0">
                     {book.rating !== null ? (
-                      <span className="inline-flex items-baseline rounded-control bg-accent-soft px-2 py-1 text-meta font-semibold tabular-nums text-accent">
+                      <span className="inline-flex items-baseline rounded-control bg-elevated px-2 py-1 text-meta font-semibold tabular-nums text-primary">
                         {book.rating}
                         <span className="ml-0.5 text-micro font-normal opacity-75">
                           {t("books.ratingOutOfTen")}
