@@ -21,3 +21,14 @@ Thumbs.db
 .scratch/wayfinder/briefs/logs/
 .shot-cornice/
 .shot-*/
+
+# Artefatti delle analisi UI (script, JSON, screenshot): restano locali.
+.scratch/analisi2/*.json
+.scratch/analisi2/*.py
+.scratch/analisi2/*.png
+.scratch/slave-*/
+.scratch/superfici/
+.scratch/widget2/
+.scratch/*.py
+.scratch/*.png
+.scratch/*.mjs

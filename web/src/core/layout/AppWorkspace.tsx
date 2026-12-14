@@ -338,7 +338,10 @@ export function AppWorkspace({
    */
   const onHandlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const stato = drag.current;
-    const node = panelRef.current;
+    // La var va sulla colonna del contenuto, non sul pannello: il pannello **e** la pillola
+    // flottante (che arretra di `--panel-width`) sono suoi discendenti. Sul pannello la
+    // pillola non la vedeva e restava ferma fino al `pointerup`.
+    const node = contentRef.current;
     if (!stato || !node) return;
     const container = contentRef.current?.clientWidth ?? 0;
     // Trascinare a sinistra allarga il pannello.
@@ -353,7 +356,7 @@ export function AppWorkspace({
     document.body.style.cursor = "";
     document.body.style.userSelect = "";
     if (!stato) return;
-    panelRef.current?.style.removeProperty("--panel-width");
+    contentRef.current?.style.removeProperty("--panel-width");
     setPrefs((prev) =>
       prev.panelWidth === stato.width ? prev : { ...prev, panelWidth: stato.width },
     );
@@ -677,7 +680,11 @@ export function AppWorkspace({
                     ref={panelRef}
                     aria-label={panel!.label}
                     className={cn(
-                      "flex min-h-0 flex-col bg-surface",
+                      // `relative` **non** è decorativo: un discendente posizionato di un
+                      // fratello precedente (la radice di `ChatWorkspace`) dipinge sopra il
+                      // background e la `box-shadow` di un elemento statico. Senza questa riga
+                      // `--shadow-panel` c'è ma non si vede: 0 pixel su 39 misurati.
+                      "relative flex min-h-0 flex-col bg-surface",
                       // Come la cronologia: il pannello è un'altra superficie, non la chat che
                       // continua — filo e ombra sul bordo che la toccano. A tutto schermo no.
                       fullscreen ? "flex-1" : "w-full shrink-0 shadow-panel md:w-[var(--panel-width)]",
