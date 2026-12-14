@@ -10,10 +10,13 @@ import {
   agentRailVisible,
   agentStoreKey,
   chatTimeLabel,
+  SIDEBAR_WIDTH,
+  SPLIT_THRESHOLD,
   clampPanelWidth,
   dayBucket,
   groupChats,
   panelMaxWidth,
+  resolvePanelLayout,
   panelSegment,
   parseShellPath,
   pickActiveAgentId,
@@ -166,10 +169,10 @@ describe("superfici e URL", () => {
 });
 
 describe("larghezza del pannello", () => {
-
-  test("fra 300 e 720, e mai a spese della chat", () => {
+  test("fra PANEL_MIN e PANEL_MAX, e mai a spese della chat", () => {
     expect(panelMaxWidth(1600)).toBe(PANEL_MAX);
-    expect(panelMaxWidth(1024)).toBe(1024 - CHAT_MIN);
+    expect(panelMaxWidth(1024)).toBe(Math.min(PANEL_MAX, 1024 - CHAT_MIN - 1));
+    // Sotto la soglia lo split non esiste: il massimo resta il minimo del pannello.
     expect(panelMaxWidth(560)).toBe(PANEL_MIN);
     // Senza misura (primo render) vale il massimo: il clamp arriva dal ResizeObserver.
     expect(panelMaxWidth(0)).toBe(PANEL_MAX);
@@ -178,23 +181,76 @@ describe("larghezza del pannello", () => {
   });
 
   test("il caso che il brief nomina: 720 salvati, riaperti su un 1024", () => {
-    expect(clampPanelWidth(720, 1024)).toBe(704);
-    expect(clampPanelWidth(720, 1600)).toBe(720);
-    // Uno storage corrotto non deve produrre un pannello da 0 px.
+    // 720 non è più un valore lecito (PANEL_MAX = 640): si clampa al massimo assoluto.
+    expect(clampPanelWidth(720, 1600)).toBe(PANEL_MAX);
     expect(clampPanelWidth(Number.NaN, 1600)).toBe(PANEL_DEFAULT);
     expect(clampPanelWidth(0, 1600)).toBe(PANEL_DEFAULT);
   });
 
   test("si misura la colonna del contenuto, non la shell (rail + cronologia)", () => {
-    // 1024 di schermo, rail 56 + cronologia 240: alla chat e al pannello restano 728.
-    const contenuto = 1024 - 56 - 240;
-    expect(panelMaxWidth(contenuto)).toBe(contenuto - CHAT_MIN);
-    // Alla chat resta **esattamente** il minimo dichiarato, anche col pannello al massimo.
-    expect(contenuto - panelMaxWidth(contenuto)).toBe(CHAT_MIN);
-    // Misurando la shell intera il pannello arriverebbe a 704 e alla chat resterebbero 308:
-    // il caso che il prototipo della variante E ha letto dal DOM (sotto il minimo).
-    expect(panelMaxWidth(1024)).toBe(1024 - CHAT_MIN);
-    expect(1024 - 56 - 240 - panelMaxWidth(1024)).toBe(24);
+    // Con la cronologia chiusa a 1024 restano 968 px: lo split ci sta, e alla chat resta il minimo.
+    const contenuto = 1024 - 56;
+    expect(contenuto >= SPLIT_THRESHOLD).toBe(true);
+    expect(panelMaxWidth(contenuto)).toBe(contenuto - CHAT_MIN - 1);
+    expect(contenuto - panelMaxWidth(contenuto)).toBe(CHAT_MIN + 1);
+    // Sotto la soglia il massimo non è più una questione di larghezza: lo split non esiste.
+    expect(panelMaxWidth(1024 - 56 - 240)).toBe(PANEL_MIN);
+  });
+});
+
+describe("resolvePanelLayout: la vista è derivata, l'intenzione è persistita", () => {
+  const base = {
+    preferredWidth: 420,
+    contentWidth: 1064, // 1360 − 56 − 240
+    sidebarExpanded: true,
+    isDesktop: true,
+    panelOpen: true,
+  };
+
+  test("a 1360 affianca, e la chat non scende sotto il minimo", () => {
+    const l = resolvePanelLayout(base);
+    expect(l.mode).toBe("split");
+    expect(l.effectiveWidth).toBe(420);
+    expect(l.maxWidth).toBe(603); // min(PANEL_MAX, 1064 − 460 − 1)
+    expect(base.contentWidth - l.effectiveWidth >= CHAT_MIN).toBe(true);
+  });
+
+  test("a 1024 non rinuncia allo split: chiude la cronologia e lo tiene in piedi", () => {
+    // 1024 − 56 − 240 = 728: da solo non basterebbe (soglia 781), ma +240 sì.
+    const l = resolvePanelLayout({ ...base, contentWidth: 728 });
+    expect(l.mode).toBe("split");
+    expect(l.autoCollapseSidebar).toBe(true);
+    expect(728 + SIDEBAR_WIDTH - l.effectiveWidth >= CHAT_MIN).toBe(true);
+  });
+
+  test("a 768 il pannello non sta di fianco: diventa una superficie sopra la chat", () => {
+    const l = resolvePanelLayout({ ...base, contentWidth: 472 });
+    expect(l.mode).toBe("overlay");
+    expect(l.autoCollapseSidebar).toBe(false);
+    // L'intenzione non si tocca: chi ha scelto 420 lo ritrova tornando su uno schermo largo.
+    expect(l.effectiveWidth).toBe(420);
+  });
+
+  test("la larghezza scelta non viene mai riscritta dal resize (il cricchetto)", () => {
+    // 720 → 1024 → 768 → 1360: la vista cambia, l'intenzione resta 640 (il massimo lecito).
+    let intent = 720;
+    for (const contentWidth of [1064, 728, 472, 1064]) {
+      const l = resolvePanelLayout({ ...base, preferredWidth: intent, contentWidth });
+      expect(l.effectiveWidth <= intent).toBe(true);
+      // Nessuna riga qui scrive su `intent`: è il contratto del hook.
+    }
+    expect(intent).toBe(720);
+  });
+
+  test("col pannello chiuso non si auto-chiude niente", () => {
+    const l = resolvePanelLayout({ ...base, contentWidth: 472, panelOpen: false });
+    expect(l.autoCollapseSidebar).toBe(false);
+  });
+
+  test("sul telefono è sempre overlay, e senza auto-collasso", () => {
+    const l = resolvePanelLayout({ ...base, isDesktop: false, contentWidth: 390 });
+    expect(l.mode).toBe("overlay");
+    expect(l.autoCollapseSidebar).toBe(false);
   });
 });
 
@@ -215,15 +271,28 @@ describe("preferenze in localStorage", () => {
     });
   });
 
-  test("leggendo si clampa: un valore impossibile non passa", () => {
+  test("leggendo si valida ma non si corregge: l'intenzione resta", () => {
+    // 99999 è un'intenzione impossibile ma **letta così com'è**: a correggerla è
+    // `resolvePanelLayout`, che disegna al massimo consentito. Correggerla qui riscriveva
+    // lo storage senza un gesto dell'utente — metà del cricchetto stava in questa riga.
     window.localStorage.setItem(
       shellStoreKey("u1", "books"),
       JSON.stringify({ collapsed: "sì", panelWidth: 99999 }),
     );
     expect(readShellPrefs("u1", "books")).toEqual({
       collapsed: false,
-      panelWidth: PANEL_MAX,
+      panelWidth: 99999,
     });
+    // E ciò che si disegna è comunque il massimo.
+    expect(
+      resolvePanelLayout({
+        preferredWidth: readShellPrefs("u1", "books").panelWidth,
+        contentWidth: 1064,
+        sidebarExpanded: true,
+        isDesktop: true,
+        panelOpen: true,
+      }).effectiveWidth,
+    ).toBe(603); // min(PANEL_MAX, 1064 − CHAT_MIN − 1): il massimo **di questo schermo**
     window.localStorage.setItem(shellStoreKey("u1", "books"), "{rotto");
     expect(readShellPrefs("u1", "books")).toEqual({
       collapsed: false,

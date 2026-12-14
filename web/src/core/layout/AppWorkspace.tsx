@@ -23,8 +23,8 @@ import {
   PANEL_MIN,
   agentBadgeLabel,
   agentRailVisible,
-  clampPanelWidth,
-  panelMaxWidth,
+  SIDEBAR_WIDTH,
+  resolvePanelLayout,
   panelSegment,
   parseShellPath,
   pickActiveAgentId,
@@ -166,6 +166,7 @@ export function AppWorkspace({
   }, [user?.id, manifest.id, activeAgentId]);
 
   const isDesktop = useMediaQuery("(min-width: 768px)");
+  const panelOpen = surface === "panel" && panelAvailable;
   const shellRef = useRef<HTMLDivElement | null>(null);
   /**
    * La colonna del **contenuto** (top bar, chat, pannello): la shell meno rail e
@@ -184,23 +185,47 @@ export function AppWorkspace({
   }, [prefs, userId, manifest.id]);
 
   /*
-   * Clamp al mount **e** al resize: salvi 720 px su un monitor da 1024 e il pannello mangia
-   * la chat. Il valore salvato non si corregge a mano: si limita qui, una volta per misura.
-   * L'observer sta sulla colonna del contenuto, così il collasso della cronologia (che la
-   * allarga di 240 px) riclampa da solo.
+   * La colonna del contenuto si **misura**, non si clampa. Il clamp scriveva in `prefs`, che è
+   * lo stato che si persiste: 720 → 1024 → 408 → 768 → 300, e la larghezza scelta dall'utente
+   * non tornava più (su ogni dispositivo, per quell'account). Ora la misura alimenta un valore
+   * derivato (`resolvePanelLayout`) e lo storage tocca solo l'intenzione.
    */
+  const [shellWidth, setShellWidth] = useState(0);
   useEffect(() => {
-    const node = contentRef.current;
+    const node = shellRef.current;
     if (!node) return;
-    const limita = () => {
-      const max = panelMaxWidth(node.clientWidth);
-      setPrefs((prev) => (prev.panelWidth > max ? { ...prev, panelWidth: max } : prev));
+    const misura = () => {
+      const next = Math.round(node.clientWidth);
+      setShellWidth((prev) => (prev === next ? prev : next));
     };
-    limita();
-    const observer = new ResizeObserver(limita);
+    misura();
+    const observer = new ResizeObserver(misura);
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
+
+  /*
+   * Quanto chrome c'è a sinistra, secondo l'**intenzione** e non secondo ciò che si vede: se si
+   * misurasse la colonna del contenuto, l'auto-collasso della cronologia la allargherebbe di 240
+   * px, la condizione non reggerebbe più e la colonna si riaprirebbe — un ciclo a ogni frame
+   * (`ResizeObserver loop`). Qui il conto è stabile: shell meno il chrome voluto.
+   */
+  const chromeWidth = !isDesktop
+    ? 0
+    : multiAgent
+      ? 56 + (prefs.collapsed ? 0 : SIDEBAR_WIDTH)
+      : prefs.collapsed
+        ? 56
+        : SIDEBAR_WIDTH;
+  const availableWidth = Math.max(0, shellWidth - chromeWidth);
+
+  const layout = resolvePanelLayout({
+    preferredWidth: prefs.panelWidth,
+    contentWidth: availableWidth,
+    sidebarExpanded: !prefs.collapsed,
+    isDesktop,
+    panelOpen,
+  });
 
   const go = useCallback(
     (next: ShellRoute, options?: { replace?: boolean }) => {
@@ -312,20 +337,24 @@ export function AppWorkspace({
   );
 
   // ── pannello: larghezza, drag e scorciatoie ────────────────────────────────
-  const maxWidth = panelMaxWidth(contentRef.current?.clientWidth ?? 0);
+  const maxWidth = layout.maxWidth;
   const drag = useRef<{ startX: number; startW: number; width: number } | null>(null);
 
-  const updateWidth = useCallback((px: number) => {
-    const container = contentRef.current?.clientWidth ?? 0;
-    setPrefs((prev) => {
-      const next = clampPanelWidth(px, container);
-      return prev.panelWidth === next ? prev : { ...prev, panelWidth: next };
-    });
-  }, []);
+  const updateWidth = useCallback(
+    (px: number) => {
+      const next = Math.min(layout.maxWidth, Math.max(PANEL_MIN, Math.round(px)));
+      setPrefs((prev) => (prev.panelWidth === next ? prev : { ...prev, panelWidth: next }));
+    },
+    [layout.maxWidth],
+  );
 
   const onHandlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { startX: event.clientX, startW: prefs.panelWidth, width: prefs.panelWidth };
+    drag.current = {
+      startX: event.clientX,
+      startW: layout.effectiveWidth,
+      width: layout.effectiveWidth,
+    };
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
   };
@@ -345,7 +374,10 @@ export function AppWorkspace({
     if (!stato || !node) return;
     const container = contentRef.current?.clientWidth ?? 0;
     // Trascinare a sinistra allarga il pannello.
-    const next = clampPanelWidth(stato.startW + (stato.startX - event.clientX), container);
+    const next = Math.min(
+      layout.maxWidth,
+      Math.max(PANEL_MIN, Math.round(stato.startW + (stato.startX - event.clientX))),
+    );
     stato.width = next;
     node.style.setProperty("--panel-width", `${next}px`);
   };
@@ -378,8 +410,6 @@ export function AppWorkspace({
       updateWidth(PANEL_MAX);
     }
   };
-
-  const panelOpen = surface === "panel" && panelAvailable;
 
   // Freschezza: quando una superficie **diventa** visibile si rilegge la sua famiglia.
   // Solo quella attiva (non tutte): è la regola decisa con l'utente.
@@ -420,7 +450,7 @@ export function AppWorkspace({
   const panelApi = useMemo<WorkspacePanelState>(
     () => ({
       open: panelOpen,
-      width: prefs.panelWidth,
+      width: layout.effectiveWidth,
       maxWidth: maxWidth,
       fullscreen,
       openPanel: () => setSurface("panel"),
@@ -430,7 +460,7 @@ export function AppWorkspace({
       setFullscreen,
       toggleFullscreen: () => setFullscreen((v) => !v),
     }),
-    [panelOpen, prefs.panelWidth, maxWidth, fullscreen, setSurface, updateWidth],
+    [panelOpen, layout.effectiveWidth, maxWidth, fullscreen, setSurface, updateWidth],
   );
 
   useEffect(() => {
@@ -509,8 +539,11 @@ export function AppWorkspace({
    * sono già del rail, e due rail sarebbero una colonna in più). Con un agente solo
    * resta la colonna da 56 px che il pannello usa per scorrere dentro, come prima.
    */
-  const sidebarCollapsed = multiAgent ? false : prefs.collapsed;
-  const historyVisible = !multiAgent || !prefs.collapsed;
+  // `layout.autoCollapseSidebar` è volatile: chiude la colonna per far stare lo split, senza
+  // toccare la preferenza (chi ha la cronologia aperta la ritrova quando il pannello si chiude).
+  const sidebarCollapsedEff = prefs.collapsed || layout.autoCollapseSidebar;
+  const sidebarCollapsed = multiAgent ? false : sidebarCollapsedEff;
+  const historyVisible = !multiAgent || !sidebarCollapsedEff;
 
   const sidebar = (
     <AppSidebar
@@ -535,7 +568,7 @@ export function AppWorkspace({
         <div
           ref={shellRef}
           className="flex min-h-0 flex-1"
-          style={{ "--panel-width": `${prefs.panelWidth}px` } as CSSProperties}
+          style={{ "--panel-width": `${layout.effectiveWidth}px` } as CSSProperties}
         >
           {/*
            * Il gruppo di sinistra: rail (se più agenti) + cronologia, avvolti **insieme**.
@@ -656,12 +689,26 @@ export function AppWorkspace({
 
               {panelOpen ? (
                 <>
-                  {isDesktop && !fullscreen ? (
+                  {/*
+                   * `overlay`: sotto la soglia di split il pannello non affianca la chat, le sta
+                   * **sopra** con il suo backdrop. Prima, a 768 px, restava affiancato e alla
+                   * chat restavano 172 px (il pannello 1,7 volte la primaria).
+                   */}
+                  {layout.mode === "overlay" && isDesktop && !fullscreen ? (
+                    <button
+                      type="button"
+                      aria-label={t("shell.closePanel", { label: panel!.label })}
+                      onClick={() => setSurface("chat")}
+                      className="fixed inset-0 z-30 cursor-default bg-backdrop"
+                    />
+                  ) : null}
+
+                  {isDesktop && !fullscreen && layout.mode === "split" ? (
                     <div
                       role="separator"
                       aria-label={t("shell.resizePanel", { label: panel!.label })}
                       aria-orientation="vertical"
-                      aria-valuenow={prefs.panelWidth}
+                      aria-valuenow={layout.effectiveWidth}
                       aria-valuemin={PANEL_MIN}
                       aria-valuemax={maxWidth}
                       tabIndex={0}
@@ -680,14 +727,20 @@ export function AppWorkspace({
                     ref={panelRef}
                     aria-label={panel!.label}
                     className={cn(
-                      // `relative` **non** è decorativo: un discendente posizionato di un
-                      // fratello precedente (la radice di `ChatWorkspace`) dipinge sopra il
-                      // background e la `box-shadow` di un elemento statico. Senza questa riga
-                      // `--shadow-panel` c'è ma non si vede: 0 pixel su 39 misurati.
-                      "relative flex min-h-0 flex-col bg-surface",
-                      // Come la cronologia: il pannello è un'altra superficie, non la chat che
-                      // continua — filo e ombra sul bordo che la toccano. A tutto schermo no.
-                      fullscreen ? "flex-1" : "w-full shrink-0 shadow-panel md:w-[var(--panel-width)]",
+                      "flex min-h-0 flex-col bg-surface",
+                      /*
+                       * La superficie che porta una cucitura è **posizionata**: un discendente
+                       * posizionato di un fratello precedente (la radice di `ChatWorkspace`)
+                       * dipinge sopra il background e la `box-shadow` di un elemento statico —
+                       * senza `relative` `--shadow-panel` c'è ma non si vede (0 pixel su 39
+                       * misurati). Ma `relative` e `fixed` sono la stessa proprietà: non possono
+                       * stare entrambi nella stringa (`cn` non fa merge, vince l'ordine del CSS).
+                       */
+                      fullscreen
+                        ? "relative flex-1"
+                        : layout.mode === "overlay" && isDesktop
+                          ? "fixed inset-y-0 right-0 z-40 w-[min(30rem,92vw)] shadow-panel"
+                          : "relative w-full shrink-0 shadow-panel md:w-[var(--panel-width)]",
                     )}
                   >
                     <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">

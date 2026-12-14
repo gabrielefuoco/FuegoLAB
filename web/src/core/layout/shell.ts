@@ -16,12 +16,19 @@ import type { ChatSummary } from "@fuegolab/shared/apps";
  */
 
 /** Sotto 300 px il pannello non mostra niente di utile. */
-export const PANEL_MIN = 300;
-/** Sopra 720 px è la chat a sparire: il pannello prende il resto con il tutto schermo. */
-export const PANEL_MAX = 720;
+export const PANEL_MIN = 320;
+/** Oltre questa larghezza il pannello non è più «di fianco»: si usa il tutto schermo. */
+export const PANEL_MAX = 640;
 export const PANEL_DEFAULT = 420;
-/** Larghezza minima che deve restare alla chat accanto al pannello. */
-export const CHAT_MIN = 320;
+/**
+ * Larghezza minima che deve restare alla chat accanto al pannello. **460**, non 320: a 320 la
+ * chat c'è ma il widget dentro di lei è largo 224 px, sotto il min-content di una tabella.
+ */
+export const CHAT_MIN = 460;
+/** Larghezza della cronologia espansa: serve a capire se chiuderla libera abbastanza spazio. */
+export const SIDEBAR_WIDTH = 240;
+/** Sotto questa larghezza di colonna il pannello non sta di fianco: diventa una superficie sopra. */
+export const SPLIT_THRESHOLD = PANEL_MIN + CHAT_MIN + 1;
 
 /** Le tre voci della pillola. `panel` = chat **più** pannello affiancato. */
 export type ShellSurface = "chat" | "panel" | "file";
@@ -53,7 +60,74 @@ export const AGENT_SEGMENT = "a";
 /** Lo spazio che il pannello può occupare, lasciando `CHAT_MIN` alla chat. */
 export function panelMaxWidth(containerWidth: number): number {
   if (!Number.isFinite(containerWidth) || containerWidth <= 0) return PANEL_MAX;
-  return Math.min(PANEL_MAX, Math.max(PANEL_MIN, Math.round(containerWidth - CHAT_MIN)));
+  return Math.min(PANEL_MAX, Math.max(PANEL_MIN, Math.round(containerWidth - CHAT_MIN - 1)));
+}
+
+export type PanelMode = "split" | "overlay";
+
+export interface DerivedPanelLayout {
+  /** `split` = affiancato alla chat; `overlay` = sopra la chat, con il suo backdrop. */
+  mode: PanelMode;
+  /** La larghezza **disegnata**, derivata dalla finestra. Mai scritta nello storage. */
+  effectiveWidth: number;
+  /** Il massimo trascinabile adesso. */
+  maxWidth: number;
+  /**
+   * `true` quando lo split sta in piedi solo chiudendo la cronologia: è un flag **volatile**,
+   * non tocca `localStorage` (la preferenza dell'utente resta quella che ha scelto).
+   */
+  autoCollapseSidebar: boolean;
+}
+
+/**
+ * Larghezza del pannello e modalità, **derivate** dalla finestra.
+ *
+ * Due valori diversi che il codice confondeva in uno: l'**intenzione** dell'utente (persistita,
+ * cambia solo con un gesto) e la **vista** (calcolata al render). Persistere la vista produceva
+ * un cricchetto: 720 → 1024 → 408 → 768 → 300, e la larghezza scelta non tornava più.
+ */
+export function resolvePanelLayout(input: {
+  preferredWidth: number;
+  contentWidth: number;
+  sidebarExpanded: boolean;
+  isDesktop: boolean;
+  panelOpen: boolean;
+}): DerivedPanelLayout {
+  const { preferredWidth, contentWidth, sidebarExpanded, isDesktop, panelOpen } = input;
+  const intent = Number.isFinite(preferredWidth)
+    ? Math.min(PANEL_MAX, Math.max(PANEL_MIN, Math.round(preferredWidth)))
+    : PANEL_DEFAULT;
+
+  // Telefono: il pannello è una vista piena, la chat non resta dietro a 0 px.
+  if (!isDesktop) {
+    return { mode: "overlay", effectiveWidth: intent, maxWidth: PANEL_MAX, autoCollapseSidebar: false };
+  }
+  // Primo render, prima che il `ResizeObserver` abbia misurato: si usa l'intenzione.
+  if (contentWidth <= 0) {
+    return { mode: "split", effectiveWidth: intent, maxWidth: PANEL_MAX, autoCollapseSidebar: false };
+  }
+
+  let available = contentWidth;
+  let autoCollapseSidebar = false;
+  if (panelOpen && available < SPLIT_THRESHOLD && sidebarExpanded) {
+    // Chiudere la cronologia libera 240 px: se bastano, è meglio che rinunciare allo split.
+    if (available + SIDEBAR_WIDTH >= SPLIT_THRESHOLD) {
+      available += SIDEBAR_WIDTH;
+      autoCollapseSidebar = true;
+    }
+  }
+
+  if (available < SPLIT_THRESHOLD) {
+    return { mode: "overlay", effectiveWidth: intent, maxWidth: PANEL_MAX, autoCollapseSidebar: false };
+  }
+
+  const maxWidth = Math.min(PANEL_MAX, Math.max(PANEL_MIN, Math.floor(available - CHAT_MIN - 1)));
+  return {
+    mode: "split",
+    effectiveWidth: Math.min(maxWidth, intent),
+    maxWidth,
+    autoCollapseSidebar,
+  };
 }
 
 /**
@@ -172,12 +246,17 @@ export function readShellPrefs(userId: string, appId: string): ShellPrefs {
     const raw = store.getItem(shellStoreKey(userId, appId));
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<ShellPrefs>;
-    return {
-      collapsed: parsed.collapsed === true,
-      panelWidth: clampPanelWidth(
-        typeof parsed.panelWidth === "number" ? parsed.panelWidth : PANEL_DEFAULT,
-      ),
-    };
+    /*
+     * Si legge l'**intenzione**, non la si corregge: il numero salvato è quello che l'utente ha
+     * scelto, e solo `resolvePanelLayout` decide quanto disegnarne. Clampare qui significava
+     * riscrivere lo storage senza un gesto — metà del cricchetto stava in questa riga.
+     * Resta la sola validazione: un numero finito e positivo, o il default.
+     */
+    const width =
+      typeof parsed.panelWidth === "number" && Number.isFinite(parsed.panelWidth) && parsed.panelWidth > 0
+        ? Math.round(parsed.panelWidth)
+        : PANEL_DEFAULT;
+    return { collapsed: parsed.collapsed === true, panelWidth: width };
   } catch {
     return fallback;
   }
