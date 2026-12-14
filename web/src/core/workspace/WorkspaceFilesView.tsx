@@ -232,8 +232,8 @@ export function WorkspaceFilesView({
               title={confirming === entry.path ? t("files.confirmDelete") : t("files.delete")}
               className={
                 confirming === entry.path
-                  ? "inline-flex h-7 items-center rounded-full bg-danger-soft px-2 text-micro font-medium text-danger"
-                  : "inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-elevated hover:text-danger"
+                  ? "inline-flex h-7 items-center rounded-pill bg-danger-soft px-2 text-micro font-medium text-danger"
+                  : "inline-flex h-7 w-7 items-center justify-center rounded-control text-muted hover:bg-elevated hover:text-danger"
               }
             >
               {confirming === entry.path ? (

@@ -182,7 +182,7 @@ export function WorkspaceSkillsView({ appId, agentId, active }: WorkspaceSkillsV
                     <Sparkles className="h-3.5 w-3.5 text-accent" />
                     {skill.dirName}
                     {skill.modelInvocation ? null : (
-                      <span className="rounded-full bg-elevated px-1.5 py-0.5 text-micro text-muted">
+                      <span className="rounded-pill bg-elevated px-1.5 py-0.5 text-micro text-muted">
                         {t("skills.manualOnly")}
                       </span>
                     )}
@@ -206,8 +206,8 @@ export function WorkspaceSkillsView({ appId, agentId, active }: WorkspaceSkillsV
                   }
                   className={
                     confirming === skill.dirName
-                      ? "inline-flex h-7 shrink-0 items-center rounded-full bg-danger-soft px-2 text-micro font-medium text-danger"
-                      : "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted hover:bg-elevated hover:text-danger"
+                      ? "inline-flex h-7 shrink-0 items-center rounded-pill bg-danger-soft px-2 text-micro font-medium text-danger"
+                      : "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted hover:bg-elevated hover:text-danger"
                   }
                 >
                   {confirming === skill.dirName ? (
@@ -234,7 +234,7 @@ export function WorkspaceSkillsView({ appId, agentId, active }: WorkspaceSkillsV
                 }}
                 placeholder={t("skills.namePlaceholder")}
                 aria-label={t("skills.nameLabel")}
-                className="min-w-0 flex-1 rounded-full bg-elevated px-3 py-1.5 text-body text-primary outline-none"
+                className="min-w-0 flex-1 rounded-pill bg-elevated px-3 py-1.5 text-body text-primary outline-none"
               />
               <Button size="sm" onClick={() => createNew(newName)}>
                 {t("common.save")}

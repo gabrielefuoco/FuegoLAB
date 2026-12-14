@@ -94,8 +94,10 @@ export const unaSolaFamiglia: Controllo = async (page, vista, tema) => {
       if (!nodo.textContent?.trim()) continue;
       const el = nodo.parentElement;
       if (!el) continue;
-      // L'overlay di sviluppo di OpenUI ha una famiglia sua e non è prodotto.
-      if (el.closest("[data-openui-devtools]")) continue;
+      // L'overlay di sviluppo di OpenUI (root nota: `data-openui-devtools-root`) ha una
+      // famiglia sua e non è prodotto. Compariva anche sulle pagine di prodotto a 390 px, dove
+      // il suo pannello si apre da solo: da qui il filtro per antenato.
+      if (el.closest("[data-openui-devtools-root]")) continue;
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) continue;
       const cs = getComputedStyle(el);

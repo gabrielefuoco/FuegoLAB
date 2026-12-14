@@ -48,14 +48,19 @@
   --font-sans: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --radius-pill: 9999px;
-  --radius-card: 24px;
-  --radius-sheet: 28px;
-  --radius-control: 14px;
-
-  /* Aggiunte di polish (composer + pannello): additive, non sostituiscono i raggi sopra. */
-  --radius-panel: 22px;
-  --radius-composer: 26px;
+  /*
+   * Raggi: **spigoli quasi vivi**, una scala sola (14/12/2026). Il prodotto aveva due mondi — le
+   * card dritte e tutto il resto a pillola (bottone, selettore, campo, tooltip, chip) — e i due
+   * mondi si vedevano nella stessa schermata. Ora la scala è una: 4 per i controlli, 6 per le
+   * pillole e i selettori, 8 per le superfici, 12 per il composer (l'unico oggetto che sta
+   * «sotto» al testo). È il token a decidere: un componente non sceglie il proprio raggio.
+   */
+  --radius-control: 4px;
+  --radius-pill: 6px;
+  --radius-card: 8px;
+  --radius-panel: 8px;
+  --radius-sheet: 8px;
+  --radius-composer: 12px;
 
   /*
    * Scala tipografica per **ruoli**, non per taglie. Cinque ruoli e due pesi (400, più

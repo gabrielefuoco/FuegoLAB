@@ -128,7 +128,7 @@ export function LauncherPage() {
                       aria-pressed={accent === opt.id}
                       onClick={() => setAccent(opt.id)}
                       className={cn(
-                        "h-6 w-6 rounded-full transition-transform",
+                        "h-6 w-6 rounded-control transition-transform",
                         accent === opt.id &&
                           "scale-110 ring-2 ring-primary ring-offset-2 ring-offset-surface",
                       )}
@@ -172,7 +172,7 @@ export function LauncherPage() {
                   className="group flex items-center justify-between rounded-card bg-surface px-4 py-4 text-left shadow-soft transition-transform hover:shadow-lift active:scale-[0.99] lg:px-5 lg:py-5"
                 >
                   <div className="flex items-center gap-4">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-card bg-accent-soft text-accent">
                       <Icon className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">

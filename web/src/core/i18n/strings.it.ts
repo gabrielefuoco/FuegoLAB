@@ -156,6 +156,7 @@ export const STRINGS_IT = {
   },
   launcher: {
     backToLauncher: "Torna al Launcher",
+    home: "Home",
     switchToLight: "Passa al tema chiaro",
     switchToDark: "Passa al tema scuro",
     appearanceAria: "Tema e colore accento",

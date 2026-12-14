@@ -1,4 +1,4 @@
-import { PanelLeftClose, PanelLeftOpen, Plus, Settings } from "lucide-react";
+import { House, PanelLeftClose, PanelLeftOpen, Plus, Settings } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { IconButton, Tooltip, cn } from "@/core/ui";
 import { agentInitial } from "./shell";
@@ -33,9 +33,9 @@ export interface RailStripProps {
  * non dipende dall'agente sta nella striscia; ciò che dipende dall'agente sta nella colonna* —
  * e «nuova chat» non cambia significato cambiando agente, quindi sta in tutte e due.
  *
- * Ordine, uguale in ogni forma: marchio (→ Launcher) · toggle cronologia · nuova chat ·
- * [agenti] · spazio · impostazioni. Ogni bottone è un `IconButton md` (36×36) con il suo popup:
- * stesso glifo, stessa scatola, stesso nome.
+ * Ordine: marchio (apre la cronologia quando è chiusa) · nuova chat (solo da chiusa) ·
+ * [agenti] · spazio · casa (→ Launcher) · impostazioni. Ogni bottone è un `IconButton md`
+ * (36×36) con il suo popup: stessa scatola, stesso nome.
  */
 export function RailStrip({
   agents = [],
@@ -53,50 +53,64 @@ export function RailStrip({
     <nav
       aria-label={ariaLabel}
       className={cn(
-        // `z-floating`: sopra la colonna della cronologia (`z-chrome`), o i popup finiscono
-        // **sotto** la colonna accanto — si vede solo un pezzo di chip al bordo.
         "relative z-[var(--z-floating)] flex w-14 shrink-0 flex-col items-center gap-1 bg-surface py-3",
         className,
       )}
     >
-      <Tooltip label={t("launcher.backToLauncher")}>
-        <IconButton
-          size="md"
-          variant="ghost"
-          onClick={onLauncher}
-          aria-label={t("launcher.backToLauncher")}
-          className="hover:bg-elevated"
-        >
-          <BrandMark className="h-9 w-9" />
-        </IconButton>
-      </Tooltip>
-
-      <Tooltip label={historyOpen ? t("shell.collapseAria") : t("shell.expandAria")}>
-        <IconButton
-          size="md"
-          variant="ghost"
-          onClick={onToggleHistory}
-          aria-label={historyOpen ? t("shell.collapseAria") : t("shell.expandAria")}
-          className="hover:bg-elevated"
-        >
-          {historyOpen ? (
+      {/*
+       * **Un** bottone per il collasso, nello stesso posto: da aperta è `PanelLeftClose`, da
+       * chiusa diventa il marchio dell'app — e ci passi sopra, diventa l'icona «apri». È quello
+       * che l'utente ha chiesto: «da chiusa il pulsante deve essere il logo, che col mouse over
+       * diventa quello per aprire». Il marchio in testata alla colonna, invece, da aperta non ha
+       * nessuna funzione: il Launcher è la casa, in fondo.
+       */}
+      {historyOpen ? (
+        <Tooltip label={t("shell.collapseAria")}>
+          <IconButton
+            size="md"
+            variant="ghost"
+            onClick={onToggleHistory}
+            aria-label={t("shell.collapseAria")}
+            className="hover:bg-elevated"
+          >
             <PanelLeftClose className="h-4 w-4" />
-          ) : (
-            <PanelLeftOpen className="h-4 w-4" />
-          )}
-        </IconButton>
-      </Tooltip>
+          </IconButton>
+        </Tooltip>
+      ) : (
+        <Tooltip label={t("shell.expandAria")}>
+          <IconButton
+            size="md"
+            variant="ghost"
+            onClick={onToggleHistory}
+            aria-label={t("shell.expandAria")}
+            className="group/brand relative hover:bg-elevated"
+          >
+            <BrandMark className="h-9 w-9 transition-opacity group-hover/brand:opacity-0" />
+            <PanelLeftOpen
+              aria-hidden="true"
+              className="absolute h-4 w-4 opacity-0 transition-opacity group-hover/brand:opacity-100"
+            />
+          </IconButton>
+        </Tooltip>
+      )}
 
-      <Tooltip label={t("shell.newChat")}>
-        <IconButton
-          size="md"
-          variant="soft"
-          onClick={onNewChat}
-          aria-label={t("shell.newChat")}
-        >
-          <Plus className="h-4 w-4" />
-        </IconButton>
-      </Tooltip>
+      {/*
+       * «Nuova chat» sta nella striscia **solo a colonna chiusa**: aperta, il comando è il
+       * bottone grande in cima alla lista — averlo in due posti nella stessa schermata era un
+       * doppione (visto a schermo: due «+» a 40 px di distanza).
+       */}
+      {!historyOpen ? (
+        <Tooltip label={t("shell.newChat")}>
+          <IconButton
+            size="md"
+            variant="soft"
+            onClick={onNewChat}
+            aria-label={t("shell.newChat")}
+          >
+            <Plus className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
+      ) : null}
 
       {/*
        * Niente `overflow` qui: un contenitore scorrevole taglia **anche** in orizzontale, e i
@@ -135,7 +149,20 @@ export function RailStrip({
         })}
       </div>
 
+      {/* In fondo: casa (→ Launcher) e, **sotto**, le impostazioni. La casa non sta in cima:
+          in cima c'è il marchio, che apre la cronologia. */}
       <div className="flex flex-col items-center gap-1">
+        <Tooltip label={t("launcher.backToLauncher")}>
+          <IconButton
+            size="md"
+            variant="ghost"
+            onClick={onLauncher}
+            aria-label={t("launcher.backToLauncher")}
+            className="hover:bg-elevated"
+          >
+            <House className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
         <Tooltip label={t("shell.settings")}>
           <IconButton
             size="md"

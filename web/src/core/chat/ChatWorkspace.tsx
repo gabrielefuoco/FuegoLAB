@@ -308,6 +308,18 @@ function TurnActions({
   );
 }
 
+/**
+ * Il **flusso** della chat: un margine che cresce con la larghezza della colonna e si stringe
+ * quando il pannello si allarga (2,5cqw, fra 16 e 40 px). Prima era zero — le bolle toccavano i
+ * bordi; prima ancora era una colonna fissa da 832 px — e su uno schermo largo restavano 500 px
+ * di vuoto per lato. Il tetto a 72rem entra solo su schermi molto larghi, e a quel punto è il
+ * flusso a essere centrato, non il contenitore che scorre (la barra resta a fondo pagina).
+ *
+ * `cqw` misura il **contenitore** (la colonna della chat), non la finestra: è la stessa regola
+ * della responsività dei widget.
+ */
+export const FLUSSO_CHAT = "mx-auto w-full max-w-[72rem] px-[clamp(1rem,2.5cqw,2.5rem)]";
+
 export function ChatWorkspace({
   appId,
   agents,
@@ -1170,7 +1182,7 @@ export function ChatWorkspace({
   );
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col bg-canvas">
+    <div className="relative flex h-full min-h-0 flex-col bg-canvas [container-type:inline-size]">
       {/* Header Chat */}
       {!headerless && (
       <header className="flex h-13 shrink-0 items-center justify-between border-b border-subtle bg-surface px-3">
@@ -1208,7 +1220,7 @@ export function ChatWorkspace({
           // stare all'estrema destra, al termine del margine. La misura si applica al contenuto
           // (bolle e prosa), non al contenitore che scorre: prima era il contenitore a essere
           // centrato e la barra finiva a metà schermo.
-          "scroll-slim w-full min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-4 md:px-6",
+          "scroll-slim w-full min-h-0 flex-1 overflow-y-auto pb-4",
           // Senza top bar il primo messaggio passa sotto i comandi flottanti: lo spazio in
           // cima è quello che occupano, così nessuna riga nasce coperta.
           // La fascia dei comandi (in `AppWorkspace`) sta **in flusso**: i messaggi partono
@@ -1217,6 +1229,7 @@ export function ChatWorkspace({
           "pt-4",
         )}
       >
+        <div className={cn("space-y-6", FLUSSO_CHAT)}>
         {hasMore && (
           <div className="flex justify-center">
             <Button
@@ -1424,6 +1437,7 @@ export function ChatWorkspace({
           </div>
         )}
         <div ref={bottomRef} />
+        </div>
       </div>
 
       {/* Composer (dettatura-friendly, safe-area-inset-bottom, supporta steer durante il run) */}
@@ -1437,8 +1451,10 @@ export function ChatWorkspace({
           e.preventDefault();
           void handleFilesPicked(e.dataTransfer.files);
         }}
-        className="mx-auto w-full shrink-0 bg-canvas px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2"
+        className="shrink-0 bg-canvas pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2"
       >
+        {/* Lo stesso flusso dei messaggi: il campo di scrittura e le bolle condividono i bordi. */}
+        <div className={FLUSSO_CHAT}>
         {/* Coda della chat (ticket 152): quante richieste aspettano, e "ferma la coda".
             Niente editor, niente riordino: quello che manca è una feature, non una svista. */}
         {queue && (queue.waiting > 0 || queue.paused) && (
@@ -1566,6 +1582,7 @@ export function ChatWorkspace({
               <Send className="h-4 w-4" />
             </IconButton>
           )}
+        </div>
         </div>
       </form>
 

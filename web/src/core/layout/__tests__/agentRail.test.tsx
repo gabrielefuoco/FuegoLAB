@@ -60,35 +60,45 @@ function rail(extra: Partial<Parameters<typeof AgentRail>[0]> = {}) {
 }
 
 describe("AgentRail", () => {
-  test("il marchio è il primo bottone, e torna al Launcher", () => {
-    const { host, chiamate } = rail();
+  test("da chiusa il primo bottone è il marchio, e apre la cronologia", () => {
+    const { host, chiamate } = rail({ historyOpen: false });
     const bottoni = [...host.querySelectorAll("nav button")];
-    expect(bottoni[0]!.getAttribute("aria-label")).toBe("Torna al Launcher");
+    expect(bottoni[0]!.getAttribute("aria-label")).toBe("Apri le conversazioni");
     expect(bottoni[0]!.querySelector("img")?.getAttribute("src")).toBe("/icons/icon-192.png");
     clicca(bottoni[0]!);
-    expect(chiamate).toEqual(["launcher"]);
+    expect(chiamate).toEqual(["cronologia"]);
   });
 
-  test("chiudere la cronologia è un bottone esplicito, e cambia nome con lo stato", () => {
-    const aperto = rail({ historyOpen: true });
-    const chiudi = [...aperto.host.querySelectorAll("nav button")].find(
-      (b) => b.getAttribute("aria-label") === "Richiudi la barra",
-    )!;
-    expect(chiudi).toBeDefined();
-    clicca(chiudi);
-    expect(aperto.chiamate).toEqual(["cronologia"]);
+  test("da aperta il primo bottone è «Richiudi», e non c'è un «+» doppio", () => {
+    const { host, chiamate } = rail({ historyOpen: true });
+    const bottoni = [...host.querySelectorAll("nav button")];
+    // Un solo bottone per il collasso: da aperto è l'icona che chiude (il marchio compare solo
+    // da chiusa, dove diventa l'icona «apri»).
+    expect(bottoni[0]!.getAttribute("aria-label")).toBe("Richiudi la barra");
+    clicca(bottoni[0]!);
+    expect(chiamate).toEqual(["cronologia"]);
+    // «Nuova chat» sta solo dalla parte della lista (la colonna), non anche qui.
+    expect(host.querySelector('nav button[aria-label="Nuova chat"]')).toBeNull();
+  });
 
-    const chiuso = rail({ historyOpen: false });
-    const apri = [...chiuso.host.querySelectorAll("nav button")].find(
-      (b) => b.getAttribute("aria-label") === "Apri le conversazioni",
-    )!;
-    expect(apri).toBeDefined();
-    clicca(apri);
-    expect(chiuso.chiamate).toEqual(["cronologia"]);
+  test("da chiusa c'è «Nuova chat» (la colonna non c'è, sarebbe l'unico modo)", () => {
+    const { host, chiamate } = rail({ historyOpen: false });
+    const nuovo = host.querySelector('nav button[aria-label="Nuova chat"]')!;
+    expect(nuovo).not.toBeNull();
+    clicca(nuovo);
+    expect(chiamate).toEqual(["nuova"]);
+  });
+
+  test("in fondo: casa sopra, impostazioni sotto", () => {
+    const { host } = rail({ historyOpen: true });
+    const etichette = [...host.querySelectorAll("nav button")].map((b) =>
+      b.getAttribute("aria-label"),
+    );
+    expect(etichette.slice(-2)).toEqual(["Torna al Launcher", "Impostazioni"]);
   });
 
   test("ogni agente ha il suo popup con nome e ruolo, e l'attivo è premuto", () => {
-    const { host, chiamate } = rail();
+    const { host, chiamate } = rail({ historyOpen: true });
     const agentiBottoni = [...host.querySelectorAll("nav button")].filter((b) =>
       (b.getAttribute("aria-label") ?? "").startsWith("Parla con"),
     );

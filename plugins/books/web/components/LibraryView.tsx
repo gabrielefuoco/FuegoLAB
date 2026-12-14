@@ -75,7 +75,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
         />
 
         {/* Ricerca istantanea (capsula stile composer con alone dell'accento al focus) */}
-        <div className="flex items-center gap-2 rounded-full bg-surface px-3.5 py-2 shadow-[var(--shadow-soft)] ring-1 ring-[var(--border-subtle)] transition-shadow focus-within:shadow-[0_0_0_4px_var(--composer-focus-glow),var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)]">
+        <div className="flex items-center gap-2 rounded-pill bg-surface px-3.5 py-2 shadow-[var(--shadow-soft)] ring-1 ring-[var(--border-subtle)] transition-shadow focus-within:shadow-[0_0_0_4px_var(--composer-focus-glow),var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)]">
           <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
           <input
             type="text"
@@ -125,7 +125,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
                     ? t("books.sortRecent")
                     : t("books.sortRating"),
               })}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-elevated px-3 py-1 text-micro font-medium text-secondary shadow-[var(--shadow-soft)] transition-colors hover:text-primary"
+              className="inline-flex shrink-0 items-center gap-1 rounded-pill bg-elevated px-3 py-1 text-micro font-medium text-secondary shadow-[var(--shadow-soft)] transition-colors hover:text-primary"
             >
               <ArrowDownWideNarrow className="h-3 w-3 text-accent" />
               {sortMode === "recent"

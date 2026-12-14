@@ -3,6 +3,7 @@ import {
   Archive,
   ArchiveRestore,
   Check,
+  House,
   Loader2,
   MessageSquare,
   MoreHorizontal,
@@ -242,15 +243,12 @@ export function AppSidebar({
    */
   const testata = (
     <div className="flex h-14 shrink-0 items-center gap-3 px-3">
+      {/* Da aperta il marchio **non ha nessuna funzione**: è l'insegna della colonna. Il
+          ritorno al Launcher è la casa, in fondo (sopra le impostazioni). */}
       {mobile || !railMode ? (
-        <button
-          type="button"
-          onClick={() => navigate("/")}
-          aria-label={t("launcher.backToLauncher")}
-          className="shrink-0 rounded-pill transition-opacity hover:opacity-85"
-        >
+        <span aria-hidden="true" className="shrink-0">
           <BrandMark className="h-9 w-9" />
-        </button>
+        </span>
       ) : null}
       <p className="min-w-0 flex-1 truncate text-title font-semibold text-primary">{title}</p>
       {mobile ? (
@@ -292,8 +290,19 @@ export function AppSidebar({
     </div>
   );
 
-  const impostazioni = (
-    <div className="shrink-0 p-3">
+  /* In fondo alla colonna: la **casa** (→ Launcher) e, sotto, le impostazioni. La casa non sta
+     in testata: là c'è il marchio, che da chiusa apre la cronologia. */
+  const pieDiColonna = (
+    <div className="flex shrink-0 flex-col gap-1 p-3">
+      <button
+        type="button"
+        onClick={() => navigate("/")}
+        aria-label={t("launcher.backToLauncher")}
+        className="tap-target flex min-h-11 w-full items-center gap-3 rounded-control px-2 py-2 text-meta text-secondary transition-colors hover:bg-elevated hover:text-primary"
+      >
+        <House className="h-4 w-4 shrink-0" />
+        <span>{t("launcher.home")}</span>
+      </button>
       <button
         type="button"
         onClick={onOpenSettings}
@@ -332,7 +341,7 @@ export function AppSidebar({
         ) : null}
         {nuovaChat}
         {lista}
-        {impostazioni}
+        {pieDiColonna}
       </div>
     );
   }
@@ -352,9 +361,8 @@ export function AppSidebar({
       {collapsed ? (
         /*
          * Chiusa è la **stessa striscia** del rail degli agenti (`RailStrip`), senza l'elenco
-         * degli agenti: marchio (→ Launcher), toggle cronologia, nuova chat, impostazioni,
-         * ognuno col suo nome in un popup. Due componenti per lo stesso compito avevano
-         * inventari diversi (il rail non aveva «nuova chat», la striscia non aveva gli agenti).
+         * degli agenti: il marchio (che apre la colonna), nuova chat, e in fondo casa e
+         * impostazioni, ognuno col suo nome in un popup.
          */
         <RailStrip
           ariaLabel={t("chat.historyAria")}
@@ -369,7 +377,7 @@ export function AppSidebar({
           {testata}
           {nuovaChat}
           {lista}
-          {railMode ? null : impostazioni}
+          {railMode ? null : pieDiColonna}
         </>
       )}
     </aside>

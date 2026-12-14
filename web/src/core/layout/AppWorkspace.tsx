@@ -682,27 +682,18 @@ export function AppWorkspace({
              */}
             <div className="flex min-h-0 flex-1">
               {/*
-               * La **fascia** dei comandi: sta in flusso, in cima alla colonna della chat (non
-               * sopra tutto), quindi si restringe da sola quando il pannello si allarga e il
-               * contenuto non le passa sotto — prima la pillola era `absolute` e copriva la
-               * prima riga mentre si scorreva.
+               * L'**area sinistra** (fascia + chat **o** pagina File) e, accanto, il pannello.
+               * La fascia sta qui e non dentro la chat: sulla superficie File la colonna della
+               * chat è nascosta, e con lei spariva la pillola — non si tornava più alla chat.
                */}
-              <div
-                className={cn(
-                  "flex min-w-0 flex-1 flex-col",
-                  // Sulla superficie «file» la fascia non serve: la pagina File ha la sua testata.
-                  chatHidden && "hidden",
-                )}
-                inert={chatHidden ? true : undefined}
-              >
+              <div className="flex min-w-0 flex-1 flex-col">
                 <div className="flex h-12 shrink-0 items-center gap-3 px-3 md:px-4">
-                  {/* Telefono: cronologia + nome dell'app. Il nome c'era solo nel cassetto:
-                      aperto il cassetto si sapeva dove si era, chiuso no. */}
+                  {/* Telefono: cronologia + nome dell'app. */}
                   <button
                     type="button"
                     onClick={() => setSidebarMobileOpen(true)}
                     aria-label={t("shell.expandAria")}
-                    className="tap-target tap-target-square inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-pill bg-surface text-secondary shadow-soft ring-1 ring-subtle transition-colors hover:text-primary md:hidden"
+                    className="tap-target tap-target-square inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-surface text-secondary shadow-soft ring-1 ring-subtle transition-colors hover:text-primary md:hidden"
                   >
                     <MessageSquare className="h-4 w-4" />
                   </button>
@@ -710,12 +701,34 @@ export function AppWorkspace({
                     {manifest.name}
                   </span>
                   {isDesktop && !panelOpen ? (
-                    <div className="ml-auto rounded-pill shadow-soft ring-1 ring-subtle">
+                    <div className="ml-auto rounded-control shadow-soft ring-1 ring-subtle">
                       {pillolaSuperfici}
                     </div>
                   ) : null}
                 </div>
-                {chat}
+
+                {/* La chat **non si smonta**: si nasconde. */}
+                <div
+                  className={cn("flex min-h-0 flex-1 flex-col", chatHidden && "hidden")}
+                  inert={chatHidden ? true : undefined}
+                >
+                  {chat}
+                </div>
+
+                {surface === "file" ? (
+                  <section className="flex min-h-0 flex-1 flex-col bg-surface">
+                    <FilePage
+                      appId={manifest.id}
+                      agent={filesAgent ? { id: filesAgent.id, name: filesAgent.name } : null}
+                      tab={route.fileTab}
+                      onTab={setFileTab}
+                      artifacts={artifacts}
+                      artifactsError={artifactsError}
+                      onArtifactsChanged={refreshArtifacts}
+                      {...(widgetToolProvider ? { toolProvider: widgetToolProvider } : {})}
+                    />
+                  </section>
+                ) : null}
               </div>
 
               {panelOpen ? (
@@ -858,20 +871,6 @@ export function AppWorkspace({
                 </>
               ) : null}
 
-              {surface === "file" ? (
-                <section className="flex min-h-0 flex-1 flex-col bg-surface">
-                  <FilePage
-                    appId={manifest.id}
-                    agent={filesAgent ? { id: filesAgent.id, name: filesAgent.name } : null}
-                    tab={route.fileTab}
-                    onTab={setFileTab}
-                    artifacts={artifacts}
-                    artifactsError={artifactsError}
-                    onArtifactsChanged={refreshArtifacts}
-                    {...(widgetToolProvider ? { toolProvider: widgetToolProvider } : {})}
-                  />
-                </section>
-              ) : null}
             </div>
           </div>
         </div>

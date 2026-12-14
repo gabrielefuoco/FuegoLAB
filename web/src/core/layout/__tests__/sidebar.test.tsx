@@ -49,13 +49,13 @@ const base = {
 };
 
 describe("AppSidebar chiusa", () => {
-  test("è la striscia del rail: marchio, toggle, nuova chat, impostazioni — ognuno col suo popup", () => {
+  test("è la striscia: marchio (apre), nuova chat, casa, impostazioni — ognuno col suo popup", () => {
     const host = monta(<AppSidebar {...base} collapsed onCollapse={() => {}} onExpand={() => {}} />);
     const bottoni = [...host.querySelectorAll("aside button")];
     expect(bottoni.map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Torna al Launcher",
       "Apri le conversazioni",
       "Nuova chat",
+      "Torna al Launcher",
       "Impostazioni",
     ]);
     // Ogni icona ha il popup accanto (fratello, non figlio): un simbolo muto costringe a
@@ -64,29 +64,32 @@ describe("AppSidebar chiusa", () => {
       (b) => b.parentElement?.querySelector('[role="tooltip"]')?.textContent ?? null,
     );
     expect(popup).toEqual([
-      "Torna al Launcher",
       "Apri le conversazioni",
       "Nuova chat",
+      "Torna al Launcher",
       "Impostazioni",
     ]);
   });
 
-  test("il marchio è l'icona dell'app ed è il tasto indietro, non il collasso", () => {
+  test("il marchio è l'icona dell'app e apre la colonna; ci passi sopra e diventa «apri»", () => {
     const host = monta(<AppSidebar {...base} collapsed onCollapse={() => {}} onExpand={() => {}} />);
     const marchio = host.querySelector("aside button")!;
-    // L'icona vera dell'app, non una lettera disegnata qui.
     expect(marchio.querySelector("img")?.getAttribute("src")).toBe("/icons/icon-192.png");
-    expect(marchio.getAttribute("aria-label")).toBe("Torna al Launcher");
-    // Il comando di riaprire è un bottone suo: erano lo stesso, e chi voleva solo chiudere la
-    // colonna usciva dall'app.
-    const apri = [...host.querySelectorAll("aside button")].find(
-      (b) => b.getAttribute("aria-label") === "Apri le conversazioni",
-    )!;
-    expect(apri).toBeDefined();
-    expect(apri.textContent).toBe("");
+    expect(marchio.getAttribute("aria-label")).toBe("Apri le conversazioni");
+    // L'icona «apri» c'è ed è nascosta: appare in hover, senza cambiare bottone né stato.
+    expect(marchio.querySelector("svg")).not.toBeNull();
   });
 
-  test("cliccare il comando riapre, e non fa altro", () => {
+  test("la casa sta **sopra** le impostazioni, in fondo", () => {
+    const host = monta(<AppSidebar {...base} collapsed onCollapse={() => {}} onExpand={() => {}} />);
+    const etichette = [...host.querySelectorAll("aside button")].map((b) =>
+      b.getAttribute("aria-label"),
+    );
+    expect(etichette.indexOf("Torna al Launcher") < etichette.indexOf("Impostazioni")).toBe(true);
+    expect(etichette.slice(-2)).toEqual(["Torna al Launcher", "Impostazioni"]);
+  });
+
+  test("cliccare il marchio riapre, e non fa altro", () => {
     let aperte = 0;
     let nuove = 0;
     const host = monta(
@@ -98,10 +101,7 @@ describe("AppSidebar chiusa", () => {
         onExpand={() => (aperte += 1)}
       />,
     );
-    const apri = [...host.querySelectorAll("aside button")].find(
-      (b) => b.getAttribute("aria-label") === "Apri le conversazioni",
-    )!;
-    clicca(apri);
+    clicca(host.querySelector("aside button")!);
     expect(aperte).toBe(1);
     expect(nuove).toBe(0);
   });
@@ -148,14 +148,15 @@ describe("azioni sulla chat", () => {
 });
 
 describe("AppSidebar aperta", () => {
-  test("la testata è l'identità dell'app, e il marchio è il tasto indietro", () => {
+  test("la testata è l'identità dell'app, e da aperta il marchio **non ha funzione**", () => {
     const host = monta(<AppSidebar {...base} onCollapse={() => {}} onExpand={() => {}} />);
     expect(host.textContent).toContain("Libri");
     // La tagline **non** sta in testata: con il mono andava a capo e faceva crescere la testata
     // di 15 px in un'app e non nell'altra (68,3 contro 53,1 misurati). Vive nel Launcher.
     expect(host.textContent).not.toContain("Cronologia letture");
-    const marchio = host.querySelector("aside img")!.closest("button")!;
-    expect(marchio.getAttribute("aria-label")).toBe("Torna al Launcher");
+    // Il marchio c'è, ma non è un bottone: il Launcher è la casa in fondo.
+    const marchio = host.querySelector("aside img")!;
+    expect(marchio.closest("button")).toBeNull();
   });
 
   test("col rail accanto la colonna non ripete il marchio", () => {

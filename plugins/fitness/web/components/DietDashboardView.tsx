@@ -103,7 +103,7 @@ function MacroBar({
         </span>
       </div>
       {target !== null && (
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-elevated">
+        <div className="h-1.5 w-full overflow-hidden rounded-pill bg-elevated">
           <div
             className="h-full bg-accent transition-all"
             style={{ width: `${pct}%` }}

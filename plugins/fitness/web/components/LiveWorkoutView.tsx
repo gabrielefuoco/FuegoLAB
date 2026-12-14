@@ -638,7 +638,7 @@ export function LiveWorkoutView() {
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-subtle bg-surface px-4 py-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-accent" />
+            <span className="h-2 w-2 shrink-0 rounded-pill bg-accent" />
             <h2 className="truncate text-body font-semibold text-primary">
               {activeWorkout.title}
             </h2>

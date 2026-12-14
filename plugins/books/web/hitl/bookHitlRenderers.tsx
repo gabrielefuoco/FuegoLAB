@@ -163,7 +163,7 @@ function BookUpsertBody({
           disabled={disabled}
           aria-expanded={detailsOpen}
           onClick={() => setDetailsOpen((v) => !v)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-micro font-medium text-accent transition-colors hover:bg-accent-soft disabled:opacity-45"
+          className="inline-flex shrink-0 items-center gap-1 rounded-pill px-2 py-1 text-micro font-medium text-accent transition-colors hover:bg-accent-soft disabled:opacity-45"
         >
           {detailsOpen ? t("books.closeDetails") : t("books.editDetails")}
           <ChevronDown
