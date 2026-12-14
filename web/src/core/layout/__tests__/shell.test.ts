@@ -194,14 +194,14 @@ describe("larghezza del pannello", () => {
     expect(panelMaxWidth(contenuto)).toBe(contenuto - CHAT_MIN - 1);
     expect(contenuto - panelMaxWidth(contenuto)).toBe(CHAT_MIN + 1);
     // Sotto la soglia il massimo non è più una questione di larghezza: lo split non esiste.
-    expect(panelMaxWidth(1024 - 56 - 240)).toBe(PANEL_MIN);
+    expect(panelMaxWidth(1024 - 56 - SIDEBAR_WIDTH)).toBe(PANEL_MIN);
   });
 });
 
 describe("resolvePanelLayout: la vista è derivata, l'intenzione è persistita", () => {
   const base = {
     preferredWidth: 420,
-    contentWidth: 1064, // 1360 − 56 − 240
+    contentWidth: 1040, // 1360 − 56 − 264
     sidebarExpanded: true,
     isDesktop: true,
     panelOpen: true,
@@ -211,16 +211,16 @@ describe("resolvePanelLayout: la vista è derivata, l'intenzione è persistita",
     const l = resolvePanelLayout(base);
     expect(l.mode).toBe("split");
     expect(l.effectiveWidth).toBe(420);
-    expect(l.maxWidth).toBe(603); // min(PANEL_MAX, 1064 − 460 − 1)
+    expect(l.maxWidth).toBe(579); // min(PANEL_MAX, 1040 − 460 − 1)
     expect(base.contentWidth - l.effectiveWidth >= CHAT_MIN).toBe(true);
   });
 
   test("a 1024 non rinuncia allo split: chiude la cronologia e lo tiene in piedi", () => {
-    // 1024 − 56 − 240 = 728: da solo non basterebbe (soglia 781), ma +240 sì.
-    const l = resolvePanelLayout({ ...base, contentWidth: 728 });
+    // 1024 − 56 − 264 = 704: da solo non basterebbe (soglia 781), ma +264 sì.
+    const l = resolvePanelLayout({ ...base, contentWidth: 1024 - 56 - SIDEBAR_WIDTH });
     expect(l.mode).toBe("split");
     expect(l.autoCollapseSidebar).toBe(true);
-    expect(728 + SIDEBAR_WIDTH - l.effectiveWidth >= CHAT_MIN).toBe(true);
+    expect(1024 - 56 - SIDEBAR_WIDTH + SIDEBAR_WIDTH - l.effectiveWidth >= CHAT_MIN).toBe(true);
   });
 
   test("a 768 il pannello non sta di fianco: diventa una superficie sopra la chat", () => {
@@ -234,7 +234,7 @@ describe("resolvePanelLayout: la vista è derivata, l'intenzione è persistita",
   test("la larghezza scelta non viene mai riscritta dal resize (il cricchetto)", () => {
     // 720 → 1024 → 768 → 1360: la vista cambia, l'intenzione resta 640 (il massimo lecito).
     let intent = 720;
-    for (const contentWidth of [1064, 728, 472, 1064]) {
+    for (const contentWidth of [1040, 704, 472, 1040]) {
       const l = resolvePanelLayout({ ...base, preferredWidth: intent, contentWidth });
       expect(l.effectiveWidth <= intent).toBe(true);
       // Nessuna riga qui scrive su `intent`: è il contratto del hook.

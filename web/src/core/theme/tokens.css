@@ -78,7 +78,7 @@
 
   /* Testo corrente: messaggi, prosa, etichette di campo. */
   --text-body: 0.875rem;
-  --text-body--line-height: 1.65;
+  --text-body--line-height: 1.6;
 
   /* Metadati: sottotitoli, stati, conteggi secondari. */
   --text-meta: 0.75rem;

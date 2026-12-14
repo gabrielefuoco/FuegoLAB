@@ -50,7 +50,7 @@ export function DropdownMenuItem({
   return (
     <DropdownMenuPrimitive.Item
       className={cn(
-        "tap-target flex cursor-pointer items-center gap-2 rounded-control px-2.5 py-1.5 outline-none transition-colors",
+        "tap-target flex cursor-pointer items-center gap-2 rounded-control px-3 py-1.5 outline-none transition-colors",
         "data-[highlighted]:bg-elevated data-[disabled]:pointer-events-none data-[disabled]:opacity-45",
         variant === "danger"
           ? "text-danger data-[highlighted]:bg-danger-soft"

@@ -26,7 +26,7 @@ export const PANEL_DEFAULT = 420;
  */
 export const CHAT_MIN = 460;
 /** Larghezza della cronologia espansa: serve a capire se chiuderla libera abbastanza spazio. */
-export const SIDEBAR_WIDTH = 240;
+export const SIDEBAR_WIDTH = 264;
 /** Sotto questa larghezza di colonna il pannello non sta di fianco: diventa una superficie sopra. */
 export const SPLIT_THRESHOLD = PANEL_MIN + CHAT_MIN + 1;
 

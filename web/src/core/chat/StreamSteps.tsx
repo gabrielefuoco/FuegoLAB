@@ -170,7 +170,7 @@ export function StepsBlock({
                 <summary className="cursor-pointer list-none text-micro font-medium text-muted">
                   {entry.done ? t("chat.thoughtOnce") : t("chat.thinkingNow")}
                 </summary>
-                <p className="mt-1 whitespace-pre-wrap text-micro italic leading-relaxed text-muted">
+                <p className="mt-1 whitespace-pre-wrap text-micro italic text-muted">
                   {entry.text}
                 </p>
               </details>

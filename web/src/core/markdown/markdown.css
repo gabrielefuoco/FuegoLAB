@@ -27,20 +27,22 @@
   color: var(--text-primary);
 }
 
-.md-prose h1 {
-  font-size: 1.075rem;
-}
-
+/*
+ * Titoli dentro la prosa: **due ruoli**, quelli del prodotto. Prima erano sei taglie in `rem`
+ * scelte a mano (1,075 / 1 / 0,925 / 0,85 → 15,05 · 14 · 12,95 · 11,9 px) che non stavano su
+ * nessuna scala: h1/h2 sono `--text-title`, h3/h4 sono `--text-meta` in secondario.
+ */
+.md-prose h1,
 .md-prose h2 {
-  font-size: 1rem;
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
 }
 
-.md-prose h3 {
-  font-size: 0.925rem;
-}
-
+.md-prose h3,
 .md-prose h4 {
-  font-size: 0.85rem;
+  font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
+  font-weight: 500;
   color: var(--text-secondary);
 }
 
@@ -105,7 +107,7 @@
   background-color: var(--bg-elevated);
   padding: 0.1rem 0.35rem;
   font-family: var(--font-mono);
-  font-size: 0.85em;
+  font-size: var(--text-meta);
   color: var(--text-primary);
 }
 
@@ -117,8 +119,8 @@
   border-radius: 0.5rem;
   background-color: var(--bg-surface);
   padding: 0.625rem 0.75rem;
-  font-size: 0.78rem;
-  line-height: 1.5;
+  font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
 }
 
 .md-prose pre > code {
@@ -142,8 +144,8 @@
   width: 100%;
   border-collapse: collapse;
   text-align: left;
-  font-size: 0.78rem;
-  line-height: 1.4;
+  font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
 }
 
 .md-prose thead {

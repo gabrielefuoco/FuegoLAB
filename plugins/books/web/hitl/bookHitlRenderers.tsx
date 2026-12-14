@@ -116,7 +116,7 @@ function BookUpsertBody({
   return (
     <div className="space-y-3">
       {/* Metadati: copertina più grande, titolo e riga edizione */}
-      <div className="flex gap-3.5">
+      <div className="flex gap-4">
         <BookCoverThumb
           src={draft.metadata.coverUrl}
           title={draft.metadata.title}
@@ -125,7 +125,7 @@ function BookUpsertBody({
         />
 
         <div className="min-w-0 flex-1">
-          <div className="line-clamp-2 text-title font-semibold leading-snug text-primary">
+          <div className="line-clamp-2 text-title font-semibold text-primary">
             {draft.metadata.title}
           </div>
           <div className="mt-0.5 truncate text-meta text-secondary">
@@ -234,7 +234,7 @@ function BookUpsertBody({
             value={draft.notes ?? ""}
             onChange={(e) => onDraftChange({ notes: e.target.value || null })}
             placeholder={t("books.personalNotePlaceholder")}
-            className="w-full resize-none rounded-control border border-subtle bg-canvas px-2.5 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50"
+            className="w-full resize-none rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50"
           />
         </div>
       )}
@@ -302,7 +302,7 @@ function BookUpsertReceipt({
 
 function BookDeleteBody({ draft }: HitlCardBodyProps<BookDeletePayload>) {
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <div className="flex gap-3">
         <BookCoverThumb
           src={draft.coverUrl}
@@ -320,7 +320,7 @@ function BookDeleteBody({ draft }: HitlCardBodyProps<BookDeletePayload>) {
         </div>
       </div>
       {draft.reason && (
-        <p className="rounded-control bg-canvas px-2.5 py-2 text-meta text-muted">
+        <p className="rounded-control bg-canvas px-3 py-2 text-meta text-muted">
           {draft.reason}
         </p>
       )}

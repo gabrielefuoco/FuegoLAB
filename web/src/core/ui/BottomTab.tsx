@@ -36,7 +36,7 @@ export function BottomTab({
       >
         {icon}
         {badge !== undefined && badge > 0 && (
-          <span className="absolute -right-1.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-micro font-bold text-accent-fg tabular-nums">
+          <span className="absolute -right-1.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-micro font-semibold text-accent-fg tabular-nums">
             {badge}
           </span>
         )}

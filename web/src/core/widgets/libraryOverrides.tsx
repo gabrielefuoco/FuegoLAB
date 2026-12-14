@@ -67,12 +67,12 @@ function CalloutOverride({
   const Icon = tone.icon;
 
   return (
-    <div className={cn("flex items-start gap-2 rounded-control px-3 py-2.5", tone.className)}>
+    <div className={cn("flex items-start gap-2 rounded-control px-3 py-3", tone.className)}>
       <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
       <div className="min-w-0 space-y-0.5">
         {props.title ? <p className="text-meta font-medium">{props.title}</p> : null}
         {props.description ? (
-          <p className="text-meta leading-relaxed opacity-90">{renderNode(props.description)}</p>
+          <p className="text-meta opacity-90">{renderNode(props.description)}</p>
         ) : null}
       </div>
     </div>
@@ -134,7 +134,7 @@ function OverviewCardBlockOverride({
               // Etichetta sopra, metrica sotto: **sempre**. Con due card su tre che andavano a
               // capo e una no, la fila di KPI sembrava sbagliata invece che adattiva. Una KPI su
               // due righe è una forma, non un incidente, e regge a ogni larghezza di colonna.
-              "flex flex-col gap-0.5 rounded-control bg-elevated/60 px-3 py-2.5",
+              "flex flex-col gap-0.5 rounded-control bg-elevated/60 px-3 py-3",
               carousel && "min-w-[220px] shrink-0",
               clickable && "cursor-pointer transition-colors hover:bg-elevated/70",
             )}

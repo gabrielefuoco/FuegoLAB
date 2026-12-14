@@ -115,7 +115,7 @@ function TopBar({ surface }: { surface: string }) {
         {["Chat", "Dati", "File"].map((s) => (
           <span
             key={s}
-            className={`rounded-pill px-2.5 py-1 ${
+            className={`rounded-pill px-3 py-1 ${
               s === surface ? "bg-surface text-primary shadow-soft" : "text-secondary"
             }`}
           >

@@ -38,7 +38,7 @@ export function Toast({
     <div
       role="status"
       className={cn(
-        "flex items-center gap-2.5 rounded-panel px-4 py-2.5 text-meta font-medium shadow-lift ring-1",
+        "flex items-center gap-3 rounded-panel px-4 py-3 text-meta font-medium shadow-lift ring-1",
         TONE_CLASSES[tone],
         className,
       )}

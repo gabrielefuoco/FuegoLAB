@@ -35,7 +35,7 @@ export function UpdateBanner({ className }: { className?: string }) {
       role="status"
       aria-live="polite"
       className={cn(
-        "pointer-events-auto flex items-center gap-3 rounded-panel bg-surface px-3.5 py-2.5 text-meta text-primary shadow-lift ring-1 ring-subtle",
+        "pointer-events-auto flex items-center gap-3 rounded-panel bg-surface px-3.5 py-3 text-meta text-primary shadow-lift ring-1 ring-subtle",
         className,
       )}
     >

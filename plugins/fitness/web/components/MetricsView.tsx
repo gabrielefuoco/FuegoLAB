@@ -57,7 +57,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
-      <header className="shrink-0 space-y-2.5 border-b border-subtle bg-surface px-4 py-3">
+      <header className="shrink-0 space-y-3 border-b border-subtle bg-surface px-4 py-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="text-body font-semibold text-primary">
@@ -119,7 +119,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                   return (
                     <div
                       key={group.muscle}
-                      className="flex items-center justify-between gap-2 px-4 py-2.5 text-meta"
+                      className="flex items-center justify-between gap-2 px-4 py-3 text-meta"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">

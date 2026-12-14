@@ -49,3 +49,45 @@
   max-width: 100%;
   overflow-x: auto;
 }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Gerarchia dentro i widget.
+ *
+ * Il difetto misurato: in un widget il **valore KPI** era 14/21/500 e la sua **etichetta**
+ * 14/21/400 — il numero non era più grande della parola che lo descriveva, quindi nessuna
+ * gerarchia. E l'header di tabella aveva `th { font-weight: 700 }` annullato da un `div`
+ * interno a peso 400: header e celle identici a schermo (stesso colore, stessa taglia, stesso
+ * peso). Qui il numero prende il ruolo del titolo, l'etichetta quello del metadato, l'header
+ * quello del metadato in secondario — e il 700 non serve più a niente.
+ *
+ * Stessa specificità del ponte (`:root [data-openui-theme]`, 0,2,0), fuori da `@layer`.
+ * ────────────────────────────────────────────────────────────────────────────*/
+:root [data-openui-theme] .openui-metric-indicator {
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+  font-weight: 600;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+:root [data-openui-theme] .openui-table-head-content {
+  font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* La paginazione della card ereditava 13px da nessuna parte: un numero che non sta su nessuna
+   scala. Ora è un metadato come gli altri. */
+:root [data-openui-theme] .openui-table-pagination,
+:root [data-openui-theme] .openui-card-footer {
+  font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
+}
+
+/* Nel peso la scala si ferma a 600: dove la libreria mette 700 o 800, si legge come un titolo. */
+:root [data-openui-theme] th,
+:root [data-openui-theme] strong {
+  font-weight: 500;
+  color: var(--text-secondary);
+}

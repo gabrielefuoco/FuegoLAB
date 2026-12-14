@@ -411,7 +411,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
-      <header className="shrink-0 space-y-2.5 border-b border-subtle bg-surface px-4 py-3">
+      <header className="shrink-0 space-y-3 border-b border-subtle bg-surface px-4 py-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h2 className="text-body font-semibold text-primary">
@@ -555,7 +555,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                 )}
               </div>
 
-              <div className="space-y-2.5">
+              <div className="space-y-3">
                 <MacroBar
                   label={t("fitnessDiet.calories")}
                   consumed={consumed.kcal}
@@ -752,7 +752,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                         {WEEKDAY_LABELS[day.toLowerCase()] ?? day}
                       </div>
                       {slots.length === 0 ? (
-                        <div className="px-4 py-2.5 text-meta text-muted">
+                        <div className="px-4 py-3 text-meta text-muted">
                           {t("fitnessDiet.noSlotsConfigured")}
                         </div>
                       ) : (
@@ -779,7 +779,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
           </div>
         ) : subTab === "recipes" ? (
           <div>
-            <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-b border-subtle px-4 py-2.5">
+            <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-b border-subtle px-4 py-3">
               <Chip
                 size="sm"
                 active={recipeSlotFilter === "all"}
@@ -841,7 +841,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
           <div className="divide-y divide-subtle">
             <div className="space-y-2 px-4 py-3">
               <div className="flex gap-2">
-                <div className="flex flex-1 items-center gap-2 rounded-control border border-subtle bg-surface px-2.5 py-1.5">
+                <div className="flex flex-1 items-center gap-2 rounded-control border border-subtle bg-surface px-3 py-1.5">
                   <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
                   <input
                     type="text"
@@ -882,7 +882,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                     setFoodQuery("");
                   }}
                   placeholder={t("fitnessDiet.barcodePlaceholder")}
-                  className="flex-1 rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
+                  className="flex-1 rounded-control border border-subtle bg-surface px-3 py-1.5 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
                 />
                 <Button
                   variant="secondary"
@@ -987,7 +987,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                 <p className="mb-1 font-medium text-muted">
                   {t("fitnessDiet.prepTitle")}
                 </p>
-                <p className="whitespace-pre-wrap leading-relaxed text-secondary">
+                <p className="whitespace-pre-wrap text-secondary">
                   {selectedRecipe.instructions}
                 </p>
               </div>

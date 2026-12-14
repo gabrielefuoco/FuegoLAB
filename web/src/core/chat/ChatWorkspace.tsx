@@ -106,7 +106,7 @@ function ThinkingPartBlock({
         </div>
       )}
       {isExpanded && part.text && (
-        <div className="mt-1.5 whitespace-pre-wrap border-l-2 border-subtle pl-2.5 text-meta italic leading-relaxed text-muted">
+        <div className="mt-1.5 whitespace-pre-wrap border-l-2 border-subtle pl-3 text-meta italic text-muted">
           {part.text}
         </div>
       )}
@@ -192,7 +192,7 @@ function AssistantTurnContent({
     <div className="min-w-0">
       <div
         className={cn(
-          "relative min-w-0 space-y-3 text-body leading-relaxed text-primary",
+          "relative min-w-0 space-y-3 text-body text-primary",
         // Il widget è già una card: se lo avvolgessimo in un altra cornice sarebbero
         // card dentro card. Con un widget la bolla si ritira e il widget prende la superficie.
         // Il padding resta anche senza cornice: il testo non deve toccare il bordo.
@@ -1207,7 +1207,7 @@ export function ChatWorkspace({
           // stare all'estrema destra, al termine del margine. La misura si applica al contenuto
           // (bolle e prosa), non al contenitore che scorre: prima era il contenitore a essere
           // centrato e la barra finiva a metà schermo.
-          "scroll-slim w-full min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4 md:px-6",
+          "scroll-slim w-full min-h-0 flex-1 space-y-6 overflow-y-auto px-4 pb-4 md:px-6",
           // Senza top bar il primo messaggio passa sotto i comandi flottanti: lo spazio in
           // cima è quello che occupano, così nessuna riga nasce coperta.
           // La fascia dei comandi (in `AppWorkspace`) sta **in flusso**: i messaggi partono

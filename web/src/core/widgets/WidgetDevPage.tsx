@@ -78,7 +78,7 @@ export function WidgetDevPage() {
           <select
             value={active}
             onChange={(e) => selectSample(e.target.value)}
-            className="w-full rounded-control bg-elevated px-3 py-2.5 text-meta text-primary outline-none ring-1 ring-subtle focus:ring-2 focus:ring-accent"
+            className="w-full rounded-control bg-elevated px-3 py-3 text-meta text-primary outline-none ring-1 ring-subtle focus:ring-2 focus:ring-accent"
           >
             {SAMPLE_WIDGETS.map((s) => (
               <option key={s.id} value={s.id}>
@@ -123,7 +123,7 @@ export function WidgetDevPage() {
             }}
             rows={12}
             spellCheck={false}
-            className="mt-2 w-full resize-y rounded-control bg-elevated px-4 py-3 font-mono text-meta leading-relaxed text-primary outline-none ring-1 ring-subtle focus:ring-2 focus:ring-accent"
+            className="mt-2 w-full resize-y rounded-control bg-elevated px-4 py-3 font-mono text-meta text-primary outline-none ring-1 ring-subtle focus:ring-2 focus:ring-accent"
           />
         </label>
       </div>

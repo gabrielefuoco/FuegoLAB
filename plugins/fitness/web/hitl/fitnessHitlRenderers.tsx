@@ -292,7 +292,7 @@ function GymExerciseTuningBody({
         <p className="mt-1 text-meta text-muted">{draft.reason}</p>
       </div>
 
-      <div className="space-y-2 border-t border-subtle pt-2.5 text-meta">
+      <div className="space-y-2 border-t border-subtle pt-3 text-meta">
         <div className="flex items-center justify-between gap-2">
           <span className="text-secondary">
             {t("fitnessHitl.targetLoadLabel")}
@@ -947,7 +947,7 @@ function DietDailyLogBody({
   }
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <div className="flex items-center justify-between gap-2 text-meta">
         <input
           type="date"
@@ -1114,7 +1114,7 @@ function FitnessProfileUpsertBody({
   disabled,
 }: HitlCardBodyProps<FitnessProfileUpsertPayload>) {
   return (
-    <div className="space-y-2.5 text-meta">
+    <div className="space-y-3 text-meta">
       <div className="flex flex-wrap items-center gap-1.5">
         {draft.computedTdeeKcal !== undefined && draft.computedTdeeKcal !== null && (
           <Chip size="sm" tone="accent" active>

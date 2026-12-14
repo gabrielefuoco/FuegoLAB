@@ -171,9 +171,9 @@ export function BookDetailSheet({
       footer={footer}
     >
       {book && (
-        <div className="space-y-5">
+        <div className="space-y-6">
           {/* Scheda testata */}
-          <div className="flex gap-3.5">
+          <div className="flex gap-4">
             <BookCoverThumb
               src={book.coverUrl}
               title={book.title}
@@ -181,7 +181,7 @@ export function BookDetailSheet({
               iconClass="h-6 w-6"
             />
             <div className="min-w-0 flex-1">
-              <h3 className="text-title font-semibold leading-snug text-primary">
+              <h3 className="text-title font-semibold text-primary">
                 {book.title}
               </h3>
               <p className="mt-1 text-meta text-secondary">
@@ -230,7 +230,7 @@ export function BookDetailSheet({
           </div>
 
           {/* Controlli stato, voto, data e nota */}
-          <div className="space-y-3.5 border-t border-subtle pt-4">
+          <div className="space-y-4 border-t border-subtle pt-4">
             <div className="flex items-center justify-between gap-3">
               <span className="text-meta text-secondary">
                 {t("books.statusLabel")}
@@ -279,7 +279,7 @@ export function BookDetailSheet({
                     disabled={saving}
                     value={readAt}
                     onChange={(e) => setReadAt(e.target.value)}
-                    className="rounded-control border border-subtle bg-canvas px-2.5 py-1.5 text-meta text-primary focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50"
+                    className="rounded-control border border-subtle bg-canvas px-3 py-1.5 text-meta text-primary focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50"
                   />
                 </div>
               </>
@@ -307,7 +307,7 @@ export function BookDetailSheet({
               <p className="text-meta font-medium text-muted">
                 {t("books.synopsisLabel")}
               </p>
-              <p className="text-meta leading-relaxed text-secondary">
+              <p className="text-meta text-secondary">
                 {book.description}
               </p>
             </div>

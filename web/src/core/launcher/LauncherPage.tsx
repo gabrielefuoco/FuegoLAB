@@ -118,7 +118,7 @@ export function LauncherPage() {
 
               <div className="flex items-center justify-between gap-3">
                 <span className="text-meta text-secondary">{t("launcher.accentLabel")}</span>
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-3">
                   {ACCENT_OPTIONS.map((opt) => (
                     <button
                       key={opt.id}
@@ -171,7 +171,7 @@ export function LauncherPage() {
                   onClick={() => navigate(app.basePath)}
                   className="group flex items-center justify-between rounded-card bg-surface px-4 py-4 text-left shadow-soft transition-transform hover:shadow-lift active:scale-[0.99] lg:px-5 lg:py-5"
                 >
-                  <div className="flex items-center gap-3.5">
+                  <div className="flex items-center gap-4">
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
                       <Icon className="h-5 w-5" />
                     </div>

@@ -26,7 +26,7 @@ export function AttachmentPill({
   return (
     <span
       className={cn(
-        "inline-flex max-w-full items-center gap-1.5 rounded-full bg-elevated py-1 pl-2.5 pr-1.5 text-micro text-secondary",
+        "inline-flex max-w-full items-center gap-1.5 rounded-full bg-elevated py-1 pl-3 pr-1.5 text-micro text-secondary",
         className,
       )}
     >

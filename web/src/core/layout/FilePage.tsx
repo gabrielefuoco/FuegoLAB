@@ -202,7 +202,7 @@ export function FilePage({
                       type="button"
                       onClick={() => setApertoId(artifact.id)}
                       aria-label={t("artifacts.openAria", { title: artifact.title })}
-                      className="mt-3 block w-full cursor-pointer rounded-control bg-canvas px-3 py-2.5 text-left transition-colors hover:bg-elevated"
+                      className="mt-3 block w-full cursor-pointer rounded-control bg-canvas px-3 py-3 text-left transition-colors hover:bg-elevated"
                     >
                       {sintesi.blocks.length > 0 ? (
                         <span className="flex flex-wrap items-center gap-1">

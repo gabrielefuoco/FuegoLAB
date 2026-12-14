@@ -88,7 +88,7 @@ export function LoginPage() {
           }}
         />
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           {mode === "signup" && (
             <div className="space-y-1">
               <label className="text-meta text-secondary" htmlFor="auth-name">
@@ -101,7 +101,7 @@ export function LoginPage() {
                 autoComplete="name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-control bg-elevated px-4 py-2.5 text-body text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="w-full rounded-control bg-elevated px-4 py-3 text-body text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent"
               />
             </div>
           )}
@@ -117,7 +117,7 @@ export function LoginPage() {
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-control bg-elevated px-4 py-2.5 text-body text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="w-full rounded-control bg-elevated px-4 py-3 text-body text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent"
             />
           </div>
 
@@ -133,7 +133,7 @@ export function LoginPage() {
               autoComplete={mode === "login" ? "current-password" : "new-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-control bg-elevated px-4 py-2.5 text-body text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="w-full rounded-control bg-elevated px-4 py-3 text-body text-primary outline-none focus-visible:ring-2 focus-visible:ring-accent"
             />
           </div>
 
@@ -149,7 +149,7 @@ export function LoginPage() {
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value)}
                 placeholder={t("auth.inviteCodePlaceholder")}
-                className="w-full rounded-control bg-elevated px-4 py-2.5 text-body text-primary placeholder:text-muted outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="w-full rounded-control bg-elevated px-4 py-3 text-body text-primary placeholder:text-muted outline-none focus-visible:ring-2 focus-visible:ring-accent"
               />
             </div>
           )}

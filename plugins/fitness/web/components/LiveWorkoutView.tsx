@@ -635,7 +635,7 @@ export function LiveWorkoutView() {
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
       {/* Header sessione attiva */}
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-subtle bg-surface px-4 py-2.5">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-subtle bg-surface px-4 py-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 shrink-0 rounded-full bg-accent" />
@@ -781,7 +781,7 @@ export function LiveWorkoutView() {
                     const defaultVariant =
                       ex.variants.find((v) => v.isDefault) ?? ex.variants[0];
                     return (
-                      <div key={ex.id} className="px-4 py-2.5">
+                      <div key={ex.id} className="px-4 py-3">
                         <button
                           type="button"
                           disabled={addingExercise}
@@ -946,7 +946,7 @@ export function LiveWorkoutView() {
                   )}
 
                   {/* Stepper kg / reps / RPE + conferma serie */}
-                  <div className="space-y-2.5 pt-1">
+                  <div className="space-y-3 pt-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-meta text-secondary">
                         {t("fitnessLive.loadLabel")}

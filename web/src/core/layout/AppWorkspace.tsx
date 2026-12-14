@@ -645,7 +645,7 @@ export function AppWorkspace({
                 className={cn(
                   // Niente `overflow-hidden`: serve lasciar uscire i popup delle icone del rail.
                   "relative hidden shrink-0 md:block",
-                  sidebarCollapsed && !multiAgent ? "w-14" : "w-60",
+                  sidebarCollapsed && !multiAgent ? "w-14" : "w-[264px]",
                 )}
               >
                 {isDesktop ? sidebar : null}
@@ -760,7 +760,7 @@ export function AppWorkspace({
                           : "relative w-full shrink-0 shadow-panel md:w-[var(--panel-width)]",
                     )}
                   >
-                    <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
+                    <div className="flex h-14 shrink-0 items-center gap-3 px-4">
                       <BrandIcon className="h-4 w-4 shrink-0 text-muted" />
                       <h2 className="min-w-0 flex-1 truncate text-title font-medium text-primary">
                         {panel!.label}

@@ -93,15 +93,39 @@ const SIZE_MAP: Record<string, string> = {
   "10": "11",
 };
 
+/**
+ * L'interlinea è **del ruolo**, non della shorthand: la libreria porta 1.1/1.25/1.5 a caso,
+ * noi abbiamo una sola interlinea per taglia (`tokens.css`). La mappa segue la taglia finale.
+ */
+const LH_MAP: Record<string, string> = {
+  "20": "1.25",
+  "16": "1.35",
+  "14": "1.6",
+  "12": "1.45",
+  "11": "1.3",
+};
+
+/** Pesi: la scala del prodotto si ferma a **600** (solo i titoli). 700/800 non aggiungono gerarchia. */
+const WEIGHT_MAP: Record<string, string> = {
+  "560": "500",
+  "600": "600",
+  "700": "600",
+  "800": "600",
+};
+
 function normalize(name: string, value: string): string {
   const isCode = name.includes("code");
   const family = isCode ? "var(--font-mono)" : "var(--font-sans)";
   return value
     .replace(/\s*"?Inter"?\s*,\s*sans-serif\s*$/, ` ${family}`)
     .replace(/\s*"SFMono-Regular"\s*,\s*Menlo\s*,\s*monospace\s*$/, ` ${family}`)
-    .replace(/^560\s/, "500 ")
-    // taglia sul posto, es. `400 24px/1.1 var(--font-sans)` → `400 16px/1.1 …`
-    .replace(/(\s)(\d+)px(\/)/, (_m, sp, size, slash) => `${sp}${SIZE_MAP[size] ?? size}px${slash}`);
+    .replace(/^(\d{3})\s/, (_m, w) => `${WEIGHT_MAP[w] ?? w} `)
+    // `400 24px/1.1 …` → `400 16px/1.35 …`: taglia **e** interlinea del ruolo
+    .replace(/(\s)(\d+)px\/[0-9.]+/, (_m, sp, size) => {
+      const finale = SIZE_MAP[size] ?? size;
+      const lh = LH_MAP[finale] ?? "1.5";
+      return `${sp}${finale}px/${lh}`;
+    });
 }
 
 const lines = [...seen.entries()]

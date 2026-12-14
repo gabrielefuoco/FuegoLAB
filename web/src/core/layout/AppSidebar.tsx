@@ -175,7 +175,7 @@ export function AppSidebar({
   const campoRicerca =
     vista === "cerca" ? (
       <div className="shrink-0 px-3 pb-2">
-        <div className="flex items-center gap-2 rounded-control bg-elevated px-2.5 py-1.5">
+        <div className="flex items-center gap-2 rounded-control bg-elevated px-3 py-1.5">
           <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
           <input
             type="search"
@@ -195,7 +195,7 @@ export function AppSidebar({
       {pillola}
       {campoRicerca}
 
-      <div className="scroll-slim min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">
+      <div className="scroll-slim min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {gruppi.map((gruppo) => (
           <div key={gruppo.key} className="pb-1">
             <p className="px-2 pb-1.5 pt-3 text-micro font-medium uppercase tracking-wider text-muted">
@@ -241,7 +241,7 @@ export function AppSidebar({
    * 36×36 a sinistra: due disegni, due scatole, due posti per lo stesso gesto.
    */
   const testata = (
-    <div className="flex h-14 shrink-0 items-center gap-2.5 px-3">
+    <div className="flex h-14 shrink-0 items-center gap-3 px-3">
       {mobile || !railMode ? (
         <button
           type="button"
@@ -298,7 +298,7 @@ export function AppSidebar({
         type="button"
         onClick={onOpenSettings}
         aria-label={t("shell.settings")}
-        className="tap-target flex min-h-11 w-full items-center gap-2.5 rounded-control px-2 py-2 text-meta text-secondary transition-colors hover:bg-elevated hover:text-primary"
+        className="tap-target flex min-h-11 w-full items-center gap-3 rounded-control px-2 py-2 text-meta text-secondary transition-colors hover:bg-elevated hover:text-primary"
       >
         <Settings className="h-4 w-4 shrink-0" />
         <span>{t("shell.settings")}</span>
@@ -346,7 +346,7 @@ export function AppSidebar({
     <aside
       className={cn(
         "absolute inset-y-0 left-0 z-[var(--z-chrome)] flex flex-col bg-surface",
-        collapsed ? "w-14" : "w-60",
+        collapsed ? "w-14" : "w-[264px]",
       )}
     >
       {collapsed ? (
@@ -489,7 +489,7 @@ function ChatRow({
          * un numero che all'utente non dice niente.
          */
         title={ctx ? `${chat.title} · ${ctx}` : chat.title}
-        className="flex min-w-0 flex-1 items-center gap-2.5 py-2.5 pl-2 pr-1 text-left text-meta"
+        className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-2 pr-1 text-left text-meta"
       >
         <MessageSquare className="h-3.5 w-3.5 shrink-0" />
         <span className="min-w-0 flex-1">

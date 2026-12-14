@@ -192,7 +192,7 @@ export const Markdown = memo(function Markdown({
         </ReactMarkdown>
       )}
       {pendingMath && (
-        <div className="whitespace-pre-wrap font-mono text-[0.85em] text-secondary">
+        <div className="whitespace-pre-wrap font-mono text-meta text-secondary">
           {pendingMath}
         </div>
       )}

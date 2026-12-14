@@ -252,7 +252,7 @@ export function WorkspaceSkillsView({ appId, agentId, active }: WorkspaceSkillsV
             rows={14}
             spellCheck={false}
             aria-label={t("skills.editorLabel")}
-            className="min-h-[280px] w-full resize-y rounded-card bg-elevated p-3 font-mono text-meta leading-relaxed text-primary outline-none"
+            className="min-h-[280px] w-full resize-y rounded-card bg-elevated p-3 font-mono text-meta text-primary outline-none"
           />
 
           <div className="flex items-center gap-2">

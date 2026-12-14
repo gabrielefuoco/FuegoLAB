@@ -58,7 +58,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
       {/* Header fisso: stile coerente col composer (capsule, zero bordi netti, ombra soffice) */}
-      <header className="relative z-10 shrink-0 space-y-2.5 bg-surface px-4 pb-3 pt-1 shadow-[var(--ui-bar-shadow)]">
+      <header className="relative z-10 shrink-0 space-y-3 bg-surface px-4 pb-3 pt-1 shadow-[var(--ui-bar-shadow)]">
         <SegmentedControl
           fullWidth
           ariaLabel={t("books.statusAria")}
@@ -162,7 +162,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
                   ? t("books.emptyRead")
                   : t("books.emptyToRead")}
             </p>
-            <p className="mt-1.5 text-meta leading-relaxed text-muted">
+            <p className="mt-1.5 text-meta text-muted">
               {hasActiveFilters ? (
                 <button
                   type="button"
