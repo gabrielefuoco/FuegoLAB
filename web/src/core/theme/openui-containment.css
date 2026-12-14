@@ -1,0 +1,51 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Contenimento dei widget OpenUI.
+ *
+ * Il difetto misurato: una tabella da 5 colonne ha un `min-content` di 632 px. A 390 px di
+ * finestra ne restavano 290 — e il pezzo in più **non scorreva**: risaliva la catena flex/grid
+ * (`min-width: auto`), allargava `section` a 586, e la shell (`overflow: hidden`) tagliava. Il
+ * contenuto tagliato non si raggiunge né col mouse né col dito.
+ *
+ * La cura sta in due punti, e questo è il secondo:
+ *   1. `WidgetShell` dà `min-w-0` + `container-type: inline-size` (il primo lato è nel markup);
+ *   2. qui dentro la tabella impara a stare in **quel** contenitore: `table-layout: fixed` e testo
+ *      che va a capo sotto 34rem. Sopra, resta la tabella com'era.
+ *
+ * Perché non sostituire il componente `Table`: la libreria ci mette dentro il paginatore, e un
+ * override completo lo perderebbe (una tabella da 25 righe mostrerebbe tutte e 25). Qui si cambia
+ * **solo il layout**, e il comportamento resta della libreria.
+ *
+ * Specificità: `:root [data-openui-theme]` (0,2,0) come il ponte — batte il CSS del pacchetto e lo
+ * `<style>` che il loro ThemeProvider inietta a runtime (0,1,0). Fuori da `@layer`: una regola in
+ * un layer perde contro una regola senza layer, e quello `<style>` non ha layer.
+ * ────────────────────────────────────────────────────────────────────────────*/
+
+@container (max-width: 34rem) {
+  :root [data-openui-theme] .openui-table-container table {
+    table-layout: fixed;
+    width: 100%;
+  }
+
+  :root [data-openui-theme] .openui-table-container th,
+  :root [data-openui-theme] .openui-table-container td {
+    /* Una cella che va a capo è leggibile; una cella tagliata no. */
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+
+  /* I numeri non si spezzano: una cifra per riga è peggio di una colonna stretta. */
+  :root [data-openui-theme] .openui-table-container td[data-type="number"],
+  :root [data-openui-theme] .openui-table-container th[data-type="number"] {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Rete di sicurezza per i blocchi atomici che non sanno andare a capo (codice, formule): lo
+   scorrimento resta **dentro** il blocco, mai sul contenitore che lo ospita. */
+:root [data-openui-theme] .openui-code-block,
+:root [data-openui-theme] pre {
+  max-width: 100%;
+  overflow-x: auto;
+}

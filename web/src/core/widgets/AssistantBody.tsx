@@ -3,6 +3,7 @@ import { Pin } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { Button } from "@/core/ui";
 import { WidgetRenderer } from "./WidgetRenderer";
+import { WidgetShell } from "./WidgetShell";
 import { splitFences } from "./splitFences";
 import type { WidgetAction } from "./types";
 import type { WidgetToolProvider } from "./toolProvider";
@@ -105,7 +106,7 @@ function WidgetPart({
   }
 
   return (
-    <div className="group/widget relative rounded-card bg-surface p-4 shadow-soft">
+    <WidgetShell variant="message" className="group/widget">
       {onPin ? (
         // Fissare è un gesto deliberato: presente ma discreto, come la copia dei messaggi.
         <Button
@@ -127,7 +128,7 @@ function WidgetPart({
         {...(onAction ? { onAction } : {})}
         {...(toolProvider ? { toolProvider } : {})}
       />
-    </div>
+    </WidgetShell>
   );
 }
 

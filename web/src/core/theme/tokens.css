@@ -19,6 +19,8 @@
 /* Le ricette shadcn (menu, e in futuro Trace) parlano per variabili: il ponte le rimanda ai
    nostri token. Unidirezionale: questo file resta l'unica sorgente. */
 @import "./shadcn-bridge.css";
+/* Contenimento dei widget: la tabella impara a stare nel contenitore che la ospita. */
+@import "./openui-containment.css";
 
 /* Le viste delle app vivono fuori da `web/` (plugins/<id>/web): senza questa riga
    Tailwind non genera le loro classi e il layout si rompe (copertine a dimensione

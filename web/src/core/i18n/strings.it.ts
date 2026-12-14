@@ -303,6 +303,13 @@ export const STRINGS_IT = {
     global: "generale",
     removeAria: "Rimuovi {title}",
     openAria: "Apri {title}",
+    open: "Apri →",
+    blockKpi: "KPI",
+    blockTable: "Tabella",
+    blockChart: "Grafico",
+    blockForm: "Modulo",
+    blockList: "Elenco",
+    blockText: "Testo",
   },
   routines: {
     title: "Routine",

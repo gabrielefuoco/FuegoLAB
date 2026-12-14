@@ -4,6 +4,7 @@ import type { PendingAction } from "@fuegolab/shared/hitl";
 import type { HitlCardBodyProps, HitlRendererEntry } from "@/core/hitl/types";
 import { t } from "@/core/i18n/strings.it";
 import { WidgetRenderer } from "@/core/widgets/WidgetRenderer";
+import { WidgetShell } from "@/core/widgets/WidgetShell";
 import { useWidgetSources } from "@/core/widgets/SourcesContext";
 
 /**
@@ -31,12 +32,15 @@ function PinPageBody({ draft, disabled }: HitlCardBodyProps<PinPagePayload>) {
       </div>
 
       {/* Il widget è la card: nessuna cornice aggiuntiva (DESIGN.md → «niente card dentro card»). */}
-      <div className={disabled ? "pointer-events-none opacity-60" : undefined}>
+      <WidgetShell
+        variant="proposal"
+        {...(disabled ? { className: "pointer-events-none opacity-60" } : {})}
+      >
         <WidgetRenderer
           response={draft.spec}
           {...(toolProvider ? { toolProvider } : {})}
         />
-      </div>
+      </WidgetShell>
     </div>
   );
 }

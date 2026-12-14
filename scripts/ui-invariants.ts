@@ -91,6 +91,30 @@ export const nienteBottoniAnnidati: Controllo = async (page, vista) => {
 };
 
 /**
+ * Ogni widget vive in un `WidgetShell`, e la shell è **il contenitore** della sua responsività:
+ * `container-type: inline-size`. Se qualcuno monta un renderer nudo, la responsività torna a
+ * dipendere dal viewport e la tabella riprende ad allargare la pagina.
+ */
+export const shellContenitrice: Controllo = async (page, vista, tema) => {
+  const nude = await page.evaluate(() => {
+    const bad: string[] = [];
+    // `data-palette` marca la **radice del widget**: il `ThemeProvider` esterno porta lo stesso
+    // attributo ma è il provider del tema, non il contenuto.
+    document.querySelectorAll("[data-openui-theme][data-palette]").forEach((el) => {
+      if (!el.closest("[data-widget-shell]")) bad.push("widget senza WidgetShell");
+    });
+    document.querySelectorAll("[data-widget-shell]").forEach((el) => {
+      const cs = getComputedStyle(el);
+      if (!cs.containerType.includes("inline-size")) {
+        bad.push(`shell senza container-type: ${cs.containerType}`);
+      }
+    });
+    return [...new Set(bad)];
+  });
+  return nude.map((dettaglio) => ({ vista: vista.nome, tema, regola: "widget-shell", dettaglio }));
+};
+
+/**
  * Il contenimento: nessun elemento dentro un widget (o un suo antenato) può essere più largo
  * della finestra. `document.scrollWidth` non serve — la shell ha `overflow: hidden`, quindi lo
  * sbordo viene **tagliato** e il documento resta della larghezza del viewport.
@@ -99,11 +123,12 @@ let ispezionati = 0;
 
 export const nessunoSbordo: Controllo = async (page, vista, tema) => {
   ispezionati += await page.evaluate(
-    () => document.querySelectorAll("[data-widget-shell], [data-openui-theme]").length,
+    () =>
+      document.querySelectorAll("[data-widget-shell], [data-openui-theme][data-palette]").length,
   );
   const trovati = await page.evaluate((vw) => {
     const bad: string[] = [];
-    const nodi = document.querySelectorAll("[data-widget-shell], [data-openui-theme]");
+    const nodi = document.querySelectorAll("[data-widget-shell], [data-openui-theme][data-palette]");
     nodi.forEach((el) => {
       const h = el as HTMLElement;
       if (h.scrollWidth > h.clientWidth + 1) {
@@ -207,6 +232,7 @@ export async function esegui(solo?: string): Promise<Problema[]> {
     if (!solo || solo === "geometria") {
       const controlli: Array<[string, Controllo]> = [
         ["bottoni", nienteBottoniAnnidati],
+        ["shell", shellContenitrice],
         ["contenimento", nessunoSbordo],
       ];
       for (const percorso of PAGINE) {

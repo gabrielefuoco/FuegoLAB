@@ -2,14 +2,27 @@ import { useState } from "react";
 import { ArrowLeft, FolderOpen, Pin, Sparkles, Trash2 } from "lucide-react";
 import type { ArtifactDto } from "@fuegolab/shared/artifacts";
 import { t } from "@/core/i18n/strings.it";
-import { IconButton, SegmentedControl, useToast } from "@/core/ui";
+import type { StringKey } from "@/core/i18n/strings.it";
+import { Chip, IconButton, SegmentedControl, useToast } from "@/core/ui";
 import { WidgetRenderer } from "@/core/widgets/WidgetRenderer";
+import { WidgetShell } from "@/core/widgets/WidgetShell";
+import { summarizeWidgetSpec } from "@/core/artifacts/summarizeSpec";
+import type { WidgetBlockKind } from "@/core/artifacts/summarizeSpec";
 import type { WidgetToolProvider } from "@/core/widgets/toolProvider";
 import { useArtifactMutations } from "@/core/artifacts/queries";
 import { useDataVersion } from "@/core/data";
 import { WorkspaceFilesView } from "@/core/workspace/WorkspaceFilesView";
 import { WorkspaceSkillsView } from "@/core/workspace/WorkspaceSkillsView";
 import type { FileTab } from "./shell";
+
+/** Un blocco dello spec, con il nome che l'utente legge. */
+const ETICHETTA_BLOCCO: Record<WidgetBlockKind, StringKey> = {
+  kpi: "artifacts.blockKpi",
+  table: "artifacts.blockTable",
+  chart: "artifacts.blockChart",
+  form: "artifacts.blockForm",
+  list: "artifacts.blockList",
+};
 
 export interface FilePageProps {
   appId: string;
@@ -124,11 +137,13 @@ export function FilePage({
               {t("shell.artifactBackToAll")}
             </button>
             <h2 className="text-title font-medium text-primary">{aperto.title}</h2>
-            <WidgetRenderer
-              key={`artifact-${aperto.id}-${dataVersion}`}
-              response={aperto.spec}
-              {...(toolProvider ? { toolProvider } : {})}
-            />
+            <WidgetShell variant="page">
+              <WidgetRenderer
+                key={`artifact-${aperto.id}-${dataVersion}`}
+                response={aperto.spec}
+                {...(toolProvider ? { toolProvider } : {})}
+              />
+            </WidgetShell>
           </div>
         ) : (
           <div className="p-4 md:p-6">
@@ -137,11 +152,15 @@ export function FilePage({
             ) : artifacts.length === 0 ? (
               <p className="text-meta text-muted">{t("artifacts.empty")}</p>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {artifacts.map((artifact) => (
+              // `min-w-0` sul grid item: senza, il `min-content` del figlio allarga la cella e la
+              // pagina sfonda la finestra (misurato a 390: section 586 su viewport 390).
+              <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
+                {artifacts.map((artifact) => {
+                  const sintesi = summarizeWidgetSpec(artifact.spec);
+                  return (
                   <div
                     key={artifact.id}
-                    className="flex flex-col rounded-card bg-surface p-4 shadow-soft"
+                    className="flex min-w-0 flex-col rounded-card bg-surface p-4 shadow-soft"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <button
@@ -173,24 +192,43 @@ export function FilePage({
                         </IconButton>
                       )}
                     </div>
-                    {/* La card **mostra** il widget, non un invito a un click che non si sa dove
-                        porta. L'anteprima non è interattiva (pointer-events-none) e la card intera
-                        apre il dettaglio: prima quel riquadro grigio era un vicolo cieco. */}
+                    {/*
+                     * L'anteprima è una **sintesi**, non un ritaglio. Prima era un
+                     * `WidgetRenderer` intero dentro 160 px con `overflow-hidden` e
+                     * `pointer-events-none`: la tabella cominciava a y=511 e il 50–100% delle
+                     * colonne era irraggiungibile — oltre a far partire una `Query()` per card.
+                     */}
                     <button
                       type="button"
                       onClick={() => setApertoId(artifact.id)}
-                      aria-label={t("shell.artifactPreview")}
-                      className="mt-3 block w-full cursor-pointer overflow-hidden rounded-control bg-canvas text-left"
+                      aria-label={t("artifacts.openAria", { title: artifact.title })}
+                      className="mt-3 block w-full cursor-pointer rounded-control bg-canvas px-3 py-2.5 text-left transition-colors hover:bg-elevated"
                     >
-                      <div className="pointer-events-none max-h-40 overflow-hidden px-2 py-2">
-                        <WidgetRenderer
-                          {...(toolProvider ? { toolProvider } : {})}
-                          response={artifact.spec}
-                        />
-                      </div>
+                      {sintesi.blocks.length > 0 ? (
+                        <span className="flex flex-wrap items-center gap-1">
+                          {sintesi.blocks.map((blocco) => (
+                            <Chip key={blocco} size="sm">
+                              {t(ETICHETTA_BLOCCO[blocco])}
+                            </Chip>
+                          ))}
+                        </span>
+                      ) : (
+                        <span className="text-micro text-muted">
+                          {t("artifacts.blockText")}
+                        </span>
+                      )}
+                      {sintesi.subtitle ? (
+                        <span className="mt-2 block truncate text-micro text-muted">
+                          {sintesi.subtitle}
+                        </span>
+                      ) : null}
+                      <span className="mt-1 block text-micro text-accent">
+                        {t("artifacts.open")}
+                      </span>
                     </button>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

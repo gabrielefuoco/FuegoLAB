@@ -4,6 +4,7 @@ import { Button, SegmentedControl } from "@/core/ui";
 import { AssistantBody } from "./AssistantBody";
 import { hasWidget } from "./splitFences";
 import { WidgetRenderer } from "./WidgetRenderer";
+import { WidgetShell } from "./WidgetShell";
 import { SAMPLE_WIDGETS } from "./sampleWidgets";
 
 /**
@@ -95,10 +96,14 @@ export function WidgetDevPage() {
           {hasWidget(spec) ? (
             <AssistantBody text={spec} onRepair={(e) => setParseError(e)} />
           ) : (
-            <WidgetRenderer
-              response={spec}
-              onParseError={(message) => setParseError(message)}
-            />
+            // Anche il banco di prova passa dalla shell: altrimenti mostra un contenimento
+            // diverso da quello che l'utente vede, ed è proprio la differenza che si vuole vedere.
+            <WidgetShell variant="page">
+              <WidgetRenderer
+                response={spec}
+                onParseError={(message) => setParseError(message)}
+              />
+            </WidgetShell>
           )}
         </section>
 
