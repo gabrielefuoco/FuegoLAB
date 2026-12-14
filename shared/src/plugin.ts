@@ -34,6 +34,12 @@ export interface PluginAgentMeta {
   attachments?: "list" | "any";
   /** Ha un workspace su disco: il pannello File del core si mostra da solo. */
   workspace?: boolean;
+  /**
+   * Le domande con cui si può cominciare, **del dominio dell'agente**. Sono lo stato vuoto
+   * della chat: senza, l'utente vede una riga grigia e non sa cosa l'agente sappia fare.
+   * Chi le dichiara è il plugin (le conosce); il core le mostra e basta.
+   */
+  starters?: readonly string[];
 }
 
 /**

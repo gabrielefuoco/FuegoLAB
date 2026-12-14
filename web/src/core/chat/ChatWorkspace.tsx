@@ -366,6 +366,7 @@ export function ChatWorkspace({
   // L'agente che riceve «Nuova chat», il primo messaggio e gli allegati. Lo decide la
   // cornice (URL / chat aperta / memoria); senza, il primo del manifest come prima.
   const currentAgentId = activeAgentId ?? agents[0]?.id ?? null;
+  const agenteCorrente = agents.find((a) => a.id === currentAgentId) ?? null;
   // In ref perché `loadChats` deve restare stabile: se dipendesse dall'agente, ogni cambio
   // rileggerebbe la lista e riaprirebbe una chat, contro `selectChat(null)`.
   const agentRef = useRef<string | null>(currentAgentId);
@@ -1229,9 +1230,39 @@ export function ChatWorkspace({
           </div>
         )}
 
+        {/*
+         * Lo stato vuoto **insegna il dominio**: nome e ruolo dell'agente, e 3 domande di
+         * partenza che il plugin ha dichiarato (`starters`). Prima era una riga grigia con
+         * 700 px di vuoto intorno: non diceva cosa sa fare l'agente, né da dove cominciare.
+         * Il click riempie il campo — non invia: così si può correggere prima di premere Invio.
+         */}
         {messages.length === 0 && !isStreaming && (
-          <div className="py-12 text-center text-meta text-muted">
-            {t("chat.emptyState")}
+          <div className="flex flex-col items-start gap-3 py-8">
+            <div className="min-w-0">
+              <p className="text-title font-semibold text-primary">
+                {agenteCorrente?.name ?? t("chat.emptyStateTitle")}
+              </p>
+              {agenteCorrente?.description ? (
+                <p className="mt-0.5 text-meta text-muted">{agenteCorrente.description}</p>
+              ) : null}
+            </div>
+            {(agenteCorrente?.starters?.length ?? 0) > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {agenteCorrente!.starters!.map((testo) => (
+                  <button
+                    key={testo}
+                    type="button"
+                    onClick={() => {
+                      setInput(testo);
+                      textareaRef.current?.focus();
+                    }}
+                    className="tap-target rounded-pill bg-surface px-3 py-1.5 text-left text-meta text-secondary shadow-soft ring-1 ring-subtle transition-colors hover:bg-elevated hover:text-primary"
+                  >
+                    {testo}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
         )}
 

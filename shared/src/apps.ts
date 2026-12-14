@@ -19,6 +19,8 @@ export interface AgentMeta {
   name: string;
   badgeLabel?: string;
   description: string;
+  /** Le domande di partenza del dominio: è lo stato vuoto della chat. */
+  starters?: readonly string[];
 }
 
 export interface ChatSummary {

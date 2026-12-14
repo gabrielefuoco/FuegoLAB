@@ -13,7 +13,7 @@ qui ci sono le regole che la rendono applicabile.
 **Operate.** La persona sta completando un compito, ripetutamente, spesso su telefono. Quindi:
 prevedibilità, densità, scanability, stati veri. Non colpi di scena, non display, non decorazione.
 
-## Colori
+## Colori (Colors)
 
 Semantici, mai letterali. Ogni componente legge token, non valori.
 
@@ -30,7 +30,7 @@ Semantici, mai letterali. Ogni componente legge token, non valori.
 Due temi (`:root` scuro, `[data-theme="light"]`), sei accenti, contrasti AA misurati e documentati
 riga per riga in `tokens.css`. Un accento nuovo si aggiunge **solo** lì, in entrambi i temi.
 
-## Tipografia
+## Tipografia (Typography)
 
 **Una sola famiglia: JetBrains Mono**, self-hosted via `@fontsource-variable/jetbrains-mono` (nessuna CDN: il font è un asset del prodotto). È una scelta di mondo — FuegoLAB è uno strumento tecnico e il monospazio dà allineamento verticale gratis e un tono da strumento. Costo: la prosa lunga si legge più lentamente di un sans, quindi la misura resta stretta (68ch), i pesi si fermano a 500 e il tracking è 0 (il monospazio non va stretto).
 
@@ -86,7 +86,7 @@ Due ombre: `shadow-soft` (a riposo) e `shadow-lift` (sollevato), tinte col color
 Ombre dedicate a pannello e barre (`--panel-shadow`, `--ui-bar-shadow`) restano variabili CSS
 perché cambiano col tema.
 
-## Componenti
+## Componenti (Components)
 
 - **Un solo controllo segmentato**: `SegmentedControl` (icona opzionale, `semantics="tabs"`).
   L'header e il Launcher usano lo stesso. Due implementazioni dello stesso controllo = bug.
@@ -346,14 +346,14 @@ modello legge solo i file che gli servono.
 | `chat.json-schema.json` | input del parser (`createParser`): valida l'output senza React e senza Zod | 84 componenti, 88 kB |
 | `chat.spec.json` | libreria serializzata, per varianti di prompt a runtime quando servirà | 128 kB |
 | `preamble.ts` | le due righe che restano nel system prompt | **272 caratteri** |
-| `skill/SKILL.md` | frontmatter (nome + descrizione), contratto testo/widget, sintassi minima, tabella di routing | 3.241 caratteri |
+| il file `SKILL.md` della skill `widget` (seminata nel workspace) | frontmatter (nome + descrizione), contratto testo/widget, sintassi minima, tabella di routing | 3.241 caratteri |
 | `skill/references/*.md` | 18 file: firme per gruppo, regole, azioni, inline mode, verifica, esempi | 305–6.666 caratteri l'uno |
 
 `bun run openui:gen` rigenera; il test rigenera in memoria e fallisce se i file divergono, se la
 tabella di routing non cita una reference, se una reference supera gli 8k caratteri o se il
 preambolo sfonda i 600.
 
-**Perché funziona:** `loadSkills` del Pi SDK scopre `<workspace>/skills/<nome>/SKILL.md` e
+**Perché funziona:** `loadSkills` del Pi SDK scopre la skill dentro il workspace (una cartella per skill) e
 `formatSkillsForPrompt` mette nel prompt **solo nome e descrizione**; il corpo si legge col tool
 `read`, quando serve. La disclosure progressiva è del SDK, non nostra.
 
@@ -491,7 +491,7 @@ modali non gli servono, e ogni componente in più è una scelta sbagliata in pi�
 
 Un plugin può dichiarare `views: [{ id, title, library, spec }]` nella sua
 `defineBackendApp`. Non sono righe del database: **sono codice nel pacchetto**
-(`plugins/<id>/server`), uguali per tutti, versionate in git, revisionabili come qualsiasi
+(`plugins/books/server`, `plugins/fitness/server`), uguali per tutti, versionate in git, revisionabili come qualsiasi
 altra modifica.
 
 - `GET /api/apps/:appId/artifacts` le restituisce **prima** delle proprie, con `scope: "global"`,
@@ -678,9 +678,9 @@ senza guardare: **tutte** hanno `type` (nessuna invia un form per sbaglio), ness
 Tre colonne e nessuna barra sopra: a sinistra la cronologia (collassabile, con il rail degli agenti
 quando ce n'è più di uno), al centro la superficie, a destra il pannello del plugin, e in alto a
 destra **una pillola flottante** con le tre voci (`Chat` · `Libreria` · `File`). Il prototipo resta
-su `/__dev/shell` (`core/layout/ShellProto.tsx`, con la sua `ProtoTopBar`), ma la cornice vera è
+su `/__dev/shell` (`web/src/core/proto/OpenBotProto.tsx`, con la sua `ProtoTopBar`), ma la cornice vera è
 `AppWorkspace` + `AppSidebar` + `AgentRail` + `FilePage` + `SettingsDialog`, con le regole pure in
-`core/layout/shell.ts`.
+`web/src/core/layout/shell.ts`.
 
 **Niente top bar** (14/12/2026, dal prodotto). La barra da 56 px faceva due danni: attraversava
 tutta la larghezza e **tagliava in due il pannello** del plugin (che è una colonna a tutta altezza,
@@ -742,7 +742,7 @@ della PWA), non una lettera disegnata nel codice: una «F» in un cerchio d'acce
 *simile* a un marchio. A 36 px — nella testata, nella striscia chiusa e nel rail — perché sotto i
 32 il disegno dell'icona si chiude e diventa una macchia.
 
-**Il popup non è il `title` del browser** (`core/ui/Tooltip.tsx`): quello arriva dopo un secondo,
+**Il popup non è il `title` del browser** (`web/src/core/ui/Tooltip.tsx`): quello arriva dopo un secondo,
 lo disegna il sistema operativo e non ha i token del tema. È un `span[role=tooltip]` che compare
 su `hover` **e** su `focus-within`, quindi anche da tastiera, senza una riga di JavaScript: un
 popup che costa un render per ogni passaggio del puntatore sarebbe la cosa più lenta del rail. È
@@ -822,6 +822,7 @@ Perché «Cerca» è un segmento e non un campo sempre aperto: prima il campo st
 basso il comando, fino a uscire dallo schermo. Cercare è una vista come le altre, non un secondo
 meccanismo di lettura della stessa lista: il campo appare solo nella vista `Cerca`, e il testo di
 ricerca non si porta dietro nelle altre (filtrare di nascosto è peggio che non filtrare).
+
 
 ## Fluido e aggiornato (due requisiti, tre regole)
 

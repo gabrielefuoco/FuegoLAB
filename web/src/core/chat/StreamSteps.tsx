@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AlertCircle, Check, ChevronDown, ChevronRight, Loader2, Scissors, Wrench } from "lucide-react";
 import type { StreamPart } from "@fuegolab/shared/sse";
 import { t } from "@/core/i18n/strings.it";
+import { Trace, TraceIcon, TraceLine, TraceTitle } from "@/core/ui/shadcn/trace";
 
 export type StepEntry =
   | { kind: "thinking"; key: string; text: string; done: boolean }
@@ -130,43 +131,42 @@ export function StepsBlock({
   const visible = isStreaming && !open ? entries.slice(-3) : entries;
   const hidden = entries.length - visible.length;
 
+  /*
+   * `Trace` di shadcn (ricetta, non dipendenza): una riga di apertura **senza riquadro** — la
+   * review aveva ragione, il bordo dentro la bolla era una scatola nella scatola — e sotto i
+   * passi come righe di una traccia, con il loro stato detto a parole oltre che dall'icona.
+   */
   return (
-    <div className="rounded-control border border-subtle bg-elevated/50">
+    <Trace>
       <button
         type="button"
         onClick={() => setOpen(!expanded)}
         aria-expanded={expanded}
-        className="tap-target flex w-full items-center gap-2 px-3 py-2 text-left text-meta text-secondary"
+        className="tap-target -mx-1 flex w-full items-center gap-1.5 rounded-control px-1 py-1 text-left text-meta text-muted transition-colors hover:text-secondary"
       >
         {expanded ? (
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" />
+          <ChevronDown className="h-3.5 w-3.5 shrink-0" />
         ) : (
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted" />
+          <ChevronRight className="h-3.5 w-3.5 shrink-0" />
         )}
         <span className="min-w-0 flex-1 truncate">{stepsSummary(entries)}</span>
-        {active ? (
-          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
-        ) : null}
+        {active ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" /> : null}
       </button>
 
       {expanded ? (
-        <div className="space-y-2 px-2 pb-2">
+        <div className="ml-2 flex flex-col gap-0.5 border-l border-subtle pl-3">
           {hidden > 0 ? (
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="tap-target w-full rounded-control px-2 py-1 text-left text-micro text-muted"
+              className="tap-target w-full rounded-control py-1 text-left text-micro text-muted"
             >
               {t("chat.earlierSteps", { n: String(hidden) })}
             </button>
           ) : null}
           {visible.map((entry) =>
             entry.kind === "thinking" ? (
-              <details
-                key={entry.key}
-                open={!entry.done && isStreaming}
-                className="rounded-control bg-surface px-3 py-2"
-              >
+              <details key={entry.key} open={!entry.done && isStreaming} className="py-0.5">
                 <summary className="cursor-pointer list-none text-micro font-medium text-muted">
                   {entry.done ? t("chat.thoughtOnce") : t("chat.thinkingNow")}
                 </summary>
@@ -175,27 +175,45 @@ export function StepsBlock({
                 </p>
               </details>
             ) : (
-              <div key={entry.key} className="flex items-center gap-2 rounded-control bg-surface px-3 py-2 text-meta text-secondary">
-                <Wrench className="h-3.5 w-3.5 shrink-0 text-muted" />
-                <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+              <TraceLine
+                key={entry.key}
+                {...(entry.status === "error"
+                  ? { status: "error" as const }
+                  : entry.status === "running"
+                    ? { status: "running" as const }
+                    : {})}
+              >
+                <TraceIcon>
+                  <Wrench className="h-3.5 w-3.5" />
+                </TraceIcon>
+                <TraceTitle>{entry.label}</TraceTitle>
                 {entry.count > 1 ? (
                   <span className="shrink-0 rounded-pill bg-elevated px-2 text-micro tabular-nums text-muted">
                     ×{entry.count}
                   </span>
                 ) : null}
                 {entry.status === "running" ? (
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+                  <Loader2
+                    className="h-3.5 w-3.5 shrink-0 animate-spin text-accent"
+                    aria-label={t("chat.thinkingNow")}
+                  />
                 ) : entry.status === "done" ? (
-                  <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
+                  <Check
+                    className="h-3.5 w-3.5 shrink-0 text-accent"
+                    aria-label={t("chat.stepDone")}
+                  />
                 ) : (
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0 text-danger" />
+                  <AlertCircle
+                    className="h-3.5 w-3.5 shrink-0 text-danger"
+                    aria-label={t("chat.stepFailed")}
+                  />
                 )}
-              </div>
+              </TraceLine>
             ),
           )}
         </div>
       ) : null}
-    </div>
+    </Trace>
   );
 }
 
