@@ -88,7 +88,14 @@ export function SegmentedControl<T extends string>({
             className={cn(
               "inline-flex items-center justify-center gap-1 rounded-pill font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed",
               fullWidth && "flex-1",
-              size === "sm" ? "px-3 py-1 text-meta" : "px-4 py-1.5 text-meta",
+              /*
+               * Altezza **esplicita**, non lasciata al contenuto: con `collapseInactive` il
+               * segmento attivo porta il nome (25,4 px) e gli inattivi solo l'icona (22) — la
+               * pillola sembrava storta. Col dito si sale a 44 (`pointer-coarse`), come ogni
+               * altro comando: era l'unico controllo della cornice che restava sotto la soglia.
+               */
+              size === "sm" ? "h-7 px-3 text-meta" : "h-8 px-4 text-meta",
+              "pointer-coarse:min-h-11",
               /*
                * Il segmento acceso è una **superficie**: chiaro sul binario beige, con l'ombra
                * che lo alza di un gradino. L'accento pieno resta all'azione primaria — con sei

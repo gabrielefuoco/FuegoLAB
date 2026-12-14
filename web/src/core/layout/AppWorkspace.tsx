@@ -514,6 +514,45 @@ export function AppWorkspace({
   const activeAgentLabel = agentBadgeLabel(agents, activeAgentId);
   const BrandIcon = manifest.icon;
 
+  /*
+   * La pillola delle superfici. **Due case**: la fascia della colonna (sopra la chat) quando il
+   * pannello è chiuso, e la testata del pannello quando è aperto — la tua scelta: «in alto a
+   * destra, poi quando apre la vista si integra in essa». Così non galleggia mai sopra il
+   * pannello e non deve rincorrere `--panel-width` durante il trascinamento.
+   */
+  const pillolaSuperfici = (
+    <SegmentedControl
+      ariaLabel={t("shell.surfaceAria")}
+      semantics="tabs"
+      collapseInactive
+      /* Col pannello aperto la chat si stringe: la pillola perde le etichette invece di
+         mangiarsi metà della colonna. */
+      iconsOnly={panelOpen && !fullscreen}
+      size="sm"
+      value={surface}
+      onChange={(next: string) => setSurface(next as ShellSurface)}
+      options={[
+        { value: "chat", label: t("common.tabChat"), icon: MessageSquare },
+        ...(panel
+          ? [
+              {
+                value: "panel" as const,
+                label: panel.label,
+                ...(typeof panel.count === "number" ? { count: panel.count } : {}),
+                ...(BrandIcon ? { icon: BrandIcon } : {}),
+              },
+            ]
+          : []),
+        {
+          value: "file" as const,
+          label: t("shell.tabFile"),
+          icon: FolderOpen,
+          ...(artifacts.length > 0 ? { count: artifacts.length } : {}),
+        },
+      ]}
+    />
+  );
+
   const chat = (
     <div className="flex h-full min-h-0 flex-col">
       <ChatWorkspace
@@ -620,80 +659,41 @@ export function AppWorkspace({
              * comando, **flottante** in alto a destra — la pillola delle superfici. Prima una
              * barra da 56 px attraversava tutta la larghezza e tagliava in due il pannello.
              */}
-            {isDesktop && !(panelOpen && fullscreen) ? (
-              /*
-               * La pillola sta **sopra la chat**, non sopra la cornice: col pannello aperto
-               * arretra della sua larghezza (`--panel-width`, quindi segue anche il
-               * trascinamento). Ferma al bordo della finestra finiva sopra la testata del
-               * pannello e ne copriva i comandi — lo stesso difetto della top bar, in miniatura.
-               */
-              <div
-                className="pointer-events-none absolute top-3 z-[var(--z-floating)] hidden md:block"
-                style={{
-                  right:
-                    panelOpen && !fullscreen
-                      ? "calc(var(--panel-width) + 0.75rem)"
-                      : "0.75rem",
-                }}
-              >
-                <div className="pointer-events-auto rounded-pill shadow-lift ring-1 ring-subtle">
-                  <SegmentedControl
-                    ariaLabel={t("shell.surfaceAria")}
-                    semantics="tabs"
-                    collapseInactive
-                    /* Col pannello aperto la chat si stringe: la pillola perde le
-                       etichette invece di mangiarsi metà della colonna. */
-                    iconsOnly={panelOpen && !fullscreen}
-                    value={surface}
-                    onChange={(next: string) => setSurface(next as ShellSurface)}
-                    options={[
-                      { value: "chat", label: t("common.tabChat"), icon: MessageSquare },
-                      ...(panel
-                        ? [
-                            {
-                              value: "panel" as const,
-                              label: panel.label,
-                              ...(typeof panel.count === "number" ? { count: panel.count } : {}),
-                              ...(BrandIcon ? { icon: BrandIcon } : {}),
-                            },
-                          ]
-                        : []),
-                      {
-                        value: "file" as const,
-                        label: t("shell.tabFile"),
-                        icon: FolderOpen,
-                        ...(artifacts.length > 0 ? { count: artifacts.length } : {}),
-                      },
-                    ]}
-                  />
-                </div>
-              </div>
-            ) : null}
-
-            {/* Telefono: la cronologia si apre da qui, flottante come la pillola. Col pannello
-                a vista piena il comando sparisce: coprirebbe la testata del pannello. */}
-            <div
-              className={cn(
-                "pointer-events-none absolute left-3 top-3 z-[var(--z-floating)] md:hidden",
-                surface === "panel" && "hidden",
-              )}
-            >
-              <button
-                type="button"
-                onClick={() => setSidebarMobileOpen(true)}
-                aria-label={t("shell.expandAria")}
-                className="pointer-events-auto tap-target tap-target-square inline-flex h-9 w-9 items-center justify-center rounded-pill bg-surface text-secondary shadow-lift ring-1 ring-subtle transition-colors hover:text-primary"
-              >
-                <MessageSquare className="h-4 w-4" />
-              </button>
-            </div>
-
             <div className="flex min-h-0 flex-1">
-              {/* La chat **non si smonta**: si nasconde. */}
+              {/*
+               * La **fascia** dei comandi: sta in flusso, in cima alla colonna della chat (non
+               * sopra tutto), quindi si restringe da sola quando il pannello si allarga e il
+               * contenuto non le passa sotto — prima la pillola era `absolute` e copriva la
+               * prima riga mentre si scorreva.
+               */}
               <div
-                className={cn("flex min-w-0 flex-1 flex-col", chatHidden && "hidden")}
+                className={cn(
+                  "flex min-w-0 flex-1 flex-col",
+                  // Sulla superficie «file» la fascia non serve: la pagina File ha la sua testata.
+                  chatHidden && "hidden",
+                )}
                 inert={chatHidden ? true : undefined}
               >
+                <div className="flex h-12 shrink-0 items-center gap-3 px-3 md:px-4">
+                  {/* Telefono: cronologia + nome dell'app. Il nome c'era solo nel cassetto:
+                      aperto il cassetto si sapeva dove si era, chiuso no. */}
+                  <button
+                    type="button"
+                    onClick={() => setSidebarMobileOpen(true)}
+                    aria-label={t("shell.expandAria")}
+                    className="tap-target tap-target-square inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-pill bg-surface text-secondary shadow-soft ring-1 ring-subtle transition-colors hover:text-primary md:hidden"
+                  >
+                    <MessageSquare className="h-4 w-4" />
+                  </button>
+                  <span className="min-w-0 flex-1 truncate text-title font-semibold text-primary md:hidden">
+                    {manifest.name}
+                  </span>
+                  {isDesktop && !panelOpen ? (
+                    <div className="ml-auto rounded-pill shadow-soft ring-1 ring-subtle">
+                      {pillolaSuperfici}
+                    </div>
+                  ) : null}
+                </div>
                 {chat}
               </div>
 
@@ -765,6 +765,12 @@ export function AppWorkspace({
                       <h2 className="min-w-0 flex-1 truncate text-title font-medium text-primary">
                         {panel!.label}
                       </h2>
+                      {/* Col pannello aperto la pillola **è** la sua testata: niente galleggia. */}
+                      {isDesktop && !fullscreen ? (
+                        <div className="shrink-0 rounded-pill shadow-soft ring-1 ring-subtle">
+                          {pillolaSuperfici}
+                        </div>
+                      ) : null}
                       {typeof panel!.count === "number" ? (
                         <Chip size="sm" className="tabular-nums">
                           {panel!.count}

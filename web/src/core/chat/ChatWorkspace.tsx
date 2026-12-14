@@ -1210,7 +1210,10 @@ export function ChatWorkspace({
           "scroll-slim w-full min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4 md:px-6",
           // Senza top bar il primo messaggio passa sotto i comandi flottanti: lo spazio in
           // cima è quello che occupano, così nessuna riga nasce coperta.
-          headerless ? "pt-16 md:pt-14" : "pt-4",
+          // La fascia dei comandi (in `AppWorkspace`) sta **in flusso**: i messaggi partono
+          // sotto di lei, quindi non serve più nessun padding di compensazione — era un numero
+          // magico che proteggeva solo il primo messaggio, non quello che scorreva.
+          "pt-4",
         )}
       >
         {hasMore && (
