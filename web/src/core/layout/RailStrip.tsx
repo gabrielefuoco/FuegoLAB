@@ -53,7 +53,10 @@ export function RailStrip({
     <nav
       aria-label={ariaLabel}
       className={cn(
-        "relative z-[var(--z-floating)] flex w-14 shrink-0 flex-col items-center gap-1 bg-surface py-3",
+        // `h-full`: da sola (colonna chiusa di un'app a un agente) il padre è un `<aside>` alto
+        // tutto, ma senza altezza esplicita il `flex-1` degli agenti non spinge niente e casa e
+        // impostazioni restavano appiccicate in cima.
+        "relative z-[var(--z-floating)] flex h-full w-14 shrink-0 flex-col items-center gap-1 bg-surface py-3",
         className,
       )}
     >

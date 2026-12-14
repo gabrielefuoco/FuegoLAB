@@ -78,7 +78,7 @@ export function FilePage({
       {/* Le linguette della **pagina** (File e skill / Artefatti) stanno sotto la fascia dei
           comandi: la pillola delle superfici è a destra nella fascia, queste sono navigazione
           interna alla pagina — due livelli, due posti, nessuno che pesta l'altro. */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2 pt-2 md:px-6">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-3 pb-2 pt-0 md:px-4">
         <SegmentedControl
           ariaLabel={t("shell.fileTabsAria")}
           semantics="tabs"

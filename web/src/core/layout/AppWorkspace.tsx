@@ -545,9 +545,12 @@ export function AppWorkspace({
     <SegmentedControl
       ariaLabel={t("shell.surfaceAria")}
       semantics="tabs"
-      collapseInactive
-      /* Col pannello aperto la chat si stringe: la pillola perde le etichette invece di
-         mangiarsi metà della colonna. */
+      /*
+       * Etichette **sempre** visibili (niente `collapseInactive`): con l'attivo etichettato e
+       * gli altri a icona la larghezza cambiava con la voce accesa, e ancorata a destra si
+       * vedeva scivolare di ~40 px al cambio pagina. Così ogni segmento ha la larghezza della
+       * sua etichetta e il totale non dipende da dove sei.
+       */
       iconsOnly={panelOpen && !fullscreen}
       size="sm"
       value={surface}
@@ -686,7 +689,17 @@ export function AppWorkspace({
                * La fascia sta qui e non dentro la chat: sulla superficie File la colonna della
                * chat è nascosta, e con lei spariva la pillola — non si tornava più alla chat.
                */}
-              <div className="flex min-w-0 flex-1 flex-col">
+              {/*
+               * L'area sinistra prende il fondo della superficie che ospita: tela per la chat,
+               * superficie per la pagina File. Prima la fascia restava sulla tela anche sopra
+               * la pagina bianca, e si vedeva come una striscia di un altro colore.
+               */}
+              <div
+                className={cn(
+                  "flex min-w-0 flex-1 flex-col",
+                  surface === "file" ? "bg-surface" : "bg-canvas",
+                )}
+              >
                 <div className="flex h-12 shrink-0 items-center gap-3 px-3 md:px-4">
                   {/* Telefono: cronologia + nome dell'app. */}
                   <button
@@ -716,7 +729,7 @@ export function AppWorkspace({
                 </div>
 
                 {surface === "file" ? (
-                  <section className="flex min-h-0 flex-1 flex-col bg-surface">
+                  <section className="flex min-h-0 flex-1 flex-col">
                     <FilePage
                       appId={manifest.id}
                       agent={filesAgent ? { id: filesAgent.id, name: filesAgent.name } : null}
