@@ -35,7 +35,7 @@ export function ResponsiveSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-backdrop sm:items-stretch sm:justify-end"
+      className="fixed inset-0 z-[var(--z-overlay)] flex items-end justify-center bg-backdrop sm:items-stretch sm:justify-end"
       onClick={onClose}
       role="dialog"
       aria-modal="true"

@@ -51,6 +51,7 @@ function rail(extra: Partial<Parameters<typeof AgentRail>[0]> = {}) {
       onLauncher={() => chiamate.push("launcher")}
       onSettings={() => chiamate.push("impostazioni")}
       onToggleHistory={() => chiamate.push("cronologia")}
+      onNewChat={() => chiamate.push("nuova")}
       historyOpen
       {...extra}
     />,

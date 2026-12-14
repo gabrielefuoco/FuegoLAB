@@ -49,13 +49,13 @@ const base = {
 };
 
 describe("AppSidebar chiusa", () => {
-  test("è un marchio e tre comandi, ognuno con il suo nome in un popup", () => {
+  test("è la striscia del rail: marchio, toggle, nuova chat, impostazioni — ognuno col suo popup", () => {
     const host = monta(<AppSidebar {...base} collapsed onCollapse={() => {}} onExpand={() => {}} />);
     const bottoni = [...host.querySelectorAll("aside button")];
     expect(bottoni.map((b) => b.getAttribute("aria-label"))).toEqual([
       "Torna al Launcher",
       "Apri le conversazioni",
-      "Nuova conversazione",
+      "Nuova chat",
       "Impostazioni",
     ]);
     // Ogni icona ha il popup accanto (fratello, non figlio): un simbolo muto costringe a
@@ -151,7 +151,9 @@ describe("AppSidebar aperta", () => {
   test("la testata è l'identità dell'app, e il marchio è il tasto indietro", () => {
     const host = monta(<AppSidebar {...base} onCollapse={() => {}} onExpand={() => {}} />);
     expect(host.textContent).toContain("Libri");
-    expect(host.textContent).toContain("Cronologia letture");
+    // La tagline **non** sta in testata: con il mono andava a capo e faceva crescere la testata
+    // di 15 px in un'app e non nell'altra (68,3 contro 53,1 misurati). Vive nel Launcher.
+    expect(host.textContent).not.toContain("Cronologia letture");
     const marchio = host.querySelector("aside img")!.closest("button")!;
     expect(marchio.getAttribute("aria-label")).toBe("Torna al Launcher");
   });

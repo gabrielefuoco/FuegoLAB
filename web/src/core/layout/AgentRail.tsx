@@ -1,9 +1,6 @@
-import { PanelLeftClose, PanelLeftOpen, Settings } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
-import { IconButton, Tooltip, cn } from "@/core/ui";
-import { agentInitial } from "./shell";
+import { RailStrip } from "./RailStrip";
 import type { AgentLike } from "./shell";
-import { BrandMark } from "./BrandMark";
 
 export interface AgentRailProps {
   /** Gli agenti del manifest: uno per bottone, nell'ordine dichiarato. */
@@ -12,26 +9,18 @@ export interface AgentRailProps {
   onSelect: (agentId: string) => void;
   onLauncher: () => void;
   onSettings: () => void;
-  /**
-   * Apre/chiude la cronologia. È un comando **suo**, con la sua icona: prima era il marchio a
-   * fare entrambe le cose, e chi voleva solo chiudere la colonna usciva dall'app.
-   */
+  /** Apre/chiude la cronologia. Comando **suo**, con la sua icona. */
   onToggleHistory: () => void;
-  /** `true` = il pannello da 240 px è visibile accanto al rail. */
+  /** `true` = la colonna da 240 px è visibile accanto al rail. */
   historyOpen: boolean;
+  onNewChat: () => void;
 }
 
 /**
- * Il rail degli agenti: 56 px, la colonna che prima restava alla sidebar collassata.
+ * Il rail degli agenti: la striscia da 56 px con l'elenco degli agenti in più.
  *
- * Dentro ci sta solo ciò che **non** cambia quando si cambia agente — il marchio, il comando
- * della cronologia, chi sono gli agenti, le impostazioni. Nome, ricerca e cronologia cambiano
- * con l'agente e restano nella colonna da 240 px.
- *
- * **Il marchio è il tasto indietro** (Launcher) **ovunque**: era così con un agente solo e
- * diventava una «casa» in fondo con più agenti — due gesti per la stessa cosa, in due posti.
- * L'ombra non sta qui: la mette il gruppo che contiene rail e colonna, perché due ombre
- * accostate facevano una striscia doppia sul bordo.
+ * È un `RailStrip` con gli agenti: una sola striscia per il rail multi-agente e per la colonna
+ * chiusa di un'app a un agente solo (vedi `RailStrip`).
  */
 export function AgentRail({
   agents,
@@ -39,87 +28,21 @@ export function AgentRail({
   onSelect,
   onLauncher,
   onSettings,
+  onNewChat,
   onToggleHistory,
   historyOpen,
 }: AgentRailProps) {
   return (
-    <nav
-      aria-label={t("shell.agentsAria")}
-      // `z-40`: sopra la colonna della cronologia (`z-20`), o i popup finiscono **sotto** la
-      // colonna accanto — si vede solo un pezzo di chip al bordo.
-      className="relative z-40 flex w-14 shrink-0 flex-col items-center gap-1 bg-surface py-3"
-    >
-      <Tooltip label={t("launcher.backToLauncher")}>
-        <IconButton
-          size="md"
-          variant="ghost"
-          onClick={onLauncher}
-          aria-label={t("launcher.backToLauncher")}
-          className="hover:bg-elevated"
-        >
-          <BrandMark className="h-9 w-9" />
-        </IconButton>
-      </Tooltip>
-
-      <Tooltip label={historyOpen ? t("shell.collapseAria") : t("shell.expandAria")}>
-        <IconButton
-          size="md"
-          variant="ghost"
-          onClick={onToggleHistory}
-          aria-label={historyOpen ? t("shell.collapseAria") : t("shell.expandAria")}
-          className="hover:bg-elevated"
-        >
-          {historyOpen ? (
-            <PanelLeftClose className="h-4 w-4" />
-          ) : (
-            <PanelLeftOpen className="h-4 w-4" />
-          )}
-        </IconButton>
-      </Tooltip>
-
-      {/*
-       * Niente `overflow` qui: un contenitore scorrevole taglia **anche** in orizzontale, e i
-       * popup delle icone uscivano mozzati. Gli agenti di un manifest sono pochi per disegno
-       * (uno per dominio): se un giorno fossero troppi, il problema è il manifest, non il rail.
-       */}
-      <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 pt-1">
-        {agents.map((agent) => {
-          const attivo = agent.id === activeAgentId;
-          const etichetta = [agent.name ?? agent.id, agent.badgeLabel]
-            .filter((parte, indice, tutte) => Boolean(parte) && tutte.indexOf(parte) === indice)
-            .join(" · ");
-          return (
-            <Tooltip key={agent.id} label={etichetta}>
-              <IconButton
-                size="md"
-                variant={attivo ? "accent" : "ghost"}
-                onClick={() => onSelect(agent.id)}
-                aria-pressed={attivo}
-                aria-label={t("shell.selectAgent", { name: agent.name ?? agent.id })}
-                className={cn("text-meta font-semibold uppercase", !attivo && "hover:bg-elevated")}
-              >
-                {/* L'iniziale: due agenti si distinguono con una lettera, senza avatar da
-                    inventare (e senza un'immagine che a 36 px non si legge). */}
-                <span aria-hidden="true">{agentInitial(agent)}</span>
-              </IconButton>
-            </Tooltip>
-          );
-        })}
-      </div>
-
-      <div className="flex flex-col items-center gap-1">
-        <Tooltip label={t("shell.settings")}>
-          <IconButton
-            size="md"
-            variant="ghost"
-            onClick={onSettings}
-            aria-label={t("shell.settings")}
-            className="hover:bg-elevated"
-          >
-            <Settings className="h-4 w-4" />
-          </IconButton>
-        </Tooltip>
-      </div>
-    </nav>
+    <RailStrip
+      ariaLabel={t("shell.agentsAria")}
+      agents={agents}
+      activeAgentId={activeAgentId}
+      onSelectAgent={onSelect}
+      onLauncher={onLauncher}
+      onSettings={onSettings}
+      onNewChat={onNewChat}
+      onToggleHistory={onToggleHistory}
+      historyOpen={historyOpen}
+    />
   );
 }

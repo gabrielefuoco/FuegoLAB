@@ -76,7 +76,7 @@ export function LauncherPage() {
           è una risposta sola in tutto il prodotto. */}
       {showAppearance && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-backdrop p-4"
+          className="fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center bg-backdrop p-4"
           onClick={() => setShowAppearance(false)}
           role="dialog"
           aria-modal="true"

@@ -584,7 +584,7 @@ export function AppWorkspace({
            * L'ombra sta qui e non sui due pezzi: due ombre accostate facevano una striscia
            * doppia sul bordo, ed era la prima cosa che si vedeva.
            */}
-          <div className="relative z-30 flex shrink-0 shadow-sidebar">
+          <div className="relative flex shrink-0 shadow-sidebar">
             {isDesktop && multiAgent ? (
               <AgentRail
                 agents={agents}
@@ -595,6 +595,7 @@ export function AppWorkspace({
                 onToggleHistory={() =>
                   setPrefs((prev) => ({ ...prev, collapsed: !prev.collapsed }))
                 }
+                onNewChat={newChat}
                 historyOpen={!prefs.collapsed}
               />
             ) : null}
@@ -627,7 +628,7 @@ export function AppWorkspace({
                * pannello e ne copriva i comandi — lo stesso difetto della top bar, in miniatura.
                */
               <div
-                className="pointer-events-none absolute top-3 z-30 hidden md:block"
+                className="pointer-events-none absolute top-3 z-[var(--z-floating)] hidden md:block"
                 style={{
                   right:
                     panelOpen && !fullscreen
@@ -673,7 +674,7 @@ export function AppWorkspace({
                 a vista piena il comando sparisce: coprirebbe la testata del pannello. */}
             <div
               className={cn(
-                "pointer-events-none absolute left-3 top-3 z-30 md:hidden",
+                "pointer-events-none absolute left-3 top-3 z-[var(--z-floating)] md:hidden",
                 surface === "panel" && "hidden",
               )}
             >
@@ -708,7 +709,7 @@ export function AppWorkspace({
                       type="button"
                       aria-label={t("shell.closePanel", { label: panel!.label })}
                       onClick={() => setSurface("chat")}
-                      className="fixed inset-0 z-30 cursor-default bg-backdrop"
+                      className="fixed inset-0 z-[var(--z-overlay)] cursor-default bg-backdrop"
                     />
                   ) : null}
 
@@ -726,9 +727,16 @@ export function AppWorkspace({
                       onPointerUp={endDrag}
                       onPointerCancel={endDrag}
                       onKeyDown={onHandleKeyDown}
-                      className="group relative z-10 -mx-1.5 hidden w-3 shrink-0 cursor-col-resize touch-none md:block"
+                      className="group relative z-[var(--z-floating)] -mx-1.5 hidden w-3 shrink-0 cursor-col-resize touch-none md:block"
                     >
-                      <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-subtle transition-colors group-hover:bg-accent group-focus-visible:bg-accent" />
+                      {/* 12 px di area presa, **0 px visibili a riposo**: la cucitura a riposo è il bordo del
+                          pannello. In hover/focus una barra da 2 px su coordinate intere (`left: 5px`),
+                          mai `-translate-x-1/2` su una corda intera: cadeva a metà pixel e Chrome la
+                          rendeva come due colonne al 50%. */}
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 left-[5px] w-[2px] bg-transparent transition-colors group-hover:bg-accent group-focus-visible:bg-accent"
+                      />
                     </div>
                   ) : null}
 
@@ -748,7 +756,7 @@ export function AppWorkspace({
                       fullscreen
                         ? "relative flex-1"
                         : layout.mode === "overlay" && isDesktop
-                          ? "fixed inset-y-0 right-0 z-40 w-[min(30rem,92vw)] shadow-panel"
+                          ? "fixed inset-y-0 right-0 z-[var(--z-overlay)] w-[min(30rem,92vw)] shadow-panel"
                           : "relative w-full shrink-0 shadow-panel md:w-[var(--panel-width)]",
                     )}
                   >
@@ -842,7 +850,7 @@ export function AppWorkspace({
         </div>
 
         {/* ── BARRA IN BASSO (telefono): tre voci, come la pillola ─────────── */}
-        <nav className="relative z-10 flex shrink-0 bg-surface px-2 pt-0.5 pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_0_0_var(--border-subtle)] md:hidden">
+        <nav className="relative z-[var(--z-chrome)] flex shrink-0 bg-surface px-2 pt-0.5 pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_0_0_var(--border-subtle)] md:hidden">
           <BottomTab
             active={surface === "chat"}
             onClick={() => setSurface("chat")}
@@ -868,7 +876,7 @@ export function AppWorkspace({
         {/* ── SIDEBAR SU TELEFONO: vista piena da sinistra, sopra tutto ─────── */}
         <div
           className={cn(
-            "fixed inset-0 z-50 flex transition-transform duration-300 ease-out md:hidden",
+            "fixed inset-0 z-[var(--z-overlay)] flex transition-transform duration-300 ease-out md:hidden",
             sidebarMobileOpen ? "translate-x-0" : "-translate-x-full",
           )}
           aria-hidden={sidebarMobileOpen ? undefined : true}

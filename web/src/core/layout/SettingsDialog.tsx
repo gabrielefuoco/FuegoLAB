@@ -32,7 +32,7 @@ export function SettingsDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-backdrop p-4"
+      className="fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center bg-backdrop p-4"
       onClick={onClose}
     >
       <div

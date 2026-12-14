@@ -121,6 +121,19 @@
   --chat-column: 52rem;
   --reading-column: 68ch;
 
+  /*
+   * Cinque piani, uno per famiglia. Prima erano un accidente: due `z-30` che non significavano
+   * la stessa cosa (il gruppo di sinistra e la pillola), tre `z-50` diversi (cassetto, dialogo,
+   * toast) e un tooltip che dichiarava 50 ma dentro il rail (contesto a 30) ne otteneva 30.
+   * La regola: il piano si dichiara **dove serve**, e chi sta dentro un contesto di impilamento
+   * eredita quello del padre — quindi il rail non deve essere un contesto.
+   */
+  --z-base: 0;
+  --z-chrome: 20; /* barre e colonne dentro una superficie */
+  --z-floating: 30; /* ciò che galleggia sopra la tela: rail, pillola, maniglia */
+  --z-overlay: 40; /* sopra tutto: cassetti, dialoghi, pannello in overlay */
+  --z-toast: 50; /* l'ultima parola: toast, popup, avvisi */
+
   --bg-canvas: #141210;
   --bg-surface: #1d1a17;
   --bg-elevated: #26221e;

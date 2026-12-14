@@ -34,7 +34,7 @@ export function Tooltip({ label, side = "right", children, className }: TooltipP
         role="tooltip"
         aria-hidden="true"
         className={cn(
-          "pointer-events-none absolute z-50 whitespace-nowrap rounded-control bg-tooltip px-2 py-1 text-micro font-medium text-tooltip-fg opacity-0 shadow-soft transition-opacity duration-150",
+          "pointer-events-none absolute z-[var(--z-toast)] whitespace-nowrap rounded-control bg-tooltip px-2 py-1 text-micro font-medium text-tooltip-fg opacity-0 shadow-soft transition-opacity duration-150",
           // Il ritardo è solo sull'ingresso: uscire deve essere immediato, o il popup resta
           // appeso mentre il puntatore è già altrove.
           "group-hover/tt:opacity-100 group-hover/tt:delay-200 group-focus-within/tt:opacity-100",

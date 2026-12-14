@@ -67,7 +67,7 @@ export function UpdateBanner({ className }: { className?: string }) {
  */
 export function UpdateBannerSlot() {
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] z-40 mx-auto flex w-full max-w-xl justify-center px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] z-[var(--z-overlay)] mx-auto flex w-full max-w-xl justify-center px-4">
       <UpdateBanner />
     </div>
   );

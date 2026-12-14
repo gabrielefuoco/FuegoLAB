@@ -31,7 +31,7 @@ export function DropdownMenuContent({
       <DropdownMenuPrimitive.Content
         sideOffset={sideOffset}
         className={cn(
-          "z-50 min-w-44 rounded-control bg-surface p-1 text-meta text-primary shadow-lift ring-1 ring-subtle",
+          "z-[var(--z-toast)] min-w-44 rounded-control bg-surface p-1 text-meta text-primary shadow-lift ring-1 ring-subtle",
           className,
         )}
         {...props}
