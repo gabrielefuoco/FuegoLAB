@@ -9,7 +9,6 @@ export {
   type StreamPart,
 } from "./chatState";
 export { ChatWorkspace } from "./ChatWorkspace";
-export { HistoryDrawer, type HistoryDrawerProps } from "./HistoryDrawer";
 export {
   consumeSseChunk,
   flushSseBuffer,

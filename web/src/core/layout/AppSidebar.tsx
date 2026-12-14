@@ -1,13 +1,19 @@
 import { useMemo, useState } from "react";
 import {
   Archive,
+  ArchiveRestore,
+  Check,
   ChevronLeft,
   Loader2,
   MessageSquare,
+  MoreHorizontal,
   PanelLeftOpen,
+  Pencil,
   Plus,
   Search,
   Settings,
+  Trash2,
+  X,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import type { ChatSummary } from "@fuegolab/shared/apps";
@@ -15,6 +21,13 @@ import { formatContextTokens } from "@/core/chat/chatState";
 import { t } from "@/core/i18n/strings.it";
 import type { StringKey } from "@/core/i18n/strings.it";
 import { Button, IconButton, SegmentedControl, Tooltip, cn } from "@/core/ui";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/core/ui/shadcn/dropdown-menu";
 import { BrandMark } from "./BrandMark";
 import { agentBadgeLabel, agentInitial, agentRailVisible, chatTimeLabel, groupChats } from "./shell";
 import type { AgentLike, ChatGroupKey } from "./shell";
@@ -36,6 +49,13 @@ export interface AppSidebarProps {
   /** Chat con un turno in corso: la sua riga porta lo spinner. */
   streamingChatId: string | null;
   onSelectChat: (chatId: string) => void;
+  /**
+   * Le azioni sulla singola chat. Assenti nel prototipo: la riga mostra il menu solo se ci sono,
+   * così non si disegna un comando che non fa niente.
+   */
+  onRenameChat?: (chatId: string, title: string) => Promise<void>;
+  onToggleArchiveChat?: (chatId: string) => Promise<void>;
+  onDeleteChat?: (chatId: string) => Promise<void>;
   onNewChat: () => void;
   onOpenSettings: () => void;
   /** Il nome dell'app: la colonna **è** l'intestazione (la top bar non c'è più). */
@@ -79,6 +99,9 @@ export function AppSidebar({
   activeChatId,
   streamingChatId,
   onSelectChat,
+  onRenameChat,
+  onToggleArchiveChat,
+  onDeleteChat,
   onNewChat,
   onOpenSettings,
   title,
@@ -184,6 +207,9 @@ export function AppSidebar({
                 active={chat.id === activeChatId}
                 streaming={chat.id === streamingChatId}
                 onSelect={() => onSelectChat(chat.id)}
+                {...(onRenameChat ? { onRename: onRenameChat } : {})}
+                {...(onToggleArchiveChat ? { onToggleArchive: onToggleArchiveChat } : {})}
+                {...(onDeleteChat ? { onDelete: onDeleteChat } : {})}
               />
             ))}
           </div>
@@ -390,48 +416,194 @@ function ChatRow({
   active,
   streaming,
   onSelect,
+  onRename,
+  onToggleArchive,
+  onDelete,
 }: {
   chat: ChatSummary;
   active: boolean;
   streaming: boolean;
   onSelect: () => void;
+  onRename?: (chatId: string, title: string) => Promise<void>;
+  onToggleArchive?: (chatId: string) => Promise<void>;
+  onDelete?: (chatId: string) => Promise<void>;
 }) {
   const ctx = formatContextTokens(chat.lastContextTokens);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(chat.title);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const azioni = Boolean(onRename || onToggleArchive || onDelete);
+
+  const salvaTitolo = async () => {
+    const titolo = draft.trim();
+    if (!titolo || titolo === chat.title) {
+      setEditing(false);
+      setDraft(chat.title);
+      return;
+    }
+    setBusy(true);
+    try {
+      await onRename?.(chat.id, titolo);
+      setEditing(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (editing) {
+    return (
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void salvaTitolo();
+        }}
+        className="flex items-center gap-1 rounded-control bg-elevated px-2 py-1.5"
+      >
+        <input
+          type="text"
+          autoFocus
+          maxLength={120}
+          disabled={busy}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              setEditing(false);
+              setDraft(chat.title);
+            }
+          }}
+          aria-label={t("chat.renameChatAria", { title: chat.title })}
+          className="min-w-0 flex-1 rounded-control bg-surface px-2 py-1 text-meta text-primary focus:outline-none"
+        />
+        <IconButton
+          type="submit"
+          size="sm"
+          variant="accent"
+          disabled={busy}
+          aria-label={t("chat.saveTitleAria")}
+        >
+          <Check className="h-3.5 w-3.5" />
+        </IconButton>
+        <IconButton
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            setEditing(false);
+            setDraft(chat.title);
+          }}
+          aria-label={t("chat.cancelRenameAria")}
+        >
+          <X className="h-3.5 w-3.5" />
+        </IconButton>
+      </form>
+    );
+  }
+
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-current={active ? "true" : undefined}
-      aria-label={t("shell.openChat", { title: chat.title })}
-      title={chat.title}
+    /*
+     * Due **fratelli**, non un bottone dentro un bottone: la riga seleziona, il `⋯` apre il menu.
+     * Il menu vive in un portal (dentro una lista che scorre verrebbe tagliato) e su touch è
+     * sempre visibile, perché `hover` non esiste col dito.
+     */
+    <div
       className={cn(
-        "flex w-full items-center gap-2.5 rounded-control px-2 py-2.5 text-left text-meta transition-colors",
+        "group/row relative flex items-center rounded-control transition-colors",
         active ? "bg-elevated text-primary" : "text-secondary hover:bg-elevated/60",
       )}
     >
-      <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate">{chat.title}</span>
-        <span className="block truncate text-micro text-muted">
-          {chatTimeLabel(chat.updatedAt)}
-          {ctx ? ` · ${ctx}` : ""}
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-current={active ? "true" : undefined}
+        aria-label={t("shell.openChat", { title: chat.title })}
+        title={chat.title}
+        className="flex min-w-0 flex-1 items-center gap-2.5 py-2.5 pl-2 pr-1 text-left text-meta"
+      >
+        <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate">{chat.title}</span>
+          <span className="block truncate text-micro text-muted">
+            {chatTimeLabel(chat.updatedAt)}
+            {ctx ? ` · ${ctx}` : ""}
+          </span>
         </span>
-      </span>
-      {/* Stato per chat: una proposta da confermare o un turno in corso. I due dati sono già
-          nel `ChatSummary` e nello stream: qui non si inventa niente. */}
-      {chat.pendingCount > 0 ? (
-        <span
-          className="h-1.5 w-1.5 shrink-0 rounded-pill bg-accent"
-          title={t("shell.pendingProposal")}
-          aria-label={t("shell.pendingProposal")}
-        />
+        {/* Stato per chat: una proposta da confermare o un turno in corso. I due dati sono già
+            nel `ChatSummary` e nello stream: qui non si inventa niente. */}
+        {chat.pendingCount > 0 ? (
+          <span
+            className="h-1.5 w-1.5 shrink-0 rounded-pill bg-accent"
+            aria-label={t("shell.pendingProposal")}
+          />
+        ) : null}
+        {streaming ? (
+          <Loader2
+            className="h-3 w-3 shrink-0 animate-spin text-accent"
+            aria-label={t("shell.responding")}
+          />
+        ) : null}
+      </button>
+
+      {azioni ? (
+        <DropdownMenu onOpenChange={(open) => !open && setConfirmDelete(false)}>
+          <DropdownMenuTrigger asChild>
+            <IconButton
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              aria-label={t("chat.rowActionsAria", { title: chat.title })}
+              className="mr-1 shrink-0 text-muted opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+            >
+              <MoreHorizontal className="h-3.5 w-3.5" />
+            </IconButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="right" align="start">
+            {onRename ? (
+              <DropdownMenuItem
+                onSelect={() => {
+                  setDraft(chat.title);
+                  setEditing(true);
+                }}
+              >
+                <Pencil className="h-3.5 w-3.5 text-muted" />
+                {t("chat.renameAction")}
+              </DropdownMenuItem>
+            ) : null}
+            {onToggleArchive ? (
+              <DropdownMenuItem onSelect={() => void onToggleArchive(chat.id)}>
+                {chat.archived ? (
+                  <ArchiveRestore className="h-3.5 w-3.5 text-muted" />
+                ) : (
+                  <Archive className="h-3.5 w-3.5 text-muted" />
+                )}
+                {chat.archived ? t("chat.restoreAction") : t("chat.archiveAction")}
+              </DropdownMenuItem>
+            ) : null}
+            {onDelete ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="danger"
+                  /* Due tempi nello stesso posto: il primo `onSelect` chiede, il secondo esegue.
+                     Una conferma in un dialogo sopra il menu sarebbe un terzo livello. */
+                  onSelect={(event) => {
+                    if (!confirmDelete) {
+                      event.preventDefault();
+                      setConfirmDelete(true);
+                      return;
+                    }
+                    void onDelete(chat.id);
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {confirmDelete ? t("common.confirmDelete") : t("chat.deleteAction")}
+                </DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
       ) : null}
-      {streaming ? (
-        <Loader2
-          className="h-3 w-3 shrink-0 animate-spin text-accent"
-          aria-label={t("shell.responding")}
-        />
-      ) : null}
-    </button>
+    </div>
   );
 }

@@ -4,10 +4,15 @@ import type { HitlRendererEntry } from "@/core/hitl/types";
 import type { WidgetToolProvider } from "@/core/widgets/toolProvider";
 
 export interface ChatHeaderControls {
-  openHistory: () => void;
-  /** Apre la cronologia già sulla scheda «Archiviate». */
-  openArchived: () => void;
   newChat: () => void;
+  /**
+   * Le azioni sulla singola chat. Vivono qui perché la lista delle chat è **dati di questo
+   * componente**: la cornice la mostra ma non la possiede, e due letture della stessa lista
+   * divergono sempre. `null` = nessuna chat aperta.
+   */
+  renameChat: (chatId: string, title: string) => Promise<void>;
+  toggleArchiveChat: (chatId: string) => Promise<void>;
+  deleteChat: (chatId: string) => Promise<void>;
   /**
    * Apre una chat precisa: lo chiede la sidebar, che parla all'URL. `null` = nessuna chat
    * aperta (cambio agente: la chat di un altro agente non resta a schermo).

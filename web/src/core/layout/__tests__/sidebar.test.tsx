@@ -107,6 +107,46 @@ describe("AppSidebar chiusa", () => {
   });
 });
 
+describe("azioni sulla chat", () => {
+  const chat = {
+    id: "c1",
+    title: "Primo in coda",
+    updatedAt: new Date().toISOString(),
+    archived: false,
+    pendingCount: 0,
+    lastContextTokens: null,
+    agentId: "librarian",
+  } as unknown as Parameters<typeof AppSidebar>[0]["chats"][number];
+
+  test("la riga ha due comandi fratelli: selezionare e il menu — nessun bottone annidato", () => {
+    const host = monta(
+      <AppSidebar
+        {...base}
+        chats={[chat]}
+        onCollapse={() => {}}
+        onExpand={() => {}}
+        onRenameChat={async () => {}}
+        onToggleArchiveChat={async () => {}}
+        onDeleteChat={async () => {}}
+      />,
+    );
+    const riga = host.querySelector("aside div.group\\/row")!;
+    const comandi = [...riga.querySelectorAll("button")];
+    expect(comandi.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Apri «Primo in coda»",
+      "Azioni per «Primo in coda»",
+    ]);
+    // Un bottone dentro un bottone non è HTML valido e rompe la navigazione da tastiera.
+    expect(host.querySelectorAll("button button")).toHaveLength(0);
+  });
+
+  test("senza azioni la riga non promette un menu che non c'è", () => {
+    const host = monta(<AppSidebar {...base} chats={[chat]} onCollapse={() => {}} onExpand={() => {}} />);
+    expect(host.querySelector('aside button[aria-label^="Azioni per"]')).toBeNull();
+    expect(host.querySelectorAll("aside button[aria-label^=\"Apri «\"]")).toHaveLength(1);
+  });
+});
+
 describe("AppSidebar aperta", () => {
   test("la testata è l'identità dell'app, e il marchio è il tasto indietro", () => {
     const host = monta(<AppSidebar {...base} onCollapse={() => {}} onExpand={() => {}} />);

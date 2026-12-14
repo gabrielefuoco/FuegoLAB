@@ -55,7 +55,6 @@ import {
   hasActiveStreamPart,
   type StreamPart,
 } from "./chatState";
-import { HistoryDrawer } from "./HistoryDrawer";
 import {
   fetchMessagesPage,
   groupActionsByTurn,
@@ -337,8 +336,6 @@ export function ChatWorkspace({
   >({});
 
   const [input, setInput] = useState("");
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [historyTab, setHistoryTab] = useState<"active" | "archived">("active");
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -535,8 +532,7 @@ export function ChatWorkspace({
       setActiveChatId(created.id);
       // La cornice deve saperlo: aggiorna l'URL su `/books/chat/<id>`.
       onChatActivated?.(created.id);
-      setActionsByTurn({})
-      setHistoryOpen(false);
+      setActionsByTurn({});
       return created.id;
     },
     [appId, handleUnauthorized, showToast, onChatActivated],
@@ -988,7 +984,7 @@ export function ChatWorkspace({
     );
   };
 
-  // Azioni HistoryDrawer (PATCH / DELETE)
+  // Azioni sulla chat (PATCH / DELETE): le invoca la colonna, le esegue chi possiede la lista.
   const handleRenameChat = async (chatId: string, title: string) => {
     const res = await fetch(`/api/chats/${chatId}`, {
       method: "PATCH",
@@ -1108,15 +1104,13 @@ export function ChatWorkspace({
   useEffect(() => {
     if (!controlsRef) return;
     controlsRef.current = {
-      openHistory: () => {
-        setHistoryTab("active");
-        setHistoryOpen(true);
-      },
-      openArchived: () => {
-        setHistoryTab("archived");
-        setHistoryOpen(true);
-      },
       newChat: handleNewChatClick,
+      renameChat: handleRenameChat,
+      toggleArchiveChat: (chatId: string) => {
+        const chat = chatsRef.current.find((c) => c.id === chatId);
+        return handleToggleArchive(chatId, !(chat?.archived ?? false));
+      },
+      deleteChat: handleDeleteChat,
       selectChat: (chatId: string | null) => setActiveChatId(chatId),
       title: activeChat?.title ?? null,
       contextLabel: headerCtxLabel,
@@ -1170,13 +1164,6 @@ export function ChatWorkspace({
       <header className="flex h-13 shrink-0 items-center justify-between border-b border-subtle bg-surface px-3">
         <div className="flex items-center gap-1">
           {showLauncherButton && <LauncherButton />}
-          <IconButton
-            variant="ghost"
-            onClick={() => setHistoryOpen(true)}
-            aria-label={t("chat.historyAria")}
-          >
-            <History className="h-4 w-4" />
-          </IconButton>
         </div>
 
         <div className="min-w-0 flex-1 px-2 text-center">
@@ -1527,20 +1514,6 @@ export function ChatWorkspace({
         </div>
       </form>
 
-      <HistoryDrawer
-        open={historyOpen}
-        onClose={() => setHistoryOpen(false)}
-        tab={historyTab}
-        onTabChange={setHistoryTab}
-        chats={agentChats}
-        activeChatId={activeChatId}
-        agents={agents}
-        onSelectChat={(id) => setActiveChatId(id)}
-        onNewChat={handleNewChatClick}
-        onRenameChat={handleRenameChat}
-        onToggleArchive={handleToggleArchive}
-        onDeleteChat={handleDeleteChat}
-      />
     </div>
   );
 }

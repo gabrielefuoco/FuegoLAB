@@ -551,6 +551,15 @@ export function AppWorkspace({
       activeChatId={sidebarActiveChatId}
       streamingChatId={snapshot.streamingChatId}
       onSelectChat={selectChat}
+      onRenameChat={(chatId, title) =>
+        chatControls.current?.renameChat(chatId, title) ?? Promise.resolve()
+      }
+      onToggleArchiveChat={(chatId) =>
+        chatControls.current?.toggleArchiveChat(chatId) ?? Promise.resolve()
+      }
+      onDeleteChat={(chatId) =>
+        chatControls.current?.deleteChat(chatId) ?? Promise.resolve()
+      }
       onNewChat={newChat}
       onOpenSettings={() => setSettingsOpen(true)}
       title={manifest.name}
