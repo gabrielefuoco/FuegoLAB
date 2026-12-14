@@ -111,6 +111,13 @@
   --bg-surface: #1d1a17;
   --bg-elevated: #26221e;
   --bg-backdrop: rgb(6 4 2 / 0.72);
+  /* Le colonne (cronologia, rail, pannello) non sono la chat: una tinta propria, un filo e
+     un'ombra. **Non inventano un colore**: sono la superficie, e quello che le stacca è il filo
+     più l'ombra. Tingerle è stato il primo tentativo, ed erano o un buco (più scure del fondo) o
+     un blocco (più chiare dei controlli che ci stanno sopra). */
+  --bg-sidebar: var(--bg-surface);
+  --shadow-sidebar: 0 0 0 1px rgb(0 0 0 / 0.55), 12px 0 30px -16px rgb(0 0 0 / 0.85);
+  --shadow-panel: 0 0 0 1px rgb(0 0 0 / 0.55), -12px 0 30px -16px rgb(0 0 0 / 0.85);
   --border-subtle: rgb(235 220 195 / 0.11);
   --border-strong: rgb(235 220 195 / 0.22);
 
@@ -168,6 +175,9 @@
   --bg-surface: #fffefb;
   --bg-elevated: #efeae0;
   --bg-backdrop: rgb(34 29 24 / 0.28);
+  --bg-sidebar: var(--bg-surface);
+  --shadow-sidebar: 0 0 0 1px rgb(120 100 70 / 0.16), 14px 0 32px -18px rgb(120 100 70 / 0.55);
+  --shadow-panel: 0 0 0 1px rgb(120 100 70 / 0.16), -14px 0 32px -18px rgb(120 100 70 / 0.55);
   --border-subtle: rgb(120 100 70 / 0.14);
   --border-strong: rgb(120 100 70 / 0.26);
 
@@ -297,6 +307,9 @@
   --color-surface: var(--bg-surface);
   --color-elevated: var(--bg-elevated);
   --color-backdrop: var(--bg-backdrop);
+  --color-sidebar: var(--bg-sidebar);
+  --shadow-sidebar: var(--shadow-sidebar);
+  --shadow-panel: var(--shadow-panel);
   --color-tooltip: var(--bg-tooltip);
   --color-tooltip-fg: var(--text-tooltip);
   --color-subtle: var(--border-subtle);

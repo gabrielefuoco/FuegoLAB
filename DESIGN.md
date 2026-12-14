@@ -691,11 +691,15 @@ colonna da 240 px ha perso il `←`, il nome dell'app e la voce «Impostazioni»
 solo controllo che le appartiene — il titolo breve «Conversazioni» e il chevron che la chiude. Senza
 rail (un agente solo) il marchio sta in testata ed è lui il tasto indietro.
 
-Chiusa, la colonna è **una barra di icone, ognuna con il suo nome in un popup**. Due tentativi sbagliati prima di questo: con quattro icone mute si finiva per premere «nuova chat» credendo di
-aprire la cronologia; con la striscia-bottone unica si apriva, ma non si poteva fare nient'altro
-senza due click. La forma giusta è quella di sempre: icone + nome che compare. Il primo simbolo è
-il **marchio**, ed è il tasto indietro (un `←` accanto al nome diceva due volte la stessa cosa);
-il secondo apre la cronologia, sempre nello stesso posto.
+Chiusa, la colonna è **il marchio in cima, e basta**: cliccarlo riapre, e passarci sopra lo cambia
+nell'icona «apri». Sotto restano solo le due azioni che hanno senso anche senza lista — nuova chat
+e, in fondo, impostazioni. Un secondo bottone «apri» accanto al marchio era lo stesso comando due
+volte, e il doppione era la parte brutta.
+
+Il marchio **è l'icona dell'app** (`/icons/icon-192.png`, la stessa del manifest e della
+favicon), non una lettera disegnata nel codice: una «F» in un cerchio d'accento era un segno
+*simile* a un marchio. Da aperta sta in testata col nome `FuegoLAB` ed è il tasto indietro; nel rail
+degli agenti è il comando che apre e chiude la cronologia, perché lì il rail *è* la colonna.
 
 **Il popup non è il `title` del browser** (`core/ui/Tooltip.tsx`): quello arriva dopo un secondo,
 lo disegna il sistema operativo e non ha i token del tema. È un `span[role=tooltip]` che compare
@@ -707,7 +711,17 @@ perché non deve rubare il puntatore a ciò che descrive.
 Due trappole trovate guardando: un contenitore con `overflow-y-auto` taglia **anche** in
 orizzontale (i popup degli agenti uscivano mozzati), e un popup dentro un rail con `z-20` finisce
 **sotto** la colonna accanto anche con `z-50` — il contesto di stacking lo decide il padre, quindi
-il rail sta a `z-40` e la colonna a `z-20`. Su **telefono** il rail non esiste, quindi indietro e
+il rail sta a `z-40` e la colonna a `z-20`.
+
+**Lo stacco non è un colore in più.** Colonne e pannello non inventano una tinta: sono la
+superficie, e a staccarle dalla tela sono il **filo** (`0 0 0 1px`) e l'**ombra** dal lato della
+chat (`--shadow-sidebar`, `--shadow-panel`, specchiate). Tingerle è stato il tentativo sbagliato:
+più scure del fondo sembravano un buco, più chiare un blocco sopra i propri controlli. La tela è
+già più profonda della superficie, quindi il contrasto c'è — quello che mancava era il bordo.
+L'ombra è specchiata perché la luce arriva da dove sta la chat, e vale per **tutte** le colonne:
+cronologia, rail degli agenti, pannello della Libreria, cassetto su telefono.
+
+Su **telefono** il rail non esiste, quindi indietro e
 impostazioni restano nella sidebar a vista piena: lì sono l'unico posto. Gli agenti, sul telefono,
 sono una riga di avatar in cima a quella vista, e la chip in top bar dice chi è attivo.
 

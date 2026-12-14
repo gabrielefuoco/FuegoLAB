@@ -45,29 +45,33 @@ const base = {
 };
 
 describe("AppSidebar chiusa", () => {
-  test("è una barra di icone, ognuna con il suo nome in un popup", () => {
+  test("è il marchio, più le due azioni che restano: nuova chat e impostazioni", () => {
     const host = monta(<AppSidebar {...base} collapsed onCollapse={() => {}} onExpand={() => {}} />);
     const bottoni = [...host.querySelectorAll("aside button")];
     expect(bottoni.map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Torna al Launcher",
       "Apri le conversazioni",
       "Nuova conversazione",
       "Impostazioni",
     ]);
-    // Ogni icona ha il popup accanto: un simbolo muto costringe a indovinare.
-    // Il popup è un fratello del bottone (lo avvolge): si legge dal genitore.
-    const popup = bottoni.map(
-      (b) => b.parentElement?.querySelector('[role="tooltip"]')?.textContent ?? null,
-    );
-    expect(popup).toEqual([
-      "Torna al Launcher",
-      "Apri le conversazioni",
-      "Nuova chat",
-      "Impostazioni",
-    ]);
+    // Il marchio ha accanto il suo nome in un popup (fratello, non figlio): un simbolo muto
+    // costringe a indovinare.
+    expect(
+      bottoni[0]!.parentElement?.querySelector('[role="tooltip"]')?.textContent,
+    ).toBe("Apri le conversazioni");
   });
 
-  test("il marchio è il tasto indietro, e aprire la cronologia non fa altro", () => {
+  test("il marchio è l'icona dell'app, e passarci sopra la cambia in «apri»", () => {
+    const host = monta(<AppSidebar {...base} collapsed onCollapse={() => {}} onExpand={() => {}} />);
+    const marchio = host.querySelector("aside button")!;
+    // L'icona vera dell'app, non una lettera disegnata qui.
+    expect(marchio.querySelector("img")?.getAttribute("src")).toBe("/icons/icon-192.png");
+    // La seconda icona esiste ed è nascosta: appare in hover, senza cambiare bottone né stato.
+    const apri = marchio.querySelector("svg");
+    expect(apri).not.toBeNull();
+    expect(apri!.getAttribute("class")).toContain("group-hover/brand:opacity-100");
+  });
+
+  test("cliccare il marchio riapre, e non fa altro", () => {
     let aperte = 0;
     let nuove = 0;
     const host = monta(
@@ -79,19 +83,9 @@ describe("AppSidebar chiusa", () => {
         onExpand={() => (aperte += 1)}
       />,
     );
-    const apri = [...host.querySelectorAll("aside button")].find(
-      (b) => b.getAttribute("aria-label") === "Apri le conversazioni",
-    )!;
-    clicca(apri);
+    clicca(host.querySelector("aside button")!);
     expect(aperte).toBe(1);
     expect(nuove).toBe(0);
-    // Il primo bottone è il marchio, non una freccia anonima.
-    const marchio = host.querySelector("aside button")!;
-    expect(marchio.getAttribute("aria-label")).toBe("Torna al Launcher");
-    expect(marchio.textContent).toContain("F");
-    expect(marchio.parentElement?.querySelector('[role="tooltip"]')?.textContent).toBe(
-      "Torna al Launcher",
-    );
   });
 });
 

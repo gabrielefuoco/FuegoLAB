@@ -2,7 +2,6 @@ export const STRINGS_IT = {
   common: {
     appName: "FuegoLAB",
     /** Il marchio ridotto a una lettera: sul rail da 56 px è il tasto «indietro». */
-    appMonogram: "F",
     loading: "Caricamento...",
     close: "Chiudi",
     copy: "Copia",

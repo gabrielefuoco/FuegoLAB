@@ -15,6 +15,7 @@ import { formatContextTokens } from "@/core/chat/chatState";
 import { t } from "@/core/i18n/strings.it";
 import type { StringKey } from "@/core/i18n/strings.it";
 import { Button, IconButton, SegmentedControl, Tooltip, cn } from "@/core/ui";
+import { BrandMark } from "./BrandMark";
 import { agentBadgeLabel, agentInitial, agentRailVisible, chatTimeLabel, groupChats } from "./shell";
 import type { AgentLike, ChatGroupKey } from "./shell";
 
@@ -120,7 +121,7 @@ export function AppSidebar({
         semantics="tabs"
         size="sm"
         fullWidth
-        className="bg-canvas"
+        className="bg-elevated"
         collapseInactive
         value={vista}
         onChange={cambiaVista}
@@ -143,7 +144,7 @@ export function AppSidebar({
   const campoRicerca =
     vista === "cerca" ? (
       <div className="shrink-0 px-2 pb-2">
-        <div className="flex items-center gap-2 rounded-control bg-canvas px-2.5 py-1.5">
+        <div className="flex items-center gap-2 rounded-control bg-elevated px-2.5 py-1.5">
           <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
           <input
             type="search"
@@ -226,15 +227,10 @@ export function AppSidebar({
             type="button"
             onClick={() => navigate("/")}
             aria-label={t("launcher.backToLauncher")}
-            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-control px-1.5 py-1 text-left transition-colors hover:bg-elevated"
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-control px-1.5 py-1 text-left transition-colors hover:bg-elevated"
           >
-            <span
-              aria-hidden="true"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-meta font-semibold text-accent"
-            >
-              {t("common.appMonogram")}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-title font-medium text-primary">
+            <BrandMark className="h-7 w-7 shrink-0" />
+            <span className="min-w-0 flex-1 truncate text-title font-semibold text-primary">
               {t("common.appName")}
             </span>
           </button>
@@ -268,7 +264,7 @@ export function AppSidebar({
         type="button"
         onClick={onOpenSettings}
         title={t("shell.settings")}
-        className="flex w-full items-center gap-2 rounded-control px-2 py-2 text-meta text-secondary transition-colors hover:bg-elevated hover:text-primary"
+        className="flex w-full items-center gap-2 rounded-control px-2 py-2 text-meta text-secondary transition-colors hover:bg-surface/80 hover:text-primary"
       >
         <Settings className="h-4 w-4 shrink-0" />
         <span>{t("shell.settings")}</span>
@@ -278,7 +274,7 @@ export function AppSidebar({
 
   if (mobile) {
     return (
-      <div className="flex h-full flex-col bg-surface">
+      <div className="flex h-full flex-col bg-sidebar">
         {testata}
         {agentRailVisible(agents) && onSelectAgent ? (
           <div className="flex shrink-0 flex-wrap items-center gap-1 px-2 pb-2">
@@ -319,41 +315,31 @@ export function AppSidebar({
   return (
     <aside
       className={cn(
-        "absolute inset-y-0 left-0 z-20 flex flex-col bg-surface shadow-[1px_0_12px_-6px_rgba(0,0,0,0.28)]",
+        "absolute inset-y-0 left-0 z-20 flex flex-col bg-sidebar shadow-sidebar",
         collapsed ? "w-14" : "w-60",
       )}
     >
       {collapsed ? (
         /*
-         * Chiusa, la colonna sono **icone con il loro nome in un popup**. Una striscia di simboli
-         * muti costringe a indovinare (il `title` nativo arriva dopo un secondo e non lo disegniamo
-         * noi). Il primo simbolo è il marchio ed è il tasto indietro; il secondo apre la cronologia,
-         * sempre nello stesso posto, così non si cerca.
+         * Chiusa, la colonna è **il marchio, e basta, in cima**: passarci sopra lo cambia
+         * nell'icona «apri», cliccarlo riapre. Un secondo bottone «apri» accanto al marchio
+         * era lo stesso comando due volte — e quello brutto. Sotto, solo ciò che ha senso
+         * anche senza lista: nuova chat e, in fondo, le impostazioni.
          */
         <div className="flex h-full w-14 flex-col items-center gap-1 py-2">
-          <Tooltip label={t("launcher.backToLauncher")}>
-            <IconButton
-              size="md"
-              variant="ghost"
-              onClick={() => navigate("/")}
-              aria-label={t("launcher.backToLauncher")}
-            >
-              <span
-                aria-hidden="true"
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-accent-soft text-meta font-semibold text-accent"
-              >
-                {t("common.appMonogram")}
-              </span>
-            </IconButton>
-          </Tooltip>
           <Tooltip label={t("shell.expandAria")}>
             <IconButton
               size="md"
               variant="ghost"
               onClick={onExpand}
               aria-label={t("shell.expandAria")}
+              className="group/brand relative hover:bg-surface/80"
             >
-              <PanelLeftOpen className="h-4 w-4" />
+              <BrandMark className="h-7 w-7 transition-opacity duration-150 group-hover/brand:opacity-0 group-focus-visible/brand:opacity-0" />
+              <PanelLeftOpen
+                aria-hidden="true"
+                className="absolute h-4 w-4 opacity-0 transition-opacity duration-150 group-hover/brand:opacity-100 group-focus-visible/brand:opacity-100"
+              />
             </IconButton>
           </Tooltip>
           <Tooltip label={t("shell.newChat")}>
@@ -373,6 +359,7 @@ export function AppSidebar({
               variant="ghost"
               onClick={onOpenSettings}
               aria-label={t("shell.settings")}
+              className="hover:bg-elevated"
             >
               <Settings className="h-4 w-4" />
             </IconButton>

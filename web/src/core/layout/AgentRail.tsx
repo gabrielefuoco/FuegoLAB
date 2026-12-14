@@ -1,7 +1,8 @@
-import { PanelLeftClose, PanelLeftOpen, Settings } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Settings, House } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { IconButton, Tooltip, cn } from "@/core/ui";
 import { agentInitial } from "./shell";
+import { BrandMark } from "./BrandMark";
 import type { AgentLike } from "./shell";
 
 export interface AgentRailProps {
@@ -12,9 +13,8 @@ export interface AgentRailProps {
   onLauncher: () => void;
   onSettings: () => void;
   /**
-   * Apre/chiude la cronologia. È l'unico controllo del collasso quando c'è il rail:
-   * la testata della colonna da 240 px non ha più il `←` Launcher (sta nel rail), e
-   * senza questo bottone il collasso sarebbe un vicolo cieco.
+   * Apre/chiude la cronologia. **Il bottone è il marchio**: da chiusa passarci sopra lo
+   * cambia nell'icona «apri», e cliccarlo riapre — nessun secondo bottone accanto.
    */
   onToggleHistory?: () => void;
   /** `true` = il pannello da 240 px è visibile accanto al rail. */
@@ -46,41 +46,44 @@ export function AgentRail({
       aria-label={t("shell.agentsAria")}
       // `z-40`: sopra la colonna della cronologia (`z-20`), o i popup finiscono **sotto** la
       // colonna accanto — si vede solo un pezzo di chip al bordo.
-      className="relative z-40 flex w-14 shrink-0 flex-col items-center gap-1 bg-surface py-2 shadow-[1px_0_0_0_var(--border-subtle)]"
+      className="relative z-40 flex w-14 shrink-0 flex-col items-center gap-1 bg-sidebar py-2 shadow-sidebar"
     >
-      <Tooltip label={t("launcher.backToLauncher")}>
-        <IconButton
-          size="md"
-          variant="ghost"
-          onClick={onLauncher}
-          aria-label={t("launcher.backToLauncher")}
-        >
-          <span
-            aria-hidden="true"
-            className="flex h-7 w-7 items-center justify-center rounded-full bg-accent-soft text-meta font-semibold text-accent"
-          >
-            {t("common.appMonogram")}
-          </span>
-        </IconButton>
-      </Tooltip>
-
-{onToggleHistory ? (
+      {onToggleHistory ? (
         <Tooltip label={historyOpen ? t("shell.collapseAria") : t("shell.expandAria")}>
           <IconButton
             size="md"
             variant="ghost"
             onClick={onToggleHistory}
             aria-label={historyOpen ? t("shell.collapseAria") : t("shell.expandAria")}
+            className="group/brand relative hover:bg-elevated"
           >
+            <BrandMark className="h-7 w-7 transition-opacity duration-150 group-hover/brand:opacity-0 group-focus-visible/brand:opacity-0" />
             {historyOpen ? (
-              <PanelLeftClose className="h-4 w-4" />
+              <PanelLeftClose
+                aria-hidden="true"
+                className="absolute h-4 w-4 opacity-0 transition-opacity duration-150 group-hover/brand:opacity-100 group-focus-visible/brand:opacity-100"
+              />
             ) : (
-              <PanelLeftOpen className="h-4 w-4" />
+              <PanelLeftOpen
+                aria-hidden="true"
+                className="absolute h-4 w-4 opacity-0 transition-opacity duration-150 group-hover/brand:opacity-100 group-focus-visible/brand:opacity-100"
+              />
             )}
           </IconButton>
         </Tooltip>
-      ) : null}
-
+      ) : (
+        <Tooltip label={t("launcher.backToLauncher")}>
+          <IconButton
+            size="md"
+            variant="ghost"
+            onClick={onLauncher}
+            aria-label={t("launcher.backToLauncher")}
+            className="hover:bg-elevated"
+          >
+            <BrandMark className="h-7 w-7" />
+          </IconButton>
+        </Tooltip>
+      )}
 
       {/*
        * Niente `overflow` qui: un contenitore scorrevole taglia **anche** in orizzontale, e i
@@ -101,7 +104,7 @@ export function AgentRail({
                 onClick={() => onSelect(agent.id)}
                 aria-pressed={attivo}
                 aria-label={t("shell.selectAgent", { name: agent.name ?? agent.id })}
-                className={cn("text-meta font-semibold uppercase")}
+                className={cn("text-meta font-semibold uppercase", !attivo && "hover:bg-elevated")}
               >
                 {/* L'iniziale: due agenti si distinguono con una lettera, senza avatar da
                     inventare (e senza un'immagine che a 36 px non si legge). */}
@@ -112,13 +115,27 @@ export function AgentRail({
         })}
       </div>
 
+      {/* In fondo, sotto gli agenti: il ritorno al Launcher (il marchio qui apre la cronologia)
+          e le impostazioni. */}
       <div className="flex flex-col items-center gap-1">
+        <Tooltip label={t("launcher.backToLauncher")}>
+          <IconButton
+            size="md"
+            variant="ghost"
+            onClick={onLauncher}
+            aria-label={t("launcher.backToLauncher")}
+            className="hover:bg-elevated"
+          >
+            <House className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
         <Tooltip label={t("shell.settings")}>
           <IconButton
             size="md"
             variant="ghost"
             onClick={onSettings}
             aria-label={t("shell.settings")}
+            className="hover:bg-elevated"
           >
             <Settings className="h-4 w-4" />
           </IconButton>

@@ -610,8 +610,10 @@ export function AppWorkspace({
                     ref={panelRef}
                     aria-label={panel!.label}
                     className={cn(
-                      "flex min-h-0 flex-col bg-surface",
-                      fullscreen ? "flex-1" : "w-full shrink-0 md:w-[var(--panel-width)]",
+                      "flex min-h-0 flex-col bg-sidebar",
+                      // Come la cronologia: il pannello è un'altra superficie, non la chat che
+                      // continua — filo e ombra sul bordo che la toccano. A tutto schermo no.
+                      fullscreen ? "flex-1" : "w-full shrink-0 shadow-panel md:w-[var(--panel-width)]",
                     )}
                   >
                     <div className="flex h-12 shrink-0 items-center gap-2 px-3">
@@ -736,7 +738,7 @@ export function AppWorkspace({
           aria-hidden={sidebarMobileOpen ? undefined : true}
           inert={sidebarMobileOpen ? undefined : true}
         >
-          <div className="flex w-[85%] max-w-sm flex-col bg-surface shadow-[var(--panel-shadow)]">
+          <div className="flex w-[85%] max-w-sm flex-col bg-sidebar shadow-[var(--panel-shadow)]">
             <AppSidebar
               variant="mobile"
               chats={agentChats}
