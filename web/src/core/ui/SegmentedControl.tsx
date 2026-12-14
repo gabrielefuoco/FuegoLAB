@@ -35,8 +35,9 @@ export interface SegmentedControlProps<T extends string> {
 }
 
 /**
- * A2.2: segmented a pillola (struttura della top bar A2.2c). Il segmento attivo è pieno
- * di accento (`bg-accent text-accent-fg`); il conteggio va tra parentesi: «Libreria (10)».
+ * A2.2: segmented a pillola. Il segmento attivo è una superficie chiara con ombra sul binario
+ * beige; il conteggio va tra parentesi: «Libreria (10)». L'accento pieno è riservato all'azione
+ * primaria (e allo stato «sto lavorando»).
  */
 export function SegmentedControl<T extends string>({
   options,
@@ -88,8 +89,13 @@ export function SegmentedControl<T extends string>({
               "inline-flex items-center justify-center gap-1 rounded-pill font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed",
               fullWidth && "flex-1",
               size === "sm" ? "px-3 py-1 text-meta" : "px-4 py-1.5 text-meta",
+              /*
+               * Il segmento acceso è una **superficie**: chiaro sul binario beige, con l'ombra
+               * che lo alza di un gradino. L'accento pieno resta all'azione primaria — con sei
+               * selettori accesi sullo stesso schermo il rosso smetteva di segnalare qualcosa.
+               */
               active
-                ? "bg-accent text-accent-fg shadow-soft"
+                ? "bg-surface text-primary shadow-soft"
                 : "text-secondary hover:text-primary",
             )}
           >

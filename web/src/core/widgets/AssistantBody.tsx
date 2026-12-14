@@ -145,17 +145,24 @@ export function AssistantBody({
   // Il caso normale — tutta prosa — non deve pagare nemmeno un contenitore in più.
   if (segments.length === 0) return null;
   if (segments.length === 1 && segments[0]!.kind === "text") {
-    return <MarkdownPart value={segments[0]!.value} />;
+    return (
+      <div className="max-w-[var(--reading-column)]">
+        <MarkdownPart value={segments[0]!.value} />
+      </div>
+    );
   }
 
-  // Nessun cap: testo e widget usano la larghezza della chat. Con il pannello aperto la
-  // colonna è già stretta; su schermo largo tagliare a 96ch spezzava le righe a metà
-  // frase lasciando mezzo schermo vuoto (segnalato due volte).
+  // La prosa ha un cap (68ch), il widget no: la colonna che li contiene è già centrata e larga
+  // 832 px, quindi il cap non lascia «mezzo schermo vuoto» — è il bordo destro della colonna.
   return (
     <div className="min-w-0 space-y-3">
       {segments.map((segment, index) =>
         segment.kind === "text" ? (
-          <MarkdownPart key={`t-${index}`} value={segment.value} />
+          // La prosa si ferma alla misura di lettura, il widget prende la colonna: due misure,
+          // un solo asse (il bordo sinistro è lo stesso).
+          <div key={`t-${index}`} className="max-w-[var(--reading-column)]">
+            <MarkdownPart value={segment.value} />
+          </div>
         ) : (
           <WidgetPart
             key={`w-${index}`}

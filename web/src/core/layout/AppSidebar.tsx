@@ -518,7 +518,12 @@ function ChatRow({
         onClick={onSelect}
         aria-current={active ? "true" : undefined}
         aria-label={t("shell.openChat", { title: chat.title })}
-        title={chat.title}
+        /*
+         * Il contesto (i token) è un'unità **interna**: sta nel tooltip, non sulla riga
+         * (DESIGN.md). Prima ogni riga diceva «15:03 · 9.4k ctx»: rumore su tutte le chat, e
+         * un numero che all'utente non dice niente.
+         */
+        title={ctx ? `${chat.title} · ${ctx}` : chat.title}
         className="flex min-w-0 flex-1 items-center gap-2.5 py-2.5 pl-2 pr-1 text-left text-meta"
       >
         <MessageSquare className="h-3.5 w-3.5 shrink-0" />
@@ -526,7 +531,6 @@ function ChatRow({
           <span className="block truncate">{chat.title}</span>
           <span className="block truncate text-micro text-muted">
             {chatTimeLabel(chat.updatedAt)}
-            {ctx ? ` · ${ctx}` : ""}
           </span>
         </span>
         {/* Stato per chat: una proposta da confermare o un turno in corso. I due dati sono già

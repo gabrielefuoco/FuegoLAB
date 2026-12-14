@@ -108,9 +108,18 @@
   /* Il pannello affiancato non ha token qui: i suoi numeri (300–720 px, 420 di partenza)
      stanno in `core/layout/shell.ts`, dove c'è il test che li difende. Due posti con lo
      stesso numero sono due cornici che divergono. */
-  /* Misura di lettura del messaggio: testo e widget sulla stessa larghezza (vedi
-     AssistantBody). Mono a 14px ≈ 8,4px per carattere: 96ch ≈ 810px. */
-  --reading-column: 96ch;
+  /*
+   * Due misure, **un asse**: la colonna della chat è 52rem (832 px) e contiene messaggi e
+   * composer, così il bordo sinistro è lo stesso per prosa, widget e campo di scrittura. Dentro
+   * la colonna, la prosa si ferma a 68ch (~575 px in mono a 14 px) e il widget usa tutta la
+   * larghezza.
+   *
+   * Prima `--reading-column` era 96ch e **non la usava nessun file**: la prosa arrivava a 126
+   * caratteri per riga a 1360 e a 176 nelle righe lunghe. Un token dichiarato e mai applicato è
+   * un bug come un raggio inventato.
+   */
+  --chat-column: 52rem;
+  --reading-column: 68ch;
 
   --bg-canvas: #141210;
   --bg-surface: #1d1a17;
@@ -356,11 +365,20 @@ body,
   overscroll-behavior-y: none;
 }
 
-body {
-  font-family:
-    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
+/*
+ * La famiglia del prodotto è **una**: `--font-sans` è JetBrains Mono (D2). Questa regola stava
+ * fuori da ogni layer e con lo stack di sistema: batteva il preflight e la dichiarazione di
+ * `@theme`, quindi la cornice era in Segoe UI e i widget in mono — due caratteri nella stessa
+ * risposta, misurati 84 nodi contro 64.
+ *
+ * Ora è in `@layer base` (così una utility può ancora sovrascriverla, quando serve) e legge il
+ * token: cambiare famiglia è una riga sola, e non c'è un secondo posto dove dimenticarsene.
+ */
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
 }
 
 /*

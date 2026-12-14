@@ -104,7 +104,7 @@
   border-radius: 0.375rem;
   background-color: var(--bg-elevated);
   padding: 0.1rem 0.35rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.85em;
   color: var(--text-primary);
 }
@@ -125,7 +125,7 @@
   border: 0;
   background-color: transparent;
   padding: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: inherit;
   color: var(--text-primary);
 }

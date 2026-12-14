@@ -32,7 +32,23 @@ riga per riga in `tokens.css`. Un accento nuovo si aggiunge **solo** lì, in ent
 
 ## Tipografia
 
-**Una sola famiglia: JetBrains Mono**, self-hosted via `@fontsource-variable/jetbrains-mono` (nessuna CDN: il font è un asset del prodotto). È una scelta di mondo — FuegoLAB è uno strumento tecnico e il monospazio dà allineamento verticale gratis e un tono da strumento. Costo: la prosa lunga si legge più lentamente di un sans, quindi la misura resta stretta (72ch), i pesi si fermano a 500 e il tracking è 0 (il monospazio non va stretto).
+**Una sola famiglia: JetBrains Mono**, self-hosted via `@fontsource-variable/jetbrains-mono` (nessuna CDN: il font è un asset del prodotto). È una scelta di mondo — FuegoLAB è uno strumento tecnico e il monospazio dà allineamento verticale gratis e un tono da strumento. Costo: la prosa lunga si legge più lentamente di un sans, quindi la misura resta stretta (68ch), i pesi si fermano a 500 e il tracking è 0 (il monospazio non va stretto).
+
+**La regola vale solo se il foglio base la rispetta.** Per due giri la dichiarazione c'era e il
+risultato no: `body { font-family: ui-sans-serif, system-ui… }` stava **fuori da ogni layer**, e una
+regola senza layer batte il preflight e `@theme`. Misurato: 84 nodi di testo in sans, 64 in mono —
+due caratteri nella stessa risposta, e il widget in mono accanto a una prosa in Segoe UI. Ora la
+regola è in `@layer base` e legge `var(--font-sans)`; `markdown.css` usa `var(--font-mono)` invece
+di `ui-monospace`. Una famiglia si dichiara una volta e si **misura** con `ui:check` (controllo
+`famiglia`: una sola `font-family` nei nodi visibili).
+
+**Due misure, un asse.** La colonna della chat è **52rem (832 px)** e contiene messaggi e composer,
+quindi il bordo sinistro è lo stesso per prosa, widget e campo di scrittura. Dentro la colonna la
+**prosa** si ferma a **68ch** (~575 px in mono a 14 px) e la **bolla** si ferma con lei (una card
+larga 832 con 575 di prosa lascia una fascia bianca a destra); il **widget** usa tutta la colonna.
+`--reading-column` era 96ch e non la usava nessun file: la prosa arrivava a 126 caratteri per riga
+a 1360 (176 nelle righe lunghe). Un token dichiarato e mai applicato è un bug come un raggio
+inventato.
 
 Cinque ruoli, non taglie. Pesi: 400, più `font-medium` dove serve enfasi. **Niente `font-extralight`
 e niente display**: la gerarchia la porta la scala, non il contrasto di peso.
@@ -787,9 +803,18 @@ nome, gli altri solo l'icona**. Il nome resta nel `title` e nell'`aria-label`, q
 niente per chi usa uno screen reader, e tre etichette affiancate smettono di mangiarsi 260 px per
 dire dove sei già. Il conteggio compare solo se è un dato (zero non si scrive).
 
+**Il segmento acceso è una superficie, non un colore** (14/12/2026). Prima era `bg-accent
+text-accent-fg`: con il pannello aperto sullo stesso schermo convivevano **sei** elementi rossi
+pieni (Recenti, Libreria, Letti, Tutti, i badge dei voti, Invia) — e un colore che segnala sei cose
+non ne segnala nessuna. Ora l'attivo è `bg-surface` + `shadow-soft` sul binario beige, con testo
+primario: si alza di un gradino, come una scheda. **L'accento pieno resta all'azione primaria**
+(Nuova chat, Invia, il comando che conferma) e allo stato «sto lavorando» (spinner, puntino della
+proposta in attesa).
+
 Terza regola, quando lo spazio è poco: **col pannello aperto la pillola perde tutte le etichette**
-(`iconsOnly`), attivo compreso — il segmento acceso è già pieno d'accento, e il nome del posto in
-cui sei è scritto nella testata del pannello. A 1024 px con il pannello aperto alla chat restano
+(`iconsOnly`), attivo compreso — il nome del posto in cui sei è scritto nella testata del pannello.
+A 1024 px con il pannello aperto alla chat restano 320 px: una pillola con tre etichette ne
+occupava il 70%. A 1024 px con il pannello aperto alla chat restano
 320 px: una pillola con tre etichette ne occupava il 70%.
 
 Perché «Cerca» è un segmento e non un campo sempre aperto: prima il campo stava sopra la lista e

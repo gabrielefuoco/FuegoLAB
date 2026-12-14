@@ -80,6 +80,66 @@ export async function apri(
 // ── i controlli ───────────────────────────────────────────────────────────────
 
 /**
+ * **Una famiglia sola.** JetBrains Mono è la famiglia del prodotto (DESIGN.md). Per due giri la
+ * cornice è stata in Segoe UI perché una regola `body` **fuori da ogni layer** batteva il
+ * preflight e la dichiarazione di `@theme`: 84 nodi di testo in sans accanto a 64 in mono, nella
+ * stessa risposta. Ora la regola è in `@layer base` e legge il token; questo controllo la difende.
+ */
+export const unaSolaFamiglia: Controllo = async (page, vista, tema) => {
+  const famiglie = await page.evaluate(() => {
+    const trovate = new Set<string>();
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let nodo: Node | null;
+    while ((nodo = w.nextNode())) {
+      if (!nodo.textContent?.trim()) continue;
+      const el = nodo.parentElement;
+      if (!el) continue;
+      // L'overlay di sviluppo di OpenUI ha una famiglia sua e non è prodotto.
+      if (el.closest("[data-openui-devtools]")) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      const cs = getComputedStyle(el);
+      trovate.add(cs.fontFamily.split(",")[0]!.replace(/['"]/g, "").trim());
+    }
+    return [...trovate];
+  });
+  return famiglie.length <= 1
+    ? []
+    : [
+        {
+          vista: vista.nome,
+          tema,
+          regola: "famiglia",
+          dettaglio: `${famiglie.length} famiglie nella stessa schermata: ${famiglie.join(" | ")}`,
+        },
+      ];
+};
+
+/**
+ * **Niente unità interne all'utente.** DESIGN.md: i token del contesto stanno nel tooltip, non
+ * nella riga della cronologia. «15:03 · 9.4k ctx» su ogni chat era una violazione visibile che
+ * nessun test guardava.
+ */
+export const nienteUnitaInterne: Controllo = async (page, vista, tema) => {
+  const trovati = await page.evaluate(() => {
+    const testi: string[] = [];
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) =>
+        /\bctx\b|\btok\b/.test(n.textContent ?? "")
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_SKIP,
+    });
+    let nodo: Node | null;
+    while ((nodo = w.nextNode())) {
+      const el = nodo.parentElement;
+      if (el && el.getBoundingClientRect().width > 0) testi.push((nodo.textContent ?? "").trim());
+    }
+    return [...new Set(testi)];
+  });
+  return trovati.map((dettaglio) => ({ vista: vista.nome, tema, regola: "unita-interne", dettaglio }));
+};
+
+/**
  * Nessun `<button>` dentro un `<button>`: il browser "ripara" il markup e la navigazione da
  * tastiera si rompe in un modo che nessun test unitario vede.
  */
@@ -232,14 +292,21 @@ export async function esegui(solo?: string): Promise<Problema[]> {
     if (!solo || solo === "geometria") {
       const controlli: Array<[string, Controllo]> = [
         ["bottoni", nienteBottoniAnnidati],
+        ["famiglia", unaSolaFamiglia],
+        ["unita", nienteUnitaInterne],
         ["shell", shellContenitrice],
         ["contenimento", nessunoSbordo],
       ];
       for (const percorso of PAGINE) {
+        // Il banco di prova è uno strumento di sviluppo: mostra lo spec grezzo e l'overlay dei
+        // widget, che hanno famiglie loro. Le regole di **prodotto** (una famiglia, niente unità
+        // interne) si verificano dove l'utente guarda.
+        const sviluppo = percorso.startsWith("/__dev");
         for (const vista of VISTE) {
           for (const tema of TEMI) {
             const page = await apri(browser, vista, tema, percorso);
-            for (const [, controllo] of controlli) {
+            for (const [nome, controllo] of controlli) {
+              if (sviluppo && (nome === "famiglia" || nome === "unita")) continue;
               problemi.push(...(await controllo(page, vista, tema)));
             }
             await page.context().close();

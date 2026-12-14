@@ -189,15 +189,20 @@ function AssistantTurnContent({
   );
 
   return (
-    <div
-      className={cn(
-        "relative min-w-0 space-y-3 text-body leading-relaxed text-primary",
+    <div className="min-w-0">
+      <div
+        className={cn(
+          "relative min-w-0 space-y-3 text-body leading-relaxed text-primary",
         // Il widget è già una card: se lo avvolgessimo in un altra cornice sarebbero
         // card dentro card. Con un widget la bolla si ritira e il widget prende la superficie.
         // Il padding resta anche senza cornice: il testo non deve toccare il bordo.
-        containsWidget ? "px-4 py-2" : "rounded-card bg-surface px-4 py-3 shadow-soft",
-      )}
-    >
+          containsWidget
+            ? "px-4 py-2"
+            : // La **bolla** si ferma alla misura di lettura, non solo il testo dentro: una card
+              // larga 832 px con dentro 575 px di prosa lascia una fascia bianca vuota a destra.
+              "max-w-[var(--reading-column)] rounded-card bg-surface px-4 py-3 shadow-soft",
+        )}
+      >
       {hasParts ? (
         buildGroups(parts!, idPrefix).map((group) =>
           group.type === "compaction" ? (
@@ -259,7 +264,13 @@ function AssistantTurnContent({
         </div>
       )}
 
-      {deliveredSlot}
+        {deliveredSlot}
+      </div>
+      {/*
+       * Le azioni stanno **fuori** dalla bolla. Prima erano dentro con `opacity: 0` in attesa
+       * dell'hover: invisibili, ma con `mt-2` e l'altezza del bottone occupavano ~40 px, e una
+       * bolla da una parola era alta 85. Fuori, la bolla torna a misurare il suo testo.
+       */}
       {actionsSlot}
     </div>
   );
@@ -1192,11 +1203,12 @@ export function ChatWorkspace({
       <div
         ref={messagesRef}
         className={cn(
-          "scroll-slim min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4",
+          "scroll-slim mx-auto w-full min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4",
           // Senza top bar il primo messaggio passa sotto i comandi flottanti: lo spazio in
           // cima è quello che occupano, così nessuna riga nasce coperta.
           headerless ? "pt-16 md:pt-14" : "pt-4",
         )}
+        style={{ maxWidth: "var(--chat-column)" }}
       >
         {hasMore && (
           <div className="flex justify-center">
@@ -1386,7 +1398,8 @@ export function ChatWorkspace({
           e.preventDefault();
           void handleFilesPicked(e.dataTransfer.files);
         }}
-        className="shrink-0 bg-canvas px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2"
+        className="mx-auto w-full shrink-0 bg-canvas px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2"
+        style={{ maxWidth: "var(--chat-column)" }}
       >
         {/* Coda della chat (ticket 152): quante richieste aspettano, e "ferma la coda".
             Niente editor, niente riordino: quello che manca è una feature, non una svista. */}
