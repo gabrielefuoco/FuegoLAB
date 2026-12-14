@@ -1203,12 +1203,15 @@ export function ChatWorkspace({
       <div
         ref={messagesRef}
         className={cn(
-          "scroll-slim mx-auto w-full min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4",
+          // Lo scroller occupa **tutta** la larghezza della chat: la barra di scorrimento deve
+          // stare all'estrema destra, al termine del margine. La misura si applica al contenuto
+          // (bolle e prosa), non al contenitore che scorre: prima era il contenitore a essere
+          // centrato e la barra finiva a metà schermo.
+          "scroll-slim w-full min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4 md:px-6",
           // Senza top bar il primo messaggio passa sotto i comandi flottanti: lo spazio in
           // cima è quello che occupano, così nessuna riga nasce coperta.
           headerless ? "pt-16 md:pt-14" : "pt-4",
         )}
-        style={{ maxWidth: "var(--chat-column)" }}
       >
         {hasMore && (
           <div className="flex justify-center">
@@ -1247,7 +1250,9 @@ export function ChatWorkspace({
             >
               {msg.role === "user" ? (
                 <>
-                  <div className="max-w-[85%] rounded-card rounded-br-control bg-accent-soft px-4 py-2 text-body text-primary">
+                  {/* La stessa misura della prosa: una bolla utente larga quanto mezza finestra
+                      non si legge meglio di una riga da 68 caratteri. */}
+                  <div className="max-w-[min(85%,var(--reading-column))] rounded-card rounded-br-control bg-accent-soft px-4 py-2 text-body text-primary">
                     {msg.content}
                   </div>
                   {msg.attachments && msg.attachments.length > 0 && (
@@ -1399,7 +1404,6 @@ export function ChatWorkspace({
           void handleFilesPicked(e.dataTransfer.files);
         }}
         className="mx-auto w-full shrink-0 bg-canvas px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2"
-        style={{ maxWidth: "var(--chat-column)" }}
       >
         {/* Coda della chat (ticket 152): quante richieste aspettano, e "ferma la coda".
             Niente editor, niente riordino: quello che manca è una feature, non una svista. */}
