@@ -116,8 +116,8 @@
      più l'ombra. Tingerle è stato il primo tentativo, ed erano o un buco (più scure del fondo) o
      un blocco (più chiare dei controlli che ci stanno sopra). */
   --bg-sidebar: var(--bg-surface);
-  --shadow-sidebar: 0 0 0 1px rgb(0 0 0 / 0.55), 12px 0 30px -16px rgb(0 0 0 / 0.85);
-  --shadow-panel: 0 0 0 1px rgb(0 0 0 / 0.55), -12px 0 30px -16px rgb(0 0 0 / 0.85);
+  --shadow-sidebar: 0 0 0 1px rgb(235 220 195 / 0.055), 14px 0 30px -22px rgb(0 0 0 / 0.95);
+  --shadow-panel: 0 0 0 1px rgb(235 220 195 / 0.055), -14px 0 30px -22px rgb(0 0 0 / 0.95);
   --border-subtle: rgb(235 220 195 / 0.11);
   --border-strong: rgb(235 220 195 / 0.22);
 
@@ -176,8 +176,8 @@
   --bg-elevated: #efeae0;
   --bg-backdrop: rgb(34 29 24 / 0.28);
   --bg-sidebar: var(--bg-surface);
-  --shadow-sidebar: 0 0 0 1px rgb(120 100 70 / 0.16), 14px 0 32px -18px rgb(120 100 70 / 0.55);
-  --shadow-panel: 0 0 0 1px rgb(120 100 70 / 0.16), -14px 0 32px -18px rgb(120 100 70 / 0.55);
+  --shadow-sidebar: 0 0 0 1px rgb(120 100 70 / 0.085), 16px 0 34px -22px rgb(120 100 70 / 0.5);
+  --shadow-panel: 0 0 0 1px rgb(120 100 70 / 0.085), -16px 0 34px -22px rgb(120 100 70 / 0.5);
   --border-subtle: rgb(120 100 70 / 0.14);
   --border-strong: rgb(120 100 70 / 0.26);
 

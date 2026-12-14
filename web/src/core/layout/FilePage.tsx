@@ -62,7 +62,7 @@ export function FilePage({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 py-3 shadow-[0_1px_0_0_var(--border-subtle)] md:px-6">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-3 pt-16 shadow-[0_1px_0_0_var(--border-subtle)] md:px-6 md:pt-3">
         <SegmentedControl
           ariaLabel={t("shell.fileTabsAria")}
           semantics="tabs"

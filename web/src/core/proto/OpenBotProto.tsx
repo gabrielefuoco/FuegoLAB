@@ -36,7 +36,7 @@ import { useSearchParams } from "react-router-dom";
 import { ArrowLeft, ChevronLeft, MessageSquare, Plus, Settings } from "lucide-react";
 import type { ChatSummary } from "@fuegolab/shared/apps";
 import { AppSidebar } from "@/core/layout/AppSidebar";
-import { AppTopBar } from "@/core/layout/AppTopBar";
+import { ProtoTopBar } from "./ProtoTopBar";
 import { chatTimeLabel, type ShellSurface } from "@/core/layout/shell";
 import { formatContextTokens } from "@/core/chat/chatState";
 import { t } from "@/core/i18n/strings.it";
@@ -549,6 +549,8 @@ function VariantD() {
         {storicoAperto ? (
           <AppSidebar
             chats={chats}
+            title="Libri"
+            subtitle={t("shell.sidebarTitle")}
             activeChatId={chats[0]?.id ?? null}
             streamingChatId={null}
             onSelectChat={() => undefined}
@@ -572,7 +574,7 @@ function VariantD() {
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <AppTopBar
+        <ProtoTopBar
           appName="Fitness"
           tagline="Allenamento e alimentazione"
           agentName={attivo.nome}
@@ -998,6 +1000,8 @@ function VariantE() {
           <div data-proto="cronologia" className="relative hidden w-60 shrink-0 self-stretch md:block">
             <AppSidebar
               chats={chatsAgente}
+              title="Libri"
+              subtitle={t("shell.sidebarTitle")}
               activeChatId={attivaChatId}
               streamingChatId={null}
               onSelectChat={(chatId) =>
@@ -1011,7 +1015,7 @@ function VariantE() {
         ) : null}
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <AppTopBar
+          <ProtoTopBar
             appName="Fitness"
             tagline="Allenamento e alimentazione"
             agentName={agente.chip}

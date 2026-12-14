@@ -38,6 +38,9 @@ export interface AppSidebarProps {
   onSelectChat: (chatId: string) => void;
   onNewChat: () => void;
   onOpenSettings: () => void;
+  /** Il nome dell'app: la colonna **è** l'intestazione (la top bar non c'è più). */
+  title: string;
+  subtitle?: string;
   /** Solo desktop: il rail che si chiude. La sidebar mobile è una vista piena. */
   collapsed?: boolean;
   onCollapse?: () => void;
@@ -54,10 +57,8 @@ export interface AppSidebarProps {
   activeAgentId?: string | null;
   onSelectAgent?: (agentId: string) => void;
   /**
-   * Il rail ha già Launcher e impostazioni: la colonna da 240 px **non li ripete**. In
-   * testata resta solo ciò che le appartiene — il titolo breve («Conversazioni») e il
-   * chevron che la chiude. Su telefono il rail non esiste, quindi la variante `mobile`
-   * tiene indietro e impostazioni (sono l'unico posto).
+   * Il rail ha già il marchio: la colonna da 240 px **non lo ripete**. In testata resta
+   * l'identità dell'app — nome e descrizione — perché la top bar non esiste più.
    */
   railMode?: boolean;
 }
@@ -65,9 +66,13 @@ export interface AppSidebarProps {
 /**
  * La cronologia, a sinistra — l'unico posto in cui vive.
  *
- * Il collasso **non anima la larghezza**: il rail resta nella colonna da 56 px e il pannello da
- * 240 px ci scorre dentro con `translate`. Animare `width` rifarebbe il layout di tutta la
- * colonna a ogni frame, chat e widget compresi (DESIGN.md, «Fluido e aggiornato»).
+ * Il collasso **non anima la larghezza**: animare `width` rifarebbe il layout di tutta la
+ * colonna a ogni frame, chat e widget compresi (DESIGN.md, «Fluido e aggiornato»). Sono due
+ * forme, non un pannello che scorre.
+ *
+ * Il marchio è il tasto indietro (torna al Launcher) e il comando di collasso è un bottone
+ * suo: erano lo stesso bottone, e chi voleva solo chiudere la colonna finiva per uscire
+ * dall'app.
  */
 export function AppSidebar({
   chats,
@@ -76,6 +81,8 @@ export function AppSidebar({
   onSelectChat,
   onNewChat,
   onOpenSettings,
+  title,
+  subtitle,
   collapsed = false,
   onCollapse,
   onExpand,
@@ -115,7 +122,7 @@ export function AppSidebar({
   const gruppi = useMemo(() => groupChats(filtrate), [filtrate]);
 
   const pillola = (
-    <div className="shrink-0 px-2 pb-2">
+    <div className="shrink-0 px-3 pb-2">
       <SegmentedControl
         ariaLabel={t("chat.historyAria")}
         semantics="tabs"
@@ -143,7 +150,7 @@ export function AppSidebar({
 
   const campoRicerca =
     vista === "cerca" ? (
-      <div className="shrink-0 px-2 pb-2">
+      <div className="shrink-0 px-3 pb-2">
         <div className="flex items-center gap-2 rounded-control bg-elevated px-2.5 py-1.5">
           <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
           <input
@@ -164,10 +171,10 @@ export function AppSidebar({
       {pillola}
       {campoRicerca}
 
-      <div className="scroll-slim min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      <div className="scroll-slim min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">
         {gruppi.map((gruppo) => (
           <div key={gruppo.key} className="pb-1">
-            <p className="px-2 pb-1 pt-1.5 text-micro font-medium uppercase tracking-wider text-muted">
+            <p className="px-2 pb-1.5 pt-3 text-micro font-medium uppercase tracking-wider text-muted">
               {t(ETICHETTE_GRUPPO[gruppo.key])}
             </p>
             {gruppo.chats.map((chat) => (
@@ -196,75 +203,74 @@ export function AppSidebar({
     </>
   );
 
-  const testata =
-    mobile || !collapsed ? (
-      <div className="flex h-14 shrink-0 items-center gap-2 px-2">
-        {/* Il marchio **è** il tasto indietro: prima c'erano una freccia e il nome, che dicevano
-            due volte la stessa cosa senza far capire quale si dovesse premere. Con il rail
-            accanto il marchio sta là, quindi qui resta il titolo breve. */}
-        {railMode && !mobile ? (
-          <span className="min-w-0 flex-1 truncate pl-1 text-title font-medium">
-            {t("shell.sidebarTitle")}
-          </span>
-        ) : mobile ? (
-          <>
-            <span className="min-w-0 flex-1 truncate pl-1 text-title font-medium">
-              {t("shell.sidebarTitle")}
-            </span>
-            <Tooltip label={t("shell.closeSidebarAria")} side="top">
-              <IconButton
-                size="sm"
-                variant="ghost"
-                onClick={onClose}
-                aria-label={t("shell.closeSidebarAria")}
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </IconButton>
-            </Tooltip>
-          </>
-        ) : (
-          <button
-            type="button"
-            onClick={() => navigate("/")}
-            aria-label={t("launcher.backToLauncher")}
-            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-control px-1.5 py-1 text-left transition-colors hover:bg-elevated"
-          >
-            <BrandMark className="h-7 w-7 shrink-0" />
-            <span className="min-w-0 flex-1 truncate text-title font-semibold text-primary">
-              {t("common.appName")}
-            </span>
-          </button>
-        )}
-        {mobile || railMode ? null : (
-          <Tooltip label={t("shell.collapseAria")} side="top">
-            <IconButton
-              size="sm"
-              variant="ghost"
-              onClick={onCollapse}
-              aria-label={t("shell.collapseAria")}
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </IconButton>
-          </Tooltip>
-        )}
+  /* La testata **è** l'identità: marchio (che è anche il tasto indietro), nome dell'app e la
+     sua riga. Con il rail accanto il marchio sta là, quindi qui resta il nome — ma non il
+     titolo «Conversazioni», che diceva una cosa che la lista dice già. */
+  const testata = (
+    <div className="flex shrink-0 items-center gap-2.5 px-3 pb-1.5 pt-3">
+      {mobile || !railMode ? (
+        <button
+          type="button"
+          onClick={() => navigate("/")}
+          aria-label={t("launcher.backToLauncher")}
+          className="shrink-0 rounded-card transition-opacity hover:opacity-85"
+        >
+          <BrandMark className="h-9 w-9" />
+        </button>
+      ) : null}
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-title font-semibold leading-tight text-primary">{title}</p>
+        {subtitle ? (
+          // Due righe: a 240px la descrizione si troncava a metà parola («Cronologia letture e
+          // cons…»), e una frase mutilata sembra un errore più di una frase che va a capo.
+          <p className="line-clamp-2 text-micro leading-snug text-muted">{subtitle}</p>
+        ) : null}
       </div>
-    ) : null;
+      {mobile ? (
+        <Tooltip label={t("shell.closeSidebarAria")} side="bottom">
+          <IconButton
+            size="sm"
+            variant="ghost"
+            onClick={onClose}
+            aria-label={t("shell.closeSidebarAria")}
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
+      ) : railMode ? null : (
+        <Tooltip label={t("shell.collapseAria")} side="bottom">
+          <IconButton
+            size="sm"
+            variant="ghost"
+            onClick={onCollapse}
+            aria-label={t("shell.collapseAria")}
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
+      )}
+    </div>
+  );
 
   const nuovaChat = (
-    <div className="shrink-0 px-2 pb-2">
-      <Button fullWidth onClick={onNewChat} leadingIcon={<Plus className="h-4 w-4" />}>
+    <div className="shrink-0 px-3 pb-2">
+      <Button
+        fullWidth
+        variant="soft"
+        leadingIcon={<Plus className="h-4 w-4" />}
+        onClick={onNewChat}
+      >
         {t("shell.newChat")}
       </Button>
     </div>
   );
 
   const impostazioni = (
-    <div className="p-2">
+    <div className="shrink-0 p-3">
       <button
         type="button"
         onClick={onOpenSettings}
-        title={t("shell.settings")}
-        className="flex w-full items-center gap-2 rounded-control px-2 py-2 text-meta text-secondary transition-colors hover:bg-surface/80 hover:text-primary"
+        className="flex w-full items-center gap-2.5 rounded-control px-2 py-2 text-meta text-secondary transition-colors hover:bg-elevated hover:text-primary"
       >
         <Settings className="h-4 w-4 shrink-0" />
         <span>{t("shell.settings")}</span>
@@ -274,10 +280,10 @@ export function AppSidebar({
 
   if (mobile) {
     return (
-      <div className="flex h-full flex-col bg-sidebar">
+      <div className="flex h-full flex-col bg-surface">
         {testata}
         {agentRailVisible(agents) && onSelectAgent ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-1 px-2 pb-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-1 px-3 pb-2">
             {agents.map((agent) => (
               <IconButton
                 key={agent.id}
@@ -286,7 +292,6 @@ export function AppSidebar({
                 onClick={() => onSelectAgent(agent.id)}
                 aria-pressed={agent.id === activeAgentId}
                 aria-label={t("shell.selectAgent", { name: agent.name ?? agent.id })}
-                title={agent.badgeLabel ?? agent.name ?? agent.id}
                 className="text-meta font-semibold uppercase"
               >
                 <span aria-hidden="true">{agentInitial(agent)}</span>
@@ -306,46 +311,49 @@ export function AppSidebar({
 
   /*
    * Due forme, non un pannello che scorre: espansa è la colonna da 240px, collassata È la
-   * colonna da 56px. Traslare un pannello dentro una finestra più stretta faceva vedere il
-   * contenuto scivolare via tagliato — e trascinava fuori schermo anche le icone del rail.
-   *
-   * L'ombra sul bordo destro stacca la colonna dalla tela: a 56px senza ombra il rail sembra
-   * parte del contenuto.
+   * colonna da 56px. L'ombra non sta qui: la mette il gruppo che contiene rail e colonna, così
+   * il bordo è **una** cucitura sola (due ombre accostate facevano una striscia sporca).
    */
   return (
     <aside
       className={cn(
-        "absolute inset-y-0 left-0 z-20 flex flex-col bg-sidebar shadow-sidebar",
+        "absolute inset-y-0 left-0 z-20 flex flex-col bg-surface",
         collapsed ? "w-14" : "w-60",
       )}
     >
       {collapsed ? (
         /*
-         * Chiusa, la colonna è **il marchio, e basta, in cima**: passarci sopra lo cambia
-         * nell'icona «apri», cliccarlo riapre. Un secondo bottone «apri» accanto al marchio
-         * era lo stesso comando due volte — e quello brutto. Sotto, solo ciò che ha senso
-         * anche senza lista: nuova chat e, in fondo, le impostazioni.
+         * Chiusa: il marchio (torna al Launcher), il comando che riapre, e le due azioni che
+         * hanno senso anche senza lista. Ognuna con il suo nome in un popup — un simbolo muto
+         * costringe a indovinare.
          */
-        <div className="flex h-full w-14 flex-col items-center gap-1 py-2">
+        <div className="flex h-full w-14 flex-col items-center gap-1 py-3">
+          <Tooltip label={t("launcher.backToLauncher")}>
+            <IconButton
+              size="md"
+              variant="ghost"
+              onClick={() => navigate("/")}
+              aria-label={t("launcher.backToLauncher")}
+              className="hover:bg-elevated"
+            >
+              <BrandMark className="h-9 w-9" />
+            </IconButton>
+          </Tooltip>
           <Tooltip label={t("shell.expandAria")}>
             <IconButton
               size="md"
               variant="ghost"
               onClick={onExpand}
               aria-label={t("shell.expandAria")}
-              className="group/brand relative hover:bg-surface/80"
+              className="hover:bg-elevated"
             >
-              <BrandMark className="h-7 w-7 transition-opacity duration-150 group-hover/brand:opacity-0 group-focus-visible/brand:opacity-0" />
-              <PanelLeftOpen
-                aria-hidden="true"
-                className="absolute h-4 w-4 opacity-0 transition-opacity duration-150 group-hover/brand:opacity-100 group-focus-visible/brand:opacity-100"
-              />
+              <PanelLeftOpen className="h-4 w-4" />
             </IconButton>
           </Tooltip>
           <Tooltip label={t("shell.newChat")}>
             <IconButton
               size="md"
-              variant="accent"
+              variant="soft"
               onClick={onNewChat}
               aria-label={t("chat.newChatAria")}
             >
@@ -397,7 +405,7 @@ function ChatRow({
       aria-label={t("shell.openChat", { title: chat.title })}
       title={chat.title}
       className={cn(
-        "flex w-full items-center gap-2 rounded-control px-2 py-2 text-left text-meta transition-colors",
+        "flex w-full items-center gap-2.5 rounded-control px-2 py-2.5 text-left text-meta transition-colors",
         active ? "bg-elevated text-primary" : "text-secondary hover:bg-elevated/60",
       )}
     >

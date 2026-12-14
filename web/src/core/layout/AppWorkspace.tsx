@@ -7,7 +7,7 @@ import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
 import type { ChatHeaderControls, ChatShellSnapshot, ChatWorkspaceProps } from "@/core/chat/types";
 import { useAuth } from "@/core/auth/AuthContext";
 import { t } from "@/core/i18n/strings.it";
-import { BottomTab, Chip, IconButton, cn } from "@/core/ui";
+import { BottomTab, Chip, IconButton, SegmentedControl, cn } from "@/core/ui";
 import { useArtifactsQuery, useArtifactMutations } from "@/core/artifacts/queries";
 import { useSurfaceRefresh } from "@/core/data";
 import { buildToolProvider } from "@/core/widgets/toolProvider";
@@ -16,7 +16,6 @@ import { coreHitlRenderers } from "@/core/hitl/renderers";
 import { resolveUi } from "@fuegolab/shared/plugin";
 import { AgentRail } from "./AgentRail";
 import { AppSidebar } from "./AppSidebar";
-import { AppTopBar } from "./AppTopBar";
 import { FilePage } from "./FilePage";
 import { SettingsDialog } from "./SettingsDialog";
 import {
@@ -518,6 +517,8 @@ export function AppWorkspace({
       onSelectChat={selectChat}
       onNewChat={newChat}
       onOpenSettings={() => setSettingsOpen(true)}
+      title={manifest.name}
+      {...(manifest.tagline ? { subtitle: manifest.tagline } : {})}
       collapsed={sidebarCollapsed}
       railMode={multiAgent}
       onCollapse={() => setPrefs((prev) => ({ ...prev, collapsed: true }))}
@@ -533,47 +534,113 @@ export function AppWorkspace({
           className="flex min-h-0 flex-1"
           style={{ "--panel-width": `${prefs.panelWidth}px` } as CSSProperties}
         >
-          {/* Rail degli agenti (56 px): solo desktop e solo con più di un agente. Con uno
-              solo non compare — è la verifica che `books` non cambia di una colonna. */}
-          {isDesktop && multiAgent ? (
-            <AgentRail
-              agents={agents}
-              activeAgentId={activeAgentId}
-              onSelect={selectAgent}
-              onLauncher={() => navigate("/")}
-              onSettings={() => setSettingsOpen(true)}
-              onToggleHistory={() => setPrefs((prev) => ({ ...prev, collapsed: !prev.collapsed }))}
-              historyOpen={!prefs.collapsed}
-            />
-          ) : null}
+          {/*
+           * Il gruppo di sinistra: rail (se più agenti) + cronologia, avvolti **insieme**.
+           * L'ombra sta qui e non sui due pezzi: due ombre accostate facevano una striscia
+           * doppia sul bordo, ed era la prima cosa che si vedeva.
+           */}
+          <div className="relative z-30 flex shrink-0 shadow-sidebar">
+            {isDesktop && multiAgent ? (
+              <AgentRail
+                agents={agents}
+                activeAgentId={activeAgentId}
+                onSelect={selectAgent}
+                onLauncher={() => navigate("/")}
+                onSettings={() => setSettingsOpen(true)}
+                onToggleHistory={() =>
+                  setPrefs((prev) => ({ ...prev, collapsed: !prev.collapsed }))
+                }
+                historyOpen={!prefs.collapsed}
+              />
+            ) : null}
 
-          {/* Con il rail accanto, la cronologia chiusa non si disegna affatto. */}
-          {historyVisible ? (
+            {/* Con il rail accanto, la cronologia chiusa non si disegna affatto. */}
+            {historyVisible ? (
+              <div
+                className={cn(
+                  // Niente `overflow-hidden`: serve lasciar uscire i popup delle icone del rail.
+                  "relative hidden shrink-0 md:block",
+                  sidebarCollapsed && !multiAgent ? "w-14" : "w-60",
+                )}
+              >
+                {isDesktop ? sidebar : null}
+              </div>
+            ) : null}
+          </div>
+
+          <div ref={contentRef} className="relative flex min-w-0 flex-1 flex-col">
+            {/*
+             * Niente top bar: l'identità sta nella colonna di sinistra, e qui resta un solo
+             * comando, **flottante** in alto a destra — la pillola delle superfici. Prima una
+             * barra da 56 px attraversava tutta la larghezza e tagliava in due il pannello.
+             */}
+            {isDesktop && !(panelOpen && fullscreen) ? (
+              /*
+               * La pillola sta **sopra la chat**, non sopra la cornice: col pannello aperto
+               * arretra della sua larghezza (`--panel-width`, quindi segue anche il
+               * trascinamento). Ferma al bordo della finestra finiva sopra la testata del
+               * pannello e ne copriva i comandi — lo stesso difetto della top bar, in miniatura.
+               */
+              <div
+                className="pointer-events-none absolute top-3 z-30 hidden md:block"
+                style={{
+                  right:
+                    panelOpen && !fullscreen
+                      ? "calc(var(--panel-width) + 0.75rem)"
+                      : "0.75rem",
+                }}
+              >
+                <div className="pointer-events-auto rounded-pill shadow-lift ring-1 ring-subtle">
+                  <SegmentedControl
+                    ariaLabel={t("shell.surfaceAria")}
+                    semantics="tabs"
+                    collapseInactive
+                    /* Col pannello aperto la chat si stringe: la pillola perde le
+                       etichette invece di mangiarsi metà della colonna. */
+                    iconsOnly={panelOpen && !fullscreen}
+                    value={surface}
+                    onChange={(next: string) => setSurface(next as ShellSurface)}
+                    options={[
+                      { value: "chat", label: t("common.tabChat"), icon: MessageSquare },
+                      ...(panel
+                        ? [
+                            {
+                              value: "panel" as const,
+                              label: panel.label,
+                              ...(typeof panel.count === "number" ? { count: panel.count } : {}),
+                              ...(BrandIcon ? { icon: BrandIcon } : {}),
+                            },
+                          ]
+                        : []),
+                      {
+                        value: "file" as const,
+                        label: t("shell.tabFile"),
+                        icon: FolderOpen,
+                        ...(artifacts.length > 0 ? { count: artifacts.length } : {}),
+                      },
+                    ]}
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            {/* Telefono: la cronologia si apre da qui, flottante come la pillola. Col pannello
+                a vista piena il comando sparisce: coprirebbe la testata del pannello. */}
             <div
               className={cn(
-                // Niente `overflow-hidden`: serve lasciar uscire i popup delle icone del rail.
-                "relative hidden shrink-0 md:block",
-                sidebarCollapsed ? "w-14" : "w-60",
+                "pointer-events-none absolute left-3 top-3 z-30 md:hidden",
+                surface === "panel" && "hidden",
               )}
             >
-              {isDesktop ? sidebar : null}
+              <button
+                type="button"
+                onClick={() => setSidebarMobileOpen(true)}
+                aria-label={t("shell.expandAria")}
+                className="pointer-events-auto tap-target tap-target-square inline-flex h-9 w-9 items-center justify-center rounded-pill bg-surface text-secondary shadow-lift ring-1 ring-subtle transition-colors hover:text-primary"
+              >
+                <MessageSquare className="h-4 w-4" />
+              </button>
             </div>
-          ) : null}
-
-          <div ref={contentRef} className="flex min-w-0 flex-1 flex-col">
-            <AppTopBar
-              appName={manifest.name}
-              tagline={manifest.tagline}
-              agentName={activeAgentLabel ?? undefined}
-              {...(panel ? { panelLabel: panel.label } : {})}
-              {...(typeof panel?.count === "number" && panel ? { panelCount: panel.count } : {})}
-              artifactsCount={artifacts.length}
-              panelIcon={BrandIcon}
-              surface={surface}
-              onSurface={setSurface}
-              onOpenSidebar={() => setSidebarMobileOpen(true)}
-              showSurfaceSwitch={isDesktop}
-            />
 
             <div className="flex min-h-0 flex-1">
               {/* La chat **non si smonta**: si nasconde. */}
@@ -610,13 +677,13 @@ export function AppWorkspace({
                     ref={panelRef}
                     aria-label={panel!.label}
                     className={cn(
-                      "flex min-h-0 flex-col bg-sidebar",
+                      "flex min-h-0 flex-col bg-surface",
                       // Come la cronologia: il pannello è un'altra superficie, non la chat che
                       // continua — filo e ombra sul bordo che la toccano. A tutto schermo no.
                       fullscreen ? "flex-1" : "w-full shrink-0 shadow-panel md:w-[var(--panel-width)]",
                     )}
                   >
-                    <div className="flex h-12 shrink-0 items-center gap-2 px-3">
+                    <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
                       <BrandIcon className="h-4 w-4 shrink-0 text-muted" />
                       <h2 className="min-w-0 flex-1 truncate text-title font-medium text-primary">
                         {panel!.label}
@@ -656,7 +723,7 @@ export function AppWorkspace({
                     {panel!.tabs?.length ? (
                       <nav
                         aria-label={panel!.label}
-                        className="flex shrink-0 flex-wrap items-center gap-1 px-3 pb-2"
+                        className="flex shrink-0 flex-wrap items-center gap-1 px-4 pb-2"
                       >
                         {panel!.tabs.map((tab) => {
                           const active = tab.id === panel!.activeTab;
@@ -738,7 +805,7 @@ export function AppWorkspace({
           aria-hidden={sidebarMobileOpen ? undefined : true}
           inert={sidebarMobileOpen ? undefined : true}
         >
-          <div className="flex w-[85%] max-w-sm flex-col bg-sidebar shadow-[var(--panel-shadow)]">
+          <div className="flex w-[85%] max-w-sm flex-col bg-surface shadow-[var(--panel-shadow)]">
             <AppSidebar
               variant="mobile"
               chats={agentChats}
@@ -750,6 +817,8 @@ export function AppWorkspace({
                 setSidebarMobileOpen(false);
                 setSettingsOpen(true);
               }}
+              title={manifest.name}
+              {...(manifest.tagline ? { subtitle: manifest.tagline } : {})}
               onClose={() => setSidebarMobileOpen(false)}
               agents={agents}
               activeAgentId={activeAgentId}

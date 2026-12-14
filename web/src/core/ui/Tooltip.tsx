@@ -4,7 +4,7 @@ import { cn } from "./cn";
 export interface TooltipProps {
   /** Il testo del popup: la stessa frase dell'`aria-label` del comando. */
   label: string;
-  side?: "right" | "top";
+  side?: "right" | "top" | "bottom";
   /** Deve essere un controllo già accessibile: qui non si aggiungono ruoli al figlio. */
   children: ReactNode;
   className?: string;
@@ -40,7 +40,11 @@ export function Tooltip({ label, side = "right", children, className }: TooltipP
           "group-hover/tt:opacity-100 group-hover/tt:delay-200 group-focus-within/tt:opacity-100",
           side === "right"
             ? "left-full top-1/2 ml-2 -translate-y-1/2"
-            : "bottom-full left-1/2 mb-2 -translate-x-1/2",
+            : side === "bottom"
+              ? // In testata non c'è spazio sopra il bottone: il popup esce sotto, verso il
+                // contenuto, che è l'unico posto libero.
+                "left-1/2 top-full mt-2 -translate-x-1/2"
+              : "bottom-full left-1/2 mb-2 -translate-x-1/2",
         )}
       >
         {label}

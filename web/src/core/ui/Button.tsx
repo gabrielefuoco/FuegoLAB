@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "./cn";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+export type ButtonVariant = "primary" | "soft" | "secondary" | "ghost" | "danger";
 export type ButtonSize = "sm" | "md" | "lg";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -17,6 +17,9 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
     "bg-accent text-accent-fg font-semibold shadow-soft hover:opacity-90 disabled:opacity-45",
+  /* Tonale: il gradino sotto il primario. Dentro una colonna che deve respirare, un bottone
+     pieno d'accento a tutta larghezza urla; questo resta il primo comando che vedi. */
+  soft: "bg-accent-soft text-accent font-medium hover:bg-accent hover:text-accent-fg disabled:opacity-45",
   secondary:
     "bg-elevated text-primary font-medium hover:bg-accent-soft hover:text-accent disabled:opacity-45",
   ghost:

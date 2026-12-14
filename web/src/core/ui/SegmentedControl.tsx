@@ -26,6 +26,12 @@ export interface SegmentedControlProps<T extends string> {
    * larghezza che tre etichette affiancate si mangiavano per dire una cosa sola.
    */
   collapseInactive?: boolean;
+  /**
+   * Tutti i segmenti senza etichetta, attivo compreso (il nome resta in `title`/`aria-label`).
+   * Serve quando la pillola galleggia sopra una colonna stretta: con le etichette occuperebbe
+   * il 70% della larghezza della chat.
+   */
+  iconsOnly?: boolean;
 }
 
 /**
@@ -43,6 +49,7 @@ export function SegmentedControl<T extends string>({
   className,
   semantics = "tabs",
   collapseInactive = false,
+  iconsOnly = false,
 }: SegmentedControlProps<T>) {
   const isTabs = semantics === "tabs";
   return (
@@ -59,7 +66,9 @@ export function SegmentedControl<T extends string>({
       {options.map((opt) => {
         const active = opt.value === value;
         // Chiuso vale solo dove c'è un'icona: senza icona un segmento vuoto è un buco.
-        const soloIcona = collapseInactive && !active && Boolean(opt.icon);
+        const soloIcona = iconsOnly
+          ? Boolean(opt.icon)
+          : collapseInactive && !active && Boolean(opt.icon);
         const nome =
           opt.count === undefined ? opt.label : `${opt.label} (${opt.count})`;
         return (

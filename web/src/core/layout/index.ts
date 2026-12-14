@@ -7,7 +7,7 @@ export {
   type WorkspacePanelState,
 } from "./AppWorkspace";
 export { AppSidebar, type AppSidebarProps } from "./AppSidebar";
-export { AppTopBar, type AppTopBarProps } from "./AppTopBar";
+export { BrandMark } from "./BrandMark";
 export { FilePage, type FilePageProps } from "./FilePage";
 export { SettingsDialog, type SettingsDialogProps } from "./SettingsDialog";
 export {

@@ -2,9 +2,9 @@ import type { ComponentType } from "react";
 import { FolderOpen, MessageSquare } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { Chip, IconButton, SegmentedControl } from "@/core/ui";
-import type { ShellSurface } from "./shell";
+import type { ShellSurface } from "@/core/layout/shell";
 
-export interface AppTopBarProps {
+export interface ProtoTopBarProps {
   appName: string;
   tagline?: string;
   /** Nome dell'agente: la pillola accanto al titolo dell'app. */
@@ -24,14 +24,17 @@ export interface AppTopBarProps {
 }
 
 /**
- * La top bar nuova: **identità e superficie**, niente altro.
+ * La top bar del **prototipo**. La cornice vera non ce l'ha più: identità nella colonna di
+ * sinistra, superfici in una pillola flottante in alto a destra (DESIGN.md).
+ *
+ * La top bar storica: **identità e superficie**, niente altro.
  *
  * I sette controlli che stavano qui (skill, file, artefatti, cronologia, tema, nuova chat)
  * sono emigrati dove appartengono: la cronologia nella sidebar, file e skill nella pagina
  * «File», artefatti nella sua scheda, nuova chat in cima alla sidebar, tema e accento nel
  * Launcher (DESIGN.md, «La cornice nuova»).
  */
-export function AppTopBar({
+export function ProtoTopBar({
   appName,
   tagline,
   agentName,
@@ -43,7 +46,7 @@ export function AppTopBar({
   onSurface,
   onOpenSidebar,
   showSurfaceSwitch,
-}: AppTopBarProps) {
+}: ProtoTopBarProps) {
   const PanelIcon = panelIcon;
 
   return (

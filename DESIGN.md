@@ -134,7 +134,7 @@ solo sui widget (che non hanno bisogno di tutta la larghezza) lasciando la prosa
 
 ### Navigazione
 
-La **pillola** della top bar ha **tre voci**: `Chat` · `<Vista>` · `File`, con icona e nome
+La **pillola** in alto a destra ha **tre voci**: `Chat` · `<Vista>` · `File`, con icona e nome
 breve. La semantica è quella decisa il 13/12/2026: `Chat` è la sola chat, `<Vista>` è la chat
 **più** il pannello affiancato, `File` è una **pagina** che sostituisce la chat. Gli artefatti
 sono **contestuali all'app** e vivono nella seconda scheda di `File`, non in un elenco
@@ -659,10 +659,29 @@ senza guardare: **tutte** hanno `type` (nessuna invia un form per sbaglio), ness
 
 ## La cornice nuova: dove vive lo stato (deciso il 13/12/2026, **implementato**)
 
-La top bar si svuota: sidebar a sinistra (collassabile) con la cronologia, top bar con **identità e
-superficie**, pillola a tre voci (`Chat` · `Libreria` · `File`). Il prototipo resta su `/__dev/shell`
-(`core/layout/ShellProto.tsx`), ma la cornice vera è `AppWorkspace` + `AppSidebar` + `AppTopBar` +
-`FilePage` + `SettingsDialog`, con le regole pure in `core/layout/shell.ts`.
+Tre colonne e nessuna barra sopra: a sinistra la cronologia (collassabile, con il rail degli agenti
+quando ce n'è più di uno), al centro la superficie, a destra il pannello del plugin, e in alto a
+destra **una pillola flottante** con le tre voci (`Chat` · `Libreria` · `File`). Il prototipo resta
+su `/__dev/shell` (`core/layout/ShellProto.tsx`, con la sua `ProtoTopBar`), ma la cornice vera è
+`AppWorkspace` + `AppSidebar` + `AgentRail` + `FilePage` + `SettingsDialog`, con le regole pure in
+`core/layout/shell.ts`.
+
+**Niente top bar** (14/12/2026, dal prodotto). La barra da 56 px faceva due danni: attraversava
+tutta la larghezza e **tagliava in due il pannello** del plugin (che è una colonna a tutta altezza,
+non un riquadro sotto un titolo), e si mangiava una riga di schermo per dire una cosa già scritta
+altrove. Al suo posto:
+
+- **l'identità** (marchio, nome dell'app, la sua riga) sta in cima alla colonna di sinistra, che è
+  il posto in cui si guarda per sapere dove si è;
+- **le superfici** sono una pillola **flottante** in alto a destra, sopra la chat, con ombra sua;
+- quando il pannello è aperto la pillola **arretra della sua larghezza** (`--panel-width`, quindi
+  segue anche il trascinamento) e perde le etichette: ferma al bordo della finestra copriva la
+  testata del pannello — lo stesso difetto della top bar, in miniatura;
+- su telefono i comandi flottanti sono due: la cronologia in alto a sinistra, la superficie nella
+  barra in basso (dove il pollice arriva).
+
+La chat ci guadagna lo spazio che la barra occupava: i messaggi hanno `pt` quanto basta perché la
+pillola non copra la prima riga, e nient'altro.
 
 **Dove si salva cosa** — tre posti, con criteri diversi:
 
@@ -680,26 +699,32 @@ scambierebbero il layout) — quindi si legge **dopo** il login.
 
 **Più agenti nella stessa app** (ticket 158, 13/12/2026). Un'app può dichiarare più agenti
 (`fitness`: coach e dietista, domini separati e dati condivisi). Il rail da **56 px** a sinistra
-(`AgentRail`) sceglie l'agente: `←` Launcher, un bottone per agente, in fondo l'ingranaggio, e in **cima** il comando che apre o chiude la cronologia (c'è sempre: è l'unico modo
-per aprire la colonna da 240 px quando il rail c'è). È la colonna che prima restava alla sidebar
-collassata — con un agente solo **non compare**, e `books` resta identica. La cronologia entra in una seconda colonna da 240 px, già filtrata sull'agente
+(`AgentRail`) sceglie l'agente: in cima il **marchio** (che è il tasto indietro), subito sotto il
+comando che apre e chiude la cronologia, poi un bottone per agente, in fondo l'ingranaggio. È la
+colonna che prima restava alla sidebar collassata — con un agente solo **non compare**, e `books`
+resta identica. La cronologia entra in una seconda colonna da 240 px, già filtrata sull'agente
 attivo: un agente e le sue chat sono la stessa cosa. A cronologia chiusa resta il rail, quindi si
 cambia agente anche senza la lista.
 
-**Chi sta dove, senza doppioni.** Con il rail accanto, Launcher e impostazioni stanno **solo** là: la
-colonna da 240 px ha perso il `←`, il nome dell'app e la voce «Impostazioni» in fondo, e tiene il
-solo controllo che le appartiene — il titolo breve «Conversazioni» e il chevron che la chiude. Senza
-rail (un agente solo) il marchio sta in testata ed è lui il tasto indietro.
+**Il marchio fa una cosa sola, e la fa in tutte e due le forme: torna al Launcher.** Con più agenti
+era una «casa» in fondo alla colonna e il marchio chiudeva la cronologia; con uno solo era il
+marchio a riaprirla. Due gesti per la stessa cosa, in due posti, e chi imparava il rail su
+`fitness` sbagliava su `books`. Chiudere la colonna è un **comando suo**, con la sua icona, che
+cambia nome con lo stato (`Richiudi la barra` / `Apri le conversazioni`): un comando, un effetto.
 
-Chiusa, la colonna è **il marchio in cima, e basta**: cliccarlo riapre, e passarci sopra lo cambia
-nell'icona «apri». Sotto restano solo le due azioni che hanno senso anche senza lista — nuova chat
-e, in fondo, impostazioni. Un secondo bottone «apri» accanto al marchio era lo stesso comando due
-volte, e il doppione era la parte brutta.
+**Chi sta dove, senza doppioni.** Con il rail accanto, Launcher e impostazioni stanno **solo** là, e
+la colonna da 240 px tiene ciò che le appartiene: l'identità dell'app (nome e riga) e la cronologia.
+Senza rail (un agente solo) il marchio sta in testata e la colonna tiene tutto.
 
-Il marchio **è l'icona dell'app** (`/icons/icon-192.png`, la stessa del manifest e della
-favicon), non una lettera disegnata nel codice: una «F» in un cerchio d'accento era un segno
-*simile* a un marchio. Da aperta sta in testata col nome `FuegoLAB` ed è il tasto indietro; nel rail
-degli agenti è il comando che apre e chiude la cronologia, perché lì il rail *è* la colonna.
+Chiusa, la colonna è **una barra di icone, ognuna col suo nome in un popup**: il marchio (indietro),
+il comando che riapre, la nuova chat e, in fondo, le impostazioni. Due tentativi sbagliati prima di
+questo: quattro simboli **muti** (chi voleva la cronologia premeva «nuova chat»), e un'unica
+striscia-bottone (apriva, ma non lasciava fare nient'altro senza due click).
+
+Il marchio **è l'icona dell'app** (`/icons/icon-192.png`, la stessa del manifest, della favicon e
+della PWA), non una lettera disegnata nel codice: una «F» in un cerchio d'accento era un segno
+*simile* a un marchio. A 36 px — nella testata, nella striscia chiusa e nel rail — perché sotto i
+32 il disegno dell'icona si chiude e diventa una macchia.
 
 **Il popup non è il `title` del browser** (`core/ui/Tooltip.tsx`): quello arriva dopo un secondo,
 lo disegna il sistema operativo e non ha i token del tema. È un `span[role=tooltip]` che compare
@@ -721,9 +746,15 @@ già più profonda della superficie, quindi il contrasto c'è — quello che man
 L'ombra è specchiata perché la luce arriva da dove sta la chat, e vale per **tutte** le colonne:
 cronologia, rail degli agenti, pannello della Libreria, cassetto su telefono.
 
-Su **telefono** il rail non esiste, quindi indietro e
-impostazioni restano nella sidebar a vista piena: lì sono l'unico posto. Gli agenti, sul telefono,
-sono una riga di avatar in cima a quella vista, e la chip in top bar dice chi è attivo.
+**Una cucitura sola.** Con il rail accanto le colonne di sinistra sono due, e ognuna con la sua
+ombra faceva una striscia doppia sul bordo (l'ombra del rail più quella della cronologia, a 20 px di
+distanza): la prima cosa che si vedeva. L'ombra sta sul **gruppo** che le contiene, non sui pezzi;
+il filo è allo 0,085 di opacità, l'ombra è larga e sfocata. Due regole, quindi: l'ombra appartiene
+al bordo esterno del gruppo, e il filo non è mai nero (è sempre la tinta del tema).
+
+Su **telefono** il rail non esiste, quindi il marchio e le impostazioni restano nella sidebar a
+vista piena: lì sono l'unico posto. Gli agenti, sul telefono, sono una riga di avatar in cima a
+quella vista.
 
 L'URL impara un prefisso **esplicito**: `/fitness/a/dietitian` (mai `/fitness/dietitian`, che
 colliderebbe con le parole riservate `chat`, `file` e con il segmento del pannello). Con una chat
@@ -743,18 +774,23 @@ restavano 24 px: il difetto si vede solo con due colonne, ed è per questo che l
 
 ### La pillola: una forma, due usi (13/12/2026, dal prodotto)
 
-La pillola a segmenti non è un ornamento della top bar: è **il** modo con cui la cornice dice «qui
-puoi stare in uno di questi posti». Due usi, una sola forma:
+La pillola a segmenti non è un ornamento: è **il** modo con cui la cornice dice «qui puoi stare in
+uno di questi posti». Due usi, una sola forma:
 
 | dove | segmenti | cosa cambia |
 |---|---|---|
-| top bar | `Chat` · `Libreria (n)` · `File (n)` | la superficie |
-| cronologia | `Recenti` · `Archiviate (n)` · `Cerca` | cosa mostra la colonna |
+| flottante in alto a destra | `Chat` · `Libreria (n)` · `File (n)` | la superficie |
+| in cima alla cronologia | `Recenti` · `Archiviate (n)` · `Cerca` | cosa mostra la colonna |
 
 Regola unica (`SegmentedControl`, prop `collapseInactive`): **il segmento attivo porta icona e
 nome, gli altri solo l'icona**. Il nome resta nel `title` e nell'`aria-label`, quindi non si perde
 niente per chi usa uno screen reader, e tre etichette affiancate smettono di mangiarsi 260 px per
 dire dove sei già. Il conteggio compare solo se è un dato (zero non si scrive).
+
+Terza regola, quando lo spazio è poco: **col pannello aperto la pillola perde tutte le etichette**
+(`iconsOnly`), attivo compreso — il segmento acceso è già pieno d'accento, e il nome del posto in
+cui sei è scritto nella testata del pannello. A 1024 px con il pannello aperto alla chat restano
+320 px: una pillola con tre etichette ne occupava il 70%.
 
 Perché «Cerca» è un segmento e non un campo sempre aperto: prima il campo stava sopra la lista e
 «Archiviate» in fondo, **in una posizione che dipendeva da quante chat avevi** — più chat, più in
@@ -783,7 +819,7 @@ Come sono fatte, in concreto (13/12/2026):
   solo su un **evento** (`onChatActivated`, cioè una chat appena creata). Due effetti speculari su
   «activeChatId ≠ id nell'URL» si rincorrono, e React lo dice con «Maximum update depth exceeded».
 - **Il collasso** non trasla più niente: sono **due forme** dello stesso componente. Espansa è la
-  colonna da 240 px; chiusa *è* la striscia da 56 px con un bottone solo dentro. La versione a
+  colonna da 240 px; chiusa *è* la striscia da 56 px con le sue icone e i loro popup. La versione a
   `translate` faceva scivolare il pannello da 240 dentro una finestra da 56: il contenuto usciva
   tagliato e le icone del rail finivano fuori schermo — sembrava un'animazione rotta perché lo era.
   Con l'app a **più agenti** la colonna chiusa non si disegna affatto (i 56 px sono del rail degli

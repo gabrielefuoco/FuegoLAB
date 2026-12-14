@@ -5,7 +5,7 @@ import type { ChatSummary } from "@fuegolab/shared/apps";
  *
  * Sta qui tutto ciò che si può sbagliare senza vederlo — la forma dell'URL, il clamp della
  * larghezza, il raggruppamento per giorno, la chiave di `localStorage` — così un test lo
- * prende senza montare un browser. I componenti (`AppSidebar`, `AppTopBar`, `FilePage`,
+ * prende senza montare un browser. I componenti (`AppSidebar`, `AgentRail`, `FilePage`,
  * `SettingsDialog`) leggono soltanto.
  *
  * Le tre decisioni che queste funzioni difendono:

@@ -1204,7 +1204,12 @@ export function ChatWorkspace({
       {/* Area Messaggi */}
       <div
         ref={messagesRef}
-        className="scroll-slim min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4"
+        className={cn(
+          "scroll-slim min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4",
+          // Senza top bar il primo messaggio passa sotto i comandi flottanti: lo spazio in
+          // cima è quello che occupano, così nessuna riga nasce coperta.
+          headerless ? "pt-16 md:pt-14" : "pt-4",
+        )}
       >
         {hasMore && (
           <div className="flex justify-center">

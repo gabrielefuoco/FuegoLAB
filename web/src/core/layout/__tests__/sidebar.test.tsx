@@ -6,12 +6,14 @@ import { MemoryRouter } from "react-router-dom";
 import { AppSidebar } from "../AppSidebar";
 
 /**
- * La regola nata da un difetto vero: **da chiusa la colonna è un bottone**.
+ * Le regole nate da difetti veri, ognuna con la sua asserzione.
  *
- * La versione precedente teneva quattro icone nella striscia da 56 px (Launcher, nuova chat,
- * apri, impostazioni). Chi voleva riaprire la cronologia premeva «nuova chat» o l'ingranaggio —
- * due azioni che non stava chiedendo — e il difetto non si vedeva in nessun test, solo in uno
- * screenshot. Qui è un'asserzione: nella striscia chiusa c'è **un** bottone, e apre.
+ * 1. **Da chiusa la colonna non è un menu muto**: il marchio (che è il tasto indietro) più i
+ *    comandi che hanno senso senza lista, ognuno col nome in un popup.
+ * 2. **Il marchio non è il collasso**: prima lo stesso bottone apriva/chiudeva la colonna, e chi
+ *    voleva solo chiuderla usciva dall'app.
+ * 3. **La testata è l'identità dell'app** (nome e descrizione): la top bar non c'è più, e senza
+ *    questo la colonna non direbbe dove sei.
  */
 let radice: Root | null = null;
 
@@ -36,6 +38,8 @@ const clicca = (el: Element) => {
 };
 
 const base = {
+  title: "Libri",
+  subtitle: "Cronologia letture",
   chats: [],
   activeChatId: null,
   streamingChatId: null,
@@ -45,33 +49,44 @@ const base = {
 };
 
 describe("AppSidebar chiusa", () => {
-  test("è il marchio, più le due azioni che restano: nuova chat e impostazioni", () => {
+  test("è un marchio e tre comandi, ognuno con il suo nome in un popup", () => {
     const host = monta(<AppSidebar {...base} collapsed onCollapse={() => {}} onExpand={() => {}} />);
     const bottoni = [...host.querySelectorAll("aside button")];
     expect(bottoni.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Torna al Launcher",
       "Apri le conversazioni",
       "Nuova conversazione",
       "Impostazioni",
     ]);
-    // Il marchio ha accanto il suo nome in un popup (fratello, non figlio): un simbolo muto
-    // costringe a indovinare.
-    expect(
-      bottoni[0]!.parentElement?.querySelector('[role="tooltip"]')?.textContent,
-    ).toBe("Apri le conversazioni");
+    // Ogni icona ha il popup accanto (fratello, non figlio): un simbolo muto costringe a
+    // indovinare.
+    const popup = bottoni.map(
+      (b) => b.parentElement?.querySelector('[role="tooltip"]')?.textContent ?? null,
+    );
+    expect(popup).toEqual([
+      "Torna al Launcher",
+      "Apri le conversazioni",
+      "Nuova chat",
+      "Impostazioni",
+    ]);
   });
 
-  test("il marchio è l'icona dell'app, e passarci sopra la cambia in «apri»", () => {
+  test("il marchio è l'icona dell'app ed è il tasto indietro, non il collasso", () => {
     const host = monta(<AppSidebar {...base} collapsed onCollapse={() => {}} onExpand={() => {}} />);
     const marchio = host.querySelector("aside button")!;
     // L'icona vera dell'app, non una lettera disegnata qui.
     expect(marchio.querySelector("img")?.getAttribute("src")).toBe("/icons/icon-192.png");
-    // La seconda icona esiste ed è nascosta: appare in hover, senza cambiare bottone né stato.
-    const apri = marchio.querySelector("svg");
-    expect(apri).not.toBeNull();
-    expect(apri!.getAttribute("class")).toContain("group-hover/brand:opacity-100");
+    expect(marchio.getAttribute("aria-label")).toBe("Torna al Launcher");
+    // Il comando di riaprire è un bottone suo: erano lo stesso, e chi voleva solo chiudere la
+    // colonna usciva dall'app.
+    const apri = [...host.querySelectorAll("aside button")].find(
+      (b) => b.getAttribute("aria-label") === "Apri le conversazioni",
+    )!;
+    expect(apri).toBeDefined();
+    expect(apri.textContent).toBe("");
   });
 
-  test("cliccare il marchio riapre, e non fa altro", () => {
+  test("cliccare il comando riapre, e non fa altro", () => {
     let aperte = 0;
     let nuove = 0;
     const host = monta(
@@ -83,13 +98,32 @@ describe("AppSidebar chiusa", () => {
         onExpand={() => (aperte += 1)}
       />,
     );
-    clicca(host.querySelector("aside button")!);
+    const apri = [...host.querySelectorAll("aside button")].find(
+      (b) => b.getAttribute("aria-label") === "Apri le conversazioni",
+    )!;
+    clicca(apri);
     expect(aperte).toBe(1);
     expect(nuove).toBe(0);
   });
 });
 
 describe("AppSidebar aperta", () => {
+  test("la testata è l'identità dell'app, e il marchio è il tasto indietro", () => {
+    const host = monta(<AppSidebar {...base} onCollapse={() => {}} onExpand={() => {}} />);
+    expect(host.textContent).toContain("Libri");
+    expect(host.textContent).toContain("Cronologia letture");
+    const marchio = host.querySelector("aside img")!.closest("button")!;
+    expect(marchio.getAttribute("aria-label")).toBe("Torna al Launcher");
+  });
+
+  test("col rail accanto la colonna non ripete il marchio", () => {
+    const host = monta(
+      <AppSidebar {...base} railMode onCollapse={() => {}} onExpand={() => {}} />,
+    );
+    expect(host.querySelector("aside img")).toBeNull();
+    expect(host.textContent).toContain("Libri");
+  });
+
   test("la cronologia è una pillola di tre viste, e le archiviate non stanno in fondo", () => {
     const host = monta(<AppSidebar {...base} onCollapse={() => {}} onExpand={() => {}} />);
     const tab = [...host.querySelectorAll('[role="tab"]')].map((el) => el.getAttribute("aria-label") ?? el.textContent);
