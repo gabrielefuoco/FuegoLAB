@@ -83,6 +83,18 @@ export interface AppSidebarProps {
    * l'identità dell'app — nome e descrizione — perché la top bar non esiste più.
    */
   railMode?: boolean;
+  /**
+   * La **striscia** da 56 px, la stessa in tutte e due le forme: colonna chiusa di un'app a un
+   * agente e rail di un'app a più agenti. È lo stesso componente con lo stesso inventario di
+   * comandi; l'unica differenza sono gli `agents`, che qui sotto compaiono se ci sono.
+   */
+  strip?: boolean;
+  /** Nella forma a striscia: la colonna accanto è aperta? (marchio = insegna o comando). */
+  historyOpen?: boolean;
+  /** Nella forma a striscia: apre/chiude la colonna. */
+  onToggleHistory?: () => void;
+  /** La casa in fondo: torna al Launcher. */
+  onHome?: () => void;
 }
 
 /**
@@ -117,12 +129,17 @@ export function AppSidebar({
   activeAgentId = null,
   onSelectAgent,
   railMode = false,
+  strip = false,
+  historyOpen = false,
+  onToggleHistory,
+  onHome,
 }: AppSidebarProps) {
   const navigate = useNavigate();
   const [vista, setVista] = useState<Vista>("recenti");
   const [ricerca, setRicerca] = useState("");
 
   const mobile = variant === "mobile";
+  const mostraStriscia = strip || collapsed;
   const attive = useMemo(() => chats.filter((c) => !c.archived), [chats]);
   const archiviate = useMemo(() => chats.filter((c) => c.archived), [chats]);
 
@@ -262,7 +279,7 @@ export function AppSidebar({
             <PanelLeftClose className="h-4 w-4" />
           </IconButton>
         </Tooltip>
-      ) : railMode ? null : (
+      ) : (
         <Tooltip label={t("shell.collapseAria")} side="bottom">
           <IconButton
             size="md"
@@ -354,21 +371,32 @@ export function AppSidebar({
   return (
     <aside
       className={cn(
-        "absolute inset-y-0 left-0 z-[var(--z-chrome)] flex flex-col bg-surface",
-        collapsed ? "w-14" : "w-[264px]",
+        "flex flex-col bg-surface",
+        /*
+         * La striscia sta **in flusso** (`relative`, e sopra la colonna per i popup): è un
+         * elemento del gruppo, non un pannello appoggiato sul bordo. La colonna invece è
+         * `absolute` dentro il proprio contenitore da 264 px — è così che il collasso non anima
+         * la larghezza.
+         */
+        mostraStriscia
+          ? "relative z-[var(--z-floating)] w-14 shrink-0"
+          : "absolute inset-y-0 left-0 z-[var(--z-chrome)] w-[264px]",
       )}
     >
-      {collapsed ? (
+      {mostraStriscia ? (
         /*
          * Chiusa è la **stessa striscia** del rail degli agenti (`RailStrip`), senza l'elenco
          * degli agenti: il marchio (che apre la colonna), nuova chat, e in fondo casa e
          * impostazioni, ognuno col suo nome in un popup.
          */
         <RailStrip
-          ariaLabel={t("chat.historyAria")}
-          onLauncher={() => navigate("/")}
-          onToggleHistory={onExpand ?? (() => undefined)}
-          historyOpen={false}
+          ariaLabel={railMode ? t("shell.agentsAria") : t("chat.historyAria")}
+          agents={agents}
+          activeAgentId={activeAgentId}
+          {...(onSelectAgent ? { onSelectAgent } : {})}
+          onLauncher={onHome ?? (() => navigate("/"))}
+          onToggleHistory={onToggleHistory ?? onExpand ?? (() => undefined)}
+          historyOpen={historyOpen}
           onNewChat={onNewChat}
           onSettings={onOpenSettings}
         />

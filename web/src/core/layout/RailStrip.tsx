@@ -1,4 +1,4 @@
-import { House, PanelLeftClose, PanelLeftOpen, Plus, Settings } from "lucide-react";
+import { House, PanelLeftOpen, Plus, Settings } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { IconButton, Tooltip, cn } from "@/core/ui";
 import { agentInitial } from "./shell";
@@ -61,24 +61,15 @@ export function RailStrip({
       )}
     >
       {/*
-       * **Un** bottone per il collasso, nello stesso posto: da aperta è `PanelLeftClose`, da
-       * chiusa diventa il marchio dell'app — e ci passi sopra, diventa l'icona «apri». È quello
-       * che l'utente ha chiesto: «da chiusa il pulsante deve essere il logo, che col mouse over
-       * diventa quello per aprire». Il marchio in testata alla colonna, invece, da aperta non ha
-       * nessuna funzione: il Launcher è la casa, in fondo.
+       * Il marchio, primo elemento in entrambe le forme. Da **chiusa** è il comando che apre la
+       * colonna: ci passi sopra e diventa l'icona «apri». Da **aperta** non ha nessuna funzione
+       * (è l'insegna della striscia, come in testata alla colonna): chiudere è il
+       * `PanelLeftClose` della testata, che c'è sia con un agente solo sia col rail.
        */}
       {historyOpen ? (
-        <Tooltip label={t("shell.collapseAria")}>
-          <IconButton
-            size="md"
-            variant="ghost"
-            onClick={onToggleHistory}
-            aria-label={t("shell.collapseAria")}
-            className="hover:bg-elevated"
-          >
-            <PanelLeftClose className="h-4 w-4" />
-          </IconButton>
-        </Tooltip>
+        <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center">
+          <BrandMark className="h-9 w-9" />
+        </span>
       ) : (
         <Tooltip label={t("shell.expandAria")}>
           <IconButton

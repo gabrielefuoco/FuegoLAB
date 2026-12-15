@@ -1,4 +1,3 @@
-export { AgentRail, type AgentRailProps } from "./AgentRail";
 export {
   AppWorkspace,
   type AppWorkspacePanel,

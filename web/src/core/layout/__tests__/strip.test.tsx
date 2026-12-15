@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import "@/core/ui/__tests__/dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { AgentRail } from "../AgentRail";
+import { MemoryRouter } from "react-router-dom";
+import { AppSidebar } from "../AppSidebar";
 
 /**
  * Il rail multi-agente, dopo i difetti visti a schermo.
@@ -20,7 +21,9 @@ function monta(nodo: React.ReactNode) {
   const contenitore = document.createElement("div");
   document.body.appendChild(contenitore);
   radice = createRoot(contenitore);
-  act(() => radice!.render(nodo));
+  act(() =>
+    radice!.render(<MemoryRouter>{nodo}</MemoryRouter>),
+  );
   return contenitore;
 }
 
@@ -41,15 +44,21 @@ const agenti = [
   { id: "dietitian", name: "Nutrizionista", badgeLabel: "Dieta" },
 ];
 
-function rail(extra: Partial<Parameters<typeof AgentRail>[0]> = {}) {
+function striscia(extra: Partial<Record<string, unknown>> = {}) {
   const chiamate: string[] = [];
   const host = monta(
-    <AgentRail
+    <AppSidebar
+      strip
+      chats={[]}
+      activeChatId={null}
+      streamingChatId={null}
+      onSelectChat={() => {}}
+      title="Fitness"
       agents={agenti}
       activeAgentId="coach"
-      onSelect={(id) => chiamate.push(`agente:${id}`)}
-      onLauncher={() => chiamate.push("launcher")}
-      onSettings={() => chiamate.push("impostazioni")}
+      onSelectAgent={(id: string) => chiamate.push(`agente:${id}`)}
+      onHome={() => chiamate.push("launcher")}
+      onOpenSettings={() => chiamate.push("impostazioni")}
       onToggleHistory={() => chiamate.push("cronologia")}
       onNewChat={() => chiamate.push("nuova")}
       historyOpen
@@ -59,9 +68,9 @@ function rail(extra: Partial<Parameters<typeof AgentRail>[0]> = {}) {
   return { host, chiamate };
 }
 
-describe("AgentRail", () => {
+describe("striscia (rail agenti)", () => {
   test("da chiusa il primo bottone è il marchio, e apre la cronologia", () => {
-    const { host, chiamate } = rail({ historyOpen: false });
+    const { host, chiamate } = striscia({ historyOpen: false });
     const bottoni = [...host.querySelectorAll("nav button")];
     expect(bottoni[0]!.getAttribute("aria-label")).toBe("Apri le conversazioni");
     expect(bottoni[0]!.querySelector("img")?.getAttribute("src")).toBe("/icons/icon-192.png");
@@ -69,20 +78,19 @@ describe("AgentRail", () => {
     expect(chiamate).toEqual(["cronologia"]);
   });
 
-  test("da aperta il primo bottone è «Richiudi», e non c'è un «+» doppio", () => {
-    const { host, chiamate } = rail({ historyOpen: true });
-    const bottoni = [...host.querySelectorAll("nav button")];
-    // Un solo bottone per il collasso: da aperto è l'icona che chiude (il marchio compare solo
-    // da chiusa, dove diventa l'icona «apri»).
-    expect(bottoni[0]!.getAttribute("aria-label")).toBe("Richiudi la barra");
-    clicca(bottoni[0]!);
-    expect(chiamate).toEqual(["cronologia"]);
+  test("da aperta il marchio è un'insegna (nessun bottone) e non c'è un «+» doppio", () => {
+    const { host } = striscia({ historyOpen: true });
+    // Il marchio c'è ma non è un bottone: chiudere è il `PanelLeftClose` della testata, che ora
+    // c'è sia con un agente solo sia col rail.
+    expect(host.querySelector("nav img")).not.toBeNull();
+    expect(host.querySelector('nav button[aria-label="Apri le conversazioni"]')).toBeNull();
+    expect(host.querySelector('nav button[aria-label="Richiudi la barra"]')).toBeNull();
     // «Nuova chat» sta solo dalla parte della lista (la colonna), non anche qui.
     expect(host.querySelector('nav button[aria-label="Nuova chat"]')).toBeNull();
   });
 
   test("da chiusa c'è «Nuova chat» (la colonna non c'è, sarebbe l'unico modo)", () => {
-    const { host, chiamate } = rail({ historyOpen: false });
+    const { host, chiamate } = striscia({ historyOpen: false });
     const nuovo = host.querySelector('nav button[aria-label="Nuova chat"]')!;
     expect(nuovo).not.toBeNull();
     clicca(nuovo);
@@ -90,7 +98,7 @@ describe("AgentRail", () => {
   });
 
   test("in fondo: casa sopra, impostazioni sotto", () => {
-    const { host } = rail({ historyOpen: true });
+    const { host } = striscia({ historyOpen: true });
     const etichette = [...host.querySelectorAll("nav button")].map((b) =>
       b.getAttribute("aria-label"),
     );
@@ -98,7 +106,7 @@ describe("AgentRail", () => {
   });
 
   test("ogni agente ha il suo popup con nome e ruolo, e l'attivo è premuto", () => {
-    const { host, chiamate } = rail({ historyOpen: true });
+    const { host, chiamate } = striscia({ historyOpen: true });
     const agentiBottoni = [...host.querySelectorAll("nav button")].filter((b) =>
       (b.getAttribute("aria-label") ?? "").startsWith("Parla con"),
     );

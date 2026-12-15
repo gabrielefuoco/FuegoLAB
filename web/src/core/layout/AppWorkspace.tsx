@@ -14,7 +14,6 @@ import { buildToolProvider } from "@/core/widgets/toolProvider";
 import { WidgetSourcesProvider } from "@/core/widgets/SourcesContext";
 import { coreHitlRenderers } from "@/core/hitl/renderers";
 import { resolveUi } from "@fuegolab/shared/plugin";
-import { AgentRail } from "./AgentRail";
 import { AppSidebar } from "./AppSidebar";
 import { FilePage } from "./FilePage";
 import { SettingsDialog } from "./SettingsDialog";
@@ -541,6 +540,44 @@ export function AppWorkspace({
    * destra, poi quando apre la vista si integra in essa». Così non galleggia mai sopra il
    * pannello e non deve rincorrere `--panel-width` durante il trascinamento.
    */
+  const pillolaOpzioni = [
+    { value: "chat" as const, label: t("common.tabChat"), icon: MessageSquare },
+    ...(panel
+      ? [
+          {
+            value: "panel" as const,
+            label: panel.label,
+            ...(typeof panel.count === "number" ? { count: panel.count } : {}),
+            ...(BrandIcon ? { icon: BrandIcon } : {}),
+          },
+        ]
+      : []),
+    {
+      value: "file" as const,
+      label: t("shell.tabFile"),
+      icon: FolderOpen,
+      ...(artifacts.length > 0 ? { count: artifacts.length } : {}),
+    },
+  ];
+
+  /*
+   * Nel pannello la pillola è la **testata**: sta in 420 px (e a 320 deve ancora starci con i
+   * comandi), quindi l'attivo porta il nome — quello che dice dove sei — e gli altri due
+   * restano icone. Nella fascia, dove lo spazio c'è, le etichette sono tutte visibili: è la
+   * stessa forma, con la stessa voce accesa nominata.
+   */
+  const pillolaSuperficiCompatta = (
+    <SegmentedControl
+      ariaLabel={t("shell.surfaceAria")}
+      semantics="tabs"
+      collapseInactive
+      size="sm"
+      value={surface}
+      onChange={(next: string) => setSurface(next as ShellSurface)}
+      options={pillolaOpzioni}
+    />
+  );
+
   const pillolaSuperfici = (
     <SegmentedControl
       ariaLabel={t("shell.surfaceAria")}
@@ -555,25 +592,7 @@ export function AppWorkspace({
       size="sm"
       value={surface}
       onChange={(next: string) => setSurface(next as ShellSurface)}
-      options={[
-        { value: "chat", label: t("common.tabChat"), icon: MessageSquare },
-        ...(panel
-          ? [
-              {
-                value: "panel" as const,
-                label: panel.label,
-                ...(typeof panel.count === "number" ? { count: panel.count } : {}),
-                ...(BrandIcon ? { icon: BrandIcon } : {}),
-              },
-            ]
-          : []),
-        {
-          value: "file" as const,
-          label: t("shell.tabFile"),
-          icon: FolderOpen,
-          ...(artifacts.length > 0 ? { count: artifacts.length } : {}),
-        },
-      ]}
+      options={pillolaOpzioni}
     />
   );
 
@@ -648,18 +667,29 @@ export function AppWorkspace({
            * doppia sul bordo, ed era la prima cosa che si vedeva.
            */}
           <div className="relative flex shrink-0 shadow-sidebar">
+            {/*
+             * La striscia da 56 px: **lo stesso componente** della colonna chiusa di un'app a un
+             * agente. Col rail in più ci sono gli agenti; per il resto comandi, ordine e gesti
+             * sono identici — prima erano due componenti che si somigliavano e divergevano.
+             */}
             {isDesktop && multiAgent ? (
-              <AgentRail
+              <AppSidebar
+                strip
+                chats={agentChats}
+                activeChatId={sidebarActiveChatId}
+                streamingChatId={snapshot.streamingChatId}
+                onSelectChat={selectChat}
+                onNewChat={newChat}
+                onOpenSettings={() => setSettingsOpen(true)}
+                onHome={() => navigate("/")}
+                title={manifest.name}
                 agents={agents}
                 activeAgentId={activeAgentId}
-                onSelect={selectAgent}
-                onLauncher={() => navigate("/")}
-                onSettings={() => setSettingsOpen(true)}
+                onSelectAgent={selectAgent}
+                historyOpen={!prefs.collapsed}
                 onToggleHistory={() =>
                   setPrefs((prev) => ({ ...prev, collapsed: !prev.collapsed }))
                 }
-                onNewChat={newChat}
-                historyOpen={!prefs.collapsed}
               />
             ) : null}
 
@@ -808,21 +838,22 @@ export function AppWorkspace({
                     )}
                   >
                     <div className="flex h-14 shrink-0 items-center gap-3 px-4">
-                      <BrandIcon className="h-4 w-4 shrink-0 text-muted" />
-                      <h2 className="min-w-0 flex-1 truncate text-title font-medium text-primary">
-                        {panel!.label}
-                      </h2>
-                      {/* Col pannello aperto la pillola **è** la sua testata: niente galleggia. */}
+                      {/*
+                       * Col pannello aperto la pillola **è** la testata: niente galleggia, e il
+                       * nome della superficie attiva sta dentro la pillola. Per questo qui non
+                       * c'è più né il titolo né l'icona del pannello: erano la stessa cosa detta
+                       * due volte (e l'icona del libro compariva due volte a 40 px di distanza).
+                       */}
                       {isDesktop && !fullscreen ? (
-                        <div className="shrink-0 rounded-pill shadow-soft ring-1 ring-subtle">
-                          {pillolaSuperfici}
-                        </div>
-                      ) : null}
-                      {typeof panel!.count === "number" ? (
-                        <Chip size="sm" className="tabular-nums">
-                          {panel!.count}
-                        </Chip>
-                      ) : null}
+                        <div className="min-w-0 flex-1">{pillolaSuperficiCompatta}</div>
+                      ) : (
+                        <>
+                          <BrandIcon className="h-4 w-4 shrink-0 text-muted" />
+                          <h2 className="min-w-0 flex-1 truncate text-title font-medium text-primary">
+                            {panel!.label}
+                          </h2>
+                        </>
+                      )}
                       {isDesktop ? (
                         <IconButton
                           size="sm"
