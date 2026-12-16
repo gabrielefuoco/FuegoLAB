@@ -25,6 +25,9 @@ Cosa deve esserci:
   `owner | member`). Il titolare è chi ha creato l'istanza.
 - `chat_sessions`: aggiungere `instanceId` (la chat è dell'istanza; `userId` resta come autore);
   resta `agentId` = definizione dell'agente.
+- Anche il resto che oggi pende da `userId` prende l'istanza: **`routines`** (una routine è
+  dell'istanza: serve alla Briefing delle 06:00, ticket 186), `waits` e `inbox` (notifiche per
+  istanza). Scoperto nel grilling della Briefing (2026-12-16).
 - **Istanza di default**: l'app dichiara il nome della sua istanza di default (`PluginMeta`,
   `shared/src/plugin.ts`) oppure niente. Libri → «La mia libreria», Fitness → «Palestra»;
   Viaggi e Studio non la dichiarano (il rail parte vuoto, ci pensa il «+»). Va aggiornata

@@ -51,3 +51,26 @@ _Avoid_: proprietario, owner, admin
 **App**:
 Il gruppo di agenti che si vede dalla home del launcher (Libri, Fitness, Viaggi). Più istanze della
 stessa app convivono dentro la stessa app.
+
+**Artefatto**:
+Un documento prodotto dall'agente — markdown (che può contenere widget ed embed) o una pagina HTML —
+che l'agente salva nelle viste con un tool che ne passa il **path**. Vive nel workspace, in una
+cartella per obiettivo (es. `briefings/2026-12-16.md`); la persona se lo ritrova nella superficie
+Artefatti e riceve una notifica se non sta guardando. L'agente può chiedere conferma (HITL) prima di
+salvarlo, o salvarlo direttamente.
+_Avoid_: pagina, file, spec, pin
+
+**Fonte**:
+Una sorgente iscritta all'app Briefing — un feed RSS/Atom o un canale YouTube — con un **tier**:
+`importante` o `normale`. Ha un nome e si può accendere e spegnere.
+_Avoid_: feed, canale, source
+
+**Item**:
+Un contenuto scaricato da una fonte (titolo, link, data, sommario), unico per guid o URL
+normalizzato. È il materiale del Curatore; la persona non lo vede.
+_Avoid_: articolo, notizia, entry
+
+**Briefing**:
+L'artefatto che il **Curatore** scrive ogni mattina con gli item del giorno, dopo aver riletto gli
+ultimi briefing. Un solo agente per l'app Briefing.
+_Avoid_: edizione, numero

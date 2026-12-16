@@ -1,65 +1,97 @@
 # Mappa 5 — Briefing: il morning briefing come superficie nativa
 
-`wayfinder:map` · aperta 2026-12-16 · convenzioni in [TRACKER.md](TRACKER.md) · ticket `18x`
+`wayfinder:map` · aperta 2026-12-16 · convenzioni in [TRACKER.md](TRACKER.md) · ticket `181`–`188`
 
-Nasce dal brainstorming del 2026-12-16. Seconda per priorità: è quello che l'utente userebbe di più,
-e il cron del Core esiste già.
+Nasce dal brainstorming del 2026-12-16; le decisioni sono state prese nel grilling del 2026-12-16
+(con `domain-modeling` → `CONTEXT.md` e due ADR). Seconda per priorità: è quella che l'utente
+userebbe di più.
 
 ## Destination
 
-Ogni mattina un agente **Curatore** legge le fonti (RSS/Atom, canali YouTube, Substack, Reddit,
-GitHub, social via RSSHub) con le loro priorità (lead / watch / normal), deduplica contro lo storico
-e **scrive il briefing in FuegoLAB** — una vista che si legge nel pannello, non una pagina su Notion.
-Da ogni item si può chiedere un approfondimento a un **Ricercatore**. Notion resta un export. La
-routine (cron `06:00`, `Europe/Rome`) esiste già nel Core: si usa, non si costruisce.
+Ogni mattina alle 06:00 un agente — il **Curatore**, unico agente dell'app — legge gli item nuovi
+delle fonti (RSS/Atom e canali YouTube, con due tier: importante e normale), rilegge gli ultimi
+briefing e **scrive il briefing di oggi come artefatto**: un documento markdown reso dal motore
+ricco (widget, embed, mermaid, HTML). La persona lo trova nella superficie Artefatti, di pari
+importanza alla chat; le fonti si gestiscono in chat (più spesso) o dal pannello. Notion resta
+fuori. La routine delle 06:00 esiste già nel Core: si usa.
 
 ## Notes
 
-- **Da dove viene**: skill `rss-feed` (`C:/Users/gabri/.agents/skills/rss-feed`), i tre script
-  (`manage_feeds.py`, `fetch_feeds.py`, `notion_publisher.py`) e la pipeline del briefing a priorità
-  (lead/watch/normal, deduplica, deep-dive web).
-- **Cosa cambia rispetto alla skill**: la UI è il pannello di FuegoLAB (la pagina Notion sparisce);
-  la memoria è una tabella (`fonte`, `item`, `briefing`) e la deduplica è una query SQL, non una
-  query Notion. Notion torna come export opzionale.
-- **Cron**: `routines` del Core (cron + timezone + storico dei run + politica wait/skip) → una
-  routine `06:00` che manda un messaggio al Curatore. `AUTOMATION=on` con i token della CLI è la
-  porta già esistente.
-- **Manca un tool web**: il Core dà solo read/write/bash in sandbox. Search e fetch sono roba del
-  plugin (chiave API da decidere): è la prima domanda da sciogliere.
-- **Dipende da**: markdown ricco nel core (per leggere il briefing). Vedi *Not yet specified*.
-- Skill da consultare: `research` per il Ricercatore, `ponytail` per gli script da portare.
+- **Da dove viene**: skill `rss-feed` (`C:/Users/gabri/.agents/skills/rss-feed`: `manage_feeds.py`,
+  `fetch_feeds.py`, `notion_publisher.py`, `feeds.json` con 41 fonti — 19 RSS, 20 YouTube, 2
+  Reddit; 6 lead / 11 watch / 24 normal; 9 categorie).
+- **Le due fondamenta che questa mappa porta con sé** (servono anche a Studio, Delphi e Media):
+  il **renderer ricco condiviso** (181: mermaid, HTML sanificato, embed YouTube, anteprime link) e
+  gli **artefatti come documenti** (182–183: tool `save_artifact`, tabella, superficie Artefatti
+  come terzo pannello, File nelle impostazioni). Vedi ADR 0002.
+- **Cosa cambia rispetto alla skill**: la UI è il pannello + l'artefatto (la pagina Notion
+  sparisce); la memoria sono due tabelle (`briefing_sources`, `briefing_items`) e la deduplica è
+  una query; Notion è fuori scope.
+- **La routine**: `routines` del Core (cron + timezone + storico + wait/skip), una per istanza;
+  presuppone `routines`/`waits`/`inbox` con `instanceId` (nota aggiunta a 170).
+- **Niente ricerca web in v1**: il tool di ricerca (e un feed RSS «vero e proprio») sarà fornito in
+  una prossima sessione — vedi *Not yet specified*. Gli item hanno quello che dà il feed (titolo,
+  link, data, sommario).
+- Skill da consultare: `domain-modeling` (glossario), `ponytail` (gli script da portare).
 
 ## Decisions so far
 
-Presa a monte, in brainstorming (2026-12-16), senza ticket:
+Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano):
 
-- **Briefing sta dentro FuegoLAB**, non è più "una skill che pubblica su Notion".
-- **Tre oggetti**: fonte (url, piattaforma, categoria, tier), item (letto / deduplicato / punteggio),
-  briefing (data, lead story, radar per tema, approfondimenti).
-- **Due agenti**: Curatore (scrive il briefing ogni mattina) e Ricercatore (approfondisce un item su
-  richiesta). L'Archivista non è un terzo agente: "salva" è una bandierina.
-- **Karakeep non serve** (almeno non all'inizio).
-- **Il cron c'è già**: routine del Core, non si costruisce uno scheduler.
+- [Renderer ricco condiviso](tickets/181-renderer-ricco-condiviso.md) — si estende il motore della
+  chat (mermaid lazy, HTML sanificato, embed YouTube, anteprime link lato server); un motore solo
+  per chat, artefatti e viste.
+- [Artefatti come documenti](tickets/182-artefatti-documenti-core.md) — un artefatto è un documento
+  (markdown o pagina HTML) nel workspace, registrato dal tool `save_artifact(path)`; notifica solo
+  se non stai guardando; HITL facoltativo.
+- [Superficie Artefatti e File in impostazioni](tickets/183-superficie-artefatti-file-in-impostazioni.md)
+  — il terzo pannello è Artefatti, pieno e di pari importanza alla chat; i File si raggiungono
+  dalle impostazioni.
+- [Plugin Briefing: fonti, item e fetch](tickets/184-plugin-briefing-fonti-item-fetch.md) — fonti
+  dell'app Briefing; RSS/Atom + YouTube; job deterministico con ETag e finestra 24–48h.
+- [Il Curatore](tickets/185-curatore-agente-tool-skill.md) — un agente solo, i tool delle fonti e
+  degli item, la skill a divulgazione progressiva (`<workspace>/skills/briefing/`).
+- [La routine delle 06:00](tickets/186-routine-0600-briefing.md) — cron 06:00 Europe/Rome, il
+  briefing si scrive sempre; «fammi il briefing» a mano.
+- [Vista Briefing](tickets/187-vista-briefing-fonti.md) — il pannello Fonti (tier, active,
+  aggiungi con discovery, «Genera adesso»); i briefing sono artefatti per data.
+- [Briefing end-to-end](tickets/188-briefing-e2e-docs.md) — il giro completo con feed finti, e la
+  documentazione.
+
+Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
+
+- **Il briefing è un artefatto** (documento markdown), non un oggetto strutturato in tabella; gli
+  `item` restano in tabella per il dietro le quinte (fetch, dedupe).
+- **Un solo agente, il Curatore**; l'approfondisci si chiede in chat e lo fa lui, scrivendo file
+  `.md` o salvando dove preferisce.
+- **Ogni app ha le sue fonti** (Briefing non le condivide con Media).
+- **Due tier**: importante / normale.
+- **Aggiunta delle fonti**: discovery sia dal pulsante UI sia in chat (più spesso in chat).
+- **Item unici** per guid/URL in tabella; per «già uscito nei giorni scorsi» il Curatore rilegge
+  gli ultimi briefing.
+- **Notifica** all'artefatto salvato solo se non stai guardando.
+- **Notion fuori scope**; niente RSSHub né social in v1.
 
 ## Not yet specified
 
 <!-- in scope, ma non abbastanza nitido per un ticket -->
 
-- **Chi possiede le fonti**: Briefing o Media? Un canale YouTube è sia una fonte del briefing sia un
-  canale da trascrivere. Decide la mappa che arriva prima; l'altra legge dalla stessa tabella.
-- **Search e fetch web**: quale fornitore (chiave API), e ha senso `curl` in sandbox come ripiego?
-- **Tier e priorità dei canali**: la skill li ha (lead/watch/normal) — valgono nel plugin o si
-  semplificano?
-- **"Approfondisci" su un item**: cosa produce il Ricercatore (un documento nel workspace? un
-  artefatto nella chat? un campo del briefing?) e dove finisce.
-- **Memoria del briefing e deduplica**: come si comporta con feed che cambiano titolo o URL (stesso
-  articolo con `?utm=…`)? La skill ha già ETag e `.state.json` da guardare.
-- **Estrazione del testo**: RSS spesso dà solo l'excerpt; serve leggere la pagina (di nuovo: tool
-  fetch) o ci si accontenta?
-- **Notion come export**: vale la pena portarlo subito o si lascia a dopo?
+- **Il tool di ricerca web e il feed RSS "vero e proprio"**: l'utente li fornirà in una prossima
+  sessione (trovare e assemblare). Fino ad allora niente `web_search`/`web_fetch`, e l'estrazione
+  del testo intero dell'articolo (che dipende dal fetch) resta fuori.
+- **Criterio di «stai guardando»**: connessione SSE aperta sull'app, finestra in focus, o cosa —
+  si concretizza in 182/183.
+- **Categoria della fonte**: la skill aveva 9 categorie; con due tier e sezioni guidate
+  dall'importanza, la categoria resta un'etichetta facoltativa o sparisce?
+- **Come si chiama l'artefatto** (titolo) e cosa succede se l'agente scrive nello stesso path due
+  volte nello stesso giorno (aggiorna o rifiuta?) — 182/186.
+- **Regola editoriale dell'HITL**: quando l'agente chiede conferma prima di salvare un artefatto e
+  quando no (per il briefing giornaliero: no).
 
 ## Out of scope
 
-- **Notion come UI e come memoria**: la UI è il pannello, la memoria è il DB.
+- **Notion** come UI, come memoria o come export.
+- **RSSHub e i social** (X, Telegram, Bluesky, Reddit come tipo a sé): in v1 RSS/Atom + YouTube.
 - **Scrivere un nuovo scheduler**: le routine ci sono già.
 - **Un feed reader generalista**: il briefing è un curatore, non un lettore RSS.
+- **Lo stato «letto/salvato» sugli item**: non c'è, il briefing è un documento da leggere.
