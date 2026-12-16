@@ -1,83 +1,109 @@
 # Mappa 4 — Viaggetto: il viaggio dentro FuegoLAB, e le istanze condivise
 
-`wayfinder:map` · aperta 2026-12-16 · convenzioni in [TRACKER.md](TRACKER.md) · ticket `17x`
+`wayfinder:map` · aperta 2026-12-16 · convenzioni in [TRACKER.md](TRACKER.md) · ticket `170`–`180`
 
-Nasce dal brainstorming del 2026-12-16 sulle skill e le app in `C:/Users/gabri/APP` che possono
-diventare agenti di FuegoLAB. Prima per priorità: porta con sé le due fondamenta condivise (istanze
-d'agente e condivisione).
+Nasce dal brainstorming del 2026-12-16; le decisioni sono state prese nel grilling del 2026-12-16
+(domanda per domanda, con `domain-modeling` → `CONTEXT.md`). Prima per priorità: porta con sé le
+due fondamenta condivise (istanze d'agente e condivisione).
 
 ## Destination
 
-L'app **Viaggi** vive in FuegoLAB: un viaggio è un'**istanza d'agente con un nome** (clonata dal
-Pianificatore) con il suo workspace, i suoi dati (giorni, tappe, documenti) e i suoi **membri**; due
-persone organizzano lo stesso viaggio parlando con lo stesso agente e vedono gli stessi dati
-sincronizzati. Sopravvive tutto il dominio di Viaggetto — i sedici tool, il gate di conferma, la
-mappa, il CSV, la pagina pubblica — e spariscono Supabase, la sua auth, la RLS, il proxy Mistral e
-la PWA duplicata.
+L'app **Viaggi** vive in FuegoLAB: un viaggio è un'**istanza** con un nome (un contenitore che
+possiede dati, workspace e membri e contiene uno o più agenti), con il suo Pianificatore, i suoi
+giorni, tappe e documenti, e i suoi **membri**; due persone organizzano lo stesso viaggio parlando
+con lo stesso agente, in una chat condivisa, e vedono gli stessi dati sincronizzati. Sopravvive
+tutto il dominio di Viaggetto — i sedici tool, la conferma HITL, la mappa, il CSV, il wallet — e
+spariscono Supabase, la sua auth, la RLS, il proxy Mistral, la PWA duplicata, la pagina pubblica
+con token e l'offline.
 
 ## Notes
 
 - **Da dove viene**: `C:/Users/gabri/APP/Other/viaggio/viaggetto` — PWA React + Supabase, quattro
   tabelle (`trips`, `days`, `stages`, `stage_documents`), un agente Mistral con 16 tool e
-  `needsApproval`. Il dominio e i tool sono già scritti: si portano, non si inventano.
-- **Le due fondamenta che questa mappa porta con sé**: le **istanze d'agente** (il "nome che
-  sopravvive alla chat") e i **membri** (condivisione). Le istanze servono anche a Media, Studio e
-  Delphi: la domanda se nascono qui o prima in solitaria è in *Not yet specified*.
+  `needsApproval`.
+- **Modello deciso** (glossario in `CONTEXT.md`): definizione d'agente (codice, plugin) · istanza
+  (l'unità con un nome: dati, workspace, membri, 1..N agenti) · membri (titolare = chi crea e
+  gestisce; gli altri membri usano tutto). Il 2×2 (1/N agenti × 1/N utenti) è il prodotto
+  cartesiano.
+- **Le fondamenta che questa mappa porta con sé**: le istanze (170, 171) e la condivisione (172,
+  173, 174, 175, 176). Servono anche a Media, Studio e Delphi, che sono mappe successive.
 - **Prima di toccare il codice**: `docs/spec/08-plugins.md` (contratto del plugin), il confine del
-  plugin (oggi la scoping guard conosce solo il prefisso: con i membri deve conoscere **prefisso +
-  istanza**), `server/src/core/workspace/paths.ts` (il workspace è **per agente**:
-  `<DATA>/workspaces/<userId>/<agentId>` — è la ragione per cui clonare un agente dà un workspace
-  nuovo per costruzione; per chat è solo la sessione Pi).
-- **Cosa si butta**: Supabase (db + auth + RLS + signed URL), `services/supabaseClient.ts`, il proxy
-  Mistral e il loop tool-calling (il turno lo fa il Core), la PWA duplicata (FuegoLAB è già PWA).
-- **Cosa si porta**: le quattro tabelle, i 16 tool di `services/aiService.ts` (`search_places`,
-  `calculate_route`, `optimize_day_route`, `fix_geocoding_for_day`, `generate_full_itinerary`, …), il
-  gate `needsApproval` → HITL, `utils/spatialUtils.ts` (TSP), l'import CSV, la mappa Mapbox.
-- Skill da consultare: `domain-modeling` per il vocabolario (viaggio/giorno/tappa/membro),
-  `grilling` per i permessi, `ponytail` per non portare più di quello che serve.
+  plugin (`server/src/core/registry/scopedDb.ts`), `server/src/core/workspace/paths.ts` (oggi
+  `<DATA>/workspaces/<userId>/<agentId>`), `server/src/core/pi/paths.ts` (`buildPiSessionPath`:
+  per chat, non per agente).
+- **Cosa si butta**: Supabase (db + auth + RLS + signed URL), `services/supabaseClient.ts`, il
+  proxy Mistral e il loop tool-calling (il turno lo fa il Core), la PWA duplicata (FuegoLAB è già
+  PWA), la pagina pubblica con token, l'offline.
+- **Cosa si porta**: i 16 tool di `services/aiService.ts`, il gate `needsApproval` → HITL,
+  `utils/spatialUtils.ts` (TSP), l'import CSV, la mappa Mapbox, `types.ts` e `dbService.ts`.
+- Skill da consultare: `domain-modeling` (glossario), `ponytail` per non portare più del serve.
 
 ## Decisions so far
 
-Presa a monte, in brainstorming (2026-12-16), senza ticket:
+Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano):
 
-- **Viaggetto si porta dentro come plugin**, non resta un'app a parte: è il port più economico
-  (dominio, tool e gate esistono già) e la prova che FuegoLAB sa assorbire un'app esistente.
-- **Un viaggio = un'istanza d'agente** clonata dal Pianificatore, con workspace e dati propri. Vale
-  anche da soli ("duplico l'agente per avere un workspace ad hoc").
-- **Creare un'istanza e invitare un membro sono due gesti separati**: la copia diverge, la
-  condivisione converge. Non si confondono in un unico "clona".
-- **Due agenti**: Pianificatore (scrive l'itinerario, tutto in proposta) e Guida (sola lettura).
-- **La pagina pubblica con token resta** come vista in sola lettura della stessa istanza.
+- [Istanze nel Core](tickets/170-istanze-nel-core.md) — l'istanza è l'unità di proprietà; 1..N
+  agenti, membri; istanza di default dichiarata dall'app; workspace per istanza.
+- [Scope dei dati per istanza](tickets/171-scope-dati-per-istanza.md) — `instanceId` in ogni
+  tabella dei plugin; la guardia lo impone; Libri e Fitness convertiti subito, dati migrati nelle
+  istanze di default.
+- [Rotte delle istanze e dei membri](tickets/172-rotte-istanze-membri.md) — creare/elencare/
+  rinominare/cancellare, aggiungere membri scelti fra utenti già registrati (solo il titolare);
+  ogni rotta da «è mio» a «sono membro».
+- [Chat dell'istanza](tickets/173-chat-dell-istanza.md) — chat visibili a tutti i membri, bolle
+  con autore e avatar (stile Telegram); `/human` non sveglia l'agente; `@menzione` notifica ma
+  l'agente risponde.
+- [HITL dell'istanza](tickets/174-hitl-istanza.md) — qualunque membro conferma o annulla; la
+  proposta mostra chi l'ha proposta e chi l'ha confermata.
+- [Rail delle istanze e selettore agenti](tickets/175-rail-istanze-selettore-agenti.md) — rail =
+  istanze (quando sono >1), agenti dentro se >1; url con l'istanza; «+» crea (nome + agenti).
+- [Impostazioni dell'istanza](tickets/176-impostazioni-istanza.md) — nome, agenti, membri,
+  cancellazione: solo titolare.
+- [Plugin Viaggi](tickets/177-plugin-viaggi-schema-rotte.md) — il viaggio è l'istanza, niente
+  tabella `trips`; giorni, tappe, documenti con `instanceId`.
+- [Il Pianificatore](tickets/178-pianificatore-tool-hitl.md) — i 16 tool portati; letture
+  eseguono, modifiche in proposta HITL.
+- [Vista Viaggio](tickets/179-vista-viaggio.md) — timeline, mappa, documenti, import CSV.
+- [Condivisione end-to-end](tickets/180-condivisione-e2e-gate.md) — lo scenario a due membri, e
+  il gate.
+
+Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
+
+- **Il titolare è chi crea l'istanza** (chi condivide per primo): aggiunge e rimuove i membri, non
+  «paga» — il costo è condiviso, è un self-hosted di persone fidate. Una persona può essere
+  titolare di un'istanza e membro di un'altra.
+- **Le istanze si vedono dentro la stessa app**, sia quelle proprie sia quelle in cui si è membri.
+- **Creare un'istanza e invitare un membro sono due gesti separati** (la copia diverge, la
+  condivisione converge).
+- **In v1 la Viaggi propone un solo agente, il Pianificatore**; la Guida si aggiunge a
+  un'istanza quando serve (è già possibile: gli agenti si aggiungono dopo).
+- **Nessun link pubblico**: si condivide solo con i membri; senza login non si vede niente.
+- **L'offline in viaggio è fuori scope in v1**: l'agente ha bisogno di rete.
+- **Il workspace è dell'istanza** (uno, condiviso da agenti e membri); la memoria (sessione Pi)
+  resta per chat.
 
 ## Not yet specified
 
 <!-- in scope, ma non abbastanza nitido per un ticket -->
 
-- **Le istanze nascono qui o prima in solitaria su un'altra app?** Le istanze d'agente servono anche
-  a Media, Studio e Delphi. La domanda: introdurre prima l'istanza senza membri e validarla su
-  un'app sola, o farla nascere qui già con i membri?
-- **Chi può fare cosa in un'istanza condivisa**: chi conferma una proposta HITL (chiunque o solo il
-  titolare), chi cancella l'istanza, chi paga i token (la chiave/quota del titolare).
-- **La memoria fra due persone**: due chat distinte sulla stessa istanza scrivono gli stessi file e
-  gli stessi dati — l'agente deve vedere cosa ha fatto l'altro? (la memoria Pi è per chat, i dati per
-  istanza: la riga di semantica va decisa).
-- **Vita di un membro**: uscire, essere rimosso, l'istanza che resta senza titolare, che succede
-  alle chat dell'altro.
-- **Notifiche**: "Marco ha aggiunto una tappa" → l'inbox del Core esiste già
-  (`server/src/core/inbox`), manca la regola su cosa notifica.
-- **L'offline in viaggio**: un turno dell'agente senza rete non esiste. La parte "in viaggio" resta
-  dell'app (service worker, cache wallet) o si molla? Confine: l'agente è pre-partenza / in stanza.
-- **Le API esterne diventano tool del plugin**: Mapbox, meteo, Wikipedia — chiavi per plugin e dove
-  finiscono; il geocoding che oggi vive nel client, in FuegoLAB vive nel server.
-- **Il wallet documenti**: bucket privato + signed URL → superficie File / allegati; ma il workspace
-  viene dopo l'istanza — ordine da verificare.
+- **La Guida**: la definizione (sola lettura, risponde su giorni/tappe/documenti) esiste come
+  idea; si aprirà un ticket quando la prima istanza reale chiede «e adesso che faccio oggi?».
+- **Il passaggio di titolo** di un'istanza a un altro membro: non richiesto ora; si apre se
+  qualcuno deve uscire lasciando l'istanza viva.
+- **Cosa succede alle chat e ai messaggi di un membro tolto**: restano dell'istanza (sono
+  dell'istanza, con autore) — da confermare quando si scriverà il test di 180.
+- **Icona e copertina dell'istanza**: oggi il viaggio ha `cover_image_url`; per ora il nome basta.
+- **Rinomina/archiviazione delle chat condivise**: chi può rinominare o archiviare una chat.
+- **Notifiche diverse da `@menzione`** (es. «Marco ha confermato la tua proposta»): regola da
+  definire quando l'inbox avrà un posto dove mostrarlo.
 
 ## Out of scope
 
-- **Supabase, la sua auth e la RLS**: si tengono solo come reperto; il Core ha già auth, SQLite e
-  isolamento.
+- **Supabase, la sua auth e la RLS**: si tengono solo come reperto.
 - **Il proxy Mistral e il loop tool-calling**: il turno è del Core, il modello è quello di FuegoLAB.
 - **La PWA duplicata**: FuegoLAB è già PWA.
-- **Un'app di viaggio "pubblica" con account per sconosciuti**: si parte da invito su un server
-  self-hosted; niente marketplace né viaggi condivisi da sconosciuti.
+- **La pagina pubblica con token** (`/share/:token`): si condivide solo con i membri; senza login
+  non si vede niente.
+- **L'offline in viaggio** (service worker, cache del wallet): fuori scope in v1.
+- **Un'app di viaggio "pubblica"** con account per sconosciuti, marketplace o viaggi aperti.
 - **Un servizio di prenotazione** (voli, hotel, pagamenti): fuori dal dominio attuale.
