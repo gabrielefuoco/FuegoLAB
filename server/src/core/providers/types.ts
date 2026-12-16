@@ -17,7 +17,16 @@ import type { TurnProcessesReport } from "../process/turnProcesses";
  * adapter, sotto `providers/<id>/`.
  */
 
-export const DEFAULT_TURN_TIMEOUT_MS = 90 * 1000;
+/**
+ * Budget di un turno: **nessun limite**. Un turno può lavorare quanto serve — anche ore, se il
+ * task è complesso: un tetto a 90 s tagliava a metà un lavoro legittimo (visto a schermo: «Il
+ * modello ha impiegato troppo tempo a rispondere»). Chi interrompe è l'utente con «Stop»; un
+ * processo morto lo chiude il recovery all'avvio (`PROCESS_RESTART`).
+ *
+ * Il valore resta una costante e resta configurabile (`turnTimeoutMs`), così i test possono
+ * dare un budget corto e chi vuole un tetto può ancora metterlo: `Infinity` = nessun timer.
+ */
+export const DEFAULT_TURN_TIMEOUT_MS = Number.POSITIVE_INFINITY;
 
 /**
  * Tetto ai turni simultanei. Senza pool la RAM è proporzionale ai turni attivi: il tetto

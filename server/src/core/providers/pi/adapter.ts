@@ -525,6 +525,8 @@ export async function runTurn(
 
   const arm = (): void => {
     disarm();
+    // Nessun budget (`Infinity`) = nessun timer: il turno non ha scadenza.
+    if (!Number.isFinite(timeoutMs)) return;
     timer = setTimeout(() => {
       timer = null;
       timedOut = true;

@@ -309,6 +309,9 @@ export function chatBusyRetryAfterMs(
   const turnTimeoutMs = params.turnTimeoutMs ?? 90_000;
   const running = findRunningTurn(db, params.chatId);
   if (!running) return 500;
+  // Un turno non ha più una scadenza (vedi `DEFAULT_TURN_TIMEOUT_MS`): il suggerimento è un
+  // breve riprova, non il conto alla rovescia di un tetto che non esiste.
+  if (!Number.isFinite(turnTimeoutMs)) return 5_000;
   const remaining = running.startedAt.getTime() + turnTimeoutMs - now.getTime();
   return Math.max(500, Math.min(remaining, turnTimeoutMs));
 }

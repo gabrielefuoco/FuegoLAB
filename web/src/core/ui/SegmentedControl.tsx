@@ -53,6 +53,16 @@ export function SegmentedControl<T extends string>({
   iconsOnly = false,
 }: SegmentedControlProps<T>) {
   const isTabs = semantics === "tabs";
+  /*
+   * Con `collapseInactive` solo l'attivo porta il nome: la larghezza del controllo cambierebbe
+   * con la voce accesa («Chat» 4 caratteri, «Libreria (34)» 13) e, ancorato a destra, si
+   * vedrebbe **scivolare** al cambio pagina. Il nome attivo riserva allora la larghezza della
+   * voce più lunga (`ch` — il font è monospazio, quindi è un numero esatto): il totale non
+   * dipende da dove sei, e il nome resta uno solo.
+   */
+  const larghezzaNomeCh = Math.max(
+    ...options.map((o) => (o.count === undefined ? o.label : `${o.label} (${o.count})`).length),
+  );
   return (
     <div
       role={isTabs ? "tablist" : "group"}
@@ -109,10 +119,15 @@ export function SegmentedControl<T extends string>({
             {opt.icon ? <opt.icon className="h-3.5 w-3.5 shrink-0" /> : null}
             {soloIcona ? null : (
               <>
-                <span>{opt.label}</span>
-                {opt.count !== undefined && (
-                  <span className="tabular-nums opacity-85">({opt.count})</span>
-                )}
+                <span
+                  className={collapseInactive ? "inline-flex items-baseline" : undefined}
+                  style={collapseInactive ? { minWidth: `${larghezzaNomeCh}ch` } : undefined}
+                >
+                  {opt.label}
+                  {opt.count !== undefined && (
+                    <span className="tabular-nums opacity-85">&nbsp;({opt.count})</span>
+                  )}
+                </span>
               </>
             )}
           </button>

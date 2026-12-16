@@ -547,7 +547,6 @@ export function AppWorkspace({
           {
             value: "panel" as const,
             label: panel.label,
-            ...(typeof panel.count === "number" ? { count: panel.count } : {}),
             ...(BrandIcon ? { icon: BrandIcon } : {}),
           },
         ]
@@ -556,39 +555,20 @@ export function AppWorkspace({
       value: "file" as const,
       label: t("shell.tabFile"),
       icon: FolderOpen,
-      ...(artifacts.length > 0 ? { count: artifacts.length } : {}),
     },
   ];
-
-  /*
-   * Nel pannello la pillola è la **testata**: sta in 420 px (e a 320 deve ancora starci con i
-   * comandi), quindi l'attivo porta il nome — quello che dice dove sei — e gli altri due
-   * restano icone. Nella fascia, dove lo spazio c'è, le etichette sono tutte visibili: è la
-   * stessa forma, con la stessa voce accesa nominata.
-   */
-  const pillolaSuperficiCompatta = (
-    <SegmentedControl
-      ariaLabel={t("shell.surfaceAria")}
-      semantics="tabs"
-      collapseInactive
-      size="sm"
-      value={surface}
-      onChange={(next: string) => setSurface(next as ShellSurface)}
-      options={pillolaOpzioni}
-    />
-  );
 
   const pillolaSuperfici = (
     <SegmentedControl
       ariaLabel={t("shell.surfaceAria")}
       semantics="tabs"
       /*
-       * Etichette **sempre** visibili (niente `collapseInactive`): con l'attivo etichettato e
-       * gli altri a icona la larghezza cambiava con la voce accesa, e ancorata a destra si
-       * vedeva scivolare di ~40 px al cambio pagina. Così ogni segmento ha la larghezza della
-       * sua etichetta e il totale non dipende da dove sei.
+       * Il nome **solo sulla voce attiva** (`collapseInactive`): le pagine chiuse sono due
+       * icone. La larghezza però non cambia con la voce accesa — `SegmentedControl` riserva
+       * sulla label la larghezza della più lunga, in `ch` (il font è monospazio): la pillola
+       * non scivola di un pixel al cambio pagina.
        */
-      iconsOnly={panelOpen && !fullscreen}
+      collapseInactive
       size="sm"
       value={surface}
       onChange={(next: string) => setSurface(next as ShellSurface)}
@@ -743,7 +723,7 @@ export function AppWorkspace({
                   <span className="min-w-0 flex-1 truncate text-title font-semibold text-primary md:hidden">
                     {manifest.name}
                   </span>
-                  {isDesktop && !panelOpen ? (
+                  {isDesktop ? (
                     <div className="ml-auto rounded-control shadow-soft ring-1 ring-subtle">
                       {pillolaSuperfici}
                     </div>
@@ -839,20 +819,21 @@ export function AppWorkspace({
                   >
                     <div className="flex h-14 shrink-0 items-center gap-3 px-4">
                       {/*
-                       * Col pannello aperto la pillola **è** la testata: niente galleggia, e il
-                       * nome della superficie attiva sta dentro la pillola. Per questo qui non
-                       * c'è più né il titolo né l'icona del pannello: erano la stessa cosa detta
-                       * due volte (e l'icona del libro compariva due volte a 40 px di distanza).
+                       * Affiancato (split) il pannello **non ripete** nome e icona: la pillola,
+                       * che finisce proprio qui accanto, ha già la voce attiva con il nome —
+                       * «Libreria» — e la sua icona. Ripeterle qui erano due icone di libro a
+                       * 30 px di distanza. In overlay o a tutto schermo la pillola è coperta,
+                       * quindi la testata si riprende l'identità.
                        */}
-                      {isDesktop && !fullscreen ? (
-                        <div className="min-w-0 flex-1">{pillolaSuperficiCompatta}</div>
-                      ) : (
+                      {!(isDesktop && layout.mode === "split" && !fullscreen) ? (
                         <>
                           <BrandIcon className="h-4 w-4 shrink-0 text-muted" />
                           <h2 className="min-w-0 flex-1 truncate text-title font-medium text-primary">
                             {panel!.label}
                           </h2>
                         </>
+                      ) : (
+                        <span className="flex-1" />
                       )}
                       {isDesktop ? (
                         <IconButton
