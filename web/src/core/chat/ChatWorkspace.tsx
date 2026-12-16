@@ -363,6 +363,14 @@ export function ChatWorkspace({
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const messagesRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * Si segue il fondo **solo se** la persona è al fondo (`stickRef`). Prima si faceva
+   * `scrollTo(bottom)` a ogni parte in arrivo: il contenuto cresceva e scorreva da solo,
+   * e il click sul riquadro dei passi mancava il bersaglio perché la riga si spostava fra
+   * `pointerdown` e `pointerup`. Ora: un gesto dentro l'elenco o uno scroll verso l'alto
+   * **sgancia**; tornare in fondo o inviare un messaggio **riaggancia**.
+   */
+  const stickRef = useRef(true);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [pendingFiles, setPendingFiles] = useState<AttachmentDto[]>([]);
@@ -504,6 +512,11 @@ export function ChatWorkspace({
     if (!serverActions) return;
     setActionsByTurn(groupActionsByTurn(serverActions));
   }, [serverActions]);
+
+  // Cambio chat: si torna agganciati al fondo (si apre una conversazione nuova).
+  useEffect(() => {
+    stickRef.current = true;
+  }, [activeChatId]);
 
   // Cambio chat: quello che sta nell'overlay è della chat di prima, si butta.
   //
@@ -783,6 +796,7 @@ export function ChatWorkspace({
   // ai contenitori con overflow-hidden (shell, workspace), spostando il composer e
   // lasciando un vuoto in fondo alla pagina.
   useEffect(() => {
+    if (!stickRef.current) return;
     const scroller = messagesRef.current;
     if (!scroller) return;
     scroller.scrollTo({
@@ -790,6 +804,20 @@ export function ChatWorkspace({
       behavior: isStreaming ? "auto" : "smooth",
     });
   }, [messages.length, parts, isWaiting, isStreaming]);
+
+  // Lo scroller: starci in fondo significa restare agganciati (tolleranza 40 px, perché la
+  // barra e il padding non danno mai un numero esatto); allontanarsi sgancia.
+  const handleMessagesScroll = useCallback(() => {
+    const el = messagesRef.current;
+    if (!el) return;
+    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  }, []);
+
+  // Un gesto dentro l'elenco (clic, selezione, rotella) è «sto guardando qui»: si sgancia
+  // **prima** che il layout cambi, così il bersaglio del click non si sposta sotto il dito.
+  const handleMessagesPointerDown = useCallback(() => {
+    stickRef.current = false;
+  }, []);
 
   /**
    * Un widget non ha un canale di scrittura proprio: l azione diventa un **turno utente**,
@@ -799,6 +827,7 @@ export function ChatWorkspace({
   const sendWidgetTurn = useCallback(async (text: string) => {
     const target = activeChatId;
     if (!target || !text.trim()) return;
+    stickRef.current = true;
     const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setLocalMessages((prev) => [
       ...prev,
@@ -880,6 +909,9 @@ export function ChatWorkspace({
       targetChatId = await createChat(currentAgentId);
       if (!targetChatId) return;
     }
+
+    // Chi invia vuole vedere la risposta: si torna agganciati al fondo.
+    stickRef.current = true;
 
     const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     pendingLocalMsgIdRef.current = isCompactCommand ? null : localId;
@@ -1215,6 +1247,11 @@ export function ChatWorkspace({
       {/* Area Messaggi */}
       <div
         ref={messagesRef}
+        onScroll={handleMessagesScroll}
+        onPointerDown={handleMessagesPointerDown}
+        onWheel={() => {
+          stickRef.current = false;
+        }}
         className={cn(
           // Lo scroller occupa **tutta** la larghezza della chat: la barra di scorrimento deve
           // stare all'estrema destra, al termine del margine. La misura si applica al contenuto
