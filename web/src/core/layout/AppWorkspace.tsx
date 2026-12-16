@@ -723,7 +723,7 @@ export function AppWorkspace({
                   <span className="min-w-0 flex-1 truncate text-title font-semibold text-primary md:hidden">
                     {manifest.name}
                   </span>
-                  {isDesktop ? (
+                  {isDesktop && !panelOpen ? (
                     <div className="ml-auto rounded-control shadow-soft ring-1 ring-subtle">
                       {pillolaSuperfici}
                     </div>
@@ -819,21 +819,21 @@ export function AppWorkspace({
                   >
                     <div className="flex h-14 shrink-0 items-center gap-3 px-4">
                       {/*
-                       * Affiancato (split) il pannello **non ripete** nome e icona: la pillola,
-                       * che finisce proprio qui accanto, ha già la voce attiva con il nome —
-                       * «Libreria» — e la sua icona. Ripeterle qui erano due icone di libro a
-                       * 30 px di distanza. In overlay o a tutto schermo la pillola è coperta,
-                       * quindi la testata si riprende l'identità.
+                       * Col pannello aperto la pillola **è** la testata: la voce attiva porta il
+                       * nome («Libreria») e la sua icona, quindi qui non si ripetono né il
+                       * titolo né l'icona — erano due icone di libro a 30 px di distanza. In
+                       * overlay o a tutto schermo la pillola non c'è (coperta), e la testata si
+                       * riprende l'identità.
                        */}
-                      {!(isDesktop && layout.mode === "split" && !fullscreen) ? (
+                      {isDesktop && !fullscreen ? (
+                        <div className="min-w-0 flex-1">{pillolaSuperfici}</div>
+                      ) : (
                         <>
                           <BrandIcon className="h-4 w-4 shrink-0 text-muted" />
                           <h2 className="min-w-0 flex-1 truncate text-title font-medium text-primary">
                             {panel!.label}
                           </h2>
                         </>
-                      ) : (
-                        <span className="flex-1" />
                       )}
                       {isDesktop ? (
                         <IconButton
