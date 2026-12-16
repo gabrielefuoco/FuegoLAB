@@ -1,73 +1,101 @@
 # Mappa 6 — Media: YouTube e YouTube Music, un motore e due viste
 
-`wayfinder:map` · aperta 2026-12-16 · convenzioni in [TRACKER.md](TRACKER.md) · ticket `19x`
+`wayfinder:map` · aperta 2026-12-16 · convenzioni in [TRACKER.md](TRACKER.md) · ticket `195`–`201`
 
-Nasce dal brainstorming del 2026-12-16. Terza per priorità: è quella che dimostra di più (motore
+Nasce dal brainstorming del 2026-12-16; le decisioni sono state prese nel grilling del 2026-12-16
+(con `domain-modeling` → `CONTEXT.md`). Terza per priorità: è quella che dimostra di più (motore
 unico, due viste, due agenti che si passano il testimone).
 
 ## Destination
 
-Un solo **motore** (catalogo di item per `videoId`, raccolte, proposte) e **due viste** sopra —
-**Musica** (YouTube Music: raccolte, migrazione da Spotify, decisioni, history) e **Video** (canali,
-da vedere, digest) — con due agenti, **Curatore** e **Canali**: il Curatore trova e organizza,
-l'agente Canali legge i sottotitoli e riassume. Ogni modifica (like, playlist, migrazione) è una
-**proposta** da confermare, mai una scrittura diretta. Un video che cita un artista diventa una
-proposta per il Curatore: due agenti, una app.
+Un solo **motore** (catalogo per `videoId`, **raccolte**, **proposte**) e **due agenti** nella stessa
+app e nella stessa istanza — **`musica`** (YouTube Music: cerca, legge libreria e history, propone
+raccolte e like) e **`video`** (canali seguiti, trascrizioni con yt-dlp, riassunti in chat, e quando
+trova un artista ne scrive una proposta al `musica`). Ogni modifica (like, raccolta) è una
+**proposta** da confermare, mai una scrittura diretta. Il **pannello segue l'agente attivo**
+(Musica → raccolte e coda delle proposte; Video → canali e video). Tutto sul server: il plugin
+chiama il CLI `ytm` e la sessione di Brave si carica dal pannello.
 
 ## Notes
 
 - **Da dove viene**: skill `youtube-music` (`C:/Users/gabri/.agents/skills/youtube-music`, CLI `ytm`
-  con `bin/ytmlib`: `auth`, `doctor`, `search`, `like`/`unlike`, `playlist …`, `library`, `history`,
-  `migrate`, `decide`) e skill `youtube-transcribe` (`yt_sub.py`: catalog → subs → clean → sintesi).
-- **Il motore**: `item` (videoId: è lo stesso id per un video e per la sua traccia musicale),
-  `raccolta` (locale, con eventuale id remoto), `proposta` (aggiungi / migra / togli), `digest`
-  (riassunto attaccato a un item). Trova / organizza / riassume = lo stesso giro.
-- **Le regole della skill diventano confini di tool**: la sessione non si ripara da sola, la porta di
-  debug non si passa mai, i dati di sessione non si stampano, output ASCII, distruttivi con ricevuta.
-  L'agente non può fare ciò che non esiste come tool.
-- **Split per macchina** (la decisione più importante): il video side (RSS dei canali + yt-dlp per i
-  sottotitoli) è tutto lato server, senza login, cron-friendly. La musica ha bisogno della sessione
-  di Brave → `ytm` gira dove c'è Brave. Il cervello (proposte, digest) sta in FuegoLAB; le mani
-  (apply) stanno dove c'è il browser.
-- **Dipende da**: istanze d'agente (una raccolta è un'istanza o solo una riga con un nome?) e, più
-  tardi, passaggio agente→agente; markdown ricco per i digest.
-- Skill da consultare: `domain-modeling` per il vocabolario, `grilling` per lo split di macchina.
+  in `bin/ytm.py` + `bin/ytmlib/`, ~3200 righe: `auth`, `doctor`, `search`, `like`/`unlike`,
+  `playlist …`, `library`, `history`, `migrate`, `decide`) e skill `youtube-transcribe`
+  (`yt_sub.py`: catalog → subs → clean → sintesi).
+- **Il motore**: un catalogo di **item** per `videoId` (lo stesso id per un video e per la sua
+  traccia musicale), le **raccolte** (locali, con eventuale id remoto su YouTube Music) e le
+  **proposte** (HITL: creare/aggiungere/togliere, like/unlike). Trova / organizza / riassume = lo
+  stesso giro.
+- **Le regole della skill diventano confini di tool**: la sessione non si ripara da sola, la porta
+  di debug non si passa mai, i dati di sessione non si stampano, output ASCII, distruttivi con
+  ricevuta, **nessuna concorrenza** (le chiamate parallele a InnerTube danno 429: il wrapper
+  serializza). L'agente non può fare ciò che non esiste come tool.
+- **Split per macchina risolto**: **tutto sul server** — il plugin esegue `ytm` sulla macchina di
+  FuegoLAB e la sessione (`ytm auth --from-file`) si carica dal pannello; il video side (RSS/yt-dlp)
+  è pubblico. Il sandbox e bash non entrano: l'agente vede solo i tool.
+- **Fondamenta che questa mappa porta con sé**: il **pannello per agente** (195) — regola generale
+  del prodotto, non eccezione di Media; il workspace e gli artefatti restano comuni, i tool sono
+  dell'agente. Serve 170/171 per le istanze.
+- **Dipende da**: 170, 171 (istanze e `instanceId`); 174 (HITL dell'istanza); 181/182 (artefatti e
+  renderer, per i riassunti salvati).
+- **Skill da consultare**: `domain-modeling` (globale), `grilling` (fatto), `ponytail`.
 
 ## Decisions so far
 
-Presa a monte, in brainstorming (2026-12-16), senza ticket:
+Dal grilling del 2026-12-16:
 
-- **Un solo motore, due viste**: Musica e Video vedono gli stessi oggetti, il `kind` decide la vista
-  di default.
-- **Tutto è una proposta**: il Curatore non scrive su YouTube Music; produce proposte, il pannello le
-  mostra, l'utente conferma (è già il modello di `migrate`/`decide`).
-- **Due agenti**: Curatore (musica) e Canali (video, sottotitoli → digest).
-- **Il video side sta lato server**, senza auth (RSS + yt-dlp); la musica resta dove c'è Brave.
-- **Il riassunto si attacca all'item** (digest) e diventa ricercabile.
+- [Pannello per agente](tickets/195-pannello-per-agente.md) — ogni agente ha il suo pannello; il
+  pannello condiviso è l'eccezione; workspace/artefatti comuni, tool dell'agente.
+- [Plugin Media: catalogo, raccolte, canali](tickets/196-plugin-media-catalogo-raccolte.md) — schema
+  e rotte dell'istanza Media (una di default, «I miei media»).
+- [Le mani: il plugin chiama `ytm`](tickets/197-mani-ytm-sessione.md) — subprocess del CLI,
+  `--json`, codici 0/1/2/3, serializzazione delle chiamate, sessione dal pannello, `doctor`.
+- [L'agente `musica`](tickets/198-agente-musica.md) — i tool (cerca, libreria, history, propone
+  raccolte e like) e il prompt.
+- [L'agente `video`](tickets/199-agente-video.md) — canali seguiti, catalogo video, trascrizioni
+  yt-dlp, riassunti in chat, la proposta al `musica`.
+- [I pannelli dei due agenti](tickets/200-pannelli-media.md) — Musica (raccolte, coda delle
+  proposte) e Video (canali, video); sessione e stato in impostazioni.
+- [Media end-to-end e documentazione](tickets/201-media-e2e-docs.md) — il giro con CLI finto e i
+  docs.
+
+Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
+
+- **Due agenti, chiamati `musica` e `video`**: ognuno con i suoi tool e il suo pannello; stessa
+  istanza, stessi dati. Il «passaggio» è una proposta scritta nel motore.
+- **Una istanza di default** («I miei media»), il «+» per casi speciali; libreria e history stanno
+  lì.
+- **Tutto sul server**: `ytm` gira dove gira FuegoLAB; la sessione di Brave si carica dal pannello.
+- **Il plugin chiama il CLI `ytm`** (subprocess) e l'agente vede solo i tool: zero riscrittura.
+- **I riassunti stanno in chat**; se l'agente vuole li salva come `.md`/artefatto.
+- **La migrazione da Spotify è fuori da v1**.
+- **Nessuna routine in v1**: si chiede in chat.
+- **Le fonti sono dell'app** (i canali seguiti di Media sono una sua lista, non quella di Briefing).
 
 ## Not yet specified
 
 <!-- in scope, ma non abbastanza nitido per un ticket -->
 
-- **Come si applicano le mani della musica**: `ytm` in locale sullo stesso PC del browser, o sessione
-  caricata dal pannello (`ytm auth --from-file`), o FuegoLAB in locale. La decisione vale più di
-  tutte le altre.
-- **Chi possiede "canali seguiti"**: se Briefing arriva prima, la tabella delle fonti è di Briefing e
-  questa mappa legge; viceversa si inverte.
-- **Ricerca musicale**: il catalogo YTM (serve la sessione) o la ricerca pubblica yt-dlp (no auth)?
-- **Passaggio agente → agente**: "l'agente Canali propone al Curatore". Serve un tool di handoff, o
-  basta che il Canali scriva una proposta nel motore con `origin: canali`?
-- **Una raccolta è un'istanza?** Le raccolte hanno un nome e attraversano le chat: l'istanza d'agente
-  le serve o basta una tabella con un nome?
-- **La migrazione da Spotify**: lo stato dei `decide` (accept-suggested / take N / skip) dove vive, in
-  `ytm` o nel plugin?
-- **Quanto `ytm` resta un CLI**: lo si chiama dal sandbox via `bash` (fidandosi dei codici 0/1/2/3) o
-  si riscrive come servizio del plugin?
+- **Cosa succede se la sessione muore a metà turno**: il tool risponde «sessione morta» e ci si
+  ferma (regola della skill) — resta da fissare il messaggio e come il pannello lo mostra.
+- **Chi carica la sessione in un'istanza condivisa** (titolare o chiunque) e dove sta il file (per
+  istanza? per server?) — è un segreto: va deciso prima di 197.
+- **Quanto catalogo si tiene**: gli item si accumulano a ogni ricerca; serve una potatura o resta?
+- **Le playlist già esistenti su YouTube Music**: si importano come raccolte (lettura) in v1?
+- **Ricerca musicale**: il catalogo YTM con la sessione (`ytm search`) o anche la ricerca pubblica
+  via yt-dlp?
+- **La raccolta contiene anche i video** (lo stesso motore) o solo brani in v1?
 
 ## Out of scope
 
-- **Scaricare audio/video**: si lavora con metadati, playlist e sottotitoli (yt-dlp per i soli subs).
-- **Un player musicale dentro FuegoLAB**: si organizza e si propone; l'ascolto resta su YouTube Music.
-- **Un aggregatore di altri servizi** (Spotify in ascolto, Apple Music, ecc.): una integrazione per
-  volta; Spotify resta solo come sorgente di migrazione.
-- **Riparare la sessione di Brave da soli**: `ytm auth` resta un gesto dell'utente.
+- **La migrazione da Spotify** (gruppi di decisione, `decide`, `migrate --apply`): flusso a sé,
+  si aggiunge dopo.
+- **Un player dentro FuegoLAB**: si organizza e si propone; l'ascolto resta su YouTube Music.
+- **Scaricare audio/video**: si lavora con metadati, raccolte e sottotitoli (yt-dlp per i soli
+  sottotitoli).
+- **Una routine** (digest settimanale dei canali): per ora si chiede in chat.
+- **Un aggregatore di altri servizi** (Spotify in ascolto, Apple Music): Spotify resta solo una
+  sorgente di migrazione futura.
+- **Riparare la sessione di Brave da soli**: `ytm auth` resta un gesto dell'utente (fuori dal
+  pannello si carica solo il file).
+- **Offline / player mobile**.

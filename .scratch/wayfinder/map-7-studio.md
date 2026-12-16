@@ -1,6 +1,6 @@
 # Mappa 7 — Studio: code-teacher generalizzato, l'agente che insegna dentro le lezioni
 
-`wayfinder:map` · aperta 2026-12-16 · convenzioni in [TRACKER.md](TRACKER.md) · ticket `20x`
+`wayfinder:map` · aperta 2026-12-16 · convenzioni in [TRACKER.md](TRACKER.md) · ticket `202+`
 
 Nasce dal brainstorming del 2026-12-16. Quarta per priorità: l'unica dove dati e UI esistono già
 (code-teacher), e il posto dove il markdown ricco si vede.

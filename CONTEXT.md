@@ -75,6 +75,27 @@ L'artefatto che il **Curatore** scrive ogni mattina con gli item del giorno, dop
 ultimi briefing. Un solo agente per l'app Briefing.
 _Avoid_: edizione, numero
 
+**Pannello dell'agente**:
+La vista nel pannello che appartiene a un agente: cambiando agente nel rail, il pannello cambia. Un
+pannello condiviso fra più agenti è l'eccezione. Il workspace (file, artefatti) è comune a tutti
+gli agenti dell'istanza, i tool sono dell'agente.
+_Avoid_: scheda, tab, vista del plugin
+
+**Catalogo** (Media):
+L'insieme di brani e video che il motore di Media conosce, per `videoId` — lo stesso id per un video
+e per la sua traccia musicale.
+
+**Raccolta**:
+Un insieme di brani o video con un nome; locale, con eventualmente un id remoto (una playlist su
+YouTube Music).
+_Avoid_: playlist (quando è quella locale), crate
+
+**Proposta**:
+Una modifica che l'agente vuole fare ai dati e che aspetta il sì di un membro (HITL): in Media,
+creare/aggiungere/togliere in una raccolta o mettere/togliere un like. Alla conferma si applica,
+all'annulla niente.
+_Avoid_: azione, piano
+
 **Notifica**:
 Un avviso per una persona, con memoria (letto / non letto), generato da un fatto che la riguarda:
 una menzione in una chat, un artefatto salvato dall'agente, una proposta HITL dell'agente,
