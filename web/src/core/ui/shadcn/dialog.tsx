@@ -138,6 +138,7 @@ export function DialogContent({
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content
+        aria-modal="true"
         className={cn(
           "scroll-slim fixed left-1/2 top-1/2 z-[var(--z-overlay)] flex max-h-[85dvh] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-panel bg-surface p-5 text-primary shadow-[var(--panel-shadow)] ring-1 ring-[var(--panel-ring)] outline-none",
           DIALOG_SIZE_CLASSES[size],
@@ -301,4 +302,45 @@ export function AlertDialogAction({
   ...props
 }: ButtonProps) {
   return <Button variant={variant} size={size} {...props} />;
+}
+
+// ── SheetContent (pannello laterale / bottom sheet sullo stesso Dialog Radix) ─
+
+export function SheetContent({
+  className,
+  children,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>) {
+  const close = React.useContext(DialogCloseContext);
+  useCaptureEscape(close);
+
+  return (
+    <DialogPortal>
+      <DialogOverlay />
+      <DialogPrimitive.Content
+        aria-modal="true"
+        className={cn(
+          "fixed z-[var(--z-overlay)] flex flex-col bg-surface text-primary shadow-[var(--panel-shadow)] ring-1 ring-[var(--panel-ring)] focus:outline-none",
+          className,
+        )}
+        {...props}
+      >
+        {children}
+      </DialogPrimitive.Content>
+    </DialogPortal>
+  );
+}
+
+export function SheetTitle({
+  className,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>) {
+  return <DialogPrimitive.Title className={className} {...props} />;
+}
+
+export function SheetDescription({
+  className,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>) {
+  return <DialogPrimitive.Description className={className} {...props} />;
 }

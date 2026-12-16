@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
 } from "react";
 import { useNavigate } from "react-router-dom";
@@ -34,6 +35,11 @@ import { HitlCarousel } from "@/core/hitl/HitlCarousel";
 import { AssistantBody } from "@/core/widgets/AssistantBody";
 import { chatKeys, useCurrentUserId, volatileQueryOptions } from "@/core/data";
 import { titleFromSpec } from "@/core/artifacts/api";
+import {
+  clearArtifactDraft,
+  getArtifactDraft,
+  subscribeArtifactDraft,
+} from "@/core/artifacts/chatDraft";
 import { useArtifactMutations } from "@/core/artifacts/queries";
 import { hasWidget } from "@/core/widgets/splitFences";
 import type { WidgetAction } from "@/core/widgets/types";
@@ -643,15 +649,40 @@ export function ChatWorkspace({
   };
 
   // 4. Supporto per prompt iniettati da altre viste
+  const artifactDraft = useSyncExternalStore(
+    subscribeArtifactDraft,
+    getArtifactDraft,
+    getArtifactDraft,
+  );
+  const appliedArtifactNonceRef = useRef<number | null>(null);
+
+  const applyDraft = useCallback(
+    async (draft: NonNullable<ChatWorkspaceProps["pendingDraft"]>) => {
+      if (draft.forceNewChat) {
+        await createChat(draft.agentId ?? currentAgentId ?? agents[0]?.id);
+      }
+      setInput(draft.text);
+    },
+    [agents, createChat, currentAgentId],
+  );
+
   useEffect(() => {
     if (!pendingDraft) return;
-    (async () => {
-      if (pendingDraft.forceNewChat) {
-        await createChat(pendingDraft.agentId ?? currentAgentId ?? agents[0]?.id);
-      }
-      setInput(pendingDraft.text);
-    })();
-  }, [pendingDraft?.nonce, agents, currentAgentId, createChat, pendingDraft]);
+    void applyDraft(pendingDraft);
+  }, [pendingDraft?.nonce, applyDraft, pendingDraft]);
+
+  /*
+   * «Modifica in chat» dalla pagina File: stessa bozza nel composer, canale diverso perché
+   * File e chat sono fratelli e la chat non si smonta. Si consuma una volta e si cancella,
+   * così indietro/reload non riaprono un testo già usato; nessun turno parte da qui.
+   */
+  useEffect(() => {
+    if (!artifactDraft) return;
+    if (appliedArtifactNonceRef.current === artifactDraft.nonce) return;
+    appliedArtifactNonceRef.current = artifactDraft.nonce;
+    clearArtifactDraft(artifactDraft.nonce);
+    void applyDraft(artifactDraft);
+  }, [artifactDraft, applyDraft]);
 
   // 5. Auto-grow textarea fino a ~5 righe (max-h-32)
   useEffect(() => {

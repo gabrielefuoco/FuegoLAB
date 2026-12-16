@@ -58,11 +58,17 @@ describe("AppSidebar chiusa", () => {
       "Torna al Launcher",
       "Impostazioni",
     ]);
-    // Ogni icona ha il popup accanto (fratello, non figlio): un simbolo muto costringe a
-    // indovinare.
-    const popup = bottoni.map(
-      (b) => b.parentElement?.querySelector('[role="tooltip"]')?.textContent ?? null,
-    );
+    // Ogni icona apre il suo popup Radix (in Portal) sul focus: nessun simbolo muto.
+    const popup = bottoni.map((b) => {
+      act(() => {
+        (b as HTMLElement).focus();
+      });
+      const testo = document.body.querySelector('[role="tooltip"]')?.textContent ?? null;
+      act(() => {
+        (b as HTMLElement).blur();
+      });
+      return testo;
+    });
     expect(popup).toEqual([
       "Apri le conversazioni",
       "Nuova chat",

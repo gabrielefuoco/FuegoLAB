@@ -130,11 +130,11 @@ describe("SegmentedControl", () => {
         collapseInactive
       />,
     );
-    // L'attivo porta l'etichetta; l'altro solo l'icona, col nome nell'aria-label.
+    // L'attivo porta l'etichetta; l'altro solo l'icona, col nome nell'aria-label (e niente title nativo).
     expect(html).toContain(">Recenti<");
     expect(html).not.toContain(">Archiviate<");
     expect(html).toContain('aria-label="Archiviate (12)"');
-    expect(html).toContain('title="Archiviate (12)"');
+    expect(html).not.toContain("title=");
   });
 
   test("collapseInactive non svuota un segmento senza icona", () => {
@@ -212,7 +212,7 @@ describe("SegmentedControl", () => {
 });
 
 describe("Tooltip", () => {
-  test("è un popup con il nome dell'azione, e non un secondo nome accessibile", () => {
+  test("non aggiunge wrapper extra né attributi title nativi sul trigger", () => {
     const html = render(
       <Tooltip label="Apri le conversazioni">
         <button type="button" aria-label="Apri le conversazioni">
@@ -220,27 +220,9 @@ describe("Tooltip", () => {
         </button>
       </Tooltip>,
     );
-    expect(html).toContain('role="tooltip"');
-    expect(html).toContain("Apri le conversazioni");
-    // Ripetere l'`aria-label` in un `aria-describedby` sarebbe rumore: il popup è `aria-hidden`.
-    expect(html).toContain('aria-hidden="true"');
-    expect(html).not.toContain("aria-describedby");
-  });
-
-  test("compare su hover con i token del tema, non con colori suoi", () => {
-    const html = render(
-      <Tooltip label="Impostazioni">
-        <button type="button" aria-label="Impostazioni">
-          x
-        </button>
-      </Tooltip>,
-    );
-    expect(html).toContain("bg-tooltip");
-    expect(html).toContain("text-tooltip-fg");
-    expect(html).toContain("group-hover/tt:opacity-100");
-    expect(html).toContain("group-focus-within/tt:opacity-100");
-    // `pointer-events-none`: il popup non deve rubare il puntatore al bottone.
-    expect(html).toContain("pointer-events-none");
+    expect(html.startsWith("<button")).toBe(true);
+    expect(html).toContain('aria-label="Apri le conversazioni"');
+    expect(html).not.toContain("title=");
   });
 });
 
@@ -254,17 +236,6 @@ describe("ResponsiveSheet", () => {
       ),
     ).toBe("");
   });
-
-  test("aperta è un dialogo modale con il titolo come nome accessibile", () => {
-    const html = render(
-      <ResponsiveSheet open onClose={() => {}} title="Artefatti">
-        <p>contenuto</p>
-      </ResponsiveSheet>,
-    );
-    expect(html).toContain('role="dialog"');
-    expect(html).toContain('aria-modal="true"');
-    expect(html).toContain('aria-label="Artefatti"');
-  });
 });
 
 describe("nessun raggio primitivo nei primitivi", () => {
@@ -274,11 +245,6 @@ describe("nessun raggio primitivo nei primitivi", () => {
       render(<IconButton aria-label="x">x</IconButton>),
       render(<Chip onClick={() => {}}>x</Chip>),
       render(<ListRow title="x" onClick={() => {}} />),
-      render(
-        <ResponsiveSheet open onClose={() => {}} title="x">
-          <p>x</p>
-        </ResponsiveSheet>,
-      ),
       render(<Input placeholder="x" />),
       render(<Textarea placeholder="x" />),
       render(<Label>x</Label>),

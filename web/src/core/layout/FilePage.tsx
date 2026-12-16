@@ -1,13 +1,33 @@
 import { useState } from "react";
-import { ArrowLeft, FolderOpen, Pin, Sparkles, Trash2 } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
+import {
+  ArrowLeft,
+  FolderOpen,
+  MessageSquare,
+  MoreHorizontal,
+  Pencil,
+  Pin,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import type { ArtifactDto } from "@fuegolab/shared/artifacts";
 import { t } from "@/core/i18n/strings.it";
 import type { StringKey } from "@/core/i18n/strings.it";
-import { Chip, IconButton, SegmentedControl, useToast } from "@/core/ui";
+import { Button, Chip, IconButton, SegmentedControl, useToast } from "@/core/ui";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/core/ui/shadcn/dropdown-menu";
+import { Input } from "@/core/ui/shadcn/input";
 import { WidgetRenderer } from "@/core/widgets/WidgetRenderer";
 import { WidgetShell } from "@/core/widgets/WidgetShell";
 import { summarizeWidgetSpec } from "@/core/artifacts/summarizeSpec";
 import type { WidgetBlockKind } from "@/core/artifacts/summarizeSpec";
+import { artifactChatPrompt, requestArtifactDraft } from "@/core/artifacts/chatDraft";
 import type { WidgetToolProvider } from "@/core/widgets/toolProvider";
 import { useArtifactMutations } from "@/core/artifacts/queries";
 import { useDataVersion } from "@/core/data";
@@ -23,6 +43,102 @@ const ETICHETTA_BLOCCO: Record<WidgetBlockKind, StringKey> = {
   form: "artifacts.blockForm",
   list: "artifacts.blockList",
 };
+
+/** Rinomina in linea: `Enter` conferma, `Esc` annulla, il resto resta sul campo. */
+function ArtifactNameForm({
+  initial,
+  ariaLabel,
+  onConfirm,
+  onCancel,
+}: {
+  initial: string;
+  ariaLabel: string;
+  onConfirm: (title: string) => void;
+  onCancel: () => void;
+}) {
+  const [value, setValue] = useState(initial);
+  return (
+    <form
+      className="min-w-0 flex-1"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onConfirm(value.trim());
+      }}
+    >
+      <Input
+        autoFocus
+        value={value}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => setValue(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            onCancel();
+          }
+        }}
+        aria-label={ariaLabel}
+      />
+    </form>
+  );
+}
+
+/**
+ * Le azioni di un artefatto stanno in un menu, non su card sempre aperte: rinomina ed elimina
+ * sono gesti rari e distruttivi (l'elimina ha la conferma a due tempi come le chat). Le viste
+ * generali del plugin non si toccano da qui: il server risponderebbe 404.
+ */
+function ArtifactMenu({
+  artifact,
+  onRename,
+  onDelete,
+  className,
+}: {
+  artifact: ArtifactDto;
+  onRename: (artifact: ArtifactDto) => void;
+  onDelete: (artifact: ArtifactDto) => void;
+  className?: string;
+}) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  return (
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (!open) setConfirmDelete(false);
+      }}
+    >
+      <DropdownMenuTrigger asChild>
+        <IconButton
+          size="sm"
+          variant="ghost"
+          aria-label={t("artifacts.actionsAria", { title: artifact.title })}
+          className={className}
+        >
+          <MoreHorizontal className="h-3.5 w-3.5" />
+        </IconButton>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => onRename(artifact)}>
+          <Pencil className="h-3.5 w-3.5 text-muted" />
+          {t("artifacts.rename")}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          variant="danger"
+          onSelect={(event) => {
+            if (!confirmDelete) {
+              event.preventDefault();
+              setConfirmDelete(true);
+              return;
+            }
+            onDelete(artifact);
+          }}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+          {confirmDelete ? t("common.confirmDelete") : t("artifacts.remove")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 export interface FilePageProps {
   appId: string;
@@ -54,9 +170,13 @@ export function FilePage({
   onArtifactsChanged,
   toolProvider,
 }: FilePageProps) {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { showToast } = useToast();
   const [apertoId, setApertoId] = useState<string | null>(null);
-  const { remove } = useArtifactMutations(appId);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [refreshingId, setRefreshingId] = useState<string | null>(null);
+  const { remove, rename, invalidate } = useArtifactMutations(appId);
   // Cambia a ogni invalidazione: il widget si rimonta e il suo `Query()` riparte,
   // mentre la pagina resta montata (e non perde scroll e stato).
   const dataVersion = useDataVersion();
@@ -66,10 +186,60 @@ export function FilePage({
     try {
       await remove.mutateAsync(artifact.id);
       if (apertoId === artifact.id) setApertoId(null);
+      if (renamingId === artifact.id) setRenamingId(null);
       onArtifactsChanged();
       showToast(t("shell.artifactRemoved"), "info");
     } catch (error) {
       showToast(error instanceof Error ? error.message : t("common.unknownError"), "error");
+    }
+  };
+
+  const confermaRinomina = async (artifact: ArtifactDto, title: string) => {
+    if (!title) {
+      showToast(t("artifacts.renameEmpty"), "error");
+      return;
+    }
+    if (title === artifact.title) {
+      setRenamingId(null);
+      return;
+    }
+    try {
+      await rename.mutateAsync({ id: artifact.id, title });
+      setRenamingId(null);
+      showToast(t("artifacts.renamed"), "success");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t("artifacts.renameError"), "error");
+    }
+  };
+
+  /**
+   * Apre la chat e lascia la richiesta nel composer, senza inviarla: la persona può
+   * correggerla prima di premere Invio. Se l'artefatto è nato in una chat si torna lì,
+   * altrimenti la chat è nuova. Il percorso della chat resta quello canonico della cornice.
+   */
+  const modificaInChat = (artifact: ArtifactDto) => {
+    const primo = location.pathname.split("/").filter(Boolean)[0];
+    const basePath = primo ? `/${primo}` : `/${appId}`;
+    const target = artifact.chatId
+      ? `${basePath}/chat/${encodeURIComponent(artifact.chatId)}`
+      : basePath;
+    navigate(target);
+    requestArtifactDraft(artifactChatPrompt(artifact), !artifact.chatId);
+  };
+
+  /**
+   * `invalidate` fa avanzare `dataVersion` (il widget si rimonta e la sua `Query()` riparte)
+   * e invalida la lista: è lo stesso canale delle mutazioni, non un secondo meccanismo.
+   */
+  const aggiorna = async (artifact: ArtifactDto) => {
+    setRefreshingId(artifact.id);
+    try {
+      await invalidate();
+      showToast(t("artifacts.refreshed"), "info");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t("artifacts.refreshError"), "error");
+    } finally {
+      setRefreshingId(null);
     }
   };
 
@@ -131,14 +301,51 @@ export function FilePage({
           )
         ) : aperto ? (
           <div className="space-y-3 p-4 md:p-6">
-            <button
-              type="button"
-              onClick={() => setApertoId(null)}
-              className="inline-flex items-center gap-1.5 text-meta text-accent hover:underline"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              {t("shell.artifactBackToAll")}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setApertoId(null);
+                  setRenamingId(null);
+                }}
+                className="mr-auto inline-flex items-center gap-1.5 text-meta text-accent hover:underline"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                {t("shell.artifactBackToAll")}
+              </button>
+              <Button
+                size="sm"
+                variant="soft"
+                onClick={() => modificaInChat(aperto)}
+                leadingIcon={<MessageSquare className="h-3.5 w-3.5" />}
+              >
+                {t("artifacts.editInChat")}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void aggiorna(aperto)}
+                loading={refreshingId === aperto.id}
+                leadingIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              >
+                {t("artifacts.refresh")}
+              </Button>
+              {aperto.scope === "global" ? null : (
+                <ArtifactMenu
+                  artifact={aperto}
+                  onRename={(artifact) => setRenamingId(artifact.id)}
+                  onDelete={(artifact) => void rimuovi(artifact)}
+                />
+              )}
+            </div>
+            {renamingId === aperto.id ? (
+              <ArtifactNameForm
+                initial={aperto.title}
+                ariaLabel={t("artifacts.renameAria", { title: aperto.title })}
+                onConfirm={(title) => void confermaRinomina(aperto, title)}
+                onCancel={() => setRenamingId(null)}
+              />
+            ) : null}
             {/* Il titolo dell'artefatto è il `CardHeader` del widget: un `h2` sopra lo ripeteva
                 due volte (visto a schermo: «La mia libreria» in sans e poi in mono). */}
             <WidgetShell variant="page">
@@ -164,36 +371,42 @@ export function FilePage({
                   return (
                   <div
                     key={artifact.id}
-                    className="flex min-w-0 flex-col rounded-card bg-surface p-4 shadow-soft"
+                    className="group/card flex min-w-0 flex-col rounded-card bg-surface p-4 shadow-soft"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setApertoId(artifact.id)}
-                        aria-label={t("shell.artifactPreview")}
-                        className="min-w-0 flex-1 text-left"
-                      >
-                        <h3 className="truncate text-title font-medium text-primary">
-                          {artifact.title}
-                        </h3>
-                        <p className="mt-1 text-meta text-muted">
-                          {artifact.scope === "global"
-                            ? t("artifacts.global")
-                            : artifact.pinnedAt
-                              ? new Date(artifact.pinnedAt).toLocaleDateString("it-IT")
-                              : ""}
-                        </p>
-                      </button>
-                      {artifact.scope === "global" ? null : (
-                        <IconButton
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => void rimuovi(artifact)}
-                          aria-label={t("artifacts.removeAria", { title: artifact.title })}
-                          title={t("artifacts.removeAria", { title: artifact.title })}
+                      {renamingId === artifact.id ? (
+                        <ArtifactNameForm
+                          initial={artifact.title}
+                          ariaLabel={t("artifacts.renameAria", { title: artifact.title })}
+                          onConfirm={(title) => void confermaRinomina(artifact, title)}
+                          onCancel={() => setRenamingId(null)}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setApertoId(artifact.id)}
+                          aria-label={t("shell.artifactPreview")}
+                          className="min-w-0 flex-1 text-left"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </IconButton>
+                          <h3 className="truncate text-title font-medium text-primary">
+                            {artifact.title}
+                          </h3>
+                          <p className="mt-1 text-meta text-muted">
+                            {artifact.scope === "global"
+                              ? t("artifacts.global")
+                              : artifact.pinnedAt
+                                ? new Date(artifact.pinnedAt).toLocaleDateString("it-IT")
+                                : ""}
+                          </p>
+                        </button>
+                      )}
+                      {artifact.scope === "global" ? null : (
+                        <ArtifactMenu
+                          artifact={artifact}
+                          onRename={(next) => setRenamingId(next.id)}
+                          onDelete={(next) => void rimuovi(next)}
+                          className="shrink-0 text-muted opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                        />
                       )}
                     </div>
                     {/*
@@ -202,7 +415,10 @@ export function FilePage({
                      */}
                     <button
                       type="button"
-                      onClick={() => setApertoId(artifact.id)}
+                      onClick={() => {
+                        setApertoId(artifact.id);
+                        setRenamingId(null);
+                      }}
                       aria-label={t("artifacts.openAria", { title: artifact.title })}
                       className="mt-2 flex flex-wrap items-center gap-1.5 text-left"
                     >

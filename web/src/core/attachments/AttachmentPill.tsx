@@ -1,7 +1,7 @@
 import { FileText, Image as ImageIcon, Paperclip, X } from "lucide-react";
 import type { AttachmentDto } from "@fuegolab/shared/apps";
 import { t } from "@/core/i18n/strings.it";
-import { cn } from "@/core/ui/cn";
+import { Tooltip, cn } from "@/core/ui";
 import { downloadAttachment, formatSize } from "./api";
 
 function iconFor(mime: string) {
@@ -30,28 +30,30 @@ export function AttachmentPill({
         className,
       )}
     >
-      <button
-        type="button"
-        onClick={() => void downloadAttachment(attachment)}
-        title={t("chat.attachmentDownload")}
-        className="inline-flex min-w-0 items-center gap-1.5 transition-colors hover:text-primary"
-      >
-        {iconFor(attachment.mime)}
-        <span className="max-w-[16rem] truncate">{attachment.filename}</span>
-        <span className="shrink-0 tabular-nums opacity-70">
-          {formatSize(attachment.size)}
-        </span>
-      </button>
-      {onRemove ? (
+      <Tooltip label={t("chat.attachmentDownload")} side="top">
         <button
           type="button"
-          onClick={onRemove}
-          aria-label={t("chat.attachmentRemove")}
-          title={t("chat.attachmentRemove")}
-          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-accent-soft hover:text-accent"
+          onClick={() => void downloadAttachment(attachment)}
+          className="inline-flex min-w-0 items-center gap-1.5 transition-colors hover:text-primary"
         >
-          <X className="h-3 w-3" />
+          {iconFor(attachment.mime)}
+          <span className="max-w-[16rem] truncate">{attachment.filename}</span>
+          <span className="shrink-0 tabular-nums opacity-70">
+            {formatSize(attachment.size)}
+          </span>
         </button>
+      </Tooltip>
+      {onRemove ? (
+        <Tooltip label={t("chat.attachmentRemove")} side="top">
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={t("chat.attachmentRemove")}
+            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-accent-soft hover:text-accent"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </Tooltip>
       ) : null}
     </span>
   );

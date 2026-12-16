@@ -40,7 +40,7 @@ import { ProtoTopBar } from "./ProtoTopBar";
 import { chatTimeLabel, type ShellSurface } from "@/core/layout/shell";
 import { formatContextTokens } from "@/core/chat/chatState";
 import { t } from "@/core/i18n/strings.it";
-import { Button, Chip, IconButton, ListRow, cn } from "@/core/ui";
+import { Button, Chip, IconButton, ListRow, Tooltip, cn } from "@/core/ui";
 
 /* ------------------------------------------------------------------ dati finti */
 
@@ -501,35 +501,38 @@ function AgentRail({
 }) {
   return (
     <div className="flex w-14 shrink-0 flex-col items-center gap-1 bg-surface py-2 shadow-[1px_0_0_0_var(--border-subtle)]">
-      <IconButton
-        size="sm"
-        variant="ghost"
-        aria-label={t("launcher.backToLauncher")}
-        title={t("launcher.backToLauncher")}
-      >
-        <ArrowLeft className="h-4 w-4" />
-      </IconButton>
+      <Tooltip label={t("launcher.backToLauncher")}>
+        <IconButton
+          size="sm"
+          variant="ghost"
+          aria-label={t("launcher.backToLauncher")}
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </IconButton>
+      </Tooltip>
       <div className="flex flex-col items-center gap-1 pt-1">
         {AGENTI.map((a) => {
           const attivoOra = a.id === attivo.id;
           return (
-            <IconButton
-              key={a.id}
-              size="md"
-              variant={attivoOra ? "accent" : "ghost"}
-              onClick={() => cambia(a)}
-              aria-label={`${a.nome} — ${a.ruolo}`}
-              title={`${a.nome} · ${a.ruolo}`}
-            >
-              <span className="text-micro font-semibold">{a.nome[0]}</span>
-            </IconButton>
+            <Tooltip key={a.id} label={`${a.nome} · ${a.ruolo}`}>
+              <IconButton
+                size="md"
+                variant={attivoOra ? "accent" : "ghost"}
+                onClick={() => cambia(a)}
+                aria-label={`${a.nome} — ${a.ruolo}`}
+              >
+                <span className="text-micro font-semibold">{a.nome[0]}</span>
+              </IconButton>
+            </Tooltip>
           );
         })}
       </div>
       <span className="flex-1" />
-      <IconButton size="md" variant="ghost" aria-label={t("shell.settings")} title={t("shell.settings")}>
-        <Settings className="h-4 w-4" />
-      </IconButton>
+      <Tooltip label={t("shell.settings")}>
+        <IconButton size="md" variant="ghost" aria-label={t("shell.settings")}>
+          <Settings className="h-4 w-4" />
+        </IconButton>
+      </Tooltip>
     </div>
   );
 }
@@ -560,15 +563,16 @@ function VariantD() {
           />
         ) : (
           <div className="flex h-full items-start justify-center pt-16">
-            <IconButton
-              size="md"
-              variant="ghost"
-              onClick={() => setStoricoAperto(true)}
-              aria-label={t("shell.expandAria")}
-              title={t("shell.sidebarTitle")}
-            >
-              <MessageSquare className="h-4 w-4" />
-            </IconButton>
+            <Tooltip label={t("shell.sidebarTitle")}>
+              <IconButton
+                size="md"
+                variant="ghost"
+                onClick={() => setStoricoAperto(true)}
+                aria-label={t("shell.expandAria")}
+              >
+                <MessageSquare className="h-4 w-4" />
+              </IconButton>
+            </Tooltip>
           </div>
         )}
       </div>
@@ -757,52 +761,55 @@ function AgentRailE({
       data-proto="rail"
       className="hidden w-14 shrink-0 flex-col items-center gap-1 bg-surface py-2 shadow-[1px_0_0_0_var(--border-subtle)] md:flex"
     >
-      <IconButton
-        size="sm"
-        variant="ghost"
-        aria-label={t("launcher.backToLauncher")}
-        title={t("launcher.backToLauncher")}
-      >
-        <ArrowLeft className="h-4 w-4" />
-      </IconButton>
+      <Tooltip label={t("launcher.backToLauncher")}>
+        <IconButton
+          size="sm"
+          variant="ghost"
+          aria-label={t("launcher.backToLauncher")}
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </IconButton>
+      </Tooltip>
 
       <div className="flex flex-col items-center gap-1 pt-1">
         {AGENTI_E.map((agente) => (
-          <IconButton
-            key={agente.id}
-            size="md"
-            variant={agente.id === attivoId ? "accent" : "surface"}
-            onClick={() => cambia(agente.id)}
-            aria-label={`${agente.nome} — ${agente.ruolo}`}
-            title={`${agente.nome} · ${agente.ruolo}`}
-          >
-            <span className="text-meta font-semibold">{agente.iniziale}</span>
-          </IconButton>
+          <Tooltip key={agente.id} label={`${agente.nome} · ${agente.ruolo}`}>
+            <IconButton
+              size="md"
+              variant={agente.id === attivoId ? "accent" : "surface"}
+              onClick={() => cambia(agente.id)}
+              aria-label={`${agente.nome} — ${agente.ruolo}`}
+            >
+              <span className="text-meta font-semibold">{agente.iniziale}</span>
+            </IconButton>
+          </Tooltip>
         ))}
       </div>
 
       <span className="flex-1" />
 
       {!storicoAperto ? (
+        <Tooltip label={t("shell.sidebarTitle")}>
+          <IconButton
+            size="md"
+            variant="ghost"
+            onClick={onExpand}
+            aria-label={t("shell.expandAria")}
+          >
+            <MessageSquare className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
+      ) : null}
+
+      <Tooltip label={t("shell.settings")}>
         <IconButton
           size="md"
           variant="ghost"
-          onClick={onExpand}
-          aria-label={t("shell.expandAria")}
-          title={t("shell.sidebarTitle")}
+          aria-label={t("shell.settings")}
         >
-          <MessageSquare className="h-4 w-4" />
+          <Settings className="h-4 w-4" />
         </IconButton>
-      ) : null}
-
-      <IconButton
-        size="md"
-        variant="ghost"
-        aria-label={t("shell.settings")}
-        title={t("shell.settings")}
-      >
-        <Settings className="h-4 w-4" />
-      </IconButton>
+      </Tooltip>
     </div>
   );
 }
@@ -832,15 +839,16 @@ function SidebarTelefonoE({
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-surface md:hidden">
       <div className="flex h-14 shrink-0 items-center gap-2 px-2">
-        <IconButton
-          size="sm"
-          variant="ghost"
-          onClick={onChiudi}
-          aria-label={t("shell.closeSidebarAria")}
-          title={t("shell.closeSidebarAria")}
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </IconButton>
+        <Tooltip label={t("shell.closeSidebarAria")} side="bottom">
+          <IconButton
+            size="sm"
+            variant="ghost"
+            onClick={onChiudi}
+            aria-label={t("shell.closeSidebarAria")}
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
         <span className="min-w-0 flex-1 truncate text-title font-medium">
           {t("shell.sidebarTitle")}
         </span>
@@ -849,20 +857,20 @@ function SidebarTelefonoE({
       {/* La riga di avatar: sul telefono gli agenti stanno qui, non in un rail. */}
       <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-subtle px-3 py-2">
         {AGENTI_E.map((agente) => (
-          <Chip
-            key={agente.id}
-            active={agente.id === attivoId}
-            tone="accent"
-            size="sm"
-            onClick={() => onAgente(agente.id)}
-            aria-label={`${agente.nome} — ${agente.ruolo}`}
-            title={`${agente.nome} · ${agente.ruolo}`}
-          >
+          <Tooltip key={agente.id} label={`${agente.nome} · ${agente.ruolo}`} side="bottom">
+            <Chip
+              active={agente.id === attivoId}
+              tone="accent"
+              size="sm"
+              onClick={() => onAgente(agente.id)}
+              aria-label={`${agente.nome} — ${agente.ruolo}`}
+            >
             <span className="grid size-4 shrink-0 place-items-center rounded-pill bg-canvas/25 text-micro font-semibold">
               {agente.iniziale}
             </span>
             {agente.nome}
           </Chip>
+          </Tooltip>
         ))}
       </div>
 
@@ -1083,15 +1091,16 @@ function VariantE() {
                     Dati <span className="text-muted">(2)</span>
                   </span>
                   <span className="text-micro tabular-nums text-muted">{pannelloPx} px</span>
-                  <IconButton
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setSurface("chat")}
-                    aria-label={t("shell.closePanel", { label: "Dati" })}
-                    title={t("shell.closePanel", { label: "Dati" })}
-                  >
-                    <ChevronLeft className="h-4 w-4 rotate-180" />
-                  </IconButton>
+                  <Tooltip label={t("shell.closePanel", { label: "Dati" })} side="bottom">
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setSurface("chat")}
+                      aria-label={t("shell.closePanel", { label: "Dati" })}
+                    >
+                      <ChevronLeft className="h-4 w-4 rotate-180" />
+                    </IconButton>
+                  </Tooltip>
                 </div>
                 <div className="scroll-slim min-h-0 flex-1 overflow-auto p-3">
                   <DatiCondivisi stretto />

@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import { FolderOpen, MessageSquare } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
-import { Chip, IconButton, SegmentedControl } from "@/core/ui";
+import { Chip, IconButton, SegmentedControl, Tooltip } from "@/core/ui";
 import type { ShellSurface } from "@/core/layout/shell";
 
 export interface ProtoTopBarProps {
@@ -51,16 +51,17 @@ export function ProtoTopBar({
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 bg-surface px-3 shadow-[0_1px_0_0_var(--border-subtle)] md:px-5">
-      <IconButton
-        size="md"
-        variant="ghost"
-        className="md:hidden"
-        onClick={onOpenSidebar}
-        aria-label={t("shell.expandAria")}
-        title={t("shell.sidebarTitle")}
-      >
-        <MessageSquare className="h-4 w-4" />
-      </IconButton>
+      <Tooltip label={t("shell.sidebarTitle")} side="bottom">
+        <IconButton
+          size="md"
+          variant="ghost"
+          className="md:hidden"
+          onClick={onOpenSidebar}
+          aria-label={t("shell.expandAria")}
+        >
+          <MessageSquare className="h-4 w-4" />
+        </IconButton>
+      </Tooltip>
 
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">

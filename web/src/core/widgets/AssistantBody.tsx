@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { Pin } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
-import { Button } from "@/core/ui";
+import { Button, Tooltip } from "@/core/ui";
 import { WidgetRenderer } from "./WidgetRenderer";
 import { WidgetShell } from "./WidgetShell";
 import { splitFences } from "./splitFences";
@@ -154,17 +154,18 @@ export function WidgetPart({
     <WidgetShell variant="message" className="group/widget">
       {onPin ? (
         // Fissare è un gesto deliberato: presente ma discreto, come la copia dei messaggi.
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => onPin(spec)}
-          title={t("widget.pinTitle")}
-          aria-label={t("widget.pinAria")}
-          className="tap-actions absolute right-2 top-2 z-10 text-micro"
-          leadingIcon={<Pin className="h-3 w-3" aria-hidden />}
-        >
-          {t("widget.pin")}
-        </Button>
+        <Tooltip label={t("widget.pinTitle")} side="top">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => onPin(spec)}
+            aria-label={t("widget.pinAria")}
+            className="tap-actions absolute right-2 top-2 z-10 text-micro"
+            leadingIcon={<Pin className="h-3 w-3" aria-hidden />}
+          >
+            {t("widget.pin")}
+          </Button>
+        </Tooltip>
       ) : null}
       <WidgetRenderer
         response={spec}

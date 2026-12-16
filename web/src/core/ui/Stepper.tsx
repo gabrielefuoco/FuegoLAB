@@ -1,5 +1,6 @@
 import { Minus, Plus } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
+import { Tooltip } from "./Tooltip";
 
 export interface StepperProps {
   value: number | null;
@@ -75,26 +76,28 @@ export function Stepper({
         <Minus className="h-3.5 w-3.5" />
       </button>
 
-      <button
-        type="button"
-        disabled={disabled || !allowClear || value === null}
-        onClick={handleClear}
-        title={
-          allowClear && value !== null ? t("common.tapToClear") : undefined
-        }
-        className="min-w-[3.25rem] px-1.5 text-center text-body font-semibold tabular-nums text-primary disabled:cursor-default"
+      <Tooltip
+        label={allowClear && value !== null ? t("common.tapToClear") : undefined}
+        side="top"
       >
-        {value === null ? (
-          <span className="font-normal text-muted">--</span>
-        ) : (
-          <>
-            <span className="text-accent">{value}</span>
-            {suffix && (
-              <span className="text-meta font-normal text-muted">{suffix}</span>
-            )}
-          </>
-        )}
-      </button>
+        <button
+          type="button"
+          disabled={disabled || !allowClear || value === null}
+          onClick={handleClear}
+          className="min-w-[3.25rem] px-1.5 text-center text-body font-semibold tabular-nums text-primary disabled:cursor-default"
+        >
+          {value === null ? (
+            <span className="font-normal text-muted">--</span>
+          ) : (
+            <>
+              <span className="text-accent">{value}</span>
+              {suffix && (
+                <span className="text-meta font-normal text-muted">{suffix}</span>
+              )}
+            </>
+          )}
+        </button>
+      </Tooltip>
 
       <button
         type="button"

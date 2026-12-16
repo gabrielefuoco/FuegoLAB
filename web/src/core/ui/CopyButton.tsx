@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { copyText } from "@/core/lib/clipboard";
 import { t } from "@/core/i18n/strings.it";
+import { Tooltip } from "./Tooltip";
 import { cn } from "./cn";
 
 export interface CopyButtonProps {
@@ -45,23 +46,24 @@ export function CopyButton({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => void handleCopy()}
-        aria-label={copied ? t("common.copied") : copyLabel}
-        title={copied ? t("common.copied") : copyLabel}
-        className={cn(
-          "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-elevated hover:text-primary",
-          copied && "text-accent hover:text-accent",
-          className,
-        )}
-      >
-        {copied ? (
-          <Check className="h-3.5 w-3.5" />
-        ) : (
-          <Copy className="h-3.5 w-3.5" />
-        )}
-      </button>
+      <Tooltip label={copied ? t("common.copied") : copyLabel} side="top">
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          aria-label={copied ? t("common.copied") : copyLabel}
+          className={cn(
+            "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-elevated hover:text-primary",
+            copied && "text-accent hover:text-accent",
+            className,
+          )}
+        >
+          {copied ? (
+            <Check className="h-3.5 w-3.5" />
+          ) : (
+            <Copy className="h-3.5 w-3.5" />
+          )}
+        </button>
+      </Tooltip>
       <span aria-live="polite" className="sr-only">
         {copied ? t("common.copied") : ""}
       </span>

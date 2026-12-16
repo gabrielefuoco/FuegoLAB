@@ -9,7 +9,7 @@ import { LoginPage } from "@/core/auth/LoginPage";
 import { LauncherPage } from "@/core/launcher/LauncherPage";
 import { RoutinesPage } from "@/core/routines/RoutinesPage";
 import { ThemeProvider } from "@/core/theme/ThemeProvider";
-import { ToastProvider } from "@/core/ui";
+import { ToastProvider, TooltipProvider } from "@/core/ui";
 import { bindQueryCacheToDataVersion, queryClientOptions } from "@/core/data";
 
 /** Banco di prova dei widget: solo in sviluppo, tree-shaken in build. */
@@ -69,7 +69,8 @@ export function App() {
         <AuthProvider>
           <ThemeProvider>
             <ToastProvider>
-              <Suspense fallback={<FullscreenLoader />}>
+              <TooltipProvider>
+                <Suspense fallback={<FullscreenLoader />}>
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
 
@@ -130,6 +131,7 @@ export function App() {
                 {/* PWA (ticket 157): avviso di versione nuova, sopra la barra in basso. */}
                 <UpdateBannerSlot />
               </Suspense>
+              </TooltipProvider>
             </ToastProvider>
           </ThemeProvider>
         </AuthProvider>

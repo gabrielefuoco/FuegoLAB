@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AlertCircle, Check, ChevronDown, ChevronRight, Loader2, Scissors, Wrench } from "lucide-react";
 import type { StreamPart } from "@fuegolab/shared/sse";
 import { t } from "@/core/i18n/strings.it";
+import { Tooltip } from "@/core/ui";
 import { Trace, TraceIcon, TraceLine, TraceTitle } from "@/core/ui/shadcn/trace";
 
 export type StepEntry =
@@ -237,38 +238,40 @@ export function CompactionDivider({ part }: { part: CompactionPart }) {
           })
         : t("chat.compactionDoneUnknown");
 
+  const tokensLabel =
+    part.tokensBefore !== null && part.tokensAfter !== null
+      ? t("chat.compactionTokens", {
+          before: part.tokensBefore,
+          after: part.tokensAfter,
+        })
+      : undefined;
+
   return (
-    <div
-      role="separator"
-      aria-live="polite"
-      className="flex items-center gap-2 text-micro text-muted"
-      title={
-        part.tokensBefore !== null && part.tokensAfter !== null
-          ? t("chat.compactionTokens", {
-              before: part.tokensBefore,
-              after: part.tokensAfter,
-            })
-          : undefined
-      }
-    >
-      <span className="h-px flex-1 bg-subtle" />
-      <span
-        className={
-          failed
-            ? "flex items-center gap-2 text-danger"
-            : "flex items-center gap-2"
-        }
+    <Tooltip label={tokensLabel} side="top">
+      <div
+        role="separator"
+        aria-live="polite"
+        className="flex items-center gap-2 text-micro text-muted"
       >
-        {running ? (
-          <Loader2 className="h-3 w-3 shrink-0 animate-spin text-accent" />
-        ) : failed ? (
-          <AlertCircle className="h-3 w-3 shrink-0" />
-        ) : (
-          <Scissors className="h-3 w-3 shrink-0" />
-        )}
-        {label}
-      </span>
-      <span className="h-px flex-1 bg-subtle" />
-    </div>
+        <span className="h-px flex-1 bg-subtle" />
+        <span
+          className={
+            failed
+              ? "flex items-center gap-2 text-danger"
+              : "flex items-center gap-2"
+          }
+        >
+          {running ? (
+            <Loader2 className="h-3 w-3 shrink-0 animate-spin text-accent" />
+          ) : failed ? (
+            <AlertCircle className="h-3 w-3 shrink-0" />
+          ) : (
+            <Scissors className="h-3 w-3 shrink-0" />
+          )}
+          {label}
+        </span>
+        <span className="h-px flex-1 bg-subtle" />
+      </div>
+    </Tooltip>
   );
 }

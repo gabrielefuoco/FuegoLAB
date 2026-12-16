@@ -3,13 +3,13 @@ import { X } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { cn } from "./cn";
 import { IconButton } from "./IconButton";
-import { useFocusTrap } from "./useFocusTrap";
+import {
+  Dialog,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "./shadcn/dialog";
 
-/**
- * Gli elementi che possono ricevere il focus dentro la sheet. Il selettore è volutamente
- * esplicito: `:not([disabled])` da solo non basta perché `[inert]` e `hidden` non sono
- * esclusi, e un elemento nascosto che riceve il focus è peggio di nessun trap.
- */
 export interface ResponsiveSheetProps {
   open: boolean;
   onClose: () => void;
@@ -20,6 +20,13 @@ export interface ResponsiveSheetProps {
   className?: string;
 }
 
+/**
+ * Foglio responsivo su `Dialog` Radix: bottom sheet su telefono, pannello destro su desktop.
+ *
+ * Perché sopra `Dialog` di `shadcn/dialog.tsx`: Portal su `document.body` (niente ritagli da
+ * antenati scorrevoli né `createPortal` nei chiamanti), scroll-lock del body, `inert` sullo
+ * sfondo, trap del focus, chiusura con `Esc` e ripristino del focus al trigger originale.
+ */
 export function ResponsiveSheet({
   open,
   onClose,
@@ -29,25 +36,19 @@ export function ResponsiveSheet({
   footer,
   className,
 }: ResponsiveSheetProps) {
-  const pannelloRef = useFocusTrap<HTMLDivElement>(open, onClose);
-
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-[var(--z-overlay)] flex items-end justify-center bg-backdrop sm:items-stretch sm:justify-end"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
     >
-      <div
-        ref={pannelloRef}
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
+      <SheetContent
+        aria-label={title}
+        {...(subtitle ? {} : { "aria-describedby": undefined })}
         className={cn(
-          "flex max-h-[88dvh] w-full flex-col rounded-t-[var(--radius-sheet)] bg-surface text-primary shadow-[var(--panel-shadow)] ring-1 ring-[var(--panel-ring)] focus:outline-none",
-          "sm:h-full sm:max-h-none sm:max-w-md sm:rounded-l-[var(--radius-panel)] sm:rounded-tr-none",
+          "inset-x-0 bottom-0 max-h-[88dvh] w-full rounded-t-[var(--radius-sheet)]",
+          "sm:inset-y-0 sm:left-auto sm:right-0 sm:h-full sm:max-h-none sm:max-w-md sm:rounded-l-[var(--radius-panel)] sm:rounded-tr-none",
           className,
         )}
       >
@@ -55,12 +56,14 @@ export function ResponsiveSheet({
           <div className="relative z-10 flex shrink-0 items-center justify-between px-4 py-3 shadow-[var(--ui-bar-shadow)]">
             <div className="min-w-0 pr-3">
               {title && (
-                <h2 className="truncate text-body font-semibold text-primary">
+                <SheetTitle className="truncate text-body font-semibold text-primary">
                   {title}
-                </h2>
+                </SheetTitle>
               )}
               {subtitle && (
-                <p className="truncate text-meta text-secondary">{subtitle}</p>
+                <SheetDescription className="truncate text-meta text-secondary">
+                  {subtitle}
+                </SheetDescription>
               )}
             </div>
             <IconButton
@@ -86,7 +89,7 @@ export function ResponsiveSheet({
         {!footer && (
           <div className="h-[env(safe-area-inset-bottom)] shrink-0 sm:hidden" />
         )}
-      </div>
-    </div>
+      </SheetContent>
+    </Dialog>
   );
 }

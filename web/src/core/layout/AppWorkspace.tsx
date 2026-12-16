@@ -7,7 +7,7 @@ import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
 import type { ChatHeaderControls, ChatShellSnapshot, ChatWorkspaceProps } from "@/core/chat/types";
 import { useAuth } from "@/core/auth/AuthContext";
 import { t } from "@/core/i18n/strings.it";
-import { BottomTab, Chip, IconButton, SegmentedControl, cn } from "@/core/ui";
+import { BottomTab, Chip, IconButton, SegmentedControl, Tooltip, cn } from "@/core/ui";
 import { useArtifactsQuery, useArtifactMutations } from "@/core/artifacts/queries";
 import { useSurfaceRefresh } from "@/core/data";
 import { buildToolProvider } from "@/core/widgets/toolProvider";
@@ -603,7 +603,11 @@ export function AppWorkspace({
    */
   // `layout.autoCollapseSidebar` è volatile: chiude la colonna per far stare lo split, senza
   // toccare la preferenza (chi ha la cronologia aperta la ritrova quando il pannello si chiude).
-  const sidebarCollapsedEff = prefs.collapsed || layout.autoCollapseSidebar;
+  // In overlay su desktop (768 px) la cronologia aperta finirebbe sotto il pannello (320 px di
+  // rail + colonna contro 288 px di `panel.left`): si richiude allo stesso modo.
+  const overlayAutoCollapse = isDesktop && panelOpen && layout.mode === "overlay";
+  const sidebarCollapsedEff =
+    prefs.collapsed || layout.autoCollapseSidebar || overlayAutoCollapse;
   const sidebarCollapsed = multiAgent ? false : sidebarCollapsedEff;
   const historyVisible = !multiAgent || !sidebarCollapsedEff;
 
@@ -828,32 +832,22 @@ export function AppWorkspace({
                     />
 
                     {panel!.tabs?.length ? (
-                      <nav
-                        aria-label={panel!.label}
-                        className="flex shrink-0 flex-wrap items-center gap-1 px-4 pb-2"
-                      >
-                        {panel!.tabs.map((tab) => {
-                          const active = tab.id === panel!.activeTab;
-                          return (
-                            <button
-                              key={tab.id}
-                              type="button"
-                              onClick={() => panel!.onSelectTab?.(tab.id)}
-                              aria-current={active ? "page" : undefined}
-                              className={cn(
-                                "tap-target inline-flex items-center gap-1.5 rounded-pill px-3 py-1.5 text-meta transition-colors",
-                                active
-                                  ? "bg-accent font-semibold text-accent-fg"
-                                  : "bg-elevated font-medium text-secondary hover:text-primary",
-                              )}
-                            >
-                              {tab.icon}
-                              <span>{tab.label}</span>
-                              {tab.badge}
-                            </button>
-                          );
-                        })}
-                      </nav>
+                      <div className="shrink-0 px-4 pb-2">
+                        <SegmentedControl
+                          ariaLabel={panel!.label}
+                          semantics="tabs"
+                          size="sm"
+                          scrollable
+                          value={panel!.activeTab ?? panel!.tabs[0]!.id}
+                          onChange={(id) => panel!.onSelectTab?.(id)}
+                          options={panel!.tabs.map((tab) => ({
+                            value: tab.id,
+                            label: tab.label,
+                            ...(tab.icon ? { icon: tab.icon } : {}),
+                            ...(tab.badge ? { badge: tab.badge } : {}),
+                          }))}
+                        />
+                      </div>
                     ) : null}
 
                     <div className="min-h-0 flex-1">{panel!.content}</div>
@@ -987,30 +981,35 @@ export function PanelHeader({
   const comandi = (
     <div className="flex shrink-0 items-center gap-1">
       {isDesktop ? (
+        <Tooltip
+          label={fullscreen ? t("common.shrinkHint") : t("common.expandHint")}
+          side="bottom"
+        >
+          <IconButton
+            size="sm"
+            variant="ghost"
+            onClick={onToggleFullscreen}
+            aria-pressed={fullscreen}
+            aria-label={fullscreen ? t("common.shrink") : t("common.expand")}
+          >
+            {fullscreen ? (
+              <Minimize2 className="h-4 w-4" />
+            ) : (
+              <Maximize2 className="h-4 w-4" />
+            )}
+          </IconButton>
+        </Tooltip>
+      ) : null}
+      <Tooltip label={t("common.close")} side="bottom">
         <IconButton
           size="sm"
           variant="ghost"
-          onClick={onToggleFullscreen}
-          aria-pressed={fullscreen}
-          aria-label={fullscreen ? t("common.shrink") : t("common.expand")}
-          title={fullscreen ? t("common.shrinkHint") : t("common.expandHint")}
+          onClick={onClose}
+          aria-label={t("shell.closePanel", { label })}
         >
-          {fullscreen ? (
-            <Minimize2 className="h-4 w-4" />
-          ) : (
-            <Maximize2 className="h-4 w-4" />
-          )}
+          <X className="h-4 w-4" />
         </IconButton>
-      ) : null}
-      <IconButton
-        size="sm"
-        variant="ghost"
-        onClick={onClose}
-        aria-label={t("shell.closePanel", { label })}
-        title={t("common.close")}
-      >
-        <X className="h-4 w-4" />
-      </IconButton>
+      </Tooltip>
     </div>
   );
 

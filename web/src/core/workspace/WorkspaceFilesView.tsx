@@ -9,7 +9,7 @@ import {
   Upload,
 } from "lucide-react";
 import type { WorkspaceEntryDto, WorkspaceUsageDto } from "@fuegolab/shared/workspace";
-import { Button, IconButton, useToast } from "@/core/ui";
+import { Button, IconButton, Tooltip, useToast } from "@/core/ui";
 import { t } from "@/core/i18n/strings.it";
 import { formatSize } from "@/core/attachments/api";
 import {
@@ -154,22 +154,23 @@ export function WorkspaceFilesView({
             {t("files.up")}
           </Button>
         ) : null}
-        <IconButton
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            void load(path);
-            void refreshUsage();
-          }}
-          aria-label={t("files.refresh")}
-          title={t("files.refresh")}
-        >
-          {loading ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <RefreshCw className="h-3.5 w-3.5" />
-          )}
-        </IconButton>
+        <Tooltip label={t("files.refresh")} side="bottom">
+          <IconButton
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              void load(path);
+              void refreshUsage();
+            }}
+            aria-label={t("files.refresh")}
+          >
+            {loading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+          </IconButton>
+        </Tooltip>
         <span className="flex-1" />
         <Button
           size="sm"
@@ -198,50 +199,58 @@ export function WorkspaceFilesView({
       <ul className="divide-y divide-[var(--border-subtle)]">
         {entries.map((entry) => (
           <li key={entry.path} className="flex items-center gap-2 py-2">
-            <button
-              type="button"
-              onClick={() =>
-                entry.type === "dir" ? void load(entry.path) : void handleDownload(entry)
-              }
-              className="flex min-w-0 flex-1 items-center gap-2 text-left"
-              title={entry.type === "dir" ? t("files.open") : t("files.download")}
+            <Tooltip
+              label={entry.type === "dir" ? t("files.open") : t("files.download")}
+              side="top"
             >
-              {entry.type === "dir" ? (
-                <Folder className="h-4 w-4 shrink-0 text-accent" />
-              ) : (
-                <FileText className="h-4 w-4 shrink-0 text-muted" />
-              )}
-              <span className="min-w-0 truncate text-body text-primary">{entry.name}</span>
-              {entry.type === "file" ? (
-                <span className="shrink-0 text-micro tabular-nums text-muted">
-                  {formatSize(entry.size)}
-                </span>
-              ) : null}
-            </button>
+              <button
+                type="button"
+                onClick={() =>
+                  entry.type === "dir" ? void load(entry.path) : void handleDownload(entry)
+                }
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              >
+                {entry.type === "dir" ? (
+                  <Folder className="h-4 w-4 shrink-0 text-accent" />
+                ) : (
+                  <FileText className="h-4 w-4 shrink-0 text-muted" />
+                )}
+                <span className="min-w-0 truncate text-body text-primary">{entry.name}</span>
+                {entry.type === "file" ? (
+                  <span className="shrink-0 text-micro tabular-nums text-muted">
+                    {formatSize(entry.size)}
+                  </span>
+                ) : null}
+              </button>
+            </Tooltip>
 
             {busy === entry.path || busy === entry.name ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-muted" />
             ) : null}
 
-            <button
-              type="button"
-              onClick={() => void handleDelete(entry)}
-              aria-label={
-                confirming === entry.path ? t("files.confirmDelete") : t("files.delete")
-              }
-              title={confirming === entry.path ? t("files.confirmDelete") : t("files.delete")}
-              className={
-                confirming === entry.path
-                  ? "inline-flex h-7 items-center rounded-pill bg-danger-soft px-2 text-micro font-medium text-danger"
-                  : "inline-flex h-7 w-7 items-center justify-center rounded-control text-muted hover:bg-elevated hover:text-danger"
-              }
+            <Tooltip
+              label={confirming === entry.path ? t("files.confirmDelete") : t("files.delete")}
+              side="top"
             >
-              {confirming === entry.path ? (
-                t("files.confirmShort")
-              ) : (
-                <Trash2 className="h-3.5 w-3.5" />
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={() => void handleDelete(entry)}
+                aria-label={
+                  confirming === entry.path ? t("files.confirmDelete") : t("files.delete")
+                }
+                className={
+                  confirming === entry.path
+                    ? "inline-flex h-7 items-center rounded-pill bg-danger-soft px-2 text-micro font-medium text-danger"
+                    : "inline-flex h-7 w-7 items-center justify-center rounded-control text-muted hover:bg-elevated hover:text-danger"
+                }
+              >
+                {confirming === entry.path ? (
+                  t("files.confirmShort")
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </Tooltip>
           </li>
         ))}
       </ul>

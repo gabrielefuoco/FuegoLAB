@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import type { SkillDto } from "@fuegolab/shared/skills";
 import { SKILL_TEMPLATE } from "@fuegolab/shared/skills";
-import { Button, IconButton, useToast } from "@/core/ui";
+import { Button, IconButton, Tooltip, useToast } from "@/core/ui";
 import { t } from "@/core/i18n/strings.it";
 import { deleteSkill, listSkills, saveSkill, sortSkills } from "./skillsApi";
 import type { SkillsTarget } from "./skillsApi";
@@ -131,19 +131,20 @@ export function WorkspaceSkillsView({ appId, agentId, active }: WorkspaceSkillsV
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <IconButton
-          size="sm"
-          variant="ghost"
-          onClick={() => void load()}
-          aria-label={t("skills.refresh")}
-          title={t("skills.refresh")}
-        >
-          {loading ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <RefreshCw className="h-3.5 w-3.5" />
-          )}
-        </IconButton>
+        <Tooltip label={t("skills.refresh")} side="bottom">
+          <IconButton
+            size="sm"
+            variant="ghost"
+            onClick={() => void load()}
+            aria-label={t("skills.refresh")}
+          >
+            {loading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+          </IconButton>
+        </Tooltip>
         <span className="flex-1" />
         <Button
           size="sm"
@@ -191,31 +192,35 @@ export function WorkspaceSkillsView({ appId, agentId, active }: WorkspaceSkillsV
                     {skill.description || t("skills.missingDescription")}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void handleDelete(skill)}
-                  aria-label={
+                <Tooltip
+                  label={
                     confirming === skill.dirName
                       ? t("skills.confirmDelete")
                       : t("skills.delete")
                   }
-                  title={
-                    confirming === skill.dirName
-                      ? t("skills.confirmDelete")
-                      : t("skills.delete")
-                  }
-                  className={
-                    confirming === skill.dirName
-                      ? "inline-flex h-7 shrink-0 items-center rounded-pill bg-danger-soft px-2 text-micro font-medium text-danger"
-                      : "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted hover:bg-elevated hover:text-danger"
-                  }
+                  side="top"
                 >
-                  {confirming === skill.dirName ? (
-                    t("skills.confirmShort")
-                  ) : (
-                    <Trash2 className="h-3.5 w-3.5" />
-                  )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete(skill)}
+                    aria-label={
+                      confirming === skill.dirName
+                        ? t("skills.confirmDelete")
+                        : t("skills.delete")
+                    }
+                    className={
+                      confirming === skill.dirName
+                        ? "inline-flex h-7 shrink-0 items-center rounded-pill bg-danger-soft px-2 text-micro font-medium text-danger"
+                        : "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted hover:bg-elevated hover:text-danger"
+                    }
+                  >
+                    {confirming === skill.dirName ? (
+                      t("skills.confirmShort")
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </Tooltip>
               </li>
             ))}
           </ul>

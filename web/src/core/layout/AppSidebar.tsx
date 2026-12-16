@@ -514,41 +514,37 @@ function ChatRow({
         active ? "bg-elevated text-primary" : "text-secondary hover:bg-elevated/60",
       )}
     >
-      <button
-        type="button"
-        onClick={onSelect}
-        aria-current={active ? "true" : undefined}
-        aria-label={t("shell.openChat", { title: chat.title })}
-        /*
-         * Il contesto (i token) è un'unità **interna**: sta nel tooltip, non sulla riga
-         * (DESIGN.md). Prima ogni riga diceva «15:03 · 9.4k ctx»: rumore su tutte le chat, e
-         * un numero che all'utente non dice niente.
-         */
-        title={ctx ? `${chat.title} · ${ctx}` : chat.title}
-        className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-2 pr-1 text-left text-meta"
-      >
-        <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate">{chat.title}</span>
-          <span className="block truncate text-micro text-muted">
-            {chatTimeLabel(chat.updatedAt)}
+      <Tooltip label={ctx ? `${chat.title} · ${ctx}` : chat.title} side="right">
+        <button
+          type="button"
+          onClick={onSelect}
+          aria-current={active ? "true" : undefined}
+          aria-label={t("shell.openChat", { title: chat.title })}
+          className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-2 pr-1 text-left text-meta"
+        >
+          <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate">{chat.title}</span>
+            <span className="block truncate text-micro text-muted">
+              {chatTimeLabel(chat.updatedAt)}
+            </span>
           </span>
-        </span>
-        {/* Stato per chat: una proposta da confermare o un turno in corso. I due dati sono già
-            nel `ChatSummary` e nello stream: qui non si inventa niente. */}
-        {chat.pendingCount > 0 ? (
-          <span
-            className="h-1.5 w-1.5 shrink-0 rounded-pill bg-accent"
-            aria-label={t("shell.pendingProposal")}
-          />
-        ) : null}
-        {streaming ? (
-          <Loader2
-            className="h-3 w-3 shrink-0 animate-spin text-accent"
-            aria-label={t("shell.responding")}
-          />
-        ) : null}
-      </button>
+          {/* Stato per chat: una proposta da confermare o un turno in corso. I due dati sono già
+              nel `ChatSummary` e nello stream: qui non si inventa niente. */}
+          {chat.pendingCount > 0 ? (
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-pill bg-accent"
+              aria-label={t("shell.pendingProposal")}
+            />
+          ) : null}
+          {streaming ? (
+            <Loader2
+              className="h-3 w-3 shrink-0 animate-spin text-accent"
+              aria-label={t("shell.responding")}
+            />
+          ) : null}
+        </button>
+      </Tooltip>
 
       {azioni ? (
         <DropdownMenu onOpenChange={(open) => !open && setConfirmDelete(false)}>

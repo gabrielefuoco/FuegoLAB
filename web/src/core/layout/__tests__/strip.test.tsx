@@ -113,9 +113,15 @@ describe("striscia (rail agenti)", () => {
     expect(agentiBottoni).toHaveLength(2);
     expect(agentiBottoni[0]!.getAttribute("aria-pressed")).toBe("true");
     expect(agentiBottoni[1]!.getAttribute("aria-pressed")).toBe("false");
-    expect(
-      agentiBottoni[1]!.parentElement?.querySelector('[role="tooltip"]')?.textContent,
-    ).toBe("Nutrizionista · Dieta");
+    act(() => {
+      (agentiBottoni[1] as HTMLElement).focus();
+    });
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe(
+      "Nutrizionista · Dieta",
+    );
+    act(() => {
+      (agentiBottoni[1] as HTMLElement).blur();
+    });
     clicca(agentiBottoni[1]!);
     expect(chiamate).toEqual(["agente:dietitian"]);
   });

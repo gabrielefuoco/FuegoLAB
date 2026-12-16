@@ -1,12 +1,16 @@
-import type { ComponentType } from "react";
+import { isValidElement, useRef } from "react";
+import type { ComponentType, KeyboardEvent, ReactNode } from "react";
 import { cn } from "./cn";
+import { Tooltip } from "./Tooltip";
 
 export interface SegmentedOption<T extends string> {
   value: T;
   label: string;
   count?: number;
-  /** Icona della libreria icone (lucide): stessa dimensione e peso in ogni uso. */
-  icon?: ComponentType<{ className?: string }>;
+  /** Icona: componente (lucide) o nodo già istanziato (es. `panel.tabs`). */
+  icon?: ComponentType<{ className?: string }> | ReactNode;
+  /** Badge opzionale accanto al testo (es. contatori nelle tab del pannello). */
+  badge?: ReactNode;
 }
 
 export interface SegmentedControlProps<T extends string> {
@@ -15,6 +19,8 @@ export interface SegmentedControlProps<T extends string> {
   onChange: (value: T) => void;
   size?: "sm" | "md";
   fullWidth?: boolean;
+  /** Consente lo scorrimento orizzontale su una riga sola nei contenitori stretti. */
+  scrollable?: boolean;
   disabled?: boolean;
   ariaLabel?: string;
   className?: string;
@@ -22,16 +28,26 @@ export interface SegmentedControlProps<T extends string> {
   semantics?: "tabs" | "toggle";
   /**
    * Il segmento attivo porta icona **e** etichetta; gli altri solo l'icona. Il nome resta
-   * nel `title` e nell'`aria-label`, quindi la schermata non perde nulla: si risparmia la
+   * nel `<Tooltip>` e nell'`aria-label`, quindi la schermata non perde nulla: si risparmia la
    * larghezza che tre etichette affiancate si mangiavano per dire una cosa sola.
    */
   collapseInactive?: boolean;
   /**
-   * Tutti i segmenti senza etichetta, attivo compreso (il nome resta in `title`/`aria-label`).
+   * Tutti i segmenti senza etichetta, attivo compreso (il nome resta in `<Tooltip>`/`aria-label`).
    * Serve quando la pillola galleggia sopra una colonna stretta: con le etichette occuperebbe
    * il 70% della larghezza della chat.
    */
   iconsOnly?: boolean;
+}
+
+function renderIcon(icon: ComponentType<{ className?: string }> | ReactNode): ReactNode {
+  if (!icon) return null;
+  if (isValidElement(icon)) return icon;
+  if (typeof icon === "function" || (typeof icon === "object" && "$$typeof" in icon)) {
+    const Icon = icon as ComponentType<{ className?: string }>;
+    return <Icon className="h-3.5 w-3.5 shrink-0" />;
+  }
+  return icon;
 }
 
 /**
@@ -45,6 +61,7 @@ export function SegmentedControl<T extends string>({
   onChange,
   size = "md",
   fullWidth = false,
+  scrollable = false,
   disabled = false,
   ariaLabel,
   className,
@@ -53,6 +70,7 @@ export function SegmentedControl<T extends string>({
   iconsOnly = false,
 }: SegmentedControlProps<T>) {
   const isTabs = semantics === "tabs";
+  const tabRefs = useRef<Map<T, HTMLButtonElement>>(new Map());
   /*
    * Con `collapseInactive` solo l'attivo porta il nome: la larghezza del controllo cambierebbe
    * con la voce accesa («Chat» 4 caratteri, «Libreria» 8) e, ancorato a destra, si vedrebbe
@@ -71,19 +89,43 @@ export function SegmentedControl<T extends string>({
     ...options.map((o) => (o.count === undefined ? o.label : `${o.label} (${o.count})`).length),
   );
   const riservaLarghezza = collapseInactive && !fullWidth;
+  const hasActive = options.some((o) => o.value === value);
+
+  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (!isTabs || disabled || options.length === 0) return;
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (index + 1) % options.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + options.length) % options.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = options.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextOpt = options[nextIndex];
+    if (!nextOpt) return;
+    tabRefs.current.get(nextOpt.value)?.focus();
+    if (nextOpt.value !== value) onChange(nextOpt.value);
+  };
+
   return (
     <div
       role={isTabs ? "tablist" : "group"}
       aria-label={ariaLabel}
       className={cn(
         "inline-flex max-w-full items-center gap-1 rounded-pill bg-elevated p-1",
+        scrollable && "scroll-slim overflow-x-auto",
         fullWidth && "flex w-full",
         disabled && "opacity-50",
         className,
       )}
     >
-      {options.map((opt) => {
+      {options.map((opt, index) => {
         const active = opt.value === value;
+        const tabStop = active || (!hasActive && index === 0);
         // Chiuso vale solo dove c'è un'icona: senza icona un segmento vuoto è un buco.
         const soloIcona = iconsOnly
           ? Boolean(opt.icon)
@@ -92,21 +134,26 @@ export function SegmentedControl<T extends string>({
           opt.count === undefined ? opt.label : `${opt.label} (${opt.count})`;
         const paddingClass =
           soloIcona && fullWidth ? "px-2" : size === "sm" ? "px-3" : "px-4";
-        return (
+        const bottone = (
           <button
             key={opt.value}
+            ref={(el) => {
+              if (el) tabRefs.current.set(opt.value, el);
+              else tabRefs.current.delete(opt.value);
+            }}
             type="button"
             role={isTabs ? "tab" : undefined}
             aria-selected={isTabs ? active : undefined}
             aria-pressed={isTabs ? undefined : active}
+            tabIndex={isTabs && !disabled ? (tabStop ? 0 : -1) : undefined}
             aria-label={soloIcona ? nome : undefined}
-            title={soloIcona ? nome : undefined}
             disabled={disabled}
+            onKeyDown={(event) => onTabKeyDown(event, index)}
             onClick={() => {
               if (!disabled && opt.value !== value) onChange(opt.value);
             }}
             className={cn(
-              "inline-flex items-center justify-center gap-1 rounded-pill font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed",
+              "inline-flex shrink-0 items-center justify-center gap-1 rounded-pill font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed",
               fullWidth && (collapseInactive ? "flex-auto" : "flex-1"),
               fullWidth && collapseInactive && !soloIcona && "min-w-0 overflow-hidden",
               /*
@@ -128,7 +175,7 @@ export function SegmentedControl<T extends string>({
                 : "text-secondary hover:text-primary",
             )}
           >
-            {opt.icon ? <opt.icon className="h-3.5 w-3.5 shrink-0" /> : null}
+            {renderIcon(opt.icon)}
             {soloIcona ? null : (
               <>
                 <span
@@ -146,9 +193,18 @@ export function SegmentedControl<T extends string>({
                     <span className="tabular-nums opacity-85">&nbsp;({opt.count})</span>
                   )}
                 </span>
+                {opt.badge}
               </>
             )}
           </button>
+        );
+
+        return soloIcona ? (
+          <Tooltip key={opt.value} label={nome} side="bottom">
+            {bottone}
+          </Tooltip>
+        ) : (
+          bottone
         );
       })}
     </div>

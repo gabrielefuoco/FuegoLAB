@@ -49,7 +49,10 @@ const {
   SelectValue,
 } = await import("../shadcn/select");
 const { Switch } = await import("../shadcn/switch");
+const { ResponsiveSheet } = await import("../ResponsiveSheet");
+const { SegmentedControl } = await import("../SegmentedControl");
 const { Toast, ToastProvider, useToast } = await import("../Toast");
+const { Tooltip, TooltipProvider } = await import("../Tooltip");
 
 /**
  * Comportamento reale delle ricette shadcn e di Toast nel DOM (`happy-dom`).
@@ -425,5 +428,181 @@ describe("Toast", () => {
     });
     await attesa(90);
     expect(document.body.querySelector('[role="alert"]')).toBeNull();
+  });
+});
+
+describe("Tooltip (Radix Portal)", () => {
+  test("si apre su focus in Portal con i token del tema e si chiude con Esc e blur", async () => {
+    const host = monta(
+      <TooltipProvider>
+        <div style={{ overflow: "hidden" }}>
+          <Tooltip label="Apri le conversazioni" side="right">
+            <button type="button" aria-label="Apri le conversazioni">
+              Apri
+            </button>
+          </Tooltip>
+        </div>
+      </TooltipProvider>,
+    );
+
+    const trigger = host.querySelector("button")!;
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+
+    act(() => {
+      trigger.focus();
+    });
+    await attesa(20);
+
+    const tooltip = document.body.querySelector('[role="tooltip"]') as HTMLElement | null;
+    expect(tooltip).not.toBeNull();
+    expect(tooltip!.textContent).toBe("Apri le conversazioni");
+    // Il Portal lo disegna su document.body, fuori dal contenitore con overflow: hidden.
+    expect(host.contains(tooltip)).toBe(false);
+    expect(tooltip!.className).toContain("bg-tooltip");
+    expect(tooltip!.className).toContain("text-tooltip-fg");
+    expect(tooltip!.className).toContain("pointer-events-none");
+
+    premiTasto(trigger, "Escape");
+    await attesa(20);
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+
+    act(() => {
+      trigger.blur();
+      trigger.focus();
+    });
+    await attesa(20);
+    expect(document.body.querySelector('[role="tooltip"]')).not.toBeNull();
+
+    act(() => {
+      trigger.blur();
+    });
+    await attesa(20);
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+  });
+});
+
+describe("ResponsiveSheet (Dialog Radix)", () => {
+  test("monta in Portal con role=dialog, aria-modal, aria-label, chiude con Esc e torna al trigger", async () => {
+    function Esempio() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Apri foglio
+          </button>
+          <ResponsiveSheet open={open} onClose={() => setOpen(false)} title="Artefatti">
+            <button type="button">Azione interna</button>
+          </ResponsiveSheet>
+        </>
+      );
+    }
+
+    const host = monta(<Esempio />);
+    const trigger = host.querySelector("button")!;
+    act(() => trigger.focus());
+    clicca(trigger);
+    await attesa(50);
+
+    const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement | null;
+    expect(dialog).not.toBeNull();
+    expect(host.contains(dialog)).toBe(false);
+    expect(dialog!.getAttribute("aria-modal")).toBe("true");
+    expect(dialog!.getAttribute("aria-label")).toBe("Artefatti");
+    // Verifica assenza raggi primitivi sul markup del foglio.
+    for (const classe of ["rounded-md", "rounded-lg", "rounded-xl", "rounded-2xl", "rounded-full"]) {
+      expect(dialog!.outerHTML).not.toContain(classe);
+    }
+
+    premiTasto(document.activeElement ?? dialog!, "Escape");
+    await attesa(50);
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe("SegmentedControl (tab neutre, frecce e tooltip)", () => {
+  test("cambio al click, navigazione frecce (ArrowRight/ArrowLeft/Home/End) e roving tabIndex", () => {
+    const scelte: string[] = [];
+
+    function Esempio() {
+      const [val, setVal] = useState("live");
+      return (
+        <SegmentedControl
+          ariaLabel="Allenamento"
+          semantics="tabs"
+          size="sm"
+          scrollable
+          value={val}
+          onChange={(next) => {
+            setVal(next);
+            scelte.push(next);
+          }}
+          options={[
+            { value: "live", label: "Live" },
+            { value: "diet", label: "Dieta" },
+            { value: "history", label: "Storico" },
+            { value: "metrics", label: "Metriche" },
+          ]}
+        />
+      );
+    }
+
+    const host = monta(<Esempio />);
+    const tabs = [...host.querySelectorAll('[role="tab"]')] as HTMLButtonElement[];
+    expect(tabs).toHaveLength(4);
+    expect(tabs[0]!.getAttribute("aria-selected")).toBe("true");
+    expect(tabs[0]!.tabIndex).toBe(0);
+    expect(tabs[1]!.tabIndex).toBe(-1);
+    // Attivo neutro (bg-surface), mai accento rosso.
+    expect(tabs[0]!.className).toContain("bg-surface");
+    expect(tabs[0]!.className).not.toContain("bg-accent");
+
+    clicca(tabs[1]!);
+    expect(tabs[1]!.getAttribute("aria-selected")).toBe("true");
+    expect(tabs[1]!.tabIndex).toBe(0);
+    expect(tabs[0]!.tabIndex).toBe(-1);
+
+    act(() => tabs[1]!.focus());
+    premiTasto(tabs[1]!, "ArrowRight");
+    expect(document.activeElement).toBe(tabs[2]!);
+    expect(tabs[2]!.getAttribute("aria-selected")).toBe("true");
+
+    premiTasto(tabs[2]!, "End");
+    expect(document.activeElement).toBe(tabs[3]!);
+    expect(tabs[3]!.getAttribute("aria-selected")).toBe("true");
+
+    premiTasto(tabs[3]!, "ArrowRight");
+    expect(document.activeElement).toBe(tabs[0]!);
+    expect(tabs[0]!.getAttribute("aria-selected")).toBe("true");
+
+    premiTasto(tabs[0]!, "ArrowLeft");
+    expect(document.activeElement).toBe(tabs[3]!);
+
+    premiTasto(tabs[3]!, "Home");
+    expect(document.activeElement).toBe(tabs[0]!);
+
+    expect(scelte).toEqual(["diet", "history", "metrics", "live", "metrics", "live"]);
+  });
+
+  test("collapseInactive apre il Tooltip sul segmento solo-icona al focus", async () => {
+    const host = monta(
+      <TooltipProvider>
+        <SegmentedControl
+          ariaLabel="Cronologia"
+          collapseInactive
+          value="a"
+          onChange={() => {}}
+          options={[
+            { value: "a", label: "Recenti", icon: () => <svg /> },
+            { value: "b", label: "Archiviate", icon: () => <svg />, count: 12 },
+          ]}
+        />
+      </TooltipProvider>,
+    );
+
+    const tabs = [...host.querySelectorAll('[role="tab"]')] as HTMLButtonElement[];
+    act(() => tabs[1]!.focus());
+    await attesa(20);
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe("Archiviate (12)");
   });
 });
