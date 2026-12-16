@@ -32,6 +32,7 @@ export interface InsertChatMessageInput {
   content: string;
   toolSummaryJson?: string | null;
   clientMessageId?: string | null;
+  hidden?: boolean;
   createdAt?: Date;
 }
 
@@ -86,6 +87,7 @@ export function insertChatMessageInTx(
       content: input.content,
       toolSummaryJson: input.toolSummaryJson ?? null,
       clientMessageId: input.clientMessageId ?? null,
+      ...(input.hidden ? { hidden: true } : {}),
       createdAt,
     })
     .returning()

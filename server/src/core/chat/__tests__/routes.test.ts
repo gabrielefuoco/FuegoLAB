@@ -2087,3 +2087,83 @@ describe("core/chat routes: inbox del workspace alla cancellazione (ticket 149)"
     expect(fs.existsSync(attachmentPathFor("user-1", file.id, h.dataDir))).toBe(false);
   });
 });
+
+describe("core/chat routes: messaggi silenziosi (hidden)", () => {
+  test("roundtrip hidden: POST silenzioso -> GET emette hidden: true solo per i silenziosi e non cambia il titolo", async () => {
+    const promptsRicevuti: string[] = [];
+    const h = createTestHarness({
+      sessionFactory: async ({ allowedToolNames }) =>
+        new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          onPrompt: async ({ text, emit }) => {
+            promptsRicevuti.push(text);
+            emit(fakeTextDeltaEvent("ok"));
+            emit(fakeMessageEndEvent("ok"));
+            emit(fakeAgentSettledEvent());
+          },
+        }),
+    });
+    cleanups.push(h.cleanup);
+
+    const chatRes = await h.app.request("/api/apps/books/chats", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId: "librarian" }),
+    });
+    expect(chatRes.status).toBe(201);
+    const chat = (await chatRes.json()) as { id: string; title: string };
+    expect(chat.title).toBe("Nuova chat");
+
+    // 1. Messaggio silenzioso: il modello riceve il prompt, il titolo non cambia.
+    const hiddenRes = await h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Ripara il widget", hidden: true }),
+    });
+    expect(hiddenRes.status).toBe(200);
+    await hiddenRes.text();
+    expect(promptsRicevuti).toEqual(["Ripara il widget"]);
+
+    // 2. Messaggio normale: anche con valore non booleano `hidden: "true"` resta visibile.
+    const normalRes = await h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Mostrami i libri", hidden: "true" }),
+    });
+    expect(normalRes.status).toBe(200);
+    await normalRes.text();
+
+    // Il titolo è stato preso dal primo messaggio visibile, non da quello silenzioso.
+    const listRes = await h.app.request("/api/apps/books/chats");
+    expect(listRes.status).toBe(200);
+    const chats = (await listRes.json()) as Array<{ id: string; title: string }>;
+    expect(chats.find((c) => c.id === chat.id)?.title).toBe("Mostrami i libri");
+
+    // GET /messages: `hidden: true` solo sul messaggio silenzioso, assente sugli altri.
+    const getRes = await h.app.request(`/api/chats/${chat.id}/messages`);
+    expect(getRes.status).toBe(200);
+    const data = (await getRes.json()) as {
+      messages: Array<{ role: string; content: string; hidden?: boolean }>;
+    };
+    expect(data.messages).toHaveLength(4);
+
+    const hiddenMsg = data.messages[0]!;
+    const hiddenAssistant = data.messages[1]!;
+    const normalMsg = data.messages[2]!;
+    const normalAssistant = data.messages[3]!;
+
+    expect(hiddenMsg.role).toBe("user");
+    expect(hiddenMsg.content).toBe("Ripara il widget");
+    expect(hiddenMsg.hidden).toBe(true);
+
+    expect(hiddenAssistant.role).toBe("assistant");
+    expect("hidden" in hiddenAssistant).toBe(false);
+
+    expect(normalMsg.role).toBe("user");
+    expect(normalMsg.content).toBe("Mostrami i libri");
+    expect("hidden" in normalMsg).toBe(false);
+
+    expect(normalAssistant.role).toBe("assistant");
+    expect("hidden" in normalAssistant).toBe(false);
+  });
+});

@@ -113,6 +113,7 @@ function restoreMigrations(harness: Harness): void {
     entries: JournalEntry[];
   };
   for (const item of harness.removed) {
+    if (item.entry.tag !== TARGET_TAG) continue;
     fs.writeFileSync(
       path.join(harness.migrationsFolder, `${item.entry.tag}.sql`),
       item.sql,

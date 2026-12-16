@@ -122,6 +122,7 @@ export interface StartDurableTurnInput {
   messageId: string;
   content: string;
   clientMessageId?: string | null;
+  hidden?: boolean;
   /** Titolo da impostare se la chat è ancora "Nuova chat" (primo messaggio). */
   title?: string;
   now?: Date;
@@ -184,6 +185,7 @@ export function startDurableTurn(
           role: "user",
           content: input.content,
           clientMessageId: input.clientMessageId ?? null,
+          ...(input.hidden ? { hidden: true } : {}),
           createdAt: now,
         });
 

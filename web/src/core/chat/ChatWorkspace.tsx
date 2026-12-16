@@ -70,6 +70,8 @@ interface LocalChatMessage extends ChatMessageDto {
 
 /** Ogni quanto si rilegge la chat mentre un turno gira sul server senza stream. */
 const TURN_POLL_MS = 3000;
+/** Massimo di auto-riparazioni consecutive per widget rotti nella stessa chat. */
+const MAX_WIDGET_AUTO_REPAIRS = 2;
 
 function ThinkingPartBlock({
   part,
@@ -158,6 +160,8 @@ function AssistantTurnContent({
   deliveredSlot,
   onWidgetAction,
   onWidgetRepair,
+  onWidgetAutoRepair,
+  onWidgetSuccess,
   onWidgetPin,
   toolProvider,
 }: {
@@ -178,6 +182,10 @@ function AssistantTurnContent({
   onWidgetPin?: (spec: string) => void;
   /** Widget non parsato: si manda un turno di riparazione. */
   onWidgetRepair?: (error: string) => void;
+  /** Auto-riparazione silenziosa alla prima rottura di uno spec chiuso. */
+  onWidgetAutoRepair?: (error: string) => boolean;
+  /** Segnala che un widget si è disegnato senza errori. */
+  onWidgetSuccess?: () => void;
   /** Sorgenti dati delle `Query(...)` dello spec: vedi `toolProvider.ts`. */
   toolProvider?: WidgetToolProvider;
 }) {
@@ -214,6 +222,8 @@ function AssistantTurnContent({
               isStreaming={isStreaming}
               {...(onWidgetAction ? { onAction: onWidgetAction } : {})}
               {...(onWidgetRepair ? { onRepair: onWidgetRepair } : {})}
+              {...(onWidgetAutoRepair ? { onAutoRepair: onWidgetAutoRepair } : {})}
+              {...(onWidgetSuccess ? { onWidgetSuccess } : {})}
               {...(onWidgetPin ? { onPin: onWidgetPin } : {})}
               {...(toolProvider ? { toolProvider } : {})}
             />
@@ -244,6 +254,8 @@ function AssistantTurnContent({
               isStreaming={isStreaming}
               {...(onWidgetAction ? { onAction: onWidgetAction } : {})}
               {...(onWidgetRepair ? { onRepair: onWidgetRepair } : {})}
+              {...(onWidgetAutoRepair ? { onAutoRepair: onWidgetAutoRepair } : {})}
+              {...(onWidgetSuccess ? { onWidgetSuccess } : {})}
               {...(toolProvider ? { toolProvider } : {})}
             />
           )}
@@ -460,6 +472,24 @@ export function ChatWorkspace({
   //    Il turno che continua senza stream lo segue `refetchInterval`, non un `setInterval`.
   const userId = useCurrentUserId();
   const isStreamingRef = useRef(false);
+  // Contatore per chat: azzerato su cambio chat, messaggio umano o widget riuscito.
+  const autoRepairCountRef = useRef(0);
+  const prevRepairChatIdRef = useRef<string | null>(activeChatId);
+  const seededChatIdRef = useRef<string | null>(null);
+  const seenPagesCountRef = useRef(0);
+  // Id presenti al caricamento o paginati dal passato: mai auto-riparati al reload.
+  const knownOldIdsRef = useRef<Set<string>>(new Set());
+  // Id nati in questa sessione tramite stream: sempre ammessi all'auto-riparazione.
+  const sessionBornIdsRef = useRef<Set<string>>(new Set());
+
+  if (prevRepairChatIdRef.current !== activeChatId) {
+    prevRepairChatIdRef.current = activeChatId;
+    autoRepairCountRef.current = 0;
+    seededChatIdRef.current = null;
+    seenPagesCountRef.current = 0;
+    knownOldIdsRef.current = new Set();
+    sessionBornIdsRef.current = new Set();
+  }
 
   const messagesQuery = useInfiniteQuery({
     queryKey: chatKeys.messages(userId, activeChatId ?? "nessuna"),
@@ -492,6 +522,32 @@ export function ChatWorkspace({
     return [...pages].reverse().flatMap((page) => page.messages);
   }, [messagesQuery.data]);
 
+  // Seed sincrono prima del render dei widget: evita che un messaggio vecchio parta
+  // prima che giri un `useEffect` del padre (i figli fanno mount prima dei padri).
+  const queryPages = messagesQuery.data?.pages;
+  if (activeChatId && queryPages) {
+    if (seededChatIdRef.current !== activeChatId) {
+      for (const page of queryPages) {
+        for (const m of page.messages) {
+          if (!sessionBornIdsRef.current.has(m.id)) {
+            knownOldIdsRef.current.add(m.id);
+          }
+        }
+      }
+      seededChatIdRef.current = activeChatId;
+      seenPagesCountRef.current = queryPages.length;
+    } else if (queryPages.length > seenPagesCountRef.current) {
+      for (let i = seenPagesCountRef.current; i < queryPages.length; i += 1) {
+        for (const m of queryPages[i]!.messages) {
+          if (!sessionBornIdsRef.current.has(m.id)) {
+            knownOldIdsRef.current.add(m.id);
+          }
+        }
+      }
+      seenPagesCountRef.current = queryPages.length;
+    }
+  }
+
   /** Storia del server + quello che il server non ha ancora (turno in corso). */
   const messages = useMemo<LocalChatMessage[]>(() => {
     const dalServer = serverMessages ?? [];
@@ -501,6 +557,11 @@ export function ChatWorkspace({
     );
     return dalServer.length === 0 ? soloLocali : [...dalServer, ...soloLocali];
   }, [serverMessages, localMessages, activeChatId]);
+
+  const visibleMessages = useMemo(
+    () => messages.filter((m) => !m.hidden),
+    [messages],
+  );
 
   // Turno in corso sul server (anche dopo un reload: lo dice `GET /messages`).
   const activeTurnId = messagesQuery.data?.pages[0]?.activeTurnId ?? null;
@@ -750,6 +811,7 @@ export function ChatWorkspace({
       const toolSummary = tools.length > 0 ? tools : null;
 
       const resolvedChatId = activeChatIdRef.current ?? "";
+      sessionBornIdsRef.current.add(assistantMessageId);
       setLocalMessages((prev) => [
         ...prev,
         {
@@ -787,6 +849,7 @@ export function ChatWorkspace({
   // Il turno che continua senza stream (rientro, reload) non ha più un `setInterval` qui:
   // lo segue `refetchInterval` sulla query dei messaggi. Serve solo sapere allo stream se
   // sta scrivendo, perché mentre lo stream è vivo la precedenza è sua.
+  isStreamingRef.current = isStreaming;
   useEffect(() => {
     isStreamingRef.current = isStreaming;
   }, [isStreaming]);
@@ -824,25 +887,41 @@ export function ChatWorkspace({
    * esattamente come se l avesse scritto la persona. Le scritture vere passano dai tool
    * dell agente e dall HITL, non dal widget.
    */
-  const sendWidgetTurn = useCallback(async (text: string) => {
-    const target = activeChatId;
-    if (!target || !text.trim()) return;
-    stickRef.current = true;
-    const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setLocalMessages((prev) => [
-      ...prev,
-      {
-        id: localId,
-        chatId: target,
-        turnId: currentTurnId ?? "pending",
-        role: "user",
-        content: text,
-        createdAt: new Date().toISOString(),
-      },
-    ]);
-    const result = await sendMessage(text, target, []);
-    if (!result.ok) setLocalMessages((prev) => prev.filter((m) => m.id !== localId));
-  }, [activeChatId, currentTurnId]);
+  const sendWidgetTurn = useCallback(
+    async (text: string, opts?: { hidden?: boolean }): Promise<boolean> => {
+      const target = activeChatIdRef.current;
+      if (!target || !text.trim()) return false;
+      stickRef.current = true;
+      const hidden = opts?.hidden === true;
+      const localId = hidden
+        ? null
+        : `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      if (localId) {
+        setLocalMessages((prev) => [
+          ...prev,
+          {
+            id: localId,
+            chatId: target,
+            turnId: currentTurnId ?? "pending",
+            role: "user",
+            content: text,
+            createdAt: new Date().toISOString(),
+          },
+        ]);
+      }
+      const result = await sendMessage(
+        text,
+        target,
+        [],
+        hidden ? { hidden: true } : undefined,
+      );
+      if (!result.ok && localId) {
+        setLocalMessages((prev) => prev.filter((m) => m.id !== localId));
+      }
+      return result.ok;
+    },
+    [currentTurnId, sendMessage],
+  );
 
   const handleWidgetAction = useCallback(
     (action: WidgetAction) => {
@@ -851,6 +930,7 @@ export function ChatWorkspace({
         if (url) window.open(url, "_blank", "noopener,noreferrer");
         return;
       }
+      autoRepairCountRef.current = 0;
       const values = action.formState ? `\n\nValori del form: ${JSON.stringify(action.formState)}` : "";
       void sendWidgetTurn(`${action.humanFriendlyMessage}${values}`);
     },
@@ -889,6 +969,39 @@ export function ChatWorkspace({
       void sendWidgetTurn(
         t("widget.repairPrompt", { error }),
       );
+    },
+    [sendWidgetTurn],
+  );
+
+  const handleWidgetSuccess = useCallback(() => {
+    autoRepairCountRef.current = 0;
+  }, []);
+
+  const handleWidgetAutoRepair = useCallback(
+    (error: string, messageId?: string): boolean => {
+      if (isStreamingRef.current) return false;
+      if (!activeChatIdRef.current) return false;
+      if (messageId) {
+        const isSessionMessage =
+          sessionBornIdsRef.current.has(messageId) ||
+          (seededChatIdRef.current === activeChatIdRef.current &&
+            !knownOldIdsRef.current.has(messageId));
+        if (!isSessionMessage) return false;
+      }
+      if (autoRepairCountRef.current >= MAX_WIDGET_AUTO_REPAIRS) return false;
+
+      autoRepairCountRef.current += 1;
+      void sendWidgetTurn(t("widget.autoRepairPrompt", { error }), {
+        hidden: true,
+      }).then((ok) => {
+        if (!ok) {
+          autoRepairCountRef.current = Math.max(
+            0,
+            autoRepairCountRef.current - 1,
+          );
+        }
+      });
+      return true;
     },
     [sendWidgetTurn],
   );
@@ -947,6 +1060,10 @@ export function ChatWorkspace({
       setInput(text);
       if (!isCompactCommand) setPendingFiles(attached);
       return;
+    }
+
+    if (!isCompactCommand) {
+      autoRepairCountRef.current = 0;
     }
 
     /**
@@ -1286,7 +1403,7 @@ export function ChatWorkspace({
          * 700 px di vuoto intorno: non diceva cosa sa fare l'agente, né da dove cominciare.
          * Il click riempie il campo — non invia: così si può correggere prima di premere Invio.
          */}
-        {messages.length === 0 && !isStreaming && (
+        {visibleMessages.length === 0 && !isStreaming && (
           <div className="flex flex-col items-start gap-3 py-8">
             <div className="min-w-0">
               <p className="text-title font-semibold text-primary">
@@ -1316,13 +1433,17 @@ export function ChatWorkspace({
           </div>
         )}
 
-        {messages.map((msg) => {
+        {visibleMessages.map((msg) => {
           const delivered = mergeAttachments(
             msg.attachments,
             msg.role === "assistant" ? deliveredByTurn[msg.turnId] : undefined,
           );
           const turnActions =
             msg.role === "assistant" ? actionsByTurn[msg.turnId] : undefined;
+          const isSessionMessage =
+            sessionBornIdsRef.current.has(msg.id) ||
+            (seededChatIdRef.current === activeChatId &&
+              !knownOldIdsRef.current.has(msg.id));
           return (
             <div
               key={msg.id}
@@ -1370,6 +1491,13 @@ export function ChatWorkspace({
                     isStreaming={false}
                     onWidgetAction={handleWidgetAction}
                     onWidgetRepair={handleWidgetRepair}
+                    {...(isSessionMessage
+                      ? {
+                          onWidgetAutoRepair: (widgetError: string) =>
+                            handleWidgetAutoRepair(widgetError, msg.id),
+                        }
+                      : {})}
+                    onWidgetSuccess={handleWidgetSuccess}
                     onWidgetPin={(spec) => void handleWidgetPin(spec, msg.id)}
                     {...(toolProvider ? { toolProvider } : {})}
                     deliveredSlot={
@@ -1431,6 +1559,7 @@ export function ChatWorkspace({
               isStreaming={true}
               onWidgetAction={handleWidgetAction}
               onWidgetRepair={handleWidgetRepair}
+              onWidgetAutoRepair={handleWidgetAutoRepair}
               isWaiting={isWaiting}
               steerNotice={steerNotice}
               {...(toolProvider ? { toolProvider } : {})}

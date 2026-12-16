@@ -145,6 +145,7 @@ export function useChatStream(
       text: string,
       overrideChatId?: string,
       attachmentIds: string[] = [],
+      opts?: { hidden?: boolean },
     ): Promise<SendMessageResult> => {
       const targetChatId = overrideChatId ?? chatId;
       const trimmed = text.trim();
@@ -270,15 +271,17 @@ export function useChatStream(
 
           case "turn_end": {
             clearWaitTimer();
-            setIsWaiting(false);
             const abortedMarker = t("chat.abortedMarker");
             const finalizedParts = finalizeStreamParts(
               partsRef.current,
               Boolean(ev.data.aborted),
               abortedMarker,
             );
-            partsRef.current = finalizedParts;
-            setParts(finalizedParts);
+            isStreamingRef.current = false;
+            partsRef.current = [];
+            setIsStreaming(false);
+            setIsWaiting(false);
+            setParts([]);
 
             const finalText = ev.data.aborted
               ? accumulatedText.trimEnd()
@@ -334,11 +337,11 @@ export function useChatStream(
           // la conta (e logga un client vecchio), non la usa per rifiutare.
           headers: { "Content-Type": "application/json", ...clientVersionHeaders() },
           credentials: "include",
-          body: JSON.stringify(
-            attachmentIds.length > 0
-              ? { content: trimmed, attachmentIds }
-              : { content: trimmed },
-          ),
+          body: JSON.stringify({
+            content: trimmed,
+            ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+            ...(opts?.hidden ? { hidden: true } : {}),
+          }),
           signal: controller.signal,
         });
 
@@ -422,7 +425,7 @@ export function useChatStream(
         setError(message);
         return { ok: false, kind: "network", message };
       } finally {
-        if (!isSteerRequest) {
+        if (!isSteerRequest && abortRef.current === controller) {
           clearWaitTimer();
           abortRef.current = null;
           isStreamingRef.current = false;

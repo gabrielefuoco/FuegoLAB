@@ -102,6 +102,7 @@ export interface PerformIdempotentSteerInput {
   chatId: string;
   content: string;
   clientMessageId?: string | null;
+  hidden?: boolean;
 }
 
 /**
@@ -140,6 +141,7 @@ export async function performIdempotentSteer(
       role: "user",
       content,
       clientMessageId,
+      ...(params.hidden ? { hidden: true } : {}),
       toolSummaryJson: JSON.stringify({ [DISPOSITION_KEY]: disposition }),
     });
   } catch (err) {

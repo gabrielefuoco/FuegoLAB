@@ -91,6 +91,11 @@ export const chatMessages = sqliteTable(
     seq: integer("seq"),
     /** Idempotenza dello steer (ticket 124): id del messaggio scelto dal client. */
     clientMessageId: text("client_message_id"),
+    /**
+     * Turno silenzioso (es. auto-riparazione widget): il modello lo vede nello storico,
+     * la UI non lo disegna.
+     */
+    hidden: integer("hidden", { mode: "boolean" }).notNull().default(false),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [

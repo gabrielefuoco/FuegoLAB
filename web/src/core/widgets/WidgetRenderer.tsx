@@ -24,6 +24,8 @@ export interface WidgetRendererProps {
   onAction?: (event: WidgetAction) => void;
   /** Diagnostica: l'errore di parse più il testo grezzo, invece di uno schermo vuoto. */
   onParseError?: (message: string) => void;
+  /** Segnala che lo spec è stato parsato senza errori a stream concluso. */
+  onParseSuccess?: () => void;
   /**
    * Sorgenti dati delle `Query(...)` dello spec: `{ nome: async (args) => dati }`.
    * Si costruisce **solo** in `toolProvider.ts`. Assente = nessuna query risolvibile.
@@ -51,6 +53,7 @@ export function WidgetRenderer({
   isStreaming = false,
   onAction,
   onParseError,
+  onParseSuccess,
   toolProvider,
   className,
 }: WidgetRendererProps) {
@@ -64,6 +67,7 @@ export function WidgetRenderer({
           isStreaming={isStreaming}
           {...(onAction ? { onAction: (event: ActionEvent) => onAction(event as WidgetAction) } : {})}
           {...(onParseError ? { onParseError } : {})}
+          {...(onParseSuccess ? { onParseSuccess } : {})}
           {...(toolProvider ? { toolProvider } : {})}
         />
       </Suspense>

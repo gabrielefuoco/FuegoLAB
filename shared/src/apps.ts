@@ -63,6 +63,8 @@ export interface ChatMessageDto {
    * ancora per riconoscere la bolla ottimistica quando arriva la riga dal server.
    */
   clientMessageId?: string | null;
+  /** Presente solo se `true`: turno silenzioso nascosto alla persona (es. auto-riparazione). */
+  hidden?: boolean;
   createdAt: string;
 }
 

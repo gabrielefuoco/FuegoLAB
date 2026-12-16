@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { Pin } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { Button } from "@/core/ui";
@@ -24,6 +24,13 @@ export interface AssistantBodyProps {
   onAction?: (action: WidgetAction) => void;
   /** Chiamato quando un widget non parsa: di solito invia un turno di riparazione. */
   onRepair?: (error: string) => void;
+  /**
+   * Auto-riparazione silenziosa: chiamato al primo errore del blocco chiuso. Se ritorna
+   * `true`, l'errore viene nascosto e il widget mostra uno stato neutro di attesa.
+   */
+  onAutoRepair?: (error: string) => boolean;
+  /** Segnala un widget disegnato senza errori (azzera il budget di auto-riparazione). */
+  onWidgetSuccess?: () => void;
   /** Fissa il widget negli artefatti dell app. Assente = nessun pulsante. */
   onPin?: (spec: string) => void;
   /** Sorgenti dati delle `Query(...)`: si costruiscono in `toolProvider.ts`. */
@@ -40,16 +47,33 @@ function MarkdownPart({ value }: { value: string }) {
   );
 }
 
+function WidgetStatusSkeleton({ label }: { label: string }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="space-y-2 rounded-card bg-surface p-4 shadow-soft"
+    >
+      <div className="h-3 w-24 animate-pulse rounded-pill bg-elevated" />
+      <div className="h-16 w-full animate-pulse rounded-control bg-elevated" />
+      <p className="text-micro text-muted">{label}</p>
+    </div>
+  );
+}
+
 /**
- * Un widget con il suo fallback. Se il programma non parsa, la persona vede **il testo
+ * Un widget con il suo fallback. Se il programma non parsa, prova prima la riparazione
+ * silenziosa (`onAutoRepair`); se non è presa in carico, la persona vede **il testo
  * che l'agente ha scritto** più l'errore e un "Riprova": mai uno schermo vuoto.
  */
-function WidgetPart({
+export function WidgetPart({
   spec,
   closed,
   isStreaming,
   onAction,
   onRepair,
+  onAutoRepair,
+  onWidgetSuccess,
   onPin,
   toolProvider,
 }: {
@@ -59,25 +83,46 @@ function WidgetPart({
   isStreaming?: boolean;
   onAction?: (action: WidgetAction) => void;
   onRepair?: (error: string) => void;
+  onAutoRepair?: (error: string) => boolean;
+  onWidgetSuccess?: () => void;
   onPin?: (spec: string) => void;
   toolProvider?: WidgetToolProvider;
 }) {
-  const [error, setError] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<{ spec: string; message: string } | null>(null);
+  const [fixingSpec, setFixingSpec] = useState<string | null>(null);
+  // StrictMode esegue due volte effetti e callback: si tenta l'auto-riparazione al massimo una volta per spec.
+  const attemptedResultRef = useRef<{ spec: string; taken: boolean } | null>(null);
+
+  const error = errorState?.spec === spec ? errorState.message : null;
+  const autoFixing = fixingSpec === spec;
+
+  const handleParseError = useCallback(
+    (err: string) => {
+      if (closed && onAutoRepair) {
+        if (attemptedResultRef.current?.spec !== spec) {
+          const taken = onAutoRepair(err);
+          attemptedResultRef.current = { spec, taken };
+        }
+        if (attemptedResultRef.current.taken) {
+          setErrorState(null);
+          setFixingSpec(spec);
+          return;
+        }
+      }
+      setFixingSpec(null);
+      setErrorState({ spec, message: err });
+    },
+    [closed, onAutoRepair, spec],
+  );
 
   // Finché il blocco non si chiude non si disegna: un programma a metà produce errori
   // che poi si «aggiustano da soli», e la persona vede un widget che si rompe e rinasce.
   if (!closed) {
-    return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="space-y-2 rounded-card bg-surface p-4 shadow-soft"
-      >
-        <div className="h-3 w-24 animate-pulse rounded-pill bg-elevated" />
-        <div className="h-16 w-full animate-pulse rounded-control bg-elevated" />
-        <p className="text-micro text-muted">{t("widget.preparing")}</p>
-      </div>
-    );
+    return <WidgetStatusSkeleton label={t("widget.preparing")} />;
+  }
+
+  if (autoFixing) {
+    return <WidgetStatusSkeleton label={t("widget.fixing")} />;
   }
 
   if (error) {
@@ -94,7 +139,7 @@ function WidgetPart({
             size="sm"
             variant="secondary"
             onClick={() => {
-              setError(null);
+              setErrorState(null);
               onRepair(error);
             }}
           >
@@ -124,7 +169,8 @@ function WidgetPart({
       <WidgetRenderer
         response={spec}
         isStreaming={isStreaming ?? false}
-        onParseError={setError}
+        onParseError={handleParseError}
+        {...(onWidgetSuccess ? { onParseSuccess: onWidgetSuccess } : {})}
         {...(onAction ? { onAction } : {})}
         {...(toolProvider ? { toolProvider } : {})}
       />
@@ -137,6 +183,8 @@ export function AssistantBody({
   isStreaming,
   onAction,
   onRepair,
+  onAutoRepair,
+  onWidgetSuccess,
   onPin,
   toolProvider,
 }: AssistantBodyProps) {
@@ -171,6 +219,8 @@ export function AssistantBody({
             isStreaming={isStreaming}
             {...(onAction ? { onAction } : {})}
             {...(onRepair ? { onRepair } : {})}
+            {...(onAutoRepair ? { onAutoRepair } : {})}
+            {...(onWidgetSuccess ? { onWidgetSuccess } : {})}
             {...(onPin && segment.closed && !isStreaming ? { onPin } : {})}
             {...(toolProvider ? { toolProvider } : {})}
           />

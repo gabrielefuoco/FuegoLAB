@@ -390,7 +390,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la catena del core è quella attesa (0000–0013, coda, routine e attese incluse)", () => {
+  test("la catena del core è quella attesa (0000–0014, coda, routine, attese e hidden inclusi)", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -418,6 +418,8 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       // 0013: `agent_waits` (ticket 154). L'attesa è del core: vive accanto al turno, non
       // dentro, e non appartiene a un dominio.
       "0013_agent_waits.sql",
+      // 0014: `chat_messages.hidden` per turni silenziosi (auto-riparazione widget).
+      "0014_romantic_gravity.sql",
     ]);
   });
 });

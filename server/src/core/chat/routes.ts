@@ -303,6 +303,7 @@ function serializeMessage(
     ...(attachments && attachments.length > 0 ? { attachments } : {}),
     seq: row.seq ?? null,
     ...(row.clientMessageId ? { clientMessageId: row.clientMessageId } : {}),
+    ...(row.hidden ? { hidden: true } : {}),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -1036,12 +1037,19 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     const chatId = c.req.param("chatId");
 
     const body = await c.req
-      .json<{ content?: unknown; attachmentIds?: unknown; clientMessageId?: unknown }>()
+      .json<{
+        content?: unknown;
+        attachmentIds?: unknown;
+        clientMessageId?: unknown;
+        hidden?: unknown;
+      }>()
       .catch(() => null);
     const rawContent =
       body && typeof body.content === "string" ? body.content : "";
     const content = rawContent.trim();
     const clientMessageId = parseClientMessageId(body?.clientMessageId);
+    // Solo `true` booleano rende il messaggio silenzioso; qualsiasi altro valore vale falso.
+    const hidden = body?.hidden === true;
     const attachmentIds = Array.isArray(body?.attachmentIds)
       ? body.attachmentIds.filter((id): id is string => typeof id === "string").slice(0, 20)
       : [];
@@ -1238,6 +1246,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         chatId,
         content,
         clientMessageId,
+        ...(hidden ? { hidden: true } : {}),
       });
       if (outcome.kind === "ok") {
         return steerQueuedSseResponse(c, {
@@ -1306,7 +1315,11 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       messageId: userMessageId,
       content,
       clientMessageId,
-      title: chat.title === "Nuova chat" ? makeChatTitle(content) : undefined,
+      ...(hidden ? { hidden: true } : {}),
+      // Un turno silenzioso non deve rinominare una chat ancora senza titolo.
+      ...(!hidden && chat.title === "Nuova chat"
+        ? { title: makeChatTitle(content) }
+        : {}),
     });
     if (!started.ok) {
       // Corsa persa: un altro processo ha aperto il turno fra il controllo e l'insert.
@@ -1633,7 +1646,9 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           const contextTokens =
             opened.session.contextTokens() ?? null;
           const candidateTitle =
-            chat.title === "Nuova chat" ? makeChatTitle(content) : undefined;
+            !hidden && chat.title === "Nuova chat"
+              ? makeChatTitle(content)
+              : undefined;
           const newTitle =
             candidateTitle && candidateTitle !== chat.title
               ? candidateTitle

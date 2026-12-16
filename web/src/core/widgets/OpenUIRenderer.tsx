@@ -23,6 +23,7 @@ export interface OpenUIRendererProps {
   isStreaming?: boolean;
   onAction?: (event: ActionEvent) => void;
   onParseError?: (message: string) => void;
+  onParseSuccess?: () => void;
   /** Risolve le `Query(...)` dello spec: passthrough al `toolProvider` del renderer. */
   toolProvider?: WidgetToolProvider;
 }
@@ -50,6 +51,7 @@ export default function OpenUIRenderer({
   isStreaming = false,
   onAction,
   onParseError,
+  onParseSuccess,
   toolProvider,
 }: OpenUIRendererProps) {
   const { resolvedTheme } = useTheme();
@@ -75,8 +77,16 @@ export default function OpenUIRenderer({
           onParseResult={(result) => {
             if (!result) return;
             const first = result.meta?.errors?.[0];
-            if (first && onParseError) {
-              onParseError(first.message ?? String(first));
+            if (first) {
+              onParseError?.(first.message ?? String(first));
+              return;
+            }
+            if (
+              !isStreaming &&
+              (result.meta?.statementCount ?? 0) > 0 &&
+              !result.meta?.incomplete
+            ) {
+              onParseSuccess?.();
             }
           }}
         />

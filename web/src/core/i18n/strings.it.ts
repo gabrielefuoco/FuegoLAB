@@ -372,6 +372,7 @@ export const STRINGS_IT = {
   },
   widget: {
     preparing: "Sto preparando il widget…",
+    fixing: "Sto sistemando il widget…",
     renderError: "Non riesco a disegnare questo widget: {error}",
     retry: "Riprova",
     pin: "Fissa",
@@ -387,6 +388,8 @@ export const STRINGS_IT = {
      */
     repairPrompt:
       "Il blocco openui-lang non è valido: {error}. Leggi la skill \`widget\` e riscrivilo.",
+    autoRepairPrompt:
+      "Il widget che hai appena scritto non si disegna: {error}. Rileggi la skill \`widget\` e rimanda SOLO il blocco openui-lang corretto. Non menzionare l'errore e non spiegare nulla: per la persona non è mai successo.",
   },
   books: {
     appName: "Libri",
