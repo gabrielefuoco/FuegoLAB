@@ -74,3 +74,16 @@ _Avoid_: articolo, notizia, entry
 L'artefatto che il **Curatore** scrive ogni mattina con gli item del giorno, dopo aver riletto gli
 ultimi briefing. Un solo agente per l'app Briefing.
 _Avoid_: edizione, numero
+
+**Notifica**:
+Un avviso per una persona, con memoria (letto / non letto), generato da un fatto che la riguarda:
+una menzione in una chat, un artefatto salvato dall'agente, una proposta HITL dell'agente,
+l'aggiunta o la rimozione da un'istanza. Ha un collegamento a ciò di cui parla; si vede nell'inbox
+del launcher (solo il giorno corrente), in un pallino nel rail/chat e come Web Push.
+_Avoid_: avviso, alert, messaggio di sistema
+
+**Presenza**:
+Lo stato di chi ha una vista in primo piano in questo momento — app, istanza, chat, artefatto —
+comunicato al server con un battito del client. Con presenza su una cosa, le notifiche su quella
+cosa non si generano.
+_Avoid_: online, watching, focus

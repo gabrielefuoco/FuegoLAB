@@ -1,0 +1,52 @@
+---
+id: 192
+title: "Inbox del launcher con le notifiche di oggi, letta al click, «segna tutte», pallini e interruttori per tipo"
+label: wayfinder:task
+status: open
+assignee: null
+blocked_by: [189, 175]
+milestone: M10
+created: 2026-12-16
+closed: null
+---
+
+## Question
+
+Dove si vedono le notifiche, lato web (grilling del 2026-12-16, mappa 6): **inbox del launcher** e
+**pallino** nel rail/chat; il Web Push è 193.
+
+- **Inbox del launcher** (`LauncherInbox.tsx`, `useInbox.ts`): una nuova sezione **Notifiche** in
+  cima (le due sezioni di oggi — HITL in attesa, run di routine — restano sotto). Mostra solo le
+  notifiche di oggi (la potatura avviene lato server alla GET, 189). Le non lette si distinguono
+  (pallino/peso del testo); **click = apri il collegamento e segna letta**; un «**segna tutte come
+  lette**». Un contatore sul launcher (bottone/icona) quando ci sono non lette.
+- **Pallino nel rail/chat**: sul bottone dell'app/istanza nel rail e sulla chat, quando c'è una
+  notifica non letta che la riguarda (la regola esatta di aggregazione è nella nebbia della
+  mappa — in v1 basta «c'è almeno una non letta»).
+- **Preferenze per tipo**: un pannello Notifiche nelle impostazioni con i quattro interruttori
+  (menzioni, artefatti, proposte HITL, membri) — legge e scrive le preferenze di 189.
+- Mobile 390: inbox a vista piena, tap target 44px; test esistenti del launcher da aggiornare.
+
+## Material
+
+- `web/src/core/launcher/LauncherInbox.tsx`, `useInbox.ts`, `inboxLabels.ts`, `LauncherPage.tsx`
+- `web/src/core/launcher/__tests__/launcherInbox.test.tsx` — i test da estendere
+- `shared/src/inbox.ts` — i DTO dell'inbox (aggiungere la sezione notifiche)
+- `web/src/core/layout/` — rail/chat per i pallini
+- `web/src/core/layout/SettingsDialog.tsx` — gli interruttori
+- `tickets/189`
+
+## Acceptance / Done when
+
+- L'inbox mostra le notifiche di oggi, il click naviga al bersaglio e marca letta, «segna tutte»
+  azzera il contatore; le notifiche di ieri non compaiono (potate dal server).
+- Pallino presente su app/istanza/chat con non lette, assente quando non ce ne sono.
+- Gli interruttori per tipo si salvano e da lì in poi `notify()` tace per quel tipo (prova con 189).
+- `bun run typecheck && bun test` verdi.
+
+## Risks
+
+- L'inbox è già densa (HITL + routine): aggiungere una terza sezione senza gerarchia la rende
+  illeggibile — decidere cosa sta in cima e cosa si piega.
+- Navigare dal click verso un artefatto o un'istanza richiede le rotte della shell (175): se il
+  collegamento chiama un percorso che non esiste ancora, il click porta a vuoto.
