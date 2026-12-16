@@ -2,16 +2,19 @@ import { useMemo, useRef, useState } from "react";
 import type {
   BatchConfirmRequest,
   BatchPartialResponse,
-  ConfirmActionRequest,
-  HitlErrorResponse,
   PendingAction,
 } from "@fuegolab/shared/hitl";
 import { t } from "@/core/i18n/strings.it";
 import { PIN_PAGE_ACTION_TYPE } from "@fuegolab/shared/artifacts";
-import { Button, Chip, ErrorBanner, cn } from "@/core/ui";
-import type { ChipTone } from "@/core/ui";
+import { Button, ErrorBanner, cn } from "@/core/ui";
+import { HitlCard, statusLabel } from "./HitlCard";
 import { HitlRequestIdStore, payloadSignature } from "./requestId";
-import { hitlCardPresentation, type HitlCardPresentation } from "./cardState";
+import {
+  confirmHitlAction,
+  readHitlError,
+  rejectHitlAction,
+  type HitlErrorInfo,
+} from "./requests";
 import type { HitlRendererEntry } from "./types";
 
 export interface HitlCarouselProps {
@@ -23,39 +26,6 @@ export interface HitlCarouselProps {
 }
 
 const BATCH_REQUEST_KEY = "__batch__";
-
-interface HitlErrorInfo {
-  message: string;
-  code?: string;
-  currentAction?: PendingAction;
-}
-
-async function readHitlError(
-  res: Response,
-  fallback: string,
-): Promise<HitlErrorInfo> {
-  if (res.status === 401) {
-    return { message: t("chat.sessionExpired") };
-  }
-  try {
-    const body = (await res.json()) as Partial<HitlErrorResponse>;
-    return {
-      message: body.reason ?? body.message ?? `${fallback} (${res.status})`,
-      code: typeof body.code === "string" ? body.code : undefined,
-      currentAction: body.currentAction,
-    };
-  } catch {
-    // ignore non-JSON errors
-  }
-  return { message: `${fallback} (${res.status})` };
-}
-
-function statusLabel(status: PendingAction["status"]): string {
-  if (status === "confirmed") return t("hitl.statusConfirmed");
-  if (status === "rejected") return t("hitl.statusRejected");
-  if (status === "expired") return t("hitl.statusExpired");
-  return t("hitl.statusPending");
-}
 
 export function HitlCarousel({
   actions,
@@ -161,35 +131,33 @@ export function HitlCarousel({
       payloadSignature(draft),
     );
     try {
-      const reqBody: ConfirmActionRequest = { payload: draft, requestId };
-      const res = await fetch(`/api/actions/${action.id}/confirm`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(reqBody),
+      const outcome = await confirmHitlAction({
+        actionId: action.id,
+        payload: draft,
+        requestId,
       });
-      if (!res.ok) {
-        if (res.status === 401) {
-          onUnauthorized?.();
-          setErrorMessage(t("chat.sessionExpired"));
-          return;
-        }
-        const error = await readHitlError(res, t("hitl.confirmFailed"));
-        if (res.status === 409) {
-          reconcileConflict(action.id, error);
-          return;
-        }
-        setErrorMessage(error.message);
+      if (outcome.kind === "ok") {
+        // Richiesta andata a buon fine: la chiave è consumata.
+        requestIdsRef.current.forget(action.id);
+        onActionResolved(outcome.action);
+        onActionsCommitted?.([outcome.action]);
         return;
       }
-      // Richiesta andata a buon fine: la chiave è consumata.
-      requestIdsRef.current.forget(action.id);
-      const updated: PendingAction = await res.json();
-      onActionResolved(updated);
-      onActionsCommitted?.([updated]);
-    } catch {
-      // La chiave resta: il retry riceverà la risposta salvata se il commit era passato.
-      setErrorMessage(t("hitl.confirmNetworkError"));
+      if (outcome.kind === "unauthorized") {
+        onUnauthorized?.();
+        setErrorMessage(t("chat.sessionExpired"));
+        return;
+      }
+      if (outcome.kind === "conflict") {
+        reconcileConflict(action.id, outcome.error);
+        return;
+      }
+      if (outcome.kind === "network") {
+        // La chiave resta: il retry riceverà la risposta salvata se il commit era passato.
+        setErrorMessage(t("hitl.confirmNetworkError"));
+        return;
+      }
+      setErrorMessage(outcome.error.message);
     } finally {
       setBusyIds((p) => ({ ...p, [action.id]: false }));
     }
@@ -204,30 +172,26 @@ export function HitlCarousel({
       payloadSignature(action.payload),
     );
     try {
-      const res = await fetch(`/api/actions/${action.id}/reject`, {
-        method: "POST",
-        headers: { "Idempotency-Key": requestId },
-        credentials: "include",
-      });
-      if (!res.ok) {
-        if (res.status === 401) {
-          onUnauthorized?.();
-          setErrorMessage(t("chat.sessionExpired"));
-          return;
-        }
-        const error = await readHitlError(res, t("hitl.rejectFailed"));
-        if (res.status === 409) {
-          reconcileConflict(action.id, error);
-          return;
-        }
-        setErrorMessage(error.message);
+      const outcome = await rejectHitlAction({ actionId: action.id, requestId });
+      if (outcome.kind === "ok") {
+        requestIdsRef.current.forget(action.id);
+        onActionResolved(outcome.action);
         return;
       }
-      requestIdsRef.current.forget(action.id);
-      const updated: PendingAction = await res.json();
-      onActionResolved(updated);
-    } catch {
-      setErrorMessage(t("hitl.rejectNetworkError"));
+      if (outcome.kind === "unauthorized") {
+        onUnauthorized?.();
+        setErrorMessage(t("chat.sessionExpired"));
+        return;
+      }
+      if (outcome.kind === "conflict") {
+        reconcileConflict(action.id, outcome.error);
+        return;
+      }
+      if (outcome.kind === "network") {
+        setErrorMessage(t("hitl.rejectNetworkError"));
+        return;
+      }
+      setErrorMessage(outcome.error.message);
     } finally {
       setBusyIds((p) => ({ ...p, [action.id]: false }));
     }
@@ -321,118 +285,26 @@ export function HitlCarousel({
     activeIndex,
     Math.max(0, pendingActions.length - 1),
   );
-
   /**
-   * Una card HITL: `pending` interattiva, `expired` grigia e chiusa. Cosa mostrare lo decide
-   * `hitlCardPresentation`, non il chiamante: una scaduta non può sembrare confermabile.
-   *
-   * La card vive dentro la bolla dell'assistente: `BookUpsertBody` & co. mostrerebbero i loro
-   * blocchi con i soli `gap` come "box" figli. Qui si neutralizzano gli stili da bolla
-   * (`bg-surface`, `rounded-*`, `border-*`, `shadow-*`) che vengono ereditati dal contenitore.
+   * La card è quella condivisa (`HitlCard`): stesso corpo del plugin, stessi pulsanti, stessa
+   * presentazione. Qui resta solo il montaggio nel carosello dello scorrimento orizzontale.
    */
-  const renderCard = (
-    action: PendingAction,
-    presentation: HitlCardPresentation,
-  ) => {
-    const renderer = renderers[action.actionType];
+  const renderCard = (action: PendingAction) => {
     const draft = getDraft(action);
-
-    /* Il badge vive solo nella bolla: dentro la card il `getHeader` del renderer serve
-       la sua etichetta, senza badge duplicati. */
-    const header = renderer?.getHeader(draft);
-    // Il tono si passa a `Chip`, non come classi: due utility di colore si contendono la
-    // vittoria per ordine nel CSS, non per ordine nell'attributo — e il badge usciva del
-    // colore sbagliato a seconda di come Tailwind ordinava il foglio.
-    const headerTone: ChipTone | undefined =
-      header?.tone === "danger"
-        ? "danger"
-        : header?.tone === "accent"
-          ? "accent"
-          : undefined;
-
-    const shell = cn(
-      "flex w-full shrink-0 snap-start flex-col justify-between overflow-hidden rounded-panel border p-4 shadow-soft",
-      // La proposta di pagina non è una scheda dati: contiene un widget, e i widget sono
-      // disegnati per la colonna della chat. A 440px le card KPI si sovrappongono e la tabella
-      // scorre di lato, quindi questa prende tutta la larghezza.
-      action.actionType === PIN_PAGE_ACTION_TYPE ? "sm:w-full" : "sm:w-[440px]",
-      presentation.surfaceClassName,
-    );
-
-    if (!renderer) {
-      return (
-        <div key={action.id} className={cn(shell, "text-meta text-muted")}>
-          {t("hitl.unsupportedAction", { actionType: action.actionType })}
-        </div>
-      );
-    }
-
-    const CardBody = renderer!.CardBody;
     const isBusy = Boolean(busyIds[action.id]) || batchBusy;
-    const itemError = itemErrors[action.id];
-
     return (
-      <div key={action.id} className={shell}>
-        <div>
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <Chip size="sm" {...(headerTone ? { tone: headerTone } : {})}>
-              {header?.label}
-            </Chip>
-            {presentation.showExpiredBadge && (
-              <Chip size="sm">{statusLabel(action.status)}</Chip>
-            )}
-          </div>
-
-          {/* Fondale neutro per il corpo della scheda: neutralizza i blocchi
-              `bg-surface`/`rounded-*`/`border-*`/`shadow-*` che il renderer del plugin usa
-              quando vive fuori dalla card, così non si vedono box annidati. */}
-          <div
-            className={cn(!presentation.editable && "pointer-events-none")}
-            aria-disabled={!presentation.editable}
-          >
-            <CardBody
-              action={action}
-              draft={draft}
-              disabled={isBusy || !presentation.editable}
-              onDraftChange={(patch) => patchDraft(action.id, draft, patch)}
-            />
-          </div>
-        </div>
-
-        {presentation.showButtons ? (
-          <div className="mt-4 flex items-center gap-2 border-t border-subtle pt-3">
-            <Button
-              variant="secondary"
-              size="sm"
-              className="flex-1"
-              disabled={isBusy}
-              onClick={() => void handleReject(action)}
-            >
-              {t("hitl.reject")}
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              className="flex-1"
-              disabled={isBusy}
-              loading={Boolean(busyIds[action.id])}
-              onClick={() => void handleConfirm(action)}
-            >
-              {busyIds[action.id] ? t("hitl.saving") : t("hitl.confirm")}
-            </Button>
-          </div>
-        ) : (
-          presentation.showExpiredBadge && (
-            <div className="mt-4 border-t border-subtle pt-3 text-micro text-muted">
-              {t("hitl.expiredHint")}
-            </div>
-          )
-        )}
-
-        {itemError && (
-          <ErrorBanner size="sm" message={itemError} className="mt-2" />
-        )}
-      </div>
+      <HitlCard
+        key={action.id}
+        action={action}
+        renderer={renderers[action.actionType]}
+        draft={draft}
+        onDraftChange={(patch) => patchDraft(action.id, draft, patch)}
+        busy={isBusy}
+        confirming={Boolean(busyIds[action.id])}
+        error={itemErrors[action.id]}
+        onConfirm={() => void handleConfirm(action)}
+        onReject={() => void handleReject(action)}
+      />
     );
   };
 
@@ -456,7 +328,7 @@ export function HitlCarousel({
       {expiredActions.length > 0 && (
         <div className="flex flex-col gap-2 [&>div]:w-full [&>div]:sm:w-full">
           {expiredActions.map((action) =>
-            renderCard(action, hitlCardPresentation(action.status)),
+            renderCard(action),
           )}
         </div>
       )}
@@ -493,7 +365,7 @@ export function HitlCarousel({
             )}
           >
             {pendingActions.map((action) =>
-              renderCard(action, hitlCardPresentation(action.status)),
+              renderCard(action),
             )}
           </div>
 

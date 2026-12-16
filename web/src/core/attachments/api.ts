@@ -30,17 +30,29 @@ export async function uploadAttachment(
   return { ok: true, attachment: payload.attachment };
 }
 
-/** Scarica un allegato già caricato. L'endpoint è protetto: il browser manda i cookie. */
-export async function downloadAttachment(
+/** Legge un allegato con i cookie: l'endpoint è protetto, un `href` grezzo non basta. */
+export async function fetchAttachmentBlob(
   attachment: AttachmentDto,
-): Promise<{ ok: boolean; message?: string }> {
+): Promise<{ ok: true; blob: Blob } | { ok: false; message: string }> {
   try {
     const res = await fetch(attachment.url, { credentials: "include" });
     if (!res.ok) {
       return { ok: false, message: `Download non riuscito (${res.status})` };
     }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
+    return { ok: true, blob: await res.blob() };
+  } catch {
+    return { ok: false, message: "Rete non raggiungibile" };
+  }
+}
+
+/** Scarica un allegato già caricato. L'endpoint è protetto: il browser manda i cookie. */
+export async function downloadAttachment(
+  attachment: AttachmentDto,
+): Promise<{ ok: boolean; message?: string }> {
+  const esito = await fetchAttachmentBlob(attachment);
+  if (!esito.ok) return { ok: false, message: esito.message };
+  try {
+    const url = URL.createObjectURL(esito.blob);
     const link = document.createElement("a");
     link.href = url;
     link.download = attachment.filename;
@@ -51,6 +63,6 @@ export async function downloadAttachment(
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
     return { ok: true };
   } catch {
-    return { ok: false, message: "Rete non raggiungibile" };
+    return { ok: false, message: "Download non riuscito" };
   }
 }

@@ -929,6 +929,29 @@ export function ChatWorkspace({
     isStreamingRef.current = isStreaming;
   }, [isStreaming]);
 
+  /**
+   * Ticket 169: `Esc` nel composer, con un turno in corso e il campo vuoto, ferma il turno —
+   * lo stesso percorso del pulsante «Stop». Con del testo scritto non fa nulla: perdere quello
+   * che si è digitato sarebbe peggio che aspettare la fine del turno.
+   *
+   * Perché in cattura su `window` e non `onKeyDown` del campo: in sviluppo l'overlay di OpenUI
+   * ferma l'`Escape` prima che arrivi al `<textarea>` (stessa ragione di `QueueInspector` e di
+   * `shadcn/dialog`). Il campo deve essere quello a fuoco, così un dialogo aperto chiude sé
+   * stesso e non ferma il turno.
+   */
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (!isStreaming && !activeTurnId) return;
+      if (document.activeElement !== textareaRef.current) return;
+      if (input.trim().length > 0) return;
+      event.preventDefault();
+      void abort();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [abort, activeTurnId, input, isStreaming]);
+
   // Auto-scroll sui nuovi messaggi / parti in arrivo.
   // Si agisce **solo** sul contenitore dei messaggi: `scrollIntoView` risalirebbe fino
   // ai contenitori con overflow-hidden (shell, workspace), spostando il composer e
@@ -1758,6 +1781,8 @@ export function ChatWorkspace({
                 e.preventDefault();
                 void handleSubmit();
               }
+              // `Esc` non si legge qui: lo segue il listener in cattura su `window` (vedi sopra),
+              // perché l'overlay di sviluppo ferma l'evento prima del campo.
             }}
             placeholder={
               isStreaming

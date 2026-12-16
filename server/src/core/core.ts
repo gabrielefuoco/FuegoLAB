@@ -27,6 +27,7 @@ import { applyGuardedMigrationsWithPlugins } from "./db/pluginMigrations";
 import * as coreSchema from "./db/schema";
 import { setEnv, type Env } from "./env";
 import { createHitlRoutes } from "./hitl/routes";
+import { createInboxRoutes } from "./inbox/routes";
 import { errorHandler, jsonError, notFoundHandler } from "./http/errors";
 import { createClientVersionGuard } from "./http/clientVersion";
 import { requestLogger } from "./http/logger";
@@ -361,6 +362,9 @@ export function createCore(config: CoreConfig): Core {
   );
   api.route("/", createMetricsRoutes({ metrics, sessionHost }));
   api.route("/", createHitlRoutes({ database: database.db, getApp }));
+  // Inbox del launcher (ticket 168): azioni in attesa di tutte le app + ultimi run di
+  // routine, in un giro solo. Conferma e scarto restano le rotte HITL qui sopra.
+  api.route("/", createInboxRoutes({ db: database.db }));
   if (env.automation.enabled) {
     api.route(
       "/",

@@ -4,6 +4,7 @@ import { t } from "@/core/i18n/strings.it";
 import { definePlugin } from "@fuegolab/shared/plugin-validation";
 import type { FrontendAppManifest } from "@/core/registry/types";
 import { fitnessCapabilities } from "../capabilities";
+import { fitnessHitlRenderers } from "./hitl/fitnessHitlRenderers";
 
 export const fitnessManifest: FrontendAppManifest = definePlugin({
   id: "fitness",
@@ -36,5 +37,7 @@ export const fitnessManifest: FrontendAppManifest = definePlugin({
     },
   ],
   capabilities: fitnessCapabilities,
+  // Dichiarati qui (ticket 168) perché servono anche al launcher, non solo alla chat.
+  hitlRenderers: fitnessHitlRenderers,
   RootComponent: lazy(() => import("./FitnessApp")),
 });

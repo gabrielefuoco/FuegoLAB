@@ -8,6 +8,7 @@ import { t } from "@/core/i18n/strings.it";
 import { useTheme } from "@/core/theme/ThemeProvider";
 import type { ThemeMode } from "@/core/theme/themeMode";
 import { Button, cn, IconButton, SegmentedControl, Tooltip } from "@/core/ui";
+import { LauncherInbox } from "./LauncherInbox";
 import {
   Dialog,
   DialogClose,
@@ -143,6 +144,13 @@ export function LauncherPage() {
       </header>
 
       <main className="mx-auto w-full max-w-4xl flex-1 overflow-y-auto px-5 py-6">
+        {/* L'inbox (ticket 168) sta **sopra** le app: è ciò che aspetta una persona, non
+            un posto da cui entrare. Azioni HITL di tutte le app da confermare qui, e gli
+            ultimi run di routine (i fallimenti in background si vedono solo da qui). */}
+        <div className="mb-8">
+          <LauncherInbox />
+        </div>
+
         <p className="mb-3 text-meta font-medium uppercase tracking-wider text-muted">
           {t("launcher.yourApps")}
         </p>
