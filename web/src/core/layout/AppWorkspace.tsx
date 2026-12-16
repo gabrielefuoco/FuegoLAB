@@ -9,6 +9,7 @@ import { useAuth } from "@/core/auth/AuthContext";
 import { t } from "@/core/i18n/strings.it";
 import { BottomTab, Chip, IconButton, SegmentedControl, Tooltip, cn } from "@/core/ui";
 import { useArtifactsQuery, useArtifactMutations } from "@/core/artifacts/queries";
+import { onShellCommand } from "@/core/command/bus";
 import { useSurfaceRefresh } from "@/core/data";
 import { buildToolProvider } from "@/core/widgets/toolProvider";
 import { WidgetSourcesProvider } from "@/core/widgets/SourcesContext";
@@ -335,6 +336,20 @@ export function AppWorkspace({
     go({ surface: "chat", fileTab: route.fileTab, chatId: null, agentId: null });
     setSidebarMobileOpen(false);
   }, [go, onNewChat, route.fileTab]);
+
+  /*
+   * La palette dei comandi (ticket 166) è montata in `App.tsx`, fuori da questa cornice: le
+   * sue due azioni arrivano da qui con un bus, così il guscio esegue **i propri** percorsi
+   * (`newChat`, il dialogo delle impostazioni) invece di vederli duplicati nella palette.
+   */
+  useEffect(
+    () =>
+      onShellCommand((command) => {
+        if (command.type === "new-chat") newChat();
+        else setSettingsOpen(true);
+      }),
+    [newChat],
+  );
 
   /*
    * La chat appena **creata** non ha un id finché il server non risponde: l'unico momento in

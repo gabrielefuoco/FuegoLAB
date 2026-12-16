@@ -144,7 +144,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                             {getMuscleLabel(group.muscle)}
                           </span>
                           {groupStall && (
-                            <Chip size="sm" tone={groupStall.tone} active>
+                            <Chip size="sm" tone={groupStall.tone}>
                               {groupStall.label} ({group.stalledExercises})
                             </Chip>
                           )}
@@ -169,7 +169,6 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                         <Chip
                           size="sm"
                           tone={acwrBadge.tone}
-                          active={acwrBadge.tone !== "neutral"}
                         >
                           {acwrBadge.label}
                         </Chip>
@@ -185,7 +184,8 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
               <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-b border-subtle bg-surface/60 px-4 py-2">
                 <Chip
                   size="sm"
-                  active={muscleFilter === "all"}
+                  tone={muscleFilter === "all" ? "accent" : "neutral"}
+                  aria-pressed={muscleFilter === "all"}
                   onClick={() => setMuscleFilter("all")}
                 >
                   {t("fitnessMetrics.allMuscles", {
@@ -196,7 +196,8 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                   <Chip
                     key={g.muscle}
                     size="sm"
-                    active={muscleFilter === g.muscle}
+                    tone={muscleFilter === g.muscle ? "accent" : "neutral"}
+                    aria-pressed={muscleFilter === g.muscle}
                     onClick={() => setMuscleFilter(g.muscle)}
                   >
                     {getMuscleLabel(g.muscle)}
@@ -232,7 +233,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                             </span>
                             <Chip size="sm">{ex.variantName}</Chip>
                             {stallBadge && (
-                              <Chip size="sm" tone={stallBadge.tone} active>
+                              <Chip size="sm" tone={stallBadge.tone}>
                                 {stallBadge.label}
                               </Chip>
                             )}

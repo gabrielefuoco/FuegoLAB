@@ -519,7 +519,7 @@ export function LiveWorkoutView() {
           </p>
         </header>
 
-        <div className="min-h-0 flex-1 divide-y divide-subtle overflow-y-auto">
+        <div className="scroll-slim min-h-0 flex-1 divide-y divide-subtle overflow-y-auto">
           {/* Avvia nuovo vuoto */}
           <section className="space-y-3 px-4 py-4">
             <div className="flex gap-2">
@@ -557,7 +557,7 @@ export function LiveWorkoutView() {
                   trailing={
                     <div className="flex items-center gap-1.5">
                       <Button
-                        variant="primary"
+                        variant="soft"
                         size="sm"
                         disabled={startingWorkout}
                         onClick={() => void handleStartPlanned(w.id)}
@@ -689,7 +689,7 @@ export function LiveWorkoutView() {
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
         {/* Trigger o Picker 2-tap */}
         <div className="border-b border-subtle">
           <button
@@ -776,7 +776,7 @@ export function LiveWorkoutView() {
                 clearAriaLabel={t("fitnessLive.clearSearchAria")}
               />
 
-              <div className="max-h-72 divide-y divide-subtle overflow-y-auto">
+              <div className="scroll-slim max-h-72 divide-y divide-subtle overflow-y-auto">
                 {filteredMuscleExercises.length === 0 ? (
                   <div className="px-4 py-6 text-center text-meta text-muted">
                     {t("fitnessLive.noExerciseFound")}
@@ -813,7 +813,7 @@ export function LiveWorkoutView() {
                               <Chip
                                 key={variant.id}
                                 size="sm"
-                                active={variant.isDefault}
+                                tone={variant.isDefault ? "accent" : "neutral"}
                                 onClick={() =>
                                   void handlePickExercise(ex, variant.id)
                                 }
@@ -1029,7 +1029,7 @@ export function LiveWorkoutView() {
                         options={SET_TYPE_OPTIONS}
                       />
                       <Button
-                        variant="primary"
+                        variant="soft"
                         size="md"
                         className="flex-1"
                         loading={isLogging}
@@ -1107,6 +1107,7 @@ export function LiveWorkoutView() {
             loading={creatingCustomEx}
             disabled={!customExName.trim()}
             onClick={() => void handleCreateCustomExercise()}
+            className="disabled:opacity-100 disabled:hover:opacity-100 disabled:bg-elevated disabled:text-secondary disabled:shadow-none"
           >
             {t("fitnessLive.createAndAdd")}
           </Button>

@@ -1,4 +1,4 @@
-import { FileText, Palette, Pin, Sparkles, User, X } from "lucide-react";
+import { ChevronRight, FileText, Palette, Pin, Sparkles, User, X } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { IconButton, ListRow } from "@/core/ui";
 import {
@@ -69,7 +69,6 @@ export function SettingsDialog({
                 leading={<Sparkles className="h-4 w-4 text-muted" />}
                 title={t("shell.modelTitle")}
                 subtitle={t("shell.modelHint")}
-                className="opacity-60"
               />
               <ListRow
                 leading={<Palette className="h-4 w-4 text-muted" />}
@@ -91,6 +90,7 @@ export function SettingsDialog({
                 leading={<FileText className="h-4 w-4 text-muted" />}
                 title={t("shell.agentFilesTitle")}
                 subtitle={t("shell.agentFilesHint")}
+                trailing={<ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />}
                 onClick={onOpenFiles}
               />
               <ListRow

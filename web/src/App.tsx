@@ -8,6 +8,7 @@ import { AuthGuard, FullscreenLoader } from "@/core/auth/AuthGuard";
 import { LoginPage } from "@/core/auth/LoginPage";
 import { LauncherPage } from "@/core/launcher/LauncherPage";
 import { RoutinesPage } from "@/core/routines/RoutinesPage";
+import { CommandPaletteHost } from "@/core/command";
 import { ThemeProvider } from "@/core/theme/ThemeProvider";
 import { ToastProvider, TooltipProvider } from "@/core/ui";
 import { bindQueryCacheToDataVersion, queryClientOptions } from "@/core/data";
@@ -130,6 +131,12 @@ export function App() {
                 </Routes>
                 {/* PWA (ticket 157): avviso di versione nuova, sopra la barra in basso. */}
                 <UpdateBannerSlot />
+                {/*
+                 * Palette dei comandi (ticket 166): **una** per tutta l'app, montata qui e non
+                 * dentro le app dei plugin — così funziona dal Launcher e da dentro un'app, e
+                 * nessun plugin deve sapere che esiste.
+                 */}
+                <CommandPaletteHost />
               </Suspense>
               </TooltipProvider>
             </ToastProvider>

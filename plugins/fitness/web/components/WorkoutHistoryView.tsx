@@ -175,7 +175,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                 </button>
                 <div className="flex shrink-0 items-center gap-1">
                   <Button
-                    variant="primary"
+                    variant="soft"
                     size="sm"
                     disabled={busyId === w.id}
                     leadingIcon={<Play className="h-3 w-3 fill-current" />}

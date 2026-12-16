@@ -4,7 +4,7 @@ import { ArrowLeft, Loader2, Play, Plus, RefreshCw, Trash2 } from "lucide-react"
 import type { RoutineDto, RoutineRunStatus } from "@fuegolab/shared/routine";
 import { frontendApps } from "@/apps/registry";
 import { t, type StringKey } from "@/core/i18n/strings.it";
-import { Button, useToast } from "@/core/ui";
+import { Button, SegmentedControl, useToast } from "@/core/ui";
 import { cn } from "@/core/ui/cn";
 import {
   AlertDialog,
@@ -262,7 +262,7 @@ export function RoutinesPage() {
   };
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-4 overflow-y-auto px-4 py-5">
+    <div className="scroll-slim mx-auto flex h-full w-full max-w-3xl flex-col gap-4 overflow-y-auto px-4 py-5">
       <header className="flex items-center gap-3">
         <Button
           variant="ghost"
@@ -371,20 +371,18 @@ export function RoutinesPage() {
 
           <div className="flex flex-col gap-1">
             <span className="text-meta text-secondary">{t("routines.triggerLabel")}</span>
-            <div className="flex gap-2">
-              {(["schedule", "webhook"] as const).map((kind) => (
-                <Button
-                  key={kind}
-                  size="sm"
-                  variant={triggerKind === kind ? "primary" : "secondary"}
-                  onClick={() => setTriggerKind(kind)}
-                >
-                  {kind === "schedule"
-                    ? t("routines.triggerSchedule")
-                    : t("routines.triggerWebhook")}
-                </Button>
-              ))}
-            </div>
+            {/* Segmento neutro: evita un secondo bottone rosso accanto a «Crea routine». */}
+            <SegmentedControl
+              size="sm"
+              semantics="toggle"
+              ariaLabel={t("routines.triggerLabel")}
+              value={triggerKind}
+              onChange={setTriggerKind}
+              options={[
+                { value: "schedule", label: t("routines.triggerSchedule") },
+                { value: "webhook", label: t("routines.triggerWebhook") },
+              ]}
+            />
           </div>
 
           {triggerKind === "schedule" && (
@@ -428,6 +426,7 @@ export function RoutinesPage() {
             loading={creating}
             disabled={!instruction.trim() || options.length === 0}
             leadingIcon={!creating ? <Plus className="h-4 w-4" /> : undefined}
+            className="disabled:opacity-100 disabled:hover:opacity-100 disabled:bg-elevated disabled:text-secondary disabled:shadow-none"
           >
             {creating ? t("routines.creating") : t("routines.create")}
           </Button>

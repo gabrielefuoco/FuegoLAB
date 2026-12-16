@@ -423,56 +423,6 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
-      <header className="shrink-0 space-y-3 border-b border-subtle bg-surface px-4 py-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h2 className="text-body font-semibold text-primary">
-              {t("fitnessDiet.title")}
-            </h2>
-            {nutritionState && (
-              <Chip
-                size="sm"
-                tone={nutritionState.isTrainingDay ? "accent" : "neutral"}
-                active={nutritionState.isTrainingDay}
-              >
-                {nutritionState.isTrainingDay
-                  ? t("fitnessDiet.trainingDay")
-                  : t("fitnessDiet.restDay")}
-              </Chip>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <Button
-              variant="secondary"
-              size="sm"
-              leadingIcon={<Scale className="h-3.5 w-3.5 text-accent" />}
-              onClick={openCheckinSheet}
-            >
-              {t("fitnessDiet.checkinBtn")}
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              leadingIcon={<Plus className="h-3.5 w-3.5" />}
-              onClick={() => setMealOpen(true)}
-            >
-              {t("fitnessDiet.mealBtn")}
-            </Button>
-          </div>
-        </div>
-
-        <SegmentedControl
-          size="sm"
-          fullWidth
-          className="bg-canvas"
-          ariaLabel={t("fitnessDiet.sectionsAria")}
-          value={subTab}
-          onChange={setSubTab}
-          options={SUB_TAB_OPTIONS}
-        />
-      </header>
-
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
         {/* Banner profilo incompleto: elenca cosa manca e invita in chat */}
         {completeness && !completeness.complete && (
@@ -561,10 +511,22 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
           <div className="divide-y divide-subtle">
             {/* Target del giorno */}
             <section className="space-y-3 px-4 py-4">
-              <div className="flex items-center justify-between text-meta">
-                <span className="font-semibold uppercase tracking-wider text-muted">
-                  {t("fitnessDiet.todayTargets")}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-meta">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold uppercase tracking-wider text-muted">
+                    {t("fitnessDiet.todayTargets")}
+                  </span>
+                  {nutritionState && (
+                    <Chip
+                      size="sm"
+                      tone={nutritionState.isTrainingDay ? "accent" : "neutral"}
+                    >
+                      {nutritionState.isTrainingDay
+                        ? t("fitnessDiet.trainingDay")
+                        : t("fitnessDiet.restDay")}
+                    </Chip>
+                  )}
+                </div>
                 {nutritionState?.activePlan ? (
                   <span className="text-secondary">
                     {nutritionState.activePlan.name}
@@ -612,6 +574,25 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                     unit={t("fitnessDiet.unitGrams")}
                   />
                 </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leadingIcon={<Scale className="h-3.5 w-3.5 text-accent" />}
+                  onClick={openCheckinSheet}
+                >
+                  {t("fitnessDiet.checkinBtn")}
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leadingIcon={<Plus className="h-3.5 w-3.5" />}
+                  onClick={() => setMealOpen(true)}
+                >
+                  {t("fitnessDiet.mealBtn")}
+                </Button>
               </div>
             </section>
 
@@ -808,7 +789,8 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-b border-subtle px-4 py-3">
               <Chip
                 size="sm"
-                active={recipeSlotFilter === "all"}
+                tone={recipeSlotFilter === "all" ? "accent" : "neutral"}
+                aria-pressed={recipeSlotFilter === "all"}
                 onClick={() => setRecipeSlotFilter("all")}
               >
                 {t("fitnessDiet.allRecipes", { count: recipes.length })}
@@ -817,7 +799,8 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                 <Chip
                   key={slot}
                   size="sm"
-                  active={recipeSlotFilter === slot}
+                  tone={recipeSlotFilter === slot ? "accent" : "neutral"}
+                  aria-pressed={recipeSlotFilter === slot}
                   onClick={() => setRecipeSlotFilter(slot)}
                 >
                   {MEAL_SLOT_LABELS[slot]}
@@ -929,7 +912,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                   subtitle={`${f.category} · ${Math.round(f.kcalPer100g)} kcal/100${f.displayUnit} · P ${f.proteinPer100g} C ${f.carbsPer100g} G ${f.fatPer100g}`}
                   trailing={
                     f.inSeasonNow ? (
-                      <Chip size="sm" tone="accent" active>
+                      <Chip size="sm" tone="accent">
                         {t("fitnessDiet.inSeason")}
                       </Chip>
                     ) : undefined
@@ -940,6 +923,22 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
           </div>
         )}
       </div>
+
+      {/* Sotto-viste in basso: evita di impilare una terza testata sotto le tab del pannello. */}
+      <nav
+        aria-label={t("fitnessDiet.sectionsAria")}
+        className="shrink-0 border-t border-subtle bg-surface px-4 py-2"
+      >
+        <SegmentedControl
+          size="sm"
+          fullWidth
+          className="bg-canvas"
+          ariaLabel={t("fitnessDiet.sectionsAria")}
+          value={subTab}
+          onChange={setSubTab}
+          options={SUB_TAB_OPTIONS}
+        />
+      </nav>
 
       {/* Sheet dettaglio ricetta */}
       <ResponsiveSheet
@@ -1128,6 +1127,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             loading={savingMeal}
             disabled={!mealDesc.trim()}
             onClick={() => void handleSaveManualMeal()}
+            className="disabled:opacity-100 disabled:hover:opacity-100 disabled:bg-elevated disabled:text-secondary disabled:shadow-none"
           >
             {t("fitnessDiet.saveMealBtn")}
           </Button>
