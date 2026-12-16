@@ -55,10 +55,18 @@ stessa app convivono dentro la stessa app.
 **Artefatto**:
 Un documento prodotto dall'agente — markdown (che può contenere widget ed embed) o una pagina HTML —
 che l'agente salva nelle viste con un tool che ne passa il **path**. Vive nel workspace, in una
-cartella per obiettivo (es. `briefings/2026-12-16.md`); la persona se lo ritrova nella superficie
-Artefatti e riceve una notifica se non sta guardando. L'agente può chiedere conferma (HITL) prima di
-salvarlo, o salvarlo direttamente.
+cartella per obiettivo (es. `briefings/2026-12-16.md`), con il **frontmatter** in testa; la persona
+se lo ritrova nella superficie Artefatti (raggruppata per cartella, filtrabile per proprietà) e
+riceve una notifica se non sta guardando. L'agente può chiedere conferma (HITL) prima di salvarlo,
+o salvarlo direttamente.
 _Avoid_: pagina, file, spec, pin
+
+**Proprietà** (frontmatter):
+Le proprietà in testa al file di un artefatto, in YAML (stile Obsidian). Il Core ne definisce cinque
+standard — `title`, `date`, `tags`, `status` (bozza / pubblicata), `order` (numero per le serie) —
+e ogni app può aggiungerne di sue. **L'agente le scrive nel file, il Core le legge** (e le usa per
+filtrare, ordinare, raggruppare).
+_Avoid_: metadati, campi
 
 **Fonte**:
 Una sorgente iscritta all'app Briefing — un feed RSS/Atom o un canale YouTube — con un **tier**:

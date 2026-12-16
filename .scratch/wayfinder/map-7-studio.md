@@ -1,73 +1,88 @@
-# Mappa 7 — Studio: code-teacher generalizzato, l'agente che insegna dentro le lezioni
+# Mappa 7 — Studio: l'Insegnante è una skill, le lezioni sono artefatti
 
-`wayfinder:map` · aperta 2026-12-16 · convenzioni in [TRACKER.md](TRACKER.md) · ticket `202+`
+`wayfinder:map` · aperta 2026-12-16 · convenzioni in [TRACKER.md](TRACKER.md) · ticket `202`–`207`
 
-Nasce dal brainstorming del 2026-12-16. Quarta per priorità: l'unica dove dati e UI esistono già
-(code-teacher), e il posto dove il markdown ricco si vede.
+Nasce dal brainstorming del 2026-12-16 e si è **rimpiccolita** nel grilling del 2026-12-16: il
+meccanismo di resa è quello deciso per la Briefing (markdown ricco + artefatti come documenti), quindi
+Studio non ha dominio proprio. È una **skill** e un agente; l'unica cosa nuova che porta è la
+**disciplina degli artefatti** (frontmatter, cartelle, filtri), che vale per tutte le app.
 
 ## Destination
 
-L'engine di **code-teacher** diventa l'app **Studio** di FuegoLAB: una libreria di lezioni in
-markdown (sezioni `NN-slug`, callout, mermaid, KaTeX) che l'**Insegnante** scrive e corregge
-direttamente nell'interfaccia; si **sottolinea** un paragrafo e la spiegazione arriva ancorata lì (con
-la possibilità di riparare la lezione); le sottolineature si accumulano in una **coda di ripasso** e
-diventano carte; un secondo agente, l'**Interrogatore**, ti esamina. Il motore è già agnostico
-rispetto alla materia: "code" è solo il primo corpus.
+Studio è un **plugin minimale**: un agente (l'**Insegnante**), **zero tabelle, zero pannello, zero
+rotte**, e la sua **skill** nel workspace. Le fonti che carichi finiscono in una cartella, l'agente
+le legge e le organizza, e scrive le **lezioni come artefatti** (file markdown con il frontmatter di
+proprietà, in una cartella per obiettivo). Nella superficie **Artefatti** — raggruppata per cartella
+e filtrabile per proprietà — le leggi; selezioni un pezzo e chiedi «spiega all'agente». Il sito
+code-teacher resta dov'è (l'export statico è fuori scope in v1).
 
 ## Notes
 
-- **Da dove viene**: `C:/Users/gabri/APP/code-teacher` — sito statico: `data/lessons/**/*.md`,
-  `AGENT.md` (le regole di scrittura), `tools/render.js` (markdown-it + callout), `app.js` (router
-  hash, barra laterale), `data/vendor/mermaid.min.js` self-hosted, `data/vendor/katex`.
-- **Cosa si porta**: il formato delle lezioni (sezioni `NN-slug`, ordine per prefisso, `# Titolo`
-  come prima riga), i quattro callout (`NOTE`, `TIP`, `WARNING`, `IMPORTANT`), il renderer con
-  mermaid lazy, le regole di `AGENT.md` → prompt + tool dell'Insegnante.
-- **Cosa si butta/riconsidera**: il build statico come *prodotto* (resta eventualmente come export
-  del corpus) e "un sito pubblico": in FuegoLAB il corpus è dell'utente/istanza.
-- **Il renderer**: il core ha già `Markdown.tsx` con GFM + KaTeX. Manca **mermaid** (lazy, solo se
-  c'è un fence) e **HTML sanificato**; e i widget OpenUI (oggi solo in chat) dentro un documento.
-- **I tre gesti**: (1) la lezione appare nella libreria (bozza/pubblicata), la chat è il canale
-  laterale; (2) selezione → thread ancorato (quote + offset + lessonId); (3) le sottolineature sono
-  la coda di ripasso → carte (`anki-generator`).
-- **Dipende da**: markdown ricco nel core; l'istanza d'agente (una materia / un progetto).
-- Skill da consultare: `anki-generator` (le carte), `teach` (il mestiere dell'Insegnante),
-  `grilling` per dove vivono le lezioni.
+- **Da dove viene**: `C:/Users/gabri/APP/code-teacher` — `data/lessons/**/*.md` (sezioni `NN-slug`,
+  ordine per prefisso, `# Titolo` come prima riga), `AGENT.md` (regole di scrittura del sito),
+  `tools/render.js` (markdown-it + callout), `data/vendor/mermaid.min.js`. Le regole di `AGENT.md`
+  si distillano nella skill dell'Insegnante.
+- **Le fondamenta che già ci sono**: il **renderer ricco condiviso** (181), gli **artefatti come
+  documenti** con `save_artifact` (182–183), le **istanze** (170–171). Studio non aggiunge nulla a
+  questo strato: lo usa.
+- **La cosa nuova che si porta dietro (per tutte le app)**: gli **artefatti con il frontmatter**
+  (proprietà `title`, `date`, `tags`, `status`, `order`; l'agente le scrive, il Core le legge),
+  cartelle per obiettivo, superficie raggruppata e filtrabile — 202 — e la **selezione** di un
+  pezzo di artefatto che manda in chat la citazione col contesto (203).
+- **Un fatto che il parsing delle fonti deve tenere presente**: il lettore del Core **non legge i
+  PDF** (li elenca fra i non leggibili): `read` fa testo e immagini, per i PDF serve `bash` nel
+  sandbox (`pdftotext`/`pypdf`) — la skill lo dice.
+- **Dipende da**: 170, 171 (istanze), 181, 182, 183 (renderer, artefatti, superficie).
+- **Skill da consultare**: `domain-modeling` (fatto), `ponytail`.
 
 ## Decisions so far
 
-Presa a monte, in brainstorming (2026-12-16), senza ticket:
+Dal grilling del 2026-12-16:
 
-- **Studio è code-teacher generalizzato**: il motore non sa nulla della materia, "code" è solo il
-  primo corpus.
-- **L'Insegnante scrive nella stessa interfaccia** dove si studia: la lezione è il prodotto, non il
-  messaggio in chat.
-- **Sottolineatura → thread ancorato** e l'agente può correggere la lezione (callout).
-- **Sottolineature accumulate → coda di ripasso → carte**, con l'`anki-generator`.
-- **Due agenti**: Insegnante (scrive e spiega) e Interrogatore (esamina, genera le carte).
-- **I contenuti restano markdown** (il tool `write` dell'agente funziona già, ed è git-abile).
+- [Artefatti con frontmatter](tickets/202-frontmatter-artefatti-filtri.md) — proprietà YAML scritte
+  dall'agente, lette dal Core; cartelle per obiettivo; superficie raggruppata e filtrabile.
+- [Selezione → «chiedi all'agente»](tickets/203-selezione-chiedi-agente.md) — funzione del renderer
+  condiviso: da un pezzo selezionato in un artefatto, in chat la citazione col contesto.
+- [La skill condivisa sugli artefatti](tickets/204-skill-artefatti.md) — la convenzione (cartella,
+  nomi, frontmatter, save_artifact) in una skill a divulgazione progressiva, più due righe nel
+  system prompt.
+- [Il plugin minimale Studio](tickets/205-plugin-studio.md) — agente Insegnante, la sua skill, nessuna
+  tabella, nessun pannello; istanza di default «Studio».
+- [Import del corpus code-teacher](tickets/206-import-corpus-code-teacher.md) — `data/lessons/**/*.md`
+  → artefatti in `studio/<materia>/` con frontmatter; il sito statico non si tocca.
+- [Studio end-to-end e documentazione](tickets/207-studio-e2e-docs.md) — fonte caricata → lezione →
+  artefatto con proprietà → selezione → chat; e i docs.
+
+Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
+
+- **Studio è un plugin minimale (agente + skill)** — non un'app con tabelle, viste o carte: il
+  rendering è quello della Briefing, la superficie è la stessa.
+- **Le lezioni sono artefatti** (file markdown), non righe in tabella.
+- **Il frontmatter** è la fonte delle proprietà; **l'agente lo scrive nel file**, il Core lo legge.
+- **Cartelle per obiettivo** (raggruppano) **+ frontmatter** (filtra, ordina) — la superficie
+  Artefatti raggruppa per cartella e filtra per proprietà.
+- **«Spiega» da una selezione** è una funzione del renderer condiviso, non di Studio.
+- **Niente sito pubblico** in v1: code-teacher resta dov'è; l'export è fuori scope.
+- **Import del corpus esistente** una volta.
 
 ## Not yet specified
 
 <!-- in scope, ma non abbastanza nitido per un ticket -->
 
-- **Dove vivono le lezioni**: file markdown (nel workspace dell'agente) o righe in tabella? I
-  metadati (sezione, ordine, letto/non letto, sottolineature) vanno in tabella in ogni caso; il
-  contenuto?
-- **Il sito pubblico resta?** code-teacher oggi è pubblicato (Cloudflare). In FuegoLAB il corpus è
-  personale: l'export statico resta, e con quale comando?
-- **Bozza vs pubblicata**: chi decide cosa entra in barra laterale, l'agente o l'utente?
-- **Selezione → thread**: come si ancora un thread a un paragrafo (offset nel markdown? id di
-  heading? quote e fuzzy match?) e cosa succede alla lezione quando la riscrivi.
-- **Le carte**: tabelle proprie (SRS: ripetizione, scadenze) o solo un export verso Anki? La coda di
-  ripasso è un oggetto del plugin o una routine che manda un messaggio all'Insegnante?
-- **Leggibilità delle lezioni**: il formato di code-teacher è pensato per il web, ma qui la lezione
-  sta nel pannello, in ~300px di larghezza: va adattata?
-- **Import del corpus attuale**: come si porta dentro `code-teacher/data/lessons` e cosa ne resta
-  quando il sito sparisce.
+- **Le carte / il ripasso a intervalli**: con Studio ridotto a skill + artefatti, l'idea delle carte
+  (`anki-generator`) resta un possibile allargamento — si apre quando la lezione si legge davvero.
+- **Le altre proprietà di dominio** (es. `materia`, `fonte`) sono ridecise dall'app o dalla skill: si
+  vedrà scrivendo la skill dell'Insegnante.
+- **Cosa succede quando l'agente riscrive una lezione**: la citazione di una selezione vecchia non
+  regge più. V1: la citazione è testo, non un puntatore — si vedrà se basta.
+- **`status` bozza/pubblicata**: chi lo cambia (l'agente o tu), e la superficie mostra le bozze?
+- **Le fonti**: dove lo carichi — `inbox/` del workspace o una cartella apposta — e come l'agente
+  segna quelle già lette.
 
 ## Out of scope
 
 - **Un'app per ogni materia** (una per il codice, una per l'università): Studio è una app sola.
 - **Video-corso / player**: le lezioni sono testo.
+- **Il sito pubblico / l'export statico di code-teacher**: resta dov'è; in v1 non si genera.
+- **Cambiare il formato di lezione** (si resta su markdown + callout + widget): non si inventa un DSL.
 - **Moderazione o marketplace di lezioni altrui**: il corpus è personale.
-- **Cambiare il formato di lezione** (si resta su markdown + callout): non si inventa un DSL.
