@@ -43,6 +43,16 @@ Dal grilling del 2026-12-16:
 - [Notifiche end-to-end e documentazione](tickets/194-notifiche-e2e-docs.md) — lo scenario con due
   persone e i docs.
 
+Risolte nel grilling delle nebbie (2026-12-16):
+
+- **Il pallino porta un numero** (le non lette) nel rail sull'app/istanza e sulla chat; in inbox le
+  notifiche restano **righe singole** → 192.
+- **Bersaglio sparito**: la notifica resta com'è finché è di oggi; il click dice «non c'è più» e non
+  rompe nulla → 192.
+- **La presenza sta in memoria del server**, con TTL corto (30–60s): **vince l'ultimo battito** → 190.
+- **Membro rimosso**: le sue notifiche di quell'istanza non si vedono più (filtro per appartenenza,
+  già in 189).
+
 Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 - **Le notifiche hanno memoria** (tabella, letto/non letto), non sono viste derivate come l'inbox
@@ -63,14 +73,6 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 <!-- in scope, ma non abbastanza nitido per un ticket -->
 
-- **Il pallino**: per app, per istanza, per chat? Un numero o un punto? Più notifiche sulla stessa
-  conversazione si contano una per una o si raggruppano («3 menzioni»)?
-- **Quando la cosa annunciata sparisce** (artefatto cancellato, proposta scaduta, istanza
-  cancellata): la riga resta? diventa muta? il click che fa?
-- **Le notifiche di un membro rimosso** (prima della potatura del giorno): spariscono con la
-  membership o restano visibili finché sono di oggi?
-- **Dove vive la presenza**: in memoria del server con TTL o in tabella; con più dispositivi conta
-  l'ultimo battito di chiunque o per dispositivo?
 - **I dettagli del Web Push**: chiavi VAPID in `.env`, sottoscrizioni per dispositivo, limiti iOS
   per le PWA installate.
 

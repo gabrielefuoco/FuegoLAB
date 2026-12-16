@@ -59,6 +59,16 @@ Dal grilling del 2026-12-16:
 - [Media end-to-end e documentazione](tickets/201-media-e2e-docs.md) — il giro con CLI finto e i
   docs.
 
+Risolte nel grilling delle nebbie (2026-12-16):
+
+- **La sessione di YouTube Music è dell'istanza** e la carica **solo il titolare** dalle
+  impostazioni; in un'istanza condivisa tutti i membri usano quella sessione (le scritture vanno
+  sull'account del titolare), con un avviso quando si aggiunge un membro a un'istanza Media → 197, 200.
+- **Una raccolta è un insieme di `videoId`** e può mescolare brani e video → 196.
+- **Le playlist già esistenti su YouTube Music** si leggono e si **modificano con proposta** in v1 →
+  196, 198.
+- **Il catalogo non si pota** in v1; la ricerca musicale usa `ytm search` (con la sessione) → 198.
+
 Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 - **Due agenti, chiamati `musica` e `video`**: ognuno con i suoi tool e il suo pannello; stessa
@@ -78,13 +88,6 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 - **Cosa succede se la sessione muore a metà turno**: il tool risponde «sessione morta» e ci si
   ferma (regola della skill) — resta da fissare il messaggio e come il pannello lo mostra.
-- **Chi carica la sessione in un'istanza condivisa** (titolare o chiunque) e dove sta il file (per
-  istanza? per server?) — è un segreto: va deciso prima di 197.
-- **Quanto catalogo si tiene**: gli item si accumulano a ogni ricerca; serve una potatura o resta?
-- **Le playlist già esistenti su YouTube Music**: si importano come raccolte (lettura) in v1?
-- **Ricerca musicale**: il catalogo YTM con la sessione (`ytm search`) o anche la ricerca pubblica
-  via yt-dlp?
-- **La raccolta contiene anche i video** (lo stesso motore) o solo brani in v1?
 
 ## Out of scope
 

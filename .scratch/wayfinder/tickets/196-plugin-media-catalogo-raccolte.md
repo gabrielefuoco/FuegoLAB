@@ -22,9 +22,13 @@ cui `musica` e `video` lavorano — catalogo per `videoId`, raccolte, canali seg
     channelTitle, thumbnailUrl, firstSeenAt) — unico per (instanceId, videoId). `videoId` è lo
     stesso id per un video e per la sua traccia musicale.
   - `media_collections`: raccolte (id, name, description, remotePlaylistId opzionale,
-    createdAt, updatedAt).
+    createdAt, updatedAt). **Una raccolta è un insieme di `videoId` e può mescolare brani e
+    video** (una playlist di YouTube Music lo fa). Le **playlist già esistenti su YouTube Music**
+    entrano come raccolte collegate: si leggono con `ytm playlist list/show` e si **modificano con
+    proposta** in v1.
   - `media_collection_items`: (collectionId, videoId, position, addedAt), unico per
     (collectionId, videoId).
+  - **Nessuna potatura del catalogo** in v1: `media_items` cresce con ciò che si è visto.
   - `media_channels`: i **canali seguiti** di Media (id, name, channelId, url/handle, active,
     addedAt) — lista propria dell'app (non quella di Briefing).
 - Rotte CRUD scoped all'istanza: raccolte e i loro item, catalogo (lettura), canali.

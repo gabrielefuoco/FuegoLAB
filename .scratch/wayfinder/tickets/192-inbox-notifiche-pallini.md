@@ -20,9 +20,11 @@ Dove si vedono le notifiche, lato web (grilling del 2026-12-16, mappa 8): **inbo
   notifiche di oggi (la potatura avviene lato server alla GET, 189). Le non lette si distinguono
   (pallino/peso del testo); **click = apri il collegamento e segna letta**; un «**segna tutte come
   lette**». Un contatore sul launcher (bottone/icona) quando ci sono non lette.
-- **Pallino nel rail/chat**: sul bottone dell'app/istanza nel rail e sulla chat, quando c'è una
-  notifica non letta che la riguarda (la regola esatta di aggregazione è nella nebbia della
-  mappa — in v1 basta «c'è almeno una non letta»).
+- **Pallino nel rail/chat**: un pallino **con un numero** (le non lette) sul bottone dell'app/
+  istanza nel rail e sulla chat; in inbox le notifiche restano **righe singole** (nessun
+  raggruppamento).
+- **Bersaglio sparito**: se l'artefatto/la proposta/l'istanza non esiste più, il click non rompe
+  nulla e dice «non c'è più» (o riporta al launcher) — la notifica resta com'è finché è di oggi.
 - **Preferenze per tipo**: un pannello Notifiche nelle impostazioni con i quattro interruttori
   (menzioni, artefatti, proposte HITL, membri) — legge e scrive le preferenze di 189.
 - Mobile 390: inbox a vista piena, tap target 44px; test esistenti del launcher da aggiornare.

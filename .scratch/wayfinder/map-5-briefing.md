@@ -58,6 +58,12 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
 - [Briefing end-to-end](tickets/188-briefing-e2e-docs.md) — il giro completo con feed finti, e la
   documentazione.
 
+Risolte nel grilling delle nebbie (2026-12-16):
+
+- **La categoria della fonte resta un'etichetta facoltativa e libera** (non un elenco chiuso):
+  raggruppa la lista delle fonti nel pannello, non governa la struttura del briefing → 184.
+- **Il criterio di «stai guardando» è il battito di presenza** (mappa 8, ticket 190).
+
 Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 - **Il briefing è un artefatto** (documento markdown), non un oggetto strutturato in tabella; gli
@@ -79,10 +85,6 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 - **Il tool di ricerca web e il feed RSS "vero e proprio"**: l'utente li fornirà in una prossima
   sessione (trovare e assemblare). Fino ad allora niente `web_search`/`web_fetch`, e l'estrazione
   del testo intero dell'articolo (che dipende dal fetch) resta fuori.
-- **Criterio di «stai guardando»**: connessione SSE aperta sull'app, finestra in focus, o cosa —
-  si concretizza in 182/183.
-- **Categoria della fonte**: la skill aveva 9 categorie; con due tier e sezioni guidate
-  dall'importanza, la categoria resta un'etichetta facoltativa o sparisce?
 - **Come si chiama l'artefatto** (titolo) e cosa succede se l'agente scrive nello stesso path due
   volte nello stesso giorno (aggiorna o rifiuta?) — 182/186.
 - **Regola editoriale dell'HITL**: quando l'agente chiede conferma prima di salvare un artefatto e

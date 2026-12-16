@@ -67,6 +67,12 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
 - [Condivisione end-to-end](tickets/180-condivisione-e2e-gate.md) — lo scenario a due membri, e
   il gate.
 
+Risolte nel grilling delle nebbie (2026-12-16):
+
+- **Il passaggio di titolo è fuori v1** → *Out of scope*: il titolare resta chi ha creato l'istanza.
+- **Ogni agente ha nome e avatar**: per ora avatar segnaposto, più avanti alcuni disegnati e
+  scegliibili. Le **copertine** delle istanze restano nebbia.
+
 Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 - **Il titolare è chi crea l'istanza** (chi condivide per primo): aggiunge e rimuove i membri, non
@@ -88,16 +94,15 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 - **La Guida**: la definizione (sola lettura, risponde su giorni/tappe/documenti) esiste come
   idea; si aprirà un ticket quando la prima istanza reale chiede «e adesso che faccio oggi?».
-- **Il passaggio di titolo** di un'istanza a un altro membro: non richiesto ora; si apre se
-  qualcuno deve uscire lasciando l'istanza viva.
+- **Le copertine delle istanze** (l'idea della vecchia «viaggetto»): restano nebbia, da riprendere
+  con calma.
 - **Cosa succede alle chat e ai messaggi di un membro tolto**: restano dell'istanza (sono
   dell'istanza, con autore) — da confermare quando si scriverà il test di 180.
-- **Icona e copertina dell'istanza**: oggi il viaggio ha `cover_image_url`; per ora il nome basta.
 - **Rinomina/archiviazione delle chat condivise**: chi può rinominare o archiviare una chat.
-- **Notifiche diverse da `@menzione`** (es. «Marco ha confermato la tua proposta»): regola da
-  definire quando l'inbox avrà un posto dove mostrarlo.
-
 ## Out of scope
+
+- **Il passaggio del titolo** di un'istanza a un altro membro: in v1 il titolare resta chi l'ha
+  creata (chi vuole uscire si fa togliere, o si cancella l'istanza).
 
 - **Supabase, la sua auth e la RLS**: si tengono solo come reperto.
 - **Il proxy Mistral e il loop tool-calling**: il turno è del Core, il modello è quello di FuegoLAB.
@@ -107,3 +112,5 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 - **L'offline in viaggio** (service worker, cache del wallet): fuori scope in v1.
 - **Un'app di viaggio "pubblica"** con account per sconosciuti, marketplace o viaggi aperti.
 - **Un servizio di prenotazione** (voli, hotel, pagamenti): fuori dal dominio attuale.
+- **Le notifiche oltre a quelle decise** (es. «Marco ha confermato la tua proposta»): si veda la
+  mappa 8 (fuori scope in v1).

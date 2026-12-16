@@ -18,7 +18,8 @@ Briefing (ogni app le sue), e in v1 si supportano **RSS/Atom e canali YouTube**.
 - Tabelle (prefisso `briefing_`, capability `tablePrefix: "briefing_"`, `routePrefix: "/briefing"`,
   tutte con `instanceId`):
   - `briefing_sources`: id, instanceId, name, url, kind (`rss | youtube`), tier (`important | normal`),
-    category? (facoltativa), active, addedAt, lastFetchAt, etag, lastModified.
+    category (etichetta libera facoltativa: raggruppa le fonti nel pannello, non governa la
+    struttura del briefing), active, addedAt, lastFetchAt, etag, lastModified.
   - `briefing_items`: id, instanceId, sourceId, guid, url, title, summary, publishedAt, fetchedAt —
     unico per (instanceId, guid) e per (instanceId, url normalizzato, senza `utm_*`).
 - **Job di fetch** (codice del plugin, non l'agente): per ogni fonte attiva scarica il feed con

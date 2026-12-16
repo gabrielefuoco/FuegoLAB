@@ -104,6 +104,12 @@ creare/aggiungere/togliere in una raccolta o mettere/togliere un like. Alla conf
 all'annulla niente.
 _Avoid_: azione, piano
 
+**Segreto** (di un'istanza):
+Un dato riservato che un plugin usa per conto di un'istanza — la sessione di YouTube Music, una
+chiave API. Lo dichiara il plugin, lo custodisce il Core (cifrato), lo scrive solo il titolare dal
+pannello; non è mai visibile al client, al prompt né ai log.
+_Avoid_: chiave, password, cookie
+
 **Notifica**:
 Un avviso per una persona, con memoria (letto / non letto), generato da un fatto che la riguarda:
 una menzione in una chat, un artefatto salvato dall'agente, una proposta HITL dell'agente,

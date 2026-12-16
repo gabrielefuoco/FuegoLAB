@@ -21,9 +21,10 @@ un'app.
   e finestra con focus), manda un battito leggero con cosa si sta guardando: app, istanza, chat,
   artefatto. Continua a bassa frequenza mentre è in primo piano; smette quando la tab va in
   background o la finestra perde il focus.
-- **Server**: `POST /api/presence` (o equivalente) aggiorna l'ultimo battito per utente (e per
-  dispositivo, se serve); la presenza **scade** da sola se il battito smette (TTL breve, es. 30–60s).
-  Dove vive (memoria del processo con TTL o tabella) lo decide l'implementazione.
+- **Server**: `POST /api/presence` (o equivalente) aggiorna l'ultimo battito per utente; la
+  presenza **scade** da sola se il battito smette (TTL breve, es. 30–60s). Sta **in memoria del
+  server** (niente tabella: si riparte con la presenza vuota); **vince l'ultimo battito** — se un
+  dispositivo batte su una vista in primo piano, sei presente lì.
 - **Regola di soppressione** in `notify()`: se il destinatario è presente su ciò di cui parla la
   notifica (stessa chat per menzione/HITL, stesso artefatto per l'artefatto, stessa istanza per i
   membri), la riga non nasce. Nessun battito = notifica.

@@ -20,7 +20,8 @@ dal catalogo e da YouTube Music, e **propone** — non scrive mai direttamente. 
   item nel catalogo), `media_get_library`, `media_get_history`, `media_list_collections`,
   `media_get_collection`.
 - **Tool di proposta** (HITL, handler `media.*`): `media_propose_collection` (creare / aggiungere /
-  togliere / modificare / cancellare una raccolta) e `media_propose_like` (like / unlike). La
+  togliere / modificare / cancellare una raccolta — **anche una playlist già esistente su YouTube
+  Music**, raccolta collegata con `remotePlaylistId`) e `media_propose_like` (like / unlike). La
   proposta mostra cosa cambia (titoli, non id); alla conferma l'handler chiama `ytm` (197) e
   aggiorna il catalogo/la raccolta locale; all'annulla niente. Dopo il commit, la ricevuta di cosa è
   stato fatto (i distruttivi non chiedono due volte: sono già stati confermati).

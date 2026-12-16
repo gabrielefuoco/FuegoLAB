@@ -23,10 +23,13 @@ Deciso nel grilling del 2026-12-16 (mappa 6): **tutto sul server** e **il plugin
 - **Serializzazione**: le chiamate a `ytm` non sono concorrenti (le chiamate parallele a InnerTube
   danno 429 immediati) — una coda/mutex attorno al processo; le scritture più lente (pacing dentro
   il CLI, `bin/ytmlib/config.py`).
-- **La sessione**: il file della sessione (i cookie di Brave, `SAPISIDHASH`) sta **fuori dal
-  workspace** (segreto: l'agente non lo legge, non finisce nei log né negli errori). Si carica dal
-  pannello/impostazioni (`ytm auth --from-file PATH`) e lo stato si legge con `ytm doctor`
-  (viva / morta: `yt_li`). Una sessione morta **non si ripara da sola**: errore chiaro, si ferma.
+- **La sessione**: è **dell'istanza** (segreto custodito dal Core, vedi mappa 9 / 208) e la carica
+  **solo il titolare** dal pannello/impostazioni (`ytm auth --from-file PATH`). In un'istanza
+  condivisa **tutti i membri usano quella sessione** — le scritture vanno sull'account YouTube del
+  titolare — con un avviso chiaro quando si aggiunge un membro a un'istanza Media. Il file sta
+  **fuori dal workspace** (l'agente non lo legge, non finisce nei log né negli errori). Lo stato si
+  legge con `ytm doctor` (viva / morta: `yt_li`). Una sessione morta **non si ripara da sola**:
+  errore chiaro, si ferma.
 - **Installazione**: python + `uv` + il codice di `ytm` (la skill) + `yt-dlp` — dove (immagine del
   server? host del mate?) e come si aggiornano. Decidere e documentare nel README.
 - Niente tool che esponga `auth` o la porta di debug; output ASCII.
