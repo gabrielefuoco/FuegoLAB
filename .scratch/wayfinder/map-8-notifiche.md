@@ -1,4 +1,4 @@
-# Mappa 6 — Notifiche: avvisi con memoria, e la presenza che li zittisce
+# Mappa 8 — Notifiche: avvisi con memoria, e la presenza che li zittisce
 
 `wayfinder:map` · aperta 2026-12-16 · convenzioni in [TRACKER.md](TRACKER.md) · ticket `189`–`194`
 

@@ -12,7 +12,7 @@ closed: null
 
 ## Question
 
-Il Web Push (grilling del 2026-12-16, mappa 6): gli **stessi eventi** dell'inbox, con le **stesse
+Il Web Push (grilling del 2026-12-16, mappa 8): gli **stessi eventi** dell'inbox, con le **stesse
 preferenze per tipo**, e **solo se non stai guardando** (presenza, 190).
 
 - **Chiavi VAPID** in `.env` (pubbliche/private, generate una volta); il server firma l'invio.

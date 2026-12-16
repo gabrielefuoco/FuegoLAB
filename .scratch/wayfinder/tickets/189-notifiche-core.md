@@ -12,7 +12,7 @@ closed: null
 
 ## Question
 
-Deciso nel grilling del 2026-12-16 (mappa 6): le notifiche hanno **memoria**. Oggi l'inbox
+Deciso nel grilling del 2026-12-16 (mappa 8): le notifiche hanno **memoria**. Oggi l'inbox
 (`GET /api/inbox`, ticket 168) è una vista derivata (HITL in attesa + run di routine, per `userId`)
 senza letto/non letto. Serve il modello nuovo.
 
@@ -39,7 +39,7 @@ senza letto/non letto. Serve il modello nuovo.
 - `shared/src/inbox.ts` — i DTO dell'inbox
 - `server/src/core/registry/` — come i plugin chiamano il Core (per `notify()`)
 - `CONTEXT.md` — Notifica
-- `.scratch/wayfinder/map-6-notifiche.md`
+- `.scratch/wayfinder/map-8-notifiche.md`
 
 ## Acceptance / Done when
 

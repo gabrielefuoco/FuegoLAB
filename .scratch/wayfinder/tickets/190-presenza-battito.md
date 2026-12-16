@@ -12,7 +12,7 @@ closed: null
 
 ## Question
 
-Deciso nel grilling del 2026-12-16 (mappa 6): una notifica non si genera per **ciò che la persona
+Deciso nel grilling del 2026-12-16 (mappa 8): una notifica non si genera per **ciò che la persona
 sta guardando in quel momento** («non dirti quello che hai già visto»). Il server lo sa grazie a un
 **battito di presenza** del client. Oggi il server sa solo che una connessione SSE è aperta per
 un'app.

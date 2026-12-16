@@ -12,7 +12,7 @@ closed: null
 
 ## Question
 
-Dove si vedono le notifiche, lato web (grilling del 2026-12-16, mappa 6): **inbox del launcher** e
+Dove si vedono le notifiche, lato web (grilling del 2026-12-16, mappa 8): **inbox del launcher** e
 **pallino** nel rail/chat; il Web Push è 193.
 
 - **Inbox del launcher** (`LauncherInbox.tsx`, `useInbox.ts`): una nuova sezione **Notifiche** in

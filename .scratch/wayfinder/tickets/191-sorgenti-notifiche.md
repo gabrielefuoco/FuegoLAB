@@ -12,7 +12,7 @@ closed: null
 
 ## Question
 
-Accendere le quattro sorgenti decise nel grilling del 2026-12-16 (mappa 6) — tutte chiamano
+Accendere le quattro sorgenti decise nel grilling del 2026-12-16 (mappa 8) — tutte chiamano
 `notify()` (189), che applica presenza (190) e preferenze per tipo (189).
 
 | Evento | Destinatari | Titolo (esempio) | Collegamento |
@@ -32,7 +32,7 @@ Accendere le quattro sorgenti decise nel grilling del 2026-12-16 (mappa 6) — t
 
 ## Material
 
-- `tickets/189`, `tickets/190` (mappa 6)
+- `tickets/189`, `tickets/190` (mappa 8)
 - `tickets/173`, `tickets/174`, `tickets/172`, `tickets/182`
 - `server/src/core/hitl/propose.ts` — dove nasce una proposta
 - `server/src/core/chat/routes.ts` — il messaggio con la menzione
