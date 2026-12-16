@@ -2,6 +2,10 @@ export { BottomTab, type BottomTabProps } from "./BottomTab";
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from "./Button";
 export { Chip, type ChipProps, type ChipTone } from "./Chip";
 export { cn, type ClassValue } from "./cn";
+export {
+  ConfirmDeleteButton,
+  type ConfirmDeleteButtonProps,
+} from "./ConfirmDeleteButton";
 export { CopyButton, type CopyButtonProps } from "./CopyButton";
 export {
   IconButton,
@@ -12,10 +16,21 @@ export {
 export { ListRow, type ListRowProps } from "./ListRow";
 export { ResponsiveSheet, type ResponsiveSheetProps } from "./ResponsiveSheet";
 export {
+  SearchField,
+  type SearchFieldProps,
+  type SearchFieldVariant,
+} from "./SearchField";
+export {
   SegmentedControl,
   type SegmentedControlProps,
   type SegmentedOption,
 } from "./SegmentedControl";
+export {
+  ErrorBanner,
+  QueryRetryState,
+  type ErrorBannerProps,
+  type QueryRetryStateProps,
+} from "./StatusState";
 export { Stepper, type StepperProps } from "./Stepper";
 export {
   Toast,

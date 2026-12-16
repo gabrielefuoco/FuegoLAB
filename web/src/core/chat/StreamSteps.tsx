@@ -115,6 +115,55 @@ function stepsSummary(entries: StepEntry[]): string {
   return parts.join(" · ");
 }
 
+export function ToolStepTraceLine({
+  label,
+  status,
+  count = 1,
+  className,
+}: {
+  label: string;
+  status: "running" | "done" | "error";
+  count?: number;
+  className?: string;
+}) {
+  return (
+    <TraceLine
+      className={className}
+      {...(status === "error"
+        ? { status: "error" as const }
+        : status === "running"
+          ? { status: "running" as const }
+          : {})}
+    >
+      <TraceIcon>
+        <Wrench className="h-3.5 w-3.5" />
+      </TraceIcon>
+      <TraceTitle>{label}</TraceTitle>
+      {count > 1 ? (
+        <span className="shrink-0 rounded-pill bg-elevated px-2 text-micro tabular-nums text-muted">
+          ×{count}
+        </span>
+      ) : null}
+      {status === "running" ? (
+        <Loader2
+          className="h-3.5 w-3.5 shrink-0 animate-spin text-accent"
+          aria-label={t("chat.thinkingNow")}
+        />
+      ) : status === "done" ? (
+        <Check
+          className="h-3.5 w-3.5 shrink-0 text-accent"
+          aria-label={t("chat.stepDone")}
+        />
+      ) : (
+        <AlertCircle
+          className="h-3.5 w-3.5 shrink-0 text-danger"
+          aria-label={t("chat.stepFailed")}
+        />
+      )}
+    </TraceLine>
+  );
+}
+
 export function StepsBlock({
   entries,
   isStreaming,
@@ -176,40 +225,12 @@ export function StepsBlock({
                 </p>
               </details>
             ) : (
-              <TraceLine
+              <ToolStepTraceLine
                 key={entry.key}
-                {...(entry.status === "error"
-                  ? { status: "error" as const }
-                  : entry.status === "running"
-                    ? { status: "running" as const }
-                    : {})}
-              >
-                <TraceIcon>
-                  <Wrench className="h-3.5 w-3.5" />
-                </TraceIcon>
-                <TraceTitle>{entry.label}</TraceTitle>
-                {entry.count > 1 ? (
-                  <span className="shrink-0 rounded-pill bg-elevated px-2 text-micro tabular-nums text-muted">
-                    ×{entry.count}
-                  </span>
-                ) : null}
-                {entry.status === "running" ? (
-                  <Loader2
-                    className="h-3.5 w-3.5 shrink-0 animate-spin text-accent"
-                    aria-label={t("chat.thinkingNow")}
-                  />
-                ) : entry.status === "done" ? (
-                  <Check
-                    className="h-3.5 w-3.5 shrink-0 text-accent"
-                    aria-label={t("chat.stepDone")}
-                  />
-                ) : (
-                  <AlertCircle
-                    className="h-3.5 w-3.5 shrink-0 text-danger"
-                    aria-label={t("chat.stepFailed")}
-                  />
-                )}
-              </TraceLine>
+                label={entry.label}
+                status={entry.status}
+                count={entry.count}
+              />
             ),
           )}
         </div>

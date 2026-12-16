@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { t } from "@/core/i18n/strings.it";
-import { Button, SegmentedControl } from "@/core/ui";
+import { Button, ErrorBanner, SegmentedControl } from "@/core/ui";
 import { useAuth } from "./AuthContext";
 
 const AUTH_MODES = [
@@ -154,11 +154,7 @@ export function LoginPage() {
             </div>
           )}
 
-          {error && (
-            <div className="rounded-control border border-danger bg-danger-soft px-3 py-2 text-meta text-danger">
-              {error}
-            </div>
-          )}
+          {error && <ErrorBanner message={error} />}
 
           <Button
             type="submit"

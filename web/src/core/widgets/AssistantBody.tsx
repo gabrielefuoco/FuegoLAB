@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { Pin } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { Button, Tooltip } from "@/core/ui";
-import { WidgetRenderer } from "./WidgetRenderer";
+import { WidgetRenderer, WidgetSkeleton } from "./WidgetRenderer";
 import { WidgetShell } from "./WidgetShell";
 import { splitFences } from "./splitFences";
 import type { WidgetAction } from "./types";
@@ -43,20 +43,6 @@ function MarkdownPart({ value }: { value: string }) {
       <Suspense fallback={<div className="whitespace-pre-wrap">{value}</div>}>
         <Markdown source={value} />
       </Suspense>
-    </div>
-  );
-}
-
-function WidgetStatusSkeleton({ label }: { label: string }) {
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="space-y-2 rounded-card bg-surface p-4 shadow-soft"
-    >
-      <div className="h-3 w-24 animate-pulse rounded-pill bg-elevated" />
-      <div className="h-16 w-full animate-pulse rounded-control bg-elevated" />
-      <p className="text-micro text-muted">{label}</p>
     </div>
   );
 }
@@ -118,11 +104,11 @@ export function WidgetPart({
   // Finché il blocco non si chiude non si disegna: un programma a metà produce errori
   // che poi si «aggiustano da soli», e la persona vede un widget che si rompe e rinasce.
   if (!closed) {
-    return <WidgetStatusSkeleton label={t("widget.preparing")} />;
+    return <WidgetSkeleton label={t("widget.preparing")} framed />;
   }
 
   if (autoFixing) {
-    return <WidgetStatusSkeleton label={t("widget.fixing")} />;
+    return <WidgetSkeleton label={t("widget.fixing")} framed />;
   }
 
   if (error) {

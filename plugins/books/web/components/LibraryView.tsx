@@ -1,10 +1,18 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownWideNarrow, Search, X } from "lucide-react";
+import { ArrowDownWideNarrow } from "lucide-react";
 import type { BookItem, BookStatus } from "@fuegolab/shared/books";
 import { useCurrentUserId, volatileQueryOptions } from "@/core/data";
 import { t } from "@/core/i18n/strings.it";
-import { Chip, ListRow, SegmentedControl } from "@/core/ui";
+import {
+  Chip,
+  ListRow,
+  QueryRetryState,
+  SearchField,
+  SegmentedControl,
+  Tooltip,
+} from "@/core/ui";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import {
   computeLibraryCounts,
   filterAndSortBooks,
@@ -74,28 +82,14 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
           ]}
         />
 
-        {/* Ricerca istantanea (capsula stile composer con alone dell'accento al focus) */}
-        <div className="flex items-center gap-2 rounded-pill bg-surface px-3.5 py-2 shadow-[var(--shadow-soft)] ring-1 ring-[var(--border-subtle)] transition-shadow focus-within:shadow-[0_0_0_4px_var(--composer-focus-glow),var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)]">
-          <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t("books.searchPlaceholder")}
-            aria-label={t("books.searchAria")}
-            className="w-full bg-transparent text-meta text-primary placeholder:text-muted outline-none focus:outline-none focus-visible:outline-none!"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              aria-label={t("books.clearSearchAria")}
-              className="text-muted hover:text-primary"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
+        <SearchField
+          variant="pill"
+          value={search}
+          onChange={setSearch}
+          placeholder={t("books.searchPlaceholder")}
+          ariaLabel={t("books.searchAria")}
+          clearAriaLabel={t("books.clearSearchAria")}
+        />
 
         {/* Chip filtri voto + toggle ordinamento (solo su Letti) */}
         {statusTab === "read" && (
@@ -113,25 +107,26 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                setSortMode((m) => (m === "recent" ? "rating" : "recent"))
-              }
-              title={t("books.sortTitle")}
-              aria-label={t("books.sortAria", {
-                mode:
-                  sortMode === "recent"
-                    ? t("books.sortRecent")
-                    : t("books.sortRating"),
-              })}
-              className="inline-flex shrink-0 items-center gap-1 rounded-pill bg-elevated px-3 py-1 text-micro font-medium text-secondary shadow-[var(--shadow-soft)] transition-colors hover:text-primary"
-            >
-              <ArrowDownWideNarrow className="h-3 w-3 text-accent" />
-              {sortMode === "recent"
-                ? t("books.sortRecent")
-                : t("books.sortRating")}
-            </button>
+            <Tooltip label={t("books.sortTitle")} side="top">
+              <button
+                type="button"
+                onClick={() =>
+                  setSortMode((m) => (m === "recent" ? "rating" : "recent"))
+                }
+                aria-label={t("books.sortAria", {
+                  mode:
+                    sortMode === "recent"
+                      ? t("books.sortRecent")
+                      : t("books.sortRating"),
+                })}
+                className="tap-target inline-flex shrink-0 items-center gap-1 rounded-pill bg-elevated px-3 py-1 text-micro font-medium text-secondary shadow-[var(--shadow-soft)] transition-colors hover:text-primary"
+              >
+                <ArrowDownWideNarrow className="h-3 w-3 text-accent" />
+                {sortMode === "recent"
+                  ? t("books.sortRecent")
+                  : t("books.sortRating")}
+              </button>
+            </Tooltip>
           </div>
         )}
       </header>
@@ -139,20 +134,29 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
       {/* Elenco piatto (zero card annidate, solo hairline) */}
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
         {isLoading ? (
-          <div className="px-4 py-10 text-center text-meta text-muted">
-            {t("books.loadingLibrary")}
+          <div
+            role="status"
+            aria-label={t("books.loadingLibrary")}
+            className="@container grid grid-cols-1 @[34rem]:grid-cols-2"
+          >
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div
+                key={i}
+                className="flex items-center gap-3 border-b border-subtle px-4 py-3 @[34rem]:odd:border-r @[34rem]:odd:border-subtle"
+              >
+                <Skeleton className="h-14 w-10 shrink-0" />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <Skeleton className="h-4 w-3/4" />
+                  <Skeleton className="h-3 w-1/2" />
+                </div>
+              </div>
+            ))}
           </div>
         ) : isError ? (
-          <div className="px-6 py-12 text-center">
-            <p className="text-body text-secondary">{t("books.loadError")}</p>
-            <button
-              type="button"
-              onClick={() => void refetch()}
-              className="mt-2 text-meta font-medium text-accent hover:underline"
-            >
-              {t("common.retry")}
-            </button>
-          </div>
+          <QueryRetryState
+            message={t("books.loadError")}
+            onRetry={() => void refetch()}
+          />
         ) : filteredBooks.length === 0 ? (
           <div className="px-6 py-12 text-center">
             <p className="text-body text-secondary">

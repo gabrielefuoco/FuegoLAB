@@ -6,9 +6,7 @@ import {
   MessageSquare,
   Plus,
   Scale,
-  Search,
   Trash2,
-  X,
 } from "lucide-react";
 import type {
   AdherenceStatus,
@@ -28,12 +26,22 @@ import {
   IconButton,
   ListRow,
   ResponsiveSheet,
+  SearchField,
   SegmentedControl,
   Stepper,
   useToast,
 } from "@/core/ui";
 import { FieldInput, FieldTextarea } from "@/core/ui/Field";
 import { SectionHeader } from "@/core/ui/SectionHeader";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/core/ui/shadcn/table";
 import {
   Select,
   SelectContent,
@@ -465,7 +473,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
         />
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
         {/* Banner profilo incompleto: elenca cosa manca e invita in chat */}
         {completeness && !completeness.complete && (
           <div className="flex flex-col gap-2 border-b border-subtle bg-surface/60 px-4 py-3">
@@ -528,8 +536,26 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
         )}
 
         {loadingNutrition ? (
-          <div className="px-4 py-10 text-center text-meta text-muted">
-            {t("fitnessDiet.loadingData")}
+          <div
+            role="status"
+            aria-label={t("fitnessDiet.loadingData")}
+            className="divide-y divide-subtle"
+          >
+            <div className="space-y-3 px-4 py-4">
+              <Skeleton className="h-3 w-28" />
+              <Skeleton className="h-4 w-full" />
+              <div className="grid grid-cols-3 gap-3">
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-full" />
+                <Skeleton className="h-6 w-full" />
+              </div>
+            </div>
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="space-y-1.5 px-4 py-3">
+                <Skeleton className="h-4 w-1/2" />
+                <Skeleton className="h-3 w-2/3" />
+              </div>
+            ))}
           </div>
         ) : subTab === "today" ? (
           <div className="divide-y divide-subtle">
@@ -552,7 +578,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                         "dietitian",
                       )
                     }
-                    className="font-medium text-accent hover:underline"
+                    className="tap-target font-medium text-accent hover:underline"
                   >
                     {t("fitnessDiet.createPlanInChat")}
                   </button>
@@ -706,7 +732,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                       "dietitian",
                     )
                   }
-                  className="mt-2 font-medium text-accent hover:underline"
+                  className="tap-target mt-2 font-medium text-accent hover:underline"
                 >
                   {t("fitnessDiet.askDietitian")}
                 </button>
@@ -841,28 +867,18 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
           <div className="divide-y divide-subtle">
             <div className="space-y-2 px-4 py-3">
               <div className="flex gap-2">
-                <div className="flex flex-1 items-center gap-2 rounded-control border border-subtle bg-surface px-3 py-1.5">
-                  <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
-                  <input
-                    type="text"
-                    value={foodQuery}
-                    onChange={(e) => {
-                      setFoodQuery(e.target.value);
-                      setBarcodeQuery("");
-                    }}
-                    placeholder={t("fitnessDiet.foodSearchPlaceholder")}
-                    className="w-full bg-transparent text-meta text-primary placeholder:text-muted focus:outline-none"
-                  />
-                  {foodQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setFoodQuery("")}
-                      className="text-muted hover:text-primary"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
+                <SearchField
+                  variant="bordered"
+                  className="flex-1"
+                  value={foodQuery}
+                  onChange={(value) => {
+                    setFoodQuery(value);
+                    setBarcodeQuery("");
+                  }}
+                  placeholder={t("fitnessDiet.foodSearchPlaceholder")}
+                  ariaLabel={t("fitnessDiet.foodSearchAria")}
+                  clearAriaLabel={t("common.clearSearch")}
+                />
                 <Button
                   variant="primary"
                   size="sm"
@@ -883,7 +899,8 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                     setFoodQuery("");
                   }}
                   placeholder={t("fitnessDiet.barcodePlaceholder")}
-                  className="flex-1"
+                  aria-label={t("fitnessDiet.barcodeAria")}
+                  className="tap-target flex-1"
                 />
                 <Button
                   variant="secondary"
@@ -969,19 +986,30 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               </span>
             </div>
 
-            <div className="divide-y divide-subtle">
-              {selectedRecipe.ingredients.map((ing, i) => (
-                <div
-                  key={`${ing.foodId}-${i}`}
-                  className="flex items-center justify-between py-2"
-                >
-                  <span className="text-primary">{ing.name}</span>
-                  <span className="tabular-nums text-secondary">
-                    {ing.grams} g
-                  </span>
-                </div>
-              ))}
-            </div>
+            <Table
+              aria-label={t("fitnessDiet.ingredientsAria", {
+                name: selectedRecipe.name,
+              })}
+            >
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>{t("fitnessDiet.ingredientCol")}</TableHead>
+                  <TableHead className="text-right">
+                    {t("fitnessDiet.quantityCol")}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {selectedRecipe.ingredients.map((ing, i) => (
+                  <TableRow key={`${ing.foodId}-${i}`}>
+                    <TableCell>{ing.name}</TableCell>
+                    <TableCell className="text-right tabular-nums text-secondary">
+                      {ing.grams} g
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
 
             {selectedRecipe.instructions && (
               <div className="border-t border-subtle pt-3">

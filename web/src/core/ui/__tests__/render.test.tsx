@@ -2,14 +2,27 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button } from "../Button";
 import { Chip } from "../Chip";
+import { ConfirmDeleteButton } from "../ConfirmDeleteButton";
+import { CopyButton } from "../CopyButton";
 import { IconButton } from "../IconButton";
 import { ListRow } from "../ListRow";
 import { ResponsiveSheet } from "../ResponsiveSheet";
+import { SearchField } from "../SearchField";
 import { SegmentedControl } from "../SegmentedControl";
+import { Skeleton } from "../shadcn/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "../shadcn/table";
 import { Input, Textarea } from "../shadcn/input";
 import { Label } from "../shadcn/label";
 import { Select, SelectTrigger, SelectValue } from "../shadcn/select";
 import { Switch } from "../shadcn/switch";
+import { ErrorBanner, QueryRetryState } from "../StatusState";
 import { Toast } from "../Toast";
 import { Tooltip } from "../Tooltip";
 
@@ -257,6 +270,48 @@ describe("nessun raggio primitivo nei primitivi", () => {
       ),
       render(<Switch aria-label="x" />),
       render(<Toast message="x" onDismiss={() => {}} />),
+      render(
+        <ConfirmDeleteButton
+          confirming={false}
+          onTrigger={() => {}}
+          label="Elimina"
+          confirmLabel="Conferma"
+        />,
+      ),
+      render(
+        <ConfirmDeleteButton
+          confirming
+          onTrigger={() => {}}
+          label="Elimina"
+          confirmLabel="Conferma"
+        />,
+      ),
+      render(
+        <SearchField
+          value="prova"
+          onChange={() => {}}
+          placeholder="Cerca"
+          ariaLabel="Cerca"
+        />,
+      ),
+      render(<ErrorBanner message="Errore" onDismiss={() => {}} />),
+      render(<QueryRetryState message="Errore" onRetry={() => {}} />),
+      render(<CopyButton text="ciao" />),
+      render(<Skeleton className="h-4 w-20" />),
+      render(
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Col</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow>
+              <TableCell>Val</TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>,
+      ),
     ].join("");
     for (const classe of [
       "rounded-md",
@@ -268,5 +323,91 @@ describe("nessun raggio primitivo nei primitivi", () => {
       // Un primitivo al posto di un token: la regressione si vede qui, non fra un mese.
       expect(html.includes(classe)).toBe(false);
     }
+  });
+});
+
+describe("Nuovi primitivi (ConfirmDeleteButton, SearchField, StatusState, Skeleton, Table)", () => {
+  test("ConfirmDeleteButton porta tap-target e mostra la pillola nel secondo tempo", () => {
+    const idle = render(
+      <ConfirmDeleteButton
+        confirming={false}
+        onTrigger={() => {}}
+        label="Elimina file"
+        confirmLabel="Conferma eliminazione"
+      />,
+    );
+    expect(idle).toContain("tap-target");
+    expect(idle).toContain('aria-label="Elimina file"');
+
+    const confirm = render(
+      <ConfirmDeleteButton
+        confirming
+        onTrigger={() => {}}
+        label="Elimina file"
+        confirmLabel="Conferma eliminazione"
+      />,
+    );
+    expect(confirm).toContain("bg-danger-soft");
+    expect(confirm).toContain("Elimina?");
+    expect(confirm).toContain('aria-label="Conferma eliminazione"');
+  });
+
+  test("SearchField nasconde il clear a testo vuoto e lo espone con aria-label quando valorizzato", () => {
+    const vuoto = render(
+      <SearchField
+        value=""
+        onChange={() => {}}
+        placeholder="Cerca..."
+        ariaLabel="Campo ricerca"
+      />,
+    );
+    expect(vuoto).not.toContain('aria-label="Pulisci ricerca"');
+
+    const pieno = render(
+      <SearchField
+        value="solaris"
+        onChange={() => {}}
+        placeholder="Cerca..."
+        ariaLabel="Campo ricerca"
+        clearAriaLabel="Pulisci ricerca"
+      />,
+    );
+    expect(pieno).toContain('aria-label="Pulisci ricerca"');
+    expect(pieno).toContain("tap-target");
+  });
+
+  test("ErrorBanner, QueryRetryState, Skeleton e Table rispettano semantica e token", () => {
+    const banner = render(<ErrorBanner message="Credenziali errate" />);
+    expect(banner).toContain('role="alert"');
+    expect(banner).toContain("bg-danger-soft");
+
+    const retry = render(
+      <QueryRetryState message="Impossibile caricare" onRetry={() => {}} />,
+    );
+    expect(retry).toContain('role="alert"');
+    expect(retry).toContain("Riprova");
+    expect(retry).toContain("tap-target");
+
+    const sk = render(<Skeleton className="h-4 w-10" />);
+    expect(sk).toContain('aria-hidden="true"');
+    expect(sk).toContain("animate-pulse");
+
+    const tbl = render(
+      <Table aria-label="Ingredienti">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Nome</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow>
+            <TableCell>Avena</TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>,
+    );
+    expect(tbl).toContain("<table");
+    expect(tbl).toContain("<th");
+    expect(tbl).toContain("<td");
   });
 });

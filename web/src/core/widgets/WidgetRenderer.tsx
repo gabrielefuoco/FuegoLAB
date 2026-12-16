@@ -3,6 +3,7 @@ import type { ActionEvent } from "@openuidev/react-lang";
 import type { WidgetAction } from "./types";
 import type { WidgetToolProvider } from "./toolProvider";
 import { cn } from "@/core/ui/cn";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
 
 /**
  * Confine con OpenUI: **questo è l'unico file che la shell deve conoscere**.
@@ -34,11 +35,44 @@ export interface WidgetRendererProps {
   className?: string;
 }
 
-function WidgetFallback() {
+export interface WidgetSkeletonProps {
+  /** Messaggio di stato mentre il widget si prepara o si ripara. */
+  label?: string;
+  /** Disegna la card del widget prima che il renderer prenda la superficie. */
+  framed?: boolean;
+  className?: string;
+}
+
+/**
+ * Scheletro unico per widget in caricamento, preparazione o riparazione:
+ * evita di duplicare placeholder fra `AssistantBody` e `WidgetRenderer`.
+ */
+export function WidgetSkeleton({
+  label,
+  framed = false,
+  className,
+}: WidgetSkeletonProps) {
+  if (framed) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className={cn(
+          "space-y-2 rounded-card bg-surface p-4 shadow-soft",
+          className,
+        )}
+      >
+        <Skeleton className="h-3 w-24 rounded-pill" />
+        <Skeleton className="h-16 w-full" />
+        {label ? <p className="text-micro text-muted">{label}</p> : null}
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-2" aria-hidden>
-      <div className="h-4 w-1/3 animate-pulse rounded-pill bg-elevated" />
-      <div className="h-24 w-full animate-pulse rounded-card bg-elevated" />
+    <div className={cn("space-y-2", className)} aria-hidden="true">
+      <Skeleton className="h-4 w-1/3 rounded-pill" />
+      <Skeleton className="h-24 w-full rounded-card" />
     </div>
   );
 }
@@ -61,7 +95,7 @@ export function WidgetRenderer({
 
   return (
     <div className={cn("min-w-0", className)}>
-      <Suspense fallback={<WidgetFallback />}>
+      <Suspense fallback={<WidgetSkeleton />}>
         <OpenUIRenderer
           response={response}
           isStreaming={isStreaming}

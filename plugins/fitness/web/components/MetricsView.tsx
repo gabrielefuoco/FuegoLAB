@@ -3,8 +3,17 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, MessageSquare } from "lucide-react";
 import type { GymMetricsSummaryDto } from "@fuegolab/shared/fitness";
 import { t } from "@/core/i18n/strings.it";
-import { Chip, SegmentedControl } from "@/core/ui";
+import { Chip, QueryRetryState, SegmentedControl } from "@/core/ui";
 import { SectionHeader } from "@/core/ui/SectionHeader";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/core/ui/shadcn/table";
 import { fetchGymMetrics, useFitnessKeys } from "../fitnessApi";
 import {
   formatAcwrStatus,
@@ -79,22 +88,31 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
         {isLoading ? (
-          <div className="px-4 py-10 text-center text-meta text-muted">
-            {t("fitnessMetrics.loading")}
+          <div
+            role="status"
+            aria-label={t("fitnessMetrics.loading")}
+            className="divide-y divide-subtle"
+          >
+            {[0, 1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="flex items-center justify-between gap-3 px-4 py-3"
+              >
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <Skeleton className="h-4 w-1/3" />
+                  <Skeleton className="h-3 w-1/2" />
+                </div>
+                <Skeleton className="h-5 w-16 rounded-pill" />
+              </div>
+            ))}
           </div>
         ) : isError ? (
-          <div className="px-6 py-10 text-center text-meta">
-            <p className="text-secondary">{t("fitnessMetrics.loadError")}</p>
-            <button
-              type="button"
-              onClick={() => void refetch()}
-              className="mt-2 font-medium text-accent hover:underline"
-            >
-              {t("common.retry")}
-            </button>
-          </div>
+          <QueryRetryState
+            message={t("fitnessMetrics.loadError")}
+            onRetry={() => void refetch()}
+          />
         ) : !metrics ||
           (metrics.exercises.length === 0 &&
             metrics.muscleGroups.length === 0) ? (
@@ -264,7 +282,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                                 "gym-coach",
                               )
                             }
-                            className="inline-flex shrink-0 items-center gap-1 font-medium text-accent hover:underline"
+                            className="tap-target inline-flex shrink-0 items-center gap-1 font-medium text-accent hover:underline"
                           >
                             <MessageSquare className="h-3 w-3" />
                             {t("fitnessMetrics.askCoach")}
@@ -273,22 +291,48 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                       )}
 
                       {expanded && ex.rmTable && (
-                        <div className="mt-2.5 grid grid-cols-5 border-l border-t border-subtle text-micro tabular-nums">
-                          {Array.from({ length: 10 }, (_, idx) => idx + 1).map(
-                            (rm) => (
-                              <div
-                                key={rm}
-                                className="border-b border-r border-subtle px-2 py-1.5 text-center"
-                              >
-                                <div className="text-muted">
-                                  {t("fitnessMetrics.rmSuffix", { rm })}
-                                </div>
-                                <div className="font-semibold text-primary">
-                                  {ex.rmTable?.[rm] ?? "--"}
-                                </div>
-                              </div>
-                            ),
-                          )}
+                        <div className="mt-2.5 overflow-hidden rounded-control border border-subtle">
+                          <Table
+                            aria-label={t("fitnessMetrics.rmTableAria", {
+                              name: ex.exerciseName,
+                            })}
+                          >
+                            <TableHeader>
+                              <TableRow className="hover:bg-transparent">
+                                <TableHead>{t("fitnessMetrics.rmCol")}</TableHead>
+                                <TableHead className="text-right">
+                                  {t("fitnessMetrics.loadCol")}
+                                </TableHead>
+                                <TableHead className="border-l border-subtle">
+                                  {t("fitnessMetrics.rmCol")}
+                                </TableHead>
+                                <TableHead className="text-right">
+                                  {t("fitnessMetrics.loadCol")}
+                                </TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {[1, 2, 3, 4, 5].map((rmLeft) => {
+                                const rmRight = rmLeft + 5;
+                                return (
+                                  <TableRow key={rmLeft} className="tabular-nums">
+                                    <TableCell className="py-1.5 text-micro text-muted">
+                                      {t("fitnessMetrics.rmSuffix", { rm: rmLeft })}
+                                    </TableCell>
+                                    <TableCell className="py-1.5 text-right font-medium text-primary">
+                                      {ex.rmTable?.[rmLeft] ?? "--"}
+                                    </TableCell>
+                                    <TableCell className="border-l border-subtle py-1.5 text-micro text-muted">
+                                      {t("fitnessMetrics.rmSuffix", { rm: rmRight })}
+                                    </TableCell>
+                                    <TableCell className="py-1.5 text-right font-medium text-primary">
+                                      {ex.rmTable?.[rmRight] ?? "--"}
+                                    </TableCell>
+                                  </TableRow>
+                                );
+                              })}
+                            </TableBody>
+                          </Table>
                         </div>
                       )}
                     </div>

@@ -5,11 +5,17 @@ import {
   Folder,
   Loader2,
   RefreshCw,
-  Trash2,
   Upload,
 } from "lucide-react";
 import type { WorkspaceEntryDto, WorkspaceUsageDto } from "@fuegolab/shared/workspace";
-import { Button, IconButton, Tooltip, useToast } from "@/core/ui";
+import {
+  Button,
+  ConfirmDeleteButton,
+  IconButton,
+  Tooltip,
+  useToast,
+} from "@/core/ui";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import { t } from "@/core/i18n/strings.it";
 import { formatSize } from "@/core/attachments/api";
 import {
@@ -192,13 +198,29 @@ export function WorkspaceFilesView({
         />
       </div>
 
+      {loading && entries.length === 0 ? (
+        <div
+          role="status"
+          aria-label={t("common.loading")}
+          className="divide-y divide-[var(--border-subtle)]"
+        >
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="flex items-center gap-3 py-3">
+              <Skeleton className="h-4 w-4 shrink-0" />
+              <Skeleton className="h-4 flex-1" />
+              <Skeleton className="h-3 w-12 shrink-0" />
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       {entries.length === 0 && !loading ? (
         <p className="px-2 py-6 text-center text-meta text-muted">{t("files.empty")}</p>
       ) : null}
 
       <ul className="divide-y divide-[var(--border-subtle)]">
         {entries.map((entry) => (
-          <li key={entry.path} className="flex items-center gap-2 py-2">
+          <li key={entry.path} className="flex items-center gap-2">
             <Tooltip
               label={entry.type === "dir" ? t("files.open") : t("files.download")}
               side="top"
@@ -208,7 +230,7 @@ export function WorkspaceFilesView({
                 onClick={() =>
                   entry.type === "dir" ? void load(entry.path) : void handleDownload(entry)
                 }
-                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                className="tap-target flex min-w-0 flex-1 items-center gap-2 rounded-control py-2 text-left transition-colors hover:text-accent"
               >
                 {entry.type === "dir" ? (
                   <Folder className="h-4 w-4 shrink-0 text-accent" />
@@ -228,29 +250,13 @@ export function WorkspaceFilesView({
               <Loader2 className="h-3.5 w-3.5 animate-spin text-muted" />
             ) : null}
 
-            <Tooltip
-              label={confirming === entry.path ? t("files.confirmDelete") : t("files.delete")}
-              side="top"
-            >
-              <button
-                type="button"
-                onClick={() => void handleDelete(entry)}
-                aria-label={
-                  confirming === entry.path ? t("files.confirmDelete") : t("files.delete")
-                }
-                className={
-                  confirming === entry.path
-                    ? "inline-flex h-7 items-center rounded-pill bg-danger-soft px-2 text-micro font-medium text-danger"
-                    : "inline-flex h-7 w-7 items-center justify-center rounded-control text-muted hover:bg-elevated hover:text-danger"
-                }
-              >
-                {confirming === entry.path ? (
-                  t("files.confirmShort")
-                ) : (
-                  <Trash2 className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </Tooltip>
+            <ConfirmDeleteButton
+              confirming={confirming === entry.path}
+              onTrigger={() => void handleDelete(entry)}
+              label={t("files.delete")}
+              confirmLabel={t("files.confirmDelete")}
+              confirmShortLabel={t("files.confirmShort")}
+            />
           </li>
         ))}
       </ul>

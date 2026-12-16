@@ -21,7 +21,14 @@ import type { ChatSummary } from "@fuegolab/shared/apps";
 import { formatContextTokens } from "@/core/chat/chatState";
 import { t } from "@/core/i18n/strings.it";
 import type { StringKey } from "@/core/i18n/strings.it";
-import { Button, IconButton, SegmentedControl, Tooltip, cn } from "@/core/ui";
+import {
+  Button,
+  IconButton,
+  SearchField,
+  SegmentedControl,
+  Tooltip,
+  cn,
+} from "@/core/ui";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -193,18 +200,15 @@ export function AppSidebar({
   const campoRicerca =
     vista === "cerca" ? (
       <div className="shrink-0 px-3 pb-2">
-        <div className="flex items-center gap-2 rounded-control bg-elevated px-3 py-1.5">
-          <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
-          <input
-            type="search"
-            autoFocus
-            value={ricerca}
-            onChange={(event) => setRicerca(event.target.value)}
-            placeholder={t("shell.searchPlaceholder")}
-            aria-label={t("shell.searchAria")}
-            className="min-w-0 flex-1 bg-transparent text-meta text-primary placeholder:text-muted focus:outline-none"
-          />
-        </div>
+        <SearchField
+          variant="inset"
+          autoFocus
+          value={ricerca}
+          onChange={setRicerca}
+          placeholder={t("shell.searchPlaceholder")}
+          ariaLabel={t("shell.searchAria")}
+          clearAriaLabel={t("common.clearSearch")}
+        />
       </div>
     ) : null;
 

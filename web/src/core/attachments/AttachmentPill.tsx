@@ -26,7 +26,7 @@ export function AttachmentPill({
   return (
     <span
       className={cn(
-        "inline-flex max-w-full items-center gap-1.5 rounded-pill bg-elevated py-1 pl-3 pr-1.5 text-micro text-secondary",
+        "inline-flex max-w-full items-center gap-1.5 rounded-pill bg-elevated py-1 pl-3 pr-1.5 text-micro text-secondary pointer-coarse:py-0 pointer-coarse:pr-0.5",
         className,
       )}
     >
@@ -34,7 +34,7 @@ export function AttachmentPill({
         <button
           type="button"
           onClick={() => void downloadAttachment(attachment)}
-          className="inline-flex min-w-0 items-center gap-1.5 transition-colors hover:text-primary"
+          className="tap-target inline-flex min-w-0 items-center gap-1.5 transition-colors hover:text-primary pointer-coarse:min-w-11"
         >
           {iconFor(attachment.mime)}
           <span className="max-w-[16rem] truncate">{attachment.filename}</span>
@@ -49,7 +49,7 @@ export function AttachmentPill({
             type="button"
             onClick={onRemove}
             aria-label={t("chat.attachmentRemove")}
-            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-accent-soft hover:text-accent"
+            className="tap-target inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-accent-soft hover:text-accent pointer-coarse:min-w-11 pointer-coarse:rounded-pill"
           >
             <X className="h-3 w-3" />
           </button>

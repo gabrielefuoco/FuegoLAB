@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTheme } from "@/core/theme/ThemeProvider";
-import { Button, SegmentedControl } from "@/core/ui";
+import { Button, ErrorBanner, SegmentedControl } from "@/core/ui";
 import {
   Select,
   SelectContent,
@@ -118,11 +118,7 @@ export function WidgetDevPage() {
           )}
         </section>
 
-        {parseError ? (
-          <p className="mt-3 rounded-control bg-danger-soft px-3 py-2 text-meta text-danger">
-            {parseError}
-          </p>
-        ) : null}
+        {parseError ? <ErrorBanner message={parseError} className="mt-3" /> : null}
 
         <label className="mt-6 block">
           <span className="text-meta font-medium text-secondary">Spec OpenUI Lang</span>

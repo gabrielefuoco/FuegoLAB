@@ -68,6 +68,7 @@ import {
 } from "./messagesApi";
 import type { ChatWorkspaceProps } from "./types";
 import { useChatStream } from "./useChatStream";
+import { QueueInspector } from "./QueueInspector";
 import { buildGroups, CompactionDivider, StepsBlock } from "./StreamSteps";
 
 interface LocalChatMessage extends ChatMessageDto {
@@ -372,6 +373,8 @@ export function ChatWorkspace({
    * `queue_changed`/`delivery_updated` sullo stream del turno: nessun polling dedicato.
    */
   const [queue, setQueue] = useState<ChatQueueSnapshot | null>(null);
+  /** Elemento della coda in attesa della `DELETE` (ticket 167). */
+  const [cancellingQueueId, setCancellingQueueId] = useState<string | null>(null);
   const [actionsByTurn, setActionsByTurn] = useState<
     Record<string, PendingAction[]>
   >({});
@@ -748,6 +751,47 @@ export function ChatWorkspace({
       showToast(t("chat.queueError"), "error");
     }
   }, [handleUnauthorized, queue?.paused, showToast]);
+
+  /**
+   * «Annulla» su un elemento (ticket 167). Il `404` non è un guasto: il drain l'ha già
+   * reclamato fra la lettura e il click — si dice e si rilegge la coda, che è avanzata.
+   */
+  const cancelQueueItem = useCallback(
+    async (itemId: string) => {
+      const chatId = activeChatIdRef.current;
+      if (!chatId) return;
+      setCancellingQueueId(itemId);
+      try {
+        const res = await fetch(
+          `/api/chats/${encodeURIComponent(chatId)}/queue/${encodeURIComponent(itemId)}`,
+          { method: "DELETE", credentials: "include" },
+        );
+        if (res.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        if (res.status === 404) {
+          showToast(t("chat.queueItemGone"), "info");
+          await refreshQueue(chatId);
+          return;
+        }
+        if (!res.ok) {
+          showToast(t("chat.queueCancelError"), "error");
+          await refreshQueue(chatId);
+          return;
+        }
+        // La rotta restituisce la fotografia già aggiornata: nessuna seconda lettura.
+        const body = (await res.json()) as { ok: boolean; queue: ChatQueueSnapshot };
+        setQueue(body.queue);
+      } catch {
+        showToast(t("chat.queueCancelError"), "error");
+        await refreshQueue(chatId);
+      } finally {
+        setCancellingQueueId(null);
+      }
+    },
+    [handleUnauthorized, refreshQueue, showToast],
+  );
 
   // 6. Hook SSE streaming (con supporto steer_queued sullo stesso turno)
   const {
@@ -1653,30 +1697,16 @@ export function ChatWorkspace({
         {/* Lo stesso flusso dei messaggi: il campo di scrittura e le bolle condividono i bordi. */}
         <div className={FLUSSO_CHAT}>
         {/* Coda della chat (ticket 152): quante richieste aspettano, e "ferma la coda".
-            Niente editor, niente riordino: quello che manca è una feature, non una svista. */}
-        {queue && (queue.waiting > 0 || queue.paused) && (
-          <div
-            aria-label={t("chat.queueAria")}
-            className="mb-2 flex items-center justify-between gap-2 rounded-pill bg-surface px-3 py-1 text-micro text-secondary ring-1 ring-subtle"
-          >
-            <span className="min-w-0 truncate">
-              {queue.waiting === 1
-                ? t("chat.queueWaitingOne")
-                : t("chat.queueWaitingMany", { n: String(queue.waiting) })}
-              {queue.paused ? ` \u00b7 ${t("chat.queuePausedLabel")}` : ""}
-              {queue.items.some((item) => item.holdReason === "server-busy")
-                ? ` \u00b7 ${t("chat.queueHeldServerBusy")}`
-                : ""}
-            </span>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="shrink-0"
-              onClick={() => void toggleQueuePaused()}
-            >
-              {queue.paused ? t("chat.queueResume") : t("chat.queuePause")}
-            </Button>
-          </div>
+            Ticket 167: la striscia apre l'elenco di cosa aspetta e si annulla un elemento.
+            Niente riordino né modifica: quello che manca è una feature, non una svista. */}
+        {queue && (
+          <QueueInspector
+            queue={queue}
+            onRefresh={() => void refreshQueue(activeChatIdRef.current)}
+            onTogglePaused={() => void toggleQueuePaused()}
+            onCancel={(itemId) => void cancelQueueItem(itemId)}
+            cancellingId={cancellingQueueId}
+          />
         )}
         {(pendingFiles.length > 0 || uploadingFiles > 0) && (
           <div className="mb-2 flex flex-wrap items-center gap-1.5">

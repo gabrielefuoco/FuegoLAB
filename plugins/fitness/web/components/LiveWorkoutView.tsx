@@ -7,9 +7,7 @@ import {
   Copy,
   Play,
   Plus,
-  Search,
   Trash2,
-  X,
 } from "lucide-react";
 import type {
   ExerciseDto,
@@ -30,6 +28,7 @@ import {
   IconButton,
   ListRow,
   ResponsiveSheet,
+  SearchField,
   SegmentedControl,
   Stepper,
   useToast,
@@ -37,6 +36,7 @@ import {
 import { FieldInput, FieldTextarea } from "@/core/ui/Field";
 import { SectionHeader } from "@/core/ui/SectionHeader";
 import { Label } from "@/core/ui/shadcn/label";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import {
   Select,
   SelectContent,
@@ -480,8 +480,26 @@ export function LiveWorkoutView() {
 
   if (loadingActive) {
     return (
-      <div className="flex h-full items-center justify-center bg-canvas text-meta text-muted">
-        {t("fitnessLive.loadingSession")}
+      <div
+        role="status"
+        aria-label={t("fitnessLive.loadingSession")}
+        className="flex h-full flex-col bg-canvas"
+      >
+        <div className="border-b border-subtle bg-surface px-4 py-3 space-y-1.5">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-3 w-64" />
+        </div>
+        <div className="divide-y divide-subtle">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex items-center justify-between gap-3 px-4 py-3">
+              <div className="flex-1 space-y-1.5">
+                <Skeleton className="h-4 w-1/2" />
+                <Skeleton className="h-3 w-1/3" />
+              </div>
+              <Skeleton className="h-8 w-16 rounded-pill" />
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -745,28 +763,18 @@ export function LiveWorkoutView() {
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 border-b border-subtle px-3 py-2">
-                <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
-                <input
-                  type="text"
-                  value={exerciseSearch}
-                  onChange={(e) => setExerciseSearch(e.target.value)}
-                  placeholder={t("fitnessLive.searchInMusclePlaceholder", {
-                    muscle: getMuscleLabel(selectedMuscle),
-                  })}
-                  className="w-full bg-transparent text-meta text-primary placeholder:text-muted focus:outline-none"
-                />
-                {exerciseSearch && (
-                  <button
-                    type="button"
-                    onClick={() => setExerciseSearch("")}
-                    aria-label={t("fitnessLive.clearSearchAria")}
-                    className="text-muted hover:text-primary"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
+              <SearchField
+                variant="bar"
+                value={exerciseSearch}
+                onChange={setExerciseSearch}
+                placeholder={t("fitnessLive.searchInMusclePlaceholder", {
+                  muscle: getMuscleLabel(selectedMuscle),
+                })}
+                ariaLabel={t("fitnessLive.searchInMuscleAria", {
+                  muscle: getMuscleLabel(selectedMuscle),
+                })}
+                clearAriaLabel={t("fitnessLive.clearSearchAria")}
+              />
 
               <div className="max-h-72 divide-y divide-subtle overflow-y-auto">
                 {filteredMuscleExercises.length === 0 ? (

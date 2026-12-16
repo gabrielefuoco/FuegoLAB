@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { Loader2, Plus, RefreshCw, Sparkles } from "lucide-react";
 import type { SkillDto } from "@fuegolab/shared/skills";
 import { SKILL_TEMPLATE } from "@fuegolab/shared/skills";
-import { Button, IconButton, Tooltip, useToast } from "@/core/ui";
+import {
+  Button,
+  ConfirmDeleteButton,
+  IconButton,
+  Tooltip,
+  useToast,
+} from "@/core/ui";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import { t } from "@/core/i18n/strings.it";
 import { deleteSkill, listSkills, saveSkill, sortSkills } from "./skillsApi";
 import type { SkillsTarget } from "./skillsApi";
@@ -166,6 +173,20 @@ export function WorkspaceSkillsView({ appId, agentId, active }: WorkspaceSkillsV
 
       {!editing ? (
         <>
+          {loading && skills.length === 0 ? (
+            <div
+              role="status"
+              aria-label={t("common.loading")}
+              className="divide-y divide-[var(--border-subtle)]"
+            >
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="space-y-1.5 py-3">
+                  <Skeleton className="h-4 w-1/3" />
+                  <Skeleton className="h-3 w-3/4" />
+                </div>
+              ))}
+            </div>
+          ) : null}
           {skills.length === 0 && !loading ? (
             <p className="px-2 py-6 text-center text-meta text-muted">
               {t("skills.empty")}
@@ -173,11 +194,11 @@ export function WorkspaceSkillsView({ appId, agentId, active }: WorkspaceSkillsV
           ) : null}
           <ul className="divide-y divide-[var(--border-subtle)]">
             {skills.map((skill) => (
-              <li key={skill.dirName} className="flex items-start gap-2 py-2">
+              <li key={skill.dirName} className="flex items-start gap-2">
                 <button
                   type="button"
                   onClick={() => openSkill(skill)}
-                  className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left"
+                  className="tap-target flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-control py-2 text-left transition-colors hover:text-accent"
                 >
                   <span className="flex items-center gap-1.5 text-body text-primary">
                     <Sparkles className="h-3.5 w-3.5 text-accent" />
@@ -192,35 +213,15 @@ export function WorkspaceSkillsView({ appId, agentId, active }: WorkspaceSkillsV
                     {skill.description || t("skills.missingDescription")}
                   </span>
                 </button>
-                <Tooltip
-                  label={
-                    confirming === skill.dirName
-                      ? t("skills.confirmDelete")
-                      : t("skills.delete")
-                  }
-                  side="top"
-                >
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(skill)}
-                    aria-label={
-                      confirming === skill.dirName
-                        ? t("skills.confirmDelete")
-                        : t("skills.delete")
-                    }
-                    className={
-                      confirming === skill.dirName
-                        ? "inline-flex h-7 shrink-0 items-center rounded-pill bg-danger-soft px-2 text-micro font-medium text-danger"
-                        : "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted hover:bg-elevated hover:text-danger"
-                    }
-                  >
-                    {confirming === skill.dirName ? (
-                      t("skills.confirmShort")
-                    ) : (
-                      <Trash2 className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                </Tooltip>
+                <div className="py-1 pointer-coarse:py-0">
+                  <ConfirmDeleteButton
+                    confirming={confirming === skill.dirName}
+                    onTrigger={() => void handleDelete(skill)}
+                    label={t("skills.delete")}
+                    confirmLabel={t("skills.confirmDelete")}
+                    confirmShortLabel={t("skills.confirmShort")}
+                  />
+                </div>
               </li>
             ))}
           </ul>

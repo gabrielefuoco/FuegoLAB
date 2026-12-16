@@ -8,7 +8,7 @@ import type {
 } from "@fuegolab/shared/hitl";
 import { t } from "@/core/i18n/strings.it";
 import { PIN_PAGE_ACTION_TYPE } from "@fuegolab/shared/artifacts";
-import { Button, Chip, cn } from "@/core/ui";
+import { Button, Chip, ErrorBanner, cn } from "@/core/ui";
 import type { ChipTone } from "@/core/ui";
 import { HitlRequestIdStore, payloadSignature } from "./requestId";
 import { hitlCardPresentation, type HitlCardPresentation } from "./cardState";
@@ -430,9 +430,7 @@ export function HitlCarousel({
         )}
 
         {itemError && (
-          <div className="mt-2 rounded-control border border-danger bg-danger-soft px-2 py-1 text-micro text-danger">
-            {itemError}
-          </div>
+          <ErrorBanner size="sm" message={itemError} className="mt-2" />
         )}
       </div>
     );
@@ -499,11 +497,7 @@ export function HitlCarousel({
             )}
           </div>
 
-          {errorMessage && (
-            <div className="rounded-control border border-danger bg-danger-soft px-3 py-2 text-meta text-danger">
-              {errorMessage}
-            </div>
-          )}
+          {errorMessage && <ErrorBanner message={errorMessage} />}
 
           {pendingActions.length > 1 && (
             <Button

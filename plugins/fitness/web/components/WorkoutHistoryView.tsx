@@ -8,10 +8,12 @@ import {
   Button,
   Chip,
   IconButton,
+  QueryRetryState,
   ResponsiveSheet,
   useToast,
 } from "@/core/ui";
 import { SectionHeader } from "@/core/ui/SectionHeader";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import {
   cancelOrDeleteWorkout,
   createWorkout,
@@ -137,7 +139,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
         </p>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
         {planned.length > 0 && (
           <section>
             <SectionHeader
@@ -206,20 +208,29 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
           />
 
           {isLoading ? (
-            <div className="px-4 py-10 text-center text-meta text-muted">
-              {t("fitnessHistory.loading")}
+            <div
+              role="status"
+              aria-label={t("fitnessHistory.loading")}
+              className="divide-y divide-subtle"
+            >
+              {[0, 1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="flex items-center justify-between gap-3 px-4 py-3"
+                >
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <Skeleton className="h-4 w-2/3" />
+                    <Skeleton className="h-3 w-1/2" />
+                  </div>
+                  <Skeleton className="h-8 w-16 rounded-pill" />
+                </div>
+              ))}
             </div>
           ) : isError ? (
-            <div className="px-6 py-10 text-center text-meta">
-              <p className="text-secondary">{t("fitnessHistory.loadError")}</p>
-              <button
-                type="button"
-                onClick={() => void refetch()}
-                className="mt-2 font-medium text-accent hover:underline"
-              >
-                {t("common.retry")}
-              </button>
-            </div>
+            <QueryRetryState
+              message={t("fitnessHistory.loadError")}
+              onRetry={() => void refetch()}
+            />
           ) : completed.length === 0 ? (
             <div className="px-6 py-12 text-center text-meta text-muted">
               {t("fitnessHistory.empty")}
@@ -315,8 +326,17 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
         }
       >
         {loadingDetail ? (
-          <div className="py-8 text-center text-meta text-muted">
-            {t("fitnessHistory.loadingDetail")}
+          <div
+            role="status"
+            aria-label={t("fitnessHistory.loadingDetail")}
+            className="space-y-3 py-2"
+          >
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="space-y-1.5 border-b border-subtle pb-3">
+                <Skeleton className="h-4 w-1/2" />
+                <Skeleton className="h-3 w-3/4" />
+              </div>
+            ))}
           </div>
         ) : detail ? (
           <div className="divide-y divide-subtle">
