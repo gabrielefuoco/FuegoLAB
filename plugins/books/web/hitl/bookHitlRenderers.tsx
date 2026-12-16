@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { createPortal } from "react-dom";
-import { BookOpen, Check, ChevronDown, RefreshCw, X } from "lucide-react";
+import { BookOpen, ChevronDown, RefreshCw } from "lucide-react";
 import type {
   BookDeletePayload,
   BookEditionCandidate,
@@ -8,9 +8,11 @@ import type {
   BookUpsertPayload,
 } from "@fuegolab/shared/books";
 import type { PendingAction } from "@fuegolab/shared/hitl";
+import { HitlReceiptRow } from "@/core/hitl/HitlReceiptRow";
 import type { HitlCardBodyProps, HitlRendererEntry } from "@/core/hitl/types";
 import { t } from "@/core/i18n/strings.it";
 import { Button, ResponsiveSheet, SegmentedControl, Stepper, cn, ListRow } from "@/core/ui";
+import { FieldInput, FieldTextarea } from "@/core/ui/Field";
 import { useBookDetailOpener } from "../booksContext";
 import {
   applyEditionToDraft,
@@ -214,27 +216,26 @@ function BookUpsertBody({
                 <label htmlFor={dateInputId} className="text-muted">
                   {t("books.readDateLabel")}
                 </label>
-                <input
+                <FieldInput
                   id={dateInputId}
                   type="date"
+                  density="compact"
                   disabled={disabled}
                   value={draft.readAt ?? todayIso()}
                   onChange={(e) =>
                     onDraftChange({ readAt: e.target.value || null })
                   }
-                  className="rounded-control border border-subtle bg-canvas px-2 py-1 text-meta text-primary focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50"
                 />
               </div>
             </>
           )}
 
-          <textarea
+          <FieldTextarea
             rows={2}
             disabled={disabled}
             value={draft.notes ?? ""}
             onChange={(e) => onDraftChange({ notes: e.target.value || null })}
             placeholder={t("books.personalNotePlaceholder")}
-            className="w-full resize-none rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50"
           />
         </div>
       )}
@@ -261,42 +262,32 @@ function BookUpsertReceipt({
   const rating = parsed ? parsed.rating : action.payload.rating;
   const bookId = parsed?.bookId ?? action.payload.bookId;
 
-  if (action.status === "rejected") {
-    return (
-      <div className="flex items-center gap-2 text-meta text-muted">
-        <X className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate line-through">{title}</span>
-        <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
-      </div>
-    );
-  }
-
   const handleEdit =
     onQuickEdit ??
     (bookId && detailOpener
       ? () => detailOpener.openBookById(bookId)
       : undefined);
 
+  const summary = (
+    <>
+      {status === "read" ? t("books.statusRead") : t("books.statusToRead")}
+      {status === "read" && rating !== null
+        ? ` · ${rating}${t("books.ratingOutOfTen")}`
+        : ""}
+    </>
+  );
+
   return (
-    <div className="flex items-center gap-2 text-meta">
-      <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
-      <span className="truncate font-medium text-primary">{title}</span>
-      <span className="ml-auto shrink-0 text-secondary tabular-nums">
-        {status === "read" ? t("books.statusRead") : t("books.statusToRead")}
-        {status === "read" && rating !== null
-          ? ` · ${rating}${t("books.ratingOutOfTen")}`
-          : ""}
-      </span>
-      {handleEdit && (
-        <button
-          type="button"
-          onClick={handleEdit}
-          className="shrink-0 font-medium text-accent hover:underline"
-        >
-          {t("books.editAction")}
-        </button>
-      )}
-    </div>
+    <HitlReceiptRow
+      status={action.status}
+      title={title}
+      summary={summary}
+      action={
+        handleEdit
+          ? { label: t("books.editAction"), onClick: handleEdit }
+          : undefined
+      }
+    />
   );
 }
 
@@ -334,23 +325,14 @@ function BookDeleteReceipt({
   action: PendingAction<BookDeletePayload>;
 }) {
   return (
-    <div className="flex items-center gap-2 text-meta text-secondary">
-      {action.status === "confirmed" ? (
-        <>
-          <Check className="h-3.5 w-3.5 shrink-0 text-danger" />
-          <span className="truncate">
-            {t("books.removedReceipt", { title: action.payload.title })}
-          </span>
-        </>
-      ) : (
-        <>
-          <X className="h-3.5 w-3.5 shrink-0 text-muted" />
-          <span className="truncate text-muted">
-            {t("books.keptReceipt", { title: action.payload.title })}
-          </span>
-        </>
-      )}
-    </div>
+    <HitlReceiptRow
+      status={action.status}
+      tone="danger"
+      title={t("books.removedReceipt", { title: action.payload.title })}
+      rejectedTitle={t("books.keptReceipt", { title: action.payload.title })}
+      strikeRejected={false}
+      rejectedLabel={null}
+    />
   );
 }
 

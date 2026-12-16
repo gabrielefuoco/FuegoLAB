@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Calendar, Copy, Play, Trash2 } from "lucide-react";
 import type { WorkoutDto, WorkoutSummaryDto } from "@fuegolab/shared/fitness";
+import { useApiErrorToast } from "@/core/http/useApiErrorToast";
 import { t } from "@/core/i18n/strings.it";
 import {
   Button,
@@ -11,12 +11,12 @@ import {
   ResponsiveSheet,
   useToast,
 } from "@/core/ui";
+import { SectionHeader } from "@/core/ui/SectionHeader";
 import {
   cancelOrDeleteWorkout,
   createWorkout,
   fetchWorkoutDetail,
   fetchWorkouts,
-  FitnessApiError,
   useFitnessKeys,
   startPlannedWorkout,
 } from "../fitnessApi";
@@ -33,7 +33,6 @@ export interface WorkoutHistoryViewProps {
 }
 
 export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const keys = useFitnessKeys();
@@ -43,13 +42,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
   );
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const handleApiError = (err: unknown, fallback: string) => {
-    if (err instanceof FitnessApiError && err.status === 401) {
-      navigate("/login", { replace: true });
-      return;
-    }
-    showToast(err instanceof Error ? err.message : fallback, "error");
-  };
+  const handleApiError = useApiErrorToast();
 
   const { data: planned = [] } = useQuery<WorkoutSummaryDto[]>({
     queryKey: keys.plannedWorkouts,
@@ -147,9 +140,11 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         {planned.length > 0 && (
           <section>
-            <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
-              {t("fitnessHistory.plannedSection", { count: planned.length })}
-            </div>
+            <SectionHeader
+              title={t("fitnessHistory.plannedSection", {
+                count: planned.length,
+              })}
+            />
             {planned.map((w) => (
               <div
                 key={w.id}
@@ -204,9 +199,11 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
         )}
 
         <section>
-          <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
-            {t("fitnessHistory.completedSection", { count: completed.length })}
-          </div>
+          <SectionHeader
+            title={t("fitnessHistory.completedSection", {
+              count: completed.length,
+            })}
+          />
 
           {isLoading ? (
             <div className="px-4 py-10 text-center text-meta text-muted">

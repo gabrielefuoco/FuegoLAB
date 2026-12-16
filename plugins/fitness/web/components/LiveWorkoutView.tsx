@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -23,6 +22,7 @@ import type {
   WorkoutSummaryDto,
   WorkoutTemplateDto,
 } from "@fuegolab/shared/fitness";
+import { useApiErrorToast } from "@/core/http/useApiErrorToast";
 import { t } from "@/core/i18n/strings.it";
 import {
   Button,
@@ -34,6 +34,16 @@ import {
   Stepper,
   useToast,
 } from "@/core/ui";
+import { FieldInput, FieldTextarea } from "@/core/ui/Field";
+import { SectionHeader } from "@/core/ui/SectionHeader";
+import { Label } from "@/core/ui/shadcn/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/core/ui/shadcn/select";
 import {
   addExerciseToWorkout,
   cancelOrDeleteWorkout,
@@ -46,7 +56,6 @@ import {
   fetchSuggestedLoad,
   fetchTemplates,
   fetchWorkouts,
-  FitnessApiError,
   useFitnessKeys,
   logWorkoutSet,
   startPlannedWorkout,
@@ -78,10 +87,10 @@ const SET_TYPE_OPTIONS: readonly { value: SetType; label: string }[] = [
 ];
 
 export function LiveWorkoutView() {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const keys = useFitnessKeys();
+  const equipmentSelectId = useId();
 
   // Picker state (2-tap flow)
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -119,14 +128,7 @@ export function LiveWorkoutView() {
   const [newTitle, setNewTitle] = useState("");
   const [startingWorkout, setStartingWorkout] = useState(false);
 
-  const handleApiError = (err: unknown, fallback: string) => {
-    if (err instanceof FitnessApiError && err.status === 401) {
-      navigate("/login", { replace: true });
-      return;
-    }
-    const msg = err instanceof Error ? err.message : fallback;
-    showToast(msg, "error");
-  };
+  const handleApiError = useApiErrorToast();
 
   const { data: activeWorkout, isLoading: loadingActive } =
     useQuery<WorkoutDto | null>({
@@ -503,13 +505,14 @@ export function LiveWorkoutView() {
           {/* Avvia nuovo vuoto */}
           <section className="space-y-3 px-4 py-4">
             <div className="flex gap-2">
-              <input
+              <FieldInput
                 type="text"
+                surface="surface"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder={t("fitnessLive.newTitlePlaceholder")}
                 aria-label={t("fitnessLive.newTitleAria")}
-                className="min-w-0 flex-1 rounded-control border border-subtle bg-surface px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
+                className="min-w-0 flex-1"
               />
               <Button
                 variant="primary"
@@ -526,9 +529,7 @@ export function LiveWorkoutView() {
           {/* Sessioni programmate */}
           {plannedWorkouts.length > 0 && (
             <section>
-              <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
-                {t("fitnessLive.plannedSection")}
-              </div>
+              <SectionHeader title={t("fitnessLive.plannedSection")} />
               {plannedWorkouts.map((w) => (
                 <ListRow
                   key={w.id}
@@ -565,9 +566,7 @@ export function LiveWorkoutView() {
           {/* Template salvati */}
           {templates.length > 0 && (
             <section>
-              <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
-                {t("fitnessLive.templatesSection")}
-              </div>
+              <SectionHeader title={t("fitnessLive.templatesSection")} />
               {templates.map((tpl) => (
                 <ListRow
                   key={tpl.id}
@@ -595,9 +594,7 @@ export function LiveWorkoutView() {
           {/* Copia precedente */}
           {completedWorkouts.length > 0 && (
             <section>
-              <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
-                {t("fitnessLive.copyPrevSection")}
-              </div>
+              <SectionHeader title={t("fitnessLive.copyPrevSection")} />
               {completedWorkouts.map((w) => (
                 <ListRow
                   key={w.id}
@@ -1079,12 +1076,11 @@ export function LiveWorkoutView() {
             />
           </div>
 
-          <textarea
+          <FieldTextarea
             rows={3}
             value={sessionNotes}
             onChange={(e) => setSessionNotes(e.target.value)}
             placeholder={t("fitnessLive.sessionNotesPlaceholder")}
-            className="w-full resize-none rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
           />
         </div>
       </ResponsiveSheet>
@@ -1109,35 +1105,35 @@ export function LiveWorkoutView() {
         }
       >
         <div className="space-y-3 text-meta">
-          <label className="block space-y-1">
-            <span className="text-secondary">
-              {t("fitnessLive.exerciseNameLabel")}
-            </span>
-            <input
-              type="text"
-              value={customExName}
-              onChange={(e) => setCustomExName(e.target.value)}
-              placeholder={t("fitnessLive.exerciseNamePlaceholder")}
-              className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
-            />
-          </label>
+          <FieldInput
+            label={t("fitnessLive.exerciseNameLabel")}
+            type="text"
+            value={customExName}
+            onChange={(e) => setCustomExName(e.target.value)}
+            placeholder={t("fitnessLive.exerciseNamePlaceholder")}
+            className="w-full"
+          />
 
-          <label className="block space-y-1">
-            <span className="text-secondary">
+          <div className="space-y-1">
+            <Label htmlFor={equipmentSelectId}>
               {t("fitnessLive.equipmentLabel")}
-            </span>
-            <select
+            </Label>
+            <Select
               value={customExEquipment}
-              onChange={(e) => setCustomExEquipment(e.target.value)}
-              className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
+              onValueChange={setCustomExEquipment}
             >
-              <option value="barbell">{t("fitnessLive.eqBarbell")}</option>
-              <option value="dumbbell">{t("fitnessLive.eqDumbbell")}</option>
-              <option value="machine">{t("fitnessLive.eqMachine")}</option>
-              <option value="cable">{t("fitnessLive.eqCable")}</option>
-              <option value="bodyweight">{t("fitnessLive.eqBodyweight")}</option>
-            </select>
-          </label>
+              <SelectTrigger id={equipmentSelectId} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="barbell">{t("fitnessLive.eqBarbell")}</SelectItem>
+                <SelectItem value="dumbbell">{t("fitnessLive.eqDumbbell")}</SelectItem>
+                <SelectItem value="machine">{t("fitnessLive.eqMachine")}</SelectItem>
+                <SelectItem value="cable">{t("fitnessLive.eqCable")}</SelectItem>
+                <SelectItem value="bodyweight">{t("fitnessLive.eqBodyweight")}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
 
           <div className="flex items-center justify-between">
             <span className="text-secondary">

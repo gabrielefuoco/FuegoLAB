@@ -1,6 +1,14 @@
 import { FileText, Palette, Pin, Sparkles, User, X } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
-import { IconButton, ListRow, useFocusTrap } from "@/core/ui";
+import { IconButton, ListRow } from "@/core/ui";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/core/ui/shadcn/dialog";
 
 export interface SettingsDialogProps {
   open: boolean;
@@ -27,37 +35,29 @@ export function SettingsDialog({
   archivedCount,
   onOpenFiles,
 }: SettingsDialogProps) {
-  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-[var(--z-overlay)] flex items-center justify-center bg-backdrop p-4"
-      onClick={onClose}
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
     >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("shell.settings")}
-        tabIndex={-1}
-        onClick={(event) => event.stopPropagation()}
-        className="scroll-slim flex max-h-[85dvh] w-full max-w-lg flex-col overflow-y-auto rounded-panel bg-surface p-5 shadow-[var(--panel-shadow)] outline-none"
-      >
-        <div className="mb-4 flex items-start justify-between gap-3">
+      <DialogContent size="lg" aria-label={t("shell.settings")}>
+        <DialogHeader>
           <div>
-            <h2 className="text-display font-medium text-primary">{t("shell.settings")}</h2>
-            <p className="text-meta text-muted">{t("shell.settingsSubtitle")}</p>
+            <DialogTitle>{t("shell.settings")}</DialogTitle>
+            <DialogDescription>{t("shell.settingsSubtitle")}</DialogDescription>
           </div>
-          <IconButton
-            size="sm"
-            variant="ghost"
-            onClick={onClose}
-            aria-label={t("common.close")}
-          >
-            <X className="h-4 w-4" />
-          </IconButton>
-        </div>
+          <DialogClose asChild>
+            <IconButton
+              size="sm"
+              variant="ghost"
+              aria-label={t("common.close")}
+            >
+              <X className="h-4 w-4" />
+            </IconButton>
+          </DialogClose>
+        </DialogHeader>
 
         <div className="space-y-6">
           <section className="space-y-1">
@@ -101,7 +101,7 @@ export function SettingsDialog({
             </div>
           </section>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

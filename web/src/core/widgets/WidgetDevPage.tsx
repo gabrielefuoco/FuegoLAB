@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { useTheme } from "@/core/theme/ThemeProvider";
 import { Button, SegmentedControl } from "@/core/ui";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/core/ui/shadcn/select";
 import { AssistantBody } from "./AssistantBody";
 import { hasWidget } from "./splitFences";
 import { WidgetRenderer } from "./WidgetRenderer";
@@ -58,7 +65,7 @@ export function WidgetDevPage() {
           </Button>
         </header>
 
-        {/* Sopra sm: segmentato. Sotto: select nativa — cinque voci non stanno in 390px
+        {/* Sopra sm: segmentato. Sotto: selettore compatto — cinque voci non stanno in 390px
             e un controllo tagliato sembra rotto, non scorrevole. */}
         <div className="mb-4 hidden sm:block">
           <SegmentedControl
@@ -73,20 +80,24 @@ export function WidgetDevPage() {
             options={SAMPLE_WIDGETS.map((s) => ({ value: s.id, label: s.title }))}
           />
         </div>
-        <label className="mb-4 block sm:hidden">
-          <span className="sr-only">Widget di esempio</span>
-          <select
-            value={active}
-            onChange={(e) => selectSample(e.target.value)}
-            className="w-full rounded-control bg-elevated px-3 py-3 text-meta text-primary outline-none ring-1 ring-subtle focus:ring-2 focus:ring-accent"
-          >
-            {SAMPLE_WIDGETS.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.title}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="mb-4 sm:hidden">
+          <Select value={active} onValueChange={selectSample}>
+            <SelectTrigger
+              surface="elevated"
+              className="w-full"
+              aria-label="Widget di esempio"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SAMPLE_WIDGETS.map((s) => (
+                <SelectItem key={s.id} value={s.id}>
+                  {s.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
 
         {sample ? <p className="mb-3 text-meta text-secondary">{sample.note}</p> : null}
 

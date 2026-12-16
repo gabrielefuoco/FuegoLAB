@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, MessageSquare } from "lucide-react";
 import type { GymMetricsSummaryDto } from "@fuegolab/shared/fitness";
 import { t } from "@/core/i18n/strings.it";
 import { Chip, SegmentedControl } from "@/core/ui";
+import { SectionHeader } from "@/core/ui/SectionHeader";
 import { fetchGymMetrics, useFitnessKeys } from "../fitnessApi";
 import {
   formatAcwrStatus,
@@ -104,9 +105,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
           <div className="divide-y divide-subtle">
             {/* ACWR & Stallo per gruppo muscolare */}
             <section>
-              <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
-                {t("fitnessMetrics.acwrSection")}
-              </div>
+              <SectionHeader title={t("fitnessMetrics.acwrSection")} />
 
               <div className="divide-y divide-subtle">
                 {groupedByMuscle.map((group) => {

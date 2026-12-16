@@ -6,6 +6,11 @@ import { IconButton } from "../IconButton";
 import { ListRow } from "../ListRow";
 import { ResponsiveSheet } from "../ResponsiveSheet";
 import { SegmentedControl } from "../SegmentedControl";
+import { Input, Textarea } from "../shadcn/input";
+import { Label } from "../shadcn/label";
+import { Select, SelectTrigger, SelectValue } from "../shadcn/select";
+import { Switch } from "../shadcn/switch";
+import { Toast } from "../Toast";
 import { Tooltip } from "../Tooltip";
 
 /**
@@ -274,8 +279,26 @@ describe("nessun raggio primitivo nei primitivi", () => {
           <p>x</p>
         </ResponsiveSheet>,
       ),
+      render(<Input placeholder="x" />),
+      render(<Textarea placeholder="x" />),
+      render(<Label>x</Label>),
+      render(
+        <Select value="a">
+          <SelectTrigger aria-label="x">
+            <SelectValue />
+          </SelectTrigger>
+        </Select>,
+      ),
+      render(<Switch aria-label="x" />),
+      render(<Toast message="x" onDismiss={() => {}} />),
     ].join("");
-    for (const classe of ["rounded-md", "rounded-lg", "rounded-xl", "rounded-2xl"]) {
+    for (const classe of [
+      "rounded-md",
+      "rounded-lg",
+      "rounded-xl",
+      "rounded-2xl",
+      "rounded-full",
+    ]) {
       // Un primitivo al posto di un token: la regressione si vede qui, non fra un mese.
       expect(html.includes(classe)).toBe(false);
     }

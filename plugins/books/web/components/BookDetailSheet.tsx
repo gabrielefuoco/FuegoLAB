@@ -15,6 +15,7 @@ import {
   Stepper,
   useToast,
 } from "@/core/ui";
+import { FieldInput, FieldTextarea } from "@/core/ui/Field";
 import { todayIso } from "../bookUtils";
 import { BookCoverThumb } from "../hitl/bookHitlRenderers";
 
@@ -273,13 +274,12 @@ export function BookDetailSheet({
                   >
                     {t("books.readDateLabel")}
                   </label>
-                  <input
+                  <FieldInput
                     id={dateInputId}
                     type="date"
                     disabled={saving}
                     value={readAt}
                     onChange={(e) => setReadAt(e.target.value)}
-                    className="rounded-control border border-subtle bg-canvas px-3 py-1.5 text-meta text-primary focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50"
                   />
                 </div>
               </>
@@ -289,14 +289,13 @@ export function BookDetailSheet({
               <label htmlFor={notesInputId} className="text-meta text-secondary">
                 {t("books.notesLabel")}
               </label>
-              <textarea
+              <FieldTextarea
                 id={notesInputId}
                 rows={3}
                 disabled={saving}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder={t("books.notesPlaceholder")}
-                className="w-full resize-none rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50"
               />
             </div>
           </div>

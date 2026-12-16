@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -21,6 +20,7 @@ import type {
   NutritionStateDto,
   RecipeDto,
 } from "@fuegolab/shared/fitness";
+import { useApiErrorToast } from "@/core/http/useApiErrorToast";
 import { t } from "@/core/i18n/strings.it";
 import {
   Button,
@@ -32,6 +32,15 @@ import {
   Stepper,
   useToast,
 } from "@/core/ui";
+import { FieldInput, FieldTextarea } from "@/core/ui/Field";
+import { SectionHeader } from "@/core/ui/SectionHeader";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/core/ui/shadcn/select";
 import {
   createBodyCheckin,
   deleteNutritionLog,
@@ -40,12 +49,12 @@ import {
   fetchNutritionState,
   fetchProfileCompleteness,
   fetchRecipes,
-  FitnessApiError,
   useFitnessKeys,
   logNutritionMeal,
   type ProfileCompletenessResponse,
   searchFoods,
 } from "../fitnessApi";
+import { MacroInputsGrid } from "./MacroInputsGrid";
 import {
   ADHERENCE_LABELS,
   formatMissingProfileFields,
@@ -143,7 +152,6 @@ function getTodayWeeklySlots(plan: NutritionPlanDto | null) {
 }
 
 export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const keys = useFitnessKeys();
@@ -169,10 +177,12 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
   const [mealDesc, setMealDesc] = useState("");
   const [mealAdherence, setMealAdherence] =
     useState<AdherenceStatus>("on_plan");
-  const [mealKcal, setMealKcal] = useState("500");
-  const [mealP, setMealP] = useState("40");
-  const [mealC, setMealC] = useState("50");
-  const [mealG, setMealG] = useState("15");
+  const [mealMacros, setMealMacros] = useState<MacroTargetsDto>({
+    kcal: 500,
+    proteinG: 40,
+    carbsG: 50,
+    fatG: 15,
+  });
   const [savingMeal, setSavingMeal] = useState(false);
 
   // Food search
@@ -181,13 +191,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
   const [foodResults, setFoodResults] = useState<FoodDto[] | null>(null);
   const [searchingFoods, setSearchingFoods] = useState(false);
 
-  const handleApiError = (err: unknown, fallback: string) => {
-    if (err instanceof FitnessApiError && err.status === 401) {
-      navigate("/login", { replace: true });
-      return;
-    }
-    showToast(err instanceof Error ? err.message : fallback, "error");
-  };
+  const handleApiError = useApiErrorToast();
 
   const { data: profileData } = useQuery<ProfileCompletenessResponse>({
     queryKey: keys.profileCompleteness,
@@ -349,10 +353,10 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
         mealSlot,
         description: mealDesc.trim(),
         adherence: mealAdherence,
-        kcal: Number(mealKcal) || 0,
-        proteinG: Number(mealP) || 0,
-        carbsG: Number(mealC) || 0,
-        fatG: Number(mealG) || 0,
+        kcal: mealMacros.kcal,
+        proteinG: mealMacros.proteinG,
+        carbsG: mealMacros.carbsG,
+        fatG: mealMacros.fatG,
       });
       setMealOpen(false);
       setMealDesc("");
@@ -620,9 +624,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             {/* Spunta rapida pasti dal piano di oggi */}
             {todayPlannedSlots.length > 0 && (
               <section>
-                <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
-                  {t("fitnessDiet.quickCheckoff")}
-                </div>
+                <SectionHeader title={t("fitnessDiet.quickCheckoff")} />
                 {todayPlannedSlots.map((slot, idx) => (
                   <ListRow
                     key={`${slot.slot}-${idx}`}
@@ -645,11 +647,11 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
 
             {/* Pasti registrati oggi */}
             <section>
-              <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
-                {t("fitnessDiet.loggedToday", {
+              <SectionHeader
+                title={t("fitnessDiet.loggedToday", {
                   count: nutritionState?.todayLogs.length ?? 0,
                 })}
-              </div>
+              />
               {!nutritionState?.todayLogs.length ? (
                 <div className="px-4 py-6 text-center text-meta text-muted">
                   {t("fitnessDiet.noMealsToday")}
@@ -680,9 +682,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             {/* Ultimi check-in */}
             {(nutritionState?.recentCheckins.length ?? 0) > 0 && (
               <section>
-                <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
-                  {t("fitnessDiet.recentCheckins")}
-                </div>
+                <SectionHeader title={t("fitnessDiet.recentCheckins")} />
                 {nutritionState!.recentCheckins.slice(0, 5).map((ci) => (
                   <ListRow
                     key={ci.id}
@@ -748,9 +748,9 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                 {Object.entries(activePlan.weeklyTemplate).map(
                   ([day, slots]) => (
                     <section key={day}>
-                      <div className="border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
-                        {WEEKDAY_LABELS[day.toLowerCase()] ?? day}
-                      </div>
+                      <SectionHeader
+                        title={WEEKDAY_LABELS[day.toLowerCase()] ?? day}
+                      />
                       {slots.length === 0 ? (
                         <div className="px-4 py-3 text-meta text-muted">
                           {t("fitnessDiet.noSlotsConfigured")}
@@ -874,15 +874,16 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               </div>
 
               <div className="flex gap-2">
-                <input
+                <FieldInput
                   type="text"
+                  surface="surface"
                   value={barcodeQuery}
                   onChange={(e) => {
                     setBarcodeQuery(e.target.value);
                     setFoodQuery("");
                   }}
                   placeholder={t("fitnessDiet.barcodePlaceholder")}
-                  className="flex-1 rounded-control border border-subtle bg-surface px-3 py-1.5 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
+                  className="flex-1"
                 />
                 <Button
                   variant="secondary"
@@ -1065,27 +1066,22 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             />
           </div>
 
-          <label className="block space-y-1">
-            <span className="text-secondary">
-              {t("fitnessDiet.waistLabel")}
-            </span>
-            <input
-              type="number"
-              min={40}
-              max={200}
-              step={0.5}
-              value={checkinWaist}
-              onChange={(e) => setCheckinWaist(e.target.value)}
-              className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
-            />
-          </label>
+          <FieldInput
+            label={t("fitnessDiet.waistLabel")}
+            type="number"
+            min={40}
+            max={200}
+            step={0.5}
+            value={checkinWaist}
+            onChange={(e) => setCheckinWaist(e.target.value)}
+            className="w-full"
+          />
 
-          <textarea
+          <FieldTextarea
             rows={2}
             value={checkinNotes}
             onChange={(e) => setCheckinNotes(e.target.value)}
             placeholder={t("fitnessDiet.checkinNotesPlaceholder")}
-            className="w-full resize-none rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
           />
         </div>
       </ResponsiveSheet>
@@ -1110,25 +1106,31 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
         }
       >
         <div className="space-y-3 text-meta">
-          <select
+          <Select
             value={mealSlot}
-            onChange={(e) => setMealSlot(e.target.value as LogMealSlot)}
-            aria-label={t("fitnessDiet.mealSlotAria")}
-            className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
+            onValueChange={(value) => setMealSlot(value as LogMealSlot)}
           >
-            {(Object.keys(MEAL_SLOT_LABELS) as LogMealSlot[]).map((slot) => (
-              <option key={slot} value={slot}>
-                {MEAL_SLOT_LABELS[slot]}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger
+              aria-label={t("fitnessDiet.mealSlotAria")}
+              className="w-full"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(Object.keys(MEAL_SLOT_LABELS) as LogMealSlot[]).map((slot) => (
+                <SelectItem key={slot} value={slot}>
+                  {MEAL_SLOT_LABELS[slot]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-          <input
+          <FieldInput
             type="text"
             value={mealDesc}
             onChange={(e) => setMealDesc(e.target.value)}
             placeholder={t("fitnessDiet.mealDescPlaceholder")}
-            className="w-full rounded-control border border-subtle bg-canvas px-3 py-2 text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none"
+            className="w-full"
           />
 
           <SegmentedControl
@@ -1143,46 +1145,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             )}
           />
 
-          <div className="grid grid-cols-4 gap-2 text-micro">
-            <label className="space-y-0.5">
-              <span className="text-muted">{t("fitnessDiet.kcalLabel")}</span>
-              <input
-                type="number"
-                value={mealKcal}
-                onChange={(e) => setMealKcal(e.target.value)}
-                className="w-full rounded-control border border-subtle bg-canvas px-2 py-1.5 text-meta tabular-nums text-primary"
-              />
-            </label>
-            <label className="space-y-0.5">
-              <span className="text-muted">
-                {t("fitnessDiet.proteinShort")}
-              </span>
-              <input
-                type="number"
-                value={mealP}
-                onChange={(e) => setMealP(e.target.value)}
-                className="w-full rounded-control border border-subtle bg-canvas px-2 py-1.5 text-meta tabular-nums text-primary"
-              />
-            </label>
-            <label className="space-y-0.5">
-              <span className="text-muted">{t("fitnessDiet.carbsShort")}</span>
-              <input
-                type="number"
-                value={mealC}
-                onChange={(e) => setMealC(e.target.value)}
-                className="w-full rounded-control border border-subtle bg-canvas px-2 py-1.5 text-meta tabular-nums text-primary"
-              />
-            </label>
-            <label className="space-y-0.5">
-              <span className="text-muted">{t("fitnessDiet.fatShort")}</span>
-              <input
-                type="number"
-                value={mealG}
-                onChange={(e) => setMealG(e.target.value)}
-                className="w-full rounded-control border border-subtle bg-canvas px-2 py-1.5 text-meta tabular-nums text-primary"
-              />
-            </label>
-          </div>
+          <MacroInputsGrid values={mealMacros} onChange={setMealMacros} />
         </div>
       </ResponsiveSheet>
     </div>

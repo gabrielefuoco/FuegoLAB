@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Loader2, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import type { RoutineDto, RoutineRunStatus } from "@fuegolab/shared/routine";
@@ -6,6 +6,26 @@ import { frontendApps } from "@/apps/registry";
 import { t, type StringKey } from "@/core/i18n/strings.it";
 import { Button, useToast } from "@/core/ui";
 import { cn } from "@/core/ui/cn";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/core/ui/shadcn/dialog";
+import { Input, Textarea } from "@/core/ui/shadcn/input";
+import { Label } from "@/core/ui/shadcn/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/core/ui/shadcn/select";
+import { Switch } from "@/core/ui/shadcn/switch";
 
 /**
  * La pagina delle routine (ticket 153). **Minima di proposito**:
@@ -67,8 +87,10 @@ export function RoutinesPage() {
   const { showToast } = useToast();
   const options = useMemo(agentOptions, []);
 
+  const formId = useId();
   const [routines, setRoutines] = useState<RoutineDto[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<RoutineDto | null>(null);
   const [secret, setSecret] = useState<{ routineId: string; value: string } | null>(
     null,
   );
@@ -211,9 +233,11 @@ export function RoutinesPage() {
     await load();
   };
 
-  const remove = async (routine: RoutineDto) => {
-    if (!window.confirm(t("routines.removeConfirm"))) return;
-    const res = await act(routine.id, "", "DELETE");
+  const confirmDelete = async () => {
+    if (!confirmRemove) return;
+    const target = confirmRemove;
+    const res = await act(target.id, "", "DELETE");
+    setConfirmRemove(null);
     if (res?.ok) {
       showToast(t("routines.removed"));
       await load();
@@ -271,7 +295,7 @@ export function RoutinesPage() {
             {t("routines.secretTitle")}
           </p>
           <p className="mt-1 text-micro text-secondary">{t("routines.secretHint")}</p>
-          <code className="mt-2 block break-all rounded-md bg-elevated p-2 text-micro text-primary">
+          <code className="mt-2 block break-all rounded-control bg-elevated p-2 text-micro text-primary">
             {secret.value}
           </code>
           <div className="mt-2 flex gap-2">
@@ -296,43 +320,54 @@ export function RoutinesPage() {
       <section className="rounded-card bg-surface p-4 ring-1 ring-subtle">
         <h2 className="text-body font-medium text-primary">{t("routines.newTitle")}</h2>
         <div className="mt-3 flex flex-col gap-3">
-          <label className="flex flex-col gap-1">
-            <span className="text-meta text-secondary">{t("routines.nameLabel")}</span>
-            <input
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${formId}-name`}>{t("routines.nameLabel")}</Label>
+            <Input
+              id={`${formId}-name`}
+              surface="elevated"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={t("routines.namePlaceholder")}
-              className="rounded-md bg-elevated px-3 py-2 text-body text-primary outline-none ring-1 ring-subtle focus:ring-2 focus:ring-[var(--composer-focus-ring)]"
             />
-          </label>
+          </div>
 
-          <label className="flex flex-col gap-1">
-            <span className="text-meta text-secondary">{t("routines.agentLabel")}</span>
-            <select
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${formId}-agent`}>{t("routines.agentLabel")}</Label>
+            <Select
               value={agentKey}
-              onChange={(e) => setAgentKey(e.target.value)}
-              className="rounded-md bg-elevated px-3 py-2 text-body text-primary outline-none ring-1 ring-subtle"
+              onValueChange={setAgentKey}
+              disabled={options.length === 0}
             >
-              {options.map((option) => (
-                <option key={option.key} value={option.key}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              <SelectTrigger
+                id={`${formId}-agent`}
+                surface="elevated"
+                className="w-full"
+              >
+                <SelectValue placeholder={t("routines.noAgent")} />
+              </SelectTrigger>
+              <SelectContent>
+                {options.map((option) => (
+                  <SelectItem key={option.key} value={option.key}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
 
-          <label className="flex flex-col gap-1">
-            <span className="text-meta text-secondary">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${formId}-instruction`}>
               {t("routines.instructionLabel")}
-            </span>
-            <textarea
+            </Label>
+            <Textarea
+              id={`${formId}-instruction`}
+              surface="elevated"
               value={instruction}
               onChange={(e) => setInstruction(e.target.value)}
               rows={3}
               placeholder={t("routines.instructionPlaceholder")}
-              className="resize-none rounded-md bg-elevated px-3 py-2 text-body text-primary outline-none ring-1 ring-subtle focus:ring-2 focus:ring-[var(--composer-focus-ring)]"
             />
-          </label>
+          </div>
 
           <div className="flex flex-col gap-1">
             <span className="text-meta text-secondary">{t("routines.triggerLabel")}</span>
@@ -354,25 +389,28 @@ export function RoutinesPage() {
 
           {triggerKind === "schedule" && (
             <>
-              <label className="flex flex-col gap-1">
-                <span className="text-meta text-secondary">{t("routines.cronLabel")}</span>
-                <input
+              <div className="flex flex-col gap-1">
+                <Label htmlFor={`${formId}-cron`}>{t("routines.cronLabel")}</Label>
+                <Input
+                  id={`${formId}-cron`}
+                  surface="elevated"
                   value={cron}
                   onChange={(e) => setCron(e.target.value)}
                   placeholder={t("routines.cronPlaceholder")}
-                  className="rounded-md bg-elevated px-3 py-2 font-mono text-body text-primary outline-none ring-1 ring-subtle focus:ring-2 focus:ring-[var(--composer-focus-ring)]"
+                  className="font-mono"
                 />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-meta text-secondary">
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor={`${formId}-tz`}>
                   {t("routines.timezoneLabel")}
-                </span>
-                <input
+                </Label>
+                <Input
+                  id={`${formId}-tz`}
+                  surface="elevated"
                   value={timezone}
                   onChange={(e) => setTimezone(e.target.value)}
-                  className="rounded-md bg-elevated px-3 py-2 text-body text-primary outline-none ring-1 ring-subtle"
                 />
-              </label>
+              </div>
               <p className="text-micro text-muted">
                 {preview === null
                   ? ""
@@ -466,13 +504,23 @@ export function RoutinesPage() {
               >
                 {t("routines.runNow")}
               </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => void togglePause(routine)}
-              >
-                {routine.paused ? t("routines.resume") : t("routines.pause")}
-              </Button>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id={`${formId}-switch-${routine.id}`}
+                  checked={!routine.paused}
+                  disabled={busy === routine.id}
+                  onCheckedChange={() => void togglePause(routine)}
+                  aria-label={
+                    routine.paused ? t("routines.resume") : t("routines.pause")
+                  }
+                />
+                <Label
+                  htmlFor={`${formId}-switch-${routine.id}`}
+                  className="cursor-pointer text-micro"
+                >
+                  {routine.paused ? t("routines.paused") : t("routines.active")}
+                </Label>
+              </div>
               {routine.triggerKind === "webhook" && (
                 <>
                   <Button
@@ -498,7 +546,7 @@ export function RoutinesPage() {
                 variant="danger"
                 className="ml-auto"
                 leadingIcon={<Trash2 className="h-3.5 w-3.5" />}
-                onClick={() => void remove(routine)}
+                onClick={() => setConfirmRemove(routine)}
               >
                 {t("routines.remove")}
               </Button>
@@ -506,6 +554,31 @@ export function RoutinesPage() {
           </article>
         ))}
       </section>
+
+      <AlertDialog
+        open={confirmRemove !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmRemove(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("common.confirmDelete")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("routines.removeConfirm")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              loading={confirmRemove !== null && busy === confirmRemove.id}
+              onClick={() => void confirmDelete()}
+            >
+              {t("routines.remove")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

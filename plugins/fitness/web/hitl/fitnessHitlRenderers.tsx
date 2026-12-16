@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { Check, X } from "lucide-react";
+import { X } from "lucide-react";
 import type {
   AdherenceStatus,
   DietDailyLogPayload,
@@ -11,15 +11,25 @@ import type {
   GymExerciseTuningPayload,
   GymTemplatePayload,
   LogMealSlot,
-  MacroTargetsDto,
   MealSlot,
   WorkActivity,
   WorkoutTemplateItem,
 } from "@fuegolab/shared/fitness";
 import type { PendingAction } from "@fuegolab/shared/hitl";
+import { HitlReceiptRow } from "@/core/hitl/HitlReceiptRow";
 import type { HitlCardBodyProps, HitlRendererEntry } from "@/core/hitl/types";
 import { t } from "@/core/i18n/strings.it";
 import { Chip, SegmentedControl, Stepper } from "@/core/ui";
+import { FieldInput, FieldTextarea } from "@/core/ui/Field";
+import { Label } from "@/core/ui/shadcn/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/core/ui/shadcn/select";
+import { MacroInputsGrid, type MacroBounds } from "../components/MacroInputsGrid";
 import {
   ADHERENCE_LABELS,
   formatShortDate,
@@ -38,8 +48,19 @@ import {
   WORK_ACTIVITY_LABELS,
 } from "../fitnessUtils";
 
-const INPUT_CLASS =
-  "rounded-control border border-subtle bg-canvas px-2 py-1 text-meta text-primary focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50";
+const PLAN_MACRO_BOUNDS: MacroBounds = {
+  kcal: { min: 800, max: 8000, step: 10 },
+  proteinG: { min: 20, max: 500 },
+  carbsG: { min: 0, max: 1000 },
+  fatG: { min: 15, max: 400 },
+};
+
+const MEAL_MACRO_BOUNDS: MacroBounds = {
+  kcal: { min: 0, max: 10000 },
+  proteinG: { min: 0, max: 600 },
+  carbsG: { min: 0, max: 1500 },
+  fatG: { min: 0, max: 600 },
+};
 
 function toNum(raw: string, fallback: number, min = 0): number {
   const n = Number(raw);
@@ -74,13 +95,14 @@ function GymTemplateBody({
         <label htmlFor={nameId} className="mb-1 block text-micro text-muted">
           {t("fitnessHitl.templateNameLabel")}
         </label>
-        <input
+        <FieldInput
           id={nameId}
+          density="compact"
           type="text"
           disabled={disabled}
           value={draft.name}
           onChange={(e) => onDraftChange({ name: e.target.value })}
-          className={`${INPUT_CLASS} w-full font-medium`}
+          className="w-full font-medium"
         />
       </div>
 
@@ -99,94 +121,82 @@ function GymTemplateBody({
             </div>
 
             <div className="grid grid-cols-4 gap-1.5 text-micro">
-              <label className="space-y-0.5">
-                <span className="block text-muted">
-                  {t("fitnessHitl.setsLabel")}
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  disabled={disabled}
-                  value={item.targetSets ?? 3}
-                  onChange={(e) =>
-                    updateItem(idx, {
-                      targetSets: Math.min(
-                        20,
-                        Math.max(1, Math.round(toNum(e.target.value, 3, 1))),
-                      ),
-                    })
-                  }
-                  className={`${INPUT_CLASS} w-full tabular-nums`}
-                />
-              </label>
+              <FieldInput
+                label={t("fitnessHitl.setsLabel")}
+                density="compact"
+                type="number"
+                min={1}
+                max={20}
+                disabled={disabled}
+                value={item.targetSets ?? 3}
+                onChange={(e) =>
+                  updateItem(idx, {
+                    targetSets: Math.min(
+                      20,
+                      Math.max(1, Math.round(toNum(e.target.value, 3, 1))),
+                    ),
+                  })
+                }
+                className="w-full tabular-nums"
+              />
 
-              <label className="space-y-0.5">
-                <span className="block text-muted">
-                  {t("fitnessHitl.repMinLabel")}
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  disabled={disabled}
-                  value={item.repMin}
-                  onChange={(e) =>
-                    updateItem(idx, {
-                      repMin: Math.min(
-                        50,
-                        Math.max(1, Math.round(toNum(e.target.value, item.repMin, 1))),
-                      ),
-                    })
-                  }
-                  className={`${INPUT_CLASS} w-full tabular-nums`}
-                />
-              </label>
+              <FieldInput
+                label={t("fitnessHitl.repMinLabel")}
+                density="compact"
+                type="number"
+                min={1}
+                max={50}
+                disabled={disabled}
+                value={item.repMin}
+                onChange={(e) =>
+                  updateItem(idx, {
+                    repMin: Math.min(
+                      50,
+                      Math.max(1, Math.round(toNum(e.target.value, item.repMin, 1))),
+                    ),
+                  })
+                }
+                className="w-full tabular-nums"
+              />
 
-              <label className="space-y-0.5">
-                <span className="block text-muted">
-                  {t("fitnessHitl.repMaxLabel")}
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  disabled={disabled}
-                  value={item.repMax}
-                  onChange={(e) =>
-                    updateItem(idx, {
-                      repMax: Math.min(
-                        50,
-                        Math.max(1, Math.round(toNum(e.target.value, item.repMax, 1))),
-                      ),
-                    })
-                  }
-                  className={`${INPUT_CLASS} w-full tabular-nums`}
-                />
-              </label>
+              <FieldInput
+                label={t("fitnessHitl.repMaxLabel")}
+                density="compact"
+                type="number"
+                min={1}
+                max={50}
+                disabled={disabled}
+                value={item.repMax}
+                onChange={(e) =>
+                  updateItem(idx, {
+                    repMax: Math.min(
+                      50,
+                      Math.max(1, Math.round(toNum(e.target.value, item.repMax, 1))),
+                    ),
+                  })
+                }
+                className="w-full tabular-nums"
+              />
 
-              <label className="space-y-0.5">
-                <span className="block text-muted">
-                  {t("fitnessHitl.rpeLabel")}
-                </span>
-                <input
-                  type="number"
-                  min={5}
-                  max={10}
-                  step={0.5}
-                  disabled={disabled}
-                  value={item.targetRpe}
-                  onChange={(e) =>
-                    updateItem(idx, {
-                      targetRpe: Math.min(
-                        10,
-                        Math.max(5, roundStep(toNum(e.target.value, item.targetRpe, 5))),
-                      ),
-                    })
-                  }
-                  className={`${INPUT_CLASS} w-full tabular-nums`}
-                />
-              </label>
+              <FieldInput
+                label={t("fitnessHitl.rpeLabel")}
+                density="compact"
+                type="number"
+                min={5}
+                max={10}
+                step={0.5}
+                disabled={disabled}
+                value={item.targetRpe}
+                onChange={(e) =>
+                  updateItem(idx, {
+                    targetRpe: Math.min(
+                      10,
+                      Math.max(5, roundStep(toNum(e.target.value, item.targetRpe, 5))),
+                    ),
+                  })
+                }
+                className="w-full tabular-nums"
+              />
             </div>
           </div>
         ))}
@@ -197,8 +207,9 @@ function GymTemplateBody({
           {t("fitnessHitl.scheduleDateLabel")}
         </label>
         <div className="flex items-center gap-1.5">
-          <input
+          <FieldInput
             id={dateId}
+            density="compact"
             type="date"
             disabled={disabled}
             value={scheduledFor}
@@ -210,7 +221,6 @@ function GymTemplateBody({
                   : null,
               });
             }}
-            className={INPUT_CLASS}
           />
           {scheduledFor && (
             <button
@@ -226,13 +236,13 @@ function GymTemplateBody({
         </div>
       </div>
 
-      <textarea
+      <FieldTextarea
         rows={2}
+        density="compact"
         disabled={disabled}
         value={draft.notes ?? ""}
         onChange={(e) => onDraftChange({ notes: e.target.value || null })}
         placeholder={t("fitnessHitl.templateNotesPlaceholder")}
-        className={`${INPUT_CLASS} w-full resize-none`}
       />
     </div>
   );
@@ -249,25 +259,17 @@ function GymTemplateReceipt({
   const scheduledFor =
     parsed?.scheduledFor ?? action.payload.scheduleWorkout?.scheduledFor ?? null;
 
-  if (action.status === "rejected") {
-    return (
-      <div className="flex items-center gap-2 text-meta text-muted">
-        <X className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate line-through">{name}</span>
-        <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex items-center gap-2 text-meta">
-      <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
-      <span className="truncate font-medium text-primary">{name}</span>
-      <span className="ml-auto shrink-0 tabular-nums text-secondary">
-        {t("fitnessHitl.exercisesCount", { count })}
-        {scheduledFor ? ` · ${formatShortDate(scheduledFor)}` : ""}
-      </span>
-    </div>
+    <HitlReceiptRow
+      status={action.status}
+      title={name}
+      summary={
+        <>
+          {t("fitnessHitl.exercisesCount", { count })}
+          {scheduledFor ? ` · ${formatShortDate(scheduledFor)}` : ""}
+        </>
+      }
+    />
   );
 }
 
@@ -336,66 +338,57 @@ function GymExerciseTuningBody({
         </div>
 
         <div className="grid grid-cols-3 gap-1.5 pt-1 text-micro">
-          <label className="space-y-0.5">
-            <span className="block text-muted">
-              {t("fitnessHitl.repMinLabel")}
-            </span>
-            <input
-              type="number"
-              min={1}
-              max={50}
-              disabled={disabled}
-              value={draft.repMin ?? ""}
-              onChange={(e) =>
-                onDraftChange({
-                  repMin: e.target.value
-                    ? Math.min(50, Math.max(1, Math.round(Number(e.target.value))))
-                    : undefined,
-                })
-              }
-              className={`${INPUT_CLASS} w-full tabular-nums`}
-            />
-          </label>
-          <label className="space-y-0.5">
-            <span className="block text-muted">
-              {t("fitnessHitl.repTargetLabel")}
-            </span>
-            <input
-              type="number"
-              min={1}
-              max={50}
-              disabled={disabled}
-              value={draft.repTarget ?? ""}
-              onChange={(e) =>
-                onDraftChange({
-                  repTarget: e.target.value
-                    ? Math.min(50, Math.max(1, Math.round(Number(e.target.value))))
-                    : undefined,
-                })
-              }
-              className={`${INPUT_CLASS} w-full tabular-nums`}
-            />
-          </label>
-          <label className="space-y-0.5">
-            <span className="block text-muted">
-              {t("fitnessHitl.repMaxLabel")}
-            </span>
-            <input
-              type="number"
-              min={1}
-              max={50}
-              disabled={disabled}
-              value={draft.repMax ?? ""}
-              onChange={(e) =>
-                onDraftChange({
-                  repMax: e.target.value
-                    ? Math.min(50, Math.max(1, Math.round(Number(e.target.value))))
-                    : undefined,
-                })
-              }
-              className={`${INPUT_CLASS} w-full tabular-nums`}
-            />
-          </label>
+          <FieldInput
+            label={t("fitnessHitl.repMinLabel")}
+            density="compact"
+            type="number"
+            min={1}
+            max={50}
+            disabled={disabled}
+            value={draft.repMin ?? ""}
+            onChange={(e) =>
+              onDraftChange({
+                repMin: e.target.value
+                  ? Math.min(50, Math.max(1, Math.round(Number(e.target.value))))
+                  : undefined,
+              })
+            }
+            className="w-full tabular-nums"
+          />
+          <FieldInput
+            label={t("fitnessHitl.repTargetLabel")}
+            density="compact"
+            type="number"
+            min={1}
+            max={50}
+            disabled={disabled}
+            value={draft.repTarget ?? ""}
+            onChange={(e) =>
+              onDraftChange({
+                repTarget: e.target.value
+                  ? Math.min(50, Math.max(1, Math.round(Number(e.target.value))))
+                  : undefined,
+              })
+            }
+            className="w-full tabular-nums"
+          />
+          <FieldInput
+            label={t("fitnessHitl.repMaxLabel")}
+            density="compact"
+            type="number"
+            min={1}
+            max={50}
+            disabled={disabled}
+            value={draft.repMax ?? ""}
+            onChange={(e) =>
+              onDraftChange({
+                repMax: e.target.value
+                  ? Math.min(50, Math.max(1, Math.round(Number(e.target.value))))
+                  : undefined,
+              })
+            }
+            className="w-full tabular-nums"
+          />
         </div>
       </div>
     </div>
@@ -416,125 +409,24 @@ function GymExerciseTuningReceipt({
   const load = parsed ? parsed.targetLoadKg : (action.payload.targetLoadKg ?? null);
   const rpe = parsed?.targetRpe ?? action.payload.targetRpe;
 
-  if (action.status === "rejected") {
-    return (
-      <div className="flex items-center gap-2 text-meta text-muted">
-        <X className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate line-through">{name}</span>
-        <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex items-center gap-2 text-meta">
-      <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
-      <span className="truncate font-medium text-primary">
-        {name}
-        {variant ? ` (${variant})` : ""}
-      </span>
-      <span className="ml-auto shrink-0 tabular-nums text-secondary">
-        {load !== null ? formatWeightKg(load) : ""}
-        {rpe ? ` · RPE ${rpe}` : ""}
-      </span>
-    </div>
+    <HitlReceiptRow
+      status={action.status}
+      title={`${name}${variant ? ` (${variant})` : ""}`}
+      rejectedTitle={name}
+      summary={
+        <>
+          {load !== null ? formatWeightKg(load) : ""}
+          {rpe ? ` · RPE ${rpe}` : ""}
+        </>
+      }
+    />
   );
 }
 
 // ============================================================================
 // 3. diet.plan_patch
 // ============================================================================
-
-function MacroTargetsEditor({
-  label,
-  targets,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  targets: MacroTargetsDto;
-  disabled: boolean;
-  onChange: (next: MacroTargetsDto) => void;
-}) {
-  return (
-    <div className="space-y-1">
-      <div className="text-micro font-medium text-secondary">{label}</div>
-      <div className="grid grid-cols-4 gap-1.5 text-micro">
-        <label className="space-y-0.5">
-          <span className="block text-muted">{t("fitnessDiet.kcalLabel")}</span>
-          <input
-            type="number"
-            min={800}
-            max={8000}
-            step={10}
-            disabled={disabled}
-            value={targets.kcal}
-            onChange={(e) =>
-              onChange({
-                ...targets,
-                kcal: Math.min(8000, toNum(e.target.value, targets.kcal, 800)),
-              })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
-        <label className="space-y-0.5">
-          <span className="block text-muted">
-            {t("fitnessDiet.proteinShort")}
-          </span>
-          <input
-            type="number"
-            min={20}
-            max={500}
-            disabled={disabled}
-            value={targets.proteinG}
-            onChange={(e) =>
-              onChange({
-                ...targets,
-                proteinG: Math.min(500, toNum(e.target.value, targets.proteinG, 20)),
-              })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
-        <label className="space-y-0.5">
-          <span className="block text-muted">{t("fitnessDiet.carbsShort")}</span>
-          <input
-            type="number"
-            min={0}
-            max={1000}
-            disabled={disabled}
-            value={targets.carbsG}
-            onChange={(e) =>
-              onChange({
-                ...targets,
-                carbsG: Math.min(1000, toNum(e.target.value, targets.carbsG, 0)),
-              })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
-        <label className="space-y-0.5">
-          <span className="block text-muted">{t("fitnessDiet.fatShort")}</span>
-          <input
-            type="number"
-            min={15}
-            max={400}
-            disabled={disabled}
-            value={targets.fatG}
-            onChange={(e) =>
-              onChange({
-                ...targets,
-                fatG: Math.min(400, toNum(e.target.value, targets.fatG, 15)),
-              })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
-      </div>
-    </div>
-  );
-}
 
 function DietPlanPatchBody({
   draft,
@@ -544,97 +436,97 @@ function DietPlanPatchBody({
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <input
+        <FieldInput
+          density="compact"
           type="text"
           disabled={disabled}
           value={draft.name}
           onChange={(e) => onDraftChange({ name: e.target.value })}
           aria-label={t("fitnessHitl.planNameAria")}
-          className={`${INPUT_CLASS} min-w-0 flex-1 font-medium`}
+          className="min-w-0 flex-1 font-medium"
         />
         {draft.goalType && (
-          <select
+          <Select
             disabled={disabled}
             value={draft.goalType}
-            onChange={(e) =>
-              onDraftChange({ goalType: e.target.value as GoalType })
+            onValueChange={(value) =>
+              onDraftChange({ goalType: value as GoalType })
             }
-            aria-label={t("fitnessHitl.goalAria")}
-            className={INPUT_CLASS}
           >
-            {(Object.keys(GOAL_TYPE_LABELS) as GoalType[]).map((g) => (
-              <option key={g} value={g}>
-                {GOAL_TYPE_LABELS[g]}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger size="sm" aria-label={t("fitnessHitl.goalAria")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(Object.keys(GOAL_TYPE_LABELS) as GoalType[]).map((g) => (
+                <SelectItem key={g} value={g}>
+                  {GOAL_TYPE_LABELS[g]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )}
       </div>
 
-      <MacroTargetsEditor
+      <MacroInputsGrid
         label={t("fitnessHitl.trainingDayLabel")}
-        targets={draft.trainingDayTargets}
+        values={draft.trainingDayTargets}
         disabled={disabled}
+        bounds={PLAN_MACRO_BOUNDS}
         onChange={(trainingDayTargets) => onDraftChange({ trainingDayTargets })}
       />
 
-      <MacroTargetsEditor
+      <MacroInputsGrid
         label={t("fitnessHitl.restDayLabel")}
-        targets={draft.restDayTargets}
+        values={draft.restDayTargets}
         disabled={disabled}
+        bounds={PLAN_MACRO_BOUNDS}
         onChange={(restDayTargets) => onDraftChange({ restDayTargets })}
       />
 
       <div className="grid grid-cols-2 gap-2 border-t border-subtle pt-2 text-micro">
-        <label className="space-y-0.5">
-          <span className="block text-muted">
-            {t("fitnessHitl.cheatsPerWeekLabel")}
-          </span>
-          <input
-            type="number"
-            min={0}
-            max={7}
-            disabled={disabled}
-            value={draft.cheatConfig.mealsPerWeek}
-            onChange={(e) =>
-              onDraftChange({
-                cheatConfig: {
-                  ...draft.cheatConfig,
-                  mealsPerWeek: Math.min(
-                    7,
-                    Math.max(0, Math.round(toNum(e.target.value, 0, 0))),
-                  ),
-                },
-              })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
-        <label className="space-y-0.5">
-          <span className="block text-muted">
-            {t("fitnessHitl.cheatBufferLabel")}
-          </span>
-          <input
-            type="number"
-            min={0}
-            max={3000}
-            step={50}
-            disabled={disabled}
-            value={draft.cheatConfig.bufferKcalPerMeal}
-            onChange={(e) =>
-              onDraftChange({
-                cheatConfig: {
-                  ...draft.cheatConfig,
-                  bufferKcalPerMeal: Math.min(
-                    3000,
-                    toNum(e.target.value, 0, 0),
-                  ),
-                },
-              })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
+        <FieldInput
+          label={t("fitnessHitl.cheatsPerWeekLabel")}
+          density="compact"
+          type="number"
+          min={0}
+          max={7}
+          disabled={disabled}
+          value={draft.cheatConfig.mealsPerWeek}
+          onChange={(e) =>
+            onDraftChange({
+              cheatConfig: {
+                ...draft.cheatConfig,
+                mealsPerWeek: Math.min(
+                  7,
+                  Math.max(0, Math.round(toNum(e.target.value, 0, 0))),
+                ),
+              },
+            })
+          }
+          className="w-full tabular-nums"
+        />
+        <FieldInput
+          label={t("fitnessHitl.cheatBufferLabel")}
+          density="compact"
+          type="number"
+          min={0}
+          max={3000}
+          step={50}
+          disabled={disabled}
+          value={draft.cheatConfig.bufferKcalPerMeal}
+          onChange={(e) =>
+            onDraftChange({
+              cheatConfig: {
+                ...draft.cheatConfig,
+                bufferKcalPerMeal: Math.min(
+                  3000,
+                  toNum(e.target.value, 0, 0),
+                ),
+              },
+            })
+          }
+          className="w-full tabular-nums"
+        />
       </div>
     </div>
   );
@@ -651,24 +543,12 @@ function DietPlanPatchReceipt({
     parsed?.trainingDayKcal ?? action.payload.trainingDayTargets.kcal;
   const restKcal = parsed?.restDayKcal ?? action.payload.restDayTargets.kcal;
 
-  if (action.status === "rejected") {
-    return (
-      <div className="flex items-center gap-2 text-meta text-muted">
-        <X className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate line-through">{name}</span>
-        <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex items-center gap-2 text-meta">
-      <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
-      <span className="truncate font-medium text-primary">{name}</span>
-      <span className="ml-auto shrink-0 tabular-nums text-secondary">
-        {trainKcal} / {restKcal} kcal
-      </span>
-    </div>
+    <HitlReceiptRow
+      status={action.status}
+      title={name}
+      summary={`${trainKcal} / ${restKcal} kcal`}
+    />
   );
 }
 
@@ -695,13 +575,14 @@ function DietRecipeBody({
 
   return (
     <div className="space-y-3">
-      <input
+      <FieldInput
+        density="compact"
         type="text"
         disabled={disabled}
         value={draft.name}
         onChange={(e) => onDraftChange({ name: e.target.value })}
         aria-label={t("fitnessHitl.recipeNameAria")}
-        className={`${INPUT_CLASS} w-full font-medium`}
+        className="w-full font-medium"
       />
 
       <SegmentedControl
@@ -730,7 +611,8 @@ function DietRecipeBody({
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              <input
+              <FieldInput
+                density="compact"
                 type="number"
                 min={1}
                 max={5000}
@@ -744,7 +626,7 @@ function DietRecipeBody({
                   )
                 }
                 aria-label={t("fitnessHitl.gramsAria", { name: ing.name })}
-                className={`${INPUT_CLASS} w-16 text-right tabular-nums`}
+                className="w-16 text-right tabular-nums"
               />
               <span className="text-micro text-muted">g</span>
             </div>
@@ -767,7 +649,8 @@ function DietRecipeBody({
 
       <div className="flex items-center justify-between gap-2 text-meta">
         <span className="text-muted">{t("fitnessHitl.prepMinutesLabel")}</span>
-        <input
+        <FieldInput
+          density="compact"
           type="number"
           min={0}
           max={600}
@@ -778,19 +661,19 @@ function DietRecipeBody({
               prepMinutes: Math.min(600, Math.round(toNum(e.target.value, 0, 0))),
             })
           }
-          className={`${INPUT_CLASS} w-20 text-right tabular-nums`}
+          className="w-20 text-right tabular-nums"
         />
       </div>
 
-      <textarea
+      <FieldTextarea
         rows={2}
+        density="compact"
         disabled={disabled}
         value={draft.instructions ?? ""}
         onChange={(e) =>
           onDraftChange({ instructions: e.target.value || null })
         }
         placeholder={t("fitnessHitl.instructionsPlaceholder")}
-        className={`${INPUT_CLASS} w-full resize-none`}
       />
     </div>
   );
@@ -806,25 +689,12 @@ function DietRecipeReceipt({
   const kcal = parsed?.totalKcal ?? action.payload.computedMacros?.totalKcal;
   const slot = parsed?.mealSlot ?? action.payload.mealSlot;
 
-  if (action.status === "rejected") {
-    return (
-      <div className="flex items-center gap-2 text-meta text-muted">
-        <X className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate line-through">{name}</span>
-        <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex items-center gap-2 text-meta">
-      <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
-      <span className="truncate font-medium text-primary">{name}</span>
-      <span className="ml-auto shrink-0 tabular-nums text-secondary">
-        {MEAL_SLOT_LABELS[slot]}
-        {kcal !== undefined ? ` · ${Math.round(kcal)} kcal` : ""}
-      </span>
-    </div>
+    <HitlReceiptRow
+      status={action.status}
+      title={name}
+      summary={`${MEAL_SLOT_LABELS[slot]}${kcal !== undefined ? ` · ${Math.round(kcal)} kcal` : ""}`}
+    />
   );
 }
 
@@ -844,12 +714,12 @@ function DietDailyLogBody({
           <span className="text-muted">
             {t("fitnessHitl.checkinDateLabel")}
           </span>
-          <input
+          <FieldInput
+            density="compact"
             type="date"
             disabled={disabled}
             value={draft.date || todayIso()}
             onChange={(e) => onDraftChange({ date: e.target.value })}
-            className={INPUT_CLASS}
           />
         </div>
 
@@ -893,54 +763,48 @@ function DietDailyLogBody({
         </div>
 
         <div className="grid grid-cols-2 gap-2 text-micro">
-          <label className="space-y-0.5">
-            <span className="block text-muted">
-              {t("fitnessHitl.checkinWaistLabel")}
-            </span>
-            <input
-              type="number"
-              min={40}
-              max={200}
-              step={0.5}
-              disabled={disabled}
-              value={draft.waistCm ?? ""}
-              onChange={(e) =>
-                onDraftChange({
-                  waistCm: e.target.value ? Number(e.target.value) : null,
-                })
-              }
-              className={`${INPUT_CLASS} w-full tabular-nums`}
-            />
-          </label>
-          <label className="space-y-0.5">
-            <span className="block text-muted">
-              {t("fitnessHitl.checkinEnergyLabel")}
-            </span>
-            <input
-              type="number"
-              min={1}
-              max={5}
-              disabled={disabled}
-              value={draft.energyLevel ?? ""}
-              onChange={(e) =>
-                onDraftChange({
-                  energyLevel: e.target.value
-                    ? Math.min(5, Math.max(1, Math.round(Number(e.target.value))))
-                    : null,
-                })
-              }
-              className={`${INPUT_CLASS} w-full tabular-nums`}
-            />
-          </label>
+          <FieldInput
+            label={t("fitnessHitl.checkinWaistLabel")}
+            density="compact"
+            type="number"
+            min={40}
+            max={200}
+            step={0.5}
+            disabled={disabled}
+            value={draft.waistCm ?? ""}
+            onChange={(e) =>
+              onDraftChange({
+                waistCm: e.target.value ? Number(e.target.value) : null,
+              })
+            }
+            className="w-full tabular-nums"
+          />
+          <FieldInput
+            label={t("fitnessHitl.checkinEnergyLabel")}
+            density="compact"
+            type="number"
+            min={1}
+            max={5}
+            disabled={disabled}
+            value={draft.energyLevel ?? ""}
+            onChange={(e) =>
+              onDraftChange({
+                energyLevel: e.target.value
+                  ? Math.min(5, Math.max(1, Math.round(Number(e.target.value))))
+                  : null,
+              })
+            }
+            className="w-full tabular-nums"
+          />
         </div>
 
-        <textarea
+        <FieldTextarea
           rows={2}
+          density="compact"
           disabled={disabled}
           value={draft.notes ?? ""}
           onChange={(e) => onDraftChange({ notes: e.target.value || null })}
           placeholder={t("fitnessHitl.checkinNotesPlaceholder")}
-          className={`${INPUT_CLASS} w-full resize-none`}
         />
       </div>
     );
@@ -949,38 +813,45 @@ function DietDailyLogBody({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2 text-meta">
-        <input
+        <FieldInput
+          density="compact"
           type="date"
           disabled={disabled}
           value={draft.date || todayIso()}
           onChange={(e) => onDraftChange({ date: e.target.value })}
           aria-label={t("fitnessHitl.mealDateAria")}
-          className={INPUT_CLASS}
         />
-        <select
+        <Select
           disabled={disabled}
           value={draft.mealSlot}
-          onChange={(e) =>
-            onDraftChange({ mealSlot: e.target.value as LogMealSlot })
+          onValueChange={(value) =>
+            onDraftChange({ mealSlot: value as LogMealSlot })
           }
-          aria-label={t("fitnessHitl.mealSlotSelectAria")}
-          className={INPUT_CLASS}
         >
-          {(Object.keys(MEAL_SLOT_LABELS) as LogMealSlot[]).map((slot) => (
-            <option key={slot} value={slot}>
-              {MEAL_SLOT_LABELS[slot]}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger
+            size="sm"
+            aria-label={t("fitnessHitl.mealSlotSelectAria")}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(MEAL_SLOT_LABELS) as LogMealSlot[]).map((slot) => (
+              <SelectItem key={slot} value={slot}>
+                {MEAL_SLOT_LABELS[slot]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
-      <input
+      <FieldInput
+        density="compact"
         type="text"
         disabled={disabled}
         value={draft.description}
         onChange={(e) => onDraftChange({ description: e.target.value })}
         aria-label={t("fitnessHitl.mealDescAria")}
-        className={`${INPUT_CLASS} w-full`}
+        className="w-full"
       />
 
       <SegmentedControl
@@ -996,68 +867,17 @@ function DietDailyLogBody({
         )}
       />
 
-      <div className="grid grid-cols-4 gap-1.5 text-micro">
-        <label className="space-y-0.5">
-          <span className="block text-muted">{t("fitnessDiet.kcalLabel")}</span>
-          <input
-            type="number"
-            min={0}
-            max={10000}
-            disabled={disabled}
-            value={draft.kcal}
-            onChange={(e) =>
-              onDraftChange({ kcal: toNum(e.target.value, draft.kcal, 0) })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
-        <label className="space-y-0.5">
-          <span className="block text-muted">
-            {t("fitnessDiet.proteinShort")}
-          </span>
-          <input
-            type="number"
-            min={0}
-            max={600}
-            disabled={disabled}
-            value={draft.proteinG}
-            onChange={(e) =>
-              onDraftChange({
-                proteinG: toNum(e.target.value, draft.proteinG, 0),
-              })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
-        <label className="space-y-0.5">
-          <span className="block text-muted">{t("fitnessDiet.carbsShort")}</span>
-          <input
-            type="number"
-            min={0}
-            max={1500}
-            disabled={disabled}
-            value={draft.carbsG}
-            onChange={(e) =>
-              onDraftChange({ carbsG: toNum(e.target.value, draft.carbsG, 0) })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
-        <label className="space-y-0.5">
-          <span className="block text-muted">{t("fitnessDiet.fatShort")}</span>
-          <input
-            type="number"
-            min={0}
-            max={600}
-            disabled={disabled}
-            value={draft.fatG}
-            onChange={(e) =>
-              onDraftChange({ fatG: toNum(e.target.value, draft.fatG, 0) })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
-      </div>
+      <MacroInputsGrid
+        values={{
+          kcal: draft.kcal,
+          proteinG: draft.proteinG,
+          carbsG: draft.carbsG,
+          fatG: draft.fatG,
+        }}
+        disabled={disabled}
+        bounds={MEAL_MACRO_BOUNDS}
+        onChange={(next) => onDraftChange(next)}
+      />
     </div>
   );
 }
@@ -1079,28 +899,15 @@ function DietDailyLogReceipt({
         })
       : action.payload.description;
 
-  if (action.status === "rejected") {
-    return (
-      <div className="flex items-center gap-2 text-meta text-muted">
-        <X className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate line-through">{label}</span>
-        <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
-      </div>
-    );
-  }
+  const summary =
+    action.payload.kind === "checkin"
+      ? formatShortDate(action.payload.date)
+      : `${MEAL_SLOT_LABELS[action.payload.mealSlot]} · ${Math.round(
+          parsed?.kind === "meal" ? parsed.kcal : action.payload.kcal,
+        )} kcal`;
 
   return (
-    <div className="flex items-center gap-2 text-meta">
-      <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
-      <span className="truncate font-medium text-primary">{label}</span>
-      <span className="ml-auto shrink-0 tabular-nums text-secondary">
-        {action.payload.kind === "checkin"
-          ? formatShortDate(action.payload.date)
-          : `${MEAL_SLOT_LABELS[action.payload.mealSlot]} · ${Math.round(
-              parsed?.kind === "meal" ? parsed.kcal : action.payload.kcal,
-            )} kcal`}
-      </span>
-    </div>
+    <HitlReceiptRow status={action.status} title={label} summary={summary} />
   );
 }
 
@@ -1113,6 +920,7 @@ function FitnessProfileUpsertBody({
   onDraftChange,
   disabled,
 }: HitlCardBodyProps<FitnessProfileUpsertPayload>) {
+  const selectIds = useId();
   return (
     <div className="space-y-3 text-meta">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -1131,208 +939,208 @@ function FitnessProfileUpsertBody({
       </div>
 
       <div className="grid grid-cols-2 gap-2 text-micro">
-        <label className="space-y-0.5">
-          <span className="block text-muted">
+        <div className="space-y-0.5">
+          <Label
+            htmlFor={`${selectIds}-sex`}
+            className="block text-micro font-normal text-muted"
+          >
             {t("fitnessHitl.profileSexLabel")}
-          </span>
-          <select
+          </Label>
+          <Select
             disabled={disabled}
             value={draft.sex ?? "m"}
-            onChange={(e) =>
-              onDraftChange({ sex: e.target.value as FitnessSex })
+            onValueChange={(value) =>
+              onDraftChange({ sex: value as FitnessSex })
             }
-            className={`${INPUT_CLASS} w-full`}
           >
-            <option value="m">{t("fitnessHitl.sexMale")}</option>
-            <option value="f">{t("fitnessHitl.sexFemale")}</option>
-          </select>
-        </label>
+            <SelectTrigger id={`${selectIds}-sex`} size="sm" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="m">{t("fitnessHitl.sexMale")}</SelectItem>
+              <SelectItem value="f">{t("fitnessHitl.sexFemale")}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
 
-        <label className="space-y-0.5">
-          <span className="block text-muted">
+        <div className="space-y-0.5">
+          <Label
+            htmlFor={`${selectIds}-goal`}
+            className="block text-micro font-normal text-muted"
+          >
             {t("fitnessHitl.profileGoalLabel")}
-          </span>
-          <select
+          </Label>
+          <Select
             disabled={disabled}
             value={draft.goalType ?? "cut"}
-            onChange={(e) =>
-              onDraftChange({ goalType: e.target.value as GoalType })
+            onValueChange={(value) =>
+              onDraftChange({ goalType: value as GoalType })
             }
-            className={`${INPUT_CLASS} w-full`}
           >
-            {(Object.keys(GOAL_TYPE_LABELS) as GoalType[]).map((g) => (
-              <option key={g} value={g}>
-                {GOAL_TYPE_LABELS[g]}
-              </option>
-            ))}
-          </select>
-        </label>
+            <SelectTrigger id={`${selectIds}-goal`} size="sm" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(Object.keys(GOAL_TYPE_LABELS) as GoalType[]).map((g) => (
+                <SelectItem key={g} value={g}>
+                  {GOAL_TYPE_LABELS[g]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
 
-        <label className="space-y-0.5">
-          <span className="block text-muted">
-            {t("fitnessHitl.profileWeightLabel")}
-          </span>
-          <input
-            type="number"
-            min={30}
-            max={300}
-            step={0.5}
-            disabled={disabled}
-            value={draft.currentWeightKg ?? ""}
-            onChange={(e) =>
-              onDraftChange({
-                currentWeightKg: e.target.value ? Number(e.target.value) : null,
-              })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
+        <FieldInput
+          label={t("fitnessHitl.profileWeightLabel")}
+          density="compact"
+          type="number"
+          min={30}
+          max={300}
+          step={0.5}
+          disabled={disabled}
+          value={draft.currentWeightKg ?? ""}
+          onChange={(e) =>
+            onDraftChange({
+              currentWeightKg: e.target.value ? Number(e.target.value) : null,
+            })
+          }
+          className="w-full tabular-nums"
+        />
 
-        <label className="space-y-0.5">
-          <span className="block text-muted">
-            {t("fitnessHitl.profileHeightLabel")}
-          </span>
-          <input
-            type="number"
-            min={120}
-            max={230}
-            disabled={disabled}
-            value={draft.heightCm ?? ""}
-            onChange={(e) =>
-              onDraftChange({
-                heightCm: e.target.value ? Number(e.target.value) : null,
-              })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
+        <FieldInput
+          label={t("fitnessHitl.profileHeightLabel")}
+          density="compact"
+          type="number"
+          min={120}
+          max={230}
+          disabled={disabled}
+          value={draft.heightCm ?? ""}
+          onChange={(e) =>
+            onDraftChange({
+              heightCm: e.target.value ? Number(e.target.value) : null,
+            })
+          }
+          className="w-full tabular-nums"
+        />
 
-        <label className="space-y-0.5">
-          <span className="block text-muted">
-            {t("fitnessHitl.profileBirthYearLabel")}
-          </span>
-          <input
-            type="number"
-            min={1920}
-            max={2020}
-            disabled={disabled}
-            value={draft.birthYear ?? ""}
-            onChange={(e) =>
-              onDraftChange({
-                birthYear: e.target.value ? Number(e.target.value) : null,
-              })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
+        <FieldInput
+          label={t("fitnessHitl.profileBirthYearLabel")}
+          density="compact"
+          type="number"
+          min={1920}
+          max={2020}
+          disabled={disabled}
+          value={draft.birthYear ?? ""}
+          onChange={(e) =>
+            onDraftChange({
+              birthYear: e.target.value ? Number(e.target.value) : null,
+            })
+          }
+          className="w-full tabular-nums"
+        />
 
-        <label className="space-y-0.5">
-          <span className="block text-muted">
-            {t("fitnessHitl.profileBfLabel")}
-          </span>
-          <input
-            type="number"
-            min={3}
-            max={60}
-            step={0.5}
-            disabled={disabled || Boolean(draft.bfUnknown)}
-            value={draft.bfUnknown ? "" : (draft.estimatedBfPct ?? "")}
-            placeholder={
-              draft.bfUnknown ? t("fitnessHitl.profileBfUnknown") : "--"
-            }
-            onChange={(e) =>
-              onDraftChange({
-                estimatedBfPct: e.target.value ? Number(e.target.value) : null,
-                bfUnknown: false,
-              })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
+        <FieldInput
+          label={t("fitnessHitl.profileBfLabel")}
+          density="compact"
+          type="number"
+          min={3}
+          max={60}
+          step={0.5}
+          disabled={disabled || Boolean(draft.bfUnknown)}
+          value={draft.bfUnknown ? "" : (draft.estimatedBfPct ?? "")}
+          placeholder={
+            draft.bfUnknown ? t("fitnessHitl.profileBfUnknown") : "--"
+          }
+          onChange={(e) =>
+            onDraftChange({
+              estimatedBfPct: e.target.value ? Number(e.target.value) : null,
+              bfUnknown: false,
+            })
+          }
+          className="w-full tabular-nums"
+        />
 
-        <label className="space-y-0.5">
-          <span className="block text-muted">
-            {t("fitnessHitl.profileStepsLabel")}
-          </span>
-          <input
-            type="number"
-            min={0}
-            max={50000}
-            step={500}
-            disabled={disabled}
-            value={draft.avgDailySteps ?? ""}
-            onChange={(e) =>
-              onDraftChange({
-                avgDailySteps: e.target.value
-                  ? Number(e.target.value)
-                  : undefined,
-              })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
+        <FieldInput
+          label={t("fitnessHitl.profileStepsLabel")}
+          density="compact"
+          type="number"
+          min={0}
+          max={50000}
+          step={500}
+          disabled={disabled}
+          value={draft.avgDailySteps ?? ""}
+          onChange={(e) =>
+            onDraftChange({
+              avgDailySteps: e.target.value
+                ? Number(e.target.value)
+                : undefined,
+            })
+          }
+          className="w-full tabular-nums"
+        />
 
-        <label className="space-y-0.5">
-          <span className="block text-muted">
+        <div className="space-y-0.5">
+          <Label
+            htmlFor={`${selectIds}-work`}
+            className="block text-micro font-normal text-muted"
+          >
             {t("fitnessHitl.profileWorkLabel")}
-          </span>
-          <select
+          </Label>
+          <Select
             disabled={disabled}
             value={draft.workActivity ?? "sedentary"}
-            onChange={(e) =>
-              onDraftChange({ workActivity: e.target.value as WorkActivity })
+            onValueChange={(value) =>
+              onDraftChange({ workActivity: value as WorkActivity })
             }
-            className={`${INPUT_CLASS} w-full`}
           >
-            {(Object.keys(WORK_ACTIVITY_LABELS) as WorkActivity[]).map((w) => (
-              <option key={w} value={w}>
-                {WORK_ACTIVITY_LABELS[w]}
-              </option>
-            ))}
-          </select>
-        </label>
+            <SelectTrigger id={`${selectIds}-work`} size="sm" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(Object.keys(WORK_ACTIVITY_LABELS) as WorkActivity[]).map((w) => (
+                <SelectItem key={w} value={w}>
+                  {WORK_ACTIVITY_LABELS[w]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
 
-        <label className="space-y-0.5">
-          <span className="block text-muted">
-            {t("fitnessHitl.profileSessionsLabel")}
-          </span>
-          <input
-            type="number"
-            min={0}
-            max={14}
-            disabled={disabled}
-            value={draft.weeklyWorkouts ?? ""}
-            onChange={(e) =>
-              onDraftChange({
-                weeklyWorkouts: e.target.value
-                  ? Number(e.target.value)
-                  : undefined,
-              })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
+        <FieldInput
+          label={t("fitnessHitl.profileSessionsLabel")}
+          density="compact"
+          type="number"
+          min={0}
+          max={14}
+          disabled={disabled}
+          value={draft.weeklyWorkouts ?? ""}
+          onChange={(e) =>
+            onDraftChange({
+              weeklyWorkouts: e.target.value
+                ? Number(e.target.value)
+                : undefined,
+            })
+          }
+          className="w-full tabular-nums"
+        />
 
-        <label className="space-y-0.5">
-          <span className="block text-muted">
-            {t("fitnessHitl.profileDurationLabel")}
-          </span>
-          <input
-            type="number"
-            min={0}
-            max={360}
-            disabled={disabled}
-            value={draft.avgWorkoutMinutes ?? ""}
-            onChange={(e) =>
-              onDraftChange({
-                avgWorkoutMinutes: e.target.value
-                  ? Number(e.target.value)
-                  : undefined,
-              })
-            }
-            className={`${INPUT_CLASS} w-full tabular-nums`}
-          />
-        </label>
+        <FieldInput
+          label={t("fitnessHitl.profileDurationLabel")}
+          density="compact"
+          type="number"
+          min={0}
+          max={360}
+          disabled={disabled}
+          value={draft.avgWorkoutMinutes ?? ""}
+          onChange={(e) =>
+            onDraftChange({
+              avgWorkoutMinutes: e.target.value
+                ? Number(e.target.value)
+                : undefined,
+            })
+          }
+          className="w-full tabular-nums"
+        />
       </div>
     </div>
   );
@@ -1347,29 +1155,13 @@ function FitnessProfileUpsertReceipt({
   const weight = parsed?.currentWeightKg ?? action.payload.currentWeightKg;
   const tdee = parsed?.estimatedTdeeKcal ?? action.payload.computedTdeeKcal;
 
-  if (action.status === "rejected") {
-    return (
-      <div className="flex items-center gap-2 text-meta text-muted">
-        <X className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate line-through">
-          {t("fitnessHitl.profileTitle")}
-        </span>
-        <span className="ml-auto shrink-0">{t("hitl.rejected")}</span>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex items-center gap-2 text-meta">
-      <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
-      <span className="truncate font-medium text-primary">
-        {t("fitnessHitl.profileUpdated")}
-        {weight ? ` · ${formatWeightKg(weight)}` : ""}
-      </span>
-      <span className="ml-auto shrink-0 tabular-nums text-secondary">
-        {tdee ? `${Math.round(tdee)} kcal` : t("fitnessHitl.profileSaved")}
-      </span>
-    </div>
+    <HitlReceiptRow
+      status={action.status}
+      title={`${t("fitnessHitl.profileUpdated")}${weight ? ` · ${formatWeightKg(weight)}` : ""}`}
+      rejectedTitle={t("fitnessHitl.profileTitle")}
+      summary={tdee ? `${Math.round(tdee)} kcal` : t("fitnessHitl.profileSaved")}
+    />
   );
 }
 

@@ -2,13 +2,17 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
+  type FocusEvent,
   type ReactNode,
 } from "react";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { cn } from "./cn";
+import { IconButton } from "./IconButton";
 
 export type ToastTone = "info" | "success" | "error";
 
@@ -36,7 +40,7 @@ export function Toast({
 
   return (
     <div
-      role="status"
+      role={tone === "error" ? "alert" : "status"}
       className={cn(
         "flex items-center gap-3 rounded-panel px-4 py-3 text-meta font-medium shadow-lift ring-1",
         TONE_CLASSES[tone],
@@ -53,14 +57,15 @@ export function Toast({
       />
       <span className="min-w-0 flex-1">{message}</span>
       {onDismiss && (
-        <button
-          type="button"
+        <IconButton
+          size="sm"
+          variant="ghost"
           onClick={onDismiss}
           aria-label={t("common.closeNotification")}
-          className="shrink-0 text-muted hover:text-primary"
+          className="shrink-0"
         >
           <X className="h-3.5 w-3.5" />
-        </button>
+        </IconButton>
       )}
     </div>
   );
@@ -72,6 +77,14 @@ interface ToastEntry {
   tone: ToastTone;
 }
 
+interface ToastTimer {
+  remainingMs: number;
+  startedAt: number | null;
+  timeoutId: ReturnType<typeof setTimeout> | null;
+  hovered: boolean;
+  focused: boolean;
+}
+
 interface ToastContextValue {
   showToast: (message: string, tone?: ToastTone, durationMs?: number) => void;
 }
@@ -80,19 +93,138 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastEntry[]>([]);
+  const timersRef = useRef(new Map<number, ToastTimer>());
 
-  const dismiss = useCallback((id: number) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+  const clearTimer = useCallback((id: number) => {
+    const timer = timersRef.current.get(id);
+    if (timer?.timeoutId != null) {
+      clearTimeout(timer.timeoutId);
+      timer.timeoutId = null;
+    }
   }, []);
+
+  const dismiss = useCallback(
+    (id: number) => {
+      clearTimer(id);
+      timersRef.current.delete(id);
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    },
+    [clearTimer],
+  );
+
+  const startTimer = useCallback(
+    (id: number) => {
+      const timer = timersRef.current.get(id);
+      if (!timer || timer.hovered || timer.focused || timer.timeoutId != null) {
+        return;
+      }
+      if (timer.remainingMs <= 0) {
+        dismiss(id);
+        return;
+      }
+      timer.startedAt = Date.now();
+      timer.timeoutId = setTimeout(() => dismiss(id), timer.remainingMs);
+    },
+    [dismiss],
+  );
+
+  const pauseTimer = useCallback(
+    (id: number) => {
+      const timer = timersRef.current.get(id);
+      if (!timer) return;
+      if (timer.timeoutId != null) {
+        clearTimeout(timer.timeoutId);
+        timer.timeoutId = null;
+        if (timer.startedAt != null) {
+          timer.remainingMs = Math.max(
+            0,
+            timer.remainingMs - (Date.now() - timer.startedAt),
+          );
+        }
+        timer.startedAt = null;
+      }
+    },
+    [],
+  );
+
+  const handleMouseEnter = useCallback(
+    (id: number) => {
+      const timer = timersRef.current.get(id);
+      if (!timer) return;
+      timer.hovered = true;
+      pauseTimer(id);
+    },
+    [pauseTimer],
+  );
+
+  const handleMouseLeave = useCallback(
+    (id: number) => {
+      const timer = timersRef.current.get(id);
+      if (!timer) return;
+      timer.hovered = false;
+      startTimer(id);
+    },
+    [startTimer],
+  );
+
+  const handleFocus = useCallback(
+    (id: number) => {
+      const timer = timersRef.current.get(id);
+      if (!timer) return;
+      timer.focused = true;
+      pauseTimer(id);
+    },
+    [pauseTimer],
+  );
+
+  const handleBlur = useCallback(
+    (id: number, event: FocusEvent<HTMLDivElement>) => {
+      if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
+        return;
+      }
+      const timer = timersRef.current.get(id);
+      if (!timer) return;
+      timer.focused = false;
+      startTimer(id);
+    },
+    [startTimer],
+  );
 
   const showToast = useCallback(
     (message: string, tone: ToastTone = "info", durationMs = 3500) => {
       const id = Date.now() + Math.random();
-      setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
-      window.setTimeout(() => dismiss(id), durationMs);
+      timersRef.current.set(id, {
+        remainingMs: durationMs,
+        startedAt: null,
+        timeoutId: null,
+        hovered: false,
+        focused: false,
+      });
+      setToasts((prev) => {
+        const kept = prev.slice(-2);
+        const keptIds = new Set(kept.map((item) => item.id));
+        for (const old of prev) {
+          if (!keptIds.has(old.id)) {
+            clearTimer(old.id);
+            timersRef.current.delete(old.id);
+          }
+        }
+        return [...kept, { id, message, tone }];
+      });
+      startTimer(id);
     },
-    [dismiss],
+    [clearTimer, startTimer],
   );
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        if (timer.timeoutId != null) clearTimeout(timer.timeoutId);
+      }
+      timers.clear();
+    };
+  }, []);
 
   const value = useMemo(() => ({ showToast }), [showToast]);
 
@@ -101,12 +233,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       {toasts.length > 0 && (
         <div className="pointer-events-none fixed inset-x-0 bottom-16 z-[var(--z-toast)] flex flex-col items-center gap-2 px-4 sm:bottom-5">
-          {toasts.map((t) => (
-            <div key={t.id} className="pointer-events-auto w-full max-w-sm">
+          {toasts.map((item) => (
+            <div
+              key={item.id}
+              className="pointer-events-auto w-full max-w-sm"
+              onMouseEnter={() => handleMouseEnter(item.id)}
+              onMouseLeave={() => handleMouseLeave(item.id)}
+              onFocus={() => handleFocus(item.id)}
+              onBlur={(e) => handleBlur(item.id, e)}
+            >
               <Toast
-                message={t.message}
-                tone={t.tone}
-                onDismiss={() => dismiss(t.id)}
+                message={item.message}
+                tone={item.tone}
+                onDismiss={() => dismiss(item.id)}
               />
             </div>
           ))}
