@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import type { CSSProperties, ComponentType, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { FolderOpen, Maximize2, MessageSquare, Minimize2, X } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { ArtifactDto } from "@fuegolab/shared/artifacts";
@@ -817,50 +817,15 @@ export function AppWorkspace({
                           : "relative w-full shrink-0 shadow-panel md:w-[var(--panel-width)]",
                     )}
                   >
-                    <div className="flex h-14 shrink-0 items-center gap-3 px-4">
-                      {/*
-                       * Col pannello aperto la pillola **è** la testata: la voce attiva porta il
-                       * nome («Libreria») e la sua icona, quindi qui non si ripetono né il
-                       * titolo né l'icona — erano due icone di libro a 30 px di distanza. In
-                       * overlay o a tutto schermo la pillola non c'è (coperta), e la testata si
-                       * riprende l'identità.
-                       */}
-                      {isDesktop && !fullscreen ? (
-                        <div className="min-w-0 flex-1">{pillolaSuperfici}</div>
-                      ) : (
-                        <>
-                          <BrandIcon className="h-4 w-4 shrink-0 text-muted" />
-                          <h2 className="min-w-0 flex-1 truncate text-title font-medium text-primary">
-                            {panel!.label}
-                          </h2>
-                        </>
-                      )}
-                      {isDesktop ? (
-                        <IconButton
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setFullscreen((v) => !v)}
-                          aria-pressed={fullscreen}
-                          aria-label={fullscreen ? t("common.shrink") : t("common.expand")}
-                          title={fullscreen ? t("common.shrinkHint") : t("common.expandHint")}
-                        >
-                          {fullscreen ? (
-                            <Minimize2 className="h-4 w-4" />
-                          ) : (
-                            <Maximize2 className="h-4 w-4" />
-                          )}
-                        </IconButton>
-                      ) : null}
-                      <IconButton
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setSurface("chat")}
-                        aria-label={t("shell.closePanel", { label: panel!.label })}
-                        title={t("common.close")}
-                      >
-                        <X className="h-4 w-4" />
-                      </IconButton>
-                    </div>
+                    <PanelHeader
+                      label={panel!.label}
+                      brandIcon={BrandIcon}
+                      isDesktop={isDesktop}
+                      fullscreen={fullscreen}
+                      onToggleFullscreen={() => setFullscreen((v) => !v)}
+                      onClose={() => setSurface("chat")}
+                      pillola={pillolaSuperfici}
+                    />
 
                     {panel!.tabs?.length ? (
                       <nav
@@ -990,4 +955,88 @@ function useMediaQuery(query: string): boolean {
     return () => mql.removeEventListener("change", onChange);
   }, [query]);
   return matches;
+}
+
+export interface PanelHeaderProps {
+  label: string;
+  brandIcon?: ComponentType<{ className?: string }>;
+  isDesktop: boolean;
+  fullscreen: boolean;
+  onToggleFullscreen: () => void;
+  onClose: () => void;
+  pillola: ReactNode;
+}
+
+/**
+ * Testata del pannello laterale.
+ *
+ * Su desktop (non a tutto schermo) la pillola **è** la testata: sta allineata a destra con lo
+ * stesso inset (`px-4`) e la stessa altezza (`h-12`) della fascia, coi comandi alla sua
+ * sinistra, così al cambio di superficie non salta né in orizzontale né in verticale.
+ */
+export function PanelHeader({
+  label,
+  brandIcon: Icon,
+  isDesktop,
+  fullscreen,
+  onToggleFullscreen,
+  onClose,
+  pillola,
+}: PanelHeaderProps) {
+  const hostPillola = isDesktop && !fullscreen;
+  const comandi = (
+    <div className="flex shrink-0 items-center gap-1">
+      {isDesktop ? (
+        <IconButton
+          size="sm"
+          variant="ghost"
+          onClick={onToggleFullscreen}
+          aria-pressed={fullscreen}
+          aria-label={fullscreen ? t("common.shrink") : t("common.expand")}
+          title={fullscreen ? t("common.shrinkHint") : t("common.expandHint")}
+        >
+          {fullscreen ? (
+            <Minimize2 className="h-4 w-4" />
+          ) : (
+            <Maximize2 className="h-4 w-4" />
+          )}
+        </IconButton>
+      ) : null}
+      <IconButton
+        size="sm"
+        variant="ghost"
+        onClick={onClose}
+        aria-label={t("shell.closePanel", { label })}
+        title={t("common.close")}
+      >
+        <X className="h-4 w-4" />
+      </IconButton>
+    </div>
+  );
+
+  return (
+    <div
+      className={cn(
+        "flex shrink-0 items-center px-4",
+        hostPillola ? "h-12 gap-1" : "h-14 gap-3",
+      )}
+    >
+      {hostPillola ? (
+        <>
+          {comandi}
+          <div className="ml-auto shrink-0 rounded-control shadow-soft ring-1 ring-subtle">
+            {pillola}
+          </div>
+        </>
+      ) : (
+        <>
+          {Icon ? <Icon className="h-4 w-4 shrink-0 text-muted" /> : null}
+          <h2 className="min-w-0 flex-1 truncate text-title font-medium text-primary">
+            {label}
+          </h2>
+          {comandi}
+        </>
+      )}
+    </div>
+  );
 }

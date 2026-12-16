@@ -181,6 +181,29 @@ describe("SegmentedControl", () => {
     expect(html).toContain("min-w-0");
     expect(html).toContain("truncate");
   });
+
+  test("pillola superfici: larghezza riservata costante su tutte le voci e nessun rounded-full", () => {
+    const opzioni = [
+      { value: "chat", label: "Chat", icon: () => <svg /> },
+      { value: "panel", label: "Libreria", icon: () => <svg /> },
+      { value: "file", label: "File", icon: () => <svg /> },
+    ];
+    for (const active of ["chat", "panel", "file"] as const) {
+      const html = render(
+        <SegmentedControl
+          ariaLabel="Superficie"
+          semantics="tabs"
+          collapseInactive
+          size="sm"
+          options={opzioni}
+          value={active}
+          onChange={() => {}}
+        />,
+      );
+      expect(html).toContain("min-width:8ch");
+      expect(html).not.toContain("rounded-full");
+    }
+  });
 });
 
 describe("Tooltip", () => {
