@@ -55,20 +55,28 @@ export function SegmentedControl<T extends string>({
   const isTabs = semantics === "tabs";
   /*
    * Con `collapseInactive` solo l'attivo porta il nome: la larghezza del controllo cambierebbe
-   * con la voce accesa («Chat» 4 caratteri, «Libreria (34)» 13) e, ancorato a destra, si
-   * vedrebbe **scivolare** al cambio pagina. Il nome attivo riserva allora la larghezza della
-   * voce più lunga (`ch` — il font è monospazio, quindi è un numero esatto): il totale non
-   * dipende da dove sei, e il nome resta uno solo.
+   * con la voce accesa («Chat» 4 caratteri, «Libreria» 8) e, ancorato a destra, si vedrebbe
+   * **scivolare** al cambio pagina. Il nome attivo riserva allora la larghezza della voce più
+   * lunga (`ch` — il font è monospazio, quindi è un numero esatto): il totale non dipende da
+   * dove sei, e il nome resta uno solo.
+   *
+   * Con `fullWidth` invece è il contenitore a fissare la larghezza (`w-full`, non scivola):
+   * riservare `minWidth` in `ch` è superfluo e, nella colonna cronologia da 264 px (240 utili),
+   * con i conteggi a due o tre cifre («Archiviate (12)», «Archiviate (106)») spingeva il
+   * segmento di destra oltre il bordo della pillola. Qui le icone inattive stringono il padding
+   * (`px-2`) e i segmenti usano `flex-auto` con `min-w-0`/`truncate` sul solo testo attivo:
+   * fino a ~16 ch («Archiviate (999)») nessuna voce viene tagliata, e oltre non esce dal bordo.
    */
   const larghezzaNomeCh = Math.max(
     ...options.map((o) => (o.count === undefined ? o.label : `${o.label} (${o.count})`).length),
   );
+  const riservaLarghezza = collapseInactive && !fullWidth;
   return (
     <div
       role={isTabs ? "tablist" : "group"}
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex items-center gap-1 rounded-pill bg-elevated p-1",
+        "inline-flex max-w-full items-center gap-1 rounded-pill bg-elevated p-1",
         fullWidth && "flex w-full",
         disabled && "opacity-50",
         className,
@@ -82,6 +90,8 @@ export function SegmentedControl<T extends string>({
           : collapseInactive && !active && Boolean(opt.icon);
         const nome =
           opt.count === undefined ? opt.label : `${opt.label} (${opt.count})`;
+        const paddingClass =
+          soloIcona && fullWidth ? "px-2" : size === "sm" ? "px-3" : "px-4";
         return (
           <button
             key={opt.value}
@@ -97,14 +107,16 @@ export function SegmentedControl<T extends string>({
             }}
             className={cn(
               "inline-flex items-center justify-center gap-1 rounded-pill font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed",
-              fullWidth && "flex-1",
+              fullWidth && (collapseInactive ? "flex-auto" : "flex-1"),
+              fullWidth && collapseInactive && !soloIcona && "min-w-0 overflow-hidden",
               /*
                * Altezza **esplicita**, non lasciata al contenuto: con `collapseInactive` il
                * segmento attivo porta il nome (25,4 px) e gli inattivi solo l'icona (22) — la
                * pillola sembrava storta. Col dito si sale a 44 (`pointer-coarse`), come ogni
                * altro comando: era l'unico controllo della cornice che restava sotto la soglia.
                */
-              size === "sm" ? "h-7 px-3 text-meta" : "h-8 px-4 text-meta",
+              size === "sm" ? "h-7 text-meta" : "h-8 text-meta",
+              paddingClass,
               "pointer-coarse:min-h-11",
               /*
                * Il segmento acceso è una **superficie**: chiaro sul binario beige, con l'ombra
@@ -120,8 +132,14 @@ export function SegmentedControl<T extends string>({
             {soloIcona ? null : (
               <>
                 <span
-                  className={collapseInactive ? "inline-flex items-baseline" : undefined}
-                  style={collapseInactive ? { minWidth: `${larghezzaNomeCh}ch` } : undefined}
+                  className={
+                    riservaLarghezza
+                      ? "inline-flex items-baseline"
+                      : fullWidth && collapseInactive
+                        ? "min-w-0 truncate"
+                        : undefined
+                  }
+                  style={riservaLarghezza ? { minWidth: `${larghezzaNomeCh}ch` } : undefined}
                 >
                   {opt.label}
                   {opt.count !== undefined && (

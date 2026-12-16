@@ -146,6 +146,41 @@ describe("SegmentedControl", () => {
     );
     expect(html).toContain(">Scuro<");
   });
+
+  test("collapseInactive senza fullWidth riserva larghezza sulla voce attiva", () => {
+    const html = render(
+      <SegmentedControl
+        options={[
+          { value: "chat", label: "Chat", icon: () => <svg /> },
+          { value: "panel", label: "Libreria", icon: () => <svg /> },
+          { value: "file", label: "File", icon: () => <svg /> },
+        ]}
+        value="chat"
+        onChange={() => {}}
+        collapseInactive
+      />,
+    );
+    expect(html).toContain("min-width:8ch");
+  });
+
+  test("collapseInactive con fullWidth non forza min-width e contiene la label", () => {
+    const html = render(
+      <SegmentedControl
+        options={[
+          { value: "a", label: "Recenti", icon: () => <svg /> },
+          { value: "b", label: "Archiviate", icon: () => <svg />, count: 12 },
+          { value: "c", label: "Cerca", icon: () => <svg /> },
+        ]}
+        value="b"
+        onChange={() => {}}
+        collapseInactive
+        fullWidth
+      />,
+    );
+    expect(html).not.toContain("min-width:");
+    expect(html).toContain("min-w-0");
+    expect(html).toContain("truncate");
+  });
 });
 
 describe("Tooltip", () => {
