@@ -12,6 +12,11 @@ closed: null
 
 ## Question
 
+> **Da rivedere prima di scrivere codice** (detto l'utente il 16/12): la sessione cookie-di-Brave
+> esportata a mano e' fragile. Va ripensata guardando i client open source (BitChord,
+> InnerTune/Metrolist, th-ch/youtube-music): login dall'app (webview) o device code/OAuth.
+> Vedi la nebbia della mappa 6.
+
 Deciso nel grilling del 2026-12-16 (mappa 6): **tutto sul server** e **il plugin chiama il CLI
 `ytm`** (subprocess) — l'agente vede solo i tool, il sandbox e bash non entrano.
 
