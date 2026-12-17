@@ -47,8 +47,9 @@ chiama il CLI `ytm` e la sessione di Brave si carica dal pannello.
 
 Dal grilling del 2026-12-16:
 
-- [Pannello per agente](tickets/195-pannello-per-agente.md) — ogni agente ha il suo pannello; il
-  pannello condiviso è l'eccezione; workspace/artefatti comuni, tool dell'agente.
+- [Pannello per agente](tickets/195-pannello-per-agente.md) — **chiuso il 2026-12-17** (`d861e07`):
+  ogni agente ha il suo pannello; il pannello condiviso è l'eccezione; workspace/artefatti comuni,
+  tool dell'agente.
 - [Plugin Media: catalogo, raccolte, canali](tickets/196-plugin-media-catalogo-raccolte.md) —
   **chiuso il 2026-12-17** (`c06fe76`): schema e rotte dell'istanza Media (una di default, «I miei
   media»).
