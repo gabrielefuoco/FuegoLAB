@@ -2,12 +2,12 @@
 id: 200
 title: "I pannelli dei due agenti Media: Musica (raccolte, coda delle proposte) e Video (canali, video); sessione in impostazioni"
 label: wayfinder:task
-status: open
-assignee: slave-200
+status: closed
+assignee: null
 blocked_by: [195, 196]
 milestone: M12
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -46,3 +46,7 @@ Le due viste di Media nel pannello che **segue l'agente attivo** (decisione del 
 
 - La coda delle proposte nel pannello e la card HITL in chat dicono la stessa cosa: usare la stessa
   fonte (le `pending_actions` dell'istanza) e non duplicare la logica.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `7a2afa8`): pannello per agente nel plugin Media — **`musica`** (`MusicaPanel`): scheda Raccolte (nome, nº brani, chip «YouTube Music» + `remotePlaylistId`, brani con titolo/artista/durata dal catalogo), scheda «In coda» (proposte in attesa dell'istanza, badge, tocco → chat della proposta), scheda Sessione (riuso di `SessionPanel`: stato vivo/morto + data + comando `ytm-login`, avviso `role=alert` per il titolare se morta/assente); **`video`** (`VideoPanel`): canali seguiti (attiva/spegni, rimozione a due tocchi, aggiungi con URL/handle via `POST /api/media/channels`), video (titolo, canale, data, chip trascritto); **renderer HITL** `media.collection` e `media.like` (`plugins/media/web/hitl/mediaHitlRenderers.tsx`: operazione, tono, titoli non id, ricevuta); tap target 44px e mobile 390.

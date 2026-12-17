@@ -56,8 +56,8 @@ Dal grilling del 2026-12-16:
 - [Import del corpus code-teacher](tickets/206-import-corpus-code-teacher.md) — **chiuso il
   2026-12-17** (`a39ef25`): `data/lessons/**/*.md` → artefatti in `studio/<materia>/` con
   frontmatter; il sito statico non si tocca.
-- [Studio end-to-end e documentazione](tickets/207-studio-e2e-docs.md) — fonte caricata → lezione →
-  artefatto con proprietà → selezione → chat; e i docs.
+- [Studio end-to-end e documentazione](tickets/207-studio-e2e-docs.md) — **chiuso il 2026-12-17**
+  (`5cd1c68`): fonte caricata → lezione → artefatto con proprietà → selezione → chat; e i docs.
 
 Risolte nel giro corto (2026-12-16):
 

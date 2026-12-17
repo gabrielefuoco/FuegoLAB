@@ -2,12 +2,12 @@
 id: 207
 title: "Studio end-to-end: fonte caricata → lezione con frontmatter → superficie che raggruppa e filtra → selezione in chat; e i docs"
 label: wayfinder:task
-status: open
-assignee: slave-207
+status: closed
+assignee: null
 blocked_by: [203, 204, 205, 206]
 milestone: M13
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -47,3 +47,7 @@ degli artefatti) e `docs/spec/08-plugins.md` (plugin minimale senza tabelle/pann
 
 - 207 arriva dopo cinque ticket: se qualcosa è cambiato in corsa si aggiorna lo scenario, non lo si
   forza.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `5cd1c68`): e2e offline `plugins/studio/server/__tests__/studioE2E.test.ts` (istanza Studio, upload `.txt` + `.pdf` con finto `pdftotext`, Insegnante finto coi tool veri `read`/`write`/`save_artifact` che scrive `studio/<materia>/01-argomento.md` col frontmatter; artefatto in elenco/raggruppato con titolo/data/tag/ordine, filtro per tag e ordine per `order`; `composeArtifactQuestion` per la selezione → «chiedi all'agente»; skill `artefatti` + skill dell'Insegnante scoperte nel prompt (descrizione sì, corpo solo su `read`); corpus 206 su fixture reso: callout, tabella, mermaid, formula). Docs: README (app Studio, skill, come si carica una fonte, convenzione artefatti) e `docs/spec/08-plugins.md` (plugin minimale, skill seminata).
