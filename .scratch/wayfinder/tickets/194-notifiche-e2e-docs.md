@@ -3,7 +3,7 @@ id: 194
 title: "Notifiche end-to-end: due persone, menzione, artefatto, HITL, membro, presenza, potatura; e la documentazione"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-194
 blocked_by: [191, 192, 193]
 milestone: M10
 created: 2026-12-16

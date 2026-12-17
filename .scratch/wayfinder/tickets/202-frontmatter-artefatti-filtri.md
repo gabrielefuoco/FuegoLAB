@@ -3,7 +3,7 @@ id: 202
 title: "Artefatti con frontmatter: proprietà YAML scritte dall'agente e lette dal Core; cartelle e filtri nella superficie"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-202
 blocked_by: [182, 183]
 milestone: M13
 created: 2026-12-16

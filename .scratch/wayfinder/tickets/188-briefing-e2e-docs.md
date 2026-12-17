@@ -3,7 +3,7 @@ id: 188
 title: "Briefing end-to-end: feed finti → fetch → artefatto del giorno → resa; e la documentazione"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-188
 blocked_by: [186, 187]
 milestone: M9
 created: 2026-12-16

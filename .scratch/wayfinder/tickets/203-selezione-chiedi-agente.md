@@ -3,7 +3,7 @@ id: 203
 title: "Selezione in un artefatto → «chiedi all'agente»: la citazione col contesto va in chat"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-202
 blocked_by: [181, 183]
 milestone: M13
 created: 2026-12-16
