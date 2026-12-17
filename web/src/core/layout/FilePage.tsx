@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
+  FileText,
   FolderOpen,
   MessageSquare,
   MoreHorizontal,
@@ -13,7 +14,6 @@ import {
 } from "lucide-react";
 import type { ArtifactDto } from "@fuegolab/shared/artifacts";
 import { t } from "@/core/i18n/strings.it";
-import type { StringKey } from "@/core/i18n/strings.it";
 import { Button, Chip, IconButton, SegmentedControl, useToast } from "@/core/ui";
 import {
   DropdownMenu,
@@ -23,26 +23,14 @@ import {
   DropdownMenuTrigger,
 } from "@/core/ui/shadcn/dropdown-menu";
 import { Input } from "@/core/ui/shadcn/input";
-import { WidgetRenderer } from "@/core/widgets/WidgetRenderer";
-import { WidgetShell } from "@/core/widgets/WidgetShell";
-import { summarizeWidgetSpec } from "@/core/artifacts/summarizeSpec";
-import type { WidgetBlockKind } from "@/core/artifacts/summarizeSpec";
-import { artifactChatPrompt, requestArtifactDraft } from "@/core/artifacts/chatDraft";
+import { AssistantBody } from "@/core/widgets/AssistantBody";
 import type { WidgetToolProvider } from "@/core/widgets/toolProvider";
-import { useArtifactMutations } from "@/core/artifacts/queries";
+import { artifactChatPrompt, requestArtifactDraft } from "@/core/artifacts/chatDraft";
+import { useArtifactContentQuery, useArtifactMutations } from "@/core/artifacts/queries";
 import { useDataVersion } from "@/core/data";
 import { WorkspaceFilesView } from "@/core/workspace/WorkspaceFilesView";
 import { WorkspaceSkillsView } from "@/core/workspace/WorkspaceSkillsView";
 import type { FileTab } from "./shell";
-
-/** Un blocco dello spec, con il nome che l'utente legge. */
-const ETICHETTA_BLOCCO: Record<WidgetBlockKind, StringKey> = {
-  kpi: "artifacts.blockKpi",
-  table: "artifacts.blockTable",
-  chart: "artifacts.blockChart",
-  form: "artifacts.blockForm",
-  list: "artifacts.blockList",
-};
 
 /** Rinomina in linea: `Enter` conferma, `Esc` annulla, il resto resta sul campo. */
 function ArtifactNameForm({
@@ -83,9 +71,9 @@ function ArtifactNameForm({
 }
 
 /**
- * Le azioni di un artefatto stanno in un menu, non su card sempre aperte: rinomina ed elimina
- * sono gesti rari e distruttivi (l'elimina ha la conferma a due tempi come le chat). Le viste
- * generali del plugin non si toccano da qui: il server risponderebbe 404.
+ * Le azioni di un artefatto stanno in un menu, non su card sempre aperte: rinomina ed
+ * elimina sono gesti rari e distruttivi (l'elimina ha la conferma a due tempi come le
+ * chat). Eliminare toglie l'artefatto dalle viste, non il file dal workspace.
  */
 function ArtifactMenu({
   artifact,
@@ -140,13 +128,60 @@ function ArtifactMenu({
   );
 }
 
+/**
+ * Il documento dell'artefatto aperto: il file è la verità, quindi si legge dal server.
+ *
+ * Markdown → lo stesso motore della chat (`AssistantBody`: prosa, widget `openui-lang`,
+ * embed, mermaid, HTML sanificato). Pagina HTML → un `iframe` **sandbox** senza
+ * same-origin: non tocca i cookie né il dominio dell'app.
+ */
+function ArtifactDocument({
+  artifact,
+  toolProvider,
+}: {
+  artifact: ArtifactDto;
+  toolProvider?: WidgetToolProvider;
+}) {
+  const dataVersion = useDataVersion();
+  const contentQuery = useArtifactContentQuery(artifact.id);
+  if (contentQuery.isPending) {
+    return <p className="text-meta text-muted">{t("artifacts.loading")}</p>;
+  }
+  if (contentQuery.isError) {
+    return (
+      <p className="text-meta text-danger">
+        {contentQuery.error instanceof Error
+          ? contentQuery.error.message
+          : t("artifacts.loadError")}
+      </p>
+    );
+  }
+  const { kind, content } = contentQuery.data;
+  if (kind === "html") {
+    return (
+      <iframe
+        key={`artifact-html-${artifact.id}-${dataVersion}`}
+        title={artifact.title}
+        sandbox=""
+        srcDoc={content}
+        className="h-[70vh] w-full rounded-card border border-line bg-white"
+      />
+    );
+  }
+  return (
+    <div key={`artifact-md-${artifact.id}-${dataVersion}`} className="min-w-0">
+      <AssistantBody text={content} {...(toolProvider ? { toolProvider } : {})} />
+    </div>
+  );
+}
+
 export interface FilePageProps {
   appId: string;
   /** Il primo agente con un workspace: la pagina è del core, non del plugin. */
   agent: { id: string; name: string } | null;
   tab: FileTab;
   onTab: (tab: FileTab) => void;
-  /** La scheda «Artefatti», caricata da `AppWorkspace` (una sola fonte per i conteggi). */
+  /** Gli artefatti dell'istanza attiva, caricati da `AppWorkspace` (una sola fonte). */
   artifacts: ArtifactDto[];
   artifactsError: string | null;
   onArtifactsChanged: () => void;
@@ -156,9 +191,9 @@ export interface FilePageProps {
 /**
  * «File» è una **pagina**, non un pannello: sostituisce la chat invece di affiancarsi.
  *
- * Due schede a vista piena, ognuna con lo spazio che serve: file e skill dell'agente da una
- * parte (le skill erano una sheet: sono file del workspace, quindi stanno qui), artefatti
- * dall'altra. La chat non si smonta comunque: è nascosta, lo stream continua.
+ * Due schede a vista piena: file e skill dell'agente da una parte, artefatti dall'altra
+ * (ticket 182: documenti del workspace — markdown o pagine HTML — registrati dall'agente
+ * con `save_artifact`). La chat non si smonta comunque: è nascosta, lo stream continua.
  */
 export function FilePage({
   appId,
@@ -184,9 +219,6 @@ export function FilePage({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const { remove, rename, invalidate } = useArtifactMutations(appId);
-  // Cambia a ogni invalidazione: il widget si rimonta e il suo `Query()` riparte,
-  // mentre la pagina resta montata (e non perde scroll e stato).
-  const dataVersion = useDataVersion();
   const aperto = artifacts.find((artifact) => artifact.id === apertoId) ?? null;
 
   const rimuovi = async (artifact: ArtifactDto) => {
@@ -217,7 +249,7 @@ export function FilePage({
     } catch (error) {
       showToast(error instanceof Error ? error.message : t("artifacts.renameError"), "error");
     }
-  };
+    };
 
   /**
    * Apre la chat e lascia la richiesta nel composer, senza inviarla: la persona può
@@ -235,8 +267,8 @@ export function FilePage({
   };
 
   /**
-   * `invalidate` fa avanzare `dataVersion` (il widget si rimonta e la sua `Query()` riparte)
-   * e invalida la lista: è lo stesso canale delle mutazioni, non un secondo meccanismo.
+   * Rilegge il documento dal disco (e rifà partire le `Query()` dei widget): `invalidate`
+   * fa avanzare `dataVersion` e invalida la lista, lo stesso canale delle mutazioni.
    */
   const aggiorna = async (artifact: ArtifactDto) => {
     setRefreshingId(artifact.id);
@@ -337,13 +369,11 @@ export function FilePage({
               >
                 {t("artifacts.refresh")}
               </Button>
-              {aperto.scope === "global" ? null : (
-                <ArtifactMenu
-                  artifact={aperto}
-                  onRename={(artifact) => setRenamingId(artifact.id)}
-                  onDelete={(artifact) => void rimuovi(artifact)}
-                />
-              )}
+              <ArtifactMenu
+                artifact={aperto}
+                onRename={(artifact) => setRenamingId(artifact.id)}
+                onDelete={(artifact) => void rimuovi(artifact)}
+              />
             </div>
             {renamingId === aperto.id ? (
               <ArtifactNameForm
@@ -353,15 +383,15 @@ export function FilePage({
                 onCancel={() => setRenamingId(null)}
               />
             ) : null}
-            {/* Il titolo dell'artefatto è il `CardHeader` del widget: un `h2` sopra lo ripeteva
-                due volte (visto a schermo: «La mia libreria» in sans e poi in mono). */}
-            <WidgetShell variant="page">
-              <WidgetRenderer
-                key={`artifact-${aperto.id}-${dataVersion}`}
-                response={aperto.spec}
-                {...(toolProvider ? { toolProvider } : {})}
-              />
-            </WidgetShell>
+            {/* Il documento: il path dice da dove viene, il corpo è il file. */}
+            <p className="flex items-center gap-1.5 text-micro text-muted">
+              <FileText className="h-3.5 w-3.5" />
+              <span className="truncate">{aperto.path}</span>
+            </p>
+            <ArtifactDocument
+              artifact={aperto}
+              {...(toolProvider ? { toolProvider } : {})}
+            />
           </div>
         ) : (
           <div className="p-4 md:p-6">
@@ -373,9 +403,7 @@ export function FilePage({
               // `min-w-0` sul grid item: senza, il `min-content` del figlio allarga la cella e la
               // pagina sfonda la finestra (misurato a 390: section 586 su viewport 390).
               <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
-                {artifacts.map((artifact) => {
-                  const sintesi = summarizeWidgetSpec(artifact.spec);
-                  return (
+                {artifacts.map((artifact) => (
                   <div
                     key={artifact.id}
                     className="group/card flex min-w-0 flex-col rounded-card bg-surface p-4 shadow-soft"
@@ -392,61 +420,36 @@ export function FilePage({
                         <button
                           type="button"
                           onClick={() => setApertoId(artifact.id)}
-                          aria-label={t("shell.artifactPreview")}
+                          aria-label={t("artifacts.openAria", { title: artifact.title })}
                           className="min-w-0 flex-1 text-left"
                         >
                           <h3 className="truncate text-title font-medium text-primary">
                             {artifact.title}
                           </h3>
-                          <p className="mt-1 text-meta text-muted">
-                            {artifact.scope === "global"
-                              ? t("artifacts.global")
-                              : artifact.pinnedAt
-                                ? new Date(artifact.pinnedAt).toLocaleDateString("it-IT")
-                                : ""}
+                          <p className="mt-1 truncate text-meta text-muted">
+                            {artifact.path}
                           </p>
                         </button>
                       )}
-                      {artifact.scope === "global" ? null : (
-                        <ArtifactMenu
-                          artifact={artifact}
-                          onRename={(next) => setRenamingId(next.id)}
-                          onDelete={(next) => void rimuovi(next)}
-                          className="shrink-0 text-muted opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-                        />
-                      )}
+                      <ArtifactMenu
+                        artifact={artifact}
+                        onRename={(next) => setRenamingId(next.id)}
+                        onDelete={(next) => void rimuovi(next)}
+                        className="shrink-0 text-muted opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                      />
                     </div>
-                    {/*
-                     * La sintesi sta **nella** card, senza un secondo riquadro: chip dei blocchi e
-                     * sottotitolo in riga. «Apri →» era ridondante — la card intera apre.
-                     */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setApertoId(artifact.id);
-                        setRenamingId(null);
-                      }}
-                      aria-label={t("artifacts.openAria", { title: artifact.title })}
-                      className="mt-2 flex flex-wrap items-center gap-1.5 text-left"
-                    >
-                      {sintesi.blocks.length > 0 ? (
-                        sintesi.blocks.map((blocco) => (
-                          <Chip key={blocco} size="sm">
-                            {t(ETICHETTA_BLOCCO[blocco])}
-                          </Chip>
-                        ))
-                      ) : (
-                        <span className="text-micro text-muted">{t("artifacts.blockText")}</span>
-                      )}
-                      {sintesi.subtitle ? (
-                        <span className="min-w-0 flex-1 truncate text-micro text-muted">
-                          {sintesi.subtitle}
-                        </span>
-                      ) : null}
-                    </button>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <Chip size="sm">
+                        {artifact.kind === "html"
+                          ? t("artifacts.kindHtml")
+                          : t("artifacts.kindMd")}
+                      </Chip>
+                      <span className="min-w-0 flex-1 truncate text-micro text-muted">
+                        {new Date(artifact.updatedAt).toLocaleDateString("it-IT")}
+                      </span>
+                    </div>
                   </div>
-                  );
-                })}
+                ))}
               </div>
             )}
           </div>

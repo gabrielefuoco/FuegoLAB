@@ -12,7 +12,7 @@ import {
   volatileQueryOptions,
 } from "@/core/data";
 import { t } from "@/core/i18n/strings.it";
-import { readStoredAgent } from "@/core/layout/shell";
+import { readStoredAgent, readStoredInstance } from "@/core/layout/shell";
 import { useToast } from "@/core/ui";
 import { fetchChats, fetchQueue, queueKey, toggleQueue } from "./api";
 import { CommandPalette } from "./CommandPalette";
@@ -120,11 +120,15 @@ export function CommandPaletteHost() {
   const queue: ChatQueueSnapshot | null = queueQuery.data ?? null;
 
   const sources = useMemo<CommandSources>(() => {
-    // Gli artefatti fissati si leggono **solo** se sono già in cache: la palette non deve
-    // far partire una richiesta per un dato che nessuno ha ancora chiesto.
+    // Gli artefatti si leggono **solo** se sono già in cache: la palette non deve far
+    // partire una richiesta per un dato che nessuno ha ancora chiesto. Sono dell'istanza
+    // (ticket 182): quella dell'URL, o l'ultima usata per l'app.
+    const instanceId = appId
+      ? (route.instanceId ?? readStoredInstance(userId, appId) ?? "")
+      : "";
     const artifacts = appId
       ? (queryClient.getQueryData<ArtifactDto[]>(
-          artifactsKeys.byApp(userId, appId),
+          artifactsKeys.byInstance(userId, appId, instanceId),
         ) ?? [])
       : [];
     return {
@@ -146,6 +150,7 @@ export function CommandPaletteHost() {
     apps,
     app,
     appId,
+    route.instanceId,
     chats,
     queue,
     queryClient,

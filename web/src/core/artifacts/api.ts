@@ -1,10 +1,12 @@
-import type { ArtifactDto, PinArtifactInput } from "@fuegolab/shared/artifacts";
+import type { ArtifactContentDto, ArtifactDto } from "@fuegolab/shared/artifacts";
 
 /**
- * Artefatti: il client parla solo con le rotte del core.
+ * Artefatti (ticket 182): il client parla solo con le rotte del core.
  *
- * La pin è ottimistica di proposito? No: qui si aspetta la risposta. Fissare è un gesto
- * deliberato e raro, e una card che compare e sparisce è peggio di 200 ms di attesa.
+ * Un artefatto è un **documento** del workspace dell'istanza (markdown o pagina HTML): la
+ * lista porta i metadati (path, kind, titolo, data), il contenuto si chiede a parte —
+ * `GET /api/artifacts/:id/content` — perché il file è la verità e la lista non deve
+ * portarsi dietro il testo di ogni documento.
  */
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { credentials: "include", ...init });
@@ -15,16 +17,15 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
-export function fetchArtifacts(appId: string): Promise<ArtifactDto[]> {
-  return request<ArtifactDto[]>(`/api/apps/${encodeURIComponent(appId)}/artifacts`);
+/** Gli artefatti dell'istanza dell'app (i più recenti prima). */
+export function fetchArtifacts(appId: string, instanceId: string): Promise<ArtifactDto[]> {
+  const query = instanceId ? `?instance=${encodeURIComponent(instanceId)}` : "";
+  return request<ArtifactDto[]>(`/api/apps/${encodeURIComponent(appId)}/artifacts${query}`);
 }
 
-export function pinArtifact(appId: string, input: PinArtifactInput): Promise<ArtifactDto> {
-  return request<ArtifactDto>(`/api/apps/${encodeURIComponent(appId)}/artifacts`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(input),
-  });
+/** Il documento così com'è su disco. */
+export function fetchArtifactContent(id: string): Promise<ArtifactContentDto> {
+  return request<ArtifactContentDto>(`/api/artifacts/${encodeURIComponent(id)}/content`);
 }
 
 export function renameArtifact(id: string, title: string): Promise<ArtifactDto> {
@@ -35,21 +36,9 @@ export function renameArtifact(id: string, title: string): Promise<ArtifactDto> 
   });
 }
 
+/** Toglie l'artefatto dalle viste. Il file resta nel workspace. */
 export function deleteArtifact(id: string): Promise<{ ok: true }> {
   return request<{ ok: true }>(`/api/artifacts/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
-}
-
-/**
- * Titolo dell'artefatto, ricavato dalla spec invece di chiederlo alla persona.
- *
- * Il primo `CardHeader("…")` è il titolo che il modello ha già scritto per il widget:
- * usarlo evita un campo da compilare per un gesto che deve restare a un clic.
- */
-export function titleFromSpec(spec: string): string {
-  const match = /CardHeader\(\s*"((?:[^"\\]|\\.)*)"/.exec(spec);
-  const raw = match?.[1]?.replace(/\\"/g, '"').trim();
-  if (raw) return raw.length > 120 ? `${raw.slice(0, 117)}…` : raw;
-  return "Widget";
 }

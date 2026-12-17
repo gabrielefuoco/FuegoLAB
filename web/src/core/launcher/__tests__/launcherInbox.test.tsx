@@ -141,9 +141,10 @@ describe("HitlNotificationCard", () => {
 
   test("i renderer dei plugin arrivano dal manifest, senza import a mano", () => {
     const uniti = launcherHitlRenderers();
-    // `pin_page` è del core; `book.upsert` e `gym.template` li dichiarano i manifest di
-    // books e fitness — se un plugin smette di dichiararli, la sua card sparisce dal popup.
-    expect(uniti.pin_page).toBeDefined();
+    // `book.upsert` e `gym.template` li dichiarano i manifest di books e fitness — se un
+    // plugin smette di dichiararli, la sua card sparisce dal popup. Il core non ne aggiunge
+    // più: la proposta di pagina (`pin_page`) è stata sostituita dagli artefatti (ticket 182).
+    expect(uniti.pin_page).toBe(undefined);
     expect(uniti["book.upsert"]).toBeDefined();
     expect(uniti["gym.template"]).toBeDefined();
   });

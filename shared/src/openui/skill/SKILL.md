@@ -26,9 +26,21 @@ an image: the person sees it rendered in the message and can interact with it.
   picture of that answer.
 - A widget that becomes a **page** keeps living after the turn: it must draw from
   `Query("name", {})` and never from numbers written into the spec, or it turns into a lie
-  the first time the person adds a row. Never propose a page whose spec has frozen numbers.
+  the first time the person adds a row.
 - The first arguments are **positional and constrained**. If you have not read a signature, do
   not guess: a label in a `variant` slot makes the whole widget disappear.
+
+## Artifacts: documents that stay
+
+An **artifact** is a document in your workspace the person finds again in the Artifacts
+surface: markdown (prose, widgets in a ```openui-lang fence) or an HTML page.
+
+- Write it with `write` in a **folder per goal** (`briefings/2026-12-16.md`), properties in
+  the frontmatter (`title`, `date`, `tags`, `status`, `order`).
+- Register it with `save_artifact` passing its `path`: the same path is the same artifact
+  (updates silently, no new notification); a new path is a new one.
+- Widgets inside it read from `Query("name", {})`, never frozen numbers.
+- **Save directly**: briefing, lesson, report. Ask in chat only when saving is *her* decision.
 
 ## Minimal syntax
 

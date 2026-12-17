@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Database } from "bun:sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { migrateLegacyArtifacts } from "./artifactsLegacy";
 import { migrateCoversToInstances } from "./instanceCovers";
 import { migrateWorkspacesToInstances } from "./instanceWorkspaces";
 
@@ -278,6 +279,12 @@ export function applyGuardedMigrations(
       log,
     );
     migrateCoversToInstances(
+      sqlite,
+      options.dataDir ?? path.dirname(dbPath),
+      log,
+    );
+    // Gli artefatti di prima del 182 (spec di widget) diventano documenti del workspace.
+    migrateLegacyArtifacts(
       sqlite,
       options.dataDir ?? path.dirname(dbPath),
       log,

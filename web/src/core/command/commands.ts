@@ -102,6 +102,8 @@ export interface AppRoute {
   chatId: string | null;
   /** Agente nell'URL (`/books/a/<id>`). */
   agentId: string | null;
+  /** Istanza nell'URL (`/books/i/<id>`): gli artefatti sono dell'istanza (ticket 182). */
+  instanceId: string | null;
 }
 
 function base(path: string): string {
@@ -125,11 +127,16 @@ export function resolveAppRoute(
       if (!prefix) return false;
       return pathname === prefix || pathname.startsWith(`${prefix}/`);
     }) ?? null;
-  if (!app) return { app: null, chatId: null, agentId: null };
+  if (!app) return { app: null, chatId: null, agentId: null, instanceId: null };
   // Il segmento del pannello qui non serve: passando una parola che non può esistere
   // (`""`), `parseShellPath` non riconosce nessun pannello e resta su chat/file/agente.
   const route = parseShellPath(subPath(pathname, app.basePath), "");
-  return { app, chatId: route.chatId, agentId: route.agentId };
+  return {
+    app,
+    chatId: route.chatId,
+    agentId: route.agentId,
+    instanceId: route.instanceId,
+  };
 }
 
 /**
@@ -282,14 +289,17 @@ export function buildCommands(s: CommandSources): CommandItem[] {
     }
 
     for (const artifact of s.artifacts) {
-      if (artifact.scope !== "user") continue;
       items.push({
         id: `artifact:${artifact.id}`,
         group: "artifacts",
         label: artifact.title,
-        keywords: `artefatto widget pagina ${artifact.title}`,
-        // Gli artefatti non hanno un indirizzo proprio: si apre la scheda che li elenca.
-        action: { type: "navigate", to: `${prefisso}/file/artefatti` },
+        keywords: `artefatto documento ${artifact.path} ${artifact.title}`,
+        // Gli artefatti non hanno un indirizzo proprio: si apre la scheda che li elenca
+        // (e il documento aperto, se la superficie lo sa leggere dal query param).
+        action: {
+          type: "navigate",
+          to: `${prefisso}/file/artefatti?artefatto=${encodeURIComponent(artifact.id)}`,
+        },
       });
     }
   }

@@ -24,8 +24,14 @@ function notify(): void {
   for (const listener of [...listeners]) listener();
 }
 
-export function artifactChatPrompt(artifact: Pick<ArtifactDto, "id" | "title">): string {
-  return t("artifacts.editInChatPrompt", { title: artifact.title, id: artifact.id });
+export function artifactChatPrompt(
+  artifact: Pick<ArtifactDto, "id" | "title" | "path">,
+): string {
+  return t("artifacts.editInChatPrompt", {
+    title: artifact.title,
+    id: artifact.id,
+    path: artifact.path,
+  });
 }
 
 export function requestArtifactDraft(text: string, forceNewChat = false): number {

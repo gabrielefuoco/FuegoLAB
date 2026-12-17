@@ -44,13 +44,11 @@ import {
   useCurrentUserId,
   volatileQueryOptions,
 } from "@/core/data";
-import { titleFromSpec } from "@/core/artifacts/api";
 import {
   clearArtifactDraft,
   getArtifactDraft,
   subscribeArtifactDraft,
 } from "@/core/artifacts/chatDraft";
-import { useArtifactMutations } from "@/core/artifacts/queries";
 import { hasWidget } from "@/core/widgets/splitFences";
 import type { WidgetAction } from "@/core/widgets/types";
 import type { WidgetToolProvider } from "@/core/widgets/toolProvider";
@@ -191,7 +189,6 @@ function AssistantTurnContent({
   onWidgetRepair,
   onWidgetAutoRepair,
   onWidgetSuccess,
-  onWidgetPin,
   toolProvider,
 }: {
   idPrefix: string;
@@ -207,8 +204,6 @@ function AssistantTurnContent({
   deliveredSlot?: ReactNode;
   /** Azione di un widget (bottone o form): diventa un turno utente. */
   onWidgetAction?: (action: WidgetAction) => void;
-  /** Fissa il widget negli artefatti dell app. */
-  onWidgetPin?: (spec: string) => void;
   /** Widget non parsato: si manda un turno di riparazione. */
   onWidgetRepair?: (error: string) => void;
   /** Auto-riparazione silenziosa alla prima rottura di uno spec chiuso. */
@@ -253,7 +248,6 @@ function AssistantTurnContent({
               {...(onWidgetRepair ? { onRepair: onWidgetRepair } : {})}
               {...(onWidgetAutoRepair ? { onAutoRepair: onWidgetAutoRepair } : {})}
               {...(onWidgetSuccess ? { onWidgetSuccess } : {})}
-              {...(onWidgetPin ? { onPin: onWidgetPin } : {})}
               {...(toolProvider ? { toolProvider } : {})}
             />
           ) : (
@@ -1154,33 +1148,6 @@ export function ChatWorkspace({
     [sendWidgetTurn],
   );
 
-  /**
-   * Fissa un widget negli artefatti. Il titolo lo ricava dalla spec (il `CardHeader` che
-   * il modello ha già scritto): un gesto, nessun campo da compilare.
-   *
-   * È una `useMutation` come le altre: chi pinna invalida la chiave degli artefatti (e fa
-   * avanzare `dataVersion`), quindi la sheet e i widget si rileggono da soli.
-   */
-  const { pin: pinMutation } = useArtifactMutations(appId);
-  const handleWidgetPin = useCallback(
-    async (spec: string, messageId: string | undefined) => {
-      const target = activeChatId;
-      if (!target) return;
-      try {
-        await pinMutation.mutateAsync({
-          title: titleFromSpec(spec),
-          spec,
-          chatId: target,
-          ...(messageId ? { messageId } : {}),
-        });
-        showToast(t("widget.pinDone"));
-      } catch (e) {
-        showToast(e instanceof Error ? e.message : t("widget.pinFailed"), "error");
-      }
-    },
-    [activeChatId, pinMutation, showToast],
-  );
-
   const handleWidgetRepair = useCallback(
     (error: string) => {
       void sendWidgetTurn(
@@ -1754,7 +1721,6 @@ export function ChatWorkspace({
                           }
                         : {})}
                       onWidgetSuccess={handleWidgetSuccess}
-                      onWidgetPin={(spec) => void handleWidgetPin(spec, msg.id)}
                       {...(toolProvider ? { toolProvider } : {})}
                       deliveredSlot={
                         delivered.length > 0 ? (

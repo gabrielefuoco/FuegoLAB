@@ -1,4 +1,3 @@
-import { PIN_PAGE_ACTION_TYPE } from "@fuegolab/shared/artifacts";
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import { t } from "@/core/i18n/strings.it";
 import { Button, Chip, ErrorBanner, cn } from "@/core/ui";
@@ -78,11 +77,7 @@ export function HitlCard({
     "flex w-full flex-col justify-between overflow-hidden rounded-panel border p-4 shadow-soft",
     // Nel carosello della chat la card è un'unità che scorre da sola.
     variant === "chat" && "shrink-0 snap-start",
-    // La proposta di pagina non è una scheda dati: contiene un widget, e i widget sono
-    // disegnati per la colonna della chat. A 440px le card KPI si sovrappongono e la tabella
-    // scorre di lato, quindi questa prende tutta la larghezza.
-    variant === "chat" &&
-      (action.actionType === PIN_PAGE_ACTION_TYPE ? "sm:w-full" : "sm:w-[440px]"),
+    variant === "chat" && "sm:w-[440px]",
     presentation.surfaceClassName,
   );
 

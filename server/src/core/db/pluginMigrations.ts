@@ -8,6 +8,7 @@ import {
   type GuardedMigrationInput,
   type PreMigrateBackup,
 } from "./migrationGuard";
+import { migrateLegacyArtifacts } from "./artifactsLegacy";
 import { migrateCoversToInstances } from "./instanceCovers";
 import { migrateWorkspacesToInstances } from "./instanceWorkspaces";
 
@@ -290,6 +291,12 @@ export function applyGuardedMigrationsWithPlugins(
       log,
     );
     migrateCoversToInstances(
+      sqlite,
+      options.dataDir ?? path.dirname(options.dbPath),
+      log,
+    );
+    // Gli artefatti di prima del 182 (spec di widget) diventano documenti del workspace.
+    migrateLegacyArtifacts(
       sqlite,
       options.dataDir ?? path.dirname(options.dbPath),
       log,

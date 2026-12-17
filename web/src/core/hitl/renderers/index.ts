@@ -1,18 +1,13 @@
-import { PIN_PAGE_ACTION_TYPE } from "@fuegolab/shared/artifacts";
 import type { HitlRendererEntry } from "@/core/hitl/types";
-import { pinPageRenderer } from "./pinPage";
 
 /**
- * I renderer HITL **del core**: quelli che esistono per un'app che dichiara
- * `capabilities.ui`, senza che il plugin li registri.
+ * I renderer HITL **del core**: oggi nessuno.
  *
- * Oggi uno solo: `pin_page`, la proposta di fissare un widget come pagina. Il plugin
- * dichiara la superficie e i suoi renderer di dominio; il gesto «questa cosa merita di
- * restare» è del prodotto, quindi il suo renderer sta qui.
+ * La proposta di fissare un widget come pagina (`pin_page`, ticket 165) è stata sostituita
+ * dagli artefatti documento (ticket 182): l'agente scrive il file nel workspace e lo
+ * registra con `save_artifact`. I renderer HITL sono quelli che dichiara ogni plugin.
  *
- * La fusione avviene in `AppWorkspace`: `{...core, ...plugin}` — il plugin può sempre
- * sovrascrivere una chiave del core, mai il contrario.
+ * La fusione avviene in `AppWorkspace`/launcher: `{...core, ...plugin}` — la mappa resta
+ * qui vuota perché il launcher la importa senza sapere quali plugin esistono.
  */
-export const coreHitlRenderers: Record<string, HitlRendererEntry<any>> = {
-  [PIN_PAGE_ACTION_TYPE]: pinPageRenderer as HitlRendererEntry<any>,
-};
+export const coreHitlRenderers: Record<string, HitlRendererEntry<any>> = {};
