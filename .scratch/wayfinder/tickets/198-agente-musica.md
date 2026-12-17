@@ -3,7 +3,7 @@ id: 198
 title: "L'agente `musica`: cerca, legge libreria e history, propone raccolte e like"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-198
 blocked_by: [197]
 milestone: M12
 created: 2026-12-16
