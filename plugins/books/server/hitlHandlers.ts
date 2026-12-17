@@ -50,7 +50,7 @@ export const BookDeletePayloadSchema = Type.Object({
 
 /**
  * Piano di `book.upsert`: la copertina è già stata scaricata e validata (magic bytes) fuori
- * transazione e scritta in un file temporaneo dentro `coversRoot/<userId>/`.
+ * transazione e scritta in un file temporaneo dentro `coversRoot/<instanceId>/`.
  */
 interface BookUpsertPlan {
   /** File `.stage-<uuid>.<ext>.tmp`, spostato nel path definitivo dopo il commit. */
@@ -84,7 +84,7 @@ export function createBooksHitlHandlers(
           return { stagedTempPath: null, ext: null };
         }
 
-        const userDir = safeResolveUnder(service.coversRoot, ctx.userId);
+        const userDir = safeResolveUnder(service.coversRoot, ctx.instanceId);
         fs.mkdirSync(userDir, { recursive: true });
         const stagedTempPath = safeResolveUnder(
           userDir,
@@ -95,10 +95,10 @@ export function createBooksHitlHandlers(
       },
 
       // Fase 2: NIENTE `async`. Solo query sincrone, tutte sulla transazione `tx`.
-      commit(tx, plan, { userId, editedPayload }) {
+      commit(tx, plan, { instanceId: instanceIdValue, editedPayload }) {
         const payload = editedPayload as BookUpsertPayload;
         const saved = service.withTx(tx, () =>
-          service.upsertFromHitlSync(userId, payload, {
+          service.upsertFromHitlSync(instanceIdValue, payload, {
             resolvedCoverExt: plan.ext,
           }),
         );
@@ -117,10 +117,10 @@ export function createBooksHitlHandlers(
         if (!plan.stagedTempPath || !plan.ext) return;
         const finalPath = safeResolveUnder(
           service.coversRoot,
-          ctx.userId,
+          ctx.instanceId,
           `${result.bookId}.${plan.ext}`,
         );
-        removeBookCoverFilesSync(ctx.userId, result.bookId, service.coversRoot);
+        removeBookCoverFilesSync(ctx.instanceId, result.bookId, service.coversRoot);
         fs.renameSync(plan.stagedTempPath, finalPath);
       },
 
@@ -141,9 +141,9 @@ export function createBooksHitlHandlers(
       payloadSchema: BookDeletePayloadSchema,
       computeDedupeKey: bookDeleteDedupeKey,
 
-      commit(tx, _plan, { userId, editedPayload }) {
+      commit(tx, _plan, { instanceId: instanceIdValue, editedPayload }) {
         const payload = editedPayload as BookDeletePayload;
-        service.withTx(tx, () => service.removeSync(userId, payload.bookId, {
+        service.withTx(tx, () => service.removeSync(instanceIdValue, payload.bookId, {
           skipFileDelete: true,
         }));
 
@@ -156,7 +156,7 @@ export function createBooksHitlHandlers(
       // La copertina si cancella solo dopo il commit.
       afterCommit(result, _plan, ctx) {
         removeBookCoverFilesSync(
-          ctx.userId,
+          ctx.instanceId,
           result.deletedBookId,
           service.coversRoot,
         );

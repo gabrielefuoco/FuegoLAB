@@ -29,7 +29,7 @@ const REQUIRED_COLUMNS = [
 
 export interface CreaFoodRow {
   id: string;
-  userId: null;
+  instanceId: null;
   source: "crea";
   externalCode: string;
   name: string;
@@ -297,7 +297,7 @@ export function parseCreaCsv(csvText: string): CreaParseResult {
     const liquid = inferLiquidProps(name, category);
     rows.push({
       id: `crea-${foodCode}`,
-      userId: null,
+      instanceId: null,
       source: "crea",
       externalCode: foodCode,
       name,
@@ -344,7 +344,7 @@ export function importCreaCsv(
         .onConflictDoUpdate({
           target: [foods.source, foods.externalCode],
           set: {
-            userId: sql`excluded.user_id`,
+            instanceId: sql`excluded.instance_id`,
             name: sql`excluded.name`,
             category: sql`excluded.category`,
             kcalPer100g: sql`excluded.kcal_per_100g`,

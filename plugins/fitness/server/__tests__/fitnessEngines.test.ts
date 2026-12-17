@@ -733,7 +733,7 @@ describe("dietEngine -- TDEE (G-18 NEAT), sgarri settimanali e scaling ricette",
 });
 
 describe("fitness schema & migration", () => {
-  test("applica le migration SQLite con FK, foods.userId nullable e isolamento dettaglio via parent", () => {
+  test("applica le migration SQLite con FK, foods.instanceId nullable e isolamento dettaglio via parent", () => {
     const sqlite = new Database(":memory:");
     sqlite.exec("PRAGMA foreign_keys = ON;");
     const db = drizzle(sqlite, { schema: { ...coreSchema, ...fitnessSchema } });
@@ -761,12 +761,19 @@ describe("fitness schema & migration", () => {
       ])
       .run();
 
-    // foods: userId null per CREA/OFF, valorizzato per custom (G-38)
+    db.insert(coreSchema.instances)
+      .values([
+        { id: "u1", appId: "fitness", name: "Palestra", createdAt: now },
+        { id: "u2", appId: "fitness", name: "Palestra", createdAt: now },
+      ])
+      .run();
+
+    // foods: instanceId null per CREA/OFF, valorizzato per custom (G-38)
     db.insert(fitnessSchema.foods)
       .values([
         {
           id: "f-crea",
-          userId: null,
+          instanceId: null,
           source: "crea",
           externalCode: "CREA-001",
           name: "Riso basmati",
@@ -778,7 +785,7 @@ describe("fitness schema & migration", () => {
         },
         {
           id: "f-custom",
-          userId: "u1",
+          instanceId: "u1",
           source: "custom",
           externalCode: null,
           name: "Biscotto fatto in casa",
@@ -801,14 +808,14 @@ describe("fitness schema & migration", () => {
       .from(fitnessSchema.foods)
       .where(eq(fitnessSchema.foods.id, "f-custom"))
       .get();
-    expect(creaRow?.userId).toBeNull();
-    expect(customRow?.userId).toBe("u1");
+    expect(creaRow?.instanceId).toBeNull();
+    expect(customRow?.instanceId).toBe("u1");
 
     // timestamp_ms verificato + cascade workouts -> workout_exercises -> workout_sets
     db.insert(fitnessSchema.exercises)
       .values({
         id: "ex1",
-        userId: "u1",
+        instanceId: "u1",
         name: "Panca Piana",
         primaryMuscle: "chest",
       })
@@ -817,7 +824,7 @@ describe("fitness schema & migration", () => {
     db.insert(fitnessSchema.exerciseVariants)
       .values({
         id: "var1",
-        userId: "u1",
+        instanceId: "u1",
         exerciseId: "ex1",
         name: "Standard",
         isDefault: true,
@@ -828,7 +835,7 @@ describe("fitness schema & migration", () => {
     db.insert(fitnessSchema.workouts)
       .values({
         id: "wo1",
-        userId: "u1",
+        instanceId: "u1",
         title: "Upper A",
         status: "active",
         startedAt: now,
@@ -838,7 +845,7 @@ describe("fitness schema & migration", () => {
     db.insert(fitnessSchema.workoutExercises)
       .values({
         id: "wex1",
-        userId: "u1",
+        instanceId: "u1",
         workoutId: "wo1",
         exerciseId: "ex1",
         variantId: "var1",

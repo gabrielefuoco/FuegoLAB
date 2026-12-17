@@ -5,7 +5,8 @@ import type {
 } from "@fuegolab/shared/hitl";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/client";
-import { pendingActions } from "../db/schema";
+import { chatSessions, pendingActions } from "../db/schema";
+import { ensureDefaultInstance } from "../instances/store";
 import { AppError } from "../http/errors";
 import { getBackendApp } from "../registry";
 import type { HitlHandler } from "../registry/types";
@@ -170,6 +171,28 @@ function resolveRedelivery(
  * 2) atomic claim + `commit(tx, plan)` (sync, dentro una transazione SQLite)
  * 3) `afterCommit` se il commit riesce, `abortPlan` se il claim è perso o la tx fallisce
  */
+/**
+ * L'istanza di una proposta HITL (ticket 171): quella della chat che l'ha generata,
+ * oppure — per chat legacy senza `instance_id` — l'istanza di default dell'app.
+ */
+function instanceIdForAction(
+  database: HitlDatabase,
+  params: { appId: string; userId: string; chatId: string },
+): string {
+  const chat = database
+    .select({ instanceId: chatSessions.instanceId })
+    .from(chatSessions)
+    .where(eq(chatSessions.id, params.chatId))
+    .get();
+  if (chat?.instanceId) return chat.instanceId;
+  return (
+    ensureDefaultInstance(database, {
+      userId: params.userId,
+      appId: params.appId,
+    })?.id ?? ""
+  );
+}
+
 export async function confirmAction(
   params: {
     userId: string;
@@ -220,7 +243,12 @@ export async function confirmAction(
   }
 
   const action = toPendingActionDto(row);
-  const ctx: HitlActionContext = { userId, action, editedPayload };
+  const instanceId = instanceIdForAction(database, {
+    appId: row.appId,
+    userId,
+    chatId: row.chatId,
+  });
+  const ctx: HitlActionContext = { userId, instanceId, action, editedPayload };
 
   // Fase 1: pianificazione async, fuori transazione (I/O, download, file temporanei).
   const plan = await runPlan(handler, editedPayload, ctx);
@@ -506,6 +534,8 @@ function assertBatchKeyNotReused(
 interface PreparedBatchItem {
   item: { id: string; payload: unknown };
   row: PendingActionRow;
+  /** Istanza della proposta (ticket 171), risolta una volta per item. */
+  instanceId: string;
   handler: HitlHandler | null;
   requestId?: string;
   requestHash: string;
@@ -561,6 +591,7 @@ async function batchConfirmAtomic(
       return {
         item,
         row,
+        instanceId: "",
         handler: null,
         requestId: itemRequestId,
         requestHash,
@@ -583,6 +614,11 @@ async function batchConfirmAtomic(
     return {
       item,
       row,
+      instanceId: instanceIdForAction(database, {
+        appId: row.appId,
+        userId,
+        chatId: row.chatId,
+      }),
       handler,
       requestId: itemRequestId,
       requestHash,
@@ -596,6 +632,7 @@ async function batchConfirmAtomic(
       if (entry.replay || !entry.handler) return undefined;
       return runPlan(entry.handler, entry.item.payload, {
         userId,
+        instanceId: entry.instanceId,
         action: toPendingActionDto(entry.row),
         editedPayload: entry.item.payload,
       });
@@ -647,6 +684,7 @@ async function batchConfirmAtomic(
           const plan = plansList[i];
           const ctx: HitlActionContext = {
             userId,
+            instanceId: entry.instanceId,
             action: toPendingActionDto(row),
             editedPayload: item.payload,
           };

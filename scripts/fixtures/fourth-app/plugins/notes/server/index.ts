@@ -4,6 +4,11 @@ import { Hono } from "hono";
 import { Type } from "typebox";
 import type { AppEnv } from "@core/auth/types";
 import { db as defaultDb, type CoreDb } from "@core/db/client";
+import {
+  createInstanceResolver,
+  requestInstanceId,
+  type InstanceResolver,
+} from "@core/instances";
 import { defineBackendApp, type RegisteredBackendApp } from "@core/registry/defineBackendApp";
 import { notesCapabilities } from "../capabilities";
 import { notesEntries, notesSchema } from "./schema";
@@ -29,9 +34,11 @@ Rispondi in italiano, conciso.`;
  * `db` è il confine del plugin: senza core (test, CLI) si ricade sul default lazily.
  */
 export function createNotesBackendApp(
-  options: { db?: CoreDb } = {},
+  options: { db?: CoreDb; resolveInstance?: InstanceResolver } = {},
 ): RegisteredBackendApp {
   const database = options.db ?? defaultDb;
+  const resolveInstance =
+    options.resolveInstance ?? createInstanceResolver(options.db ?? defaultDb);
 
   return defineBackendApp({
     id: "notes",
@@ -55,7 +62,7 @@ export function createNotesBackendApp(
               const rows = database
                 .select()
                 .from(notesEntries)
-                .where(eq(notesEntries.userId, ctx.userId))
+                .where(eq(notesEntries.instanceId, ctx.instanceId ?? ""))
                 .all();
               return {
                 content: [{ type: "text" as const, text: JSON.stringify(rows) }],
@@ -71,10 +78,16 @@ export function createNotesBackendApp(
       // Il core monta questo sub-router sotto `/api`: la rotta finale è `GET /api/notes`.
       router.get("/notes", (c) => {
         const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "notes",
+          resolveInstance,
+        );
         const rows = database
           .select()
           .from(notesEntries)
-          .where(eq(notesEntries.userId, user.id))
+          .where(eq(notesEntries.instanceId, instanceId))
           .all();
         return c.json(rows);
       });

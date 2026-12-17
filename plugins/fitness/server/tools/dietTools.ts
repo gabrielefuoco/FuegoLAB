@@ -19,6 +19,7 @@ import {
   createGymGetMetricsTool,
   createGymGetTodayScheduleTool,
   DIET_TOOL_LABELS,
+  instanceIdOf,
   resolveFitnessService,
   textResult,
   type FitnessToolsDeps,
@@ -270,7 +271,7 @@ export function createDietitianTools(
         if (params.barcode?.trim()) {
           try {
             const byCode = await dietSvc.lookupBarcode(
-              ctx.userId,
+              instanceIdOf(ctx),
               params.barcode.trim(),
             );
             return textResult({
@@ -287,7 +288,7 @@ export function createDietitianTools(
           }
         }
 
-        const results = dietSvc.searchFoods(ctx.userId, {
+        const results = dietSvc.searchFoods(instanceIdOf(ctx), {
           query: params.query,
           category: params.category,
           prepState: params.prepState,
@@ -312,14 +313,14 @@ export function createDietitianTools(
         params: Static<typeof DietGetPlanAndRecipesParamsSchema>,
       ) {
         const date = params.date ?? new Date().toISOString().slice(0, 10);
-        const profile = fitnessSvc.getProfile(ctx.userId);
+        const profile = fitnessSvc.getProfile(instanceIdOf(ctx));
         const completeness = fitnessSvc.profileCompleteness(profile);
-        const activePlan = dietSvc.getActivePlan(ctx.userId);
-        const recipes = dietSvc.listRecipes(ctx.userId, {
+        const activePlan = dietSvc.getActivePlan(instanceIdOf(ctx));
+        const recipes = dietSvc.listRecipes(instanceIdOf(ctx), {
           mealSlot: params.mealSlot,
         });
-        const logs = dietSvc.listLogs(ctx.userId, { date });
-        const preferences = dietSvc.listFoodPreferences(ctx.userId);
+        const logs = dietSvc.listLogs(instanceIdOf(ctx), { date });
+        const preferences = dietSvc.listFoodPreferences(instanceIdOf(ctx));
         return textResult({
           date,
           profile,
@@ -343,7 +344,7 @@ export function createDietitianTools(
         params: Static<typeof DietCalculateRecipeParamsSchema>,
       ) {
         try {
-          const calculated = dietSvc.calculateRecipeForUser(ctx.userId, {
+          const calculated = dietSvc.calculateRecipeForUser(instanceIdOf(ctx), {
             ingredients: params.ingredients,
             targetKcal: params.targetKcal,
             gramStep: params.gramStep,
@@ -411,7 +412,7 @@ export function createDietitianTools(
         };
 
         if (Object.keys(patch).length === 0) {
-          const current = fitnessSvc.getProfileWithCompleteness(ctx.userId);
+          const current = fitnessSvc.getProfileWithCompleteness(instanceIdOf(ctx));
           return textResult({
             status: "incomplete",
             ...current,
@@ -423,7 +424,7 @@ export function createDietitianTools(
 
         let preview;
         try {
-          preview = fitnessSvc.previewUpsertProfile(ctx.userId, patch);
+          preview = fitnessSvc.previewUpsertProfile(instanceIdOf(ctx), patch);
         } catch (err) {
           return textResult({
             status: "error",
@@ -487,7 +488,7 @@ export function createDietitianTools(
       ) {
         if (params.mode === "update" && params.planId) {
           const exists = dietSvc
-            .listPlans(ctx.userId)
+            .listPlans(instanceIdOf(ctx))
             .some((p) => p.id === params.planId);
           if (!exists) {
             return textResult({
@@ -497,7 +498,7 @@ export function createDietitianTools(
           }
         }
 
-        const profile = fitnessSvc.getProfile(ctx.userId);
+        const profile = fitnessSvc.getProfile(instanceIdOf(ctx));
         const completeness = fitnessSvc.profileCompleteness(profile);
         const weightKg = params.weightKgOverride ?? profile?.currentWeightKg;
         const estimatedBfPct =
@@ -607,7 +608,7 @@ export function createDietitianTools(
             });
           }
           try {
-            dietSvc.getRecipe(ctx.userId, params.recipeId);
+            dietSvc.getRecipe(instanceIdOf(ctx), params.recipeId);
           } catch {
             return textResult({
               status: "error",
@@ -618,7 +619,7 @@ export function createDietitianTools(
 
         let calculated;
         try {
-          calculated = dietSvc.calculateRecipeForUser(ctx.userId, {
+          calculated = dietSvc.calculateRecipeForUser(instanceIdOf(ctx), {
             ingredients: params.ingredients,
             targetKcal: params.targetKcal,
             gramStep: params.gramStep,
@@ -717,7 +718,7 @@ export function createDietitianTools(
 
           if (params.recipeId) {
             try {
-              const recipe = dietSvc.getRecipe(ctx.userId, params.recipeId);
+              const recipe = dietSvc.getRecipe(instanceIdOf(ctx), params.recipeId);
               const servings = params.servings ?? 1;
               recipeName = recipe.name;
               recipeKcal = Math.round(recipe.totalKcal * servings);

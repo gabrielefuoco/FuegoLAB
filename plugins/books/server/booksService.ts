@@ -311,13 +311,13 @@ export async function fetchValidatedCover(
 }
 
 export function removeBookCoverFilesSync(
-  userId: string,
+  instanceId: string,
   bookId: string,
   coversRoot = defaultCoversRoot(),
 ): void {
   let userDir: string;
   try {
-    userDir = safeResolveUnder(coversRoot, userId);
+    userDir = safeResolveUnder(coversRoot, instanceId);
     // Validate bookId has no path traversal / separators
     safeResolveUnder(userDir, `${bookId}.tmp`);
   } catch {
@@ -349,25 +349,25 @@ export function removeBookCoverFilesSync(
 }
 
 export function writeCoverFileSync(
-  userId: string,
+  instanceId: string,
   bookId: string,
   ext: CoverImageExt,
   bytes: Uint8Array,
   coversRoot = defaultCoversRoot(),
 ): string {
-  const userDir = safeResolveUnder(coversRoot, userId);
+  const userDir = safeResolveUnder(coversRoot, instanceId);
   const filename = `${bookId}.${ext}`;
   const fullPath = safeResolveUnder(userDir, filename);
 
   fs.mkdirSync(userDir, { recursive: true });
-  removeBookCoverFilesSync(userId, bookId, coversRoot);
+  removeBookCoverFilesSync(instanceId, bookId, coversRoot);
   fs.writeFileSync(fullPath, bytes);
 
-  return `${userId}/${filename}`;
+  return `${instanceId}/${filename}`;
 }
 
 export async function downloadCoverLocally(
-  userId: string,
+  instanceId: string,
   bookId: string,
   remoteUrl?: string | null,
   options: DownloadCoverOptions = {},
@@ -377,7 +377,7 @@ export async function downloadCoverLocally(
 
   try {
     return writeCoverFileSync(
-      userId,
+      instanceId,
       bookId,
       downloaded.ext,
       downloaded.bytes,
@@ -483,7 +483,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
    * senza cambiare questa firma né i chiamanti.
    */
   function listSync(
-    userId: string,
+    instanceId: string,
     filters?: {
       status?: BookStatus | "all";
       minRating?: number;
@@ -492,7 +492,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
       limit?: number;
     },
   ): BookItem[] {
-    const conditions = [eq(books.userId, userId)];
+    const conditions = [eq(books.instanceId, instanceId)];
 
     if (filters?.status && filters.status !== "all") {
       conditions.push(eq(books.status, filters.status));
@@ -536,17 +536,17 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
     return mapped;
   }
 
-  function getByIdSync(userId: string, bookId: string): BookItem | null {
+  function getByIdSync(instanceId: string, bookId: string): BookItem | null {
     const row = database
       .select()
       .from(books)
-      .where(and(eq(books.id, bookId), eq(books.userId, userId)))
+      .where(and(eq(books.id, bookId), eq(books.instanceId, instanceId)))
       .get();
     return row ? toBookItem(row) : null;
   }
 
   function findExistingForUpsert(
-    userId: string,
+    instanceId: string,
     payload: BookUpsertPayload,
     nextDedupeKey: string,
   ): typeof books.$inferSelect | undefined {
@@ -555,7 +555,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
       const byId = database
         .select()
         .from(books)
-        .where(and(eq(books.id, payload.bookId), eq(books.userId, userId)))
+        .where(and(eq(books.id, payload.bookId), eq(books.instanceId, instanceId)))
         .get();
       if (byId) return byId;
       if (payload.mode === "update") {
@@ -574,7 +574,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
       .select()
       .from(books)
       .where(
-        and(eq(books.userId, userId), eq(books.dedupeKey, nextDedupeKey)),
+        and(eq(books.instanceId, instanceId), eq(books.dedupeKey, nextDedupeKey)),
       )
       .get();
     if (byDedupe) return byDedupe;
@@ -585,7 +585,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
       const byExternal = database
         .select()
         .from(books)
-        .where(and(eq(books.userId, userId), eq(books.externalId, extId)))
+        .where(and(eq(books.instanceId, instanceId), eq(books.externalId, extId)))
         .get();
       if (byExternal) return byExternal;
     }
@@ -594,7 +594,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
   }
 
   function upsertFromHitlSync(
-    userId: string,
+    instanceId: string,
     payload: BookUpsertPayload,
     options: UpsertSyncOptions = {},
   ): BookItem {
@@ -611,14 +611,14 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
       payload.metadata.authors,
     );
 
-    const existing = findExistingForUpsert(userId, payload, nextDedupeKey);
+    const existing = findExistingForUpsert(instanceId, payload, nextDedupeKey);
     const bookId = existing?.id ?? crypto.randomUUID();
 
     const coverPath =
       options.resolvedCoverPath !== undefined
         ? options.resolvedCoverPath
         : options.resolvedCoverExt
-          ? `${userId}/${bookId}.${options.resolvedCoverExt}`
+          ? `${instanceId}/${bookId}.${options.resolvedCoverExt}`
           : (existing?.coverPath ?? null);
 
     if (existing) {
@@ -627,7 +627,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
         .from(books)
         .where(
           and(
-            eq(books.userId, userId),
+            eq(books.instanceId, instanceId),
             eq(books.dedupeKey, nextDedupeKey),
             ne(books.id, existing.id),
           ),
@@ -647,7 +647,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
           .from(books)
           .where(
             and(
-              eq(books.userId, userId),
+              eq(books.instanceId, instanceId),
               eq(books.externalId, nextExternalId),
               ne(books.id, existing.id),
             ),
@@ -681,7 +681,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
           notes: payload.notes ?? existing.notes,
           updatedAt: now,
         })
-        .where(and(eq(books.id, existing.id), eq(books.userId, userId)))
+        .where(and(eq(books.id, existing.id), eq(books.instanceId, instanceId)))
         .returning()
         .get();
 
@@ -692,7 +692,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
       .insert(books)
       .values({
         id: bookId,
-        userId,
+        instanceId,
         externalId: payload.metadata.externalId ?? null,
         isbn13: payload.metadata.isbn13 ?? null,
         title: payload.metadata.title,
@@ -716,20 +716,20 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
   }
 
   function removeSync(
-    userId: string,
+    instanceId: string,
     bookId: string,
     options: { skipFileDelete?: boolean } = {},
   ): boolean {
     const deleted = database
       .delete(books)
-      .where(and(eq(books.id, bookId), eq(books.userId, userId)))
+      .where(and(eq(books.id, bookId), eq(books.instanceId, instanceId)))
       .returning({ id: books.id })
       .get();
 
     if (!deleted) return false;
 
     if (!options.skipFileDelete) {
-      removeBookCoverFilesSync(userId, bookId, coversRoot);
+      removeBookCoverFilesSync(instanceId, bookId, coversRoot);
     }
 
     return true;
@@ -741,7 +741,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
     withTx,
 
     async list(
-      userId: string,
+      instanceId: string,
       filters?: {
         status?: BookStatus | "all";
         minRating?: number;
@@ -750,7 +750,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
         limit?: number;
       },
     ): Promise<BookItem[]> {
-      return listSync(userId, filters);
+      return listSync(instanceId, filters);
     },
 
     /**
@@ -761,7 +761,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
      * plugin fa la traduzione che gli appartiene — è lui che sa come si chiama uno stato in
      * italiano — e il modello si limita a mostrare i campi.
      */
-    async widgetRows(userId: string): Promise<
+    async widgetRows(instanceId: string): Promise<
       Array<{
         title: string;
         author: string;
@@ -772,7 +772,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
       }>
     > {
       const etichette: Record<string, string> = { read: "letto", to_read: "da leggere" };
-      return listSync(userId)
+      return listSync(instanceId)
         .slice()
         .sort((a, b) => (b.readAt ?? "").localeCompare(a.readAt ?? ""))
         .map((b) => ({
@@ -791,14 +791,14 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
      * `avgRating` è la media dei voti **presenti**: un libro letto senza voto non conta come
      * zero, altrimenti la media racconta una storia che non è quella dei voti dati.
      */
-    async stats(userId: string): Promise<{
+    async stats(instanceId: string): Promise<{
       total: number;
       read: number;
       toRead: number;
       avgRating: number | null;
       ratedCount: number;
     }> {
-      const libri = listSync(userId);
+      const libri = listSync(instanceId);
       const letti = libri.filter((b) => b.status === "read");
       const voti = letti
         .map((b) => b.rating)
@@ -815,8 +815,8 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
 
     listSync,
 
-    async getById(userId: string, bookId: string): Promise<BookItem | null> {
-      return getByIdSync(userId, bookId);
+    async getById(instanceId: string, bookId: string): Promise<BookItem | null> {
+      return getByIdSync(instanceId, bookId);
     },
 
     getByIdSync,
@@ -824,17 +824,17 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
     upsertFromHitlSync,
 
     async upsertFromHitl(
-      userId: string,
+      instanceId: string,
       payload: BookUpsertPayload,
     ): Promise<BookItem> {
       const nextDedupeKey = dedupeKey(
         payload.metadata.title,
         payload.metadata.authors,
       );
-      const existing = findExistingForUpsert(userId, payload, nextDedupeKey);
+      const existing = findExistingForUpsert(instanceId, payload, nextDedupeKey);
       const targetBookId = existing?.id ?? crypto.randomUUID();
       const downloadedPath = await downloadCoverLocally(
-        userId,
+        instanceId,
         targetBookId,
         payload.metadata.coverUrl,
         { fetchImpl, coversRoot },
@@ -854,7 +854,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
           .insert(books)
           .values({
             id: targetBookId,
-            userId,
+            instanceId,
             externalId: payload.metadata.externalId ?? null,
             isbn13: payload.metadata.isbn13 ?? null,
             title: payload.metadata.title,
@@ -876,20 +876,20 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
         return toBookItem(inserted!);
       }
 
-      return upsertFromHitlSync(userId, payload, {
+      return upsertFromHitlSync(instanceId, payload, {
         resolvedCoverPath: downloadedPath ?? existing?.coverPath ?? null,
       });
     },
 
     async patchDirect(
-      userId: string,
+      instanceId: string,
       bookId: string,
       patch: BookPatchRequest,
     ): Promise<BookItem | null> {
       const existing = database
         .select()
         .from(books)
-        .where(and(eq(books.id, bookId), eq(books.userId, userId)))
+        .where(and(eq(books.id, bookId), eq(books.instanceId, instanceId)))
         .get();
 
       if (!existing) return null;
@@ -920,7 +920,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
           notes: patch.notes !== undefined ? patch.notes : existing.notes,
           updatedAt: new Date(),
         })
-        .where(and(eq(books.id, bookId), eq(books.userId, userId)))
+        .where(and(eq(books.id, bookId), eq(books.instanceId, instanceId)))
         .returning()
         .get();
 
@@ -929,14 +929,14 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
 
     removeSync,
 
-    async remove(userId: string, bookId: string): Promise<boolean> {
-      return removeSync(userId, bookId);
+    async remove(instanceId: string, bookId: string): Promise<boolean> {
+      return removeSync(instanceId, bookId);
     },
 
-    resolveCoverFilePath(userId: string, filename: string): string | null {
+    resolveCoverFilePath(instanceId: string, filename: string): string | null {
       let fullPath: string;
       try {
-        fullPath = safeResolveUnder(coversRoot, userId, filename);
+        fullPath = safeResolveUnder(coversRoot, instanceId, filename);
       } catch (err) {
         if (err instanceof InvalidPathSegmentError) {
           return null;

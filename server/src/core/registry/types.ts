@@ -18,6 +18,12 @@ export interface DeliveredAttachment {
 
 export interface ToolContext {
   userId: string;
+  /**
+   * L'istanza i cui dati e workspace appartengono al turno (ticket 171): i tool dei
+   * plugin filtrano ogni query su questo id. Assente solo in contesti diagnostici o
+   * legacy senza istanza (`legacy-<userId>-<agentId>`).
+   */
+  readonly instanceId?: string;
   appId: string;
   agentId: string;
   chatId: string;

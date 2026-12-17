@@ -110,11 +110,20 @@ function createTestEnv(options: { fileBacked?: boolean } = {}): TestEnv {
     .run();
 
   database
+    .insert(coreSchema.instances)
+    .values([
+      { id: "inst-test-a", appId: "books", name: "Libri A", createdAt: now },
+      { id: "inst-test-b", appId: "books", name: "Libri B", createdAt: now },
+    ])
+    .run();
+
+  database
     .insert(coreSchema.chatSessions)
     .values([
       {
         id: "chat-a",
         userId: "user-a",
+        instanceId: "inst-test-a",
         appId: "fake-books",
         agentId: "librarian",
         title: "Chat A",
@@ -126,6 +135,7 @@ function createTestEnv(options: { fileBacked?: boolean } = {}): TestEnv {
       {
         id: "chat-b",
         userId: "user-b",
+        instanceId: "inst-test-b",
         appId: "fake-books",
         agentId: "librarian",
         title: "Chat B",
@@ -211,7 +221,7 @@ describe("HITL Engine", () => {
       hitlHandlers: {
         "fake.upsert": defineHitlHandler({
           payloadSchema: DraftSchema,
-          commit(tx, _plan, { userId, editedPayload }) {
+          commit(tx, _plan, { instanceId, editedPayload }) {
             confirmCalls++;
             const p = editedPayload as {
               mode: "add" | "update";
@@ -223,7 +233,7 @@ describe("HITL Engine", () => {
             tx.insert(books)
               .values({
                 id: bookId,
-                userId,
+                instanceId,
                 title: p.title,
                 authorsJson: JSON.stringify(["Stanisław Lem"]),
                 dedupeKey: `${p.title.toLowerCase()}|lem-${confirmCalls}`,
@@ -282,7 +292,7 @@ describe("HITL Engine", () => {
     const savedBooks = env.db
       .select()
       .from(books)
-      .where(eq(books.userId, "user-a"))
+      .where(eq(books.instanceId, "inst-test-a"))
       .all();
     expect(savedBooks).toHaveLength(1);
     expect(savedBooks[0].rating).toBe(9);
@@ -438,7 +448,7 @@ describe("HITL Engine", () => {
       hitlHandlers: {
         "fake.upsert": defineHitlHandler({
           payloadSchema: DraftSchema,
-          commit(tx, _plan, { userId, editedPayload }) {
+          commit(tx, _plan, { instanceId, editedPayload }) {
             const p = editedPayload as {
               title: string;
               rating: number | null;
@@ -448,7 +458,7 @@ describe("HITL Engine", () => {
             tx.insert(books)
               .values({
                 id: crypto.randomUUID(),
-                userId,
+                instanceId,
                 title: p.title,
                 authorsJson: JSON.stringify(["Autore"]),
                 dedupeKey: `${p.title.toLowerCase()}|autore`,
@@ -862,7 +872,7 @@ describe("HITL Engine", () => {
             await Bun.sleep(15);
             return { tag: p.title };
           },
-          commit(tx, plan, { userId, editedPayload }) {
+          commit(tx, plan, { instanceId, editedPayload }) {
             confirmCount++;
             const p = editedPayload as { title: string; rating: number | null };
             order.push(`confirm:${p.title}`);
@@ -870,7 +880,7 @@ describe("HITL Engine", () => {
             tx.insert(books)
               .values({
                 id: crypto.randomUUID(),
-                userId,
+                instanceId,
                 title: p.title,
                 authorsJson: JSON.stringify(["Autore"]),
                 dedupeKey: `${p.title.toLowerCase()}|autore`,
@@ -988,6 +998,7 @@ describe("HITL Engine", () => {
         undefined,
         {
           userId: "user-a",
+          instanceId: "inst-test-a",
           action,
           editedPayload: action.payload,
         },
@@ -1131,14 +1142,14 @@ describe("HITL Engine", () => {
     const rows = env.db.select().from(books).all();
     expect(rows).toHaveLength(1);
     expect(rows[0].id).toBe(result.bookId);
-    expect(rows[0].coverPath).toBe(`user-a/${result.bookId}.jpg`);
+    expect(rows[0].coverPath).toBe(`inst-test-a/${result.bookId}.jpg`);
     expect(
-      fs.existsSync(path.join(coversRoot, "user-a", `${result.bookId}.jpg`)),
+      fs.existsSync(path.join(coversRoot, "inst-test-a", `${result.bookId}.jpg`)),
     ).toBe(true);
 
     // Nessun file temporaneo lasciato indietro
     const leftovers = fs
-      .readdirSync(path.join(coversRoot, "user-a"))
+      .readdirSync(path.join(coversRoot, "inst-test-a"))
       .filter((f) => f.startsWith(".stage-"));
     expect(leftovers).toEqual([]);
   });

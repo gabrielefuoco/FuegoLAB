@@ -63,6 +63,13 @@ function createMigratedTestDb(): TestDb {
     ])
     .run();
 
+  db.insert(coreSchema.instances)
+    .values([
+      { id: "user-a", appId: "fitness", name: "Palestra", createdAt: now },
+      { id: "user-b", appId: "fitness", name: "Palestra", createdAt: now },
+    ])
+    .run();
+
   const cleanup = () => sqlite.close();
   cleanups.push(cleanup);
   return { sqlite, db, cleanup };
@@ -142,7 +149,7 @@ describe("foods seed, CREA parser & OpenFoodFacts cache (ticket 026)", () => {
       .where(eq(fitnessSchema.foods.source, "usda"))
       .all();
     expect(usdaRows).toHaveLength(65);
-    expect(usdaRows.every((r) => r.userId === null)).toBe(true);
+    expect(usdaRows.every((r) => r.instanceId === null)).toBe(true);
 
     const oliveOil = usdaRows.find((r) => r.externalCode === "usda:171413");
     expect(oliveOil?.displayUnit).toBe("ml");
@@ -422,7 +429,7 @@ describe("foods seed, CREA parser & OpenFoodFacts cache (ticket 026)", () => {
     db.insert(fitnessSchema.foods)
       .values({
         id: "custom-a-1",
-        userId: "user-a",
+        instanceId: "user-a",
         source: "custom",
         externalCode: null,
         name: "Biscotto proteico segreto di A",
@@ -437,13 +444,13 @@ describe("foods seed, CREA parser & OpenFoodFacts cache (ticket 026)", () => {
     const service = createFoodSourcesService({ db });
 
     // Ricerca condivisa italiana
-    const ricottaA = service.searchFoods({ query: "ricotta", userId: "user-a" });
+    const ricottaA = service.searchFoods({ query: "ricotta", instanceId: "user-a" });
     expect(ricottaA.some((f) => f.externalCode === "166820")).toBe(true);
 
     // Stopword italiane ("petto di pollo") trova sia crudo che cotto
     const polloA = service.searchFoods({
       query: "petto di pollo",
-      userId: "user-a",
+      instanceId: "user-a",
     });
     expect(polloA.map((f) => f.externalCode)).toContain("106500");
     expect(polloA.map((f) => f.externalCode)).toContain("106506");
@@ -451,11 +458,11 @@ describe("foods seed, CREA parser & OpenFoodFacts cache (ticket 026)", () => {
     // Isolamento custom: visibile a user-a, invisibile a user-b e a query anonime
     const secretForA = service.searchFoods({
       query: "Biscotto proteico segreto",
-      userId: "user-a",
+      instanceId: "user-a",
     });
     const secretForB = service.searchFoods({
       query: "Biscotto proteico segreto",
-      userId: "user-b",
+      instanceId: "user-b",
     });
     const secretAnon = service.searchFoods({
       query: "Biscotto proteico segreto",
@@ -475,7 +482,7 @@ describe("foods seed, CREA parser & OpenFoodFacts cache (ticket 026)", () => {
       .where(
         and(
           eq(fitnessSchema.foods.id, "custom-a-1"),
-          eq(fitnessSchema.foods.userId, "user-a"),
+          eq(fitnessSchema.foods.instanceId, "user-a"),
         ),
       )
       .get();

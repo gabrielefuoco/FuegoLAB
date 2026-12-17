@@ -95,7 +95,7 @@ export interface OffProductResponse {
 
 export interface SearchFoodsParams {
   query: string;
-  userId?: string | null;
+  instanceId?: string | null;
   limit?: number;
   category?: string;
   prepState?: "raw" | "cooked";
@@ -344,7 +344,7 @@ export function mapOffProductToFood(
 
   return {
     id: `off-${code}`,
-    userId: null,
+    instanceId: null,
     source: "openfoodfacts",
     externalCode: code,
     name,
@@ -441,11 +441,11 @@ export function createFoodSourcesService(deps: FoodSourcesDeps = {}) {
     const candidateLimit = Math.max(limit * 4, 100);
     const conditions: SQL[] = [];
 
-    // Isolamento multi-utente: solo catalogo condiviso (userId NULL) + custom dell'utente corrente
-    if (params.userId) {
-      conditions.push(or(isNull(foods.userId), eq(foods.userId, params.userId))!);
+    // Isolamento multi-utente: solo catalogo condiviso (instanceId NULL) + custom dell'utente corrente
+    if (params.instanceId) {
+      conditions.push(or(isNull(foods.instanceId), eq(foods.instanceId, params.instanceId))!);
     } else {
-      conditions.push(isNull(foods.userId));
+      conditions.push(isNull(foods.instanceId));
     }
 
     if (params.category) {

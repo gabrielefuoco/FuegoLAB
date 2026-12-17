@@ -105,7 +105,7 @@ export function buildUsdaFoodInsertRows() {
     const liquid = inferLiquidProps(item.name, item.category);
     return {
       id: `usda-${item.externalCode.replace("usda:", "")}`,
-      userId: null,
+      instanceId: null,
       source: "usda" as const,
       externalCode: item.externalCode,
       name: item.name,

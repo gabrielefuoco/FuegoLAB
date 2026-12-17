@@ -34,6 +34,12 @@ export interface TempTestDb {
   seedUsers: (
     users?: Array<{ id: string; name: string; email: string }>,
   ) => void;
+  /**
+   * Istanze di default (Libri e Fitness) per gli utenti indicati, con l'id deterministico
+   * della migration 0015 (`inst-<app>-<userId>`). I dati dei plugin vivono in un'istanza
+   * (ticket 171): i test che scrivono su `books`/tabelle fitness la chiamano dopo seedUsers.
+   */
+  seedInstances: (userIds?: string[]) => void;
   cleanup: () => void;
 }
 
@@ -93,6 +99,29 @@ export function createTempTestDb(
       .run();
   };
 
+  const seedInstances = (userIds?: string[]) => {
+    const now = new Date();
+    const ids =
+      userIds ??
+      (
+        rawDb
+          .select({ id: coreSchema.user.id })
+          .from(coreSchema.user)
+          .all() as Array<{ id: string }>
+      ).map((row) => row.id);
+    if (ids.length === 0) return;
+    rawDb
+      .insert(coreSchema.instances)
+      .values(
+        ids.flatMap((id) => [
+          { id: `inst-books-${id}`, appId: "books", name: "La mia libreria", createdAt: now },
+          { id: `inst-fitness-${id}`, appId: "fitness", name: "Palestra", createdAt: now },
+        ]),
+      )
+      .onConflictDoNothing()
+      .run();
+  };
+
   let cleaned = false;
   const cleanup = () => {
     if (cleaned) return;
@@ -119,6 +148,7 @@ export function createTempTestDb(
     hitlDb: rawDb as unknown as HitlDatabase,
     booksDb: rawDb as unknown as BooksDatabase,
     seedUsers,
+    seedInstances,
     cleanup,
   };
 }

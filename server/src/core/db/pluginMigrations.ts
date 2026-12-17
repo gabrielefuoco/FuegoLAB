@@ -8,6 +8,7 @@ import {
   type GuardedMigrationInput,
   type PreMigrateBackup,
 } from "./migrationGuard";
+import { migrateCoversToInstances } from "./instanceCovers";
 import { migrateWorkspacesToInstances } from "./instanceWorkspaces";
 
 /**
@@ -284,6 +285,11 @@ export function applyGuardedMigrationsWithPlugins(
   migrate(db, { migrationsFolder: options.migrationsFolder });
   if (options.dbPath !== ":memory:") {
     migrateWorkspacesToInstances(
+      sqlite,
+      options.dataDir ?? path.dirname(options.dbPath),
+      log,
+    );
+    migrateCoversToInstances(
       sqlite,
       options.dataDir ?? path.dirname(options.dbPath),
       log,

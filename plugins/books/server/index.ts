@@ -4,8 +4,14 @@ import { Hono } from "hono";
 import { Type } from "typebox";
 import Value from "typebox/value";
 import type { AppEnv } from "@core/auth/types";
+import { db as defaultDb } from "@core/db/client";
 import type { HitlDatabase } from "@core/hitl";
 import { jsonError } from "@core/http/errors";
+import {
+  createInstanceResolver,
+  requestInstanceId,
+  type InstanceResolver,
+} from "@core/instances";
 import { defineBackendApp, type RegisteredBackendApp } from "@core/registry/defineBackendApp";
 import type { BackendAgentDefinition } from "@core/registry/types";
 import { booksCapabilities } from "../capabilities";
@@ -54,6 +60,11 @@ export interface CreateBooksBackendAppOptions {
   searchGoogleBooks?: (
     params: SearchGoogleBooksParams,
   ) => ReturnType<typeof defaultSearchGoogleBooks>;
+  /**
+   * Risolve l'istanza di una rotta (`?instance=` o istanza di default dell'utente).
+   * Lo fornisce il core con il db vero; senza core (test) si usa `options.db`.
+   */
+  resolveInstance?: InstanceResolver;
 }
 
 export function createBooksBackendApp(
@@ -71,6 +82,9 @@ export function createBooksBackendApp(
   const searchGoogleBooks =
     options.searchGoogleBooks ?? defaultSearchGoogleBooks;
   const database = options.db as unknown as HitlDatabase | undefined;
+  const resolveInstance =
+    options.resolveInstance ??
+    createInstanceResolver(options.db ?? defaultDb);
 
   const librarianAgent: BackendAgentDefinition & { toolNames: string[] } = {
     id: "librarian",
@@ -117,6 +131,7 @@ export function createBooksBackendApp(
       // GET /api/books
       api.get("/books", async (c) => {
         const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "books", resolveInstance);
         const rawStatus = c.req.query("status");
         if (rawStatus !== undefined && !VALID_STATUS_FILTERS.has(rawStatus)) {
           return jsonError(
@@ -128,7 +143,7 @@ export function createBooksBackendApp(
         }
 
         const q = c.req.query("q");
-        const list = await service.list(user.id, {
+        const list = await service.list(instanceId, {
           status: rawStatus as BookStatus | "all" | undefined,
           search: q,
         });
@@ -146,7 +161,8 @@ export function createBooksBackendApp(
       // Registrata **prima** di `/books/:id`, che altrimenti catturerebbe "stats" come id.
       api.get("/books/stats", async (c) => {
         const user = c.get("user");
-        return c.json(await service.stats(user.id));
+        const instanceId = requestInstanceId(c, user, "books", resolveInstance);
+        return c.json(await service.stats(instanceId));
       });
 
       // GET /api/books/rows
@@ -155,12 +171,14 @@ export function createBooksBackendApp(
       // anno/voto/data come testo, stato in italiano. Registrata prima di `/books/:id`.
       api.get("/books/rows", async (c) => {
         const user = c.get("user");
-        return c.json(await service.widgetRows(user.id));
+        const instanceId = requestInstanceId(c, user, "books", resolveInstance);
+        return c.json(await service.widgetRows(instanceId));
       });
 
       // PATCH /api/books/:id
       api.patch("/books/:id", async (c) => {
         const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "books", resolveInstance);
         let body: unknown;
         try {
           body = await c.req.json();
@@ -173,7 +191,7 @@ export function createBooksBackendApp(
         }
 
         const updated = await service.patchDirect(
-          user.id,
+          instanceId,
           c.req.param("id"),
           body as BookPatchRequest,
         );
@@ -186,7 +204,8 @@ export function createBooksBackendApp(
       // DELETE /api/books/:id
       api.delete("/books/:id", async (c) => {
         const user = c.get("user");
-        const removed = await service.remove(user.id, c.req.param("id"));
+        const instanceId = requestInstanceId(c, user, "books", resolveInstance);
+        const removed = await service.remove(instanceId, c.req.param("id"));
         if (!removed) {
           return jsonError(c, "NOT_FOUND", "Libro non trovato", 404);
         }
@@ -196,8 +215,9 @@ export function createBooksBackendApp(
       // GET /api/books/covers/:file (serve solo copertine appartenenti all'utente loggato)
       api.get("/books/covers/:file", async (c) => {
         const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "books", resolveInstance);
         const filePath = service.resolveCoverFilePath(
-          user.id,
+          instanceId,
           c.req.param("file"),
         );
         if (!filePath) {

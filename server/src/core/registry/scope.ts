@@ -1,4 +1,5 @@
 import type { CoreDb } from "../db/client";
+import { createInstanceResolver } from "../instances/request";
 import {
   isRegisteredBackendApp,
   type BackendPluginSource,
@@ -60,6 +61,8 @@ export function createScopedApp(
       tables: [...declaration.tableNames, ...CORE_PLUGIN_TABLES],
       readTables: crossReadTables(registry, declaration),
     }),
+    // L'istanza si risolve con il db vero: lo scoped db del plugin non vede `instances`.
+    resolveInstance: createInstanceResolver(db),
   });
 
   if (app.id !== declaration.id) {

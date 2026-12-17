@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Database } from "bun:sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { migrateCoversToInstances } from "./instanceCovers";
 import { migrateWorkspacesToInstances } from "./instanceWorkspaces";
 
 /**
@@ -272,6 +273,11 @@ export function applyGuardedMigrations(
   migrate(db, { migrationsFolder });
   if (dbPath !== ":memory:") {
     migrateWorkspacesToInstances(
+      sqlite,
+      options.dataDir ?? path.dirname(dbPath),
+      log,
+    );
+    migrateCoversToInstances(
       sqlite,
       options.dataDir ?? path.dirname(dbPath),
       log,

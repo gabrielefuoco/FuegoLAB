@@ -11,6 +11,7 @@ import { validateCapabilities, isValidModelId } from "@fuegolab/shared/plugin-va
 import { PIN_PAGE_ACTION_TYPE } from "@fuegolab/shared/artifacts";
 import { pinPageHitlHandler } from "../artifacts/pinPage";
 import type { AppEnv } from "../auth/types";
+import type { InstanceResolver } from "../instances/request";
 import type { CoreDb } from "../db/client";
 import type {
   BackendAgentDefinition,
@@ -93,6 +94,12 @@ export interface RegisteredBackendApp extends BackendAppDefinition {
  */
 export type BackendPluginFactory = (options: {
   db: CoreDb;
+  /**
+   * Risolve l'istanza di una rotta (`?instance=` o istanza di default dell'utente).
+   * La fornisce il core con il db **vero**, perché lo scoped db del plugin non legge
+   * `instances` (ticket 171). Assente nei test che costruiscono l'app a mano.
+   */
+  resolveInstance?: InstanceResolver;
 }) => RegisteredBackendApp;
 
 /**

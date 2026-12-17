@@ -29,6 +29,17 @@ export function resolveFitnessService(deps: FitnessToolsDeps): FitnessService {
   return defaultFitnessService;
 }
 
+/**
+ * L'istanza del turno (ticket 171): i dati di Fitness sono dell'istanza, non
+ * dell'utente. Un contesto senza `instanceId` è un errore di programmazione.
+ */
+export function instanceIdOf(ctx: ToolContext): string {
+  if (!ctx.instanceId) {
+    throw new Error("ToolContext senza instanceId: i dati Fitness sono di un'istanza.");
+  }
+  return ctx.instanceId;
+}
+
 export function textResult(data: unknown) {
   return {
     content: [{ type: "text" as const, text: JSON.stringify(data) }],
@@ -103,7 +114,7 @@ export function createGymGetMetricsTool(
       params: Static<typeof GymGetMetricsParamsSchema>,
     ) {
       try {
-        const metrics = gymSvc.getMetrics(ctx.userId, {
+        const metrics = gymSvc.getMetrics(instanceIdOf(ctx), {
           exerciseId: params.exerciseId,
           muscle: params.muscle,
           windowDays: params.windowDays,
@@ -133,7 +144,7 @@ export function createGymGetTodayScheduleTool(
       _toolCallId: string,
       params: Static<typeof GymGetTodayScheduleParamsSchema>,
     ) {
-      return textResult(gymSvc.getTodaySchedule(ctx.userId, params.date));
+      return textResult(gymSvc.getTodaySchedule(instanceIdOf(ctx), params.date));
     },
   };
 }
@@ -153,8 +164,9 @@ export function createDietGetNutritionStateTool(
       _toolCallId: string,
       params: Static<typeof DietGetNutritionStateParamsSchema>,
     ) {
-      const state = dietSvc.getNutritionState(ctx.userId, params.date);
-      const profile = fitnessSvc.getProfile(ctx.userId);
+      const instanceId = instanceIdOf(ctx);
+      const state = dietSvc.getNutritionState(instanceId, params.date);
+      const profile = fitnessSvc.getProfile(instanceId);
       const completeness = fitnessSvc.profileCompleteness(profile);
       return textResult({
         ...state,
