@@ -36,12 +36,24 @@ describe("istanze di default dichiarate dalle app", () => {
         { agentId: "dietitian", sort: 1 },
       ],
     });
+    expect(manifest("briefing")).toContain('defaultInstanceName: "Il mio briefing"');
+    expect(manifest("media")).toContain('defaultInstanceName: "I miei media"');
+    expect(defaultInstanceForApp("briefing")).toMatchObject({
+      name: "Il mio briefing",
+      agents: [{ agentId: "curator", sort: 0 }],
+    });
+    expect(defaultInstanceForApp("media")).toMatchObject({
+      name: "I miei media",
+      agents: [{ agentId: "curator", sort: 0 }],
+    });
     expect(defaultInstanceForApp("files")).toBeUndefined();
     expect(defaultInstanceForApp("viaggi")).toBeUndefined();
     expect(defaultInstanceForApp("studio")).toBeUndefined();
     expect(DEFAULT_INSTANCE_DEFINITIONS.map((d) => d.appId)).toEqual([
       "books",
       "fitness",
+      "briefing",
+      "media",
     ]);
   });
 
