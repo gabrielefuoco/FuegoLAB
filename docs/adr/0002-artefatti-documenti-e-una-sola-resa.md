@@ -52,3 +52,16 @@ gruppi per cartella collassabili, filtri per proprietà (`status`, `tag`), ordin
 del documento o per `order` (le serie). Spostare o rinominare il file e registrarlo di nuovo crea
 un artefatto **nuovo sul nuovo path**: il vecchio resta (il file è la verità, la riga non si
 cancella da sola) e si toglie dalla superficie con Elimina, che non tocca il file.
+
+## Selezione → «chiedi all'agente» (ticket 203)
+
+«Mi spiega la parte che sottolineo» è una funzione del **renderer degli artefatti**, non di una
+singola app: vale per ogni artefatto markdown (briefing, lezione, digest). Selezionando del testo
+compare un'azione discreta — «Spiega» / «Chiedi all'agente»; al click si va alla chat che ha
+prodotto l'artefatto (o a una nuova dell'agente attivo) con il **composer precompilato**: il
+testo si vede, si corregge, e **non parte da solo** (stesso canale di «Modifica in chat», senza
+`send`). Il messaggio è: istruzione, la citazione in blocco `>`, poi il contesto minimo —
+`Artefatto: <titolo> — <path>` e `Sezione: <heading più vicino>`. V1: la citazione è **testo**,
+non un puntatore al file: se il documento viene riscritto, la citazione resta quello che era.
+Non vale per la chat (il testo è già nella conversazione) né per le pagine HTML (stanno in un
+`iframe` sandbox: la selezione non si legge da fuori).

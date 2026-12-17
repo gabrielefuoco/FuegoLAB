@@ -30,6 +30,7 @@ import { AssistantBody } from "@/core/widgets/AssistantBody";
 import type { WidgetToolProvider } from "@/core/widgets/toolProvider";
 import { useDataVersion } from "@/core/data";
 import { artifactChatPrompt, requestArtifactDraft } from "./chatDraft";
+import { composeArtifactQuestion } from "./askAgent";
 import { downloadArtifact } from "./download";
 import {
   artifactTagOptions,
@@ -39,6 +40,11 @@ import {
   type ArtifactSortBy,
 } from "./group";
 import { useArtifactContentQuery, useArtifactMutations } from "./queries";
+import {
+  ArtifactSelectionAction,
+  type ArtifactAskKind,
+  type ArtifactSelection,
+} from "./selection";
 
 /** Rinomina in linea: `Enter` conferma, `Esc` annulla, il resto resta sul campo. */
 function ArtifactNameForm({
@@ -213,9 +219,12 @@ function ArtifactPropertiesCard({ artifact }: { artifact: ArtifactDto }) {
 function ArtifactDocument({
   artifact,
   toolProvider,
+  onAsk,
 }: {
   artifact: ArtifactDto;
   toolProvider?: WidgetToolProvider;
+  /** Selezione nel markdown → «chiedi all'agente» (ticket 203). */
+  onAsk?: (selection: ArtifactSelection, kind: ArtifactAskKind) => void;
 }) {
   const dataVersion = useDataVersion();
   const { showToast } = useToast();
@@ -271,10 +280,12 @@ function ArtifactDocument({
         />
       ) : (
         <div key={`artifact-md-${artifact.id}-${dataVersion}`} className="min-w-0">
-          <AssistantBody
-            text={stripArtifactFrontmatter(content)}
-            {...(toolProvider ? { toolProvider } : {})}
-          />
+          <ArtifactSelectionAction onAsk={onAsk ?? (() => {})}>
+            <AssistantBody
+              text={stripArtifactFrontmatter(content)}
+              {...(toolProvider ? { toolProvider } : {})}
+            />
+          </ArtifactSelectionAction>
         </div>
       )}
     </div>
@@ -421,6 +432,35 @@ export function ArtifactsSurface({
     }
   };
 
+  /**
+   * «Chiedi all'agente» su un passaggio (ticket 203): stessa strada di «Modifica in chat»
+   * — si va alla chat (quella che ha prodotto l'artefatto, o una nuova dell'agente
+   * attivo) e si lascia la bozza nel composer, **senza inviarla**. La citazione è testo,
+   * col contesto minimo: titolo e path dell'artefatto, la sezione più vicina.
+   */
+  const chiediInChat = (
+    artifact: ArtifactDto,
+    selection: ArtifactSelection,
+    kind: ArtifactAskKind,
+  ) => {
+    const primo = location.pathname.split("/").filter(Boolean)[0];
+    const basePath = primo ? `/${primo}` : `/${appId}`;
+    const testo = composeArtifactQuestion({
+      quote: selection.quote,
+      artifact: { title: artifact.title, path: artifact.path },
+      section: selection.section,
+      instruction:
+        kind === "explain"
+          ? t("artifactAsk.instructionExplain")
+          : t("artifactAsk.instructionAsk"),
+    });
+    const destinazione = artifact.chatId
+      ? `${basePath}/chat/${encodeURIComponent(artifact.chatId)}`
+      : basePath;
+    navigate(destinazione);
+    requestArtifactDraft(testo, !artifact.chatId);
+  };
+
   if (aperto) {
     return (
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
@@ -474,6 +514,7 @@ export function ArtifactsSurface({
           <ArtifactPropertiesCard artifact={aperto} />
           <ArtifactDocument
             artifact={aperto}
+            onAsk={(selection, kind) => chiediInChat(aperto, selection, kind)}
             {...(toolProvider ? { toolProvider } : {})}
           />
         </div>

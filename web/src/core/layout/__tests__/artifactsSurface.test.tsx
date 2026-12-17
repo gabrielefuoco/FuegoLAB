@@ -216,6 +216,37 @@ function SuperficieConQuery() {
   );
 }
 
+/**
+ * La superficie **con la chat montata dietro**, come in `AppWorkspace`: la bozza lasciata
+ * da «Modifica in chat» o da «Chiedi all'agente» finisce nel composer, senza inviare.
+ */
+function Shell() {
+  const location = useLocation();
+  const query = useArtifactsQuery("books", ISTANZA);
+  const [openId, setOpenId] = useState<string | null>(null);
+  return (
+    <>
+      <span data-testid="percorso">{location.pathname}</span>
+      <ChatWorkspace
+        appId="books"
+        agents={[{ id: "librarian", name: "Libraio", description: "Libri" }]}
+        activeAgentId="librarian"
+        hitlRenderers={{}}
+        initialChatId="chat-1"
+        toolProvider={{}}
+      />
+      <ArtifactsSurface
+        appId="books"
+        artifacts={query.data ?? []}
+        error={null}
+        onChanged={() => {}}
+        openId={openId}
+        onOpenId={setOpenId}
+      />
+    </>
+  );
+}
+
 beforeEach(() => {
   chiamate = [];
   serverArtefatti = [artefatto()];
@@ -683,33 +714,6 @@ describe("rinomina ed elimina", () => {
 });
 
 describe("Modifica in chat", () => {
-  function Shell() {
-    const location = useLocation();
-    const query = useArtifactsQuery("books", ISTANZA);
-    const [openId, setOpenId] = useState<string | null>(null);
-    return (
-      <>
-        <span data-testid="percorso">{location.pathname}</span>
-        <ChatWorkspace
-          appId="books"
-          agents={[{ id: "librarian", name: "Libraio", description: "Libri" }]}
-          activeAgentId="librarian"
-          hitlRenderers={{}}
-          initialChatId="chat-1"
-          toolProvider={{}}
-        />
-        <ArtifactsSurface
-          appId="books"
-          artifacts={query.data ?? []}
-          error={null}
-          onChanged={() => {}}
-          openId={openId}
-          onOpenId={setOpenId}
-        />
-      </>
-    );
-  }
-
   test("compila il composer con la richiesta e non chiama POST /messages", async () => {
     const host = monta(<Shell />);
     await attendi(() => host.textContent?.includes("Il briefing di oggi") ?? false);
@@ -771,5 +775,146 @@ describe("Modifica in chat", () => {
     expect(
       chiamate.some((c) => c.method === "POST" && c.url.includes("/messages")),
     ).toBe(false);
+  });
+});
+
+describe("selezione in un artefatto → chiedi all'agente (ticket 203)", () => {
+  const DOCUMENTO = [
+    "---",
+    "title: Il briefing di oggi",
+    "tags: [studio]",
+    "---",
+    "",
+    "# Il briefing di oggi",
+    "",
+    "## Le fonti",
+    "",
+    "Questa fonte parla di una cosa importante.",
+    "",
+    "## Le decisioni",
+    "",
+    "Un'altra riga da leggere.",
+  ].join("\n");
+
+  function seleziona(paragrafo: Element) {
+    act(() => {
+      const range = document.createRange();
+      range.selectNodeContents(paragrafo);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      paragrafo.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
+    });
+  }
+
+  function bottoneDi(testo: string): HTMLButtonElement {
+    return [...document.body.querySelectorAll('[role="toolbar"] button')].find(
+      (b) => b.textContent?.trim() === testo,
+    ) as HTMLButtonElement;
+  }
+
+  test("selezionando un passaggio compare l'azione discreta e «Spiega» lascia la bozza nel composer", async () => {
+    contenuti.a1 = { id: "a1", kind: "md", content: DOCUMENTO };
+    const host = monta(<Shell />);
+    await attendi(() => host.textContent?.includes("Il briefing di oggi") ?? false);
+    await attendi(() => host.querySelector("textarea") !== null);
+
+    clicca(host.querySelector('button[aria-label="Apri Il briefing di oggi"]')!);
+    await attendi(() => host.textContent?.includes("Questa fonte parla") ?? false);
+
+    // Prima della selezione non c'è nessuna azione.
+    expect(document.body.querySelector('[role="toolbar"]')).toBeNull();
+
+    const paragrafo = [...host.querySelectorAll("p")].find((p) =>
+      p.textContent?.includes("Questa fonte parla"),
+    )!;
+    seleziona(paragrafo);
+
+    const toolbar = document.body.querySelector('[role="toolbar"]');
+    expect(toolbar).not.toBeNull();
+    expect(toolbar!.textContent).toContain("Spiega");
+    expect(toolbar!.textContent).toContain("Chiedi all'agente");
+
+    act(() => {
+      bottoneDi("Spiega").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+
+    const atteso = [
+      "Spiega questo passaggio:",
+      "",
+      "> Questa fonte parla di una cosa importante.",
+      "",
+      "Artefatto: Il briefing di oggi — briefings/2026-12-16.md",
+      "Sezione: Le fonti",
+    ].join("\n");
+    await attendi(
+      () => (host.querySelector("textarea") as HTMLTextAreaElement)?.value === atteso,
+    );
+    await attendi(
+      () =>
+        host.querySelector('[data-testid="percorso"]')?.textContent === "/books/chat/chat-1",
+    );
+    // La bozza si vede e si può correggere: nessun turno parte da solo.
+    expect(chiamate.some((c) => c.method === "POST" && c.url.includes("/messages"))).toBe(false);
+    expect(document.body.querySelector('[role="toolbar"]')).toBeNull();
+  });
+
+  test("«Chiedi all'agente» su un artefatto senza chat apre una chat nuova, sempre senza inviare", async () => {
+    serverArtefatti = [artefatto({ id: "a2", chatId: null, title: "Lezione" })];
+    contenuti.a2 = {
+      id: "a2",
+      kind: "md",
+      content: "# Lezione\n\n## Prima parte\n\nIl passaggio da capire.",
+    };
+    const host = monta(<Shell />);
+    await attendi(() => host.textContent?.includes("Lezione") ?? false);
+    await attendi(() => host.querySelector("textarea") !== null);
+
+    clicca(host.querySelector('button[aria-label="Apri Lezione"]')!);
+    await attendi(() => host.textContent?.includes("Il passaggio da capire") ?? false);
+
+    const paragrafo = [...host.querySelectorAll("p")].find((p) =>
+      p.textContent?.includes("Il passaggio da capire"),
+    )!;
+    seleziona(paragrafo);
+    expect(document.body.querySelector('[role="toolbar"]')).not.toBeNull();
+    act(() => {
+      bottoneDi("Chiedi all'agente").dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true }),
+      );
+    });
+
+    await attendi(() => chiamate.some((c) => c.method === "POST" && c.url.endsWith("/chats")));
+    const atteso = [
+      "Chiedi all'agente su questo passaggio:",
+      "",
+      "> Il passaggio da capire.",
+      "",
+      "Artefatto: Lezione — briefings/2026-12-16.md",
+      "Sezione: Prima parte",
+    ].join("\n");
+    await attendi(
+      () => (host.querySelector("textarea") as HTMLTextAreaElement)?.value === atteso,
+    );
+    expect(chiamate.some((c) => c.method === "POST" && c.url.includes("/messages"))).toBe(false);
+  });
+
+  test("una pagina HTML non ha l'azione di selezione: sta in un iframe sandbox", async () => {
+    serverArtefatti = [
+      artefatto({ id: "h1", path: "report/index.html", kind: "html", title: "Report" }),
+    ];
+    contenuti.h1 = {
+      id: "h1",
+      kind: "html",
+      content: "<html><body><h1>Report</h1><p>Testo dentro la pagina.</p></body></html>",
+    };
+    const host = monta(<Shell />);
+    await attendi(() => host.textContent?.includes("Report") ?? false);
+    await attendi(() => host.querySelector("textarea") !== null);
+
+    clicca(host.querySelector('button[aria-label="Apri Report"]')!);
+    await attendi(() => host.querySelector("iframe") !== null);
+    expect(host.querySelector('[role="toolbar"]')).toBeNull();
+    expect(host.querySelector("iframe")!.getAttribute("sandbox")).toBe("");
   });
 });
