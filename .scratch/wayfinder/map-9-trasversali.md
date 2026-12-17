@@ -39,9 +39,9 @@ Tre capacità del Core, decise a sé:
 
 Dal grilling dei trasversali (2026-12-16):
 
-- [Segreti delle istanze](tickets/208-segreti-istanza.md) — servizio del Core: i plugin dichiarano i
-  segreti, il Core li cifra e li custodisce, solo il titolare li scrive, il plugin li legge lato
-  server. Mai al client, al prompt o ai log.
+- [Segreti delle istanze](tickets/208-segreti-istanza.md) — **chiuso il 2026-12-17** (`38cb087`):
+  servizio del Core: i plugin dichiarano i segreti, il Core li cifra e li custodisce, solo il
+  titolare li scrive, il plugin li legge lato server. Mai al client, al prompt o ai log.
 - [Modello per agente](tickets/209-modello-per-agente.md) — **chiuso il 2026-12-17** (`eec0bbf`):
   dichiarato dal plugin, fallback al globale; niente tetti di spesa.
 - [CLI e rotte con l'istanza](tickets/210-cli-rotte-istanza.md) — **chiuso il 2026-12-17**

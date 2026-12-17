@@ -2,12 +2,12 @@
 id: 208
 title: "Segreti delle istanze: servizio del Core — dichiarati dai plugin, cifrati, scritti solo dal titolare"
 label: wayfinder:task
-status: open
-assignee: slave-208
+status: closed
+assignee: null
 blocked_by: [170, 172]
 milestone: M14
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -51,3 +51,7 @@ consumatore è `media.session` (ticket 197).
   README e previsto.
 - I log del server sono lo stesso posto dei log del plugin: i test devono guardare che un errore non
   porti nello stack il segreto.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `38cb087`): **dichiarazione** `defineBackendApp({ secrets: [{ key, label }] })` validata (slug, etichetta non vuota, niente duplicati) ed esposta in `RegisteredBackendApp.secrets`; la factory del plugin riceve **`getSecret(instanceId, key)`** (confinato alle chiavi dichiarate e alle istanze del plugin); **custodia** tabella `instance_secrets` (`instanceId`, `key`, `value_ciphertext`, `updatedAt`, `updatedBy`) + migration `0021_instance_secrets`, AES-256-GCM con AAD istanza+chiave e `SECRETS_KEY` (32 byte hex/base64) da `.env` — se manca il Core parte e ogni lettura/scrittura dà un errore chiaro, se è malformata errore all'avvio; **rotte** `GET/PUT/DELETE /api/v1/instances/:id/secrets(/:key)` solo titolare (membro 403, non membro 404), mai il valore in risposta. 22 test nuovi (set/list/lettura dal plugin, 403/404, valore assente da risposte/errori/log, DB cifrato, `SECRETS_KEY` assente). Su master `bun run typecheck && bun test` verdi.
