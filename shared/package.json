@@ -15,6 +15,7 @@
     "./plugin-validation": "./src/pluginValidation.ts",
     "./hitl": "./src/hitl.ts",
     "./inbox": "./src/inbox.ts",
+    "./notifications": "./src/notifications.ts",
     "./sse": "./src/sse.ts",
     "./sse-parse": "./src/sseParse.ts",
     "./version": "./src/version.ts",

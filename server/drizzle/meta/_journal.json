@@ -120,6 +120,13 @@
       "when": 1797994000000,
       "tag": "0016_instance_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798080400000,
+      "tag": "0017_notifications",
+      "breakpoints": true
     }
   ]
 }

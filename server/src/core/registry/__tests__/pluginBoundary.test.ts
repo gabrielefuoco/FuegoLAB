@@ -423,7 +423,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la catena del core è quella attesa (0000–0016, istanze e scope per istanza)", () => {
+  test("la catena del core è quella attesa (0000–0017, istanze, scope per istanza, notifiche)", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -459,6 +459,10 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       // 0016: lo scope dei dati è l'istanza (ticket 171): Libri e Fitness passano da
       // `user_id` a `instance_id`, con backfill nella istanza di default dell'utente.
       "0016_instance_scope.sql",
+      // 0017: notifiche (ticket 189): `notifications` e `notification_preferences`.
+      // Stato del core, non di un dominio: lo scrive `notify()`, lo leggono le rotte
+      // `/api/notifications*`.
+      "0017_notifications.sql",
     ]);
   });
 });
