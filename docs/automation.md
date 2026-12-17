@@ -67,7 +67,13 @@ curl -sS http://127.0.0.1:3010/api/v1/deliveries/<deliveryId> -H @headers
 ```bash
 curl -sS http://127.0.0.1:3010/api/v1/pending -H @headers
 # {"pending":[{"id":"…","kind":"approval","answerable":true,"actionType":"book.upsert", …}]}
+# Filtri opzionali: ?app=books&instance=<id> (senza, tutte le app insieme)
 
+# Conferma così com'è: il payload è quello della card
+curl -sS -X POST http://127.0.0.1:3010/api/v1/pending/<id>/answer \
+  -H @headers -H 'Content-Type: application/json' -d '{}'
+
+# Conferma con modifiche (o risposta testuale a una domanda)
 curl -sS -X POST http://127.0.0.1:3010/api/v1/pending/<id>/answer \
   -H @headers -H 'Content-Type: application/json' \
   -d '{"payload":{"title":"Solaris","rating":9}}'
@@ -75,7 +81,8 @@ curl -sS -X POST http://127.0.0.1:3010/api/v1/pending/<id>/answer \
 
 Corpo ammesso: `decision` (`confirm` di default, oppure `reject`), e poi `payload` (l'azione
 confermata) **oppure** `answer` (risposta testuale, diventa `{ "answer": "…" }`), più un `requestId`
-opzionale per il replay idempotente.
+opzionale per il replay idempotente. Se non mandi né `payload` né `answer`, per
+un'**approvazione** si conferma il payload salvato con la proposta (la card) senza modifiche.
 
 - Una proposta **scaduta** risponde `409 {"code":"PENDING_EXPIRED"}`: ricarica la lista, non ritentare.
   Mai un `500`.
@@ -197,4 +204,6 @@ occupata; lo stato del lavoro resta in `chat_turns`.
 - **Niente streaming**: chi vuole i token in diretta usa la PWA; uno script vuole la ricevuta e l'esito.
 - **Niente quota persistente**: la finestra di un'ora vive in memoria del processo (come il token bucket
   della chat), quindi un riavvio la riparte piena. Persisterla richiederebbe una tabella, che questo
-  ticket non introduce.
+  ticket non introduce. La quota vale **solo** per le rotte della porta locale
+  (`POST /api/v1/agents/*` e `/api/v1/pending/*`): le altre rotte (plugin, workspace, artefatti…)
+  non la consumano, e un `4xx` non entra nel conto (solo le richieste riuscite).
