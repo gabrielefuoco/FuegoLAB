@@ -1,11 +1,20 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "bun:test";
+import { createCore } from "../../core";
+import { user as userTable } from "../../db/schema";
+import { parseEnv } from "../../env";
+import { defineBackendApp } from "../../registry/defineBackendApp";
+import { createTempTestDb } from "../../testing/db";
 import {
   DEFAULT_INSTANCE_DEFINITIONS,
   defaultInstanceForApp,
   defaultInstanceId,
+  registerPluginDefaultInstances,
 } from "../defaults";
+import { createInstanceResolver } from "../request";
+import { ensureDefaultInstance } from "../store";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..", "..");
 
@@ -62,5 +71,168 @@ describe("istanze di default dichiarate dalle app", () => {
 
   test("l'id dell'istanza di default è deterministico e compatibile con la migration", () => {
     expect(defaultInstanceId("books", "user-a")).toBe("inst-books-user-a");
+  });
+});
+
+describe("istanza di default dichiarata da un plugin nuovo (ticket 180)", () => {
+  const makePlugin = (defaultInstanceName?: string) =>
+    defineBackendApp({
+      id: "journal",
+      capabilities: { tablePrefix: "journal_", routePrefix: "/journal" },
+      ...(defaultInstanceName !== undefined ? { defaultInstanceName } : {}),
+      agents: {
+        writer: {
+          id: "writer",
+          name: "Scrittore",
+          systemPrompt: "Scrivi il diario.",
+          createTools: () => [],
+        },
+        editor: {
+          id: "editor",
+          name: "Editor",
+          systemPrompt: "Sistema il diario.",
+          createTools: () => [],
+        },
+      },
+      hitlHandlers: {},
+      mountRoutes: () => {},
+    });
+
+  test("defineBackendApp valida defaultInstanceName e lo espone sulla dichiarazione", () => {
+    const app = makePlugin("Il mio diario");
+    expect(app.defaultInstanceName).toBe("Il mio diario");
+    expect(makePlugin().defaultInstanceName).toBeUndefined();
+    expect(() => makePlugin("   ")).toThrow(/defaultInstanceName/);
+    expect(() => makePlugin("x".repeat(81))).toThrow(/defaultInstanceName/);
+  });
+
+  test("il core la registra: ensureDefaultInstance e il resolver la usano al primo uso", () => {
+    const harness = createTempTestDb();
+    try {
+      harness.seedUsers([
+        { id: "user-a", name: "Alice", email: "alice@example.com" },
+      ]);
+
+      // Senza registrazione, il plugin non ha un'istanza di default (comportamento di
+      // prima del ticket 180: un'app nuova doveva toccare `server/src/core/instances/defaults.ts`).
+      expect(defaultInstanceForApp("journal", harness.db)).toBeUndefined();
+      expect(
+        ensureDefaultInstance(harness.db, { userId: "user-a", appId: "journal" }),
+      ).toBeNull();
+
+      registerPluginDefaultInstances(harness.db, [makePlugin("Il mio diario")]);
+
+      // Nome e agenti arrivano dalla dichiarazione del plugin, non da una lista nel core.
+      expect(defaultInstanceForApp("journal", harness.db)).toMatchObject({
+        appId: "journal",
+        name: "Il mio diario",
+        agents: [
+          { agentId: "writer", sort: 0 },
+          { agentId: "editor", sort: 1 },
+        ],
+      });
+
+      // Il catalogo è per-database: un altro db non vede la dichiarazione, e i built-in
+      // restano quelli di sempre.
+      const other = createTempTestDb();
+      try {
+        expect(defaultInstanceForApp("journal", other.db)).toBeUndefined();
+      } finally {
+        other.cleanup();
+      }
+      expect(defaultInstanceForApp("books", harness.db)?.name).toBe("La mia libreria");
+
+      const created = ensureDefaultInstance(harness.db, {
+        userId: "user-a",
+        appId: "journal",
+      });
+      expect(created).toMatchObject({
+        id: "inst-journal-user-a",
+        appId: "journal",
+        name: "Il mio diario",
+      });
+      // Idempotente: la seconda volta è la stessa istanza.
+      const again = ensureDefaultInstance(harness.db, {
+        userId: "user-a",
+        appId: "journal",
+      });
+      expect(again?.id).toBe(created!.id);
+
+      // Il resolver delle rotte, senza `?instance=`, risolve l'istanza di default del plugin.
+      const resolve = createInstanceResolver(harness.db);
+      expect(resolve({ appId: "journal", userId: "user-a" })).toBe(
+        "inst-journal-user-a",
+      );
+      expect(
+        resolve({ appId: "journal", userId: "user-a", requested: null }),
+      ).toBe("inst-journal-user-a");
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  test("createCore registra la dichiarazione del plugin sul proprio db (cablaggio)", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-180-defaults-"));
+    const parsed = parseEnv({
+      PORT: "3000",
+      DATA_DIR: dir,
+      DB_PATH: path.join(dir, "app.db"),
+      PUBLIC_DIR: path.join(dir, "public"),
+      PUID: "1000",
+      PGID: "1000",
+      BETTER_AUTH_URL: "http://127.0.0.1:3000",
+      TRUSTED_ORIGINS: "http://127.0.0.1:3000",
+      BETTER_AUTH_SECRET: "segreto-di-test-lungo-almeno-32-byte!!",
+      SIGNUP_MODE: "open",
+      LLM_PROVIDER: "opencode-go",
+      LLM_MODEL: "deepseek-v4.1-flash",
+      OPENCODE_API_KEY: "test-key",
+      GOOGLE_BOOKS_API_KEY: "test-books-key",
+    });
+    if (!parsed.ok) {
+      throw new Error(`Env di test non valido: ${parsed.errors.join(" | ")}`);
+    }
+
+    const app = makePlugin("Il mio diario");
+    const core = createCore({
+      env: parsed.value,
+      plugins: [{ declaration: app, create: () => app }],
+      sandboxConfig: null,
+      installAsDefault: false,
+    });
+    try {
+      const now = new Date();
+      core.db
+        .insert(userTable)
+        .values({
+          id: "user-a",
+          name: "Alice",
+          email: "alice@example.com",
+          emailVerified: true,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+
+      expect(defaultInstanceForApp("journal", core.db)).toMatchObject({
+        name: "Il mio diario",
+        agents: [
+          { agentId: "writer", sort: 0 },
+          { agentId: "editor", sort: 1 },
+        ],
+      });
+      const created = ensureDefaultInstance(core.db, {
+        userId: "user-a",
+        appId: "journal",
+      });
+      expect(created).toMatchObject({
+        id: "inst-journal-user-a",
+        name: "Il mio diario",
+        appId: "journal",
+      });
+    } finally {
+      await core.shutdown();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

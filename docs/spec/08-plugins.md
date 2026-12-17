@@ -125,6 +125,107 @@ Residui noti, documentati nel ticket: l'SQL grezzo (`db.run(sql\`…\`)`, `sqlit
 transazioni HITL (`withTx(tx)`, possedute dal core) non passano dalla guardia. Per questo lo
 strato statico resta obbligatorio: da solo il runtime non basterebbe.
 
+## Istanze, membri e `instanceId`
+
+L'**istanza** è l'unità di proprietà di FuegoLAB: un contenitore con un nome che possiede
+**dati**, **workspace** su disco e **membri**, e contiene uno o più **agenti** (definiti dal
+plugin). Un libro appartiene a un'istanza Libri, una spesa a un'istanza Fitness, un viaggio è
+un'istanza Viaggi. Il 2×2 «1..N agenti × 1..N utenti» è il prodotto cartesiano: un'istanza
+con un solo membro è il caso normale, una condivisa è lo stesso oggetto con più righe in
+`instance_members`.
+
+| Pezzo | Dove vive |
+| --- | --- |
+| `instances`, `instance_agents`, `instance_members` | tabelle del **Core** (`server/src/core/db/schema.ts`) |
+| Rotte `/api/v1/instances…` (crea, elenca, rinomina, cancella, membri, agenti, `/api/v1/users`) | **Core** (`server/src/core/instances/routes.ts`) |
+| Guardie di appartenenza (`roleOf`, `assertMember`, `accessibleChatWhere`, `findAccessibleChat`) | **Core** (`server/src/core/instances/`) |
+| Workspace | `<DATA_DIR>/workspaces/<instanceId>` — uno, condiviso da agenti e membri (`server/src/core/workspace/paths.ts`) |
+| Chat, messaggi, allegati, artefatti, HITL, routine, automazione | del **Core**, con lo scope dell'istanza |
+| Tabelle di dominio, rotte, tool | **plugin**, con `instance_id` in ogni tabella |
+
+### Ruoli e regole di accesso
+
+- **titolare** (`owner`) = chi crea l'istanza; **membro** (`member`) = chi viene aggiunto fra gli
+  utenti già registrati (niente inviti via email: `POST /api/v1/instances/:id/members { userId }`).
+- Il titolare aggiunge/toglie membri e agenti, rinomina, passa il titolo, cancella l'istanza.
+  Il titolare non si auto-rimuove (prima passa il titolo o cancella l'istanza) e l'istanza ha
+  sempre almeno un agente.
+- **Qualunque membro** usa tutto il resto: scrive in chat, confirma o annulla le proposte HITL,
+  legge e scrive i dati e il workspace, rinomina/archivia le chat. I messaggi di un membro tolto
+  restano nell'istanza col suo nome.
+- **Non membro = 404** su ogni rotta dell'istanza (non deve nemmeno poter indovinare che l'id
+  esiste). **Membro su azione da titolare = 403** (l'istanza la conosce già). Un id di un'altra
+  istanza — anche dello stesso plugin — non esiste: 404.
+- L'appartenenza è **per istanza**: tolti da un viaggio restano nella propria libreria.
+
+### Come un plugin usa l'istanza
+
+1. **Tabelle**: ogni tabella di dominio ha `instance_id` (FK a `instances.id`, `ON DELETE
+   CASCADE`) — è il primo campo che si dichiara in `schema.ts`. Lo scoped db del Core
+   (`createScopedPluginDb`) rifiuta un `insert` senza `instance_id` e ogni query fuori dalle
+   tabelle del plugin: la guardia vale anche dentro le transazioni HITL. Il servizio filtra
+   **sempre** per `instanceId` (`WHERE instance_id = ?`), mai per utente.
+2. **Rotte**: `requestInstanceId(c, user, "<appId>", resolveInstance)` risolve l'istanza con
+   una convenzione unica:
+   - `?instance=<id>` (o `?instanceId=`, oppure `instanceId`/`instance` nel corpo JSON) → deve
+     essere un'istanza di **quella app** di cui si è titolare o membri; altrimenti 404
+     (`assertMember` + controllo `appId`);
+   - niente parametro → l'**istanza di default** dell'app, creata al primo uso se manca
+     (`ensureDefaultInstance`, id deterministico `inst-<appId>-<userId>`); se l'app non
+     dichiara un default e l'utente vede una sola istanza, quella; se ne vede più d'una,
+     `400 VALIDATION` che chiede `?instance=`; se non ne vede, `404`.
+3. **Tool**: `ToolContext` porta `instanceId` (chiave del workspace dell'istanza),
+   `chatInstanceId` (l'istanza vera della chat, per le proposte HITL) e `authorId` (chi ha
+   scritto il messaggio del turno). I tool leggono/scrivono con `ctx.instanceId` e propongono con
+   `proposePendingAction({ instanceId: ctx.chatInstanceId, proposedBy: ctx.authorId, … })`:
+   qualunque membro conferma, e la card mostra «proposto da X · confermato da Y».
+4. **Workspace**: niente path per utente — `workspaceDirFor(instanceId, dataDir)`. Il file
+   caricato da A in `inbox/` è lo stesso che B vede, e sparisce a B quando esce dall'istanza.
+
+### L'istanza di default: dichiararla senza toccare il Core
+
+Un plugin nuovo dichiara la propria istanza di default in **due punti del plugin**, mai in
+`server/src/core/`:
+
+```ts
+// plugins/<id>/web/manifest.ts — per la cornice (rail, stato vuoto, nome suggerito)
+export const notesManifest = definePlugin({
+  // …
+  defaultInstanceName: "Il mio diario",
+});
+
+// plugins/<id>/server/index.ts — per il server (creazione pigra al primo uso)
+defineBackendApp({
+  // …
+  defaultInstanceName: "Il mio diario",
+});
+```
+
+`createCore` registra le dichiarazioni del registry sul proprio db
+(`registerPluginDefaultInstances`): al primo uso `ensureDefaultInstance` crea l'istanza
+`inst-<appId>-<userId>` col nome dichiarato e con **tutti** gli agenti del plugin (in ordine di
+dichiarazione). Senza `defaultInstanceName` l'app non ha un'istanza di default: il rail parte
+vuoto e l'istanza nasce dal «+» (è il caso di Viaggi e Studio). Il catalogo storico di
+`server/src/core/instances/defaults.ts` resta per Libri, Fitness, Briefing e Media (e come
+ripiego per test/CLI senza core).
+
+### Le prove: e2e della condivisione e gate
+
+- **`bun test server/src/core/instances/__tests__/sharingE2E.test.ts`** — lo scenario a due
+  membri dalle rotte vere (Core + plugin Viaggi, `FakeAgentSession`, nessuna rete): A crea
+  l'istanza, aggiunge B, scrivono nella stessa chat (bolle con `author`), A chiede una tappa e
+  **B conferma** la proposta HITL (`proposedBy`/`decidedBy`), B non amministra (403), C non vede
+  nulla (404), A toglie B e per B spariscono dati e file.
+- **`scripts/e2e-sharing.sh`** — lo stesso percorso in `curl` contro `BASE_URL`, sul modello di
+  `scripts/e2e.sh`; senza chiavi si lancia prima il finto
+  (`bun run server/scripts/e2e-sharing-fake-server.ts`).
+- **`bun run gate:fourth-app`** — aggiungere un'app non tocca il Core.
+- **`bun run gate:instance`** — su una copia temporanea del repo materializza il plugin di prova
+  `journal` (`scripts/fixtures/gate-instance/`), rigenera i registry, fa `typecheck`, esegue il
+  controllo runtime (istanza di default dichiarata dal plugin, `instanceId`, condivisione,
+  isolamento) e pretende **zero** modifiche sotto `server/src/core/` e `web/src/core/` (a parte i
+  due registry generati).
+
 ## Il contratto condiviso
 
 `shared/src/plugin.ts` — nessun React, nessun database, leggibile da server e client:

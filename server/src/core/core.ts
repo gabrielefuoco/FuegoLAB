@@ -32,6 +32,7 @@ import { createNotificationRoutes } from "./notifications/routes";
 import { getPresenceCheck, setPresenceCheck } from "./notifications/notify";
 import { PresenceStore, createPresenceRoutes } from "./presence";
 import { createInstanceRoutes } from "./instances/routes";
+import { registerPluginDefaultInstances } from "./instances/defaults";
 import { SecretsService, createSecretRoutes } from "./secrets";
 import { errorHandler, jsonError, notFoundHandler } from "./http/errors";
 import { createClientVersionGuard } from "./http/clientVersion";
@@ -284,6 +285,12 @@ export function createCore(config: CoreConfig): Core {
     // I plugin "registrati" (`defineBackendApp`) passano dal registro forte: id unici,
     // tabelle e prefissi di rotta non sovrapposti, `crossReadDeps` esistenti.
     const registry = createBackendRegistry(declarations.filter(isRegisteredBackendApp));
+
+    // Istanze di default **dichiarate dai plugin** (ticket 180): il plugin scrive
+    // `defaultInstanceName` in `defineBackendApp` e il Core la registra sul proprio db.
+    // Da qui in poi `ensureDefaultInstance`/`createInstanceResolver` la conoscono: al primo
+    // uso l'istanza nasce da sola, col nome dichiarato e con gli agenti del plugin.
+    registerPluginDefaultInstances(database.db, declarations);
 
     // Ogni app nasce **dopo** il DB e riceve lo scoped db del suo plugin: insert/update/delete
     // fuori dalle tabelle dichiarate sono un errore, non una query fortunata (ticket 134).

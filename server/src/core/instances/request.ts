@@ -59,7 +59,7 @@ export function createInstanceResolver(db: ChatDb): InstanceResolver {
       return trimmed;
     }
 
-    if (defaultInstanceForApp(appId)) {
+    if (defaultInstanceForApp(appId, db)) {
       const instance = ensureDefaultInstance(db, { userId, appId });
       if (!instance) {
         throw new AppError(

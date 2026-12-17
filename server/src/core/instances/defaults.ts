@@ -8,6 +8,12 @@
  * agente, il Bibliotecario), Fitness → «Palestra» (Coach e Nutrizionista), Briefing →
  * «Il mio briefing» (Curatore), Media → «I miei media» (Curatore e Video; `musica` arriva con 198). Le app che non compaiono qui non hanno istanza di
  * default: il rail parte vuoto (Viaggi, Studio).
+ * I plugin **nuovi** non si aggiungono qui: dichiarano `defaultInstanceName` nel loro
+ * manifest web (per la cornice) e in `defineBackendApp` (per il server). `createCore`
+ * registra quelle dichiarazioni sul database del core
+ * (`registerPluginDefaultInstances`), così un plugin dichiara la sua istanza di default
+ * senza toccare `server/src/core/`. Il catalogo qui sotto resta la lista storica
+ * (Libri, Fitness, Briefing, Media) e vale come ripiego per test e CLI senza core.
  */
 export interface DefaultInstanceDefinition {
   readonly appId: string;
@@ -44,10 +50,63 @@ export const DEFAULT_INSTANCE_DEFINITIONS: readonly DefaultInstanceDefinition[] 
   },
 ];
 
+/**
+ * Dichiarazione di un'istanza di default fatta da un **plugin** (ticket 180):
+ * `defineBackendApp({ defaultInstanceName: "…" })` più gli agenti dichiarati.
+ */
+export interface PluginDefaultInstanceDeclaration {
+  readonly id: string;
+  readonly defaultInstanceName?: string;
+  readonly agents: Record<string, unknown>;
+}
+
+/**
+ * Catalogo delle dichiarazioni dei plugin, **per singolo database**: due core (o due test)
+ * nello stesso processo non si vedono. La chiave è il `db` del core, lo stesso che arriva a
+ * `createInstanceResolver` e a `ensureDefaultInstance`.
+ */
+const pluginDefaultsByDb = new WeakMap<
+  object,
+  Map<string, DefaultInstanceDefinition>
+>();
+
 export function defaultInstanceForApp(
   appId: string,
+  db?: object,
 ): DefaultInstanceDefinition | undefined {
-  return DEFAULT_INSTANCE_DEFINITIONS.find((entry) => entry.appId === appId);
+  const declared = db ? pluginDefaultsByDb.get(db)?.get(appId) : undefined;
+  return (
+    declared ??
+    DEFAULT_INSTANCE_DEFINITIONS.find((entry) => entry.appId === appId)
+  );
+}
+
+/**
+ * Registra le istanze di default **dichiarate dai plugin** sul database dato. La chiama
+ * `createCore` con le dichiarazioni del registry; i test che montano le rotte a mano
+ * possono chiamarla con le stesse dichiarazioni.
+ */
+export function registerPluginDefaultInstances(
+  db: object,
+  declarations: readonly PluginDefaultInstanceDeclaration[],
+): void {
+  const declared = declarations.filter(
+    (entry): entry is PluginDefaultInstanceDeclaration & { defaultInstanceName: string } =>
+      typeof entry.defaultInstanceName === "string" &&
+      entry.defaultInstanceName.trim().length > 0,
+  );
+  if (declared.length === 0) return;
+
+  const byApp = new Map(pluginDefaultsByDb.get(db) ?? []);
+  for (const entry of declared) {
+    byApp.set(entry.id, {
+      appId: entry.id,
+      name: entry.defaultInstanceName.trim(),
+      // L'ordine degli agenti è quello di dichiarazione (il record `agents`).
+      agents: Object.keys(entry.agents).map((agentId, sort) => ({ agentId, sort })),
+    });
+  }
+  pluginDefaultsByDb.set(db, byApp);
 }
 
 /**
