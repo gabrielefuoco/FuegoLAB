@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { FolderOpen, MessageSquare } from "lucide-react";
+import { MessageSquare, Pin } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { Chip, IconButton, SegmentedControl, Tooltip } from "@/core/ui";
 import type { ShellSurface } from "@/core/layout/shell";
@@ -104,9 +104,9 @@ export function ProtoTopBar({
                   ]
                 : []),
               {
-                value: "file" as const,
-                label: t("shell.tabFile"),
-                icon: FolderOpen,
+                value: "artifacts" as const,
+                label: t("artifacts.title"),
+                icon: Pin,
                 ...(artifactsCount && artifactsCount > 0 ? { count: artifactsCount } : {}),
               },
             ]}

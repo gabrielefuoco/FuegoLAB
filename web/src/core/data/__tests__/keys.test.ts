@@ -86,16 +86,16 @@ describe("surfaceRoots", () => {
   test("ogni superficie ha le sue famiglie, e sono sotto l'utente", () => {
     const chat = surfaceRoots(UTENTE, "chat");
     const libreria = surfaceRoots(UTENTE, "libreria");
-    const file = surfaceRoots(UTENTE, "file");
+    const artifacts = surfaceRoots(UTENTE, "artifacts");
 
     expect(chat).toEqual([chatKeys.root(UTENTE)]);
     expect(libreria).toEqual([
       booksKeys.root(UTENTE),
       fitnessKeys(UTENTE).root,
     ]);
-    expect(file).toEqual([artifactsKeys.root(UTENTE)]);
+    expect(artifacts).toEqual([artifactsKeys.root(UTENTE)]);
 
-    for (const famiglia of [...chat, ...libreria, ...file]) {
+    for (const famiglia of [...chat, ...libreria, ...artifacts]) {
       expect(keyHasUser(famiglia, UTENTE)).toBe(true);
     }
   });

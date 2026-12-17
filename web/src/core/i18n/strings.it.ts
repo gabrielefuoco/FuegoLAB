@@ -1185,6 +1185,19 @@ export const STRINGS_IT = {
     deleteConfirmAction: "Cancella per sempre",
     deleteFailed: "Non è stato possibile cancellare l'istanza.",
   },
+  /* Ticket 183: la superficie Artefatti (terzo pannello) e i File nelle impostazioni. */
+  artifactsSurface: {
+    groupToday: "Oggi",
+    groupYesterday: "Ieri",
+    download: "Scarica",
+    downloadAria: "Scarica {title}",
+    downloadError: "Impossibile scaricare l'artefatto",
+  },
+  filesPage: {
+    title: "File e skill",
+    backToSettings: "Torna alle impostazioni",
+    settingsHint: "Workspace e skill dell'agente",
+  },
 } as const satisfies Record<string, Record<string, string>>;
 
 export type StringsCatalog = typeof STRINGS_IT;

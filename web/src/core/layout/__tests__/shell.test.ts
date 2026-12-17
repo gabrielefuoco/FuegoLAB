@@ -59,25 +59,17 @@ const chat = (id: string, updatedAt: string, extra: Partial<ChatSummary> = {}): 
 });
 
 describe("superfici e URL", () => {
-  test("l'URL dice tutto: superficie, scheda e chat aperta", () => {
+  test("l'URL dice tutto: superficie e chat aperta (ticket 183: niente più File)", () => {
     expect(parseShellPath("/", "libreria").surface).toBe("chat");
     expect(parseShellPath("/libreria", "libreria")).toEqual({
       surface: "panel",
-      fileTab: "file",
       chatId: null,
       agentId: null,
       instanceId: null,
     });
-    expect(parseShellPath("/file", "libreria")).toEqual({
-      surface: "file",
-      fileTab: "file",
-      chatId: null,
-      agentId: null,
-      instanceId: null,
-    });
-    expect(parseShellPath("/file/artefatti", "libreria")).toEqual({
-      surface: "file",
-      fileTab: "artifacts",
+    // Il terzo pannello è **Artefatti**: `/app/artifacts`.
+    expect(parseShellPath("/artifacts", "libreria")).toEqual({
+      surface: "artifacts",
       chatId: null,
       agentId: null,
       instanceId: null,
@@ -85,42 +77,60 @@ describe("superfici e URL", () => {
     expect(parseShellPath("/chat/abc-123", "libreria").chatId).toBe("abc-123");
   });
 
+  test("i vecchi deep link della pagina File ricadono sulla chat, senza crash", () => {
+    // `/books/file` e `/books/file/artefatti` non sono più superfici (ticket 183): il
+    // parser li tratta come qualunque percorso sconosciuto → chat.
+    for (const legacy of ["/file", "/file/artefatti", "/file/artefatti/altro"]) {
+      const route = parseShellPath(legacy, "libreria");
+      expect(route.surface).toBe("chat");
+      expect(route.chatId).toBeNull();
+    }
+    // Anche col prefisso dell'agente: il vecchio URL cade sulla chat di quell'agente.
+    expect(parseShellPath("/a/dietitian/file/artefatti", "libreria")).toEqual({
+      surface: "chat",
+      chatId: null,
+      agentId: "dietitian",
+      instanceId: null,
+    });
+  });
+
   test("/a/<agente> è un prefisso, mai una superficie", () => {
     // Senza chat l'agente sta nell'URL: è l'unico posto in cui può stare.
     expect(parseShellPath("/a/dietitian", "libreria")).toEqual({
       surface: "chat",
-      fileTab: "file",
       chatId: null,
       agentId: "dietitian",
       instanceId: null,
     });
     // Il prefisso si consuma **prima** di leggere la superficie: un agente che si chiama
-    // `file` non diventa la pagina File.
+    // `artifacts` non diventa la superficie Artefatti.
     expect(parseShellPath("/a/file", "libreria")).toEqual({
       surface: "chat",
-      fileTab: "file",
       chatId: null,
       agentId: "file",
       instanceId: null,
     });
-    expect(parseShellPath("/a/chat/file", "libreria")).toEqual({
-      surface: "file",
-      fileTab: "file",
+    expect(parseShellPath("/a/chat/artifacts", "libreria")).toEqual({
+      surface: "artifacts",
       chatId: null,
       agentId: "chat",
       instanceId: null,
     });
-    // Con il prefisso, la superficie e la scheda continuano a funzionare.
-    expect(parseShellPath("/a/dietitian/file/artefatti", "libreria")).toEqual({
-      surface: "file",
-      fileTab: "artifacts",
+    expect(parseShellPath("/a/artifacts", "libreria")).toEqual({
+      surface: "chat",
+      chatId: null,
+      agentId: "artifacts",
+      instanceId: null,
+    });
+    // Con il prefisso, la superficie continua a funzionare.
+    expect(parseShellPath("/a/dietitian/artifacts", "libreria")).toEqual({
+      surface: "artifacts",
       chatId: null,
       agentId: "dietitian",
       instanceId: null,
     });
     expect(parseShellPath("/a/dietitian/libreria", "libreria")).toEqual({
       surface: "panel",
-      fileTab: "file",
       chatId: null,
       agentId: "dietitian",
       instanceId: null,
@@ -128,7 +138,6 @@ describe("superfici e URL", () => {
     // Una `/a` senza id non è un prefisso: resta un percorso sconosciuto → chat.
     expect(parseShellPath("/a", "libreria")).toEqual({
       surface: "chat",
-      fileTab: "file",
       chatId: null,
       agentId: null,
       instanceId: null,
@@ -137,17 +146,17 @@ describe("superfici e URL", () => {
 
   test("andata e ritorno: quello che si scrive si rilegge", () => {
     const percorsi = [
-      { surface: "chat" as const, fileTab: "file" as const, chatId: null, agentId: null, instanceId: null },
-      { surface: "panel" as const, fileTab: "file" as const, chatId: null, agentId: null, instanceId: null },
-      { surface: "file" as const, fileTab: "artifacts" as const, chatId: null, agentId: null, instanceId: null },
-      { surface: "chat" as const, fileTab: "file" as const, chatId: "abc-123", agentId: null, instanceId: null },
-      { surface: "chat" as const, fileTab: "file" as const, chatId: null, agentId: "dietitian", instanceId: null },
-      { surface: "panel" as const, fileTab: "file" as const, chatId: null, agentId: "coach", instanceId: null },
-      { surface: "file" as const, fileTab: "file" as const, chatId: null, agentId: "coach", instanceId: null },
-      { surface: "chat" as const, fileTab: "file" as const, chatId: null, agentId: null, instanceId: "viaggio-1" },
-      { surface: "chat" as const, fileTab: "file" as const, chatId: null, agentId: "planner", instanceId: "viaggio-1" },
-      { surface: "file" as const, fileTab: "artifacts" as const, chatId: null, agentId: "planner", instanceId: "viaggio-1" },
-      { surface: "panel" as const, fileTab: "file" as const, chatId: null, agentId: "coach", instanceId: "casa" },
+      { surface: "chat" as const, chatId: null, agentId: null, instanceId: null },
+      { surface: "panel" as const, chatId: null, agentId: null, instanceId: null },
+      { surface: "artifacts" as const, chatId: null, agentId: null, instanceId: null },
+      { surface: "chat" as const, chatId: "abc-123", agentId: null, instanceId: null },
+      { surface: "chat" as const, chatId: null, agentId: "dietitian", instanceId: null },
+      { surface: "panel" as const, chatId: null, agentId: "coach", instanceId: null },
+      { surface: "artifacts" as const, chatId: null, agentId: "coach", instanceId: null },
+      { surface: "chat" as const, chatId: null, agentId: null, instanceId: "viaggio-1" },
+      { surface: "chat" as const, chatId: null, agentId: "planner", instanceId: "viaggio-1" },
+      { surface: "artifacts" as const, chatId: null, agentId: "planner", instanceId: "viaggio-1" },
+      { surface: "panel" as const, chatId: null, agentId: "coach", instanceId: "casa" },
     ];
     for (const route of percorsi) {
       const path = shellPath("/books", "libreria", route);
@@ -156,12 +165,11 @@ describe("superfici e URL", () => {
     }
     // La chat senza id è la radice dell'app, non `/books/chat`.
     expect(shellPath("/books", "libreria", percorsi[0]!)).toBe("/books");
-    expect(shellPath("/books", "libreria", percorsi[2]!)).toBe("/books/file/artefatti");
+    expect(shellPath("/books", "libreria", percorsi[2]!)).toBe("/books/artifacts");
     // Con una chat aperta l'agente **non** si ripete: si deriva dalla chat.
     expect(
       shellPath("/books", "libreria", {
         surface: "chat",
-        fileTab: "file",
         chatId: "abc-123",
         agentId: "dietitian",
         instanceId: null,
@@ -170,7 +178,6 @@ describe("superfici e URL", () => {
     expect(parseShellPath("/a/dietitian", "libreria").agentId).toBe("dietitian");
     expect(shellPath("/fitness", "allenamento", {
       surface: "chat",
-      fileTab: "file",
       chatId: null,
       agentId: "dietitian",
       instanceId: null,
@@ -324,6 +331,21 @@ describe("preferenze in localStorage", () => {
       panelWidth: PANEL_DEFAULT,
     });
   });
+
+  test("uno storage vecchio con la superficie `file` non rompe niente: quei campi si ignorano", () => {
+    window.localStorage.setItem(
+      shellStoreKey("u1", "books"),
+      JSON.stringify({
+        collapsed: true,
+        panelWidth: 480,
+        surface: "file",
+        fileTab: "artifacts",
+      }),
+    );
+    // La superficie non è mai stata una preferenza persistita: si legge il chrome, il resto
+    // decade. La navigazione resta l'URL (e un vecchio `/books/file` ricade sulla chat).
+    expect(readShellPrefs("u1", "books")).toEqual({ collapsed: true, panelWidth: 480 });
+  });
 });
 
 describe("cronologia raggruppata per giorno", () => {
@@ -450,15 +472,20 @@ describe("istanze: URL, rail e agenti", () => {
   test("/i/<istanza> è un prefisso come /a/<agente>, in qualunque ordine", () => {
     expect(parseShellPath("/i/viaggio-1", "libreria")).toEqual({
       surface: "chat",
-      fileTab: "file",
       chatId: null,
       agentId: null,
       instanceId: "viaggio-1",
     });
     // I due prefissi convivono: l'istanza prima, l'agente dopo (ordine canonico).
+    expect(parseShellPath("/i/viaggio-1/a/planner/artifacts", "libreria")).toEqual({
+      surface: "artifacts",
+      chatId: null,
+      agentId: "planner",
+      instanceId: "viaggio-1",
+    });
+    // Il vecchio deep link della pagina File, con l'istanza, ricade sulla chat.
     expect(parseShellPath("/i/viaggio-1/a/planner/file/artefatti", "libreria")).toEqual({
-      surface: "file",
-      fileTab: "artifacts",
+      surface: "chat",
       chatId: null,
       agentId: "planner",
       instanceId: "viaggio-1",
@@ -466,15 +493,13 @@ describe("istanze: URL, rail e agenti", () => {
     // E anche nell'altro ordine: leggere non costa niente.
     expect(parseShellPath("/a/planner/i/viaggio-1/libreria", "libreria")).toEqual({
       surface: "panel",
-      fileTab: "file",
       chatId: null,
       agentId: "planner",
       instanceId: "viaggio-1",
     });
     // Un'istanza che si chiama come una superficie non diventa mai una pagina.
-    expect(parseShellPath("/i/file/a/chat/file", "libreria")).toEqual({
-      surface: "file",
-      fileTab: "file",
+    expect(parseShellPath("/i/file/a/chat/artifacts", "libreria")).toEqual({
+      surface: "artifacts",
       chatId: null,
       agentId: "chat",
       instanceId: "file",
@@ -482,7 +507,6 @@ describe("istanze: URL, rail e agenti", () => {
     // Senza id non è un prefisso: percorso sconosciuto → chat, come oggi.
     expect(parseShellPath("/i", "libreria")).toEqual({
       surface: "chat",
-      fileTab: "file",
       chatId: null,
       agentId: null,
       instanceId: null,
@@ -493,7 +517,6 @@ describe("istanze: URL, rail e agenti", () => {
     expect(
       shellPath("/trips", "viaggio", {
         surface: "chat",
-        fileTab: "file",
         chatId: null,
         agentId: "planner",
         instanceId: "viaggio-1",
@@ -504,7 +527,6 @@ describe("istanze: URL, rail e agenti", () => {
     expect(
       shellPath("/trips", "viaggio", {
         surface: "chat",
-        fileTab: "file",
         chatId: "c1",
         agentId: "planner",
         instanceId: "viaggio-1",
@@ -513,17 +535,24 @@ describe("istanze: URL, rail e agenti", () => {
     expect(
       shellPath("/fitness", "allenamento", {
         surface: "panel",
-        fileTab: "file",
         chatId: null,
         agentId: "coach",
         instanceId: "casa",
       }),
     ).toBe("/fitness/i/casa/a/coach/allenamento");
+    // La superficie Artefatti porta l'istanza e l'agente come le altre.
+    expect(
+      shellPath("/fitness", "allenamento", {
+        surface: "artifacts",
+        chatId: null,
+        agentId: "coach",
+        instanceId: "casa",
+      }),
+    ).toBe("/fitness/i/casa/a/coach/artifacts");
     // I deep link di oggi non cambiano: senza istanza nessun segmento in più.
     expect(
       shellPath("/fitness", "allenamento", {
         surface: "chat",
-        fileTab: "file",
         chatId: null,
         agentId: "dietitian",
         instanceId: null,
@@ -533,11 +562,11 @@ describe("istanze: URL, rail e agenti", () => {
 
   test("andata e ritorno con l'istanza, id con caratteri da codificare compresi", () => {
     const percorsi = [
-      { surface: "chat" as const, fileTab: "file" as const, chatId: null, agentId: null, instanceId: "viaggio 1" },
-      { surface: "chat" as const, fileTab: "file" as const, chatId: null, agentId: "planner", instanceId: "viaggio-1" },
-      { surface: "chat" as const, fileTab: "file" as const, chatId: "c1", agentId: null, instanceId: "viaggio-1" },
-      { surface: "file" as const, fileTab: "artifacts" as const, chatId: null, agentId: "coach", instanceId: "casa" },
-      { surface: "panel" as const, fileTab: "file" as const, chatId: null, agentId: null, instanceId: "casa" },
+      { surface: "chat" as const, chatId: null, agentId: null, instanceId: "viaggio 1" },
+      { surface: "chat" as const, chatId: null, agentId: "planner", instanceId: "viaggio-1" },
+      { surface: "chat" as const, chatId: "c1", agentId: null, instanceId: "viaggio-1" },
+      { surface: "artifacts" as const, chatId: null, agentId: "coach", instanceId: "casa" },
+      { surface: "panel" as const, chatId: null, agentId: null, instanceId: "casa" },
     ];
     for (const route of percorsi) {
       const path = shellPath("/trips", "viaggio", route);

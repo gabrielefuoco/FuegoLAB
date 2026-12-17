@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ComponentType, PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import { FolderOpen, Maximize2, MessageSquare, Minimize2, X } from "lucide-react";
+import { Maximize2, MessageSquare, Minimize2, Pin, X } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { ArtifactDto } from "@fuegolab/shared/artifacts";
 import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
@@ -9,6 +9,7 @@ import { useAuth } from "@/core/auth/AuthContext";
 import { t } from "@/core/i18n/strings.it";
 import { BottomTab, Chip, IconButton, SegmentedControl, Tooltip, cn } from "@/core/ui";
 import { useArtifactsQuery, useArtifactMutations } from "@/core/artifacts/queries";
+import { ArtifactsSurface } from "@/core/artifacts/ArtifactsSurface";
 import { onShellCommand } from "@/core/command/bus";
 import { buildPresenceBeat, usePresenceHeartbeat } from "@/core/presence";
 import { useSurfaceRefresh } from "@/core/data";
@@ -105,7 +106,8 @@ const SNAPSHOT_INIZIALE: ChatShellSnapshot = {
  *
  * **Sidebar** a sinistra con la cronologia (collassabile, senza animare la larghezza), **top
  * bar** con l'identità dell'app e la pillola a tre voci, **pannello affiancato** ridimensionabile
- * con tutto schermo, **pagina «File»** a due schede, **impostazioni** in un popup centrato.
+ * con tutto schermo, la superficie **Artefatti** (terzo pannello, ticket 183), **impostazioni**
+ * in un popup centrato, i **File** del workspace a pagina intera dalle impostazioni.
  *
  * Tre regole non negoziabili, perché sono correttezza e non estetica:
  *
@@ -165,6 +167,10 @@ export function AppWorkspace({
     return () => clearTimeout(timer);
   }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // I File non sono più una superficie: si aprono a pagina intera dalle impostazioni.
+  const [filesPageOpen, setFilesPageOpen] = useState(false);
+  // L'artefatto aperto nella superficie Artefatti: serve alla cornice per la presenza.
+  const [openArtifactId, setOpenArtifactId] = useState<string | null>(null);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<ChatShellSnapshot>(SNAPSHOT_INIZIALE);
 
@@ -201,6 +207,16 @@ export function AppWorkspace({
     if (!user?.id || !activeInstanceId) return;
     writeStoredInstance(user.id, manifest.id, activeInstanceId);
   }, [user?.id, manifest.id, activeInstanceId]);
+
+  // Gli artefatti sono dell'istanza: cambiando istanza l'aperto non esiste più. Il primo
+  // giro non conta (un figlio può aver già letto `?artefatto=` nell'effetto di mount).
+  const lastInstanceRef = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (lastInstanceRef.current !== undefined && lastInstanceRef.current !== activeInstanceId) {
+      setOpenArtifactId(null);
+    }
+    lastInstanceRef.current = activeInstanceId;
+  }, [activeInstanceId]);
 
   const showInstanceRail =
     phase === "ready" && instanceRailVisible(instances, hasDefaultInstance);
@@ -364,18 +380,11 @@ export function AppWorkspace({
       if (next !== "panel") setFullscreen(false);
       go({
         surface: next,
-        fileTab: route.fileTab,
         chatId: next === "chat" ? route.chatId : null,
         agentId: activeAgentRef.current,
       });
     },
-    [go, panelAvailable, route.chatId, route.fileTab],
-  );
-
-  const setFileTab = useCallback(
-    (tab: ShellRoute["fileTab"]) =>
-      go({ surface: "file", fileTab: tab, chatId: null, agentId: activeAgentRef.current }),
-    [go],
+    [go, panelAvailable, route.chatId],
   );
 
   // ── artefatti: una sola fonte per i conteggi (pillola, scheda, pagina) ───────
@@ -396,10 +405,10 @@ export function AppWorkspace({
   const selectChat = useCallback(
     (chatId: string) => {
       chatControls.current?.selectChat(chatId);
-      go({ surface: "chat", fileTab: route.fileTab, chatId, agentId: null });
+      go({ surface: "chat", chatId, agentId: null });
       setSidebarMobileOpen(false);
     },
-    [go, route.fileTab],
+    [go],
   );
 
   /**
@@ -418,21 +427,20 @@ export function AppWorkspace({
       chatControls.current?.selectChat(ultima?.id ?? null);
       go({
         surface: "chat",
-        fileTab: route.fileTab,
         chatId: ultima?.id ?? null,
         agentId,
       });
       setSidebarMobileOpen(false);
     },
-    [go, route.fileTab, snapshot.chats],
+    [go, snapshot.chats],
   );
 
   const newChat = useCallback(() => {
     if (onNewChat) onNewChat();
     else chatControls.current?.newChat();
-    go({ surface: "chat", fileTab: route.fileTab, chatId: null, agentId: null });
+    go({ surface: "chat", chatId: null, agentId: null });
     setSidebarMobileOpen(false);
-  }, [go, onNewChat, route.fileTab]);
+  }, [go, onNewChat]);
 
   /**
    * Cambio istanza: si chiude la chat aperta (le chat sono dell'istanza) e si entra nella
@@ -446,14 +454,13 @@ export function AppWorkspace({
       chatControls.current?.selectChat(null);
       go({
         surface: "chat",
-        fileTab: route.fileTab,
         chatId: null,
         agentId: targetAgents[0]?.id ?? null,
         instanceId,
       });
       setSidebarMobileOpen(false);
     },
-    [go, instances, manifest.agents, route.fileTab],
+    [go, instances, manifest.agents],
   );
 
   const submitCreateInstance = useCallback(
@@ -464,13 +471,12 @@ export function AppWorkspace({
       chatControls.current?.selectChat(null);
       go({
         surface: "chat",
-        fileTab: route.fileTab,
         chatId: null,
         agentId: createdAgents[0]?.id ?? null,
         instanceId: created.id,
       });
     },
-    [createInstanceMutation, go, manifest.agents, route.fileTab],
+    [createInstanceMutation, go, manifest.agents],
   );
 
   /**
@@ -514,13 +520,11 @@ export function AppWorkspace({
    * un solo scrittore per verso, o i due si rincorrono (successo davvero, e React lo dice con
    * «Maximum update depth exceeded»).
    */
-  // La scheda la legge da un ref: questa callback resta **stabile**, o cambierebbe identità
-  // a ogni navigazione e `createChat` con lei (e l'effetto del prompt esterno rilancerebbe).
-  const fileTabRef = useRef(route.fileTab);
-  fileTabRef.current = route.fileTab;
+  // Questa callback resta **stabile**, o cambierebbe identità a ogni navigazione e
+  // `createChat` con lei (e l'effetto del prompt esterno rilancerebbe).
   const chatAttivata = useCallback(
     (chatId: string) => {
-      go({ surface: "chat", fileTab: fileTabRef.current, chatId, agentId: null }, { replace: true });
+      go({ surface: "chat", chatId, agentId: null }, { replace: true });
     },
     [go],
   );
@@ -604,7 +608,7 @@ export function AppWorkspace({
   // Solo quella attiva (non tutte): è la regola decisa con l'utente.
   useSurfaceRefresh("chat", surface === "chat");
   useSurfaceRefresh("libreria", panelOpen && !fullscreen);
-  useSurfaceRefresh("file", surface === "file");
+  useSurfaceRefresh("artifacts", surface === "artifacts");
 
   useEffect(() => {
     if (!panelOpen) return;
@@ -636,6 +640,15 @@ export function AppWorkspace({
     return () => window.removeEventListener("keydown", onKey);
   }, [sidebarMobileOpen]);
 
+  useEffect(() => {
+    if (!filesPageOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFilesPageOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [filesPageOpen]);
+
   const panelApi = useMemo<WorkspacePanelState>(
     () => ({
       open: panelOpen,
@@ -656,18 +669,25 @@ export function AppWorkspace({
     if (panelStateRef) panelStateRef.current = panelApi;
   }, [panelStateRef, panelApi]);
 
-  // Sul telefono il pannello è una vista piena: la chat non resta dietro a 0 px.
+  // Sul telefono il pannello è una vista piena: la chat non resta dietro a 0 px. Anche
+  // Artefatti e la pagina File (dalle impostazioni) prendono tutto lo schermo, ma la chat
+  // **non si smonta**: resta nascosta e inert dietro (`hidden`).
   const chatHidden =
-    surface === "file" || (panelOpen && (fullscreen || !isDesktop));
+    surface === "artifacts" ||
+    filesPageOpen ||
+    (panelOpen && (fullscreen || !isDesktop));
 
-  // Presenza (ticket 190): il battito dice dove si sta guardando — l'app, l'istanza e la
-  // chat davvero a schermo (l'URL se la nomina, o lo snapshot della chat che è aperta).
-  // Nessun `artifactId`: il guscio non ha una vista di un singolo artefatto (la pagina
-  // Artefatti tiene l'aperto dentro di sé).
+  // Presenza (ticket 190 + 183): il battito dice dove si sta guardando — l'app, l'istanza,
+  // la chat davvero a schermo (l'URL se la nomina, o lo snapshot della chat che è aperta),
+  // e **quale artefatto** si sta leggendo nella superficie Artefatti. Con `artifactId`: la
+  // notifica di 182 tace solo per chi ha quel documento aperto; lista aperta, altra
+  // superficie o app chiusa → la notifica nasce (`beatCoversTarget` lato server).
   const presenceBeat = buildPresenceBeat({
     appId: manifest.id,
     instanceId: activeInstanceId,
     chatId: chatHidden ? null : (route.chatId ?? snapshot.activeChatId),
+    artifactId:
+      surface === "artifacts" && !filesPageOpen ? openArtifactId : null,
   });
   usePresenceHeartbeat(presenceBeat);
 
@@ -723,9 +743,9 @@ export function AppWorkspace({
         ]
       : []),
     {
-      value: "file" as const,
-      label: t("shell.tabFile"),
-      icon: FolderOpen,
+      value: "artifacts" as const,
+      label: t("artifacts.title"),
+      icon: Pin,
     },
   ];
 
@@ -922,19 +942,17 @@ export function AppWorkspace({
              */}
             <div className="flex min-h-0 flex-1">
               {/*
-               * L'**area sinistra** (fascia + chat **o** pagina File) e, accanto, il pannello.
-               * La fascia sta qui e non dentro la chat: sulla superficie File la colonna della
-               * chat è nascosta, e con lei spariva la pillola — non si tornava più alla chat.
+               * L'**area sinistra** (fascia + chat **o** superficie Artefatti) e, accanto, il
+               * pannello.
                */}
               {/*
                * L'area sinistra prende il fondo della superficie che ospita: tela per la chat,
-               * superficie per la pagina File. Prima la fascia restava sulla tela anche sopra
-               * la pagina bianca, e si vedeva come una striscia di un altro colore.
+               * superficie per gli artefatti.
                */}
               <div
                 className={cn(
                   "flex min-w-0 flex-1 flex-col",
-                  surface === "file" ? "bg-surface" : "bg-canvas",
+                  surface === "artifacts" ? "bg-surface" : "bg-canvas",
                 )}
               >
                 <div className="flex h-12 shrink-0 items-center gap-3 px-3 md:px-4">
@@ -979,16 +997,15 @@ export function AppWorkspace({
                   {chat}
                 </div>
 
-                {surface === "file" ? (
+                {surface === "artifacts" ? (
                   <section className="flex min-h-0 flex-1 flex-col">
-                    <FilePage
+                    <ArtifactsSurface
                       appId={manifest.id}
-                      agent={filesAgent ? { id: filesAgent.id, name: filesAgent.name } : null}
-                      tab={route.fileTab}
-                      onTab={setFileTab}
                       artifacts={artifacts}
-                      artifactsError={artifactsError}
-                      onArtifactsChanged={refreshArtifacts}
+                      error={artifactsError}
+                      onChanged={refreshArtifacts}
+                      openId={openArtifactId}
+                      onOpenId={setOpenArtifactId}
                       {...(widgetToolProvider ? { toolProvider: widgetToolProvider } : {})}
                     />
                   </section>
@@ -1132,10 +1149,10 @@ export function AppWorkspace({
             />
           ) : null}
           <BottomTab
-            active={surface === "file"}
-            onClick={() => setSurface("file")}
-            label={t("shell.tabFile")}
-            icon={<FolderOpen className="h-4 w-4" />}
+            active={surface === "artifacts"}
+            onClick={() => setSurface("artifacts")}
+            label={t("artifacts.title")}
+            icon={<Pin className="h-4 w-4" />}
           />
         </nav>
 
@@ -1181,6 +1198,23 @@ export function AppWorkspace({
           />
         </div>
 
+        {/* I File del workspace a pagina intera, raggiunti dalle impostazioni (ticket 183).
+            Non è una superficie della pillola e non ha un URL suo: la cornice resta montata
+            dietro (la chat vive), il vecchio `/app/file` ricade sulla chat. */}
+        {filesPageOpen ? (
+          <div className="fixed inset-0 z-[var(--z-overlay)] flex flex-col bg-canvas">
+            <FilePage
+              appId={manifest.id}
+              agent={filesAgent ? { id: filesAgent.id, name: filesAgent.name } : null}
+              onBack={() => {
+                setFilesPageOpen(false);
+                setSettingsOpen(true);
+              }}
+              onClose={() => setFilesPageOpen(false)}
+            />
+          </div>
+        ) : null}
+
         <SettingsDialog
           open={settingsOpen}
           onClose={() => setSettingsOpen(false)}
@@ -1188,7 +1222,7 @@ export function AppWorkspace({
           archivedCount={archivedCount}
           onOpenFiles={() => {
             setSettingsOpen(false);
-            go({ surface: "file", fileTab: "file", chatId: null, agentId: null });
+            setFilesPageOpen(true);
           }}
           {...(activeInstance
             ? {

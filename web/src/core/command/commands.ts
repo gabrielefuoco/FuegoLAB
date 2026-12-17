@@ -129,7 +129,7 @@ export function resolveAppRoute(
     }) ?? null;
   if (!app) return { app: null, chatId: null, agentId: null, instanceId: null };
   // Il segmento del pannello qui non serve: passando una parola che non può esistere
-  // (`""`), `parseShellPath` non riconosce nessun pannello e resta su chat/file/agente.
+  // (`""`), `parseShellPath` non riconosce nessun pannello e resta su chat/artifacts/agente.
   const route = parseShellPath(subPath(pathname, app.basePath), "");
   return {
     app,
@@ -294,11 +294,11 @@ export function buildCommands(s: CommandSources): CommandItem[] {
         group: "artifacts",
         label: artifact.title,
         keywords: `artefatto documento ${artifact.path} ${artifact.title}`,
-        // Gli artefatti non hanno un indirizzo proprio: si apre la scheda che li elenca
-        // (e il documento aperto, se la superficie lo sa leggere dal query param).
+        // Gli artefatti non hanno un indirizzo proprio: si apre la superficie che li
+        // elenca, e il documento aperto arriva dal query param (ticket 183).
         action: {
           type: "navigate",
-          to: `${prefisso}/file/artefatti?artefatto=${encodeURIComponent(artifact.id)}`,
+          to: `${prefisso}/artifacts?artefatto=${encodeURIComponent(artifact.id)}`,
         },
       });
     }

@@ -112,9 +112,13 @@ describe("resolveAppRoute", () => {
     expect(agenteRoute.chatId).toBeNull();
     expect(agenteRoute.agentId).toBe("dietitian");
 
-    const fileRoute = resolveAppRoute("/books/file/artefatti", APPS);
-    expect(fileRoute.app?.id).toBe("books");
-    expect(fileRoute.chatId).toBeNull();
+    const artifactsRoute = resolveAppRoute("/books/artifacts", APPS);
+    expect(artifactsRoute.app?.id).toBe("books");
+    expect(artifactsRoute.chatId).toBeNull();
+    // Il vecchio percorso della pagina File non è più una superficie: resta l'app, chat.
+    const legacyRoute = resolveAppRoute("/books/file/artefatti", APPS);
+    expect(legacyRoute.app?.id).toBe("books");
+    expect(legacyRoute.chatId).toBeNull();
   });
 
   test("confronta il segmento, non il prefisso di testo: /bookshelf non è /books", () => {
@@ -150,12 +154,12 @@ describe("buildCommands: le fonti, secondo dove sei", () => {
     expect(ids(items)).toEqual(["app:books", "app:fitness"]);
   });
 
-  test("ogni artefatto dell'istanza apre la sua scheda nel pannello", () => {
+  test("ogni artefatto dell'istanza apre il documento nella superficie Artefatti", () => {
     const items = buildCommands(sorgenti({ artifacts: [artefatto()] }));
     const voce = items.find((item) => item.id === "artifact:a1");
     expect(voce?.action).toEqual({
       type: "navigate",
-      to: "/books/file/artefatti?artefatto=a1",
+      to: "/books/artifacts?artefatto=a1",
     });
   });
 

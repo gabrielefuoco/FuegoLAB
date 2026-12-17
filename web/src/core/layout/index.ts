@@ -50,7 +50,6 @@ export {
   writeStoredInstance,
   type AgentLike,
   type ChatGroup,
-  type FileTab,
   type InstanceLike,
   type InstancePhase,
   type ShellRoute,
