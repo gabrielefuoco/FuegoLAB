@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { ChildProcess } from "node:child_process";
 import { eq } from "drizzle-orm";
 import type { PluginCapabilities } from "@fuegolab/shared/plugin";
+import { endProcessGroup } from "@fuegolab/shared/process";
 import type { ChatDb } from "../chat/messagesRepo";
 import { DEFAULT_WRITABLE_DIRS } from "../pi/toolPolicy";
 import type { ProviderHost, OpenedSubagentSession } from "../providers/types";
@@ -28,14 +30,32 @@ import {
   DEFAULT_SLAVE_EFFORT,
   MAX_SLAVE_NAME_CHARS,
   MAX_SLAVE_SUMMARY_CHARS,
+  AGY_EFFORTS,
+  SLAVE_AGENT_KINDS,
   SLAVE_EFFORTS,
   SLAVE_NAME_PATTERN,
   SLAVE_WORKER_TOOL_LABELS,
   isSlaveMasterTool,
+  type AgySlaveEffort,
+  type PiSlaveEffort,
   type SlaveAgentKind,
   type SlaveEffort,
   type SlaveOutcome,
 } from "./protocol";
+import {
+  DEFAULT_AGY_TIMEOUT_MS,
+  DEFAULT_MAX_AGY_OUTPUT_BYTES,
+  agyBootstrapPrompt,
+  agyOutputExcerpt,
+  buildAgyArgs,
+  formatSlaveDuration,
+  launchAgyProcess,
+  parseAgyReport,
+  renderAgyBriefFile,
+  resolveAgyBinary,
+  waitForAgySpawn,
+  type AgyLauncher,
+} from "./agy";
 import { capReport } from "./report";
 import { createSlaveWorkerTools } from "./tools";
 import { recordModelUsage, type ModelUsageWriter } from "./usage";
@@ -48,13 +68,16 @@ import { recordModelUsage, type ModelUsageWriter } from "./usage";
  *
  * 1. **Il servizio è del Core, generico**: nessun plugin, nessun dominio. Il plugin dichiara
  *    solo *chi* può delegare (`policy.slaveTools`), come per ogni altro tool.
- * 2. **Lo slave è una sessione isolata in background**: il master spawna e il suo turno può
- *    chiudersi; quando lo slave chiude (`slave_done`) o fa una domanda (`slave_ask`) il Core
- *    accoda un messaggio nella chat del master e lo **risveglia** via coda/waits — mai
- *    polling. La mailbox (`slave_check`) è in memoria; il messaggio di risveglio e il report
- *    su disco sono la parte durevole.
- * 3. **Niente ricorsione**: l'agente dello slave è derivato dal master con gli stessi tool
- *    **tranne** i tool slave del master, più i quattro tool worker del protocollo.
+ * 2. **Lo slave è una sessione isolata in background** (`agent: "pi"`) oppure il **CLI agy**
+ *    one-shot (`agent: "agy"`, ticket 217: processo `agy -p` nel workspace): il master spawna
+ *    e il suo turno può chiudersi; quando lo slave chiude (`slave_done`, o per agy il report
+ *    scritto + processo terminato) o fa una domanda (`slave_ask`, solo pi) il Core accoda un
+ *    messaggio nella chat del master e lo **risveglia** via coda/waits — mai polling. La
+ *    mailbox (`slave_check`) è in memoria; il messaggio di risveglio e il report su disco
+ *    sono la parte durevole. Il tetto dei paralleli (4) è **condiviso** fra pi e agy.
+ * 3. **Niente ricorsione**: l'agente dello slave pi è derivato dal master con gli stessi
+ *    tool **tranne** i tool slave del master, più i quattro tool worker del protocollo;
+ *    agy non ha nessun tool del Core (solo processo + brief + report).
  */
 
 /** Quanto può restare in mailbox prima di scartare i messaggi più vecchi. */
@@ -92,6 +115,22 @@ export interface MasterRef {
   turnId: string;
 }
 
+/**
+ * Lo stato del processo di uno slave **agy** (ticket 217): il figlio, l'output catturato
+ * col cap, il timer del timeout. Lo slave pi non ce l'ha (`agy` è `undefined`).
+ */
+export interface AgyRunState {
+  child: ChildProcess;
+  pid: number | null;
+  exited: boolean;
+  exitCode: number | null;
+  exitSignal: string | null;
+  /** stdout + stderr accumulati, entro `maxAgyOutputBytes`. */
+  output: string;
+  outputTruncated: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
 export interface SlaveRun {
   runId: string;
   name: string;
@@ -118,6 +157,8 @@ export interface SlaveRun {
   pendingPrompts: string[];
   usageRecorded: boolean;
   lastWakeError: string | null;
+  /** Solo per `agent: "agy"`: il processo figlio e il suo stato. */
+  agy?: AgyRunState;
 }
 
 interface SlaveWaiter {
@@ -150,6 +191,17 @@ export interface SlaveServiceDeps {
   maxReportBytes?: number;
   /** Dove finisce la riga `[model]` della contabilità (default `console.log`). */
   writeUsage?: ModelUsageWriter;
+  /**
+   * Binario di `agy` per lo slave agy (default: env `AGY_BIN`, poi `agy` nel PATH).
+   * Se manca o non parte, lo spawn fallisce con un errore chiaro.
+   */
+  agyBin?: string | undefined;
+  /** Timeout di uno slave agy (default 10 minuti): scaduto, il gruppo si chiude. */
+  agyTimeoutMs?: number | undefined;
+  /** Cap dell'output catturato di agy (default 64 KB). */
+  maxAgyOutputBytes?: number | undefined;
+  /** Come lanciare il processo agy: iniettabile nei test (default `spawnInOwnGroup`). */
+  agyLauncher?: AgyLauncher | undefined;
 }
 
 export interface SpawnParams {
@@ -189,6 +241,13 @@ function oneLine(text: string): string {
 function truncateChars(text: string, max: number): string {
   if (text.length <= max) return text;
   return `${text.slice(0, Math.max(0, max - 1))}…`;
+}
+
+/** L'effort di uno slave pi: solo i valori del `thinkingLevel` (agy ha i suoi, oltre). */
+function piEffortFor(effort: SlaveEffort): PiSlaveEffort {
+  return (SLAVE_EFFORTS as readonly string[]).includes(effort)
+    ? (effort as PiSlaveEffort)
+    : DEFAULT_SLAVE_EFFORT;
 }
 
 function mailboxLine(message: SlaveMailboxMessage): string {
@@ -286,6 +345,10 @@ export class SlaveService {
   private readonly maxSlaves: number;
   private readonly maxReportBytes: number;
   private readonly writeUsage: ModelUsageWriter | undefined;
+  private readonly agyBin: string | undefined;
+  private readonly agyTimeoutMs: number;
+  private readonly maxAgyOutputBytes: number;
+  private readonly agyLauncher: AgyLauncher;
   private readonly masters = new Map<string, MasterState>();
 
   constructor(deps: SlaveServiceDeps) {
@@ -299,6 +362,18 @@ export class SlaveService {
     const rawCap = deps.maxReportBytes;
     this.maxReportBytes = Number.isFinite(rawCap) && (rawCap as number) >= 1 ? Math.floor(rawCap as number) : DEFAULT_MAX_REPORT_BYTES;
     this.writeUsage = deps.writeUsage;
+    this.agyBin = deps.agyBin;
+    const rawAgyTimeout = deps.agyTimeoutMs;
+    this.agyTimeoutMs =
+      typeof rawAgyTimeout === "number" && Number.isFinite(rawAgyTimeout) && rawAgyTimeout > 0
+        ? Math.floor(rawAgyTimeout)
+        : DEFAULT_AGY_TIMEOUT_MS;
+    const rawAgyOutput = deps.maxAgyOutputBytes;
+    this.maxAgyOutputBytes =
+      typeof rawAgyOutput === "number" && Number.isFinite(rawAgyOutput) && rawAgyOutput >= 1
+        ? Math.floor(rawAgyOutput)
+        : DEFAULT_MAX_AGY_OUTPUT_BYTES;
+    this.agyLauncher = deps.agyLauncher ?? launchAgyProcess;
   }
 
   // --- stato ---------------------------------------------------------------
@@ -353,7 +428,7 @@ export class SlaveService {
     });
   }
 
-  spawn(master: MasterRef, params: SpawnParams): SpawnResult {
+  async spawn(master: MasterRef, params: SpawnParams): Promise<SpawnResult> {
     const state = this.stateFor(master);
     const name = (params.name ?? "").trim();
     if (!name) {
@@ -377,20 +452,20 @@ export class SlaveService {
     }
 
     const agentRaw = (params.agent ?? "pi").trim().toLowerCase();
-    if (agentRaw !== "pi") {
+    if (!(SLAVE_AGENT_KINDS as readonly string[]).includes(agentRaw)) {
       return {
         ok: false,
-        text:
-          agentRaw === "agy"
-            ? 'Lo slave agy arriva con il ticket 217: per ora usa agent "pi".'
-            : `Agente slave sconosciuto ("${params.agent}"): oggi è supportato solo "pi".`,
+        text: `Agente slave sconosciuto ("${params.agent}"): usa ${SLAVE_AGENT_KINDS.join(" | ")}.`,
       };
     }
+    const agent = agentRaw as SlaveAgentKind;
+    // Ogni agente ha i suoi valori di effort: pi è il `thinkingLevel`, agy il `--effort`.
+    const allowedEfforts: readonly string[] = agent === "agy" ? AGY_EFFORTS : SLAVE_EFFORTS;
     const effortRaw = (params.effort ?? DEFAULT_SLAVE_EFFORT).trim().toLowerCase();
-    if (!(SLAVE_EFFORTS as readonly string[]).includes(effortRaw)) {
+    if (!allowedEfforts.includes(effortRaw)) {
       return {
         ok: false,
-        text: `Effort non valido ("${params.effort}"): usa ${SLAVE_EFFORTS.join(" | ")} (default ${DEFAULT_SLAVE_EFFORT}).`,
+        text: `Effort non valido ("${params.effort}") per lo slave ${agent}: usa ${allowedEfforts.join(" | ")} (default ${DEFAULT_SLAVE_EFFORT}).`,
       };
     }
     const effort = effortRaw as SlaveEffort;
@@ -402,21 +477,26 @@ export class SlaveService {
       };
     }
 
-    const appDef = this.getApp(master.appId);
-    const masterAgent = appDef?.agents[master.agentId] as
-      | (BackendAgentDefinition & { toolNames?: string[] })
-      | undefined;
-    if (!masterAgent) {
-      return {
-        ok: false,
-        text: `Agente master "${master.appId}/${master.agentId}" non trovato: impossibile spawnare uno slave.`,
-      };
-    }
-    if (typeof this.sessionHost.openSubagentSession !== "function") {
-      return {
-        ok: false,
-        text: "Il provider attivo non sa aprire sessioni slave: spawn non disponibile.",
-      };
+    // Lo slave pi eredita l'agente del master (stessi tool); lo slave agy è solo un
+    // processo: non ha bisogno né dell'agente né di un provider che apra sessioni.
+    let masterAgent: (BackendAgentDefinition & { toolNames?: string[] }) | undefined;
+    if (agent === "pi") {
+      const appDef = this.getApp(master.appId);
+      masterAgent = appDef?.agents[master.agentId] as
+        | (BackendAgentDefinition & { toolNames?: string[] })
+        | undefined;
+      if (!masterAgent) {
+        return {
+          ok: false,
+          text: `Agente master "${master.appId}/${master.agentId}" non trovato: impossibile spawnare uno slave.`,
+        };
+      }
+      if (typeof this.sessionHost.openSubagentSession !== "function") {
+        return {
+          ok: false,
+          text: "Il provider attivo non sa aprire sessioni slave: spawn non disponibile.",
+        };
+      }
     }
 
     const active = this.activeRuns(state);
@@ -433,27 +513,39 @@ export class SlaveService {
 
     const runId = crypto.randomUUID();
     const workspaceDir = ensureWorkspace(this.workspaceKeyFor(master), this.dataDir);
+    const briefRelPath = `${SLAVES_SUBDIR}/${runId}.brief.md`;
+    const reportRelPath = `${SLAVES_SUBDIR}/${runId}.md`;
     let briefPath: string;
     let reportPath: string;
     try {
       fs.mkdirSync(slavesDirFor(workspaceDir), { recursive: true });
       briefPath = slaveBriefPath(workspaceDir, runId);
       reportPath = slaveReportPath(workspaceDir, runId);
-      fs.writeFileSync(
-        briefPath,
-        renderBriefFile({
-          name,
-          runId,
-          brief,
-          reportRelPath: `${SLAVES_SUBDIR}/${runId}.md`,
-        }),
-        "utf8",
-      );
+      const briefContent =
+        agent === "agy"
+          ? renderAgyBriefFile({ name, runId, brief, reportRelPath })
+          : renderBriefFile({ name, runId, brief, reportRelPath });
+      fs.writeFileSync(briefPath, briefContent, "utf8");
     } catch (err) {
       return {
         ok: false,
         text: `Impossibile scrivere il brief dello slave nel workspace: ${errorMessage(err)}`,
       };
+    }
+
+    if (agent === "agy") {
+      return await this.startAgyRun({
+        state,
+        master,
+        name,
+        runId,
+        effort: effort as AgySlaveEffort,
+        workspaceDir,
+        briefPath,
+        reportPath,
+        briefRelPath,
+        reportRelPath,
+      });
     }
 
     // L'attesa del master nello store `waits` (ticket 154): una riga per slave al lavoro,
@@ -492,8 +584,8 @@ export class SlaveService {
       lastProgress: null,
       briefPath,
       reportPath,
-      briefRelPath: `${SLAVES_SUBDIR}/${runId}.brief.md`,
-      reportRelPath: `${SLAVES_SUBDIR}/${runId}.md`,
+      briefRelPath,
+      reportRelPath,
       waitId,
       createdAt: this.now().getTime(),
       finishedAt: null,
@@ -502,8 +594,8 @@ export class SlaveService {
       pendingPrompts: [renderSlavePrompt({
         name,
         runId,
-        briefRelPath: `${SLAVES_SUBDIR}/${runId}.brief.md`,
-        reportRelPath: `${SLAVES_SUBDIR}/${runId}.md`,
+        briefRelPath,
+        reportRelPath,
       }, brief)],
       usageRecorded: false,
       lastWakeError: null,
@@ -512,7 +604,7 @@ export class SlaveService {
     // Il nome rilasciato si può riusare: l'archivio del vecchio run resta sul disco (report).
     state.released.delete(name);
 
-    void this.startRun(run, masterAgent);
+    void this.startRun(run, masterAgent!);
 
     return {
       ok: true,
@@ -525,6 +617,242 @@ export class SlaveService {
         `Puoi controllare con slave_show("${name}"), slave_check(), slave_wait("${name}", timeout_ms).`,
       ].join("\n"),
     };
+  }
+
+  /**
+   * Avvia uno slave **agy** (ticket 217): risolve il binario, lancia `agy --effort <e> -p …`
+   * nel workspace (cwd = workspace), aspetta che il processo sia davvero partito — se `agy`
+   * manca o non parte lo spawn **fallisce** con un errore chiaro — e registra il run. Il
+   * resto del protocollo è lo stesso dello slave pi: report su disco, risveglio del master.
+   */
+  private async startAgyRun(params: {
+    state: MasterState;
+    master: MasterRef;
+    name: string;
+    runId: string;
+    effort: AgySlaveEffort;
+    workspaceDir: string;
+    briefPath: string;
+    reportPath: string;
+    briefRelPath: string;
+    reportRelPath: string;
+  }): Promise<SpawnResult> {
+    const { state, master, name, runId, effort } = params;
+    const binary = resolveAgyBinary(this.agyBin);
+    if (!binary) {
+      this.removeBriefQuietly(params.briefPath);
+      const searched = this.agyBin ?? process.env.AGY_BIN ?? "agy";
+      return {
+        ok: false,
+        text: [
+          `CLI \`agy\` non trovato (cercato "${searched}"): lo slave agy non è partito.`,
+          "Installa il CLI Antigravity e fai login con l'abbonamento (oppure indica il percorso del binario con AGY_BIN).",
+          'Nel frattempo puoi usare agent "pi".',
+        ].join(" "),
+      };
+    }
+
+    const args = buildAgyArgs({
+      effort,
+      prompt: agyBootstrapPrompt({
+        briefRelPath: params.briefRelPath,
+        reportRelPath: params.reportRelPath,
+      }),
+    });
+    let child: ChildProcess;
+    try {
+      child = this.agyLauncher(binary, args, { cwd: params.workspaceDir });
+    } catch (err) {
+      this.removeBriefQuietly(params.briefPath);
+      return {
+        ok: false,
+        text: `Impossibile avviare \`agy\` (${binary}): ${errorMessage(err)}. Lo slave non è partito.`,
+      };
+    }
+
+    // L'output si accumula da subito (col cap): i primi byte possono arrivare prima dello
+    // `spawn` event, e un processo che parte e muore subito non deve perderli.
+    const agy: AgyRunState = {
+      child,
+      pid: child.pid ?? null,
+      exited: false,
+      exitCode: null,
+      exitSignal: null,
+      output: "",
+      outputTruncated: false,
+      timer: null,
+    };
+    const appendOutput = (chunk: Buffer | string): void => {
+      if (agy.outputTruncated) return;
+      const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+      const budget = this.maxAgyOutputBytes - Buffer.byteLength(agy.output, "utf8");
+      if (budget <= 0) {
+        agy.outputTruncated = true;
+        return;
+      }
+      const incoming = Buffer.from(text, "utf8");
+      if (incoming.byteLength > budget) {
+        agy.output += incoming.subarray(0, budget).toString("utf8").replace(/\uFFFD+$/u, "");
+        agy.outputTruncated = true;
+        return;
+      }
+      agy.output += text;
+    };
+    child.stdout?.on("data", appendOutput);
+    child.stderr?.on("data", appendOutput);
+
+    const started = await waitForAgySpawn(child);
+    if (!started.ok) {
+      this.removeBriefQuietly(params.briefPath);
+      return {
+        ok: false,
+        text: `Impossibile avviare \`agy\` (${binary}): ${started.error}. Lo slave non è partito.`,
+      };
+    }
+    agy.pid = child.pid ?? agy.pid;
+
+    let waitId: string | null = null;
+    try {
+      const openedWait = openWait(this.db, {
+        id: crypto.randomUUID(),
+        userId: master.userId,
+        appId: master.appId,
+        agentId: master.agentId,
+        chatId: master.chatId,
+        openedTurnId: master.turnId ?? "",
+        note: `slave ${name} al lavoro in background`,
+        routineId: null,
+        now: this.now(),
+      });
+      if (openedWait.ok) waitId = openedWait.wait.id;
+    } catch {
+      waitId = null;
+    }
+
+    const run: SlaveRun = {
+      runId,
+      name,
+      masterKey: masterKeyOf(master),
+      master: { ...master },
+      agent: "agy",
+      effort,
+      state: "running",
+      outcome: null,
+      summary: null,
+      question: null,
+      lastProgress: null,
+      briefPath: params.briefPath,
+      reportPath: params.reportPath,
+      briefRelPath: params.briefRelPath,
+      reportRelPath: params.reportRelPath,
+      waitId,
+      createdAt: this.now().getTime(),
+      finishedAt: null,
+      opened: null,
+      turnInFlight: false,
+      pendingPrompts: [],
+      usageRecorded: false,
+      lastWakeError: null,
+      agy,
+    };
+    state.runs.set(name, run);
+    state.released.delete(name);
+    this.armAgyRun(run);
+
+    return {
+      ok: true,
+      runId,
+      name,
+      text: [
+        `Slave "${name}" avviato in background (run ${run.runId}, agent agy, effort ${effort}).`,
+        `Brief: \`${run.briefRelPath}\` — report: \`${run.reportRelPath}\`.`,
+        "Il tuo turno può chiudere: quando lo slave agy finisce (con il report scritto) riceverai un messaggio qui in chat.",
+        `Puoi controllare con slave_show("${name}"), slave_check(), slave_wait("${name}", timeout_ms).`,
+      ].join("\n"),
+    };
+  }
+
+  /**
+   * Aggancia il processo agy al run: uscita → report letto → `finishRun` (che risveglia il
+   * master come per lo slave pi); timeout → il gruppo si chiude e il run chiude `failed`.
+   * Un'agy che esce senza report è `failed` (come lo slave pi che chiude senza slave_done).
+   */
+  private armAgyRun(run: SlaveRun): void {
+    const agy = run.agy;
+    if (!agy) return;
+    const child = agy.child;
+
+    const timeoutMs = this.agyTimeoutMs;
+    agy.timer = setTimeout(() => {
+      agy.timer = null;
+      if (!isActiveState(run.state)) return;
+      const excerpt = agyOutputExcerpt(agy.output, "timeout");
+      this.finishRun(
+        run,
+        "failed",
+        `Timeout: lo slave agy non ha chiuso entro ${formatSlaveDuration(timeoutMs)} (processo interrotto).`,
+        { fallbackReport: excerpt },
+      );
+    }, timeoutMs);
+    agy.timer.unref?.();
+
+    child.once("error", (err: Error) => {
+      if (!isActiveState(run.state)) return;
+      this.finishRun(run, "failed", `Errore del processo agy: ${errorMessage(err)}`, {
+        fallbackReport: agyOutputExcerpt(agy.output, "errore"),
+      });
+    });
+
+    child.once("exit", (code: number | null, signal: NodeJS.Signals | null) => {
+      agy.exited = true;
+      agy.exitCode = code;
+      agy.exitSignal = signal;
+      if (agy.timer) {
+        clearTimeout(agy.timer);
+        agy.timer = null;
+      }
+      // Rilasciato, gia` chiuso dal timeout o dal master: l'uscita non aggiunge nulla.
+      if (!isActiveState(run.state)) return;
+      const report = this.readReport(run);
+      if (report.trim().length > 0) {
+        const verdict = parseAgyReport(report);
+        this.finishRun(run, verdict.outcome, verdict.summary, {});
+        return;
+      }
+      const exitInfo =
+        code !== null
+          ? `exit ${code}`
+          : signal
+            ? `segnale ${signal}`
+            : "esito sconosciuto";
+      this.finishRun(
+        run,
+        "failed",
+        `Lo slave agy ha chiuso senza scrivere il report (${exitInfo}).`,
+        { fallbackReport: agyOutputExcerpt(agy.output, exitInfo) },
+      );
+    });
+  }
+
+  /** Chiude il processo agy (se ancora vivo) e spegne il timer del timeout. */
+  private stopAgy(run: SlaveRun, options: { kill?: boolean } = {}): void {
+    const agy = run.agy;
+    if (!agy) return;
+    if (agy.timer) {
+      clearTimeout(agy.timer);
+      agy.timer = null;
+    }
+    if (options.kill !== false && !agy.exited && agy.pid) {
+      void endProcessGroup(agy.pid).catch(() => {});
+    }
+  }
+
+  private removeBriefQuietly(briefPath: string): void {
+    try {
+      fs.rmSync(briefPath, { force: true });
+    } catch {
+      // Il brief orfano non è un problema: lo spawn è già fallito.
+    }
   }
 
   check(master: MasterRef): string {
@@ -675,6 +1003,8 @@ export class SlaveService {
       run.finishedAt = this.now().getTime();
       this.closeRunWait(run, "closed_by_agent");
     }
+    // Slave agy: il processo si chiude (gruppo intero) e il timer si spegne.
+    this.stopAgy(run);
     await this.closeSession(run, wasActive);
     return wasActive
       ? `Slave "${name}" rilasciato: sessione interrotta, slot libero. Il report resta in \`${run.reportRelPath}\`.`
@@ -690,6 +1020,7 @@ export class SlaveService {
           run.finishedAt = this.now().getTime();
           this.closeRunWait(run, "closed_by_agent");
         }
+        this.stopAgy(run);
         void this.closeSession(run, true);
       }
       state.waiters.splice(0);
@@ -787,7 +1118,7 @@ export class SlaveService {
 
     const slave: BackendAgentDefinition & { toolNames?: string[] } = {
       ...masterAgent,
-      thinkingLevel: run.effort,
+      thinkingLevel: piEffortFor(run.effort),
       policy: {
         ...masterPolicy,
         // Lo slave non eredita il permesso di delegare: i tool slave non ci sono proprio.
@@ -911,6 +1242,8 @@ export class SlaveService {
     run.outcome = outcome;
     run.finishedAt = this.now().getTime();
     run.question = null;
+    // Slave agy: timer spento; se il processo e` ancora vivo (timeout) si chiude il gruppo.
+    this.stopAgy(run);
     const summary = oneLine(body);
     run.summary = truncateChars(
       summary || `(nessuna sintesi: esito ${outcome})`,

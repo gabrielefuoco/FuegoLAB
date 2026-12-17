@@ -680,7 +680,7 @@ describe("slave in background: il nucleo (ticket 216)", () => {
     expect(shown).toContain("testo finale dello slave");
   });
 
-  test("errori di spawn chiari: nome non valido, agente sconosciuto, brief vuoto, agy non ancora", async () => {
+  test("errori di spawn chiari: nome non valido, agente sconosciuto, brief vuoto, effort non valido", async () => {
     const h = createHarness();
     expect(await h.callMaster("slave_spawn", { name: "../etc", brief: "x" })).toContain(
       "Nome dello slave non valido",
@@ -691,9 +691,6 @@ describe("slave in background: il nucleo (ticket 216)", () => {
     expect(
       await h.callMaster("slave_spawn", { name: "ok", brief: "x", agent: "boh" }),
     ).toContain("Agente slave sconosciuto");
-    expect(
-      await h.callMaster("slave_spawn", { name: "ok", brief: "x", agent: "agy" }),
-    ).toContain("ticket 217");
     expect(
       await h.callMaster("slave_spawn", { name: "ok", brief: "x", effort: "tantissimo" }),
     ).toContain("Effort non valido");
