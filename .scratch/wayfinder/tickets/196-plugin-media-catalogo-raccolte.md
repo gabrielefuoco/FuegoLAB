@@ -2,12 +2,12 @@
 id: 196
 title: "Plugin Media: catalogo, raccolte e canali nel database dell'istanza"
 label: wayfinder:task
-status: open
-assignee: slave-196
+status: closed
+assignee: null
 blocked_by: [170, 171]
 milestone: M12
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -53,3 +53,12 @@ cui `musica` e `video` lavorano — catalogo per `videoId`, raccolte, canali seg
   deve restare piccolo (solo ciò che si è visto: niente mirror di libreria/history).
 - Non c'è una tabella `proposals`: le proposte stanno in `pending_actions` (HITL, ticket 174). Non
   duplicarle qui.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `c06fe76`): plugin `media` (schema `media_items`,
+`media_collections`, `media_collection_items`, `media_channels` con `instanceId` + migration
+`plugins/media/server/drizzle/0000_init_media.sql`), servizio e rotte CRUD scoped all'istanza,
+manifest web con `defaultInstanceName` «I miei media», registry rigenerati, dipendenza workspace in
+`server/package.json` e `web/package.json`. 8 test del servizio. Su master:
+`bun run typecheck && bun test` verdi (1090 pass, 8 skip).

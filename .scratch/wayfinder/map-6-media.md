@@ -49,8 +49,9 @@ Dal grilling del 2026-12-16:
 
 - [Pannello per agente](tickets/195-pannello-per-agente.md) — ogni agente ha il suo pannello; il
   pannello condiviso è l'eccezione; workspace/artefatti comuni, tool dell'agente.
-- [Plugin Media: catalogo, raccolte, canali](tickets/196-plugin-media-catalogo-raccolte.md) — schema
-  e rotte dell'istanza Media (una di default, «I miei media»).
+- [Plugin Media: catalogo, raccolte, canali](tickets/196-plugin-media-catalogo-raccolte.md) —
+  **chiuso il 2026-12-17** (`c06fe76`): schema e rotte dell'istanza Media (una di default, «I miei
+  media»).
 - [Le mani: il plugin chiama `ytm`](tickets/197-mani-ytm-sessione.md) — subprocess del CLI,
   `--json`, codici 0/1/2/3, serializzazione delle chiamate, sessione dal pannello, `doctor`.
 - [L'agente `musica`](tickets/198-agente-musica.md) — i tool (cerca, libreria, history, propone
