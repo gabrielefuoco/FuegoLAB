@@ -23,6 +23,7 @@
     "@fuegolab/plugin-books": "workspace:*",
     "@fuegolab/plugin-files": "workspace:*",
     "@fuegolab/plugin-fitness": "workspace:*",
+    "@fuegolab/plugin-trips": "workspace:*",
     "@fuegolab/shared": "workspace:*",
     "better-auth": "1.7.30",
     "drizzle-orm": "0.45.4",

@@ -1,0 +1,613 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import * as coreSchema from "@core/db/schema";
+import {
+  PLUGIN_MIGRATIONS_TABLE,
+  runPluginMigrations,
+} from "@core/db/pluginMigrations";
+import { AppError, type ErrorCode } from "@core/http/errors";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { tripsBackendApp } from "../index";
+import {
+  tripsDays,
+  tripsDocuments,
+  tripsSchema,
+  tripsStages,
+} from "../schema";
+import {
+  createTripsService,
+  normalizeDocumentFile,
+  type TripsDatabase,
+  type TripsService,
+} from "../tripsService";
+
+/**
+ * Servizio del plugin Viaggi (ticket 177): giorni, tappe e documenti scoped sull'istanza.
+ * Le tabelle nascono dalla **migration del plugin** (`plugins/trips/server/drizzle`), come
+ * in produzione: il test verifica anche che quel SQL combaci con lo schema Drizzle.
+ */
+const schema = { ...coreSchema, ...tripsSchema };
+const MIGRATIONS_DIR = path.resolve(import.meta.dir, "../../../../server/drizzle");
+const PLUGIN_MIGRATIONS_DIR = path.resolve(import.meta.dir, "../drizzle");
+
+const INSTANCE_A = "viaggio-a";
+const INSTANCE_B = "viaggio-b";
+
+const cleanups: Array<() => void> = [];
+
+afterEach(() => {
+  while (cleanups.length > 0) cleanups.pop()!();
+});
+
+interface Harness {
+  dataDir: string;
+  sqlite: Database;
+  db: TripsDatabase;
+  service: TripsService;
+  /** Crea un file nel workspace dell'istanza e torna il path relativo (`inbox/…`). */
+  putFile: (instanceId: string, relative: string, content?: string) => string;
+}
+
+function createHarness(): Harness {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-trips-test-"));
+  const dataDir = path.join(tempDir, "data");
+  const sqlite = new Database(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON;");
+  sqlite.exec("PRAGMA busy_timeout = 5000;");
+
+  const db = drizzle(sqlite, { schema });
+  migrate(db, { migrationsFolder: MIGRATIONS_DIR });
+
+  // Le migration del plugin: lo stesso runner del Core, con la dichiarazione del plugin.
+  runPluginMigrations(sqlite, [
+    {
+      id: tripsBackendApp.id,
+      tableNames: tripsBackendApp.tableNames,
+      migrationsDir: tripsBackendApp.migrationsDir!,
+    },
+  ]);
+
+  const now = new Date();
+  db.insert(coreSchema.instances)
+    .values([
+      { id: INSTANCE_A, appId: "trips", name: "Cracovia con Marco", createdAt: now },
+      { id: INSTANCE_B, appId: "trips", name: "Lisbona", createdAt: now },
+    ])
+    .run();
+
+  cleanups.push(() => {
+    try {
+      sqlite.close(false);
+    } catch {
+      // ignore
+    }
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  const service = createTripsService({
+    db: db as unknown as TripsDatabase,
+    dataDir,
+  });
+
+  const putFile = (instanceId: string, relative: string, content = "contenuto"): string => {
+    const absolute = path.join(dataDir, "workspaces", instanceId, relative);
+    fs.mkdirSync(path.dirname(absolute), { recursive: true });
+    fs.writeFileSync(absolute, content, "utf8");
+    return relative;
+  };
+
+  return { dataDir, sqlite, db: db as unknown as TripsDatabase, service, putFile };
+}
+
+function expectAppError(
+  fn: () => unknown,
+  code: ErrorCode,
+  status: ContentfulStatusCode,
+): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught).toBeInstanceOf(AppError);
+  expect((caught as AppError).code).toBe(code);
+  expect((caught as AppError).status).toBe(status);
+}
+
+describe("migration del plugin Viaggi", () => {
+  test("crea le tre tabelle `trips_*` e la dichiarazione le espone al core", () => {
+    const harness = createHarness();
+
+    const tables = (
+      harness.sqlite
+        .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'trips_%' ORDER BY name")
+        .all() as Array<{ name: string }>
+    ).map((row) => row.name);
+    expect(tables).toEqual(["trips_days", "trips_documents", "trips_stages"]);
+
+    // Nessuna tabella `trips`: il viaggio è l'istanza.
+    const trips = harness.sqlite
+      .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'trips'")
+      .get();
+    expect(trips).toBeNull();
+
+    expect(tripsBackendApp.id).toBe("trips");
+    expect(tripsBackendApp.tableNames).toEqual([
+      "trips_days",
+      "trips_stages",
+      "trips_documents",
+    ]);
+    for (const name of tripsBackendApp.tableNames) {
+      expect(name.startsWith("trips_")).toBe(true);
+    }
+  });
+
+  test("è registrata come applicata e rieseguirla non fa nulla", () => {
+    const harness = createHarness();
+    const second = runPluginMigrations(harness.sqlite, [
+      {
+        id: "trips",
+        tableNames: tripsBackendApp.tableNames,
+        migrationsDir: PLUGIN_MIGRATIONS_DIR,
+      },
+    ]);
+    expect(second.applied).toEqual([]);
+    expect(second.baselined).toEqual([]);
+
+    const rows = harness.sqlite
+      .query(`SELECT plugin_id, filename, baseline FROM ${PLUGIN_MIGRATIONS_TABLE}`)
+      .all() as Array<{ plugin_id: string; filename: string; baseline: number }>;
+    expect(rows).toEqual([
+      { plugin_id: "trips", filename: "0000_init_trips.sql", baseline: 0 },
+    ]);
+  });
+});
+
+describe("giorni", () => {
+  test("CRUD: crea, elenca in ordine, aggiorna, elimina", () => {
+    const { service } = createHarness();
+
+    const primo = service.createDay(INSTANCE_A, {
+      title: "Giorno 1 — Centro storico",
+      subtitle: "A piedi",
+      zones: "Kazimierz",
+      dateStr: "2026-07-12",
+      dayName: "Sabato",
+      anchorAddress: "Rynek Główny 1, Kraków",
+      anchorLat: 50.0614,
+      anchorLng: 19.9366,
+    });
+    expect(primo.sortOrder).toBe(0);
+    expect(primo.anchorLat).toBe(50.0614);
+
+    const secondo = service.createDay(INSTANCE_A, { title: "Giorno 2" });
+    expect(secondo.sortOrder).toBe(1);
+
+    // Un giorno inserito in mezzo si ordina per sortOrder.
+    const zero = service.createDay(INSTANCE_A, { title: "Giorno 0", sortOrder: -1 });
+    expect(service.listDays(INSTANCE_A).map((d) => d.id)).toEqual([
+      zero.id,
+      primo.id,
+      secondo.id,
+    ]);
+
+    const updated = service.updateDay(INSTANCE_A, primo.id, {
+      title: "Giorno 1 — Kazimierz",
+      subtitle: null,
+      anchorLat: null,
+    });
+    expect(updated).toMatchObject({
+      id: primo.id,
+      title: "Giorno 1 — Kazimierz",
+      subtitle: null,
+      zones: "Kazimierz",
+      anchorLat: null,
+      sortOrder: 0,
+    });
+
+    expect(service.deleteDay(INSTANCE_A, secondo.id)).toBe(true);
+    expect(service.deleteDay(INSTANCE_A, secondo.id)).toBe(false);
+    expect(service.listDays(INSTANCE_A).map((d) => d.id)).toEqual([zero.id, primo.id]);
+  });
+
+  test("titolo vuoto → VALIDATION", () => {
+    const { service } = createHarness();
+    expectAppError(() => service.createDay(INSTANCE_A, { title: "   " }), "VALIDATION", 400);
+  });
+
+  test("eliminare un giorno porta via tappe e documenti (cascade)", () => {
+    const { service, putFile } = createHarness();
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Wawel",
+    });
+    const file = putFile(INSTANCE_A, "inbox/biglietto.pdf");
+    service.createDocument(INSTANCE_A, {
+      stageId: stage.id,
+      file,
+      fileName: "biglietto.pdf",
+      fileType: "application/pdf",
+    });
+
+    expect(service.deleteDay(INSTANCE_A, day.id)).toBe(true);
+    expect(service.listStages(INSTANCE_A)).toEqual([]);
+    expect(service.listDocuments(INSTANCE_A)).toEqual([]);
+  });
+});
+
+describe("tappe", () => {
+  test("CRUD, ordine per giorno e sotto-passi in JSON", () => {
+    const { service } = createHarness();
+    const day1 = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const day2 = service.createDay(INSTANCE_A, { title: "Giorno 2" });
+
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day1.id,
+      activityTitle: "Colazione al mercato",
+      timeSlot: "09:00",
+      icon: "🥐",
+      description: "Si parte dal mercato",
+      lat: 50.06,
+      lng: 19.94,
+      locationAddress: "Stary Kleparz",
+      subSteps: ["Caffè", "  Cornetto  ", ""],
+    });
+    expect(stage.sortOrder).toBe(0);
+    expect(stage.subSteps).toEqual(["Caffè", "Cornetto"]);
+
+    const second = service.createStage(INSTANCE_A, {
+      dayId: day1.id,
+      activityTitle: "Wawel",
+      timeSlot: "11:00",
+    });
+    expect(second.sortOrder).toBe(1);
+
+    const inDay2 = service.createStage(INSTANCE_A, {
+      dayId: day2.id,
+      activityTitle: "Kazimierz",
+    });
+    expect(inDay2.sortOrder).toBe(0);
+
+    expect(service.listStages(INSTANCE_A, day1.id).map((s) => s.id)).toEqual([
+      stage.id,
+      second.id,
+    ]);
+    expect(service.listStages(INSTANCE_A).map((s) => s.id)).toEqual([
+      stage.id,
+      inDay2.id,
+      second.id,
+    ]);
+
+    const updated = service.updateStage(INSTANCE_A, second.id, {
+      activityTitle: "Castello del Wawel",
+      subSteps: ["Cortile", "Cattedrale"],
+      dayId: day2.id,
+      sortOrder: 5,
+      description: null,
+    });
+    expect(updated).toMatchObject({
+      id: second.id,
+      dayId: day2.id,
+      sortOrder: 5,
+      activityTitle: "Castello del Wawel",
+      subSteps: ["Cortile", "Cattedrale"],
+      description: null,
+    });
+    // Il campo non toccato resta com'era.
+    expect(updated?.timeSlot).toBe("11:00");
+
+    expect(service.deleteStage(INSTANCE_A, second.id)).toBe(true);
+    expect(service.deleteStage(INSTANCE_A, second.id)).toBe(false);
+    expect(service.listStages(INSTANCE_A, day2.id).map((s) => s.id)).toEqual([
+      inDay2.id,
+    ]);
+  });
+
+  test("sotto-passi illeggibili in tabella → array vuoto, non un errore", () => {
+    const { service, db } = createHarness();
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    db.insert(tripsStages)
+      .values({
+        id: "rotta",
+        instanceId: INSTANCE_A,
+        dayId: day.id,
+        sortOrder: 0,
+        activityTitle: "Rotta",
+        subStepsJson: "{ non-json",
+        createdAt: new Date(),
+      })
+      .run();
+    expect(service.listStages(INSTANCE_A)[0]?.subSteps).toEqual([]);
+  });
+
+  test("una tappa in un giorno di un'altra istanza non si crea e non si sposta", () => {
+    const { service } = createHarness();
+    const dayA = service.createDay(INSTANCE_A, { title: "Giorno A" });
+    const dayB = service.createDay(INSTANCE_B, { title: "Giorno B" });
+
+    expectAppError(
+      () => service.createStage(INSTANCE_B, { dayId: dayA.id, activityTitle: "Intrusa" }),
+      "NOT_FOUND",
+      404,
+    );
+
+    const stageB = service.createStage(INSTANCE_B, {
+      dayId: dayB.id,
+      activityTitle: "Tappa B",
+    });
+    expectAppError(
+      () => service.updateStage(INSTANCE_B, stageB.id, { dayId: dayA.id }),
+      "NOT_FOUND",
+      404,
+    );
+    // La tappa non si è mossa.
+    expect(service.listStages(INSTANCE_B, dayB.id).map((s) => s.id)).toEqual([stageB.id]);
+  });
+});
+
+describe("isolamento fra istanze", () => {
+  test("giorni, tappe e documenti di A non esistono per B", () => {
+    const { service, putFile } = createHarness();
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Wawel",
+    });
+    const doc = service.createDocument(INSTANCE_A, {
+      stageId: stage.id,
+      file: putFile(INSTANCE_A, "inbox/biglietto.pdf"),
+      fileName: "biglietto.pdf",
+      fileType: "application/pdf",
+    });
+
+    // B non vede nulla di A.
+    expect(service.listDays(INSTANCE_B)).toEqual([]);
+    expect(service.listStages(INSTANCE_B)).toEqual([]);
+    expect(service.listDocuments(INSTANCE_B)).toEqual([]);
+    expect(service.listStages(INSTANCE_B, day.id)).toEqual([]);
+
+    // B non può leggere per id, né aggiornare, né cancellare, né servire il file.
+    expect(service.updateDay(INSTANCE_B, day.id, { title: "Rubato" })).toBeNull();
+    expect(service.updateStage(INSTANCE_B, stage.id, { activityTitle: "Rubata" })).toBeNull();
+    expect(service.deleteDay(INSTANCE_B, day.id)).toBe(false);
+    expect(service.deleteStage(INSTANCE_B, stage.id)).toBe(false);
+    expect(service.deleteDocument(INSTANCE_B, doc.id)).toBe(false);
+    expect(service.resolveDocumentFile(INSTANCE_B, doc.id)).toBeNull();
+
+    // Una tappa o un documento non si agganciano agli id di A.
+    expectAppError(
+      () => service.createDocument(INSTANCE_B, {
+        stageId: stage.id,
+        file: "inbox/x.pdf",
+        fileName: "x.pdf",
+        fileType: "application/pdf",
+      }),
+      "NOT_FOUND",
+      404,
+    );
+
+    // E i dati di A sono intatti.
+    expect(service.listDays(INSTANCE_A)[0]?.title).toBe("Giorno 1");
+    expect(service.listStages(INSTANCE_A)[0]?.activityTitle).toBe("Wawel");
+    expect(service.listDocuments(INSTANCE_A).map((d) => d.id)).toEqual([doc.id]);
+  });
+});
+
+describe("documenti nel workspace dell'istanza", () => {
+  test("normalizeDocumentFile: solo path relativi dentro inbox/ o out/", () => {
+    expect(normalizeDocumentFile("inbox/biglietto.pdf")).toBe("inbox/biglietto.pdf");
+    expect(normalizeDocumentFile("out/prenotazione.png")).toBe("out/prenotazione.png");
+    expect(normalizeDocumentFile("  inbox/a/b/c.pdf  ")).toBe("inbox/a/b/c.pdf");
+
+    for (const bad of [
+      "",
+      "   ",
+      "biglietto.pdf", // fuori da inbox/ e out/: è la radice del workspace
+      "notes/appunti.txt",
+      "skills/openui/SKILL.md",
+      "scripts/x.sh",
+      "../etc/passwd",
+      "inbox/../etc/passwd",
+      "inbox/../../secret.txt",
+      "inbox/./file.pdf",
+      "/etc/passwd",
+      "C:/Windows/win.ini",
+      "inbox\\..\\..\\secret.txt",
+      "inbox/file.pdf\0.png",
+      "inbox//file.pdf",
+      "inbox/",
+    ]) {
+      expect(normalizeDocumentFile(bad)).toBeNull();
+    }
+  });
+
+  test("crea il documento solo se il file esiste davvero nel workspace dell'istanza", () => {
+    const { service, putFile } = createHarness();
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Treno per Cracovia",
+    });
+
+    putFile(INSTANCE_A, "inbox/biglietto.pdf", "%PDF-finto");
+    const doc = service.createDocument(INSTANCE_A, {
+      stageId: stage.id,
+      file: "inbox/biglietto.pdf",
+      fileName: "Biglietto.pdf",
+      fileType: "application/pdf",
+    });
+    expect(doc).toMatchObject({
+      stageId: stage.id,
+      file: "inbox/biglietto.pdf",
+      fileName: "Biglietto.pdf",
+      fileType: "application/pdf",
+    });
+
+    // `out/` va bene allo stesso modo.
+    putFile(INSTANCE_A, "out/prenotazione.png", "png-finto");
+    expect(
+      service.createDocument(INSTANCE_A, {
+        stageId: stage.id,
+        file: "out/prenotazione.png",
+        fileName: "prenotazione.png",
+        fileType: "image/png",
+      }).file,
+    ).toBe("out/prenotazione.png");
+
+    expect(service.listDocuments(INSTANCE_A, stage.id)).toHaveLength(2);
+    expect(service.listDocuments(INSTANCE_A).map((d) => d.file).sort()).toEqual([
+      "inbox/biglietto.pdf",
+      "out/prenotazione.png",
+    ]);
+  });
+
+  test("rifiuta traversal, path assoluti, cartelle di lavoro e file inesistenti", () => {
+    const { service, putFile } = createHarness();
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Wawel",
+    });
+
+    // Un file che esiste ma sta fuori da `inbox/`/`out/`: non deve essere raggiungibile.
+    putFile(INSTANCE_A, "notes/appunti.txt", "roba privata");
+
+    for (const bad of [
+      "inbox/../../secret.txt",
+      "../secret.txt",
+      "/etc/passwd",
+      "notes/appunti.txt",
+      "inbox/non-esiste.pdf",
+    ]) {
+      expectAppError(
+        () =>
+          service.createDocument(INSTANCE_A, {
+            stageId: stage.id,
+            file: bad,
+            fileName: "x",
+            fileType: "application/pdf",
+          }),
+        "VALIDATION",
+        400,
+      );
+    }
+    expect(service.listDocuments(INSTANCE_A)).toEqual([]);
+  });
+
+  test("un file di un'altra istanza non si aggancia (stesso path, workspace diverso)", () => {
+    const { service, putFile } = createHarness();
+    const day = service.createDay(INSTANCE_B, { title: "Giorno B" });
+    const stage = service.createStage(INSTANCE_B, {
+      dayId: day.id,
+      activityTitle: "Tappa B",
+    });
+
+    // Il file esiste solo nel workspace di A.
+    putFile(INSTANCE_A, "inbox/passaporto.pdf");
+    expectAppError(
+      () =>
+        service.createDocument(INSTANCE_B, {
+          stageId: stage.id,
+          file: "inbox/passaporto.pdf",
+          fileName: "passaporto.pdf",
+          fileType: "application/pdf",
+        }),
+      "VALIDATION",
+      400,
+    );
+  });
+
+  test("serve il file del proprio documento e togliere il documento non cancella il file", () => {
+    const { service, putFile, dataDir } = createHarness();
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Wawel",
+    });
+    putFile(INSTANCE_A, "inbox/biglietto.pdf", "PDF-VERO");
+    const doc = service.createDocument(INSTANCE_A, {
+      stageId: stage.id,
+      file: "inbox/biglietto.pdf",
+      fileName: "biglietto.pdf",
+      fileType: "application/pdf",
+    });
+
+    const resolved = service.resolveDocumentFile(INSTANCE_A, doc.id);
+    expect(resolved).toEqual({
+      path: path.join(dataDir, "workspaces", INSTANCE_A, "inbox", "biglietto.pdf"),
+      fileName: "biglietto.pdf",
+      fileType: "application/pdf",
+    });
+
+    expect(service.deleteDocument(INSTANCE_A, doc.id)).toBe(true);
+    expect(service.resolveDocumentFile(INSTANCE_A, doc.id)).toBeNull();
+    // Il file è dell'utente (e dell'agente): resta dov'è.
+    expect(fs.readFileSync(path.join(resolved!.path), "utf8")).toBe("PDF-VERO");
+  });
+
+  test("un symlink che esce dal workspace non passa (se il sistema lo consente)", () => {
+    const { service, dataDir } = createHarness();
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Wawel",
+    });
+
+    const outside = path.join(dataDir, "segreti.txt");
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(outside, "non per l'agente", "utf8");
+    const link = path.join(dataDir, "workspaces", INSTANCE_A, "inbox", "scorciatoia.txt");
+    fs.mkdirSync(path.dirname(link), { recursive: true });
+    try {
+      fs.symlinkSync(outside, link, "file");
+    } catch {
+      return; // sistema senza permessi di symlink: niente da verificare
+    }
+
+    expectAppError(
+      () =>
+        service.createDocument(INSTANCE_A, {
+          stageId: stage.id,
+          file: "inbox/scorciatoia.txt",
+          fileName: "scorciatoia.txt",
+          fileType: "text/plain",
+        }),
+      "VALIDATION",
+      400,
+    );
+  });
+
+  test("un documento manomesso in tabella (path fuori dal workspace) non si serve", () => {
+    const { service, db } = createHarness();
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Wawel",
+    });
+    db.insert(tripsDocuments)
+      .values({
+        id: "manomesso",
+        instanceId: INSTANCE_A,
+        stageId: stage.id,
+        file: "inbox/../../segreti.txt",
+        fileName: "segreti.txt",
+        fileType: "text/plain",
+        createdAt: new Date(),
+      })
+      .run();
+    expect(service.resolveDocumentFile(INSTANCE_A, "manomesso")).toBeNull();
+  });
+});
+
+// Il tipo `tripsDays` è usato solo come riferimento nello schema: la tabella esiste.
+test("lo schema del plugin dichiara le tre tabelle", () => {
+  expect(Object.keys(tripsSchema).sort()).toEqual(["tripsDays", "tripsDocuments", "tripsStages"]);
+  expect(tripsDays).toBeDefined();
+});
