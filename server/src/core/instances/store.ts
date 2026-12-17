@@ -94,7 +94,7 @@ export function ensureDefaultInstance(
   db: ChatDb,
   params: { userId: string; appId: string; now?: Date },
 ): InstanceRow | null {
-  const definition = defaultInstanceForApp(params.appId);
+  const definition = defaultInstanceForApp(params.appId, db);
   if (!definition) return null;
 
   const id = defaultInstanceId(params.appId, params.userId);

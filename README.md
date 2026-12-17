@@ -18,16 +18,17 @@ punto di tutta l'architettura, ed è quello che spiega la [guida qui sotto](#agg
 | Percorso | Cos'è |
 | --- | --- |
 | `shared/src/` | Contratti condivisi server/client: `plugin.ts`, `pluginValidation.ts`, `apps.ts`, `sse.ts`, `hitl.ts`, DTO di dominio (`books.ts`, `fitness.ts`, …). Niente React, niente DB. |
-| `server/src/core/` | Il motore: auth, DB + migration, provider degli agenti (adapter Pi), chat/SSE, HITL, workspace, sandbox, registry dei plugin, metriche. |
+| `server/src/core/` | Il motore: auth, DB + migration, **istanze e membri** (`instances/`: rotte, guardie 404/403, istanza di default), provider degli agenti (adapter Pi), chat/SSE, HITL, workspace, sandbox, registry dei plugin, metriche. |
 | `server/src/index.ts` | Entry point: `parseEnv` → `createCore` → `Bun.serve`. |
-| `server/drizzle/` | Catena migration **del Core** (0000–0009, include le tabelle storiche di books/fitness). |
+| `server/drizzle/` | Catena migration **del Core** (0000–0021, include le tabelle storiche di books/fitness e `instances`/`instance_members`/`instance_agents`). |
+| `server/scripts/` | Server finti per gli e2e (`e2e-fake-server.ts`, `e2e-sharing-fake-server.ts`), `smoke.ts`, `contract.ts`. |
 | `web/src/core/` | La cornice: layout (`AppWorkspace`, pannello, barra mobile), chat, HITL carousel, design system, i18n, PWA. |
 | `web/src/apps/` | `registry.ts` (valida l'insieme) e `generated.ts` (manifest dei plugin, generato). |
 | `plugins/<id>/` | Un plugin: `capabilities.ts`, `server/`, `web/`. Vedi `plugins/books` (completo), `plugins/files` (minimo), `plugins/fitness` (due agenti, tabelle, rotte multiple). |
 | `cli/src/` | CLI `fuego`: `auth`, `books`, `gym`, `diet`, `agent`, `instances` (con `--instance <nome|id>`). |
 | `sandbox/`, `supervisor/` | Officina degli agenti: container dove girano i comandi (`bash`), con un supervisor che ne crea uno per workspace. |
-| `scripts/` | `gen-plugin-registry.ts`, `gate-fourth-app.ts`, `e2e.sh`, `backup.sh`, `reset-workspace.sh`, fixture della quarta app. |
-| `docs/spec/` | Specifica tecnica per area (`08-plugins.md` è la versione lunga di questa guida). |
+| `scripts/` | `gen-plugin-registry.ts`, `gate-fourth-app.ts`, `gate-instance.ts`, `e2e.sh`, `e2e-sharing.sh`, `backup.sh`, `reset-workspace.sh`, fixture dei gate (`fixtures/fourth-app/`, `fixtures/gate-instance/`). |
+| `docs/spec/` | Specifica tecnica per area (`08-plugins.md` è la versione lunga di questa guida, con **istanze, membri e `instanceId`**). |
 | `.scratch/wayfinder/` | Mappa di lavoro e ticket interni (non fa parte del prodotto). |
 
 ---
@@ -101,6 +102,7 @@ l'agente si ferma. Sviluppo e test non lo richiedono: la suite usa un finto `yt-
 | `bun test` | Suite offline completa (core, plugin, web, cli, script). |
 | `bun run plugins:gen` | Rigenera i due registry dei plugin da `plugins/*`. |
 | `bun run gate:fourth-app` | Prova su una copia temporanea del repo che una quarta app non tocchi il Core. |
+| `bun run gate:instance` | Prova che un plugin nuovo dichiara la sua istanza di default e usa `instanceId` senza toccare il Core. |
 | `bun run db:generate` | `drizzle-kit generate` per la catena **del Core**. |
 | `bun run db:migrate` | Backup (se serve) + migration Core, poi plugin. |
 | `bun run smoke` / `test:contract` | Prove contro Pi SDK vero (rete + chiave API). |
@@ -119,7 +121,10 @@ l'agente si ferma. Sviluppo e test non lo richiedono: la suite usa un finto `yt-
   (`scripts/__tests__/genPluginRegistry.test.ts`). Include lo scenario end-to-end degli
   **slave in background** (pi + finto `agy`, senza rete):
   `bun test server/src/core/slaves/__tests__/e2e.test.ts` (vedi
-  [docs/spec/11-slaves.md](docs/spec/11-slaves.md)).
+  [docs/spec/11-slaves.md](docs/spec/11-slaves.md)), e lo scenario end-to-end della
+  **condivisione** (due membri sullo stesso viaggio: istanza, chat con autore, HITL proposto
+  da A e confermato da B, isolamento 404/403, uscita del membro):
+  `bun test server/src/core/instances/__tests__/sharingE2E.test.ts`.
 - **`bun run test:contract`** — parla con `@earendil-works/pi-coding-agent` vero e verifica le
   assunzioni del session host (tool attivi esatti, fine turno su `agent_settled`,
   `getContextUsage().tokens`, `abort()` che risolve, compaction). Senza chiave API esce 0 con
@@ -128,10 +133,23 @@ l'agente si ferma. Sviluppo e test non lo richiedono: la suite usa un finto `yt-
 - **`scripts/e2e.sh`** — flusso `curl` contro `BASE_URL`: signup/login → chat → `turn_end` →
   `pending_actions` → confirm → `GET /api/books`. Senza chiavi si può far girare prima il
   finto: `bun run server/scripts/e2e-fake-server.ts`.
+- **`scripts/e2e-sharing.sh`** — flusso `curl` della **condivisione** contro `BASE_URL`: tre
+  utenti registrati (A, B, C), A crea «Cracovia con Marco» dall'app Viaggi, aggiunge B, chat
+  condivisa con bolle e autori, A chiede una tappa → il Pianificatore propone → **B conferma**
+  (`proposto da A · confermato da B`), B non amministra (403), C non vede nulla (404), A toglie
+  B e per B spariscono istanza, chat, giorni, tappe e file. Senza chiavi si lancia prima il
+  finto: `bun run server/scripts/e2e-sharing-fake-server.ts`.
 - **`bun run gate:fourth-app`** — il test più importante per l'estensibilità: materializza il
   plugin `notes` da `scripts/fixtures/fourth-app/`, rigenera i registry e pretende che
   `typecheck` e `bun test` passino con **zero** modifiche sotto `server/src/core/` e
   `web/src/core/` (a parte i due file generati).
+- **`bun run gate:instance`** — il gate del **modello a istanze**: materializza il plugin
+  `journal` da `scripts/fixtures/gate-instance/` (dichiara `defaultInstanceName` in manifest e
+  server, usa `instanceId`), rigenera i registry, fa `typecheck`, esegue il controllo runtime
+  (l'istanza di default nasce al primo uso, A e B condividono lo stesso diario, C riceve 404) e
+  pretende **zero** modifiche sotto `server/src/core/` e `web/src/core/` (a parte i registry
+  generati). Il modello è descritto in
+  [docs/spec/08-plugins.md](docs/spec/08-plugins.md) §«Istanze, membri e `instanceId`».
 
 ---
 
@@ -794,6 +812,8 @@ Backup su Google Drive con `rclone`: skill `backup-drive`.
 - Mappa di lavoro e ticket aperti: `.scratch/wayfinder/map.md` + `.scratch/wayfinder/tickets/`
   (`bash .scratch/wayfinder/frontier.sh`).
 - Esempio minimo completo di plugin: `scripts/fixtures/fourth-app/plugins/notes/`.
+- Esempio di plugin con **istanza di default** e `instanceId`: `scripts/fixtures/gate-instance/plugins/journal/`.
+- Modello a istanze (membri, `instanceId`, istanza di default): `docs/spec/08-plugins.md` §«Istanze, membri e `instanceId`».
 - Plugin di riferimento: `plugins/books/` (HITL, rotte, copertine locali), `plugins/fitness/`
   (due agenti, molte tabelle, motori numerici in TypeScript), `plugins/files/` (agente con
   workspace e shell, senza tabelle).

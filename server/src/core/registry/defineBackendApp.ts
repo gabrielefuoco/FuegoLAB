@@ -36,6 +36,8 @@ const HITL_KEY = /^[a-z][a-z0-9-]*\.[a-z][a-z0-9_-]*$/;
 const SECRET_KEY = /^[a-z][a-z0-9_-]{0,31}$/;
 /** Etichetta leggibile di un segreto: quella che il pannello mostra al titolare. */
 const MAX_SECRET_LABEL_CHARS = 120;
+/** Nome dell'istanza di default: come `defaultInstanceName` nel manifest web (max 80). */
+const MAX_DEFAULT_INSTANCE_NAME_CHARS = 80;
 
 /**
  * Dichiarazione di un plugin lato server.
@@ -80,6 +82,14 @@ export interface BackendAppConfig {
   /** Viste generali spedite col plugin: appaiono a tutti, in sola lettura. */
   views?: PluginGlobalView[];
   /**
+   * Nome dell'**istanza di default** dichiarata dal plugin (ticket 180), lo stesso del
+   * manifest web (`PluginMeta.defaultInstanceName`). `createCore` la registra sul db del
+   * core: al primo uso l'istanza nasce da sola (`ensureDefaultInstance`), col nome qui e
+   * con gli agenti dichiarati. Assente = il plugin non ha un'istanza di default (il rail
+   * parte vuoto, l'istanza nasce dal «+»).
+   */
+  defaultInstanceName?: string;
+  /**
    * **Segreti** che il plugin usa (ticket 208): chiave + etichetta leggibile (es.
    * `session` → «Sessione YouTube Music»). Il plugin non li custodisce: li scrive il
    * titolare dal pannello e li custodisce il Core, cifrati. Il plugin li legge lato server
@@ -102,6 +112,8 @@ export interface RegisteredBackendApp extends BackendAppDefinition {
   readonly migrationsDir?: string;
   /** Viste generali spedite col plugin (terzo livello degli artefatti). */
   readonly views?: readonly PluginGlobalView[];
+  /** Nome dell'istanza di default dichiarata dal plugin (vedi `BackendAppConfig`). */
+  readonly defaultInstanceName?: string;
   /** Segreti dichiarati dal plugin (`[]` se nessuno). */
   readonly secrets: readonly PluginSecretDeclaration[];
 }
@@ -208,6 +220,28 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
       problems.push(`schema "${config.id}": tabella SQL duplicata "${sqlName}"`);
     }
     tableNames.push(sqlName);
+  }
+
+  let defaultInstanceName: string | undefined;
+  if (config.defaultInstanceName !== undefined) {
+    if (typeof config.defaultInstanceName !== "string") {
+      problems.push(
+        `defaultInstanceName "${config.id}": deve essere una stringa non vuota`,
+      );
+    } else {
+      const trimmed = config.defaultInstanceName.trim();
+      if (trimmed.length === 0) {
+        problems.push(
+          `defaultInstanceName "${config.id}": deve essere una stringa non vuota`,
+        );
+      } else if (trimmed.length > MAX_DEFAULT_INSTANCE_NAME_CHARS) {
+        problems.push(
+          `defaultInstanceName "${config.id}": al massimo ${MAX_DEFAULT_INSTANCE_NAME_CHARS} caratteri`,
+        );
+      } else {
+        defaultInstanceName = trimmed;
+      }
+    }
   }
 
   const secrets: PluginSecretDeclaration[] = [];
@@ -319,6 +353,7 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
     tableNames,
     secrets,
     ...(defaultRoutine ? { defaultRoutine } : {}),
+    ...(defaultInstanceName ? { defaultInstanceName } : {}),
     ...(config.migrationsDir ? { migrationsDir: config.migrationsDir } : {}),
     ...(config.views?.length ? { views: config.views } : {}),
   };
