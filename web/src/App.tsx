@@ -7,7 +7,7 @@ import { UpdateBannerSlot } from "@/core/pwa/UpdateBanner";
 import { AuthGuard, FullscreenLoader } from "@/core/auth/AuthGuard";
 import { LoginPage } from "@/core/auth/LoginPage";
 import { LauncherPage } from "@/core/launcher/LauncherPage";
-import { RoutinesPage } from "@/core/routines/RoutinesPage";
+import { UnreadBadgesProvider } from "@/core/notifications";
 import { CommandPaletteHost } from "@/core/command";
 import { ThemeProvider } from "@/core/theme/ThemeProvider";
 import { ToastProvider, TooltipProvider } from "@/core/ui";
@@ -68,6 +68,7 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <AuthProvider>
+          <UnreadBadgesProvider>
           <ThemeProvider>
             <ToastProvider>
               <TooltipProvider>
@@ -75,15 +76,8 @@ export function App() {
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
 
-                  {/* Routine (ticket 153): lavori che succedono senza aprire l'app. */}
-                  <Route
-                    path="/routines"
-                    element={
-                      <AuthGuard>
-                        <RoutinesPage />
-                      </AuthGuard>
-                    }
-                  />
+                  {/* Le routine (ticket 211) vivono nelle impostazioni, non hanno più una
+                      rotta propria: `/routines` ricade nel catch-all → Launcher. */}
 
                   {/* Banco di prova dei widget (solo sviluppo, tree-shaken in build). */}
                   {WidgetDevPage ? (
@@ -141,6 +135,7 @@ export function App() {
               </TooltipProvider>
             </ToastProvider>
           </ThemeProvider>
+          </UnreadBadgesProvider>
         </AuthProvider>
       </BrowserRouter>
     </QueryClientProvider>

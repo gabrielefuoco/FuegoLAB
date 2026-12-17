@@ -57,6 +57,17 @@ export const instancesKeys = {
 };
 
 /**
+ * Le **notifiche** (ticket 192): la lista di oggi, le preferenze per tipo e le azioni HITL
+ * in attesa (riusate dal popup per le card HITL). Tutto per utente, come il resto.
+ */
+export const notificationsKeys = {
+  root: (userId: string) => ["notifications", userId] as const,
+  list: (userId: string) => ["notifications", userId, "list"] as const,
+  preferences: (userId: string) => ["notifications", userId, "preferences"] as const,
+  pendingHitl: (userId: string) => ["notifications", userId, "pending-hitl"] as const,
+};
+
+/**
  * Le **pagine vecchie** di una chat stanno in una famiglia a parte (ticket 159, voce 5):
  * nessuno le polla, non si rileggono al focus e non le tocca l'invalidazione della chat —
  * un refetch con 5 pagine caricate costa 1 richiesta, non 5. Si chiedono solo con «Carica

@@ -196,16 +196,16 @@ describe("CommandPalette: filtro", () => {
     const prima = voci();
     expect(prima).toContain("Nuova chat");
     expect(prima).toContain("Chat della libreria");
-    expect(prima).toContain("Routine");
+    expect(prima).toContain("Fitness");
 
-    scrivi(campo()!, "routine");
+    scrivi(campo()!, "Fitness");
     await attendi(() => voci().length === 1);
-    expect(voci()).toEqual(["Routine"]);
+    expect(voci()).toEqual(["Fitness"]);
     // I gruppi rimasti sono solo quelli con un risultato.
     const gruppi = [...document.querySelectorAll('[role="group"]')].map((g) =>
       g.getAttribute("aria-label"),
     );
-    expect(gruppi).toEqual(["Pagine"]);
+    expect(gruppi).toEqual(["App"]);
   });
 
   test("senza risultati mostra il vuoto, e Invio non esegue niente", async () => {
@@ -242,7 +242,7 @@ describe("CommandPalette: tastiera", () => {
     // Dal primo, su ancora: si gira in tondo e si finisce sull'ultimo.
     tasto(input, "ArrowUp");
     expect(input.getAttribute("aria-activedescendant")).toBe(
-      "command-option-page-routines",
+      "command-option-chat-chat-1",
     );
 
     tasto(input, "ArrowDown");
@@ -265,9 +265,9 @@ describe("CommandPalette: tastiera", () => {
     tasto(input, "ArrowDown");
     expect(input.getAttribute("aria-activedescendant")).toBe("command-option-app-books");
 
-    scrivi(input, "routine");
+    scrivi(input, "Fitness");
     await attendi(() => voci().length === 1);
-    expect(input.getAttribute("aria-activedescendant")).toBe("command-option-page-routines");
+    expect(input.getAttribute("aria-activedescendant")).toBe("command-option-app-fitness");
   });
 
   test("Esc chiude", async () => {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -173,7 +173,14 @@ export function FilePage({
   const navigate = useNavigate();
   const location = useLocation();
   const { showToast } = useToast();
-  const [apertoId, setApertoId] = useState<string | null>(null);
+  // `?artefatto=<id>` (ticket 192): il click su una notifica di tipo artefatto apre
+  // direttamente la sua scheda. Il query param è solo un ingresso: la scheda resta
+  // pilotata da `apertoId`, come quando si clicca la riga nell'elenco.
+  const artefattoDaQuery = new URLSearchParams(location.search).get("artefatto");
+  const [apertoId, setApertoId] = useState<string | null>(artefattoDaQuery);
+  useEffect(() => {
+    if (artefattoDaQuery) setApertoId(artefattoDaQuery);
+  }, [artefattoDaQuery]);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const { remove, rename, invalidate } = useArtifactMutations(appId);

@@ -1,14 +1,15 @@
-import { ChevronRight, Clock, LogOut, Settings, X } from "lucide-react";
+import { Bell, ChevronRight, LogOut, Settings, X } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { AccentColor } from "@fuegolab/shared/apps";
 import { frontendApps } from "@/apps/registry";
 import { useAuth } from "@/core/auth/AuthContext";
 import { t } from "@/core/i18n/strings.it";
+import { UnreadBadge, useUnreadBadges } from "@/core/notifications";
 import { useTheme } from "@/core/theme/ThemeProvider";
 import type { ThemeMode } from "@/core/theme/themeMode";
 import { Button, cn, IconButton, SegmentedControl, Tooltip } from "@/core/ui";
-import { LauncherInbox } from "./LauncherInbox";
+import { NotificationsPopup } from "./NotificationsPopup";
 import {
   Dialog,
   DialogClose,
@@ -39,6 +40,8 @@ export function LauncherPage() {
   const { user, logout } = useAuth();
   const { accent, setAccent, themeMode, setThemeMode } = useTheme();
   const [showAppearance, setShowAppearance] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const badges = useUnreadBadges();
 
   return (
     <div className="flex h-full min-h-[100svh] flex-col overflow-hidden bg-canvas text-primary">
@@ -53,19 +56,29 @@ export function LauncherPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Routine (ticket 153): l'ingresso è qui, non dentro un'app: una routine
-              appartiene a un agente, non a un pannello. */}
-          <Tooltip label={t("routines.title")} side="bottom">
+          {/* Notifiche (ticket 192 + 211): il pulsante col numero delle non lette apre il
+              popup a schermo intero. Azioni in attesa e routine non stanno più nel launcher:
+              le prime sono notifiche, le seconde vivono nelle impostazioni. */}
+          <Tooltip label={t("notifications.title")} side="bottom">
             <IconButton
               variant="surface"
-              onClick={() => navigate("/routines")}
-              aria-label={t("routines.openAria")}
+              className="relative"
+              onClick={() => setShowNotifications(true)}
+              aria-label={
+                badges.total > 0
+                  ? t("notifications.openAriaUnread", { count: badges.total })
+                  : t("notifications.openAria")
+              }
             >
-              <Clock className="h-4 w-4 text-accent" />
+              <Bell className="h-4 w-4 text-accent" />
+              <UnreadBadge
+                count={badges.total}
+                className="absolute -right-0.5 -top-0.5"
+              />
             </IconButton>
           </Tooltip>
           {/* Tema, accento e uscita vivono in un popup solo: sono **impostazioni**, non tre
-              azioni di pari livello accanto alle routine. */}
+              azioni di pari livello accanto alle notifiche. */}
           <Dialog open={showAppearance} onOpenChange={setShowAppearance}>
             <Tooltip label={t("shell.settings")} side="bottom">
               <DialogTrigger asChild>
@@ -144,13 +157,6 @@ export function LauncherPage() {
       </header>
 
       <main className="mx-auto w-full max-w-4xl flex-1 overflow-y-auto px-5 py-6">
-        {/* L'inbox (ticket 168) sta **sopra** le app: è ciò che aspetta una persona, non
-            un posto da cui entrare. Azioni HITL di tutte le app da confermare qui, e gli
-            ultimi run di routine (i fallimenti in background si vedono solo da qui). */}
-        <div className="mb-8">
-          <LauncherInbox />
-        </div>
-
         <p className="mb-3 text-meta font-medium uppercase tracking-wider text-muted">
           {t("launcher.yourApps")}
         </p>
@@ -190,6 +196,11 @@ export function LauncherPage() {
           </div>
         )}
       </main>
+
+      <NotificationsPopup
+        open={showNotifications}
+        onClose={() => setShowNotifications(false)}
+      />
     </div>
   );
 }
