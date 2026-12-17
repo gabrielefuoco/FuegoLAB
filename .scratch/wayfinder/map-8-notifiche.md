@@ -43,8 +43,8 @@ Dal grilling del 2026-12-16:
 - [Inbox e pallini](tickets/192-inbox-notifiche-pallini.md) — **chiuso il 2026-12-17** (`8199fbb`):
   popup a schermo intero dal launcher (solo oggi), letta al click, «segna tutte», pallini nel
   rail/chat, interruttori per tipo.
-- [Web Push](tickets/193-web-push.md) — abbonamenti, service worker, invio solo se non stai
-  guardando, stessi eventi dell'inbox.
+- [Web Push](tickets/193-web-push.md) — **chiuso il 2026-12-17** (`f830651`): abbonamenti, service
+  worker, invio solo se non stai guardando, stessi eventi dell'inbox.
 - [Notifiche end-to-end e documentazione](tickets/194-notifiche-e2e-docs.md) — lo scenario con due
   persone e i docs.
 - [Launcher senza inbox e popup delle notifiche](tickets/211-launcher-senza-inbox-popup-notifiche.md)

@@ -2,12 +2,12 @@
 id: 193
 title: "Web Push: abbonamenti per dispositivo, service worker, invio solo se non stai guardando"
 label: wayfinder:task
-status: open
-assignee: slave-193
+status: closed
+assignee: null
 blocked_by: [189, 190]
 milestone: M10
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -50,3 +50,7 @@ preferenze per tipo**, e **solo se non stai guardando** (presenza, 190).
 - iOS accetta il push solo per le PWA **installate** in home screen: dirlo nella UI, o si aspetta che
   «non funziona».
 - Il service worker non deve rompere l'aggiornamento PWA esistente (`useAppUpdate.ts`).
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `f830651`): nuovo servizio del Core `server/src/core/push/` — **VAPID** (JWT ES256) e cifratura **RFC 8291 aes128gcm** fatte a mano con `node:crypto` (nessuna libreria nuova), `PushSender` iniettabile; tabella `push_subscriptions` + migration `0022_push_subscriptions`; rotte `GET /api/push/public-key`, `POST/DELETE /api/push/subscriptions`; `notify()` invia a tutti i dispositivi del destinatario **solo se la riga nasce** e rimuove gli abbonamenti a 404/410. Env `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` facoltativi: se mancano il push è spento con log chiaro (errore all'avvio se a metà/incoerenti), `.env.example` con i comandi per generarle. Web: `web/public/push-sw.js` (`push` + `notificationclick`, importato dal SW Workbox via `importScripts`), `web/src/core/notifications/push.ts` (permesso, subscribe, registra, disiscrive), interruttore nel pannello Notifiche con stati spiegati (permesso negato, browser senza push, server senza chiavi). 54 test nuovi; `bun run build:web` verde (`dist/sw.js` con l'import). Resta fuori dai test un invio a un push service reale (serve HTTPS + browser).
