@@ -59,13 +59,18 @@ describe("registry dei plugin generato (ticket 133)", () => {
     );
     expect(generated.webRegistry).toContain("  NotesManifest,");
 
-    // L'ordine è deterministico: `notes` finisce dopo `fitness`.
+    // L'ordine è deterministico: le voci seguono l'ordine delle cartelle, quindi `notes`
+    // sta dopo `fitness` (e un plugin con un nome successivo, es. `trips`, dopo di lui:
+    // l'elenco è ordinato, non «notes per ultimo»).
     const entries = generated.serverRegistry
       .split("\n")
       .filter((line) => /^ {2}\{ declaration: \w+BackendApp, create: create\w+BackendApp \},$/.test(line));
-    expect(entries[entries.length - 1]).toBe(
-      "  { declaration: notesBackendApp, create: createNotesBackendApp },",
+    const names = entries.map(
+      (line) => line.match(/declaration: (\w+)BackendApp/)?.[1] ?? "",
     );
+    expect(names).toContain("notes");
+    expect(names.indexOf("notes")).toBeGreaterThan(names.indexOf("fitness"));
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
   });
 
   test("la generazione è deterministica e indipendente dall'ordine di scoperta", () => {

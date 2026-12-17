@@ -908,6 +908,17 @@ export const STRINGS_IT = {
     headerUpdateProfile: "Aggiorna profilo",
     headerSetupProfile: "Imposta profilo fitness",
   },
+  trips: {
+    appName: "Viaggi",
+    appTagline: "Itinerari, giorni e tappe dei tuoi viaggi",
+    plannerName: "Pianificatore",
+    plannerBadge: "Pianificatore",
+    plannerDesc:
+      "Costruisce l'itinerario del viaggio: giorni, tappe e documenti",
+    starter1: "Organizza cinque giorni a Cracovia",
+    starter2: "Aggiungi una tappa a Roma",
+    starter3: "Cosa vediamo il primo giorno?",
+  },
 } as const satisfies Record<string, Record<string, string>>;
 
 export type StringsCatalog = typeof STRINGS_IT;

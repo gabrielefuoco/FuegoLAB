@@ -15,6 +15,7 @@
     "@fuegolab/plugin-files": "workspace:*",
     "@fuegolab/plugin-fitness": "workspace:*",
     "@fuegolab/plugin-media": "workspace:*",
+    "@fuegolab/plugin-trips": "workspace:*",
     "@fuegolab/shared": "workspace:*",
     "@openuidev/react-lang": "^1.3.0",
     "@openuidev/react-ui": "^0.20.3",

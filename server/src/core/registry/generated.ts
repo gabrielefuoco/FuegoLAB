@@ -7,6 +7,7 @@ import { booksBackendApp, createBooksBackendApp } from "@fuegolab/plugin-books/s
 import { filesBackendApp, createFilesBackendApp } from "@fuegolab/plugin-files/server";
 import { fitnessBackendApp, createFitnessBackendApp } from "@fuegolab/plugin-fitness/server";
 import { mediaBackendApp, createMediaBackendApp } from "@fuegolab/plugin-media/server";
+import { tripsBackendApp, createTripsBackendApp } from "@fuegolab/plugin-trips/server";
 
 import type { BackendPluginSource } from "./defineBackendApp";
 
@@ -16,4 +17,5 @@ export const backendPluginSources: readonly BackendPluginSource[] = [
   { declaration: filesBackendApp, create: createFilesBackendApp },
   { declaration: fitnessBackendApp, create: createFitnessBackendApp },
   { declaration: mediaBackendApp, create: createMediaBackendApp },
+  { declaration: tripsBackendApp, create: createTripsBackendApp },
 ];
