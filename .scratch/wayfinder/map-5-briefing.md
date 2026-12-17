@@ -41,9 +41,9 @@ fuori. La routine delle 06:00 esiste già nel Core: si usa.
 
 Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano):
 
-- [Renderer ricco condiviso](tickets/181-renderer-ricco-condiviso.md) — si estende il motore della
-  chat (mermaid lazy, HTML sanificato, embed YouTube, anteprime link lato server); un motore solo
-  per chat, artefatti e viste.
+- [Renderer ricco condiviso](tickets/181-renderer-ricco-condiviso.md) — **chiuso il 2026-12-17**
+  (`9ae24ec`): si estende il motore della chat (mermaid lazy, HTML sanificato, embed YouTube,
+  anteprime link lato server); un motore solo per chat, artefatti e viste.
 - [Artefatti come documenti](tickets/182-artefatti-documenti-core.md) — un artefatto è un documento
   (markdown o pagina HTML) nel workspace, registrato dal tool `save_artifact(path)`; notifica solo
   se non stai guardando; HITL facoltativo.

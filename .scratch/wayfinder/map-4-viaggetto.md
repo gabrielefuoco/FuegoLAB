@@ -47,8 +47,9 @@ con token e l'offline.
 
 Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano):
 
-- [Istanze nel Core](tickets/170-istanze-nel-core.md) — l'istanza è l'unità di proprietà; 1..N
-  agenti, membri; istanza di default dichiarata dall'app; workspace per istanza.
+- [Istanze nel Core](tickets/170-istanze-nel-core.md) — **chiuso il 2026-12-17** (`4026df5`):
+  l'istanza è l'unità di proprietà; 1..N agenti, membri; istanza di default dichiarata dall'app;
+  workspace per istanza.
 - [Scope dei dati per istanza](tickets/171-scope-dati-per-istanza.md) — `instanceId` in ogni
   tabella dei plugin; la guardia lo impone; Libri e Fitness convertiti subito, dati migrati nelle
   istanze di default.

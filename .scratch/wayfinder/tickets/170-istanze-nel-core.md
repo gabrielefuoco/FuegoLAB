@@ -2,12 +2,12 @@
 id: 170
 title: "Istanze nel Core: tabella, agenti, membri, istanza di default e workspace per istanza"
 label: wayfinder:task
-status: open
-assignee: slave-170
+status: closed
+assignee: null
 blocked_by: []
 milestone: M6
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -61,6 +61,17 @@ Cosa deve esserci:
   Libri e Fitness lo dichiarano, Viaggi/Studio no.
 - Le funzioni di path accettano l'istanza e i test lo dimostrano; `bun run typecheck && bun test`
   verdi.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `4026df5`): tabelle `instances`, `instance_agents`,
+`instance_members`; `instance_id` su `chat_sessions`, `routines`, `agent_waits`; migration
+`0015_clammy_mariko_yashida` con backfill idempotente per ogni utente × app con istanza di default
+(Libri «La mia libreria», Fitness «Palestra») e spostamento/fusione dei workspace;
+`PluginMeta.defaultInstanceName` + validazione (Libri e Fitness lo dichiarano, Viaggi/Studio no);
+`workspaceDirFor(instanceId)` e tutti i chiamanti aggiornati; helper `roleOf`/`assertMember` in
+`core/instances`. Test: migration su DB esistente, membership, defaults, pluginValidation.
+`bun run typecheck && bun test` verdi su master (1039 pass, 8 skip, 0 fail).
 
 ## Risks
 

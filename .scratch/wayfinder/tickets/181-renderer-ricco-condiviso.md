@@ -2,12 +2,12 @@
 id: 181
 title: "Renderer ricco condiviso: mermaid, HTML sanificato, embed YouTube, anteprime dei link"
 label: wayfinder:task
-status: open
-assignee: slave-181
+status: closed
+assignee: null
 blocked_by: []
 milestone: M8
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -45,6 +45,17 @@ Da aggiungere:
   YouTube, un'anteprima di link (con cache lato server) — e i widget di prima funzionano ancora.
 - mermaid e l'embed non finiscono nel bundle iniziale (caricamento lazy: verificare il build).
 - Test del renderer (sanificazione, fence mermaid, link preview) e `bun run typecheck && bun test`.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `9ae24ec`): `Markdown` esteso con **mermaid** self-hosted
+lazy (`web/public/vendor/mermaid.min.js`, fuori dal bundle iniziale e dal precache PWA), **HTML
+sanificato** (`rehype-raw` + `rehype-sanitize`, anche le fence `html`), **embed YouTube** lazy
+(facciata + click), **anteprime dei link** con fetcher server `server/src/core/linkPreview`
+(cache TTL, timeout 4s, body max 256KB, anti-SSRF: solo http/https su IP pubblici, DNS rivalidato
+a ogni redirect, host bloccati); widget OpenUI invariati. Test: sanificazione, mermaid, YouTube,
+link preview client/server; `bun run build:web` verde. Su master: `bun run typecheck && bun test`
+verdi (1025 pass all'epoca, poi 1039 con 170).
 
 ## Risks
 
