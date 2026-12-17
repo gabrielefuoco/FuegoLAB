@@ -34,6 +34,8 @@ export interface TripsServiceDeps {
   db?: TripsDatabase;
   /** Cartella dati: i workspace stanno in `<dataDir>/workspaces/<instanceId>`. Default: `DATA_DIR`. */
   dataDir?: string;
+  /** Orologio (test): default `new Date()`. */
+  now?: () => Date;
 }
 
 export interface ResolvedDocumentFile {
@@ -195,6 +197,7 @@ const INVALID_DOCUMENT_PATH =
 export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
   const database = deps.db ?? defaultDb;
   const dataDir = deps.dataDir;
+  const now = deps.now ?? (() => new Date());
 
   /** `<dataDir>/workspaces/<instanceId>`, o `null` se l'id non è un segmento valido. */
   function workspaceDirOf(instanceId: string): string | null {
@@ -299,7 +302,7 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
           anchorLat: nullableNumber(input.anchorLat),
           anchorLng: nullableNumber(input.anchorLng),
           sortOrder: input.sortOrder ?? nextDaySortOrder(instanceId),
-          createdAt: new Date(),
+          createdAt: now(),
         })
         .returning()
         .get();
@@ -391,7 +394,7 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
           locationAddress: nullableText(input.locationAddress),
           subStepsJson: JSON.stringify(normalizeSubSteps(input.subSteps)),
           imageUrl: nullableText(input.imageUrl),
-          createdAt: new Date(),
+          createdAt: now(),
         })
         .returning()
         .get();
@@ -484,7 +487,7 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
           file,
           fileName,
           fileType,
-          createdAt: new Date(),
+          createdAt: now(),
         })
         .returning()
         .get();

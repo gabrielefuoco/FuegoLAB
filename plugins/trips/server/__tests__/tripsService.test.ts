@@ -89,9 +89,13 @@ function createHarness(): Harness {
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
+  // Orologio che avanza a ogni lettura: `createdAt` distinti anche nello stesso millisecondo
+  // (altrimenti l'ordine per `createdAt` dipende dagli uuid e il test è intermittente).
+  let tick = Date.parse("2026-12-17T10:00:00.000Z");
   const service = createTripsService({
     db: db as unknown as TripsDatabase,
     dataDir,
+    now: () => new Date((tick += 1000)),
   });
 
   const putFile = (instanceId: string, relative: string, content = "contenuto"): string => {
