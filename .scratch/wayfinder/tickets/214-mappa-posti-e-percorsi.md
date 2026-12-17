@@ -26,6 +26,10 @@ Mapbox) «non visualizzava bene i posti». La resa si rifà sopra i dati del mot
   / «tutto il viaggio».
 - Funzioni pure (bounds, colori per giorno, ordinamento, raggruppamento) testabili senza browser;
   test dei componenti dove possibile.
+- **Attribuzione**: dove si mostrano dati Google (POI, percorsi) va l'attribuzione prevista dai ToS
+  ("Powered by Google"), e i dati Google in cache non oltre 30 giorni (i place ID sì).
+- Riferimento: gli esempi ufficiali `github.com/googlemaps-samples/js-api-samples`
+  (`place-text-search`: `AdvancedMarkerElement` + `InfoWindow`; clustering con markerClusterer).
 
 ## Material
 
