@@ -2,12 +2,12 @@
 id: 174
 title: "Proposte HITL dell'istanza: autore e confermatore, conferma da qualunque membro"
 label: wayfinder:task
-status: open
-assignee: slave-173
+status: closed
+assignee: null
 blocked_by: [170, 172]
 milestone: M6
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -43,3 +43,7 @@ quella persona soltanto.
 
 - La sovrascrittura di `decidedBy` in caso di doppio click: serve l'idempotenza che già c'è sulla
   conferma, da verificare con due membri in parallelo.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `de4d934`): `pending_actions.instance_id`, `proposed_by`, `decided_by` (+ data) con migration `0019_pending_instance.sql`; qualunque membro dell'istanza della chat conferma o annulla (non membro → 404), un solo `decidedBy`; la card HITL mostra «proposto da X · confermato da Y»; handler e commit transazionale dei plugin invariati; `ToolContext` porta `chatInstanceId`/`authorId`. Test `instanceHitl.test.ts`: proposta nata dalla richiesta di A, confermata da B → commit fatto, `decidedBy = B`. Su master `bun run typecheck && bun test` verdi (1370 pass, 8 skip).

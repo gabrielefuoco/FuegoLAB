@@ -2,12 +2,12 @@
 id: 173
 title: "Chat dell'istanza: autore e bolle con avatar, `/human` e `@menzioni`"
 label: wayfinder:task
-status: open
-assignee: slave-173
+status: closed
+assignee: null
 blocked_by: [170, 172]
 milestone: M6
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -53,3 +53,7 @@ Le chat sono dell'istanza e le vedono tutti i membri (grilling, 2026-12-16). Ogg
 - Lo username stabile non esiste oggi: se si usa il nome, due omonimi collidono; decidere uno slug
   una volta e usarlo ovunque.
 - `/human` non deve rompere il conteggio `seq` né la coda: è un messaggio normale, solo senza turno.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `c76f654`): `chat_messages.author_id` nullable (FK user, ON DELETE SET NULL) + migration `0018_chat_author.sql` con backfill dell'autore della chat; `ChatMessageDto.author` (`{ id, name, username, image }`, join viva su user: i messaggi di un membro tolto restano col suo nome); web: bolle proprie a destra, quelle degli altri a sinistra con avatar e nome sopra, l'agente con avatar/icona del manifest, `@menzioni` evidenziate (`MentionText`), `ChatAvatar`; `/human` salvato senza turno e iniettato nel prompt del turno successivo; `@username` = slug della parte locale dell'email, la menzione notifica i membri taggati con `notify(..., type: "mention")` e il messaggio sveglia comunque l'agente; rinomina/archivio aperti a qualunque membro. Test `instanceChat.test.ts` + web.

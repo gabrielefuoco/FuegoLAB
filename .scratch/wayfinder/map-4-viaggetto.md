@@ -57,11 +57,11 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
 - [Rotte delle istanze e dei membri](tickets/172-rotte-istanze-membri.md) — **chiuso il 2026-12-17**
   (`5d5412e`): creare/elencare/rinominare/cancellare, membri fra utenti registrati (solo il
   titolare), agenti (minimo uno), elenco utenti; ogni rotta da «è mio» a «sono membro» (404/403).
-- [Chat dell'istanza](tickets/173-chat-dell-istanza.md) — chat visibili a tutti i membri, bolle
-  con autore e avatar (stile Telegram); `/human` non sveglia l'agente; `@menzione` notifica ma
-  l'agente risponde.
-- [HITL dell'istanza](tickets/174-hitl-istanza.md) — qualunque membro conferma o annulla; la
-  proposta mostra chi l'ha proposta e chi l'ha confermata.
+- [Chat dell'istanza](tickets/173-chat-dell-istanza.md) — **chiuso il 2026-12-17** (`c76f654`): chat
+  visibili a tutti i membri, bolle con autore e avatar (stile Telegram); `/human` non sveglia
+  l'agente; `@menzione` notifica ma l'agente risponde.
+- [HITL dell'istanza](tickets/174-hitl-istanza.md) — **chiuso il 2026-12-17** (`de4d934`):
+  qualunque membro conferma o annulla; la proposta mostra chi l'ha proposta e chi l'ha confermata.
 - [Rail delle istanze e selettore agenti](tickets/175-rail-istanze-selettore-agenti.md) — **chiuso
   il 2026-12-17** (`8cbcaab`): rail = istanze (quando sono >1), agenti dentro se >1; url con
   l'istanza; «+» crea (nome + agenti).
