@@ -2,12 +2,12 @@
 id: 199
 title: "L'agente `video`: canali seguiti, catalogo video, trascrizioni yt-dlp e la proposta al `musica`"
 label: wayfinder:task
-status: open
-assignee: slave-199
+status: closed
+assignee: null
 blocked_by: [196, 174]
 milestone: M12
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -49,3 +49,7 @@ al `musica`. Tutto pubblico, senza sessione: `yt-dlp` per i sottotitoli (niente 
 - Non c'è sessione: se YouTube blocca/ritarda (429, gating) il tool lo dice e si ferma, senza
   insistere.
 - Le trascrizioni sono documenti grandi: vanno in workspace/artefatto, non nel contesto del prompt.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `49ef6ce`; `e729d73` aggiunge `video` all'istanza di default di Media): agente `video` («Video») del plugin Media (definizione server + manifest web) con prompt e limiti (nessuna sessione, solo sottotitoli, su 429/gating si ferma); wrapper `yt-dlp` serializzato con delay anti-ban ed errori tipizzati (`rate_limited`, `no_subtitles`), pulizia VTT/SRT in markdown; 6 tool — `media_list_channels`, `media_add_channel`, `media_remove_channel`, `media_channel_videos`, `media_transcribe` (scrive in `out/transcripts/...`), `media_propose_music` (HITL `media.music_proposal` con `origin: "video"`) — + handler HITL; README con installazione/aggiornamento di `yt-dlp`. 13 test con finto `yt-dlp`. Su master `bun run typecheck && bun test` verdi.
