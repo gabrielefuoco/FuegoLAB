@@ -3,6 +3,7 @@ import type { ProviderSession, TurnOutcome } from "@fuegolab/shared/provider";
 import type {
   BackendAgentDefinition,
   DeliveredAttachment,
+  ToolContext,
 } from "../registry/types";
 import type { TurnMeasure } from "../observability/turnMetrics";
 import type { ResolvedToolPolicy } from "../pi/toolPolicy";
@@ -76,6 +77,31 @@ export interface ProviderRunTurnOptions {
   onTimeout?: () => void;
 }
 
+/**
+ * L'apertura della sessione isolata di uno **slave in background** (ticket 216). Il Core
+ * prepara l'agente derivato dal master (stessi tool tranne i tool slave, `thinkingLevel`
+ * uguale all'`effort`) e il contesto dei tool; il provider apre una sessione propria,
+ * con `SessionManager` in memoria, che non occupa lo slot di un turno di chat.
+ */
+export interface SubagentSessionInput {
+  userId: string;
+  appId: string;
+  agent: BackendAgentDefinition & { toolNames?: string[] };
+  /** Id del run dello slave: identifica la sessione e la riga `[model]`. */
+  runId: string;
+  /** `userId`/`appId`/`agentId`/`chatId` del master; `turnId` è il `runId`. */
+  toolCtx: ToolContext;
+  ui?: { preset: "minimal" | "full" };
+}
+
+/** La sessione di uno slave: `release()` la dispone (idempotente). */
+export interface OpenedSubagentSession {
+  session: ProviderSession;
+  release: () => void;
+  /** La misura del run: chi chiude lo slave la chiude con `finish()`. */
+  measure: TurnMeasure;
+}
+
 /** `"no_session"`: la sessione sta ancora aprendo (semantica del ticket 125). */
 export type SteerResult = "queued" | "handled" | "no_session";
 
@@ -100,6 +126,13 @@ export interface ProviderHost {
   getActiveTurnCount(): number;
   /** Shutdown: chiude tutte le sessioni attive (e i loro JSONL). Idempotente. */
   disposeAll(): void;
+  /**
+   * Apre la sessione isolata di uno slave in background (ticket 216). Opzionale: un
+   * provider che non sa eseguire slave lo omette, e lo spawn risponde con un errore chiaro.
+   */
+  openSubagentSession?(
+    input: SubagentSessionInput,
+  ): Promise<OpenedSubagentSession>;
   /**
    * Shutdown (ticket `156`): aspetta che i gruppi di processi dei turni chiusi siano
    * **davvero** spariti, entro il budget dato. Il `disposeAll()` chiude le sessioni in modo

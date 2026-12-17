@@ -15,6 +15,27 @@ import { getDataDir, safeResolveUnder } from "../pi/paths";
  */
 export const WORKSPACE_SUBDIRS = ["inbox", "notes", "scripts", "out", "skills"] as const;
 
+/**
+ * La cartella degli slave in background (ticket 216): `slaves/`. Contiene il **brief**
+ * (`<runId>.brief.md`) e il **report** (`<runId>.md`) di ogni run. Non è in
+ * `WORKSPACE_SUBDIRS`: esiste solo quando un master spawna uno slave.
+ */
+export const SLAVES_SUBDIR = "slaves";
+
+export function slavesDirFor(workspaceDir: string): string {
+  return path.join(path.resolve(workspaceDir), SLAVES_SUBDIR);
+}
+
+/** `<workspace>/slaves/<runId>.brief.md` — il brief scritto dal Core, validato come segmento. */
+export function slaveBriefPath(workspaceDir: string, runId: string): string {
+  return safeResolveUnder(workspaceDir, SLAVES_SUBDIR, `${runId}.brief.md`);
+}
+
+/** `<workspace>/slaves/<runId>.md` — il report dello slave, il canale del risultato. */
+export function slaveReportPath(workspaceDir: string, runId: string): string {
+  return safeResolveUnder(workspaceDir, SLAVES_SUBDIR, `${runId}.md`);
+}
+
 export function workspacesRootDir(dataDir?: string): string {
   return safeResolveUnder(getDataDir(dataDir), "workspaces");
 }

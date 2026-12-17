@@ -66,6 +66,8 @@ export function createCapabilitiesRoutes(
       workspaceEnabled: policy.workspaceEnabled,
       skillsMode: policy.skillsMode,
       sandboxBashEnabled: policy.sandboxBashEnabled,
+      /** Ticket 216: l'agente può delegare a slave in background? Solo se lo dichiara. */
+      slaveTools: policy.slaveTools,
       /**
        * Ticket 154: quante attese sono aperte per questo agente. `open_waits` in snake_case
        * come nel contratto del ticket, così uno script non deve indovinare il nome.
