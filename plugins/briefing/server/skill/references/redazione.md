@@ -13,12 +13,13 @@ widget OpenUI, mermaid, HTML.
 
 ```markdown
 ---
-title: "Briefing — 16 dicembre 2026"
-date: 2026-12-16
+title: "Briefing — AAAA-MM-GG"
+date: AAAA-MM-GG
 tags: [briefing]
+status: "bozza"
 ---
 
-# Briefing — 16 dicembre 2026
+# Briefing — AAAA-MM-GG
 
 > **Executive summary** — 2-3 righe: cos'è successo di importante nelle ultime ore.
 

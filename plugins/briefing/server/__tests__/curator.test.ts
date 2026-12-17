@@ -523,12 +523,12 @@ describe("briefing_get_items", () => {
     ]);
   });
 
-  test("senza since: parte dall'ultimo briefing nel workspace", async () => {
+  test("senza since: parte dall'ultimo briefing PRIMA di oggi (se oggi c'è già, quello di oggi è la rigenerazione)", async () => {
     const h = harness();
     const workspaceDir = tmpDir("briefing-ws-");
     fs.mkdirSync(path.join(workspaceDir, "briefings"), { recursive: true });
     fs.writeFileSync(path.join(workspaceDir, "briefings", "2024-12-10.md"), "# vecchio");
-    fs.writeFileSync(path.join(workspaceDir, "briefings", "2024-12-11.md"), "# ieri");
+    fs.writeFileSync(path.join(workspaceDir, "briefings", "2024-12-11.md"), "# oggi");
 
     const { tools } = await withFetchedItems(h, workspaceDir);
     const result = await runTool(tools, "briefing_get_items", {});
@@ -536,11 +536,28 @@ describe("briefing_get_items", () => {
     expect(result).toMatchObject({
       status: "ok",
       basis: "last-briefing",
-      lastBriefing: "2024-12-11",
-      since: "2024-12-11T00:00:00.000Z",
+      lastBriefing: "2024-12-10",
+      since: "2024-12-10T00:00:00.000Z",
     });
-    // I 4 item scaricati sono tutti dell'11 dicembre.
+    // I 4 item scaricati sono tutti dell'11 dicembre: restano nella finestra.
     expect(result.total).toBe(4);
+  });
+
+  test("senza since e senza briefing precedenti: ultime 24 ore (non il briefing di oggi)", async () => {
+    const h = harness();
+    const workspaceDir = tmpDir("briefing-ws-");
+    fs.mkdirSync(path.join(workspaceDir, "briefings"), { recursive: true });
+    fs.writeFileSync(path.join(workspaceDir, "briefings", "2024-12-11.md"), "# oggi");
+
+    const { tools } = await withFetchedItems(h, workspaceDir);
+    const result = await runTool(tools, "briefing_get_items", {});
+
+    expect(result).toMatchObject({
+      status: "ok",
+      basis: "last-24h",
+      lastBriefing: null,
+      since: new Date(NOW.getTime() - 24 * 3_600_000).toISOString(),
+    });
   });
 
   test("senza briefing né since: ultime 24 ore", async () => {

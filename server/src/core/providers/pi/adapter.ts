@@ -59,6 +59,7 @@ import {
   type TurnRuntimeRef,
 } from "../types";
 import { toMeasureSignal, toProviderEvents } from "./translate";
+import { todayPromptLine } from "./today";
 import { setDefaultProviderHost } from "../defaultHost";
 import { GROUP_KILL_GRACE_MS } from "@fuegolab/shared/process";
 import {
@@ -1011,7 +1012,8 @@ export class PiSessionHost implements ProviderHost {
         ? skillsDirsFor(input.workspaceDir).filter((dir) => fs.existsSync(dir))
         : [],
       systemPromptOverride: () => {
-        const base = input.agent.systemPrompt;
+        // La data di oggi (Core, per tutti gli agenti): il modello non ha un orologio.
+        const base = `${input.agent.systemPrompt}\n\n${todayPromptLine()}`;
         return skillPrompt ? `${base}\n\n${skillPrompt}` : base;
       },
       appendSystemPromptOverride: () =>

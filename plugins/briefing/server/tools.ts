@@ -7,6 +7,7 @@ import type {
   ToolContext,
 } from "@core/registry/types";
 import { workspaceDirFor } from "@core/workspace/paths";
+import { todayIsoInRome } from "@core/providers/pi/today";
 import {
   BriefingValidationError,
   briefingService as defaultBriefingService,
@@ -531,23 +532,28 @@ export async function discoverFeed(
 const BRIEFING_FILE = /^(\d{4}-\d{2}-\d{2})\.md$/;
 
 /** La data (UTC) dell'ultimo briefing nel workspace, letta dai nomi dei file. */
-export function lastBriefingDate(workspaceDir: string | undefined): string | null {
-  if (!workspaceDir) return null;
+/** Le date `YYYY-MM-DD` dei briefing nel workspace, in ordine crescente. */
+export function listBriefingDates(workspaceDir: string | undefined): string[] {
+  if (!workspaceDir) return [];
   const dir = path.join(workspaceDir, "briefings");
   let names: string[];
   try {
-    if (!fs.existsSync(dir)) return null;
+    if (!fs.existsSync(dir)) return [];
     names = fs.readdirSync(dir);
   } catch {
-    return null;
+    return [];
   }
-  let latest: string | null = null;
+  const dates: string[] = [];
   for (const name of names) {
     const match = BRIEFING_FILE.exec(name);
-    if (!match) continue;
-    if (latest === null || match[1] > latest) latest = match[1];
+    if (match) dates.push(match[1]);
   }
-  return latest;
+  return dates.sort();
+}
+
+export function lastBriefingDate(workspaceDir: string | undefined): string | null {
+  const dates = listBriefingDates(workspaceDir);
+  return dates.length > 0 ? dates[dates.length - 1] : null;
 }
 
 /** `YYYY-MM-DD` → mezzanotte UTC; datetime ISO → così com'è. `null` se non è una data. */
@@ -590,7 +596,19 @@ function resolveItemsWindow(params: {
     };
   }
 
-  const lastBriefing = lastBriefingDate(params.workspaceDir);
+  // La base `last-briefing` è il briefing più recente **precedente a oggi**: se oggi il
+  // briefing esiste già (seconda generazione, «Genera adesso», `POST /routines/:id/run`),
+  // usare quello di oggi vorrebbe dire `since = oggi 00:00` e una finestra vuota — il
+  // briefing buono del mattino verrebbe sovrascritto con «Niente di rilevante oggi».
+  // Collaudo dal vivo, 2026-12-17.
+  const todayKey = todayIsoInRome(params.now);
+  const todayBriefing = lastBriefingDate(params.workspaceDir);
+  const lastBriefing =
+    todayBriefing === null
+      ? null
+      : todayBriefing < todayKey
+        ? todayBriefing
+        : (listBriefingDates(params.workspaceDir).filter((date) => date < todayKey).pop() ?? null);
   if (lastBriefing) {
     const parsed = parseSinceDate(lastBriefing);
     if (parsed) {

@@ -4,6 +4,7 @@ import {
   Eye,
   EyeOff,
   Plus,
+  RefreshCw,
   Sparkles,
   Star,
 } from "lucide-react";
@@ -28,6 +29,7 @@ import {
   createSource,
   deleteSource,
   discoverFeed,
+  fetchBriefingNow,
   fetchSources,
   updateSource,
   type BriefingSource,
@@ -114,6 +116,7 @@ export function SourcesPanelView({
   const [addTier, setAddTier] = useState<BriefingSourceTier>("normal");
   const [discovery, setDiscovery] = useState<DiscoveryState>({ status: "idle" });
   const [adding, setAdding] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const nonceRef = useRef(0);
@@ -194,6 +197,30 @@ export function SourcesPanelView({
     }
   };
 
+  const refreshNow = async () => {
+    if (!instanceId || refreshing) return;
+    setRefreshing(true);
+    try {
+      const result = await fetchBriefingNow(instanceId);
+      showToast(
+        result.totalInserted > 0
+          ? t("briefing.refreshDone", { count: result.totalInserted })
+          : t("briefing.refreshNone"),
+        result.errors > 0 ? "info" : "success",
+      );
+      await invalidate();
+    } catch (error) {
+      showToast(
+        error instanceof Error && error.message.trim()
+          ? error.message
+          : t("briefing.refreshFailed"),
+        "error",
+      );
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const toggleTier = async (source: BriefingSource) => {
     if (!instanceId || busyId) return;
     const nextTier: BriefingSourceTier =
@@ -263,6 +290,16 @@ export function SourcesPanelView({
             onClick={onGenerateNow}
           >
             {t("briefing.generateNow")}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            leadingIcon={<RefreshCw className="h-3.5 w-3.5" />}
+            loading={refreshing}
+            disabled={refreshing || sources.length === 0}
+            onClick={() => void refreshNow()}
+          >
+            {refreshing ? t("briefing.refreshing") : t("briefing.refreshNow")}
           </Button>
           <Button
             variant="secondary"

@@ -80,6 +80,30 @@ export function fetchSources(instanceId: string): Promise<BriefingSource[]> {
   return request<BriefingSource[]>(`/api/briefing/sources${instanceQuery(instanceId)}`);
 }
 
+/** L'esito di `POST /api/briefing/fetch?instance=` (un giro di fetch su tutte le fonti). */
+export interface BriefingFetchResult {
+  fetchedAt: string;
+  sources: Array<{
+    name: string;
+    status: "ok" | "not_modified" | "error";
+    inserted: number;
+    error?: string;
+  }>;
+  totalParsed: number;
+  totalInserted: number;
+  errors: number;
+}
+
+/** `POST /api/briefing/fetch?instance=` — «Aggiorna adesso»: scarica gli item nuovi. */
+export function fetchBriefingNow(
+  instanceId: string,
+): Promise<BriefingFetchResult> {
+  return request<BriefingFetchResult>(
+    `/api/briefing/fetch${instanceQuery(instanceId)}`,
+    { method: "POST" },
+  );
+}
+
 /** `POST /api/briefing/sources?instance=` — il passo di conferma dopo la discovery. */
 export function createSource(
   instanceId: string,
