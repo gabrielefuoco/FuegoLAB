@@ -45,8 +45,8 @@ Dal grilling del 2026-12-16:
   rail/chat, interruttori per tipo.
 - [Web Push](tickets/193-web-push.md) — **chiuso il 2026-12-17** (`f830651`): abbonamenti, service
   worker, invio solo se non stai guardando, stessi eventi dell'inbox.
-- [Notifiche end-to-end e documentazione](tickets/194-notifiche-e2e-docs.md) — lo scenario con due
-  persone e i docs.
+- [Notifiche end-to-end e documentazione](tickets/194-notifiche-e2e-docs.md) — **chiuso il
+  2026-12-17** (`1e49ea66`): lo scenario con due persone e i docs.
 - [Launcher senza inbox e popup delle notifiche](tickets/211-launcher-senza-inbox-popup-notifiche.md)
   — **chiuso il 2026-12-17** (`8199fbb`): via «Azioni in attesa» e «Routine» dal launcher: le
   routine nelle impostazioni, le notifiche (HITL comprese) in un pulsante che apre un popup a

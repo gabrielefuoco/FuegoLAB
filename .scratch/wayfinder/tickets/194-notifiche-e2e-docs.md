@@ -2,12 +2,12 @@
 id: 194
 title: "Notifiche end-to-end: due persone, menzione, artefatto, HITL, membro, presenza, potatura; e la documentazione"
 label: wayfinder:task
-status: open
-assignee: slave-194
+status: closed
+assignee: null
 blocked_by: [191, 192, 193]
 milestone: M10
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -47,3 +47,7 @@ derivato + notifiche, presenza, preferenze per tipo) e i commenti/ticket collega
 
 - 194 arriva dopo cinque ticket: se qualcosa è cambiato in corsa si aggiorna lo scenario, non lo si
   forza.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `1e49ea66`): test e2e notifiche (8 test, scenario del ticket: menzione + letto + «segna tutte», presenza con TTL che zittisce e poi notifica, artefatto con e senza presenza, HITL ai membri non presenti in chat, aggiunta/rimozione membro, potatura del giorno prima, preferenza spenta → né riga né push, Web Push con `PushSender` finto) + documentazione (`docs/spec/12-notifiche.md` e sezione notifiche del README).
