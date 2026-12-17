@@ -133,6 +133,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@fuegolab/shared": "workspace:*",
+        "drizzle-orm": "0.45.4",
         "lucide-react": "^0.480.0",
         "react": "^19.0.0",
         "react-dom": "^19.0.0",
