@@ -5,10 +5,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { createBooksService } from "@plugins/books/server/booksService";
 import { books, booksSchema } from "@plugins/books/server/schema";
-import { workouts } from "@plugins/fitness/server/schema";
+import { nutritionLogs, workouts } from "@plugins/fitness/server/schema";
 import { createCore, type Core } from "../../core";
 import type { CoreDb } from "../../db/client";
 import { chatSessions } from "../../db/schema";
+import { and, eq } from "drizzle-orm";
 import { parseEnv, type Env } from "../../env";
 import { createTempTestDb } from "../../testing/db";
 import {
@@ -291,14 +292,15 @@ describe("confine tabelle — scoped db (strato runtime)", () => {
     const tdb = createTempTestDb();
     cleanups.push(tdb.cleanup);
     tdb.seedUsers([{ id: "user-a", name: "Alice", email: "alice@example.com" }]);
+    tdb.seedInstances();
 
     const service = createBooksService({
       db: createScopedPluginDb(tdb.db, "books", { tables: ["books"] }),
       coversRoot: tdb.coversRoot,
     });
 
-    // Percorso normale: la tabella è sua, la scrittura passa.
-    const item = await service.upsertFromHitl("user-a", {
+    // Percorso normale: la tabella è sua, la scrittura passa (con l'istanza).
+    const item = await service.upsertFromHitl("inst-books-user-a", {
       mode: "add",
       status: "to_read",
       rating: null,
@@ -306,7 +308,7 @@ describe("confine tabelle — scoped db (strato runtime)", () => {
       notes: null,
       metadata: { title: "Solaris", authors: ["Lem"] },
     });
-    expect(await service.list("user-a")).toHaveLength(1);
+    expect(await service.list("inst-books-user-a")).toHaveLength(1);
     expect(item.title).toBe("Solaris");
 
     // Un service che sfora il confine riceve l'errore del confine, non un errore SQL.
@@ -315,7 +317,12 @@ describe("confine tabelle — scoped db (strato runtime)", () => {
         seedWorkout: () =>
           db
             .insert(workouts)
-            .values({ id: "w1", userId: "user-a", title: "Hack", status: "active" })
+            .values({
+              id: "w1",
+              instanceId: "inst-fitness-user-a",
+              title: "Hack",
+              status: "active",
+            })
             .run(),
       };
     }
@@ -326,6 +333,92 @@ describe("confine tabelle — scoped db (strato runtime)", () => {
     expect(() => rogue.seedWorkout()).toThrow(TableBoundaryError);
     // Il DB è rimasto pulito: nessuna riga scritta prima del rifiuto.
     expect(tdb.sqlite.query("SELECT COUNT(*) AS n FROM workouts").get()).toEqual({ n: 0 });
+  });
+
+  test("una scrittura senza istanza viene rifiutata (insert/update/delete)", () => {
+    const tdb = createTempTestDb();
+    cleanups.push(tdb.cleanup);
+    tdb.seedUsers([{ id: "user-a", name: "Alice", email: "alice@example.com" }]);
+    tdb.seedInstances();
+
+    const booksDb = createScopedPluginDb(tdb.db, "books", { tables: ["books"] });
+    const now = new Date();
+
+    // insert senza instanceId → confine, non SQLite.
+    const insertWithout = (values: Record<string, unknown>) => () =>
+      booksDb.insert(books).values(values as never).run();
+    const missing = insertWithout({
+      id: "b1",
+      title: "Senza istanza",
+      authorsJson: "[]",
+      dedupeKey: "x|y",
+      status: "to_read",
+      createdAt: now,
+      updatedAt: now,
+    });
+    expect(missing).toThrow(TableBoundaryError);
+    expect(missing).toThrow(/senza istanza/);
+    expect(() => insertWithout({ ...{} , id: "b2", instanceId: "", title: "Vuota", authorsJson: "[]", dedupeKey: "x|z", status: "to_read", createdAt: now, updatedAt: now })()).toThrow(
+      /senza istanza/,
+    );
+
+    // update/delete senza filtro sull'istanza → confine.
+    expect(() =>
+      booksDb.update(books).set({ title: "Hack" }).where(eq(books.id, "b1")).run(),
+    ).toThrow(/senza istanza/);
+    expect(() => booksDb.delete(books).where(eq(books.id, "b1")).run()).toThrow(
+      /senza istanza/,
+    );
+    expect(() => booksDb.delete(books).run()).toThrow(TableBoundaryError);
+
+    // Con l'istanza nei valori e nel filtro, la scrittura passa.
+    booksDb
+      .insert(books)
+      .values({
+        id: "b-ok",
+        instanceId: "inst-books-user-a",
+        title: "Con istanza",
+        authorsJson: "[]",
+        dedupeKey: "ok|a",
+        status: "to_read",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    booksDb
+      .update(books)
+      .set({ title: "Aggiornato" })
+      .where(and(eq(books.id, "b-ok"), eq(books.instanceId, "inst-books-user-a")))
+      .run();
+    booksDb
+      .delete(books)
+      .where(and(eq(books.id, "b-ok"), eq(books.instanceId, "inst-books-user-a")))
+      .run();
+    expect(tdb.db.select().from(books).all()).toHaveLength(0);
+  });
+
+  test("i join passano solo fra tabelle proprie e crossReadDeps", () => {
+    const tdb = createTempTestDb();
+    cleanups.push(tdb.cleanup);
+
+    const withBridge = createScopedPluginDb(tdb.db, "books", {
+      tables: ["books"],
+      readTables: ["workouts"],
+    });
+    expect(() =>
+      withBridge
+        .select()
+        .from(books)
+        .innerJoin(workouts, eq(workouts.id, books.id))
+        .all(),
+    ).not.toThrow();
+    expect(() =>
+      withBridge
+        .select()
+        .from(books)
+        .innerJoin(nutritionLogs, eq(nutritionLogs.id, books.id))
+        .all(),
+    ).toThrow(TableBoundaryError);
   });
 });
 

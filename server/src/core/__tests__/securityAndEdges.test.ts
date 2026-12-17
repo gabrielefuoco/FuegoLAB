@@ -24,6 +24,7 @@ import {
   createGoogleBooksFixtureFetch,
 } from "../testing/booksFixtures";
 import { createTempTestDb, fullTestSchema } from "../testing/db";
+import { ensureDefaultInstance } from "../instances";
 import { createTestRegistry } from "../testing/fakeApp";
 import {
   FakeAgentSession,
@@ -267,7 +268,11 @@ describe("Review & Security Edges (Core + Books)", () => {
         }),
     });
 
-    const book = await svc.upsertFromHitl(aliceUser.user.id, {
+    const aliceInstance = ensureDefaultInstance(tdb.db, {
+      userId: aliceUser.user.id,
+      appId: "books",
+    })!;
+    const book = await svc.upsertFromHitl(aliceInstance.id, {
       mode: "add",
       status: "read",
       rating: 9,
@@ -315,8 +320,8 @@ describe("Review & Security Edges (Core + Books)", () => {
       expect([400, 404]).toContain(travRes.status);
       expect(await travRes.text()).not.toContain("TOP_SECRET");
     }
-    expect(svc.resolveCoverFilePath(aliceUser.user.id, "../secret.txt")).toBeNull();
-    expect(svc.resolveCoverFilePath(aliceUser.user.id, ".")).toBeNull();
+    expect(svc.resolveCoverFilePath(aliceInstance.id, "../secret.txt")).toBeNull();
+    expect(svc.resolveCoverFilePath(aliceInstance.id, ".")).toBeNull();
   });
 
   test("disconnessione a metà stream con salvataggio del messaggio e POST /abort (attivo + idle)", async () => {
@@ -612,12 +617,13 @@ describe("Review & Security Edges (Core + Books)", () => {
     const tdb = createTempTestDb();
     cleanups.push(tdb.cleanup);
     tdb.seedUsers();
+    tdb.seedInstances();
     const svc = createBooksService({
       db: tdb.booksDb,
       coversRoot: tdb.coversRoot,
       fetchImpl,
     });
-    const bookWithPlaceholder: BookItem = await svc.upsertFromHitl("user-a", {
+    const bookWithPlaceholder: BookItem = await svc.upsertFromHitl("inst-books-user-a", {
       mode: "add",
       status: "to_read",
       rating: null,

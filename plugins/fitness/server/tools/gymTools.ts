@@ -14,6 +14,7 @@ import {
   createDietGetNutritionStateTool,
   createGymGetMetricsTool,
   GYM_TOOL_LABELS,
+  instanceIdOf,
   resolveFitnessService,
   textResult,
   type FitnessToolsDeps,
@@ -107,7 +108,7 @@ export function createGymCoachTools(
         _toolCallId: string,
         params: Static<typeof GymListExercisesParamsSchema>,
       ) {
-        const list = gymSvc.listExercises(ctx.userId, {
+        const list = gymSvc.listExercises(instanceIdOf(ctx), {
           muscle: params.muscle,
           search: params.search,
           includeArchived: params.includeArchived,
@@ -127,7 +128,7 @@ export function createGymCoachTools(
         params: Static<typeof GymGetHistoryParamsSchema>,
       ) {
         try {
-          const workouts = gymSvc.getHistory(ctx.userId, {
+          const workouts = gymSvc.getHistory(instanceIdOf(ctx), {
             exerciseId: params.exerciseId,
             muscle: params.muscle,
             days: params.days,
@@ -163,7 +164,7 @@ export function createGymCoachTools(
             });
           }
           try {
-            gymSvc.getTemplate(ctx.userId, params.templateId);
+            gymSvc.getTemplate(instanceIdOf(ctx), params.templateId);
           } catch {
             return textResult({
               status: "error",
@@ -176,7 +177,7 @@ export function createGymCoachTools(
         for (let idx = 0; idx < params.items.length; idx++) {
           const item = params.items[idx]!;
           try {
-            const ex = gymSvc.getExercise(ctx.userId, item.exerciseId);
+            const ex = gymSvc.getExercise(instanceIdOf(ctx), item.exerciseId);
             const variant = item.variantId
               ? ex.variants.find((v) => v.id === item.variantId)
               : (ex.variants.find((v) => v.isDefault) ?? ex.variants[0]);
@@ -259,7 +260,7 @@ export function createGymCoachTools(
         let exerciseName: string;
         let variantName: string;
         try {
-          const ex = gymSvc.getExercise(ctx.userId, params.exerciseId);
+          const ex = gymSvc.getExercise(instanceIdOf(ctx), params.exerciseId);
           const vr = ex.variants.find((v) => v.id === params.variantId);
           if (!vr) {
             return textResult({

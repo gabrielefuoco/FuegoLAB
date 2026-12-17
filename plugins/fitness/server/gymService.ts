@@ -173,11 +173,11 @@ export function createGymService(deps: GymServiceDeps = {}) {
 
   // --- Ownership verification helpers (G-37: always throw NOT_FOUND, never FORBIDDEN) ---
 
-  function requireOwnedExercise(userId: string, exerciseId: string): ExerciseRow {
+  function requireOwnedExercise(instanceId: string, exerciseId: string): ExerciseRow {
     const row = db
       .select()
       .from(exercises)
-      .where(and(eq(exercises.id, exerciseId), eq(exercises.userId, userId)))
+      .where(and(eq(exercises.id, exerciseId), eq(exercises.instanceId, instanceId)))
       .get();
     if (!row) {
       throw new AppError("NOT_FOUND", "Esercizio non trovato", 404);
@@ -186,7 +186,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
   }
 
   function requireOwnedVariant(
-    userId: string,
+    instanceId: string,
     variantId: string,
     expectedExerciseId?: string,
   ): VariantRow {
@@ -196,7 +196,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       .where(
         and(
           eq(exerciseVariants.id, variantId),
-          eq(exerciseVariants.userId, userId),
+          eq(exerciseVariants.instanceId, instanceId),
         ),
       )
       .get();
@@ -207,19 +207,19 @@ export function createGymService(deps: GymServiceDeps = {}) {
   }
 
   function resolveOwnedVariantForExercise(
-    userId: string,
+    instanceId: string,
     exerciseId: string,
     variantId?: string,
   ): VariantRow {
     if (variantId) {
-      return requireOwnedVariant(userId, variantId, exerciseId);
+      return requireOwnedVariant(instanceId, variantId, exerciseId);
     }
     const variants = db
       .select()
       .from(exerciseVariants)
       .where(
         and(
-          eq(exerciseVariants.userId, userId),
+          eq(exerciseVariants.instanceId, instanceId),
           eq(exerciseVariants.exerciseId, exerciseId),
         ),
       )
@@ -231,14 +231,14 @@ export function createGymService(deps: GymServiceDeps = {}) {
     return chosen;
   }
 
-  function requireOwnedTemplate(userId: string, templateId: string): TemplateRow {
+  function requireOwnedTemplate(instanceId: string, templateId: string): TemplateRow {
     const row = db
       .select()
       .from(workoutTemplates)
       .where(
         and(
           eq(workoutTemplates.id, templateId),
-          eq(workoutTemplates.userId, userId),
+          eq(workoutTemplates.instanceId, instanceId),
         ),
       )
       .get();
@@ -248,11 +248,11 @@ export function createGymService(deps: GymServiceDeps = {}) {
     return row;
   }
 
-  function requireOwnedWorkout(userId: string, workoutId: string): WorkoutRow {
+  function requireOwnedWorkout(instanceId: string, workoutId: string): WorkoutRow {
     const row = db
       .select()
       .from(workouts)
-      .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+      .where(and(eq(workouts.id, workoutId), eq(workouts.instanceId, instanceId)))
       .get();
     if (!row) {
       throw new AppError("NOT_FOUND", "Allenamento non trovato", 404);
@@ -261,7 +261,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
   }
 
   function requireOwnedWorkoutExercise(
-    userId: string,
+    instanceId: string,
     workoutExerciseId: string,
   ): { row: WorkoutExerciseRow; workout: WorkoutRow } {
     const joined = db
@@ -274,7 +274,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       .where(
         and(
           eq(workoutExercises.id, workoutExerciseId),
-          eq(workouts.userId, userId),
+          eq(workouts.instanceId, instanceId),
         ),
       )
       .get();
@@ -289,7 +289,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
     return { row: joined.workoutExercise, workout: joined.workout };
   }
 
-  function hydrateWorkouts(userId: string, workoutRows: WorkoutRow[]): WorkoutDto[] {
+  function hydrateWorkouts(instanceId: string, workoutRows: WorkoutRow[]): WorkoutDto[] {
     if (workoutRows.length === 0) return [];
     const workoutIds = workoutRows.map((w) => w.id);
 
@@ -314,12 +314,12 @@ export function createGymService(deps: GymServiceDeps = {}) {
     const userExercises = db
       .select()
       .from(exercises)
-      .where(eq(exercises.userId, userId))
+      .where(eq(exercises.instanceId, instanceId))
       .all();
     const userVariants = db
       .select()
       .from(exerciseVariants)
-      .where(eq(exerciseVariants.userId, userId))
+      .where(eq(exerciseVariants.instanceId, instanceId))
       .all();
 
     const exMap = new Map(userExercises.map((e) => [e.id, e]));
@@ -399,11 +399,11 @@ export function createGymService(deps: GymServiceDeps = {}) {
   }
 
   function computeWorkoutFatigueMap(
-    userId: string,
+    instanceId: string,
     workoutId: string,
   ): Record<string, number> {
-    const [hydrated] = hydrateWorkouts(userId, [
-      requireOwnedWorkout(userId, workoutId),
+    const [hydrated] = hydrateWorkouts(instanceId, [
+      requireOwnedWorkout(instanceId, workoutId),
     ]);
     if (!hydrated) return {};
     const completedSets: CompletedSessionSet[] = [];
@@ -421,7 +421,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
   }
 
   function findLastSessionOnVariant(
-    userId: string,
+    instanceId: string,
     variantId: string,
     excludeWorkoutId?: string,
   ) {
@@ -434,7 +434,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       .innerJoin(workouts, eq(workoutExercises.workoutId, workouts.id))
       .where(
         and(
-          eq(workouts.userId, userId),
+          eq(workouts.instanceId, instanceId),
           eq(workouts.status, "completed"),
           eq(workoutExercises.variantId, variantId),
           ...(excludeWorkoutId ? [ne(workouts.id, excludeWorkoutId)] : []),
@@ -494,7 +494,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       .innerJoin(workouts, eq(workoutExercises.workoutId, workouts.id))
       .where(
         and(
-          eq(workouts.userId, variant.userId),
+          eq(workouts.instanceId, variant.instanceId),
           eq(workoutExercises.variantId, variant.id),
           ne(workoutSets.setType, "warmup"),
         ),
@@ -510,16 +510,16 @@ export function createGymService(deps: GymServiceDeps = {}) {
   // --- Public API ---
 
   function listExercises(
-    userId: string,
+    instanceId: string,
     opts: {
       muscle?: string;
       includeArchived?: boolean;
       search?: string;
     } = {},
   ): ExerciseDto[] {
-    ensureExercisesSeeded(userId, db, now());
+    ensureExercisesSeeded(instanceId, db, now());
 
-    const conditions = [eq(exercises.userId, userId)];
+    const conditions = [eq(exercises.instanceId, instanceId)];
     if (!opts.includeArchived) {
       conditions.push(eq(exercises.archived, false));
     }
@@ -546,7 +546,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
     const variants = db
       .select()
       .from(exerciseVariants)
-      .where(eq(exerciseVariants.userId, userId))
+      .where(eq(exerciseVariants.instanceId, instanceId))
       .all();
 
     const byExercise = new Map<string, VariantRow[]>();
@@ -559,14 +559,14 @@ export function createGymService(deps: GymServiceDeps = {}) {
     return rows.map((row) => toExerciseDto(row, byExercise.get(row.id) ?? []));
   }
 
-  function getExercise(userId: string, exerciseId: string): ExerciseDto {
-    const row = requireOwnedExercise(userId, exerciseId);
+  function getExercise(instanceId: string, exerciseId: string): ExerciseDto {
+    const row = requireOwnedExercise(instanceId, exerciseId);
     const variants = db
       .select()
       .from(exerciseVariants)
       .where(
         and(
-          eq(exerciseVariants.userId, userId),
+          eq(exerciseVariants.instanceId, instanceId),
           eq(exerciseVariants.exerciseId, exerciseId),
         ),
       )
@@ -575,7 +575,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
   }
 
   function createExercise(
-    userId: string,
+    instanceId: string,
     input: CreateExerciseRequest,
   ): ExerciseDto {
     const exerciseId = crypto.randomUUID();
@@ -586,7 +586,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       tx.insert(exercises)
         .values({
           id: exerciseId,
-          userId,
+          instanceId,
           name: input.name.trim(),
           primaryMuscle: input.primaryMuscle.trim().toLowerCase(),
           secondaryMusclesJson: JSON.stringify(input.secondaryMuscles ?? []),
@@ -603,7 +603,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       tx.insert(exerciseVariants)
         .values({
           id: variantId,
-          userId,
+          instanceId,
           exerciseId,
           name: input.defaultVariantName?.trim() || "Standard",
           isDefault: true,
@@ -618,15 +618,15 @@ export function createGymService(deps: GymServiceDeps = {}) {
         .run();
     });
 
-    return getExercise(userId, exerciseId);
+    return getExercise(instanceId, exerciseId);
   }
 
   function updateExercise(
-    userId: string,
+    instanceId: string,
     exerciseId: string,
     patch: UpdateExerciseRequest,
   ): ExerciseDto {
-    requireOwnedExercise(userId, exerciseId);
+    requireOwnedExercise(instanceId, exerciseId);
 
     const updates: Partial<typeof exercises.$inferInsert> = {};
     if (patch.name !== undefined) updates.name = patch.name.trim();
@@ -653,19 +653,19 @@ export function createGymService(deps: GymServiceDeps = {}) {
     if (Object.keys(updates).length > 0) {
       db.update(exercises)
         .set(updates)
-        .where(and(eq(exercises.id, exerciseId), eq(exercises.userId, userId)))
+        .where(and(eq(exercises.id, exerciseId), eq(exercises.instanceId, instanceId)))
         .run();
     }
 
-    return getExercise(userId, exerciseId);
+    return getExercise(instanceId, exerciseId);
   }
 
   function createVariant(
-    userId: string,
+    instanceId: string,
     exerciseId: string,
     input: CreateVariantRequest,
   ): ExerciseVariantDto {
-    const ex = requireOwnedExercise(userId, exerciseId);
+    const ex = requireOwnedExercise(instanceId, exerciseId);
     const variantId = crypto.randomUUID();
     const timestamp = now();
 
@@ -674,7 +674,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
         .set({ isDefault: false, updatedAt: timestamp })
         .where(
           and(
-            eq(exerciseVariants.userId, userId),
+            eq(exerciseVariants.instanceId, instanceId),
             eq(exerciseVariants.exerciseId, exerciseId),
           ),
         )
@@ -685,7 +685,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       .insert(exerciseVariants)
       .values({
         id: variantId,
-        userId,
+        instanceId,
         exerciseId,
         name: input.name.trim(),
         isDefault: input.isDefault ?? false,
@@ -703,18 +703,18 @@ export function createGymService(deps: GymServiceDeps = {}) {
     return toVariantDto(inserted);
   }
 
-  function listTemplates(userId: string): WorkoutTemplateDto[] {
+  function listTemplates(instanceId: string): WorkoutTemplateDto[] {
     const rows = db
       .select()
       .from(workoutTemplates)
-      .where(eq(workoutTemplates.userId, userId))
+      .where(eq(workoutTemplates.instanceId, instanceId))
       .orderBy(desc(workoutTemplates.updatedAt))
       .all();
     return rows.map(toTemplateDto);
   }
 
-  function getTemplate(userId: string, templateId: string): WorkoutTemplateDto {
-    return toTemplateDto(requireOwnedTemplate(userId, templateId));
+  function getTemplate(instanceId: string, templateId: string): WorkoutTemplateDto {
+    return toTemplateDto(requireOwnedTemplate(instanceId, templateId));
   }
 
   /**
@@ -722,13 +722,13 @@ export function createGymService(deps: GymServiceDeps = {}) {
    * verificando la proprietà di ogni exerciseId/variantId, e opzionalmente programma una sessione.
    */
   function upsertTemplateSync(
-    userId: string,
+    instanceId: string,
     input: GymTemplatePayload,
   ): { template: WorkoutTemplateDto; scheduledWorkout: WorkoutDto | null } {
     const normalizedItems: WorkoutTemplateItem[] = input.items.map((item, idx) => {
-      const ex = requireOwnedExercise(userId, item.exerciseId);
+      const ex = requireOwnedExercise(instanceId, item.exerciseId);
       const variant = resolveOwnedVariantForExercise(
-        userId,
+        instanceId,
         ex.id,
         item.variantId,
       );
@@ -753,7 +753,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       if (!input.templateId) {
         throw new AppError("NOT_FOUND", "Template workout non trovato", 404);
       }
-      requireOwnedTemplate(userId, input.templateId);
+      requireOwnedTemplate(instanceId, input.templateId);
       templateId = input.templateId;
 
       db.update(workoutTemplates)
@@ -766,7 +766,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
         .where(
           and(
             eq(workoutTemplates.id, templateId),
-            eq(workoutTemplates.userId, userId),
+            eq(workoutTemplates.instanceId, instanceId),
           ),
         )
         .run();
@@ -775,7 +775,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       db.insert(workoutTemplates)
         .values({
           id: templateId,
-          userId,
+          instanceId,
           name: input.name.trim(),
           itemsJson: JSON.stringify(normalizedItems),
           notes: input.notes ?? null,
@@ -784,11 +784,11 @@ export function createGymService(deps: GymServiceDeps = {}) {
         .run();
     }
 
-    const template = getTemplate(userId, templateId);
+    const template = getTemplate(instanceId, templateId);
     let scheduledWorkout: WorkoutDto | null = null;
 
     if (input.scheduleWorkout?.scheduledFor) {
-      scheduledWorkout = startOrCreateWorkoutSync(userId, {
+      scheduledWorkout = startOrCreateWorkoutSync(instanceId, {
         templateId,
         title: input.scheduleWorkout.title?.trim() || input.name.trim(),
         status: "planned",
@@ -802,11 +802,11 @@ export function createGymService(deps: GymServiceDeps = {}) {
 
   /** Sincrono (sicuro dentro db.transaction HITL): applica tuning/deload su una variante. */
   function tuneExerciseSync(
-    userId: string,
+    instanceId: string,
     input: GymExerciseTuningPayload,
   ): ExerciseVariantDto {
-    const ex = requireOwnedExercise(userId, input.exerciseId);
-    const variant = requireOwnedVariant(userId, input.variantId, ex.id);
+    const ex = requireOwnedExercise(instanceId, input.exerciseId);
+    const variant = requireOwnedVariant(instanceId, input.variantId, ex.id);
     const timestamp = now();
 
     const nextTargetLoadKg =
@@ -828,7 +828,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       .where(
         and(
           eq(exerciseVariants.id, variant.id),
-          eq(exerciseVariants.userId, userId),
+          eq(exerciseVariants.instanceId, instanceId),
         ),
       )
       .returning()
@@ -856,7 +856,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
             ? { defaultRepTarget: input.repTarget }
             : {}),
         })
-        .where(and(eq(exercises.id, ex.id), eq(exercises.userId, userId)))
+        .where(and(eq(exercises.id, ex.id), eq(exercises.instanceId, instanceId)))
         .run();
     }
 
@@ -864,7 +864,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
   }
 
   function listWorkouts(
-    userId: string,
+    instanceId: string,
     opts: {
       status?: WorkoutStatus;
       fromDate?: string;
@@ -872,7 +872,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       limit?: number;
     } = {},
   ): WorkoutSummaryDto[] {
-    const conditions = [eq(workouts.userId, userId)];
+    const conditions = [eq(workouts.instanceId, instanceId)];
     if (opts.status) {
       conditions.push(eq(workouts.status, opts.status));
     }
@@ -883,7 +883,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       .orderBy(desc(workouts.startedAt), desc(workouts.scheduledFor))
       .all();
 
-    const hydrated = hydrateWorkouts(userId, rows).filter((w) => {
+    const hydrated = hydrateWorkouts(instanceId, rows).filter((w) => {
       const dateStr = w.scheduledFor ?? (w.startedAt ? w.startedAt.slice(0, 10) : null);
       if (opts.fromDate && dateStr && dateStr < opts.fromDate) return false;
       if (opts.toDate && dateStr && dateStr > opts.toDate) return false;
@@ -894,30 +894,30 @@ export function createGymService(deps: GymServiceDeps = {}) {
     return hydrated.slice(0, limit).map(toWorkoutSummary);
   }
 
-  function getWorkout(userId: string, workoutId: string): WorkoutDto {
-    const row = requireOwnedWorkout(userId, workoutId);
-    return hydrateWorkouts(userId, [row])[0]!;
+  function getWorkout(instanceId: string, workoutId: string): WorkoutDto {
+    const row = requireOwnedWorkout(instanceId, workoutId);
+    return hydrateWorkouts(instanceId, [row])[0]!;
   }
 
-  function getActiveWorkout(userId: string): WorkoutDto | null {
+  function getActiveWorkout(instanceId: string): WorkoutDto | null {
     const row = db
       .select()
       .from(workouts)
-      .where(and(eq(workouts.userId, userId), eq(workouts.status, "active")))
+      .where(and(eq(workouts.instanceId, instanceId), eq(workouts.status, "active")))
       .orderBy(desc(workouts.startedAt))
       .get();
     if (!row) return null;
-    return hydrateWorkouts(userId, [row])[0]!;
+    return hydrateWorkouts(instanceId, [row])[0]!;
   }
 
   function getTodaySchedule(
-    userId: string,
+    instanceId: string,
     dateIso = toIsoDate(now()),
   ): TodayScheduleDto {
     const allRows = db
       .select()
       .from(workouts)
-      .where(eq(workouts.userId, userId))
+      .where(eq(workouts.instanceId, instanceId))
       .all();
 
     const todayRows = allRows.filter((w) => {
@@ -926,7 +926,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       return false;
     });
 
-    const summaries = hydrateWorkouts(userId, todayRows).map(toWorkoutSummary);
+    const summaries = hydrateWorkouts(instanceId, todayRows).map(toWorkoutSummary);
     const muscleGroups = Array.from(
       new Set(summaries.flatMap((s) => s.muscles)),
     );
@@ -940,7 +940,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
   }
 
   function startOrCreateWorkoutSync(
-    userId: string,
+    instanceId: string,
     input: CreateWorkoutRequest = {},
   ): WorkoutDto {
     const status = input.status ?? "active";
@@ -960,13 +960,13 @@ export function createGymService(deps: GymServiceDeps = {}) {
     }> = [];
 
     if (input.templateId) {
-      const tpl = requireOwnedTemplate(userId, input.templateId);
+      const tpl = requireOwnedTemplate(instanceId, input.templateId);
       templateId = tpl.id;
       if (!input.title?.trim()) title = tpl.name;
       const items = parseJson<WorkoutTemplateItem[]>(tpl.itemsJson, []);
       items.forEach((item, idx) => {
-        const ex = requireOwnedExercise(userId, item.exerciseId);
-        const vr = resolveOwnedVariantForExercise(userId, ex.id, item.variantId);
+        const ex = requireOwnedExercise(instanceId, item.exerciseId);
+        const vr = resolveOwnedVariantForExercise(instanceId, ex.id, item.variantId);
         itemsToInsert.push({
           exerciseId: ex.id,
           variantId: vr.id,
@@ -978,12 +978,12 @@ export function createGymService(deps: GymServiceDeps = {}) {
         });
       });
     } else if (input.cloneFromWorkoutId) {
-      const source = getWorkout(userId, input.cloneFromWorkoutId);
+      const source = getWorkout(instanceId, input.cloneFromWorkoutId);
       if (!input.title?.trim()) title = source.title;
       templateId = source.templateId;
       source.exercises.forEach((ex, idx) => {
-        requireOwnedExercise(userId, ex.exerciseId);
-        requireOwnedVariant(userId, ex.variantId, ex.exerciseId);
+        requireOwnedExercise(instanceId, ex.exerciseId);
+        requireOwnedVariant(instanceId, ex.variantId, ex.exerciseId);
         itemsToInsert.push({
           exerciseId: ex.exerciseId,
           variantId: ex.variantId,
@@ -999,7 +999,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
     db.insert(workouts)
       .values({
         id: workoutId,
-        userId,
+        instanceId,
         templateId,
         title,
         status,
@@ -1019,7 +1019,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
           id: crypto.randomUUID(),
           // Moderazione Q14/ticket 136: `user_id` è NOT NULL e le FK composite
           // (workout_id, exercise_id, variant_id, user_id) lo legano al padre.
-          userId,
+          instanceId,
           workoutId,
           exerciseId: item.exerciseId,
           variantId: item.variantId,
@@ -1033,11 +1033,11 @@ export function createGymService(deps: GymServiceDeps = {}) {
         .run();
     }
 
-    return getWorkout(userId, workoutId);
+    return getWorkout(instanceId, workoutId);
   }
 
-  function startPlannedWorkout(userId: string, workoutId: string): WorkoutDto {
-    const existing = requireOwnedWorkout(userId, workoutId);
+  function startPlannedWorkout(instanceId: string, workoutId: string): WorkoutDto {
+    const existing = requireOwnedWorkout(instanceId, workoutId);
     if (existing.status === "completed") {
       throw new AppError(
         "VALIDATION",
@@ -1051,28 +1051,28 @@ export function createGymService(deps: GymServiceDeps = {}) {
           status: "active",
           startedAt: existing.startedAt ?? now(),
         })
-        .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+        .where(and(eq(workouts.id, workoutId), eq(workouts.instanceId, instanceId)))
         .run();
     }
-    return getWorkout(userId, workoutId);
+    return getWorkout(instanceId, workoutId);
   }
 
-  function cancelOrDeleteWorkout(userId: string, workoutId: string): boolean {
-    requireOwnedWorkout(userId, workoutId);
+  function cancelOrDeleteWorkout(instanceId: string, workoutId: string): boolean {
+    requireOwnedWorkout(instanceId, workoutId);
     const deleted = db
       .delete(workouts)
-      .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+      .where(and(eq(workouts.id, workoutId), eq(workouts.instanceId, instanceId)))
       .returning({ id: workouts.id })
       .all();
     return deleted.length > 0;
   }
 
   function completeWorkout(
-    userId: string,
+    instanceId: string,
     workoutId: string,
     input: CompleteWorkoutRequest = {},
   ): WorkoutDto {
-    const existing = requireOwnedWorkout(userId, workoutId);
+    const existing = requireOwnedWorkout(instanceId, workoutId);
     const timestamp = now();
 
     db.update(workouts)
@@ -1083,10 +1083,10 @@ export function createGymService(deps: GymServiceDeps = {}) {
         ...(input.sessionRpe !== undefined ? { sessionRpe: input.sessionRpe } : {}),
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
       })
-      .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+      .where(and(eq(workouts.id, workoutId), eq(workouts.instanceId, instanceId)))
       .run();
 
-    const completed = getWorkout(userId, workoutId);
+    const completed = getWorkout(instanceId, workoutId);
 
     for (const ex of completed.exercises) {
       const workingSets = ex.sets.filter((s) => s.setType !== "warmup");
@@ -1099,7 +1099,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       );
       if (bestE1rm <= 0) continue;
 
-      const variant = requireOwnedVariant(userId, ex.variantId, ex.exerciseId);
+      const variant = requireOwnedVariant(instanceId, ex.variantId, ex.exerciseId);
       const currentRm = parseJson<Record<string, number> | null>(
         variant.rmProfileJson,
         null,
@@ -1116,7 +1116,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
           .where(
             and(
               eq(exerciseVariants.id, variant.id),
-              eq(exerciseVariants.userId, userId),
+              eq(exerciseVariants.instanceId, instanceId),
             ),
           )
           .run();
@@ -1127,7 +1127,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
   }
 
   function getSuggestedLoad(
-    userId: string,
+    instanceId: string,
     input: {
       exerciseId: string;
       variantId?: string;
@@ -1138,15 +1138,15 @@ export function createGymService(deps: GymServiceDeps = {}) {
       targetRpe?: number;
     },
   ): LoadSuggestionDto {
-    const ex = requireOwnedExercise(userId, input.exerciseId);
+    const ex = requireOwnedExercise(instanceId, input.exerciseId);
     const variant = resolveOwnedVariantForExercise(
-      userId,
+      instanceId,
       ex.id,
       input.variantId,
     );
 
     const fatigueMap = input.workoutId
-      ? computeWorkoutFatigueMap(userId, input.workoutId)
+      ? computeWorkoutFatigueMap(instanceId, input.workoutId)
       : {};
     const currentMuscleFatigue = fatigueMap[ex.primaryMuscle] ?? 0;
 
@@ -1156,7 +1156,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
     const targetRpe = input.targetRpe ?? ex.defaultTargetRpe;
 
     const lastSession = findLastSessionOnVariant(
-      userId,
+      instanceId,
       variant.id,
       input.workoutId,
     );
@@ -1169,7 +1169,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
         .from(exerciseVariants)
         .where(
           and(
-            eq(exerciseVariants.userId, userId),
+            eq(exerciseVariants.instanceId, instanceId),
             eq(exerciseVariants.exerciseId, ex.id),
             eq(exerciseVariants.isDefault, true),
           ),
@@ -1203,19 +1203,19 @@ export function createGymService(deps: GymServiceDeps = {}) {
   }
 
   function addExerciseToWorkout(
-    userId: string,
+    instanceId: string,
     workoutId: string,
     input: AddWorkoutExerciseRequest,
   ): { workoutExercise: WorkoutExerciseDto; loadSuggestion: LoadSuggestionDto } {
-    requireOwnedWorkout(userId, workoutId);
-    const ex = requireOwnedExercise(userId, input.exerciseId);
+    requireOwnedWorkout(instanceId, workoutId);
+    const ex = requireOwnedExercise(instanceId, input.exerciseId);
     const variant = resolveOwnedVariantForExercise(
-      userId,
+      instanceId,
       ex.id,
       input.variantId,
     );
 
-    const fatigueMap = computeWorkoutFatigueMap(userId, workoutId);
+    const fatigueMap = computeWorkoutFatigueMap(instanceId, workoutId);
     const preExerciseFatigue = fatigueMap[ex.primaryMuscle] ?? 0;
 
     const existingCount = db
@@ -1229,7 +1229,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
     const repTarget = input.repTarget ?? variant.repTarget ?? ex.defaultRepTarget;
     const targetRpe = input.targetRpe ?? ex.defaultTargetRpe;
 
-    const loadSuggestion = getSuggestedLoad(userId, {
+    const loadSuggestion = getSuggestedLoad(instanceId, {
       exerciseId: ex.id,
       variantId: variant.id,
       workoutId,
@@ -1243,7 +1243,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
     db.insert(workoutExercises)
       .values({
         id: woExId,
-        userId,
+        instanceId,
         workoutId,
         exerciseId: ex.id,
         variantId: variant.id,
@@ -1256,7 +1256,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       })
       .run();
 
-    const updatedWorkout = getWorkout(userId, workoutId);
+    const updatedWorkout = getWorkout(instanceId, workoutId);
     const workoutExercise = updatedWorkout.exercises.find(
       (item) => item.id === woExId,
     )!;
@@ -1268,22 +1268,22 @@ export function createGymService(deps: GymServiceDeps = {}) {
    * Registra una serie verificando proprietà di workoutId, workoutExerciseId, exerciseId e variantId (G-37).
    */
   function logSet(
-    userId: string,
+    instanceId: string,
     input: LogSetRequest & { workoutId?: string },
   ): LogSetResponse {
     if (input.workoutId) {
-      requireOwnedWorkout(userId, input.workoutId);
+      requireOwnedWorkout(instanceId, input.workoutId);
     }
     if (input.exerciseId) {
-      requireOwnedExercise(userId, input.exerciseId);
+      requireOwnedExercise(instanceId, input.exerciseId);
     }
     if (input.variantId) {
-      requireOwnedVariant(userId, input.variantId, input.exerciseId);
+      requireOwnedVariant(instanceId, input.variantId, input.exerciseId);
     }
 
     let woEx: WorkoutExerciseRow;
     if (input.workoutExerciseId) {
-      const owned = requireOwnedWorkoutExercise(userId, input.workoutExerciseId);
+      const owned = requireOwnedWorkoutExercise(instanceId, input.workoutExerciseId);
       if (input.workoutId && owned.row.workoutId !== input.workoutId) {
         throw new AppError(
           "NOT_FOUND",
@@ -1314,9 +1314,9 @@ export function createGymService(deps: GymServiceDeps = {}) {
           400,
         );
       }
-      const ex = requireOwnedExercise(userId, input.exerciseId);
+      const ex = requireOwnedExercise(instanceId, input.exerciseId);
       const variant = resolveOwnedVariantForExercise(
-        userId,
+        instanceId,
         ex.id,
         input.variantId,
       );
@@ -1336,7 +1336,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       if (existing) {
         woEx = existing;
       } else {
-        const added = addExerciseToWorkout(userId, input.workoutId, {
+        const added = addExerciseToWorkout(instanceId, input.workoutId, {
           exerciseId: ex.id,
           variantId: variant.id,
         });
@@ -1348,7 +1348,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       }
     }
 
-    const ex = requireOwnedExercise(userId, woEx.exerciseId);
+    const ex = requireOwnedExercise(instanceId, woEx.exerciseId);
     const existingSets = db
       .select()
       .from(workoutSets)
@@ -1397,7 +1397,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
     };
   }
 
-  function deleteSet(userId: string, setId: string): boolean {
+  function deleteSet(instanceId: string, setId: string): boolean {
     const joined = db
       .select({ setRow: workoutSets })
       .from(workoutSets)
@@ -1406,7 +1406,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
         eq(workoutSets.workoutExerciseId, workoutExercises.id),
       )
       .innerJoin(workouts, eq(workoutExercises.workoutId, workouts.id))
-      .where(and(eq(workoutSets.id, setId), eq(workouts.userId, userId)))
+      .where(and(eq(workoutSets.id, setId), eq(workouts.instanceId, instanceId)))
       .get();
 
     if (!joined) {
@@ -1422,7 +1422,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
   }
 
   function getHistory(
-    userId: string,
+    instanceId: string,
     opts: {
       exerciseId?: string;
       muscle?: string;
@@ -1431,14 +1431,14 @@ export function createGymService(deps: GymServiceDeps = {}) {
     } = {},
   ): WorkoutDto[] {
     if (opts.exerciseId) {
-      requireOwnedExercise(userId, opts.exerciseId);
+      requireOwnedExercise(instanceId, opts.exerciseId);
     }
 
     const rows = db
       .select()
       .from(workouts)
       .where(
-        and(eq(workouts.userId, userId), eq(workouts.status, "completed")),
+        and(eq(workouts.instanceId, instanceId), eq(workouts.status, "completed")),
       )
       .orderBy(desc(workouts.endedAt), desc(workouts.startedAt))
       .all();
@@ -1450,7 +1450,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
           )
         : null;
 
-    const hydrated = hydrateWorkouts(userId, rows).filter((w) => {
+    const hydrated = hydrateWorkouts(instanceId, rows).filter((w) => {
       if (cutoffIso) {
         const d = w.endedAt?.slice(0, 10) ?? w.startedAt?.slice(0, 10) ?? w.scheduledFor;
         if (d && d < cutoffIso) return false;
@@ -1472,7 +1472,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
   }
 
   function getMetrics(
-    userId: string,
+    instanceId: string,
     opts: {
       exerciseId?: string;
       muscle?: string;
@@ -1481,7 +1481,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
     } = {},
   ): GymMetricsSummaryDto {
     if (opts.exerciseId) {
-      requireOwnedExercise(userId, opts.exerciseId);
+      requireOwnedExercise(instanceId, opts.exerciseId);
     }
 
     const windowDays = opts.windowDays ?? 42;
@@ -1495,11 +1495,11 @@ export function createGymService(deps: GymServiceDeps = {}) {
       .select()
       .from(workouts)
       .where(
-        and(eq(workouts.userId, userId), eq(workouts.status, "completed")),
+        and(eq(workouts.instanceId, instanceId), eq(workouts.status, "completed")),
       )
       .all();
 
-    const hydrated = hydrateWorkouts(userId, completedRows);
+    const hydrated = hydrateWorkouts(instanceId, completedRows);
     const snapshotsByVariant = new Map<
       string,
       {

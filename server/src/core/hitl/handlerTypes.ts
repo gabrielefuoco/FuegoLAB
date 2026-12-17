@@ -21,6 +21,12 @@ export type SyncResult<T> = T extends PromiseLike<unknown> ? never : T;
 /** Contesto comune a `plan`, `commit` e `afterCommit`. */
 export interface HitlActionContext<TPayload = unknown> {
   readonly userId: string;
+  /**
+   * L'istanza della chat che ha generato la proposta (ticket 171): i dati del plugin
+   * vivono nell'istanza, non dell'utente. Risolta dal Core da `chat_sessions.instance_id`
+   * (o dall'istanza di default dell'app) e passata a `plan`/`commit`/`afterCommit`.
+   */
+  readonly instanceId: string;
   readonly action: PendingAction<TPayload>;
   readonly editedPayload: TPayload;
 }

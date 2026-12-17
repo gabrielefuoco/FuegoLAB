@@ -296,6 +296,7 @@ function diagnosticToolContext(
 ): ToolContext {
   return Object.freeze({
     userId: "",
+    instanceId: "",
     appId: "",
     agentId: agent.id,
     chatId: "",
@@ -1199,10 +1200,13 @@ export class PiSessionHost implements ProviderHost {
     ui?: { preset: "minimal" | "full" };
   }): Promise<AgentSessionLike> {
     const { userId, appId, agent, chatId, turnRef, ui } = input;
+    const instanceId =
+      input.instanceId ?? workspaceKeyForChat({ userId, agentId: agent.id });
 
     // Lock userId/appId/agentId/chatId in closure so no tool can accept or spoof userId.
     const toolCtx: ToolContext = Object.freeze({
       userId,
+      instanceId,
       appId,
       agentId: agent.id,
       chatId,
@@ -1224,7 +1228,7 @@ export class PiSessionHost implements ProviderHost {
       agent,
       sessionKey: chatId,
       toolCtx,
-      ...(input.instanceId ? { instanceId: input.instanceId } : {}),
+      instanceId,
       ...(input.processes ? { processes: input.processes } : {}),
       ...(ui ? { ui } : {}),
     });

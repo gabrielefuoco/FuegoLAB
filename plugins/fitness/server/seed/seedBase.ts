@@ -26,7 +26,7 @@ export function seedBaseFoods(db: FitnessDatabase = defaultDb): SeedSummary {
         .onConflictDoUpdate({
           target: [foods.source, foods.externalCode],
           set: {
-            userId: sql`excluded.user_id`,
+            instanceId: sql`excluded.instance_id`,
             name: sql`excluded.name`,
             category: sql`excluded.category`,
             kcalPer100g: sql`excluded.kcal_per_100g`,

@@ -209,7 +209,7 @@ describe("migration 0015 istanze nel Core", () => {
       { sqlite: harness.sqlite, db: harness.db },
       { ...options, now: new Date("2026-12-21T09:00:00.000Z") },
     );
-    expect(applied.pending.map((entry) => entry.tag)).toEqual([TARGET_TAG]);
+    expect(applied.pending.map((entry) => entry.tag)).toContain(TARGET_TAG);
     expect(applied.backup).not.toBeNull();
 
     // Istanze di default: due utenti × due app.

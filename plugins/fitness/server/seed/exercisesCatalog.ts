@@ -4,7 +4,7 @@ import {
 } from "@fuegolab/shared/fitness";
 import { eq } from "drizzle-orm";
 import { db as defaultDb, useLegacyDefaultDb } from "@core/db/client";
-import { user } from "@core/db/schema";
+import { instances } from "@core/db/schema";
 import { exerciseVariants, exercises } from "../schema";
 import type { FitnessDatabase } from "./seedBase";
 
@@ -29,7 +29,7 @@ export interface CatalogExerciseSeed {
 }
 
 export interface ExerciseSeedSummary {
-  userId: string;
+  instanceId: string;
   totalCatalog: number;
   inserted: number;
   skipped: number;
@@ -657,28 +657,29 @@ export const FITNESS_EXERCISES_CATALOG: readonly CatalogExerciseSeed[] = [
   },
 ];
 
-export function catalogExerciseId(userId: string, slug: string): string {
-  return `cat:${userId}:${slug}`;
+export function catalogExerciseId(instanceId: string, slug: string): string {
+  return `cat:${instanceId}:${slug}`;
 }
 
-export function catalogVariantId(userId: string, slug: string): string {
-  return `catvar:${userId}:${slug}:standard`;
+export function catalogVariantId(instanceId: string, slug: string): string {
+  return `catvar:${instanceId}:${slug}:standard`;
 }
 
 /**
  * Popola il catalogo iniziale di 50 esercizi (+ variante Standard leverageFactor 1.0)
- * per l'utente indicato. Idempotente: riconosce sia gli ID di catalogo sia i nomi
- * già presenti (inclusi esercizi custom creati dall'utente) senza duplicare.
+ * per l'**istanza** indicata (ticket 171: i dati sono dell'istanza, non dell'utente).
+ * Idempotente: riconosce sia gli ID di catalogo sia i nomi già presenti (inclusi
+ * esercizi custom creati nell'istanza) senza duplicare.
  */
-export function seedExercisesForUser(
-  userId: string,
+export function seedExercisesForInstance(
+  instanceId: string,
   db: FitnessDatabase = defaultDb,
   timestamp: Date = new Date(),
 ): ExerciseSeedSummary {
   const existing = db
     .select({ id: exercises.id, name: exercises.name })
     .from(exercises)
-    .where(eq(exercises.userId, userId))
+    .where(eq(exercises.instanceId, instanceId))
     .all();
 
   const existingIds = new Set(existing.map((r) => r.id));
@@ -691,7 +692,7 @@ export function seedExercisesForUser(
 
   db.transaction((tx) => {
     for (const item of FITNESS_EXERCISES_CATALOG) {
-      const exId = catalogExerciseId(userId, item.slug);
+      const exId = catalogExerciseId(instanceId, item.slug);
       const normName = item.name.trim().toLowerCase();
 
       if (existingIds.has(exId) || existingNames.has(normName)) {
@@ -702,7 +703,7 @@ export function seedExercisesForUser(
       tx.insert(exercises)
         .values({
           id: exId,
-          userId,
+          instanceId,
           name: item.name,
           primaryMuscle: item.primaryMuscle,
           secondaryMusclesJson: JSON.stringify(item.secondaryMuscles),
@@ -718,8 +719,8 @@ export function seedExercisesForUser(
 
       tx.insert(exerciseVariants)
         .values({
-          id: catalogVariantId(userId, item.slug),
-          userId,
+          id: catalogVariantId(instanceId, item.slug),
+          instanceId,
           exerciseId: exId,
           name: "Standard",
           isDefault: true,
@@ -740,7 +741,7 @@ export function seedExercisesForUser(
   });
 
   return {
-    userId,
+    instanceId,
     totalCatalog: FITNESS_EXERCISES_CATALOG.length,
     inserted,
     skipped,
@@ -752,14 +753,14 @@ export function seedExercisesForUser(
  * ancora alcun esercizio (neanche archiviato) nel database.
  */
 export function ensureExercisesSeeded(
-  userId: string,
+  instanceId: string,
   db: FitnessDatabase = defaultDb,
   timestamp: Date = new Date(),
 ): ExerciseSeedSummary | null {
   const anyRow = db
     .select({ id: exercises.id })
     .from(exercises)
-    .where(eq(exercises.userId, userId))
+    .where(eq(exercises.instanceId, instanceId))
     .limit(1)
     .get();
 
@@ -767,25 +768,36 @@ export function ensureExercisesSeeded(
     return null;
   }
 
-  return seedExercisesForUser(userId, db, timestamp);
+  return seedExercisesForUser(instanceId, db, timestamp);
 }
 
-export function seedExercisesForAllUsers(
+/** Store compatibile con i chiamanti storici: oggi è un alias di quello per istanza. */
+export const seedExercisesForUser = seedExercisesForInstance;
+
+/** Tutte le istanze dell'app fitness (le vecchie "per utente" sono ora per istanza). */
+export function seedExercisesForAllInstances(
   db: FitnessDatabase = defaultDb,
   timestamp: Date = new Date(),
 ): ExerciseSeedSummary[] {
-  const users = db.select({ id: user.id }).from(user).all();
-  return users.map((u) => seedExercisesForUser(u.id, db, timestamp));
+  const rows = db
+    .select({ id: instances.id })
+    .from(instances)
+    .where(eq(instances.appId, "fitness"))
+    .all();
+  return rows.map((row) => seedExercisesForInstance(row.id, db, timestamp));
 }
 
-function parseUserArg(argv: string[]): string | undefined {
+/** Alias storico del comando CLI. */
+export const seedExercisesForAllUsers = seedExercisesForAllInstances;
+
+function parseArg(argv: string[], flag: string): string | undefined {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
-    if (arg === "--user" && argv[i + 1]) {
+    if (arg === flag && argv[i + 1]) {
       return argv[i + 1];
     }
-    if (arg.startsWith("--user=")) {
-      return arg.slice("--user=".length);
+    if (arg.startsWith(`${flag}=`)) {
+      return arg.slice(`${flag}=`.length);
     }
   }
   return undefined;
@@ -794,14 +806,20 @@ function parseUserArg(argv: string[]): string | undefined {
 if (import.meta.main) {
   // Nessun DB viene più aperto all'import: la CLI installa l'istanza da `DB_PATH`/`DATA_DIR`.
   useLegacyDefaultDb();
-  const targetUserId = parseUserArg(process.argv.slice(2));
-  const summaries = targetUserId
-    ? [seedExercisesForUser(targetUserId)]
-    : seedExercisesForAllUsers();
+  const argv = process.argv.slice(2);
+  // `--instance` è la forma nuova; `--user` resta come scorciatoia verso l'istanza
+  // di default dell'utente (`inst-fitness-<userId>`), la stessa creata dalla 0015.
+  const targetUserId = parseArg(argv, "--user");
+  const targetInstanceId =
+    parseArg(argv, "--instance") ??
+    (targetUserId ? `inst-fitness-${targetUserId}` : undefined);
+  const summaries = targetInstanceId
+    ? [seedExercisesForInstance(targetInstanceId)]
+    : seedExercisesForAllInstances();
 
   const totalInserted = summaries.reduce((acc, s) => acc + s.inserted, 0);
   const totalSkipped = summaries.reduce((acc, s) => acc + s.skipped, 0);
   console.log(
-    `[seed:exercises] Utenti: ${summaries.length} | Inseriti: ${totalInserted} | Già presenti (saltati): ${totalSkipped}.`,
+    `[seed:exercises] Istanze: ${summaries.length} | Inseriti: ${totalInserted} | Già presenti (saltati): ${totalSkipped}.`,
   );
 }

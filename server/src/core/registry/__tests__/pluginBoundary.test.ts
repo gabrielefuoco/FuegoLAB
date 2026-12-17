@@ -423,7 +423,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la catena del core è quella attesa (0000–0015, istanze incluse)", () => {
+  test("la catena del core è quella attesa (0000–0016, istanze e scope per istanza)", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -456,6 +456,9 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       // 0015: istanze nel Core (ticket 170): `instances`, `instance_agents`,
       // `instance_members`, `instance_id` su chat/routine/attese e backfill dei dati.
       "0015_clammy_mariko_yashida.sql",
+      // 0016: lo scope dei dati è l'istanza (ticket 171): Libri e Fitness passano da
+      // `user_id` a `instance_id`, con backfill nella istanza di default dell'utente.
+      "0016_instance_scope.sql",
     ]);
   });
 });

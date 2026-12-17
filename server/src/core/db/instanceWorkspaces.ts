@@ -64,7 +64,7 @@ function conflictTarget(dest: string, agentId: string): string {
   }
 }
 
-function mergeDirInto(
+export function mergeDirInto(
   source: string,
   dest: string,
   agentId: string,

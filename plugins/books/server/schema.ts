@@ -1,13 +1,13 @@
 import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqlite-core";
-import { user } from "@core/db/schema";
+import { instances } from "@core/db/schema";
 
 export const books = sqliteTable(
   "books",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id")
+    instanceId: text("instance_id")
       .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+      .references(() => instances.id, { onDelete: "cascade" }),
     externalId: text("external_id"),
     isbn13: text("isbn13"),
     title: text("title").notNull(),
@@ -27,10 +27,10 @@ export const books = sqliteTable(
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [
-    index("idx_books_user_read_order").on(t.userId, t.status, t.readAt, t.createdAt),
-    index("idx_books_user_rating").on(t.userId, t.status, t.rating),
-    uniqueIndex("uq_books_user_dedupe").on(t.userId, t.dedupeKey),
-    uniqueIndex("uq_books_user_external").on(t.userId, t.externalId),
+    index("idx_books_instance_read_order").on(t.instanceId, t.status, t.readAt, t.createdAt),
+    index("idx_books_instance_rating").on(t.instanceId, t.status, t.rating),
+    uniqueIndex("uq_books_instance_dedupe").on(t.instanceId, t.dedupeKey),
+    uniqueIndex("uq_books_instance_external").on(t.instanceId, t.externalId),
   ],
 );
 

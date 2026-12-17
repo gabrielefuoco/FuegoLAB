@@ -266,10 +266,10 @@ export function createFitnessHitlHandlers(
       payloadSchema: GymTemplatePayloadSchema,
       computeDedupeKey: gymTemplateDedupeKey,
 
-      commit(tx, _plan, { userId, editedPayload }) {
+      commit(tx, _plan, { instanceId, editedPayload }) {
         const payload = editedPayload as GymTemplatePayload;
         const { template, scheduledWorkout } = gymSvc.withTx(tx, () =>
-          gymSvc.upsertTemplateSync(userId, payload),
+          gymSvc.upsertTemplateSync(instanceId, payload),
         );
         const result: GymTemplateResult = {
           templateId: template.id,
@@ -286,11 +286,11 @@ export function createFitnessHitlHandlers(
       payloadSchema: GymExerciseTuningPayloadSchema,
       computeDedupeKey: gymExerciseTuningDedupeKey,
 
-      commit(tx, _plan, { userId, editedPayload }) {
+      commit(tx, _plan, { instanceId, editedPayload }) {
         const payload = editedPayload as GymExerciseTuningPayload;
         const result: GymExerciseTuningResult = gymSvc.withTx(tx, () => {
-          const variant = gymSvc.tuneExerciseSync(userId, payload);
-          const ex = gymSvc.getExercise(userId, payload.exerciseId);
+          const variant = gymSvc.tuneExerciseSync(instanceId, payload);
+          const ex = gymSvc.getExercise(instanceId, payload.exerciseId);
           return {
             exerciseId: ex.id,
             variantId: variant.id,
@@ -309,10 +309,10 @@ export function createFitnessHitlHandlers(
     "diet.plan_patch": defineHitlHandler({
       payloadSchema: DietPlanPatchPayloadSchema,
 
-      commit(tx, _plan, { userId, editedPayload }) {
+      commit(tx, _plan, { instanceId, editedPayload }) {
         const payload = editedPayload as DietPlanPatchPayload;
         const plan = dietSvc.withTx(tx, () =>
-          dietSvc.upsertPlanSync(userId, payload),
+          dietSvc.upsertPlanSync(instanceId, payload),
         );
         const result: DietPlanPatchResult = {
           planId: plan.id,
@@ -329,10 +329,10 @@ export function createFitnessHitlHandlers(
       payloadSchema: DietRecipePayloadSchema,
       computeDedupeKey: dietRecipeDedupeKey,
 
-      commit(tx, _plan, { userId, editedPayload }) {
+      commit(tx, _plan, { instanceId, editedPayload }) {
         const payload = editedPayload as DietRecipePayload;
         const recipe = dietSvc.withTx(tx, () =>
-          dietSvc.upsertRecipeSync(userId, payload),
+          dietSvc.upsertRecipeSync(instanceId, payload),
         );
         const result: DietRecipeResult = {
           recipeId: recipe.id,
@@ -351,11 +351,11 @@ export function createFitnessHitlHandlers(
       payloadSchema: DietDailyLogPayloadSchema,
       computeDedupeKey: dietDailyLogDedupeKey,
 
-      commit(tx, _plan, { userId, editedPayload }) {
+      commit(tx, _plan, { instanceId, editedPayload }) {
         const payload = editedPayload as DietDailyLogPayload;
         if (payload.kind === "checkin") {
           const checkin = dietSvc.withTx(tx, () =>
-            dietSvc.createCheckinSync(userId, {
+            dietSvc.createCheckinSync(instanceId, {
               date: payload.date,
               weightKg: payload.weightKg,
               bfPct: payload.bfPct ?? null,
@@ -375,7 +375,7 @@ export function createFitnessHitlHandlers(
         }
 
         const log = dietSvc.withTx(tx, () =>
-          dietSvc.logMealSync(userId, {
+          dietSvc.logMealSync(instanceId, {
             date: payload.date,
             mealSlot: payload.mealSlot,
             recipeId: payload.recipeId ?? null,
@@ -401,7 +401,7 @@ export function createFitnessHitlHandlers(
     "fitness.profile_upsert": defineHitlHandler({
       payloadSchema: FitnessProfileUpsertPayloadSchema,
 
-      commit(tx, _plan, { userId, editedPayload }) {
+      commit(tx, _plan, { instanceId, editedPayload }) {
         const payload = editedPayload as FitnessProfileUpsertPayload;
         const patch: UpsertFitnessProfileRequest = {
           ...(payload.sex !== undefined ? { sex: payload.sex } : {}),
@@ -443,7 +443,7 @@ export function createFitnessHitlHandlers(
         };
 
         const saved = profileSvc.withTx(tx, () =>
-          profileSvc.upsertProfile(userId, patch),
+          profileSvc.upsertProfile(instanceId, patch),
         );
         const completeness = profileCompleteness(saved);
         const result: FitnessProfileUpsertResult = {

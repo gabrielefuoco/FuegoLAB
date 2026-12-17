@@ -63,6 +63,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
       { id: "user-a", name: "Alice", email: "alice@example.com" },
       { id: "user-b", name: "Bob", email: "bob@example.com" },
     ]);
+    tdb.seedInstances();
 
     const okCoverFetch: FetchLike = async () =>
       new Response(VALID_JPEG_BYTES, {
@@ -138,7 +139,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
       coversRoot: tdb.coversRoot,
       fetchImpl: okCoverFetch,
     });
-    const bobBook = await booksSvc.upsertFromHitl("user-b", {
+    const bobBook = await booksSvc.upsertFromHitl("inst-books-user-b", {
       mode: "add",
       status: "to_read",
       rating: null,
@@ -269,7 +270,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     ).toBe(404);
 
     // Stato di Bob completamente intatto
-    const bobList = await booksSvc.list("user-b");
+    const bobList = await booksSvc.list("inst-books-user-b");
     expect(bobList).toHaveLength(1);
     expect(bobList[0]!.id).toBe(bobBook.id);
     const [bobActionRow] = tdb.db
@@ -284,6 +285,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     const tdb = createTempTestDb();
     cleanups.push(tdb.cleanup);
     tdb.seedUsers();
+    tdb.seedInstances();
 
     tdb.db
       .insert(chatSessions)
@@ -372,6 +374,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     const tdb = createTempTestDb({ fileBacked: true });
     cleanups.push(tdb.cleanup);
     tdb.seedUsers();
+    tdb.seedInstances();
 
     const { appDef: fakeApp, state } = createFakeTestApp(tdb.sqlite);
     const registry = createTestRegistry([fakeApp]);
@@ -474,6 +477,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     const tdb = createTempTestDb();
     cleanups.push(tdb.cleanup);
     tdb.seedUsers();
+    tdb.seedInstances();
 
     tdb.db
       .insert(chatSessions)
@@ -494,7 +498,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
       db: tdb.booksDb,
       coversRoot: tdb.coversRoot,
     });
-    const existingBook = await booksSvc.upsertFromHitl("user-a", {
+    const existingBook = await booksSvc.upsertFromHitl("inst-books-user-a", {
       mode: "add",
       status: "read",
       rating: 8,
@@ -506,6 +510,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     const emitted: PendingAction[] = [];
     const ctx: ToolContext = {
       userId: "user-a",
+      instanceId: "inst-books-user-a",
       appId: "books",
       agentId: "librarian",
       chatId: "chat-tools",
@@ -563,6 +568,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     const tdb = createTempTestDb();
     cleanups.push(tdb.cleanup);
     tdb.seedUsers();
+    tdb.seedInstances();
 
     let releaseTurn!: () => void;
     const turnGate = new Promise<void>((r) => {
@@ -663,6 +669,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     const tdb = createTempTestDb();
     cleanups.push(tdb.cleanup);
     tdb.seedUsers();
+    tdb.seedInstances();
 
     const booksApp = createBooksBackendApp({ db: tdb.booksDb });
     const registry = createTestRegistry([booksApp]);
@@ -741,6 +748,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     const tdb = createTempTestDb();
     cleanups.push(tdb.cleanup);
     tdb.seedUsers();
+    tdb.seedInstances();
 
     const booksApp = createBooksBackendApp({ db: tdb.booksDb });
     const registry = createTestRegistry([booksApp]);
@@ -825,6 +833,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     const tdb = createTempTestDb();
     cleanups.push(tdb.cleanup);
     tdb.seedUsers();
+    tdb.seedInstances();
 
     // Inserimenti con read_at null (usa created_at / 1000 in ms) e read_at esplicito
     tdb.db
@@ -832,7 +841,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
       .values([
         {
           id: "b-2024",
-          userId: "user-a",
+          instanceId: "inst-books-user-a",
           externalId: "e-2024",
           title: "Libro 2024",
           authorsJson: JSON.stringify(["Autore A"]),
@@ -845,7 +854,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
         },
         {
           id: "b-2025-to-read",
-          userId: "user-a",
+          instanceId: "inst-books-user-a",
           externalId: "e-2025",
           title: "Da leggere 2025",
           authorsJson: JSON.stringify(["Autore B"]),
@@ -858,7 +867,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
         },
         {
           id: "b-2026-read",
-          userId: "user-a",
+          instanceId: "inst-books-user-a",
           externalId: "e-2026-r",
           title: "Letto 2026-03",
           authorsJson: JSON.stringify(["Autore C"]),
@@ -871,7 +880,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
         },
         {
           id: "b-2026-latest-to-read",
-          userId: "user-a",
+          instanceId: "inst-books-user-a",
           externalId: "e-2026-tr",
           title: "Da leggere 2026-12",
           authorsJson: JSON.stringify(["Autore D"]),
@@ -889,7 +898,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
       db: tdb.booksDb,
       coversRoot: tdb.coversRoot,
     });
-    const list = await svc.list("user-a", { status: "all" });
+    const list = await svc.list("inst-books-user-a", { status: "all" });
     expect(list.map((b) => b.id)).toEqual([
       "b-2026-latest-to-read", // 2026-12-08 (timestamp_ms -> date)
       "b-2026-read", // 2026-03-10 (read_at)
@@ -902,13 +911,14 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     const tdb = createTempTestDb();
     cleanups.push(tdb.cleanup);
     tdb.seedUsers();
+    tdb.seedInstances();
 
     const svc = createBooksService({
       db: tdb.booksDb,
       coversRoot: tdb.coversRoot,
     });
 
-    const first = await svc.upsertFromHitl("user-a", {
+    const first = await svc.upsertFromHitl("inst-books-user-a", {
       mode: "add",
       status: "to_read",
       rating: null,
@@ -921,7 +931,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
       },
     });
 
-    const second = await svc.upsertFromHitl("user-a", {
+    const second = await svc.upsertFromHitl("inst-books-user-a", {
       mode: "add",
       status: "read",
       rating: 10,
@@ -944,11 +954,11 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     expect(() =>
       tdb.sqlite
         .query(
-          "INSERT INTO books (id, user_id, title, authors_json, categories_json, dedupe_key, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO books (id, instance_id, title, authors_json, categories_json, dedupe_key, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .run(
           "raw-dup",
-          "user-a",
+          "inst-books-user-a",
           "Le città invisibili",
           '["Italo Calvino"]',
           "[]",
@@ -966,7 +976,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
 
     // 1) SVG con content-type image/svg+xml -> rifiutata (XSS)
     const svgRes = await downloadCoverLocally(
-      "user-a",
+      "inst-books-user-a",
       "book-svg",
       "https://books.google.com/books/content?id=svg1&zoom=2",
       {
@@ -982,7 +992,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
 
     // 2) Placeholder piccolo < 2500 B / max-age <= 60 -> rifiutata
     const placeholderRes = await downloadCoverLocally(
-      "user-a",
+      "inst-books-user-a",
       "book-ph",
       "https://books.google.com/books/content?id=wE8_DwAAQBAJ&zoom=2",
       {
@@ -1001,7 +1011,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
 
     // 3) Dimensione oltre il limite 2 MB -> rifiutata
     const tooBigRes = await downloadCoverLocally(
-      "user-a",
+      "inst-books-user-a",
       "book-big",
       "https://books.google.com/books/content?id=big1&zoom=2",
       {
@@ -1017,7 +1027,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
 
     // 4) Host non in allowlist e redirect verso host non in allowlist -> rifiutati
     const ssrfRes = await downloadCoverLocally(
-      "user-a",
+      "inst-books-user-a",
       "book-ssrf",
       "http://127.0.0.1:8080/internal.jpg",
       { coversRoot: tdb.coversRoot },
@@ -1025,7 +1035,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     expect(ssrfRes).toBeNull();
 
     const badRedirectRes = await downloadCoverLocally(
-      "user-a",
+      "inst-books-user-a",
       "book-redir",
       "https://books.google.com/books/content?id=redir&zoom=2",
       {
@@ -1040,7 +1050,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     expect(badRedirectRes).toBeNull();
 
     // Nessun file scritto su disco per i tentativi rifiutati
-    const userDir = path.join(tdb.coversRoot, "user-a");
+    const userDir = path.join(tdb.coversRoot, "inst-books-user-a");
     expect(fs.existsSync(userDir)).toBe(false);
   });
 

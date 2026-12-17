@@ -145,7 +145,9 @@ export function validateProfilePatch(
 
 export function toProfileDto(row: ProfileRow): FitnessProfileDto {
   return {
-    userId: row.userId,
+    // Il contratto condiviso (`shared/fitness.ts`, fuori dal ticket 171) chiama ancora
+    // `userId` questo campo: il valore che porta è l'identificativo dell'istanza.
+    userId: row.instanceId,
     sex: row.sex,
     birthYear: row.birthYear ?? null,
     heightCm: row.heightCm ?? null,
@@ -383,23 +385,23 @@ export function createFitnessService(deps: FitnessServiceDeps = {}) {
 
   const now = deps.now ?? (() => new Date());
 
-  function getProfile(userId: string): FitnessProfileDto | null {
+  function getProfile(instanceId: string): FitnessProfileDto | null {
     const row = db
       .select()
       .from(fitnessProfiles)
-      .where(eq(fitnessProfiles.userId, userId))
+      .where(eq(fitnessProfiles.instanceId, instanceId))
       .get();
     return row ? toProfileDto(row) : null;
   }
 
   function buildMergedProfileCandidate(
-    userId: string,
+    instanceId: string,
     existing: FitnessProfileDto | null,
     patch: UpsertFitnessProfileRequest,
     timestamp: Date,
   ): FitnessProfileDto {
     return {
-      userId,
+      userId: instanceId,
       sex: patch.sex ?? existing?.sex ?? "m",
       birthYear:
         patch.birthYear !== undefined
@@ -439,15 +441,15 @@ export function createFitnessService(deps: FitnessServiceDeps = {}) {
 
   /** Sincrono: sicuro dentro `db.transaction` HITL. */
   function upsertProfile(
-    userId: string,
+    instanceId: string,
     patch: UpsertFitnessProfileRequest,
   ): FitnessProfileDto {
     const timestamp = now();
     validateProfilePatch(patch, timestamp);
 
-    const existing = getProfile(userId);
+    const existing = getProfile(instanceId);
     const candidate = buildMergedProfileCandidate(
-      userId,
+      instanceId,
       existing,
       patch,
       timestamp,
@@ -475,22 +477,22 @@ export function createFitnessService(deps: FitnessServiceDeps = {}) {
     if (existing) {
       db.update(fitnessProfiles)
         .set(values)
-        .where(eq(fitnessProfiles.userId, userId))
+        .where(eq(fitnessProfiles.instanceId, instanceId))
         .run();
     } else {
       db.insert(fitnessProfiles)
         .values({
-          userId,
+          instanceId,
           ...values,
         })
         .run();
     }
 
-    return getProfile(userId)!;
+    return getProfile(instanceId)!;
   }
 
   function previewUpsertProfile(
-    userId: string,
+    instanceId: string,
     patch: UpsertFitnessProfileRequest,
   ): {
     existing: FitnessProfileDto | null;
@@ -500,9 +502,9 @@ export function createFitnessService(deps: FitnessServiceDeps = {}) {
   } {
     const timestamp = now();
     validateProfilePatch(patch, timestamp);
-    const existing = getProfile(userId);
+    const existing = getProfile(instanceId);
     const candidate = buildMergedProfileCandidate(
-      userId,
+      instanceId,
       existing,
       patch,
       timestamp,
@@ -513,12 +515,12 @@ export function createFitnessService(deps: FitnessServiceDeps = {}) {
     return { existing, candidate, completeness, tdeeEstimate };
   }
 
-  function getProfileWithCompleteness(userId: string): {
+  function getProfileWithCompleteness(instanceId: string): {
     profile: FitnessProfileDto | null;
     completeness: ProfileCompletenessDto;
     tdeeEstimate: ProfileTdeeEstimateResult;
   } {
-    const profile = getProfile(userId);
+    const profile = getProfile(instanceId);
     return {
       profile,
       completeness: profileCompleteness(profile),
@@ -526,12 +528,12 @@ export function createFitnessService(deps: FitnessServiceDeps = {}) {
     };
   }
 
-  function seedExercisesForUser(userId: string): ExerciseSeedSummary {
-    return seedCatalogForUser(userId, db, now());
+  function seedExercisesForUser(instanceId: string): ExerciseSeedSummary {
+    return seedCatalogForUser(instanceId, db, now());
   }
 
-  function ensureExercisesSeeded(userId: string): ExerciseSeedSummary | null {
-    return seedExercisesOnFirstAccess(userId, db, now());
+  function ensureExercisesSeeded(instanceId: string): ExerciseSeedSummary | null {
+    return seedExercisesOnFirstAccess(instanceId, db, now());
   }
 
   return {

@@ -78,10 +78,19 @@ function createHarness() {
     .run();
 
   (db as any)
+    .insert(coreSchema.instances)
+    .values([
+      { id: "user-a", appId: "fitness", name: "Palestra", createdAt: now },
+      { id: "user-b", appId: "fitness", name: "Palestra", createdAt: now },
+    ])
+    .run();
+
+  (db as any)
     .insert(coreSchema.chatSessions)
     .values({
       id: "chat-1",
       userId: "user-a",
+      instanceId: "user-a",
       appId: "fitness",
       agentId: "dietitian",
       title: "Onboarding",
@@ -103,12 +112,13 @@ function createHarness() {
 }
 
 function makeToolContext(
-  userId: string,
+  instanceId: string,
   agentId: "gym-coach" | "dietitian",
   emitted: PendingAction[],
 ): ToolContext {
   return {
-    userId,
+    userId: instanceId,
+    instanceId,
     appId: "fitness",
     agentId,
     chatId: "chat-1",
@@ -304,7 +314,7 @@ describe("Ticket 033 — Catalogo esercizi e seed idempotente", () => {
     const rawBeforeB = (h.db as any)
       .select()
       .from(fitnessSchema.exercises)
-      .where(eq(fitnessSchema.exercises.userId, "user-b"))
+      .where(eq(fitnessSchema.exercises.instanceId, "user-b"))
       .all();
     expect(rawBeforeB).toHaveLength(0);
 
@@ -442,7 +452,11 @@ describe("Ticket 033 — Tool HITL diet_propose_profile_setup, prompt e guardia 
 
   test("REST GET /fitness/profile/completeness e PUT /fitness/profile validano i range", async () => {
     const h = createHarness();
-    const fitnessApp = createFitnessBackendApp({ db: h.db, now: h.now });
+    const fitnessApp = createFitnessBackendApp({
+      db: h.db,
+      now: h.now,
+      resolveInstance: () => "user-a",
+    });
     const app = new Hono<AppEnv>();
     app.onError(errorHandler);
 

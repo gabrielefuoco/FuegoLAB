@@ -1,6 +1,11 @@
 import type { Hono } from "hono";
 import type { AppEnv } from "@core/auth/types";
+import { db as defaultDb } from "@core/db/client";
 import type { HitlDatabase } from "@core/hitl/propose";
+import {
+  createInstanceResolver,
+  type InstanceResolver,
+} from "@core/instances";
 import { defineBackendApp, type RegisteredBackendApp } from "@core/registry/defineBackendApp";
 import type { BackendAgentDefinition } from "@core/registry/types";
 import { fitnessCapabilities } from "../capabilities";
@@ -38,6 +43,11 @@ export interface CreateFitnessBackendAppOptions {
   db?: FitnessDatabase;
   now?: () => Date;
   fetchImpl?: FetchLike;
+  /**
+   * Risolve l'istanza di una rotta (`?instance=` o istanza di default "Palestra").
+   * Lo fornisce il core con il db vero; senza core (test) si usa `options.db`.
+   */
+  resolveInstance?: InstanceResolver;
 }
 
 export function createFitnessBackendApp(
@@ -63,6 +73,9 @@ export function createFitnessBackendApp(
       : defaultFitnessService;
 
   const database = options.db as unknown as HitlDatabase | undefined;
+  const resolveInstance =
+    options.resolveInstance ??
+    createInstanceResolver(options.db ?? defaultDb);
 
   const gymCoachAgent: BackendAgentDefinition & { toolNames: string[] } = {
     id: "gym-coach",
@@ -135,9 +148,9 @@ export function createFitnessBackendApp(
 
     mountRoutes(api: Hono<AppEnv>) {
       // Un solo punto di composizione: i tre gruppi di rotte vivono in `./routes/*`.
-      mountProfileRoutes(api, { fitnessSvc });
-      mountGymRoutes(api, { gymSvc });
-      mountDietRoutes(api, { dietSvc });
+      mountProfileRoutes(api, { fitnessSvc, resolveInstance });
+      mountGymRoutes(api, { gymSvc, resolveInstance });
+      mountDietRoutes(api, { dietSvc, resolveInstance });
     },
   });
 }

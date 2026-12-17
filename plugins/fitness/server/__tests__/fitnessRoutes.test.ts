@@ -64,19 +64,25 @@ function createApp() {
       updatedAt: now,
     })
     .run();
+  db.insert(coreSchema.instances)
+    .values({ id: "user-a", appId: "fitness", name: "Palestra", createdAt: now })
+    .run();
   seedBaseFoods(db);
 
-  const fitnessApp = createFitnessBackendApp({ db });
+  const fitnessApp = createFitnessBackendApp({
+    db,
+    resolveInstance: ({ userId }) => userId,
+  });
   const app = new Hono<AppEnv>();
   app.onError(errorHandler);
 
   const api = new Hono<AppEnv>();
   api.use("*", async (c, next) => {
-    const userId = c.req.header("x-test-user");
-    if (!userId) {
+    const instanceId = c.req.header("x-test-user");
+    if (!instanceId) {
       return jsonError(c, "UNAUTHENTICATED", "Non autenticato", 401);
     }
-    c.set("user", makeFakeUser(userId));
+    c.set("user", makeFakeUser(instanceId));
     return next();
   });
   api.route(
@@ -165,7 +171,7 @@ describe("fitness routes migrate a defineRoute (ticket 135)", () => {
     const extra = await app.request("/api/fitness/workouts", {
       method: "POST",
       headers: JSON_HEADERS,
-      body: JSON.stringify({ title: "Lower Body", userId: "user-b" }),
+      body: JSON.stringify({ title: "Lower Body", instanceId: "user-b" }),
     });
     expect(extra.status).toBe(400);
     const extraJson = (await extra.json()) as ErrorBody;

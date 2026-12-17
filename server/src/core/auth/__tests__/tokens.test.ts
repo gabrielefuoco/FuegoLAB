@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { createBooksBackendApp } from "@plugins/books/server";
 import { createBooksService } from "@plugins/books/server/booksService";
+import { ensureDefaultInstance } from "../../instances";
 import { apiTokens, chatSessions, user as userTable } from "../../db/schema";
 import { createHitlRoutes, proposePendingAction } from "../../hitl";
 import { errorHandler, jsonError, notFoundHandler } from "../../http/errors";
@@ -280,7 +281,11 @@ describe("API Tokens (ticket 034)", () => {
       coversRoot: tdb.coversRoot,
       fetchImpl: async () => new Response(VALID_JPEG_BYTES, { status: 200 }),
     });
-    await booksSvc.upsertFromHitl(alice.userId, {
+    const aliceInstance = ensureDefaultInstance(tdb.db, {
+      userId: alice.userId,
+      appId: "books",
+    })!;
+    await booksSvc.upsertFromHitl(aliceInstance.id, {
       mode: "add",
       status: "read",
       rating: 9,
@@ -590,7 +595,11 @@ describe("API Tokens (ticket 034)", () => {
       coversRoot: tdb.coversRoot,
       fetchImpl: async () => new Response(VALID_JPEG_BYTES, { status: 200 }),
     });
-    const bobBook = await booksSvc.upsertFromHitl(bob.userId, {
+    const bobInstance = ensureDefaultInstance(tdb.db, {
+      userId: bob.userId,
+      appId: "books",
+    })!;
+    const bobBook = await booksSvc.upsertFromHitl(bobInstance.id, {
       mode: "add",
       status: "read",
       rating: 10,

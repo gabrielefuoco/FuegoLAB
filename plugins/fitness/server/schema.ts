@@ -6,21 +6,21 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import { user } from "@core/db/schema";
+import { instances } from "@core/db/schema";
 
 // Tutte le colonne temporali usano mode: "timestamp_ms" (coerenza G-01).
 //
 // OWNERSHIP STRUTTURALE (ticket 136, Q14). L'isolamento multi-utente non è più
 // affidato solo ai service: il DB lo impone con
-//   1. `UNIQUE INDEX (id, user_id)` sui padri (workouts, exercises, exercise_variants,
+//   1. `UNIQUE INDEX (id, instance_id)` sui padri (workouts, exercises, exercise_variants,
 //      recipes): prerequisito SQLite per una FK composita;
-//   2. `workout_exercises.user_id` denormalizzato dal padre + FK composite
-//      `(workout_id, user_id)`, `(exercise_id, user_id)`, `(variant_id, user_id)`;
-//   3. `nutrition_logs` con FK composita `(recipe_id, user_id)` + trigger
+//   2. `workout_exercises.instance_id` denormalizzato dal padre + FK composite
+//      `(workout_id, instance_id)`, `(exercise_id, instance_id)`, `(variant_id, instance_id)`;
+//   3. `nutrition_logs` con FK composita `(recipe_id, instance_id)` + trigger
 //      `trg_recipes_before_delete_nullify_logs` (SET NULL sulla sola `recipe_id`:
-//      `ON DELETE SET NULL` su FK composita azzererebbe anche `user_id`, NOT NULL);
-//   4. `foods` (user_id NULL = catalogo globale) con trigger di coerenza
-//      `source`/`user_id` e trigger di ownership su `food_preferences`.
+//      `ON DELETE SET NULL` su FK composita azzererebbe anche `instance_id`, NOT NULL);
+//   4. `foods` (instance_id NULL = catalogo globale) con trigger di coerenza
+//      `source`/`instance_id` e trigger di ownership su `food_preferences`.
 //
 // ATTENZIONE: Drizzle **non** sa esprimere una FK composita in sqlite-core. Le FK
 // composite 1-3 vivono solo nel DDL della migration (`server/drizzle/0009_*`). Un
@@ -29,7 +29,7 @@ import { user } from "@core/db/schema";
 // nello schema reale, quindi la regressione fa fallire i test invece di passare
 // inosservata. Le `.references()` qui sotto restano le FK a colonna singola che il
 // DB aveva prima: sono documentazione della relazione, non il vincolo effettivo.
-// Resta invariato: `workout_sets` non ha user_id, eredita l'isolamento dalla riga
+// Resta invariato: `workout_sets` non ha instance_id, eredita l'isolamento dalla riga
 // padre (`workout_exercises` -> `workouts`).
 
 // ============================================================================
@@ -37,9 +37,9 @@ import { user } from "@core/db/schema";
 // ============================================================================
 
 export const fitnessProfiles = sqliteTable("fitness_profiles", {
-  userId: text("user_id")
+  instanceId: text("instance_id")
     .primaryKey()
-    .references(() => user.id, { onDelete: "cascade" }),
+    .references(() => instances.id, { onDelete: "cascade" }),
   sex: text("sex", { enum: ["m", "f"] }).notNull().default("m"),
   birthYear: integer("birth_year"),
   heightCm: real("height_cm"),
@@ -65,9 +65,9 @@ export const bodyCheckins = sqliteTable(
   "body_checkins",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id")
+    instanceId: text("instance_id")
       .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+      .references(() => instances.id, { onDelete: "cascade" }),
     date: text("date").notNull(), // YYYY-MM-DD
     weightKg: real("weight_kg").notNull(),
     bfPct: real("bf_pct"),
@@ -76,7 +76,7 @@ export const bodyCheckins = sqliteTable(
     notes: text("notes"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
-  (t) => [index("idx_checkins_user_date").on(t.userId, t.date)],
+  (t) => [index("idx_checkins_instance_date").on(t.instanceId, t.date)],
 );
 
 // ============================================================================
@@ -87,9 +87,9 @@ export const exercises = sqliteTable(
   "exercises",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id")
+    instanceId: text("instance_id")
       .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+      .references(() => instances.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     primaryMuscle: text("primary_muscle").notNull(),
     secondaryMusclesJson: text("secondary_muscles_json").notNull().default("[]"),
@@ -102,9 +102,9 @@ export const exercises = sqliteTable(
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [
-    index("idx_ex_user_muscle").on(t.userId, t.primaryMuscle),
+    index("idx_ex_instance_muscle").on(t.instanceId, t.primaryMuscle),
     // Q14: chiave del padre per le FK composite delle figlie.
-    uniqueIndex("uq_exercises_id_user").on(t.id, t.userId),
+    uniqueIndex("uq_exercises_id_instance").on(t.id, t.instanceId),
   ],
 );
 
@@ -112,9 +112,9 @@ export const exerciseVariants = sqliteTable(
   "exercise_variants",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id")
+    instanceId: text("instance_id")
       .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+      .references(() => instances.id, { onDelete: "cascade" }),
     exerciseId: text("exercise_id")
       .notNull()
       .references(() => exercises.id, { onDelete: "cascade" }),
@@ -133,9 +133,9 @@ export const exerciseVariants = sqliteTable(
   },
   (t) => [
     index("idx_var_ex").on(t.exerciseId),
-    index("idx_var_user_ex").on(t.userId, t.exerciseId),
+    index("idx_var_instance_ex").on(t.instanceId, t.exerciseId),
     // Q14: chiave del padre per le FK composite delle figlie.
-    uniqueIndex("uq_exercise_variants_id_user").on(t.id, t.userId),
+    uniqueIndex("uq_exercise_variants_id_instance").on(t.id, t.instanceId),
   ],
 );
 
@@ -143,24 +143,24 @@ export const workoutTemplates = sqliteTable(
   "workout_templates",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id")
+    instanceId: text("instance_id")
       .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+      .references(() => instances.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     itemsJson: text("items_json").notNull(),
     notes: text("notes"),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
-  (t) => [index("idx_wo_templates_user").on(t.userId)],
+  (t) => [index("idx_wo_templates_instance").on(t.instanceId)],
 );
 
 export const workouts = sqliteTable(
   "workouts",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id")
+    instanceId: text("instance_id")
       .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+      .references(() => instances.id, { onDelete: "cascade" }),
     templateId: text("template_id").references(() => workoutTemplates.id, {
       onDelete: "set null",
     }),
@@ -175,9 +175,9 @@ export const workouts = sqliteTable(
     notes: text("notes"),
   },
   (t) => [
-    index("idx_wo_user_status_date").on(t.userId, t.status, t.startedAt),
+    index("idx_wo_instance_status_date").on(t.instanceId, t.status, t.startedAt),
     // Q14: chiave del padre per le FK composite delle figlie.
-    uniqueIndex("uq_workouts_id_user").on(t.id, t.userId),
+    uniqueIndex("uq_workouts_id_instance").on(t.id, t.instanceId),
   ],
 );
 
@@ -185,12 +185,12 @@ export const workoutExercises = sqliteTable(
   "workout_exercises",
   {
     id: text("id").primaryKey(),
-    // Q14/ticket 136: denormalizzato da `workouts.user_id`. Il valore effettivo lo
-    // impone la FK composita `(workout_id, user_id) -> workouts(id, user_id)`:
+    // Q14/ticket 136: denormalizzato da `workouts.instance_id`. Il valore effettivo lo
+    // impone la FK composita `(workout_id, instance_id) -> workouts(id, instance_id)`:
     // qui la colonna esiste per poterla includere nelle FK composite.
-    userId: text("user_id")
+    instanceId: text("instance_id")
       .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+      .references(() => instances.id, { onDelete: "cascade" }),
     workoutId: text("workout_id")
       .notNull()
       .references(() => workouts.id, { onDelete: "cascade" }),
@@ -209,7 +209,7 @@ export const workoutExercises = sqliteTable(
   },
   (t) => [
     index("idx_wo_ex_workout").on(t.workoutId, t.orderIndex),
-    index("idx_wo_ex_user").on(t.userId, t.workoutId),
+    index("idx_wo_ex_instance").on(t.instanceId, t.workoutId),
   ],
 );
 
@@ -248,7 +248,7 @@ export const foods = sqliteTable(
     // (`trg_foods_source_owner_insert`/`_update`): un CHECK richiederebbe un table
     // rebuild di `foods`, e `food_preferences.food_id` ha ON DELETE CASCADE — il
     // DROP TABLE del rebuild cancellerebbe le preferenze di tutti gli utenti.
-    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+    instanceId: text("instance_id").references(() => instances.id, { onDelete: "cascade" }),
     source: text("source", {
       enum: ["crea", "openfoodfacts", "usda", "custom"],
     }).notNull(),
@@ -271,7 +271,7 @@ export const foods = sqliteTable(
   },
   (t) => [
     index("idx_foods_name").on(t.name),
-    index("idx_foods_user").on(t.userId),
+    index("idx_foods_instance").on(t.instanceId),
     uniqueIndex("uq_foods_source_ext").on(t.source, t.externalCode),
   ],
 );
@@ -280,25 +280,25 @@ export const foodPreferences = sqliteTable(
   "food_preferences",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id")
+    instanceId: text("instance_id")
       .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+      .references(() => instances.id, { onDelete: "cascade" }),
     foodId: text("food_id").references(() => foods.id, {
       onDelete: "cascade",
     }),
     keyword: text("keyword"),
     preference: text("preference", { enum: ["exclude", "priority"] }).notNull(),
   },
-  (t) => [index("idx_food_pref_user").on(t.userId, t.preference)],
+  (t) => [index("idx_food_pref_instance").on(t.instanceId, t.preference)],
 );
 
 export const recipes = sqliteTable(
   "recipes",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id")
+    instanceId: text("instance_id")
       .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+      .references(() => instances.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     mealSlot: text("meal_slot", {
       enum: ["breakfast", "snack", "lunch", "dinner"],
@@ -314,9 +314,9 @@ export const recipes = sqliteTable(
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [
-    index("idx_recipes_user_slot").on(t.userId, t.mealSlot),
+    index("idx_recipes_instance_slot").on(t.instanceId, t.mealSlot),
     // Q14: chiave del padre per la FK composita di `nutrition_logs`.
-    uniqueIndex("uq_recipes_id_user").on(t.id, t.userId),
+    uniqueIndex("uq_recipes_id_instance").on(t.id, t.instanceId),
   ],
 );
 
@@ -324,9 +324,9 @@ export const nutritionPlans = sqliteTable(
   "nutrition_plans",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id")
+    instanceId: text("instance_id")
       .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+      .references(() => instances.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     trainingDayTargetsJson: text("training_day_targets_json").notNull(),
@@ -336,22 +336,22 @@ export const nutritionPlans = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
-  (t) => [index("idx_nutr_plans_user_active").on(t.userId, t.active)],
+  (t) => [index("idx_nutr_plans_instance_active").on(t.instanceId, t.active)],
 );
 
 export const nutritionLogs = sqliteTable(
   "nutrition_logs",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id")
+    instanceId: text("instance_id")
       .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+      .references(() => instances.id, { onDelete: "cascade" }),
     date: text("date").notNull(), // YYYY-MM-DD
     mealSlot: text("meal_slot", {
       enum: ["breakfast", "snack", "lunch", "dinner", "cheat"],
     }).notNull(),
-    // Q14/ticket 136: nel DB la FK è composita, `(recipe_id, user_id) ->
-    // recipes(id, user_id)` con `ON DELETE NO ACTION` + trigger BEFORE DELETE che
+    // Q14/ticket 136: nel DB la FK è composita, `(recipe_id, instance_id) ->
+    // recipes(id, instance_id)` con `ON DELETE NO ACTION` + trigger BEFORE DELETE che
     // azzera la sola `recipe_id`. `recipe_id = NULL` resta ammesso (MATCH SIMPLE).
     recipeId: text("recipe_id").references(() => recipes.id, {
       onDelete: "set null",
@@ -368,7 +368,7 @@ export const nutritionLogs = sqliteTable(
     fatG: real("fat_g").notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
-  (t) => [index("idx_nutr_logs_user_date").on(t.userId, t.date)],
+  (t) => [index("idx_nutr_logs_instance_date").on(t.instanceId, t.date)],
 );
 
 /**

@@ -97,10 +97,19 @@ function createHarness(): Harness {
     .run();
 
   (db as any)
+    .insert(coreSchema.instances)
+    .values([
+      { id: "user-a", appId: "fitness", name: "Palestra", createdAt: now },
+      { id: "user-b", appId: "fitness", name: "Palestra", createdAt: now },
+    ])
+    .run();
+
+  (db as any)
     .insert(coreSchema.chatSessions)
     .values({
       id: "chat-1",
       userId: "user-a",
+      instanceId: "user-a",
       appId: "fitness",
       agentId: "gym-coach",
       title: "Fitness Chat",
@@ -125,12 +134,13 @@ function createHarness(): Harness {
 }
 
 function makeToolContext(
-  userId: string,
+  instanceId: string,
   agentId: "gym-coach" | "dietitian",
   emitted: PendingAction[],
 ): ToolContext {
   return {
-    userId,
+    userId: instanceId,
+    instanceId,
     appId: "fitness",
     agentId,
     chatId: "chat-1",
@@ -157,7 +167,7 @@ function parseToolJson(res: { content: Array<{ type: string; text?: string }> })
 
 function createAuthedTestApp(
   db: FitnessDatabase,
-  activeUserRef: { userId: string | null },
+  activeUserRef: { instanceId: string | null },
 ) {
   const fitnessApp = createFitnessBackendApp({ db });
   const hitlDb = db as unknown as HitlDatabase;
@@ -167,10 +177,10 @@ function createAuthedTestApp(
 
   const api = new Hono<AppEnv>();
   api.use("*", async (c, next) => {
-    if (!activeUserRef.userId) {
+    if (!activeUserRef.instanceId) {
       return jsonError(c, "UNAUTHENTICATED", "Non autenticato", 401);
     }
-    c.set("user", makeFakeUser(activeUserRef.userId));
+    c.set("user", makeFakeUser(activeUserRef.instanceId));
     return next();
   });
 
@@ -400,13 +410,13 @@ describe("Fitness G-37 & G-38: Isolamento Multi-Utente (NOT_FOUND)", () => {
     expect((logErr as AppError).code).toBe("NOT_FOUND");
 
     // Verifica HTTP 401 senza auth e 404 per risorse altrui
-    const userRef: { userId: string | null } = { userId: null };
+    const userRef: { instanceId: string | null } = { instanceId: null };
     const { app } = createAuthedTestApp(h.db, userRef);
 
     const unauthRes = await app.request("/api/fitness/exercises");
     expect(unauthRes.status).toBe(401);
 
-    userRef.userId = "user-a";
+    userRef.instanceId = "user-a";
     const crossWorkoutRes = await app.request(`/api/fitness/workouts/${woB.id}`);
     expect(crossWorkoutRes.status).toBe(404);
     expect((await crossWorkoutRes.json()).code).toBe("NOT_FOUND");
@@ -698,7 +708,7 @@ describe("Fitness Tool & HITL End-to-End (Propose -> Pending -> Confirm -> Domin
   test("REST /api/fitness/* end-to-end: workout live, suggest-load, nextSetSuggestion, recipes, checkins, foods", async () => {
     const h = createHarness();
     seedBaseFoods(h.db);
-    const userRef: { userId: string | null } = { userId: "user-a" };
+    const userRef: { instanceId: string | null } = { instanceId: "user-a" };
     const { app } = createAuthedTestApp(h.db, userRef);
 
     // 1. Crea esercizio

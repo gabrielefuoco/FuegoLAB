@@ -97,6 +97,14 @@ function textResult(data: unknown) {
   };
 }
 
+/** L'istanza del turno (ticket 171): senza, i tool non hanno un perimetro di dati. */
+function requireInstanceId(ctx: ToolContext): string {
+  if (!ctx.instanceId) {
+    throw new Error("ToolContext senza instanceId: la libreria è di un'istanza, non di un utente.");
+  }
+  return ctx.instanceId;
+}
+
 export function createBooksTools(
   ctx: ToolContext,
   deps: BooksToolsDeps = {},
@@ -132,7 +140,7 @@ export function createBooksTools(
         _toolCallId: string,
         params: Static<typeof GetLibraryParamsSchema>,
       ) {
-        const list = await service.list(ctx.userId, {
+        const list = await service.list(requireInstanceId(ctx), {
           status: params.status ?? "all",
           minRating: params.minRating,
           maxRating: params.maxRating,
@@ -177,7 +185,7 @@ export function createBooksTools(
                 message: "bookId obbligatorio quando mode = update.",
               });
             }
-            const exists = service.getByIdSync(ctx.userId, item.bookId);
+            const exists = service.getByIdSync(requireInstanceId(ctx), item.bookId);
             if (!exists) {
               return textResult({
                 status: "error",
@@ -260,7 +268,7 @@ export function createBooksTools(
         _toolCallId: string,
         params: Static<typeof ProposeBookDeleteParamsSchema>,
       ) {
-        const book = service.getByIdSync(ctx.userId, params.bookId);
+        const book = service.getByIdSync(requireInstanceId(ctx), params.bookId);
         if (!book) {
           return textResult({ status: "error", message: "Libro non trovato." });
         }

@@ -224,14 +224,14 @@ export function createDietService(deps: DietServiceDeps = {}) {
 
   // --- Ownership verification helpers (G-37 & G-38) ---
 
-  function requireAccessibleFood(userId: string, foodId: string): FoodRow {
+  function requireAccessibleFood(instanceId: string, foodId: string): FoodRow {
     const row = db
       .select()
       .from(foods)
       .where(
         and(
           eq(foods.id, foodId),
-          or(isNull(foods.userId), eq(foods.userId, userId)),
+          or(isNull(foods.instanceId), eq(foods.instanceId, instanceId)),
         ),
       )
       .get();
@@ -242,7 +242,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
   }
 
   function loadAccessibleFoodsById(
-    userId: string,
+    instanceId: string,
     foodIds: string[],
   ): Record<string, FoodRow> {
     const uniqueIds = Array.from(new Set(foodIds));
@@ -254,7 +254,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
       .where(
         and(
           inArray(foods.id, uniqueIds),
-          or(isNull(foods.userId), eq(foods.userId, userId)),
+          or(isNull(foods.instanceId), eq(foods.instanceId, instanceId)),
         ),
       )
       .all();
@@ -272,11 +272,11 @@ export function createDietService(deps: DietServiceDeps = {}) {
     return map;
   }
 
-  function requireOwnedRecipe(userId: string, recipeId: string): RecipeRow {
+  function requireOwnedRecipe(instanceId: string, recipeId: string): RecipeRow {
     const row = db
       .select()
       .from(recipes)
-      .where(and(eq(recipes.id, recipeId), eq(recipes.userId, userId)))
+      .where(and(eq(recipes.id, recipeId), eq(recipes.instanceId, instanceId)))
       .get();
     if (!row) {
       throw new AppError("NOT_FOUND", "Ricetta non trovata", 404);
@@ -284,14 +284,14 @@ export function createDietService(deps: DietServiceDeps = {}) {
     return row;
   }
 
-  function requireOwnedPlan(userId: string, planId: string): PlanRow {
+  function requireOwnedPlan(instanceId: string, planId: string): PlanRow {
     const row = db
       .select()
       .from(nutritionPlans)
       .where(
         and(
           eq(nutritionPlans.id, planId),
-          eq(nutritionPlans.userId, userId),
+          eq(nutritionPlans.instanceId, instanceId),
         ),
       )
       .get();
@@ -303,34 +303,34 @@ export function createDietService(deps: DietServiceDeps = {}) {
 
   // --- Profile (delegato a fitnessService.ts) ---
 
-  function getProfile(userId: string): FitnessProfileDto | null {
-    return fitnessSvc.getProfile(userId);
+  function getProfile(instanceId: string): FitnessProfileDto | null {
+    return fitnessSvc.getProfile(instanceId);
   }
 
   function upsertProfile(
-    userId: string,
+    instanceId: string,
     input: UpsertFitnessProfileRequest,
   ): FitnessProfileDto {
-    return fitnessSvc.upsertProfile(userId, input);
+    return fitnessSvc.upsertProfile(instanceId, input);
   }
 
   // --- Foods & Preferences ---
 
-  function listFoodPreferences(userId: string): FoodPreferenceDto[] {
+  function listFoodPreferences(instanceId: string): FoodPreferenceDto[] {
     return db
       .select()
       .from(foodPreferences)
-      .where(eq(foodPreferences.userId, userId))
+      .where(eq(foodPreferences.instanceId, instanceId))
       .all()
       .map(toPreferenceDto);
   }
 
   function setFoodPreference(
-    userId: string,
+    instanceId: string,
     input: CreateFoodPreferenceRequest,
   ): FoodPreferenceDto {
     if (input.foodId) {
-      requireAccessibleFood(userId, input.foodId);
+      requireAccessibleFood(instanceId, input.foodId);
     }
     if (!input.foodId && !input.keyword?.trim()) {
       throw new AppError(
@@ -344,7 +344,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
       .insert(foodPreferences)
       .values({
         id: crypto.randomUUID(),
-        userId,
+        instanceId,
         foodId: input.foodId ?? null,
         keyword: input.keyword?.trim() || null,
         preference: input.preference,
@@ -355,11 +355,11 @@ export function createDietService(deps: DietServiceDeps = {}) {
     return toPreferenceDto(inserted);
   }
 
-  function deleteFoodPreference(userId: string, prefId: string): boolean {
+  function deleteFoodPreference(instanceId: string, prefId: string): boolean {
     const deleted = db
       .delete(foodPreferences)
       .where(
-        and(eq(foodPreferences.id, prefId), eq(foodPreferences.userId, userId)),
+        and(eq(foodPreferences.id, prefId), eq(foodPreferences.instanceId, instanceId)),
       )
       .returning({ id: foodPreferences.id })
       .all();
@@ -376,7 +376,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
    * (`docs/spec/09-soglie-sqlite.md` §2.1).
    */
   function searchFoods(
-    userId: string,
+    instanceId: string,
     params: {
       query: string;
       category?: string;
@@ -394,7 +394,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
         .from(foodPreferences)
         .where(
           and(
-            eq(foodPreferences.userId, userId),
+            eq(foodPreferences.instanceId, instanceId),
             eq(foodPreferences.preference, "exclude"),
           ),
         )
@@ -409,7 +409,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
 
     const rows = foodSources.searchFoods({
       query: params.query,
-      userId,
+      instanceId,
       category: params.category,
       prepState: params.prepState,
       limit: params.limit ?? 20,
@@ -422,7 +422,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
   }
 
   async function lookupBarcode(
-    _userId: string,
+    _instanceId: string,
     barcode: string,
   ): Promise<FoodDto | null> {
     const row = await foodSources.getByBarcode(barcode);
@@ -431,14 +431,14 @@ export function createDietService(deps: DietServiceDeps = {}) {
     return toFoodDto(row, month);
   }
 
-  function getFood(userId: string, foodId: string): FoodDto {
-    const row = requireAccessibleFood(userId, foodId);
+  function getFood(instanceId: string, foodId: string): FoodDto {
+    const row = requireAccessibleFood(instanceId, foodId);
     const month = now().getUTCMonth() + 1;
     return toFoodDto(row, month);
   }
 
   function createCustomFood(
-    userId: string,
+    instanceId: string,
     input: CreateCustomFoodRequest,
   ): FoodDto {
     const foodId = crypto.randomUUID();
@@ -446,7 +446,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
       .insert(foods)
       .values({
         id: foodId,
-        userId,
+        instanceId,
         source: "custom",
         externalCode: null,
         name: input.name.trim(),
@@ -473,10 +473,10 @@ export function createDietService(deps: DietServiceDeps = {}) {
   // --- Recipes ---
 
   function listRecipes(
-    userId: string,
+    instanceId: string,
     opts: { mealSlot?: MealSlot; search?: string } = {},
   ): RecipeDto[] {
-    const conditions = [eq(recipes.userId, userId)];
+    const conditions = [eq(recipes.instanceId, instanceId)];
     if (opts.mealSlot) {
       conditions.push(eq(recipes.mealSlot, opts.mealSlot));
     }
@@ -496,16 +496,16 @@ export function createDietService(deps: DietServiceDeps = {}) {
     return rows.map(toRecipeDto);
   }
 
-  function getRecipe(userId: string, recipeId: string): RecipeDto {
-    return toRecipeDto(requireOwnedRecipe(userId, recipeId));
+  function getRecipe(instanceId: string, recipeId: string): RecipeDto {
+    return toRecipeDto(requireOwnedRecipe(instanceId, recipeId));
   }
 
   function calculateRecipeForUser(
-    userId: string,
+    instanceId: string,
     input: CalculateRecipeRequest,
   ): CalculateRecipeResponse {
     const foodRowsById = loadAccessibleFoodsById(
-      userId,
+      instanceId,
       input.ingredients.map((i) => i.foodId),
     );
 
@@ -546,11 +546,11 @@ export function createDietService(deps: DietServiceDeps = {}) {
    * e calcola i macro con `dietEngine.calculateRecipeMacros` prima di salvare.
    */
   function upsertRecipeSync(
-    userId: string,
+    instanceId: string,
     input: DietRecipePayload,
   ): RecipeDto {
     const foodRowsById = loadAccessibleFoodsById(
-      userId,
+      instanceId,
       input.ingredients.map((i) => i.foodId),
     );
 
@@ -586,7 +586,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
       if (!input.recipeId) {
         throw new AppError("NOT_FOUND", "Ricetta non trovata", 404);
       }
-      requireOwnedRecipe(userId, input.recipeId);
+      requireOwnedRecipe(instanceId, input.recipeId);
       const [updated] = db
         .update(recipes)
         .set({
@@ -603,7 +603,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
           updatedAt: timestamp,
         })
         .where(
-          and(eq(recipes.id, input.recipeId), eq(recipes.userId, userId)),
+          and(eq(recipes.id, input.recipeId), eq(recipes.instanceId, instanceId)),
         )
         .returning()
         .all();
@@ -615,7 +615,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
       .insert(recipes)
       .values({
         id: crypto.randomUUID(),
-        userId,
+        instanceId,
         name: input.name.trim(),
         mealSlot: input.mealSlot,
         ingredientsJson: JSON.stringify(normalizedIngredients),
@@ -634,11 +634,11 @@ export function createDietService(deps: DietServiceDeps = {}) {
     return toRecipeDto(inserted);
   }
 
-  function deleteRecipe(userId: string, recipeId: string): boolean {
-    requireOwnedRecipe(userId, recipeId);
+  function deleteRecipe(instanceId: string, recipeId: string): boolean {
+    requireOwnedRecipe(instanceId, recipeId);
     const deleted = db
       .delete(recipes)
-      .where(and(eq(recipes.id, recipeId), eq(recipes.userId, userId)))
+      .where(and(eq(recipes.id, recipeId), eq(recipes.instanceId, instanceId)))
       .returning({ id: recipes.id })
       .all();
     return deleted.length > 0;
@@ -646,13 +646,13 @@ export function createDietService(deps: DietServiceDeps = {}) {
 
   // --- Plans ---
 
-  function getActivePlan(userId: string): NutritionPlanDto | null {
+  function getActivePlan(instanceId: string): NutritionPlanDto | null {
     const row = db
       .select()
       .from(nutritionPlans)
       .where(
         and(
-          eq(nutritionPlans.userId, userId),
+          eq(nutritionPlans.instanceId, instanceId),
           eq(nutritionPlans.active, true),
         ),
       )
@@ -661,11 +661,11 @@ export function createDietService(deps: DietServiceDeps = {}) {
     return row ? toPlanDto(row) : null;
   }
 
-  function listPlans(userId: string): NutritionPlanDto[] {
+  function listPlans(instanceId: string): NutritionPlanDto[] {
     return db
       .select()
       .from(nutritionPlans)
-      .where(eq(nutritionPlans.userId, userId))
+      .where(eq(nutritionPlans.instanceId, instanceId))
       .orderBy(desc(nutritionPlans.active), desc(nutritionPlans.updatedAt))
       .all()
       .map(toPlanDto);
@@ -673,13 +673,13 @@ export function createDietService(deps: DietServiceDeps = {}) {
 
   /** Sincrono (sicuro dentro db.transaction HITL). */
   function upsertPlanSync(
-    userId: string,
+    instanceId: string,
     input: DietPlanPatchPayload,
   ): NutritionPlanDto {
     const timestamp = now();
 
     if (input.mode === "update") {
-      const targetId = input.planId ?? getActivePlan(userId)?.id;
+      const targetId = input.planId ?? getActivePlan(instanceId)?.id;
       if (!targetId) {
         throw new AppError(
           "NOT_FOUND",
@@ -687,7 +687,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
           404,
         );
       }
-      const existing = requireOwnedPlan(userId, targetId);
+      const existing = requireOwnedPlan(instanceId, targetId);
       const [updated] = db
         .update(nutritionPlans)
         .set({
@@ -704,7 +704,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
         .where(
           and(
             eq(nutritionPlans.id, targetId),
-            eq(nutritionPlans.userId, userId),
+            eq(nutritionPlans.instanceId, instanceId),
           ),
         )
         .returning()
@@ -715,14 +715,14 @@ export function createDietService(deps: DietServiceDeps = {}) {
 
     db.update(nutritionPlans)
       .set({ active: false, updatedAt: timestamp })
-      .where(eq(nutritionPlans.userId, userId))
+      .where(eq(nutritionPlans.instanceId, instanceId))
       .run();
 
     const [inserted] = db
       .insert(nutritionPlans)
       .values({
         id: crypto.randomUUID(),
-        userId,
+        instanceId,
         name: input.name.trim(),
         active: true,
         trainingDayTargetsJson: JSON.stringify(input.trainingDayTargets),
@@ -741,7 +741,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
   // --- Logs & Check-ins ---
 
   function listLogs(
-    userId: string,
+    instanceId: string,
     opts: { date?: string; fromDate?: string; toDate?: string } = {},
   ): NutritionLogDto[] {
     const rows = db
@@ -750,10 +750,10 @@ export function createDietService(deps: DietServiceDeps = {}) {
       .where(
         opts.date
           ? and(
-              eq(nutritionLogs.userId, userId),
+              eq(nutritionLogs.instanceId, instanceId),
               eq(nutritionLogs.date, opts.date),
             )
-          : eq(nutritionLogs.userId, userId),
+          : eq(nutritionLogs.instanceId, instanceId),
       )
       .orderBy(desc(nutritionLogs.date), asc(nutritionLogs.createdAt))
       .all();
@@ -769,18 +769,18 @@ export function createDietService(deps: DietServiceDeps = {}) {
 
   /** Sincrono (sicuro dentro db.transaction HITL): verifica ownership su recipeId (G-37). */
   function logMealSync(
-    userId: string,
+    instanceId: string,
     input: CreateNutritionLogRequest,
   ): NutritionLogDto {
     if (input.recipeId) {
-      requireOwnedRecipe(userId, input.recipeId);
+      requireOwnedRecipe(instanceId, input.recipeId);
     }
 
     const [inserted] = db
       .insert(nutritionLogs)
       .values({
         id: crypto.randomUUID(),
-        userId,
+        instanceId,
         date: input.date?.trim() || toIsoDate(now()),
         mealSlot: input.mealSlot,
         recipeId: input.recipeId ?? null,
@@ -798,11 +798,11 @@ export function createDietService(deps: DietServiceDeps = {}) {
     return toLogDto(inserted);
   }
 
-  function deleteLog(userId: string, logId: string): boolean {
+  function deleteLog(instanceId: string, logId: string): boolean {
     const deleted = db
       .delete(nutritionLogs)
       .where(
-        and(eq(nutritionLogs.id, logId), eq(nutritionLogs.userId, userId)),
+        and(eq(nutritionLogs.id, logId), eq(nutritionLogs.instanceId, instanceId)),
       )
       .returning({ id: nutritionLogs.id })
       .all();
@@ -813,14 +813,14 @@ export function createDietService(deps: DietServiceDeps = {}) {
   }
 
   function listCheckins(
-    userId: string,
+    instanceId: string,
     opts: { limit?: number } = {},
   ): BodyCheckinDto[] {
     const limit = Math.max(1, Math.min(200, opts.limit ?? 30));
     return db
       .select()
       .from(bodyCheckins)
-      .where(eq(bodyCheckins.userId, userId))
+      .where(eq(bodyCheckins.instanceId, instanceId))
       .orderBy(desc(bodyCheckins.date), desc(bodyCheckins.createdAt))
       .limit(limit)
       .all()
@@ -829,7 +829,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
 
   /** Sincrono (sicuro dentro db.transaction HITL). */
   function createCheckinSync(
-    userId: string,
+    instanceId: string,
     input: CreateCheckinRequest,
   ): BodyCheckinDto {
     const timestamp = now();
@@ -839,7 +839,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
       .insert(bodyCheckins)
       .values({
         id: crypto.randomUUID(),
-        userId,
+        instanceId,
         date,
         weightKg: input.weightKg,
         bfPct: input.bfPct ?? null,
@@ -854,7 +854,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
     const profile = db
       .select()
       .from(fitnessProfiles)
-      .where(eq(fitnessProfiles.userId, userId))
+      .where(eq(fitnessProfiles.instanceId, instanceId))
       .get();
     if (profile) {
       const nextDto = toProfileDto({
@@ -877,7 +877,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
             : profile.estimatedTdeeKcal,
           updatedAt: timestamp,
         })
-        .where(eq(fitnessProfiles.userId, userId))
+        .where(eq(fitnessProfiles.instanceId, instanceId))
         .run();
     }
 
@@ -887,16 +887,16 @@ export function createDietService(deps: DietServiceDeps = {}) {
   // --- Aggregated State (read-only cross-space) ---
 
   function getNutritionState(
-    userId: string,
+    instanceId: string,
     dateIso = toIsoDate(now()),
   ): NutritionStateDto {
-    const activePlan = getActivePlan(userId);
-    const todayLogs = listLogs(userId, { date: dateIso });
+    const activePlan = getActivePlan(instanceId);
+    const todayLogs = listLogs(instanceId, { date: dateIso });
 
     const userWorkouts = db
       .select()
       .from(workouts)
-      .where(eq(workouts.userId, userId))
+      .where(eq(workouts.instanceId, instanceId))
       .all();
     const isTrainingDay = userWorkouts.some(
       (w) =>
@@ -933,7 +933,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
         }
       : null;
 
-    const recentCheckins = listCheckins(userId, { limit: 30 });
+    const recentCheckins = listCheckins(instanceId, { limit: 30 });
     const cutoff14d = toIsoDate(
       new Date(Date.parse(`${dateIso}T00:00:00Z`) - 14 * 24 * 60 * 60 * 1000),
     );
@@ -954,7 +954,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
     const cutoff7d = toIsoDate(
       new Date(Date.parse(`${dateIso}T00:00:00Z`) - 7 * 24 * 60 * 60 * 1000),
     );
-    const recentLogs7d = listLogs(userId, {
+    const recentLogs7d = listLogs(instanceId, {
       fromDate: cutoff7d,
       toDate: dateIso,
     });
@@ -962,7 +962,7 @@ export function createDietService(deps: DietServiceDeps = {}) {
       (l) => l.mealSlot === "cheat" || l.adherence === "cheat",
     ).length;
 
-    const profile = getProfile(userId);
+    const profile = getProfile(instanceId);
     let deficitWeeksEstimate: number | null = null;
     if (
       activePlan &&

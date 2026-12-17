@@ -83,6 +83,13 @@ function createMigratedTestDb(): TestDb {
     ])
     .run();
 
+  db.insert(coreSchema.instances)
+    .values([
+      { id: "user-a", appId: "fitness", name: "Palestra", createdAt: now },
+      { id: "user-b", appId: "fitness", name: "Palestra", createdAt: now },
+    ])
+    .run();
+
   cleanups.push(() => sqlite.close());
   return { sqlite, db };
 }
@@ -105,7 +112,7 @@ function syntheticFoods(start: number, count: number) {
     const row = start + index;
     return {
       id: `food-${row}`,
-      userId: null,
+      instanceId: null,
       source: "crea" as const,
       externalCode: `crea-${row}`,
       name: `${BASE_NAMES[row % BASE_NAMES.length]!} ${row}`,
@@ -186,12 +193,12 @@ describe("risultati prima/dopo la soglia", () => {
   test("sotto soglia: LIKE di sempre, stessi risultati di un filtro in memoria", () => {
     const { db } = createDbWithFoods(900);
 
-    const results = search(db, { query: "pom", userId: "user-a", limit: 5 });
+    const results = search(db, { query: "pom", instanceId: "user-a", limit: 5 });
 
     expect(results.length).toBe(5);
     for (const row of results) {
       expect(row.name.toLowerCase()).toContain("pom");
-      expect(row.userId).toBeNull();
+      expect(row.instanceId).toBeNull();
     }
     // Ordinamento invariato: prefisso ("Pomodori ...") batte contenuto; a parità di
     // punteggio decide `localeCompare` (quindi "10" prima di "3", come prima del ticket).
@@ -205,9 +212,9 @@ describe("risultati prima/dopo la soglia", () => {
   test("sopra soglia: FTS5 e LIKE restituiscono gli stessi alimenti", () => {
     const { db, sqlite } = createDbWithFoods(ABOVE_THRESHOLD_ROWS);
     const queries: SearchFoodsParams[] = [
-      { query: "ricotta di vacca 42", userId: "user-a", limit: 20 },
-      { query: "pom", userId: "user-a", limit: 5 },
-      { query: "finocchi", userId: "user-a", limit: 20 },
+      { query: "ricotta di vacca 42", instanceId: "user-a", limit: 20 },
+      { query: "pom", instanceId: "user-a", limit: 5 },
+      { query: "finocchi", instanceId: "user-a", limit: 20 },
     ];
 
     const withFts = queries.map((params) => ids(search(db, params)));
@@ -223,7 +230,7 @@ describe("risultati prima/dopo la soglia", () => {
   test("il limite e' rispettato e non ci sono duplicati", () => {
     const { db } = createDbWithFoods(ABOVE_THRESHOLD_ROWS);
 
-    const results = search(db, { query: "riso", userId: "user-a", limit: 7 });
+    const results = search(db, { query: "riso", instanceId: "user-a", limit: 7 });
 
     expect(results).toHaveLength(7);
     expect(new Set(ids(results)).size).toBe(7);
@@ -264,7 +271,7 @@ describe("accenti e token parziali sui dati CREA", () => {
     const { db } = createDbWithFoods(ABOVE_THRESHOLD_ROWS);
 
     for (const query of ["caffe", "caffè", "CAFFÈ"]) {
-      const results = search(db, { query, userId: "user-a", limit: 3 });
+      const results = search(db, { query, instanceId: "user-a", limit: 3 });
       expect(results.length).toBe(3);
       for (const row of results) {
         expect(row.name.toLowerCase()).toContain("caff");
@@ -276,7 +283,7 @@ describe("accenti e token parziali sui dati CREA", () => {
     const { db } = createDbWithFoods(ABOVE_THRESHOLD_ROWS);
 
     for (const query of ["pom", "pomo", "pomodor", "pomodori"]) {
-      const results = search(db, { query, userId: "user-a", limit: 3 });
+      const results = search(db, { query, instanceId: "user-a", limit: 3 });
       expect(results.map((row) => row.name)).toEqual([
         "Pomodori maturi 0",
         "Pomodori maturi 10",
@@ -285,7 +292,7 @@ describe("accenti e token parziali sui dati CREA", () => {
     }
 
     // "ollo": nessun prefisso FTS5, ma il completamento LIKE trova "Pollo, petto".
-    const substring = search(db, { query: "ollo", userId: "user-a", limit: 2 });
+    const substring = search(db, { query: "ollo", instanceId: "user-a", limit: 2 });
     expect(substring.length).toBe(2);
     for (const row of substring) {
       expect(row.name.toLowerCase()).toContain("pollo");
@@ -300,7 +307,7 @@ describe("indice attivo e dati vivi", () => {
     db.insert(fitnessSchema.foods)
       .values({
         id: "custom-finocchi",
-        userId: "user-a",
+        instanceId: "user-a",
         source: "custom",
         name: "Finocchi gratinati fatti in casa",
         category: "Ortofrutta",
@@ -310,20 +317,20 @@ describe("indice attivo e dati vivi", () => {
         fatPer100g: 2,
       })
       .run();
-    expect(ids(search(db, { query: "finocchi", userId: "user-a" }))).toEqual([
+    expect(ids(search(db, { query: "finocchi", instanceId: "user-a" }))).toEqual([
       "custom-finocchi",
     ]);
 
     db.run(
       sql`UPDATE foods SET name = 'Sedano gratinato fatto in casa' WHERE id = ${"custom-finocchi"}`,
     );
-    expect(search(db, { query: "finocchi", userId: "user-a" })).toEqual([]);
-    expect(ids(search(db, { query: "sedano", userId: "user-a" }))).toEqual([
+    expect(search(db, { query: "finocchi", instanceId: "user-a" })).toEqual([]);
+    expect(ids(search(db, { query: "sedano", instanceId: "user-a" }))).toEqual([
       "custom-finocchi",
     ]);
 
     db.run(sql`DELETE FROM foods WHERE id = ${"custom-finocchi"}`);
-    expect(search(db, { query: "sedano", userId: "user-a" })).toEqual([]);
+    expect(search(db, { query: "sedano", instanceId: "user-a" })).toEqual([]);
   });
 
   test("sopra soglia l'isolamento multi-utente vale ancora", () => {
@@ -332,7 +339,7 @@ describe("indice attivo e dati vivi", () => {
     db.insert(fitnessSchema.foods)
       .values({
         id: "secret-a",
-        userId: "user-a",
+        instanceId: "user-a",
         source: "custom",
         name: "Segreto di Alice al pistacchio",
         category: "Dolci",
@@ -344,9 +351,9 @@ describe("indice attivo e dati vivi", () => {
       .run();
 
     expect(
-      ids(search(db, { query: "pistacchio", userId: "user-a" })),
+      ids(search(db, { query: "pistacchio", instanceId: "user-a" })),
     ).toEqual(["secret-a"]);
-    expect(search(db, { query: "pistacchio", userId: "user-b" })).toEqual([]);
+    expect(search(db, { query: "pistacchio", instanceId: "user-b" })).toEqual([]);
     expect(search(db, { query: "pistacchio" })).toEqual([]);
   });
 
@@ -355,7 +362,7 @@ describe("indice attivo e dati vivi", () => {
 
     const cereali = search(db, {
       query: "pom",
-      userId: "user-a",
+      instanceId: "user-a",
       category: "Cereali",
       limit: 5,
     });
@@ -364,7 +371,7 @@ describe("indice attivo e dati vivi", () => {
 
     const excluded = search(db, {
       query: "pom",
-      userId: "user-a",
+      instanceId: "user-a",
       excludeFoodIds: ["food-0"],
       excludeKeywords: ["maturi 3"],
       limit: 3,

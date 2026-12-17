@@ -112,14 +112,37 @@ function createHarness(): TestHarness {
     ])
     .run();
 
+  db.insert(coreSchema.instances)
+    .values([
+      { id: "user-a", appId: "books", name: "La mia libreria", createdAt: now },
+      { id: "user-b", appId: "books", name: "La mia libreria", createdAt: now },
+    ])
+    .run();
+
   db.insert(coreSchema.chatSessions)
     .values({
       id: "chat-a",
       userId: "user-a",
+      instanceId: "user-a",
       appId: "books",
       agentId: "librarian",
       title: "Libri",
       piSessionPath: "user-a/books/librarian/chat-a",
+      archived: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+
+  db.insert(coreSchema.chatSessions)
+    .values({
+      id: "chat-b",
+      userId: "user-b",
+      instanceId: "user-b",
+      appId: "books",
+      agentId: "librarian",
+      title: "Libri B",
+      piSessionPath: "user-b/books/librarian/chat-b",
       archived: false,
       createdAt: now,
       updatedAt: now,
@@ -158,6 +181,9 @@ function createTestServer(
     db: harness.db,
     coversRoot: harness.coversRoot,
     fetchImpl: options.fetchImpl,
+    // Nei test l'id dell'istanza coincide con quello dell'utente (le istanze sono
+    // seminate in createHarness): le rotte usano lo stesso scope dei service.
+    resolveInstance: ({ userId }) => userId,
   });
 
   const app = new Hono<AppEnv>();
@@ -475,6 +501,7 @@ describe("Books tools, HITL commit & deduplica", () => {
     const emitted: PendingAction[] = [];
     const ctx: ToolContext = {
       userId: "user-a",
+      instanceId: "user-a",
       appId: "books",
       agentId: "librarian",
       chatId: "chat-a",
@@ -634,6 +661,7 @@ describe("Books tools, HITL commit & deduplica", () => {
     const tools = createBooksTools(
       {
         userId: "user-a",
+        instanceId: "user-a",
         appId: "books",
         agentId: "librarian",
         chatId: "chat-a",
@@ -736,9 +764,10 @@ describe("Books tools, HITL commit & deduplica", () => {
     const tools = createBooksTools(
       {
         userId: "user-b",
+        instanceId: "user-b",
         appId: "books",
         agentId: "librarian",
-        chatId: "chat-a",
+        chatId: "chat-b",
         turnId: "turn-err",
         emitHitlProposed: (a) => emitted.push(a),
       },
@@ -812,6 +841,7 @@ describe("Books tools, HITL commit & deduplica", () => {
     const toolsA = createBooksTools(
       {
         userId: "user-a",
+        instanceId: "user-a",
         appId: "books",
         agentId: "librarian",
         chatId: "chat-a",
@@ -885,6 +915,7 @@ describe("Books tools, HITL commit & deduplica", () => {
     const tools = createBooksTools(
       {
         userId: "user-a",
+        instanceId: "user-a",
         appId: "books",
         agentId: "librarian",
         chatId: "chat-a",

@@ -13,6 +13,7 @@ import { createFitnessBackendApp } from "@plugins/fitness/server/index";
 import { proposePendingAction } from "@core/hitl/propose";
 import * as fitnessSchema from "@plugins/fitness/server/schema";
 import { seedBaseFoods } from "@plugins/fitness/server/seed/seedBase";
+import { createInstanceResolver } from "@core/instances";
 import { CORE_PLUGIN_TABLES, createScopedPluginDb } from "../scopedDb";
 
 /**
@@ -65,6 +66,11 @@ function createFitnessApi() {
       updatedAt: now,
     })
     .run();
+  // Istanza di default (id = user-a nei test) + risolutore dal db vero, come fa il core.
+  raw
+    .insert(coreSchema.instances)
+    .values({ id: "user-a", appId: "fitness", name: "Palestra", createdAt: now })
+    .run();
   seedBaseFoods(raw);
 
   // Come fa `createCore`: le tabelle dichiarate in `fitnessSchema`, nient'altro.
@@ -77,7 +83,10 @@ function createFitnessApi() {
     ],
   });
 
-  const fitnessApp = createFitnessBackendApp({ db: scoped });
+  const fitnessApp = createFitnessBackendApp({
+    db: scoped,
+    resolveInstance: createInstanceResolver(raw as unknown as Parameters<typeof createInstanceResolver>[0]),
+  });
   const app = new Hono<AppEnv>();
   app.onError(errorHandler);
 

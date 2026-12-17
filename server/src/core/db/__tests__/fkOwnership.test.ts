@@ -314,27 +314,27 @@ describe("migration 0009: ownership strutturale nelle FK (Q14)", () => {
     // 4. `user_id` denormalizzato dal padre, non inventato.
     const owners = harness.sqlite
       .query(
-        "SELECT id, user_id, workout_id, exercise_id, variant_id FROM workout_exercises ORDER BY id",
+        "SELECT id, instance_id, workout_id, exercise_id, variant_id FROM workout_exercises ORDER BY id",
       )
       .all();
     expect(owners).toEqual([
       {
         id: "we-a1",
-        user_id: "user-a",
+        instance_id: "inst-fitness-user-a",
         workout_id: "wo-a",
         exercise_id: "ex-a",
         variant_id: "var-a",
       },
       {
         id: "we-a2",
-        user_id: "user-a",
+        instance_id: "inst-fitness-user-a",
         workout_id: "wo-a",
         exercise_id: "ex-a",
         variant_id: "var-a",
       },
       {
         id: "we-b1",
-        user_id: "user-b",
+        instance_id: "inst-fitness-user-b",
         workout_id: "wo-b",
         exercise_id: "ex-b",
         variant_id: "var-b",
@@ -346,16 +346,16 @@ describe("migration 0009: ownership strutturale nelle FK (Q14)", () => {
     //    composite) le perderebbe in silenzio, e questo test lo intercetta.
     const woExDdl = normalizedDdl(harness.sqlite, "workout_exercises");
     expect(woExDdl).toContain(
-      "FOREIGN KEY (workout_id, user_id) REFERENCES workouts(id, user_id)",
+      "FOREIGN KEY (workout_id, instance_id) REFERENCES workouts(id, instance_id)",
     );
     expect(woExDdl).toContain(
-      "FOREIGN KEY (exercise_id, user_id) REFERENCES exercises(id, user_id)",
+      "FOREIGN KEY (exercise_id, instance_id) REFERENCES exercises(id, instance_id)",
     );
     expect(woExDdl).toContain(
-      "FOREIGN KEY (variant_id, user_id) REFERENCES exercise_variants(id, user_id)",
+      "FOREIGN KEY (variant_id, instance_id) REFERENCES exercise_variants(id, instance_id)",
     );
     expect(normalizedDdl(harness.sqlite, "nutrition_logs")).toContain(
-      "FOREIGN KEY (recipe_id, user_id) REFERENCES recipes(id, user_id)",
+      "FOREIGN KEY (recipe_id, instance_id) REFERENCES recipes(id, instance_id)",
     );
     // ... e sono immediati, non NO ACTION-deferred: `ON DELETE no action` è accettabile
     // solo perché l'azione referenziale non deve mai scattare per SET NULL composito.
@@ -364,10 +364,10 @@ describe("migration 0009: ownership strutturale nelle FK (Q14)", () => {
     );
 
     for (const [table, index] of [
-      ["workouts", "uq_workouts_id_user"],
-      ["exercises", "uq_exercises_id_user"],
-      ["exercise_variants", "uq_exercise_variants_id_user"],
-      ["recipes", "uq_recipes_id_user"],
+      ["workouts", "uq_workouts_id_instance"],
+      ["exercises", "uq_exercises_id_instance"],
+      ["exercise_variants", "uq_exercise_variants_id_instance"],
+      ["recipes", "uq_recipes_id_instance"],
     ] as const) {
       expect(indexNames(harness.sqlite, table)).toContain(index);
     }
@@ -419,9 +419,9 @@ describe("migration 0009: ownership strutturale nelle FK (Q14)", () => {
       sqlite
         .prepare(
           `INSERT INTO workout_exercises
-             (id, user_id, workout_id, exercise_id, variant_id, order_index, rep_min,
+             (id, instance_id, workout_id, exercise_id, variant_id, order_index, rep_min,
               rep_max, rep_target, target_rpe, pre_exercise_fatigue)
-           VALUES ('we-hack', 'user-b', 'wo-b', 'ex-a', 'var-a', 1, 6, 10, 8, 8.0, 0)`,
+           VALUES ('we-hack', 'inst-fitness-user-b', 'wo-b', 'ex-a', 'var-a', 1, 6, 10, 8, 8.0, 0)`,
         )
         .run(),
     ).toThrow(/FOREIGN KEY constraint failed/);
@@ -432,9 +432,9 @@ describe("migration 0009: ownership strutturale nelle FK (Q14)", () => {
       sqlite
         .prepare(
           `INSERT INTO workout_exercises
-             (id, user_id, workout_id, exercise_id, variant_id, order_index, rep_min,
+             (id, instance_id, workout_id, exercise_id, variant_id, order_index, rep_min,
               rep_max, rep_target, target_rpe, pre_exercise_fatigue)
-           VALUES ('we-hack-2', 'user-a', 'wo-b', 'ex-a', 'var-a', 1, 6, 10, 8, 8.0, 0)`,
+           VALUES ('we-hack-2', 'inst-fitness-user-a', 'wo-b', 'ex-a', 'var-a', 1, 6, 10, 8, 8.0, 0)`,
         )
         .run(),
     ).toThrow(/FOREIGN KEY constraint failed/);
@@ -444,9 +444,9 @@ describe("migration 0009: ownership strutturale nelle FK (Q14)", () => {
       sqlite
         .prepare(
           `INSERT INTO nutrition_logs
-             (id, user_id, date, meal_slot, recipe_id, description, adherence, kcal,
+             (id, instance_id, date, meal_slot, recipe_id, description, adherence, kcal,
               protein_g, carbs_g, fat_g, created_at)
-           VALUES ('log-hack', 'user-b', '2026-12-11', 'lunch', 'rec-a', 'Furto',
+           VALUES ('log-hack', 'inst-fitness-user-b', '2026-12-11', 'lunch', 'rec-a', 'Furto',
                    'on_plan', 500, 40, 50, 15, 5000)`,
         )
         .run(),
@@ -456,25 +456,25 @@ describe("migration 0009: ownership strutturale nelle FK (Q14)", () => {
     sqlite
       .prepare(
         `INSERT INTO nutrition_logs
-           (id, user_id, date, meal_slot, recipe_id, description, adherence, kcal,
+           (id, instance_id, date, meal_slot, recipe_id, description, adherence, kcal,
             protein_g, carbs_g, fat_g, created_at)
-         VALUES ('log-b2', 'user-b', '2026-12-11', 'lunch', NULL, 'Pranzo libero',
+         VALUES ('log-b2', 'inst-fitness-user-b', '2026-12-11', 'lunch', NULL, 'Pranzo libero',
                  'modified', 500, 40, 50, 15, 5000)`,
       )
       .run();
     // ... e la ricetta di Bob è ovviamente referenziabile da Bob.
     sqlite.exec(`
       INSERT INTO recipes
-        (id, user_id, name, meal_slot, ingredients_json, total_kcal, protein_g,
+        (id, instance_id, name, meal_slot, ingredients_json, total_kcal, protein_g,
          carbs_g, fat_g, updated_at)
-      VALUES ('rec-b', 'user-b', 'Riso Bob', 'lunch', '[]', 500, 20, 70, 10, 1000);
+      VALUES ('rec-b', 'inst-fitness-user-b', 'Riso Bob', 'lunch', '[]', 500, 20, 70, 10, 1000);
     `);
     sqlite
       .prepare(
         `INSERT INTO nutrition_logs
-           (id, user_id, date, meal_slot, recipe_id, description, adherence, kcal,
+           (id, instance_id, date, meal_slot, recipe_id, description, adherence, kcal,
             protein_g, carbs_g, fat_g, created_at)
-         VALUES ('log-b3', 'user-b', '2026-12-11', 'dinner', 'rec-b', 'Riso Bob',
+         VALUES ('log-b3', 'inst-fitness-user-b', '2026-12-11', 'dinner', 'rec-b', 'Riso Bob',
                  'on_plan', 500, 20, 70, 10, 5000)`,
       )
       .run();
@@ -485,18 +485,18 @@ describe("migration 0009: ownership strutturale nelle FK (Q14)", () => {
     expect(
       sqlite
         .query(
-          "SELECT recipe_id, user_id FROM nutrition_logs WHERE id = 'log-a1'",
+          "SELECT recipe_id, instance_id FROM nutrition_logs WHERE id = 'log-a1'",
         )
         .get(),
-    ).toEqual({ recipe_id: null, user_id: "user-a" });
+    ).toEqual({ recipe_id: null, instance_id: "inst-fitness-user-a" });
     // Il log di Bob con la sua ricetta non viene toccato dal trigger.
     expect(
       sqlite
         .query(
-          "SELECT recipe_id, user_id FROM nutrition_logs WHERE id = 'log-b3'",
+          "SELECT recipe_id, instance_id FROM nutrition_logs WHERE id = 'log-b3'",
         )
         .get(),
-    ).toEqual({ recipe_id: "rec-b", user_id: "user-b" });
+    ).toEqual({ recipe_id: "rec-b", instance_id: "inst-fitness-user-b" });
 
     // 4. Cancellare un workout porta via esercizi e serie (CASCADE composita invariata).
     sqlite.prepare("DELETE FROM workouts WHERE id = 'wo-a'").run();
@@ -515,7 +515,7 @@ describe("migration 0009: ownership strutturale nelle FK (Q14)", () => {
     // Le righe di Bob restano.
     expect(
       sqlite
-        .query("SELECT COUNT(*) AS n FROM workout_exercises WHERE user_id = 'user-b'")
+        .query("SELECT COUNT(*) AS n FROM workout_exercises WHERE instance_id = 'inst-fitness-user-b'")
         .get(),
     ).toEqual({ n: 1 });
 
@@ -536,61 +536,61 @@ describe("migration 0009: ownership strutturale nelle FK (Q14)", () => {
     applyGuardedMigrations({ sqlite: harness.sqlite, db: harness.db }, options);
 
     const { sqlite } = harness;
-    const insertFood = (id: string, userId: string | null, source: string) =>
+    const insertFood = (id: string, instanceId: string | null, source: string) =>
       sqlite
         .prepare(
           `INSERT INTO foods
-             (id, user_id, source, external_code, name, category, kcal_per_100g,
+             (id, instance_id, source, external_code, name, category, kcal_per_100g,
               protein_per_100g, carbs_per_100g, fat_per_100g)
            VALUES (?, ?, ?, NULL, 'Test', 'Test', 100, 10, 10, 2)`,
         )
-        .run(id, userId, source);
+        .run(id, instanceId, source);
 
     // Custom senza proprietario: rifiutato.
     expect(() => insertFood("f-bad-custom", null, "custom")).toThrow(
-      /OWNERSHIP_VIOLATION: custom food requires user_id/,
+      /OWNERSHIP_VIOLATION: custom food requires instance_id/,
     );
     // Globale con proprietario: rifiutato.
-    expect(() => insertFood("f-bad-global", "user-a", "crea")).toThrow(
-      /OWNERSHIP_VIOLATION: global food must have NULL user_id/,
+    expect(() => insertFood("f-bad-global", "inst-fitness-user-a", "crea")).toThrow(
+      /OWNERSHIP_VIOLATION: global food must have NULL instance_id/,
     );
     // I due casi legittimi passano.
     insertFood("f-global-2", null, "usda");
-    insertFood("f-custom-b", "user-b", "custom");
+    insertFood("f-custom-b", "inst-fitness-user-b", "custom");
 
     // Anche un UPDATE incoerente è rifiutato (trigger BEFORE UPDATE OF source, user_id).
     expect(() =>
       sqlite
-        .prepare("UPDATE foods SET user_id = NULL WHERE id = 'f-custom-b'")
+        .prepare("UPDATE foods SET instance_id = NULL WHERE id = 'f-custom-b'")
         .run(),
-    ).toThrow(/OWNERSHIP_VIOLATION: custom food requires user_id/);
+    ).toThrow(/OWNERSHIP_VIOLATION: custom food requires instance_id/);
     expect(() =>
       sqlite
-        .prepare("UPDATE foods SET user_id = 'user-b' WHERE id = 'f-global-2'")
+        .prepare("UPDATE foods SET instance_id = 'inst-fitness-user-b' WHERE id = 'f-global-2'")
         .run(),
-    ).toThrow(/OWNERSHIP_VIOLATION: global food must have NULL user_id/);
+    ).toThrow(/OWNERSHIP_VIOLATION: global food must have NULL instance_id/);
 
     // Preferenze: Bob può puntare un alimento globale, non il custom di Alice.
     expect(() =>
       sqlite
         .prepare(
-          "INSERT INTO food_preferences (id, user_id, food_id, keyword, preference) VALUES (?, ?, ?, NULL, 'priority')",
+          "INSERT INTO food_preferences (id, instance_id, food_id, keyword, preference) VALUES (?, ?, ?, NULL, 'priority')",
         )
-        .run("p-b-ok", "user-b", "f-global"),
+        .run("p-b-ok", "inst-fitness-user-b", "f-global"),
     ).not.toThrow();
     expect(() =>
       sqlite
         .prepare(
-          "INSERT INTO food_preferences (id, user_id, food_id, keyword, preference) VALUES (?, ?, ?, NULL, 'exclude')",
+          "INSERT INTO food_preferences (id, instance_id, food_id, keyword, preference) VALUES (?, ?, ?, NULL, 'exclude')",
         )
-        .run("p-b-hack", "user-b", "f-custom-a"),
-    ).toThrow(/OWNERSHIP_VIOLATION: cannot reference another user custom food/);
+        .run("p-b-hack", "inst-fitness-user-b", "f-custom-a"),
+    ).toThrow(/OWNERSHIP_VIOLATION: cannot reference another instance custom food/);
     // ... e non può dirottare una preferenza già sua sul custom altrui.
     expect(() =>
       sqlite
         .prepare("UPDATE food_preferences SET food_id = 'f-custom-a' WHERE id = 'p-b-ok'")
         .run(),
-    ).toThrow(/OWNERSHIP_VIOLATION: cannot reference another user custom food/);
+    ).toThrow(/OWNERSHIP_VIOLATION: cannot reference another instance custom food/);
 
     expect(
       (sqlite.query("PRAGMA foreign_key_check").all() as unknown[]).length,
