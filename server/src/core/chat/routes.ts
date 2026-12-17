@@ -65,7 +65,7 @@ import {
   insertChatMessageWithSeq,
   parseMessageCursor,
 } from "./messagesRepo";
-import { notifyMentions, usernameOf } from "./mentions";
+import { notifyMentions, usernameOf, type MentionChat } from "./mentions";
 import { humanContextForTurn, parseHumanMessage } from "./human";
 import {
   findAcceptedSteer,
@@ -91,7 +91,7 @@ import {
 } from "./turns";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
 import { expirePendingActionsForChat } from "../hitl/expiry";
-import { toPendingActionDto } from "../hitl/propose";
+import { notifyHitlProposed, toPendingActionDto } from "../hitl/propose";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
 import type { PluginCapabilities } from "@fuegolab/shared/plugin";
 
@@ -528,6 +528,9 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       text: string;
       clientMessageId: string | null;
       holdReason?: "paused" | "server-busy" | null;
+      /** La chat e chi scrive: la menzione si notifica solo a un accodamento nuovo. */
+      chat: MentionChat;
+      author: { id: string; name: string };
     },
   ): Response => {
     const result = enqueueChatMessage(db, {
@@ -545,6 +548,16 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         `La coda di questa chat è piena (${MAX_CHAT_QUEUE_ITEMS} messaggi): attendi che finisca.`,
         429,
       );
+    }
+
+    // Retry dello stesso messaggio (`clientMessageId` già in coda): nessuna seconda
+    // notifica di menzione (ticket 191).
+    if (!result.deduped) {
+      notifyMentions(db, {
+        chat: params.chat,
+        author: params.author,
+        text: params.text,
+      });
     }
 
     // La coda è cambiata: chi ha uno stream aperto su questa chat lo sa subito, senza
@@ -1460,6 +1473,8 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         text: content,
         clientMessageId,
         holdReason: atCapacity() ? "server-busy" : null,
+        chat,
+        author: { id: user.id, name: user.name },
       });
     }
 
@@ -1499,6 +1514,8 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         userId: user.id,
         text: content,
         clientMessageId,
+        chat,
+        author: { id: user.id, name: user.name },
       });
     }
 
@@ -1683,6 +1700,13 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         heartbeatTimer.unref?.();
 
         onHitlProposed = (action) => {
+          // La proposta è dell'agente: la notifica va a chi non è in questa chat (ticket
+          // 191). Presenza e preferenze le applica `notify()`.
+          notifyHitlProposed(db, {
+            action,
+            agentName: agent.name,
+            instanceId: chat.instanceId ?? null,
+          });
           void emit({
             event: "hitl_proposed",
             data: { action: withResolvedUsers(action, db) },
