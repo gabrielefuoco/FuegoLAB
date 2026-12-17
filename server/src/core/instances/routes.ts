@@ -14,6 +14,7 @@ import { defineRoute } from "../http/defineRoute";
 import { jsonError } from "../http/errors";
 import { NotInstanceMemberError, roleOf, type InstanceRole } from "./membership";
 import { findInstanceById, listInstanceAgents, type InstanceRow } from "./store";
+import { notify } from "../notifications/notify";
 
 /**
  * API delle **istanze** e dei **membri** (ticket 172).
@@ -145,6 +146,35 @@ export function createInstanceRoutes(
   const now = deps.now ?? (() => new Date());
   const getApp = deps.getApp ?? (() => undefined);
   const router = new Hono<AppEnv>();
+
+  /**
+   * La notifica di **aggiunta/rimozione** (ticket 191): una riga `type: "member"` per la
+   * persona aggiunta o rimossa, mai per chi ha fatto il gesto (che qui non coincide mai,
+   * ma la guardia resta). Aggiunta → link all'istanza; rimozione → link all'app, perché
+   * quell'istanza non è più sua. Presenza e preferenze le applica `notify()`.
+   */
+  const notifyMembership = (
+    instance: InstanceRow,
+    recipientId: string,
+    actorId: string,
+    kind: "added" | "removed",
+  ): void => {
+    if (recipientId === actorId) return;
+    notify(db, {
+      instanceId: instance.id,
+      recipientId,
+      type: "member",
+      title:
+        kind === "added"
+          ? `Ti ha aggiunto a ${instance.name}`
+          : `Ti ha rimosso da ${instance.name}`,
+      link:
+        kind === "added"
+          ? { kind: "instance", appId: instance.appId }
+          : { kind: "app", appId: instance.appId },
+      actorId,
+    });
+  };
 
   /** Istanza + ruolo del chiamante; `null` se non esiste o non è membro. */
   const loadForMember = (
@@ -312,6 +342,8 @@ export function createInstanceRoutes(
         }
       }
 
+      let promotedNonMember = false;
+
       db.transaction(
         (tx) => {
           if (name !== null) {
@@ -353,6 +385,7 @@ export function createInstanceRoutes(
                 )
                 .run();
             } else {
+              promotedNonMember = true;
               tx.insert(instanceMembers)
                 .values({ instanceId: params.id, userId: ownerId, role: "owner" })
                 .run();
@@ -363,6 +396,9 @@ export function createInstanceRoutes(
       );
 
       const updated = findInstanceById(db, params.id)!;
+      if (promotedNonMember && ownerId) {
+        notifyMembership(updated, ownerId, user.id, "added");
+      }
       const role = roleOf(db, params.id, user.id) ?? "member";
       return serializeInstance(db, updated, role);
     },
@@ -477,6 +513,7 @@ export function createInstanceRoutes(
       db.insert(instanceMembers)
         .values({ instanceId: params.id, userId, role: "member" })
         .run();
+      notifyMembership(found.instance, userId, user.id, "added");
 
       return c.json(
         {
@@ -531,6 +568,7 @@ export function createInstanceRoutes(
           ),
         )
         .run();
+      notifyMembership(found.instance, params.userId, user.id, "removed");
       return { ok: true };
     },
   });

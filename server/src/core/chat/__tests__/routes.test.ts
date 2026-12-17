@@ -1251,6 +1251,84 @@ describe("core/chat routes", () => {
     );
   });
 
+  test("la proposta HITL dell'agente notifica i membri dell'istanza (ticket 191)", async () => {
+    const h = createTestHarness({
+      sessionFactory: async ({ allowedToolNames, toolCtx }) =>
+        new FakeAgentSession({
+          activeToolNames: allowedToolNames,
+          turns: [
+            {
+              onPrompt: async () => {
+                toolCtx.emitHitlProposed({
+                  id: "act-191",
+                  appId: "books",
+                  chatId: toolCtx.chatId,
+                  turnId: toolCtx.turnId,
+                  actionType: "book.upsert",
+                  status: "pending",
+                  payload: { title: "Solaris" },
+                  createdAt: new Date().toISOString(),
+                });
+              },
+            },
+          ],
+        }),
+    });
+    cleanups.push(h.cleanup);
+
+    const now = Date.now();
+    h.sqlite.exec(
+      `INSERT INTO instances (id, app_id, name, created_at) VALUES ('inst-191', 'books', 'Club', ${now});` +
+        `INSERT INTO instance_members (instance_id, user_id, role) VALUES` +
+        ` ('inst-191', 'user-1', 'owner'), ('inst-191', 'user-2', 'member');`,
+    );
+
+    const chat = (await (
+      await h.app.request("/api/apps/books/chats", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: "librarian" }),
+      })
+    ).json()) as { id: string };
+    h.sqlite.exec(
+      `UPDATE chat_sessions SET instance_id = 'inst-191' WHERE id = '${chat.id}';`,
+    );
+
+    const msgRes = await h.app.request(`/api/chats/${chat.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Aggiungi Solaris" }),
+    });
+    expect(msgRes.status).toBe(200);
+    await msgRes.text();
+
+    const rows = h.sqlite
+      .query(
+        "SELECT recipient_id, instance_id, type, title, link_kind, link_chat_id, actor_id FROM notifications",
+      )
+      .all() as Array<{
+      recipient_id: string;
+      instance_id: string;
+      type: string;
+      title: string;
+      link_kind: string;
+      link_chat_id: string;
+      actor_id: string | null;
+    }>;
+    expect(rows.map((row) => row.recipient_id).sort()).toEqual([
+      "user-1",
+      "user-2",
+    ]);
+    for (const row of rows) {
+      expect(row.instance_id).toBe("inst-191");
+      expect(row.type).toBe("hitl");
+      expect(row.title).toBe("Il Libraio propone: Solaris");
+      expect(row.link_kind).toBe("chat");
+      expect(row.link_chat_id).toBe(chat.id);
+      expect(row.actor_id).toBeNull();
+    }
+  });
+
   test("due POST /messages simultanei in fase di acquire(): il secondo va in coda con la sua posizione", async () => {
     let releaseFactory!: () => void;
     const factoryGate = new Promise<void>((r) => {

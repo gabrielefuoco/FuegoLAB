@@ -3,7 +3,12 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { TSchema } from "typebox";
 import Value from "typebox/value";
 import { db } from "../db/client";
-import { pendingActions, user as userTable } from "../db/schema";
+import {
+  instanceMembers,
+  pendingActions,
+  user as userTable,
+} from "../db/schema";
+import { notify, type PresenceCheck } from "../notifications/notify";
 import { normalizeDedupeKey } from "./dedupeKey";
 
 export type HitlDatabase = typeof db;
@@ -214,4 +219,97 @@ export function cleanupPendingActionsForChat(
     .returning({ id: pendingActions.id })
     .all();
   return deleted.length;
+}
+
+/**
+ * La **notifica di una proposta HITL** (ticket 191): una riga `type: "hitl"` per ogni
+ * membro dell'istanza, con il collegamento alla chat dove vive la card.
+ *
+ * La proposta l'ha fatta l'agente (`actorId` = `null`), quindi il destinatario è chiunque
+ * sia membro — compreso chi ha chiesto la modifica: se è ancora in quella chat la presenza
+ * la zittisce, altrimenti la card in chat non l'ha vista. Presenza e preferenze le applica
+ * `notify()`. Restituisce quante righe sono nate.
+ */
+export function notifyHitlProposed(
+  db: HitlDatabase,
+  params: {
+    action: PendingAction;
+    /** Nome dell'agente che propone (es. «Curatore»). */
+    agentName: string;
+    /** L'istanza della chat, `null` per le chat storiche senza. */
+    instanceId: string | null;
+    now?: () => Date;
+    newId?: () => string;
+    presenceCheck?: PresenceCheck;
+  },
+): number {
+  const { action } = params;
+  const instanceId = params.instanceId;
+  if (!instanceId) return 0;
+
+  const members = db
+    .select({ userId: instanceMembers.userId })
+    .from(instanceMembers)
+    .where(eq(instanceMembers.instanceId, instanceId))
+    .all();
+  if (members.length === 0) return 0;
+
+  const title = `Il ${params.agentName} propone: ${proposalObjectLabel(action)}`;
+  let written = 0;
+  for (const member of members) {
+    const created = notify(
+      db,
+      {
+        instanceId,
+        recipientId: member.userId,
+        type: "hitl",
+        title,
+        link: { kind: "chat", appId: action.appId, chatId: action.chatId },
+        actorId: null,
+      },
+      {
+        ...(params.now ? { now: params.now } : {}),
+        ...(params.newId ? { newId: params.newId } : {}),
+        ...(params.presenceCheck ? { presenceCheck: params.presenceCheck } : {}),
+      },
+    );
+    if (created) written += 1;
+  }
+  return written;
+}
+
+const PROPOSAL_LABEL_MAX = 60;
+
+/**
+ * L'**oggetto breve** di una proposta per il titolo della notifica: il primo campo
+ * descrittivo del payload che i domini già usano per la card (`title`, `name`,
+ * `description`, `videoTitle`, `exerciseName`, `metadata.title`, il primo artista), o
+ * l'`actionType` se non ce n'è nessuno. Troncato a `PROPOSAL_LABEL_MAX` caratteri.
+ */
+export function proposalObjectLabel(action: PendingAction): string {
+  const payload =
+    action.payload && typeof action.payload === "object"
+      ? (action.payload as Record<string, unknown>)
+      : {};
+  const metadata =
+    payload.metadata && typeof payload.metadata === "object"
+      ? (payload.metadata as Record<string, unknown>)
+      : null;
+  const raw = [
+    payload.title,
+    payload.name,
+    payload.description,
+    payload.videoTitle,
+    payload.exerciseName,
+    metadata?.title,
+  ].find((value): value is string => typeof value === "string" && value.trim() !== "");
+  const artist = Array.isArray(payload.artists)
+    ? payload.artists.find(
+        (value): value is string => typeof value === "string" && value.trim() !== "",
+      )
+    : undefined;
+  const label = (raw ?? artist ?? action.actionType).trim();
+  return label.length > PROPOSAL_LABEL_MAX
+    ? `${label.slice(0, PROPOSAL_LABEL_MAX - 1)}…`
+    : label;
 }
