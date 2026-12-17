@@ -76,6 +76,8 @@ export interface MediaProposalDto {
   actionType: string;
   payload: unknown;
   createdAt: string;
+  /** Da quale agente arriva (l'`origin` del payload: `video` per gli spunti). */
+  originAgent?: string | null;
 }
 
 function instanceQuery(instanceId: string, extra?: Record<string, string>): string {

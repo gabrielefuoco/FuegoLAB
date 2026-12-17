@@ -4,6 +4,8 @@ import {
   collectionOperationHeader,
   likeOperationHeader,
   limitTitles,
+  musicProposalHeader,
+  musicProposalSummary,
   privacyLabel,
   proposalHeader,
   proposalSummary,
@@ -46,6 +48,40 @@ describe("proposalLabels: le parole delle proposte Media", () => {
       label: "Proposta Media",
       tone: "neutral",
     });
+  });
+
+  test("lo spunto del video si legge «Spunto dal video» e riassume video e artisti", () => {
+    const payload = {
+      origin: "video",
+      videoId: "vidCiao001",
+      videoTitle: "Ciao dal canale",
+      artists: ["Lucio Battisti"],
+      tracks: [{ artist: "Lucio Battisti", title: "La canzone del sole" }],
+      note: "Nominato nella trascrizione del video",
+    };
+    expect(proposalHeader("media.music_proposal", payload)).toEqual({
+      label: "Spunto dal video",
+      tone: "accent",
+    });
+    expect(musicProposalHeader()).toEqual({
+      label: "Spunto dal video",
+      tone: "accent",
+    });
+    // Il titolo del video, poi gli artisti nominati.
+    expect(musicProposalSummary(payload)).toBe("Ciao dal canale · Lucio Battisti");
+    expect(musicProposalSummary({ videoTitle: "Solo il video" })).toBe(
+      "Solo il video",
+    );
+    expect(musicProposalSummary({ artists: ["Lucio Battisti"] })).toBe(
+      "Lucio Battisti",
+    );
+    expect(
+      musicProposalSummary({
+        tracks: [{ title: "Uno" }, { title: "Due" }],
+      }),
+    ).toBe("Uno, Due");
+    // Nella coda la riga dello spunto porta il titolo del video, senza id nudi.
+    expect(proposalSummary(payload)).toBe("Ciao dal canale · Lucio Battisti");
   });
 
   test("tracksOf legge titolo e artisti, scarta le righe senza titolo o videoId", () => {

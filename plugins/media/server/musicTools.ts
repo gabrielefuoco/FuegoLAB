@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import { Type, type Static } from "typebox";
+import { db as defaultDb } from "@core/db/client";
 import { proposePendingAction, type HitlDatabase } from "@core/hitl/propose";
 import type {
   CustomToolDefinition,
@@ -8,6 +10,7 @@ import {
   MAX_PROPOSAL_TRACKS,
   MEDIA_COLLECTION_ACTION_TYPE,
   MEDIA_LIKE_ACTION_TYPE,
+  MEDIA_MUSIC_PROPOSAL_ACTION_TYPE,
   mediaCollectionProposalDedupeKey,
   mediaLikeProposalDedupeKey,
   normalizeProposalTracks,
@@ -36,7 +39,8 @@ import {
  *
  * - Lettura (eseguono): `media_search` (cerca nel catalogo YTM e salva gli item in
  *   `media_items` con `kind: music`), `media_get_library`, `media_get_history`,
- *   `media_list_collections`, `media_get_collection`.
+ *   `media_list_collections`, `media_get_collection`,
+ *   `media_list_music_proposals` (gli spunti che il `video` ha lasciato in attesa).
  * - Proposta (HITL, handler `media.collection` / `media.like` in `hitlHandlers.ts`):
  *   `media_propose_collection`, `media_propose_like`. La card mostra cosa cambia (titoli,
  *   non id); alla conferma l'handler chiama `ytm` e aggiorna raccolta e catalogo locali.
@@ -51,6 +55,7 @@ export const MUSIC_TOOL_LABELS: Record<string, string> = {
   media_get_history: "Leggo i tuoi ascolti...",
   media_list_collections: "Elencando le raccolte...",
   media_get_collection: "Apro la raccolta...",
+  media_list_music_proposals: "Leggo gli spunti del video...",
   media_propose_collection: "Preparo la proposta di raccolta...",
   media_propose_like: "Preparo la proposta di like...",
 };
@@ -470,6 +475,112 @@ function describeCollectionChange(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Gli spunti del `video` (ticket 199): `media.music_proposal` in attesa
+// ---------------------------------------------------------------------------
+
+/** Uno spunto del `video` come lo legge il `musica`: i campi del payload, senza id nudi. */
+export interface MusicProposalSummary {
+  id: string;
+  createdAt: string;
+  origin: string | null;
+  videoId: string | null;
+  videoTitle: string | null;
+  artists: string[];
+  tracks: Array<{ title: string; artist: string | null; note?: string | null }>;
+  note: string | null;
+  chatId: string;
+}
+
+function stringOrNull(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Gli spunti che il `video` lascia al `musica`: righe **pending** di `pending_actions`
+ * dell'istanza con `action_type = media.music_proposal`. Sola lettura: la proposta resta
+ * dov'è, legata alla chat del video che l'ha scritta.
+ *
+ * SQL grezzo come la coda del pannello (`GET /api/media/proposals`): `pending_actions` è
+ * del Core e lo scoped db del plugin la espone, ma il suo schema non si importa da qui
+ * (confine delle tabelle, ticket 134).
+ */
+function listPendingMusicProposals(
+  database: HitlDatabase | undefined,
+  instanceId: string,
+  limit: number,
+): MusicProposalSummary[] {
+  const queryDb = database ?? (defaultDb as unknown as HitlDatabase);
+  const rows = queryDb.all(sql`
+    select id, chat_id, payload_json, created_at
+    from pending_actions
+    where instance_id = ${instanceId}
+      and status = 'pending'
+      and action_type = ${MEDIA_MUSIC_PROPOSAL_ACTION_TYPE}
+    order by created_at desc, id desc
+    limit ${limit}
+  `) as unknown as Array<Record<string, unknown>>;
+
+  const proposals: MusicProposalSummary[] = [];
+  for (const row of rows) {
+    const payload = asRecord(
+      typeof row.payload_json === "string" ? safeJsonParse(row.payload_json) : null,
+    );
+    if (!payload) continue;
+    const createdRaw = row.created_at;
+    const createdMs = typeof createdRaw === "number" ? createdRaw : Number(createdRaw);
+    const artists = Array.isArray(payload.artists)
+      ? payload.artists
+          .map((artist) => stringOrNull(artist))
+          .filter((artist): artist is string => artist !== null)
+      : [];
+    const tracks = Array.isArray(payload.tracks)
+      ? payload.tracks
+          .map((entry) => {
+            const track = asRecord(entry);
+            const title = stringOrNull(track?.title);
+            if (!track || !title) return null;
+            const note = stringOrNull(track.note);
+            return {
+              title,
+              artist: stringOrNull(track.artist),
+              ...(note ? { note } : {}),
+            };
+          })
+          .filter(
+            (
+              track,
+            ): track is { title: string; artist: string | null; note?: string } =>
+              track !== null,
+          )
+      : [];
+    proposals.push({
+      id: String(row.id),
+      createdAt: Number.isFinite(createdMs)
+        ? new Date(createdMs).toISOString()
+        : new Date(0).toISOString(),
+      origin: stringOrNull(payload.origin),
+      videoId: stringOrNull(payload.videoId),
+      videoTitle: stringOrNull(payload.videoTitle),
+      artists,
+      tracks,
+      note: stringOrNull(payload.note),
+      chatId: String(row.chat_id),
+    });
+  }
+  return proposals;
+}
+
+function safeJsonParse(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
 export function createMusicTools(
   ctx: ToolContext,
   deps: MusicToolsDeps = {},
@@ -802,6 +913,27 @@ export function createMusicTools(
           },
           count: items.length,
           items,
+        });
+      },
+    },
+
+    {
+      name: "media_list_music_proposals",
+      label: MUSIC_TOOL_LABELS.media_list_music_proposals!,
+      description:
+        "Elenca gli spunti che il video ha lasciato per te (proposte media.music_proposal ancora in attesa): id, data, origine, video, artisti, brani e nota, con la chat del video. Sola lettura: non scrive e non conferma niente. Riprendili con media_search e le tue proposte di raccolta o like.",
+      parameters: LimitParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof LimitParamsSchema>,
+      ) {
+        const instanceId = requireInstanceId(ctx);
+        const limit = Math.min(Math.max(Math.trunc(params.limit ?? 25), 1), 100);
+        const proposals = listPendingMusicProposals(database, instanceId, limit);
+        return textResult({
+          status: "ok",
+          count: proposals.length,
+          proposals,
         });
       },
     },

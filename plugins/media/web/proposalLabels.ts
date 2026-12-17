@@ -38,6 +38,19 @@ export interface MediaLikeProposalPayloadView {
   note?: string | null;
 }
 
+/**
+ * Lo spunto che il `video` lascia al `musica` (ticket 199): i brani sono `{ artist, title }`,
+ * non tracce di catalogo (nessun `videoId`).
+ */
+export interface MediaMusicProposalPayloadView {
+  origin?: string | null;
+  videoId?: string | null;
+  videoTitle?: string | null;
+  artists?: string[] | null;
+  tracks?: Array<{ artist?: string | null; title?: string | null; note?: string | null }> | null;
+  note?: string | null;
+}
+
 export interface MediaProposalResultView {
   operation?: string;
   name?: string | null;
@@ -54,6 +67,7 @@ export type ProposalTone = "accent" | "neutral" | "danger";
 
 export const MEDIA_COLLECTION_ACTION_TYPE = "media.collection";
 export const MEDIA_LIKE_ACTION_TYPE = "media.like";
+export const MEDIA_MUSIC_PROPOSAL_ACTION_TYPE = "media.music_proposal";
 
 /** Quanti titoli si elencano prima di «+N altri». */
 export const PROPOSAL_TITLE_LIMIT = 8;
@@ -86,6 +100,11 @@ export function likeOperationHeader(
   return { label: t("media.operationLike"), tone: "accent" };
 }
 
+/** L'etichetta dello spunto del video: sempre letta come un consiglio, mai come una modifica. */
+export function musicProposalHeader(): { label: string; tone: ProposalTone } {
+  return { label: t("media.operationMusicProposal"), tone: "accent" };
+}
+
 export function proposalHeader(
   actionType: string,
   payload: unknown,
@@ -96,6 +115,9 @@ export function proposalHeader(
   }
   if (actionType === MEDIA_COLLECTION_ACTION_TYPE) {
     return collectionOperationHeader(stringOrNull(record?.operation));
+  }
+  if (actionType === MEDIA_MUSIC_PROPOSAL_ACTION_TYPE) {
+    return musicProposalHeader();
   }
   return { label: t("media.operationUnknown"), tone: "neutral" };
 }
@@ -126,12 +148,49 @@ export function trackArtistLine(track: MediaProposalTrackView): string {
 }
 
 /** La riga che riassume la proposta nella coda del pannello: nome, o i titoli dei brani. */
+/**
+ * La riga che riassume lo spunto del video: il titolo del video, poi gli artisti nominati
+ * (o, se il titolo manca, i brani).
+ */
+export function musicProposalSummary(payload: unknown): string {
+  const record = asRecord(payload);
+  if (!record) return "";
+  const artists = Array.isArray(record.artists)
+    ? record.artists.filter(
+        (name): name is string => typeof name === "string" && name.trim() !== "",
+      )
+    : [];
+  const title = stringOrNull(record.videoTitle);
+  if (title) {
+    return artists.length > 0 ? `${title} · ${artists.join(", ")}` : title;
+  }
+  const rawTracks = record.tracks;
+  const trackTitles = Array.isArray(rawTracks)
+    ? rawTracks
+        .map((entry) => stringOrNull(asRecord(entry)?.title))
+        .filter((value): value is string => value !== null)
+    : [];
+  if (trackTitles.length > 0) {
+    const shown = trackTitles.slice(0, 3);
+    const rest = trackTitles.length - shown.length;
+    const head = shown.join(", ");
+    return rest > 0 ? `${head} · ${t("media.tracksMore", { count: rest })}` : head;
+  }
+  return artists.join(", ");
+}
+
+/** La riga che riassume la proposta nella coda del pannello: nome, o i titoli dei brani. */
 export function proposalSummary(payload: unknown): string {
   const record = asRecord(payload);
   const name = stringOrNull(record?.name);
   if (name) return name;
   const tracks = tracksOf(payload);
-  if (tracks.length === 0) return "";
+  if (tracks.length === 0) {
+    // Uno spunto del video non ha `videoId` nei brani: si legge con le sue parole.
+    return record?.videoId !== undefined || record?.videoTitle !== undefined
+      ? musicProposalSummary(payload)
+      : "";
+  }
   const shown = tracks.slice(0, 3).map((track) => track.title);
   const rest = tracks.length - shown.length;
   const head = shown.join(", ");

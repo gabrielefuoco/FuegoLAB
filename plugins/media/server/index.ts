@@ -22,6 +22,7 @@ import { mediaCapabilities } from "../capabilities";
 import {
   MEDIA_COLLECTION_ACTION_TYPE,
   MEDIA_LIKE_ACTION_TYPE,
+  MEDIA_MUSIC_PROPOSAL_ACTION_TYPE,
   createMediaHitlHandlers,
 } from "./hitlHandlers";
 import {
@@ -63,7 +64,7 @@ Cosa fai:
 - Proponi, non scrivi mai: media_propose_collection (creare, aggiornare, aggiungere, togliere, cancellare una raccolta — anche collegando una playlist già esistente su YouTube Music con remotePlaylistId) e media_propose_like (like / unlike). Ogni modifica è una card in attesa di conferma: non hai nessun tool che scrive sull'account.
 - La card mostra cosa cambia, con i titoli: prima di proporre, cerca i brani con media_search (o leggili dalla libreria) così titoli e artisti sono nel catalogo.
 - Una raccolta si propone con un nome e una descrizione (a cosa serve, cosa ci mette dentro). I distruttivi — togliere brani, cancellare una raccolta, togliere un like — si propongono una volta sola: sono già confermati dalla card; dopo la conferma riporti la ricevuta di cosa è stato fatto.
-- Le proposte che il video lascia per te (media.music_proposal) sono spunti: riprendili e proponi tu la raccolta o i like.
+- Leggi gli spunti che il video lascia per te con media_list_music_proposals (le proposte media.music_proposal ancora in attesa): sono spunti, riprendili e proponi tu la raccolta o i like.
 
 Limiti (non si negoziano):
 - Sessione YouTube Music morta (session_dead): dillo all'utente, fermati e rimanda alle impostazioni, dove si rinnova. Non tentare di ripararla, non chiedere né usare cookie, porte di debug o comandi.
@@ -144,6 +145,11 @@ export interface MediaProposalQueueItem {
   actionType: string;
   payload: unknown;
   createdAt: string;
+  /**
+   * Da quale agente arriva la proposta: l'`origin` del payload quando c'è (le proposte
+   * `media.music_proposal` arrivano dal `video`), altrimenti `null`.
+   */
+  originAgent: string | null;
 }
 
 /** `true` se il transcript del video esiste già nel workspace dell'istanza. */
@@ -253,6 +259,7 @@ export function createMediaBackendApp(
       "media_get_history",
       "media_list_collections",
       "media_get_collection",
+      "media_list_music_proposals",
       "media_propose_collection",
       "media_propose_like",
     ],
@@ -566,7 +573,9 @@ export function createMediaBackendApp(
 
       // GET /api/media/proposals?instance= — le proposte in attesa dell'istanza
       // (`pending_actions`), stessa fonte della card HITL in chat: create/aggiungi/togli
-      // raccolta e like/unlike. Nessuna duplicazione: si legge la tabella del motore.
+      // raccolta e like/unlike, più gli spunti che il `video` lascia al `musica`
+      // (`media.music_proposal`, legati alla chat del video). Nessuna duplicazione: si legge
+      // la tabella del motore.
       api.get("/media/proposals", (c) => {
         const user = c.get("user");
         const instanceId = requestInstanceId(
@@ -580,7 +589,7 @@ export function createMediaBackendApp(
           from pending_actions
           where instance_id = ${instanceId}
             and status = 'pending'
-            and action_type in (${MEDIA_COLLECTION_ACTION_TYPE}, ${MEDIA_LIKE_ACTION_TYPE})
+            and action_type in (${MEDIA_COLLECTION_ACTION_TYPE}, ${MEDIA_LIKE_ACTION_TYPE}, ${MEDIA_MUSIC_PROPOSAL_ACTION_TYPE})
           order by created_at desc, id desc
         `) as unknown as Array<Record<string, unknown>>;
         const proposals: MediaProposalQueueItem[] = rows.map((row) => {
@@ -597,6 +606,10 @@ export function createMediaBackendApp(
           const createdMs = typeof createdRaw === "number"
             ? createdRaw
             : Number(createdRaw);
+          const origin =
+            payload && typeof payload === "object" && !Array.isArray(payload)
+              ? (payload as { origin?: unknown }).origin
+              : undefined;
           return {
             id: String(row.id),
             chatId: String(row.chat_id),
@@ -605,6 +618,10 @@ export function createMediaBackendApp(
             createdAt: Number.isFinite(createdMs)
               ? new Date(createdMs).toISOString()
               : new Date(0).toISOString(),
+            originAgent:
+              typeof origin === "string" && origin.trim().length > 0
+                ? origin.trim()
+                : null,
           };
         });
         return c.json({ proposals });

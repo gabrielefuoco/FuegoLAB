@@ -1343,7 +1343,7 @@ export const STRINGS_IT = {
     trackUnknown: "Brano non in catalogo",
     tracksMore: "+{count} altri",
     queueEmpty:
-      "Nessuna proposta in attesa: le modifiche a raccolte e like arrivano qui.",
+      "Nessuna proposta in attesa: le modifiche a raccolte e like e gli spunti del video arrivano qui.",
     queueOpenChat: "Apri la chat",
     channelsEmpty: "Nessun canale seguito: aggiungi un URL o un handle @canale.",
     channelAddLabel: "Aggiungi un canale",
@@ -1370,6 +1370,7 @@ export const STRINGS_IT = {
     operationRemoveItems: "Togli brani",
     operationLike: "Like",
     operationUnlike: "Togli like",
+    operationMusicProposal: "Spunto dal video",
     operationUnknown: "Proposta Media",
     collectionNameFallback: "Raccolta",
     collectionNameUpdating: "Modifica della raccolta",
