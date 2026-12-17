@@ -3,7 +3,7 @@ id: 182
 title: "Artefatti come documenti: tabella nel Core, il tool che registra un path, la notifica"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-182
 blocked_by: [181]
 milestone: M8
 created: 2026-12-16

@@ -3,7 +3,7 @@ id: 199
 title: "L'agente `video`: canali seguiti, catalogo video, trascrizioni yt-dlp e la proposta al `musica`"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-199
 blocked_by: [196, 174]
 milestone: M12
 created: 2026-12-16

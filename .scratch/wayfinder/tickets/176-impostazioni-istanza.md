@@ -3,7 +3,7 @@ id: 176
 title: "Impostazioni dell'istanza: nome, agenti dentro, membri da aggiungere e togliere"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-176
 blocked_by: [172, 175]
 milestone: M6
 created: 2026-12-16

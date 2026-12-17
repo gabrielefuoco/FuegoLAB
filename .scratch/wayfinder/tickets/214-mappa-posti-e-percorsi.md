@@ -3,7 +3,7 @@ id: 214
 title: "La mappa che si vede: Google Maps JS, marker numerati per giorno, frecce tra le tappe, link a Google Maps"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-214
 blocked_by: [179]
 milestone: M15
 created: 2026-12-16
