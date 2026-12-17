@@ -2,12 +2,12 @@
 id: 172
 title: "Rotte delle istanze e dei membri: creare, elencare, rinominare, cancellare, aggiungere e togliere persone"
 label: wayfinder:task
-status: open
-assignee: slave-172
+status: closed
+assignee: null
 blocked_by: [170]
 milestone: M6
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -50,3 +50,7 @@ di tutte le rotte esistenti: da «è mio (`userId`)» a «sono membro dell'istan
   l'isolamento.
 - L'elenco utenti del server è visibile a ogni membro registrato: va bene per persone fidate, ma
   va limitato ai campi minimi (nome, email).
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `5d5412e`): API sotto `/api/v1`: `GET /instances?app=` (titolare o membro), `POST /instances` (titolare = creatore, `agentIds?` almeno uno), `PATCH /instances/:id` (rinomina e passa il titolo), `DELETE` (solo titolare); membri `GET/POST/DELETE` (scelti fra utenti già registrati, solo il titolare, il titolare non si auto-rimuove); agenti `POST/DELETE` (minimo uno); `GET /api/v1/users` (solo id, name, email). Cambio di guardia delle rotte Core con `instances/access.ts`: chat, messaggi, workspace, allegati, artefatti, inbox → appartenenza all'istanza (le chat storiche senza `instance_id` restano dell'autore); non membro → **404**, azione riservata a un membro → **403**. Test di isolamento su tutte le rotte. Su master `bun run typecheck && bun test` verdi (1146 pass, 8 skip).

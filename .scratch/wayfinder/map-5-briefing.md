@@ -50,8 +50,9 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
 - [Superficie Artefatti e File in impostazioni](tickets/183-superficie-artefatti-file-in-impostazioni.md)
   — il terzo pannello è Artefatti, pieno e di pari importanza alla chat; i File si raggiungono
   dalle impostazioni.
-- [Plugin Briefing: fonti, item e fetch](tickets/184-plugin-briefing-fonti-item-fetch.md) — fonti
-  dell'app Briefing; RSS/Atom + YouTube; job deterministico con ETag e finestra 24–48h.
+- [Plugin Briefing: fonti, item e fetch](tickets/184-plugin-briefing-fonti-item-fetch.md) —
+  **chiuso il 2026-12-17** (`61ef28d`): fonti dell'app Briefing; RSS/Atom + YouTube; job
+  deterministico con ETag e finestra 24–48h; seed delle 41 fonti.
 - [Il Curatore](tickets/185-curatore-agente-tool-skill.md) — un agente solo, i tool delle fonti e
   degli item, la skill a divulgazione progressiva (`<workspace>/skills/briefing/`).
 - [La routine delle 06:00](tickets/186-routine-0600-briefing.md) — cron 06:00 Europe/Rome, il

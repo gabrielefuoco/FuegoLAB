@@ -2,12 +2,12 @@
 id: 184
 title: "Plugin Briefing: fonti, item e il job di fetch (RSS/Atom e YouTube, ETag, finestra 24–48h)"
 label: wayfinder:task
-status: open
-assignee: slave-184
+status: closed
+assignee: null
 blocked_by: [170, 171]
 milestone: M9
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -54,3 +54,7 @@ Briefing (ogni app le sue), e in v1 si supportano **RSS/Atom e canali YouTube**.
   reali sporchi (date strane, CDATA, HTML negli summary).
 - Feed YouTube: verificare che il canale (handle → channel_id) sia risolvibile senza chiave API
   (la pagina del canale contiene il channel_id; altrimenti lo fa l'agente in 185).
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `61ef28d`): plugin `briefing` (`briefing_`, `/briefing`, istanza di default «Il mio briefing»), tabelle `briefing_sources` e `briefing_items` (uniche per `(instanceId, guid)` e `(instanceId, url)` senza `utm_*`) + migration, parser RSS 2.0 / Atom / YouTube XML (`htmlparser2`) in `feedParser.ts`, job di fetch con ETag/If-Modified-Since, finestra dall'ultimo fetch riuscito (24h, cap 48h), dedupe, stato nelle colonne della fonte; rotte CRUD fonti, `POST /briefing/fetch`, `GET /briefing/items`; agente `curator` segnaposto (tool e skill in 185); seed delle 41 fonti (`server/seed/importFeeds.ts` + CLI `bun run --cwd plugins/briefing seed`). Su master `bun run typecheck && bun test` verdi.

@@ -2,12 +2,12 @@
 id: 177
 title: "Plugin Viaggi: schema, capabilities, servizio e rotte (i dati di Viaggetto dentro FuegoLAB)"
 label: wayfinder:task
-status: open
-assignee: slave-177
+status: closed
+assignee: null
 blocked_by: [170, 171]
 milestone: M7
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -47,3 +47,7 @@ più una tabella `trips`), i giorni, le tappe e i documenti sono tabelle del plu
   scelti con cura (attachment del Core vs file nel workspace).
 - Nessuna tabella `trips`: se serve un titolo del viaggio, è il nome dell'istanza — non
   duplicarlo in tabella.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `3c4e470`): plugin `trips` (`tablePrefix: "trips_"`, `routePrefix: "/trips"`, nessuna istanza di default), tabelle `trips_days`/`trips_stages`/`trips_documents` con `instanceId` + migration `plugins/trips/server/drizzle/0000_init_trips.sql` (nessuna tabella `trips`), servizio CRUD scoped sull'istanza e rotte `/api/trips/*`; documenti = file nel workspace dell'istanza (`inbox/` o `out/`, path normalizzato + realpath dentro il workspace); agente `planner` segnaposto (i tool sono del 178), manifest web «Viaggi». Su master `bun run typecheck && bun test` verdi.

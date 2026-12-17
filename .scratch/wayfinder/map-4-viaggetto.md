@@ -54,9 +54,9 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
   (`55c8c24`): `instanceId` in ogni tabella dei plugin; la guardia lo impone; Libri e Fitness
   convertiti subito, dati migrati nelle istanze di default; rotte con `?instance=` o l'istanza di
   default.
-- [Rotte delle istanze e dei membri](tickets/172-rotte-istanze-membri.md) — creare/elencare/
-  rinominare/cancellare, aggiungere membri scelti fra utenti già registrati (solo il titolare);
-  ogni rotta da «è mio» a «sono membro».
+- [Rotte delle istanze e dei membri](tickets/172-rotte-istanze-membri.md) — **chiuso il 2026-12-17**
+  (`5d5412e`): creare/elencare/rinominare/cancellare, membri fra utenti registrati (solo il
+  titolare), agenti (minimo uno), elenco utenti; ogni rotta da «è mio» a «sono membro» (404/403).
 - [Chat dell'istanza](tickets/173-chat-dell-istanza.md) — chat visibili a tutti i membri, bolle
   con autore e avatar (stile Telegram); `/human` non sveglia l'agente; `@menzione` notifica ma
   l'agente risponde.
@@ -66,7 +66,8 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
   istanze (quando sono >1), agenti dentro se >1; url con l'istanza; «+» crea (nome + agenti).
 - [Impostazioni dell'istanza](tickets/176-impostazioni-istanza.md) — nome, agenti, membri,
   cancellazione: solo titolare.
-- [Plugin Viaggi](tickets/177-plugin-viaggi-schema-rotte.md) — il viaggio è l'istanza, niente
+- [Plugin Viaggi](tickets/177-plugin-viaggi-schema-rotte.md) — **chiuso il 2026-12-17** (`3c4e470`):
+  il viaggio è l'istanza, niente
   tabella `trips`; giorni, tappe, documenti con `instanceId`.
 - [Il Pianificatore](tickets/178-pianificatore-tool-hitl.md) — i 16 tool portati; letture
   eseguono, modifiche in proposta HITL.
