@@ -25,6 +25,7 @@ import {
   type MediaKind,
 } from "./mediaService";
 import { mediaSchema } from "./schema";
+import { createMusicTools, MUSIC_TOOL_LABELS } from "./musicTools";
 import { createVideoTools, VIDEO_TOOL_LABELS } from "./videoTools";
 import { createYtDlp, type YtDlpOptions } from "./ytdlp";
 import { createYtm, type YtmOptions } from "./ytm";
@@ -48,6 +49,24 @@ Limiti:
 - I video del canale sono solo id e titolo: per sapere cosa dice un video serve la trascrizione.
 - Non inventare dati: se un video non è nel catalogo o non ha sottotitoli, dillo.
 - Non esegui comandi (niente shell): leggi e scrivi file nel workspace, e basta.
+
+Rispondi in italiano, conciso.`;
+
+const MUSICA_SYSTEM_PROMPT = `Sei Musica, l'agente della musica del plugin Media (YouTube Music).
+
+Cosa fai:
+- Cerchi nel catalogo YouTube Music con media_search (i brani trovati entrano nel catalogo dell'istanza come kind music) e leggi quello che l'utente ha già: media_get_library (brani in libreria), media_get_history (ascolti recenti), media_list_collections e media_get_collection (le raccolte dell'istanza).
+- Proponi, non scrivi mai: media_propose_collection (creare, aggiornare, aggiungere, togliere, cancellare una raccolta — anche collegando una playlist già esistente su YouTube Music con remotePlaylistId) e media_propose_like (like / unlike). Ogni modifica è una card in attesa di conferma: non hai nessun tool che scrive sull'account.
+- La card mostra cosa cambia, con i titoli: prima di proporre, cerca i brani con media_search (o leggili dalla libreria) così titoli e artisti sono nel catalogo.
+- Una raccolta si propone con un nome e una descrizione (a cosa serve, cosa ci mette dentro). I distruttivi — togliere brani, cancellare una raccolta, togliere un like — si propongono una volta sola: sono già confermati dalla card; dopo la conferma riporti la ricevuta di cosa è stato fatto.
+- Le proposte che il video lascia per te (media.music_proposal) sono spunti: riprendili e proponi tu la raccolta o i like.
+
+Limiti (non si negoziano):
+- Sessione YouTube Music morta (session_dead): dillo all'utente, fermati e rimanda alle impostazioni, dove si rinnova. Non tentare di ripararla, non chiedere né usare cookie, porte di debug o comandi.
+- Rate limit o blocco anti-bot (rate_limited): dillo all'utente e fermati. Non ritentare in loop e non lanciare ricerche in parallelo: la coda è del wrapper.
+- Non stampare né dire dati dell'account: nome, email, cookie, header, id di sessione. Nemmeno in un errore.
+- Non inventare brani, artisti o raccolte: quello che non è nel catalogo o nei tool va detto.
+- Output in italiano, senza emoji.
 
 Rispondi in italiano, conciso.`;
 
@@ -189,6 +208,32 @@ export function createMediaBackendApp(
       }),
   };
 
+  const musicAgent: BackendAgentDefinition & { toolNames: string[] } = {
+    id: "musica",
+    name: "Musica",
+    systemPrompt: MUSICA_SYSTEM_PROMPT,
+    thinkingLevel: "low",
+    toolNames: [
+      "media_search",
+      "media_get_library",
+      "media_get_history",
+      "media_list_collections",
+      "media_get_collection",
+      "media_propose_collection",
+      "media_propose_like",
+    ],
+    // Nessun file e nessun comando: tutto quello che sa fare passa dai suoi tool (ytm lo
+    // chiama il plugin, alla conferma della card). Le regole della skill sono nel prompt.
+    toolbox: { workspace: false, sandbox: false, skills: "off" },
+    toolLabels: MUSIC_TOOL_LABELS,
+    createTools: (ctx) =>
+      createMusicTools(ctx, {
+        service,
+        ytm,
+        database: hitlDatabase,
+      }),
+  };
+
   return defineBackendApp({
     id: "media",
     capabilities: mediaCapabilities,
@@ -197,8 +242,11 @@ export function createMediaBackendApp(
     agents: {
       curator: curatorAgent,
       video: videoAgent,
+      musica: musicAgent,
     },
-    hitlHandlers: createMediaHitlHandlers(),
+    // Gli handler delle proposte `media.collection` / `media.like` chiamano `ytm` (197) alla
+    // conferma: hanno bisogno dello stesso wrapper (e dello stesso service) dell'app.
+    hitlHandlers: createMediaHitlHandlers({ service, ytm }),
     secrets: [{ key: "session", label: "Sessione YouTube Music" }],
 
     mountRoutes(api: Hono<AppEnv>) {
@@ -603,15 +651,43 @@ export {
 } from "./mediaService";
 export { mediaSchema } from "./schema";
 export {
+  MEDIA_COLLECTION_ACTION_TYPE,
+  MEDIA_LIKE_ACTION_TYPE,
   MEDIA_MUSIC_PROPOSAL_ACTION_TYPE,
+  MAX_PROPOSAL_TRACKS,
+  MediaCollectionProposalPayloadSchema,
+  MediaLikeProposalPayloadSchema,
   MediaMusicProposalPayloadSchema,
+  RECEIPT_TITLE_LIMIT,
   createMediaHitlHandlers,
+  mediaCollectionProposalDedupeKey,
   mediaHitlHandlers,
+  mediaLikeProposalDedupeKey,
   mediaMusicProposalDedupeKey,
+  normalizeProposalTracks,
+  type MediaCollectionOperation,
+  type MediaCollectionProposalPayload,
+  type MediaCollectionProposalResult,
+  type MediaHitlHandlersOptions,
+  type MediaLikeProposalPayload,
+  type MediaLikeProposalResult,
   type MediaMusicProposalPayload,
   type MediaMusicProposalResult,
   type MediaMusicTrack,
+  type MediaProposalTrack,
+  type MediaPrivacy,
 } from "./hitlHandlers";
+export {
+  MAX_SEARCH_LIMIT,
+  MUSIC_SEARCH_FILTERS,
+  MUSIC_TOOL_LABELS,
+  createMusicTools,
+  normalizeYtmTrack,
+  normalizeYtmTracks,
+  parseYtmDurationMs,
+  type MusicToolsDeps,
+  type YtmTrack,
+} from "./musicTools";
 export {
   VIDEO_TOOL_LABELS,
   TRANSCRIPTS_DIR,
