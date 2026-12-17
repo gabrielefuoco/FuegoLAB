@@ -61,7 +61,8 @@ ha bisogno un provider".
 - [Il debito rimasto](tickets/159-debito-rimasto.md) — **chiuso il 2026-12-16**: l'elenco chat è in
   React Query con mutazioni (`139df57`) e la pagina recente è separata dalle pagine vecchie (un
   refetch costa 1 richiesta, non 5); la voce sui processi nel container con `SANDBOX_MODE=agent`
-  vive in [215](tickets/215-processi-container-per-agente.md).
+  vive in [215](tickets/215-processi-container-per-agente.md) — **chiuso il 2026-12-17**
+  (`1b0537d`).
 
 ## Not yet specified
 

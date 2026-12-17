@@ -2,12 +2,12 @@
 id: 215
 title: "Processi dentro il container con SANDBOX_MODE=agent: il supervisor deve chiudere il comando, non solo il proprio docker exec"
 label: wayfinder:task
-status: open
-assignee: slave-215
+status: closed
+assignee: null
 blocked_by: []
 milestone: M4
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -34,6 +34,15 @@ lascia il pid — cioè la divisione che le note del ticket 156 prevedevano.
 - Con `SANDBOX_MODE=agent`, un comando dell'agente che lascia un processo figlio viene chiuso dal
   supervisor alla fine del turno (test che lo dimostra: il pid non sopravvive).
 - `bun run typecheck && bun test` verdi.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `1b0537d`): con `SANDBOX_MODE=agent` il comando gira in un
+gruppo proprio dentro il container (`setsid` + pidfile + evento NDJSON `pid`), nuovo verbo firmato
+`/kill` nel protocollo del supervisor (SIGTERM → 250 ms → SIGKILL), chiusura interna dal supervisor
+appena l'exec esce (o in abort, o allo shutdown); client vecchi compatibili (ignorano l'evento
+`pid`). Test puri + POSIX in `supervisor/__tests__/agentExec.test.ts` (i POSIX sono `skip` su
+Windows: da eseguire su Linux/mate). `bun run typecheck && bun test` verdi (1000 pass, 8 skip).
 
 ## Risks
 

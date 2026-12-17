@@ -111,10 +111,11 @@ per caso varrebbe meno di un rosso.
 
 ### Debito noto
 
-- Con `SANDBOX_MODE=agent` il comando gira nel container via `docker exec`: il supervisor
-  chiude il **client** (gruppo suo), non il processo dentro il container. Chiudere quello
-  richiede un verbo in più nel protocollo (l'agente esegue `setsid` e lascia il pid), cioè la
-  divisione del ticket che le note prevedevano.
+- ~~Con `SANDBOX_MODE=agent` il comando gira nel container via `docker exec`: il supervisor
+  chiude il **client** (gruppo suo), non il processo dentro il container.~~ Chiuso il 2026-12-17
+  (ticket 215): il comando nasce in un gruppo proprio nel container (`setsid` + pidfile + evento
+  NDJSON `pid`) e il supervisor lo chiude con il nuovo verbo firmato `/kill` (SIGTERM, 250 ms,
+  SIGKILL). I client vecchi ignorano l'evento `pid` e continuano a funzionare.
 - Alla ripresa dopo `PROCESS_RESTART` il turno nuovo **non** riceve ancora la nota «il server
   è stato riavviato, i processi che avevi avviato non ci sono più»: tocca al ticket 154.
 
