@@ -36,15 +36,7 @@ guardando prototipi veri costruiti sopra le route esistenti (non tre mockup imma
 
 ## Not yet specified
 
-- **Qualità tipografica della chat**: il markdown introduce titoli, liste, tabelle, blocchi di codice e
-  formule dentro una bolla. Le misure (larghezza di riga, spaziatura, scala) vanno tarate sul design
-  scelto.
-- **Tema per-app**: gli accenti sono per app, la modalità chiaro/scuro è globale. Se servirà un override
-  per app, diventa un ticket.
-- **Lingua**: il catalogo stringhe è centralizzato ma resta una lingua sola. L'inglese è fuori scope
-  finché non serve.
-- **Accessibilità del colore**: contrasto AA sui nuovi token chiari: da misurare quando il design è
-  scelto, non prima.
+<!-- vuota: nebbia chiusa il 2026-12-17, le voci sono in Out of scope -->
 
 ## Out of scope
 
@@ -54,6 +46,17 @@ guardando prototipi veri costruiti sopra le route esistenti (non tre mockup imma
 - **Multilingua** e **RTL**.
 - **Ridisegno delle viste Fitness**: il restyle copre le superfici del Core e le due app in quanto
   applicazione dei token, non un ridisegno funzionale.
+
+- **Nebbia chiusa il 2026-12-17** (deciso: queste voci non si fanno; restano qui per memoria).
+- **Qualità tipografica della chat**: il markdown introduce titoli, liste, tabelle, blocchi di codice e
+  formule dentro una bolla. Le misure (larghezza di riga, spaziatura, scala) vanno tarate sul design
+  scelto.
+- **Tema per-app**: gli accenti sono per app, la modalità chiaro/scuro è globale. Se servirà un override
+  per app, diventa un ticket.
+- **Lingua**: il catalogo stringhe è centralizzato ma resta una lingua sola. L'inglese è fuori scope
+  finché non serve.
+- **Accessibilità del colore**: contrasto AA sui nuovi token chiari: da misurare quando il design è
+  scelto, non prima.
 
 ## Decisions so far
 

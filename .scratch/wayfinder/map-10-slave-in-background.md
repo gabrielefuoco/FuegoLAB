@@ -56,6 +56,16 @@ Dal grilling del 17/12:
   prerequisito live: CLI + login sul mate.
 - [Un agente che delega: end-to-end e docs](tickets/218-slave-e2e-docs.md) — **chiuso il
   2026-12-17** (`c9237ad`): lo scenario con pi e agy in `e2e.test.ts`, e `docs/spec/11-slaves.md`.
+- [Lo schema del report e la sua validazione](tickets/220-slave-schema-report.md) — **promosso dalla
+  nebbia il 2026-12-17**: `slave_spawn(..., report: { schema })`, il Core valida il blocco
+  strutturato e dice al master cosa manca.
+- [`slave_say`: un altro turno a uno slave vivo](tickets/221-slave-say-steer.md) — **promosso dalla
+  nebbia il 2026-12-17**: steer sulla stessa sessione (solo pi), con un tetto ai turni extra.
+- [La visibilità: gli slave in corso in una superficie](tickets/222-slave-visibilita.md) — **promosso
+  dalla nebbia il 2026-12-17**: lista di stato, progress e report.
+- [Il contesto ereditato dal master](tickets/223-slave-contesto-ereditato.md) — **promosso dalla
+  nebbia il 2026-12-17** con un buco trovato nel codice: lo slave non eredita `instanceId`,
+  `chatInstanceId`, `authorId` nel `ToolContext`.
 
 Decisioni prese senza ticket, sempre nel grilling del 17/12:
 
@@ -83,20 +93,7 @@ Decisioni prese senza ticket, sempre nel grilling del 17/12:
 
 ## Not yet specified
 
-<!-- in scope, ma non abbastanza nitido per un ticket -->
-
-- **Validazione del blocco YAML** del report contro uno schema dichiarato nello `slave_spawn`
-  (opzionale): oggi il contratto è una convenzione del brief, il Core non interpreta il contenuto.
-
-- **I limiti**: quanti slave in parallelo di default (qui sono 4 in contemporanea, 8 task), cap di
-  output del report (qui 50 KB), timeout — si fissano scrivendo 216.
-- **La visibilità**: gli slave compaiono nel transcript del master (tool summary) e i report sono
-  file nel workspace; una superficie dedicata (pannello «slave in corso») in v1 no — da riprendere se
-  serve.
-- **`slave_say` (steer) su uno slave vivo**: in v1 gli slave sono one-shot; il follow-up è uno
-  spawn nuovo.
-- **Cosa eredita in termini di istanze/membri**: lo slave gira nello stesso workspace/sandbox e
-  nella stessa istanza del master (stessi dati), quindi le proposte HITL restano del master.
+<!-- vuota: la nebbia è stata chiusa il 2026-12-17 (le quattro voci vere sono i ticket 220-223; i limiti li ha fissati il 216) -->
 
 ## Out of scope
 

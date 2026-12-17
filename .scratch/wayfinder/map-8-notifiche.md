@@ -81,10 +81,7 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 ## Not yet specified
 
-<!-- in scope, ma non abbastanza nitido per un ticket -->
-
-- **I dettagli del Web Push**: chiavi VAPID in `.env`, sottoscrizioni per dispositivo, limiti iOS
-  per le PWA installate.
+<!-- vuota: la nebbia è stata chiusa il 2026-12-17 (assorbita dai ticket della mappa) -->
 
 ## Out of scope
 

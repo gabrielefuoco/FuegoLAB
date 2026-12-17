@@ -67,12 +67,7 @@ Decisioni prese senza ticket (nessun lavoro):
 
 ## Not yet specified
 
-<!-- in scope, ma non abbastanza nitido per un ticket -->
-
-- **Chiave dei segreti persa o ruotata** (`SECRETS_KEY`): i segreti diventano illeggibili e vanno
-  ricaricati a mano; come si ruota e se si documenta e basta — da decidere scrivendo 208.
-- **Un token per istanza**: dare a uno script l'accesso a una sola istanza — rimandato, si apre se
-  serve.
+<!-- vuota: nebbia chiusa il 2026-12-17, le voci sono in Out of scope -->
 
 ## Out of scope
 
@@ -81,3 +76,9 @@ Decisioni prese senza ticket (nessun lavoro):
 - **Token per istanza** e **modello per istanza**: in v1 il token è della persona e il modello
   dell'agente.
 - **Backup e ripristino**: fuori da questo giro.
+
+- **Nebbia chiusa il 2026-12-17** (deciso: queste voci non si fanno; restano qui per memoria).
+- **Chiave dei segreti persa o ruotata** (`SECRETS_KEY`): i segreti diventano illeggibili e vanno
+  ricaricati a mano; come si ruota e se si documenta e basta — da decidere scrivendo 208.
+- **Un token per istanza**: dare a uno script l'accesso a una sola istanza — rimandato, si apre se
+  serve.

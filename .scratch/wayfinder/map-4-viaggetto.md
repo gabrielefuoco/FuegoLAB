@@ -136,14 +136,8 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 ## Not yet specified
 
-<!-- in scope, ma non abbastanza nitido per un ticket -->
+<!-- vuota: nebbia chiusa il 2026-12-17, le voci sono in Out of scope -->
 
-- **La Guida**: la definizione (sola lettura, risponde su giorni/tappe/documenti) esiste come
-  idea; si aprirà un ticket quando la prima istanza reale chiede «e adesso che faccio oggi?».
-- **Le copertine delle istanze** (l'idea della vecchia «viaggetto»): restano nebbia, da riprendere
-  con calma.
-- **«Usa la mia posizione»** dal browser (geolocalizzazione) per «dove mangio qui adesso»: in v1 il
-  riferimento è l'ancora del giorno o un indirizzo detto in chat.
 ## Out of scope
 
 - **Routing e indicazioni stradali** (Routes API, Mapbox Directions, Valhalla) e **ottimizzatore**
@@ -163,3 +157,11 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 - **Un servizio di prenotazione** (voli, hotel, pagamenti): fuori dal dominio attuale.
 - **Le notifiche oltre a quelle decise** (es. «Marco ha confermato la tua proposta»): si veda la
   mappa 8 (fuori scope in v1).
+
+- **Nebbia chiusa il 2026-12-17** (deciso: queste voci non si fanno; restano qui per memoria).
+- **La Guida**: la definizione (sola lettura, risponde su giorni/tappe/documenti) esiste come
+  idea; si aprirà un ticket quando la prima istanza reale chiede «e adesso che faccio oggi?».
+- **Le copertine delle istanze** (l'idea della vecchia «viaggetto»): restano nebbia, da riprendere
+  con calma.
+- **«Usa la mia posizione»** dal browser (geolocalizzazione) per «dove mangio qui adesso»: in v1 il
+  riferimento è l'ancora del giorno o un indirizzo detto in chat.

@@ -179,8 +179,24 @@ Core, senza riscriverlo.
 
 ## Not yet specified
 
-<!-- in scope, ma non ancora abbastanza nitido per diventare un ticket -->
+<!-- vuota: nebbia chiusa il 2026-12-17, le voci sono in Out of scope -->
 
+## Out of scope
+
+<!-- deciso fuori dalla destinazione: non ritorna, non si riapre -->
+
+- **Offline-first in palestra** (IndexedDB + outbox + sync): escluso esplicitamente dall'utente. Senza
+  rete il log non funziona, si rimanda.
+- **Turso / LibSQL, Postgres, Supabase, Firebase**: si resta sull'Opzione A (SQLite locale). Drizzle
+  tiene aperta la porta, ma non è un ticket di questa mappa.
+- **App native Kotlin/Flutter**: la PWA basta.
+- **MCP server** e integrazioni con agenti esterni via protocollo: solo CLI.
+- **Notifiche push** e promemoria.
+- **Multilingua**: italiano nella copy, inglese nei metadati dei libri, punto.
+
+---
+
+- **Nebbia chiusa il 2026-12-17** (deciso: queste voci non si fanno; restano qui per memoria).
 - **Aggiornamento del deploy**: il repo sul mate è una **copia `tar`**, non un clone, quindi `git pull`
   non funziona. Va deciso: aggiungere un remote (e un branch di produzione) oppure rendere ufficiale la
   procedura `tar` con uno script `scripts/deploy.sh`. Diventa urgente al primo cambiamento da pubblicare.
@@ -203,21 +219,6 @@ Core, senza riscriverlo.
   esportazione.
 - **Quirks PWA iOS**: cookie in modalità standalone, safe-area, 100dvh con tastiera. Si affrontano
   quando c'è la UI.
-
-## Out of scope
-
-<!-- deciso fuori dalla destinazione: non ritorna, non si riapre -->
-
-- **Offline-first in palestra** (IndexedDB + outbox + sync): escluso esplicitamente dall'utente. Senza
-  rete il log non funziona, si rimanda.
-- **Turso / LibSQL, Postgres, Supabase, Firebase**: si resta sull'Opzione A (SQLite locale). Drizzle
-  tiene aperta la porta, ma non è un ticket di questa mappa.
-- **App native Kotlin/Flutter**: la PWA basta.
-- **MCP server** e integrazioni con agenti esterni via protocollo: solo CLI.
-- **Notifiche push** e promemoria.
-- **Multilingua**: italiano nella copy, inglese nei metadati dei libri, punto.
-
----
 
 ## Stato: completata il 2026-12-09
 

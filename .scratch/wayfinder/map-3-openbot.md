@@ -66,8 +66,22 @@ ha bisogno un provider".
 
 ## Not yet specified
 
-<!-- in scope, ma non abbastanza nitido per un ticket -->
+<!-- vuota: nebbia chiusa il 2026-12-17, le voci sono in Out of scope -->
 
+## Out of scope
+
+- **Electron**: lo split `main`/`preload`/`renderer`, la firma, gli updater, il packaging. Noi siamo
+  server + PWA.
+- **Cloudflare / D1 / Stripe / Signal / WebRTC / marketplace / app mobile**: sono tre prodotti, non
+  un'architettura. Nessuna delle loro feature multi-tenant entra qui.
+- **`effect@4.0`** per i service workflow: restiamo su funzioni async con errori tipizzati.
+- **Multi-provider come obiettivo**: `155` rende il seam esplicito, non aggiunge Claude Code. Un
+  secondo runtime si apre come ticket quando serve, e allora `155` è la sua precondizione.
+- **Copiare la loro forma documentale**: 190k caratteri in `providers.md` in cui il 70% è storia di
+  bug specifici. Il contenuto è oro, la forma è debito.
+- **Importazione automatica delle loro fixture/e2e**: i loro test presuppongono 13 CLI installate.
+
+- **Nebbia chiusa il 2026-12-17** (deciso: queste voci non si fanno; restano qui per memoria).
 - **Thread per agente (side thread) e branch**: un agente con una chat principale e N corsie di lavoro
   parallele, ognuna con sessione, coda e progresso propri; più "prova da qui", che duplica il
   transcript fino a un turno per tentare un'altra strada. **Condizione di rientro**: quando un agente
@@ -87,16 +101,3 @@ ha bisogno un provider".
 - **Nota di ripresa dopo un restart** (`SESSION_RELOAD_NOTE`): quando una sessione riprende dopo che il
   server è ripartito, dire all'agente che *nessun* server è ripartito, così non annuncia ai suoi
   strumenti una perdita che non c'è. Piccolo, si aggancia a `156` se questo si apre.
-
-## Out of scope
-
-- **Electron**: lo split `main`/`preload`/`renderer`, la firma, gli updater, il packaging. Noi siamo
-  server + PWA.
-- **Cloudflare / D1 / Stripe / Signal / WebRTC / marketplace / app mobile**: sono tre prodotti, non
-  un'architettura. Nessuna delle loro feature multi-tenant entra qui.
-- **`effect@4.0`** per i service workflow: restiamo su funzioni async con errori tipizzati.
-- **Multi-provider come obiettivo**: `155` rende il seam esplicito, non aggiunge Claude Code. Un
-  secondo runtime si apre come ticket quando serve, e allora `155` è la sua precondizione.
-- **Copiare la loro forma documentale**: 190k caratteri in `providers.md` in cui il 70% è storia di
-  bug specifici. Il contenuto è oro, la forma è debito.
-- **Importazione automatica delle loro fixture/e2e**: i loro test presuppongono 13 CLI installate.

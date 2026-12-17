@@ -64,6 +64,9 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
   briefing sono artefatti per data.
 - [Briefing end-to-end](tickets/188-briefing-e2e-docs.md) — **chiuso il 2026-12-17** (`5c96242`):
   il giro completo con feed finti, e la documentazione.
+- [L'elenco vero delle fonti RSS](tickets/219-elenco-fonti-rss-vere.md) — **promosso dalla nebbia
+  il 2026-12-17**: l'elenco definitivo lo prepara l'utente; poi si importa in Briefing
+  (idempotente, senza perdere gli item già scaricati).
 
 Risolte nel grilling delle nebbie (2026-12-16):
 
@@ -95,12 +98,7 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 ## Not yet specified
 
-<!-- in scope, ma non abbastanza nitido per un ticket -->
-
-- **Il feed RSS «vero e proprio»** (l'elenco di fonti da assemblare): l'utente lo prepara in una
-  prossima sessione. Il **tool di ricerca web** per tutti gli agenti arriva dall'estensione
-  `pi-web-access` (mappa 9, ticket 212): con `fetch_content` torna anche l'estrazione del testo
-  intero dell'articolo.
+<!-- vuota: la nebbia è stata chiusa il 2026-12-17 (la voce sulle fonti vere è il ticket 219) -->
 
 ## Out of scope
 

@@ -82,14 +82,7 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 ## Not yet specified
 
-<!-- in scope, ma non abbastanza nitido per un ticket -->
-
-- **Le carte / il ripasso a intervalli**: con Studio ridotto a skill + artefatti, l'idea delle carte
-  (`anki-generator`) resta un possibile allargamento — si apre quando la lezione si legge davvero.
-- **Le altre proprietà di dominio** (es. `materia`, `fonte`) sono ridecise dall'app o dalla skill: si
-  vedrà scrivendo la skill dell'Insegnante.
-- **Cosa succede quando l'agente riscrive una lezione**: la citazione di una selezione vecchia non
-  regge più. V1: la citazione è testo, non un puntatore — si vedrà se basta.
+<!-- vuota: nebbia chiusa il 2026-12-17, le voci sono in Out of scope -->
 
 ## Out of scope
 
@@ -98,3 +91,11 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 - **Il sito pubblico / l'export statico di code-teacher**: resta dov'è; in v1 non si genera.
 - **Cambiare il formato di lezione** (si resta su markdown + callout + widget): non si inventa un DSL.
 - **Moderazione o marketplace di lezioni altrui**: il corpus è personale.
+
+- **Nebbia chiusa il 2026-12-17** (deciso: queste voci non si fanno; restano qui per memoria).
+- **Le carte / il ripasso a intervalli**: con Studio ridotto a skill + artefatti, l'idea delle carte
+  (`anki-generator`) resta un possibile allargamento — si apre quando la lezione si legge davvero.
+- **Le altre proprietà di dominio** (es. `materia`, `fonte`) sono ridecise dall'app o dalla skill: si
+  vedrà scrivendo la skill dell'Insegnante.
+- **Cosa succede quando l'agente riscrive una lezione**: la citazione di una selezione vecchia non
+  regge più. V1: la citazione è testo, non un puntatore — si vedrà se basta.

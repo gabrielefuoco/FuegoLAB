@@ -94,13 +94,7 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 ## Not yet specified
 
-<!-- in scope, ma non abbastanza nitido per un ticket -->
-
-- **La sessione di YouTube Music va rivista (detto l'utente il 16/12): quella della skill (cookie di
-  Brave esportati a mano, `ytm auth --from-file`) è fragile — scade, chiede Brave, non si rinnova da
-  sola. Prima di 197 guardare come fanno i client open source (BitChord, InnerTune/Metrolist,
-  th-ch/youtube-music): login dall'app (webview che cattura la sessione) o device code/OAuth.
-  Candidata a diventare una decisione a sé.**
+<!-- vuota: la nebbia è stata chiusa il 2026-12-17 (assorbita dai ticket della mappa) -->
 
 ## Out of scope
 
