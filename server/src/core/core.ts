@@ -28,6 +28,7 @@ import * as coreSchema from "./db/schema";
 import { setEnv, type Env } from "./env";
 import { createHitlRoutes } from "./hitl/routes";
 import { createInboxRoutes } from "./inbox/routes";
+import { createNotificationRoutes } from "./notifications/routes";
 import { createInstanceRoutes } from "./instances/routes";
 import { errorHandler, jsonError, notFoundHandler } from "./http/errors";
 import { createClientVersionGuard } from "./http/clientVersion";
@@ -390,6 +391,8 @@ export function createCore(config: CoreConfig): Core {
   // Inbox del launcher (ticket 168): azioni in attesa di tutte le app + ultimi run di
   // routine, in un giro solo. Conferma e scarto restano le rotte HITL qui sopra.
   api.route("/", createInboxRoutes({ db: database.db }));
+  // Notifiche (ticket 189): le proprie di oggi, letto/non letto, preferenze per tipo.
+  api.route("/", createNotificationRoutes({ db: database.db, now }));
   // Istanze e membri (ticket 172): le rotte browser delle istanze, sotto `/api/v1`.
   api.route("/", createInstanceRoutes({ db: database.db, getApp }));
   if (env.automation.enabled) {

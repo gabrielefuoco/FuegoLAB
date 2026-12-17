@@ -570,3 +570,77 @@ export const agentWaits = sqliteTable(
     index("idx_agent_waits_instance").on(t.instanceId, t.closedAt),
   ],
 );
+
+/**
+ * **Notifiche** (ticket 189): un avviso per persona, con memoria (letto/non letto).
+ *
+ * Non è una vista derivata come l'inbox (ticket 168): è una riga, scritta da `notify()`
+ * quando succede un fatto che riguarda il destinatario e lui **non** è presente su ciò di
+ * cui si parla (la presenza è il ticket 190). La riga vive solo il **giorno corrente**:
+ * la `GET /api/notifications` pota tutto ciò che non è di oggi.
+ *
+ * `type` è il tipo di sorgente (`mention` | `artifact` | `hitl` | `member`): è anche la
+ * chiave delle preferenze (`notification_preferences`).
+ *
+ * Il **collegamento** (`link_kind` + gli id del bersaglio) è strutturato, non un URL: le
+ * varianti sono le stesse di `NotificationLink` in `@fuegolab/shared/notifications`.
+ * Invarianti: `link_app_id` c'è sempre; `link_chat_id` solo per `chat`; `link_artifact_id`
+ * solo per `artifact`. Nessuna FK sui bersagli: la notifica resta com'è finché è di oggi
+ * anche se la chat o l'artefatto spariscono (il click dirà «non c'è più»).
+ *
+ * `actor_id` è chi ha causato la notifica: un utente, oppure `NULL` per l'agente.
+ */
+export const notifications = sqliteTable(
+  "notifications",
+  {
+    id: text("id").primaryKey(),
+    instanceId: text("instance_id")
+      .notNull()
+      .references(() => instances.id, { onDelete: "cascade" }),
+    recipientId: text("recipient_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    type: text("type", {
+      enum: ["mention", "artifact", "hitl", "member"],
+    }).notNull(),
+    title: text("title").notNull(),
+    linkKind: text("link_kind", {
+      enum: ["app", "instance", "chat", "artifact"],
+    }).notNull(),
+    linkAppId: text("link_app_id").notNull(),
+    linkChatId: text("link_chat_id"),
+    linkArtifactId: text("link_artifact_id"),
+    actorId: text("actor_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    /** `NULL` = non letta. */
+    readAt: integer("read_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [
+    /** Le notifiche di oggi di una persona, dalla più recente: la query della GET. */
+    index("idx_notifications_recipient_created").on(t.recipientId, t.createdAt),
+    /** La potatura (`created_at < inizio di oggi`) e le notifiche di un'istanza. */
+    index("idx_notifications_created").on(t.createdAt),
+    index("idx_notifications_instance").on(t.instanceId),
+  ],
+);
+
+/**
+ * **Preferenze per tipo** (ticket 189): `enabled = false` per un tipo → `notify()` non
+ * scrive proprio la riga. L'assenza di riga vale **acceso** (default: tutti e quattro i
+ * tipi attivi), così una preferenza nuova non richiede un backfill.
+ */
+export const notificationPreferences = sqliteTable(
+  "notification_preferences",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    type: text("type", {
+      enum: ["mention", "artifact", "hitl", "member"],
+    }).notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.type] })],
+);

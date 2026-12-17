@@ -6,6 +6,7 @@ export * from "./skills";
 export * from "./pluginValidation";
 export * from "./hitl";
 export * from "./inbox";
+export * from "./notifications";
 export * from "./sse";
 export * from "./queue";
 export * from "./routine";
