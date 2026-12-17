@@ -1,5 +1,11 @@
-import type { ArtifactCreatorKind, ArtifactDto, ArtifactKind } from "@fuegolab/shared/artifacts";
-import { and, desc, eq } from "drizzle-orm";
+import {
+  isArtifactStatus,
+  type ArtifactCreatorKind,
+  type ArtifactDto,
+  type ArtifactKind,
+  type ArtifactStatus,
+} from "@fuegolab/shared/artifacts";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { ChatDb } from "../chat/messagesRepo";
 import { artifacts, instanceMembers } from "../db/schema";
 import { notify, type PresenceCheck } from "../notifications/notify";
@@ -12,11 +18,46 @@ import { notify, type PresenceCheck } from "../notifications/notify";
  * salvare due volte lo stesso documento è un **upsert**: titolo e proprietà si rileggono,
  * `updatedAt` cambia, `createdAt` e `createdBy` restano quelli della prima volta.
  *
+ * Dalle proprietà (ticket 202) la riga tiene una **copia indicizzata** del frontmatter del
+ * file: `title`, `date`, `tags`, `status`, `order` come colonne (per filtrare e ordinare in
+ * SQL) più il frontmatter grezzo in JSON. Il file comanda: se cambia a mano senza
+ * `save_artifact`, la riga resta com'era finché non lo si ri-registra.
+ *
  * La notifica (`type: "artifact"`) nasce **solo alla prima creazione** e solo per chi non
  * sta già guardando: la presenza e le preferenze le applica `notify()`, qui non si decide
  * niente (si chiama e basta).
  */
 export type ArtifactRow = typeof artifacts.$inferSelect;
+
+/** I tag stanno in colonna come JSON: si rileggono tollerando una riga scritta a mano. */
+function parseTagsColumn(value: unknown): string[] {
+  if (Array.isArray(value)) return value.filter((tag): tag is string => typeof tag === "string");
+  if (typeof value !== "string") return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed)
+      ? parsed.filter((tag): tag is string => typeof tag === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Il frontmatter grezzo in colonna: un oggetto JSON, o `{}` se la riga è storta. */
+function parseFrontmatterColumn(value: unknown): Record<string, unknown> {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  if (typeof value !== "string") return {};
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
 
 export function serializeArtifact(row: ArtifactRow): ArtifactDto {
   return {
@@ -31,6 +72,13 @@ export function serializeArtifact(row: ArtifactRow): ArtifactDto {
     chatId: row.chatId ?? null,
     createdAt: new Date(row.createdAt).toISOString(),
     updatedAt: new Date(row.updatedAt).toISOString(),
+    // La `date` nullable esiste per le righe nate prima della 0023 (e per un INSERT che non
+    // la scrive): senza data del documento vale la data di salvataggio.
+    date: new Date(row.date ?? row.createdAt).toISOString(),
+    tags: parseTagsColumn(row.tags),
+    status: isArtifactStatus(row.status) ? row.status : null,
+    order: typeof row.sortOrder === "number" ? row.sortOrder : null,
+    frontmatter: parseFrontmatterColumn(row.frontmatter),
   };
 }
 
@@ -48,6 +96,15 @@ export interface SaveArtifactInput {
   createdBy: string;
   /** Provenienza: la chat in cui l'ha salvato l'agente (o `null`). */
   chatId?: string | null;
+  /** La data del documento (frontmatter `date`, o la data di salvataggio). Default: `now`. */
+  date?: Date;
+  /** I tag del frontmatter. Default: nessuno. */
+  tags?: string[];
+  status?: ArtifactStatus | null;
+  /** L'`order` del frontmatter (per le serie). */
+  order?: number | null;
+  /** Il frontmatter grezzo: standard + proprietà dell'app. */
+  frontmatter?: Record<string, unknown>;
   /** Id nuovo, solo per la prima creazione. Default: `crypto.randomUUID()`. */
   newId?: () => string;
   /** Orologio iniettabile (test). */
@@ -82,17 +139,79 @@ export function findArtifactByPath(
   );
 }
 
-/** Gli artefatti di un'istanza, dal più recente aggiornamento. */
+/** Come si ordinano gli artefatti di un'istanza. `date` guarda la data del documento. */
+export type ArtifactSortField = "date" | "order" | "updated";
+export type ArtifactSortDirection = "asc" | "desc";
+
+/**
+ * I filtri della lista (ticket 202): proprietà standard, cartella e ordinamento, tutti in
+ * SQL sulle colonne indicizzate. `tags` vuole **tutti** i tag elencati (AND).
+ */
+export interface ArtifactListQuery {
+  limit?: number;
+  status?: ArtifactStatus | null;
+  /** Il documento deve avere **tutti** questi tag. */
+  tags?: readonly string[];
+  /** La cartella: `briefings` comprende `briefings/x.md` e `briefings/sub/x.md`. */
+  folder?: string | null;
+  sort?: ArtifactSortField;
+  dir?: ArtifactSortDirection;
+}
+
+/**
+ * Gli artefatti di un'istanza, filtrati e ordinati in SQL (ticket 202).
+ *
+ * Default: per data del documento, dal più recente (la libreria si legge dall'alto).
+ * Con `sort: "order"` le serie si ordinano per `order` crescente, e chi non ha un `order`
+ * va in fondo (per data, dal più recente): un documento senza numero non si infila fra 1 e 2.
+ */
 export function listArtifactsForInstance(
   db: ChatDb,
   instanceId: string,
-  limit = 200,
+  query: ArtifactListQuery = {},
 ): ArtifactRow[] {
+  const limit = query.limit ?? 200;
+  const conditions: SQL[] = [eq(artifacts.instanceId, instanceId)];
+
+  if (query.status) conditions.push(eq(artifacts.status, query.status));
+  for (const tag of query.tags ?? []) {
+    if (!tag) continue;
+    conditions.push(
+      sql`exists (select 1 from json_each(${artifacts.tags}) where json_each.value = ${tag})`,
+    );
+  }
+  const folder = (query.folder ?? "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  if (folder) {
+    // `briefings` prende `briefings/x.md` e `briefings/sub/x.md`, non `briefings-altro/x.md`.
+    conditions.push(sql`(${artifacts.path} like ${`${folder}/%`})`);
+  }
+
+  const sort = query.sort ?? "date";
+  const dir = query.dir ?? (sort === "order" ? "asc" : "desc");
+  const orderBy =
+    sort === "order"
+      ? [
+          sql`${artifacts.sortOrder} is null`,
+          dir === "desc" ? desc(artifacts.sortOrder) : sql`${artifacts.sortOrder} asc`,
+          desc(artifacts.date),
+          desc(artifacts.id),
+        ]
+      : sort === "updated"
+        ? [
+            dir === "asc" ? sql`${artifacts.updatedAt} asc` : desc(artifacts.updatedAt),
+            desc(artifacts.id),
+          ]
+        : [
+            dir === "asc" ? sql`${artifacts.date} asc` : desc(artifacts.date),
+            desc(artifacts.updatedAt),
+            desc(artifacts.id),
+          ];
+
   return db
     .select()
     .from(artifacts)
-    .where(eq(artifacts.instanceId, instanceId))
-    .orderBy(desc(artifacts.updatedAt), desc(artifacts.id))
+    .where(and(...conditions))
+    .orderBy(...orderBy)
     .limit(limit)
     .all();
 }
@@ -109,15 +228,23 @@ export function saveArtifact(
 ): SaveArtifactResult {
   const now = (input.now ?? (() => new Date()))();
   const existing = findArtifactByPath(db, input.instanceId, input.path);
+  const properties = {
+    title: input.title,
+    date: input.date ?? now,
+    tags: JSON.stringify(input.tags ?? []),
+    status: input.status ?? null,
+    sortOrder: typeof input.order === "number" ? input.order : null,
+    frontmatter: JSON.stringify(input.frontmatter ?? {}),
+  };
 
   if (existing) {
-    // Stesso path = stesso artefatto: si rileggono titolo, tipo e provenienza; la data di
-    // creazione e l'autore restano quelli della prima volta.
+    // Stesso path = stesso artefatto: si rileggono titolo, tipo, proprietà e provenienza; la
+    // data di creazione e l'autore restano quelli della prima volta.
     const [updated] = db
       .update(artifacts)
       .set({
         kind: input.kind,
-        title: input.title,
+        ...properties,
         chatId: input.chatId ?? existing.chatId,
         appId: input.appId,
         updatedAt: now,
@@ -134,7 +261,7 @@ export function saveArtifact(
     appId: input.appId,
     path: input.path,
     kind: input.kind,
-    title: input.title,
+    ...properties,
     createdByKind: input.createdByKind,
     createdBy: input.createdBy,
     chatId: input.chatId ?? null,

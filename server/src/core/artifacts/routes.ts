@@ -4,8 +4,10 @@ import {
   ARTIFACT_TITLE_MAX,
   artifactKindFromPath,
   isArtifactKind,
+  isArtifactStatus,
   type ArtifactContentDto,
   type ArtifactKind,
+  type ArtifactStatus,
 } from "@fuegolab/shared/artifacts";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
@@ -17,7 +19,11 @@ import { findAccessibleChat } from "../instances/access";
 import { createInstanceResolver, requestInstanceId } from "../instances/request";
 import { roleOf } from "../instances/membership";
 import { workspaceDirFor } from "../workspace/paths";
-import { deriveArtifactTitle, normalizeArtifactTitle } from "./document";
+import { normalizeArtifactTitle } from "./document";
+import {
+  InvalidArtifactFrontmatterError,
+  resolveArtifactProperties,
+} from "./frontmatter";
 import { artifactAbsolutePath, normalizeArtifactPath } from "./paths";
 import {
   findArtifactById,
@@ -25,6 +31,9 @@ import {
   notifyArtifactCreated,
   saveArtifact,
   serializeArtifact,
+  type ArtifactListQuery,
+  type ArtifactSortDirection,
+  type ArtifactSortField,
 } from "./store";
 
 export interface ArtifactRoutesDeps {
@@ -114,7 +123,28 @@ export function createArtifactRoutes(deps: ArtifactRoutesDeps = {}) {
       return jsonError(c, "NOT_FOUND", "File non trovato nel workspace", 404);
     }
 
-    const derived = requestedTitle ?? deriveArtifactTitle(absolute, kind, path);
+    // Le proprietà si leggono **dal file** (frontmatter YAML): un frontmatter rotto ferma
+    // tutto qui, prima di scrivere una riga a metà.
+    let resolved;
+    try {
+      resolved = resolveArtifactProperties({
+        absolutePath: absolute,
+        kind,
+        relativePath: path,
+        requestedTitle: requestedTitle,
+        now: now(),
+      });
+    } catch (error) {
+      if (error instanceof InvalidArtifactFrontmatterError) {
+        return jsonError(
+          c,
+          "VALIDATION",
+          `Frontmatter non valido in ${path}: ${error.message}`,
+          400,
+        );
+      }
+      throw error;
+    }
 
     // Provenienza: se arriva una chat, deve essere **sua** (una chat di cui è membro).
     const chatId = typeof input.chatId === "string" ? input.chatId : null;
@@ -127,7 +157,12 @@ export function createArtifactRoutes(deps: ArtifactRoutesDeps = {}) {
       appId,
       path,
       kind,
-      title: derived,
+      title: resolved.title,
+      date: resolved.date,
+      tags: resolved.tags,
+      status: resolved.status,
+      order: resolved.order,
+      frontmatter: resolved.raw,
       createdByKind: "user",
       createdBy: user.id,
       chatId,
@@ -145,14 +180,57 @@ export function createArtifactRoutes(deps: ArtifactRoutesDeps = {}) {
     return c.json(artifact, created ? 201 : 200);
   });
 
-  /** GET /api/apps/:appId/artifacts?instance= — gli artefatti dell'istanza, dal più recente. */
+  /**
+   * GET /api/apps/:appId/artifacts?instance=&status=&tag=&folder=&sort=&dir=&limit= — gli
+   * artefatti dell'istanza, filtrati per proprietà e ordinati (ticket 202).
+   *
+   * I filtri sono in SQL sulle colonne indicizzate: `status` (`bozza` | `pubblicata`),
+   * `tag` (ripetibile: il documento deve averli **tutti**), `folder` (la cartella del path,
+   * `briefings` comprende le sottocartelle). Ordinamento: `date` (default, dal più recente),
+   * `order` (le serie, crescente, i senza numero in fondo) o `updated`.
+   */
   api.get("/apps/:appId/artifacts", async (c) => {
     const user = c.get("user");
     const appId = c.req.param("appId");
 
     const instanceId = requestInstanceId(c, user, appId, resolveInstance);
 
-    const rows = listArtifactsForInstance(db, instanceId);
+    const query: ArtifactListQuery = {};
+    const statusRaw = c.req.query("status");
+    if (statusRaw !== undefined && statusRaw !== "") {
+      if (!isArtifactStatus(statusRaw)) {
+        return jsonError(c, "VALIDATION", "status deve essere `bozza` o `pubblicata`", 400);
+      }
+      query.status = statusRaw as ArtifactStatus;
+    }
+    const tags = (c.req.queries("tag") ?? []).map((tag) => tag.trim()).filter(Boolean);
+    if (tags.length > 0) query.tags = tags;
+    const folder = c.req.query("folder");
+    if (folder) query.folder = folder;
+    const sortRaw = c.req.query("sort");
+    if (sortRaw !== undefined && sortRaw !== "") {
+      if (sortRaw !== "date" && sortRaw !== "order" && sortRaw !== "updated") {
+        return jsonError(c, "VALIDATION", "sort deve essere `date`, `order` o `updated`", 400);
+      }
+      query.sort = sortRaw as ArtifactSortField;
+    }
+    const dirRaw = c.req.query("dir");
+    if (dirRaw !== undefined && dirRaw !== "") {
+      if (dirRaw !== "asc" && dirRaw !== "desc") {
+        return jsonError(c, "VALIDATION", "dir deve essere `asc` o `desc`", 400);
+      }
+      query.dir = dirRaw as ArtifactSortDirection;
+    }
+    const limitRaw = c.req.query("limit");
+    if (limitRaw !== undefined && limitRaw !== "") {
+      const limit = Number(limitRaw);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+        return jsonError(c, "VALIDATION", "limit deve essere un intero fra 1 e 500", 400);
+      }
+      query.limit = limit;
+    }
+
+    const rows = listArtifactsForInstance(db, instanceId, query);
     return c.json(rows.map(serializeArtifact));
   });
 

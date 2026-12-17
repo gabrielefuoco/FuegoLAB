@@ -16,3 +16,39 @@ pagina come messaggio fissato (una chat non è un archivio); l'artefatto come sp
 tabella (quello che era: non può contenere prosa).
 
 Vedi `.scratch/wayfinder/map-5-briefing.md` e i ticket 181–188. Glossario in `CONTEXT.md`.
+
+## Proprietà: il file comanda, la riga è una copia indicizzata (ticket 202)
+
+Le proprietà di un artefatto stanno nel **frontmatter YAML** in testa al file, stile Obsidian:
+
+```markdown
+---
+title: "La lezione sulle fonti"
+date: 2026-12-01
+tags: [studio, ia]
+status: bozza        # bozza | pubblicata
+order: 1             # numero, per le serie
+corso: diritto       # proprietà dell'app: resta nel frontmatter grezzo
+---
+```
+
+Cinque proprietà sono **standard del Core** — `title`, `date`, `tags`, `status`, `order` — e ogni
+app può aggiungerne di sue. L'agente le scrive nel file; il Core le legge alla registrazione
+(`save_artifact` o la rotta) e ne tiene una **copia indicizzata** nella riga `artifacts`:
+`title`, `date`, `tags`, `status`, `order` come colonne (per filtrare e ordinare in SQL) più il
+frontmatter grezzo in JSON. Default: `title` dal primo H1 o dal nome del file, `date` dalla data di
+salvataggio, `tags` vuoti. Un frontmatter **rotto** (YAML invalido, blocco mai chiuso, YAML che non
+è una mappa) è un errore chiaro al tool e non lascia righe a metà; una proprietà **storta** (una
+`date` che non è una data, uno `status` sconosciuto) si ignora — resta visibile nella scheda dal
+frontmatter grezzo.
+
+**Il file comanda, la riga è stantia se il file cambia senza registrarlo**: modificare un artefatto
+a mano nel workspace non aggiorna la riga (titolo, tag, status, data restano quelli dell'ultima
+registrazione) finché non lo si ri-registra con `save_artifact` o dalla superficie. È il prezzo
+dichiarato di avere colonne vere per filtrare in SQL invece di un JSON da rileggere a ogni lista.
+
+La **cartella** (`path` → segmenti) raggruppa nella superficie, che ora è una libreria:
+gruppi per cartella collassabili, filtri per proprietà (`status`, `tag`), ordinamento per `date`
+del documento o per `order` (le serie). Spostare o rinominare il file e registrarlo di nuovo crea
+un artefatto **nuovo sul nuovo path**: il vecchio resta (il file è la verità, la riga non si
+cancella da sola) e si toglie dalla superficie con Elimina, che non tocca il file.

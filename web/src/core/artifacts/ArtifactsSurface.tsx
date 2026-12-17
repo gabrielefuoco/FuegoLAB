@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
+  ChevronDown,
   Download,
   FileText,
   MessageSquare,
@@ -10,9 +11,13 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
-import type { ArtifactDto } from "@fuegolab/shared/artifacts";
+import {
+  stripArtifactFrontmatter,
+  type ArtifactDto,
+  type ArtifactStatus,
+} from "@fuegolab/shared/artifacts";
 import { t } from "@/core/i18n/strings.it";
-import { Button, Chip, IconButton, useToast } from "@/core/ui";
+import { Button, Chip, IconButton, cn, useToast } from "@/core/ui";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,7 +31,13 @@ import type { WidgetToolProvider } from "@/core/widgets/toolProvider";
 import { useDataVersion } from "@/core/data";
 import { artifactChatPrompt, requestArtifactDraft } from "./chatDraft";
 import { downloadArtifact } from "./download";
-import { groupArtifactsByDate } from "./group";
+import {
+  artifactTagOptions,
+  filterArtifacts,
+  formatArtifactDate,
+  groupArtifactsByFolder,
+  type ArtifactSortBy,
+} from "./group";
 import { useArtifactContentQuery, useArtifactMutations } from "./queries";
 
 /** Rinomina in linea: `Enter` conferma, `Esc` annulla, il resto resta sul campo. */
@@ -65,6 +76,24 @@ function ArtifactNameForm({
       />
     </form>
   );
+}
+
+function statusLabel(status: ArtifactStatus): string {
+  return status === "bozza"
+    ? t("artifactsLibrary.statusBozza")
+    : t("artifactsLibrary.statusPubblicata");
+}
+
+/** Come si mostra una proprietà del frontmatter che non è fra le cinque standard. */
+function propertyValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return t("artifactsLibrary.propNone");
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
 }
 
 /**
@@ -126,10 +155,58 @@ function ArtifactMenu({
 }
 
 /**
+ * La **scheda** dell'artefatto (ticket 202): le proprietà lette dal frontmatter — le
+ * cinque standard del Core più quelle dell'app, che restano nel frontmatter grezzo. È una
+ * copia indicizzata: il file comanda, e si rilegge registrandolo di nuovo.
+ */
+function ArtifactPropertiesCard({ artifact }: { artifact: ArtifactDto }) {
+  const standard = new Set(["title", "date", "tags", "status", "order"]);
+  const extra = Object.entries(artifact.frontmatter).filter(([key]) => !standard.has(key));
+  return (
+    <section
+      aria-label={t("artifactsLibrary.propertiesTitle")}
+      className="rounded-card bg-canvas p-3 shadow-soft"
+    >
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-meta">
+        <dt className="text-muted">{t("artifactsLibrary.propDate")}</dt>
+        <dd className="min-w-0 text-primary">{formatArtifactDate(artifact)}</dd>
+        <dt className="text-muted">{t("artifactsLibrary.propStatus")}</dt>
+        <dd className="min-w-0 text-primary">
+          {artifact.status ? statusLabel(artifact.status) : t("artifactsLibrary.propNone")}
+        </dd>
+        <dt className="text-muted">{t("artifactsLibrary.propTags")}</dt>
+        <dd className="flex min-w-0 flex-wrap gap-1.5 text-primary">
+          {artifact.tags.length > 0
+            ? artifact.tags.map((tag) => (
+                <Chip key={tag} size="sm">
+                  {tag}
+                </Chip>
+              ))
+            : t("artifactsLibrary.propNone")}
+        </dd>
+        {artifact.order !== null ? (
+          <>
+            <dt className="text-muted">{t("artifactsLibrary.propOrder")}</dt>
+            <dd className="min-w-0 text-primary">{artifact.order}</dd>
+          </>
+        ) : null}
+        {extra.map(([key, value]) => (
+          <div key={key} className="contents">
+            <dt className="truncate text-muted">{key}</dt>
+            <dd className="min-w-0 break-words text-primary">{propertyValue(value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+/**
  * Il documento dell'artefatto aperto: il file è la verità, quindi si legge dal server.
  *
  * Markdown → lo stesso motore della chat (`AssistantBody`: prosa, widget `openui-lang`,
- * embed, mermaid, HTML sanificato). Pagina HTML → un `iframe` **sandbox** senza
+ * embed, mermaid, HTML sanificato), **senza il frontmatter**: le proprietà stanno nella
+ * scheda, non fra le righe da leggere. Pagina HTML → un `iframe` **sandbox** senza
  * same-origin: non tocca i cookie né il dominio dell'app. Il contenuto si può anche
  * scaricare così com'è.
  */
@@ -194,7 +271,10 @@ function ArtifactDocument({
         />
       ) : (
         <div key={`artifact-md-${artifact.id}-${dataVersion}`} className="min-w-0">
-          <AssistantBody text={content} {...(toolProvider ? { toolProvider } : {})} />
+          <AssistantBody
+            text={stripArtifactFrontmatter(content)}
+            {...(toolProvider ? { toolProvider } : {})}
+          />
         </div>
       )}
     </div>
@@ -217,9 +297,11 @@ export interface ArtifactsSurfaceProps {
 /**
  * La superficie **Artefatti** (ticket 183): il terzo pannello, di pari importanza alla chat.
  *
- * Non è più una scheda dentro la pagina File: elenca i documenti dell'istanza **per data**
- * (oggi in cima, archivio sotto) e ne apre uno alla volta. La chat resta montata dietro
- * (`AppWorkspace` la nasconde, non la smonta): lo stream continua.
+ * Non è più una scheda dentro la pagina File: elenca i documenti dell'istanza come una
+ * **libreria** (ticket 202) — raggruppati per **cartella** (collassabile), filtrabili per
+ * proprietà (`status`, `tag`) e ordinabili (per `date` del documento o per `order` delle
+ * serie) — e ne apre uno alla volta. La chat resta montata dietro (`AppWorkspace` la
+ * nasconde, non la smonta): lo stream continua.
  *
  * `?artefatto=<id>` è solo un ingresso (notifica, palette dei comandi): l'aperto resta
  * pilotato dalla cornice, così anche il battito di presenza sa **quale** documento si sta
@@ -244,8 +326,37 @@ export function ArtifactsSurface({
 
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
+  // La libreria: filtri per proprietà, ordinamento, cartelle chiuse.
+  const [statusFilter, setStatusFilter] = useState<ArtifactStatus | null>(null);
+  const [tagFilters, setTagFilters] = useState<string[]>([]);
+  const [sortBy, setSortBy] = useState<ArtifactSortBy>("date");
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const { remove, rename, invalidate } = useArtifactMutations(appId);
   const aperto = artifacts.find((artifact) => artifact.id === openId) ?? null;
+
+  const tagOptions = useMemo(() => artifactTagOptions(artifacts), [artifacts]);
+  const filtrati = useMemo(
+    () => filterArtifacts(artifacts, { status: statusFilter, tags: tagFilters }),
+    [artifacts, statusFilter, tagFilters],
+  );
+  const gruppi = useMemo(
+    () => groupArtifactsByFolder(filtrati, { by: sortBy }),
+    [filtrati, sortBy],
+  );
+  const filtriAttivi = statusFilter !== null || tagFilters.length > 0;
+
+  const toggleTag = (tag: string) => {
+    setTagFilters((prev) =>
+      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag],
+    );
+  };
+  const toggleFolder = (folder: string) => {
+    setCollapsed((prev) => ({ ...prev, [folder]: !prev[folder] }));
+  };
+  const azzeraFiltri = () => {
+    setStatusFilter(null);
+    setTagFilters([]);
+  };
 
   const rimuovi = async (artifact: ArtifactDto) => {
     try {
@@ -360,6 +471,7 @@ export function ArtifactsSurface({
           <h1 className="min-w-0 truncate text-title font-semibold text-primary">
             {aperto.title}
           </h1>
+          <ArtifactPropertiesCard artifact={aperto} />
           <ArtifactDocument
             artifact={aperto}
             {...(toolProvider ? { toolProvider } : {})}
@@ -369,8 +481,6 @@ export function ArtifactsSurface({
     );
   }
 
-  const gruppi = groupArtifactsByDate(artifacts);
-
   return (
     <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-5xl p-4 md:p-6">
@@ -379,65 +489,192 @@ export function ArtifactsSurface({
         ) : artifacts.length === 0 ? (
           <p className="text-meta text-muted">{t("artifacts.empty")}</p>
         ) : (
-          <div className="space-y-6">
-            {gruppi.map((gruppo) => (
-              <section key={gruppo.key} aria-label={gruppo.label} className="space-y-2">
-                <h2 className="px-1 text-micro font-medium uppercase tracking-wider text-muted">
-                  {gruppo.label}
-                </h2>
-                {/* `min-w-0` sul grid item: senza, il `min-content` del figlio allarga la cella e la
-                    pagina sfonda la finestra (misurato a 390: section 586 su viewport 390). */}
-                <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3 [&>*]:min-w-0">
-                  {gruppo.artifacts.map((artifact) => (
-                    <div
-                      key={artifact.id}
-                      className="group/card flex min-w-0 flex-col rounded-card bg-canvas p-4 shadow-soft"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        {renamingId === artifact.id ? (
-                          <ArtifactNameForm
-                            initial={artifact.title}
-                            ariaLabel={t("artifacts.renameAria", { title: artifact.title })}
-                            onConfirm={(title) => void confermaRinomina(artifact, title)}
-                            onCancel={() => setRenamingId(null)}
-                          />
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onOpenId(artifact.id)}
-                            aria-label={t("artifacts.openAria", { title: artifact.title })}
-                            className="min-w-0 flex-1 text-left"
-                          >
-                            <h3 className="truncate text-title font-medium text-primary">
-                              {artifact.title}
-                            </h3>
-                            <p className="mt-1 truncate text-meta text-muted">
-                              {artifact.path}
-                            </p>
-                          </button>
-                        )}
-                        <ArtifactMenu
-                          artifact={artifact}
-                          onRename={(next) => setRenamingId(next.id)}
-                          onDelete={(next) => void rimuovi(next)}
-                          className="shrink-0 text-muted opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-                        />
-                      </div>
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        <Chip size="sm">
-                          {artifact.kind === "html"
-                            ? t("artifacts.kindHtml")
-                            : t("artifacts.kindMd")}
-                        </Chip>
-                        <span className="min-w-0 flex-1 truncate text-micro text-muted">
-                          {new Date(artifact.updatedAt).toLocaleDateString("it-IT")}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
+          <div className="space-y-5">
+            {/* La barra della libreria: filtri per proprietà e ordinamento. */}
+            <div
+              role="group"
+              aria-label={t("artifactsLibrary.filtersAria")}
+              className="flex flex-wrap items-center gap-x-4 gap-y-2"
+            >
+              <div
+                role="group"
+                aria-label={t("artifactsLibrary.statusFilterAria")}
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                <Chip
+                  size="sm"
+                  active={statusFilter === null}
+                  aria-pressed={statusFilter === null}
+                  onClick={() => setStatusFilter(null)}
+                >
+                  {t("artifactsLibrary.statusAll")}
+                </Chip>
+                {(["bozza", "pubblicata"] as const).map((status) => (
+                  <Chip
+                    key={status}
+                    size="sm"
+                    active={statusFilter === status}
+                    aria-pressed={statusFilter === status}
+                    onClick={() => setStatusFilter(statusFilter === status ? null : status)}
+                  >
+                    {statusLabel(status)}
+                  </Chip>
+                ))}
+              </div>
+              {tagOptions.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-micro uppercase tracking-wider text-muted">
+                    {t("artifactsLibrary.tagsLabel")}
+                  </span>
+                  {tagOptions.map((tag) => {
+                    const attivo = tagFilters.includes(tag);
+                    return (
+                      <Chip
+                        key={tag}
+                        size="sm"
+                        active={attivo}
+                        aria-pressed={attivo}
+                        aria-label={t("artifactsLibrary.tagFilterAria", { tag })}
+                        onClick={() => toggleTag(tag)}
+                      >
+                        {tag}
+                      </Chip>
+                    );
+                  })}
                 </div>
-              </section>
-            ))}
+              ) : null}
+              <div
+                role="group"
+                aria-label={t("artifactsLibrary.sortAria")}
+                className="ml-auto flex flex-wrap items-center gap-1.5"
+              >
+                <span className="text-micro uppercase tracking-wider text-muted">
+                  {t("artifactsLibrary.sortLabel")}
+                </span>
+                {(["date", "order"] as const).map((sort) => (
+                  <Chip
+                    key={sort}
+                    size="sm"
+                    active={sortBy === sort}
+                    aria-pressed={sortBy === sort}
+                    onClick={() => setSortBy(sort)}
+                  >
+                    {sort === "date"
+                      ? t("artifactsLibrary.sortDate")
+                      : t("artifactsLibrary.sortOrder")}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+
+            {gruppi.length === 0 ? (
+              <div className="space-y-2">
+                <p className="text-meta text-muted">{t("artifactsLibrary.noMatches")}</p>
+                <Button size="sm" variant="secondary" onClick={azzeraFiltri}>
+                  {t("artifactsLibrary.clearFilters")}
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                {gruppi.map((gruppo) => {
+                  const chiuso = Boolean(collapsed[gruppo.key]);
+                  return (
+                    <section
+                      key={gruppo.key || "__radice"}
+                      aria-label={gruppo.label}
+                      className="space-y-2"
+                    >
+                      <button
+                        type="button"
+                        aria-expanded={!chiuso}
+                        aria-label={t("artifactsLibrary.collapseAria", {
+                          folder: gruppo.label,
+                        })}
+                        onClick={() => toggleFolder(gruppo.key)}
+                        className="flex items-center gap-1.5 px-1 text-micro font-medium uppercase tracking-wider text-muted transition-colors hover:text-primary"
+                      >
+                        <ChevronDown
+                          aria-hidden="true"
+                          className={cn(
+                            "h-3.5 w-3.5 transition-transform",
+                            chiuso && "-rotate-90",
+                          )}
+                        />
+                        <span className="truncate">{gruppo.label}</span>
+                        <span className="text-muted">({gruppo.artifacts.length})</span>
+                      </button>
+                      {chiuso ? null : (
+                        /* `min-w-0` sul grid item: senza, il `min-content` del figlio allarga la cella e la
+                           pagina sfonda la finestra (misurato a 390: section 586 su viewport 390). */
+                        <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3 [&>*]:min-w-0">
+                          {gruppo.artifacts.map((artifact) => (
+                            <div
+                              key={artifact.id}
+                              className="group/card flex min-w-0 flex-col rounded-card bg-canvas p-4 shadow-soft"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                {renamingId === artifact.id ? (
+                                  <ArtifactNameForm
+                                    initial={artifact.title}
+                                    ariaLabel={t("artifacts.renameAria", {
+                                      title: artifact.title,
+                                    })}
+                                    onConfirm={(title) => void confermaRinomina(artifact, title)}
+                                    onCancel={() => setRenamingId(null)}
+                                  />
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenId(artifact.id)}
+                                    aria-label={t("artifacts.openAria", {
+                                      title: artifact.title,
+                                    })}
+                                    className="min-w-0 flex-1 text-left"
+                                  >
+                                    <h3 className="truncate text-title font-medium text-primary">
+                                      {artifact.title}
+                                    </h3>
+                                    <p className="mt-1 truncate text-meta text-muted">
+                                      {artifact.path}
+                                    </p>
+                                  </button>
+                                )}
+                                <ArtifactMenu
+                                  artifact={artifact}
+                                  onRename={(next) => setRenamingId(next.id)}
+                                  onDelete={(next) => void rimuovi(next)}
+                                  className="shrink-0 text-muted opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                                />
+                              </div>
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                <Chip size="sm">
+                                  {artifact.kind === "html"
+                                    ? t("artifacts.kindHtml")
+                                    : t("artifacts.kindMd")}
+                                </Chip>
+                                {artifact.status ? (
+                                  <Chip size="sm" tone="accent">
+                                    {statusLabel(artifact.status)}
+                                  </Chip>
+                                ) : null}
+                                {artifact.tags.map((tag) => (
+                                  <Chip key={tag} size="sm">
+                                    {tag}
+                                  </Chip>
+                                ))}
+                                <span className="min-w-0 flex-1 truncate text-right text-micro text-muted">
+                                  {formatArtifactDate(artifact)}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>

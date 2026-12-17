@@ -292,3 +292,102 @@ describe("la notifica di un artefatto salvato", () => {
     expect(notifyArtifactCreated(tdb.db, { artifact, presenceCheck: () => false })).toBe(2);
   });
 });
+
+describe("save_artifact legge il frontmatter del file (ticket 202)", () => {
+  function rows() {
+    return tdb.sqlite.query("SELECT COUNT(*) AS n FROM artifacts").get() as { n: number };
+  }
+
+  test("le cinque proprietà standard finiscono nella riga, il resto nel frontmatter grezzo", async () => {
+    writeFile(
+      "lezioni/01-intro.md",
+      [
+        "---",
+        'title: "La lezione sulle fonti"',
+        "date: 2026-12-01",
+        "tags: [studio, ia]",
+        "status: bozza",
+        "order: 2",
+        "corso: diritto",
+        "---",
+        "",
+        "# Un altro titolo",
+        "",
+        "Corpo.",
+      ].join("\n"),
+    );
+    const out = await save({ path: "lezioni/01-intro.md" });
+    expect(out.status).toBe("ok");
+    expect(out.artifact).toMatchObject({
+      title: "La lezione sulle fonti",
+      date: "2026-12-01T00:00:00.000Z",
+      tags: ["studio", "ia"],
+      status: "bozza",
+      order: 2,
+      frontmatter: {
+        title: "La lezione sulle fonti",
+        date: "2026-12-01",
+        tags: ["studio", "ia"],
+        status: "bozza",
+        order: 2,
+        corso: "diritto",
+      },
+    });
+
+    const row = tdb.sqlite
+      .query(
+        "SELECT date, tags, status, sort_order AS sortOrder, frontmatter FROM artifacts WHERE path = ?",
+      )
+      .get("lezioni/01-intro.md") as {
+      date: number;
+      tags: string;
+      status: string;
+      sortOrder: number;
+      frontmatter: string;
+    };
+    expect(new Date(row.date).toISOString()).toBe("2026-12-01T00:00:00.000Z");
+    expect(JSON.parse(row.tags)).toEqual(["studio", "ia"]);
+    expect(row.status).toBe("bozza");
+    expect(row.sortOrder).toBe(2);
+    expect(JSON.parse(row.frontmatter).corso).toBe("diritto");
+  });
+
+  test("senza frontmatter: titolo dal primo H1, data da oggi, tags vuoti", async () => {
+    writeFile("briefings/2026-12-16.md", "# Il briefing di oggi\n\n- una notizia");
+    const before = Date.now();
+    const out = await save({ path: "briefings/2026-12-16.md" });
+    expect(out.status).toBe("ok");
+    expect(out.artifact?.title).toBe("Il briefing di oggi");
+    expect(out.artifact?.tags).toEqual([]);
+    expect(out.artifact?.status).toBeNull();
+    expect(out.artifact?.order).toBeNull();
+    expect(out.artifact?.frontmatter).toEqual({});
+    const date = new Date(out.artifact!.date).getTime();
+    expect(date).toBeGreaterThanOrEqual(before - 1000);
+    expect(date).toBeLessThanOrEqual(Date.now() + 1000);
+  });
+
+  test("YAML rotto: errore chiaro al tool, nessuna riga a metà", async () => {
+    writeFile("rotto/a.md", "---\ntags: [uno, due\n---\n# Rotto\n");
+    const out = await save({ path: "rotto/a.md" });
+    expect(out.status).toBe("error");
+    expect(out.message).toContain("Frontmatter non valido");
+    expect(out.message).toContain("YAML");
+    expect(out.message).toContain("save_artifact");
+    expect(rows().n).toBe(0);
+  });
+
+  test("un blocco aperto e mai chiuso: stesso errore, nessuna riga", async () => {
+    writeFile("rotto/b.md", "---\ntitle: Senza chiusura\n\n# Titolo\n");
+    const out = await save({ path: "rotto/b.md" });
+    expect(out.status).toBe("error");
+    expect(out.message).toContain("non si chiude");
+    expect(rows().n).toBe(0);
+  });
+
+  test("il titolo passato al tool vince su quello del frontmatter", async () => {
+    writeFile("note/a.md", "---\ntitle: Dal file\n---\n# Dal corpo\n");
+    const out = await save({ path: "note/a.md", title: "Scelto" });
+    expect(out.artifact?.title).toBe("Scelto");
+  });
+});

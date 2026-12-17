@@ -3,6 +3,7 @@ import {
   sqliteTable,
   text,
   integer,
+  real,
   index,
   uniqueIndex,
   primaryKey,
@@ -450,6 +451,17 @@ export const artifacts = sqliteTable(
     /** Dedotto dal file: markdown (`.md`) o pagina HTML (`.html`). */
     kind: text("kind", { enum: ["md", "html"] }).notNull(),
     title: text("title").notNull(),
+    /**
+     * Le **proprietà** del frontmatter (ticket 202), copiate dal file alla registrazione:
+     * cinque colonne per filtrare e ordinare in SQL, più il frontmatter grezzo in JSON.
+     * Il file comanda; la riga è la copia indicizzata.
+     */
+    date: integer("date", { mode: "timestamp_ms" }),
+    tags: text("tags").notNull().default("[]"),
+    status: text("status", { enum: ["bozza", "pubblicata"] }),
+    /** `order` del frontmatter: il numero che ordina le serie (`real`: 1.5 sta fra 1 e 2). */
+    sortOrder: real("sort_order"),
+    frontmatter: text("frontmatter").notNull().default("{}"),
     /** Chi l'ha salvato: una persona (`user`) o l'agente (`agent`). */
     createdByKind: text("created_by_kind", { enum: ["user", "agent"] }).notNull(),
     /** Id dell'utente o dell'agente, a seconda di `createdByKind`. */
@@ -464,6 +476,8 @@ export const artifacts = sqliteTable(
   (t) => [
     uniqueIndex("uq_artifacts_instance_path").on(t.instanceId, t.path),
     index("idx_artifacts_instance_updated").on(t.instanceId, t.updatedAt),
+    index("idx_artifacts_instance_date").on(t.instanceId, t.date),
+    index("idx_artifacts_instance_status").on(t.instanceId, t.status),
     index("idx_artifacts_chat").on(t.chatId),
   ],
 );

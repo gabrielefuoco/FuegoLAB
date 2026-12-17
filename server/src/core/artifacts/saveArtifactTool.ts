@@ -10,10 +10,11 @@ import {
 import { db as defaultDb } from "../db/client";
 import type { CustomToolDefinition, ToolContext } from "../registry/types";
 import { fromContainerWorkspacePath } from "../workspace/paths";
+import { normalizeArtifactTitle } from "./document";
 import {
-  deriveArtifactTitle,
-  normalizeArtifactTitle,
-} from "./document";
+  InvalidArtifactFrontmatterError,
+  resolveArtifactProperties,
+} from "./frontmatter";
 import { ARTIFACT_PATH_MAX, artifactAbsolutePath, normalizeArtifactPath } from "./paths";
 import { notifyArtifactCreated, saveArtifact } from "./store";
 
@@ -55,7 +56,9 @@ export function createSaveArtifactTool(params: {
       description:
         "Registra un documento del workspace fra gli artefatti dell'istanza — un markdown (`.md`, con widget OpenUI, embed, HTML) o una pagina HTML (`.html`), che la persona ritrova nella superficie Artefatti. " +
         "Passa `path` relativo al workspace, es. `briefings/2026-12-16.md`: il file deve esistere già (scrivilo prima con `write`). " +
-        "Lo stesso path è lo stesso artefatto: richiamarlo aggiorna titolo e data senza notificare di nuovo. " +
+        "Le **proprietà** stanno nel frontmatter YAML in testa al file (`---` … `---`): il Core ne legge cinque standard — `title`, `date`, `tags` (lista), `status` (`bozza` | `pubblicata`), `order` (numero, per le serie) — e ogni app può aggiungerne di sue; è così che la persona filtra e ordina. " +
+        "Lo stesso path è lo stesso artefatto: richiamarlo aggiorna titolo, proprietà e data senza notificare di nuovo. " +
+        "Un frontmatter rotto è un errore: correggi l'YAML e richiama il tool. " +
         "Non è un gesto di conferma: salva diretto, e chiedi conferma in chat solo quando ciò che salvi è una decisione della persona.",
       parameters: Type.Object({
         path: Type.String({
@@ -139,16 +142,43 @@ export function createSaveArtifactTool(params: {
           });
         }
 
-        const title =
-          normalizeArtifactTitle(input.title) ??
-          deriveArtifactTitle(absolute, kind, normalized);
+        const title = normalizeArtifactTitle(input.title);
+
+        // Le proprietà (ticket 202) si leggono **dal file**, frontmatter YAML in testa: un
+        // frontmatter rotto è un errore chiaro e l'artefatto non nasce a metà.
+        let resolved;
+        try {
+          resolved = resolveArtifactProperties({
+            absolutePath: absolute,
+            kind,
+            relativePath: normalized,
+            requestedTitle: title,
+            now: new Date(),
+          });
+        } catch (error) {
+          if (error instanceof InvalidArtifactFrontmatterError) {
+            return textResult({
+              status: "error",
+              message:
+                `Frontmatter non valido in «${normalized}»: ${error.message}. ` +
+                "Correggi il blocco YAML in testa al file (deve essere una mappa `chiave: valore` " +
+                "fra due righe `---`) e richiama `save_artifact`: l'artefatto non è stato registrato.",
+            });
+          }
+          throw error;
+        }
 
         const { artifact, created } = saveArtifact(db, {
           instanceId,
           appId: params.ctx.appId,
           path: normalized,
           kind,
-          title,
+          title: resolved.title,
+          date: resolved.date,
+          tags: resolved.tags,
+          status: resolved.status,
+          order: resolved.order,
+          frontmatter: resolved.raw,
           createdByKind: "agent",
           createdBy: params.ctx.agentId,
           chatId: params.ctx.chatId,
