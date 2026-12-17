@@ -28,9 +28,10 @@ li disegna l'agente come frecce.
   viaggio».
 - **Link**: «Apri in Google Maps» su ogni tappa e **«Percorso del giorno»** (link con i waypoint,
   costruito in 213) dalla vista del giorno.
-- **Chiave e caricamenti**: Maps JavaScript API con la chiave del progetto (ristretta per
-  referrer), `AdvancedMarkerElement` richiede un **`mapId`** (gratis in console, legato al
-  progetto). Ogni caricamento consuma uno dei 100/giorno (quota Cloud) / budget app (213).
+- **Chiave e caricamenti**: Maps JavaScript API con la **Maps Demo Key** (stessa chiave del
+  server, ristretta per referrer), `AdvancedMarkerElement` richiede un **`mapId`** (gratis in
+  console, legato al progetto). **100 caricamenti/giorno** dalla Demo Key, poi si ferma (nessun
+  addebito possibile) — il contatore app in 213.
 - **Attribuzione** Google sulla mappa. Funzioni pure (bounds, colori, ordinamento, link) testabili
   senza browser.
 
@@ -55,4 +56,4 @@ li disegna l'agente come frecce.
 
 - `AdvancedMarkerElement` senza `mapId` non si disegna: il mapId va creato in console e messo in env.
 - La chiave Maps JS sta nel bundle: restrizioni per referrer obbligatorie; i caricamenti oltre le
-  100/giorno sono bloccati dalla quota (213).
+  100/giorno sono bloccati dalla Demo Key (213).

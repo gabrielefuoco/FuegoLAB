@@ -66,30 +66,32 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
 - [Vista Viaggio](tickets/179-vista-viaggio.md) — timeline, mappa, documenti, import CSV.
 - [Condivisione end-to-end](tickets/180-condivisione-e2e-gate.md) — lo scenario a due membri, e
   il gate.
-- [Motore geo (server)](tickets/213-motore-geo-server.md) — **ricerca POI con voti e orari**
-  (Google Places New, campi Enterprise), **link a Google Maps** (tappa e percorso del giorno),
-  **niente routing né ottimizzatore**: l'ordine lo decide l'agente. — grilling 2026-12-16 (dopo la
-  deepsearch)
+- [Motore geo (server)](tickets/213-motore-geo-server.md) — ricerca POI e geocoding con la
+  **Maps Demo Key** (senza carta), **link a Google Maps** (tappa e percorso del giorno), **niente
+  routing né ottimizzatore**: l'ordine lo decide l'agente; i voti li racconta uno slave agy.
+  — grilling 2026-12-16/17
 - [La mappa che si vede](tickets/214-mappa-posti-e-percorsi.md) — **Google Maps JS**, marker
-  numerati e colorati per giorno, frecce dritte tra le tappe, fit-bounds, popup con voto, link a
-  Google Maps. — grilling 2026-12-16
+  numerati e colorati per giorno, frecce dritte tra le tappe, fit-bounds, popup, link a Google
+  Maps. — grilling 2026-12-16/17
 
-Risolte nel grilling geo della deepsearch (2026-12-16, `C:/Users/gabri/Documents/Second_Brain/Senza
-nome 1.md`):
+Risolte nel grilling geo (16–17/12, deepsearch `C:/Users/gabri/Documents/Second_Brain/Senza nome
+1.md`, prova dello slave agy, mappa 10):
 
-- **Ricerca con voti: sì.** Google Places API (New) con la **chiave standard** (billing + carta) e i
-  campi `rating`, `userRatingCount`, `regularOpeningHours` (SKU **Enterprise**: 1.000 eventi/mese
-  gratis, poi $35/1.000). La Demo Key non dà i voti (UGC escluso) → serve la chiave standard.
 - **Niente routing né ottimizzatore**: Routes API, `optimizeWaypointOrder`, matrice e 2-opt si
   buttano; l'ordine delle tappe lo propone il Pianificatore in chat. Le indicazioni le dà **Google
   Maps con un click** (hyperlink, nessuna API): per tappa `query_place_id`, per il giro del giorno
   `waypoints`.
 - **Mappa: Google Maps JS** (dati Google su mappa Google, coerente coi ToS) → Mapbox esce.
-- **Budget**: app **95/giorno** e **950/mese** (95% di 1.000) con stop e messaggio; **quota hard
-  Google Cloud 100/giorno** su Places e **100/giorno** su Maps JS; **budget alert 0,01 €**.
-  Uso previsto: ≤10 giorni al mese (pre e durante il viaggio) → 950/mese è tarato su quello.
+- **Niente carta: Maps Demo Key** (decisa il 17/12, dopo che Google Cloud ha rifiutato la PostePay
+  — le prepagate non sono accettate). Places (New) + Maps JS con la Demo Key: **100 richieste/giorno
+  per API**, poi si ferma (zero addebiti possibili); niente billing, niente quota Cloud, niente
+  alert. Contatore app `GEO_DAILY_CAP=100` con messaggio chiaro.
+- **I voti li racconta uno slave agy** (mappa 10): per «dove mangio» il Pianificatore delega a uno
+  slave agy (la sua ricerca Google, in prosa) e poi geocodifica i nomi scelti con Places Demo Key.
+  Niente Places Enterprise, niente `rating` strutturato (la Demo Key esclude gli UGC).
 - **ToS**: `place_id` si tiene per sempre; coordinate/indirizzi Google max 30 giorni (lo stage
   salva `place_id` + indirizzo; le coordinate si riprendono).
+- **La chiave AI Studio (Gemini) resta inutilizzata**: il Grounding Google Maps è paid-only.
 
 Risolte nel grilling delle nebbie (2026-12-16):
 

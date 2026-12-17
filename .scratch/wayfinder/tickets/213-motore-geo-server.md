@@ -1,6 +1,6 @@
 ---
 id: 213
-title: "Motore geo (server): ricerca POI con voti e orari (Google Places New), link a Google Maps, niente routing"
+title: "Motore geo (server): ricerca POI e geocoding con la Maps Demo Key (senza carta), link a Google Maps, niente routing"
 label: wayfinder:task
 status: open
 assignee: null
@@ -12,61 +12,64 @@ closed: null
 
 ## Question
 
-Dopo il grilling del 2026-12-16 (sulla deepsearch: `C:/Users/gabri/Documents/Second_Brain/Senza
-nome 1.md`) il motore geo di Viaggi si riduce a **trovare posti** (dove mangiare, cosa vedere) con
-**voti, numero di recensioni e orari**, e a costruire **link a Google Maps**. **Niente routing, niente
-ottimizzatore**: l'ordine delle tappe lo decide il Pianificatore in chat (ha le coordinate).
+Dopo il grilling del 16–17/12 (deepsearch + la prova dello slave agy + la mappa 10): il motore geo
+di Viaggi si riduce a **trovare posti e indirizzi** e a costruire **link a Google Maps**. **Niente
+routing, niente ottimizzatore, niente carta.** I voti non sono un campo strutturato: li racconta uno
+**slave agy** con la sua ricerca Google, in prosa (mappa 10).
 
-- **Fonte: Google Places API (New)** con **chiave standard** (billing + quota). Una chiamata
-  `places:searchText` (o `places:searchNearby` quando l'agente ha già un punto) con field mask:
-  `displayName`, `formattedAddress`, `location`, `primaryType`, `rating`, `userRatingCount`,
-  `regularOpeningHours`, `googleMapsUri`, `id` (place_id) → fino a **20 risultati** con voto, orari,
-  indirizzo e link. `rating`, `userRatingCount` e `regularOpeningHours` sono **SKU Enterprise** →
-  la chiamata è Enterprise: **1.000 eventi/mese gratis**, poi $35/1.000 (Text Search Enterprise);
-  `Place Details Enterprise` $20/1.000 se serve il dettaglio. `openNow`, `includedType`,
-  `locationRestriction`/`locationBias` disponibili nella richiesta.
-- **Cosa ci fa l'agente**: cerca nei dintorni («in via X» = l'ancora del giorno o un indirizzo
-  detto in chat), poi **sceglie i migliori** (voto, numero di recensioni, aperto adesso, vicino) e
-  li propone in chat; l'utente sceglie → tappa.
-- **Niente routing né ottimizzatore**: si buttano Routes API, `optimizeWaypointOrder`, matrice,
-  2-opt. Le indicazioni stradali le fa **Google Maps**, con un click.
-- **Link a Google Maps (nessuna API, nessuna chiave)**:
+- **Fonte: Google Places API (New)** con la **Maps Demo Key** (nessun account di fatturazione, nessuna
+  carta; **100 richieste/giorno per API**; l'account Google personale). Una chiamata
+  `places:searchText` o `places:searchNearby` con field mask: `displayName`, `formattedAddress`,
+  `location`, `primaryType`, `regularOpeningHours`, `id` (place_id), `googleMapsUri` → fino a 20
+  risultati. **Niente `rating`/`userRatingCount`/foto** (la Demo Key esclude gli UGC: voti e
+  recensioni restano fuori). `openNow`, `includedType`, `locationRestriction`/`locationBias`
+  disponibili.
+- **Chi consiglia**: per «quali sono i migliori ristoranti qui» il Pianificatore usa i **tool slave**
+  (mappa 10: `slave_spawn(agent: "agy")` + `slave_show`) — lo slave agy cerca col suo `search_web`,
+  riporta nomi, voti (prosa) e indirizzi nel report. Poi i nomi scelti si **geocodificano con
+  Places (Demo Key)** → coordinate, `place_id`, indirizzo.
+- **Niente routing né ottimizzatore**: l'ordine delle tappe lo decide il Pianificatore in chat.
+  Le indicazioni le dà **Google Maps con un click**:
   - tappa: `https://www.google.com/maps/search/?api=1&query=<lat>,<lng>&query_place_id=<id>`
   - giro del giorno: `https://www.google.com/maps/dir/?api=1&origin=<…>&destination=<…>&waypoints=<a>|<b>|<c>`
-    (fino a ~9 tappe intermedie). Funzioni pure, testate.
-- **ToS Google**: il **`place_id` si può tenere per sempre**; indirizzi e coordinate Google in
-  cache al massimo **30 giorni**. Lo stage salva `place_id` (durevole) + l'indirizzo; le coordinate
-  si riprendono dal `place_id` quando serve. Niente dati Google su mappa non-Google → la mappa è
-  **Google Maps JS** (214).
-- **Freni di budget** (decisi il 16/12): contatore in tabella, **budget app 95/giorno e 950/mese**
-  (95% del gratis) con stop e messaggio chiaro; **quota hard Google Cloud: 100/giorno** su Places
-  API (New) e **100/giorno** su Maps JavaScript API (100×31 = 3.100 < 10.000 gratis: lì lo zero è
-  garantito da Google); **budget alert a 0,01 €**. Chiave lato server; la chiave Maps JS del
-  browser va ristretta per referrer.
+  Funzioni pure, testate.
+- **ToS Google**: il `place_id` si può tenere; coordinate/indirizzi in cache al massimo 30 giorni → lo
+  stage salva `place_id` + indirizzo, le coordinate si riprendono; niente dati Google su mappa non
+  Google → la mappa è **Google Maps JS** (214).
+- **Budget/freni**: il freno fisico è **la Demo Key stessa** (100/giorno per API, poi si ferma: zero
+  addebiti possibili). In più un contatore locale in tabella (**`GEO_DAILY_CAP=100`**, letto da
+  `.env`) con un messaggio chiaro. **Nessuna carta, nessun billing, nessun credito.** Se un giorno
+  arriverà una carta (chiave standard), i voti strutturati di Places saranno un ticket a parte: oggi
+  fuori scope.
+- La chiave AI Studio (Gemini) resta **inutilizzata**: il Grounding Google Maps è paid-only — nota
+  per chi la ritrova.
 
 ## Material
 
 - `C:/Users/gabri/Documents/Second_Brain/Senza nome 1.md` — la deepsearch (sezioni 1, 2, 4, 5, 6)
-- Google Places API (New): `places:searchText`, `places:searchNearby`, *Place Data Fields* (rating,
-  userRatingCount, regularOpeningHours → Enterprise), prezzi
-- `plugins/trips/server/` (da 177), `tickets/178` — i tool del Pianificatore che la chiamano
-- `C:/Users/gabri/APP/Other/viaggio/viaggetto/services/mapboxService.ts` — da sostituire (il
-  geocoding diventa Places)
-- `server/src/core/env.ts` — `GOOGLE_MAPS_API_KEY`, soglie del budget
+- Google Maps Demo Key: `https://developers.google.com/maps/billing-and-pricing/demo-key-setup` —
+  100 richieste/giorno per API, UGC escluso («foto e recensioni non disponibili»)
+- Google Places API (New): `places:searchText`, `places:searchNearby`, *Place Data Fields*
+- `plugins/trips/server/` (da 177), `tickets/178` — i tool del Pianificatore
+- `C:/Users/gabri/APP/Other/viaggio/viaggetto/services/mapboxService.ts` — da sostituire
+- `server/src/core/env.ts` — `GOOGLE_MAPS_API_KEY` (Demo Key), `GEO_DAILY_CAP`
+- `tickets/216`, `tickets/217` — i tool slave che il Pianificatore usa per i consigli
 
 ## Acceptance / Done when
 
-- `search_places` / `find_nearby_places` ritornano posti con **voto, n. recensioni, orari**,
-  indirizzo, `place_id` e link a Google Maps; i filtri `openNow`/`includedType` funzionano.
+- `search_places` / `find_nearby_places` ritornano posti con nome, indirizzo, coordinate, `place_id`,
+  orari (se il campo risponde) e link a Google Maps; i filtri `openNow`/`includedType` funzionano; i
+  campi di voto **non** vengono chiesti.
 - I link (tappa e percorso del giorno) sono costruiti da funzioni pure con test.
-- Oltre 95/giorno o 950/mese il tool risponde «limite raggiunto» e non chiama Google; nel README i
-  passi per la quota Cloud (100/giorno su Places e su Maps JS) e l'alert a 0,01 €.
+- Oltre `GEO_DAILY_CAP`/giorno il tool risponde «limite raggiunto» e non chiama Google; nel README
+  c'è come ottenere la Demo Key.
 - `bun run typecheck && bun test` verdi (fetch finto, niente rete).
 
 ## Risks
 
-- La quota Cloud è giornaliera, non mensile: il tetto di 950/mese lo tiene il contatore dell'app
-  (in tabella, testato) + l'alert a 0,01 €.
-- Un campo di troppo nel field mask cambia lo SKU (rating e orari portano a Enterprise): tenere la
-  maschera scritta in un posto solo.
+- I termini della Demo Key la dicono «for testing and prototyping, not designed for production» e
+  Google può revocarla o cambiarne le quote: per un'app personale a due utenti è la zona grigia in
+  cui viviamo; se sparisce, il ripiego è Geoapify (3.000 crediti/giorno, senza carta) o Mapbox.
+- Un campo di troppo nel field mask potrebbe chiedere uno SKU non concesso dalla Demo Key (rating è
+  UGC) — la maschera sta in un posto solo.
 - La chiave Maps JS sta nel browser: va ristretta per referrer (214).

@@ -1,0 +1,66 @@
+---
+id: 216
+title: "Slave in background: il nucleo — spawn, protocollo (brief/report/done), risveglio del master"
+label: wayfinder:task
+status: open
+assignee: null
+blocked_by: []
+milestone: M16
+created: 2026-12-17
+closed: null
+---
+
+## Question
+
+Deciso nel grilling del 17/12 (mappa 10): un agente **master** può lanciare **slave in background**
+con lo stesso protocollo di `slaves` (Herdr) che usiamo qui, ma implementato nel Core con le
+primitive del Pi SDK. Il **pi** per primo (lo **agy** è in 217).
+
+- **Tool del master** (Core, concessi per-agente dalla tool policy come gli altri):
+  `slave_spawn(name, brief, agent:"pi")`, `slave_check()` (drena la mailbox),
+  `slave_wait(name|all, timeout)` (blocca una volta, non un loop), `slave_show(name)`,
+  `slave_answer(name, testo)`, `slave_release(name)`.
+- **Cosa nasce**: una **sessione Pi isolata** (`createAgentSession`: contesto/modello/tool/
+  compaction propri, `SessionManager` in memoria) che lavora **in background** — il turno del
+  master può chiudersi. Eredita il master: **stessi tool** (tranne i tool degli slave → niente
+  ricorsione), stesso workspace/sandbox, le stesse skill; modello/thinking del master (o il
+  globale). `recordModelUsage({ kind: "subagent" })` per la contabilità.
+- **Il protocollo dello slave**: il Core scrive il **brief** in un file nel workspace e avvia la
+  sessione; lo slave scrive il **report** in un file (`slaves/<runId>.md`, il canale del risultato) e
+  chiude con `slave_done(outcome, body)`; può mandare `slave_progress`, `slave_note`,
+  `slave_ask(question, options)`. Il **`done`** (o l'`ask`) accoda un messaggio e **risveglia** il
+  master via `waits`/wake (ticket 154) — mai polling.
+- **Limiti**: n. massimo di slave in parallelo (default, es. 4), cap dell'output del report (es.
+  50 KB, troncato con nota), niente ricorsione, slave one-shot (niente `say`/steer in v1).
+- **Cosa vede l'utente**: lo spawn e l'esito compaiono nel transcript del master (tool summary); il
+  report è un file nel workspace; niente superficie dedicata in v1.
+- Test: con un modello finto (l'infra di test del Core): spawn → la sessione parte → `done`
+  risveglia il master → `slave_show` dà il report; limiti e niente ricorsione verificati.
+
+## Material
+
+- `server/src/core/pi/`, `server/src/core/providers/pi/adapter.ts` — `createAgentSession`,
+  `DefaultResourceLoader`, `SessionManager`, `recordModelUsage`
+- `server/src/core/waits/` — attese e wake (ticket 154); `server/src/core/provider/queue` — la coda
+- `server/src/core/pi/toolPolicy.ts` — `resolveAgentToolPolicy` (i tool slave per-agente)
+- `server/src/core/workspace/paths.ts` — dove stanno i file (brief, report)
+- `C:/Users/gabri/AppData/Local/pi-node/current/node_modules/@earendil-works/pi-coding-agent/examples/extensions/subagent/` —
+  l'esempio ufficiale (sessione per sub-agente, limiti, usage) da leggere come precedente
+- `C:/Users/gabri/.agents/skills/subagent-orchestration/SKILL.md` — il protocollo `slaves` che
+  stiamo portando (comandi, worker protocol, «`done` wakes the master with one line»)
+
+## Acceptance / Done when
+
+- Un master spawna uno slave pi con un brief; lo slave lavora in background, scrive il report e
+  chiude; il master viene risvegliato e `slave_show` gli dà il report (test con modello finto).
+- I limiti (paralleli, cap report) sono applicati con errori chiari; uno slave non può spawnare
+  slave.
+- I tool slave sono nella tool policy: un agente li ha solo se dichiarati.
+- `bun run typecheck && bun test` verdi.
+
+## Risks
+
+- Il risveglio passa da `waits`: va verificato che un master in attesa e uno slave che chiude non si
+  perdano il messaggio (durabilità della mailbox, come in Herdr).
+- Se la sessione slave eredita tutti i tool del master, eredita anche i suoi permessi (scrive nello
+  stesso workspace): è voluto, ma va detto.
