@@ -2,12 +2,12 @@
 id: 171
 title: "Scope dei dati per istanza: `instanceId` in ogni tabella, guardia, Libri e Fitness convertiti"
 label: wayfinder:task
-status: open
-assignee: slave-171
+status: closed
+assignee: null
 blocked_by: [170]
 milestone: M6
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -49,3 +49,21 @@ Si convertono subito tutti i plugin esistenti, e i dati vengono spostati nell'is
 - 14 tabelle fitness e le loro giunzioni: il refactor è meccanico ma va fatto per intero (niente
   doppio binario).
 - I join con tabelle di altri plugin (bridge in sola lettura) vanno ripensati in chiave istanza.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `55c8c24`): tutte le tabelle di Libri (1) e Fitness (13,
+`workout_sets` eredita dal padre) hanno `instance_id` con FK `instances.id` cascade; migration Core
+`0016_instance_scope` con backfill nelle istanze di default (`inst-books-<userId>`,
+`inst-fitness-<userId>`), rebuild delle FK composite di ownership sui `instance_id`, trigger di
+ownership/FTS soffiati, copertine spostate (`core/db/instanceCovers.ts`, `covers/<userId>` →
+`covers/<instanceId>`); `ToolContext` e `HitlActionContext` portano `instanceId`;
+`scopedDb.ts` rifiuta scritture senza istanza (insert/update/delete, controllo sulla AST
+Drizzle) e lascia i join su tabelle proprie + `crossReadDeps`; service, tool, rotte, seed, CLI e
+handler HITL di Libri/Fitness su `instanceId`; fixture `fourth-app` aggiornata.
+**Rotte**: nuovo modulo `core/instances/request.ts` — `?instance=`/`?instanceId=` se si è
+membri (`assertMember`, altrimenti **404**), altrimenti l'istanza di default dell'utente
+(`ensureDefaultInstance`, idempotente); app senza istanza di default e senza parametro → 404.
+Test: `instanceScopeMigration.test.ts` (backfill su tutte le tabelle, copertine, FK, idempotenza,
+cascade), `request.test.ts`, `tableBoundary.test.ts`. Su master: `bun run typecheck && bun test &&
+bun run gate:fourth-app` verdi (1081 pass, 8 skip, 0 fail).
