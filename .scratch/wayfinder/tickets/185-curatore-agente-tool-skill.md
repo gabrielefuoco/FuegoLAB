@@ -3,7 +3,7 @@ id: 185
 title: "Il Curatore: l'agente unico della Briefing, i suoi tool e la skill a divulgazione progressiva"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-185
 blocked_by: [184, 182]
 milestone: M9
 created: 2026-12-16

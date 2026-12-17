@@ -3,7 +3,7 @@ id: 178
 title: "Il Pianificatore: i tool di Viaggetto come tool del plugin (senza routing), e le modifiche in proposta HITL"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-178
 blocked_by: [174, 177, 213]
 milestone: M7
 created: 2026-12-16

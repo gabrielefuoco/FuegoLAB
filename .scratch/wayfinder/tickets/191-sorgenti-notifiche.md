@@ -3,7 +3,7 @@ id: 191
 title: "Le quattro sorgenti: menzione, artefatto salvato, proposta HITL dell'agente, aggiunto/rimosso da un'istanza"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-191
 blocked_by: [189, 190, 172, 173, 174, 182]
 milestone: M10
 created: 2026-12-16

@@ -3,7 +3,7 @@ id: 183
 title: "Superficie Artefatti come terzo pannello; i File traslocano nelle impostazioni"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-183
 blocked_by: [182]
 milestone: M8
 created: 2026-12-16

@@ -3,7 +3,7 @@ id: 208
 title: "Segreti delle istanze: servizio del Core — dichiarati dai plugin, cifrati, scritti solo dal titolare"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-208
 blocked_by: [170, 172]
 milestone: M14
 created: 2026-12-16
