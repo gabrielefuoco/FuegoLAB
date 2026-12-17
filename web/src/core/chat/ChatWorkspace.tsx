@@ -9,7 +9,12 @@ import {
   type FormEvent,
 } from "react";
 import { useNavigate } from "react-router-dom";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   AlertCircle,
   Check,
@@ -33,7 +38,12 @@ import type { PendingAction } from "@fuegolab/shared/hitl";
 import type { ChatQueueItemDto, ChatQueueSnapshot } from "@fuegolab/shared/queue";
 import { HitlCarousel } from "@/core/hitl/HitlCarousel";
 import { AssistantBody } from "@/core/widgets/AssistantBody";
-import { chatKeys, useCurrentUserId, volatileQueryOptions } from "@/core/data";
+import {
+  chatHistoryKeys,
+  chatKeys,
+  useCurrentUserId,
+  volatileQueryOptions,
+} from "@/core/data";
 import { titleFromSpec } from "@/core/artifacts/api";
 import {
   clearArtifactDraft,
@@ -66,6 +76,13 @@ import {
   groupActionsByTurn,
   MessagesFetchError,
 } from "./messagesApi";
+import {
+  ChatApiError,
+  createChatApi,
+  deleteChatApi,
+  fetchChatList,
+  patchChatApi,
+} from "./chatListApi";
 import type { ChatWorkspaceProps } from "./types";
 import { useChatStream } from "./useChatStream";
 import { QueueInspector } from "./QueueInspector";
@@ -74,6 +91,9 @@ import { buildGroups, CompactionDivider, StepsBlock } from "./StreamSteps";
 interface LocalChatMessage extends ChatMessageDto {
   steerNote?: string;
 }
+
+/** Lista chat vuota **stabile**: `chatsQuery.data ?? EMPTY_CHATS` non crea un array nuovo a ogni render. */
+const EMPTY_CHATS: ChatSummary[] = [];
 
 /** Ogni quanto si rilegge la chat mentre un turno gira sul server senza stream. */
 const TURN_POLL_MS = 3000;
@@ -357,14 +377,39 @@ export function ChatWorkspace({
 }: ChatWorkspaceProps) {
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const userId = useCurrentUserId();
 
-  const [chats, setChats] = useState<ChatSummary[]>([]);
+  /**
+   * L'elenco chat vive in React Query (ticket 159, voce 4): chiave `chatKeys.chats`, la
+   * stessa che la palette già legge. Le mutazioni (crea, rinomina, archivia, elimina)
+   * aggiornano la cache in modo ottimistico e invalidano la chiave; l'SSE scrive qui
+   * (`pendingCount`, titolo) con `setQueryData`. Prima era uno `useState` con sette
+   * `setChats` sparsi: due sorgenti che potevano divergere.
+   */
+  const chatsKey = useMemo(() => chatKeys.chats(userId, appId), [userId, appId]);
+  const chatsQuery = useQuery({
+    queryKey: chatsKey,
+    queryFn: () => fetchChatList(appId),
+    ...volatileQueryOptions,
+  });
+  const chats = chatsQuery.data ?? EMPTY_CHATS;
+  const patchChats = useCallback(
+    (updater: (prev: ChatSummary[]) => ChatSummary[]) => {
+      queryClient.setQueryData<ChatSummary[]>(chatsKey, (prev) =>
+        prev ? updater(prev) : prev,
+      );
+    },
+    [queryClient, chatsKey],
+  );
+
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   /**
    * I messaggi che il server **non** ha ancora (o che l'SSE ha già portato): bolla
    * ottimistica del turno in corso, risposta appena finita, divisore di compaction.
-   * Il resto — la storia — viene da React Query (`messagesQuery`); `messages` è la fusione
-   * delle due, e l'SSE resta la precedenza perché scrive qui.
+   * Il resto — la storia — viene da React Query (`latestQuery` per la pagina recente,
+   * `olderQuery` per le pagine vecchie); `messages` è la fusione delle due, e l'SSE resta
+   * la precedenza perché scrive qui.
    */
   const [localMessages, setLocalMessages] = useState<LocalChatMessage[]>([]);
   /**
@@ -429,28 +474,26 @@ export function ChatWorkspace({
     navigate("/login", { replace: true });
   }, [navigate]);
 
-  // 1. Carica lista chat dell'app e apre la più recente attiva
-  const loadChats = useCallback(async () => {
-    let res: Response;
-    try {
-      res = await fetch(`/api/apps/${appId}/chats`, { credentials: "include" });
-    } catch {
-      // Rete assente: senza questo, la promessa rifiutava e la schermata restava vuota e muta.
-      showToast(t("chat.networkError"), "error");
-      return;
-    }
-    if (res.status === 401) {
+  // 1. Errori dell'elenco chat: 401 → login, il resto → toast **una volta**, non a ogni render.
+  const ultimoErroreChats = useRef<unknown>(null);
+  useEffect(() => {
+    const errore = chatsQuery.error;
+    if (!errore || ultimoErroreChats.current === errore) return;
+    ultimoErroreChats.current = errore;
+    if (errore instanceof ChatApiError && errore.status === 401) {
       handleUnauthorized();
       return;
     }
-    // Un 500 silenzioso lasciava la schermata vuota senza dire niente: le scritture avevano il
-    // toast, le letture no.
-    if (!res.ok) {
-      showToast(t("chat.chatsLoadError"), "error");
-      return;
-    }
-    const list: ChatSummary[] = await res.json();
-    setChats(list);
+    showToast(
+      errore instanceof ChatApiError ? t("chat.chatsLoadError") : t("chat.networkError"),
+      "error",
+    );
+  }, [chatsQuery.error, handleUnauthorized, showToast]);
+
+  // Quando l'elenco arriva (o torna dal server) si apre la chat giusta se nessuna è aperta.
+  useEffect(() => {
+    const list = chatsQuery.data;
+    if (!list) return;
     setActiveChatId((prev) => {
       if (prev && list.some((c) => c.id === prev)) return prev;
       /*
@@ -467,11 +510,7 @@ export function ChatWorkspace({
       const candidate = agente ? list.filter((c) => c.agentId === agente) : list;
       return candidate.find((c) => !c.archived)?.id ?? null;
     });
-  }, [appId, handleUnauthorized, showToast]);
-
-  useEffect(() => {
-    void loadChats();
-  }, [loadChats]);
+  }, [chatsQuery.data]);
 
   // 2. Messaggi e pending_actions: **una** sorgente server (React Query), con l'SSE che
   //    resta la precedenza perché scrive nell'overlay locale (`localMessages`).
@@ -479,7 +518,6 @@ export function ChatWorkspace({
   //    La chiave contiene chat **e** utente: creando una chat nuova cambia la chiave, quindi
   //    non serve più nessun «salta il prossimo fetch» (`skipNextMessagesFetchRef`, sparito).
   //    Il turno che continua senza stream lo segue `refetchInterval`, non un `setInterval`.
-  const userId = useCurrentUserId();
   const isStreamingRef = useRef(false);
   // Contatore per chat: azzerato su cambio chat, messaggio umano o widget riuscito.
   const autoRepairCountRef = useRef(0);
@@ -500,18 +538,39 @@ export function ChatWorkspace({
     sessionBornIdsRef.current = new Set();
   }
 
-  const messagesQuery = useInfiniteQuery({
-    queryKey: chatKeys.messages(userId, activeChatId ?? "nessuna"),
-    queryFn: ({ pageParam }) =>
-      fetchMessagesPage(activeChatId as string, pageParam),
-    initialPageParam: null as string | null,
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? null,
+  // La **pagina più recente** è una `useQuery` a sé (ticket 159, voce 5): è l'unica che si
+  // rilegge da sola — focus, invalidazione, polling mentre un turno gira sul server.
+  const chatKey = activeChatId ?? "nessuna";
+  const latestQuery = useQuery({
+    queryKey: chatKeys.messagesLatest(userId, chatKey),
+    queryFn: () => fetchMessagesPage(chatKey, null),
     enabled: Boolean(activeChatId),
     ...volatileQueryOptions,
     refetchInterval: (query) => {
       if (isStreamingRef.current) return false;
-      return query.state.data?.pages[0]?.activeTurnId ? TURN_POLL_MS : false;
+      return query.state.data?.activeTurnId ? TURN_POLL_MS : false;
     },
+  });
+  const latestPage = latestQuery.data ?? null;
+
+  // Le **pagine vecchie** stanno in una `useInfiniteQuery` che nessuno polla (famiglia
+  // `chatHistoryKeys`, fuori dall'invalidazione della chat): partono dal cursore della
+  // pagina recente e si chiedono solo con «Carica precedenti». Un refetch con 5 pagine
+  // caricate costa 1 richiesta, non 5.
+  const [historyRequestedFor, setHistoryRequestedFor] = useState<string | null>(null);
+  const historyCursor = latestPage?.nextCursor ?? null;
+  const olderQuery = useInfiniteQuery({
+    queryKey: chatHistoryKeys.older(userId, chatKey, historyCursor ?? "nessuna"),
+    queryFn: ({ pageParam }) => fetchMessagesPage(chatKey, pageParam),
+    initialPageParam: historyCursor as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? null,
+    enabled:
+      Boolean(activeChatId) &&
+      historyRequestedFor === activeChatId &&
+      historyCursor !== null,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    retry: 1,
   });
 
   /*
@@ -524,16 +583,22 @@ export function ChatWorkspace({
     setActiveChatId((prev) => (prev === initialChatId ? prev : initialChatId));
   }, [initialChatId]);
 
-  /** La storia, in ordine cronologico: `pages[0]` è la pagina **più recente**. */
-  const serverMessages = useMemo<LocalChatMessage[] | null>(() => {
-    const pages = messagesQuery.data?.pages;
-    if (!pages) return null;
-    return [...pages].reverse().flatMap((page) => page.messages);
-  }, [messagesQuery.data]);
+  /** Le pagine della storia in ordine cronologico: prima le vecchie (dalla più vecchia), poi la recente. */
+  const serverPages = useMemo(() => {
+    if (!latestPage) return null;
+    const vecchie = olderQuery.data?.pages ?? [];
+    return [...[...vecchie].reverse(), latestPage];
+  }, [latestPage, olderQuery.data]);
+
+  /** La storia, in ordine cronologico. */
+  const serverMessages = useMemo<LocalChatMessage[] | null>(
+    () => serverPages?.flatMap((page) => page.messages) ?? null,
+    [serverPages],
+  );
 
   // Seed sincrono prima del render dei widget: evita che un messaggio vecchio parta
   // prima che giri un `useEffect` del padre (i figli fanno mount prima dei padri).
-  const queryPages = messagesQuery.data?.pages;
+  const queryPages = serverPages;
   if (activeChatId && queryPages) {
     if (seededChatIdRef.current !== activeChatId) {
       for (const page of queryPages) {
@@ -573,11 +638,15 @@ export function ChatWorkspace({
   );
 
   // Turno in corso sul server (anche dopo un reload: lo dice `GET /messages`).
-  const activeTurnId = messagesQuery.data?.pages[0]?.activeTurnId ?? null;
-  const hasMore = Boolean(messagesQuery.hasNextPage);
-  const loadingMore = messagesQuery.isFetchingNextPage;
+  const activeTurnId = latestPage?.activeTurnId ?? null;
+  // «Carica precedenti»: finché non si chiede, lo dice il cursore della pagina recente; poi
+  // decide la catena delle pagine vecchie.
+  const hasMore = olderQuery.data
+    ? Boolean(olderQuery.hasNextPage)
+    : Boolean(latestPage?.nextCursor);
+  const loadingMore = olderQuery.isFetching;
 
-  const serverActions = messagesQuery.data?.pages[0]?.actions;
+  const serverActions = latestPage?.actions;
   useEffect(() => {
     if (!serverActions) return;
     setActionsByTurn(groupActionsByTurn(serverActions));
@@ -601,7 +670,7 @@ export function ChatWorkspace({
   // Errore di lettura: 401 → login, il resto → toast **una volta**, non a ogni render.
   const ultimoErroreMessaggi = useRef<unknown>(null);
   useEffect(() => {
-    const errore = messagesQuery.error;
+    const errore = latestQuery.error;
     if (!errore || ultimoErroreMessaggi.current === errore) return;
     ultimoErroreMessaggi.current = errore;
     if (errore instanceof MessagesFetchError && errore.status === 401) {
@@ -609,40 +678,68 @@ export function ChatWorkspace({
       return;
     }
     showToast(t("chat.messagesLoadError"), "error");
-  }, [messagesQuery.error, handleUnauthorized, showToast]);
+  }, [latestQuery.error, handleUnauthorized, showToast]);
 
-  // Paginazione: la pagina precedente la chiede il bottone «Carica precedenti».
+  // Paginazione: la prima pagina vecchia si chiede abilitando la query, le successive col
+  // cursore. Le pagine vecchie non si rileggono da sole: si chiedono solo qui.
   const loadMoreMessages = async () => {
-    if (!activeChatId || !messagesQuery.hasNextPage) return;
-    await messagesQuery.fetchNextPage();
+    if (!activeChatId) return;
+    if (historyRequestedFor !== activeChatId) {
+      setHistoryRequestedFor(activeChatId);
+      return;
+    }
+    if (olderQuery.hasNextPage) await olderQuery.fetchNextPage();
   };
+
+  // Le mutazioni dell'elenco chat (ticket 159, voce 4): ognuna tocca la cache con
+  // `patchChats` e poi invalida la chiave, così la lista torna dal server.
+  const invalidateChatList = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: chatsKey }),
+    [queryClient, chatsKey],
+  );
+  const { mutateAsync: createChatRequest } = useMutation({
+    mutationFn: (agentId: string) => createChatApi(appId, agentId),
+  });
+  const { mutateAsync: patchChatRequest } = useMutation({
+    mutationFn: (input: { chatId: string; title?: string; archived?: boolean }) =>
+      patchChatApi(input.chatId, { title: input.title, archived: input.archived }),
+  });
+  const { mutateAsync: deleteChatRequest } = useMutation({
+    mutationFn: (chatId: string) => deleteChatApi(chatId),
+  });
 
   // 3. Crea una nuova chat con l'agente indicato
   const createChat = useCallback(
     async (agentId: string): Promise<string | null> => {
-      const res = await fetch(`/api/apps/${appId}/chats`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ agentId }),
-      });
-      if (res.status === 401) {
-        handleUnauthorized();
-        return null;
-      }
-      if (!res.ok) {
+      let created: ChatSummary;
+      try {
+        created = await createChatRequest(agentId);
+      } catch (errore) {
+        if (errore instanceof ChatApiError && errore.status === 401) {
+          handleUnauthorized();
+          return null;
+        }
         showToast(t("chat.createError"), "error");
         return null;
       }
-      const created: ChatSummary = await res.json();
-      setChats((prev) => [created, ...prev]);
+      patchChats((prev) =>
+        prev.some((c) => c.id === created.id) ? prev : [created, ...prev],
+      );
       setActiveChatId(created.id);
       // La cornice deve saperlo: aggiorna l'URL su `/books/chat/<id>`.
       onChatActivated?.(created.id);
       setActionsByTurn({});
+      void invalidateChatList();
       return created.id;
     },
-    [appId, handleUnauthorized, showToast, onChatActivated],
+    [
+      createChatRequest,
+      handleUnauthorized,
+      invalidateChatList,
+      onChatActivated,
+      patchChats,
+      showToast,
+    ],
   );
 
   const handleNewChatClick = () => {
@@ -850,7 +947,7 @@ export function ChatWorkspace({
           [action.turnId]: [...list, action],
         };
       });
-      setChats((prev) =>
+      patchChats((prev) =>
         prev.map((c) =>
           c.id === action.chatId
             ? { ...c, pendingCount: c.pendingCount + 1 }
@@ -905,7 +1002,7 @@ export function ChatWorkspace({
       // La coda può essere cambiata mentre il turno finiva (drain): la fotografia
       // autorevole è quella del server, non quella locale.
       void refreshQueue(resolvedChatId || null);
-      setChats((prev) =>
+      patchChats((prev) =>
         prev.map((c) =>
           c.id === resolvedChatId
             ? {
@@ -1246,7 +1343,7 @@ export function ChatWorkspace({
       };
     });
     if (!wasPending) return;
-    setChats((prev) =>
+    patchChats((prev) =>
       prev.map((c) =>
         c.id === updated.chatId
           ? { ...c, pendingCount: Math.max(0, c.pendingCount - 1) }
@@ -1255,107 +1352,95 @@ export function ChatWorkspace({
     );
   };
 
-  // Azioni sulla chat (PATCH / DELETE): le invoca la colonna, le esegue chi possiede la lista.
+  // Azioni sulla chat (PATCH / DELETE): le invoca la colonna, le eseguono le mutazioni.
+  // Ottimistiche: la cache cambia subito e torna com'era se il server dice no.
   const handleRenameChat = async (chatId: string, title: string) => {
-    const res = await fetch(`/api/chats/${chatId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ title }),
-    });
-    if (res.status === 401) {
-      handleUnauthorized();
-      return;
+    const prima = queryClient.getQueryData<ChatSummary[]>(chatsKey);
+    patchChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, title } : c)));
+    try {
+      const updated = await patchChatRequest({ chatId, title });
+      patchChats((prev) =>
+        prev.map((c) =>
+          c.id === chatId
+            ? {
+                ...c,
+                title: updated.title,
+                archived: updated.archived,
+                updatedAt: updated.updatedAt,
+              }
+            : c,
+        ),
+      );
+      void invalidateChatList();
+    } catch (errore) {
+      if (prima) queryClient.setQueryData(chatsKey, prima);
+      if (errore instanceof ChatApiError && errore.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      showToast(
+        errore instanceof Error ? errore.message : t("chat.renameError"),
+        "error",
+      );
+      // La riga resta in modifica (vedi AppSidebar: `salvaTitolo` aspetta la promessa).
+      throw errore;
     }
-    if (!res.ok) {
-      const body = (await res.json().catch(() => null)) as {
-        message?: string;
-      } | null;
-      showToast(body?.message ?? t("chat.renameError"), "error");
-      throw new Error("Rename failed");
-    }
-    const updated = (await res.json()) as {
-      id: string;
-      title: string;
-      archived: boolean;
-      updatedAt: string;
-    };
-    setChats((prev) =>
-      prev.map((c) =>
-        c.id === chatId
-          ? {
-              ...c,
-              title: updated.title,
-              archived: updated.archived,
-              updatedAt: updated.updatedAt,
-            }
-          : c,
-      ),
-    );
   };
 
   const handleToggleArchive = async (chatId: string, archived: boolean) => {
-    const res = await fetch(`/api/chats/${chatId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ archived }),
-    });
-    if (res.status === 401) {
-      handleUnauthorized();
-      return;
-    }
-    if (!res.ok) {
-      const body = (await res.json().catch(() => null)) as {
-        message?: string;
-      } | null;
-      showToast(body?.message ?? t("chat.updateError"), "error");
-      return;
-    }
-    const updated = (await res.json()) as {
-      id: string;
-      title: string;
-      archived: boolean;
-      updatedAt: string;
-    };
-    setChats((prev) =>
-      prev.map((c) =>
-        c.id === chatId
-          ? { ...c, archived: updated.archived, updatedAt: updated.updatedAt }
-          : c,
-      ),
+    const prima = queryClient.getQueryData<ChatSummary[]>(chatsKey);
+    patchChats((prev) =>
+      prev.map((c) => (c.id === chatId ? { ...c, archived } : c)),
     );
-    showToast(
-      archived ? t("chat.archivedToast") : t("chat.restoredToast"),
-      "info",
-    );
+    try {
+      const updated = await patchChatRequest({ chatId, archived });
+      patchChats((prev) =>
+        prev.map((c) =>
+          c.id === chatId
+            ? { ...c, archived: updated.archived, updatedAt: updated.updatedAt }
+            : c,
+        ),
+      );
+      void invalidateChatList();
+      showToast(
+        archived ? t("chat.archivedToast") : t("chat.restoredToast"),
+        "info",
+      );
+    } catch (errore) {
+      if (prima) queryClient.setQueryData(chatsKey, prima);
+      if (errore instanceof ChatApiError && errore.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      showToast(
+        errore instanceof Error ? errore.message : t("chat.updateError"),
+        "error",
+      );
+    }
   };
 
   const handleDeleteChat = async (chatId: string) => {
-    const res = await fetch(`/api/chats/${chatId}`, {
-      method: "DELETE",
-      credentials: "include",
-    });
-    if (res.status === 401) {
-      handleUnauthorized();
-      return;
+    const prima = queryClient.getQueryData<ChatSummary[]>(chatsKey);
+    patchChats((prev) => prev.filter((c) => c.id !== chatId));
+    if (activeChatId === chatId) {
+      const restanti = chats.filter((c) => c.id !== chatId);
+      setActiveChatId(restanti.find((c) => !c.archived)?.id ?? null);
     }
-    if (!res.ok) {
-      const body = (await res.json().catch(() => null)) as {
-        message?: string;
-      } | null;
-      showToast(body?.message ?? t("chat.updateError"), "error");
-      return;
-    }
-    setChats((prev) => {
-      const remaining = prev.filter((c) => c.id !== chatId);
-      if (activeChatId === chatId) {
-        const nextActive = remaining.find((c) => !c.archived)?.id ?? null;
-        setActiveChatId(nextActive);
+    try {
+      await deleteChatRequest(chatId);
+      void invalidateChatList();
+      showToast(t("chat.deletedToast"), "info");
+    } catch (errore) {
+      if (prima) queryClient.setQueryData(chatsKey, prima);
+      if (errore instanceof ChatApiError && errore.status === 401) {
+        handleUnauthorized();
+        return;
       }
-      return remaining;
-    });
-    showToast(t("chat.deletedToast"), "info");
+      showToast(
+        errore instanceof Error ? errore.message : t("chat.updateError"),
+        "error",
+      );
+    }
   };
 
   // Azioni orfane (G-41: reload durante un turno attivo o turno interrotto senza messaggio assistente)

@@ -38,6 +38,24 @@ export const chatKeys = {
   /** Messaggi di una chat: la chiave che l'SSE e le conferme HITL invalidano. */
   messages: (userId: string, chatId: string) =>
     ["chat", userId, "messages", chatId] as const,
+  /**
+   * La **pagina più recente** dei messaggi (ticket 159, voce 5): l'unica che si rilegge da
+   * sola — focus, invalidazione, polling del turno in corso.
+   */
+  messagesLatest: (userId: string, chatId: string) =>
+    ["chat", userId, "messages", chatId, "latest"] as const,
+};
+
+/**
+ * Le **pagine vecchie** di una chat stanno in una famiglia a parte (ticket 159, voce 5):
+ * nessuno le polla, non si rileggono al focus e non le tocca l'invalidazione della chat —
+ * un refetch con 5 pagine caricate costa 1 richiesta, non 5. Si chiedono solo con «Carica
+ * precedenti».
+ */
+export const chatHistoryKeys = {
+  root: (userId: string) => ["chat-history", userId] as const,
+  older: (userId: string, chatId: string, cursor: string) =>
+    ["chat-history", userId, chatId, cursor] as const,
 };
 
 /**
@@ -66,6 +84,9 @@ export function fitnessKeys(userId: string) {
 
 /** Le superfici della cornice. Una superficie si rilegge quando diventa attiva. */
 export type Surface = "chat" | "libreria" | "file";
+
+/** `chatHistoryKeys` non è in `surfaceRoots`: le pagine vecchie non si rileggono quando la
+ * superficie torna visibile (si vedano i commenti su `chatHistoryKeys`). */
 
 /**
  * Quali famiglie rifare quando una superficie diventa attiva.

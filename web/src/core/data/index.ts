@@ -5,6 +5,7 @@
 export {
   artifactsKeys,
   booksKeys,
+  chatHistoryKeys,
   chatKeys,
   fitnessKeys,
   ANON_USER,

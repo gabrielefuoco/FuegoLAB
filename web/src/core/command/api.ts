@@ -1,4 +1,3 @@
-import type { ChatSummary } from "@fuegolab/shared/apps";
 import type { ChatQueueSnapshot } from "@fuegolab/shared/queue";
 
 /**
@@ -11,13 +10,9 @@ import type { ChatQueueSnapshot } from "@fuegolab/shared/queue";
  * tutte le altre.
  */
 
-export async function fetchChats(appId: string): Promise<ChatSummary[]> {
-  const res = await fetch(`/api/apps/${encodeURIComponent(appId)}/chats`, {
-    credentials: "include",
-  });
-  if (!res.ok) throw new Error(`Errore ${res.status}`);
-  return (await res.json()) as ChatSummary[];
-}
+// La lista chat è la stessa che legge `ChatWorkspace` (ticket 159, voce 4): una lettura
+// sola, in `chat/chatListApi`, e la stessa chiave `chatKeys.chats`.
+export { fetchChatList as fetchChats } from "@/core/chat/chatListApi";
 
 export async function fetchQueue(chatId: string): Promise<ChatQueueSnapshot> {
   const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}/queue`, {
