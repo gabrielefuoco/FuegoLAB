@@ -1,9 +1,9 @@
-import type { PendingAction } from "@fuegolab/shared/hitl";
-import { and, eq } from "drizzle-orm";
+import type { HitlUserRef, PendingAction } from "@fuegolab/shared/hitl";
+import { and, eq, inArray } from "drizzle-orm";
 import type { TSchema } from "typebox";
 import Value from "typebox/value";
 import { db } from "../db/client";
-import { pendingActions } from "../db/schema";
+import { pendingActions, user as userTable } from "../db/schema";
 import { normalizeDedupeKey } from "./dedupeKey";
 
 export type HitlDatabase = typeof db;
@@ -24,6 +24,18 @@ export interface ProposeActionInput<TPayload = unknown> {
    * leggere né parsare il payload delle altre righe.
    */
   dedupeKey?: string | null;
+  /**
+   * L'istanza della proposta (ticket 174): quella della chat, che il tool legge dal
+   * proprio `ToolContext` (`chatInstanceId`). `null`/assente = chat storica senza istanza:
+   * a decidere resta l'autore (`userId`). Non si legge dal database perché i tool dei
+   * plugin girano su uno scoped db che `chat_sessions` non lo vede (ticket 134).
+   */
+  instanceId?: string | null;
+  /**
+   * Chi propone (ticket 174): l'autore del messaggio che ha generato il turno
+   * (`ToolContext.authorId`). Assente = `userId`, il comportamento di prima del ticket.
+   */
+  proposedBy?: string | null;
 }
 
 export interface ProposeActionResult {
@@ -36,7 +48,21 @@ export interface SchemaValidationIssue {
   message: string;
 }
 
-export function toPendingActionDto(row: PendingActionRow): PendingAction {
+export function toPendingActionDto(
+  row: PendingActionRow,
+  deps: { database?: HitlDatabase } = {},
+): PendingAction {
+  const database = deps.database ?? db;
+  // I nomi di chi ha proposto e di chi ha deciso (ticket 174), in una query sola. La
+  // lettura è viva su `user`: un membro tolto dall'istanza resta col suo nome.
+  const ids = [row.proposedBy, row.decidedBy].filter(
+    (id): id is string => typeof id === "string" && id.length > 0,
+  );
+  const names = namesFor(database, ids);
+  const ref = (id: string | null): HitlUserRef | null =>
+    id ? { id, name: names.get(id) ?? id } : null;
+  const proposedBy = ref(row.proposedBy);
+  const decidedBy = ref(row.decidedBy);
   return {
     id: row.id,
     appId: row.appId,
@@ -48,7 +74,37 @@ export function toPendingActionDto(row: PendingActionRow): PendingAction {
     result: row.resultJson ? JSON.parse(row.resultJson) : null,
     createdAt: row.createdAt.toISOString(),
     resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
+    ...(proposedBy ? { proposedBy } : {}),
+    ...(decidedBy ? { decidedBy } : {}),
+    // La data della decisione è `resolved_at`: su una scadenza `decided_by` è `NULL`,
+    // quindi `decidedAt` resta `null` (non è stata una persona a decidere).
+    decidedAt: decidedBy && row.resolvedAt ? row.resolvedAt.toISOString() : null,
   };
+}
+
+/**
+ * I nomi delle persone coinvolte. Se il database è lo **scoped db** di un plugin
+ * (ticket 134) la tabella `user` è fuori dal confine: si torna vuoto e i nomi li risolve
+ * il Core quando trasmette o rilegge la proposta (`hitl_proposed` in `chat/routes`).
+ */
+function namesFor(
+  database: HitlDatabase,
+  ids: readonly string[],
+): Map<string, string> {
+  const names = new Map<string, string>();
+  if (ids.length === 0) return names;
+  try {
+    for (const person of database
+      .select({ id: userTable.id, name: userTable.name })
+      .from(userTable)
+      .where(inArray(userTable.id, [...ids]))
+      .all()) {
+      names.set(person.id, person.name);
+    }
+  } catch (err) {
+    if (!(err instanceof Error) || err.name !== "TableBoundaryError") throw err;
+  }
+  return names;
 }
 
 export function validatePayloadWithSchema(
@@ -81,6 +137,8 @@ export function proposePendingAction(
 ): ProposeActionResult {
   const database = deps.database ?? db;
   const dedupeKey = normalizeDedupeKey(input.dedupeKey);
+  const instanceId = input.instanceId ?? null;
+  const proposedBy = input.proposedBy ?? input.userId;
 
   return database.transaction(
     (tx) => {
@@ -100,7 +158,10 @@ export function proposePendingAction(
           )
           .get();
         if (existing) {
-          return { action: toPendingActionDto(existing), deduplicated: true };
+          return {
+            action: toPendingActionDto(existing, { database }),
+            deduplicated: true,
+          };
         }
       }
 
@@ -109,6 +170,8 @@ export function proposePendingAction(
         .values({
           id: crypto.randomUUID(),
           userId: input.userId,
+          instanceId,
+          proposedBy,
           appId: input.appId,
           chatId: input.chatId,
           turnId: input.turnId,
@@ -121,7 +184,10 @@ export function proposePendingAction(
         .returning()
         .all();
 
-      return { action: toPendingActionDto(inserted), deduplicated: false };
+      return {
+        action: toPendingActionDto(inserted, { database }),
+        deduplicated: false,
+      };
     },
     { behavior: "immediate" },
   );

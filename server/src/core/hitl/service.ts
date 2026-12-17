@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "../db/client";
 import { chatSessions, pendingActions } from "../db/schema";
 import { ensureDefaultInstance } from "../instances/store";
+import { roleOf } from "../instances/membership";
 import { AppError } from "../http/errors";
 import { getBackendApp } from "../registry";
 import type { HitlHandler } from "../registry/types";
@@ -137,8 +138,9 @@ function conflictMessage(
 function resolveRedelivery(
   row: PendingActionRow,
   params: RedeliveryParams,
+  database?: HitlDatabase,
 ): PendingAction {
-  const action = toPendingActionDto(row);
+  const action = toPendingActionDto(row, database ? { database } : {});
   const decision = decideRedelivery(row, params);
 
   switch (decision.kind) {
@@ -172,13 +174,19 @@ function resolveRedelivery(
  * 3) `afterCommit` se il commit riesce, `abortPlan` se il claim è perso o la tx fallisce
  */
 /**
- * L'istanza di una proposta HITL (ticket 171): quella della chat che l'ha generata,
+ * L'istanza di una proposta HITL (ticket 171, 174): quella della chat che l'ha generata,
  * oppure — per chat legacy senza `instance_id` — l'istanza di default dell'app.
  */
 function instanceIdForAction(
   database: HitlDatabase,
-  params: { appId: string; userId: string; chatId: string },
+  params: {
+    appId: string;
+    userId: string;
+    chatId: string;
+    instanceId?: string | null;
+  },
 ): string {
+  if (params.instanceId) return params.instanceId;
   const chat = database
     .select({ instanceId: chatSessions.instanceId })
     .from(chatSessions)
@@ -191,6 +199,58 @@ function instanceIdForAction(
       appId: params.appId,
     })?.id ?? ""
   );
+}
+
+/**
+ * La proposta è dell'**istanza** (ticket 174): la può toccare qualunque suo membro —
+ * titolare o membro. Per le proposte legacy senza istanza resta l'autore (`user_id`),
+ * come prima del ticket. La stessa regola di `canAccessChat`: fuori si risponde 404.
+ */
+export function canDecideAction(
+  database: HitlDatabase,
+  row: PendingActionRow,
+  userId: string,
+): boolean {
+  const instanceId = actionInstanceId(database, row);
+  if (instanceId) return roleOf(database, instanceId, userId) !== null;
+  return row.userId === userId;
+}
+
+function actionInstanceId(
+  database: HitlDatabase,
+  row: PendingActionRow,
+): string | null {
+  if (row.instanceId) return row.instanceId;
+  const chat = database
+    .select({ instanceId: chatSessions.instanceId })
+    .from(chatSessions)
+    .where(eq(chatSessions.id, row.chatId))
+    .get();
+  return chat?.instanceId ?? null;
+}
+
+/**
+ * Carica la proposta e verifica che l'utente possa deciderla. Un non-membro riceve
+ * `404` (`HitlNotFoundError`), senza confermare che l'id esiste.
+ */
+export function findActionForUser(
+  database: HitlDatabase,
+  actionId: string,
+  userId: string,
+  failedActionId?: string,
+): PendingActionRow {
+  const row = database
+    .select()
+    .from(pendingActions)
+    .where(eq(pendingActions.id, actionId))
+    .get();
+  if (!row || !canDecideAction(database, row, userId)) {
+    throw new HitlNotFoundError(
+      "Azione non trovata",
+      failedActionId ? { failedActionId } : {},
+    );
+  }
+  return row;
 }
 
 export async function confirmAction(
@@ -213,20 +273,10 @@ export async function confirmAction(
     requestHash,
   };
 
-  const row = database
-    .select()
-    .from(pendingActions)
-    .where(
-      and(eq(pendingActions.id, actionId), eq(pendingActions.userId, userId)),
-    )
-    .get();
-
-  if (!row) {
-    throw new HitlNotFoundError("Azione non trovata");
-  }
+  const row = findActionForUser(database, actionId, userId);
 
   if (row.status !== "pending") {
-    return resolveRedelivery(row, { ...redelivery, intent: "confirm" });
+    return resolveRedelivery(row, { ...redelivery, intent: "confirm" }, database);
   }
 
   const handler = resolveHandler(getApp, row.appId, row.actionType);
@@ -242,11 +292,12 @@ export async function confirmAction(
     });
   }
 
-  const action = toPendingActionDto(row);
+  const action = toPendingActionDto(row, { database });
   const instanceId = instanceIdForAction(database, {
     appId: row.appId,
     userId,
     chatId: row.chatId,
+    instanceId: row.instanceId,
   });
   const ctx: HitlActionContext = { userId, instanceId, action, editedPayload };
 
@@ -269,13 +320,14 @@ export async function confirmAction(
             payloadJson: JSON.stringify(editedPayload),
             status: "confirmed",
             resolvedAt,
+            // Chi ha deciso (ticket 174): qualunque membro dell'istanza, non solo l'autore.
+            decidedBy: userId,
             requestId: requestId ?? null,
             payloadHash: requestHash,
           })
           .where(
             and(
               eq(pendingActions.id, actionId),
-              eq(pendingActions.userId, userId),
               eq(pendingActions.status, "pending"),
             ),
           )
@@ -286,19 +338,14 @@ export async function confirmAction(
           const current = tx
             .select()
             .from(pendingActions)
-            .where(
-              and(
-                eq(pendingActions.id, actionId),
-                eq(pendingActions.userId, userId),
-              ),
-            )
+            .where(eq(pendingActions.id, actionId))
             .get();
 
           if (!current) {
             throw new HitlNotFoundError("Azione non trovata");
           }
           return {
-            dto: toPendingActionDto(current),
+            dto: toPendingActionDto(current, { database }),
             claimed: false as const,
             current,
           };
@@ -314,16 +361,14 @@ export async function confirmAction(
         const [updated] = tx
           .update(pendingActions)
           .set({ resultJson: JSON.stringify(result) })
-          .where(
-            and(
-              eq(pendingActions.id, actionId),
-              eq(pendingActions.userId, userId),
-            ),
-          )
+          .where(eq(pendingActions.id, actionId))
           .returning()
           .all();
 
-        return { dto: toPendingActionDto(updated), claimed: true };
+        return {
+          dto: toPendingActionDto(updated, { database }),
+          claimed: true,
+        };
       },
       { behavior: "immediate" },
     );
@@ -336,10 +381,11 @@ export async function confirmAction(
   if (!txOutcome.claimed) {
     // Un'altra richiesta ha già risolto l'azione: il piano di questa richiesta è sprecato.
     safeAbortPlan(handler, plan);
-    return resolveRedelivery(txOutcome.current ?? row, {
-      ...redelivery,
-      intent: "confirm",
-    });
+    return resolveRedelivery(
+      txOutcome.current ?? row,
+      { ...redelivery, intent: "confirm" },
+      database,
+    );
   }
 
   // Fase 3: cleanup post-commit (rename copertina, unlink vecchi file).
@@ -364,20 +410,10 @@ export async function rejectAction(
     requestHash: REJECT_REQUEST_HASH,
   };
 
-  const row = database
-    .select()
-    .from(pendingActions)
-    .where(
-      and(eq(pendingActions.id, actionId), eq(pendingActions.userId, userId)),
-    )
-    .get();
-
-  if (!row) {
-    throw new HitlNotFoundError("Azione non trovata");
-  }
+  const row = findActionForUser(database, actionId, userId);
 
   if (row.status !== "pending") {
-    return resolveRedelivery(row, { ...redelivery, intent: "reject" });
+    return resolveRedelivery(row, { ...redelivery, intent: "reject" }, database);
   }
 
   const handler = resolveHandler(getApp, row.appId, row.actionType);
@@ -389,13 +425,13 @@ export async function rejectAction(
         .set({
           status: "rejected",
           resolvedAt: new Date(),
+          decidedBy: userId,
           requestId: requestId ?? null,
           payloadHash: REJECT_REQUEST_HASH,
         })
         .where(
           and(
             eq(pendingActions.id, actionId),
-            eq(pendingActions.userId, userId),
             eq(pendingActions.status, "pending"),
           ),
         )
@@ -406,34 +442,33 @@ export async function rejectAction(
         const current = tx
           .select()
           .from(pendingActions)
-          .where(
-            and(
-              eq(pendingActions.id, actionId),
-              eq(pendingActions.userId, userId),
-            ),
-          )
+          .where(eq(pendingActions.id, actionId))
           .get();
 
         if (!current) {
           throw new HitlNotFoundError("Azione non trovata");
         }
         return {
-          dto: toPendingActionDto(current),
+          dto: toPendingActionDto(current, { database }),
           claimed: false as const,
           current,
         };
       }
 
-      return { dto: toPendingActionDto(claimedRow), claimed: true as const };
+      return {
+        dto: toPendingActionDto(claimedRow, { database }),
+        claimed: true as const,
+      };
     },
     { behavior: "immediate" },
   );
 
   if (!claimOutcome.claimed) {
-    return resolveRedelivery(claimOutcome.current, {
-      ...redelivery,
-      intent: "reject",
-    });
+    return resolveRedelivery(
+      claimOutcome.current,
+      { ...redelivery, intent: "reject" },
+      database,
+    );
   }
 
   if (handler.reject) {
@@ -445,13 +480,13 @@ export async function rejectAction(
         .set({
           status: "pending",
           resolvedAt: null,
+          decidedBy: null,
           requestId: null,
           payloadHash: null,
         })
         .where(
           and(
             eq(pendingActions.id, actionId),
-            eq(pendingActions.userId, userId),
             eq(pendingActions.status, "rejected"),
           ),
         )
@@ -499,7 +534,6 @@ function assertValidBatch(
 function assertBatchKeyNotReused(
   database: HitlDatabase,
   params: {
-    userId: string;
     requestId?: string;
     items: Array<{ id: string; payload: unknown }>;
   },
@@ -508,15 +542,13 @@ function assertBatchKeyNotReused(
 
   for (let index = 0; index < params.items.length; index++) {
     const itemKey = batchItemRequestId(params.requestId, index);
+    // La chiave è del client che ha fatto la richiesta (la genera lui): si cerca su
+    // tutte le righe, non più solo su quelle dell'autore — a confermare può essere un
+    // altro membro dell'istanza (ticket 174).
     const recorded = database
       .select({ id: pendingActions.id })
       .from(pendingActions)
-      .where(
-        and(
-          eq(pendingActions.userId, params.userId),
-          eq(pendingActions.requestId, itemKey),
-        ),
-      )
+      .where(eq(pendingActions.requestId, itemKey))
       .get();
 
     if (recorded && recorded.id !== params.items[index].id) {
@@ -567,27 +599,19 @@ async function batchConfirmAtomic(
       : undefined;
     const requestHash = payloadHashOf(item.payload);
 
-    const row = database
-      .select()
-      .from(pendingActions)
-      .where(
-        and(eq(pendingActions.id, item.id), eq(pendingActions.userId, userId)),
-      )
-      .get();
-
-    if (!row) {
-      throw new HitlNotFoundError("Azione non trovata", {
-        failedActionId: item.id,
-      });
-    }
+    const row = findActionForUser(database, item.id, userId, item.id);
 
     if (row.status !== "pending") {
       // Replay idempotente della risposta salvata, o 409 esplicito con `currentAction`.
-      const replay = resolveRedelivery(row, {
-        requestId: itemRequestId,
-        requestHash,
-        intent: "confirm",
-      });
+      const replay = resolveRedelivery(
+        row,
+        {
+          requestId: itemRequestId,
+          requestHash,
+          intent: "confirm",
+        },
+        database,
+      );
       return {
         item,
         row,
@@ -618,6 +642,7 @@ async function batchConfirmAtomic(
         appId: row.appId,
         userId,
         chatId: row.chatId,
+        instanceId: row.instanceId,
       }),
       handler,
       requestId: itemRequestId,
@@ -633,7 +658,7 @@ async function batchConfirmAtomic(
       return runPlan(entry.handler, entry.item.payload, {
         userId,
         instanceId: entry.instanceId,
-        action: toPendingActionDto(entry.row),
+        action: toPendingActionDto(entry.row, { database }),
         editedPayload: entry.item.payload,
       });
     }),
@@ -685,7 +710,7 @@ async function batchConfirmAtomic(
           const ctx: HitlActionContext = {
             userId,
             instanceId: entry.instanceId,
-            action: toPendingActionDto(row),
+            action: toPendingActionDto(row, { database }),
             editedPayload: item.payload,
           };
 
@@ -695,13 +720,13 @@ async function batchConfirmAtomic(
               payloadJson: JSON.stringify(item.payload),
               status: "confirmed",
               resolvedAt,
+              decidedBy: userId,
               requestId: entry.requestId ?? null,
               payloadHash: entry.requestHash,
             })
             .where(
               and(
                 eq(pendingActions.id, item.id),
-                eq(pendingActions.userId, userId),
                 eq(pendingActions.status, "pending"),
               ),
             )
@@ -712,12 +737,7 @@ async function batchConfirmAtomic(
             const current = tx
               .select()
               .from(pendingActions)
-              .where(
-                and(
-                  eq(pendingActions.id, item.id),
-                  eq(pendingActions.userId, userId),
-                ),
-              )
+              .where(eq(pendingActions.id, item.id))
               .get();
 
             if (!current) {
@@ -727,11 +747,15 @@ async function batchConfirmAtomic(
             }
 
             committed.push(
-              resolveRedelivery(current, {
-                requestId: entry.requestId,
-                requestHash: entry.requestHash,
-                intent: "confirm",
-              }),
+              resolveRedelivery(
+                current,
+                {
+                  requestId: entry.requestId,
+                  requestHash: entry.requestHash,
+                  intent: "confirm",
+                },
+                database,
+              ),
             );
             continue;
           }
@@ -753,17 +777,12 @@ async function batchConfirmAtomic(
           const [updated] = tx
             .update(pendingActions)
             .set({ resultJson: JSON.stringify(result) })
-            .where(
-              and(
-                eq(pendingActions.id, item.id),
-                eq(pendingActions.userId, userId),
-              ),
-            )
+            .where(eq(pendingActions.id, item.id))
             .returning()
             .all();
 
           postCommitTargets.push({ handler, result, plan, ctx });
-          committed.push(toPendingActionDto(updated));
+          committed.push(toPendingActionDto(updated, { database }));
         }
       },
       { behavior: "immediate" },
@@ -883,7 +902,6 @@ export async function batchConfirmActions(
 ): Promise<BatchConfirmResult> {
   assertValidBatch(params.items);
   assertBatchKeyNotReused(deps.database ?? db, {
-    userId: params.userId,
     requestId: normalizeRequestId(params.requestId),
     items: params.items,
   });

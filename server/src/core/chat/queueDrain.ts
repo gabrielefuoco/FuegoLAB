@@ -245,6 +245,8 @@ async function drainOnce(
     turnId,
     chatId,
     userId: chat.userId,
+    // L'autore del messaggio è chi l'ha accodato (ticket 173), non il titolare della chat.
+    authorId: item.userId,
     messageId,
     content: item.text,
     clientMessageId: item.clientMessageId,
@@ -268,6 +270,9 @@ async function drainOnce(
     { db, sessionHost: deps.sessionHost, getApp: deps.getApp, dataDir: deps.dataDir },
     {
       userId: chat.userId,
+      // Chi ha accodato il messaggio è l'autore del turno (ticket 174): la proposta
+      // HITL che nasce qui porta il suo nome.
+      authorId: item.userId,
       appId: chat.appId,
       agentId: chat.agentId,
       chatId,

@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import type { AgentMeta, AppId, ChatSummary } from "@fuegolab/shared/apps";
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import type { HitlRendererEntry } from "@/core/hitl/types";
@@ -34,9 +35,17 @@ export interface ChatShellSnapshot {
   streamingChatId: string | null;
 }
 
+/**
+ * L'agente come lo conosce la chat: il contratto condiviso più l'**icona** che il plugin
+ * dichiara nel manifest (ticket 173: l'avatar dell'agente nella bolla, stile Telegram).
+ */
+export type ChatAgentMeta = AgentMeta & {
+  icon?: ComponentType<{ className?: string }>;
+};
+
 export interface ChatWorkspaceProps {
   appId: AppId;
-  agents: AgentMeta[];
+  agents: ChatAgentMeta[];
   /**
    * L'agente scelto dalla cornice (URL, chat aperta o memoria). È lui che riceve
    * «Nuova chat» e i prompt esterni senza `agentId`; se la chat aperta è di un altro

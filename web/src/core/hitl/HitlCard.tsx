@@ -124,6 +124,25 @@ export function HitlCard({
         </div>
       </div>
 
+      {/* Chi l'ha proposta e chi l'ha decisa (ticket 174): nella chat dell'istanza sono
+          due persone diverse, e la card dice chi è chi. */}
+      {(action.proposedBy || action.decidedBy) && (
+        <p className="mt-3 text-micro text-muted">
+          {[
+            action.proposedBy
+              ? t("hitl.proposedBy", { name: action.proposedBy.name })
+              : null,
+            action.decidedBy
+              ? action.status === "rejected"
+                ? t("hitl.rejectedBy", { name: action.decidedBy.name })
+                : t("hitl.confirmedBy", { name: action.decidedBy.name })
+              : null,
+          ]
+            .filter((part): part is string => Boolean(part))
+            .join(" · ")}
+        </p>
+      )}
+
       {presentation.showButtons ? (
         <div className="mt-4 flex items-center gap-2 border-t border-subtle pt-3">
           <Button

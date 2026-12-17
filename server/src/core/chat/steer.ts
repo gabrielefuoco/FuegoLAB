@@ -99,6 +99,8 @@ export interface PerformIdempotentSteerInput {
   db: ChatDb;
   sessionHost: Pick<ProviderHost, "steer" | "getActiveTurnId">;
   userId: string;
+  /** Chi scrive lo steer (ticket 173): in un'istanza condivisa può non essere il titolare. */
+  authorId?: string | null;
   chatId: string;
   content: string;
   clientMessageId?: string | null;
@@ -139,6 +141,7 @@ export async function performIdempotentSteer(
       chatId,
       turnId: activeTurnId,
       role: "user",
+      authorId: params.authorId ?? userId,
       content,
       clientMessageId,
       ...(params.hidden ? { hidden: true } : {}),

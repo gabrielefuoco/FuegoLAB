@@ -448,6 +448,12 @@ export function createDietitianTools(
         const { action, deduplicated } = proposePendingAction(
           {
             userId: ctx.userId,
+
+            // Ticket 174: la proposta nasce dell'istanza della chat e con l'autore del turno.
+
+            instanceId: ctx.chatInstanceId ?? null,
+
+            proposedBy: ctx.authorId ?? ctx.userId,
             appId: ctx.appId,
             chatId: ctx.chatId,
             turnId: ctx.turnId,
@@ -565,6 +571,12 @@ export function createDietitianTools(
         const { action, deduplicated } = proposePendingAction(
           {
             userId: ctx.userId,
+
+            // Ticket 174: la proposta nasce dell'istanza della chat e con l'autore del turno.
+
+            instanceId: ctx.chatInstanceId ?? null,
+
+            proposedBy: ctx.authorId ?? ctx.userId,
             appId: ctx.appId,
             chatId: ctx.chatId,
             turnId: ctx.turnId,
@@ -649,6 +661,12 @@ export function createDietitianTools(
         const { action, deduplicated } = proposePendingAction(
           {
             userId: ctx.userId,
+
+            // Ticket 174: la proposta nasce dell'istanza della chat e con l'autore del turno.
+
+            instanceId: ctx.chatInstanceId ?? null,
+
+            proposedBy: ctx.authorId ?? ctx.userId,
             appId: ctx.appId,
             chatId: ctx.chatId,
             turnId: ctx.turnId,
@@ -771,6 +789,12 @@ export function createDietitianTools(
         const { action, deduplicated } = proposePendingAction(
           {
             userId: ctx.userId,
+
+            // Ticket 174: la proposta nasce dell'istanza della chat e con l'autore del turno.
+
+            instanceId: ctx.chatInstanceId ?? null,
+
+            proposedBy: ctx.authorId ?? ctx.userId,
             appId: ctx.appId,
             chatId: ctx.chatId,
             turnId: ctx.turnId,

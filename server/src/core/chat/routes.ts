@@ -4,7 +4,7 @@ import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import type { ChatMessageDto, ChatSummary } from "@fuegolab/shared/apps";
+import type { ChatAuthorDto, ChatMessageDto, ChatSummary } from "@fuegolab/shared/apps";
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import {
   finalizeStreamParts,
@@ -14,7 +14,12 @@ import {
 } from "@fuegolab/shared/sse";
 import type { AppEnv } from "../auth/types";
 import { db as defaultDb, getDefaultDb } from "../db/client";
-import { chatMessages, chatSessions, pendingActions } from "../db/schema";
+import {
+  chatMessages,
+  chatSessions,
+  pendingActions,
+  user as userTable,
+} from "../db/schema";
 import { jsonError } from "../http/errors";
 import { MAX_MESSAGE_CHARS } from "../http/rateLimit";
 import type { MetricsRegistry } from "../observability/metrics";
@@ -57,8 +62,11 @@ import { toSseEvents } from "./turnEvents";
 import {
   fetchMessagesPage,
   finalizeChatMessageWithSeq,
+  insertChatMessageWithSeq,
   parseMessageCursor,
 } from "./messagesRepo";
+import { notifyMentions, usernameOf } from "./mentions";
+import { humanContextForTurn, parseHumanMessage } from "./human";
 import {
   findAcceptedSteer,
   performIdempotentSteer,
@@ -83,6 +91,7 @@ import {
 } from "./turns";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
 import { expirePendingActionsForChat } from "../hitl/expiry";
+import { toPendingActionDto } from "../hitl/propose";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
 import type { PluginCapabilities } from "@fuegolab/shared/plugin";
 
@@ -290,9 +299,50 @@ export function parseToolSummaryJson(raw: string | null): ParsedToolSummaryJson 
   }
 }
 
+/**
+ * Gli autori delle bolle (ticket 173), in una query sola: nome, username derivato e
+ * avatar. La lettura è **viva** su `user`: togliere un membro dall'istanza non tocca
+ * l'utente, quindi i suoi messaggi restano col suo nome.
+ */
+function authorsForMessages(
+  db: typeof defaultDb,
+  rows: Array<typeof chatMessages.$inferSelect>,
+): Map<string, ChatAuthorDto> {
+  const ids = [
+    ...new Set(
+      rows
+        .map((row) => row.authorId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  ];
+  if (ids.length === 0) return new Map();
+  const users = db
+    .select({
+      id: userTable.id,
+      name: userTable.name,
+      email: userTable.email,
+      image: userTable.image,
+    })
+    .from(userTable)
+    .where(inArray(userTable.id, ids))
+    .all();
+  return new Map(
+    users.map((u) => [
+      u.id,
+      {
+        id: u.id,
+        name: u.name,
+        username: usernameOf(u),
+        image: u.image ?? null,
+      } satisfies ChatAuthorDto,
+    ]),
+  );
+}
+
 function serializeMessage(
   row: typeof chatMessages.$inferSelect,
   attachments?: ChatMessageDto["attachments"],
+  author?: ChatAuthorDto | null,
 ): ChatMessageDto {
   const { toolSummary, parts } = parseToolSummaryJson(row.toolSummaryJson);
   return {
@@ -300,6 +350,7 @@ function serializeMessage(
     chatId: row.chatId,
     turnId: row.turnId,
     role: row.role,
+    ...(author ? { author } : {}),
     content: row.content,
     ...(toolSummary ? { toolSummary } : {}),
     ...(parts ? { parts } : {}),
@@ -311,21 +362,58 @@ function serializeMessage(
   };
 }
 
+/**
+ * La proposta come la vede il client (ticket 174): il DTO del motore HITL, con i nomi di
+ * chi l'ha proposta e di chi l'ha decisa. Nella chat le proposte sono **della chat**, non
+ * di una persona: le vede qualunque membro dell'istanza.
+ */
+/**
+ * I nomi di chi propone/decide una proposta HITL (ticket 174). I tool dei plugin girano
+ * sullo scoped db (dove `user` è fuori confine): il DTO che trasmettono ha l'id al posto
+ * del nome. Qui, nel Core, il nome si risolve prima di mandarlo al client.
+ */
+function withResolvedUsers(
+  action: PendingAction,
+  database: typeof defaultDb,
+): PendingAction {
+  const ids = [action.proposedBy?.id, action.decidedBy?.id].filter(
+    (id): id is string => typeof id === "string" && id.length > 0,
+  );
+  if (ids.length === 0) return action;
+  const names = new Map(
+    database
+      .select({ id: userTable.id, name: userTable.name })
+      .from(userTable)
+      .where(inArray(userTable.id, ids))
+      .all()
+      .map((u) => [u.id, u.name] as const),
+  );
+  return {
+    ...action,
+    ...(action.proposedBy
+      ? {
+          proposedBy: {
+            ...action.proposedBy,
+            name: names.get(action.proposedBy.id) ?? action.proposedBy.name,
+          },
+        }
+      : {}),
+    ...(action.decidedBy
+      ? {
+          decidedBy: {
+            ...action.decidedBy,
+            name: names.get(action.decidedBy.id) ?? action.decidedBy.name,
+          },
+        }
+      : {}),
+  };
+}
+
 function serializePendingAction(
   row: typeof pendingActions.$inferSelect,
+  database: typeof defaultDb,
 ): PendingAction {
-  return {
-    id: row.id,
-    appId: row.appId,
-    chatId: row.chatId,
-    turnId: row.turnId,
-    actionType: row.actionType,
-    status: row.status,
-    payload: JSON.parse(row.payloadJson),
-    result: row.resultJson ? JSON.parse(row.resultJson) : null,
-    createdAt: row.createdAt.toISOString(),
-    resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
-  };
+  return toPendingActionDto(row, { database: database as never });
 }
 
 function serializeChatSummary(
@@ -507,10 +595,9 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       .from(chatSessions)
       .leftJoin(
         pendingActions,
-        and(
-          eq(pendingActions.chatId, chatSessions.id),
-          eq(pendingActions.userId, user.id),
-        ),
+        // La proposta è della chat (ticket 174): il conteggio è per tutti i membri,
+        // non solo per chi ha fatto il turno.
+        and(eq(pendingActions.chatId, chatSessions.id)),
       )
       .where(
         and(
@@ -654,8 +741,13 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       db,
       page.rows.map((row) => row.id),
     );
+    const authorMap = authorsForMessages(db, page.rows);
     const messages = page.rows.map((row) =>
-      serializeMessage(row, attachmentMap.get(row.id)),
+      serializeMessage(
+        row,
+        attachmentMap.get(row.id),
+        row.authorId ? (authorMap.get(row.authorId) ?? null) : null,
+      ),
     );
 
     const hasMore = page.hasMore;
@@ -672,18 +764,18 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       ]),
     );
 
+    // Le proposte sono della **chat** (ticket 174): l'accesso l'ha già verificato
+    // `loadChat` (membro dell'istanza), quindi qui non si filtra più per autore.
     const actionWhere = pagingBackwards
       ? turnIds.length > 0
         ? and(
             eq(pendingActions.chatId, chatId),
-            eq(pendingActions.userId, user.id),
             inArray(pendingActions.turnId, turnIds),
           )
         : null
       : turnIds.length > 0
         ? and(
             eq(pendingActions.chatId, chatId),
-            eq(pendingActions.userId, user.id),
             or(
               inArray(pendingActions.turnId, turnIds),
               eq(pendingActions.status, "pending"),
@@ -691,7 +783,6 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           )
         : and(
             eq(pendingActions.chatId, chatId),
-            eq(pendingActions.userId, user.id),
             eq(pendingActions.status, "pending"),
           );
 
@@ -705,7 +796,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
     return c.json({
       messages,
-      actions: actionRows.map(serializePendingAction),
+      actions: actionRows.map((row) => serializePendingAction(row, db)),
       activeTurnId,
       hasMore,
       nextCursor,
@@ -945,6 +1036,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       db,
       sessionHost,
       userId: chat.userId,
+      authorId: user.id,
       chatId,
       content,
       clientMessageId,
@@ -957,6 +1049,14 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         "Nessun turno attivo su cui inviare steer.",
         409,
       );
+    }
+
+    if (!outcome.response.deduplicated) {
+      notifyMentions(db, {
+        chat,
+        author: { id: user.id, name: user.name },
+        text: content,
+      });
     }
 
     return c.json(outcome.response, 200);
@@ -1071,6 +1171,51 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
     if (!chat) {
       return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
+    }
+
+    /**
+     * `/human` (ticket 173): un messaggio fra persone. **Non sveglia l'agente** — nessun
+     * turno, niente coda, niente steer — ma è un messaggio normale: riga in
+     * `chat_messages` col `seq` del contatore della chat e il suo autore. Il turno
+     * successivo lo ritrova nello storico tramite il preambolo di `human.ts`.
+     */
+    if (parseHumanMessage(content)) {
+      if (attachmentIds.length > 0) {
+        return jsonError(c, "VALIDATION", "/human non accetta allegati", 400);
+      }
+      const now = new Date();
+      const messageId = crypto.randomUUID();
+      // `turn_id` sintetico: nessuna riga in `chat_turns` con questo id. È l'assenza a
+      // dire «questo messaggio non ha fatto partire un turno» (vedi `human.ts`).
+      const syntheticTurnId = crypto.randomUUID();
+      const inserted = insertChatMessageWithSeq(db, {
+        id: messageId,
+        chatId,
+        turnId: syntheticTurnId,
+        role: "user",
+        authorId: user.id,
+        content,
+        createdAt: now,
+      });
+      db.update(chatSessions)
+        .set({ updatedAt: now })
+        .where(eq(chatSessions.id, chatId))
+        .run();
+      notifyMentions(db, {
+        chat,
+        author: { id: user.id, name: user.name },
+        text: content,
+      });
+      return c.json(
+        {
+          ok: true,
+          mode: "human",
+          messageId: inserted.id,
+          turnId: syntheticTurnId,
+          seq: inserted.seq ?? null,
+        },
+        200,
+      );
     }
 
     const appDef = getApp(chat.appId);
@@ -1240,12 +1385,20 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         db,
         sessionHost,
         userId: chat.userId,
+        authorId: user.id,
         chatId,
         content,
         clientMessageId,
         ...(hidden ? { hidden: true } : {}),
       });
       if (outcome.kind === "ok") {
+        if (!outcome.response.deduplicated) {
+          notifyMentions(db, {
+            chat,
+            author: { id: user.id, name: user.name },
+            text: content,
+          });
+        }
         return steerQueuedSseResponse(c, {
           turnId: outcome.response.turnId,
           userMessageId: outcome.response.userMessageId,
@@ -1296,6 +1449,11 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           409,
         );
       }
+      notifyMentions(db, {
+        chat,
+        author: { id: user.id, name: user.name },
+        text: content,
+      });
       return enqueueResponse(c, {
         chatId,
         userId: user.id,
@@ -1309,6 +1467,9 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       turnId,
       chatId,
       userId: user.id,
+      // L'autore del messaggio (ticket 173): in un'istanza condivisa può essere un membro
+      // diverso dal titolare della chat.
+      authorId: user.id,
       messageId: userMessageId,
       content,
       clientMessageId,
@@ -1328,6 +1489,11 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           409,
         );
       }
+      notifyMentions(db, {
+        chat,
+        author: { id: user.id, name: user.name },
+        text: content,
+      });
       return enqueueResponse(c, {
         chatId,
         userId: user.id,
@@ -1335,6 +1501,13 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         clientMessageId,
       });
     }
+
+    // La menzione notifica subito (ticket 173): il turno parte comunque.
+    notifyMentions(db, {
+      chat,
+      author: { id: user.id, name: user.name },
+      text: content,
+    });
 
     // Il turno è accettato: da qui la durata è quella che interessa le metriche.
     const turnStartedAtMs = Date.now();
@@ -1360,6 +1533,10 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         turnRuntime: {
           turnId,
           emitHitlProposed: (action) => onHitlProposed(action),
+          // Chi ha scritto il messaggio che apre il turno e l'istanza vera della chat
+          // (ticket 174): le proposte HITL nascono già dell'istanza e con il loro autore.
+          authorId: user.id,
+          chatInstanceId: chat.instanceId ?? null,
         },
         // La superficie è di default (vedi `resolveUi`): `ui: false` è la via d'uscita
         // esplicita per un agente senza workspace, che la skill non potrebbe leggere.
@@ -1506,11 +1683,16 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         heartbeatTimer.unref?.();
 
         onHitlProposed = (action) => {
-          void emit({ event: "hitl_proposed", data: { action } });
+          void emit({
+            event: "hitl_proposed",
+            data: { action: withResolvedUsers(action, db) },
+          });
         };
 
         opened.turnRef.current = {
           turnId,
+          authorId: user.id,
+          chatInstanceId: chat.instanceId ?? null,
           emitHitlProposed: onHitlProposed,
           assistantMessageId,
           // Il file consegnato compare subito nella UI, non solo dopo un refresh.
@@ -1608,7 +1790,11 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
           const turnResult = await sessionHost.runTurn(
             opened.session,
-            resolvePrompt(content, agent, workspaceKeyForChat(chat)) + attachmentNote,
+            // I messaggi `/human` arrivati dopo l'ultimo turno chiuso precedono il prompt
+            // del turno (ticket 173): l'agente li trova nello storico che vede.
+            humanContextForTurn(db, chatId) +
+              resolvePrompt(content, agent, workspaceKeyForChat(chat)) +
+              attachmentNote,
           );
 
           const isAborted = turnResult.aborted || settledAborted;

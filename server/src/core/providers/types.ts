@@ -45,6 +45,15 @@ export interface TurnRuntimeRef {
   /** Messaggio dell'assistente del turno: i file consegnati si legano lì. */
   assistantMessageId?: string;
   emitDelivered?: (attachment: DeliveredAttachment) => void;
+  /**
+   * Chi ha scritto il messaggio che ha aperto il turno (ticket 174): è l'autore della
+   * proposta HITL che nasce nel turno. In un'istanza condivisa può non essere il
+   * titolare della chat (`userId` della sessione).
+   */
+  authorId?: string;
+  /** L'istanza **vera** della chat (ticket 174), `null` per le chat storiche senza.
+   *  Diversa da `OpenSessionParams.instanceId`, che è la chiave del workspace. */
+  chatInstanceId?: string | null;
 }
 
 export interface OpenSessionParams {

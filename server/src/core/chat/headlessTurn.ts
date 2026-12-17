@@ -6,6 +6,7 @@ import { workspaceKeyForChat } from "../workspace/paths";
 import type { ChatDb } from "./messagesRepo";
 import { finalizeChatMessageWithSeq } from "./messagesRepo";
 import { makeChatTitle, resolvePromptText } from "./prompt";
+import { humanContextForTurn } from "./human";
 import {
   finishDurableTurn,
   needsResumeNote,
@@ -38,6 +39,8 @@ export interface HeadlessTurnDeps {
 
 export interface HeadlessTurnInput {
   userId: string;
+  /** Chi ha scritto il messaggio del turno (ticket 174): default `userId`. */
+  authorId?: string;
   appId: string;
   agentId: string;
   chatId: string;
@@ -118,6 +121,8 @@ export async function runHeadlessTurn(
         // Nessuna UI da aggiornare: la proposta vive in `pending_actions`, che è dove la
         // legge `GET /api/v1/pending`.
         emitHitlProposed: () => {},
+        authorId: input.authorId ?? input.userId,
+        chatInstanceId: chatRow?.instanceId ?? null,
       },
       ...(resolveUi(appDef?.capabilities)
         ? {
@@ -130,16 +135,22 @@ export async function runHeadlessTurn(
 
     opened.turnRef.current = {
       turnId: input.turnId,
+      authorId: input.authorId ?? input.userId,
+      chatInstanceId: chatRow?.instanceId ?? null,
       emitHitlProposed: () => {},
       assistantMessageId: input.assistantMessageId,
     };
 
-    const promptBase = resolvePromptText(
-      input.content,
-      agent,
-      workspaceKey,
-      deps.dataDir,
-    );
+    // I messaggi `/human` arrivati dopo l'ultimo turno chiuso entrano nello storico del
+    // modello qui (ticket 173): la memoria di Pi è il JSONL della sessione e non li contiene.
+    const promptBase =
+      humanContextForTurn(db, input.chatId) +
+      resolvePromptText(
+        input.content,
+        agent,
+        workspaceKey,
+        deps.dataDir,
+      );
     /*
      * Se il turno precedente è morto per un riavvio, il nuovo comincia dicendolo: il workspace
      * è intatto, i processi no. Una riga in testa — il resto del turno è quello dell'utente.

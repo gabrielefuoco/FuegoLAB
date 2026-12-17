@@ -179,6 +179,10 @@ describe("app reale sullo scoped db", () => {
         turnId: "turn-a",
         actionType: "diet.plan_patch",
         payload: { note: "prova" },
+        // La proposta è dell'istanza (ticket 174): il confine pretende `instance_id`,
+        // come lo passa il `ToolContext` dei tool veri.
+        instanceId: "user-a",
+        proposedBy: "user-a",
       },
       { database: scoped },
     );

@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, or } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { Type } from "typebox";
@@ -16,8 +16,10 @@ import {
   createInstanceResolver,
   requestInstanceId,
 } from "../instances/request";
+import { listAccessibleInstanceIds } from "../instances/access";
 import {
   confirmAction,
+  findActionForUser,
   HitlHttpError,
   rejectAction,
   toPendingActionDto,
@@ -338,21 +340,26 @@ export function createAutomationRoutes(deps: AutomationRoutesDeps): Hono<AppEnv>
     method: "get",
     path: "/v1/pending",
     handler: ({ user }) => {
+      // Le proposte sono dell'istanza (ticket 174): la porta locale vede quelle delle
+      // istanze di cui l'utente è membro, più le proprie legacy senza istanza.
+      const instanceIds = listAccessibleInstanceIds(db, user.id);
+      const visible =
+        instanceIds.length > 0
+          ? or(
+              eq(pendingActions.userId, user.id),
+              inArray(pendingActions.instanceId, instanceIds),
+            )
+          : eq(pendingActions.userId, user.id);
       const rows = db
         .select()
         .from(pendingActions)
-        .where(
-          and(
-            eq(pendingActions.userId, user.id),
-            eq(pendingActions.status, "pending"),
-          ),
-        )
+        .where(and(visible, eq(pendingActions.status, "pending")))
         .orderBy(asc(pendingActions.createdAt), asc(pendingActions.id))
         .all();
 
       return {
         pending: rows.map((row) => {
-          const action = toPendingActionDto(row);
+          const action = toPendingActionDto(row, { database: db as never });
           return {
             ...action,
             /**
@@ -376,19 +383,17 @@ export function createAutomationRoutes(deps: AutomationRoutesDeps): Hono<AppEnv>
     params: PendingParams,
     body: AnswerBody,
     handler: async ({ c, user, params, body }) => {
-      const row = db
-        .select()
-        .from(pendingActions)
-        .where(
-          and(
-            eq(pendingActions.id, params.id),
-            eq(pendingActions.userId, user.id),
-          ),
-        )
-        .get();
-
-      if (!row) {
-        return jsonError(c, "NOT_FOUND", "Azione non trovata", 404);
+      // La proposta è dell'istanza: la può toccare qualunque membro (ticket 174). Un
+      // non-membro — o un id inesistente — riceve 404.
+      let row;
+      try {
+        row = findActionForUser(db as never, params.id, user.id);
+      } catch (err) {
+        if (err instanceof HitlHttpError) {
+          // `findActionForUser` lancia solo `NOT_FOUND` (404), che è un codice di `jsonError`.
+          return jsonError(c, "NOT_FOUND", err.message, 404);
+        }
+        throw err;
       }
 
       // Una proposta scaduta (chat archiviata o nuovo turno) è un `409`: il client deve
@@ -403,7 +408,7 @@ export function createAutomationRoutes(deps: AutomationRoutesDeps): Hono<AppEnv>
                 ? "La proposta è scaduta: ricarica la lista invece di ritentare."
                 : "La proposta è già stata risolta.",
             requestId: getRequestId(c),
-            currentAction: toPendingActionDto(row),
+            currentAction: toPendingActionDto(row, { database: db as never }),
           },
           409,
         );

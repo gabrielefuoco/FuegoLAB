@@ -39,8 +39,10 @@ export {
 } from "./expiry";
 export {
   batchConfirmActions,
+  canDecideAction,
   cleanupPendingActionsForChat,
   confirmAction,
+  findActionForUser,
   proposePendingAction,
   rejectAction,
   toPendingActionDto,

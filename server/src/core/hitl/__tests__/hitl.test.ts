@@ -117,6 +117,16 @@ function createTestEnv(options: { fileBacked?: boolean } = {}): TestEnv {
     ])
     .run();
 
+  // La proposta è dell'istanza (ticket 174): senza il membro, l'autore non potrebbe
+  // nemmeno decidere la propria proposta. Titolare = chi ha aperto la chat.
+  database
+    .insert(coreSchema.instanceMembers)
+    .values([
+      { instanceId: "inst-test-a", userId: "user-a", role: "owner" },
+      { instanceId: "inst-test-b", userId: "user-b", role: "owner" },
+    ])
+    .run();
+
   database
     .insert(coreSchema.chatSessions)
     .values([
