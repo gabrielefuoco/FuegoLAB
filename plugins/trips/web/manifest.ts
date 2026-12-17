@@ -12,7 +12,9 @@ import { tripsCapabilities } from "../capabilities";
  * nel rail (l'istanza *è* il viaggio, il suo nome è il titolo). Accento `purple`: è
  * l'unico colore libero fra quelli dichiarati (Libri giallo, Fitness verde, File blu).
  *
- * La vista Viaggio (timeline, mappa, documenti) è il ticket 179: qui c'è la cornice.
+ * La vista Viaggio (ticket 179) è il **pannello** (`hasPanel: true`): la timeline di giorni
+ * e tappe del viaggio dell'istanza attiva, con lo spazio della mappa (214), i documenti per
+ * tappa e l'import CSV. Resta `layout: "focus"`: chat e pannello affiancati dal core.
  */
 export const tripsManifest: FrontendAppManifest = definePlugin({
   id: "trips",
@@ -22,7 +24,7 @@ export const tripsManifest: FrontendAppManifest = definePlugin({
   icon: MapPin,
   accent: "purple",
   layout: "focus",
-  hasPanel: false,
+  hasPanel: true,
   frame: "core",
   agents: [
     {
