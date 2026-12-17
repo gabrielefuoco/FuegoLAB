@@ -2,12 +2,12 @@
 id: 218
 title: "Un agente che delega: prova end-to-end (pi + agy) e documentazione del protocollo slaves"
 label: wayfinder:task
-status: open
-assignee: slave-218
+status: closed
+assignee: null
 blocked_by: [216, 217]
 milestone: M16
 created: 2026-12-17
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -45,3 +45,13 @@ i prerequisiti di agy sul server, e come lo usano i plugin (tool policy).
 
 - 218 arriva dopo due ticket: se qualcosa è cambiato in corsa si aggiorna lo scenario, non lo si
   forza.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `c9237ad`): scenario 1–6 offline in
+`server/src/core/slaves/__tests__/e2e.test.ts` (turno headless reale col master finto: spawn pi →
+brief/report/progress/done → risveglio via waits/coda → `slave_check`/`slave_show`; giro `agy` con
+finto agy; 5° slave rifiutato; cap report troncato; niente ricorsione; `slave_ask` →
+`slave_answer` → riprende e chiude) + documentazione: nuovo `docs/spec/11-slaves.md` (protocollo,
+tool, file, risveglio, limiti, prerequisiti agy sul server, tool policy `policy.slaveTools`) e
+README aggiornato.

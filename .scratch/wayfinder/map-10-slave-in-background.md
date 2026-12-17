@@ -54,8 +54,8 @@ Dal grilling del 17/12:
 - [Lo slave agy](tickets/217-slave-agy.md) — **chiuso il 2026-12-17** (`52bf77f`): processo
   `agy -p` nel sandbox, stesso protocollo (brief file → report), scelto con `agent: "agy"`;
   prerequisito live: CLI + login sul mate.
-- [Un agente che delega: end-to-end e docs](tickets/218-slave-e2e-docs.md) — lo scenario con pi e
-  agy, e la documentazione.
+- [Un agente che delega: end-to-end e docs](tickets/218-slave-e2e-docs.md) — **chiuso il
+  2026-12-17** (`c9237ad`): lo scenario con pi e agy in `e2e.test.ts`, e `docs/spec/11-slaves.md`.
 
 Decisioni prese senza ticket, sempre nel grilling del 17/12:
 
