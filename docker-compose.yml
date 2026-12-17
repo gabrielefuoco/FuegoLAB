@@ -1,6 +1,11 @@
 services:
   fuegolab:
-    build: .
+    build:
+      context: .
+      # La chiave della mappa (ticket 214) si inlina nel bundle web a build time.
+      args:
+        VITE_GOOGLE_MAPS_DEMO_KEY: ${VITE_GOOGLE_MAPS_DEMO_KEY:-}
+        VITE_GOOGLE_MAPS_MAP_ID: ${VITE_GOOGLE_MAPS_MAP_ID:-}
     container_name: fuegolab
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"

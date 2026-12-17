@@ -22,17 +22,40 @@ COPY web ./web
 COPY plugins ./plugins
 COPY tsconfig.json ./
 
-# TODO(M1): in M0 la web e' ancora uno stub minimal (web/src/App.tsx); verificare il build completo della PWA in M1.
+# La mappa Google Maps della Vista Viaggio (ticket 214) legge la chiave a build time
+# (Vite la inlina nel bundle): si passano come build args da docker-compose.
+ARG VITE_GOOGLE_MAPS_DEMO_KEY=
+ARG VITE_GOOGLE_MAPS_MAP_ID=
+ENV VITE_GOOGLE_MAPS_DEMO_KEY=$VITE_GOOGLE_MAPS_DEMO_KEY \
+    VITE_GOOGLE_MAPS_MAP_ID=$VITE_GOOGLE_MAPS_MAP_ID
+
 RUN bun run --cwd web build
 
 FROM oven/bun:1-slim AS runner
 WORKDIR /app
 
+# I CLI del plugin Media (ticket 197/199) stanno DENTRO l'immagine: python3 + uv (il CLI
+# `ytm` e' uno script PEP 723: `uv run plugins/media/server/ytm/ytm.py`) + `yt-dlp`
+# (binario statico) — niente da installare sull'host del mate.
+# `UV_CACHE_DIR` e' preriscaldato qui sotto: a runtime `uv run` trova le dipendenze
+# (ytmusicapi, websocket-client) nel cache e non scarica niente.
+COPY --from=ghcr.io/astral-sh/uv:0.13.17 /uv /uvx /usr/local/bin/
+
 ENV NODE_ENV=production \
     PORT=3000 \
     DATA_DIR=/app/data \
     DB_PATH=/app/data/app.db \
-    HOME=/app/data/pi-home
+    HOME=/app/data/pi-home \
+    UV_CACHE_DIR=/opt/uv-cache \
+    UV_PYTHON_DOWNLOADS=never \
+    YT_DLP_VERSION=2026.12.12
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL -o /usr/local/bin/yt-dlp \
+      "https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/yt-dlp_linux" \
+ && chmod +x /usr/local/bin/yt-dlp
 
 COPY package.json bun.lock ./
 COPY shared/package.json shared/package.json
@@ -49,6 +72,13 @@ COPY server ./server
 COPY plugins ./plugins
 COPY tsconfig.json ./
 COPY --from=web-builder /app/web/dist ./public
+
+# Preriscalda il cache di uv con le dipendenze del CLI `ytm` (PEP 723) e verifica che
+# `ytm` e `yt-dlp` girino nell'immagine. Poi il cache torna leggibile a tutti.
+RUN YTM_DATA_DIR=/tmp/ytm-smoke uv run plugins/media/server/ytm/ytm.py --help > /dev/null \
+ && yt-dlp --version > /dev/null \
+ && rm -rf /tmp/ytm-smoke \
+ && chmod -R a+rX /opt/uv-cache
 
 USER bun
 
