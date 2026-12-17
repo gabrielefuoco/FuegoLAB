@@ -2,12 +2,12 @@
 id: 178
 title: "Il Pianificatore: i tool di Viaggetto come tool del plugin (senza routing), e le modifiche in proposta HITL"
 label: wayfinder:task
-status: open
-assignee: slave-178
+status: closed
+assignee: null
 blocked_by: [174, 177, 213]
 milestone: M7
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -66,3 +66,7 @@ Google Maps con un link (213).
   tenuti leggibili e con un tetto (la vecchia `maxToolCalls: 5`).
 - La chiave Google lato server non deve finire nel bundle web (quella della mappa è un'altra
   chiave, ristretta per referrer — 214).
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `ab793d2`): **15 tool del Pianificatore** — lettura che eseguono: `get_itinerary`, `search_places`, `find_nearby_places` (via servizio Places del Core, Demo Key), `get_weather_forecast` (open-meteo), `fetch_place_details` (Wikipedia it) — senza `calculate_route` né `optimize_day_route`; **10 tool di modifica** che diventano proposte HITL con un **handler unico `trips.itinerary`** (commit sincrono transazionale con `TripsService.withTx`, rollback di tutto se un passo non regge, conferma di qualunque membro), geocodifica via Places e link Google Maps in ogni tappa; tetti (14 giorni, 15 tappe, 120 passi, 25 ricerche); il Pianificatore ha `policy.slaveTools: true` e un prompt italiano che delega a uno slave **agy** (`effort: low`, report YAML → `search_places` → `add_trip_stage`). 23 test nuovi (`tripsPlanner.test.ts`). Su master `bun run typecheck && bun test` verdi (1531 pass, 8 skip).
