@@ -2,12 +2,12 @@
 id: 186
 title: "La routine delle 06:00: il briefing di oggi parte da solo, sempre; e «fammi il briefing» a mano"
 label: wayfinder:task
-status: open
-assignee: slave-186
+status: closed
+assignee: null
 blocked_by: [185]
 milestone: M9
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -49,3 +49,7 @@ possibile dalla chat.
 - La routine non deve scrivere il briefing di ieri se il tick arriva tardi: la data nel path è
   quella del giorno del turno, non quella di `scheduled_for` (o si decide l'inverso e si scrive).
 - Doppio trigger (routine + manuale) nello stesso giorno: l'idempotenza sul path è la difesa.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `cfa502e`): contratto **`defaultRoutine`** nel registry dei plugin (validato all'avvio) e creazione **generica** della routine alla nascita dell'istanza (id deterministico `rt-default-<instanceId>` in `routines/defaults.ts`, idempotente; agganci in `ensureDefaultInstance`, `POST /api/v1/instances` e `ensure` alla lettura in `GET /routines` per il backfill). Il plugin Briefing dichiara `curator` · `0 6 * * *` · `Europe/Rome` · «Scrivi il briefing di oggi» con **`beforeRun` = job di fetch** (strada unica: lo scheduler lo esegue prima di accodare il turno; `briefing_get_items` resta in sola lettura). Prompt e skill aggiornati: il briefing si scrive sempre (giornata vuota → «Niente di rilevante oggi»), data = giorno del turno, nessuna conferma HITL; a mano il path `briefings/AAAA-MM-GG.md` fa upsert (idempotente). Test: `routines/__tests__/defaults.test.ts` (9) + `plugins/briefing/server/__tests__/routine.test.ts` (7). Su master `bun run typecheck && bun test` verdi.
