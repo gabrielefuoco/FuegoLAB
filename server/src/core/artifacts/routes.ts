@@ -1,43 +1,66 @@
-import { and, desc, eq } from "drizzle-orm";
-import { Hono } from "hono";
+import fs from "node:fs";
 import {
-  ARTIFACT_LIBRARIES,
-  ARTIFACT_SPEC_MAX,
+  ARTIFACT_CONTENT_MAX,
   ARTIFACT_TITLE_MAX,
-  type ArtifactDto,
-  type ArtifactLibrary,
+  artifactKindFromPath,
+  isArtifactKind,
+  type ArtifactContentDto,
+  type ArtifactKind,
 } from "@fuegolab/shared/artifacts";
+import { and, eq } from "drizzle-orm";
+import { Hono } from "hono";
 import type { AppEnv } from "../auth/types";
 import { db as defaultDb } from "../db/client";
-import { artifacts, chatMessages } from "../db/schema";
+import { artifacts } from "../db/schema";
 import { jsonError } from "../http/errors";
 import { findAccessibleChat } from "../instances/access";
-import type { PluginGlobalView } from "../registry/defineBackendApp";
-import { insertArtifact, serializeArtifact } from "./store";
+import { createInstanceResolver, requestInstanceId } from "../instances/request";
+import { roleOf } from "../instances/membership";
+import { workspaceDirFor } from "../workspace/paths";
+import { deriveArtifactTitle, normalizeArtifactTitle } from "./document";
+import { artifactAbsolutePath, normalizeArtifactPath } from "./paths";
+import {
+  findArtifactById,
+  listArtifactsForInstance,
+  notifyArtifactCreated,
+  saveArtifact,
+  serializeArtifact,
+} from "./store";
 
 export interface ArtifactRoutesDeps {
   db?: typeof defaultDb;
+  /** Radice dei dati: i workspace delle istanze stanno lì (`<DATA>/workspaces/<istanza>`). */
+  dataDir?: string;
   now?: () => Date;
   newId?: () => string;
-  /** Le viste generali vivono nel pacchetto del plugin, non nel database. */
-  getApp?: (appId: string) => unknown;
+  /** Per i test: il controllo di presenza passato a `notify()`. */
+  presenceCheck?: Parameters<typeof notifyArtifactCreated>[1]["presenceCheck"];
 }
 
 /**
- * Artefatti personali: fissare un widget, elencarli per app, rinominarli, toglierli.
+ * Gli artefatti (ticket 182): **documenti** del workspace dell'istanza, non più spec di
+ * widget. Il file è la verità; la riga in `artifacts` è la voce d'indice che lo rende
+ * visibile nelle viste.
  *
- * Confini: **solo il proprietario** vede e tocca le proprie righe (il filtro su `userId`
- * è in ogni query, non un controllo successivo). `appId` è un parametro del percorso e non
- * viene validato contro il registro: un artefatto di un'app disinstallata resta leggibile
- * invece di sparire.
+ * Confini: un artefatto è dell'**istanza** — lo vedono (e lo toccano) solo i suoi membri,
+ * e chi non lo è riceve `404`, come se l'id non esistesse. Il path sta dentro il workspace
+ * dell'istanza e non ne esce: `normalizeArtifactPath` rifiuta `..`, path assoluti e
+ * segmenti vuoti prima di toccare il disco.
  */
 export function createArtifactRoutes(deps: ArtifactRoutesDeps = {}) {
   const db = deps.db ?? defaultDb;
   const now = deps.now ?? (() => new Date());
   const newId = deps.newId ?? (() => crypto.randomUUID());
+  const resolveInstance = createInstanceResolver(db);
   const api = new Hono<AppEnv>();
 
-  /** POST /api/apps/:appId/artifacts — fissa un widget. */
+  const canSee = (artifactId: string, userId: string) => {
+    const row = findArtifactById(db, artifactId);
+    if (!row) return null;
+    return roleOf(db, row.instanceId, userId) ? row : null;
+  };
+
+  /** POST /api/apps/:appId/artifacts — registra un documento del workspace (la persona). */
   api.post("/apps/:appId/artifacts", async (c) => {
     const user = c.get("user");
     const appId = c.req.param("appId");
@@ -48,113 +71,127 @@ export function createArtifactRoutes(deps: ArtifactRoutesDeps = {}) {
     } catch {
       return jsonError(c, "VALIDATION", "Corpo non valido", 400);
     }
-
-    const input = body as {
+    const input = (body ?? {}) as {
+      path?: unknown;
       title?: unknown;
-      spec?: unknown;
-      library?: unknown;
+      kind?: unknown;
       chatId?: unknown;
-      messageId?: unknown;
     };
 
-    const title = typeof input.title === "string" ? input.title.trim() : "";
-    const spec = typeof input.spec === "string" ? input.spec : "";
-    if (!title) return jsonError(c, "VALIDATION", "Serve un titolo", 400);
-    if (title.length > ARTIFACT_TITLE_MAX) {
+    const instanceId = requestInstanceId(c, user, appId, resolveInstance, body);
+
+    const path = normalizeArtifactPath(input.path);
+    if (!path) {
+      return jsonError(
+        c,
+        "VALIDATION",
+        "Serve un percorso relativo dentro il workspace (es. briefings/2026-12-16.md)",
+        400,
+      );
+    }
+
+    const kind: ArtifactKind | null =
+      input.kind === undefined
+        ? artifactKindFromPath(path)
+        : isArtifactKind(input.kind)
+          ? input.kind
+          : null;
+    if (!kind) {
+      return jsonError(c, "VALIDATION", "Un artefatto è un documento .md o .html", 400);
+    }
+
+    if (typeof input.title === "string" && input.title.trim().length > ARTIFACT_TITLE_MAX) {
       return jsonError(c, "VALIDATION", "Titolo troppo lungo", 400);
     }
-    if (!spec.trim()) return jsonError(c, "VALIDATION", "Serve la spec del widget", 400);
-    if (spec.length > ARTIFACT_SPEC_MAX) {
-      return jsonError(c, "VALIDATION", "Widget troppo grande", 400);
+    const requestedTitle = normalizeArtifactTitle(input.title);
+
+    const workspaceDir = workspaceDirFor(instanceId, deps.dataDir);
+    const absolute = artifactAbsolutePath(workspaceDir, path);
+    if (!absolute) {
+      return jsonError(c, "VALIDATION", "Il percorso esce dal workspace dell'istanza", 400);
+    }
+    if (!fs.existsSync(absolute) || !fs.statSync(absolute).isFile()) {
+      return jsonError(c, "NOT_FOUND", "File non trovato nel workspace", 404);
     }
 
-    const library = (input.library ?? "chat") as ArtifactLibrary;
-    if (!ARTIFACT_LIBRARIES.includes(library)) {
-      return jsonError(c, "VALIDATION", "Libreria sconosciuta", 400);
-    }
+    const derived = requestedTitle ?? deriveArtifactTitle(absolute, kind, path);
 
-    // Provenienza: se arriva una chat, deve essere **sua** e di quell'app. Se arriva un
-    // messaggio, deve appartenere a quella chat (nessun riferimento a righe altrui).
+    // Provenienza: se arriva una chat, deve essere **sua** (una chat di cui è membro).
     const chatId = typeof input.chatId === "string" ? input.chatId : null;
-    const messageId = typeof input.messageId === "string" ? input.messageId : null;
-
-    if (chatId) {
-      // La chat è dell'istanza (ticket 172): la può citare chi ne è membro.
-      const chat = findAccessibleChat(db, chatId, user.id);
-      if (!chat || chat.appId !== appId) {
-        return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
-      }
-      if (messageId) {
-        const [message] = await db
-          .select({ id: chatMessages.id })
-          .from(chatMessages)
-          .where(and(eq(chatMessages.id, messageId), eq(chatMessages.chatId, chatId)));
-        if (!message) return jsonError(c, "NOT_FOUND", "Messaggio non trovato", 404);
-      }
+    if (chatId && !findAccessibleChat(db, chatId, user.id)) {
+      return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
     }
 
-    const at = now();
-    const row: typeof artifacts.$inferInsert = {
-      id: newId(),
-      userId: user.id,
+    const { artifact, created } = saveArtifact(db, {
+      instanceId,
       appId,
+      path,
+      kind,
+      title: derived,
+      createdByKind: "user",
+      createdBy: user.id,
       chatId,
-      messageId: chatId ? messageId : null,
-      scope: "user",
-      library,
-      title,
-      spec,
-      pinnedAt: at,
-      updatedAt: at,
-    };
-    // Stessa funzione che usa la conferma di `pin_page`: una sola riga, una sola forma.
-    return c.json(insertArtifact(db, row), 201);
+      now,
+      newId,
+    });
+    if (created) {
+      notifyArtifactCreated(db, {
+        artifact,
+        actorId: user.id,
+        now,
+        ...(deps.presenceCheck ? { presenceCheck: deps.presenceCheck } : {}),
+      });
+    }
+    return c.json(artifact, created ? 201 : 200);
   });
 
-  /** GET /api/apps/:appId/artifacts — i suoi artefatti per quell'app, dal più recente. */
+  /** GET /api/apps/:appId/artifacts?instance= — gli artefatti dell'istanza, dal più recente. */
   api.get("/apps/:appId/artifacts", async (c) => {
     const user = c.get("user");
     const appId = c.req.param("appId");
 
-    const rows = await db
-      .select()
-      .from(artifacts)
-      .where(and(eq(artifacts.userId, user.id), eq(artifacts.appId, appId)))
-      .orderBy(desc(artifacts.pinnedAt))
-      .limit(100);
+    const instanceId = requestInstanceId(c, user, appId, resolveInstance);
 
-    // Terzo livello: le viste **generali** del plugin. Non sono righe e non hanno un
-    // proprietario: stanno nel suo pacchetto, valgono per tutti, e non si toccano da qui.
-    const app = deps.getApp?.(appId) as { views?: readonly PluginGlobalView[] } | undefined;
-    const globali = (app?.views ?? []).map<ArtifactDto>((view) => ({
-      id: `global:${appId}:${view.id}`,
-      appId,
-      chatId: null,
-      messageId: null,
-      scope: "global",
-      library: view.library,
-      title: view.title,
-      spec: view.spec,
-      hasLiveData: false,
-      pinnedAt: null,
-      updatedAt: null,
-    }));
-
-    return c.json([...globali, ...rows.map(serializeArtifact)]);
+    const rows = listArtifactsForInstance(db, instanceId);
+    return c.json(rows.map(serializeArtifact));
   });
 
   /** GET /api/artifacts/:id — uno solo, per riaprirlo. */
   api.get("/artifacts/:id", async (c) => {
     const user = c.get("user");
-    const [row] = await db
-      .select()
-      .from(artifacts)
-      .where(and(eq(artifacts.id, c.req.param("id")), eq(artifacts.userId, user.id)));
+    const row = canSee(c.req.param("id"), user.id);
     if (!row) return jsonError(c, "NOT_FOUND", "Artefatto non trovato", 404);
     return c.json(serializeArtifact(row));
   });
 
-  /** PATCH /api/artifacts/:id — rinomina. La spec non si modifica a mano: si rigenera. */
+  /**
+   * GET /api/artifacts/:id/content — il documento così com'è su disco.
+   *
+   * Il file è la verità: se l'agente lo riscrive, la lettura mostra il testo nuovo anche
+   * senza un nuovo `save_artifact`. Oltre `ARTIFACT_CONTENT_MAX` non si serve: un documento
+   * di quella taglia non si legge in un pannello.
+   */
+  api.get("/artifacts/:id/content", async (c) => {
+    const user = c.get("user");
+    const row = canSee(c.req.param("id"), user.id);
+    if (!row) return jsonError(c, "NOT_FOUND", "Artefatto non trovato", 404);
+
+    const workspaceDir = workspaceDirFor(row.instanceId, deps.dataDir);
+    const absolute = artifactAbsolutePath(workspaceDir, row.path);
+    if (!absolute || !fs.existsSync(absolute) || !fs.statSync(absolute).isFile()) {
+      return jsonError(c, "NOT_FOUND", "Il file dell'artefatto non c'è più", 404);
+    }
+    if (fs.statSync(absolute).size > ARTIFACT_CONTENT_MAX) {
+      return jsonError(c, "VALIDATION", "Documento troppo grande da aprire qui", 413);
+    }
+    return c.json({
+      id: row.id,
+      kind: row.kind,
+      content: fs.readFileSync(absolute, "utf8"),
+    } satisfies ArtifactContentDto);
+  });
+
+  /** PATCH /api/artifacts/:id — rinomina. Il documento (il file) non si tocca. */
   api.patch("/artifacts/:id", async (c) => {
     const user = c.get("user");
 
@@ -164,32 +201,38 @@ export function createArtifactRoutes(deps: ArtifactRoutesDeps = {}) {
     } catch {
       return jsonError(c, "VALIDATION", "Corpo non valido", 400);
     }
-    const title = typeof (body as { title?: unknown }).title === "string"
-      ? (body as { title: string }).title.trim()
-      : "";
+    const title =
+      typeof (body as { title?: unknown }).title === "string"
+        ? (body as { title: string }).title.trim()
+        : "";
     if (!title) return jsonError(c, "VALIDATION", "Serve un titolo", 400);
     if (title.length > ARTIFACT_TITLE_MAX) {
       return jsonError(c, "VALIDATION", "Titolo troppo lungo", 400);
     }
 
-    const [row] = await db
+    const row = canSee(c.req.param("id"), user.id);
+    if (!row) return jsonError(c, "NOT_FOUND", "Artefatto non trovato", 404);
+
+    const [updated] = await db
       .update(artifacts)
       .set({ title, updatedAt: now() })
-      .where(and(eq(artifacts.id, c.req.param("id")), eq(artifacts.userId, user.id)))
+      .where(eq(artifacts.id, row.id))
       .returning();
-    if (!row) return jsonError(c, "NOT_FOUND", "Artefatto non trovato", 404);
-    return c.json(serializeArtifact(row));
+    return c.json(serializeArtifact(updated ?? row));
   });
 
-  /** DELETE /api/artifacts/:id — lo toglie dal pannello. La chat resta com'era. */
+  /**
+   * DELETE /api/artifacts/:id — lo toglie dalle viste. Il file resta nel workspace: la
+   * riga è un indice, non il documento.
+   */
   api.delete("/artifacts/:id", async (c) => {
     const user = c.get("user");
-    const [row] = await db
-      .delete(artifacts)
-      .where(and(eq(artifacts.id, c.req.param("id")), eq(artifacts.userId, user.id)))
-      .returning({ id: artifacts.id });
+    const row = canSee(c.req.param("id"), user.id);
     if (!row) return jsonError(c, "NOT_FOUND", "Artefatto non trovato", 404);
-    return c.json({ ok: true });
+    await db
+      .delete(artifacts)
+      .where(and(eq(artifacts.id, row.id), eq(artifacts.instanceId, row.instanceId)));
+    return c.json({ ok: true as const });
   });
 
   return api;

@@ -23,6 +23,17 @@ export const WRITE_TOOL = "write";
 export const BASH_TOOL = "bash";
 
 /**
+ * `save_artifact` (ticket 182) sta con gli strumenti del workspace: registra un documento
+ * del workspace fra gli artefatti dell'istanza. La sua implementazione vive in
+ * `core/artifacts/saveArtifactTool.ts` (il documento, il path, la notifica sono di là); qui
+ * si ri-esporta perché è qui che si guarda per sapere quali tool ha un agente col workspace.
+ */
+export {
+  createSaveArtifactTool,
+  SAVE_ARTIFACT_TOOL,
+} from "../artifacts/saveArtifactTool";
+
+/**
  * La regola sui processi, scritta **nel tool** (ticket `156`): un agente che crede di aver
  * lasciato un server acceso prende decisioni sbagliate, e un server che sopravvive a caso è
  * peggio da diagnosticare di uno che muore sempre. La scelta è «chiudiamo tutto», ed è

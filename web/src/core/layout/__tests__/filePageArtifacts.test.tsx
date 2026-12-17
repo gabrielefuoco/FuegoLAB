@@ -9,7 +9,7 @@ import { act, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ArtifactDto } from "@fuegolab/shared/artifacts";
+import type { ArtifactContentDto, ArtifactDto } from "@fuegolab/shared/artifacts";
 import type { ChatSummary } from "@fuegolab/shared/apps";
 
 /*
@@ -37,14 +37,16 @@ const { useArtifactsQuery } = await import("@/core/artifacts/queries");
 const { ChatWorkspace } = await import("@/core/chat/ChatWorkspace");
 const { FilePage } = await import("../FilePage");
 
-
 /**
- * Le tre azioni dell'artefatto (ticket 165): rinomina, «Modifica in chat» e «Aggiorna».
+ * Gli artefatti nella pagina File (ticket 182): **documenti** del workspace dell'istanza.
  *
- * Si provano sul comportamento che conta: il PATCH col titolo nuovo e la lista che si
- * rilegge da React Query, il composer che riceve la bozza **senza** che parta un turno, e
- * la `Query()` del widget che riparte quando i dati vengono invalidati.
+ * Si provano i gesti che contano: la lista dell'istanza (titolo, path, tipo), l'apertura
+ * di un markdown (il contenuto si legge dal server) e di una pagina HTML (iframe sandbox),
+ * la rinomina col PATCH e la lista che si rilegge da React Query, l'eliminazione a due
+ * tempi, e «Modifica in chat» che lascia la bozza nel composer senza inviare.
  */
+
+const ISTANZA = "inst-books-a";
 
 const CHAT: ChatSummary = {
   id: "chat-1",
@@ -60,26 +62,19 @@ const CHAT: ChatSummary = {
 function artefatto(overrides: Partial<ArtifactDto> = {}): ArtifactDto {
   return {
     id: "a1",
+    instanceId: ISTANZA,
     appId: "books",
+    path: "briefings/2026-12-16.md",
+    kind: "md",
+    title: "Il briefing di oggi",
+    createdByKind: "agent",
+    createdBy: "curatore",
     chatId: "chat-1",
-    messageId: "m1",
-    scope: "user",
-    library: "chat",
-    title: "La mia libreria",
-    spec: 'root = Card([CardHeader("La mia libreria", "Tutti i libri")])',
-    hasLiveData: false,
-    pinnedAt: "2026-12-16T10:00:00.000Z",
-    updatedAt: null,
+    createdAt: "2026-12-16T10:00:00.000Z",
+    updatedAt: "2026-12-16T10:00:00.000Z",
     ...overrides,
   };
 }
-
-const SPEC_CON_QUERY = [
-  "root = Card([head, tbl])",
-  'head = CardHeader("Libreria", "Dati letti adesso")',
-  'lib = Query("library", {})',
-  'tbl = Table([Col("Titolo", lib.title)])',
-].join("\n");
 
 interface Chiamata {
   url: string;
@@ -91,6 +86,7 @@ const fetchOriginale = globalThis.fetch;
 let radice: Root | null = null;
 let chiamate: Chiamata[] = [];
 let serverArtefatti: ArtifactDto[] = [];
+let contenuti: Record<string, ArtifactContentDto> = {};
 let chatServer: ChatSummary[] = [];
 
 function rispostaJson(body: unknown, status = 200): Response {
@@ -190,23 +186,9 @@ function apriMenu(trigger: HTMLElement) {
   });
 }
 
-function ospiteArtefatti() {
-  return (
-    <FilePage
-      appId="books"
-      agent={null}
-      tab="artifacts"
-      onTab={() => {}}
-      artifacts={serverArtefatti}
-      artifactsError={null}
-      onArtifactsChanged={() => {}}
-    />
-  );
-}
-
 /** La lista vera, quella che si rilegge da React Query dopo l'invalidazione. */
 function PaginaConQuery() {
-  const query = useArtifactsQuery("books");
+  const query = useArtifactsQuery("books", ISTANZA);
   return (
     <FilePage
       appId="books"
@@ -223,6 +205,9 @@ function PaginaConQuery() {
 beforeEach(() => {
   chiamate = [];
   serverArtefatti = [artefatto()];
+  contenuti = {
+    a1: { id: "a1", kind: "md", content: "# Il briefing di oggi\n\n- una notizia" },
+  };
   chatServer = [CHAT];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
@@ -238,8 +223,15 @@ beforeEach(() => {
     }
     chiamate.push({ url, method, ...(body !== undefined ? { body } : {}) });
 
-    if (url === "/api/apps/books/artifacts" && method === "GET") {
+    if (url.startsWith("/api/apps/books/artifacts") && method === "GET") {
       return rispostaJson(serverArtefatti);
+    }
+    const contenuto = /^\/api\/artifacts\/([^/]+)\/content$/.exec(url);
+    if (contenuto && method === "GET") {
+      const id = decodeURIComponent(contenuto[1]!);
+      const found = contenuti[id];
+      if (!found) return rispostaJson({ message: "non c'è" }, 404);
+      return rispostaJson(found);
     }
     if (url.startsWith("/api/artifacts/") && method === "PATCH") {
       const id = decodeURIComponent(url.split("/").pop() ?? "");
@@ -287,26 +279,85 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-describe("rinomina artefatto", () => {
+describe("la lista degli artefatti dell'istanza", () => {
+  test("chiede la lista dell'istanza e mostra titolo, path e tipo del documento", async () => {
+    serverArtefatti = [
+      artefatto(),
+      artefatto({
+        id: "a2",
+        path: "report/index.html",
+        kind: "html",
+        title: "Report mensile",
+        updatedAt: "2026-12-17T09:00:00.000Z",
+      }),
+    ];
+    const host = monta(<PaginaConQuery />);
+    await attendi(() => host.textContent?.includes("Il briefing di oggi") ?? false);
+
+    expect(
+      chiamate.some(
+        (c) => c.method === "GET" && c.url === `/api/apps/books/artifacts?instance=${ISTANZA}`,
+      ),
+    ).toBe(true);
+    expect(host.textContent).toContain("briefings/2026-12-16.md");
+    expect(host.textContent).toContain("Report mensile");
+    expect(host.textContent).toContain("report/index.html");
+    expect(host.textContent).toContain("Markdown");
+    expect(host.textContent).toContain("Pagina HTML");
+  });
+
+  test("apre un markdown: chiede il contenuto e lo rende con il motore della chat", async () => {
+    const host = monta(<PaginaConQuery />);
+    await attendi(() => host.textContent?.includes("Il briefing di oggi") ?? false);
+
+    clicca(host.querySelector('button[aria-label="Apri Il briefing di oggi"]')!);
+    await attendi(() =>
+      chiamate.some((c) => c.method === "GET" && c.url === "/api/artifacts/a1/content"),
+    );
+    await attendi(() => host.textContent?.includes("una notizia") ?? false);
+    expect(host.querySelector("iframe")).toBeNull();
+  });
+
+  test("apre una pagina HTML: la mette in un iframe sandbox, senza same-origin", async () => {
+    serverArtefatti = [
+      artefatto({ id: "a-html", path: "report/index.html", kind: "html", title: "Report" }),
+    ];
+    contenuti["a-html"] = {
+      id: "a-html",
+      kind: "html",
+      content: "<html><body><h1>Report</h1></body></html>",
+    };
+    const host = monta(<PaginaConQuery />);
+    await attendi(() => host.textContent?.includes("Report") ?? false);
+
+    clicca(host.querySelector('button[aria-label="Apri Report"]')!);
+    await attendi(() => host.querySelector("iframe") !== null);
+    const frame = host.querySelector("iframe")!;
+    expect(frame.getAttribute("sandbox")).toBe("");
+    expect(frame.getAttribute("srcdoc")).toContain("<h1>Report</h1>");
+  });
+});
+
+describe("rinomina ed elimina", () => {
   test("dal menu: PATCH col titolo nuovo e la lista si rilegge con React Query", async () => {
     const host = monta(<PaginaConQuery />);
-    await attendi(() => host.textContent?.includes("La mia libreria") ?? false);
+    await attendi(() => host.textContent?.includes("Il briefing di oggi") ?? false);
 
     const trigger = host.querySelector(
-      'button[aria-label="Azioni per La mia libreria"]',
+      'button[aria-label="Azioni per Il briefing di oggi"]',
     ) as HTMLElement;
     expect(trigger).not.toBeNull();
     apriMenu(trigger);
     await attendi(() => document.body.querySelector('[role="menu"]') !== null);
 
-    const rinonima = [...document.body.querySelectorAll('[role="menuitem"]')].find((el) =>
+    const rinomina = [...document.body.querySelectorAll('[role="menuitem"]')].find((el) =>
       el.textContent?.includes("Rinomina"),
     );
-    expect(rinonima).toBeDefined();
-    clicca(rinonima!);
+    expect(rinomina).toBeDefined();
+    clicca(rinomina!);
 
     const campo = host.querySelector(
-      'input[aria-label="Nuovo titolo per La mia libreria"]',
+      'input[aria-label="Nuovo titolo per Il briefing di oggi"]',
     ) as HTMLInputElement;
     expect(campo).not.toBeNull();
     cambiaValore(campo, "Titolo nuovo");
@@ -326,35 +377,35 @@ describe("rinomina artefatto", () => {
 
   test("Esc annulla la rinomina senza chiamare il PATCH", async () => {
     const host = monta(<PaginaConQuery />);
-    await attendi(() => host.textContent?.includes("La mia libreria") ?? false);
+    await attendi(() => host.textContent?.includes("Il briefing di oggi") ?? false);
 
     const trigger = host.querySelector(
-      'button[aria-label="Azioni per La mia libreria"]',
+      'button[aria-label="Azioni per Il briefing di oggi"]',
     ) as HTMLElement;
     apriMenu(trigger);
     await attendi(() => document.body.querySelector('[role="menu"]') !== null);
-    const rinonima = [...document.body.querySelectorAll('[role="menuitem"]')].find((el) =>
+    const rinomina = [...document.body.querySelectorAll('[role="menuitem"]')].find((el) =>
       el.textContent?.includes("Rinomina"),
     );
-    clicca(rinonima!);
+    clicca(rinomina!);
 
     const campo = host.querySelector(
-      'input[aria-label="Nuovo titolo per La mia libreria"]',
+      'input[aria-label="Nuovo titolo per Il briefing di oggi"]',
     ) as HTMLInputElement;
     cambiaValore(campo, "Non salvato");
     premiTasto(campo, "Escape");
 
     expect(host.querySelector('input[aria-label^="Nuovo titolo"]')).toBeNull();
-    expect(host.textContent).toContain("La mia libreria");
+    expect(host.textContent).toContain("Il briefing di oggi");
     expect(chiamate.some((c) => c.method === "PATCH")).toBe(false);
   });
 
-  test("elimina chiede conferma due volte prima del DELETE", async () => {
+  test("elimina chiede conferma due volte prima del DELETE (e il file non si tocca)", async () => {
     const host = monta(<PaginaConQuery />);
-    await attendi(() => host.textContent?.includes("La mia libreria") ?? false);
+    await attendi(() => host.textContent?.includes("Il briefing di oggi") ?? false);
 
     const trigger = host.querySelector(
-      'button[aria-label="Azioni per La mia libreria"]',
+      'button[aria-label="Azioni per Il briefing di oggi"]',
     ) as HTMLElement;
     apriMenu(trigger);
     await attendi(() => document.body.querySelector('[role="menu"]') !== null);
@@ -372,14 +423,14 @@ describe("rinomina artefatto", () => {
     clicca(conferma!);
 
     await attendi(() => chiamate.some((c) => c.method === "DELETE"));
-    await attendi(() => !host.textContent?.includes("La mia libreria"));
+    await attendi(() => !host.textContent?.includes("Il briefing di oggi"));
   });
 });
 
 describe("Modifica in chat", () => {
   function Shell() {
     const location = useLocation();
-    const query = useArtifactsQuery("books");
+    const query = useArtifactsQuery("books", ISTANZA);
     return (
       <>
         <span data-testid="percorso">{location.pathname}</span>
@@ -406,10 +457,10 @@ describe("Modifica in chat", () => {
 
   test("compila il composer con la richiesta e non chiama POST /messages", async () => {
     const host = monta(<Shell />);
-    await attendi(() => host.textContent?.includes("La mia libreria") ?? false);
+    await attendi(() => host.textContent?.includes("Il briefing di oggi") ?? false);
     await attendi(() => host.querySelector("textarea") !== null);
 
-    clicca(host.querySelector('button[aria-label="Apri La mia libreria"]')!);
+    clicca(host.querySelector('button[aria-label="Apri Il briefing di oggi"]')!);
     await attendi(() =>
       [...host.querySelectorAll("button")].some((b) =>
         b.textContent?.includes("Modifica in chat"),
@@ -421,9 +472,13 @@ describe("Modifica in chat", () => {
     clicca(modifica);
 
     const atteso =
-      "Aggiorna questo widget: La mia libreria\nRiferimento artefatto: a1";
+      "Aggiorna questo artefatto: Il briefing di oggi\n" +
+      "Riferimento artefatto: a1\n" +
+      "Percorso: briefings/2026-12-16.md";
     await attendi(() => (host.querySelector("textarea") as HTMLTextAreaElement)?.value === atteso);
-    await attendi(() => host.querySelector('[data-testid="percorso"]')?.textContent === "/books/chat/chat-1");
+    await attendi(
+      () => host.querySelector('[data-testid="percorso"]')?.textContent === "/books/chat/chat-1",
+    );
 
     expect(
       chiamate.some((c) => c.method === "POST" && c.url.includes("/messages")),
@@ -432,7 +487,10 @@ describe("Modifica in chat", () => {
   });
 
   test("senza chat apre una nuova chat e lascia la bozza nel composer, senza inviare", async () => {
-    serverArtefatti = [artefatto({ id: "a2", chatId: null, title: "Widget senza chat" })];
+    serverArtefatti = [
+      artefatto({ id: "a2", chatId: null, title: "Widget senza chat" }),
+    ];
+    contenuti.a2 = { id: "a2", kind: "md", content: "# Widget senza chat" };
     const host = monta(<Shell />);
     await attendi(() => host.textContent?.includes("Widget senza chat") ?? false);
     await attendi(() => host.querySelector("textarea") !== null);
@@ -451,86 +509,12 @@ describe("Modifica in chat", () => {
 
     await attendi(() => chiamate.some((c) => c.method === "POST" && c.url.endsWith("/chats")));
     const atteso =
-      "Aggiorna questo widget: Widget senza chat\nRiferimento artefatto: a2";
+      "Aggiorna questo artefatto: Widget senza chat\n" +
+      "Riferimento artefatto: a2\n" +
+      "Percorso: briefings/2026-12-16.md";
     await attendi(() => (host.querySelector("textarea") as HTMLTextAreaElement)?.value === atteso);
     expect(
       chiamate.some((c) => c.method === "POST" && c.url.includes("/messages")),
     ).toBe(false);
-  });
-});
-
-describe("Aggiorna dati dell'artefatto", () => {
-  test("rifà partire la Query() del widget e non fallisce senza query", async () => {
-    serverArtefatti = [
-      artefatto({ id: "a-q", title: "Con query", spec: SPEC_CON_QUERY }),
-    ];
-    let queryChiamate = 0;
-    const toolProvider = {
-      library: async () => {
-        queryChiamate += 1;
-        return [];
-      },
-    };
-    const host = monta(
-      <FilePage
-        appId="books"
-        agent={null}
-        tab="artifacts"
-        onTab={() => {}}
-        artifacts={serverArtefatti}
-        artifactsError={null}
-        onArtifactsChanged={() => {}}
-        toolProvider={toolProvider}
-      />,
-    );
-
-    await attendi(() => host.textContent?.includes("Con query") ?? false);
-    clicca(host.querySelector('button[aria-label="Apri Con query"]')!);
-
-    await attendi(() => queryChiamate >= 1, 6000);
-    const prima = queryChiamate;
-    const aggiorna = [...host.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Aggiorna"),
-    )!;
-    expect(aggiorna).toBeDefined();
-    clicca(aggiorna);
-    await attendi(() => queryChiamate > prima, 6000);
-    expect(queryChiamate > prima).toBe(true);
-
-    // Senza alcuna Query() nello spec, «Aggiorna» non deve produrre errori.
-    await act(async () => {
-      radice?.unmount();
-    });
-    radice = null;
-    document.body.innerHTML = "";
-
-    serverArtefatti = [
-      artefatto({
-        id: "a-senza-query",
-        title: "Senza query",
-        spec: 'root = Card([CardHeader("Senza query", "Solo testo")])',
-      }),
-    ];
-    const host2 = monta(
-      <FilePage
-        appId="books"
-        agent={null}
-        tab="artifacts"
-        onTab={() => {}}
-        artifacts={serverArtefatti}
-        artifactsError={null}
-        onArtifactsChanged={() => {}}
-      />,
-    );
-    await attendi(() => host2.textContent?.includes("Senza query") ?? false);
-    clicca(host2.querySelector('button[aria-label="Apri Senza query"]')!);
-    await attendi(() =>
-      [...host2.querySelectorAll("button")].some((b) => b.textContent?.includes("Aggiorna")),
-    );
-    clicca(
-      [...host2.querySelectorAll("button")].find((b) => b.textContent?.includes("Aggiorna"))!,
-    );
-    await attendi(() => document.body.textContent?.includes("Dati aggiornati") ?? false);
-    expect(document.body.querySelector('[role="alert"]')).toBeNull();
   });
 });

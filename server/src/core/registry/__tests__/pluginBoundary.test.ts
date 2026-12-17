@@ -423,7 +423,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la catena del core è quella attesa (0000–0019, istanze, scope per istanza, notifiche, autore)", () => {
+  test("la catena del core è quella attesa (0000–0020, istanze, scope per istanza, notifiche, artefatti documenti)", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -469,6 +469,10 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       // 0019: la proposta HITL è dell'istanza (ticket 174): `instance_id`,
       // `proposed_by`, `decided_by` su `pending_actions`, con backfill dell'istanza.
       "0019_pending_instance.sql",
+      // 0020: gli artefatti sono documenti (ticket 182): `artifacts` cambia forma
+      // (istanza, path unico per istanza, kind, titolo, autore) e le vecchie spec di
+      // widget si parcheggiano in `artifacts_legacy`, da convertire in file markdown.
+      "0020_artifacts_documents.sql",
     ]);
   });
 });

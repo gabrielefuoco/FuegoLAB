@@ -99,7 +99,7 @@ beforeEach(() => {
   api.route("/", createAttachmentRoutes({ db, dataDir, getApp }));
   api.route("/", createWorkspaceRoutes({ db, dataDir, getApp }));
   api.route("/", createSkillRoutes({ db, dataDir, getApp }));
-  api.route("/", createArtifactRoutes({ db, getApp }));
+  api.route("/", createArtifactRoutes({ db, dataDir }));
   booksApp.mountRoutes(api);
   fitnessApp.mountRoutes(api);
   app.route("/api", api);

@@ -25,9 +25,14 @@ import { ensureWorkspace, workspaceKeyForChat } from "../../workspace/paths";
 import { loadAgentSkills, skillsDirsFor } from "../../workspace/skills";
 import { seedOpenUiSkill } from "../../workspace/openuiSkill";
 import { WIDGET_PREAMBLE } from "@fuegolab/shared/openui";
-import { createWorkspaceBashTool, createWorkspaceWriteTool, BASH_TOOL } from "../../workspace/tools";
+import {
+  createWorkspaceBashTool,
+  createWorkspaceWriteTool,
+  BASH_TOOL,
+  createSaveArtifactTool,
+  SAVE_ARTIFACT_TOOL,
+} from "../../workspace/tools";
 import { createDeliverFileTool, DELIVER_FILE_TOOL } from "../../workspace/deliverTool";
-import { createProposePageTool, PROPOSE_PAGE_TOOL } from "../../pi/proposePageTool";
 import {
   resolveAgentToolPolicy,
   type ResolvedToolPolicy,
@@ -275,15 +280,14 @@ function makeTurnKey(userId: string, chatId: string): string {
 export function planCoreToolNames(params: {
   workspaceEnabled: boolean;
   sandboxBashEnabled: boolean;
-  /** Il plugin dichiara `ui`: il turno include anche `propose_page`. */
-  uiEnabled?: boolean;
 }): string[] {
   const names = [READ_TOOL];
   if (params.workspaceEnabled) {
-    names.push("write", DELIVER_FILE_TOOL);
+    // `save_artifact` (ticket 182) sta con il workspace: registra un documento del
+    // workspace nelle viste. Senza workspace non c'è documento da registrare.
+    names.push("write", DELIVER_FILE_TOOL, SAVE_ARTIFACT_TOOL);
     if (params.sandboxBashEnabled) names.push(BASH_TOOL);
   }
-  if (params.uiEnabled) names.push(PROPOSE_PAGE_TOOL);
   return names;
 }
 
@@ -1295,7 +1299,6 @@ export class PiSessionHost implements ProviderHost {
       coreToolNames: planCoreToolNames({
         workspaceEnabled: Boolean(workspaceDir),
         sandboxBashEnabled,
-        uiEnabled: Boolean(ui),
       }),
       pluginToolNames: pluginTools.map((tool) => tool.name),
       bashGloballyEnabled: this.bashGloballyEnabled(),
@@ -1309,10 +1312,8 @@ export class PiSessionHost implements ProviderHost {
         workspaceDir,
       }),
     ];
-    // Proporre una pagina è un gesto del prodotto, non di un plugin: si accende con la
-    // capability `ui` e per nessun'altra app (un agente che non genera widget non ha
-    // niente da proporre). Il plugin non lo dichiara e non lo implementa.
-    if (ui) coreTools.push(...createProposePageTool({ ctx: toolCtx }));
+    // Un artefatto è un documento dell'istanza (ticket 182): il tool del core sta con il
+    // workspace, perché senza workspace non c'è documento da registrare.
     if (workspaceDir) {
       coreTools.push(
         ...createWorkspaceWriteTool({
@@ -1332,6 +1333,9 @@ export class PiSessionHost implements ProviderHost {
           dataDir: this.dataDir,
           policy,
         }),
+      );
+      coreTools.push(
+        ...createSaveArtifactTool({ ctx: toolCtx, workspaceDir }),
       );
       if (sandboxBashEnabled) {
         coreTools.push(
@@ -1575,13 +1579,14 @@ export class PiSessionHost implements ProviderHost {
    * Elenca i tool effettivi e le aree scrivibili, così il confine è ispezionabile da CLI,
    * UI e audit invece di essere implicito nel codice dei tool.
    *
-   * `ui` è l'unica cosa che non si legge dall'agente: la dichiara l'**app**
-   * (`capabilities.ui`), e senza di lei la diagnostica racconterebbe un turno senza
-   * `propose_page`. Chi chiama la conosce, quindi la passa.
+   * `ui` si legge dall'**app** (`capabilities.ui`) e non dall'agente: non aggiunge più un
+   * tool del core (la proposta di pagina `propose_page` è stata sostituita da
+   * `save_artifact`, che sta con il workspace), ma resta nella firma perché chi chiama
+   * conosce la superficie dell'app.
    */
   inspectAgentPolicy(
     agent: BackendAgentDefinition & { toolNames?: string[] },
-    options: { ui?: boolean } = {},
+    _options: { ui?: boolean } = {},
   ): ResolvedToolPolicy {
     const toolbox = agent.toolbox ?? {};
     const workspaceEnabled = toolbox.workspace === true;
@@ -1591,7 +1596,6 @@ export class PiSessionHost implements ProviderHost {
     const coreToolNames = planCoreToolNames({
       workspaceEnabled,
       sandboxBashEnabled,
-      uiEnabled: options.ui === true,
     });
     const pluginToolNames = pluginToolNamesFor(agent);
     const policy = resolveAgentToolPolicy({

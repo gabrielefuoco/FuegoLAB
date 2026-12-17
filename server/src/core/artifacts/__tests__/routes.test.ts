@@ -1,250 +1,296 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
+import type { ArtifactContentDto, ArtifactDto } from "@fuegolab/shared/artifacts";
 import { Hono } from "hono";
-import type { SessionUser } from "../../auth/auth";
 import type { AppEnv } from "../../auth/types";
-import { chatMessages, chatSessions } from "../../db/schema";
-import { errorHandler } from "../../http/errors";
+import { notifications } from "../../db/schema";
+import { workspaceDirFor } from "../../workspace/paths";
 import { createTempTestDb, type TempTestDb } from "../../testing/db";
+import {
+  createHeaderAuthHono,
+  makeFakeSessionUser,
+} from "../../testing/fakeApp";
 import { createArtifactRoutes } from "../routes";
 
-let db: TempTestDb["db"];
+/**
+ * Gli artefatti del Core (ticket 182): **documenti** del workspace registrati per path.
+ *
+ * Cosa deve restare vero:
+ * - un artefatto è dell'**istanza**: lo vedono i suoi membri, un estraneo riceve `404`;
+ * - il path è unico per istanza: registrare due volte lo stesso path aggiorna, non duplica;
+ * - il path sta **dentro** il workspace e non ne esce (`..`, path assoluti: rifiutati);
+ * - `kind` lo dice il file (`.md` → markdown, `.html` → pagina HTML);
+ * - il contenuto si legge dal file (`GET /api/artifacts/:id/content`), e il file è la verità.
+ */
+
+const INST_A = "inst-books-a";
+const INST_B = "inst-books-b";
+const APP = "books";
+
+let tdb: TempTestDb;
 let cleanup: () => void;
+let app: Hono<AppEnv>;
+
+const workspaceA = () => workspaceDirFor(INST_A, tdb.dataDir);
+const workspaceB = () => workspaceDirFor(INST_B, tdb.dataDir);
+
+function writeInWorkspace(dir: string, relative: string, content: string): void {
+  const target = path.join(dir, relative);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, content, "utf8");
+}
 
 beforeEach(() => {
-  const harness = createTempTestDb();
-  db = harness.db;
-  harness.seedUsers([
-    { id: "user-1", name: "Uno", email: "uno@example.com" },
-    { id: "user-2", name: "Due", email: "due@example.com" },
+  tdb = createTempTestDb();
+  tdb.seedUsers([
+    { id: "user-a", name: "Alice", email: "alice@example.com" },
+    { id: "user-b", name: "Bob", email: "bob@example.com" },
+    { id: "user-c", name: "Carla", email: "carla@example.com" },
   ]);
-  cleanup = harness.cleanup;
+  const now = new Date("2026-12-16T10:00:00.000Z").getTime();
+  tdb.sqlite.exec(`
+    INSERT INTO instances (id, app_id, name, created_at) VALUES
+      ('${INST_A}', '${APP}', 'La mia libreria', ${now}),
+      ('${INST_B}', '${APP}', 'Libreria di Bob', ${now});
+    INSERT INTO instance_members (instance_id, user_id, role) VALUES
+      ('${INST_A}', 'user-a', 'owner'),
+      ('${INST_A}', 'user-c', 'member'),
+      ('${INST_B}', 'user-b', 'owner');
+  `);
+  cleanup = tdb.cleanup;
+
+  app = createHeaderAuthHono({
+    "user-a": makeFakeSessionUser("user-a", "Alice"),
+    "user-b": makeFakeSessionUser("user-b", "Bob"),
+    "user-c": makeFakeSessionUser("user-c", "Carla"),
+  });
+  app.route(
+    "/api",
+    createArtifactRoutes({ db: tdb.db, dataDir: tdb.dataDir }),
+  );
 });
 
 afterEach(() => cleanup?.());
 
-function fakeUser(id: string): SessionUser {
-  const now = new Date();
-  return {
-    id,
-    name: id,
-    email: `${id}@example.com`,
-    emailVerified: true,
-    image: null,
-    createdAt: now,
-    updatedAt: now,
-    accentColor: "green",
-  } as SessionUser;
+function headers(userId: string, json = false): Record<string, string> {
+  return json
+    ? { "x-test-user": userId, "content-type": "application/json" }
+    : { "x-test-user": userId };
 }
 
-const VISTA_GENERALE = {
-  id: "library",
-  title: "Libreria",
-  library: "chat" as const,
-  spec: "root = Card([head])\nhead = CardHeader(\"Libreria\", \"1 volume\")",
-};
-
-function makeApp(options: { views?: boolean } = {}) {
-  const app = new Hono<AppEnv>();
-  app.onError(errorHandler);
-  app.use("/api/*", async (c, next) => {
-    c.set("user", fakeUser(c.req.header("x-test-user") ?? "user-1"));
-    await next();
-  });
-  // Montato sotto `/api` **come fa il core**: montarlo a radice nascondeva un prefisso
-  // doppio nelle rotte (`/api/api/...`) che in produzione rispondeva «Endpoint non trovato».
-  app.route(
-    "/api",
-    createArtifactRoutes({
-      db,
-      ...(options.views ? { getApp: () => ({ views: [VISTA_GENERALE] }) } : {}),
-    }),
-  );
-  return app;
-}
-
-async function seedChat(id = "chat-1", userId = "user-1", appId = "books") {
-  await db.insert(chatSessions).values({
-    id,
-    userId,
-    appId,
-    agentId: "librarian",
-    title: "Chat",
-    piSessionPath: `${userId}/books/librarian/${id}`,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  });
-  await db.insert(chatMessages).values({
-    id: "msg-1",
-    chatId: id,
-    turnId: "turn-1",
-    role: "assistant",
-    content: "```openui-lang\nroot = Card([])\n```",
-    createdAt: new Date(),
-    seq: 1,
-  });
-}
-
-function pin(app: Hono<AppEnv>, body: Record<string, unknown>, user = "user-1", appId = "books") {
-  return app.request(`/api/apps/${appId}/artifacts`, {
+async function register(
+  body: Record<string, unknown>,
+  user = "user-a",
+  query = "",
+): Promise<Response> {
+  return app.request(`/api/apps/${APP}/artifacts${query}`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-test-user": user },
+    headers: headers(user, true),
     body: JSON.stringify(body),
   });
 }
 
-const SPEC = "root = Card([head])\nhead = CardHeader(\"Lettura\", \"3 mesi\")";
+async function list(user = "user-a", query = `?instance=${INST_A}`): Promise<Response> {
+  return app.request(`/api/apps/${APP}/artifacts${query}`, {
+    headers: headers(user),
+  });
+}
 
-describe("artefatti", () => {
-  test("fissa un widget e lo restituisce con la sua libreria", async () => {
-    const app = makeApp();
-    const res = await pin(app, { title: "Lettura", spec: SPEC });
+describe("registrare un documento del workspace", () => {
+  test("registra un markdown: è dell'istanza, con path, kind e titolo", async () => {
+    writeInWorkspace(workspaceA(), "briefings/2026-12-16.md", "# Il briefing di oggi\n\ntesto");
 
+    const res = await register({ path: "briefings/2026-12-16.md", instanceId: INST_A });
     expect(res.status).toBe(201);
-    const dto = await res.json();
+    const dto = (await res.json()) as ArtifactDto;
     expect(dto).toMatchObject({
-      appId: "books",
-      scope: "user",
-      library: "chat",
-      title: "Lettura",
-      spec: SPEC,
-      hasLiveData: false,
+      instanceId: INST_A,
+      appId: APP,
+      path: "briefings/2026-12-16.md",
+      kind: "md",
+      title: "Il briefing di oggi",
+      createdByKind: "user",
+      createdBy: "user-a",
+      chatId: null,
     });
-    expect(typeof dto.pinnedAt).toBe("string");
+    expect(typeof dto.createdAt).toBe("string");
+    expect(dto.createdAt).toBe(dto.updatedAt);
   });
 
-  test("elenca solo i propri, per app, dal più recente", async () => {
-    const app = makeApp();
-    await pin(app, { title: "Primo", spec: SPEC });
-    await pin(app, { title: "Secondo", spec: SPEC });
-    await pin(app, { title: "Di un altro", spec: SPEC }, "user-2");
-    await pin(app, { title: "Altra app", spec: SPEC }, "user-1", "fitness");
-
-    const res = await app.request("/api/apps/books/artifacts", {
-      headers: { "x-test-user": "user-1" },
-    });
-    expect(res.status).toBe(200);
-    const list = (await res.json()) as { title: string }[];
-    expect(list.map((a) => a.title)).toEqual(["Secondo", "Primo"]);
-  });
-
-  test("un artefatto di un altro utente non esiste (404, non 403)", async () => {
-    const app = makeApp();
-    const created = (await (await pin(app, { title: "Mio", spec: SPEC })).json()) as { id: string };
-
-    const res = await app.request(`/api/artifacts/${created.id}`, {
-      headers: { "x-test-user": "user-2" },
-    });
-    expect(res.status).toBe(404);
-  });
-
-  test("rinomina senza toccare la spec", async () => {
-    const app = makeApp();
-    const created = (await (await pin(app, { title: "Vecchio", spec: SPEC })).json()) as {
-      id: string;
-      spec: string;
-    };
-
-    const res = await app.request(`/api/artifacts/${created.id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json", "x-test-user": "user-1" },
-      body: JSON.stringify({ title: "Nuovo" }),
-    });
-    expect(res.status).toBe(200);
-    const dto = (await res.json()) as { title: string; spec: string };
-    expect(dto.title).toBe("Nuovo");
-    expect(dto.spec).toBe(created.spec);
-  });
-
-  test("togliere l artefatto non tocca la chat", async () => {
-    const app = makeApp();
-    await seedChat();
-    const created = (
-      await (
-        await pin(app, { title: "Lettura", spec: SPEC, chatId: "chat-1", messageId: "msg-1" })
-      ).json()
-    ) as { id: string };
-
-    const res = await app.request(`/api/artifacts/${created.id}`, {
-      method: "DELETE",
-      headers: { "x-test-user": "user-1" },
-    });
-    expect(res.status).toBe(200);
-
-    const again = await app.request(`/api/artifacts/${created.id}`, {
-      headers: { "x-test-user": "user-1" },
-    });
-    expect(again.status).toBe(404);
-
-    const chats = await db.select().from(chatSessions);
-    expect(chats).toHaveLength(1);
-  });
-
-  test("rifiuta titolo vuoto, spec vuota e libreria sconosciuta", async () => {
-    const app = makeApp();
-    expect((await pin(app, { title: "  ", spec: SPEC })).status).toBe(400);
-    expect((await pin(app, { title: "Titolo", spec: "   " })).status).toBe(400);
-    expect((await pin(app, { title: "Titolo", spec: SPEC, library: "voodoo" })).status).toBe(400);
-  });
-
-  test("rifiuta di collegare la chat di un altro utente", async () => {
-    const app = makeApp();
-    await seedChat("chat-alieno", "user-2");
-    const res = await pin(app, { title: "X", spec: SPEC, chatId: "chat-alieno" });
-    expect(res.status).toBe(404);
-  });
-
-  test("rifiuta una chat di un altra app", async () => {
-    const app = makeApp();
-    await seedChat("chat-fitness", "user-1", "fitness");
-    const res = await pin(app, { title: "X", spec: SPEC, chatId: "chat-fitness" });
-    expect(res.status).toBe(404);
-  });
-
-  test("le viste generali del plugin compaiono nell elenco, in sola lettura", async () => {
-    const app = makeApp({ views: true });
-    await pin(app, { title: "Mio", spec: SPEC });
-
-    const res = await app.request("/api/apps/books/artifacts", {
-      headers: { "x-test-user": "user-1" },
-    });
-    const list = (await res.json()) as { scope: string; title: string; pinnedAt: string | null }[];
-
-    // Prima le generali (valgono per tutti), poi le proprie.
-    expect(list.map((a) => a.title)).toEqual(["Libreria", "Mio"]);
-    expect(list[0]?.scope).toBe("global");
-    expect(list[0]?.pinnedAt).toBeNull();
-  });
-
-  test("una vista generale non si cancella e non si rinomina", async () => {
-    const app = makeApp({ views: true });
-    const id = "global:books:library";
-
-    const del = await app.request(`/api/artifacts/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-      headers: { "x-test-user": "user-1" },
-    });
-    expect(del.status).toBe(404);
-
-    const patch = await app.request(`/api/artifacts/${encodeURIComponent(id)}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json", "x-test-user": "user-1" },
-      body: JSON.stringify({ title: "Hack" }),
-    });
-    expect(patch.status).toBe(404);
-  });
-
-  test("accetta la provenienza quando la chat è sua", async () => {
-    const app = makeApp();
-    await seedChat();
-    const res = await pin(app, {
-      title: "Lettura",
-      spec: SPEC,
-      chatId: "chat-1",
-      messageId: "msg-1",
+  test("un file .html è registrato con kind html", async () => {
+    writeInWorkspace(workspaceA(), "report/index.html", "<html><title>Report</title></html>");
+    const res = await register({
+      path: "report/index.html",
+      title: "Report",
+      instanceId: INST_A,
     });
     expect(res.status).toBe(201);
-    const dto = (await res.json()) as { chatId: string; messageId: string };
-    expect(dto.chatId).toBe("chat-1");
-    expect(dto.messageId).toBe("msg-1");
+    expect(((await res.json()) as ArtifactDto).kind).toBe("html");
+  });
+
+  test("lo stesso path due volte è un upsert: un artefatto solo, titolo riletto", async () => {
+    writeInWorkspace(workspaceA(), "notes/idea.md", "# Idea");
+    const first = (await (await register({ path: "notes/idea.md", instanceId: INST_A })).json()) as ArtifactDto;
+
+    const res = await register({
+      path: "notes/idea.md",
+      title: "Idea migliore",
+      instanceId: INST_A,
+    });
+    expect(res.status).toBe(200);
+    const second = (await res.json()) as ArtifactDto;
+    expect(second.id).toBe(first.id);
+    expect(second.title).toBe("Idea migliore");
+    expect(second.createdAt).toBe(first.createdAt);
+
+    const all = (await (await list()).json()) as ArtifactDto[];
+    expect(all).toHaveLength(1);
+  });
+
+  test("un path che esce dal workspace è rifiutato (path traversal)", async () => {
+    const res = await register({ path: "../fuori.md", instanceId: INST_A });
+    expect(res.status).toBe(400);
+    const res2 = await register({ path: "/etc/passwd.md", instanceId: INST_A });
+    expect(res2.status).toBe(400);
+    const res3 = await register({ path: "briefings/../../x.md", instanceId: INST_A });
+    expect(res3.status).toBe(400);
+  });
+
+  test("un file che non è nel workspace non esiste: 404", async () => {
+    const res = await register({ path: "briefings/manca.md", instanceId: INST_A });
+    expect(res.status).toBe(404);
+  });
+
+  test("un file che non è un documento (.csv) non è un artefatto", async () => {
+    writeInWorkspace(workspaceA(), "out/dati.csv", "a,b\n1,2");
+    const res = await register({ path: "out/dati.csv", instanceId: INST_A });
+    expect(res.status).toBe(400);
+  });
+
+  test("non si registra niente in un'istanza di cui non si è membri (404)", async () => {
+    writeInWorkspace(workspaceB(), "briefings/b.md", "# Di Bob");
+    const res = await register({ path: "briefings/b.md", instanceId: INST_B }, "user-a");
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("la lista è dell'istanza", () => {
+  test("i membri vedono gli artefatti dell'istanza, i più recenti prima", async () => {
+    writeInWorkspace(workspaceA(), "a.md", "# A");
+    writeInWorkspace(workspaceA(), "b.md", "# B");
+    await register({ path: "a.md", instanceId: INST_A });
+    await register({ path: "b.md", instanceId: INST_A });
+
+    const res = await list("user-c");
+    expect(res.status).toBe(200);
+    const dto = (await res.json()) as ArtifactDto[];
+    expect(dto.map((a) => a.path).sort()).toEqual(["a.md", "b.md"]);
+  });
+
+  test("un estraneo all'istanza riceve 404, non la lista", async () => {
+    writeInWorkspace(workspaceA(), "a.md", "# A");
+    await register({ path: "a.md", instanceId: INST_A });
+    const res = await list("user-b");
+    expect(res.status).toBe(404);
+  });
+
+  test("il confine vale anche per id: leggere, rinominare e togliere un artefatto altrui è 404", async () => {
+    writeInWorkspace(workspaceA(), "a.md", "# A");
+    const dto = (await (await register({ path: "a.md", instanceId: INST_A })).json()) as ArtifactDto;
+
+    for (const [method, url] of [
+      ["GET", `/api/artifacts/${dto.id}`],
+      ["GET", `/api/artifacts/${dto.id}/content`],
+      ["PATCH", `/api/artifacts/${dto.id}`],
+      ["DELETE", `/api/artifacts/${dto.id}`],
+    ] as const) {
+      const res = await app.request(url, {
+        method,
+        headers: headers("user-b", method === "PATCH"),
+        ...(method === "PATCH" ? { body: JSON.stringify({ title: "Mio" }) } : {}),
+      });
+      expect(res.status).toBe(404);
+    }
+  });
+});
+
+describe("leggere, rinominare, togliere", () => {
+  test("il contenuto è il file: si legge dal workspace dell'istanza", async () => {
+    writeInWorkspace(workspaceA(), "briefings/oggi.md", "# Oggi\n\n- una cosa");
+    const dto = (await (await register({ path: "briefings/oggi.md", instanceId: INST_A })).json()) as ArtifactDto;
+
+    const res = await app.request(`/api/artifacts/${dto.id}/content`, {
+      headers: headers("user-a"),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as ArtifactContentDto;
+    expect(body.kind).toBe("md");
+    expect(body.content).toContain("# Oggi");
+    expect(body.content).toContain("- una cosa");
+  });
+
+  test("se il file sparisce, il contenuto è 404 (la riga resta)", async () => {
+    writeInWorkspace(workspaceA(), "briefings/sparito.md", "# Sparito");
+    const dto = (await (await register({ path: "briefings/sparito.md", instanceId: INST_A })).json()) as ArtifactDto;
+    fs.rmSync(path.join(workspaceA(), "briefings/sparito.md"));
+
+    const res = await app.request(`/api/artifacts/${dto.id}/content`, {
+      headers: headers("user-a"),
+    });
+    expect(res.status).toBe(404);
+  });
+
+  test("rinomina senza toccare il file né il path", async () => {
+    writeInWorkspace(workspaceA(), "briefings/a.md", "# Titolo del file");
+    const dto = (await (await register({ path: "briefings/a.md", instanceId: INST_A })).json()) as ArtifactDto;
+
+    const res = await app.request(`/api/artifacts/${dto.id}`, {
+      method: "PATCH",
+      headers: headers("user-a", true),
+      body: JSON.stringify({ title: "Titolo nuovo" }),
+    });
+    expect(res.status).toBe(200);
+    const updated = (await res.json()) as ArtifactDto;
+    expect(updated.title).toBe("Titolo nuovo");
+    expect(updated.path).toBe("briefings/a.md");
+    expect(fs.readFileSync(path.join(workspaceA(), "briefings/a.md"), "utf8")).toBe(
+      "# Titolo del file",
+    );
+
+    const vuoto = await app.request(`/api/artifacts/${dto.id}`, {
+      method: "PATCH",
+      headers: headers("user-a", true),
+      body: JSON.stringify({ title: "   " }),
+    });
+    expect(vuoto.status).toBe(400);
+  });
+
+  test("togliere l'artefatto lo toglie dalle viste, non dal disco", async () => {
+    writeInWorkspace(workspaceA(), "briefings/a.md", "# A");
+    const dto = (await (await register({ path: "briefings/a.md", instanceId: INST_A })).json()) as ArtifactDto;
+
+    const res = await app.request(`/api/artifacts/${dto.id}`, {
+      method: "DELETE",
+      headers: headers("user-a"),
+    });
+    expect(res.status).toBe(200);
+    expect(((await (await list()).json()) as ArtifactDto[])).toHaveLength(0);
+    expect(fs.existsSync(path.join(workspaceA(), "briefings/a.md"))).toBe(true);
+  });
+});
+
+describe("la notifica nasce solo alla prima creazione", () => {
+  test("un aggiornamento sullo stesso path non notifica di nuovo", async () => {
+    writeInWorkspace(workspaceA(), "briefings/a.md", "# A");
+    await register({ path: "briefings/a.md", instanceId: INST_A });
+    const afterFirst = tdb.db.select().from(notifications).all();
+    // Alice (creatrice) non si notifica; Carla, membro, sì.
+    expect(afterFirst).toHaveLength(1);
+    expect(afterFirst[0]!.recipientId).toBe("user-c");
+    expect(afterFirst[0]!.type).toBe("artifact");
+
+    await register({ path: "briefings/a.md", title: "Aggiornato", instanceId: INST_A });
+    expect(tdb.db.select().from(notifications).all()).toHaveLength(1);
   });
 });

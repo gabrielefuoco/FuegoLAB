@@ -4,6 +4,7 @@ import path from "node:path";
 import { Database } from "bun:sqlite";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { migrateLegacyArtifacts } from "../db/artifactsLegacy";
 import { books } from "@plugins/books/server/schema";
 import type { BooksDatabase } from "@plugins/books/server/booksService";
 import type { db as DefaultDb } from "../db/client";
@@ -75,6 +76,9 @@ export function createTempTestDb(
 
   const rawDb = drizzle(sqlite, { schema: fullTestSchema });
   migrate(rawDb, { migrationsFolder: MIGRATIONS_DIR });
+  // Stesso passo post-migration del server (ticket 182): drena i vecchi artefatti (spec di
+  // widget) in documenti e toglie di mezzo la tabella parcheggiata vuota dei DB nuovi.
+  migrateLegacyArtifacts(sqlite, dataDir);
 
   const seedUsers = (
     users: Array<{ id: string; name: string; email: string }> = [

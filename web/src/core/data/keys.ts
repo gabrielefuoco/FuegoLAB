@@ -25,9 +25,18 @@ export const booksKeys = {
 export const artifactsKeys = {
   /** Gli artefatti di tutti gli utenti… di uno solo. */
   root: (userId: string) => ["artifacts", userId] as const,
-  /** Gli artefatti fissati **in questa app**, per questo utente. */
+  /** Gli artefatti **in questa app** (tutte le istanze): è il prefisso che si invalida. */
   byApp: (userId: string, appId: string) =>
     ["artifacts", userId, "app", appId] as const,
+  /**
+   * Gli artefatti di **una** istanza (ticket 182): un artefatto è dell'istanza, e due
+   * istanze della stessa app non si contendono la cache.
+   */
+  byInstance: (userId: string, appId: string, instanceId: string) =>
+    ["artifacts", userId, "app", appId, instanceId] as const,
+  /** Il contenuto (il file) di un artefatto aperto. */
+  content: (userId: string, artifactId: string) =>
+    ["artifacts", userId, "artifact", artifactId, "content"] as const,
 };
 
 export const chatKeys = {

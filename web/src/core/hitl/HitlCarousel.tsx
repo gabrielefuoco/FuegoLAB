@@ -5,7 +5,6 @@ import type {
   PendingAction,
 } from "@fuegolab/shared/hitl";
 import { t } from "@/core/i18n/strings.it";
-import { PIN_PAGE_ACTION_TYPE } from "@fuegolab/shared/artifacts";
 import { Button, ErrorBanner, cn } from "@/core/ui";
 import { HitlCard, statusLabel } from "./HitlCard";
 import { HitlRequestIdStore, payloadSignature } from "./requestId";
@@ -337,13 +336,8 @@ export function HitlCarousel({
         <div
           className={cn(
             "space-y-2",
-            // Una card sola normalmente sta stretta (440px): è una scheda dati. Ma la proposta di
-            // pagina contiene **un widget**, e i widget sono disegnati per la colonna della chat:
-            // a 440px le card KPI si sovrappongono. Il widget detta la larghezza, non la card.
-            pendingActions.length === 1 &&
-              (pendingActions[0]?.actionType === PIN_PAGE_ACTION_TYPE
-                ? "w-full"
-                : "mx-auto max-w-[440px]"),
+            // Una card sola sta stretta (440px): è una scheda dati.
+            pendingActions.length === 1 && "mx-auto max-w-[440px]",
           )}
         >
           {pendingActions.length > 0 && (

@@ -62,7 +62,8 @@ function makeApp() {
       hitlHandlers: {},
       mountRoutes: () => {},
     },
-    // Un'app che dichiara la superficie generata: `propose_page` fa parte del suo turno.
+    // Un'app che dichiara la superficie generata (widget): i suoi agenti possono anche
+    // registrare documenti con `save_artifact` (ticket 182), come ogni agente col workspace.
     studio: {
       id: "studio",
       agents: { assistente: agent({ id: "assistente", name: "Assistente" }) },
@@ -110,7 +111,7 @@ describe("GET /api/apps/:appId/agents/:agentId/capabilities", () => {
     expect(body.workspaceEnabled).toBe(true);
     expect(body.skillsMode).toBe("readonly");
     expect(body.sandboxBashEnabled).toBe(false);
-    expect(body.tools.core).toEqual(["read", "write", "deliver_file"]);
+    expect(body.tools.core).toEqual(["read", "write", "deliver_file", "save_artifact"]);
     expect(body.tools.web).toContain("web_search");
     expect(body.tools.web).toContain("fetch_content");
     expect(body.tools.core).not.toContain("bash");
@@ -136,14 +137,14 @@ describe("GET /api/apps/:appId/agents/:agentId/capabilities", () => {
     expect(body.writes.deniedWriteDirs).toContain("inbox");
   });
 
-  test("un'app con `ui` dichiara anche `propose_page` fra i tool del core", async () => {
+  test("un agente con workspace dichiara `save_artifact` fra i tool del core", async () => {
     const res = await makeApp().request(
       "/api/apps/studio/agents/assistente/capabilities",
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as { tools: { core: string[]; allowed: string[] } };
-    expect(body.tools.core).toContain("propose_page");
-    expect(body.tools.allowed).toContain("propose_page");
+    expect(body.tools.core).toContain("save_artifact");
+    expect(body.tools.allowed).toContain("save_artifact");
   });
 
   test("agente o app sconosciuti: 404", async () => {

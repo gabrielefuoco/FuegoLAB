@@ -399,36 +399,43 @@ export const pendingActions = sqliteTable(
  * `chatId`/`messageId` sono la provenienza, non la proprietà: se la chat viene cancellata
  * l'artefatto resta, perché è stato fissato proprio per non perderlo.
  */
+/**
+ * **Artefatti** (ticket 182): un documento del workspace (markdown o pagina HTML) che
+ * l'agente registra passando il path (`save_artifact`). La riga è solo la voce d'indice: il
+ * file è la verità, e il `path` — relativo alla radice del workspace, unico per istanza —
+ * è l'identità dell'artefatto (stesso path = stesso artefatto: upsert).
+ *
+ * Prima era una **spec di widget** fissata (userId, scope, library, spec): l'ha sostituita
+ * il ticket 182 (ADR 0002). Le righe della vecchia forma le converte in file markdown
+ * `migrateLegacyArtifacts()` (server/src/core/artifacts/legacyMigration.ts).
+ */
 export const artifacts = sqliteTable(
   "artifacts",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id")
+    instanceId: text("instance_id")
       .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+      .references(() => instances.id, { onDelete: "cascade" }),
     appId: text("app_id").notNull(),
+    /** Percorso del documento, relativo alla radice del workspace dell'istanza. */
+    path: text("path").notNull(),
+    /** Dedotto dal file: markdown (`.md`) o pagina HTML (`.html`). */
+    kind: text("kind", { enum: ["md", "html"] }).notNull(),
+    title: text("title").notNull(),
+    /** Chi l'ha salvato: una persona (`user`) o l'agente (`agent`). */
+    createdByKind: text("created_by_kind", { enum: ["user", "agent"] }).notNull(),
+    /** Id dell'utente o dell'agente, a seconda di `createdByKind`. */
+    createdBy: text("created_by").notNull(),
+    /** Provenienza: la chat in cui l'agente l'ha salvato (o `null`). */
     chatId: text("chat_id").references(() => chatSessions.id, {
       onDelete: "set null",
     }),
-    messageId: text("message_id").references(() => chatMessages.id, {
-      onDelete: "set null",
-    }),
-    scope: text("scope", { enum: ["user", "global"] })
-      .notNull()
-      .default("user"),
-    /** Quale libreria ha generato la spec: una spec è valida solo contro la sua. */
-    library: text("library", { enum: ["chat", "canvas", "dashboard"] })
-      .notNull()
-      .default("chat"),
-    title: text("title").notNull(),
-    spec: text("spec").notNull(),
-    /** Sorgenti `query` collegate (fase «collega sorgente»): JSON, null = dati congelati. */
-    dataBindingsJson: text("data_bindings_json"),
-    pinnedAt: integer("pinned_at", { mode: "timestamp_ms" }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [
-    index("idx_artifacts_user_app").on(t.userId, t.appId, t.pinnedAt),
+    uniqueIndex("uq_artifacts_instance_path").on(t.instanceId, t.path),
+    index("idx_artifacts_instance_updated").on(t.instanceId, t.updatedAt),
     index("idx_artifacts_chat").on(t.chatId),
   ],
 );

@@ -529,7 +529,7 @@ describe("diagnostica: tool effettivi e aree scrivibili per agente", () => {
 
     const librarian = host.inspectAgentPolicy(agentDef());
     expect(librarian.agentId).toBe("librarian");
-    expect(librarian.coreToolNames).toEqual(["read", "write", "deliver_file"]);
+    expect(librarian.coreToolNames).toEqual(["read", "write", "deliver_file", "save_artifact"]);
     expect(librarian.allowedToolNames).not.toContain("bash");
     expect(librarian.writableDirs).toEqual(["notes", "scripts", "out"]);
     expect(librarian.deniedWriteDirs).toContain("inbox");

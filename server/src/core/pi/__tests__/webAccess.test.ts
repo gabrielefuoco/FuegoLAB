@@ -192,7 +192,7 @@ describe("tool policy: i tool del web sono di tutti gli agenti con workspace", (
     const host = new PiSessionHost({ dataDir, sandboxConfig: null });
     cleanups.push(() => host.disposeAll());
     const policy = host.inspectAgentPolicy(agentDef());
-    expect(policy.coreToolNames).toEqual(["read", "write", "deliver_file"]);
+    expect(policy.coreToolNames).toEqual(["read", "write", "deliver_file", "save_artifact"]);
     expect(policy.webToolNames).toEqual([...WEB_ACCESS_TOOL_NAMES]);
     expect(policy.allowedToolNames).toContain("web_search");
     expect(policy.allowedToolNames).toContain("fetch_content");

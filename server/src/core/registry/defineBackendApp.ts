@@ -2,14 +2,11 @@ import { getTableName, type Table } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   matchesPrefix,
-  resolveUi,
   toPrefixList,
   withDefaultUi,
   type PluginCapabilities,
 } from "@fuegolab/shared/plugin";
 import { validateCapabilities, isValidModelId } from "@fuegolab/shared/plugin-validation";
-import { PIN_PAGE_ACTION_TYPE } from "@fuegolab/shared/artifacts";
-import { pinPageHitlHandler } from "../artifacts/pinPage";
 import type { AppEnv } from "../auth/types";
 import type { InstanceResolver } from "../instances/request";
 import type { CoreDb } from "../db/client";
@@ -194,15 +191,10 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
     ...(config.hitlHandlers ?? {}),
   };
 
-  // Il terzo livello degli artefatti è **del core**: un'app che dichiara `ui` riceve la
-  // proposta di pagina (`pin_page`) senza doverla dichiarare né implementare. Ci mette la
-  // superficie generata, il prodotto ci mette il gesto che la rende una pagina fissa —
-  // ed è per questo che aggiungerla a un plugin non richiede di toccare il plugin.
+  // Gli artefatti non hanno più un handler HITL del core (ticket 182): l'agente scrive il
+  // documento nel workspace e lo registra con `save_artifact`. `capabilities.ui` resta la
+  // superficie generata dell'app (widget, libreria, skill).
   const capabilities = withDefaultUi(config.capabilities);
-  const ui = resolveUi(capabilities);
-  if (ui) {
-    hitlHandlers[PIN_PAGE_ACTION_TYPE] = pinPageHitlHandler;
-  }
 
   const mountRoutes = (api: Hono<AppEnv>): void => {
     if (!config.mountRoutes) return;

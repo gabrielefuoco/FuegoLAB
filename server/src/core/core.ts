@@ -428,7 +428,7 @@ export function createCore(config: CoreConfig): Core {
       getApp,
     }),
   );
-  api.route("/", createArtifactRoutes({ db: database.db, getApp }));
+  api.route("/", createArtifactRoutes({ db: database.db, dataDir: env.dataDir }));
   // Routine e trigger (ticket 153): CRUD, «esegui adesso», storico dei run.
   api.route(
     "/",

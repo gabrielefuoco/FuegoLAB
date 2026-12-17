@@ -62,16 +62,16 @@ function chat(over: Partial<ChatSummary> = {}): ChatSummary {
 function artefatto(over: Partial<ArtifactDto> = {}): ArtifactDto {
   return {
     id: "a1",
+    instanceId: "inst-books-a",
     appId: "books",
+    path: "briefings/2026-12-16.md",
+    kind: "md",
+    title: "Il briefing di oggi",
+    createdByKind: "agent",
+    createdBy: "curatore",
     chatId: "chat-1",
-    messageId: "m1",
-    scope: "user",
-    library: "chat",
-    title: "La mia libreria",
-    spec: 'root = Card([CardHeader("La mia libreria")])',
-    hasLiveData: false,
-    pinnedAt: "2026-12-16T10:00:00.000Z",
-    updatedAt: null,
+    createdAt: "2026-12-16T10:00:00.000Z",
+    updatedAt: "2026-12-16T10:00:00.000Z",
     ...over,
   };
 }
@@ -129,7 +129,7 @@ describe("resolveAppRoute", () => {
 describe("buildCommands: le fonti, secondo dove sei", () => {
   test("dentro un'app: azioni, app, agenti dell'app corrente, chat, artefatti", () => {
     const items = buildCommands(
-      sorgenti({ artifacts: [artefatto(), artefatto({ id: "g1", scope: "global", pinnedAt: null, title: "Vista generale" })] }),
+      sorgenti({ artifacts: [artefatto(), artefatto({ id: "a2", title: "Report", path: "report/index.html", kind: "html" })] }),
     );
     expect(ids(items)).toEqual([
       "action:new-chat",
@@ -139,6 +139,7 @@ describe("buildCommands: le fonti, secondo dove sei", () => {
       "agent:books:librarian",
       "chat:chat-1",
       "artifact:a1",
+      "artifact:a2",
     ]);
   });
 
@@ -149,13 +150,13 @@ describe("buildCommands: le fonti, secondo dove sei", () => {
     expect(ids(items)).toEqual(["app:books", "app:fitness"]);
   });
 
-  test("gli artefatti generali non sono «fissati»: restano fuori", () => {
-    const items = buildCommands(
-      sorgenti({
-        artifacts: [artefatto({ id: "g1", scope: "global", pinnedAt: null, title: "Vista generale" })],
-      }),
-    );
-    expect(ids(items).filter((id) => id.startsWith("artifact:"))).toEqual([]);
+  test("ogni artefatto dell'istanza apre la sua scheda nel pannello", () => {
+    const items = buildCommands(sorgenti({ artifacts: [artefatto()] }));
+    const voce = items.find((item) => item.id === "artifact:a1");
+    expect(voce?.action).toEqual({
+      type: "navigate",
+      to: "/books/file/artefatti?artefatto=a1",
+    });
   });
 
   test("la coda compare solo se la chat attiva ne ha una (o è ferma)", () => {

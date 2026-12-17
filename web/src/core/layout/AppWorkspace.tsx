@@ -14,7 +14,6 @@ import { buildPresenceBeat, usePresenceHeartbeat } from "@/core/presence";
 import { useSurfaceRefresh } from "@/core/data";
 import { buildToolProvider } from "@/core/widgets/toolProvider";
 import { WidgetSourcesProvider } from "@/core/widgets/SourcesContext";
-import { coreHitlRenderers } from "@/core/hitl/renderers";
 import { resolveUi } from "@fuegolab/shared/plugin";
 import { AppSidebar } from "./AppSidebar";
 import { FilePage } from "./FilePage";
@@ -382,7 +381,8 @@ export function AppWorkspace({
   // ── artefatti: una sola fonte per i conteggi (pillola, scheda, pagina) ───────
   //    La lista è in cache (React Query): niente fetch a mano, niente evento. La stessa
   //    invalidazione muove i widget (`dataVersion`) e i conteggi.
-  const artifactsQuery = useArtifactsQuery(manifest.id);
+  // Gli artefatti sono dell'**istanza** attiva (ticket 182): la lista cambia con lei.
+  const artifactsQuery = useArtifactsQuery(manifest.id, activeInstanceId);
   const artifacts = artifactsQuery.data ?? [];
   const artifactsError = artifactsQuery.error instanceof Error
     ? artifactsQuery.error.message
@@ -662,18 +662,9 @@ export function AppWorkspace({
     [manifest.capabilities],
   );
 
-  /**
-   * I renderer HITL del core si aggiungono a quelli del plugin **solo** se l'app dichiara
-   * `ui`: un'app senza superficie generata non ha widget da fissare, quindi non deve
-   * vedere la card `pin_page`.
-   */
-  const renderers = useMemo(
-    () =>
-      resolveUi(manifest.capabilities)
-        ? { ...coreHitlRenderers, ...hitlRenderers }
-        : hitlRenderers,
-    [manifest.capabilities, hitlRenderers],
-  );
+  // I renderer HITL sono quelli dichiarati dai plugin: il core non ne aggiunge più
+  // (la proposta di pagina `pin_page` è stata sostituita dagli artefatti documento, 182).
+  const renderers = hitlRenderers;
 
   // La pagina File è **dell'agente attivo**: il workspace è per agente
   // (`data/workspaces/<user>/<agent>/`), quindi i file e le skill sono i suoi. Un agente
