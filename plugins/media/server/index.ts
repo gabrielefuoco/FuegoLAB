@@ -4,6 +4,7 @@ import { Type } from "typebox";
 import Value from "typebox/value";
 import type { AppEnv } from "@core/auth/types";
 import { db as defaultDb } from "@core/db/client";
+import type { HitlDatabase } from "@core/hitl/propose";
 import { jsonError } from "@core/http/errors";
 import {
   createInstanceResolver,
@@ -13,6 +14,7 @@ import {
 import { defineBackendApp, type RegisteredBackendApp } from "@core/registry/defineBackendApp";
 import type { BackendAgentDefinition } from "@core/registry/types";
 import { mediaCapabilities } from "../capabilities";
+import { createMediaHitlHandlers } from "./hitlHandlers";
 import {
   MediaConflictError,
   MediaValidationError,
@@ -21,10 +23,30 @@ import {
   type MediaKind,
 } from "./mediaService";
 import { mediaSchema } from "./schema";
+import { createVideoTools, VIDEO_TOOL_LABELS } from "./videoTools";
+import { createYtDlp, type YtDlpOptions } from "./ytdlp";
 
 const CURATOR_SYSTEM_PROMPT = `Sei il Curatore: tieni in ordine il catalogo media, le raccolte e i canali seguiti dell'utente.
 
 Rispondi in italiano, conciso. Non inventare dati: quello che non è nel catalogo o nelle raccolte va detto.`;
+
+const VIDEO_SYSTEM_PROMPT = `Sei Video, l'agente dei video del plugin Media.
+
+Cosa fai:
+- Tieni i canali YouTube seguiti dell'istanza: media_list_channels, media_add_channel (basta l'URL o l'handle (@nome): il channel_id e il nome li valida e propone il tool), media_remove_channel.
+- Leggi il catalogo leggero di un canale con media_channel_videos (solo id e titolo) e i video entrano nel catalogo Media come kind video.
+- Trascrivi un video con media_transcribe: solo sottotitoli (italiano e inglese), mai audio o video. La trascrizione finisce in un file nel workspace (out/transcripts/<videoId>.md): non incollarla in chat, leggila e riassumi in chat i punti principali. Se l'utente vuole conservarla, puoi salvare un .md dedicato nel workspace (out/).
+- Quando la trascrizione nomina un artista o un brano, scrivi una proposta al musica con media_propose_music (origin: video): la proposta resta in attesa di conferma e il musica la riprende. Non scrivere mai raccolte, like o playlist direttamente.
+
+Limiti:
+- Tutto è pubblico: non hai la sessione di YouTube Music e non devi chiederla né usarla. Niente ricerca musicale con sessione, niente like, niente playlist remote.
+- Solo sottotitoli: mai scaricare audio o video, mai ffmpeg.
+- Se YouTube blocca o ritarda (429, gating anti-bot) il tool risponde rate_limited: dillo all'utente e fermati, senza ritentare in loop. Lo stesso se un video non ha sottotitoli (no_subtitles): saltalo e dillo.
+- I video del canale sono solo id e titolo: per sapere cosa dice un video serve la trascrizione.
+- Non inventare dati: se un video non è nel catalogo o non ha sottotitoli, dillo.
+- Non esegui comandi (niente shell): leggi e scrivi file nel workspace, e basta.
+
+Rispondi in italiano, conciso.`;
 
 const CollectionCreateSchema = Type.Object(
   {
@@ -78,6 +100,10 @@ export interface CreateMediaBackendAppOptions {
   db?: MediaDatabase;
   /** Risolve l'istanza di una rotta (`?instance=` o istanza di default dell'utente). */
   resolveInstance?: InstanceResolver;
+  /** Cartella dati (dove stanno i workspace delle istanze). Default: `DATA_DIR`. */
+  dataDir?: string;
+  /** Opzioni del wrapper `yt-dlp` (comando, delay anti-ban, runner finto nei test). */
+  ytdlp?: YtDlpOptions;
 }
 
 export function createMediaBackendApp(
@@ -86,6 +112,8 @@ export function createMediaBackendApp(
   const service = createMediaService({ db: options.db });
   const resolveInstance =
     options.resolveInstance ?? createInstanceResolver(options.db ?? defaultDb);
+  const ytdlp = createYtDlp(options.ytdlp);
+  const hitlDatabase = options.db as unknown as HitlDatabase | undefined;
 
   const curatorAgent: BackendAgentDefinition = {
     id: "curator",
@@ -95,6 +123,32 @@ export function createMediaBackendApp(
     createTools: () => [],
   };
 
+  const videoAgent: BackendAgentDefinition & { toolNames: string[] } = {
+    id: "video",
+    name: "Video",
+    systemPrompt: VIDEO_SYSTEM_PROMPT,
+    thinkingLevel: "low",
+    toolNames: [
+      "media_list_channels",
+      "media_add_channel",
+      "media_remove_channel",
+      "media_channel_videos",
+      "media_transcribe",
+      "media_propose_music",
+    ],
+    // File sì (legge la trascrizione, salva note in out/), comandi no: yt-dlp lo chiama
+    // il plugin, non il sandbox. Le skill sono in sola lettura.
+    toolbox: { workspace: true, sandbox: false, skills: "readonly" },
+    toolLabels: VIDEO_TOOL_LABELS,
+    createTools: (ctx) =>
+      createVideoTools(ctx, {
+        service,
+        ytdlp,
+        database: hitlDatabase,
+        dataDir: options.dataDir,
+      }),
+  };
+
   return defineBackendApp({
     id: "media",
     capabilities: mediaCapabilities,
@@ -102,8 +156,9 @@ export function createMediaBackendApp(
     migrationsDir: path.resolve(import.meta.dir, "drizzle"),
     agents: {
       curator: curatorAgent,
+      video: videoAgent,
     },
-    hitlHandlers: {},
+    hitlHandlers: createMediaHitlHandlers(),
 
     mountRoutes(api: Hono<AppEnv>) {
       const readBody = async (c: Parameters<typeof jsonError>[0]) => {
@@ -487,5 +542,45 @@ export {
   type MediaService,
 } from "./mediaService";
 export { mediaSchema } from "./schema";
+export {
+  MEDIA_MUSIC_PROPOSAL_ACTION_TYPE,
+  MediaMusicProposalPayloadSchema,
+  createMediaHitlHandlers,
+  mediaHitlHandlers,
+  mediaMusicProposalDedupeKey,
+  type MediaMusicProposalPayload,
+  type MediaMusicProposalResult,
+  type MediaMusicTrack,
+} from "./hitlHandlers";
+export {
+  VIDEO_TOOL_LABELS,
+  TRANSCRIPTS_DIR,
+  createVideoTools,
+  type VideoToolsDeps,
+} from "./videoTools";
+export {
+  YtDlpError,
+  YtDlpNoSubtitlesError,
+  YtDlpRateLimitError,
+  channelVideosUrl,
+  createYtDlp,
+  isYtDlpRateLimitText,
+  normalizeChannelInput,
+  spawnYtDlpRunner,
+  type ChannelVideoEntry,
+  type ResolvedChannel,
+  type TranscribedVideo,
+  type TranscribeOptions,
+  type VideoProbe,
+  type YtDlpOptions,
+  type YtDlpProcessResult,
+  type YtDlpRunner,
+  type YtDlpTranscriptService,
+} from "./ytdlp";
+export {
+  cleanSubtitleText,
+  transcriptToMarkdown,
+  type TranscriptMarkdownInput,
+} from "./subtitles";
 
 export default mediaBackendApp;
