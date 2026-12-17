@@ -78,7 +78,7 @@ COPY --from=web-builder /app/web/dist ./public
 RUN YTM_DATA_DIR=/tmp/ytm-smoke uv run plugins/media/server/ytm/ytm.py --help > /dev/null \
  && yt-dlp --version > /dev/null \
  && rm -rf /tmp/ytm-smoke \
- && chmod -R a+rX /opt/uv-cache
+ && chown -R bun:bun /opt/uv-cache && chmod -R u+rwX /opt/uv-cache
 
 # Lo slave Antigravity (ticket 217) e' un processo che il server lancia (PATH: `agy`,
 # override `AGY_BIN`): sta nell'immagine, non sull'host. Il login (una volta) si fa con
