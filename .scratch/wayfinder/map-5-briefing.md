@@ -68,6 +68,9 @@ Risolte nel giro corto (2026-12-16):
 
 - **`save_artifact` su un path esistente fa upsert** (stesso path = stesso artefatto) ed è
   silenzioso: la notifica arriva solo alla prima creazione, non sugli aggiornamenti → 182.
+- **Regola editoriale dell'HITL sugli artefatti**: decide l'agente in base a cosa salva, default
+  salva diretto; il briefing e le lezioni si salvano senza conferma, la regola sta nella
+  skill/prompt e non nel codice → 182.
 
 Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
@@ -91,8 +94,6 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
   prossima sessione. Il **tool di ricerca web** per tutti gli agenti arriva dall'estensione
   `pi-web-access` (mappa 9, ticket 212): con `fetch_content` torna anche l'estrazione del testo
   intero dell'articolo.
-- **Regola editoriale dell'HITL**: quando l'agente chiede conferma prima di salvare un artefatto e
-  quando no (per il briefing giornaliero: no).
 
 ## Out of scope
 

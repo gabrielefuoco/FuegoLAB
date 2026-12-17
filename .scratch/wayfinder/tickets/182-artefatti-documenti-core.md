@@ -21,8 +21,9 @@ widget ed embed) o una pagina HTML — che vive nel workspace e che l'agente reg
   `updatedAt`. Il path è unico per istanza: **stesso path = stesso artefatto** — `save_artifact` fa
   **upsert** (titolo e proprietà riletti, `updatedAt` cambia).
 - Tool dell'agente: `save_artifact({ path, title?, kind? })` (o `show_artifact`) — registra il file
-  nelle viste. L'agente può chiedere conferma (HITL) o salvare direttamente, in base a cosa salva:
-  il brief giornaliero si salva senza conferma; per altro l'agente decide.
+  nelle viste. **Default: salva diretto**; l'agente può chiedere conferma (HITL) quando lo ritiene
+  opportuno, in base a cosa salva — la regola sta nella skill/prompt, non nel codice. Il brief
+  giornaliero e le lezioni si salvano senza conferma.
 - **Notifica**: un artefatto salvato genera una voce in inbox **solo se la persona non sta
   guardando** (concretizzare: connessione aperta sull'app / finestra in focus; vedi 183) e **solo
   alla prima creazione**: un aggiornamento sullo stesso path è silenzioso.

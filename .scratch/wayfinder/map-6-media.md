@@ -68,6 +68,10 @@ Risolte nel grilling delle nebbie (2026-12-16):
 - **Le playlist già esistenti su YouTube Music** si leggono e si **modificano con proposta** in v1 →
   196, 198.
 - **Il catalogo non si pota** in v1; la ricerca musicale usa `ytm search` (con la sessione) → 198.
+- **Sessione morta a metà turno**: il tool risponde con un errore tipizzato e leggibile («Sessione
+  YouTube Music scaduta»), l'agente si ferma e lo dice in chat rimandando alle impostazioni;
+  impostazioni/pannello mostrano «sessione morta» con la data e il caricamento del file; **nessun
+  retry automatico** → 197, 200.
 
 Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
@@ -86,8 +90,7 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 <!-- in scope, ma non abbastanza nitido per un ticket -->
 
-- **Cosa succede se la sessione muore a metà turno**: il tool risponde «sessione morta» e ci si
-  ferma (regola della skill) — resta da fissare il messaggio e come il pannello lo mostra.
+- (vuota per ora)
 
 ## Out of scope
 
