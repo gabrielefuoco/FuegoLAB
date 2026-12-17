@@ -55,6 +55,10 @@ ha bisogno un provider".
 - **Il local scripts API non introduce un token nuovo**: riusa `api_tokens` e l'autenticazione della
   CLI `fuego`. Il valore di OpenBot (file `url`/`token`/`headers`, 0600) resta come regola di
   sicurezza, non come meccanismo parallelo di identità.
+- [Il debito rimasto](tickets/159-debito-rimasto.md) — **chiuso il 2026-12-16**: l'elenco chat è in
+  React Query con mutazioni (`139df57`) e la pagina recente è separata dalle pagine vecchie (un
+  refetch costa 1 richiesta, non 5); la voce sui processi nel container con `SANDBOX_MODE=agent`
+  vive in [215](tickets/215-processi-container-per-agente.md).
 
 ## Not yet specified
 
