@@ -23,6 +23,8 @@ const { SettingsDialog } = await import("../SettingsDialog");
 const { ToastProvider } = await import("@/core/ui");
 const { MemoryRouter } = await import("react-router-dom");
 const { createRoot } = await import("react-dom/client");
+const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+const { ANON_USER, instancesKeys } = await import("@/core/data");
 
 let radice: Root | null = null;
 const originalFetch = globalThis.fetch;
@@ -34,14 +36,24 @@ function risposta(status: number, body: unknown): Response {
   });
 }
 
-function monta(nodo: React.ReactNode) {
+function monta(
+  nodo: React.ReactNode,
+  client?: InstanceType<typeof QueryClient>,
+) {
   const contenitore = document.createElement("div");
   document.body.appendChild(contenitore);
+  const queryClient =
+    client ??
+    new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
   radice = createRoot(contenitore);
   act(() =>
     radice!.render(
       <MemoryRouter>
-        <ToastProvider>{nodo}</ToastProvider>
+        <QueryClientProvider client={queryClient}>
+          <ToastProvider>{nodo}</ToastProvider>
+        </QueryClientProvider>
       </MemoryRouter>,
     ),
   );
@@ -224,5 +236,71 @@ describe("SettingsDialog", () => {
     expect(testo).toContain("Feedback settimanale");
     expect(testo).toContain("Libri · Libraio");
     expect(testo).toContain("Nuova routine");
+  });
+
+  test("la voce Istanza apre il pannello dell'istanza attiva, e si torna indietro", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/notifications/preferences") return risposta(200, PREFS);
+      return risposta(404, {});
+    }) as typeof fetch;
+
+    const istanza = {
+      id: "inst-1",
+      appId: "fitness",
+      name: "Palestra",
+      role: "member" as const,
+      agents: [{ agentId: "gym-coach", name: null, sort: 0 }],
+      createdAt: "2026-12-16T10:00:00.000Z",
+    };
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    client.setQueryData(instancesKeys.byApp(ANON_USER, "fitness"), [istanza]);
+    client.setQueryData(instancesKeys.members(ANON_USER, "inst-1"), [
+      { userId: "u-anna", name: "Anna", email: "anna@example.it", role: "owner" },
+    ]);
+
+    monta(
+      <SettingsDialog
+        open
+        onClose={() => {}}
+        agentName="Coach"
+        archivedCount={0}
+        onOpenFiles={() => {}}
+        instanceSettings={{
+          instance: istanza,
+          agents: [{ id: "gym-coach", name: "Coach" }],
+          onDeleted: () => {},
+        }}
+      />,
+      client,
+    );
+    await attendi(30);
+
+    // Il gruppo Istanza mostra il nome e, per un membro, che è in sola lettura.
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    const riga = bottonePerTesto(dialog, "Palestra");
+    expect(riga.textContent).toContain("Sola lettura: chi c'è e quali agenti");
+    act(() => {
+      riga.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await attendi(50);
+
+    expect(document.body.textContent).toContain("Membri");
+    expect(document.body.textContent).toContain("anna@example.it");
+    expect(document.body.textContent).not.toContain("Cancella istanza");
+
+    // Il bottone indietro riporta alle impostazioni.
+    const indietro = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Torna alle impostazioni"]',
+    )!;
+    expect(indietro).not.toBeNull();
+    act(() => {
+      indietro.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await attendi(30);
+    expect(document.body.textContent).toContain("Notifiche");
+    expect(document.body.textContent).not.toContain("anna@example.it");
   });
 });

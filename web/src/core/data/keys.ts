@@ -47,13 +47,18 @@ export const chatKeys = {
 };
 
 /**
- * Le istanze dell'app (ticket 175): per utente e per app, come il resto. La creazione
- * invalida questa chiave e il rail si rilegge da solo.
+ * Le istanze dell'app (ticket 175 e 176): per utente e per app, come il resto. La
+ * creazione e ogni modifica del titolare invalidano questa chiave e il rail si rilegge da
+ * solo. `members` è la lista dei membri di una singola istanza; `users` gli utenti
+ * registrati sul server, da cui si sceglie chi aggiungere.
  */
 export const instancesKeys = {
   root: (userId: string) => ["instances", userId] as const,
   byApp: (userId: string, appId: string) =>
     ["instances", userId, "app", appId] as const,
+  members: (userId: string, instanceId: string) =>
+    ["instances", userId, "members", instanceId] as const,
+  users: (userId: string) => ["users", userId] as const,
 };
 
 /**

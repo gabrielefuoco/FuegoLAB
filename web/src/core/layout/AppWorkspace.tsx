@@ -473,6 +473,24 @@ export function AppWorkspace({
     [createInstanceMutation, go, manifest.agents, route.fileTab],
   );
 
+  /**
+   * L'istanza attiva è stata cancellata dalle impostazioni (ticket 176): si chiude il
+   * dialogo e si entra in quella che resta; se non ne resta nessuna, si torna al Launcher.
+   * La lista è già stata aggiornata dalla mutazione (`useInstanceMutations`).
+   */
+  const handleInstanceDeleted = useCallback(
+    (deletedId: string) => {
+      setSettingsOpen(false);
+      const next = instances.find((instance) => instance.id !== deletedId) ?? null;
+      if (next) {
+        selectInstance(next.id);
+        return;
+      }
+      navigate("/");
+    },
+    [instances, navigate, selectInstance],
+  );
+
   /*
    * La palette dei comandi (ticket 166) è montata in `App.tsx`, fuori da questa cornice: le
    * sue due azioni arrivano da qui con un bus, così il guscio esegue **i propri** percorsi
@@ -1181,6 +1199,15 @@ export function AppWorkspace({
             setSettingsOpen(false);
             go({ surface: "file", fileTab: "file", chatId: null, agentId: null });
           }}
+          {...(activeInstance
+            ? {
+                instanceSettings: {
+                  instance: activeInstance,
+                  agents: manifest.agents,
+                  onDeleted: handleInstanceDeleted,
+                },
+              }
+            : {})}
         />
         {createInstanceDialog}
       </div>
