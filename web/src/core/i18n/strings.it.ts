@@ -1078,6 +1078,12 @@ export const STRINGS_IT = {
     mapWithoutCoords: "{count} tappe senza coordinate: restano nella timeline, da sistemare",
     mapAttribution: "Dati cartografici © Google",
     stageNoCoordinates: "Senza coordinate: non compare sulla mappa",
+
+    // ── card HITL dell'itinerario (ticket 178) ──────────────────────────────
+    hitlTitle: "Itinerario",
+    hitlStepsCount: "{count} passi",
+    hitlMoreSteps: "…e altri {count} passi",
+    hitlReceiptFallback: "Itinerario aggiornato",
   },
   // Pannello per-agente (ticket 195): il core rende il pannello dichiarato dall'agente attivo.
   panel: {

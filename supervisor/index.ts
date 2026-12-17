@@ -45,7 +45,14 @@ const NETWORK = process.env.AGENT_NETWORK ?? "bridge";
 const PREFIX = "fuegolab-agent-";
 const LABEL = "fuegolab.agent=1";
 
-const KEY_RE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/;
+/**
+ * La chiave del workspace nella cwd del client (ticket 171): **un solo segmento**, l'id
+ * dell'istanza (`inst-studio-…`, `inst-books-…`; per le chat legacy `legacy-<user>-<agent>`).
+ * Il vecchio formato `<userId>/<agentId>` non esiste più: la migrazione ha spostato i
+ * workspace in `<instanceId>` — e il supervisor che si aspettava due segmenti rispondeva
+ * 400 a ogni comando (`cwd non consentita`).
+ */
+const KEY_RE = /^[A-Za-z0-9_-]+$/;
 const lastUsed = new Map<string, number>();
 
 /**
@@ -75,10 +82,10 @@ export function containerName(key: string): string {
 
 export function parseKey(cwd: string): { key: string; inner: string } | null {
   const parts = cwd.split("/").filter(Boolean);
-  if (parts.length < 2) return null;
-  const key = `${parts[0]}/${parts[1]}`;
+  if (parts.length < 1) return null;
+  const key = parts[0]!;
   if (!KEY_RE.test(key)) return null;
-  return { key, inner: parts.slice(2).join("/") };
+  return { key, inner: parts.slice(1).join("/") };
 }
 
 async function withDocker<T>(fn: () => Promise<T>): Promise<T> {

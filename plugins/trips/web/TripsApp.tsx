@@ -19,6 +19,7 @@ import { StageEditSheet, type StageFormValues } from "./components/StageEditShee
 import { StageWalletSheet } from "./components/StageWalletSheet";
 import { TripsPanel } from "./components/TripsPanel";
 import { planItineraryImport, type ItineraryImportRow } from "./csvImport";
+import { tripsHitlRenderers } from "./hitl/tripsHitlRenderers";
 import { tripsManifest } from "./manifest";
 import {
   createDay,
@@ -397,7 +398,7 @@ export default function TripsApp() {
   return (
     <AppWorkspace
       manifest={tripsManifest}
-      hitlRenderers={{}}
+      hitlRenderers={tripsHitlRenderers}
       onActionsCommitted={handleActionsCommitted}
       panel={{ label: t("trips.panelLabel"), content: panelContent }}
       overlay={

@@ -4,6 +4,7 @@ import { t } from "@/core/i18n/strings.it";
 import { definePlugin } from "@fuegolab/shared/plugin-validation";
 import type { FrontendAppManifest } from "@/core/registry/types";
 import { tripsCapabilities } from "../capabilities";
+import { tripsHitlRenderers } from "./hitl/tripsHitlRenderers";
 
 /**
  * Manifest web del plugin Viaggi (ticket 177).
@@ -38,5 +39,6 @@ export const tripsManifest: FrontendAppManifest = definePlugin({
     },
   ],
   capabilities: tripsCapabilities,
+  hitlRenderers: tripsHitlRenderers,
   RootComponent: lazy(() => import("./TripsApp")),
 });
