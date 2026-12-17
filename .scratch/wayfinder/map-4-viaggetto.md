@@ -66,11 +66,30 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
 - [Vista Viaggio](tickets/179-vista-viaggio.md) — timeline, mappa, documenti, import CSV.
 - [Condivisione end-to-end](tickets/180-condivisione-e2e-gate.md) — lo scenario a due membri, e
   il gate.
-- [Motore geo (server)](tickets/213-motore-geo-server.md) — Google Places (New) per i POI, Google
-  Routes per il routing, ottimizzatore su matrice vera (2-opt), freni di budget (300/giorno,
-  5.000/mese, quota Cloud ~500/giorno, cache, soli campi Essentials). — grilling 2026-12-16
-- [La mappa che si vede](tickets/214-mappa-posti-e-percorsi.md) — marker numerati e colorati per
-  giorno, fit-bounds, percorsi, clustering. — grilling 2026-12-16
+- [Motore geo (server)](tickets/213-motore-geo-server.md) — **ricerca POI con voti e orari**
+  (Google Places New, campi Enterprise), **link a Google Maps** (tappa e percorso del giorno),
+  **niente routing né ottimizzatore**: l'ordine lo decide l'agente. — grilling 2026-12-16 (dopo la
+  deepsearch)
+- [La mappa che si vede](tickets/214-mappa-posti-e-percorsi.md) — **Google Maps JS**, marker
+  numerati e colorati per giorno, frecce dritte tra le tappe, fit-bounds, popup con voto, link a
+  Google Maps. — grilling 2026-12-16
+
+Risolte nel grilling geo della deepsearch (2026-12-16, `C:/Users/gabri/Documents/Second_Brain/Senza
+nome 1.md`):
+
+- **Ricerca con voti: sì.** Google Places API (New) con la **chiave standard** (billing + carta) e i
+  campi `rating`, `userRatingCount`, `regularOpeningHours` (SKU **Enterprise**: 1.000 eventi/mese
+  gratis, poi $35/1.000). La Demo Key non dà i voti (UGC escluso) → serve la chiave standard.
+- **Niente routing né ottimizzatore**: Routes API, `optimizeWaypointOrder`, matrice e 2-opt si
+  buttano; l'ordine delle tappe lo propone il Pianificatore in chat. Le indicazioni le dà **Google
+  Maps con un click** (hyperlink, nessuna API): per tappa `query_place_id`, per il giro del giorno
+  `waypoints`.
+- **Mappa: Google Maps JS** (dati Google su mappa Google, coerente coi ToS) → Mapbox esce.
+- **Budget**: app **95/giorno** e **950/mese** (95% di 1.000) con stop e messaggio; **quota hard
+  Google Cloud 100/giorno** su Places e **100/giorno** su Maps JS; **budget alert 0,01 €**.
+  Uso previsto: ≤10 giorni al mese (pre e durante il viaggio) → 950/mese è tarato su quello.
+- **ToS**: `place_id` si tiene per sempre; coordinate/indirizzi Google max 30 giorni (lo stage
+  salva `place_id` + indirizzo; le coordinate si riprendono).
 
 Risolte nel grilling delle nebbie (2026-12-16):
 
@@ -106,8 +125,14 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
   idea; si aprirà un ticket quando la prima istanza reale chiede «e adesso che faccio oggi?».
 - **Le copertine delle istanze** (l'idea della vecchia «viaggetto»): restano nebbia, da riprendere
   con calma.
+- **«Usa la mia posizione»** dal browser (geolocalizzazione) per «dove mangio qui adesso»: in v1 il
+  riferimento è l'ancora del giorno o un indirizzo detto in chat.
 ## Out of scope
 
+- **Routing e indicazioni stradali** (Routes API, Mapbox Directions, Valhalla) e **ottimizzatore**
+  delle tappe (`optimizeWaypointOrder`, VROOM, 2-opt): si va su Google Maps con un link.
+- **Trasporto pubblico e traffico**: rimandati a Google Maps.
+- **Mapbox** (mappa e token): sostituito da Google Maps JS.
 - **Il passaggio del titolo** di un'istanza a un altro membro: in v1 il titolare resta chi l'ha
   creata (chi vuole uscire si fa togliere, o si cancella l'istanza).
 

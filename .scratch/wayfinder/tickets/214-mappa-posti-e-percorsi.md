@@ -1,6 +1,6 @@
 ---
 id: 214
-title: "La mappa che si vede: marker numerati e colorati per giorno, percorsi, fit-bounds, clustering"
+title: "La mappa che si vede: Google Maps JS, marker numerati per giorno, frecce tra le tappe, link a Google Maps"
 label: wayfinder:task
 status: open
 assignee: null
@@ -12,42 +12,47 @@ closed: null
 
 ## Question
 
-Deciso nel grilling del 2026-12-16: la mappa della Vista Viaggio (`TripMapView.tsx`, react-map-gl +
-Mapbox) «non visualizzava bene i posti». La resa si rifà sopra i dati del motore geo (213).
+Decisa nel grilling del 2026-12-16 (dopo la deepsearch): la mappa della Vista Viaggio passa da
+Mapbox a **Google Maps JavaScript API** (i dati dei posti sono di Google — «dati Google su mappa
+Google», coerente coi ToS; il token Mapbox esce di scena). Niente percorsi stradali: i collegamenti
+li disegna l'agente come frecce.
 
-- **Marker leggibili**: numerati nell'ordine di visita e **colorati per giorno**; cliccando si apre
-  la tappa; popup con titolo e immagine. Le tappe **senza coordinate** non sono marker: si vedono
-  come «da sistemare» nella timeline (e il Pianificatore ha `fix_geocoding_for_day`).
-- **Fit-bounds**: la mappa si inquadra da sola sull'insieme del giorno (o del viaggio), senza
-  restare a un punto a caso.
-- **Percorso del giorno**: la linea del percorso (dati da Google Routes, 213) per i giorni che ce
-  l'hanno; selezionando un giorno si evidenzia il suo percorso e si attenuano gli altri.
-- **Clustering** quando le tappe sono tante o si è a zoom largo; legenda dei giorni; filtro «giorno»
-  / «tutto il viaggio».
-- Funzioni pure (bounds, colori per giorno, ordinamento, raggruppamento) testabili senza browser;
-  test dei componenti dove possibile.
-- **Attribuzione**: dove si mostrano dati Google (POI, percorsi) va l'attribuzione prevista dai ToS
-  ("Powered by Google"), e i dati Google in cache non oltre 30 giorni (i place ID sì).
-- Riferimento: gli esempi ufficiali `github.com/googlemaps-samples/js-api-samples`
-  (`place-text-search`: `AdvancedMarkerElement` + `InfoWindow`; clustering con markerClusterer).
+- **Marker leggibili**: numerati nell'ordine del giorno e **colorati per giorno**; popup con nome,
+  **voto**, indirizzo; click → Google Maps (`googleMapsUri`/`place_id`). Le tappe **senza
+  coordinate** non sono marker: si vedono come «da sistemare» nella timeline (il Pianificatore ha
+  `fix_geocoding_for_day`).
+- **Frecce tra le tappe**: una polilinea di **segmenti dritti** tra tappe consecutive, nell'ordine
+  dell'itinerario, con una freccia che indica la direzione (nessuna strada: è uno schizzo). Se un
+  giorno ha molte tappe, si disegna solo quello selezionato.
+- **Fit-bounds** automatico su giorno/viaggio; legenda dei giorni; filtro «giorno» / «tutto il
+  viaggio».
+- **Link**: «Apri in Google Maps» su ogni tappa e **«Percorso del giorno»** (link con i waypoint,
+  costruito in 213) dalla vista del giorno.
+- **Chiave e caricamenti**: Maps JavaScript API con la chiave del progetto (ristretta per
+  referrer), `AdvancedMarkerElement` richiede un **`mapId`** (gratis in console, legato al
+  progetto). Ogni caricamento consuma uno dei 100/giorno (quota Cloud) / budget app (213).
+- **Attribuzione** Google sulla mappa. Funzioni pure (bounds, colori, ordinamento, link) testabili
+  senza browser.
 
 ## Material
 
 - `C:/Users/gabri/APP/Other/viaggio/viaggetto/src/components/TripMapView.tsx` — la mappa di oggi
-- `C:/Users/gabri/APP/Other/viaggio/viaggetto/src/services/mapboxService.ts` — il token Mapbox client
-  (resta per la mappa; il routing è passato a Google, 213)
+  (react-map-gl/Mapbox: da riscrivere)
 - `plugins/trips/web/` (da 177/179), `tickets/179`, `tickets/213`
+- Google Maps JavaScript API: `AdvancedMarkerElement` + `mapId`, `InfoWindow`, `Polyline`,
+  `fitBounds`; gli esempi `googlemaps-samples/js-api-samples`
 - `web/src/core/ui/` — design system
 
 ## Acceptance / Done when
 
-- Le tappe si vedono tutte come marker numerati e colorati per giorno; il click apre la tappa; il
-  fit-bounds funziona su giorno e viaggio; i percorsi dei giorni si disegnano; il clustering regge
-  molte tappe.
+- Le tappe si vedono come marker numerati e colorati per giorno; il popup mostra nome e voto; il
+  click apre Google Maps; il fit-bounds funziona su giorno e viaggio; le frecce collegano le tappe
+  nell'ordine; il link «Percorso del giorno» apre Google Maps con i waypoint.
 - Una tappa senza coordinate non rompe la mappa e si segnala nella timeline.
 - `bun run typecheck && bun test && bun run build:web` verdi.
 
 ## Risks
 
-- `mapbox-gl` nel bundle: resta lazy (come deciso in 179).
-- Il token Mapbox pubblico per la mappa nel browser va ristretto per referrer.
+- `AdvancedMarkerElement` senza `mapId` non si disegna: il mapId va creato in console e messo in env.
+- La chiave Maps JS sta nel bundle: restrizioni per referrer obbligatorie; i caricamenti oltre le
+  100/giorno sono bloccati dalla quota (213).

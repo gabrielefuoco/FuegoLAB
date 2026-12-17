@@ -18,7 +18,8 @@ viaggio**, non più una dashboard di viaggi (il rail li elenca già, vedi 175).
 - **Timeline**: giorni con titolo/sottotitolo/zone/data, tappe ordinate con orario, titolo,
   descrizione, indirizzo, sotto-passi, immagine; modifica in loco (aggiungi, modifica, sposta,
   elimina). Riusare la struttura di `src/pages/TripDetail.tsx`, ridisegnata col design system.
-- **Mappa** (`mapbox-gl` + `react-map-gl`, lazy): i punti dei giorni/tappe, il percorso.
+- **Mappa**: la vista monta il componente di 214 (**Google Maps JS**, lazy: marker e frecce tra le tappe).
+  Qui si lascia lo spazio e si passa il giorno selezionato.
 - **Documenti**: il wallet per tappa (biglietti, prenotazioni) → allegati/file dell'istanza
   (vedi 177), con anteprima (ticket 169 ha già l'anteprima in dialog).
 - **Import CSV** (`papaparse`): l'import dell'itinerario da CSV, lato client o come tool
@@ -30,8 +31,8 @@ viaggio**, non più una dashboard di viaggi (il rail li elenca già, vedi 175).
 
 - `C:/Users/gabri/APP/Other/viaggio/viaggetto/src/pages/TripDetail.tsx`
 - `C:/Users/gabri/APP/Other/viaggio/viaggetto/src/components/` (modali giorno/tappa, wallet, CSV)
-- `C:/Users/gabri/APP/Other/viaggio/viaggetto/services/mapboxService.ts` (client → server? la mappa
-  resta client, il token con restrizioni per referrer)
+- `C:/Users/gabri/APP/Other/viaggio/viaggetto/src/components/TripMapView.tsx` → la mappa nuova è in 214
+  (Google Maps JS; Mapbox esce)
 - `plugins/trips/web/` (da 177)
 - `web/src/core/ui/` — design system; `web/src/core/markdown/` — markdown per le descrizioni
 - `tickets/169-anteprima-allegati.md` — anteprima allegati
@@ -39,11 +40,11 @@ viaggio**, non più una dashboard di viaggi (il rail li elenca già, vedi 175).
 ## Acceptance / Done when
 
 - La vista mostra il viaggio dell'istanza attiva, si modifica (CRUD) e riflette le proposte HITL
-  confermate; la mappa disegna tappe e percorso; i documenti si aggiungono e si aprono.
+  confermate; i documenti si aggiungono e si aprono.
 - L'import CSV crea i giorni/le tappe del viaggio.
 - Test dei componenti/puri verdi; `bun run typecheck && bun test && bun run build:web` verdi.
 
 ## Risks
 
-- `mapbox-gl` è un peso nuovo per il web: lazy loading obbligatorio; il token vuole restrizioni.
+- La mappa è un pezzo a sé (214): senza, la vista deve reggere lo stesso (spazio riservato).
 - La timeline è densa: a 1024px con rail + pannello può stare stretta — verificare col numero.

@@ -1,6 +1,6 @@
 ---
 id: 213
-title: "Motore geo (server): Google Places per i POI, Google Routes per il routing, ottimizzatore su matrice e freni di budget"
+title: "Motore geo (server): ricerca POI con voti e orari (Google Places New), link a Google Maps, niente routing"
 label: wayfinder:task
 status: open
 assignee: null
@@ -12,67 +12,61 @@ closed: null
 
 ## Question
 
-Deciso nel grilling del 2026-12-16: la parte geografica di Viaggetto si rifà, perché le cose che
-funzionavano male erano tre (ricerca posti, resa sulla mappa, routing). Qui il **lato server**: il
-plugin `trips` parla con **Google Maps Platform**.
+Dopo il grilling del 2026-12-16 (sulla deepsearch: `C:/Users/gabri/Documents/Second_Brain/Senza
+nome 1.md`) il motore geo di Viaggi si riduce a **trovare posti** (dove mangiare, cosa vedere) con
+**voti, numero di recensioni e orari**, e a costruire **link a Google Maps**. **Niente routing, niente
+ottimizzatore**: l'ordine delle tappe lo decide il Pianificatore in chat (ha le coordinate).
 
-- **Ricerca POI — Google Places API (New)** via REST (`places:searchText` / `places:searchNearby`,
-  header `X-Goog-Api-Key` + `X-Goog-FieldMask`). Attenzione ai prezzi verificati (2026-12): per
-  Text/Nearby Search i campi utili (`displayName`, `location`, `formattedAddress`, `primaryType`)
-  sono **SKU Pro** — 5.000 eventi gratis/mese, poi **$32/1.000** per la ricerca; `Place Details Pro`
-  $17/1.000. La via più economica: **Text Search (IDs only, gratis) → Place Details Pro** sui
-  primi N (5.000 gratis/mese, $17/1.000). Geocoding come ripiego per gli indirizzi. Sostituisce
-  `searchPlaces` (Mapbox Geocoding v6, che i POI non li cerca proprio).
-- **Routing — Google Routes API** (`directions/v2:computeRoutes`, modi a piedi e auto in v1): SKU
-  **Essentials** = funzioni base con **fino a 10 waypoint intermedi** (10.000 gratis/mese, $5/1.000);
-  `TRAFFIC_AWARE` o `optimizeWaypointOrder` → **Pro** (5.000 gratis/mese, $10/1.000). Massimo 25
-  waypoint per richiesta.
-- **Ottimizzatore — `optimizeWaypointOrder` di Google, non più 2-opt + matrice**: si manda il giro
-  al Routes con `optimizeWaypointOrder: true` (senza waypoint `via: true` e senza
-  `TRAFFIC_AWARE_OPTIMAL`) e si legge `routes.optimizedIntermediateWaypointIndex` — Google ordina i
-  waypoint per tempo, distanza e svolte (SKU Pro, $10/1.000). La matrice (`computeRouteMatrix`, **a
-  elemento**: origini×destinazioni, max 625 elementi per richiesta) serve solo per i tempi fra
-  tappe. (Per orari di apertura o più veicoli esiste la Route Optimization API — fuori v1.)
-- **Zero euro per davvero: si parte dalla Google Maps Demo Key** (deciso il 2026-12-16, dopo che
-  l'utente ha detto «manco un euro»). Niente account di fatturazione, niente carta: **100 richieste
-  al giorno per API** (Places API (New), Compute Routes, Maps JS, Geocoding v4) e poi si ferma fino
-  al giorno dopo — nessun addebito possibile; account Google personale (@gmail), niente
-  recensioni/foto (UGC esclusi), termini «testing/prototyping». Il freno è il suo; in più un
-  contatore locale (`GEO_DAILY_CAP=100`) per fermarsi con un messaggio chiaro e la **cache** (ToS:
-  contenuti in cache al massimo **30 giorni**; i **place ID** si possono tenere per sempre).
-  **Passare alla chiave propria** poi è un cambio di `.env` (`GOOGLE_MAPS_API_KEY` + billing): da lì
-  valgono `GEO_DAILY_CAP`/`GEO_MONTHLY_CAP` (5.000/mese per SKU Pro), quota hard sul progetto Cloud
-  (~500/giorno per API) e budget alert — documentato nel README. **Attribuzione** «Powered by
-  Google» dove si mostrano i dati Google. La chiave sta lato server (non nel bundle web).
-- **Niente SDK**: le librerie ufficiali Node (`@googlemaps/places` 3.2.0 preview, `@googlemaps/routing`
-  3.3.0) sono client gRPC pesanti; il plugin usa REST + `fetch` (testabile con `fetch` finto). In
-  sviluppo esiste la **Maps Demo Key** (gratis, senza billing, limiti giornalieri) per prototipare.
-- **Test**: `fetch` finto (niente rete): ricerca, routing, ottimizzatore, e i freni (oltre la soglia
-  il tool risponde «limite raggiunto», la cache evita la chiamata).
+- **Fonte: Google Places API (New)** con **chiave standard** (billing + quota). Una chiamata
+  `places:searchText` (o `places:searchNearby` quando l'agente ha già un punto) con field mask:
+  `displayName`, `formattedAddress`, `location`, `primaryType`, `rating`, `userRatingCount`,
+  `regularOpeningHours`, `googleMapsUri`, `id` (place_id) → fino a **20 risultati** con voto, orari,
+  indirizzo e link. `rating`, `userRatingCount` e `regularOpeningHours` sono **SKU Enterprise** →
+  la chiamata è Enterprise: **1.000 eventi/mese gratis**, poi $35/1.000 (Text Search Enterprise);
+  `Place Details Enterprise` $20/1.000 se serve il dettaglio. `openNow`, `includedType`,
+  `locationRestriction`/`locationBias` disponibili nella richiesta.
+- **Cosa ci fa l'agente**: cerca nei dintorni («in via X» = l'ancora del giorno o un indirizzo
+  detto in chat), poi **sceglie i migliori** (voto, numero di recensioni, aperto adesso, vicino) e
+  li propone in chat; l'utente sceglie → tappa.
+- **Niente routing né ottimizzatore**: si buttano Routes API, `optimizeWaypointOrder`, matrice,
+  2-opt. Le indicazioni stradali le fa **Google Maps**, con un click.
+- **Link a Google Maps (nessuna API, nessuna chiave)**:
+  - tappa: `https://www.google.com/maps/search/?api=1&query=<lat>,<lng>&query_place_id=<id>`
+  - giro del giorno: `https://www.google.com/maps/dir/?api=1&origin=<…>&destination=<…>&waypoints=<a>|<b>|<c>`
+    (fino a ~9 tappe intermedie). Funzioni pure, testate.
+- **ToS Google**: il **`place_id` si può tenere per sempre**; indirizzi e coordinate Google in
+  cache al massimo **30 giorni**. Lo stage salva `place_id` (durevole) + l'indirizzo; le coordinate
+  si riprendono dal `place_id` quando serve. Niente dati Google su mappa non-Google → la mappa è
+  **Google Maps JS** (214).
+- **Freni di budget** (decisi il 16/12): contatore in tabella, **budget app 95/giorno e 950/mese**
+  (95% del gratis) con stop e messaggio chiaro; **quota hard Google Cloud: 100/giorno** su Places
+  API (New) e **100/giorno** su Maps JavaScript API (100×31 = 3.100 < 10.000 gratis: lì lo zero è
+  garantito da Google); **budget alert a 0,01 €**. Chiave lato server; la chiave Maps JS del
+  browser va ristretta per referrer.
 
 ## Material
 
-- `C:/Users/gabri/APP/Other/viaggio/viaggetto/services/mapboxService.ts` — da sostituire (`searchPlaces`,
-  `getRoute`)
-- `C:/Users/gabri/APP/Other/viaggio/viaggetto/utils/spatialUtils.ts` — `optimizeRouteTSP`
+- `C:/Users/gabri/Documents/Second_Brain/Senza nome 1.md` — la deepsearch (sezioni 1, 2, 4, 5, 6)
+- Google Places API (New): `places:searchText`, `places:searchNearby`, *Place Data Fields* (rating,
+  userRatingCount, regularOpeningHours → Enterprise), prezzi
 - `plugins/trips/server/` (da 177), `tickets/178` — i tool del Pianificatore che la chiamano
-- Google Places API (New) e Routes API — docs correnti: `places/.../data-fields` (campi→SKU),
-  `routes/usage-and-billing` (SKU), `routes/opt-way` (`optimizeWaypointOrder`), la pagina dei prezzi
-  (`maps/billing-and-pricing/pricing`), `places/.../policies` + ToS §3.2.3 (cache 30 giorni, place
-  ID per sempre, attribuzione), `maps/billing-and-pricing/demo-key-setup` (Maps Demo Key)
-- `server/src/core/env.ts` — `GEO_*`, chiave Google
+- `C:/Users/gabri/APP/Other/viaggio/viaggetto/services/mapboxService.ts` — da sostituire (il
+  geocoding diventa Places)
+- `server/src/core/env.ts` — `GOOGLE_MAPS_API_KEY`, soglie del budget
 
 ## Acceptance / Done when
 
-- `search_places` / `find_nearby_places` trovano POI (non solo indirizzi) con categoria e vicinanza;
-  `calculate_route` dà distanza/tempo per modo; `optimize_day_route` usa la matrice vera e 2-opt.
-- Con la soglia raggiunta il tool si ferma; la cache evita le chiamate ripetute; nessuna chiave nei
-  log.
-- `bun run typecheck && bun test` verdi.
+- `search_places` / `find_nearby_places` ritornano posti con **voto, n. recensioni, orari**,
+  indirizzo, `place_id` e link a Google Maps; i filtri `openNow`/`includedType` funzionano.
+- I link (tappa e percorso del giorno) sono costruiti da funzioni pure con test.
+- Oltre 95/giorno o 950/mese il tool risponde «limite raggiunto» e non chiama Google; nel README i
+  passi per la quota Cloud (100/giorno su Places e su Maps JS) e l'alert a 0,01 €.
+- `bun run typecheck && bun test` verdi (fetch finto, niente rete).
 
 ## Risks
 
-- Google Cloud: carta collegata → i freni sono la quota del progetto e il contatore; il `fieldMask`
-  sbagliato (un campo Pro) fa salire il prezzo di tutta la chiamata. Documentare i campi ammessi.
-- Due API da imparare (Places + Routes): il payload delle Routes è più verboso del Directions di
-  Mapbox.
+- La quota Cloud è giornaliera, non mensile: il tetto di 950/mese lo tiene il contatore dell'app
+  (in tabella, testato) + l'alert a 0,01 €.
+- Un campo di troppo nel field mask cambia lo SKU (rating e orari portano a Enterprise): tenere la
+  maschera scritta in un posto solo.
+- La chiave Maps JS sta nel browser: va ristretta per referrer (214).
