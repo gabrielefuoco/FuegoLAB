@@ -571,6 +571,26 @@ describe("core/automation — limiti espliciti", () => {
     expect(pending.status).toBe(200);
   });
 
+  test("la quota non copre le altre rotte montate dopo (plugin compresi)", async () => {
+    const h = createHarness({ requestsPerHour: 1 });
+    cleanups.push(h.cleanup);
+    // Una rotta non-automation registrata DOPO l'automazione, come i plugin in core.ts.
+    h.app.post("/api/trips/days", (c) => c.json({ ok: true }, 201));
+
+    const first = await send(h, { content: "uno" });
+    expect(first.status).toBe(202);
+    const receipt = (await first.json()) as { deliveryId: string };
+    await waitForTerminal(h, receipt.deliveryId);
+    expect((await send(h, { content: "due" })).status).toBe(429);
+
+    const write = await h.app.request("/api/trips/days", {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({ title: "x" }),
+    });
+    expect(write.status).toBe(201);
+  });
+
   test("un altro token non eredita la quota esaurita", async () => {
     const h = createHarness({ requestsPerHour: 1 });
     cleanups.push(h.cleanup);

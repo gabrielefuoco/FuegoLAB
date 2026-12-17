@@ -145,13 +145,18 @@ export function createAutomationRoutes(deps: AutomationRoutesDeps): Hono<AppEnv>
   const router = new Hono<AppEnv>();
 
   // Quota oraria per token: le letture non consumano (regola 8).
-  router.use(
-    "*",
-    createAutomationQuota({
-      limit: deps.requestsPerHour ?? deps.env.requestsPerHour,
-      ...(deps.quotaNow ? { now: deps.quotaNow } : {}),
-    }),
-  );
+  //
+  // Vale **solo** per le rotte della porta locale (i due POST qui sotto): questo router è
+  // montato su `/` e un `use("*")` diventerebbe un middleware su ogni rotta registrata
+  // dopo (plugin, workspace, artefatti, routine…) — il collaudo dal vivo l'ha visto:
+  // 60 scritture/ora del browser e la PWA andava in 429. Il prefisso `/v1/agents/*` e
+  // `/v1/pending/*` è nostro e basta (le GET non consumano comunque).
+  const quota = createAutomationQuota({
+    limit: deps.requestsPerHour ?? deps.env.requestsPerHour,
+    ...(deps.quotaNow ? { now: deps.quotaNow } : {}),
+  });
+  router.use("/v1/agents/*", quota);
+  router.use("/v1/pending/*", quota);
 
   // POST /api/v1/agents/:appId/:agentId/messages
   defineRoute(router, {
