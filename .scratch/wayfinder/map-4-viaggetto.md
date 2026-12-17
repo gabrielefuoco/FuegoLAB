@@ -75,8 +75,8 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
   delega agli slave (`policy.slaveTools`).
 - [Vista Viaggio](tickets/179-vista-viaggio.md) — **chiuso il 2026-12-17** (`91443f8`): timeline,
   documenti, import CSV; spazio per la mappa (214).
-- [Condivisione end-to-end](tickets/180-condivisione-e2e-gate.md) — lo scenario a due membri, e
-  il gate.
+- [Condivisione end-to-end](tickets/180-condivisione-e2e-gate.md) — **chiuso il 2026-12-17**
+  (`ce00234`): lo scenario a due membri, e il gate (`gate:instance`).
 - [Motore geo (server)](tickets/213-motore-geo-server.md) — **chiuso il 2026-12-17** (`2f94b5b`):
   ricerca POI e geocoding con la
   **Maps Demo Key** (senza carta), **link a Google Maps** (tappa e percorso del giorno), **niente
