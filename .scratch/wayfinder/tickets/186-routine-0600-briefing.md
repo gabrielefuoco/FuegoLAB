@@ -3,7 +3,7 @@ id: 186
 title: "La routine delle 06:00: il briefing di oggi parte da solo, sempre; e «fammi il briefing» a mano"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-186
 blocked_by: [185]
 milestone: M9
 created: 2026-12-16

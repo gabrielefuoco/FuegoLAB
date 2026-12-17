@@ -3,7 +3,7 @@ id: 180
 title: "Condivisione end-to-end: due membri sullo stesso viaggio, isolamento e gate"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-180
 blocked_by: [173, 174, 175, 176, 178, 179]
 milestone: M7
 created: 2026-12-16

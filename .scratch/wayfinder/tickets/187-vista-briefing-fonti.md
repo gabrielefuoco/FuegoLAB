@@ -3,7 +3,7 @@ id: 187
 title: "Vista Briefing: il pannello Fonti (lista, tier, attiva, aggiungi) e i briefing nella superficie Artefatti"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-187
 blocked_by: [183, 184, 185]
 milestone: M9
 created: 2026-12-16

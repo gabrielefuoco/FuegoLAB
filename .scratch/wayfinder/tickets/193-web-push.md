@@ -3,7 +3,7 @@ id: 193
 title: "Web Push: abbonamenti per dispositivo, service worker, invio solo se non stai guardando"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-193
 blocked_by: [189, 190]
 milestone: M10
 created: 2026-12-16
