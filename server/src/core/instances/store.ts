@@ -5,6 +5,7 @@ import {
   instanceMembers,
   instances,
 } from "../db/schema";
+import { ensureDefaultRoutine } from "../routines/defaults";
 import {
   defaultInstanceForApp,
   defaultInstanceId,
@@ -97,10 +98,23 @@ export function ensureDefaultInstance(
   if (!definition) return null;
 
   const id = defaultInstanceId(params.appId, params.userId);
-  const existing = findInstanceById(db, id);
-  if (existing && roleOf(db, id, params.userId)) return existing;
-
   const now = params.now ?? new Date();
+  /** Ticket 186: alla nascita dell'istanza nasce anche la sua routine di default. */
+  const ensureRoutine = (): void => {
+    ensureDefaultRoutine(db, {
+      instanceId: id,
+      appId: definition.appId,
+      userId: params.userId,
+      declaration: definition.routine ?? null,
+      now,
+    });
+  };
+  const existing = findInstanceById(db, id);
+  if (existing && roleOf(db, id, params.userId)) {
+    // Già esistente: l'ensure qui è il **backfill** per le istanze nate prima della routine.
+    ensureRoutine();
+    return existing;
+  }
 
   db.transaction(
     (tx) => {
@@ -136,5 +150,6 @@ export function ensureDefaultInstance(
     { behavior: "immediate" },
   );
 
+  ensureRoutine();
   return findInstanceById(db, id);
 }

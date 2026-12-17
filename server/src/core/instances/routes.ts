@@ -12,6 +12,8 @@ import {
 } from "../db/schema";
 import { defineRoute } from "../http/defineRoute";
 import { jsonError } from "../http/errors";
+import type { PluginDefaultRoutine } from "../registry/types";
+import { ensureDefaultRoutine } from "../routines/defaults";
 import { NotInstanceMemberError, roleOf, type InstanceRole } from "./membership";
 import { findInstanceById, listInstanceAgents, type InstanceRow } from "./store";
 import { notify } from "../notifications/notify";
@@ -111,7 +113,7 @@ export interface InstanceRoutesDeps {
   db?: typeof defaultDb;
   /** Solo per validare gli agenti di un'app quando si crea/modifica un'istanza. */
   getApp?: (appId: string) =>
-    | { agents: Record<string, unknown> }
+    | { agents: Record<string, unknown>; defaultRoutine?: PluginDefaultRoutine }
     | undefined;
   now?: () => Date;
 }
@@ -293,6 +295,15 @@ export function createInstanceRoutes(
       );
 
       const created = findInstanceById(db, id)!;
+      // Ticket 186: alla nascita dell'istanza nasce la sua routine di default, se il plugin
+      // la dichiara (id deterministico: un doppione non è possibile).
+      ensureDefaultRoutine(db, {
+        instanceId: id,
+        appId,
+        userId: user.id,
+        declaration: appDef.defaultRoutine ?? null,
+        now: at,
+      });
       return serializeInstance(db, created, "owner");
     },
   });

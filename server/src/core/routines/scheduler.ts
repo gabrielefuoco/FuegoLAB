@@ -169,6 +169,28 @@ export async function enqueueRoutineRun(
   const atCapacity =
     deps.sessionHost.getActiveTurnCount() >= deps.sessionHost.maxConcurrentTurns;
 
+  /**
+   * Ticket 186: il **passo deterministico prima del messaggio**. Se il plugin dell'app
+   * dichiara una routine di default per quell'agente con un `beforeRun` (il fetch del
+   * Briefing), lo scheduler lo esegue qui, prima di accodare: il modello non decide se
+   * scaricare e non c'è un secondo posto che scarica. Un passo che fallisce non ferma il
+   * turno — l'agente lavora con quello che c'è.
+   */
+  const instanceId = routine.instanceId;
+  const preparation = instanceId ? deps.getApp(routine.appId)?.defaultRoutine : undefined;
+  if (
+    instanceId &&
+    preparation &&
+    preparation.agentId === routine.agentId &&
+    typeof preparation.beforeRun === "function"
+  ) {
+    try {
+      await preparation.beforeRun({ instanceId, userId: routine.userId, now: now() });
+    } catch {
+      // il fetch fallito non ferma il briefing: il Curatore dirà che oggi non c'è niente
+    }
+  }
+
   const runId = params.runId ?? crypto.randomUUID();
   const created = createRun(db, {
     id: runId,

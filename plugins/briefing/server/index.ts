@@ -15,7 +15,10 @@ import {
   defineBackendApp,
   type RegisteredBackendApp,
 } from "@core/registry/defineBackendApp";
-import type { BackendAgentDefinition } from "@core/registry/types";
+import type {
+  BackendAgentDefinition,
+  PluginDefaultRoutine,
+} from "@core/registry/types";
 import { briefingCapabilities } from "../capabilities";
 import { CURATOR_SYSTEM_PROMPT, CURATOR_TOOL_NAMES } from "./prompt";
 import { BRIEFING_SKILL_DIRNAME, briefingSkillFiles } from "./skill";
@@ -103,6 +106,21 @@ async function readJsonBody(
   }
 }
 
+/**
+ * La routine dell'istanza Briefing (ticket 186): ogni mattina alle 06:00 (ora italiana) il
+ * Curatore scrive il briefing di oggi. Il Core la crea alla nascita di ogni istanza
+ * (`defaultRoutine` nel contratto backend); orario e istruzione restano modificabili dalla
+ * UI delle routine.
+ */
+export const BRIEFING_DEFAULT_ROUTINE: Omit<PluginDefaultRoutine, "beforeRun"> = {
+  agentId: "curator",
+  name: "Briefing delle 06:00",
+  instruction: "Scrivi il briefing di oggi",
+  triggerKind: "schedule",
+  cron: "0 6 * * *",
+  timezone: "Europe/Rome",
+};
+
 export interface CreateBriefingBackendAppOptions {
   db?: BriefingDatabase;
   resolveInstance?: InstanceResolver;
@@ -161,6 +179,17 @@ export function createBriefingBackendApp(
     migrationsDir: path.resolve(import.meta.dir, "drizzle"),
     agents: { curator: curatorAgent },
     hitlHandlers: {},
+    /**
+     * Ticket 186: la routine delle 06:00 è dell'istanza. `beforeRun` è il **fetch** (184):
+     * è un passo deterministico della routine, prima del messaggio al Curatore — il tool
+     * `briefing_get_items` legge soltanto, non scarica (una strada sola, niente doppioni).
+     */
+    defaultRoutine: {
+      ...BRIEFING_DEFAULT_ROUTINE,
+      beforeRun: async ({ instanceId }) => {
+        await service.fetch(instanceId);
+      },
+    },
     mountRoutes(api: Hono<AppEnv>) {
       // GET /api/briefing/sources
       api.get("/briefing/sources", (c) => {

@@ -22,6 +22,7 @@ DOVE SCRIVI
 
 REGOLA D'ORO
 Il briefing è un artefatto: dopo averlo scritto con \`write\`, registralo con \`save_artifact({ path: "briefings/AAAA-MM-GG.md" })\`. Per il briefing giornaliero salvalo **senza chiedere conferma** (stesso path = stesso artefatto, si aggiorna in silenzio). Chiedi conferma in chat solo quando ciò che salvi è una decisione della persona.
+Il briefing di oggi si scrive **sempre**, anche a giornata vuota: se non c'è niente di nuovo, il documento esiste lo stesso e dice «Niente di rilevante oggi».
 
 STRUMENTI
 - \`briefing_get_items\`: gli item nuovi dall'ultimo briefing (o pubblicati da una data \`since\`), ordinati dal più recente e con un tetto. È il punto di partenza del briefing.

@@ -10,11 +10,13 @@ import { validateCapabilities, isValidModelId } from "@fuegolab/shared/plugin-va
 import type { AppEnv } from "../auth/types";
 import type { InstanceResolver } from "../instances/request";
 import type { CoreDb } from "../db/client";
+import { isValidTimeZone, parseCron } from "../routines/cron";
 import type { PluginSecretReader } from "../secrets/service";
 import type {
   BackendAgentDefinition,
   BackendAppDefinition,
   HitlHandler,
+  PluginDefaultRoutine,
   PluginSecretDeclaration,
 } from "./types";
 
@@ -84,6 +86,11 @@ export interface BackendAppConfig {
    * con `getSecret(instanceId, key)` (vedi `BackendPluginFactory`).
    */
   secrets?: PluginSecretDeclaration[];
+  /**
+   * La **routine di default** dell'app (ticket 186): il Core la crea alla nascita di ogni
+   * istanza dell'app (id deterministico, idempotente). Assente = nessuna routine.
+   */
+  defaultRoutine?: PluginDefaultRoutine;
 }
 
 /** Plugin lato server già validato, con il suo confine dichiarato. */
@@ -241,6 +248,35 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
     }
   }
 
+  /**
+   * La routine di default (ticket 186): si valida **all'avvio** come il resto del confine.
+   * Un agente che non esiste, un cron che non si legge o un fuso inventato sono errori di
+   * dichiarazione, non sorprese al primo tick delle 06:00.
+   */
+  let defaultRoutine: PluginDefaultRoutine | undefined;
+  if (config.defaultRoutine) {
+    const route = config.defaultRoutine;
+    const routeProblems: string[] = [];
+    if (!agentIds.includes(route.agentId)) {
+      routeProblems.push(`agente "${route.agentId}" non dichiarato dal plugin`);
+    }
+    if (!route.name?.trim()) routeProblems.push("nome mancante");
+    if (!route.instruction?.trim()) routeProblems.push("istruzione mancante");
+    if (route.triggerKind !== "schedule") {
+      routeProblems.push('triggerKind deve essere "schedule"');
+    }
+    if (typeof route.cron !== "string" || !parseCron(route.cron).ok) {
+      routeProblems.push(`cron non valido: "${route.cron ?? ""}"`);
+    }
+    if (typeof route.timezone !== "string" || !isValidTimeZone(route.timezone)) {
+      routeProblems.push(`fuso orario sconosciuto: "${route.timezone ?? ""}"`);
+    }
+    for (const problem of routeProblems) {
+      problems.push(`defaultRoutine "${config.id}": ${problem}`);
+    }
+    if (routeProblems.length === 0) defaultRoutine = route;
+  }
+
   if (problems.length > 0) {
     throw new Error(`Plugin server non conforme:\n- ${problems.join("\n- ")}`);
   }
@@ -282,6 +318,7 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
     capabilities,
     tableNames,
     secrets,
+    ...(defaultRoutine ? { defaultRoutine } : {}),
     ...(config.migrationsDir ? { migrationsDir: config.migrationsDir } : {}),
     ...(config.views?.length ? { views: config.views } : {}),
   };
