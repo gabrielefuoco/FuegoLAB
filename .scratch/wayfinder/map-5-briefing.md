@@ -59,8 +59,9 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
 - [La routine delle 06:00](tickets/186-routine-0600-briefing.md) — **chiuso il 2026-12-17**
   (`cfa502e`): cron 06:00 Europe/Rome, `beforeRun` = fetch, il briefing si scrive sempre; «fammi il
   briefing» a mano.
-- [Vista Briefing](tickets/187-vista-briefing-fonti.md) — il pannello Fonti (tier, active,
-  aggiungi con discovery, «Genera adesso»); i briefing sono artefatti per data.
+- [Vista Briefing](tickets/187-vista-briefing-fonti.md) — **chiuso il 2026-12-17** (`e2592a5`):
+  il pannello Fonti (tier, active, aggiungi con discovery, ultimo errore, «Genera adesso»); i
+  briefing sono artefatti per data.
 - [Briefing end-to-end](tickets/188-briefing-e2e-docs.md) — il giro completo con feed finti, e la
   documentazione.
 
