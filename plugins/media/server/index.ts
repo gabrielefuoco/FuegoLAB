@@ -1,0 +1,491 @@
+import path from "node:path";
+import { Hono } from "hono";
+import { Type } from "typebox";
+import Value from "typebox/value";
+import type { AppEnv } from "@core/auth/types";
+import { db as defaultDb } from "@core/db/client";
+import { jsonError } from "@core/http/errors";
+import {
+  createInstanceResolver,
+  requestInstanceId,
+  type InstanceResolver,
+} from "@core/instances";
+import { defineBackendApp, type RegisteredBackendApp } from "@core/registry/defineBackendApp";
+import type { BackendAgentDefinition } from "@core/registry/types";
+import { mediaCapabilities } from "../capabilities";
+import {
+  MediaConflictError,
+  MediaValidationError,
+  createMediaService,
+  type MediaDatabase,
+  type MediaKind,
+} from "./mediaService";
+import { mediaSchema } from "./schema";
+
+const CURATOR_SYSTEM_PROMPT = `Sei il Curatore: tieni in ordine il catalogo media, le raccolte e i canali seguiti dell'utente.
+
+Rispondi in italiano, conciso. Non inventare dati: quello che non è nel catalogo o nelle raccolte va detto.`;
+
+const CollectionCreateSchema = Type.Object(
+  {
+    name: Type.String({ minLength: 1, maxLength: 200 }),
+    description: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    remotePlaylistId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  },
+  { additionalProperties: false },
+);
+
+const CollectionPatchSchema = Type.Object(
+  {
+    name: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+    description: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    remotePlaylistId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  },
+  { additionalProperties: false },
+);
+
+const CollectionItemCreateSchema = Type.Object(
+  {
+    videoId: Type.String({ minLength: 1 }),
+    position: Type.Optional(Type.Number({ minimum: 0 })),
+  },
+  { additionalProperties: false },
+);
+
+const ChannelCreateSchema = Type.Object(
+  {
+    name: Type.String({ minLength: 1, maxLength: 200 }),
+    channelId: Type.String({ minLength: 1 }),
+    url: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    active: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+const ChannelPatchSchema = Type.Object(
+  {
+    name: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+    channelId: Type.Optional(Type.String({ minLength: 1 })),
+    url: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    active: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+const VALID_KINDS = new Set(["music", "video"]);
+
+export interface CreateMediaBackendAppOptions {
+  db?: MediaDatabase;
+  /** Risolve l'istanza di una rotta (`?instance=` o istanza di default dell'utente). */
+  resolveInstance?: InstanceResolver;
+}
+
+export function createMediaBackendApp(
+  options: CreateMediaBackendAppOptions = {},
+): RegisteredBackendApp {
+  const service = createMediaService({ db: options.db });
+  const resolveInstance =
+    options.resolveInstance ?? createInstanceResolver(options.db ?? defaultDb);
+
+  const curatorAgent: BackendAgentDefinition = {
+    id: "curator",
+    name: "Curatore",
+    systemPrompt: CURATOR_SYSTEM_PROMPT,
+    thinkingLevel: "low",
+    createTools: () => [],
+  };
+
+  return defineBackendApp({
+    id: "media",
+    capabilities: mediaCapabilities,
+    schema: mediaSchema,
+    migrationsDir: path.resolve(import.meta.dir, "drizzle"),
+    agents: {
+      curator: curatorAgent,
+    },
+    hitlHandlers: {},
+
+    mountRoutes(api: Hono<AppEnv>) {
+      const readBody = async (c: Parameters<typeof jsonError>[0]) => {
+        try {
+          return await c.req.json();
+        } catch {
+          return undefined;
+        }
+      };
+
+      // ---------------------------------------------------------------------
+      // Catalogo (sola lettura)
+      // ---------------------------------------------------------------------
+
+      // GET /api/media/items?kind=music|video&q=&limit=
+      api.get("/media/items", (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const rawKind = c.req.query("kind");
+        if (rawKind !== undefined && !VALID_KINDS.has(rawKind)) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Parametro kind non valido (attesi: music, video)",
+            400,
+          );
+        }
+        const rawLimit = c.req.query("limit");
+        let limit: number | undefined;
+        if (rawLimit !== undefined) {
+          const parsed = Number(rawLimit);
+          if (!Number.isFinite(parsed) || parsed <= 0) {
+            return jsonError(
+              c,
+              "VALIDATION",
+              "Parametro limit non valido",
+              400,
+            );
+          }
+          limit = Math.floor(parsed);
+        }
+        return c.json(
+          service.listItems(instanceId, {
+            kind: rawKind as MediaKind | undefined,
+            q: c.req.query("q"),
+            limit,
+          }),
+        );
+      });
+
+      // GET /api/media/items/:videoId
+      api.get("/media/items/:videoId", (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const item = service.getItemByVideoId(
+          instanceId,
+          c.req.param("videoId"),
+        );
+        if (!item) {
+          return jsonError(c, "NOT_FOUND", "Elemento non trovato", 404);
+        }
+        return c.json(item);
+      });
+
+      // ---------------------------------------------------------------------
+      // Raccolte
+      // ---------------------------------------------------------------------
+
+      // GET /api/media/collections
+      api.get("/media/collections", (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        return c.json(service.listCollections(instanceId));
+      });
+
+      // POST /api/media/collections
+      api.post("/media/collections", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const body = await readBody(c);
+        if (body === undefined || !Value.Check(CollectionCreateSchema, body)) {
+          return jsonError(c, "VALIDATION", "Dati raccolta non validi", 400);
+        }
+        try {
+          const created = service.createCollection(instanceId, body);
+          return c.json(created, 201);
+        } catch (err) {
+          if (err instanceof MediaValidationError) {
+            return jsonError(c, "VALIDATION", err.message, 400);
+          }
+          throw err;
+        }
+      });
+
+      // GET /api/media/collections/:id
+      api.get("/media/collections/:id", (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const collection = service.getCollection(
+          instanceId,
+          c.req.param("id"),
+        );
+        if (!collection) {
+          return jsonError(c, "NOT_FOUND", "Raccolta non trovata", 404);
+        }
+        return c.json(collection);
+      });
+
+      // PATCH /api/media/collections/:id
+      api.patch("/media/collections/:id", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const body = await readBody(c);
+        if (body === undefined || !Value.Check(CollectionPatchSchema, body)) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Dati aggiornamento raccolta non validi",
+            400,
+          );
+        }
+        try {
+          const updated = service.updateCollection(
+            instanceId,
+            c.req.param("id"),
+            body,
+          );
+          if (!updated) {
+            return jsonError(c, "NOT_FOUND", "Raccolta non trovata", 404);
+          }
+          return c.json(updated);
+        } catch (err) {
+          if (err instanceof MediaValidationError) {
+            return jsonError(c, "VALIDATION", err.message, 400);
+          }
+          throw err;
+        }
+      });
+
+      // DELETE /api/media/collections/:id
+      api.delete("/media/collections/:id", (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const removed = service.deleteCollection(
+          instanceId,
+          c.req.param("id"),
+        );
+        if (!removed) {
+          return jsonError(c, "NOT_FOUND", "Raccolta non trovata", 404);
+        }
+        return c.json({ ok: true });
+      });
+
+      // GET /api/media/collections/:id/items
+      api.get("/media/collections/:id/items", (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const collection = service.getCollection(
+          instanceId,
+          c.req.param("id"),
+        );
+        if (!collection) {
+          return jsonError(c, "NOT_FOUND", "Raccolta non trovata", 404);
+        }
+        return c.json(
+          service.listCollectionItems(instanceId, collection.id),
+        );
+      });
+
+      // POST /api/media/collections/:id/items
+      api.post("/media/collections/:id/items", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const body = await readBody(c);
+        if (body === undefined || !Value.Check(CollectionItemCreateSchema, body)) {
+          return jsonError(c, "VALIDATION", "Dati elemento non validi", 400);
+        }
+        try {
+          const item = service.addCollectionItem(
+            instanceId,
+            c.req.param("id"),
+            body,
+          );
+          if (!item) {
+            return jsonError(c, "NOT_FOUND", "Raccolta non trovata", 404);
+          }
+          return c.json(item, 201);
+        } catch (err) {
+          if (err instanceof MediaValidationError) {
+            return jsonError(c, "VALIDATION", err.message, 400);
+          }
+          throw err;
+        }
+      });
+
+      // DELETE /api/media/collections/:id/items/:videoId
+      api.delete("/media/collections/:id/items/:videoId", (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const removed = service.removeCollectionItem(
+          instanceId,
+          c.req.param("id"),
+          c.req.param("videoId"),
+        );
+        if (!removed) {
+          return jsonError(c, "NOT_FOUND", "Elemento non trovato", 404);
+        }
+        return c.json({ ok: true });
+      });
+
+      // ---------------------------------------------------------------------
+      // Canali seguiti
+      // ---------------------------------------------------------------------
+
+      // GET /api/media/channels
+      api.get("/media/channels", (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        return c.json(service.listChannels(instanceId));
+      });
+
+      // POST /api/media/channels
+      api.post("/media/channels", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const body = await readBody(c);
+        if (body === undefined || !Value.Check(ChannelCreateSchema, body)) {
+          return jsonError(c, "VALIDATION", "Dati canale non validi", 400);
+        }
+        try {
+          const created = service.createChannel(instanceId, body);
+          return c.json(created, 201);
+        } catch (err) {
+          if (err instanceof MediaValidationError) {
+            return jsonError(c, "VALIDATION", err.message, 400);
+          }
+          if (err instanceof MediaConflictError) {
+            return jsonError(c, "VALIDATION", err.message, 409);
+          }
+          throw err;
+        }
+      });
+
+      // PATCH /api/media/channels/:id
+      api.patch("/media/channels/:id", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const body = await readBody(c);
+        if (body === undefined || !Value.Check(ChannelPatchSchema, body)) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Dati aggiornamento canale non validi",
+            400,
+          );
+        }
+        try {
+          const updated = service.updateChannel(
+            instanceId,
+            c.req.param("id"),
+            body,
+          );
+          if (!updated) {
+            return jsonError(c, "NOT_FOUND", "Canale non trovato", 404);
+          }
+          return c.json(updated);
+        } catch (err) {
+          if (err instanceof MediaValidationError) {
+            return jsonError(c, "VALIDATION", err.message, 400);
+          }
+          if (err instanceof MediaConflictError) {
+            return jsonError(c, "VALIDATION", err.message, 409);
+          }
+          throw err;
+        }
+      });
+
+      // DELETE /api/media/channels/:id
+      api.delete("/media/channels/:id", (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const removed = service.deleteChannel(instanceId, c.req.param("id"));
+        if (!removed) {
+          return jsonError(c, "NOT_FOUND", "Canale non trovato", 404);
+        }
+        return c.json({ ok: true });
+      });
+    },
+  });
+}
+
+export const mediaBackendApp: RegisteredBackendApp = createMediaBackendApp();
+
+export {
+  MediaConflictError,
+  MediaValidationError,
+  createMediaService,
+  mediaService,
+  type MediaChannel,
+  type MediaChannelInput,
+  type MediaChannelPatch,
+  type MediaCollection,
+  type MediaCollectionInput,
+  type MediaCollectionItem,
+  type MediaCollectionItemInput,
+  type MediaCollectionPatch,
+  type MediaDatabase,
+  type MediaItem,
+  type MediaItemInput,
+  type MediaKind,
+  type MediaService,
+} from "./mediaService";
+export { mediaSchema } from "./schema";
+
+export default mediaBackendApp;
