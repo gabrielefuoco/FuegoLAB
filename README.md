@@ -63,6 +63,7 @@ davvero la chat servono `LLM_PROVIDER`, `LLM_MODEL` e `OPENCODE_API_KEY`.
 | `SIGNUP_MODE` | `invite` (default) / `closed` / `open`; con `invite` serve `INVITE_CODE` (≥ 12 caratteri). |
 | `LLM_PROVIDER`, `LLM_MODEL`, `OPENCODE_API_KEY` | Provider Pi SDK usato dagli agenti. |
 | `GOOGLE_BOOKS_API_KEY` | Metadati del plugin Libri. |
+| `SECRETS_KEY` | Chiave del server per i **segreti delle istanze** (ticket 208): 32 byte in hex (`openssl rand -hex 32`) o base64. Opzionale: senza, il server parte ma scrivere/leggere un segreto risponde con un errore chiaro. **Se la perdi o la cambi i segreti già scritti diventano illeggibili** (vanno ricaricati a mano dal titolare): fanne un backup insieme a `.env`, non solo del DB. |
 | `SANDBOX_URL`, `SANDBOX_TOKEN` | Officina degli agenti. `SANDBOX_TOKEN` è un segreto HMAC condiviso, non un token in chiaro. |
 | `SANDBOX_MODE`, `SANDBOX_BASH`, `WORKSPACES_HOST_DIR` | `single`/`agent`, interruttore globale di `bash`, path **host** dei workspace (servono al supervisor per montarli). |
 | `MAX_CONCURRENT_TURNS` | Tetto ai turni contemporanei; oltre, il turno nasce fallito con `PROVIDER_BUSY` in chat. |
@@ -755,7 +756,8 @@ chown -R "${PUID:-1000}:${PGID:-1000}" data
 
 2. `.env` da `.env.example`, permessi `600`, fine riga LF, con `BETTER_AUTH_SECRET`
    (`openssl rand -base64 32`), `INVITE_CODE`, `OPENCODE_API_KEY`, `GOOGLE_BOOKS_API_KEY`,
-   `SANDBOX_TOKEN` (`openssl rand -hex 32`) e `WORKSPACES_HOST_DIR`.
+   `SANDBOX_TOKEN` (`openssl rand -hex 32`), `SECRETS_KEY` (`openssl rand -hex 32`) e
+   `WORKSPACES_HOST_DIR`.
 
 ```bash
 cp .env.example .env && chmod 600 .env && sed -i 's/\r$//' .env

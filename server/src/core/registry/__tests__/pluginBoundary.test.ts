@@ -423,7 +423,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la catena del core è quella attesa (0000–0020, istanze, scope per istanza, notifiche, artefatti documenti)", () => {
+  test("la catena del core è quella attesa (0000–0021, istanze, scope per istanza, notifiche, artefatti documenti, segreti)", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -473,6 +473,10 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       // (istanza, path unico per istanza, kind, titolo, autore) e le vecchie spec di
       // widget si parcheggiano in `artifacts_legacy`, da convertire in file markdown.
       "0020_artifacts_documents.sql",
+      // 0021: segreti delle istanze (ticket 208): `instance_secrets` con il valore
+      // **cifrato** (AES-256-GCM con `SECRETS_KEY`). Stato del core: li dichiara il plugin,
+      // li custodisce il Core, li scrive solo il titolare.
+      "0021_instance_secrets.sql",
     ]);
   });
 });

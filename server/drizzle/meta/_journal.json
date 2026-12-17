@@ -148,6 +148,13 @@
       "when": 1798339600000,
       "tag": "0020_artifacts_documents",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1798426000000,
+      "tag": "0021_instance_secrets",
+      "breakpoints": true
     }
   ]
 }

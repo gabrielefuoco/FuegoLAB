@@ -72,6 +72,34 @@ export const instanceMembers = sqliteTable(
   ],
 );
 
+/**
+ * **Segreti delle istanze** (ticket 208): un valore riservato per (istanza, chiave).
+ *
+ * Il valore sta **solo cifrato** (`value_ciphertext`, AES-256-GCM con `SECRETS_KEY`, vedi
+ * `core/secrets/crypto.ts`): un dump del DB non lo rivela. Lo dichiara il plugin nel suo
+ * contratto di backend, lo scrive **solo il titolare** dalle rotte del Core, e lo legge
+ * solo il server (il contesto del plugin) — mai il client, il prompt o i log.
+ *
+ * `updated_by` è l'id dell'utente che l'ha scritto: nessuna FK, così il segreto resta
+ * valido anche se l'account che l'ha scritto viene rimosso.
+ */
+export const instanceSecrets = sqliteTable(
+  "instance_secrets",
+  {
+    instanceId: text("instance_id")
+      .notNull()
+      .references(() => instances.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    valueCiphertext: text("value_ciphertext").notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    updatedBy: text("updated_by").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.instanceId, t.key] }),
+    index("idx_instance_secrets_instance").on(t.instanceId),
+  ],
+);
+
 export const apiTokens = sqliteTable(
   "api_tokens",
   {

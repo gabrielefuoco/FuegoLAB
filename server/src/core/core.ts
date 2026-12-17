@@ -32,6 +32,7 @@ import { createNotificationRoutes } from "./notifications/routes";
 import { getPresenceCheck, setPresenceCheck } from "./notifications/notify";
 import { PresenceStore, createPresenceRoutes } from "./presence";
 import { createInstanceRoutes } from "./instances/routes";
+import { SecretsService, createSecretRoutes } from "./secrets";
 import { errorHandler, jsonError, notFoundHandler } from "./http/errors";
 import { createClientVersionGuard } from "./http/clientVersion";
 import { requestLogger } from "./http/logger";
@@ -271,6 +272,13 @@ export function createCore(config: CoreConfig): Core {
     throw err;
   }
   // 2. Registry dei plugin, con controllo di unicità degli id e dei confini dichiarati.
+  //    I segreti delle istanze (ticket 208) nascono qui: il servizio li cifra con
+  //    `SECRETS_KEY` e li passa ai plugin nel loro contesto (`getSecret`).
+  const secretsService = new SecretsService({
+    db: database.db,
+    ...(env.secretsKey !== undefined ? { secretsKey: env.secretsKey } : {}),
+    now,
+  });
   const appMap = new Map<string, BackendAppDefinition>();
   try {
     // I plugin "registrati" (`defineBackendApp`) passano dal registro forte: id unici,
@@ -280,7 +288,7 @@ export function createCore(config: CoreConfig): Core {
     // Ogni app nasce **dopo** il DB e riceve lo scoped db del suo plugin: insert/update/delete
     // fuori dalle tabelle dichiarate sono un errore, non una query fortunata (ticket 134).
     for (const source of pluginSources) {
-      const app = createScopedApp(database.db, registry, source);
+      const app = createScopedApp(database.db, registry, source, { secrets: secretsService });
       if (appMap.has(app.id)) {
         throw new Error(`Plugin duplicato: "${app.id}"`);
       }
@@ -407,6 +415,9 @@ export function createCore(config: CoreConfig): Core {
   api.route("/", createPresenceRoutes({ presence }));
   // Istanze e membri (ticket 172): le rotte browser delle istanze, sotto `/api/v1`.
   api.route("/", createInstanceRoutes({ db: database.db, getApp }));
+  // Segreti delle istanze (ticket 208): elenco dichiarati, scrittura, azzeramento — solo
+  // il titolare. Il valore non torna mai al client: solo `set` e la data.
+  api.route("/", createSecretRoutes({ db: database.db, secrets: secretsService, getApp }));
   if (env.automation.enabled) {
     api.route(
       "/",

@@ -92,9 +92,24 @@ export interface BackendAgentDefinition {
   policy?: AgentToolPolicySpec;
 }
 
+/**
+ * Un **segreto dichiarato** da un plugin (ticket 208): la chiave con cui il plugin lo chiede
+ * al Core (`getSecret(instanceId, key)`) e l'etichetta leggibile che il pannello mostra al
+ * titolare (es. `session` → «Sessione YouTube Music»). Il valore non vive qui: quello lo
+ * scrive il titolare e lo custodisce il Core, cifrato (`core/secrets`).
+ */
+export interface PluginSecretDeclaration {
+  /** Chiave del segreto: slug minuscolo (`a-z`, `0-9`, `_`, `-`), max 32 caratteri. */
+  key: string;
+  /** Etichetta leggibile per il titolare (non vuota). */
+  label: string;
+}
+
 export interface BackendAppDefinition {
   id: string;
   agents: Record<string, BackendAgentDefinition>;
   hitlHandlers: Record<string, HitlHandler>;
   mountRoutes: (api: Hono<any>) => void;
+  /** Segreti dichiarati dal plugin (ticket 208). Assente = nessuno. */
+  secrets?: readonly PluginSecretDeclaration[];
 }

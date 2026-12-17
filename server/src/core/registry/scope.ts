@@ -1,5 +1,6 @@
 import type { CoreDb } from "../db/client";
 import { createInstanceResolver } from "../instances/request";
+import type { SecretsService } from "../secrets/service";
 import {
   isRegisteredBackendApp,
   type BackendPluginSource,
@@ -48,6 +49,8 @@ export function createScopedApp(
   db: CoreDb,
   registry: BackendRegistry,
   source: BackendPluginSource,
+  /** Servizi del Core che il plugin riceve nel suo contesto (oggi: i segreti, ticket 208). */
+  options: { secrets?: SecretsService } = {},
 ): BackendAppDefinition {
   const declaration = source.declaration;
   if (!isRegisteredBackendApp(declaration)) {
@@ -63,6 +66,17 @@ export function createScopedApp(
     }),
     // L'istanza si risolve con il db vero: lo scoped db del plugin non vede `instances`.
     resolveInstance: createInstanceResolver(db),
+    // I segreti dell'istanza (ticket 208): il lettore conosce solo le chiavi dichiarate da
+    // questo plugin. Vive nel contesto server, non nello scoped db: il plugin non tocca la
+    // tabella `instance_secrets` (del Core) e non vede mai il testo cifrato.
+    ...(options.secrets
+      ? {
+          getSecret: options.secrets.readerForPlugin(
+            declaration.id,
+            declaration.secrets,
+          ),
+        }
+      : {}),
   });
 
   if (app.id !== declaration.id) {

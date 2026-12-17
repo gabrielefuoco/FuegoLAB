@@ -10,10 +10,12 @@ import { validateCapabilities, isValidModelId } from "@fuegolab/shared/plugin-va
 import type { AppEnv } from "../auth/types";
 import type { InstanceResolver } from "../instances/request";
 import type { CoreDb } from "../db/client";
+import type { PluginSecretReader } from "../secrets/service";
 import type {
   BackendAgentDefinition,
   BackendAppDefinition,
   HitlHandler,
+  PluginSecretDeclaration,
 } from "./types";
 
 /**
@@ -25,6 +27,13 @@ export type PluginSchemaMap = Record<string, Table>;
 const SLUG = /^[a-z][a-z0-9-]{1,23}$/;
 /** Chiave di un handler HITL: `<dominio>.<azione>` (`book.upsert`, `diet.daily_log`). */
 const HITL_KEY = /^[a-z][a-z0-9-]*\.[a-z][a-z0-9_-]*$/;
+/**
+ * Chiave di un **segreto dichiarato** (ticket 208): slug minuscolo, max 32 caratteri
+ * (`session`, `api_key`, `ytmusic-session`). È il nome con cui il plugin lo chiede al Core.
+ */
+const SECRET_KEY = /^[a-z][a-z0-9_-]{0,31}$/;
+/** Etichetta leggibile di un segreto: quella che il pannello mostra al titolare. */
+const MAX_SECRET_LABEL_CHARS = 120;
 
 /**
  * Dichiarazione di un plugin lato server.
@@ -68,6 +77,13 @@ export interface BackendAppConfig {
   migrationsDir?: string;
   /** Viste generali spedite col plugin: appaiono a tutti, in sola lettura. */
   views?: PluginGlobalView[];
+  /**
+   * **Segreti** che il plugin usa (ticket 208): chiave + etichetta leggibile (es.
+   * `session` → «Sessione YouTube Music»). Il plugin non li custodisce: li scrive il
+   * titolare dal pannello e li custodisce il Core, cifrati. Il plugin li legge lato server
+   * con `getSecret(instanceId, key)` (vedi `BackendPluginFactory`).
+   */
+  secrets?: PluginSecretDeclaration[];
 }
 
 /** Plugin lato server già validato, con il suo confine dichiarato. */
@@ -79,6 +95,8 @@ export interface RegisteredBackendApp extends BackendAppDefinition {
   readonly migrationsDir?: string;
   /** Viste generali spedite col plugin (terzo livello degli artefatti). */
   readonly views?: readonly PluginGlobalView[];
+  /** Segreti dichiarati dal plugin (`[]` se nessuno). */
+  readonly secrets: readonly PluginSecretDeclaration[];
 }
 
 /**
@@ -97,6 +115,16 @@ export type BackendPluginFactory = (options: {
    * `instances` (ticket 171). Assente nei test che costruiscono l'app a mano.
    */
   resolveInstance?: InstanceResolver;
+  /**
+   * Legge un **segreto dell'istanza** dichiarato dal plugin (ticket 208), lato server.
+   *
+   * `getSecret(instanceId, key)` restituisce il valore in chiaro, o lancia un errore
+   * leggibile se la chiave non è fra quelle dichiarate, se `SECRETS_KEY` manca o se il
+   * titolare non l'ha ancora scritto. Il valore è un segreto: **mai** al client, **mai** nel
+   * prompt, **mai** nei log (nessun `console.log`, nessun `JSON.stringify` nei messaggi
+   * d'errore). Assente nei test che costruiscono l'app a mano.
+   */
+  getSecret?: PluginSecretReader;
 }) => RegisteredBackendApp;
 
 /**
@@ -175,6 +203,36 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
     tableNames.push(sqlName);
   }
 
+  const secrets: PluginSecretDeclaration[] = [];
+  const seenSecretKeys = new Set<string>();
+  for (const secret of config.secrets ?? []) {
+    const key = typeof secret?.key === "string" ? secret.key.trim() : "";
+    if (!SECRET_KEY.test(key)) {
+      problems.push(
+        `secrets "${config.id}": chiave "${secret?.key ?? ""}" non valida ` +
+          `(atteso uno slug minuscolo: a-z, 0-9, _ o -, max 32 caratteri)`,
+      );
+      continue;
+    }
+    if (seenSecretKeys.has(key)) {
+      problems.push(`secrets "${config.id}": segreto duplicato "${key}"`);
+      continue;
+    }
+    const label = typeof secret.label === "string" ? secret.label.trim() : "";
+    if (!label) {
+      problems.push(`secrets "${config.id}": etichetta mancante per "${key}"`);
+      continue;
+    }
+    if (label.length > MAX_SECRET_LABEL_CHARS) {
+      problems.push(
+        `secrets "${config.id}": etichetta troppo lunga per "${key}" (max ${MAX_SECRET_LABEL_CHARS} caratteri)`,
+      );
+      continue;
+    }
+    seenSecretKeys.add(key);
+    secrets.push({ key, label });
+  }
+
   for (const key of Object.keys(config.hitlHandlers ?? {})) {
     if (!HITL_KEY.test(key)) {
       problems.push(
@@ -223,6 +281,7 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
     // del prodotto, non un `undefined` che ognuno interpreta a modo suo.
     capabilities,
     tableNames,
+    secrets,
     ...(config.migrationsDir ? { migrationsDir: config.migrationsDir } : {}),
     ...(config.views?.length ? { views: config.views } : {}),
   };
