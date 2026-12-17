@@ -124,7 +124,11 @@ l'agente si ferma. Sviluppo e test non lo richiedono: la suite usa un finto `yt-
   [docs/spec/11-slaves.md](docs/spec/11-slaves.md)), e lo scenario end-to-end della
   **condivisione** (due membri sullo stesso viaggio: istanza, chat con autore, HITL proposto
   da A e confermato da B, isolamento 404/403, uscita del membro):
-  `bun test server/src/core/instances/__tests__/sharingE2E.test.ts`.
+  `bun test server/src/core/instances/__tests__/sharingE2E.test.ts`. Include anche lo scenario
+  end-to-end delle **notifiche** (menzione, presenza, artefatto, HITL, membro, potatura,
+  preferenze, Web Push con sender finto):
+  `bun test server/src/core/notifications/__tests__/notificationsE2E.test.ts`
+  (vedi [docs/spec/12-notifiche.md](docs/spec/12-notifiche.md)).
 - **`bun run test:contract`** — parla con `@earendil-works/pi-coding-agent` vero e verifica le
   assunzioni del session host (tool attivi esatti, fine turno su `agent_settled`,
   `getContextUsage().tokens`, `abort()` che risolve, compaction). Senza chiave API esce 0 con
@@ -190,6 +194,37 @@ sessione.
 
 Protocollo completo, limiti, prerequisiti e prova end-to-end (scenario 1–6 in
 `server/src/core/slaves/__tests__/e2e.test.ts`): [docs/spec/11-slaves.md](docs/spec/11-slaves.md).
+
+---
+
+## Notifiche: inbox, presenza, Web Push
+
+Un avviso per persona, con memoria (letto/non letto), generato da un fatto che la riguarda:
+una **menzione** in chat, un **artefatto** salvato dall'agente, una **proposta HITL**
+dell'agente, l'**aggiunta o rimozione** da un'istanza. È un servizio del **Core**
+(`server/src/core/notifications/**`, `presence/**`, `push/**`): nessun plugin lo possiede,
+i plugin lo chiamano con `notify()`.
+
+- **Dove si vede** — nel **popup notifiche** del launcher (solo il giorno corrente, una
+  notifica per pagina; il click la segna letta e apre il bersaglio), nei **pallini** con il
+  numero delle non lette (rail, istanze, chat) e come **Web Push**; i quattro interruttori
+  per tipo e l'interruttore del push stanno nelle impostazioni.
+- **Non si genera** per ciò che la persona **sta guardando**: il client manda un battito di
+  presenza (`POST /api/presence`, TTL 45 s) e la notifica su quella chat/artefatto/istanza
+  non nasce; né per un tipo spento nelle preferenze (né riga né push).
+- **Inbox di oggi** — `GET /api/notifications` restituisce le proprie di oggi con
+  `unreadCount` e **pota** tutto ciò che è di ieri (letta o no): non c'è storico oltre il
+  giorno. L'inbox derivato `GET /api/inbox` (HITL in attesa + run di routine) resta per il
+  popup che accoppia la card HITL alla sua notifica.
+- **Web Push** — abbonamenti per dispositivo (`/api/push/subscriptions`), chiavi VAPID in
+  `.env` (senza, il push è spento e l'inbox funziona lo stesso), service worker
+  `web/public/push-sw.js`.
+- **Prova end-to-end** (scenario 1–8: menzione, presenza, artefatto, HITL, membro, potatura,
+  preferenze, Web Push con sender finto, senza rete né chiavi LLM):
+  `bun test server/src/core/notifications/__tests__/notificationsE2E.test.ts`.
+
+Rotte, modello, matrice di soppressione della presenza e limiti:
+[docs/spec/12-notifiche.md](docs/spec/12-notifiche.md).
 
 ---
 
