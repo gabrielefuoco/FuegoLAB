@@ -226,6 +226,125 @@ ripiego per test/CLI senza core).
   isolamento) e pretende **zero** modifiche sotto `server/src/core/` e `web/src/core/` (a parte i
   due registry generati).
 
+## Caso di studio: il plugin Briefing
+
+Il **Briefing** (mappa 5, ticket 184–188) è l'esempio di un'app intera costruita **sul Core
+senza toccarlo**: il plugin è leggero (`plugins/briefing/`: due tabelle `briefing_sources` e
+`briefing_items`, il job di fetch, il Curatore e la sua skill, il pannello Fonti) e tutto il
+resto — artefatti, renderer, routine, notifiche, presenza, istanze — sono capacità del Core.
+È il modello da guardare per un'app che produce **documenti** invece di dati in tabella.
+
+### Dati del plugin: fonti e item
+
+- `briefing_sources` e `briefing_items` hanno `instance_id`: le fonti sono dell'**istanza**
+  (due istanze non si vedono le fonti) e ogni query filtra per `instanceId`.
+- Una fonte è `rss` o `youtube`, con `tier` `important`/`normal`, `active`, `category`
+  libera, `last_fetch_at`, `etag`/`last_modified` e l'ultimo errore persistito
+  (`last_error`/`last_error_at`, azzerato dal primo fetch riuscito).
+- Il **job di fetch** è codice del plugin, non dell'agente (`POST /api/briefing/fetch` e il
+  `beforeRun` della routine): conditional GET con `If-None-Match`/`If-Modified-Since`,
+  `304` = nessun item nuovo; altrimenti parsing RSS/Atom/YouTube e inserimento degli item
+  nella **finestra** dall'ultimo fetch riuscito (24h la prima volta, tetto 48h). Gli item
+  sono unici per `guid`/URL normalizzato dentro l'istanza: un secondo fetch non duplica.
+- Le rotte del pannello: `GET/POST /api/briefing/sources`, `PATCH/DELETE
+  /api/briefing/sources/:id`, `POST /api/briefing/discover` (URL → feed: **la stessa**
+  funzione del tool `briefing_add_source`), `POST /api/briefing/fetch`, `GET
+  /api/briefing/items` (`?since=&publishedSince=&sourceId=&limit=`).
+- Il seed delle fonti della skill `rss-feed` sta in `server/seed/importFeeds.ts` (script
+  `seed` del pacchetto del plugin).
+
+### Il Curatore e la skill nel workspace
+
+- Un solo agente, `curator` (il **Curatore**): prompt **breve** in `server/prompt.ts` (ruolo,
+  dove scrive, la regola d'oro dell'artefatto, i tool, la struttura editoriale) e la
+  procedura completa in una **skill nel workspace**.
+- La skill è dichiarata come `skillSeeds: { briefing: briefingSkillFiles() }` nel
+  `BackendAgentDefinition`; il Core la semina in `<workspace>/skills/briefing/` prima del
+  loader (`SKILL.md` + `references/fonti.md`, `redazione.md`, `approfondimenti.md`). Il
+  prompt ne vede nome e descrizione; il corpo e le reference si leggono con `read` quando
+  serve (divulgazione progressiva, `toolbox.skills: "readonly"`).
+- Tool del plugin (sui dati dell'istanza): `briefing_list_sources`, `briefing_add_source`,
+  `briefing_set_source`, `briefing_get_items` (item nuovi dall'ultimo briefing letto in
+  `briefings/` oppure da `since`). Tool del **Core** che l'agente eredita col workspace:
+  `read`, `write`, `save_artifact` (più `web_search`/`fetch_content` dalla policy web).
+- Il Curatore scrive e salva **senza HITL**: il briefing non è una decisione della persona;
+  la regola sta nel prompt e nella skill.
+
+### Il briefing è un artefatto-documento
+
+- Il briefing non è una riga di dominio né una spec di widget: è un **documento markdown**
+  nel workspace dell'istanza, `briefings/AAAA-MM-GG.md`. Il Curatore lo scrive con `write` e
+  lo registra con `save_artifact({ path })`.
+- `save_artifact` è del **Core** (sta con il workspace, non con il plugin): un artefatto è
+  un documento dell'istanza (`kind` dedotto dal file: `.md` → markdown, `.html` → pagina),
+  il file è la verità e la riga in `artifacts` è solo la voce d'indice. Stesso `(instanceId,
+  path)` = stesso artefatto: un secondo salvataggio è un **upsert** (titolo e `updatedAt`
+  cambiano, nessun duplicato) ed è **silenzioso**.
+- Rotte del Core: `GET /api/apps/:appId/artifacts[?instance=]` (elenco dell'istanza, dal più
+  recente), `GET /api/artifacts/:id`, `GET /api/artifacts/:id/content` (il documento letto
+  dal disco), `POST /api/apps/:appId/artifacts` (la persona registra un file),
+  `PATCH /api/artifacts/:id` (rinomina), `DELETE /api/artifacts/:id` (toglie dalle viste, il
+  file resta). La superficie **Artefatti** (`web/src/core/artifacts/`) è il terzo pannello,
+  di pari importanza alla chat.
+- Il briefing si scrive **sempre**: anche a giornata vuota il file esiste e dice «Niente di
+  rilevante oggi» (istruzione nel prompt e nella skill, non un ramo del codice).
+
+### Un motore di resa solo (ADR 0002)
+
+- Chat, artefatti e viste usano lo stesso renderer ricco (`web/src/core/markdown/Markdown.tsx`
+  + `web/src/core/widgets/AssistantBody.tsx`): `AssistantBody` spezza le fence
+  `openui-lang` (widget OpenUI) dal resto della prosa; il `Markdown` rende GFM/KaTeX,
+  mermaid (facciata lazy, libreria self-hosted), HTML **sanificato** (`rehype-raw` +
+  `rehype-sanitize`: via `<script>`, `on*`, `javascript:`, `iframe`), l'embed YouTube da un
+  link da solo su una riga o da una fence `youtube` (facciata lazy, iframe solo al click) e
+  l'anteprima OpenGraph dei link nudi chiesta al server (`GET /api/link-preview?url=…`,
+  fetcher del Core con cache e difese anti-SSRF).
+- Il contenuto dell'artefatto si legge dal file (`GET /api/artifacts/:id/content`): un `.md`
+  passa da `AssistantBody`, un `.html` va in un `iframe sandbox` senza same-origin. Il file
+  è la verità: se l'agente lo riscrive, la lettura mostra il testo nuovo.
+- Per questo un plugin che produce documenti non scrive rendering: gli basta scrivere il
+  markdown giusto e chiamare `save_artifact`.
+
+### La routine delle 06:00
+
+- Il plugin dichiara la sua routine di default in `defineBackendApp`:
+  `defaultRoutine: { agentId: "curator", name, instruction: "Scrivi il briefing di oggi",
+  triggerKind: "schedule", cron: "0 6 * * *", timezone: "Europe/Rome", beforeRun }`. Alla
+  nascita dell'istanza (di default o creata a mano) il Core la crea con id deterministico
+  `rt-default-<instanceId>`; orario e istruzione restano modificabili dalla UI.
+- `beforeRun` è il **fetch** (`service.fetch(instanceId)`): un passo deterministico che lo
+  scheduler esegue **prima** di accodare il messaggio del turno. Il Curatore legge soltanto
+  (`briefing_get_items`): una strada sola per scaricare, niente doppioni.
+- La generazione a mano passa dalla chat («fammi il briefing di oggi», oppure «Genera
+  adesso» nel pannello Fonti che mette quel messaggio nel composer): stesso agente, stesso
+  path, stesso artefatto.
+
+### La notifica
+
+- Alla **prima creazione** di un artefatto il Core notifica i membri dell'istanza con una
+  riga `type: "artifact"`, titolo `Nuovo artefatto: <titolo>`, link
+  `{ kind: "artifact", appId, artifactId }`, `actorId: null` (l'ha causata l'agente).
+  L'upsert sullo stesso path non notifica; chi ha causato un salvataggio da persona non si
+  notifica.
+- La soppressione per **presenza** è di `notify()` (ticket 189–190): il client manda
+  `POST /api/presence` col battito `{ appId, instanceId?, chatId?, artifactId? }`; per un
+  link `artifact` è presente solo chi sta guardando **quell'artefatto** (stesso `appId` e
+  stesso `artifactId`), e la riga non nasce. Presenza e preferenze per tipo valgono per
+  tutte le sorgenti, non solo per il Briefing.
+
+### Le prove
+
+- **`bun test plugins/briefing/server/__tests__/briefingE2E.test.ts`** — lo scenario 1–6 del
+  ticket 188, offline: discovery e fonti RSS/YouTube da fixture, tick delle 06:00 (fetch +
+  Curatore finto con i tool veri `briefing_get_items`/`write`/`save_artifact`), artefatto in
+  `GET /api/apps/briefing/artifacts` col contenuto ricco (markdown, `openui-lang`, mermaid,
+  HTML con `<script>`, YouTube, link nudo), notifica in inbox se non stai guardando,
+  giornata vuota con «Niente di rilevante oggi», seconda generazione nello stesso giorno che
+  aggiorna lo stesso artefatto senza duplicare né rinotificare.
+- **`bun test web/src/core/markdown/__tests__/briefingRichRender.test.tsx`** — lo stesso
+  documento nel renderer ricco: widget, mermaid, HTML sanificato, YouTube lazy, anteprima
+  del link.
+
 ## Il contratto condiviso
 
 `shared/src/plugin.ts` — nessun React, nessun database, leggibile da server e client:
