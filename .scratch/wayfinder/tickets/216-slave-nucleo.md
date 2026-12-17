@@ -3,7 +3,7 @@ id: 216
 title: "Slave in background: il nucleo — spawn, protocollo (brief/report/done), risveglio del master"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-216
 blocked_by: []
 milestone: M16
 created: 2026-12-17

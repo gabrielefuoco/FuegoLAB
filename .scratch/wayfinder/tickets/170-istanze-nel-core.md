@@ -3,7 +3,7 @@ id: 170
 title: "Istanze nel Core: tabella, agenti, membri, istanza di default e workspace per istanza"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-170
 blocked_by: []
 milestone: M6
 created: 2026-12-16

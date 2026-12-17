@@ -3,7 +3,7 @@ id: 212
 title: "Accesso al web per tutti gli agenti: l'estensione pi-web-access in FuegoLAB, SearXNG sul mate e Brave/Tavily in rotazione"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-212
 blocked_by: []
 milestone: M14
 created: 2026-12-16

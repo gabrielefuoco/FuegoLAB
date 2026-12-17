@@ -3,7 +3,7 @@ id: 181
 title: "Renderer ricco condiviso: mermaid, HTML sanificato, embed YouTube, anteprime dei link"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-181
 blocked_by: []
 milestone: M8
 created: 2026-12-16

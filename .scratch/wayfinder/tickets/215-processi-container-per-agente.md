@@ -3,7 +3,7 @@ id: 215
 title: "Processi dentro il container con SANDBOX_MODE=agent: il supervisor deve chiudere il comando, non solo il proprio docker exec"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-215
 blocked_by: []
 milestone: M4
 created: 2026-12-16

@@ -3,7 +3,7 @@ id: 209
 title: "Modello per agente: la definizione lo dichiara (con fallback al globale), niente tetti di spesa"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-209
 blocked_by: []
 milestone: M14
 created: 2026-12-16
