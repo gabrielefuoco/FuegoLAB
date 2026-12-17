@@ -29,6 +29,8 @@ import { setEnv, type Env } from "./env";
 import { createHitlRoutes } from "./hitl/routes";
 import { createInboxRoutes } from "./inbox/routes";
 import { createNotificationRoutes } from "./notifications/routes";
+import { getPresenceCheck, setPresenceCheck } from "./notifications/notify";
+import { PresenceStore, createPresenceRoutes } from "./presence";
 import { createInstanceRoutes } from "./instances/routes";
 import { errorHandler, jsonError, notFoundHandler } from "./http/errors";
 import { createClientVersionGuard } from "./http/clientVersion";
@@ -111,6 +113,8 @@ export interface Core {
   database: CoreDatabase;
   /** Metriche in memoria del processo (ticket 138): `GET /api/metrics` ne è lo snapshot. */
   metrics: MetricsRegistry;
+  /** Presenza in memoria del processo (ticket 190): battito del client, TTL corto. */
+  presence: PresenceStore;
   getApp: (appId: string) => BackendAppDefinition | undefined;
   /** Chiude turni, sessioni, gruppi di processi e SQLite. Idempotente. */
   shutdown: () => Promise<ShutdownReport>;
@@ -345,6 +349,12 @@ export function createCore(config: CoreConfig): Core {
   app.get("/api/config", (c) => c.json({ signupMode: env.signupMode }));
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw));
 
+  // Presenza (ticket 190): l'ultimo battito per utente, in memoria, con TTL corto.
+  // `setPresenceCheck` una volta sola qui: da qui in poi `notify()` zittisce ciò che il
+  // destinatario sta già guardando, senza che nessuna sorgente debba saperlo.
+  const presence = new PresenceStore({ now });
+  setPresenceCheck(presence.isPresent);
+
   const api = new Hono<AppEnv>();
   // La porta locale (ticket 151) si difende **prima** del token: `AUTOMATION=off` risponde
   // `404`, `Origin`/`Host` non ammessi `403` senza leggere `Authorization`. La guardia sta
@@ -393,6 +403,8 @@ export function createCore(config: CoreConfig): Core {
   api.route("/", createInboxRoutes({ db: database.db }));
   // Notifiche (ticket 189): le proprie di oggi, letto/non letto, preferenze per tipo.
   api.route("/", createNotificationRoutes({ db: database.db, now }));
+  // Presenza (ticket 190): il battito del client aggiorna l'ultimo battito dell'utente.
+  api.route("/", createPresenceRoutes({ presence }));
   // Istanze e membri (ticket 172): le rotte browser delle istanze, sotto `/api/v1`.
   api.route("/", createInstanceRoutes({ db: database.db, getApp }));
   if (env.automation.enabled) {
@@ -557,6 +569,10 @@ export function createCore(config: CoreConfig): Core {
     database.close();
     const processes = await sessionHost.closeTurnProcesses(SHUTDOWN_PROCESS_BUDGET_MS);
 
+    // La presenza è stato di modulo (la legge `notify()`): si spegne con il core che l'ha
+    // accesa, se nessun altro core l'ha già sostituita.
+    if (getPresenceCheck() === presence.isPresent) setPresenceCheck(null);
+
     if (installAsDefault) {
       // Non lasciare puntatori a risorse chiuse.
       setDefaultDb(null);
@@ -576,6 +592,7 @@ export function createCore(config: CoreConfig): Core {
     sessionHost,
     database,
     metrics,
+    presence,
     getApp,
     shutdown,
   };
