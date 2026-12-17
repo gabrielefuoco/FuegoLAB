@@ -57,13 +57,14 @@ const SpawnParams = Type.Object({
   }),
   agent: Type.Optional(
     Type.String({
-      description: 'Agente dello slave: oggi solo "pi" (lo slave agy arriva con il ticket 217).',
+      description:
+        'Agente dello slave: "pi" (sessione Pi isolata, default) oppure "agy" (CLI Antigravity one-shot: processo `agy` nel workspace, consuma l\'abbonamento Antigravity e non i token del provider).',
     }),
   ),
   effort: Type.Optional(
     Type.String({
       description:
-        'thinkingLevel della sessione slave: "off" | "low" | "medium" | "high" (default "low").',
+        'Sforzo dello slave, default "low". Per pi: "off" | "low" | "medium" | "high" (thinkingLevel). Per agy: "none" | "low" | "medium" | "high" | "xhigh" | "max" (--effort).',
     }),
   ),
 });
@@ -98,18 +99,20 @@ export function createSlaveMasterTools(
       name: SLAVE_SPAWN_TOOL,
       label: SLAVE_MASTER_TOOL_LABELS[SLAVE_SPAWN_TOOL]!,
       description: [
-        "Lancia uno slave in background: una sessione Pi isolata che eredita i tuoi tool (tranne",
-        "questi tool slave), il tuo workspace e le tue skill. Il tuo turno può chiudersi: quando lo",
-        "slave finisce (slave_done) o ti fa una domanda (slave_ask) ricevi un messaggio qui in chat.",
+        "Lancia uno slave in background. Con agent \"pi\" è una sessione Pi isolata che eredita i tuoi tool (tranne",
+        "questi tool slave), il tuo workspace e le tue skill; con agent \"agy\" è il CLI Antigravity one-shot",
+        "(`agy -p` nel workspace, abbonamento Antigravity, niente domande interattive: eventuali dubbi vanno nel report).",
+        "Il tuo turno può chiudersi: quando lo slave finisce (slave_done per pi, report scritto per agy) o ti fa una",
+        "domanda (solo pi) ricevi un messaggio qui in chat.",
         "Il brief deve reggersi da solo; il report va in `slaves/<runId>.md` (formato a tua scelta,",
-        "es. blocco YAML finale). Limiti: al massimo 4 slave in parallelo, niente ricorsione.",
+        "es. blocco YAML finale). Limiti: al massimo 4 slave in parallelo (pi e agy insieme), niente ricorsione.",
       ].join(" "),
       parameters: SpawnParams,
       async execute(
         _toolCallId: string,
         params: { name: string; brief: string; agent?: string; effort?: string },
       ) {
-        const result = service.spawn(masterRef(), params);
+        const result = await service.spawn(masterRef(), params);
         return text(result.text);
       },
     },

@@ -10,9 +10,10 @@ import { CORE_SLAVE_TOOLS } from "../pi/toolPolicy";
  * Il protocollo è quello di `slaves` (Herdr) portato dentro FuegoLAB:
  *
  * 1. il Core scrive il **brief** in un file nel workspace (`slaves/<runId>.brief.md`) e
- *    avvia una sessione Pi isolata in background;
+ *    avvia lo slave in background: una sessione Pi isolata (`agent: "pi"`) oppure il CLI
+ *    Antigravity one-shot (`agent: "agy"`, `agy --effort <e> -p …`);
  * 2. lo slave lavora, scrive il **report** (`slaves/<runId>.md`, il canale del risultato) e
- *    chiude con `slave_done(outcome, body)`;
+ *    chiude: con `slave_done(outcome, body)` (pi) oppure terminando col report scritto (agy);
  * 3. `done` (o `ask`) accoda un messaggio nella chat del master e lo **risveglia** via
  *    coda/waits — mai polling;
  * 4. il formato del report (es. YAML nel blocco finale) è **convenzione del brief**: il Core
@@ -58,15 +59,31 @@ export const DEFAULT_MAX_SLAVES = 4;
 /** Tetto del report: oltre, il file viene troncato con una nota esplicita. */
 export const DEFAULT_MAX_REPORT_BYTES = 50 * 1024;
 
-/** `effort` è il `thinkingLevel` della sessione slave: per queste task basta `low`. */
+/**
+ * L'`effort` dello slave: per queste task basta `low`, il master lo alza solo se serve.
+ * Per lo slave **pi** è il `thinkingLevel` della sessione; per lo slave **agy** è il
+ * `--effort` del CLI Antigravity (che ha anche `none`, `xhigh`, `max`).
+ */
 export const DEFAULT_SLAVE_EFFORT = "low" as const;
 
-export type SlaveEffort = "off" | "low" | "medium" | "high";
-export const SLAVE_EFFORTS: readonly SlaveEffort[] = ["off", "low", "medium", "high"];
+export type PiSlaveEffort = "off" | "low" | "medium" | "high";
+export const SLAVE_EFFORTS: readonly PiSlaveEffort[] = ["off", "low", "medium", "high"];
 
-/** Gli agenti che si possono spawnare. `agy` arriva con il ticket 217. */
-export type SlaveAgentKind = "pi";
-export const SLAVE_AGENT_KINDS: readonly SlaveAgentKind[] = ["pi"];
+export type AgySlaveEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
+export const AGY_EFFORTS: readonly AgySlaveEffort[] = [
+  "none",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
+
+export type SlaveEffort = PiSlaveEffort | AgySlaveEffort;
+
+/** Gli agenti che si possono spawnare: la sessione pi isolata, o il CLI agy one-shot. */
+export type SlaveAgentKind = "pi" | "agy";
+export const SLAVE_AGENT_KINDS: readonly SlaveAgentKind[] = ["pi", "agy"];
 
 export type SlaveOutcome = "succeeded" | "failed";
 
