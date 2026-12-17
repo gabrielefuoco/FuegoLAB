@@ -87,6 +87,7 @@ export function createCapabilitiesRoutes(
         : [],
       tools: {
         core: [...policy.coreToolNames],
+        web: [...policy.webToolNames],
         plugin: [...policy.pluginToolNames],
         allowed: [...policy.allowedToolNames],
       },

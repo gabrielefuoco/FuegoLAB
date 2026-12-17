@@ -97,7 +97,7 @@ describe("GET /api/apps/:appId/agents/:agentId/capabilities", () => {
       workspaceEnabled: boolean;
       skillsMode: string;
       sandboxBashEnabled: boolean;
-      tools: { core: string[]; plugin: string[]; allowed: string[] };
+      tools: { core: string[]; web: string[]; plugin: string[]; allowed: string[] };
       writes: {
         writableDirs: string[];
         deniedWriteDirs: string[];
@@ -111,6 +111,8 @@ describe("GET /api/apps/:appId/agents/:agentId/capabilities", () => {
     expect(body.skillsMode).toBe("readonly");
     expect(body.sandboxBashEnabled).toBe(false);
     expect(body.tools.core).toEqual(["read", "write", "deliver_file"]);
+    expect(body.tools.web).toContain("web_search");
+    expect(body.tools.web).toContain("fetch_content");
     expect(body.tools.core).not.toContain("bash");
     expect(body.writes.writableDirs).toEqual(["notes", "scripts", "out"]);
     expect(body.writes.deniedWriteDirs).toContain("inbox");
