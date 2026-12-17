@@ -1301,6 +1301,17 @@ export const STRINGS_IT = {
     instructionExplain: "Spiega questo passaggio",
     instructionAsk: "Chiedi all'agente su questo passaggio",
   },
+  /* Ticket 205: Studio — il plugin minimale, l'agente Insegnante e la sua skill. */
+  studio: {
+    appName: "Studio",
+    appTagline: "Le tue materie: fonti, lezioni e ripasso",
+    insegnanteName: "Insegnante",
+    insegnanteDesc:
+      "Legge le fonti che carichi e scrive le lezioni come artefatti: struttura, callout, diagrammi e widget. Ti spiega le parti che selezioni.",
+    starter1: "Cosa c'è in inbox da leggere?",
+    starter2: "Scrivi una lezione su TCP e UDP",
+    starter3: "Spiega questa parte della lezione",
+  },
 } as const satisfies Record<string, Record<string, string>>;
 
 export type StringsCatalog = typeof STRINGS_IT;

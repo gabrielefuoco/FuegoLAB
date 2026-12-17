@@ -128,6 +128,22 @@
         "typescript": "7.0.2",
       },
     },
+    "plugins/studio": {
+      "name": "@fuegolab/plugin-studio",
+      "version": "0.1.0",
+      "dependencies": {
+        "@fuegolab/shared": "workspace:*",
+        "lucide-react": "^0.480.0",
+        "react": "^19.0.0",
+        "react-dom": "^19.0.0",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.5",
+        "@types/react": "^19.0.0",
+        "@types/react-dom": "^19.0.0",
+        "typescript": "7.0.2",
+      },
+    },
     "plugins/trips": {
       "name": "@fuegolab/plugin-trips",
       "version": "0.1.0",
@@ -159,6 +175,7 @@
         "@fuegolab/plugin-files": "workspace:*",
         "@fuegolab/plugin-fitness": "workspace:*",
         "@fuegolab/plugin-media": "workspace:*",
+        "@fuegolab/plugin-studio": "workspace:*",
         "@fuegolab/plugin-trips": "workspace:*",
         "@fuegolab/shared": "workspace:*",
         "better-auth": "1.7.30",
@@ -191,6 +208,7 @@
         "@fuegolab/plugin-files": "workspace:*",
         "@fuegolab/plugin-fitness": "workspace:*",
         "@fuegolab/plugin-media": "workspace:*",
+        "@fuegolab/plugin-studio": "workspace:*",
         "@fuegolab/plugin-trips": "workspace:*",
         "@fuegolab/shared": "workspace:*",
         "@openuidev/react-lang": "^1.3.0",
@@ -573,6 +591,8 @@
     "@fuegolab/plugin-fitness": ["@fuegolab/plugin-fitness@workspace:plugins/fitness"],
 
     "@fuegolab/plugin-media": ["@fuegolab/plugin-media@workspace:plugins/media"],
+
+    "@fuegolab/plugin-studio": ["@fuegolab/plugin-studio@workspace:plugins/studio"],
 
     "@fuegolab/plugin-trips": ["@fuegolab/plugin-trips@workspace:plugins/trips"],
 
