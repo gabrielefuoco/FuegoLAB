@@ -5,12 +5,31 @@ import {
   useCurrentUserId,
   volatileQueryOptions,
 } from "@/core/data";
-import { createInstance, fetchInstances, type InstanceDto } from "./api";
+import {
+  addInstanceAgent,
+  addInstanceMember,
+  createInstance,
+  deleteInstance,
+  fetchInstanceMembers,
+  fetchInstances,
+  fetchUsers,
+  patchInstance,
+  removeInstanceAgent,
+  removeInstanceMember,
+  type InstanceDto,
+  type InstanceMemberDto,
+  type UserSummaryDto,
+} from "./api";
 
 /**
  * Le istanze su React Query: **una** sorgente, la stessa per rail, selettore degli agenti e
  * fase vuota. Creare un'istanza invalida la chiave (e la aggiunge subito alla lista, così
  * il rail non aspetta il refetch per mostrarla).
+ *
+ * Ticket 176: qui stanno anche i membri di un'istanza, gli utenti registrati (per la scelta
+ * di chi aggiungere) e le mutazioni del **titolare** — rinomina, agenti, membri, passa il
+ * titolo, cancella. Ogni mutazione aggiorna la cache con la risposta del server e invalida
+ * la lista delle istanze: è quella che muove il rail.
  */
 
 /** Le istanze dell'app. Non parte senza sessione: la chiave è dell'anonimo finché non c'è. */
@@ -42,4 +61,160 @@ export function useCreateInstance(appId: string) {
       void queryClient.invalidateQueries({ queryKey: key });
     },
   });
+}
+
+/** I membri di un'istanza: li vede ogni membro (il titolare ha i bottoni, gli altri no). */
+export function useInstanceMembersQuery(instanceId: string | null) {
+  const userId = useCurrentUserId();
+  return useQuery<InstanceMemberDto[]>({
+    queryKey: instancesKeys.members(userId, instanceId ?? ""),
+    queryFn: () => fetchInstanceMembers(instanceId!),
+    ...volatileQueryOptions,
+    enabled: userId !== ANON_USER && Boolean(instanceId),
+  });
+}
+
+/**
+ * Gli utenti registrati sul server, da cui il titolare sceglie chi aggiungere. Si chiede
+ * solo quando serve davvero (il picker del titolare): un membro semplice non ha motivo di
+ * scaricare l'elenco di tutte le persone.
+ */
+export function useUsersQuery(enabled = true) {
+  const userId = useCurrentUserId();
+  return useQuery<UserSummaryDto[]>({
+    queryKey: instancesKeys.users(userId),
+    queryFn: fetchUsers,
+    ...volatileQueryOptions,
+    enabled: enabled && userId !== ANON_USER,
+  });
+}
+
+/** Il titolare in cima, poi per nome ed email: lo stesso ordine del server. */
+function sortMembers(members: InstanceMemberDto[]): InstanceMemberDto[] {
+  return [...members].sort((a, b) => {
+    const owner = (a.role === "owner" ? 0 : 1) - (b.role === "owner" ? 0 : 1);
+    if (owner !== 0) return owner;
+    return a.name.localeCompare(b.name) || a.email.localeCompare(b.email);
+  });
+}
+
+/**
+ * Le mutazioni del **titolare** (ticket 176): rinomina, aggiungi/togli agente,
+ * aggiungi/togli membro, passa il titolo, cancella l'istanza.
+ *
+ * Aggiornano subito la cache con la risposta del server (il rail e il pannello non
+ * aspettano il refetch) e invalidano la lista delle istanze, che resta la verità.
+ */
+export function useInstanceMutations(appId: string) {
+  const queryClient = useQueryClient();
+  const userId = useCurrentUserId();
+  const listKey = instancesKeys.byApp(userId, appId);
+  const membersKey = (instanceId: string) =>
+    instancesKeys.members(userId, instanceId);
+
+  const replaceInstance = (updated: InstanceDto) =>
+    queryClient.setQueryData<InstanceDto[]>(listKey, (prev) =>
+      prev ? prev.map((item) => (item.id === updated.id ? updated : item)) : prev,
+    );
+  const invalidaLista = () => {
+    void queryClient.invalidateQueries({ queryKey: listKey });
+  };
+
+  const rename = useMutation({
+    mutationFn: (input: { id: string; name: string }) =>
+      patchInstance(input.id, { name: input.name }),
+    onSuccess: (updated) => {
+      replaceInstance(updated);
+      invalidaLista();
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => deleteInstance(id),
+    onSuccess: (_data, id) => {
+      queryClient.setQueryData<InstanceDto[]>(listKey, (prev) =>
+        prev ? prev.filter((item) => item.id !== id) : prev,
+      );
+      queryClient.removeQueries({ queryKey: instancesKeys.members(userId, id) });
+      invalidaLista();
+    },
+  });
+
+  const addAgent = useMutation({
+    mutationFn: (input: { id: string; agentId: string }) =>
+      addInstanceAgent(input.id, input.agentId),
+    onSuccess: (agents, input) => {
+      queryClient.setQueryData<InstanceDto[]>(listKey, (prev) =>
+        prev?.map((item) => (item.id === input.id ? { ...item, agents } : item)),
+      );
+      invalidaLista();
+    },
+  });
+
+  const removeAgent = useMutation({
+    mutationFn: (input: { id: string; agentId: string }) =>
+      removeInstanceAgent(input.id, input.agentId),
+    onSuccess: (agents, input) => {
+      queryClient.setQueryData<InstanceDto[]>(listKey, (prev) =>
+        prev?.map((item) => (item.id === input.id ? { ...item, agents } : item)),
+      );
+      invalidaLista();
+    },
+  });
+
+  const addMember = useMutation({
+    mutationFn: (input: { id: string; userId: string }) =>
+      addInstanceMember(input.id, input.userId),
+    onSuccess: (member, input) => {
+      queryClient.setQueryData<InstanceMemberDto[]>(
+        membersKey(input.id),
+        (prev) => {
+          const list = prev ?? [];
+          const next = list.some((entry) => entry.userId === member.userId)
+            ? list.map((entry) =>
+                entry.userId === member.userId ? member : entry,
+              )
+            : [...list, member];
+          return sortMembers(next);
+        },
+      );
+      void queryClient.invalidateQueries({ queryKey: membersKey(input.id) });
+    },
+  });
+
+  const removeMember = useMutation({
+    mutationFn: (input: { id: string; userId: string }) =>
+      removeInstanceMember(input.id, input.userId),
+    onSuccess: (_data, input) => {
+      queryClient.setQueryData<InstanceMemberDto[]>(
+        membersKey(input.id),
+        (prev) =>
+          prev ? prev.filter((entry) => entry.userId !== input.userId) : prev,
+      );
+      void queryClient.invalidateQueries({ queryKey: membersKey(input.id) });
+    },
+  });
+
+  const transferOwnership = useMutation({
+    mutationFn: (input: { id: string; userId: string }) =>
+      patchInstance(input.id, { ownerId: input.userId }),
+    onSuccess: (updated) => {
+      // Il server risponde con l'istanza vista da chi ha passato il titolo: `role: "member"`.
+      replaceInstance(updated);
+      invalidaLista();
+      void queryClient.invalidateQueries({
+        queryKey: membersKey(updated.id),
+      });
+    },
+  });
+
+  return {
+    rename,
+    remove,
+    addAgent,
+    removeAgent,
+    addMember,
+    removeMember,
+    transferOwnership,
+  };
 }

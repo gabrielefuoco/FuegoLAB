@@ -13,7 +13,11 @@ export {
   InstancesLoadingState,
   type InstancesEmptyStateProps,
 } from "./InstancesEmptyState";
-export { SettingsDialog, type SettingsDialogProps } from "./SettingsDialog";
+export {
+  SettingsDialog,
+  type SettingsDialogProps,
+  type SettingsInstance,
+} from "./SettingsDialog";
 export {
   CHAT_MIN,
   PANEL_DEFAULT,

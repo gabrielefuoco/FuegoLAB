@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Bell,
+  Building2,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -12,6 +13,11 @@ import {
   X,
 } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
+import {
+  InstanceSettingsPanel,
+  type InstanceAgentOption,
+  type InstanceDto,
+} from "@/core/instances";
 import { NotificationPreferencesPanel } from "@/core/notifications";
 import { RoutinesPage } from "@/core/routines/RoutinesPage";
 import { IconButton, ListRow } from "@/core/ui";
@@ -24,6 +30,18 @@ import {
   DialogTitle,
 } from "@/core/ui/shadcn/dialog";
 
+/**
+ * L'istanza attiva da amministrare (ticket 176): il pannello «Istanza» mostra nome, agenti
+ * dentro e membri. Assente quando l'app non ha ancora un'istanza attiva.
+ */
+export interface SettingsInstance {
+  instance: InstanceDto;
+  /** Le definizioni d'agente dell'app (manifest): i candidati ad aggiungersi. */
+  agents: readonly InstanceAgentOption[];
+  /** L'istanza è stata cancellata: chi monta chiude il dialogo e sceglie dove andare. */
+  onDeleted: (instanceId: string) => void;
+}
+
 export interface SettingsDialogProps {
   open: boolean;
   onClose: () => void;
@@ -32,17 +50,21 @@ export interface SettingsDialogProps {
   archivedCount: number;
   /** Porta alla pagina «File», scheda «File e skill». */
   onOpenFiles: () => void;
+  /** L'istanza attiva (ticket 176), con le definizioni d'agente dell'app. */
+  instanceSettings?: SettingsInstance;
 }
 
-type SettingsView = "main" | "routines";
+type SettingsView = "main" | "routines" | "instance";
 
 /**
  * Le impostazioni sono un **popup centrato**, non una sheet laterale: non c'è niente da
  * confrontare con quello che sta dietro, e un pannello che entra da destra sembrerebbe il
  * pannello dell'app.
  *
- * Due gruppi e niente di più: Profilo, Agente, più il pannello **Notifiche** (ticket 192).
- * Tema, accento e uscita restano nel Launcher: un solo posto per ogni cosa.
+ * I gruppi: Profilo, Agente, più il pannello **Notifiche** (ticket 192) e — quando l'app
+ * ha un'istanza attiva — **Istanza** (ticket 176): nome, agenti dentro, membri da
+ * aggiungere e togliere, cancella istanza. Tema, accento e uscita restano nel Launcher:
+ * un solo posto per ogni cosa.
  *
  * Le routine (ticket 211) si gestiscono da qui: la voce sta nel gruppo dell'agente ma
  * l'elenco è **globale** (tutte le routine con l'agente e l'app a cui appartengono, storico
@@ -54,12 +76,18 @@ export function SettingsDialog({
   agentName,
   archivedCount,
   onOpenFiles,
+  instanceSettings,
 }: SettingsDialogProps) {
   const [view, setView] = useState<SettingsView>("main");
 
   useEffect(() => {
     if (!open) setView("main");
   }, [open]);
+
+  // Se l'istanza sparisce mentre il pannello è aperto (cancellata, o cambio app), si torna
+  // alle impostazioni invece di restare su una vista senza dati.
+  const vista: SettingsView =
+    view === "instance" && !instanceSettings ? "main" : view;
 
   return (
     <Dialog
@@ -72,12 +100,14 @@ export function SettingsDialog({
         size="lg"
         aria-label={t("shell.settings")}
         className={
-          view === "routines"
+          vista === "routines"
             ? "h-[85dvh] max-w-2xl! overflow-hidden!"
-            : undefined
+            : vista === "instance"
+              ? "overflow-hidden!"
+              : undefined
         }
       >
-        {view === "routines" ? (
+        {vista === "routines" ? (
           <>
             <DialogHeader>
               <div className="flex min-w-0 items-center gap-2">
@@ -104,6 +134,39 @@ export function SettingsDialog({
             </DialogHeader>
             <div className="min-h-0 flex-1 overflow-hidden">
               <RoutinesPage embedded />
+            </div>
+          </>
+        ) : vista === "instance" && instanceSettings ? (
+          <>
+            <DialogHeader>
+              <div className="flex min-w-0 items-center gap-2">
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setView("main")}
+                  aria-label={t("instanceSettings.backAria")}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </IconButton>
+                <div className="min-w-0">
+                  <DialogTitle>{t("instanceSettings.title")}</DialogTitle>
+                  <DialogDescription className="truncate">
+                    {instanceSettings.instance.name}
+                  </DialogDescription>
+                </div>
+              </div>
+              <DialogClose asChild>
+                <IconButton size="sm" variant="ghost" aria-label={t("common.close")}>
+                  <X className="h-4 w-4" />
+                </IconButton>
+              </DialogClose>
+            </DialogHeader>
+            <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
+              <InstanceSettingsPanel
+                instance={instanceSettings.instance}
+                agents={instanceSettings.agents}
+                onDeleted={instanceSettings.onDeleted}
+              />
             </div>
           </>
         ) : (
@@ -172,6 +235,33 @@ export function SettingsDialog({
                   />
                 </div>
               </section>
+
+              {instanceSettings ? (
+                <section className="space-y-1">
+                  <h3 className="flex items-center gap-1.5 px-1 pb-1 text-micro font-medium uppercase tracking-wider text-muted">
+                    <Building2 className="h-3.5 w-3.5" />{" "}
+                    {t("instanceSettings.groupTitle")}
+                  </h3>
+                  <div className="overflow-hidden rounded-card bg-canvas">
+                    <ListRow
+                      leading={<Building2 className="h-4 w-4 text-muted" />}
+                      title={instanceSettings.instance.name}
+                      subtitle={
+                        instanceSettings.instance.role === "owner"
+                          ? t("instanceSettings.entryHint")
+                          : t("instanceSettings.entryHintReadOnly")
+                      }
+                      trailing={
+                        <ChevronRight
+                          className="h-4 w-4 text-muted"
+                          aria-hidden="true"
+                        />
+                      }
+                      onClick={() => setView("instance")}
+                    />
+                  </div>
+                </section>
+              ) : null}
 
               <section className="space-y-1">
                 <h3 className="flex items-center gap-1.5 px-1 pb-1 text-micro font-medium uppercase tracking-wider text-muted">

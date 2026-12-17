@@ -1135,6 +1135,60 @@ export const STRINGS_IT = {
     routineHistoryLoading: "Carico lo storico...",
 
   },
+  /**
+   * Le impostazioni dell'istanza (ticket 176): rinomina, agenti dentro, membri da
+   * aggiungere e togliere, cancella istanza. Il membro semplice gli stessi dati in sola
+   * lettura.
+   */
+  instanceSettings: {
+    groupTitle: "Istanza",
+    entryHint: "Nome, agenti e membri",
+    entryHintReadOnly: "Sola lettura: chi c'è e quali agenti",
+    title: "Istanza",
+    backAria: "Torna alle impostazioni",
+    nameTitle: "Nome",
+    nameLabel: "Nome dell'istanza",
+    renameFailed: "Non è stato possibile rinominare l'istanza.",
+    agentsTitle: "Agenti",
+    agentsHint: "Scegli chi lavora qui: almeno uno.",
+    agentsMinimum: "Serve almeno un agente.",
+    addAgentLabel: "Aggiungi un agente",
+    addAgentAria: "Aggiungi {name}",
+    removeAgentAria: "Togli {name}",
+    allAgentsPresent: "Ci sono già tutti gli agenti dell'app.",
+    agentsUpdateFailed: "Non è stato possibile aggiornare gli agenti.",
+    membersTitle: "Membri",
+    membersLoading: "Carico i membri...",
+    membersLoadError: "Impossibile leggere i membri.",
+    membersUpdateFailed: "Non è stato possibile aggiornare i membri.",
+    roleOwner: "Titolare",
+    roleMember: "Membro",
+    ownerCannotLeave:
+      "Il titolare non si toglie: passa il titolo o cancella l'istanza.",
+    removeMemberAria: "Togli {name}",
+    makeOwner: "Rendi titolare",
+    makeOwnerAria: "Rendi titolare {name}",
+    transferConfirmTitle: "Passare il titolo?",
+    transferConfirmBody:
+      "Il titolo passa a {name}: tu resti membro e non potrai più amministrare questa istanza.",
+    transferConfirmAction: "Passa il titolo",
+    transferFailed: "Non è stato possibile passare il titolo.",
+    addMemberLabel: "Aggiungi un membro",
+    memberSearchPlaceholder: "Cerca per nome o email",
+    memberSearchAria: "Cerca fra gli utenti registrati",
+    noUsers: "Nessun utente trovato.",
+    usersLoadError: "Impossibile leggere gli utenti registrati.",
+    addMemberAria: "Aggiungi {name}",
+    deleteTitle: "Cancella istanza",
+    deleteHint:
+      "Elimina l'istanza, le sue chat e i suoi file per tutti i membri.",
+    deleteAction: "Cancella istanza",
+    deleteConfirmTitle: "Cancellare questa istanza?",
+    deleteConfirmBody:
+      "«{name}» sarà eliminata per sempre insieme alle sue chat, ai suoi file e ai suoi agenti. I membri perdono l'accesso. Non si può annullare.",
+    deleteConfirmAction: "Cancella per sempre",
+    deleteFailed: "Non è stato possibile cancellare l'istanza.",
+  },
 } as const satisfies Record<string, Record<string, string>>;
 
 export type StringsCatalog = typeof STRINGS_IT;
