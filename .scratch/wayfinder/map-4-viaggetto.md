@@ -18,6 +18,11 @@ con token e l'offline.
 
 ## Notes
 
+- **Core ↔ plugin**: **istanze** (170–171), **membri** (172–176), **chat d'istanza** (173),
+  **HITL** (174), **rail** (175), **notifiche**, **artefatti**, **slave** e il **client Places**
+  (213, `core/places`: Demo Key, contatore, field mask, ToS — serve anche ad altri agenti) sono
+  **Core**. Il **plugin Viaggi** porta solo il suo dominio: tabelle (`trips`, `days`, `stages`,
+  `stage_documents`), servizio, il Pianificatore e i suoi tool, la vista Viaggio.
 - **Da dove viene**: `C:/Users/gabri/APP/Other/viaggio/viaggetto` — PWA React + Supabase, quattro
   tabelle (`trips`, `days`, `stages`, `stage_documents`), un agente Mistral con 16 tool e
   `needsApproval`.

@@ -17,6 +17,9 @@ fuori. La routine delle 06:00 esiste già nel Core: si usa.
 
 ## Notes
 
+- **Core ↔ plugin**: renderer ricco (181), artefatti (182–183), routine (186), istanze, notifiche →
+  **Core**, già lì. Il **plugin Briefing** è leggero: `briefing_sources`/`briefing_items`, il job di
+  fetch, il Curatore e la sua skill, il pannello Fonti.
 - **Da dove viene**: skill `rss-feed` (`C:/Users/gabri/.agents/skills/rss-feed`: `manage_feeds.py`,
   `fetch_feeds.py`, `notion_publisher.py`, `feeds.json` con 41 fonti — 19 RSS, 20 YouTube, 2
   Reddit; 6 lead / 11 watch / 24 normal; 9 categorie).

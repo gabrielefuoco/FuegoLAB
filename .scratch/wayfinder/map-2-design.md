@@ -14,6 +14,9 @@ guardando prototipi veri costruiti sopra le route esistenti (non tre mockup imma
 
 ## Notes
 
+- **Core ↔ plugin**: il tema, i token, i componenti e il guscio (shell, rail, pannello) stanno nel
+  **Core web** (`web/src/core/`); un plugin porta solo le sue viste e le sue card con i componenti
+  condivisi — niente stile né logica di piattaforma duplicati.
 - La mappa 1 è completa (34 ticket, servizio in produzione sul mate). Questa la **sostituisce come
   lavoro attivo**, non la riapre.
 - Le route esistono già e funzionano: `/`, `/login`, `/books`, `/fitness`. I prototipi si montano **lì**,

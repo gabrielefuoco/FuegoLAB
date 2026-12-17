@@ -18,6 +18,9 @@ code-teacher resta dov'è (l'export statico è fuori scope in v1).
 
 ## Notes
 
+- **Core ↔ plugin**: **tutto** lo strato (renderer, artefatti con frontmatter, selezione→chat,
+  istanze) è Core/condiviso; il plugin Studio è la prova del confine: **zero tabelle, zero pannello,
+  zero rotte** — un agente e una skill.
 - **Da dove viene**: `C:/Users/gabri/APP/code-teacher` — `data/lessons/**/*.md` (sezioni `NN-slug`,
   ordine per prefisso, `# Titolo` come prima riga), `AGENT.md` (regole di scrittura del sito),
   `tools/render.js` (markdown-it + callout), `data/vendor/mermaid.min.js`. Le regole di `AGENT.md`

@@ -13,6 +13,9 @@ Core, senza riscriverlo.
 
 ## Notes
 
+- **Core ↔ plugin** (regola generale, `docs/spec/00-overview.md` §I due livelli): le feature
+  essenziali e condivisibili stanno nel **Core** come servizi riusabili e componibili; il plugin
+  dichiara solo ciò che è ad hoc per sé e resta leggero.
 - **Dominio**: personal OS self-hosted. Multi-utente, SQLite + Drizzle, Bun + Hono, Pi SDK, Better Auth.
 - **Fonte primaria**: `docs/source/transcript.txt` (108 pagine, codice incluso), indicizzata per riga in
   `docs/source/INDEX.md`. La spec normalizzata sta in `docs/spec/`.

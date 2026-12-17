@@ -17,6 +17,10 @@ di Viaggi si riduce a **trovare posti e indirizzi** e a costruire **link a Googl
 routing, niente ottimizzatore, niente carta.** I voti non sono un campo strutturato: li racconta uno
 **slave agy** con la sua ricerca Google, in prosa (mappa 10).
 
+- **Dove vive**: il client Places (Demo Key, contatore `GEO_DAILY_CAP`, field mask, cache 30
+  giorni, ToS) nasce come **servizio del Core** (`core/places`) — generico e riusabile da qualunque
+  agente/plugin; il plugin Viaggi aggiunge solo le rotte/tappe e i tool
+  `search_places`/`find_nearby_places` del Pianificatore.
 - **Fonte: Google Places API (New)** con la **Maps Demo Key** (nessun account di fatturazione, nessuna
   carta; **100 richieste/giorno per API**; l'account Google personale). Una chiamata
   `places:searchText` o `places:searchNearby` con field mask: `displayName`, `formattedAddress`,

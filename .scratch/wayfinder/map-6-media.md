@@ -18,6 +18,9 @@ chiama il CLI `ytm` e la sessione di Brave si carica dal pannello.
 
 ## Notes
 
+- **Core ↔ plugin**: segreti (208), istanze, notifiche, pannello per agente (195), HITL, artefatti →
+  **Core**. Il **plugin Media** porta il motore di dominio (catalogo, raccolte, canali, proposte), il
+  wrapper `ytm`/yt-dlp (subprocess), i due agenti e i loro pannelli.
 - **Da dove viene**: skill `youtube-music` (`C:/Users/gabri/.agents/skills/youtube-music`, CLI `ytm`
   in `bin/ytm.py` + `bin/ytmlib/`, ~3200 righe: `auth`, `doctor`, `search`, `like`/`unlike`,
   `playlist …`, `library`, `history`, `migrate`, `decide`) e skill `youtube-transcribe`

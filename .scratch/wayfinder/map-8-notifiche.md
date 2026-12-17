@@ -16,6 +16,9 @@ possono spegnere **per tipo**.
 
 ## Notes
 
+- **Core ↔ plugin**: le notifiche sono un **servizio del Core** che nessun plugin possiede; i plugin
+  (e le altre parti del Core) lo chiamano con `notify()`. Le quattro sorgenti sono punti di
+  chiamata, non codice di dominio.
 - **Com'è oggi**: l'inbox (`GET /api/inbox`, ticket 168) è una **vista derivata** con due sezioni
   lette al volo — azioni HITL in attesa e ultimi run di routine — filtrate per `userId`, senza
   letto/non letto. Le due sezioni restano; le notifiche sono una cosa in più, con memoria.

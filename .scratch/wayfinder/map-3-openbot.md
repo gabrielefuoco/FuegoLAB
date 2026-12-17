@@ -19,6 +19,9 @@ ha bisogno un provider".
 
 ## Notes
 
+- **Core ↔ plugin**: tutto ciò che questa mappa prende (coda dei turni, automazione HTTP su loopback,
+  routine, waits/wake, astrazione del provider) è **servizio del Core** — nessun plugin lo
+  reimplementa: lo chiama.
 - **Fonte di riferimento**: clone sparse del repo OpenBot (la copia locale è in `/tmp/openbot-ref`,
   ma non è un reperto del prodotto: rigenerala con
   `git clone --depth 1 --filter=blob:none --no-checkout https://github.com/nightly-labs/openbot /tmp/openbot-ref && cd /tmp/openbot-ref && git sparse-checkout init --cone && git sparse-checkout set docs src/backend src/main src/preload packages/contracts && git checkout main`).

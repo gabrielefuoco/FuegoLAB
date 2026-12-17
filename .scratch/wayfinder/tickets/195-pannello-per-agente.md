@@ -17,6 +17,8 @@ cambiando agente nel rail, il pannello cambia; il pannello condiviso fra più ag
 Il workspace (file, artefatti) e i dati restano comuni a tutti gli agenti dell'istanza; i **tool**
 sono dell'agente. Oggi il contratto web ha un solo `RootComponent` per plugin e `hasPanel` a livello
 di plugin (`FrontendAppManifest`), quindi tutti gli agenti del plugin condividono lo stesso pannello.
+La regola è del **Core web** (contratto `FrontendAgentMeta` + `AppWorkspace`), non di Media: qualunque
+plugin con più agenti la eredita, come il pannello per-agente è capacità del Core.
 
 - `FrontendAgentMeta` (contratto web) può dichiarare il **proprio pannello** (es. `Panel?:
   LazyExoticComponent<ComponentType>`, o un oggetto con label/componente); il core rende quello

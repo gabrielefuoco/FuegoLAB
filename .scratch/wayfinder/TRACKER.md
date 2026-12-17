@@ -67,3 +67,7 @@ scope* della mappa. Non si riapre: è un confine, non un passo del percorso.
 - Un ticket `task` non deve contenere decisioni ancora aperte: se ne contiene una, quella decisione
   manca e va creato il `grilling` che la precede (esempio: la CLI era bloccata da una decisione
   sull'autenticazione che non aveva ticket).
+- **Confine Core/plugin**: ogni meccanismo nuovo nasce come **servizio del Core**, riusabile e
+  componibile da qualunque agente o plugin (slave, notifiche, segreti, artefatti, Places…); il
+  plugin dichiara solo ciò che è ad hoc per sé e resta leggero. Vale per ogni ticket e ogni mappa
+  (`docs/spec/00-overview.md`, «I due livelli»). Ogni mappa ha la sua nota **Core ↔ plugin**.

@@ -22,6 +22,9 @@ Tre capacità del Core, decise a sé:
 
 ## Notes
 
+- **Core ↔ plugin**: tutte e quattro sono capacità del **Core** (segreti, modello per agente,
+  rotte/CLI, accesso al web); i plugin le **dichiarano e usano** soltanto (un segreto in
+  `PluginMeta`, un modello nell'`AgentMeta`, un tool nella tool policy).
 - **Il primo consumatore dei segreti è Media** (sessione YouTube Music, `media.session`, ticket 197
   della mappa 6): è dell'istanza, la carica il titolare, in un'istanza condivisa tutti i membri usano
   quella sessione. La custodia è però del Core: qui il servizio.
