@@ -3,7 +3,7 @@ id: 173
 title: "Chat dell'istanza: autore e bolle con avatar, `/human` e `@menzioni`"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-173
 blocked_by: [170, 172]
 milestone: M6
 created: 2026-12-16

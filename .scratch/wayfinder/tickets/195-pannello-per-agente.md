@@ -3,7 +3,7 @@ id: 195
 title: "Pannello per agente: il pannello segue l'agente attivo; il pannello condiviso è l'eccezione"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-195
 blocked_by: [175]
 milestone: M11
 created: 2026-12-16

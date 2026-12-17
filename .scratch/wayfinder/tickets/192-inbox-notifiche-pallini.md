@@ -3,7 +3,7 @@ id: 192
 title: "Inbox del launcher con le notifiche di oggi, letta al click, «segna tutte», pallini e interruttori per tipo"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-192
 blocked_by: [189, 175]
 milestone: M10
 created: 2026-12-16

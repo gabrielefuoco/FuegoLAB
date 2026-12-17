@@ -3,7 +3,7 @@ id: 179
 title: "Vista Viaggio: timeline di giorni e tappe, mappa, documenti e import CSV"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-179
 blocked_by: [175, 177]
 milestone: M7
 created: 2026-12-16

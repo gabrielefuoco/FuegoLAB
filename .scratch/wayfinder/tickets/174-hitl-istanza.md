@@ -3,7 +3,7 @@ id: 174
 title: "Proposte HITL dell'istanza: autore e confermatore, conferma da qualunque membro"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-173
 blocked_by: [170, 172]
 milestone: M6
 created: 2026-12-16

@@ -3,7 +3,7 @@ id: 190
 title: "La presenza: battito del client quando la vista è in primo piano, e la soppressione della notifica"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-190
 blocked_by: [189]
 milestone: M10
 created: 2026-12-16
