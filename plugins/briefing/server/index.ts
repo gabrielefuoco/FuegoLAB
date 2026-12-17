@@ -17,6 +17,9 @@ import {
 } from "@core/registry/defineBackendApp";
 import type { BackendAgentDefinition } from "@core/registry/types";
 import { briefingCapabilities } from "../capabilities";
+import { CURATOR_SYSTEM_PROMPT, CURATOR_TOOL_NAMES } from "./prompt";
+import { BRIEFING_SKILL_DIRNAME, briefingSkillFiles } from "./skill";
+import { createBriefingTools } from "./tools";
 import {
   BriefingValidationError,
   briefingService as defaultBriefingService,
@@ -32,13 +35,8 @@ import type {
 
 /**
  * Plugin Briefing (ticket 184): le fonti dell'app, il job di fetch e la lettura degli
- * item nuovi. Il Curatore (agente unico, ticket 185) porterà prompt, tool e skill;
- * qui c'è la definizione minima perché l'app esista e dichiari il suo agente.
+ * item nuovi. Il Curatore (agente unico, ticket 185) ha qui prompt, tool e skill.
  */
-const CURATOR_SYSTEM_PROMPT = `Sei il Curatore: l'unico agente dell'app Briefing.
-
-Leggi gli item nuovi delle fonti e scrivi il briefing del giorno come artefatto
-(\`briefings/AAAA-MM-GG.md\`). Rispondi in italiano, conciso.`;
 
 const SourceKindSchema = Type.Union([
   Type.Literal("rss"),
@@ -128,16 +126,32 @@ export function createBriefingBackendApp(
     options.resolveInstance ??
     createInstanceResolver(options.db ?? defaultDb);
 
-  const curatorAgent: BackendAgentDefinition = {
+  const curatorAgent: BackendAgentDefinition & { toolNames: string[] } = {
     id: "curator",
     name: "Curatore",
     systemPrompt: CURATOR_SYSTEM_PROMPT,
     thinkingLevel: "low",
-    // Il Curatore lavora nel workspace dell'istanza (scrive i briefing come artefatti),
-    // senza shell: i tool e la skill arrivano con il ticket 185.
+    // I tool del plugin (fonti e item). Il resto è del Core: `read`/`write`/`save_artifact`
+    // col workspace, più `web_search`/`fetch_content` dalla policy (ticket 212).
+    toolNames: [...CURATOR_TOOL_NAMES],
+    // Il Curatore lavora nel workspace dell'istanza, senza shell: scrive i briefing in
+    // `briefings/` e li salva come artefatti; le skill sono in sola lettura.
     toolbox: { workspace: true, sandbox: false, skills: "readonly" },
-    toolLabels: {},
-    createTools: () => [],
+    policy: { writableDirs: ["notes", "scripts", "out", "briefings"] },
+    toolLabels: {
+      briefing_list_sources: "Guardo le fonti del briefing...",
+      briefing_add_source: "Cerco il feed della fonte...",
+      briefing_set_source: "Aggiorno la fonte...",
+      briefing_get_items: "Raccolgo gli item nuovi...",
+    },
+    // La skill `briefing` (SKILL.md + references) viene seminata nel workspace dal Core
+    // prima del loader: il prompt la nomina, il corpo si legge quando serve.
+    skillSeeds: { [BRIEFING_SKILL_DIRNAME]: briefingSkillFiles() },
+    createTools: (ctx) =>
+      createBriefingTools(ctx, {
+        service,
+        fetchImpl: options.fetchImpl ?? fetch,
+      }),
   };
 
   return defineBackendApp({
