@@ -60,6 +60,12 @@ export interface BackendAgentDefinition {
   id: string;
   name: string;
   systemPrompt: string;
+  /**
+   * Modello dichiarato dall'agente (`deepseek-v4.1-flash` oppure `provider/modello`).
+   * Assente = `LLM_MODEL` globale. In v1 è il default del plugin: nessun override utente.
+   */
+  model?: string;
+  /** @deprecated Alias storico di `model`; preferisci `model`. */
   modelOverride?: string;
   thinkingLevel?: "off" | "low" | "medium" | "high";
   toolLabels?: Record<string, string>;

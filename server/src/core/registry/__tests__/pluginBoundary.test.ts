@@ -213,6 +213,39 @@ describe("defineBackendApp: validazione all'avvio", () => {
     ).toThrow(/systemPrompt mancante/);
   });
 
+  test("il `model` dichiarato dall'agente viene validato all'avvio", () => {
+    expect(() =>
+      defineBackendApp(
+        notesConfig({
+          agents: {
+            scribe: {
+              id: "scribe",
+              name: "Scriba",
+              systemPrompt: "x",
+              model: "  ",
+              createTools: () => [],
+            },
+          },
+        }),
+      ),
+    ).toThrow(/model non valido/);
+    expect(() =>
+      defineBackendApp(
+        notesConfig({
+          agents: {
+            scribe: {
+              id: "scribe",
+              name: "Scriba",
+              systemPrompt: "x",
+              model: "qwen3.8-flash",
+              createTools: () => [],
+            },
+          },
+        }),
+      ),
+    ).not.toThrow();
+  });
+
   test("gli handler HITL devono avere la forma `<dominio>.<azione>`", () => {
     expect(() =>
       defineBackendApp(
