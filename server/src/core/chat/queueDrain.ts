@@ -245,6 +245,8 @@ async function drainOnce(
     turnId,
     chatId,
     userId: chat.userId,
+    // L'autore del messaggio è chi l'ha accodato (ticket 173), non il titolare della chat.
+    authorId: item.userId,
     messageId,
     content: item.text,
     clientMessageId: item.clientMessageId,

@@ -118,6 +118,11 @@ export interface StartDurableTurnInput {
   turnId: string;
   chatId: string;
   userId: string;
+  /**
+   * L'autore del messaggio che apre il turno (ticket 173): in un'istanza condivisa può
+   * essere un membro diverso dal titolare della chat. Default: `userId`.
+   */
+  authorId?: string | null;
   /** Id del primo messaggio utente del turno (ruolo `user`). */
   messageId: string;
   content: string;
@@ -183,6 +188,7 @@ export function startDurableTurn(
           chatId: input.chatId,
           turnId: input.turnId,
           role: "user",
+          authorId: input.authorId ?? input.userId,
           content: input.content,
           clientMessageId: input.clientMessageId ?? null,
           ...(input.hidden ? { hidden: true } : {}),

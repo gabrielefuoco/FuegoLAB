@@ -31,6 +31,12 @@ export interface StreamCallbacks {
     userMessageId: string | null;
     status: "queued" | "handled";
   }) => void;
+  /**
+   * `/human` (ticket 173): il messaggio è salvato ma **non sveglia l'agente** — nessun
+   * turno. Il server risponde JSON (non SSE): qui si riaggancia la bolla ottimistica alla
+   * riga vera (`userMessageId`), come fa `onTurnStart` per un turno normale.
+   */
+  onHumanSaved?: (payload: { turnId: string; userMessageId: string }) => void;
   onHitlProposed?: (action: PendingAction) => void;
   /** Coda (ticket 152): la fotografia dopo ogni cambio. */
   onQueueChanged?: (snapshot: ChatQueueSnapshot) => void;
@@ -63,7 +69,7 @@ export interface StreamCallbacks {
 export type SendMessageResult =
   | {
       ok: true;
-      mode: "turn" | "steer" | "compact" | "queued";
+      mode: "turn" | "steer" | "compact" | "queued" | "human";
       compaction?: CompactionSummary;
     }
   | { ok: false; kind: string; message: string };
@@ -375,6 +381,27 @@ export function useChatStream(
             holdReason: receipt?.delivery?.holdReason ?? null,
           });
           return { ok: true, mode: "queued" };
+        }
+
+        /**
+         * `/human` (ticket 173): risposta **JSON**, non SSE — nessun turno da seguire.
+         * La bolla ottimistica prende l'id della riga salvata e il flusso finisce qui.
+         */
+        if ((res.headers.get("content-type") ?? "").includes("application/json")) {
+          const saved = (await res.json().catch(() => null)) as {
+            mode?: string;
+            messageId?: string;
+            turnId?: string;
+          } | null;
+          if (saved?.mode === "human" && saved.messageId) {
+            callbacksRef.current.onHumanSaved?.({
+              userMessageId: saved.messageId,
+              turnId: saved.turnId ?? "human",
+            });
+            return { ok: true, mode: "human" };
+          }
+          setError(t("chat.networkInterrupted"));
+          return { ok: false, kind: "error", message: t("chat.networkInterrupted") };
         }
 
         const reader = res.body.getReader();

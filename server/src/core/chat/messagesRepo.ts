@@ -29,6 +29,8 @@ export interface InsertChatMessageInput {
   chatId: string;
   turnId: string;
   role: "user" | "assistant";
+  /** Chi ha scritto un messaggio utente (ticket 173): `null` per l'assistente. */
+  authorId?: string | null;
   content: string;
   toolSummaryJson?: string | null;
   clientMessageId?: string | null;
@@ -84,6 +86,7 @@ export function insertChatMessageInTx(
       turnId: input.turnId,
       seq: session.lastSeq,
       role: input.role,
+      authorId: input.authorId ?? null,
       content: input.content,
       toolSummaryJson: input.toolSummaryJson ?? null,
       clientMessageId: input.clientMessageId ?? null,

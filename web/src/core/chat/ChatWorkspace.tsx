@@ -86,6 +86,8 @@ import {
 import type { ChatWorkspaceProps } from "./types";
 import { useChatStream } from "./useChatStream";
 import { QueueInspector } from "./QueueInspector";
+import { ChatAvatar } from "./ChatAvatar";
+import { MentionText } from "./MentionText";
 import { buildGroups, CompactionDivider, StepsBlock } from "./StreamSteps";
 
 interface LocalChatMessage extends ChatMessageDto {
@@ -464,6 +466,13 @@ export function ChatWorkspace({
     () => chats.find((c) => c.id === activeChatId) ?? null,
     [chats, activeChatId],
   );
+
+  /**
+   * L'agente della chat aperta (non quello scelto per la prossima): la sua icona è
+   * l'avatar delle bolle dell'assistente (ticket 173).
+   */
+  const agenteBolla =
+    agents.find((a) => a.id === activeChat?.agentId) ?? agenteCorrente;
 
   // Con un agente "shell" ogni formato è lecito: il filtro resta solo per gli altri.
   // Va calcolato **dopo** activeChat: prima sarebbe in zona morta temporale.
@@ -938,6 +947,19 @@ export function ChatWorkspace({
         pendingLocalMsgIdRef.current = null;
       }
     },
+    // `/human` (ticket 173): salvato, nessun turno. La bolla ottimistica prende l'id
+    // della riga vera, così al refetch non si sdoppia.
+    onHumanSaved: ({ turnId, userMessageId }) => {
+      const localId = pendingLocalMsgIdRef.current;
+      if (localId) {
+        setLocalMessages((prev) =>
+          prev.map((m) =>
+            m.id === localId ? { ...m, id: userMessageId, turnId } : m,
+          ),
+        );
+        pendingLocalMsgIdRef.current = null;
+      }
+    },
     onHitlProposed: (action) => {
       setActionsByTurn((prev) => {
         const list = prev[action.turnId] ?? [];
@@ -1270,6 +1292,18 @@ export function ChatWorkspace({
       pendingLocalMsgIdRef.current = null;
       setLocalMessages((prev) => prev.filter((m) => m.id !== localId));
       void refreshQueue(targetChatId);
+      return;
+    }
+
+    /**
+     * `/human` (ticket 173): messaggio salvato, nessun turno. Si rilegge la pagina dei
+     * messaggi per avere la riga vera (autore, `seq`) al posto della bolla ottimistica.
+     */
+    if (result.mode === "human") {
+      pendingLocalMsgIdRef.current = null;
+      void queryClient.invalidateQueries({
+        queryKey: chatKeys.messagesLatest(userId, targetChatId),
+      });
       return;
     }
 
@@ -1627,90 +1661,130 @@ export function ChatWorkspace({
             sessionBornIdsRef.current.has(msg.id) ||
             (seededChatIdRef.current === activeChatId &&
               !knownOldIdsRef.current.has(msg.id));
+          const author = msg.author ?? null;
+          // Le proprie bolle stanno a destra; quelle degli altri membri e dell'agente a
+          // sinistra, con nome e avatar (ticket 173). Un messaggio legacy senza autore
+          // era di chi ha aperto la chat: per chi guarda, è una bolla propria.
+          const isOwn = msg.role === "user" && (!author || author.id === userId);
           return (
             <div
               key={msg.id}
-              className={
-                msg.role === "user"
-                  ? "group flex flex-col items-end gap-0.5"
-                  : "group"
-              }
+              className={cn("group", isOwn && "flex flex-col items-end gap-0.5")}
             >
               {msg.role === "user" ? (
-                <>
-                  {/* La stessa misura della prosa: una bolla utente larga quanto mezza finestra
-                      non si legge meglio di una riga da 68 caratteri. */}
-                  <div className="max-w-[min(85%,var(--reading-column))] rounded-card rounded-br-control bg-accent-soft px-4 py-2 text-body text-primary">
-                    {msg.content}
-                  </div>
-                  {msg.attachments && msg.attachments.length > 0 && (
-                    <div className="flex flex-wrap justify-end gap-1.5 px-1">
-                      {msg.attachments.map((file) => (
-                        <AttachmentPill key={file.id} attachment={file} />
-                      ))}
+                isOwn ? (
+                  <>
+                    {/* La stessa misura della prosa: una bolla utente larga quanto mezza finestra
+                        non si legge meglio di una riga da 68 caratteri. */}
+                    <div className="max-w-[min(85%,var(--reading-column))] rounded-card rounded-br-control bg-accent-soft px-4 py-2 text-body text-primary">
+                      <MentionText text={msg.content} />
                     </div>
-                  )}
-                  <div className="tap-actions flex items-center gap-1 pr-1">
-                    {msg.steerNote && (
-                      <span className="text-micro text-accent">
-                        {msg.steerNote}
+                    {msg.attachments && msg.attachments.length > 0 && (
+                      <div className="flex flex-wrap justify-end gap-1.5 px-1">
+                        {msg.attachments.map((file) => (
+                          <AttachmentPill key={file.id} attachment={file} />
+                        ))}
+                      </div>
+                    )}
+                    <div className="tap-actions flex items-center gap-1 pr-1">
+                      {msg.steerNote && (
+                        <span className="text-micro text-accent">
+                          {msg.steerNote}
+                        </span>
+                      )}
+                      {msg.content.trim().length > 0 && (
+                        <CopyButton
+                          text={msg.content}
+                          label={t("common.copyMessage")}
+                        />
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-start gap-2">
+                    <ChatAvatar
+                      name={author?.name ?? "?"}
+                      image={author?.image ?? null}
+                    />
+                    <div className="flex min-w-0 flex-col items-start gap-0.5">
+                      <span className="text-micro font-medium text-secondary">
+                        {author?.name ?? "?"}
                       </span>
-                    )}
-                    {msg.content.trim().length > 0 && (
-                      <CopyButton
-                        text={msg.content}
-                        label={t("common.copyMessage")}
-                      />
-                    )}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <AssistantTurnContent
-                    idPrefix={msg.id}
-                    parts={msg.parts}
-                    content={msg.content}
-                    toolSummary={msg.toolSummary}
-                    isStreaming={false}
-                    onWidgetAction={handleWidgetAction}
-                    onWidgetRepair={handleWidgetRepair}
-                    {...(isSessionMessage
-                      ? {
-                          onWidgetAutoRepair: (widgetError: string) =>
-                            handleWidgetAutoRepair(widgetError, msg.id),
-                        }
-                      : {})}
-                    onWidgetSuccess={handleWidgetSuccess}
-                    onWidgetPin={(spec) => void handleWidgetPin(spec, msg.id)}
-                    {...(toolProvider ? { toolProvider } : {})}
-                    deliveredSlot={
-                      delivered.length > 0 ? (
-                        <div className="flex flex-wrap gap-2 border-t border-subtle pt-3">
-                          {delivered.map((file) => (
+                      <div className="max-w-[min(85%,var(--reading-column))] rounded-card rounded-bl-control bg-elevated px-4 py-2 text-body text-primary">
+                        <MentionText text={msg.content} />
+                      </div>
+                      {msg.attachments && msg.attachments.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {msg.attachments.map((file) => (
                             <AttachmentPill key={file.id} attachment={file} />
                           ))}
                         </div>
-                      ) : undefined
-                    }
-                    actionsSlot={
-                      msg.content.trim().length > 0 ? (
-                        <div className="tap-actions mt-2 flex items-center justify-end">
+                      )}
+                      <div className="tap-actions flex items-center gap-1">
+                        {msg.content.trim().length > 0 && (
                           <CopyButton
                             text={msg.content}
                             label={t("common.copyMessage")}
                           />
-                        </div>
-                      ) : undefined
-                    }
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )
+              ) : (
+                <div className="flex items-start gap-2">
+                  <ChatAvatar
+                    name={agenteBolla?.name ?? "?"}
+                    icon={agenteBolla?.icon}
+                    tone="agent"
                   />
-                  <TurnActions
-                    actions={turnActions}
-                    hitlRenderers={hitlRenderers}
-                    onActionResolved={handleActionResolved}
-                    onActionsCommitted={onActionsCommitted}
-                    onUnauthorized={handleUnauthorized}
-                  />
-                </>
+                  <div className="min-w-0 flex-1">
+                    <AssistantTurnContent
+                      idPrefix={msg.id}
+                      parts={msg.parts}
+                      content={msg.content}
+                      toolSummary={msg.toolSummary}
+                      isStreaming={false}
+                      onWidgetAction={handleWidgetAction}
+                      onWidgetRepair={handleWidgetRepair}
+                      {...(isSessionMessage
+                        ? {
+                            onWidgetAutoRepair: (widgetError: string) =>
+                              handleWidgetAutoRepair(widgetError, msg.id),
+                          }
+                        : {})}
+                      onWidgetSuccess={handleWidgetSuccess}
+                      onWidgetPin={(spec) => void handleWidgetPin(spec, msg.id)}
+                      {...(toolProvider ? { toolProvider } : {})}
+                      deliveredSlot={
+                        delivered.length > 0 ? (
+                          <div className="flex flex-wrap gap-2 border-t border-subtle pt-3">
+                            {delivered.map((file) => (
+                              <AttachmentPill key={file.id} attachment={file} />
+                            ))}
+                          </div>
+                        ) : undefined
+                      }
+                      actionsSlot={
+                        msg.content.trim().length > 0 ? (
+                          <div className="tap-actions mt-2 flex items-center justify-end">
+                            <CopyButton
+                              text={msg.content}
+                              label={t("common.copyMessage")}
+                            />
+                          </div>
+                        ) : undefined
+                      }
+                    />
+                    <TurnActions
+                      actions={turnActions}
+                      hitlRenderers={hitlRenderers}
+                      onActionResolved={handleActionResolved}
+                      onActionsCommitted={onActionsCommitted}
+                      onUnauthorized={handleUnauthorized}
+                    />
+                  </div>
+                </div>
               )}
             </div>
           );
@@ -1734,7 +1808,13 @@ export function ChatWorkspace({
             isWaiting ||
             steerNotice ||
             Boolean(currentTurnId && actionsByTurn[currentTurnId]?.length)) && (
-            <div className="group">
+            <div className="flex items-start gap-2">
+            <ChatAvatar
+              name={agenteBolla?.name ?? "?"}
+              icon={agenteBolla?.icon}
+              tone="agent"
+            />
+            <div className="group min-w-0 flex-1">
             <AssistantTurnContent
               idPrefix={currentTurnId ?? "streaming"}
               parts={parts}
@@ -1763,6 +1843,7 @@ export function ChatWorkspace({
               onActionsCommitted={onActionsCommitted}
               onUnauthorized={handleUnauthorized}
             />
+            </div>
             </div>
           )}
 

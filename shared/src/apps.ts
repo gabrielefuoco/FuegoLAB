@@ -43,12 +43,28 @@ export interface AttachmentDto {
   url: string;
 }
 
+/**
+ * Chi ha scritto un messaggio utente (ticket 173): la bolla porta nome e avatar.
+ *
+ * `username` è lo slug stabile con cui si cita la persona in chat (`@username`): è la
+ * parte locale della sua email, normalizzata (vedi `server/src/core/chat/mentions.ts`).
+ * `image` è l'URL dell'avatar del profilo; `null` = iniziali del nome.
+ */
+export interface ChatAuthorDto {
+  id: string;
+  name: string;
+  username: string;
+  image: string | null;
+}
+
 export interface ChatMessageDto {
   id: string;
   chatId: string;
   turnId: string;
   role: "user" | "assistant";
   content: string;
+  /** L'autore, solo per `role: "user"` (l'assistente non ce l'ha). Assente sul legacy. */
+  author?: ChatAuthorDto | null;
   toolSummary?: Array<{ toolName: string; ok: boolean }> | null;
   parts?: StreamPart[] | null;
   attachments?: AttachmentDto[];

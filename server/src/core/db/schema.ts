@@ -146,6 +146,14 @@ export const chatMessages = sqliteTable(
       .references(() => chatSessions.id, { onDelete: "cascade" }),
     turnId: text("turn_id").notNull(),
     role: text("role", { enum: ["user", "assistant"] }).notNull(),
+    /**
+     * L'autore del messaggio (ticket 173): solo per `role = 'user'`, `NULL` per
+     * l'assistente. `ON DELETE SET NULL`: togliere un membro (o cancellare l'utente) non
+     * porta via il messaggio dall'istanza — la chat resta la storia di chi ci ha scritto.
+     */
+    authorId: text("author_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     content: text("content").notNull(),
     toolSummaryJson: text("tool_summary_json"),
     /**
