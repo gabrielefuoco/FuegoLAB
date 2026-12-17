@@ -2,12 +2,12 @@
 id: 209
 title: "Modello per agente: la definizione lo dichiara (con fallback al globale), niente tetti di spesa"
 label: wayfinder:task
-status: open
-assignee: slave-209
+status: closed
+assignee: null
 blocked_by: []
 milestone: M14
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -27,6 +27,16 @@ agente è in `BackendAgentDefinition` (`server/src/core/registry/types.ts`).
   indovinare.
 - Test: la risoluzione (agente con modello, agente senza → globale) e che il valore arrivi alla
   sessione Pi dell'agente.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `eec0bbf`): `PluginAgentMeta.model` e
+`BackendAgentDefinition.model` (validati in shared e in `defineBackendApp`), risoluzione `model`
+dell'agente → `LLM_MODEL` globale in `resolveAgentModelChoice()` di `providers/pi/adapter.ts`, log
+`[model] app/agent: provider/modello (agente|globale)` e `ModelResolutionError` leggibile su modello
+sconosciuto; nessun override utente in v1. Test: validazione shared/server, risoluzione pura,
+sessione Pi reale con modello d'agente e fallback globale. `bun run typecheck && bun test` verdi
+(1000 pass, 6 skip, 0 fail su master).
 
 ## Material
 
