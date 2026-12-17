@@ -8,6 +8,7 @@ import BriefingManifest from "@fuegolab/plugin-briefing/web";
 import FilesManifest from "@fuegolab/plugin-files/web";
 import FitnessManifest from "@fuegolab/plugin-fitness/web";
 import MediaManifest from "@fuegolab/plugin-media/web";
+import StudioManifest from "@fuegolab/plugin-studio/web";
 import TripsManifest from "@fuegolab/plugin-trips/web";
 
 import type { FrontendAppManifest } from "@/core/registry/types";
@@ -19,5 +20,6 @@ export const discoveredFrontendApps: readonly FrontendAppManifest[] = [
   FilesManifest,
   FitnessManifest,
   MediaManifest,
+  StudioManifest,
   TripsManifest,
 ];

@@ -25,6 +25,7 @@
     "@fuegolab/plugin-files": "workspace:*",
     "@fuegolab/plugin-fitness": "workspace:*",
     "@fuegolab/plugin-media": "workspace:*",
+    "@fuegolab/plugin-studio": "workspace:*",
     "@fuegolab/plugin-trips": "workspace:*",
     "@fuegolab/shared": "workspace:*",
     "better-auth": "1.7.30",
