@@ -372,6 +372,10 @@ export const STRINGS_IT = {
     pinPagePinned: "Pagina fissata",
     pinPageRejected: "Non fissata",
     pinPageFallbackTitle: "Widget",
+    /** Proposta HITL dell'istanza (ticket 174): chi l'ha proposta, chi l'ha decisa. */
+    proposedBy: "Proposto da {name}",
+    confirmedBy: "Confermato da {name}",
+    rejectedBy: "Annullato da {name}",
   },
   artifacts: {
     title: "Artefatti",

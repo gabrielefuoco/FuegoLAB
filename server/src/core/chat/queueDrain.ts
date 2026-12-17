@@ -270,6 +270,9 @@ async function drainOnce(
     { db, sessionHost: deps.sessionHost, getApp: deps.getApp, dataDir: deps.dataDir },
     {
       userId: chat.userId,
+      // Chi ha accodato il messaggio è l'autore del turno (ticket 174): la proposta
+      // HITL che nasce qui porta il suo nome.
+      authorId: item.userId,
       appId: chat.appId,
       agentId: chat.agentId,
       chatId,

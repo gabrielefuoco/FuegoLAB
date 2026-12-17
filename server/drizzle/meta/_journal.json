@@ -134,6 +134,13 @@
       "when": 1798166800000,
       "tag": "0018_chat_author",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1798253200000,
+      "tag": "0019_pending_instance",
+      "breakpoints": true
     }
   ]
 }

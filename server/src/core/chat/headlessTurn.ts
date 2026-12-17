@@ -39,6 +39,8 @@ export interface HeadlessTurnDeps {
 
 export interface HeadlessTurnInput {
   userId: string;
+  /** Chi ha scritto il messaggio del turno (ticket 174): default `userId`. */
+  authorId?: string;
   appId: string;
   agentId: string;
   chatId: string;
@@ -119,6 +121,8 @@ export async function runHeadlessTurn(
         // Nessuna UI da aggiornare: la proposta vive in `pending_actions`, che è dove la
         // legge `GET /api/v1/pending`.
         emitHitlProposed: () => {},
+        authorId: input.authorId ?? input.userId,
+        chatInstanceId: chatRow?.instanceId ?? null,
       },
       ...(resolveUi(appDef?.capabilities)
         ? {
@@ -131,6 +135,8 @@ export async function runHeadlessTurn(
 
     opened.turnRef.current = {
       turnId: input.turnId,
+      authorId: input.authorId ?? input.userId,
+      chatInstanceId: chatRow?.instanceId ?? null,
       emitHitlProposed: () => {},
       assistantMessageId: input.assistantMessageId,
     };

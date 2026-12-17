@@ -18,7 +18,7 @@ import {
 import { errorHandler } from "../../http/errors";
 import { FakeAgentSession } from "../../pi/fakeSession";
 import { PiSessionHost } from "../../pi/sessionHost";
-import type { BackendAppDefinition } from "../../registry/types";
+import type { BackendAppDefinition, ToolContext } from "../../registry/types";
 import { createTempTestDb, type TempTestDb } from "../../testing/db";
 import { createChatRoutes } from "../routes";
 
@@ -35,6 +35,7 @@ let db: TempTestDb["db"];
 let cleanupDb: () => void;
 let app: Hono<AppEnv>;
 let createdSessions: FakeAgentSession[];
+let capturedToolCtx: Array<Pick<ToolContext, "authorId" | "chatInstanceId">>;
 const CHAT_ID = "chat-shared";
 const INSTANCE_ID = "inst-condivisa";
 
@@ -110,10 +111,17 @@ beforeEach(() => {
     .run();
 
   createdSessions = [];
+  capturedToolCtx = [];
   const sessionHost = new PiSessionHost({
     dataDir,
     turnTimeoutMs: 5_000,
-    sessionFactory: async ({ allowedToolNames }) => {
+    sessionFactory: async ({ allowedToolNames, toolCtx }) => {
+      // I getter leggono `turnRef.current`, che `release()` azzera a fine turno: si
+      // fotografano qui, quando la sessione nasce.
+      capturedToolCtx.push({
+        authorId: toolCtx.authorId,
+        chatInstanceId: toolCtx.chatInstanceId,
+      });
       const session = new FakeAgentSession({ activeToolNames: allowedToolNames });
       createdSessions.push(session);
       return session;
@@ -293,6 +301,15 @@ describe("/human (173)", () => {
     await sendTurn("user-b", "ancora?");
     const secondPrompt = createdSessions[1]!.promptHistory[0]!.text;
     expect(secondPrompt).not.toContain("ci vediamo alle 20 in libreria");
+  });
+
+  test("il ToolContext del turno sa chi ha scritto (authorId) e l'istanza vera della chat", async () => {
+    // Il tool di un plugin propone con questi due campi (ticket 174): il turno di Bob in
+    // un'istanza condivisa deve portare Bob, non il titolare della chat.
+    await sendTurn("user-b", "proponi qualcosa");
+    expect(capturedToolCtx.length).toBe(1);
+    expect(capturedToolCtx[0]!.authorId).toBe("user-b");
+    expect(capturedToolCtx[0]!.chatInstanceId).toBe(INSTANCE_ID);
   });
 
   test("un messaggio che non comincia con /human resta un turno normale", async () => {

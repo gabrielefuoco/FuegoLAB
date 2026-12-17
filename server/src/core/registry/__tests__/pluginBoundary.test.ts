@@ -423,7 +423,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la catena del core è quella attesa (0000–0018, istanze, scope per istanza, notifiche, autore)", () => {
+  test("la catena del core è quella attesa (0000–0019, istanze, scope per istanza, notifiche, autore)", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -466,6 +466,9 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       // 0018: `chat_messages.author_id` (ticket 173): ogni bolla utente ha il suo autore,
       // con backfill dall'autore della chat per lo storico.
       "0018_chat_author.sql",
+      // 0019: la proposta HITL è dell'istanza (ticket 174): `instance_id`,
+      // `proposed_by`, `decided_by` su `pending_actions`, con backfill dell'istanza.
+      "0019_pending_instance.sql",
     ]);
   });
 });

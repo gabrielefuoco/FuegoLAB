@@ -1216,6 +1216,12 @@ export class PiSessionHost implements ProviderHost {
       get assistantMessageId() {
         return turnRef.current.assistantMessageId;
       },
+      get chatInstanceId() {
+        return turnRef.current.chatInstanceId ?? null;
+      },
+      get authorId() {
+        return turnRef.current.authorId;
+      },
       emitHitlProposed: (action: PendingAction) =>
         turnRef.current.emitHitlProposed(action),
       emitDelivered: (attachment: DeliveredAttachment) =>

@@ -24,6 +24,14 @@ export interface ToolContext {
    * legacy senza istanza (`legacy-<userId>-<agentId>`).
    */
   readonly instanceId?: string;
+  /**
+   * L'istanza **vera** della chat (ticket 174), `null` per le chat storiche senza:
+   * `instanceId` qui sopra è la chiave del workspace e per le chat legacy è `legacy-…`.
+   * La usano le proposte HITL per nascere già dell'istanza.
+   */
+  readonly chatInstanceId?: string | null;
+  /** Chi ha scritto il messaggio che ha aperto il turno (ticket 174). */
+  readonly authorId?: string;
   appId: string;
   agentId: string;
   chatId: string;

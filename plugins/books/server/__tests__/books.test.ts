@@ -119,6 +119,14 @@ function createHarness(): TestHarness {
     ])
     .run();
 
+  // La proposta HITL è dell'istanza (ticket 174): chi conferma deve esserne membro.
+  db.insert(coreSchema.instanceMembers)
+    .values([
+      { instanceId: "user-a", userId: "user-a", role: "owner" },
+      { instanceId: "user-b", userId: "user-b", role: "owner" },
+    ])
+    .run();
+
   db.insert(coreSchema.chatSessions)
     .values({
       id: "chat-a",

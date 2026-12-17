@@ -1,8 +1,9 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { InboxHitlItem, InboxRoutineRun } from "@fuegolab/shared/inbox";
 import type { ChatDb } from "../chat/messagesRepo";
 import { chatSessions, pendingActions, routineRuns, routines } from "../db/schema";
 import { toPendingActionDto } from "../hitl/propose";
+import { listAccessibleInstanceIds } from "../instances/access";
 import { serializeRoutineRun } from "../routines/store";
 
 /**
@@ -11,23 +12,27 @@ import { serializeRoutineRun } from "../routines/store";
  *
  * Due regole che valgono più del resto:
  *
- * 1. **Solo i propri dati.** Ogni `where` porta `userId` — quello delle azioni per la
- *    prima lettura, quello della routine per la seconda (i run non hanno un `userId`
- *    proprio: appartengono alla routine, e il cascade li porta via con lei).
+ * 1. **Solo i propri dati.** Le proposte HITL sono però dell'**istanza** (ticket 174):
+ *    si vedono quelle delle istanze di cui l'utente è membro (più le proprie legacy
+ *    senza istanza). Le routine restano dell'utente che le ha create.
  * 2. **Contano solo le `pending`.** Le scadute restano nella chat come card grigia, ma
  *    qui non sono più «cose da fare»: è la stessa regola del `pendingCount` della sidebar.
  */
+
+/** Le proposte che l'utente vede: quelle delle sue istanze, o quelle legacy di cui è autore. */
+function visiblePendingWhere(db: ChatDb, userId: string) {
+  const instanceIds = listAccessibleInstanceIds(db, userId);
+  const mine = eq(pendingActions.userId, userId);
+  return instanceIds.length > 0
+    ? or(mine, inArray(pendingActions.instanceId, instanceIds))
+    : mine;
+}
 
 export function countPendingHitlForUser(db: ChatDb, userId: string): number {
   const row = db
     .select({ total: sql<number>`count(*)` })
     .from(pendingActions)
-    .where(
-      and(
-        eq(pendingActions.userId, userId),
-        eq(pendingActions.status, "pending"),
-      ),
-    )
+    .where(and(visiblePendingWhere(db, userId), eq(pendingActions.status, "pending")))
     .get();
   return Number(row?.total ?? 0);
 }
@@ -45,7 +50,7 @@ export function listPendingHitlForUser(
     .innerJoin(chatSessions, eq(chatSessions.id, pendingActions.chatId))
     .where(
       and(
-        eq(pendingActions.userId, params.userId),
+        visiblePendingWhere(db, params.userId),
         eq(pendingActions.status, "pending"),
       ),
     )
@@ -57,7 +62,7 @@ export function listPendingHitlForUser(
 
   return {
     items: rows.map(({ action, agentId }) => ({
-      ...toPendingActionDto(action),
+      ...toPendingActionDto(action, { database: db as never }),
       agentId,
     })),
     total,

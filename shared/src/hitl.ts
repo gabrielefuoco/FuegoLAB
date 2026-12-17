@@ -12,6 +12,16 @@ export type PendingActionStatus =
   | "rejected"
   | "expired";
 
+/**
+ * Una persona coinvolta in una proposta (ticket 174): chi l'ha proposta e chi l'ha
+ * decisa. Il nome lo risolve il server, la card lo mostra così com'è («proposto da X ·
+ * confermato da Y»).
+ */
+export interface HitlUserRef {
+  id: string;
+  name: string;
+}
+
 export interface PendingAction<TPayload = unknown, TResult = unknown> {
   id: string;
   appId: string;
@@ -23,6 +33,12 @@ export interface PendingAction<TPayload = unknown, TResult = unknown> {
   result?: TResult | null;
   createdAt: string;
   resolvedAt?: string | null;
+  /** Chi ha proposto (l'autore del messaggio che ha generato il turno). */
+  proposedBy?: HitlUserRef | null;
+  /** Chi ha confermato o annullato; `null` se ancora `pending` o se è scaduta. */
+  decidedBy?: HitlUserRef | null;
+  /** Quando è stata decisa (ISO 8601); `null` se non decisa o scaduta. */
+  decidedAt?: string | null;
 }
 
 export interface ConfirmActionRequest<TPayload = unknown> {

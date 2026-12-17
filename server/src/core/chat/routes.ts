@@ -91,6 +91,7 @@ import {
 } from "./turns";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
 import { expirePendingActionsForChat } from "../hitl/expiry";
+import { toPendingActionDto } from "../hitl/propose";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
 import type { PluginCapabilities } from "@fuegolab/shared/plugin";
 
@@ -361,21 +362,58 @@ function serializeMessage(
   };
 }
 
+/**
+ * La proposta come la vede il client (ticket 174): il DTO del motore HITL, con i nomi di
+ * chi l'ha proposta e di chi l'ha decisa. Nella chat le proposte sono **della chat**, non
+ * di una persona: le vede qualunque membro dell'istanza.
+ */
+/**
+ * I nomi di chi propone/decide una proposta HITL (ticket 174). I tool dei plugin girano
+ * sullo scoped db (dove `user` è fuori confine): il DTO che trasmettono ha l'id al posto
+ * del nome. Qui, nel Core, il nome si risolve prima di mandarlo al client.
+ */
+function withResolvedUsers(
+  action: PendingAction,
+  database: typeof defaultDb,
+): PendingAction {
+  const ids = [action.proposedBy?.id, action.decidedBy?.id].filter(
+    (id): id is string => typeof id === "string" && id.length > 0,
+  );
+  if (ids.length === 0) return action;
+  const names = new Map(
+    database
+      .select({ id: userTable.id, name: userTable.name })
+      .from(userTable)
+      .where(inArray(userTable.id, ids))
+      .all()
+      .map((u) => [u.id, u.name] as const),
+  );
+  return {
+    ...action,
+    ...(action.proposedBy
+      ? {
+          proposedBy: {
+            ...action.proposedBy,
+            name: names.get(action.proposedBy.id) ?? action.proposedBy.name,
+          },
+        }
+      : {}),
+    ...(action.decidedBy
+      ? {
+          decidedBy: {
+            ...action.decidedBy,
+            name: names.get(action.decidedBy.id) ?? action.decidedBy.name,
+          },
+        }
+      : {}),
+  };
+}
+
 function serializePendingAction(
   row: typeof pendingActions.$inferSelect,
+  database: typeof defaultDb,
 ): PendingAction {
-  return {
-    id: row.id,
-    appId: row.appId,
-    chatId: row.chatId,
-    turnId: row.turnId,
-    actionType: row.actionType,
-    status: row.status,
-    payload: JSON.parse(row.payloadJson),
-    result: row.resultJson ? JSON.parse(row.resultJson) : null,
-    createdAt: row.createdAt.toISOString(),
-    resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
-  };
+  return toPendingActionDto(row, { database: database as never });
 }
 
 function serializeChatSummary(
@@ -557,10 +595,9 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       .from(chatSessions)
       .leftJoin(
         pendingActions,
-        and(
-          eq(pendingActions.chatId, chatSessions.id),
-          eq(pendingActions.userId, user.id),
-        ),
+        // La proposta è della chat (ticket 174): il conteggio è per tutti i membri,
+        // non solo per chi ha fatto il turno.
+        and(eq(pendingActions.chatId, chatSessions.id)),
       )
       .where(
         and(
@@ -727,18 +764,18 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       ]),
     );
 
+    // Le proposte sono della **chat** (ticket 174): l'accesso l'ha già verificato
+    // `loadChat` (membro dell'istanza), quindi qui non si filtra più per autore.
     const actionWhere = pagingBackwards
       ? turnIds.length > 0
         ? and(
             eq(pendingActions.chatId, chatId),
-            eq(pendingActions.userId, user.id),
             inArray(pendingActions.turnId, turnIds),
           )
         : null
       : turnIds.length > 0
         ? and(
             eq(pendingActions.chatId, chatId),
-            eq(pendingActions.userId, user.id),
             or(
               inArray(pendingActions.turnId, turnIds),
               eq(pendingActions.status, "pending"),
@@ -746,7 +783,6 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           )
         : and(
             eq(pendingActions.chatId, chatId),
-            eq(pendingActions.userId, user.id),
             eq(pendingActions.status, "pending"),
           );
 
@@ -760,7 +796,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
     return c.json({
       messages,
-      actions: actionRows.map(serializePendingAction),
+      actions: actionRows.map((row) => serializePendingAction(row, db)),
       activeTurnId,
       hasMore,
       nextCursor,
@@ -1497,6 +1533,10 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         turnRuntime: {
           turnId,
           emitHitlProposed: (action) => onHitlProposed(action),
+          // Chi ha scritto il messaggio che apre il turno e l'istanza vera della chat
+          // (ticket 174): le proposte HITL nascono già dell'istanza e con il loro autore.
+          authorId: user.id,
+          chatInstanceId: chat.instanceId ?? null,
         },
         // La superficie è di default (vedi `resolveUi`): `ui: false` è la via d'uscita
         // esplicita per un agente senza workspace, che la skill non potrebbe leggere.
@@ -1643,11 +1683,16 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         heartbeatTimer.unref?.();
 
         onHitlProposed = (action) => {
-          void emit({ event: "hitl_proposed", data: { action } });
+          void emit({
+            event: "hitl_proposed",
+            data: { action: withResolvedUsers(action, db) },
+          });
         };
 
         opened.turnRef.current = {
           turnId,
+          authorId: user.id,
+          chatInstanceId: chat.instanceId ?? null,
           emitHitlProposed: onHitlProposed,
           assistantMessageId,
           // Il file consegnato compare subito nella UI, non solo dopo un refresh.

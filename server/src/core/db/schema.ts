@@ -318,6 +318,28 @@ export const pendingActions = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    /**
+     * L'**istanza** della proposta (ticket 174): quella della chat che l'ha generata (o
+     * l'istanza di default dell'app per le chat legacy). La decide qualunque suo membro:
+     * l'appartenenza si legge da qui, non più da `user_id`.
+     */
+    instanceId: text("instance_id").references(() => instances.id, {
+      onDelete: "cascade",
+    }),
+    /**
+     * Chi ha **proposto** (ticket 174): l'autore del messaggio che ha generato il turno.
+     * `NULL` per le proposte nate prima del ticket o senza messaggio (fallback su `user_id`).
+     */
+    proposedBy: text("proposed_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    /**
+     * Chi ha **deciso** (ticket 174): il membro che ha confermato o annullato. La data è
+     * `resolved_at` (valorizzata anche dalle scadenze, con `decided_by` `NULL`).
+     */
+    decidedBy: text("decided_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
     appId: text("app_id").notNull(),
     chatId: text("chat_id")
       .notNull()
@@ -352,6 +374,8 @@ export const pendingActions = sqliteTable(
     index("idx_pending_chat_turn").on(t.chatId, t.turnId),
     index("idx_pending_user_status").on(t.userId, t.appId, t.status),
     index("idx_pending_user_request").on(t.userId, t.requestId),
+    /** Le proposte di un'istanza (ticket 174): l'inbox e le rotte leggono da qui. */
+    index("idx_pending_instance_status").on(t.instanceId, t.status),
     /**
      * Deduplica O(log n) delle proposte attive (ticket 128). Indice **parziale**: le righe
      * risolte (`confirmed`/`rejected`) e quelle scadute (`expired`, ticket 146) non entrano
