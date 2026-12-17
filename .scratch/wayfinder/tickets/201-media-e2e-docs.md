@@ -2,12 +2,12 @@
 id: 201
 title: "Media end-to-end: ricerca → proposta → conferma → raccolta, video → trascrizione → proposta al musica; e i docs"
 label: wayfinder:task
-status: open
-assignee: slave-201
+status: closed
+assignee: null
 blocked_by: [198, 199, 200]
 milestone: M12
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -50,3 +50,7 @@ CLI) e il `README.md` (app Media, installazione di python/uv/ytm/yt-dlp, la sess
 
 - 201 arriva dopo sei ticket: se qualcosa è cambiato in corsa si aggiorna lo scenario, non lo si
   forza.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `36be02a`): e2e offline dello scenario 1–8 in `plugins/media/server/__tests__/mediaE2E.test.ts` (2 test, finti `ytm`/`yt-dlp`): `musica` cerca → item in catalogo → propone la raccolta (card coi titoli) → conferma = raccolta locale + `playlist create/add` sul finto `ytm`, annulla = niente; like confermato → `ytm`; `video` aggiunge un canale (handle → channelId), elenca i video, trascrive (sottotitoli finti), riassume in chat e salva il `.md` come artefatto; passaggio `media.music_proposal` con `origin: video` → il `musica` la riprende in una proposta di raccolta; sessione morta = `session_dead` con una sola chiamata a `ytm` e `/api/media/ytm/status` morta/viva; serializzazione verificata dal lock/log del finto `ytm`; istanza condivisa: B vede raccolte e canali, 403 sullo status, C 404. Test web `mediaRailPanels.test.tsx` (cambio agente Musica → Video cambia pannello e slug). Fixture `fake-ytdlp.ts` + `fake-ytm.mjs`. Docs: `docs/spec/08-plugins.md` §«Il pannello per agente» e §«Caso di studio: il plugin Media», `README.md` sezione Media. Su master `bun run typecheck && bun test` verdi (1813 pass, 8 skip, 0 fail).
