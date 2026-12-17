@@ -3,7 +3,7 @@ id: 204
 title: "La skill condivisa sugli artefatti: cartelle, nomi, frontmatter, save_artifact — a divulgazione progressiva"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-204
 blocked_by: [202]
 milestone: M13
 created: 2026-12-16

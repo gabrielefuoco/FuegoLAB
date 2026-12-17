@@ -3,7 +3,7 @@ id: 205
 title: "Il plugin minimale Studio: l'agente Insegnante, la sua skill — zero tabelle, zero pannello"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-204
 blocked_by: [202, 204]
 milestone: M13
 created: 2026-12-16
