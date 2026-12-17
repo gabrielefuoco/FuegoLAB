@@ -423,7 +423,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la catena del core è quella attesa (0000–0021, istanze, scope per istanza, notifiche, artefatti documenti, segreti)", () => {
+  test("la catena del core è quella attesa (0000–0022, istanze, scope per istanza, notifiche, artefatti documenti, segreti, push)", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -477,6 +477,10 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       // **cifrato** (AES-256-GCM con `SECRETS_KEY`). Stato del core: li dichiara il plugin,
       // li custodisce il Core, li scrive solo il titolare.
       "0021_instance_secrets.sql",
+      // 0022: abbonamenti Web Push (ticket 193): `push_subscriptions`, un dispositivo per
+      // riga. Stato del core: lo scrive il client dalle impostazioni, lo legge `notify()`
+      // per mandare la notifica di sistema.
+      "0022_push_subscriptions.sql",
     ]);
   });
 });

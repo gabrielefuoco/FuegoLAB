@@ -165,7 +165,13 @@ describe("SettingsDialog", () => {
     const switches = [
       ...document.body.querySelectorAll<HTMLElement>('[role="dialog"] button[role="switch"]'),
     ];
-    expect(switches).toHaveLength(4);
+    // I quattro tipi + l'interruttore del Web Push su questo dispositivo (ticket 193).
+    expect(switches).toHaveLength(5);
+    expect(
+      switches.some(
+        (s) => s.getAttribute("aria-label") === "Notifiche push su questo dispositivo",
+      ),
+    ).toBe(true);
     const menzioni = switches.find((s) => s.getAttribute("aria-label") === "Menzioni")!;
     expect(menzioni).not.toBeNull();
 
