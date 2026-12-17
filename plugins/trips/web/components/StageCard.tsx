@@ -14,6 +14,7 @@ import { t } from "@/core/i18n/strings.it";
 import { Markdown } from "@/core/markdown/Markdown";
 import { Button, IconButton } from "@/core/ui";
 import type { TripStage } from "../../types";
+import { hasCoordinates } from "../mapUtils";
 import { descriptionPreview, mapsUrl } from "../tripUtils";
 
 export interface StageCardProps {
@@ -95,6 +96,13 @@ export function StageCard({
             <p className="flex items-start gap-1.5 rounded-control bg-danger-soft px-2 py-1.5 text-micro text-danger">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>{t("trips.stageCollision")}</span>
+            </p>
+          )}
+
+          {!hasCoordinates(stage) && (
+            <p className="flex items-start gap-1.5 rounded-control bg-warning-soft px-2 py-1.5 text-micro text-warning">
+              <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{t("trips.stageNoCoordinates")}</span>
             </p>
           )}
 

@@ -1022,7 +1022,7 @@ export const STRINGS_IT = {
     stageMoveUp: "Sposta su",
     stageMoveDown: "Sposta giù",
     stageCollision: "Orario sovrapposto a un'altra tappa",
-    openInMaps: "Apri in Maps",
+    openInMaps: "Apri in Google Maps",
     docsButton: "Documenti ({count})",
     walletTitle: "Documenti della tappa",
     walletEmpty: "Nessun documento allegato",
@@ -1061,10 +1061,27 @@ export const STRINGS_IT = {
     csvImported: "Importate {stages} tappe in {days} giorni",
     csvReadError: "Impossibile leggere il file CSV.",
     mapTitle: "Mappa del giorno",
-    mapPlaceholder: "La mappa arriva col ticket 214",
-    mapPlaceholderHint: "Google Maps JS, con i marker delle tappe del giorno selezionato.",
-    mapStagesCount: "{count} tappe nel giorno selezionato",
-    mapGeocodedCount: "{count} con coordinate",
+
+    // ── mappa del viaggio (ticket 214): Google Maps JS ─────────────────────
+    mapMissingKey: "Mappa non disponibile: manca la chiave",
+    mapMissingKeyHint:
+      "Serve VITE_GOOGLE_MAPS_DEMO_KEY nell'ambiente del web: la Maps Demo Key ristretta per referrer.",
+    mapMissingMapId: "Mappa non disponibile: manca il mapId",
+    mapMissingMapIdHint:
+      "Serve VITE_GOOGLE_MAPS_MAP_ID: senza mapId i marker avanzati non si disegnano.",
+    mapLoading: "Carico la mappa…",
+    mapLoadError: "Impossibile caricare Google Maps",
+    mapScopeAria: "Ambito della mappa",
+    mapScopeDay: "Giorno",
+    mapScopeTrip: "Tutto il viaggio",
+    mapLegendAria: "Legenda dei giorni",
+    mapDayRoute: "Percorso del giorno",
+    mapMarkerAria: "Tappa {number}: {title}",
+    mapEmpty: "Nessuna tappa con coordinate da mostrare",
+    mapEmptyHint: "Le tappe senza coordinate restano nella timeline, da sistemare.",
+    mapWithoutCoords: "{count} tappe senza coordinate: restano nella timeline, da sistemare",
+    mapAttribution: "Dati cartografici © Google",
+    stageNoCoordinates: "Senza coordinate: non compare sulla mappa",
   },
   // Pannello per-agente (ticket 195): il core rende il pannello dichiarato dall'agente attivo.
   panel: {

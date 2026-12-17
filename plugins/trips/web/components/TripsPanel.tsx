@@ -18,7 +18,7 @@ import {
   resolveSelectedDayId,
 } from "../tripUtils";
 import { StageCard } from "./StageCard";
-import { TripMapSlot } from "./TripMapSlot";
+import { TripMap } from "./TripMap";
 
 export type TripsView = "timeline" | "map";
 
@@ -43,7 +43,7 @@ export interface TripsPanelProps {
 
 /**
  * Il contenuto del pannello **Viaggio** (ticket 179): il viaggio dell'istanza attiva —
- * linguette dei giorni, timeline delle tappe, spazio della mappa (214).
+ * linguette dei giorni, timeline delle tappe, mappa (214).
  *
  * È un componente di sola presentazione: riceve giorni, tappe e documenti già raggruppati e
  * chiama i callback del contenitore (`TripsApp`, che possiede query e mutazioni). Così si
@@ -165,7 +165,12 @@ export function TripsPanel({
           </div>
 
           {view === "map" ? (
-            <TripMapSlot selectedDay={activeDay} stages={activeStages} />
+            <TripMap
+              days={days}
+              stagesByDay={stagesByDay}
+              selectedDay={activeDay}
+              onSelectDay={setSelectedDayId}
+            />
           ) : activeDay ? (
             <section className="flex flex-col gap-3" aria-label={activeDay.title}>
               <div className="flex items-start gap-2">
