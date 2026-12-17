@@ -1145,6 +1145,7 @@ export class PiSessionHost implements ProviderHost {
       agent,
       sessionKey: chatId,
       toolCtx,
+      ...(input.instanceId ? { instanceId: input.instanceId } : {}),
       ...(input.processes ? { processes: input.processes } : {}),
       ...(ui ? { ui } : {}),
     });
@@ -1162,6 +1163,8 @@ export class PiSessionHost implements ProviderHost {
     /** Segmento del path sessione: `chatId` per la chat, `slave-<runId>` per uno slave. */
     sessionKey: string;
     toolCtx: ToolContext;
+    /** La chiave del workspace (istanza della chat, o fallback legacy per chat senza istanza). */
+    instanceId?: string;
     /** I processi del turno: il tool `bash` li registra, il `dispose` li chiude. */
     processes?: TurnProcesses;
     /** Il plugin dichiara `ui`: skill OpenUI nel workspace + preambolo nel prompt. */
@@ -1315,6 +1318,7 @@ export class PiSessionHost implements ProviderHost {
       agent: input.agent,
       sessionKey: `slave-${input.runId}`,
       toolCtx: input.toolCtx,
+      ...(input.instanceId ? { instanceId: input.instanceId } : {}),
       processes,
       ...(input.ui ? { ui: input.ui } : {}),
       subagent: { runId: input.runId },

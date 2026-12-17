@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { eq } from "drizzle-orm";
 import type { PluginCapabilities } from "@fuegolab/shared/plugin";
 import type { ChatDb } from "../chat/messagesRepo";
 import { DEFAULT_WRITABLE_DIRS } from "../pi/toolPolicy";
@@ -10,6 +11,7 @@ import type {
   CustomToolDefinition,
   ToolContext,
 } from "../registry/types";
+import { chatSessions } from "../db/schema";
 import { closeWait, openWait } from "../waits/store";
 import { wakeWaitWithMessage } from "../waits/wake";
 import {
@@ -18,6 +20,7 @@ import {
   slaveBriefPath,
   slaveReportPath,
   slavesDirFor,
+  workspaceKeyForChat,
 } from "../workspace/paths";
 import {
   DEFAULT_MAX_REPORT_BYTES,
@@ -327,6 +330,29 @@ export class SlaveService {
 
   // --- tool del master (chiamati da `slaves/tools.ts`) ---------------------
 
+  /**
+   * La chiave del workspace dell'**istanza** del master (ticket 170): quella della chat, o il
+   * fallback legacy per le chat senza istanza. Lo slave eredita lo stesso workspace del master.
+   */
+  private workspaceKeyFor(master: MasterRef): string {
+    let instanceId: string | null = null;
+    try {
+      const row = this.db
+        .select({ instanceId: chatSessions.instanceId })
+        .from(chatSessions)
+        .where(eq(chatSessions.id, master.chatId))
+        .get();
+      instanceId = row?.instanceId ?? null;
+    } catch {
+      instanceId = null;
+    }
+    return workspaceKeyForChat({
+      instanceId,
+      userId: master.userId,
+      agentId: master.agentId,
+    });
+  }
+
   spawn(master: MasterRef, params: SpawnParams): SpawnResult {
     const state = this.stateFor(master);
     const name = (params.name ?? "").trim();
@@ -406,7 +432,7 @@ export class SlaveService {
     }
 
     const runId = crypto.randomUUID();
-    const workspaceDir = ensureWorkspace(master.userId, master.agentId, this.dataDir);
+    const workspaceDir = ensureWorkspace(this.workspaceKeyFor(master), this.dataDir);
     let briefPath: string;
     let reportPath: string;
     try {
@@ -813,6 +839,7 @@ export class SlaveService {
         agent: derived,
         runId: run.runId,
         toolCtx,
+        instanceId: this.workspaceKeyFor(master),
       });
     } catch (err) {
       this.finishRun(run, "failed", `Apertura della sessione slave fallita: ${errorMessage(err)}`, {

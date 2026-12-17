@@ -97,6 +97,8 @@ export interface SubagentSessionInput {
   runId: string;
   /** `userId`/`appId`/`agentId`/`chatId` del master; `turnId` è il `runId`. */
   toolCtx: ToolContext;
+  /** La chiave del workspace dell'istanza (ticket 170): lo slave eredita quello del master. */
+  instanceId?: string;
   ui?: { preset: "minimal" | "full" };
 }
 

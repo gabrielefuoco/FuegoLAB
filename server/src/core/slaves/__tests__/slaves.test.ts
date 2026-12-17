@@ -284,7 +284,7 @@ describe("slave in background: il nucleo (ticket 216)", () => {
     await waitFor(() => h.slaveSessions.length === 1);
     const slave = h.slaveSessions[0]!;
     const runId = slave.input.subagent!.runId;
-    const ws = workspaceDirFor("u1", MASTER_AGENT, h.dataDir);
+    const ws = workspaceDirFor(`legacy-u1-${MASTER_AGENT}`, h.dataDir);
 
     // Il brief è un file nel workspace, e il prompt dello slave lo nomina.
     await waitFor(() => h.slavePrompts.length === 1);
@@ -375,7 +375,7 @@ describe("slave in background: il nucleo (ticket 216)", () => {
     await waitFor(() => h.slaveSessions.length === 1);
     const slave = h.slaveSessions[0]!;
     const runId = slave.input.subagent!.runId;
-    const ws = workspaceDirFor("u1", MASTER_AGENT, h.dataDir);
+    const ws = workspaceDirFor(`legacy-u1-${MASTER_AGENT}`, h.dataDir);
     const reportPath = slaveReportPath(ws, runId);
 
     // effort passato al thinkingLevel della sessione slave.
@@ -400,7 +400,7 @@ describe("slave in background: il nucleo (ticket 216)", () => {
     await waitFor(() => h.slaveSessions.length === 1);
     const slave = h.slaveSessions[0]!;
     const runId = slave.input.subagent!.runId;
-    const ws = workspaceDirFor("u1", MASTER_AGENT, h.dataDir);
+    const ws = workspaceDirFor(`legacy-u1-${MASTER_AGENT}`, h.dataDir);
     const reportPath = slaveReportPath(ws, runId);
     fs.mkdirSync(path.dirname(reportPath), { recursive: true });
     fs.writeFileSync(reportPath, "A".repeat(5_000), "utf8");
