@@ -1,6 +1,7 @@
 import path from "node:path";
 import { parseWebAccessEnv, type WebAccessOptions } from "./pi/webAccess";
 import { parsePlacesEnv, type PlacesEnvOptions } from "./places/env";
+import { parseSecretsKey } from "./secrets/crypto";
 
 export type SignupMode = "invite" | "closed" | "open";
 
@@ -60,6 +61,15 @@ export interface Env {
    * giornaliero `GEO_DAILY_CAP`. La chiave resta qui, non viene mai stampata né loggata.
    */
   places: PlacesEnvOptions;
+  /**
+   * **Chiave dei segreti delle istanze** (ticket 208): `SECRETS_KEY`, 32 byte in hex
+   * (`openssl rand -hex 32`) o base64. Cifra con AES-256-GCM i valori di
+   * `instance_secrets`. **Opzionale**: senza chiave il Core parte lo stesso, ma scrivere o
+   * leggere un segreto risponde con un errore chiaro (`SecretNotConfiguredError`). Se
+   * c'è ma non è di 32 byte, l'avvio si ferma qui. Perderla o cambiarla rende illeggibili
+   * i segreti già scritti: vanno ricaricati a mano dal titolare.
+   */
+  secretsKey?: string;
 }
 
 export type EnvParseResult =
@@ -205,6 +215,18 @@ export function parseEnv(
     : { apiKey: "", dailyCap: 100 };
   if (!placesParsed.ok) errors.push(...placesParsed.errors);
 
+  // Segreti delle istanze (ticket 208). Opzionale come Places: senza `SECRETS_KEY` il Core
+  // parte, e solo chi prova a scrivere/leggere un segreto riceve l'errore chiaro. Se c'è,
+  // deve essere una chiave di 32 byte: un valore storpiato si scopre all'avvio, non al primo
+  // uso. Il messaggio d'errore non riporta mai il valore.
+  const rawSecretsKey = source.SECRETS_KEY?.trim();
+  let secretsKey: string | undefined;
+  if (rawSecretsKey) {
+    const parsedSecretsKey = parseSecretsKey(rawSecretsKey);
+    if (!parsedSecretsKey.ok) errors.push(parsedSecretsKey.error);
+    else secretsKey = rawSecretsKey;
+  }
+
   if (errors.length > 0) {
     return { ok: false, errors };
   }
@@ -232,6 +254,7 @@ export function parseEnv(
       ...(agentProvider !== undefined ? { agentProvider } : {}),
       webAccess,
       places,
+      ...(secretsKey !== undefined ? { secretsKey } : {}),
     },
   };
 }
