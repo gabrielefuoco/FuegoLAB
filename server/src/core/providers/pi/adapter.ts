@@ -22,7 +22,7 @@ import type {
 import { READ_TOOL, createSandboxReadTool } from "../../attachments/readTool";
 import type { SandboxConfig } from "../../sandbox/exec";
 import { ensureWorkspace, workspaceKeyForChat } from "../../workspace/paths";
-import { loadAgentSkills, skillsDirsFor } from "../../workspace/skills";
+import { loadAgentSkills, seedSkillFiles, skillsDirsFor } from "../../workspace/skills";
 import { seedOpenUiSkill } from "../../workspace/openuiSkill";
 import { WIDGET_PREAMBLE } from "@fuegolab/shared/openui";
 import {
@@ -972,6 +972,17 @@ export class PiSessionHost implements ProviderHost {
     if (input.ui && input.workspaceDir) {
       const seeded = seedOpenUiSkill(input.workspaceDir, { preset: input.ui.preset });
       if (seeded.error) console.warn(`[openui:${input.agent.id}] skill non scritta: ${seeded.error}`);
+    }
+
+    // Le skill del plugin (ticket 185): stesso patto, su disco prima del loader e idempotenti.
+    // Un agente che le dichiara le ritrova in `<workspace>/skills/<nome>/SKILL.md`.
+    if (input.workspaceDir && input.agent.skillSeeds) {
+      for (const [dirName, files] of Object.entries(input.agent.skillSeeds)) {
+        const seeded = seedSkillFiles(input.workspaceDir, dirName, files);
+        if (seeded.error) {
+          console.warn(`[skills:${input.agent.id}] skill "${dirName}" non scritta: ${seeded.error}`);
+        }
+      }
     }
 
     const agentSkills = loadAgentSkills({

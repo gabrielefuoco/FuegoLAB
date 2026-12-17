@@ -86,6 +86,12 @@ export interface BackendAgentDefinition {
   createTools: (ctx: ToolContext) => CustomToolDefinition[];
   toolbox?: AgentToolbox;
   /**
+   * Skill **spedite dal plugin** e seminate in `<workspace>/skills/<dirName>/...` prima del
+   * turno (ticket 185): `dirName -> { path relativo: contenuto }`. Il modello ne vede solo
+   * nome e descrizione nel prompt; corpo e `references/` si leggono col tool `read`.
+   */
+  skillSeeds?: Record<string, Record<string, string>>;
+  /**
    * Confini di scrittura dichiarati (ticket 130). Assente = default fail-closed:
    * `notes/`, `scripts/`, `out/` scrivibili, `inbox/` in sola lettura, 5 MB per `write`.
    */
