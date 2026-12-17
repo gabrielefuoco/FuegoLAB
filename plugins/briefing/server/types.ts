@@ -17,6 +17,9 @@ export interface BriefingSourceDto {
   lastFetchAt: string | null;
   etag: string | null;
   lastModified: string | null;
+  /** Ultimo errore di fetch (messaggio), `null` se l'ultimo fetch è riuscito o non ce n'è stato. */
+  lastError: string | null;
+  lastErrorAt: string | null;
 }
 
 export interface BriefingItemDto {

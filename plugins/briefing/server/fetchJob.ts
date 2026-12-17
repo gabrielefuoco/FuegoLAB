@@ -56,6 +56,34 @@ function errorMessage(error: unknown): string {
   return String(error);
 }
 
+/**
+ * L'ultimo errore della fonte si **persiste** (ticket 187): il pannello Fonti lo mostra
+ * accanto all'ultimo fetch riuscito, e resta anche dopo un riavvio del server. Il primo
+ * fetch che riesce lo azzera.
+ */
+function recordSourceError(
+  database: BriefingDatabase,
+  instanceId: string,
+  sourceId: string,
+  message: string,
+  now: Date,
+): void {
+  try {
+    database
+      .update(briefingSources)
+      .set({ lastError: message.slice(0, 500), lastErrorAt: now })
+      .where(
+        and(
+          eq(briefingSources.id, sourceId),
+          eq(briefingSources.instanceId, instanceId),
+        ),
+      )
+      .run();
+  } catch {
+    // Lo stato dell'errore è informativo: se il DB non lo accetta, il job va avanti.
+  }
+}
+
 export async function runFetchJob(
   options: FetchJobOptions,
 ): Promise<FetchReport> {
@@ -121,6 +149,9 @@ export async function runFetchJob(
             etag: res.headers.get("etag") ?? source.etag,
             lastModified:
               res.headers.get("last-modified") ?? source.lastModified,
+            // Un fetch riuscito azzera l'errore precedente (ticket 187).
+            lastError: null,
+            lastErrorAt: null,
           })
           .where(
             and(
@@ -140,6 +171,7 @@ export async function runFetchJob(
         await res.body?.cancel().catch(() => {});
         report.status = "error";
         report.error = `HTTP ${res.status}`;
+        recordSourceError(database, options.instanceId, source.id, report.error, now);
         sourceReports.push(report);
         continue;
       }
@@ -149,6 +181,7 @@ export async function runFetchJob(
       if (parsed.format === "unknown") {
         report.status = "error";
         report.error = "Formato feed non riconosciuto";
+        recordSourceError(database, options.instanceId, source.id, report.error, now);
         sourceReports.push(report);
         continue;
       }
@@ -191,6 +224,8 @@ export async function runFetchJob(
           lastFetchAt: now,
           etag: res.headers.get("etag") ?? null,
           lastModified: res.headers.get("last-modified") ?? null,
+          lastError: null,
+          lastErrorAt: null,
         })
         .where(
           and(
@@ -203,6 +238,7 @@ export async function runFetchJob(
     } catch (error) {
       report.status = "error";
       report.error = errorMessage(error);
+      recordSourceError(database, options.instanceId, source.id, report.error, now);
     }
 
     sourceReports.push(report);

@@ -751,42 +751,6 @@ export function ChatWorkspace({
     if (currentAgentId) void createChat(currentAgentId);
   };
 
-  // 4. Supporto per prompt iniettati da altre viste
-  const artifactDraft = useSyncExternalStore(
-    subscribeArtifactDraft,
-    getArtifactDraft,
-    getArtifactDraft,
-  );
-  const appliedArtifactNonceRef = useRef<number | null>(null);
-
-  const applyDraft = useCallback(
-    async (draft: NonNullable<ChatWorkspaceProps["pendingDraft"]>) => {
-      if (draft.forceNewChat) {
-        await createChat(draft.agentId ?? currentAgentId ?? agents[0]?.id);
-      }
-      setInput(draft.text);
-    },
-    [agents, createChat, currentAgentId],
-  );
-
-  useEffect(() => {
-    if (!pendingDraft) return;
-    void applyDraft(pendingDraft);
-  }, [pendingDraft?.nonce, applyDraft, pendingDraft]);
-
-  /*
-   * «Modifica in chat» dalla pagina File: stessa bozza nel composer, canale diverso perché
-   * File e chat sono fratelli e la chat non si smonta. Si consuma una volta e si cancella,
-   * così indietro/reload non riaprono un testo già usato; nessun turno parte da qui.
-   */
-  useEffect(() => {
-    if (!artifactDraft) return;
-    if (appliedArtifactNonceRef.current === artifactDraft.nonce) return;
-    appliedArtifactNonceRef.current = artifactDraft.nonce;
-    clearArtifactDraft(artifactDraft.nonce);
-    void applyDraft(artifactDraft);
-  }, [artifactDraft, applyDraft]);
-
   // 5. Auto-grow textarea fino a ~5 righe (max-h-32)
   useEffect(() => {
     const el = textareaRef.current;
@@ -1190,116 +1154,194 @@ export function ChatWorkspace({
     [sendWidgetTurn],
   );
 
+  /**
+   * L'invio di un testo, con o senza il composer di mezzo. `handleSubmit` lo chiama con
+   * quello che la persona ha scritto; una bozza iniettata (`pendingDraft.send`, ticket 187)
+   * lo chiama col suo testo, come se Invio fosse stato premuto.
+   */
+  const submitText = useCallback(
+    async (
+      rawText: string,
+      opts?: { chatId?: string | null; agentId?: string | null },
+    ): Promise<void> => {
+      const text = rawText.trim();
+      const attached = pendingFiles;
+      // `/compact` è un comando, non un messaggio: non produce una bolla utente né una
+      // bolla dell'assistente (solo un divisore locale, che non sopravvive al reload).
+      const isCompactCommand = /^\/compact(\s|$)/.test(text);
+      if (!text && attached.length === 0) return;
+      if (uploadingFiles > 0) return;
+
+      let targetChatId =
+        opts?.chatId ?? activeChatIdRef.current ?? initialChatRef.current;
+      if (!targetChatId) {
+        const agentId = opts?.agentId ?? agentRef.current;
+        if (!agentId) return;
+        targetChatId = await createChat(agentId);
+        if (!targetChatId) return;
+      }
+
+      // Chi invia vuole vedere la risposta: si torna agganciati al fondo.
+      stickRef.current = true;
+
+      const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      pendingLocalMsgIdRef.current = isCompactCommand ? null : localId;
+
+      setInput("");
+      if (!isCompactCommand) {
+        setLocalMessages((prev) => [
+          ...prev,
+          {
+            id: localId,
+            chatId: targetChatId,
+            turnId: currentTurnId ?? "pending",
+            role: "user",
+            content: text,
+            ...(attached.length > 0 ? { attachments: attached } : {}),
+            createdAt: new Date().toISOString(),
+          },
+        ]);
+        setPendingFiles([]);
+      }
+
+      const result = await sendMessage(
+        text,
+        targetChatId,
+        isCompactCommand ? [] : attached.map((a) => a.id),
+      );
+      if (!result.ok) {
+        // Rimuovi il messaggio ottimistico non accettato dal server (es. 409 CHAT_BUSY, 413, 401)
+        if (pendingLocalMsgIdRef.current === localId) {
+          pendingLocalMsgIdRef.current = null;
+        }
+        setLocalMessages((prev) => prev.filter((m) => m.id !== localId));
+        setInput(text);
+        if (!isCompactCommand) setPendingFiles(attached);
+        return;
+      }
+
+      if (!isCompactCommand) {
+        autoRepairCountRef.current = 0;
+      }
+
+      /**
+       * Accodato (ticket 152): `202`, nessun turno aperto. La bolla ottimistica non ha un
+       * turno a cui appartenere — resta solo nella striscia della coda, che dice quante
+       * richieste aspettano. È l'unica differenza visibile fra "inviato" e "accodato".
+       */
+      if (result.mode === "queued") {
+        pendingLocalMsgIdRef.current = null;
+        setLocalMessages((prev) => prev.filter((m) => m.id !== localId));
+        void refreshQueue(targetChatId);
+        return;
+      }
+
+      /**
+       * `/human` (ticket 173): messaggio salvato, nessun turno. Si rilegge la pagina dei
+       * messaggi per avere la riga vera (autore, `seq`) al posto della bolla ottimistica.
+       */
+      if (result.mode === "human") {
+        pendingLocalMsgIdRef.current = null;
+        void queryClient.invalidateQueries({
+          queryKey: chatKeys.messagesLatest(userId, targetChatId),
+        });
+        return;
+      }
+
+      // Compaction manuale andata a buon fine (o fallita): l'unica traccia visibile è il
+      // divisore, che vive solo in memoria. Il riassunto vero è nel JSONL di Pi.
+      const compaction = result.mode === "compact" ? result.compaction : null;
+      if (compaction && !compaction.aborted) {
+        setLocalMessages((prev) => [
+          ...prev,
+          {
+            id: `${localId}-compaction`,
+            chatId: targetChatId,
+            turnId: "compaction",
+            role: "assistant",
+            content: "",
+            parts: [
+              {
+                kind: "compaction",
+                reason: compaction.reason as "manual" | "threshold" | "overflow",
+                tokensBefore: compaction.tokensBefore,
+                tokensAfter: compaction.tokensAfter,
+                status: compaction.errorMessage ? "error" : "done",
+              },
+            ],
+            createdAt: new Date().toISOString(),
+          },
+        ]);
+      }
+    },
+    [
+      createChat,
+      currentTurnId,
+      pendingFiles,
+      queryClient,
+      refreshQueue,
+      sendMessage,
+      uploadingFiles,
+      userId,
+    ],
+  );
+
   const handleSubmit = async (e?: FormEvent) => {
     e?.preventDefault();
-    const text = input.trim();
-    const attached = pendingFiles;
-    // `/compact` è un comando, non un messaggio: non produce una bolla utente né una
-    // bolla dell'assistente (solo un divisore locale, che non sopravvive al reload).
-    const isCompactCommand = /^\/compact(\s|$)/.test(text);
-    if (!text && attached.length === 0) return;
-    if (uploadingFiles > 0) return;
-
-    let targetChatId = activeChatId;
-    if (!targetChatId) {
-      if (!currentAgentId) return;
-      targetChatId = await createChat(currentAgentId);
-      if (!targetChatId) return;
-    }
-
-    // Chi invia vuole vedere la risposta: si torna agganciati al fondo.
-    stickRef.current = true;
-
-    const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    pendingLocalMsgIdRef.current = isCompactCommand ? null : localId;
-
-    setInput("");
-    if (!isCompactCommand) {
-      setLocalMessages((prev) => [
-        ...prev,
-        {
-          id: localId,
-          chatId: targetChatId,
-          turnId: currentTurnId ?? "pending",
-          role: "user",
-          content: text,
-          ...(attached.length > 0 ? { attachments: attached } : {}),
-          createdAt: new Date().toISOString(),
-        },
-      ]);
-      setPendingFiles([]);
-    }
-
-    const result = await sendMessage(
-      text,
-      targetChatId,
-      isCompactCommand ? [] : attached.map((a) => a.id),
-    );
-    if (!result.ok) {
-      // Rimuovi il messaggio ottimistico non accettato dal server (es. 409 CHAT_BUSY, 413, 401)
-      if (pendingLocalMsgIdRef.current === localId) {
-        pendingLocalMsgIdRef.current = null;
-      }
-      setLocalMessages((prev) => prev.filter((m) => m.id !== localId));
-      setInput(text);
-      if (!isCompactCommand) setPendingFiles(attached);
-      return;
-    }
-
-    if (!isCompactCommand) {
-      autoRepairCountRef.current = 0;
-    }
-
-    /**
-     * Accodato (ticket 152): `202`, nessun turno aperto. La bolla ottimistica non ha un
-     * turno a cui appartenere — resta solo nella striscia della coda, che dice quante
-     * richieste aspettano. È l'unica differenza visibile fra "inviato" e "accodato".
-     */
-    if (result.mode === "queued") {
-      pendingLocalMsgIdRef.current = null;
-      setLocalMessages((prev) => prev.filter((m) => m.id !== localId));
-      void refreshQueue(targetChatId);
-      return;
-    }
-
-    /**
-     * `/human` (ticket 173): messaggio salvato, nessun turno. Si rilegge la pagina dei
-     * messaggi per avere la riga vera (autore, `seq`) al posto della bolla ottimistica.
-     */
-    if (result.mode === "human") {
-      pendingLocalMsgIdRef.current = null;
-      void queryClient.invalidateQueries({
-        queryKey: chatKeys.messagesLatest(userId, targetChatId),
-      });
-      return;
-    }
-
-    // Compaction manuale andata a buon fine (o fallita): l'unica traccia visibile è il
-    // divisore, che vive solo in memoria. Il riassunto vero è nel JSONL di Pi.
-    const compaction = result.mode === "compact" ? result.compaction : null;
-    if (compaction && !compaction.aborted) {
-      setLocalMessages((prev) => [
-        ...prev,
-        {
-          id: `${localId}-compaction`,
-          chatId: targetChatId,
-          turnId: "compaction",
-          role: "assistant",
-          content: "",
-          parts: [
-            {
-              kind: "compaction",
-              reason: compaction.reason as "manual" | "threshold" | "overflow",
-              tokensBefore: compaction.tokensBefore,
-              tokensAfter: compaction.tokensAfter,
-              status: compaction.errorMessage ? "error" : "done",
-            },
-          ],
-          createdAt: new Date().toISOString(),
-        },
-      ]);
-    }
+    await submitText(input);
   };
+
+  // 4. Supporto per prompt iniettati da altre viste
+  const artifactDraft = useSyncExternalStore(
+    subscribeArtifactDraft,
+    getArtifactDraft,
+    getArtifactDraft,
+  );
+  const appliedArtifactNonceRef = useRef<number | null>(null);
+  /** L'ultima bozza già applicata: `applyDraft` cambia identità, la bozza no. */
+  const appliedPendingNonceRef = useRef<number | null>(null);
+
+  const applyDraft = useCallback(
+    async (draft: NonNullable<ChatWorkspaceProps["pendingDraft"]>) => {
+      let createdChatId: string | null = null;
+      if (draft.forceNewChat) {
+        createdChatId = await createChat(
+          draft.agentId ?? currentAgentId ?? agents[0]?.id,
+        );
+      }
+      setInput(draft.text);
+      if (draft.send) {
+        // Ticket 187: la bozza parte da sola, come se la persona avesse premuto Invio.
+        await submitText(draft.text, {
+          ...(createdChatId ? { chatId: createdChatId } : {}),
+          agentId: draft.agentId ?? currentAgentId ?? agents[0]?.id ?? null,
+        });
+      }
+    },
+    [agents, createChat, currentAgentId, submitText],
+  );
+
+  useEffect(() => {
+    if (!pendingDraft) return;
+    // Il nonce è l'identità della bozza: `applyDraft` può cambiare identità fra due render
+    // (cambia un agente) ma la stessa bozza non si applica — né si invia — due volte.
+    if (appliedPendingNonceRef.current === pendingDraft.nonce) return;
+    appliedPendingNonceRef.current = pendingDraft.nonce;
+    void applyDraft(pendingDraft);
+  }, [pendingDraft?.nonce, applyDraft, pendingDraft]);
+
+  /*
+   * «Modifica in chat» dalla pagina File: stessa bozza nel composer, canale diverso perché
+   * File e chat sono fratelli e la chat non si smonta. Si consuma una volta e si cancella,
+   * così indietro/reload non riaprono un testo già usato; nessun turno parte da qui.
+   */
+  useEffect(() => {
+    if (!artifactDraft) return;
+    if (appliedArtifactNonceRef.current === artifactDraft.nonce) return;
+    appliedArtifactNonceRef.current = artifactDraft.nonce;
+    clearArtifactDraft(artifactDraft.nonce);
+    void applyDraft(artifactDraft);
+  }, [artifactDraft, applyDraft]);
 
   const handleFilesPicked = async (files: FileList | File[] | null) => {
     const list = files ? Array.from(files) : [];

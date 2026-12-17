@@ -22,7 +22,7 @@ import type {
 import { briefingCapabilities } from "../capabilities";
 import { CURATOR_SYSTEM_PROMPT, CURATOR_TOOL_NAMES } from "./prompt";
 import { BRIEFING_SKILL_DIRNAME, briefingSkillFiles } from "./skill";
-import { createBriefingTools } from "./tools";
+import { createBriefingTools, discoverFeed } from "./tools";
 import {
   BriefingValidationError,
   briefingService as defaultBriefingService,
@@ -83,6 +83,13 @@ function validationErrorResponse(
   }
   throw error;
 }
+
+const DiscoverSchema = Type.Object(
+  {
+    url: Type.String({ minLength: 1, maxLength: 2048 }),
+  },
+  { additionalProperties: false },
+);
 
 /** `undefined` se assente, `null` se non è una data ISO valida. */
 function parseQueryDate(value: string | undefined): Date | undefined | null {
@@ -271,6 +278,22 @@ export function createBriefingBackendApp(
           return jsonError(c, "NOT_FOUND", "Fonte non trovata", 404);
         }
         return c.json({ ok: true });
+      });
+
+      // POST /api/briefing/discover — la discovery del feed del pulsante «Aggiungi fonte».
+      // È **la stessa** del tool `briefing_add_source` (ticket 185): una funzione sola.
+      api.post("/briefing/discover", async (c) => {
+        const parsed = await readJsonBody(c);
+        if (!parsed.ok) return parsed.response;
+        if (!Value.Check(DiscoverSchema, parsed.body)) {
+          return jsonError(c, "VALIDATION", "URL della fonte non valido", 400);
+        }
+        const { url } = parsed.body as { url: string };
+        const result = await discoverFeed(
+          { url },
+          options.fetchImpl ?? fetch,
+        );
+        return c.json(result);
       });
 
       // POST /api/briefing/fetch — il job, non l'agente

@@ -84,6 +84,8 @@ function toSourceDto(row: BriefingSourceRow): BriefingSourceDto {
     lastFetchAt: row.lastFetchAt ? row.lastFetchAt.toISOString() : null,
     etag: row.etag,
     lastModified: row.lastModified,
+    lastError: row.lastError ?? null,
+    lastErrorAt: row.lastErrorAt ? row.lastErrorAt.toISOString() : null,
   };
 }
 
@@ -196,6 +198,8 @@ export function createBriefingService(deps: BriefingServiceDeps = {}) {
           lastFetchAt: null,
           etag: null,
           lastModified: null,
+          lastError: null,
+          lastErrorAt: null,
         })
         .returning()
         .get();

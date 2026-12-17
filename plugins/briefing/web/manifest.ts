@@ -1,38 +1,38 @@
 import { lazy } from "react";
 import { Newspaper } from "lucide-react";
+import { t } from "@/core/i18n/strings.it";
 import { definePlugin } from "@fuegolab/shared/plugin-validation";
 import type { FrontendAppManifest } from "@/core/registry/types";
 import { briefingCapabilities } from "../capabilities";
 
 /**
- * Manifest web del plugin Briefing (ticket 184).
+ * Manifest web del plugin Briefing (ticket 184, pannello dal 187).
  *
- * Il pannello Fonti e la resa dei briefing nella superficie Artefatti arrivano con il
- * ticket 187: qui c'è quanto basta perché l'app esista, dichiari la sua istanza di
- * default e il suo unico agente (il Curatore, ticket 185).
+ * Il pannello **Fonti** è quello condiviso del plugin: lo passa la `RootComponent`
+ * (`BriefingApp`) alla cornice. I briefing non hanno una vista loro — sono artefatti e si
+ * leggono nella superficie Artefatti del core. L'unico agente è il Curatore.
  */
 export const briefingManifest: FrontendAppManifest = definePlugin({
   id: "briefing",
-  name: "Briefing",
-  tagline: "Il morning briefing, scritto ogni mattina dal Curatore",
+  name: t("briefing.appName"),
+  tagline: t("briefing.appTagline"),
   basePath: "/briefing",
   icon: Newspaper,
   accent: "purple",
   layout: "focus",
-  hasPanel: false,
+  hasPanel: true,
   frame: "core",
   defaultInstanceName: "Il mio briefing",
   agents: [
     {
       id: "curator",
-      name: "Curatore",
-      description:
-        "Legge gli item nuovi delle fonti e scrive il briefing del giorno come artefatto",
+      name: t("briefing.curatorName"),
+      description: t("briefing.curatorDesc"),
       workspace: true,
       starters: [
-        "Fammi il briefing di oggi",
-        "Aggiungi questa fonte: <URL>",
-        "Cosa è uscito di importante ieri?",
+        t("briefing.starter1"),
+        t("briefing.starter2"),
+        t("briefing.starter3"),
       ],
     },
   ],

@@ -10,6 +10,9 @@ export const BRIEFING_MIGRATION_SQL = path.resolve(
   "../drizzle/0000_init_briefing.sql",
 );
 
+/** Le migration del plugin, in ordine lessicografico (= ordine di applicazione). */
+export const BRIEFING_MIGRATIONS_DIR = path.resolve(import.meta.dir, "../drizzle");
+
 export interface BriefingHarness {
   tdb: TempTestDb;
   db: TempTestDb["db"];
@@ -24,7 +27,18 @@ export interface BriefingHarness {
  */
 export function createBriefingHarness(): BriefingHarness {
   const tdb = createTempTestDb();
-  tdb.sqlite.exec(fs.readFileSync(BRIEFING_MIGRATION_SQL, "utf8"));
+  // Tutte le migration del plugin, come fa il core all'avvio (0000, 0001, …).
+  for (const file of fs
+    .readdirSync(BRIEFING_MIGRATIONS_DIR)
+    .filter((name) => name.endsWith(".sql"))
+    .sort()) {
+    for (const statement of fs
+      .readFileSync(path.join(BRIEFING_MIGRATIONS_DIR, file), "utf8")
+      .split("--> statement-breakpoint")) {
+      const sql = statement.trim();
+      if (sql) tdb.sqlite.exec(sql);
+    }
+  }
   tdb.seedUsers([
     { id: "user-a", name: "Alice", email: "alice@example.com" },
     { id: "user-b", name: "Bob", email: "bob@example.com" },
