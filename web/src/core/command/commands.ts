@@ -294,14 +294,9 @@ export function buildCommands(s: CommandSources): CommandItem[] {
     }
   }
 
-  items.push({
-    id: "page:routines",
-    group: "pages",
-    label: t("routines.title"),
-    hint: t("routines.subtitle"),
-    keywords: "routine routines lavori automatici",
-    action: { type: "navigate", to: "/routines" },
-  });
+  // Le routine non hanno più una pagina propria (ticket 211): vivono nelle impostazioni,
+  // e da dentro un'app ci si arriva con l'azione «Impostazioni» qui sopra. Una voce che
+  // navigasse a `/routines` porterebbe solo al Launcher.
 
   return items;
 }

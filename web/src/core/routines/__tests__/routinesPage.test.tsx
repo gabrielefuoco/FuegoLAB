@@ -78,4 +78,92 @@ describe("RoutinesPage", () => {
     expect(scheduleBtn.getAttribute("aria-pressed")).toBe("true");
     expect(scheduleBtn.className).not.toContain("bg-accent");
   });
+
+  test("dentro le impostazioni: senza intestazione di pagina, elenco globale con app · agente e storico dei run", async () => {
+    const chiamate: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      chiamate.push(url);
+      if (url.includes("/api/routines/preview")) {
+        return new Response(JSON.stringify({ nextRunAt: null }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.includes("/runs")) {
+        return new Response(
+          JSON.stringify({
+            runs: [
+              {
+                id: "run-1",
+                routineId: "r-1",
+                status: "failed",
+                source: "schedule",
+                payload: null,
+                scheduledFor: null,
+                queueItemId: null,
+                turnId: null,
+                attempt: 1,
+                errorCode: "PROCESS_RESTART",
+                errorMessage: null,
+                createdAt: "2026-12-16T09:00:00.000Z",
+                startedAt: null,
+                endedAt: "2026-12-16T09:00:05.000Z",
+                durationMs: 5000,
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          routines: [
+            {
+              id: "r-1",
+              appId: "books",
+              agentId: "librarian",
+              name: "Feedback settimanale",
+              instruction: "Chiedi i feedback",
+              triggerKind: "schedule",
+              cron: "0 9 * * 0",
+              timezone: "Europe/Rome",
+              nextRunAt: null,
+              lastRunAt: null,
+              limitPolicy: "wait",
+              paused: false,
+              hasWebhookSecret: false,
+              createdAt: "",
+              updatedAt: "",
+              lastRun: null,
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    const host = monta(<RoutinesPage embedded />);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    // Embedded: niente freccia «Torna alla home», ma l'elenco è globale e dice l'agente.
+    expect(host.querySelector('button[aria-label="Torna alla home"]')).toBeNull();
+    expect(host.textContent).toContain("Libri · Libraio");
+
+    const storico = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Storico run"),
+    )!;
+    expect(storico).not.toBeNull();
+    act(() => {
+      storico.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(chiamate.some((url) => url.includes("/api/routines/r-1/runs"))).toBe(true);
+    expect(host.textContent).toContain("fallito");
+    expect(host.textContent).toContain("PROCESS_RESTART");
+  });
 });

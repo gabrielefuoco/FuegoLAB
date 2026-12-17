@@ -5,19 +5,21 @@ import type { ReactNode } from "react";
 import type { Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import type { InboxHitlItem } from "@fuegolab/shared/inbox";
+import type { NotificationDto } from "@fuegolab/shared/notifications";
 import { ToastProvider } from "@/core/ui";
 import type { HitlRendererEntry } from "@/core/hitl/types";
 
 // Dinamico **dopo** `dom.ts`: React legge `document` all'import (vedi `ui/__tests__/dom.ts`).
 const { createRoot } = await import("react-dom/client");
-const { LauncherHitlSection } = await import("../LauncherHitlSection");
+const { HitlNotificationCard } = await import("../HitlNotificationCard");
 const { launcherHitlRenderers } = await import("../hitlRenderers");
+const { buildNotificationPages } = await import("../notificationPages");
 const { appAgentLabel, chatPathFor, routineReason } = await import("../inboxLabels");
 
 /**
- * L'inbox HITL del launcher (ticket 168): la card è quella del **plugin** (stesso renderer
- * della chat), la conferma chiama la rotta della chat, e un `409` si vede in un toast —
- * non in un silenzio.
+ * La card HITL del **popup delle notifiche** (ticket 192/211, ex inbox del launcher): la
+ * card è quella del plugin (stesso renderer della chat), la conferma chiama la rotta della
+ * chat, e un `409` si vede in un toast — non in un silenzio.
  */
 
 let radice: Root | null = null;
@@ -84,18 +86,22 @@ interface Spie {
   committate: string[];
   refresh: number;
   unauthorized: number;
+  chatAperte: number;
 }
 
-function montaSezione(items: InboxHitlItem[] = [ITEM]) {
-  const spie: Spie = { risolte: [], committate: [], refresh: 0, unauthorized: 0 };
+function montaCard(items: InboxHitlItem[] = [ITEM]) {
+  const item = items[0]!;
+  const spie: Spie = {
+    risolte: [],
+    committate: [],
+    refresh: 0,
+    unauthorized: 0,
+    chatAperte: 0,
+  };
   const host = monta(
-    <LauncherHitlSection
-      items={items}
-      total={items.length}
+    <HitlNotificationCard
+      item={item}
       renderers={renderers}
-      hasMore={false}
-      loadingMore={false}
-      onLoadMore={() => {}}
       onResolved={(id) => spie.risolte.push(id)}
       onCommitted={(appId) => spie.committate.push(appId)}
       onRefresh={() => {
@@ -103,6 +109,9 @@ function montaSezione(items: InboxHitlItem[] = [ITEM]) {
       }}
       onUnauthorized={() => {
         spie.unauthorized += 1;
+      }}
+      onOpenChat={() => {
+        spie.chatAperte += 1;
       }}
     />,
   );
@@ -116,33 +125,30 @@ function risposta(status: number, body: unknown): Response {
   });
 }
 
-describe("LauncherHitlSection", () => {
-  test("disegna la card del plugin (stesso renderer della chat) e il conteggio del badge", () => {
-    const { host } = montaSezione();
+describe("HitlNotificationCard", () => {
+  test("disegna la card del plugin (stesso renderer della chat) con Conferma/Scarta", () => {
+    const { host } = montaCard();
 
     // L'etichetta viene da `getHeader`, il corpo dal `CardBody` del plugin.
     expect(host.textContent).toContain("Scheda: Solaris");
     expect(host.textContent).toContain("corpo-del-plugin:Solaris");
-    // Conferma/Scarta ci sono, e il conteggio è quello del totale (non delle righe).
-    // `bottone` lancia se non lo trova: qui basta chiederli.
+    // Conferma/Scarta ci sono, e c'è il collegamento alla chat.
     bottone(host, "Conferma");
     bottone(host, "Scarta");
-    expect(host.querySelector("section")?.getAttribute("aria-label")).toBe(
-      "Azioni in attesa",
-    );
-    expect(host.querySelector("section")?.textContent).toContain("1");
+    expect(host.textContent).toContain("Apri la chat");
+    expect(host.textContent).toContain("Libri · Libraio");
   });
 
-  test("i renderer dei plugin arrivano al launcher dal manifest, senza import a mano", () => {
+  test("i renderer dei plugin arrivano dal manifest, senza import a mano", () => {
     const uniti = launcherHitlRenderers();
     // `pin_page` è del core; `book.upsert` e `gym.template` li dichiarano i manifest di
-    // books e fitness — se un plugin smette di dichiararli, la sua card sparisce dal launcher.
+    // books e fitness — se un plugin smette di dichiararli, la sua card sparisce dal popup.
     expect(uniti.pin_page).toBeDefined();
     expect(uniti["book.upsert"]).toBeDefined();
     expect(uniti["gym.template"]).toBeDefined();
   });
 
-  test("conferma: chiama /api/actions/:id/confirm con payload e chiave, poi l'azione esce dall'inbox", async () => {
+  test("conferma: chiama /api/actions/:id/confirm con payload e chiave, poi l'azione esce", async () => {
     const chiamate: Array<{ url: string; init: RequestInit }> = [];
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -150,7 +156,7 @@ describe("LauncherHitlSection", () => {
       return risposta(200, { ...ITEM, status: "confirmed" });
     }) as typeof fetch;
 
-    const { host, spie } = montaSezione();
+    const { host, spie } = montaCard();
     await act(async () => {
       click(bottone(host, "Conferma"));
       await new Promise((r) => setTimeout(r, 20));
@@ -180,7 +186,7 @@ describe("LauncherHitlSection", () => {
       return risposta(200, { ...ITEM, status: "rejected" });
     }) as typeof fetch;
 
-    const { host, spie } = montaSezione();
+    const { host, spie } = montaCard();
     await act(async () => {
       click(bottone(host, "Scarta"));
       await new Promise((r) => setTimeout(r, 20));
@@ -193,7 +199,7 @@ describe("LauncherHitlSection", () => {
     expect(spie.committate).toEqual([]);
   });
 
-  test("409: il motivo compare in un toast, l'inbox si rilegge e la card esce se già risolta altrove", async () => {
+  test("409: il motivo compare in un toast, la notifica si rilegge e la card esce se già risolta altrove", async () => {
     globalThis.fetch = (async () =>
       risposta(409, {
         code: "HITL_CONFLICT",
@@ -202,7 +208,7 @@ describe("LauncherHitlSection", () => {
         currentAction: { ...ITEM, status: "confirmed" },
       })) as unknown as typeof fetch;
 
-    const { host, spie } = montaSezione();
+    const { host, spie } = montaCard();
     await act(async () => {
       click(bottone(host, "Conferma"));
       await new Promise((r) => setTimeout(r, 20));
@@ -223,7 +229,7 @@ describe("LauncherHitlSection", () => {
         message: "Il server non risponde",
       })) as unknown as typeof fetch;
 
-    const { host, spie } = montaSezione();
+    const { host, spie } = montaCard();
     await act(async () => {
       click(bottone(host, "Conferma"));
       await new Promise((r) => setTimeout(r, 20));
@@ -235,6 +241,72 @@ describe("LauncherHitlSection", () => {
     expect(spie.refresh).toBe(0);
     // La card è ancora lì: si può riprovare.
     expect(host.textContent).toContain("corpo-del-plugin:Solaris");
+  });
+});
+
+describe("pagine delle notifiche", () => {
+  const notifica = (over: Partial<NotificationDto> = {}): NotificationDto => ({
+    id: "n-1",
+    instanceId: "inst-1",
+    recipientId: "u-1",
+    type: "hitl",
+    title: "Il Libraio propone: Scheda: Solaris",
+    link: { kind: "chat", appId: "books", chatId: "chat-1" },
+    actorId: null,
+    createdAt: "2026-12-16T10:00:01.000Z",
+    readAt: null,
+    ...over,
+  });
+
+  test("una notifica hitl si prende l'azione della stessa chat, la più vicina nel tempo", () => {
+    const azioneLontana: InboxHitlItem = {
+      ...ITEM,
+      id: "act-lontana",
+      createdAt: "2026-12-16T08:00:00.000Z",
+    };
+    const azioneVicina: InboxHitlItem = {
+      ...ITEM,
+      id: "act-vicina",
+      createdAt: "2026-12-16T10:00:02.000Z",
+    };
+    const pagine = buildNotificationPages([notifica()], [azioneLontana, azioneVicina]);
+    expect(pagine).toHaveLength(1);
+    expect(pagine[0]!.action?.id).toBe("act-vicina");
+  });
+
+  test("due notifiche nella stessa chat non si contendono la stessa azione", () => {
+    const seconda: InboxHitlItem = {
+      ...ITEM,
+      id: "act-2",
+      createdAt: "2026-12-16T11:00:01.000Z",
+    };
+    const pagine = buildNotificationPages(
+      [
+        notifica({ id: "n-1" }),
+        notifica({
+          id: "n-2",
+          createdAt: "2026-12-16T11:00:02.000Z",
+        }),
+      ],
+      [ITEM, seconda],
+    );
+    expect(pagine.map((p) => p.action?.id)).toEqual(["act-1", "act-2"]);
+  });
+
+  test("una notifica senza azione in attesa resta una riga semplice", () => {
+    const pagine = buildNotificationPages([notifica()], []);
+    expect(pagine[0]!.action).toBeNull();
+    const menzione = buildNotificationPages(
+      [
+        notifica({
+          id: "n-3",
+          type: "mention",
+          link: { kind: "chat", appId: "books", chatId: "chat-1" },
+        }),
+      ],
+      [ITEM],
+    );
+    expect(menzione[0]!.action).toBeNull();
   });
 
   test("etichette: app · agente, rotta della chat e motivo del run", () => {

@@ -9,6 +9,7 @@ export {
   chatKeys,
   fitnessKeys,
   instancesKeys,
+  notificationsKeys,
   ANON_USER,
   keyHasUser,
   surfaceRoots,

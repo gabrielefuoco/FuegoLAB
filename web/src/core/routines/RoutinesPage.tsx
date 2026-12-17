@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Loader2, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
-import type { RoutineDto, RoutineRunStatus } from "@fuegolab/shared/routine";
+import type { RoutineDto, RoutineRunDto, RoutineRunStatus } from "@fuegolab/shared/routine";
 import { frontendApps } from "@/apps/registry";
 import { t, type StringKey } from "@/core/i18n/strings.it";
+import { appAgentLabel, routineReason } from "@/core/launcher/inboxLabels";
 import { Button, SegmentedControl, useToast } from "@/core/ui";
 import { cn } from "@/core/ui/cn";
 import {
@@ -82,7 +83,15 @@ function agentOptions(): AgentOption[] {
   return options;
 }
 
-export function RoutinesPage() {
+export interface RoutinesPageProps {
+  /**
+   * Dentro il popup delle impostazioni (ticket 211): niente intestazione a tutta pagina né
+   * freccia indietro — le impostazioni hanno la loro testata e la loro chiusura.
+   */
+  embedded?: boolean;
+}
+
+export function RoutinesPage({ embedded = false }: RoutinesPageProps = {}) {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const options = useMemo(agentOptions, []);
@@ -94,6 +103,10 @@ export function RoutinesPage() {
   const [secret, setSecret] = useState<{ routineId: string; value: string } | null>(
     null,
   );
+  const [historyOpen, setHistoryOpen] = useState<Record<string, boolean>>({});
+  const [history, setHistory] = useState<
+    Record<string, RoutineRunDto[] | "loading" | "error">
+  >({});
 
   // Form
   const [name, setName] = useState("");
@@ -261,33 +274,137 @@ export function RoutinesPage() {
     await load();
   };
 
+  const loadHistory = useCallback(async (id: string) => {
+    setHistory((prev) => ({ ...prev, [id]: "loading" }));
+    try {
+      const res = await fetch(`/api/routines/${id}/runs?limit=10`, {
+        credentials: "include",
+      });
+      if (!res.ok) {
+        setHistory((prev) => ({ ...prev, [id]: "error" }));
+        return;
+      }
+      const body = (await res.json()) as { runs?: RoutineRunDto[] };
+      setHistory((prev) => ({ ...prev, [id]: body.runs ?? [] }));
+    } catch {
+      setHistory((prev) => ({ ...prev, [id]: "error" }));
+    }
+  }, []);
+
+  const toggleHistory = (id: string) => {
+    const willOpen = !historyOpen[id];
+    setHistoryOpen((prev) => ({ ...prev, [id]: willOpen }));
+    if (willOpen && history[id] === undefined) void loadHistory(id);
+  };
+
+  const renderHistory = (routineId: string) => {
+    const state = history[routineId];
+    if (state === undefined || state === "loading") {
+      return (
+        <p className="text-micro text-muted">
+          {t("notifications.routineHistoryLoading")}
+        </p>
+      );
+    }
+    if (state === "error") {
+      return (
+        <p className="text-micro text-danger">
+          {t("notifications.routineHistoryError")}
+        </p>
+      );
+    }
+    if (state.length === 0) {
+      return (
+        <p className="text-micro text-muted">
+          {t("notifications.routineHistoryEmpty")}
+        </p>
+      );
+    }
+    return (
+      <ul className="flex flex-col gap-1">
+        {state.map((run) => {
+          const reason = routineReason(run);
+          return (
+            <li
+              key={run.id}
+              className="flex items-start justify-between gap-2 text-micro"
+            >
+              <span className="min-w-0">
+                <span
+                  className={cn(
+                    "font-medium",
+                    run.status === "failed" ? "text-danger" : "text-primary",
+                  )}
+                >
+                  {t(RUN_STATUS_LABEL[run.status])}
+                </span>
+                {reason ? (
+                  <span
+                    className={cn(
+                      "ml-1",
+                      run.status === "failed" ? "text-danger" : "text-secondary",
+                    )}
+                  >
+                    {reason}
+                  </span>
+                ) : null}
+              </span>
+              <span className="shrink-0 tabular-nums text-muted">
+                {formatWhen(run.endedAt ?? run.createdAt)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  };
+
   return (
-    <div className="scroll-slim mx-auto flex h-full w-full max-w-3xl flex-col gap-4 overflow-y-auto px-4 py-5">
-      <header className="flex items-center gap-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => navigate("/")}
-          aria-label={t("routines.backAria")}
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </Button>
-        <div className="min-w-0">
-          <h1 className="truncate text-title font-medium text-primary">
-            {t("routines.title")}
-          </h1>
-          <p className="text-meta text-muted">{t("routines.subtitle")}</p>
+    <div
+      className={
+        embedded
+          ? "scroll-slim flex h-full min-h-0 w-full flex-col gap-4 overflow-y-auto px-1 py-2"
+          : "scroll-slim mx-auto flex h-full w-full max-w-3xl flex-col gap-4 overflow-y-auto px-4 py-5"
+      }
+    >
+      {embedded ? (
+        <div className="flex items-center justify-end">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void load()}
+            aria-label={t("routines.loadError")}
+          >
+            <RefreshCw className="h-4 w-4" />
+          </Button>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="ml-auto"
-          onClick={() => void load()}
-          aria-label={t("routines.loadError")}
-        >
-          <RefreshCw className="h-4 w-4" />
-        </Button>
-      </header>
+      ) : (
+        <header className="flex items-center gap-3">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => navigate("/")}
+            aria-label={t("routines.backAria")}
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+          <div className="min-w-0">
+            <h1 className="truncate text-title font-medium text-primary">
+              {t("routines.title")}
+            </h1>
+            <p className="text-meta text-muted">{t("routines.subtitle")}</p>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto"
+            onClick={() => void load()}
+            aria-label={t("routines.loadError")}
+          >
+            <RefreshCw className="h-4 w-4" />
+          </Button>
+        </header>
+      )}
 
       {secret && (
         <div className="rounded-card bg-surface p-3 ring-1 ring-subtle">
@@ -480,6 +597,10 @@ export function RoutinesPage() {
                 : ""}
             </p>
 
+            <p className="mt-1 text-micro text-secondary">
+              {appAgentLabel(routine.appId, routine.agentId)}
+            </p>
+
             <p className="mt-1 text-micro text-muted">
               {routine.lastRun
                 ? t("routines.lastRun", {
@@ -542,6 +663,16 @@ export function RoutinesPage() {
               )}
               <Button
                 size="sm"
+                variant="ghost"
+                aria-expanded={Boolean(historyOpen[routine.id])}
+                onClick={() => toggleHistory(routine.id)}
+              >
+                {historyOpen[routine.id]
+                  ? t("notifications.routineHistoryHide")
+                  : t("notifications.routineHistory")}
+              </Button>
+              <Button
+                size="sm"
                 variant="danger"
                 className="ml-auto"
                 leadingIcon={<Trash2 className="h-3.5 w-3.5" />}
@@ -550,6 +681,12 @@ export function RoutinesPage() {
                 {t("routines.remove")}
               </Button>
             </div>
+
+            {historyOpen[routine.id] ? (
+              <div className="mt-3 border-t border-subtle pt-2">
+                {renderHistory(routine.id)}
+              </div>
+            ) : null}
           </article>
         ))}
       </section>

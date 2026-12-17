@@ -127,7 +127,7 @@ describe("resolveAppRoute", () => {
 });
 
 describe("buildCommands: le fonti, secondo dove sei", () => {
-  test("dentro un'app: azioni, app, agenti dell'app corrente, chat, artefatti, pagine", () => {
+  test("dentro un'app: azioni, app, agenti dell'app corrente, chat, artefatti", () => {
     const items = buildCommands(
       sorgenti({ artifacts: [artefatto(), artefatto({ id: "g1", scope: "global", pinnedAt: null, title: "Vista generale" })] }),
     );
@@ -139,7 +139,6 @@ describe("buildCommands: le fonti, secondo dove sei", () => {
       "agent:books:librarian",
       "chat:chat-1",
       "artifact:a1",
-      "page:routines",
     ]);
   });
 
@@ -147,7 +146,7 @@ describe("buildCommands: le fonti, secondo dove sei", () => {
     const items = buildCommands(
       sorgenti({ currentAppId: null, shellConnected: false, chats: [chat()], artifacts: [artefatto()] }),
     );
-    expect(ids(items)).toEqual(["app:books", "app:fitness", "page:routines"]);
+    expect(ids(items)).toEqual(["app:books", "app:fitness"]);
   });
 
   test("gli artefatti generali non sono «fissati»: restano fuori", () => {
@@ -201,7 +200,6 @@ describe("buildCommands: le fonti, secondo dove sei", () => {
     expect(to("app:fitness")).toBe("/fitness");
     expect(to("agent:books:librarian")).toBe("/books/a/librarian");
     expect(to("chat:chat-1")).toBe("/books/chat/chat-1");
-    expect(to("page:routines")).toBe("/routines");
   });
 });
 
@@ -261,7 +259,6 @@ describe("filtro", () => {
       "agents",
       "chats",
       "artifacts",
-      "pages",
     ]);
   });
 

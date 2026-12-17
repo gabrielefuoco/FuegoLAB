@@ -1,5 +1,6 @@
 import { House, PanelLeftOpen, Plus, Settings } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
+import { UnreadBadge, useUnreadBadges } from "@/core/notifications";
 import { IconButton, Tooltip, cn } from "@/core/ui";
 import { agentInitial, instanceInitial } from "./shell";
 import type { AgentLike, InstanceLike } from "./shell";
@@ -63,6 +64,7 @@ export function RailStrip({
   ariaLabel,
   className,
 }: RailStripProps) {
+  const badges = useUnreadBadges();
   return (
     <nav
       aria-label={ariaLabel}
@@ -134,6 +136,7 @@ export function RailStrip({
           >
             {instances.map((instance) => {
               const attiva = instance.id === activeInstanceId;
+              const nonLette = badges.byInstanceId[instance.id] ?? 0;
               return (
                 <Tooltip key={instance.id} label={instance.name}>
                   <IconButton
@@ -141,13 +144,21 @@ export function RailStrip({
                     variant={attiva ? "accent" : "ghost"}
                     onClick={() => onSelectInstance?.(instance.id)}
                     aria-pressed={attiva}
-                    aria-label={t("shell.openInstance", { name: instance.name })}
+                    aria-label={
+                      nonLette > 0
+                        ? `${t("shell.openInstance", { name: instance.name })}, ${t("notifications.badgeAria", { count: nonLette })}`
+                        : t("shell.openInstance", { name: instance.name })
+                    }
                     className={cn(
-                      "text-meta font-semibold uppercase",
+                      "relative text-meta font-semibold uppercase",
                       !attiva && "hover:bg-elevated",
                     )}
                   >
                     <span aria-hidden="true">{instanceInitial(instance.name)}</span>
+                    <UnreadBadge
+                      count={nonLette}
+                      className="absolute -right-0.5 -top-0.5"
+                    />
                   </IconButton>
                 </Tooltip>
               );
@@ -211,10 +222,18 @@ export function RailStrip({
             size="md"
             variant="ghost"
             onClick={onLauncher}
-            aria-label={t("launcher.backToLauncher")}
-            className="hover:bg-elevated"
+            aria-label={
+              badges.total > 0
+                ? `${t("launcher.backToLauncher")}, ${t("notifications.badgeAria", { count: badges.total })}`
+                : t("launcher.backToLauncher")
+            }
+            className="relative hover:bg-elevated"
           >
             <House className="h-4 w-4" />
+            <UnreadBadge
+              count={badges.total}
+              className="absolute -right-0.5 -top-0.5"
+            />
           </IconButton>
         </Tooltip>
         <Tooltip label={t("shell.settings")}>

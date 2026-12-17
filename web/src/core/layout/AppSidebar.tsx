@@ -21,6 +21,7 @@ import type { ChatSummary } from "@fuegolab/shared/apps";
 import { formatContextTokens } from "@/core/chat/chatState";
 import { t } from "@/core/i18n/strings.it";
 import type { StringKey } from "@/core/i18n/strings.it";
+import { UnreadBadge, useUnreadBadges } from "@/core/notifications";
 import {
   Button,
   IconButton,
@@ -165,6 +166,7 @@ export function AppSidebar({
   onHome,
 }: AppSidebarProps) {
   const navigate = useNavigate();
+  const badges = useUnreadBadges();
   const [vista, setVista] = useState<Vista>("recenti");
   const [ricerca, setRicerca] = useState("");
 
@@ -346,11 +348,16 @@ export function AppSidebar({
       <button
         type="button"
         onClick={() => navigate("/")}
-        aria-label={t("launcher.backToLauncher")}
+        aria-label={
+          badges.total > 0
+            ? `${t("launcher.backToLauncher")}, ${t("notifications.badgeAria", { count: badges.total })}`
+            : t("launcher.backToLauncher")
+        }
         className="tap-target flex min-h-11 w-full items-center gap-3 rounded-control px-2 py-2 text-meta text-secondary transition-colors hover:bg-elevated hover:text-primary"
       >
         <House className="h-4 w-4 shrink-0" />
         <span>{t("launcher.home")}</span>
+        <UnreadBadge count={badges.total} className="ml-auto" />
       </button>
       <button
         type="button"
@@ -370,19 +377,30 @@ export function AppSidebar({
         {testata}
         {instances.length > 0 && onSelectInstance ? (
           <div className="flex shrink-0 flex-wrap items-center gap-1 px-3 pb-2">
-            {instances.map((instance) => (
-              <IconButton
-                key={instance.id}
-                size="md"
-                variant={instance.id === activeInstanceId ? "accent" : "ghost"}
-                onClick={() => onSelectInstance(instance.id)}
-                aria-pressed={instance.id === activeInstanceId}
-                aria-label={t("shell.openInstance", { name: instance.name })}
-                className="text-meta font-semibold uppercase"
-              >
-                <span aria-hidden="true">{instanceInitial(instance.name)}</span>
-              </IconButton>
-            ))}
+            {instances.map((instance) => {
+              const nonLette = badges.byInstanceId[instance.id] ?? 0;
+              return (
+                <IconButton
+                  key={instance.id}
+                  size="md"
+                  variant={instance.id === activeInstanceId ? "accent" : "ghost"}
+                  onClick={() => onSelectInstance(instance.id)}
+                  aria-pressed={instance.id === activeInstanceId}
+                  aria-label={
+                    nonLette > 0
+                      ? `${t("shell.openInstance", { name: instance.name })}, ${t("notifications.badgeAria", { count: nonLette })}`
+                      : t("shell.openInstance", { name: instance.name })
+                  }
+                  className="relative text-meta font-semibold uppercase"
+                >
+                  <span aria-hidden="true">{instanceInitial(instance.name)}</span>
+                  <UnreadBadge
+                    count={nonLette}
+                    className="absolute -right-0.5 -top-0.5"
+                  />
+                </IconButton>
+              );
+            })}
             {onNewInstance ? (
               <IconButton
                 size="md"
@@ -502,6 +520,8 @@ function ChatRow({
   onDelete?: (chatId: string) => Promise<void>;
 }) {
   const ctx = formatContextTokens(chat.lastContextTokens);
+  const badges = useUnreadBadges();
+  const nonLette = badges.byChatId[chat.id] ?? 0;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(chat.title);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -591,7 +611,11 @@ function ChatRow({
           type="button"
           onClick={onSelect}
           aria-current={active ? "true" : undefined}
-          aria-label={t("shell.openChat", { title: chat.title })}
+          aria-label={
+            nonLette > 0
+              ? `${t("shell.openChat", { title: chat.title })}, ${t("notifications.badgeAria", { count: nonLette })}`
+              : t("shell.openChat", { title: chat.title })
+          }
           className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-2 pr-1 text-left text-meta"
         >
           <MessageSquare className="h-3.5 w-3.5 shrink-0" />
@@ -601,9 +625,12 @@ function ChatRow({
               {chatTimeLabel(chat.updatedAt)}
             </span>
           </span>
-          {/* Stato per chat: una proposta da confermare o un turno in corso. I due dati sono già
-              nel `ChatSummary` e nello stream: qui non si inventa niente. */}
-          {chat.pendingCount > 0 ? (
+          {/* Stato per chat: le notifiche non lette (numero, ticket 192), altrimenti una
+              proposta da confermare, o un turno in corso. I dati sono già nel `ChatSummary`,
+              nello stream e nelle notifiche: qui non si inventa niente. */}
+          {nonLette > 0 ? (
+            <UnreadBadge count={nonLette} />
+          ) : chat.pendingCount > 0 ? (
             <span
               className="h-1.5 w-1.5 shrink-0 rounded-pill bg-accent"
               aria-label={t("shell.pendingProposal")}
