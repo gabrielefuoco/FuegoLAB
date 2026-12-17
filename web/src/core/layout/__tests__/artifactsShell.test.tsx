@@ -78,6 +78,11 @@ function artefatto(overrides: Partial<ArtifactDto> = {}): ArtifactDto {
     chatId: null,
     createdAt: "2026-12-16T10:00:00.000Z",
     updatedAt: "2026-12-16T10:00:00.000Z",
+    date: "2026-12-16T10:00:00.000Z",
+    tags: [],
+    status: null,
+    order: null,
+    frontmatter: {},
     ...overrides,
   };
 }

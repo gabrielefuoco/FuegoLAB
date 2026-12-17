@@ -1268,6 +1268,39 @@ export const STRINGS_IT = {
     deleteFailed: "Non è stato possibile eliminare la fonte.",
     updateFailed: "Non è stato possibile aggiornare la fonte.",
   },
+  /* Ticket 202: la libreria degli artefatti — cartelle, filtri per proprietà, ordinamento. */
+  artifactsLibrary: {
+    folderRoot: "Senza cartella",
+    collapseAria: "Apri o chiudi la cartella {folder}",
+    filtersAria: "Filtri degli artefatti",
+    statusFilterAria: "Filtra per stato",
+    statusAll: "Tutti",
+    tagFilterAria: "Filtra per tag {tag}",
+    tagsLabel: "Tag",
+    sortAria: "Ordina gli artefatti",
+    sortLabel: "Ordina",
+    sortDate: "Data",
+    sortOrder: "Ordine",
+    noMatches: "Nessun artefatto corrisponde ai filtri.",
+    clearFilters: "Azzera i filtri",
+    propertiesTitle: "Proprietà",
+    propDate: "Data",
+    propTags: "Tag",
+    propStatus: "Stato",
+    propOrder: "Ordine",
+    propOther: "Altre proprietà",
+    propNone: "—",
+    statusBozza: "Bozza",
+    statusPubblicata: "Pubblicata",
+  },
+  /* Ticket 203: la selezione in un artefatto → «chiedi all'agente». */
+  artifactAsk: {
+    actionAria: "Chiedi all'agente sul testo selezionato",
+    ask: "Chiedi all'agente",
+    explain: "Spiega",
+    instructionExplain: "Spiega questo passaggio",
+    instructionAsk: "Chiedi all'agente su questo passaggio",
+  },
 } as const satisfies Record<string, Record<string, string>>;
 
 export type StringsCatalog = typeof STRINGS_IT;

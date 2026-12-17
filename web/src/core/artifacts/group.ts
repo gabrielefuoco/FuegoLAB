@@ -1,18 +1,43 @@
-import type { ArtifactDto } from "@fuegolab/shared/artifacts";
+import {
+  artifactFolder,
+  type ArtifactDto,
+  type ArtifactStatus,
+} from "@fuegolab/shared/artifacts";
 import { t } from "@/core/i18n/strings.it";
 
 /**
- * Gli artefatti **per data** (ticket 183): la superficie li elenca raggruppati per giorno,
- * il più recente in cima — «Oggi», «Ieri», poi la data. Regola pura, senza React: si sbaglia
- * senza vederlo (mese sbagliato, ordine storto, gruppi vuoti).
+ * La **libreria** degli artefatti (ticket 202): raggruppamento per cartella, filtri per
+ * proprietà e ordinamento. Regole pure, senza React: si sbagliano senza vederlo (cartella
+ * storta, filtro che scarta troppo, serie ordinate al contrario).
+ *
+ * La cartella è quella del path (`briefings/2026-12-16.md` → `briefings`), e i documenti
+ * in radice finiscono in un gruppo loro, in fondo. Dentro un gruppo l'ordine è quello
+ * scelto nella superficie: per data del documento (il più recente prima) o per `order`
+ * (le serie, crescente, e chi non ha un numero va in fondo).
  */
 
-export interface ArtifactDateGroup {
-  /** Chiave stabile del giorno, `YYYY-MM-DD` nel fuso locale. */
+export interface ArtifactFolderGroup {
+  /** La cartella: `briefings`, `lezioni/extra`, o `""` per i documenti in radice. */
   key: string;
-  /** L'etichetta da mostrare: «Oggi», «Ieri», o `16 dicembre 2026`. */
+  /** L'etichetta da mostrare: la cartella, o «Senza cartella». */
   label: string;
   artifacts: ArtifactDto[];
+}
+
+export type ArtifactSortBy = "date" | "order";
+export type ArtifactSortDirection = "asc" | "desc";
+
+export interface ArtifactSort {
+  by: ArtifactSortBy;
+  /** Default: `desc` per la data, `asc` per `order`. */
+  dir?: ArtifactSortDirection;
+}
+
+export interface ArtifactFilter {
+  /** `null`/assente = tutti gli stati; `bozza`/`pubblicata` filtra per proprietà. */
+  status?: ArtifactStatus | null;
+  /** Il documento deve avere **tutti** i tag scelti. */
+  tags?: readonly string[];
 }
 
 const MESI = [
@@ -30,54 +55,115 @@ const MESI = [
   "dicembre",
 ] as const;
 
-function inizioGiorno(date: Date): number {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-}
-
-function chiaveGiorno(date: Date): string {
-  const mese = String(date.getMonth() + 1).padStart(2, "0");
-  const giorno = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${mese}-${giorno}`;
-}
-
-/** `16 dicembre 2026`: l'etichetta di un giorno che non è né oggi né ieri. */
+/** `16 dicembre 2026`: l'etichetta di un giorno. */
 export function formatArtifactDay(date: Date): string {
   return `${date.getDate()} ${MESI[date.getMonth()]} ${date.getFullYear()}`;
 }
 
+/** La data del documento come la legge una persona: `16 dicembre 2026`. */
+export function formatArtifactDate(artifact: Pick<ArtifactDto, "date">): string {
+  const parsed = new Date(artifact.date);
+  return Number.isNaN(parsed.getTime()) ? artifact.date : formatArtifactDay(parsed);
+}
+
+function timeOf(iso: string): number {
+  const parsed = new Date(iso).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
 /**
- * Raggruppa gli artefatti per giorno di `updatedAt` (il più recente prima). I gruppi
- * vuoti non nascono; dentro un gruppo l'ordine è quello di arrivo (il server li manda già
- * dal più recente), con un sort stabile per sicurezza.
+ * Filtra per proprietà: `status` e `tags` (tutti). Senza filtri restituisce la lista com'è.
  */
-export function groupArtifactsByDate(
+export function filterArtifacts(
   artifacts: readonly ArtifactDto[],
-  now: Date = new Date(),
-): ArtifactDateGroup[] {
-  const oggi = inizioGiorno(now);
-  const ieri = oggi - 86_400_000;
-  const gruppi = new Map<string, { day: Date; artifacts: ArtifactDto[] }>();
+  filter: ArtifactFilter = {},
+): ArtifactDto[] {
+  const wanted = filter.tags ?? [];
+  return artifacts.filter((artifact) => {
+    if (filter.status && artifact.status !== filter.status) return false;
+    for (const tag of wanted) {
+      if (!artifact.tags.includes(tag)) return false;
+    }
+    return true;
+  });
+}
 
-  const ordinati = [...artifacts].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  for (const artifact of ordinati) {
-    const parsed = new Date(artifact.updatedAt);
-    const day = Number.isNaN(parsed.getTime()) ? new Date(0) : parsed;
-    const key = chiaveGiorno(day);
-    const gruppo = gruppi.get(key);
-    if (gruppo) gruppo.artifacts.push(artifact);
-    else gruppi.set(key, { day, artifacts: [artifact] });
+/**
+ * Ordina per `date` (la data del documento) o per `order` (le serie).
+ *
+ * - `date`: dal più recente (default) o dal più vecchio (`dir: "asc"`);
+ * - `order`: crescente (default), e **chi non ha un `order` va in fondo** — un documento
+ *   senza numero non si infila fra 1 e 2 — ordinato per data fra i pari.
+ *
+ * A parità vince il titolo, così l'ordine è stabile fra un render e l'altro.
+ */
+export function sortArtifacts(
+  artifacts: readonly ArtifactDto[],
+  sort: ArtifactSort = { by: "date" },
+): ArtifactDto[] {
+  const dir = sort.dir ?? (sort.by === "order" ? "asc" : "desc");
+  const segno = dir === "asc" ? 1 : -1;
+  return [...artifacts].sort((a, b) => {
+    if (sort.by === "order") {
+      const ao = a.order;
+      const bo = b.order;
+      if (ao === null && bo !== null) return 1;
+      if (ao !== null && bo === null) return -1;
+      if (ao !== null && bo !== null && ao !== bo) return (ao - bo) * segno;
+      return timeOf(b.date) - timeOf(a.date) || a.title.localeCompare(b.title, "it");
+    }
+    return (
+      (timeOf(a.date) - timeOf(b.date)) * segno ||
+      a.title.localeCompare(b.title, "it")
+    );
+  });
+}
+
+/** La cartella di un artefatto, già normalizzata (vedi `artifactFolder`). */
+export function folderOf(artifact: Pick<ArtifactDto, "path">): string {
+  return artifactFolder(artifact.path);
+}
+
+/** L'etichetta di una cartella: il path, o «Senza cartella» per la radice. */
+export function folderLabel(folder: string): string {
+  return folder === "" ? t("artifactsLibrary.folderRoot") : folder;
+}
+
+/**
+ * Raggruppa gli artefatti per **cartella** (ticket 202): cartelle in ordine alfabetico, i
+ * documenti in radice in un gruppo in fondo. Dentro ogni gruppo si ordina con `sort`. I
+ * gruppi vuoti non nascono.
+ */
+export function groupArtifactsByFolder(
+  artifacts: readonly ArtifactDto[],
+  sort: ArtifactSort = { by: "date" },
+): ArtifactFolderGroup[] {
+  const gruppi = new Map<string, ArtifactDto[]>();
+  for (const artifact of artifacts) {
+    const folder = folderOf(artifact);
+    const gruppo = gruppi.get(folder);
+    if (gruppo) gruppo.push(artifact);
+    else gruppi.set(folder, [artifact]);
   }
-
   return [...gruppi.entries()]
-    .sort((a, b) => b[1].day.getTime() - a[1].day.getTime())
-    .map(([key, { day, artifacts: list }]) => {
-      const inizio = inizioGiorno(day);
-      const label =
-        inizio === oggi
-          ? t("artifactsSurface.groupToday")
-          : inizio === ieri
-            ? t("artifactsSurface.groupYesterday")
-            : formatArtifactDay(day);
-      return { key, label, artifacts: list };
-    });
+    .sort(([a], [b]) => {
+      if (a === b) return 0;
+      if (a === "") return 1;
+      if (b === "") return -1;
+      return a.localeCompare(b, "it");
+    })
+    .map(([key, list]) => ({
+      key,
+      label: folderLabel(key),
+      artifacts: sortArtifacts(list, sort),
+    }));
+}
+
+/** Tutti i tag presenti fra gli artefatti, una volta sola, in ordine alfabetico. */
+export function artifactTagOptions(artifacts: readonly ArtifactDto[]): string[] {
+  const tags = new Set<string>();
+  for (const artifact of artifacts) {
+    for (const tag of artifact.tags) tags.add(tag);
+  }
+  return [...tags].sort((a, b) => a.localeCompare(b, "it"));
 }

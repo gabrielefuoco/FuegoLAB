@@ -36,6 +36,23 @@ export function artifactKindFromPath(filePath: string): ArtifactKind | null {
 /** Chi ha salvato l'artefatto: una persona o l'agente. */
 export type ArtifactCreatorKind = "user" | "agent";
 
+/**
+ * Le **proprietà** (ticket 202): il frontmatter YAML in testa al file, stile Obsidian.
+ *
+ * L'agente le scrive nel file, il Core le legge al momento della registrazione
+ * (`save_artifact`) e ne tiene una **copia indicizzata** nella riga: cinque standard —
+ * `title`, `date`, `tags`, `status`, `order` — più il frontmatter grezzo, dove restano
+ * anche le proprietà delle app. Il file comanda: se cambia a mano senza `save_artifact`,
+ * la riga è stantia finché non lo si ri-registra.
+ */
+export type ArtifactStatus = "bozza" | "pubblicata";
+
+export const ARTIFACT_STATUSES: readonly ArtifactStatus[] = ["bozza", "pubblicata"];
+
+export function isArtifactStatus(value: unknown): value is ArtifactStatus {
+  return value === "bozza" || value === "pubblicata";
+}
+
 export interface ArtifactDto {
   id: string;
   instanceId: string;
@@ -53,6 +70,50 @@ export interface ArtifactDto {
   createdAt: string;
   /** ISO 8601: cambia a ogni upsert sullo stesso path. */
   updatedAt: string;
+  /** La data del documento (frontmatter `date`; se manca, la data di salvataggio). ISO 8601. */
+  date: string;
+  /** I tag del frontmatter (lista vuota se non ce ne sono). */
+  tags: string[];
+  /** `status` del frontmatter, o `null` se non dichiarato (o non fra i due valori). */
+  status: ArtifactStatus | null;
+  /** `order` del frontmatter — il numero che ordina le serie — o `null`. */
+  order: number | null;
+  /** Il frontmatter grezzo: le cinque standard più le proprietà delle app. */
+  frontmatter: Record<string, unknown>;
+}
+
+/**
+ * La **cartella** di un artefatto: i segmenti del path meno il nome del file, con `/`.
+ * `briefings/2026-12-16.md` → `briefings`; `lezioni/01-intro.md` → `lezioni`;
+ * un file in radice (`note.md`) → `""`.
+ */
+export function artifactFolder(filePath: string): string {
+  const normalized = filePath.replace(/\\/g, "/");
+  const slash = normalized.lastIndexOf("/");
+  return slash <= 0 ? "" : normalized.slice(0, slash);
+}
+
+const FRONTMATTER_OPEN = /^\uFEFF?---[ \t]*\r?\n/;
+const FRONTMATTER_BLOCK =
+  /^\uFEFF?---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
+
+/**
+ * Toglie il blocco frontmatter iniziale (`---` … `---`) da un documento, se c'è: quello che
+ * resta è ciò che una persona legge.
+ *
+ * Non interpreta l'YAML (lo fa il server, al salvataggio): qui basta non mostrare il
+ * frontmatter come prosa e non cercare l'H1 dentro un commento YAML. Un blocco aperto e
+ * mai chiuso **non** si tocca: resta testo, come lo vedrebbe la persona.
+ */
+export function stripArtifactFrontmatter(source: string): string {
+  const match = FRONTMATTER_BLOCK.exec(source);
+  if (!match) return source;
+  return source.slice(match[0].length);
+}
+
+/** C'è un blocco frontmatter in testa al documento? (anche se non chiuso) */
+export function hasArtifactFrontmatter(source: string): boolean {
+  return FRONTMATTER_OPEN.test(source);
 }
 
 /**

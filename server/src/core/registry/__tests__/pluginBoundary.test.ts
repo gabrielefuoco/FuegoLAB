@@ -423,7 +423,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la catena del core è quella attesa (0000–0022, istanze, scope per istanza, notifiche, artefatti documenti, segreti, push)", () => {
+  test("la catena del core è quella attesa (0000–0023, istanze, scope per istanza, notifiche, artefatti documenti, segreti, push, proprietà degli artefatti)", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -481,6 +481,10 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       // riga. Stato del core: lo scrive il client dalle impostazioni, lo legge `notify()`
       // per mandare la notifica di sistema.
       "0022_push_subscriptions.sql",
+      // 0023: le proprietà degli artefatti (ticket 202): `date`, `tags`, `status`,
+      // `sort_order`, `frontmatter` su `artifacts` — la copia indicizzata del frontmatter
+      // YAML del file, per filtrare e ordinare in SQL.
+      "0023_artifacts_frontmatter.sql",
     ]);
   });
 });
