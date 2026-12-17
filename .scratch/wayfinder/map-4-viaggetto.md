@@ -66,6 +66,11 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
 - [Vista Viaggio](tickets/179-vista-viaggio.md) — timeline, mappa, documenti, import CSV.
 - [Condivisione end-to-end](tickets/180-condivisione-e2e-gate.md) — lo scenario a due membri, e
   il gate.
+- [Motore geo (server)](tickets/213-motore-geo-server.md) — Google Places (New) per i POI, Google
+  Routes per il routing, ottimizzatore su matrice vera (2-opt), freni di budget (300/giorno,
+  5.000/mese, quota Cloud ~500/giorno, cache, soli campi Essentials). — grilling 2026-12-16
+- [La mappa che si vede](tickets/214-mappa-posti-e-percorsi.md) — marker numerati e colorati per
+  giorno, fit-bounds, percorsi, clustering. — grilling 2026-12-16
 
 Risolte nel grilling delle nebbie (2026-12-16):
 

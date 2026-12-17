@@ -4,7 +4,7 @@ title: "Il Pianificatore: i 16 tool di Viaggetto come tool del plugin, e le modi
 label: wayfinder:task
 status: open
 assignee: null
-blocked_by: [174, 177]
+blocked_by: [174, 177, 213]
 milestone: M7
 created: 2026-12-16
 closed: null

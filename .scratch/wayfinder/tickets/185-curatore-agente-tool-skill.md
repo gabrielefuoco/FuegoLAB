@@ -34,7 +34,8 @@ approfondimenti (file `.md` nel workspace, o niente) lo decide lui.
   nomina solo la skill, il corpo si legge quando serve (meccanismo già in
   `server/src/core/workspace/skills.ts`).
 - Il resto (leggere i briefing passati, scrivere il file, salvarlo come artefatto) usa i tool del
-  Core: `read`, `write`, `save_artifact`.
+  Core: `read`, `write`, `save_artifact`. Con l'accesso al web per tutti gli agenti (212) il Curatore
+  ha anche `web_search` / `fetch_content`.
 
 ## Material
 

@@ -87,9 +87,10 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 <!-- in scope, ma non abbastanza nitido per un ticket -->
 
-- **Il tool di ricerca web e il feed RSS "vero e proprio"**: l'utente li fornirà in una prossima
-  sessione (trovare e assemblare). Fino ad allora niente `web_search`/`web_fetch`, e l'estrazione
-  del testo intero dell'articolo (che dipende dal fetch) resta fuori.
+- **Il feed RSS «vero e proprio»** (l'elenco di fonti da assemblare): l'utente lo prepara in una
+  prossima sessione. Il **tool di ricerca web** per tutti gli agenti arriva dall'estensione
+  `pi-web-access` (mappa 9, ticket 212): con `fetch_content` torna anche l'estrazione del testo
+  intero dell'articolo.
 - **Regola editoriale dell'HITL**: quando l'agente chiede conferma prima di salvare un artefatto e
   quando no (per il briefing giornaliero: no).
 
