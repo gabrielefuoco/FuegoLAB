@@ -34,6 +34,7 @@ import {
   type RoutineRow,
 } from "./store";
 import { enqueueRoutineRun, runRoutineNow, type RoutineSchedulerDeps } from "./scheduler";
+import { ensureDefaultInstance } from "../instances/store";
 
 /**
  * Le rotte delle routine (ticket 153).
@@ -265,9 +266,16 @@ export function createRoutineRoutes(deps: RoutineRoutesDeps): Hono<AppEnv> {
     }
 
     const secret = triggerKind === "webhook" ? generateWebhookSecret() : null;
+    const requestedInstanceId =
+      typeof body.instanceId === "string" ? body.instanceId.trim() : "";
+    const instanceId =
+      requestedInstanceId ||
+      ensureDefaultInstance(db, { userId: user.id, appId, now: now() })?.id ||
+      null;
     const routine = insertRoutine(db, {
       id: crypto.randomUUID(),
       userId: user.id,
+      instanceId,
       appId,
       agentId,
       name,

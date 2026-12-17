@@ -13,6 +13,7 @@ import type { ProviderHost } from "../providers/types";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
 import { runHeadlessTurn } from "../chat/headlessTurn";
 import type { HeadlessTurnDeps, HeadlessTurnInput } from "../chat/headlessTurn";
+import { ensureDefaultInstance } from "../instances/store";
 
 /**
  * Il **delivery** dell'automazione (ticket 151).
@@ -200,6 +201,12 @@ export function findOrCreateAutomationChat(
       userId: params.userId,
       appId: params.appId,
       agentId: params.agentId,
+      instanceId:
+        ensureDefaultInstance(db, {
+          userId: params.userId,
+          appId: params.appId,
+          now,
+        })?.id ?? null,
       title: "Nuova chat",
       piSessionPath: buildPiSessionPath(params.userId, params.appId, params.agentId, id),
       archived: false,

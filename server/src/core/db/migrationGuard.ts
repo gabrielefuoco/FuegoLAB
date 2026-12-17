@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Database } from "bun:sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { migrateWorkspacesToInstances } from "./instanceWorkspaces";
 
 /**
  * Utility pure (senza side effect) usate prima di applicare le
@@ -198,6 +199,8 @@ export interface GuardedMigrationOptions {
   log?: (message: string) => void;
   /** Iniettabile nei test per un nome di backup deterministico. */
   now?: Date;
+  /** Cartella dati (default: quella del DB): dove vivono i workspace da spostare. */
+  dataDir?: string;
 }
 
 export interface GuardedMigrationResult {
@@ -267,6 +270,13 @@ export function applyGuardedMigrations(
 
   log(`Applico migration da ${migrationsFolder} su ${dbPath}...`);
   migrate(db, { migrationsFolder });
+  if (dbPath !== ":memory:") {
+    migrateWorkspacesToInstances(
+      sqlite,
+      options.dataDir ?? path.dirname(dbPath),
+      log,
+    );
+  }
   log("Completato.");
 
   return { pending, backup };

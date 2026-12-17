@@ -69,8 +69,7 @@ function resolveRelativeReadPath(
 export function createSandboxReadTool(params: {
   sandboxDir: string;
   userId: string;
-  agentId: string;
-  /** Se presente, l'agente legge anche i suoi file (note, script, skill). */
+  /** Se presente, l'istanza ha il suo workspace condiviso (note, script, skill). */
   workspaceDir?: string;
 }): CustomToolDefinition[] {
   const base = createReadToolDefinition(params.sandboxDir, {});
@@ -110,7 +109,7 @@ function unreadableNotice(filePath: string): string | null {
         const workspaceDir = params.workspaceDir;
         const fromContainer =
           typeof requested === "string" && workspaceDir !== undefined
-            ? fromContainerWorkspacePath(params.userId, params.agentId, requested)
+            ? fromContainerWorkspacePath(path.basename(workspaceDir), requested)
             : null;
         // Relativo → risolto qui (workspace se ci sta, altrimenti la vecchia cartella
         // degli allegati). Passare un relativo a Pi lo farebbe risolvere sulla cwd della

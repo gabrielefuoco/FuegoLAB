@@ -2040,7 +2040,7 @@ describe("core/chat routes: inbox del workspace alla cancellazione (ticket 149)"
     expect(chatRes.status).toBe(201);
     const chat = (await chatRes.json()) as { id: string };
 
-    const workspaceDir = workspaceDirFor("user-1", "librarian", h.dataDir);
+    const workspaceDir = workspaceDirFor("inst-books-user-1", h.dataDir);
     const file = { id: "dddddddd-4444-4444-8444-444444444444", filename: "mia nota.txt" };
     writeAttachment("user-1", file.id, new Uint8Array([1, 2]), h.dataDir);
     h.db

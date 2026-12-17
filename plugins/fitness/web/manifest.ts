@@ -16,6 +16,7 @@ export const fitnessManifest: FrontendAppManifest = definePlugin({
   layout: "focus",
   hasPanel: true,
   frame: "core",
+  defaultInstanceName: "Palestra",
   agents: [
     {
       id: "gym-coach",

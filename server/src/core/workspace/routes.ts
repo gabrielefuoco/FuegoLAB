@@ -39,13 +39,18 @@ export function createWorkspaceRoutes(deps: WorkspaceRoutesDeps = {}): Hono<AppE
    * quando il workspace esiste ma l'agente non è abilitato: non si conferma nulla.
    */
   const resolveWorkspace = (
-    userId: string,
+    _userId: string,
     appId: string,
     agentId: string,
+    instanceId: string,
   ): string | null => {
     const agent = getApp(appId)?.agents[agentId];
-    if (!agent?.toolbox?.workspace) return null;
-    return workspaceDirFor(userId, agentId, deps.dataDir);
+    if (!agent?.toolbox?.workspace || !instanceId) return null;
+    try {
+      return workspaceDirFor(instanceId, deps.dataDir);
+    } catch {
+      return null;
+    }
   };
 
   const resolveEntry = (workspaceDir: string, relative: string): string | null => {
@@ -80,8 +85,9 @@ export function createWorkspaceRoutes(deps: WorkspaceRoutesDeps = {}): Hono<AppE
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
+    const instanceId = c.req.query("instanceId") ?? "";
 
-    const workspaceDir = resolveWorkspace(user.id, appId, agentId);
+    const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);
     if (!workspaceDir) return jsonError(c, "NOT_FOUND", "Workspace non disponibile", 404);
 
     const usage = await workspaceUsage(workspaceDir);
@@ -98,9 +104,10 @@ export function createWorkspaceRoutes(deps: WorkspaceRoutesDeps = {}): Hono<AppE
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
+    const instanceId = c.req.query("instanceId") ?? "";
     const relative = c.req.query("path") ?? "";
 
-    const workspaceDir = resolveWorkspace(user.id, appId, agentId);
+    const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);
     if (!workspaceDir) {
       return jsonError(c, "NOT_FOUND", "Workspace non disponibile", 404);
     }
@@ -151,9 +158,10 @@ export function createWorkspaceRoutes(deps: WorkspaceRoutesDeps = {}): Hono<AppE
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
+    const instanceId = c.req.query("instanceId") ?? "";
     const relative = c.req.query("path") ?? "";
 
-    const workspaceDir = resolveWorkspace(user.id, appId, agentId);
+    const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);
     if (!workspaceDir) return jsonError(c, "NOT_FOUND", "Workspace non disponibile", 404);
 
     const file = resolveEntry(workspaceDir, relative);
@@ -177,8 +185,9 @@ export function createWorkspaceRoutes(deps: WorkspaceRoutesDeps = {}): Hono<AppE
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
+    const instanceId = c.req.query("instanceId") ?? "";
 
-    const workspaceDir = resolveWorkspace(user.id, appId, agentId);
+    const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);
     if (!workspaceDir) return jsonError(c, "NOT_FOUND", "Workspace non disponibile", 404);
 
     const agent = getApp(appId)?.agents[agentId];
@@ -231,9 +240,10 @@ export function createWorkspaceRoutes(deps: WorkspaceRoutesDeps = {}): Hono<AppE
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
+    const instanceId = c.req.query("instanceId") ?? "";
     const relative = c.req.query("path") ?? "";
 
-    const workspaceDir = resolveWorkspace(user.id, appId, agentId);
+    const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);
     if (!workspaceDir) return jsonError(c, "NOT_FOUND", "Workspace non disponibile", 404);
 
     const target = resolveEntry(workspaceDir, relative);

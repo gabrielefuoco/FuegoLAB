@@ -21,7 +21,7 @@ import type {
 } from "@fuegolab/shared/provider";
 import { READ_TOOL, createSandboxReadTool } from "../../attachments/readTool";
 import type { SandboxConfig } from "../../sandbox/exec";
-import { ensureWorkspace } from "../../workspace/paths";
+import { ensureWorkspace, workspaceKeyForChat } from "../../workspace/paths";
 import { loadAgentSkills, skillsDirsFor } from "../../workspace/skills";
 import { seedOpenUiSkill } from "../../workspace/openuiSkill";
 import { WIDGET_PREAMBLE } from "@fuegolab/shared/openui";
@@ -985,6 +985,7 @@ export class PiSessionHost implements ProviderHost {
         chatId,
         turnRef,
         processes,
+        ...(params.instanceId ? { instanceId: params.instanceId } : {}),
         ...(params.ui ? { ui: params.ui } : {}),
       });
       // Da qui in poi il Core vede solo la faccia neutra della sessione (ticket 155).
@@ -1077,6 +1078,7 @@ export class PiSessionHost implements ProviderHost {
     appId: string;
     agent: BackendAgentDefinition & { toolNames?: string[] };
     chatId: string;
+    instanceId?: string;
     turnRef: { current: TurnRuntimeRef };
     /** I processi del turno: il tool `bash` li registra, il `dispose` li chiude. */
     processes?: TurnProcesses;
@@ -1114,9 +1116,13 @@ export class PiSessionHost implements ProviderHost {
 
     // Il workspace esiste solo se l'agente lo dichiara: senza `toolbox` resta il
     // comportamento di prima (solo i tool del plugin) e niente file su disco.
+    // Ticket 170: il workspace è dell'**istanza**, condiviso da agenti e membri.
     const toolbox = agent.toolbox ?? {};
+    const workspaceKey =
+      input.instanceId ??
+      workspaceKeyForChat({ userId, agentId: agent.id });
     const workspaceDir = toolbox.workspace
-      ? ensureWorkspace(userId, agent.id, this.dataDir)
+      ? ensureWorkspace(workspaceKey, this.dataDir)
       : undefined;
 
     // Superficie e confini del turno, in un solo posto (ticket 130). Fail-closed: le aree
@@ -1142,7 +1148,6 @@ export class PiSessionHost implements ProviderHost {
       ...createSandboxReadTool({
         sandboxDir: this.sandboxDir,
         userId,
-        agentId: agent.id,
         workspaceDir,
       }),
     ];
@@ -1154,7 +1159,6 @@ export class PiSessionHost implements ProviderHost {
       coreTools.push(
         ...createWorkspaceWriteTool({
           workspaceDir,
-          userId,
           agentId: agent.id,
           allowSkillsWrite: (toolbox.skills ?? "off") === "readwrite",
           policy,
@@ -1175,8 +1179,7 @@ export class PiSessionHost implements ProviderHost {
         coreTools.push(
           ...createWorkspaceBashTool({
             config: this.sandboxConfig,
-            userId,
-            agentId: agent.id,
+            instanceId: workspaceKey,
             workspaceDir,
             ...(input.processes ? { processes: input.processes } : {}),
           }),

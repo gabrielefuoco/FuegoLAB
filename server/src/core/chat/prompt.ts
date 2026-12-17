@@ -22,13 +22,13 @@ import type { BackendAgentDefinition } from "../registry/types";
 export function resolvePromptText(
   text: string,
   agent: Pick<BackendAgentDefinition, "id" | "toolbox">,
-  userId: string,
+  instanceId: string,
   dataDir: string | undefined,
 ): string {
   const parsed = parseSkillCommand(text);
   if (!parsed || !agent.toolbox?.workspace) return text;
 
-  const workspaceDir = workspaceDirFor(userId, agent.id, dataDir);
+  const workspaceDir = workspaceDirFor(instanceId, dataDir);
   const { skills } = loadAgentSkills({
     workspaceDir,
     sandboxDir: sandboxDirFor(dataDir),

@@ -195,6 +195,7 @@ export function openRuns(db: ChatDb): RoutineRunRow[] {
 export interface CreateRoutineInput {
   id: string;
   userId: string;
+  instanceId?: string | null;
   appId: string;
   agentId: string;
   name: string;
@@ -214,6 +215,7 @@ export function insertRoutine(db: ChatDb, input: CreateRoutineInput): RoutineRow
     .values({
       id: input.id,
       userId: input.userId,
+      instanceId: input.instanceId ?? null,
       appId: input.appId,
       agentId: input.agentId,
       name: input.name,

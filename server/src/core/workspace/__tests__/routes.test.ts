@@ -52,18 +52,18 @@ function makeApp() {
 }
 
 function seedAgent(agent = "file-editor") {
-  const ws = ensureWorkspace("user-1", agent, dataDir);
+  const ws = ensureWorkspace("inst-1", dataDir);
   return ws;
 }
 
 describe("workspace — elenco", () => {
   test("elenca le cartelle e i file, cartelle prima", async () => {
     seedAgent();
-    fs.writeFileSync(path.join(dataDir, "workspaces/user-1/file-editor/out/z.txt"), "z");
-    fs.writeFileSync(path.join(dataDir, "workspaces/user-1/file-editor/notes/a.md"), "a");
+    fs.writeFileSync(path.join(dataDir, "workspaces/inst-1/out/z.txt"), "z");
+    fs.writeFileSync(path.join(dataDir, "workspaces/inst-1/notes/a.md"), "a");
 
     const res = await makeApp().request(
-      "/api/workspace?appId=files&agentId=file-editor&path=out",
+      "/api/workspace?appId=files&agentId=file-editor&instanceId=inst-1&path=out",
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as { path: string; entries: Array<{ name: string }> };
@@ -73,7 +73,7 @@ describe("workspace — elenco", () => {
 
   test("alla radice ci sono le cartelle di lavoro", async () => {
     seedAgent();
-    const res = await makeApp().request("/api/workspace?appId=files&agentId=file-editor");
+    const res = await makeApp().request("/api/workspace?appId=files&agentId=file-editor&instanceId=inst-1");
     const body = (await res.json()) as { entries: Array<{ name: string; type: string }> };
     const names = body.entries.map((e) => e.name);
     expect(names).toContain("inbox");
@@ -84,9 +84,9 @@ describe("workspace — elenco", () => {
   test("agente senza workspace or 404 (non si conferma nulla)", async () => {
     seedAgent();
     const app = makeApp();
-    const noToolbox = await app.request("/api/workspace?appId=fitness&agentId=dietitian");
+    const noToolbox = await app.request("/api/workspace?appId=fitness&agentId=dietitian&instanceId=inst-1");
     expect(noToolbox.status).toBe(404);
-    const wrongApp = await app.request("/api/workspace?appId=fitness&agentId=file-editor");
+    const wrongApp = await app.request("/api/workspace?appId=fitness&agentId=file-editor&instanceId=inst-1");
     expect(wrongApp.status).toBe(404);
   });
 
@@ -95,7 +95,7 @@ describe("workspace — elenco", () => {
     const app = makeApp();
     for (const bad of ["..", "../../etc", "/etc", "out/../../.."]) {
       const res = await app.request(
-        `/api/workspace?appId=files&agentId=file-editor&path=${encodeURIComponent(bad)}`,
+        `/api/workspace?appId=files&agentId=file-editor&instanceId=inst-1&path=${encodeURIComponent(bad)}`,
       );
       expect([400, 404]).toContain(res.status);
     }
@@ -103,8 +103,8 @@ describe("workspace — elenco", () => {
 
   test("un altro utente non vede il workspace", async () => {
     seedAgent();
-    fs.writeFileSync(path.join(dataDir, "workspaces/user-1/file-editor/out/x.txt"), "x");
-    const res = await makeApp().request("/api/workspace?appId=files&agentId=file-editor", {
+    fs.writeFileSync(path.join(dataDir, "workspaces/inst-1/out/x.txt"), "x");
+    const res = await makeApp().request("/api/workspace?appId=files&agentId=file-editor&instanceId=inst-2", {
       headers: { "x-test-user": "user-2" },
     });
     const body = (await res.json()) as { entries: unknown[] };
@@ -115,11 +115,11 @@ describe("workspace — elenco", () => {
 describe("workspace — file", () => {
   test("download restituisce i byte e il nome", async () => {
     seedAgent();
-    const file = path.join(dataDir, "workspaces/user-1/file-editor/out/report.csv");
+    const file = path.join(dataDir, "workspaces/inst-1/out/report.csv");
     fs.writeFileSync(file, "a,b\n1,2\n");
 
     const res = await makeApp().request(
-      "/api/workspace/file?appId=files&agentId=file-editor&path=out/report.csv",
+      "/api/workspace/file?appId=files&agentId=file-editor&instanceId=inst-1&path=out/report.csv",
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("content-disposition")).toContain("report.csv");
@@ -131,7 +131,7 @@ describe("workspace — file", () => {
     seedAgent();
     const app = makeApp();
     const upload = () =>
-      app.request("/api/workspace/upload?appId=files&agentId=file-editor", {
+      app.request("/api/workspace/upload?appId=files&agentId=file-editor&instanceId=inst-1", {
         method: "POST",
         body: (() => {
           const body = new FormData();
@@ -143,7 +143,7 @@ describe("workspace — file", () => {
     expect((await upload()).status).toBe(201);
     expect((await upload()).status).toBe(201);
 
-    const inbox = path.join(dataDir, "workspaces/user-1/file-editor/inbox");
+    const inbox = path.join(dataDir, "workspaces/inst-1/inbox");
     expect(fs.readdirSync(inbox).sort()).toEqual(["nota-1.txt", "nota.txt"]);
   });
 
@@ -151,7 +151,7 @@ describe("workspace — file", () => {
     seedAgent("librarian");
     const app = makeApp();
     const send = (appId: string, type: string) =>
-      app.request(`/api/workspace/upload?appId=${appId}&agentId=librarian`, {
+      app.request(`/api/workspace/upload?appId=${appId}&agentId=librarian&instanceId=inst-1`, {
         method: "POST",
         body: (() => {
           const body = new FormData();
@@ -168,7 +168,7 @@ describe("workspace — file", () => {
 describe("workspace — spazio usato (nessuna quota)", () => {
   test("il conteggio corrisponde ai file su disco", async () => {
     seedAgent();
-    const ws = path.join(dataDir, "workspaces/user-1/file-editor");
+    const ws = path.join(dataDir, "workspaces/inst-1");
     // 3 file dentro il workspace, uno fuori: solo i primi contano
     fs.writeFileSync(path.join(ws, "out/a.txt"), "x".repeat(1024));
     fs.writeFileSync(path.join(ws, "notes/b.md"), "y".repeat(512));
@@ -176,7 +176,7 @@ describe("workspace — spazio usato (nessuna quota)", () => {
     fs.writeFileSync(path.join(dataDir, "fuori.txt"), "w".repeat(4096));
 
     const res = await makeApp().request(
-      "/api/workspace/usage?appId=files&agentId=file-editor",
+      "/api/workspace/usage?appId=files&agentId=file-editor&instanceId=inst-1",
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
@@ -200,7 +200,7 @@ describe("workspace — spazio usato (nessuna quota)", () => {
     seedAgent();
     const app = makeApp();
     const upload = () =>
-      app.request("/api/workspace/upload?appId=files&agentId=file-editor", {
+      app.request("/api/workspace/upload?appId=files&agentId=file-editor&instanceId=inst-1", {
         method: "POST",
         body: (() => {
           const body = new FormData();
@@ -214,14 +214,14 @@ describe("workspace — spazio usato (nessuna quota)", () => {
     expect((await upload()).status).toBe(201);
     expect((await upload()).status).toBe(201);
 
-    const res = await app.request("/api/workspace/usage?appId=files&agentId=file-editor");
+    const res = await app.request("/api/workspace/usage?appId=files&agentId=file-editor&instanceId=inst-1");
     const body = (await res.json()) as { files: number; bytes: number };
     expect(body.files).toBe(2);
     expect(body.bytes).toBe(4096);
   });
 
   test("agente senza workspace → 404, come le altre rotte", async () => {
-    const res = await makeApp().request("/api/workspace/usage?appId=fitness&agentId=dietitian");
+    const res = await makeApp().request("/api/workspace/usage?appId=fitness&agentId=dietitian&instanceId=inst-1");
     expect(res.status).toBe(404);
   });
 });
@@ -229,11 +229,11 @@ describe("workspace — spazio usato (nessuna quota)", () => {
 describe("workspace — eliminazione", () => {
   test("elimina un file", async () => {
     seedAgent();
-    const file = path.join(dataDir, "workspaces/user-1/file-editor/out/v.txt");
+    const file = path.join(dataDir, "workspaces/inst-1/out/v.txt");
     fs.writeFileSync(file, "v");
 
     const res = await makeApp().request(
-      "/api/workspace?appId=files&agentId=file-editor&path=out/v.txt",
+      "/api/workspace?appId=files&agentId=file-editor&instanceId=inst-1&path=out/v.txt",
       { method: "DELETE" },
     );
     expect(res.status).toBe(200);
@@ -242,10 +242,10 @@ describe("workspace — eliminazione", () => {
 
   test("non elimina una cartella non vuota, né il workspace intero", async () => {
     seedAgent();
-    fs.writeFileSync(path.join(dataDir, "workspaces/user-1/file-editor/out/a.txt"), "a");
+    fs.writeFileSync(path.join(dataDir, "workspaces/inst-1/out/a.txt"), "a");
     const app = makeApp();
 
-    const dir = await app.request("/api/workspace?appId=files&agentId=file-editor&path=out", {
+    const dir = await app.request("/api/workspace?appId=files&agentId=file-editor&instanceId=inst-1&path=out", {
       method: "DELETE",
     });
     expect(dir.status).toBe(400);
@@ -253,7 +253,7 @@ describe("workspace — eliminazione", () => {
     // il messaggio deve dire **cosa fare**, non solo che è vietato
     expect(body.message ?? "").toContain("svuotala prima");
 
-    const root = await app.request("/api/workspace?appId=files&agentId=file-editor&path=", {
+    const root = await app.request("/api/workspace?appId=files&agentId=file-editor&instanceId=inst-1&path=", {
       method: "DELETE",
     });
     expect([400, 404]).toContain(root.status);
@@ -261,14 +261,14 @@ describe("workspace — eliminazione", () => {
 
   test("il proprietario può eliminare una skill anche con skills: readonly", async () => {
     seedAgent("librarian");
-    const skill = path.join(dataDir, "workspaces/user-1/librarian/skills/x/SKILL.md");
+    const skill = path.join(dataDir, "workspaces/inst-1/skills/x/SKILL.md");
     fs.mkdirSync(path.dirname(skill), { recursive: true });
     fs.writeFileSync(skill, "# x");
 
     // Il blocco `skills: readonly` vale per i **tool dell'agente**, non per l'utente:
     // altrimenti lo stesso file sarebbe cancellabile dal pannello Istruzioni e non da qui.
     const res = await makeApp().request(
-      "/api/workspace?appId=books&agentId=librarian&path=skills/x/SKILL.md",
+      "/api/workspace?appId=books&agentId=librarian&instanceId=inst-1&path=skills/x/SKILL.md",
       { method: "DELETE" },
     );
     expect(res.status).toBe(200);

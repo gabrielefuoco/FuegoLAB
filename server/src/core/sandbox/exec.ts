@@ -82,8 +82,8 @@ function realPathOrResolved(target: string): string {
  */
 export function createSandboxBashOperations(params: {
   config: SandboxConfig;
-  userId: string;
-  agentId: string;
+  /** L'istanza di cui è il workspace (ticket 170): è il path nel volume. */
+  instanceId: string;
   workspaceDir: string;
   /**
    * I processi del turno (ticket `156`). Qui non c'è un pid nostro — il comando gira in un
@@ -95,7 +95,7 @@ export function createSandboxBashOperations(params: {
   fetchImpl?: typeof fetch;
 }): BashOperations {
   const fetchImpl = params.fetchImpl ?? fetch;
-  const relativeWorkspace = workspaceRelativePath(params.userId, params.agentId);
+  const relativeWorkspace = workspaceRelativePath(params.instanceId);
 
   return {
     async exec(command, cwd, options) {

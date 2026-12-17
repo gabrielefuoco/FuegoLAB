@@ -178,6 +178,12 @@ export interface PluginMeta {
   tagline: string;
   basePath: string;
   accent: string;
+  /**
+   * Nome della **istanza di default** dell'app (Libri → «La mia libreria», Fitness →
+   * «Palestra»). Assente = l'app non ne dichiara una: il rail parte vuoto e l'istanza
+   * nasce solo dal «+». La migration del Core la crea per ogni utente esistente.
+   */
+  defaultInstanceName?: string;
   /** La vista laterale è prevista? Quando `false` il core non mostra il segmented. */
   hasPanel: boolean;
   layout: WorkspaceLayout;

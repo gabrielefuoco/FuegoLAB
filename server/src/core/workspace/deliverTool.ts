@@ -44,8 +44,7 @@ export function createDeliverFileTool(params: {
     shownNameOverride?: string,
   ): Promise<{ ok: boolean; line: string }> => {
     const fromContainer = fromContainerWorkspacePath(
-      params.ctx.userId,
-      params.ctx.agentId,
+      path.basename(params.workspaceDir),
       raw,
     );
     const resolved =

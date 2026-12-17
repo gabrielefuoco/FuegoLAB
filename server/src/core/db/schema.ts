@@ -5,12 +5,72 @@ import {
   integer,
   index,
   uniqueIndex,
+  primaryKey,
 } from "drizzle-orm/sqlite-core";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
 
 // Tutte le colonne temporali di piattaforma usano mode: "timestamp_ms" (epoch ms, mai secondi).
+
+/**
+ * **Istanza** (ticket 170): il contenitore con un nome che possiede dati, file e membri.
+ * È l'unità di proprietà: al suo interno vivono 1..N agenti (definizioni del plugin) e
+ * 1..N membri. `instance_members.role = 'owner'` è il titolare, chi l'ha creata.
+ */
+export const instances = sqliteTable(
+  "instances",
+  {
+    id: text("id").primaryKey(),
+    appId: text("app_id").notNull(),
+    name: text("name").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    index("idx_instances_app").on(t.appId),
+    index("idx_instances_created").on(t.createdAt),
+  ],
+);
+
+/** Gli agenti dell'istanza: definizioni del plugin, con nome e ordine di presentazione. */
+export const instanceAgents = sqliteTable(
+  "instance_agents",
+  {
+    instanceId: text("instance_id")
+      .notNull()
+      .references(() => instances.id, { onDelete: "cascade" }),
+    agentId: text("agent_id").notNull(),
+    name: text("name"),
+    sort: integer("sort").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.instanceId, t.agentId] }),
+    index("idx_instance_agents_instance").on(t.instanceId, t.sort),
+  ],
+);
+
+/** I membri dell'istanza: il titolare (chi l'ha creata) e gli altri membri. */
+export const instanceMembers = sqliteTable(
+  "instance_members",
+  {
+    instanceId: text("instance_id")
+      .notNull()
+      .references(() => instances.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ["owner", "member"] })
+      .notNull()
+      .default("member"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.instanceId, t.userId] }),
+    index("idx_instance_members_user").on(t.userId),
+    uniqueIndex("uq_instance_members_owner")
+      .on(t.instanceId)
+      .where(sql`${t.role} = 'owner'`),
+  ],
+);
 
 export const apiTokens = sqliteTable(
   "api_tokens",
@@ -42,6 +102,14 @@ export const chatSessions = sqliteTable(
       .references(() => user.id, { onDelete: "cascade" }),
     appId: text("app_id").notNull(),
     agentId: text("agent_id").notNull(),
+    /**
+     * L'istanza di cui è la chat (ticket 170). Nullable per le chat storiche delle app
+     * senza istanza di default e per il backfill: le rotte nuove la valorizzano sempre
+     * quando l'app ha un'istanza.
+     */
+    instanceId: text("instance_id").references(() => instances.id, {
+      onDelete: "cascade",
+    }),
     title: text("title").notNull().default("Nuova chat"),
     piSessionPath: text("pi_session_path").notNull(),
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
@@ -65,6 +133,7 @@ export const chatSessions = sqliteTable(
   },
   (t) => [
     index("idx_chats_user_app").on(t.userId, t.appId, t.archived, t.updatedAt),
+    index("idx_chats_instance").on(t.instanceId, t.archived, t.updatedAt),
   ],
 );
 
@@ -352,6 +421,10 @@ export const routines = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    /** L'istanza a cui appartiene la routine (ticket 170). */
+    instanceId: text("instance_id").references(() => instances.id, {
+      onDelete: "cascade",
+    }),
     appId: text("app_id").notNull(),
     agentId: text("agent_id").notNull(),
     name: text("name").notNull(),
@@ -379,6 +452,7 @@ export const routines = sqliteTable(
   (t) => [
     index("idx_routines_due").on(t.paused, t.triggerKind, t.nextRunAt),
     index("idx_routines_user_app").on(t.userId, t.appId, t.agentId),
+    index("idx_routines_instance").on(t.instanceId, t.appId),
   ],
 );
 
@@ -464,6 +538,10 @@ export const agentWaits = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    /** L'istanza di cui è l'attesa (ticket 170). */
+    instanceId: text("instance_id").references(() => instances.id, {
+      onDelete: "cascade",
+    }),
     appId: text("app_id").notNull(),
     agentId: text("agent_id").notNull(),
     chatId: text("chat_id")
@@ -489,5 +567,6 @@ export const agentWaits = sqliteTable(
     /** Le attese di una chat: la UI le mostra, la cancellazione le porta via. */
     index("idx_agent_waits_chat").on(t.chatId, t.closedAt),
     index("idx_agent_waits_routine").on(t.routineId),
+    index("idx_agent_waits_instance").on(t.instanceId, t.closedAt),
   ],
 );

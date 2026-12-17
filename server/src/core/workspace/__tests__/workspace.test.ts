@@ -9,6 +9,7 @@ import {
   isInsideWorkspace,
   isReadOnlyArea,
   workspaceDirFor,
+  workspaceKeyForChat,
   workspaceRelativePath,
   workspacesRootDir,
 } from "../paths";
@@ -20,34 +21,34 @@ function tempDataDir() {
   return dir;
 }
 
-describe("workspace — path e confini", () => {
-  test("il workspace di un utente non è quello di un altro", () => {
+describe("workspace — path e confini (per istanza)", () => {
+  test("il workspace di un'istanza non è quello di un'altra", () => {
     const dataDir = tempDataDir();
-    const a = workspaceDirFor("user-a", "librarian", dataDir);
-    const b = workspaceDirFor("user-b", "librarian", dataDir);
+    const a = workspaceDirFor("inst-a", dataDir);
+    const b = workspaceDirFor("inst-b", dataDir);
     expect(a).not.toBe(b);
-    expect(a.endsWith(path.join("workspaces", "user-a", "librarian"))).toBe(true);
+    expect(a.endsWith(path.join("workspaces", "inst-a"))).toBe(true);
     expect(workspacesRootDir(dataDir).endsWith("workspaces")).toBe(true);
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
   test("ensureWorkspace crea le sottocartelle ed è idempotente", () => {
     const dataDir = tempDataDir();
-    const root = ensureWorkspace("user-a", "librarian", dataDir);
+    const root = ensureWorkspace("inst-a", dataDir);
     for (const dir of ["notes", "scripts", "out", "skills"]) {
       expect(fs.existsSync(path.join(root, dir))).toBe(true);
     }
-    expect(() => ensureWorkspace("user-a", "librarian", dataDir)).not.toThrow();
+    expect(() => ensureWorkspace("inst-a", dataDir)).not.toThrow();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
   test("rifiuta risalite e path assoluti fuori dal workspace", () => {
     const dataDir = tempDataDir();
-    const ws = workspaceDirFor("user-a", "librarian", dataDir);
+    const ws = workspaceDirFor("inst-a", dataDir);
 
     expect(isInsideWorkspace(ws, path.join(ws, "notes", "a.md"))).toBe(true);
     expect(isInsideWorkspace(ws, "notes/a.md")).toBe(true);
-    expect(isInsideWorkspace(ws, "../../user-b/librarian/notes/a.md")).toBe(false);
+    expect(isInsideWorkspace(ws, "../../inst-b/notes/a.md")).toBe(false);
     expect(isInsideWorkspace(ws, "/etc/passwd")).toBe(false);
     expect(isInsideWorkspace(ws, path.dirname(ws))).toBe(false);
     expect(isInsideWorkspace(ws, "")).toBe(false);
@@ -55,16 +56,32 @@ describe("workspace — path e confini", () => {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
+  test("un instanceId con separatori o risalita viene rifiutato", () => {
+    const dataDir = tempDataDir();
+    expect(() => workspaceDirFor("../altro", dataDir)).toThrow();
+    expect(() => workspaceDirFor("a/b", dataDir)).toThrow();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
   test("skills/ è l'area blindabile", () => {
     const dataDir = tempDataDir();
-    const ws = workspaceDirFor("user-a", "librarian", dataDir);
+    const ws = workspaceDirFor("inst-a", dataDir);
     expect(isReadOnlyArea(ws, path.join(ws, "skills", "pdf", "SKILL.md"))).toBe(true);
     expect(isReadOnlyArea(ws, path.join(ws, "notes", "a.md"))).toBe(false);
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
-  test("il path relativo per il sandbox non contiene separatori iniziali", () => {
-    expect(workspaceRelativePath("user-a", "librarian")).toBe("user-a/librarian");
+  test("il path relativo per il sandbox è l'istanza, senza separatori iniziali", () => {
+    expect(workspaceRelativePath("inst-a")).toBe("inst-a");
+  });
+
+  test("la chiave workspace di una chat è la sua istanza (o il fallback legacy)", () => {
+    expect(
+      workspaceKeyForChat({ instanceId: "inst-a", userId: "user-a", agentId: "librarian" }),
+    ).toBe("inst-a");
+    expect(
+      workspaceKeyForChat({ instanceId: null, userId: "user-a", agentId: "librarian" }),
+    ).toBe("legacy-user-a-librarian");
   });
 });
 
@@ -78,11 +95,11 @@ describe("sandbox — client e confinamento", () => {
   });
 
   test("il cwd viene tradotto nel path del volume, mai fuori", () => {
-    const ws = "/data/workspaces/user-a/librarian";
+    const ws = "/data/workspaces/inst-a";
     // relativo al workspace: la radice è vuota, il resto è un percorso interno
     expect(toVolumePath(ws, ws)).toBe("");
     expect(toVolumePath(ws, `${ws}/notes`)).toBe("notes");
-    expect(toVolumePath(ws, "/data/workspaces/user-b/librarian")).toBeNull();
+    expect(toVolumePath(ws, "/data/workspaces/inst-b")).toBeNull();
     expect(toVolumePath(ws, "/etc")).toBeNull();
   });
 
@@ -90,9 +107,8 @@ describe("sandbox — client e confinamento", () => {
     const sent: Array<{ url: string; body: string }> = [];
     const ops = createSandboxBashOperations({
       config: { url: "http://sandbox", token: "t", mode: "agent", bashEnabled: true },
-      userId: "user-a",
-      agentId: "librarian",
-      workspaceDir: "/data/workspaces/user-a/librarian",
+      instanceId: "inst-a",
+      workspaceDir: "/data/workspaces/inst-a",
       fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
         sent.push({ url: String(input), body: String(init?.body ?? "") });
         return new Response(JSON.stringify({ type: "exit", code: 0 }) + "\n", { status: 200 });
@@ -101,20 +117,19 @@ describe("sandbox — client e confinamento", () => {
 
     // la cwd della sessione Pi (fuori workspace) non fa fallire: si usa la radice
     await ops.exec("ls", "/data/sandbox", { onData: () => {} });
-    expect(JSON.parse(sent[0].body).cwd).toBe("user-a/librarian");
+    expect(JSON.parse(sent[0].body).cwd).toBe("inst-a");
 
-    // e nemmeno un path di un altro utente esce dal proprio
-    await ops.exec("ls", "/data/workspaces/user-b/librarian", { onData: () => {} });
-    expect(JSON.parse(sent[1].body).cwd).toBe("user-a/librarian");
+    // e nemmeno un path di un'altra istanza esce dal proprio
+    await ops.exec("ls", "/data/workspaces/inst-b", { onData: () => {} });
+    expect(JSON.parse(sent[1].body).cwd).toBe("inst-a");
   });
 
   test("lo stream NDJSON diventa output + exit code", async () => {
     const chunks: string[] = [];
     const ops = createSandboxBashOperations({
       config: { url: "http://sandbox", token: "t", mode: "agent", bashEnabled: true },
-      userId: "user-a",
-      agentId: "librarian",
-      workspaceDir: "/data/workspaces/user-a/librarian",
+      instanceId: "inst-a",
+      workspaceDir: "/data/workspaces/inst-a",
       fetchImpl: (async () => {
         const body = [
           JSON.stringify({ type: "out", data: "hello " }),
@@ -125,7 +140,7 @@ describe("sandbox — client e confinamento", () => {
       }) as unknown as typeof fetch,
     });
 
-    const res = await ops.exec("echo", "/data/workspaces/user-a/librarian", {
+    const res = await ops.exec("echo", "/data/workspaces/inst-a", {
       onData: (b) => chunks.push(b.toString()),
     });
     expect(res.exitCode).toBe(0);
@@ -139,14 +154,13 @@ describe("sandbox — client e confinamento", () => {
     process.env.SANDBOX_QUOTA_MB = "0";
     try {
       const dataDir = tempDataDir();
-      const ws = ensureWorkspace("user-a", "librarian", dataDir);
+      const ws = ensureWorkspace("inst-a", dataDir);
       fs.writeFileSync(path.join(ws, "out", "grosso.bin"), Buffer.alloc(4096));
 
       let called = 0;
       const ops = createSandboxBashOperations({
         config: { url: "http://sandbox", token: "t", mode: "agent", bashEnabled: true },
-        userId: "user-a",
-        agentId: "librarian",
+        instanceId: "inst-a",
         workspaceDir: ws,
         fetchImpl: (async () => {
           called += 1;
@@ -168,16 +182,15 @@ describe("sandbox — client e confinamento", () => {
   test("se il sandbox non risponde, l'errore è esplicito", async () => {
     const ops = createSandboxBashOperations({
       config: { url: "http://sandbox", token: "t", mode: "agent", bashEnabled: true },
-      userId: "user-a",
-      agentId: "librarian",
-      workspaceDir: "/data/workspaces/user-a/librarian",
+      instanceId: "inst-a",
+      workspaceDir: "/data/workspaces/inst-a",
       fetchImpl: (async () => {
         throw new Error("ECONNREFUSED");
       }) as unknown as typeof fetch,
     });
 
     await expect(
-      ops.exec("ls", "/data/workspaces/user-a/librarian", { onData: () => {} }),
+      ops.exec("ls", "/data/workspaces/inst-a", { onData: () => {} }),
     ).rejects.toThrow(/Officina non raggiungibile/);
   });
 });
@@ -185,10 +198,9 @@ describe("sandbox — client e confinamento", () => {
 describe("sandbox — write confinato", () => {
   test("scrive dentro il workspace e rifiuta l'esterno", async () => {
     const dataDir = tempDataDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     const [tool] = createWorkspaceWriteTool({
       workspaceDir: ws,
-      userId: "user-a",
       agentId: "librarian",
       allowSkillsWrite: true,
     });
@@ -213,10 +225,9 @@ describe("sandbox — write confinato", () => {
 
   test("con skills blindate non può riscrivere SKILL.md", async () => {
     const dataDir = tempDataDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     const [tool] = createWorkspaceWriteTool({
       workspaceDir: ws,
-      userId: "user-a",
       agentId: "librarian",
       allowSkillsWrite: false,
     });
@@ -235,44 +246,43 @@ describe("sandbox — write confinato", () => {
   });
 });
 
-describe("namespace unico: /work/<userId>/<agentId>", () => {
+describe("namespace unico: /work/<instanceId>", () => {
   test("il path del container è lo stesso nelle due modalità", () => {
-    expect(containerWorkspacePath("user-a", "librarian")).toBe("/work/user-a/librarian");
-    expect(containerWorkspacePath("user-a", "librarian", "inbox/x.csv")).toBe(
-      "/work/user-a/librarian/inbox/x.csv",
+    expect(containerWorkspacePath("inst-a")).toBe("/work/inst-a");
+    expect(containerWorkspacePath("inst-a", "inbox/x.csv")).toBe(
+      "/work/inst-a/inbox/x.csv",
     );
-    expect(containerWorkspacePath("user-a", "librarian", "/notes/a.md")).toBe(
-      "/work/user-a/librarian/notes/a.md",
+    expect(containerWorkspacePath("inst-a", "/notes/a.md")).toBe(
+      "/work/inst-a/notes/a.md",
     );
   });
 
   test("la traduzione accetta solo il proprio workspace", () => {
-    expect(fromContainerWorkspacePath("user-a", "librarian", "/work/user-a/librarian")).toBe("");
+    expect(fromContainerWorkspacePath("inst-a", "/work/inst-a")).toBe("");
     expect(
-      fromContainerWorkspacePath("user-a", "librarian", "/work/user-a/librarian/inbox/x.csv"),
+      fromContainerWorkspacePath("inst-a", "/work/inst-a/inbox/x.csv"),
     ).toBe("inbox/x.csv");
     expect(
-      fromContainerWorkspacePath("user-a", "librarian", "/work/user-b/librarian/inbox/x.csv"),
+      fromContainerWorkspacePath("inst-a", "/work/inst-b/inbox/x.csv"),
     ).toBeNull();
     expect(
-      fromContainerWorkspacePath("user-a", "librarian", "/work/user-a/librarian-altro/x"),
+      fromContainerWorkspacePath("inst-a", "/work/inst-a-altro/x"),
     ).toBeNull();
-    expect(fromContainerWorkspacePath("user-a", "librarian", "/etc/passwd")).toBeNull();
+    expect(fromContainerWorkspacePath("inst-a", "/etc/passwd")).toBeNull();
   });
 
   test("write accetta il path /work e scrive il file giusto", async () => {
     const dataDir = tempDataDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     const [tool] = createWorkspaceWriteTool({
       workspaceDir: ws,
-      userId: "user-a",
       agentId: "librarian",
       allowSkillsWrite: true,
     });
 
     await tool.execute(
       "t",
-      { path: "/work/user-a/librarian/notes/via-container.md", content: "# scrittura" },
+      { path: "/work/inst-a/notes/via-container.md", content: "# scrittura" },
       undefined,
       undefined,
       {} as never,
@@ -283,7 +293,7 @@ describe("namespace unico: /work/<userId>/<agentId>", () => {
     await expect(
       tool.execute(
         "t",
-        { path: "/work/user-b/librarian/notes/x.md", content: "x" },
+        { path: "/work/inst-b/notes/x.md", content: "x" },
         undefined,
         undefined,
         {} as never,
@@ -297,17 +307,16 @@ describe("namespace unico: /work/<userId>/<agentId>", () => {
 describe("namespace unico: esito di write", () => {
   test("il messaggio non espone il path dell'host", async () => {
     const dataDir = tempDataDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     const [tool] = createWorkspaceWriteTool({
       workspaceDir: ws,
-      userId: "user-a",
       agentId: "librarian",
       allowSkillsWrite: true,
     });
 
     const result = (await tool.execute(
       "t",
-      { path: "/work/user-a/librarian/out/x.txt", content: "ciao" },
+      { path: "/work/inst-a/out/x.txt", content: "ciao" },
       undefined,
       undefined,
       {} as never,
@@ -316,7 +325,7 @@ describe("namespace unico: esito di write", () => {
     // Su Windows il separatore è \\: qui interessa il namespace, non il separatore.
     const text = (result.content?.map((c) => c.text ?? "").join(" ") ?? "").replace(/\\/g, "/");
     expect(text).not.toContain(dataDir);
-    expect(text).toContain("/work/user-a/librarian/out/x.txt");
+    expect(text).toContain("/work/inst-a/out/x.txt");
 
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
@@ -338,12 +347,11 @@ describe("interruttori: file sì, comandi no", () => {
 
   test("con bash spento i tool del workspace restano: read e write", async () => {
     const dataDir = tempDataDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
 
     // come in sessionHost: workspace sì, sandbox no → nessun tool bash
     const tools = createWorkspaceWriteTool({
       workspaceDir: ws,
-      userId: "user-a",
       agentId: "librarian",
       allowSkillsWrite: false,
     });
@@ -358,8 +366,7 @@ describe("interruttori: file sì, comandi no", () => {
     expect(
       createWorkspaceBashTool({
         config: null,
-        userId: "user-a",
-        agentId: "librarian",
+        instanceId: "inst-a",
         workspaceDir: "/tmp/ws",
       }),
     ).toEqual([]);
@@ -369,10 +376,9 @@ describe("interruttori: file sì, comandi no", () => {
 describe("path relativi: mai sulla sandbox della sessione", () => {
   test("write con path relativo finisce nel workspace", async () => {
     const dataDir = tempDataDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     const [tool] = createWorkspaceWriteTool({
       workspaceDir: ws,
-      userId: "user-a",
       agentId: "librarian",
       allowSkillsWrite: true,
     });
