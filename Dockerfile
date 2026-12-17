@@ -80,6 +80,15 @@ RUN YTM_DATA_DIR=/tmp/ytm-smoke uv run plugins/media/server/ytm/ytm.py --help > 
  && rm -rf /tmp/ytm-smoke \
  && chmod -R a+rX /opt/uv-cache
 
+# Lo slave Antigravity (ticket 217) e' un processo che il server lancia (PATH: `agy`,
+# override `AGY_BIN`): sta nell'immagine, non sull'host. Il login (una volta) si fa con
+# `docker exec -it fuegolab agy login --no-browser` e resta in `$HOME` = /app/data/pi-home
+# (volume persistente): `AGY_HOME` non esiste, agy usa `~/.gemini/antigravity-cli`.
+RUN curl -fsSL https://antigravity.google/cli/install.sh | HOME=/opt/agy-install bash \
+ && cp /opt/agy-install/.local/bin/agy /usr/local/bin/agy \
+ && rm -rf /opt/agy-install \
+ && agy --version
+
 USER bun
 
 EXPOSE 3000
