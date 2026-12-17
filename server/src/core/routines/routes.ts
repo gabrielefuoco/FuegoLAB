@@ -34,6 +34,7 @@ import {
   type RoutineRow,
 } from "./store";
 import { enqueueRoutineRun, runRoutineNow, type RoutineSchedulerDeps } from "./scheduler";
+import { ensureDefaultRoutine } from "./defaults";
 import {
   createInstanceResolver,
   requestInstanceId,
@@ -233,6 +234,21 @@ export function createRoutineRoutes(deps: RoutineRoutesDeps): Hono<AppEnv> {
           userId: user.id,
           ...(appId ? { appId } : {}),
         }).map((instance) => instance.id);
+    /**
+     * Ticket 186: «ensure alla lettura». Le istanze nate prima che esistesse la routine di
+     * default (o con le righe seminate a mano) la vedono comparire qui alla prima apertura;
+     * l'id è deterministico, quindi sui giri successivi non si scrive nulla.
+     */
+    for (const instanceId of accessibleInstanceIds ?? [requested!]) {
+      const instance = findInstanceById(db, instanceId);
+      if (!instance) continue;
+      ensureDefaultRoutine(db, {
+        instanceId: instance.id,
+        appId: instance.appId,
+        declaration: deps.getApp(instance.appId)?.defaultRoutine ?? null,
+        now: now(),
+      });
+    }
     return c.json({
       routines: listRoutines(db, {
         userId: user.id,

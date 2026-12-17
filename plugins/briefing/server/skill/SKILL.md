@@ -24,7 +24,10 @@ come **artefatto**. Questa è la procedura; il resto del lavoro lo fanno i tool 
    non stanno nel sommario, `fetch_content` sull'URL (o `web_search`). Non inventare:
    quello che non hai verificato si dice come è nel feed.
 5. **Scrivi il file** `briefings/AAAA-MM-GG.md` con `write` (frontmatter e struttura in
-   `references/redazione.md`).
+   `references/redazione.md`). Il briefing si scrive **sempre**, anche a giornata vuota: se
+   non c'è niente di nuovo, il file esiste lo stesso e dice «Niente di rilevante oggi».
+   La data nel nome è quella di **oggi** (il giorno del turno), non quella dell'occorrenza
+   mancata.
 6. **Salva l'artefatto**: `save_artifact({ path: "briefings/AAAA-MM-GG.md" })`. Per il
    briefing giornaliero si salva **senza chiedere conferma** — stesso path = stesso
    artefatto, si aggiorna in silenzio. Chiedi conferma solo quando ciò che salvi è una

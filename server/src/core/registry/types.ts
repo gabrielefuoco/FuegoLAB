@@ -111,6 +111,35 @@ export interface PluginSecretDeclaration {
   label: string;
 }
 
+/**
+ * La **routine di default** di un'app (ticket 186): il plugin la dichiara, il Core la crea
+ * alla nascita di ogni istanza (id deterministico, idempotente, nessun duplicato). Da lì in
+ * poi è una routine come le altre: orario e istruzione si cambiano dalla UI delle routine.
+ */
+export interface PluginDefaultRoutine {
+  /** L'agente a cui la routine parla (deve essere uno degli agenti del plugin). */
+  agentId: string;
+  name: string;
+  instruction: string;
+  /** Sempre `schedule`: la routine di default è un appuntamento a orario. */
+  triggerKind: "schedule";
+  /** Espressione cron a 5 campi (`0 6 * * *` = ogni giorno alle 06:00). */
+  cron: string;
+  /** Fuso orario IANA (`Europe/Rome`): un cron senza fuso sbaglia di un'ora due volte l'anno. */
+  timezone: string;
+  /**
+   * Il **passo deterministico prima del messaggio** (ticket 186), es. il job di fetch del
+   * Briefing: lo scheduler lo esegue prima di accodare il turno dell'agente, per ogni run
+   * di una routine di quell'agente. Non è un tool: il modello non decide se scaricare. Se
+   * lancia, il turno parte lo stesso.
+   */
+  beforeRun?: (params: {
+    instanceId: string;
+    userId: string;
+    now: Date;
+  }) => Promise<void> | void;
+}
+
 export interface BackendAppDefinition {
   id: string;
   agents: Record<string, BackendAgentDefinition>;
@@ -118,4 +147,6 @@ export interface BackendAppDefinition {
   mountRoutes: (api: Hono<any>) => void;
   /** Segreti dichiarati dal plugin (ticket 208). Assente = nessuno. */
   secrets?: readonly PluginSecretDeclaration[];
+  /** La routine che il Core crea alla nascita di ogni istanza dell'app (ticket 186). */
+  defaultRoutine?: PluginDefaultRoutine;
 }

@@ -1,3 +1,5 @@
+import type { PluginDefaultRoutine } from "../registry/types";
+
 /**
  * Istanze di default dichiarate dalle app (ticket 170).
  *
@@ -9,10 +11,18 @@
  * «Il mio briefing» (Curatore), Media → «I miei media» (Curatore e Video; `musica` arriva con 198). Le app che non compaiono qui non hanno istanza di
  * default: il rail parte vuoto (Viaggi, Studio).
  */
+
 export interface DefaultInstanceDefinition {
   readonly appId: string;
   readonly name: string;
   readonly agents: readonly { readonly agentId: string; readonly sort: number }[];
+  /**
+   * La routine di default dell'istanza (ticket 186): la **stessa** che il plugin dichiara
+   * nel suo contratto (`briefingBackendApp.defaultRoutine`), qui in copia server-side perché
+   * `ensureDefaultInstance` non importa il registro dei plugin (ciclo). Il test
+   * `routines/__tests__/defaults.test.ts` verifica che le due non divergano.
+   */
+  readonly routine?: Omit<PluginDefaultRoutine, "beforeRun">;
 }
 
 export const DEFAULT_INSTANCE_DEFINITIONS: readonly DefaultInstanceDefinition[] = [
@@ -33,6 +43,14 @@ export const DEFAULT_INSTANCE_DEFINITIONS: readonly DefaultInstanceDefinition[] 
     appId: "briefing",
     name: "Il mio briefing",
     agents: [{ agentId: "curator", sort: 0 }],
+    routine: {
+      agentId: "curator",
+      name: "Briefing delle 06:00",
+      instruction: "Scrivi il briefing di oggi",
+      triggerKind: "schedule",
+      cron: "0 6 * * *",
+      timezone: "Europe/Rome",
+    },
   },
   {
     appId: "media",
