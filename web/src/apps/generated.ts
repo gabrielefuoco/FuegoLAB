@@ -4,6 +4,7 @@
 // disallineato rispetto a plugins/*.
 
 import BooksManifest from "@fuegolab/plugin-books/web";
+import BriefingManifest from "@fuegolab/plugin-briefing/web";
 import FilesManifest from "@fuegolab/plugin-files/web";
 import FitnessManifest from "@fuegolab/plugin-fitness/web";
 
@@ -12,6 +13,7 @@ import type { FrontendAppManifest } from "@/core/registry/types";
 /** Manifest web, nell'ordine delle cartelle in `plugins/`. */
 export const discoveredFrontendApps: readonly FrontendAppManifest[] = [
   BooksManifest,
+  BriefingManifest,
   FilesManifest,
   FitnessManifest,
 ];

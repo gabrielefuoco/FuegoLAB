@@ -4,6 +4,7 @@
 // disallineato rispetto a plugins/*.
 
 import { booksBackendApp, createBooksBackendApp } from "@fuegolab/plugin-books/server";
+import { briefingBackendApp, createBriefingBackendApp } from "@fuegolab/plugin-briefing/server";
 import { filesBackendApp, createFilesBackendApp } from "@fuegolab/plugin-files/server";
 import { fitnessBackendApp, createFitnessBackendApp } from "@fuegolab/plugin-fitness/server";
 
@@ -12,6 +13,7 @@ import type { BackendPluginSource } from "./defineBackendApp";
 /** Plugin lato server, nell'ordine delle cartelle in `plugins/`: dichiarazione + factory. */
 export const backendPluginSources: readonly BackendPluginSource[] = [
   { declaration: booksBackendApp, create: createBooksBackendApp },
+  { declaration: briefingBackendApp, create: createBriefingBackendApp },
   { declaration: filesBackendApp, create: createFilesBackendApp },
   { declaration: fitnessBackendApp, create: createFitnessBackendApp },
 ];

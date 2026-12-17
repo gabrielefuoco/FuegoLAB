@@ -21,6 +21,7 @@
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@fuegolab/plugin-books": "workspace:*",
+    "@fuegolab/plugin-briefing": "workspace:*",
     "@fuegolab/plugin-files": "workspace:*",
     "@fuegolab/plugin-fitness": "workspace:*",
     "@fuegolab/shared": "workspace:*",
