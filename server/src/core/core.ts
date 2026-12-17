@@ -74,6 +74,7 @@ import { withWaitTools } from "./waits/tools";
 import { SlaveService } from "./slaves/service";
 import { withSlaveTools } from "./slaves/tools";
 import { createSkillRoutes } from "./workspace/skillRoutes";
+import { seedArtefattiSkill } from "./workspace/artefattiSkill";
 import { createWorkspaceRoutes } from "./workspace/routes";
 
 /** Cartella delle migration Drizzle (`server/drizzle`). */
@@ -359,6 +360,17 @@ export function createCore(config: CoreConfig): Core {
   });
   for (const [appId, appDef] of appMap) {
     appMap.set(appId, withSlaveTools(appDef, { service: slaveService }));
+  }
+
+  // 3c. Skill condivise (ticket 204): la convenzione sugli artefatti sta in
+  //     `<DATA>/workspaces/_shared/skills/artefatti`, letta da ogni workspace d'istanza
+  //     (`skillsDirsFor`). Si semina una volta per server, idempotente: un riavvio
+  //     aggiorna la skill e non tocca i file dell'utente.
+  {
+    const seeded = seedArtefattiSkill(env.dataDir);
+    if (seeded.error) {
+      console.warn(`[skills] artefatti non seminata: ${seeded.error}`);
+    }
   }
 
   // 4. Router Hono: pubbliche, protette, 404 JSON, statiche.
