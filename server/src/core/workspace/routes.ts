@@ -7,13 +7,16 @@ import type {
   WorkspaceUsageDto,
 } from "@fuegolab/shared/workspace";
 import type { AppEnv } from "../auth/types";
+import { db as defaultDb } from "../db/client";
 import { jsonError } from "../http/errors";
+import { roleOf } from "../instances/membership";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
 import { workspaceDirFor, isInsideWorkspace } from "./paths";
 import { workspaceUsage } from "./usage";
 import { ALLOWED_MIME, MAX_ATTACHMENT_BYTES, sanitizeFilename } from "../attachments/storage";
 
 export interface WorkspaceRoutesDeps {
+  db?: typeof defaultDb;
   dataDir?: string;
   getApp?: (appId: string) =>
     | {
@@ -32,20 +35,24 @@ const ROOT_DIRS = ["inbox", "out", "notes", "scripts", "skills"];
 
 export function createWorkspaceRoutes(deps: WorkspaceRoutesDeps = {}): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
+  const db = deps.db ?? defaultDb;
   const getApp = deps.getApp ?? defaultGetBackendApp;
 
   /**
    * Risolve il workspace di un agente **che ha diritto ad averlo**. Restituisce 404 anche
-   * quando il workspace esiste ma l'agente non è abilitato: non si conferma nulla.
+   * quando il workspace esiste ma l'agente non è abilitato, o l'utente non è membro
+   * dell'istanza (ticket 172): non si conferma nulla.
    */
   const resolveWorkspace = (
-    _userId: string,
+    userId: string,
     appId: string,
     agentId: string,
     instanceId: string,
   ): string | null => {
     const agent = getApp(appId)?.agents[agentId];
     if (!agent?.toolbox?.workspace || !instanceId) return null;
+    // Il workspace è dell'istanza: solo i suoi membri (titolare o membro) lo vedono.
+    if (!roleOf(db, instanceId, userId)) return null;
     try {
       return workspaceDirFor(instanceId, deps.dataDir);
     } catch {
@@ -85,7 +92,8 @@ export function createWorkspaceRoutes(deps: WorkspaceRoutesDeps = {}): Hono<AppE
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
-    const instanceId = c.req.query("instanceId") ?? "";
+    const instanceId =
+      c.req.query("instanceId") ?? c.req.query("instance") ?? "";
 
     const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);
     if (!workspaceDir) return jsonError(c, "NOT_FOUND", "Workspace non disponibile", 404);
@@ -104,7 +112,8 @@ export function createWorkspaceRoutes(deps: WorkspaceRoutesDeps = {}): Hono<AppE
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
-    const instanceId = c.req.query("instanceId") ?? "";
+    const instanceId =
+      c.req.query("instanceId") ?? c.req.query("instance") ?? "";
     const relative = c.req.query("path") ?? "";
 
     const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);
@@ -158,7 +167,8 @@ export function createWorkspaceRoutes(deps: WorkspaceRoutesDeps = {}): Hono<AppE
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
-    const instanceId = c.req.query("instanceId") ?? "";
+    const instanceId =
+      c.req.query("instanceId") ?? c.req.query("instance") ?? "";
     const relative = c.req.query("path") ?? "";
 
     const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);
@@ -185,7 +195,8 @@ export function createWorkspaceRoutes(deps: WorkspaceRoutesDeps = {}): Hono<AppE
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
-    const instanceId = c.req.query("instanceId") ?? "";
+    const instanceId =
+      c.req.query("instanceId") ?? c.req.query("instance") ?? "";
 
     const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);
     if (!workspaceDir) return jsonError(c, "NOT_FOUND", "Workspace non disponibile", 404);
@@ -240,7 +251,8 @@ export function createWorkspaceRoutes(deps: WorkspaceRoutesDeps = {}): Hono<AppE
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
-    const instanceId = c.req.query("instanceId") ?? "";
+    const instanceId =
+      c.req.query("instanceId") ?? c.req.query("instance") ?? "";
     const relative = c.req.query("path") ?? "";
 
     const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);

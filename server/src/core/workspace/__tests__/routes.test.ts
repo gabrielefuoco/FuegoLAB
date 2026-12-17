@@ -5,10 +5,14 @@ import path from "node:path";
 import { Hono } from "hono";
 import { errorHandler } from "../../http/errors";
 import type { AppEnv } from "../../auth/types";
+import { instanceMembers, instances } from "../../db/schema";
+import { createTempTestDb, type TempTestDb } from "../../testing/db";
 import { createWorkspaceRoutes } from "../routes";
 import { ensureWorkspace } from "../paths";
 
 let dataDir: string;
+let db: TempTestDb["db"];
+let cleanupDb: () => void;
 
 const apps = {
   files: { agents: { "file-editor": { toolbox: { workspace: true, sandbox: true } } } },
@@ -20,10 +24,25 @@ const apps = {
 
 beforeEach(() => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-wsfiles-"));
+  const harness = createTempTestDb();
+  db = harness.db;
+  cleanupDb = harness.cleanup;
+  harness.seedUsers([
+    { id: "user-1", name: "Uno", email: "uno@example.com" },
+    { id: "user-2", name: "Due", email: "due@example.com" },
+  ]);
+  // L'istanza `inst-1` è di user-1 (ticket 172: si entra solo nelle proprie istanze).
+  db.insert(instances)
+    .values({ id: "inst-1", appId: "files", name: "File", createdAt: new Date() })
+    .run();
+  db.insert(instanceMembers)
+    .values({ instanceId: "inst-1", userId: "user-1", role: "owner" })
+    .run();
 });
 
 afterEach(() => {
   fs.rmSync(dataDir, { recursive: true, force: true });
+  cleanupDb?.();
 });
 
 function makeApp() {
@@ -46,7 +65,7 @@ function makeApp() {
   });
   app.route(
     "/api",
-    createWorkspaceRoutes({ dataDir, getApp: (id) => apps[id as keyof typeof apps] }),
+    createWorkspaceRoutes({ db, dataDir, getApp: (id) => apps[id as keyof typeof apps] }),
   );
   return app;
 }
@@ -101,14 +120,18 @@ describe("workspace — elenco", () => {
     }
   });
 
-  test("un altro utente non vede il workspace", async () => {
+  test("un altro utente non vede il workspace (404, non si conferma nulla)", async () => {
     seedAgent();
     fs.writeFileSync(path.join(dataDir, "workspaces/inst-1/out/x.txt"), "x");
-    const res = await makeApp().request("/api/workspace?appId=files&agentId=file-editor&instanceId=inst-2", {
-      headers: { "x-test-user": "user-2" },
-    });
-    const body = (await res.json()) as { entries: unknown[] };
-    expect(body.entries).toHaveLength(0);
+    const app = makeApp();
+    // Istanza di un altro, e istanza inesistente: stesso 404.
+    for (const instanceId of ["inst-1", "inst-2"]) {
+      const res = await app.request(
+        `/api/workspace?appId=files&agentId=file-editor&instanceId=${instanceId}`,
+        { headers: { "x-test-user": "user-2" } },
+      );
+      expect(res.status).toBe(404);
+    }
   });
 });
 

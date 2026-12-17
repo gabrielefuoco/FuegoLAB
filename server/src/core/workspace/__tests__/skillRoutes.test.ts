@@ -5,10 +5,14 @@ import path from "node:path";
 import { Hono } from "hono";
 import { errorHandler } from "../../http/errors";
 import type { AppEnv } from "../../auth/types";
+import { instanceMembers, instances } from "../../db/schema";
+import { createTempTestDb, type TempTestDb } from "../../testing/db";
 import { createSkillRoutes, validateSkillContent } from "../skillRoutes";
 import { ensureWorkspace } from "../paths";
 
 let dataDir: string;
+let db: TempTestDb["db"];
+let cleanupDb: () => void;
 
 const apps = {
   files: { agents: { "file-editor": { toolbox: { workspace: true } } } },
@@ -17,9 +21,21 @@ const apps = {
 
 beforeEach(() => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-skills-"));
+  const harness = createTempTestDb();
+  db = harness.db;
+  cleanupDb = harness.cleanup;
+  harness.seedUsers([{ id: "user-1", name: "Uno", email: "uno@example.com" }]);
+  // Il workspace è dell'istanza: `inst-1` è di user-1 (ticket 172).
+  db.insert(instances)
+    .values({ id: "inst-1", appId: "files", name: "File", createdAt: new Date() })
+    .run();
+  db.insert(instanceMembers)
+    .values({ instanceId: "inst-1", userId: "user-1", role: "owner" })
+    .run();
 });
 afterEach(() => {
   fs.rmSync(dataDir, { recursive: true, force: true });
+  cleanupDb?.();
 });
 
 function makeApp() {
@@ -41,7 +57,7 @@ function makeApp() {
   });
   app.route(
     "/api",
-    createSkillRoutes({ dataDir, getApp: (id) => apps[id as keyof typeof apps] }),
+    createSkillRoutes({ db, dataDir, getApp: (id) => apps[id as keyof typeof apps] }),
   );
   return app;
 }

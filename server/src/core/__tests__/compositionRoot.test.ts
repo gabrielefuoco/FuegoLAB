@@ -205,6 +205,18 @@ describe("composition root: parseEnv + createCore", () => {
     }
   });
 
+  test("AUTOMATION=off non spegne le rotte delle istanze (ticket 172)", async () => {
+    const dir = tempDir("pos-core-instances-");
+    const core = buildCore(dir);
+
+    // La guardia dell'automazione copre solo le rotte della porta: `/api/v1/instances`
+    // esiste e chiede l'autenticazione (401), non risponde 404 come se non ci fosse.
+    const res = await core.app.request("/api/v1/instances", {
+      headers: { host: "127.0.0.1:3000" },
+    });
+    expect(res.status).toBe(401);
+  });
+
   test("l'export legacy `db` è lazy: lancia un errore chiaro se nessuno ha registrato l'istanza", () => {
     expect(() => legacyDb.select()).toThrow(/Database di default non inizializzato/);
   });
