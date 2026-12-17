@@ -38,8 +38,8 @@ Dal grilling del 2026-12-16:
 - [La presenza](tickets/190-presenza-battito.md) — **chiuso il 2026-12-17** (`65504cc`): battito del
   client quando la vista è in primo piano; con presenza su una cosa, la notifica su quella cosa non
   si genera.
-- [Le quattro sorgenti](tickets/191-sorgenti-notifiche.md) — menzione, artefatto salvato, proposta
-  HITL dell'agente, aggiunta/rimozione da un'istanza.
+- [Le quattro sorgenti](tickets/191-sorgenti-notifiche.md) — **chiuso il 2026-12-17** (`e67bc57`):
+  menzione, artefatto salvato, proposta HITL dell'agente, aggiunta/rimozione da un'istanza.
 - [Inbox e pallini](tickets/192-inbox-notifiche-pallini.md) — **chiuso il 2026-12-17** (`8199fbb`):
   popup a schermo intero dal launcher (solo oggi), letta al click, «segna tutte», pallini nel
   rail/chat, interruttori per tipo.

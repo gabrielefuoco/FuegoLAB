@@ -2,12 +2,12 @@
 id: 191
 title: "Le quattro sorgenti: menzione, artefatto salvato, proposta HITL dell'agente, aggiunto/rimosso da un'istanza"
 label: wayfinder:task
-status: open
-assignee: slave-191
+status: closed
+assignee: null
 blocked_by: [189, 190, 172, 173, 174, 182]
 milestone: M10
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -51,3 +51,7 @@ Accendere le quattro sorgenti decise nel grilling del 2026-12-16 (mappa 8) — t
   la notifica non deve duplicarsi (idempotenza — vedi `clientMessageId`).
 - La proposta HITL arriva a *tutti* i membri, compreso chi ha appena chiesto la modifica: la
   presenza lo copre solo se è in quella chat; accettabile.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `e67bc57`): menzione (173) e artefatto (182) erano già accesi — corretto il retry in coda che duplicava la menzione; aggiunte le due sorgenti mancanti: **HITL** (`notifyHitlProposed` in `hitl/propose.ts`, chiamata da `chat/routes` su `onHitlProposed`: destinatari i membri dell'istanza, titolo «<agente> propone: …», link la chat della proposta) e **membri** (`instances/routes.ts`: aggiunta → link istanza, rimozione → link app/launcher, destinatario la persona aggiunta/rimossa, `actorId` = titolare che agisce). 14 test nuovi (`sources191.test.ts` + rotte chat): destinatari, presenza, preferenze, attore escluso.
