@@ -30,6 +30,10 @@ primitive del Pi SDK. Il **pi** per primo (lo **agy** è in 217).
   chiude con `slave_done(outcome, body)`; può mandare `slave_progress`, `slave_note`,
   `slave_ask(question, options)`. Il **`done`** (o l'`ask`) accoda un messaggio e **risveglia** il
   master via `waits`/wake (ticket 154) — mai polling.
+- **Lo slave fa i tool e formatta il risultato**: il brief può chiedere un **blocco JSON** finale
+  nel report (es. per «trova posti»: nome, voto con fonte, recensioni, indirizzo, lat/lng,
+  placeId, googleMapsUrl) — il master legge il JSON e non richiama i tool. I tool dei plugin
+  (`search_places`, …) sono tra quelli ereditati dal master, quindi disponibili allo slave pi.
 - **Limiti**: n. massimo di slave in parallelo (default, es. 4), cap dell'output del report (es.
   50 KB, troncato con nota), niente ricorsione, slave one-shot (niente `say`/steer in v1).
 - **Cosa vede l'utente**: lo spawn e l'esito compaiono nel transcript del master (tool summary); il

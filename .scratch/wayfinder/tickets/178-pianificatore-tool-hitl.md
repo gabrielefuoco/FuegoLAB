@@ -23,18 +23,18 @@ Google Maps con un link (213).
   (open-meteo), `fetch_place_details` (Wikipedia it). **Si buttano** `calculate_route` e
   `optimize_day_route` (erano Mapbox Directions e il TSP su Haversine): l'agente propone l'ordine
   leggendo le coordinate, per le indicazioni c'è il link a Google Maps.
-- **I tool slave** (mappa 10, 216–217) sono tra i suoi tool: per «dove mangio in via X» spawna uno
-  slave **agy** col brief, aspetta il risveglio e legge il report (nomi, voti raccontati, indirizzi);
-  poi i nomi scelti si geocodificano con `search_places` (Demo Key).
+- **I tool slave** (mappa 10, 216) sono tra i suoi tool: per «dove mangio in via X» spawna uno
+  slave **pi** col brief, aspetta il risveglio e legge il report — un **blocco JSON** completo
+  (nome, voto con fonte, recensioni, indirizzo, lat/lng, placeId, link) già geocodificato dallo
+  slave con `search_places`. Il master non richiama tool: propone le tappe dal JSON.
 - **Modifica** (proposte, un handler `trips.*`): `add_trip_stage`, `update_trip_stage`,
   `delete_trip_stage`, `move_trip_stage`, `create_day`, `update_trip_day`, `delete_trip_day`,
   `initialize_day_geography`, `fix_geocoding_for_day`, `generate_full_itinerary`.
   Le proposte arrivano come `propose_*` sul modello di `books` (`propose_book_actions`), con un
   handler unico per l'itinerario (o più handler `trips.<azione>`): il commit deve restare
   transazionale. `needsApproval` di Viaggetto → HITL (confermabile da qualunque membro, vedi 174).
-- **«Dove mangio in via X?»**: l'agente delega a uno slave agy il consiglio sui posti (la sua
-  ricerca Google: nomi, voti, indirizzi), poi geocodifica i nomi scelti e ne fa tappe; ogni tappa
-  porta il suo link a Google Maps (213/214).
+- **«Dove mangio in via X?»**: l'agente delega a uno slave pi (mappa 10) che cerca e geocodifica e
+  restituisce il JSON; l'agente ne fa tappe; ogni tappa porta il suo link a Google Maps (213/214).
 - **Niente calcolo geografico in codice** salvo le funzioni dei link; il geocoding passa da Places.
 - Chiavi esterne: `GOOGLE_MAPS_API_KEY` (server, 213), niente chiave per open-meteo/Wikipedia.
 - System prompt del Pianificatore (in italiano, stile di Viaggetto: propone, non impone).

@@ -24,10 +24,10 @@ routing, niente ottimizzatore, niente carta.** I voti non sono un campo struttur
   risultati. **Niente `rating`/`userRatingCount`/foto** (la Demo Key esclude gli UGC: voti e
   recensioni restano fuori). `openNow`, `includedType`, `locationRestriction`/`locationBias`
   disponibili.
-- **Chi consiglia**: per «quali sono i migliori ristoranti qui» il Pianificatore usa i **tool slave**
-  (mappa 10: `slave_spawn(agent: "agy")` + `slave_show`) — lo slave agy cerca col suo `search_web`,
-  riporta nomi, voti (prosa) e indirizzi nel report. Poi i nomi scelti si **geocodificano con
-  Places (Demo Key)** → coordinate, `place_id`, indirizzo.
+- **Chi cerca e geocodifica**: lo fa uno **slave pi** (mappa 10) — eredita `web_search` (212) e
+  `search_places` (qui): cerca i posti, li geocodifica e chiude il report con un **blocco JSON**
+  completo (`name, rating, ratingSource, reviews, address, lat, lng, placeId, googleMapsUrl`). Il
+  Pianificatore legge il JSON con `slave_show` e propone le tappe — senza richiamare tool.
 - **Niente routing né ottimizzatore**: l'ordine delle tappe lo decide il Pianificatore in chat.
   Le indicazioni le dà **Google Maps con un click**:
   - tappa: `https://www.google.com/maps/search/?api=1&query=<lat>,<lng>&query_place_id=<id>`

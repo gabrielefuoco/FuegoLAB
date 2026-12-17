@@ -62,12 +62,20 @@ Decisioni prese senza ticket, sempre nel grilling del 17/12:
   il processo `agy -p` nel sandbox; il master sceglie `agent: "pi" | "agy"` nello spawn.
 - **I tool degli slave sono tool del Core**, concessi per-agente dalla tool policy (`toolNames`)
   come gli altri: un plugin decide quale agente può delegare.
+- **Lo slave fa i tool e chiude con il risultato formattato** (deciso il 17/12): il master non
+  richiama i tool, legge e mostra. Per esempio «trova posti + geocodifica» lo fa uno **slave pi**
+  (`web_search` + `search_places`, che eredita dal master) e chiude il report con un **blocco JSON**
+  completo (`name, rating, ratingSource, reviews, address, lat, lng, placeId, googleMapsUrl`); lo
+  slave agy, esterno, non ha i nostri tool — resta per ricerche/consigli pesanti.
 - **Con gli slave, il geo di Viaggi torna semplice**: Maps Demo Key (senza carta, senza voti) e i
   consigli da uno slave agy (mappa 4: 213, 214, 178).
 
 ## Not yet specified
 
 <!-- in scope, ma non abbastanza nitido per un ticket -->
+
+- **Validazione del blocco JSON** del report contro uno schema dichiarato nello `slave_spawn`
+  (opzionale): oggi il contratto è una convenzione del brief, il Core non interpreta il contenuto.
 
 - **I limiti**: quanti slave in parallelo di default (qui sono 4 in contemporanea, 8 task), cap di
   output del report (qui 50 KB), timeout — si fissano scrivendo 216.

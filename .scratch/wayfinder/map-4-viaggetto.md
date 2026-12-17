@@ -86,9 +86,12 @@ Risolte nel grilling geo (16–17/12, deepsearch `C:/Users/gabri/Documents/Secon
   — le prepagate non sono accettate). Places (New) + Maps JS con la Demo Key: **100 richieste/giorno
   per API**, poi si ferma (zero addebiti possibili); niente billing, niente quota Cloud, niente
   alert. Contatore app `GEO_DAILY_CAP=100` con messaggio chiaro.
-- **I voti li racconta uno slave agy** (mappa 10): per «dove mangio» il Pianificatore delega a uno
-  slave agy (la sua ricerca Google, in prosa) e poi geocodifica i nomi scelti con Places Demo Key.
-  Niente Places Enterprise, niente `rating` strutturato (la Demo Key esclude gli UGC).
+- **I posti li trova uno slave pi** (mappa 10): per «dove mangio» il Pianificatore delega a uno
+  slave **pi** — ha `web_search` (212) e `search_places` (213 Demo Key) — che cerca, sceglie,
+  geocodifica e chiude il report con un **blocco JSON** completo (nome, voto con fonte, recensioni,
+  indirizzo, lat/lng, placeId, link). Il master legge il JSON e propone le tappe, senza richiamare
+  tool. Niente Places Enterprise, niente `rating` strutturato (la Demo Key esclude gli UGC: il voto
+  è «raccontato», con la sua fonte).
 - **ToS**: `place_id` si tiene per sempre; coordinate/indirizzi Google max 30 giorni (lo stage
   salva `place_id` + indirizzo; le coordinate si riprendono).
 - **La chiave AI Studio (Gemini) resta inutilizzata**: il Grounding Google Maps è paid-only.
