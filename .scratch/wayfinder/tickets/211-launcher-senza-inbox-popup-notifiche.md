@@ -3,7 +3,7 @@ id: 211
 title: "Launcher senza inbox: via «Azioni in attesa» e «Routine»; le notifiche in un popup a schermo intero"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-192
 blocked_by: [189, 192]
 milestone: M10
 created: 2026-12-16
