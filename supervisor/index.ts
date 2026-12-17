@@ -1,7 +1,14 @@
 import { $ } from "bun";
-import { timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { Readable } from "node:stream";
 import { endProcessGroup, spawnInOwnGroup, waitForExit } from "./process.ts";
+import {
+  AGENT_GROUP_GRACE_MS,
+  KILL_GROUP_SCRIPT,
+  PidMarkerFilter,
+  agentExecArgs,
+  agentPidFile,
+} from "./agentExec.ts";
 import {
   SANDBOX_NONCE_HEADER,
   SANDBOX_SIGNATURE_HEADER,
@@ -45,12 +52,13 @@ const lastUsed = new Map<string, number>();
  * I `docker exec` in volo adesso (ticket `156`). Ognuno è leader del proprio gruppo: allo
  * spegnimento del supervisor si chiudono, invece di restare appesi al socket di Docker.
  *
- * Cosa **non** fa questo elenco: chiudere il processo dentro il container. Il client
- * `docker exec` è un processo nostro, il comando è del container (`SANDBOX_MODE=agent`):
- * per chiudere quello serve un verbo in più nel protocollo del supervisor, ed è la ragione
- * per cui il caso è documentato invece di essere improvvisato qui.
+ * Non basta chiudere il `docker exec`: il comando gira **dentro** il container (ticket 215),
+ * in un namespace di pid diverso. `activeGroups` tiene il pid del gruppo interno (via file
+ * del pid) così allo spegnimento si chiude anche quello.
  */
 const inFlight = new Set<number>();
+/** pid host del `docker exec` → nome container e bersaglio del gruppo interno. */
+const activeGroups = new Map<number, { name: string; target: string }>();
 
 /** Confronto a tempo costante: serve solo a `/reset`, rimasto sul token statico. */
 function staticTokenOk(header: string | null): boolean {
@@ -78,6 +86,19 @@ async function withDocker<T>(fn: () => Promise<T>): Promise<T> {
     return await fn();
   } catch (error) {
     throw new Error(`docker: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/**
+ * Chiude il gruppo del comando **dentro** il container (ticket 215): `SIGTERM` a `-pgid`,
+ * grazia breve, `SIGKILL`. `target` è un pid numerico (verbo `/kill`) o un file del pid
+ * (chiusura interna). Best-effort: il container può essere già fermo o sparito.
+ */
+async function killContainerGroup(name: string, target: string): Promise<void> {
+  try {
+    await $`docker exec ${name} bash -c ${KILL_GROUP_SCRIPT} bash ${target}`.quiet().nothrow();
+  } catch {
+    // Chiamare la chiusura non deve mai essere ciò che fa fallire il turno.
   }
 }
 
@@ -173,6 +194,35 @@ export function startServer() {
         return Response.json({ ok: true, key: parsed.key });
       }
 
+      if (url.pathname === "/kill" && req.method === "POST") {
+        const raw = await req.text();
+        let payload: { cwd?: unknown; pid?: unknown } | null = null;
+        try {
+          payload = JSON.parse(raw) as { cwd?: unknown; pid?: unknown } | null;
+        } catch {
+          payload = null;
+        }
+        const auth = verifySandboxRequest({
+          secret: TOKEN,
+          method: req.method,
+          path: url.pathname,
+          cwd: typeof payload?.cwd === "string" ? payload.cwd : "",
+          body: raw,
+          signature: req.headers.get(SANDBOX_SIGNATURE_HEADER),
+          timestamp: req.headers.get(SANDBOX_TIMESTAMP_HEADER),
+          nonce: req.headers.get(SANDBOX_NONCE_HEADER),
+        });
+        if (!auth.ok) return new Response("unauthorized", { status: 401 });
+        const pid = payload?.pid;
+        const parsed = parseKey(typeof payload?.cwd === "string" ? payload.cwd : "");
+        if (!parsed) return new Response("cwd non valida", { status: 400 });
+        if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) {
+          return new Response("pid non valido", { status: 400 });
+        }
+        await killContainerGroup(containerName(parsed.key), String(pid));
+        return Response.json({ ok: true });
+      }
+
       if (url.pathname !== "/exec" || req.method !== "POST") {
         return new Response("not found", { status: 404 });
       }
@@ -214,26 +264,54 @@ export function startServer() {
 
       const encoder = new TextEncoder();
       const workdir = parsed.inner ? `/work/${parsed.key}/${parsed.inner}` : `/work/${parsed.key}`;
+      const pidFile = agentPidFile(randomBytes(8).toString("hex"));
 
       const stream = new ReadableStream({
         async start(controller) {
           const send = (obj: unknown) =>
             controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
           let pid: number | null = null;
-          // Il client se ne va (turno chiuso dal server): il `docker exec` non ha più un
-          // lettore, quindi si chiude — insieme al suo gruppo, non solo al padre.
-          const onAbort = (): void => {
-            if (pid !== null) void endProcessGroup(pid);
+          let closing: Promise<void> | null = null;
+          /** Chiude gruppo interno e `docker exec` host una volta sola, in qualunque ordine. */
+          const closeGroup = (): Promise<void> => {
+            if (!closing) {
+              closing = (async () => {
+                // Prima il gruppo nel container: è quello che tiene vivi i figli del comando.
+                await killContainerGroup(name, pidFile);
+                if (pid !== null) {
+                  await endProcessGroup(pid, { graceMs: AGENT_GROUP_GRACE_MS });
+                }
+              })();
+            }
+            return closing;
           };
+          // Il client se ne va (turno chiuso dal server): il `docker exec` non ha più un
+          // lettore, e il comando dentro il container non deve continuare per nessuno.
+          const onAbort = (): void => void closeGroup();
           req.signal?.addEventListener("abort", onAbort, { once: true });
           try {
             const proc = spawnInOwnGroup(
               "docker",
-              ["exec", "-i", "-w", workdir, ...execEnv(parsed.key), name, "bash", "-lc", cmd],
+              [
+                "exec",
+                "-i",
+                "-w",
+                workdir,
+                ...execEnv(parsed.key),
+                name,
+                ...agentExecArgs(pidFile, cmd),
+              ],
               { stdio: "pipe" },
             );
             pid = proc.pid ?? null;
-            if (pid !== null) inFlight.add(pid);
+            if (pid !== null) {
+              inFlight.add(pid);
+              activeGroups.set(pid, { name, target: pidFile });
+            }
+            const exited = waitForExit(proc);
+            // Appena il `docker exec` esce, il gruppo interno può ancora avere figli che
+            // tengono aperti stdout/stderr: si chiude subito, così i pump finiscono.
+            void exited.then(() => closeGroup());
             const pump = async (stream: Readable | null) => {
               if (!stream) return;
               const dec = new TextDecoder();
@@ -241,20 +319,38 @@ export function startServer() {
                 send({ type: "out", data: dec.decode(chunk, { stream: true }) });
               }
             };
+            // Lo stderr porta in testa la riga col pid del gruppo interno: si toglie
+            // dall'output e si annuncia al client con un evento nuovo (i client vecchi
+            // ignorano i tipi che non conoscono).
+            const marker = new PidMarkerFilter((containerPidValue) => {
+              send({ type: "pid", pid: containerPidValue });
+            });
+            const pumpStderr = async (stream: Readable | null) => {
+              if (!stream) return;
+              const dec = new TextDecoder();
+              for await (const chunk of stream as AsyncIterable<Buffer>) {
+                const text = marker.push(dec.decode(chunk, { stream: true }));
+                if (text) send({ type: "out", data: text });
+              }
+              const rest = marker.flush();
+              if (rest) send({ type: "out", data: rest });
+            };
             await Promise.all([
               pump(proc.stdout as Readable | null),
-              pump(proc.stderr as Readable | null),
+              pumpStderr(proc.stderr as Readable | null),
             ]);
-            send({ type: "exit", code: (await waitForExit(proc)) ?? -1 });
+            send({ type: "exit", code: (await exited) ?? -1 });
           } catch (error) {
             send({ type: "error", message: String(error) });
           } finally {
             req.signal?.removeEventListener("abort", onAbort);
             if (pid !== null) {
               inFlight.delete(pid);
-              // Residui del comando (un `&`, un `nohup`): si chiudono con il client.
-              await endProcessGroup(pid, { graceMs: 250 });
+              activeGroups.delete(pid);
             }
+            // Residui del comando (un `&`, un `nohup`): si chiudono con il client, sia
+            // dentro il container sia il `docker exec` sull'host.
+            await closeGroup();
             lastUsed.set(parsed.key, Date.now());
             controller.close();
           }
@@ -278,11 +374,14 @@ if (import.meta.main) {
   const timer = setInterval(() => void sweepIdle(), 60_000);
   timer.unref?.();
 
-  // Spegnimento (ticket 156): i `docker exec` in volo sono gruppi nostri, e si chiudono
-  // prima che il servizio esca.
+  // Spegnimento (ticket 156/215): i `docker exec` in volo sono gruppi nostri, e i comandi
+  // che hanno lanciato dentro i container si chiudono con loro.
   const shutdown = async (): Promise<void> => {
+    const groups = [...activeGroups.values()].map((group) =>
+      killContainerGroup(group.name, group.target),
+    );
     const closing = [...inFlight].map((pid) => endProcessGroup(pid));
-    await Promise.all(closing);
+    await Promise.all([...groups, ...closing]);
     process.exit(0);
   };
   process.on("SIGTERM", () => void shutdown());
