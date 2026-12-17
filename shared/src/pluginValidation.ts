@@ -152,6 +152,20 @@ export function validatePlugin(plugin: Partial<PluginMeta>): string[] {
   if (plugin.basePath && `/${plugin.id}` !== plugin.basePath) {
     problems.push(`basePath ${who}: deve essere "/${plugin.id}" per coerenza con le route`);
   }
+  if (plugin.defaultInstanceName !== undefined) {
+    if (
+      typeof plugin.defaultInstanceName !== "string" ||
+      plugin.defaultInstanceName.trim().length === 0
+    ) {
+      problems.push(
+        `defaultInstanceName ${who}: deve essere una stringa non vuota`,
+      );
+    } else if (plugin.defaultInstanceName.trim().length > 80) {
+      problems.push(
+        `defaultInstanceName ${who}: al massimo 80 caratteri`,
+      );
+    }
+  }
   problems.push(...validateCapabilities(plugin.capabilities, who, plugin.id));
   if (!plugin.accent || !ACCENT_COLORS.includes(plugin.accent as never)) {
     problems.push(

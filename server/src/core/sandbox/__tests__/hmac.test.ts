@@ -298,8 +298,7 @@ describe("l'app firma davvero quello che manda", () => {
 
     const ops = createSandboxBashOperations({
       config: { url: "http://sandbox:7100", token: SECRET, mode: "single", bashEnabled: true },
-      userId: "user-a",
-      agentId: "agent-b",
+      instanceId: "inst-a",
       workspaceDir,
       fetchImpl,
     });
@@ -322,7 +321,7 @@ describe("l'app firma davvero quello che manda", () => {
     expect(headers["x-sandbox-signature"]).toMatch(/^[0-9a-f]{64}$/);
 
     const cwd = (JSON.parse(body) as { cwd: string }).cwd;
-    expect(cwd).toBe("user-a/agent-b/notes");
+    expect(cwd).toBe("inst-a/notes");
 
     const now = Number(headers["x-sandbox-timestamp"]);
     const verdict = supervisorAuth.verifySandboxRequest({

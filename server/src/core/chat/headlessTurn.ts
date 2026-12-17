@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { resolveUi } from "@fuegolab/shared/plugin";
 import type { PluginCapabilities } from "@fuegolab/shared/plugin";
 import { chatMessages, chatSessions } from "../db/schema";
+import { workspaceKeyForChat } from "../workspace/paths";
 import type { ChatDb } from "./messagesRepo";
 import { finalizeChatMessageWithSeq } from "./messagesRepo";
 import { makeChatTitle, resolvePromptText } from "./prompt";
@@ -83,6 +84,16 @@ export async function runHeadlessTurn(
       });
       return;
     }
+    const chatRow = db
+      .select({ instanceId: chatSessions.instanceId })
+      .from(chatSessions)
+      .where(eq(chatSessions.id, input.chatId))
+      .get();
+    const workspaceKey = workspaceKeyForChat({
+      instanceId: chatRow?.instanceId ?? null,
+      userId: input.userId,
+      agentId: input.agentId,
+    });
 
     db.insert(chatMessages)
       .values({
@@ -101,6 +112,7 @@ export async function runHeadlessTurn(
       appId: input.appId,
       agent,
       chatId: input.chatId,
+      instanceId: workspaceKey,
       turnRuntime: {
         turnId: input.turnId,
         // Nessuna UI da aggiornare: la proposta vive in `pending_actions`, che è dove la
@@ -125,7 +137,7 @@ export async function runHeadlessTurn(
     const promptBase = resolvePromptText(
       input.content,
       agent,
-      input.userId,
+      workspaceKey,
       deps.dataDir,
     );
     /*

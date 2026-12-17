@@ -146,6 +146,17 @@ describe("contratto plugin", () => {
     expect(selfDep.join(" ")).toContain("plugin stesso");
   });
 
+  test("defaultInstanceName è facoltativo ma, se c'è, deve essere un nome vero", () => {
+    expect(validatePlugin({ ...good, defaultInstanceName: "La mia libreria" })).toEqual([]);
+    expect(validatePlugin({ ...good })).toEqual([]);
+    expect(validatePlugin({ ...good, defaultInstanceName: "" })).not.toEqual([]);
+    expect(validatePlugin({ ...good, defaultInstanceName: "   " })).not.toEqual([]);
+    expect(validatePlugin({ ...good, defaultInstanceName: 42 as never })).not.toEqual([]);
+    expect(
+      validatePlugin({ ...good, defaultInstanceName: "x".repeat(81) }),
+    ).not.toEqual([]);
+  });
+
   test("le capability dichiarate dai plugin reali rispettano i vincoli", () => {
     // Esattamente le stesse regole con cui il core verifica i prefissi.
     const fitness = {

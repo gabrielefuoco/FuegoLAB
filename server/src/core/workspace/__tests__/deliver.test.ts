@@ -17,7 +17,7 @@ async function setup() {
   const tdb = createTempTestDb();
   cleanups.push(tdb.cleanup);
   const dataDir = tdb.dataDir;
-  const ws = ensureWorkspace("user-a", "file-editor", dataDir);
+  const ws = ensureWorkspace("inst-a", dataDir);
 
   // Il flusso reale ha già chat e messaggio: le FK di attachments lo pretendono.
   tdb.seedUsers([{ id: "user-a", name: "Uno", email: "uno@example.com" }]);
@@ -101,7 +101,7 @@ describe("deliver_file: consegnare un file all'utente", () => {
       database: tdb.db,
     });
 
-    await tool.execute("t", { path: "/work/user-a/file-editor/out/x.txt" }, undefined, undefined, {} as never);
+    await tool.execute("t", { path: "/work/inst-a/out/x.txt" }, undefined, undefined, {} as never);
     const rows = await tdb.db.select().from(attachments).where(eq(attachments.chatId, "chat-1"));
     expect(rows).toHaveLength(1);
   });

@@ -62,7 +62,7 @@ function agentDef(
 describe("assertRealPathUnder: i symlink non sono un dettaglio", () => {
   test("un file nuovo dentro un'area esistente passa, con il path reale", () => {
     const dataDir = tempDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     const real = assertRealPathUnder(ws, "notes/nuovo/file.md");
     expect(real).toBe(path.join(fs.realpathSync(ws), "notes", "nuovo", "file.md"));
     expect(isRealPathUnder(ws, "notes/nuovo/file.md")).toBe(true);
@@ -70,14 +70,14 @@ describe("assertRealPathUnder: i symlink non sono un dettaglio", () => {
 
   test("realpathSync non viene chiamato su path inesistenti (risale al parent)", () => {
     const dataDir = tempDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     const missing = path.join(ws, "notes", "a", "b", "c", "d.md");
     expect(realPathOfNearestExisting(missing)).toBe(missing);
   });
 
   test("rifiuta risalite e path assoluti fuori", () => {
     const dataDir = tempDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     expect(() => assertRealPathUnder(ws, "../../pi-home/auth.json")).toThrow(
       ToolPolicyViolationError,
     );
@@ -89,7 +89,7 @@ describe("assertRealPathUnder: i symlink non sono un dettaglio", () => {
 
   test("un link dentro il workspace che punta fuori è rifiutato", () => {
     const dataDir = tempDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     const piHome = path.join(dataDir, "pi-home");
     fs.mkdirSync(piHome, { recursive: true });
     fs.writeFileSync(path.join(piHome, "auth.json"), '{"key":"SUPER_SECRET"}', "utf8");
@@ -104,7 +104,7 @@ describe("assertRealPathUnder: i symlink non sono un dettaglio", () => {
 
   test("un link che punta dentro il workspace resta lecito", () => {
     const dataDir = tempDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     fs.writeFileSync(path.join(ws, "notes", "vero.md"), "ok", "utf8");
     linkDir(path.join(ws, "notes"), path.join(ws, "out", "scorciatoia"));
     expect(isRealPathUnder(ws, "out/scorciatoia/vero.md")).toBe(true);
@@ -203,7 +203,7 @@ describe("policy risolta per agente", () => {
 describe("guardWorkspaceWrite: dimensione e aree", () => {
   test("oltre il limite è un rifiuto esplicito, non un troncamento", () => {
     const dataDir = tempDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     const policy = defaultToolPolicy({ agentId: "librarian" });
     const big = { ...policy, maxWriteBytes: 1024 };
 
@@ -222,7 +222,7 @@ describe("guardWorkspaceWrite: dimensione e aree", () => {
 
   test("inbox/ e skills/ sono aree in sola lettura", () => {
     const dataDir = tempDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     const policy = defaultToolPolicy({ agentId: "librarian" });
 
     expect(() =>
@@ -241,14 +241,13 @@ describe("guardWorkspaceWrite: dimensione e aree", () => {
 describe("write: guardiano completo", () => {
   test("rifiuta oltre maxWriteBytes senza scrivere nulla", async () => {
     const dataDir = tempDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     const policy = {
       ...defaultToolPolicy({ agentId: "librarian" }),
       maxWriteBytes: 1024,
     };
     const [tool] = createWorkspaceWriteTool({
       workspaceDir: ws,
-      userId: "user-a",
       agentId: "librarian",
       allowSkillsWrite: false,
       policy,
@@ -268,14 +267,13 @@ describe("write: guardiano completo", () => {
 
   test("rifiuta un path che passa da un symlink verso fuori", async () => {
     const dataDir = tempDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     const outside = path.join(dataDir, "pi-home");
     fs.mkdirSync(outside, { recursive: true });
     linkDir(outside, path.join(ws, "notes", "leak"));
 
     const [tool] = createWorkspaceWriteTool({
       workspaceDir: ws,
-      userId: "user-a",
       agentId: "librarian",
       allowSkillsWrite: false,
     });
@@ -294,7 +292,7 @@ describe("write: guardiano completo", () => {
 
   test("rifiuta inbox/ di default, accetta skills/ solo con toolbox readwrite", async () => {
     const dataDir = tempDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
 
     const readonlyPolicy = resolveAgentToolPolicy({
       agent: agentDef(),
@@ -302,7 +300,6 @@ describe("write: guardiano completo", () => {
     });
     const [roTool] = createWorkspaceWriteTool({
       workspaceDir: ws,
-      userId: "user-a",
       agentId: "librarian",
       allowSkillsWrite: false,
       policy: readonlyPolicy,
@@ -337,7 +334,6 @@ describe("write: guardiano completo", () => {
     });
     const [rwTool] = createWorkspaceWriteTool({
       workspaceDir: ws,
-      userId: "user-a",
       agentId: "file-editor",
       allowSkillsWrite: true,
       policy: readwritePolicy,
@@ -372,7 +368,7 @@ describe("read: symlink verso fuori rifiutato", () => {
     const dataDir = tempDir();
     const sandboxDir = path.join(dataDir, "sandbox");
     fs.mkdirSync(sandboxDir, { recursive: true });
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     const piHome = path.join(dataDir, "pi-home");
     fs.mkdirSync(piHome, { recursive: true });
     fs.writeFileSync(path.join(piHome, "auth.json"), '{"key":"SUPER_SECRET"}', "utf8");
@@ -381,7 +377,6 @@ describe("read: symlink verso fuori rifiutato", () => {
     const [tool] = createSandboxReadTool({
       sandboxDir,
       userId: "user-a",
-      agentId: "librarian",
       workspaceDir: ws,
     });
 
@@ -416,7 +411,6 @@ describe("read: symlink verso fuori rifiutato", () => {
     const [tool] = createSandboxReadTool({
       sandboxDir,
       userId: "user-a",
-      agentId: "librarian",
     });
 
     await expect(
@@ -430,7 +424,7 @@ describe("read: symlink verso fuori rifiutato", () => {
 describe("deliver_file: symlink verso fuori non consegnato", () => {
   test("rifiuta la consegna di un file raggiunto via link", async () => {
     const dataDir = tempDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     const piHome = path.join(dataDir, "pi-home");
     fs.mkdirSync(piHome, { recursive: true });
     fs.writeFileSync(path.join(piHome, "auth.json"), '{"key":"SUPER_SECRET"}', "utf8");
@@ -471,9 +465,8 @@ describe("bash: la cwd non esce dal workspace", () => {
     const sent: Array<{ cwd: string }> = [];
     const ops = createSandboxBashOperations({
       config: { url: "http://sandbox", token: "t", mode: "agent", bashEnabled: true },
-      userId: "user-a",
-      agentId: "librarian",
-      workspaceDir: "/data/workspaces/user-a/librarian",
+      instanceId: "inst-a",
+      workspaceDir: "/data/workspaces/inst-a",
       fetchImpl: (async (_input: string | URL | Request, init?: RequestInit) => {
         sent.push(JSON.parse(String(init?.body ?? "{}")));
         return new Response(`${JSON.stringify({ type: "exit", code: 0 })}\n`, {
@@ -484,16 +477,16 @@ describe("bash: la cwd non esce dal workspace", () => {
 
     // `/etc` e il workspace di un altro utente: sempre la radice del proprio
     await ops.exec("ls", "/etc", { onData: () => {} });
-    await ops.exec("ls", "/data/workspaces/user-b/librarian", { onData: () => {} });
+    await ops.exec("ls", "/data/workspaces/inst-b", { onData: () => {} });
     expect(sent.map((body) => body.cwd)).toEqual([
-      "user-a/librarian",
-      "user-a/librarian",
+      "inst-a",
+      "inst-a",
     ]);
   });
 
   test("una cwd raggiunta via symlink verso fuori viene confinata", async () => {
     const dataDir = tempDir();
-    const ws = ensureWorkspace("user-a", "librarian", dataDir);
+    const ws = ensureWorkspace("inst-a", dataDir);
     const outside = path.join(dataDir, "pi-home");
     fs.mkdirSync(outside, { recursive: true });
     linkDir(outside, path.join(ws, "notes", "fuga"));
@@ -501,8 +494,7 @@ describe("bash: la cwd non esce dal workspace", () => {
     const sent: Array<{ cwd: string }> = [];
     const ops = createSandboxBashOperations({
       config: { url: "http://sandbox", token: "t", mode: "agent", bashEnabled: true },
-      userId: "user-a",
-      agentId: "librarian",
+      instanceId: "inst-a",
       workspaceDir: ws,
       fetchImpl: (async (_input: string | URL | Request, init?: RequestInit) => {
         sent.push(JSON.parse(String(init?.body ?? "{}")));
@@ -513,7 +505,7 @@ describe("bash: la cwd non esce dal workspace", () => {
     });
 
     await ops.exec("ls", path.join(ws, "notes", "fuga"), { onData: () => {} });
-    expect(sent[0].cwd).toBe("user-a/librarian");
+    expect(sent[0].cwd).toBe("inst-a");
   });
 });
 

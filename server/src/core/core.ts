@@ -237,12 +237,12 @@ export function createCore(config: CoreConfig): Core {
         // deciso prima di toccare lo schema (ticket 133).
         applyGuardedMigrationsWithPlugins(
           { sqlite: database.sqlite, db: database.db },
-          { dbPath: database.path, migrationsFolder, plugins: pluginMigrationSources, log },
+          { dbPath: database.path, migrationsFolder, plugins: pluginMigrationSources, dataDir: env.dataDir, log },
         );
       } else {
         applyGuardedMigrations(
           { sqlite: database.sqlite, db: database.db },
-          { dbPath: database.path, migrationsFolder, log },
+          { dbPath: database.path, migrationsFolder, dataDir: env.dataDir, log },
         );
       }
 

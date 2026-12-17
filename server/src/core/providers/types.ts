@@ -51,6 +51,12 @@ export interface OpenSessionParams {
   appId: string;
   agent: BackendAgentDefinition & { toolNames?: string[] };
   chatId: string;
+  /**
+   * L'istanza (o chiave workspace legacy per chat senza `instanceId`) di cui è il
+   * workspace condiviso da agenti e membri (ticket 170). Assente = fallback stabile
+   * derivato da utente e agente, per i chiamanti storici dei test.
+   */
+  instanceId?: string;
   turnRuntime?: TurnRuntimeRef;
   /** Il plugin dichiara `ui`: preset del vocabolario che l agente riceve. */
   ui?: { preset: "minimal" | "full" };

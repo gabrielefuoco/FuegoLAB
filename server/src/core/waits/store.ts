@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import type { ChatDb } from "../chat/messagesRepo";
-import { agentWaits, chatMessages, routines } from "../db/schema";
+import { agentWaits, chatMessages, chatSessions, routines } from "../db/schema";
 
 /**
  * Store delle **attese** (ticket 154). Niente turni, niente sessioni: una riga, un id.
@@ -37,6 +37,7 @@ export const MAX_WAIT_NOTE_CHARS = 500;
 export interface OpenWaitInput {
   id: string;
   userId: string;
+  instanceId?: string | null;
   appId: string;
   agentId: string;
   chatId: string;
@@ -59,17 +60,25 @@ export type OpenWaitResult =
  */
 export function openWait(db: ChatDb, input: OpenWaitInput): OpenWaitResult {
   const now = input.now ?? new Date();
+  const chatInstance =
+    input.instanceId !== undefined
+      ? input.instanceId
+      : (db
+          .select({ instanceId: chatSessions.instanceId })
+          .from(chatSessions)
+          .where(eq(chatSessions.id, input.chatId))
+          .get()?.instanceId ?? null);
 
   // Una sola istruzione: condizione e insert sono la stessa scrittura, quindi non esiste un
   // istante in cui il conteggio è vero e la riga non c'è ancora. Se il `WHERE` non passa
   // l'insert non scrive nulla e la riga non si ritrova.
   db.run(sql`
     INSERT INTO agent_waits (
-      id, user_id, app_id, agent_id, chat_id, opened_turn_id, note, routine_id,
+      id, user_id, instance_id, app_id, agent_id, chat_id, opened_turn_id, note, routine_id,
       opened_at, closed_at, closed_reason
     )
     SELECT
-      ${input.id}, ${input.userId}, ${input.appId}, ${input.agentId}, ${input.chatId},
+      ${input.id}, ${input.userId}, ${chatInstance}, ${input.appId}, ${input.agentId}, ${input.chatId},
       ${input.openedTurnId}, ${input.note}, ${input.routineId ?? null},
       ${now.getTime()}, NULL, NULL
     WHERE (

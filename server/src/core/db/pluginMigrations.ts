@@ -8,6 +8,7 @@ import {
   type GuardedMigrationInput,
   type PreMigrateBackup,
 } from "./migrationGuard";
+import { migrateWorkspacesToInstances } from "./instanceWorkspaces";
 
 /**
  * Migration **per plugin** (ticket 133).
@@ -243,6 +244,8 @@ export interface GuardedPluginMigrationOptions {
   plugins: readonly PluginMigrationSource[];
   log?: (message: string) => void;
   now?: Date;
+  /** Cartella dati (default: quella del DB): dove vivono i workspace da spostare. */
+  dataDir?: string;
 }
 
 export interface GuardedPluginMigrationResult {
@@ -279,6 +282,13 @@ export function applyGuardedMigrationsWithPlugins(
 
   log(`Applico migration da ${options.migrationsFolder} su ${options.dbPath}...`);
   migrate(db, { migrationsFolder: options.migrationsFolder });
+  if (options.dbPath !== ":memory:") {
+    migrateWorkspacesToInstances(
+      sqlite,
+      options.dataDir ?? path.dirname(options.dbPath),
+      log,
+    );
+  }
   log("Core completato.");
 
   const report = runPluginMigrations(sqlite, options.plugins, { log });

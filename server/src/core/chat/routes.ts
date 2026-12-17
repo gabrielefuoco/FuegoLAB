@@ -18,7 +18,8 @@ import { chatMessages, chatSessions, pendingActions } from "../db/schema";
 import { jsonError } from "../http/errors";
 import { MAX_MESSAGE_CHARS } from "../http/rateLimit";
 import type { MetricsRegistry } from "../observability/metrics";
-import { workspaceDirFor } from "../workspace/paths";
+import { workspaceDirFor, workspaceKeyForChat } from "../workspace/paths";
+import { ensureDefaultInstance } from "../instances/store";
 import { CORE_TOOL_LABELS } from "../attachments/readTool";
 import {
   attachmentsForMessages,
@@ -398,8 +399,8 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
   const resolvePrompt = (
     text: string,
     agent: BackendAgentDefinition,
-    userId: string,
-  ): string => resolvePromptText(text, agent, userId, dataDir);
+    instanceId: string,
+  ): string => resolvePromptText(text, agent, instanceId, dataDir);
   const heartbeatIntervalMs =
     deps.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_MS;
   const sseQueueSize = deps.sseQueueSize ?? DEFAULT_SSE_QUEUE_SIZE;
@@ -514,7 +515,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     }
 
     const body = await c.req
-      .json<{ agentId?: unknown }>()
+      .json<{ agentId?: unknown; instanceId?: unknown }>()
       .catch(() => null);
     if (
       body !== null &&
@@ -523,12 +524,25 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     ) {
       return jsonError(c, "VALIDATION", "agentId deve essere una stringa", 400);
     }
+    if (
+      body !== null &&
+      body.instanceId !== undefined &&
+      typeof body.instanceId !== "string"
+    ) {
+      return jsonError(c, "VALIDATION", "instanceId deve essere una stringa", 400);
+    }
 
     const requestedAgentId =
       typeof body?.agentId === "string" ? body.agentId.trim() : undefined;
     const agentId = requestedAgentId || Object.keys(appDef.agents)[0];
     if (!agentId || !appDef.agents[agentId]) {
       return jsonError(c, "VALIDATION", "Agente non valido", 400);
+    }
+
+    let instanceId =
+      typeof body?.instanceId === "string" ? body.instanceId.trim() : undefined;
+    if (!instanceId) {
+      instanceId = ensureDefaultInstance(db, { userId: user.id, appId })?.id;
     }
 
     const id = crypto.randomUUID();
@@ -558,6 +572,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         userId: user.id,
         appId,
         agentId,
+        instanceId: instanceId ?? null,
         title: "Nuova chat",
         piSessionPath,
         archived: false,
@@ -822,7 +837,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         userId: user.id,
         sandboxDir: sandboxDirFor(dataDir),
         workspaceDir: agent?.toolbox?.workspace
-          ? workspaceDirFor(user.id, chat.agentId, dataDir)
+          ? workspaceDirFor(workspaceKeyForChat(chat), dataDir)
           : undefined,
       }),
     });
@@ -1121,6 +1136,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           appId: chat.appId,
           agent,
           chatId,
+          instanceId: workspaceKeyForChat(chat),
           turnRuntime: { turnId: crypto.randomUUID(), emitHitlProposed: () => {} },
         });
       } catch (err) {
@@ -1359,6 +1375,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         appId: chat.appId,
         agent,
         chatId,
+        instanceId: workspaceKeyForChat(chat),
         turnRuntime: {
           turnId,
           emitHitlProposed: (action) => onHitlProposed(action),
@@ -1569,7 +1586,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
                   // Con un workspace gli allegati finiscono in <ws>/inbox: gli stessi file
                   // sono visibili sia a `read` sia a `bash` (/work/inbox).
                   workspaceDir: agent.toolbox?.workspace
-                    ? workspaceDirFor(user.id, chat.agentId, dataDir)
+                    ? workspaceDirFor(workspaceKeyForChat(chat), dataDir)
                     : undefined,
                   files: bound,
                   dataDir,
@@ -1610,7 +1627,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
           const turnResult = await sessionHost.runTurn(
             opened.session,
-            resolvePrompt(content, agent, user.id) + attachmentNote,
+            resolvePrompt(content, agent, workspaceKeyForChat(chat)) + attachmentNote,
           );
 
           const isAborted = turnResult.aborted || settledAborted;

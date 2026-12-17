@@ -295,7 +295,10 @@ export function stageAttachmentsForAgent(params: {
     const target = `${targetDir}/${safeName}`;
     fs.copyFileSync(source, target);
     const shown = useWorkspace
-      ? containerWorkspacePath(params.userId, params.agentId, `inbox/${safeName}`)
+      ? containerWorkspacePath(
+          path.basename(params.workspaceDir as string),
+          `inbox/${safeName}`,
+        )
       : target;
     lines.push(`- ${shown} (${file.mime})`);
   }

@@ -298,7 +298,7 @@ describe("allegati — legame con il messaggio", () => {
 });
 
 describe("allegati — copie in inbox e pulizia alla cancellazione della chat", () => {
-  const workspaceDir = () => path.join(dataDir, "workspaces/user-1/librarian");
+  const workspaceDir = () => path.join(dataDir, "workspaces/inst-1");
   const inboxDir = () => path.join(workspaceDir(), "inbox");
 
   test("la cancellazione della chat toglie solo le copie di quella chat", async () => {
@@ -330,7 +330,7 @@ describe("allegati — copie in inbox e pulizia alla cancellazione della chat", 
       files: mine.map((f) => ({ ...f, mime: "text/plain" })),
       dataDir,
     });
-    expect(note).toContain("/work/user-1/librarian/inbox/aaaaaaaa-mia_nota.txt");
+    expect(note).toContain("/work/inst-1/inbox/aaaaaaaa-mia_nota.txt");
 
     // file che l'agente ha prodotto lui: non sono copie di allegati, restano
     fs.writeFileSync(path.join(inboxDir(), "consegna.md"), "roba mia");
@@ -411,7 +411,7 @@ describe("lettore di file (riuso del tool di Pi, con guardiano)", () => {
   });
 
   test("il tool rifiuta prima di toccare il disco", async () => {
-    const [tool] = createSandboxReadTool({ sandboxDir: sandbox, userId: user, agentId: "librarian" });
+    const [tool] = createSandboxReadTool({ sandboxDir: sandbox, userId: user });
     expect(tool.name).toBe("read");
     await expect(
       tool.execute("t", { path: "/etc/passwd" }, undefined, undefined, {} as never),
@@ -426,7 +426,6 @@ describe("lettore di file (riuso del tool di Pi, con guardiano)", () => {
     const [tool] = createSandboxReadTool({
       sandboxDir: path.join(dataDir, "sandbox"),
       userId: "user-1",
-      agentId: "librarian",
     });
     const res = (await tool.execute(
       "t",
@@ -451,7 +450,6 @@ describe("lettore: formati che non sa leggere", () => {
     const [tool] = createSandboxReadTool({
       sandboxDir: path.join(dataDir, "sandbox"),
       userId: "user-1",
-      agentId: "librarian",
     });
 
     const res = (await tool.execute(

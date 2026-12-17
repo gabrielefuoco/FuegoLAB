@@ -74,10 +74,19 @@ export function createSkillRoutes(deps: SkillRoutesDeps = {}): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
   const getApp = deps.getApp ?? defaultGetBackendApp;
 
-  const resolveWorkspace = (userId: string, appId: string, agentId: string) => {
+  const resolveWorkspace = (
+    _userId: string,
+    appId: string,
+    agentId: string,
+    instanceId: string,
+  ) => {
     const agent = getApp(appId)?.agents[agentId];
-    if (!agent?.toolbox?.workspace) return null;
-    return workspaceDirFor(userId, agentId, deps.dataDir);
+    if (!agent?.toolbox?.workspace || !instanceId) return null;
+    try {
+      return workspaceDirFor(instanceId, deps.dataDir);
+    } catch {
+      return null;
+    }
   };
 
   const skillDir = (workspaceDir: string, name: string): string | null => {
@@ -110,7 +119,8 @@ export function createSkillRoutes(deps: SkillRoutesDeps = {}): Hono<AppEnv> {
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
-    const workspaceDir = resolveWorkspace(user.id, appId, agentId);
+    const instanceId = c.req.query("instanceId") ?? "";
+    const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);
     if (!workspaceDir) return jsonError(c, "NOT_FOUND", "Workspace non disponibile", 404);
 
     const dirs = skillsDirsFor(workspaceDir).filter((dir) => fs.existsSync(dir));
@@ -141,9 +151,10 @@ export function createSkillRoutes(deps: SkillRoutesDeps = {}): Hono<AppEnv> {
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
+    const instanceId = c.req.query("instanceId") ?? "";
     const name = c.req.param("name");
 
-    const workspaceDir = resolveWorkspace(user.id, appId, agentId);
+    const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);
     if (!workspaceDir) return jsonError(c, "NOT_FOUND", "Workspace non disponibile", 404);
 
     if (!NAME_RE.test(name)) {
@@ -181,9 +192,10 @@ export function createSkillRoutes(deps: SkillRoutesDeps = {}): Hono<AppEnv> {
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
+    const instanceId = c.req.query("instanceId") ?? "";
     const name = c.req.param("name");
 
-    const workspaceDir = resolveWorkspace(user.id, appId, agentId);
+    const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);
     if (!workspaceDir) return jsonError(c, "NOT_FOUND", "Workspace non disponibile", 404);
 
     const dir = skillDir(workspaceDir, name);

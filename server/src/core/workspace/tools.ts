@@ -49,7 +49,6 @@ export class ReadOnlyArea extends Error {
  */
 export function createWorkspaceWriteTool(params: {
   workspaceDir: string;
-  userId: string;
   agentId: string;
   allowSkillsWrite: boolean;
   /**
@@ -65,6 +64,9 @@ export function createWorkspaceWriteTool(params: {
       allowSkillsWrite: params.allowSkillsWrite,
     });
   const base = createWriteToolDefinition(params.workspaceDir, {});
+  // Il workspace vive in <DATA>/workspaces/<instanceId>: il nome della cartella è la chiave
+  // del namespace /work mostrata al modello.
+  const instanceId = path.basename(params.workspaceDir);
 
   return [
     {
@@ -76,7 +78,7 @@ export function createWorkspaceWriteTool(params: {
         // Stessa traduzione di `read`: il modello usa un solo namespace (/work/...).
         const fromContainer =
           typeof rawPath === "string"
-            ? fromContainerWorkspacePath(params.userId, params.agentId, rawPath)
+            ? fromContainerWorkspacePath(instanceId, rawPath)
             : null;
         const requestedFromModel =
           fromContainer !== null
@@ -132,7 +134,7 @@ export function createWorkspaceWriteTool(params: {
         )) as { content?: Array<{ type: string; text?: string }> } | undefined;
 
         // Un solo namespace: il messaggio di esito non deve mostrare il path dell'host.
-        const containerRoot = containerWorkspacePath(params.userId, params.agentId);
+        const containerRoot = containerWorkspacePath(instanceId);
         return {
           ...(result ?? {}),
           ...(result?.content
@@ -156,8 +158,7 @@ export function createWorkspaceWriteTool(params: {
  */
 export function createWorkspaceBashTool(params: {
   config: SandboxConfig | null;
-  userId: string;
-  agentId: string;
+  instanceId: string;
   workspaceDir: string;
   /** I processi del turno: un comando ancora in volo viene interrotto quando il turno chiude. */
   processes?: TurnProcesses;
@@ -166,8 +167,7 @@ export function createWorkspaceBashTool(params: {
 
   const operations = createSandboxBashOperations({
     config: params.config,
-    userId: params.userId,
-    agentId: params.agentId,
+    instanceId: params.instanceId,
     workspaceDir: params.workspaceDir,
     ...(params.processes ? { processes: params.processes } : {}),
   });

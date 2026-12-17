@@ -77,9 +77,9 @@ describe("skill — validazione del contenuto", () => {
 
 describe("skill — API", () => {
   test("crea, elenca, aggiorna ed elimina", async () => {
-    ensureWorkspace("user-1", "file-editor", dataDir);
+    ensureWorkspace("inst-1", dataDir);
     const app = makeApp();
-    const q = "appId=files&agentId=file-editor";
+    const q = "appId=files&agentId=file-editor&instanceId=inst-1";
 
     const created = await app.request(`/api/skills/riordino?${q}`, {
       method: "PUT",
@@ -114,9 +114,9 @@ describe("skill — API", () => {
   });
 
   test("rifiuta nomi non slug, contenuti senza description e agenti senza workspace", async () => {
-    ensureWorkspace("user-1", "file-editor", dataDir);
+    ensureWorkspace("inst-1", dataDir);
     const app = makeApp();
-    const q = "appId=files&agentId=file-editor";
+    const q = "appId=files&agentId=file-editor&instanceId=inst-1";
 
     const badName = await app.request(`/api/skills/Bad%20Name?${q}`, {
       method: "PUT",
@@ -132,7 +132,7 @@ describe("skill — API", () => {
     });
     expect(noDesc.status).toBe(400);
 
-    const wrongApp = await app.request("/api/skills/x?appId=fitness&agentId=dietitian", {
+    const wrongApp = await app.request("/api/skills/x?appId=fitness&agentId=dietitian&instanceId=inst-1", {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ content: skillMd("x", "una descrizione abbastanza lunga") }),
@@ -141,11 +141,11 @@ describe("skill — API", () => {
   });
 
   test("una cartella senza SKILL.md non rompe l'elenco, ma avvisa", async () => {
-    const ws = ensureWorkspace("user-1", "file-editor", dataDir);
+    const ws = ensureWorkspace("inst-1", dataDir);
     fs.mkdirSync(path.join(ws, "skills", "rotta"), { recursive: true });
 
     const body = (await (await makeApp().request(
-      "/api/skills?appId=files&agentId=file-editor",
+      "/api/skills?appId=files&agentId=file-editor&instanceId=inst-1",
     )).json()) as { skills: unknown[]; warnings: string[] };
 
     expect(body.skills).toHaveLength(0);
@@ -153,8 +153,8 @@ describe("skill — API", () => {
   });
 
   test("la skill non può uscire dalla cartella skills", async () => {
-    ensureWorkspace("user-1", "file-editor", dataDir);
-    const res = await makeApp().request("/api/skills/..%2F..%2Fetc?appId=files&agentId=file-editor", {
+    ensureWorkspace("inst-1", dataDir);
+    const res = await makeApp().request("/api/skills/..%2F..%2Fetc?appId=files&agentId=file-editor&instanceId=inst-1", {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ content: skillMd("x", "una descrizione abbastanza lunga") }),

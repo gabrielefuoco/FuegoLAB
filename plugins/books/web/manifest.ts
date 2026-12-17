@@ -16,6 +16,7 @@ export const booksManifest: FrontendAppManifest = definePlugin({
   layout: "focus",
   hasPanel: true,
   frame: "core",
+  defaultInstanceName: "La mia libreria",
   agents: [
     {
       id: "librarian",

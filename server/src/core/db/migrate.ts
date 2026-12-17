@@ -67,6 +67,9 @@ try {
       dbPath,
       migrationsFolder,
       plugins: pluginMigrations,
+      ...(process.env.DATA_DIR?.trim()
+        ? { dataDir: process.env.DATA_DIR.trim() }
+        : {}),
       log: (message) => console.log(`[migrate] ${message}`),
     },
   );
