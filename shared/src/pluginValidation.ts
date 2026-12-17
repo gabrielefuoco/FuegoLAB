@@ -18,6 +18,13 @@ const BASE_PATH = /^\/[a-z][a-z0-9-]*$/;
 const TABLE_PREFIX = /^[a-z][a-z0-9_-]*$/;
 /** Prefisso rotta: come `basePath`, eventualmente annidato (`/fitness/gym`). */
 const ROUTE_PREFIX = /^\/[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)*$/;
+/** Nome di modello: `modello` oppure `provider/modello`, senza spazi o caratteri di controllo. */
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*(\/[A-Za-z0-9][A-Za-z0-9._:-]*)*$/;
+
+/** `true` se il valore può essere un nome di modello (o `provider/modello`). */
+export function isValidModelId(value: unknown): value is string {
+  return typeof value === "string" && MODEL_ID.test(value);
+}
 
 /**
  * Verifica delle capability dichiarate: prefissi non vuoti, forma corretta e coerenza
@@ -175,6 +182,11 @@ export function validatePlugin(plugin: Partial<PluginMeta>): string[] {
       if (!agent?.name?.trim()) problems.push(`agents ${who}: nome mancante per "${agent?.id}"`);
       if (!agent?.description?.trim()) {
         problems.push(`agents ${who}: descrizione mancante per "${agent?.id}"`);
+      }
+      if (agent?.model !== undefined && !isValidModelId(agent.model)) {
+        problems.push(
+          `agents ${who}: model non valido per "${agent?.id}" (atteso "modello" o "provider/modello", senza spazi)`,
+        );
       }
     }
     // La skill OpenUI si legge col tool `read`, che esiste solo con un workspace: senza,

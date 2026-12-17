@@ -7,7 +7,7 @@ import {
   withDefaultUi,
   type PluginCapabilities,
 } from "@fuegolab/shared/plugin";
-import { validateCapabilities } from "@fuegolab/shared/plugin-validation";
+import { validateCapabilities, isValidModelId } from "@fuegolab/shared/plugin-validation";
 import { PIN_PAGE_ACTION_TYPE } from "@fuegolab/shared/artifacts";
 import { pinPageHitlHandler } from "../artifacts/pinPage";
 import type { AppEnv } from "../auth/types";
@@ -147,6 +147,11 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
     }
     if (typeof agent.createTools !== "function") {
       problems.push(`agents "${config.id}": createTools mancante per "${key}"`);
+    }
+    if (agent.model !== undefined && !isValidModelId(agent.model)) {
+      problems.push(
+        `agents "${config.id}": model non valido per "${key}" (atteso "modello" o "provider/modello", senza spazi)`,
+      );
     }
   }
 

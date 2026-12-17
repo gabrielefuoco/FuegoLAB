@@ -116,6 +116,8 @@ export interface AgentSessionLike {
   getActiveToolNames(): string[];
   getContextUsage(): ContextUsage | undefined;
   getLastAssistantText(): string | undefined;
+  /** Modello effettivo della sessione (getter del SDK reale); assente nei fake. */
+  readonly model?: { readonly id: string; readonly provider: string } | undefined;
   /** `/compact [istruzioni]`: riassume il contesto e scrive un `CompactionEntry`. */
   compact(customInstructions?: string): Promise<CompactionResultLike>;
   /** Auto-compaction su soglia/overflow (ticket 147): nativa di Pi, non nostra. */
@@ -475,22 +477,35 @@ export function openOrCreateSessionManager(
   }
 }
 
-function parseModelSpec(
-  override: string | undefined,
+export interface AgentModelChoice {
+  provider: string;
+  modelId: string;
+  /** `agent` = dichiarato dalla definizione, `global` = fallback `LLM_PROVIDER`/`LLM_MODEL`. */
+  source: "agent" | "global";
+}
+
+/**
+ * Risolve il modello dell'agente: `model` dichiarato → `LLM_MODEL` globale.
+ * La forma `provider/modello` cambia anche il provider; altrimenti resta quello globale.
+ */
+export function resolveAgentModelChoice(
+  declaredModel: string | undefined,
   defaultProvider: string,
   defaultModel: string,
-): { provider: string; modelId: string } {
-  if (!override) {
-    return { provider: defaultProvider, modelId: defaultModel };
+): AgentModelChoice {
+  const trimmed = declaredModel?.trim();
+  if (!trimmed) {
+    return { provider: defaultProvider, modelId: defaultModel, source: "global" };
   }
-  const slashIdx = override.indexOf("/");
-  if (slashIdx > 0 && slashIdx < override.length - 1) {
+  const slashIdx = trimmed.indexOf("/");
+  if (slashIdx > 0 && slashIdx < trimmed.length - 1) {
     return {
-      provider: override.slice(0, slashIdx),
-      modelId: override.slice(slashIdx + 1),
+      provider: trimmed.slice(0, slashIdx),
+      modelId: trimmed.slice(slashIdx + 1),
+      source: "agent",
     };
   }
-  return { provider: defaultProvider, modelId: override };
+  return { provider: defaultProvider, modelId: trimmed, source: "agent" };
 }
 
 /**
@@ -852,15 +867,18 @@ export class PiSessionHost implements ProviderHost {
     input: SessionFactoryInput,
   ): Promise<AgentSessionLike> {
     const rt = await this.getOrCreateRuntime();
-    const { provider, modelId } = parseModelSpec(
-      input.agent.modelOverride,
+    const choice = resolveAgentModelChoice(
+      input.agent.model ?? input.agent.modelOverride,
       this.defaultProvider,
       this.defaultModel,
     );
-    const model = this.resolveModel(rt, provider, modelId);
+    const model = this.resolveModel(rt, choice.provider, choice.modelId);
+    console.log(
+      `[model] ${input.appId}/${input.agent.id}: ${choice.provider}/${choice.modelId} (${choice.source === "agent" ? "agente" : "globale"})`,
+    );
 
-    if (this.opencodeApiKey && !rt.hasConfiguredAuth(provider)) {
-      await rt.setRuntimeApiKey(provider, this.opencodeApiKey);
+    if (this.opencodeApiKey && !rt.hasConfiguredAuth(choice.provider)) {
+      await rt.setRuntimeApiKey(choice.provider, this.opencodeApiKey);
     }
 
     // La skill OpenUI va **su disco prima** di `loadAgentSkills`: è il loader a scoprirla.

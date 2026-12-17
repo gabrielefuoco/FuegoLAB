@@ -48,6 +48,24 @@ describe("contratto plugin", () => {
     expect(validatePlugin({ ...good, frame: "react" as never })).not.toEqual([]);
   });
 
+  test("un agente può dichiarare un modello, e un valore vuoto o malformato viene rifiutato", () => {
+    const scribe = good.agents[0]!;
+    expect(
+      validatePlugin({ ...good, agents: [{ ...scribe, model: "deepseek-v4.1-flash" }] }),
+    ).toEqual([]);
+    expect(
+      validatePlugin({
+        ...good,
+        agents: [{ ...scribe, model: "opencode-go/deepseek-v4.1-flash" }],
+      }),
+    ).toEqual([]);
+    expect(validatePlugin({ ...good, agents: [{ ...scribe, model: "" }] })).not.toEqual([]);
+    expect(validatePlugin({ ...good, agents: [{ ...scribe, model: "   " }] })).not.toEqual([]);
+    expect(
+      validatePlugin({ ...good, agents: [{ ...scribe, model: "modello con spazi" }] }),
+    ).not.toEqual([]);
+  });
+
   test("serve almeno un agente, con id univoci e campi pieni", () => {
     expect(validatePlugin({ ...good, agents: [] })).not.toEqual([]);
     const dup = validatePlugin({

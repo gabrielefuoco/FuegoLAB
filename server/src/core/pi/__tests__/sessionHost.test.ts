@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { PendingAction } from "@fuegolab/shared/hitl";
@@ -21,8 +21,10 @@ import {
   ActiveToolsMismatchError,
   ChatBusyError,
   ModelResolutionError,
+  PiProviderSession,
   PiSessionHost,
   SessionStorageError,
+  resolveAgentModelChoice,
   runTurn,
 } from "../sessionHost";
 
@@ -671,6 +673,86 @@ describe("PiSessionHost: una sessione per turno, niente pool", () => {
     expect(result.timedOut).toBe(true);
     expect(result.aborted).toBe(true);
     expect(result.partialText).toBe("Testo parziale ");
+  });
+
+  test("risoluzione modello: quello dell'agente vince, senza dichiarazione vale il globale", () => {
+    expect(
+      resolveAgentModelChoice(undefined, "opencode-go", "deepseek-v4.1-flash"),
+    ).toEqual({
+      provider: "opencode-go",
+      modelId: "deepseek-v4.1-flash",
+      source: "global",
+    });
+    expect(
+      resolveAgentModelChoice("qwen3.8-flash", "opencode-go", "deepseek-v4.1-flash"),
+    ).toEqual({
+      provider: "opencode-go",
+      modelId: "qwen3.8-flash",
+      source: "agent",
+    });
+    expect(
+      resolveAgentModelChoice("openai/gpt-5", "opencode-go", "deepseek-v4.1-flash"),
+    ).toEqual({ provider: "openai", modelId: "gpt-5", source: "agent" });
+  });
+
+  test("il modello dell'agente arriva alla sessione Pi; senza model usa il globale; un nome sbagliato fallisce leggibile", async () => {
+    const dataDir = mkTempDir();
+    const host = makeHost({
+      dataDir,
+      llmProvider: "opencode-go",
+      llmModel: "deepseek-v4.1-flash",
+    });
+    const logs: string[] = [];
+    const spy = spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      logs.push(args.map(String).join(" "));
+    });
+
+    try {
+      const withModel = await host.openSession({
+        userId: "u-model",
+        appId: "books",
+        agent: makeAgent({ model: "qwen3.8-flash" }),
+        chatId: "c-modello-agente",
+      });
+      try {
+        const raw = (withModel.session as PiProviderSession).raw;
+        expect(raw.model?.provider).toBe("opencode-go");
+        expect(raw.model?.id).toBe("qwen3.8-flash");
+      } finally {
+        withModel.release();
+      }
+      expect(logs).toContain(
+        "[model] books/librarian: opencode-go/qwen3.8-flash (agente)",
+      );
+
+      const withoutModel = await host.openSession({
+        userId: "u-model",
+        appId: "books",
+        agent: makeAgent(),
+        chatId: "c-modello-globale",
+      });
+      try {
+        const raw = (withoutModel.session as PiProviderSession).raw;
+        expect(raw.model?.provider).toBe("opencode-go");
+        expect(raw.model?.id).toBe("deepseek-v4.1-flash");
+      } finally {
+        withoutModel.release();
+      }
+      expect(logs).toContain(
+        "[model] books/librarian: opencode-go/deepseek-v4.1-flash (globale)",
+      );
+
+      await expect(
+        host.openSession({
+          userId: "u-model",
+          appId: "books",
+          agent: makeAgent({ model: "modello-inesistente-209" }),
+          chatId: "c-modello-sbagliato",
+        }),
+      ).rejects.toThrow("opencode-go/modello-inesistente-209");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test("fail-fast su modello non risolvibile include il nome del modello", async () => {

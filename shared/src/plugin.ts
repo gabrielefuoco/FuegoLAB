@@ -27,6 +27,12 @@ export interface PluginAgentMeta {
   badgeLabel?: string;
   description: string;
   /**
+   * Modello dichiarato dall'agente (`deepseek-v4.1-flash` oppure `provider/modello`).
+   * Assente = `LLM_MODEL` globale. In v1 è il default del plugin: nessun override utente.
+   * Il provider resta globale (`LLM_PROVIDER`).
+   */
+  model?: string;
+  /**
    * `any`: l'agente ha la shell, quindi può trattare qualsiasi formato — nessun filtro
    * in upload. `list` (default): vale la lista dei tipi ammessi. Il server controlla il
    * toolbox, questo campo serve solo al selettore di file nel browser.
