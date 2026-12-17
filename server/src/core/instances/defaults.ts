@@ -8,7 +8,7 @@ import type { PluginDefaultRoutine } from "../registry/types";
  * migration, ma ha bisogno degli stessi nomi e degli stessi agenti per creare
  * l'istanza di default di ogni utente esistente. Libri → «La mia libreria» (un solo
  * agente, il Bibliotecario), Fitness → «Palestra» (Coach e Nutrizionista), Briefing →
- * «Il mio briefing» (Curatore), Media → «I miei media» (Curatore, Video e Musica). Le app
+ * «Il mio briefing» (Curatore), Media → «I miei media» (Musica e Video). Le app
  * che non compaiono qui non hanno istanza di default: il rail parte vuoto (Viaggi, Studio).
  * I plugin **nuovi** non si aggiungono qui: dichiarano `defaultInstanceName` nel loro
  * manifest web (per la cornice) e in `defineBackendApp` (per il server). `createCore`
@@ -62,9 +62,8 @@ export const DEFAULT_INSTANCE_DEFINITIONS: readonly DefaultInstanceDefinition[] 
     appId: "media",
     name: "I miei media",
     agents: [
-      { agentId: "curator", sort: 0 },
+      { agentId: "musica", sort: 0 },
       { agentId: "video", sort: 1 },
-      { agentId: "musica", sort: 2 },
     ],
   },
 ];

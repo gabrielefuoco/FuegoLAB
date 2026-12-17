@@ -747,7 +747,7 @@ describe("Media end-to-end: ricerca → proposta → conferma → raccolta, vide
       });
       expect(
         instancesBody.instances[0]!.agents.map((agent) => agent.agentId).sort(),
-      ).toEqual(["curator", "musica", "video"]);
+      ).toEqual(["musica", "video"]);
 
       const musicaChatId = await world.createChat(USER_A, "musica");
       const videoChatId = await world.createChat(USER_A, "video");

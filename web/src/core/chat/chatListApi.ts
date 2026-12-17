@@ -29,25 +29,35 @@ export interface ChatPatch {
   updatedAt: string;
 }
 
-/** `GET /api/apps/:app/chats` — l'elenco chat dell'app. */
-export async function fetchChatList(appId: string): Promise<ChatSummary[]> {
-  const res = await fetch(`/api/apps/${encodeURIComponent(appId)}/chats`, {
+/** `GET /api/apps/:app/chats` — l'elenco chat dell'app (per istanza, se indicata). */
+export async function fetchChatList(
+  appId: string,
+  instanceId?: string | null,
+): Promise<ChatSummary[]> {
+  const query = instanceId ? `?instance=${encodeURIComponent(instanceId)}` : "";
+  const res = await fetch(`/api/apps/${encodeURIComponent(appId)}/chats${query}`, {
     credentials: "include",
   });
   if (!res.ok) throw await erroreDa(res, `Errore ${res.status}`);
   return (await res.json()) as ChatSummary[];
 }
 
-/** `POST /api/apps/:app/chats` — crea una chat per l'agente indicato. */
+/**
+ * `POST /api/apps/:app/chats` — crea una chat per l'agente indicato, **nell'istanza**
+ * indicata (senza, il server usa l'istanza di default dell'app: per Viaggi, che non ne ha
+ * una, la chat resterebbe senza istanza e i tool del Pianificatore non saprebbero dove
+ * scrivere — visto dal vivo il 17/12).
+ */
 export async function createChatApi(
   appId: string,
   agentId: string,
+  instanceId?: string | null,
 ): Promise<ChatSummary> {
   const res = await fetch(`/api/apps/${encodeURIComponent(appId)}/chats`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
-    body: JSON.stringify({ agentId }),
+    body: JSON.stringify(instanceId ? { agentId, instanceId } : { agentId }),
   });
   if (!res.ok) throw await erroreDa(res, `Errore ${res.status}`);
   return (await res.json()) as ChatSummary;

@@ -84,8 +84,8 @@ export function CommandPaletteHost() {
   // La lista chat è in React Query (ticket 159, voce 4): stessa chiave e stessa lettura di
   // `ChatWorkspace` (`chat/chatListApi`), non una seconda copia da tenere allineata.
   const chatsQuery = useQuery({
-    queryKey: chatKeys.chats(userId, appId ?? "nessuna"),
-    queryFn: () => fetchChats(appId as string),
+    queryKey: chatKeys.chats(userId, appId ?? "nessuna", route.instanceId ?? null),
+    queryFn: () => fetchChats(appId as string, route.instanceId ?? null),
     enabled: open && Boolean(appId),
     ...volatileQueryOptions,
   });

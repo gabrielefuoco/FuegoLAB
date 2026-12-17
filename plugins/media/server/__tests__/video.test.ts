@@ -200,8 +200,10 @@ describe("agente video: definizione, prompt e manifest", () => {
       expect(entry.label.length).toBeGreaterThan(0);
       expect(entry.description.length).toBeGreaterThan(0);
     }
-    // Il Curatore segnaposto resta accanto al video.
-    expect(harness.appDef.agents.curator).toBeDefined();
+    // Accanto a musica; il segnaposto curator è stato tolto (era l'agente di default
+    // che rispondeva senza tool — visto dal vivo il 17/12).
+    expect(harness.appDef.agents.musica).toBeDefined();
+    expect(harness.appDef.agents.curator).toBeUndefined();
   });
 
   test("il manifest web dichiara l'agente video accanto a quello che c'è", () => {
@@ -211,7 +213,8 @@ describe("agente video: definizione, prompt e manifest", () => {
     );
     expect(manifest).toContain('id: "video"');
     expect(manifest).toContain('name: "Video"');
-    expect(manifest).toContain('id: "curator"');
+    expect(manifest).toContain('id: "musica"');
+    expect(manifest).not.toContain('id: "curator"');
   });
 
   test("normalizzazione di URL, handle e channel_id; tab /videos per il catalogo", () => {

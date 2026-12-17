@@ -6,8 +6,9 @@ import { SessionPanel } from "./SessionPanel";
 /**
  * La cornice del plugin Media. I pannelli dei due agenti (ticket 200) sono dichiarati nel
  * manifest: `musica` → raccolte e coda delle proposte, `video` → canali e video. Il
- * pannello condiviso qui sotto resta l'eccezione per il `curator` (segnaposto): la
- * sessione YouTube Music, che ora vive anche nella scheda **Sessione** del pannello Musica.
+ * pannello condiviso qui sotto (la sessione YouTube Music) resta il fallback quando nessun
+ * agente dichiara un pannello proprio; la sessione vive anche nella scheda **Sessione**
+ * del pannello Musica.
  */
 export default function MediaApp() {
   return (

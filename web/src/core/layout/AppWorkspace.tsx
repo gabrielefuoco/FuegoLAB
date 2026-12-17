@@ -771,6 +771,7 @@ export function AppWorkspace({
     <div className="flex h-full min-h-0 flex-col">
       <ChatWorkspace
         appId={manifest.id}
+        instanceId={activeInstanceId ?? null}
         agents={agents}
         activeAgentId={activeAgentId}
         routeAgentId={route.agentId}

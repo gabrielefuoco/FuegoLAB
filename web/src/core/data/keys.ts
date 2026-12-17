@@ -41,9 +41,9 @@ export const artifactsKeys = {
 
 export const chatKeys = {
   root: (userId: string) => ["chat", userId] as const,
-  /** Elenco chat dell'app (finestra di storico). */
-  chats: (userId: string, appId: string) =>
-    ["chat", userId, "chats", appId] as const,
+  /** Elenco chat dell'app, per istanza (finestra di storico): `instanceId` null = tutte. */
+  chats: (userId: string, appId: string, instanceId: string | null = null) =>
+    ["chat", userId, "chats", appId, instanceId] as const,
   /** Messaggi di una chat: la chiave che l'SSE e le conferme HITL invalidano. */
   messages: (userId: string, chatId: string) =>
     ["chat", userId, "messages", chatId] as const,

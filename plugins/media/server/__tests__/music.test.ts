@@ -297,9 +297,9 @@ describe("agente musica: definizione, prompt e manifest", () => {
       expect(musica.toolLabels?.[entry.name]?.length ?? 0).toBeGreaterThan(0);
     }
 
-    // Accanto a video e curator.
+    // Accanto a video; il segnaposto curator non c'è più.
     expect(harness.appDef.agents.video).toBeDefined();
-    expect(harness.appDef.agents.curator).toBeDefined();
+    expect(harness.appDef.agents.curator).toBeUndefined();
   });
 
   test("il manifest web e l'istanza di default dichiarano l'agente musica", () => {

@@ -213,19 +213,41 @@ describe("TripsPanel — timeline del viaggio dell'istanza", () => {
   });
 
   test("cambia giorno dalle linguette e passa il giorno selezionato alla mappa", () => {
-    const host = pannello();
-    clicca(bottoneConTesto(host, "Giorno 2"));
-    expect(host.textContent).toContain("Kazimierz");
-    expect(host.textContent).not.toContain("Wawel");
+    // Il test vuole l'ambiente **senza chiave** (placeholder): in locale però `.env` può
+    // averla (bun la carica da solo), quindi si azzera qui e si rimette dopo.
+    const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+    const saved = {
+      key: process.env.VITE_GOOGLE_MAPS_DEMO_KEY,
+      mapId: process.env.VITE_GOOGLE_MAPS_MAP_ID,
+    };
+    delete process.env.VITE_GOOGLE_MAPS_DEMO_KEY;
+    delete process.env.VITE_GOOGLE_MAPS_MAP_ID;
+    if (env) {
+      delete env.VITE_GOOGLE_MAPS_DEMO_KEY;
+      delete env.VITE_GOOGLE_MAPS_MAP_ID;
+    }
+    try {
+      const host = pannello();
+      clicca(bottoneConTesto(host, "Giorno 2"));
+      expect(host.textContent).toContain("Kazimierz");
+      expect(host.textContent).not.toContain("Wawel");
 
-    clicca(bottoneConTesto(host, "Mappa"));
-    const slot = host.querySelector('[data-map-slot="trips"]')!;
-    expect(slot).not.toBeNull();
-    expect(slot.getAttribute("data-selected-day")).toBe("d2");
-    // Senza chiave nel web (ambiente dei test) la vista regge: placeholder chiaro, zero script.
-    expect(slot.getAttribute("data-map-unavailable")).toBe("noKey");
-    expect(slot.textContent).toContain("Mappa non disponibile: manca la chiave");
-    expect(document.querySelector("script[data-fuegolab-google-maps]")).toBeNull();
+      clicca(bottoneConTesto(host, "Mappa"));
+      const slot = host.querySelector('[data-map-slot="trips"]')!;
+      expect(slot).not.toBeNull();
+      expect(slot.getAttribute("data-selected-day")).toBe("d2");
+      // Senza chiave nel web (ambiente dei test) la vista regge: placeholder chiaro, zero script.
+      expect(slot.getAttribute("data-map-unavailable")).toBe("noKey");
+      expect(slot.textContent).toContain("Mappa non disponibile: manca la chiave");
+      expect(document.querySelector("script[data-fuegolab-google-maps]")).toBeNull();
+    } finally {
+      if (saved.key !== undefined) process.env.VITE_GOOGLE_MAPS_DEMO_KEY = saved.key;
+      if (saved.mapId !== undefined) process.env.VITE_GOOGLE_MAPS_MAP_ID = saved.mapId;
+      if (env) {
+        if (saved.key !== undefined) env.VITE_GOOGLE_MAPS_DEMO_KEY = saved.key;
+        if (saved.mapId !== undefined) env.VITE_GOOGLE_MAPS_MAP_ID = saved.mapId;
+      }
+    }
   });
 
   test("«Nuovo giorno», «Modifica giorno» e «Nuova tappa» chiamano i callback col contesto giusto", () => {

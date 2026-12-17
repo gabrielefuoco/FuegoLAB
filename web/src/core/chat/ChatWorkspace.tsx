@@ -357,6 +357,7 @@ export const FLUSSO_CHAT = "mx-auto w-full max-w-[72rem] px-[clamp(1rem,2.5cqw,2
 
 export function ChatWorkspace({
   appId,
+  instanceId = null,
   agents,
   activeAgentId,
   routeAgentId,
@@ -383,10 +384,13 @@ export function ChatWorkspace({
    * (`pendingCount`, titolo) con `setQueryData`. Prima era uno `useState` con sette
    * `setChats` sparsi: due sorgenti che potevano divergere.
    */
-  const chatsKey = useMemo(() => chatKeys.chats(userId, appId), [userId, appId]);
+  const chatsKey = useMemo(
+    () => chatKeys.chats(userId, appId, instanceId ?? null),
+    [userId, appId, instanceId],
+  );
   const chatsQuery = useQuery({
     queryKey: chatsKey,
-    queryFn: () => fetchChatList(appId),
+    queryFn: () => fetchChatList(appId, instanceId ?? null),
     ...volatileQueryOptions,
   });
   const chats = chatsQuery.data ?? EMPTY_CHATS;
@@ -701,7 +705,8 @@ export function ChatWorkspace({
     [queryClient, chatsKey],
   );
   const { mutateAsync: createChatRequest } = useMutation({
-    mutationFn: (agentId: string) => createChatApi(appId, agentId),
+    mutationFn: (agentId: string) =>
+      createChatApi(appId, agentId, instanceId ?? null),
   });
   const { mutateAsync: patchChatRequest } = useMutation({
     mutationFn: (input: { chatId: string; title?: string; archived?: boolean }) =>

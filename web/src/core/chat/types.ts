@@ -45,6 +45,11 @@ export type ChatAgentMeta = AgentMeta & {
 
 export interface ChatWorkspaceProps {
   appId: AppId;
+  /**
+   * L'istanza attiva (ticket 175): le chat nascono **nell'istanza** e l'elenco è filtrato
+   * su di essa. Assente = comportamento storico (il server usa il default dell'app).
+   */
+  instanceId?: string | null;
   agents: ChatAgentMeta[];
   /**
    * L'agente scelto dalla cornice (URL, chat aperta o memoria). È lui che riceve

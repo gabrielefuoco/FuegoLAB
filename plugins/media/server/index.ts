@@ -38,10 +38,6 @@ import { TRANSCRIPTS_DIR } from "./videoTools";
 import { YtDlpError, createYtDlp, type YtDlpOptions } from "./ytdlp";
 import { createYtm, type YtmOptions } from "./ytm";
 
-const CURATOR_SYSTEM_PROMPT = `Sei il Curatore: tieni in ordine il catalogo media, le raccolte e i canali seguiti dell'utente.
-
-Rispondi in italiano, conciso. Non inventare dati: quello che non è nel catalogo o nelle raccolte va detto.`;
-
 const VIDEO_SYSTEM_PROMPT = `Sei Video, l'agente dei video del plugin Media.
 
 Cosa fai:
@@ -220,14 +216,6 @@ export function createMediaBackendApp(
   });
   const hitlDatabase = options.db as unknown as HitlDatabase | undefined;
 
-  const curatorAgent: BackendAgentDefinition = {
-    id: "curator",
-    name: "Curatore",
-    systemPrompt: CURATOR_SYSTEM_PROMPT,
-    thinkingLevel: "low",
-    createTools: () => [],
-  };
-
   const videoAgent: BackendAgentDefinition & { toolNames: string[] } = {
     id: "video",
     name: "Video",
@@ -286,9 +274,8 @@ export function createMediaBackendApp(
     schema: mediaSchema,
     migrationsDir: path.resolve(import.meta.dir, "drizzle"),
     agents: {
-      curator: curatorAgent,
-      video: videoAgent,
       musica: musicAgent,
+      video: videoAgent,
     },
     // Gli handler delle proposte `media.collection` / `media.like` chiamano `ytm` (197) alla
     // conferma: hanno bisogno dello stesso wrapper (e dello stesso service) dell'app.

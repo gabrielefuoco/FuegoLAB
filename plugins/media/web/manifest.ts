@@ -26,14 +26,17 @@ export const mediaManifest: FrontendAppManifest = definePlugin({
   defaultInstanceName: "I miei media",
   agents: [
     {
-      id: "curator",
-      icon: Music,
-      name: "Curatore",
-      description: "Tiene in ordine catalogo, raccolte e canali seguiti.",
+      id: "musica",
+      icon: ListMusic,
+      name: "Musica",
+      description:
+        "Cerca su YouTube Music, legge libreria e ascolti, propone raccolte e like.",
+      panel: { label: "Musica", component: MusicaPanel },
       starters: [
         "Che cosa ho in raccolta?",
-        "Mostrami i canali che seguo",
-        "Cerca nel catalogo",
+        "Cerca un brano su YouTube Music",
+        "Che cosa ho ascoltato di recente?",
+        "Crea una raccolta con…",
       ],
     },
     {
@@ -49,20 +52,6 @@ export const mediaManifest: FrontendAppManifest = definePlugin({
         "Aggiungi il canale @…",
         "Che video nuovi ci sono?",
         "Trascrivi l'ultimo video e riassumilo",
-      ],
-    },
-    {
-      id: "musica",
-      icon: ListMusic,
-      name: "Musica",
-      description:
-        "Cerca su YouTube Music, legge libreria e ascolti, propone raccolte e like.",
-      panel: { label: "Musica", component: MusicaPanel },
-      starters: [
-        "Cerca un brano su YouTube Music",
-        "Che cosa ho ascoltato di recente?",
-        "Crea una raccolta con…",
-        "Metti like a…",
       ],
     },
   ],
