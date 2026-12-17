@@ -47,6 +47,16 @@ export const chatKeys = {
 };
 
 /**
+ * Le istanze dell'app (ticket 175): per utente e per app, come il resto. La creazione
+ * invalida questa chiave e il rail si rilegge da solo.
+ */
+export const instancesKeys = {
+  root: (userId: string) => ["instances", userId] as const,
+  byApp: (userId: string, appId: string) =>
+    ["instances", userId, "app", appId] as const,
+};
+
+/**
  * Le **pagine vecchie** di una chat stanno in una famiglia a parte (ticket 159, voce 5):
  * nessuno le polla, non si rileggono al focus e non le tocca l'invalidazione della chat —
  * un refetch con 5 pagine caricate costa 1 richiesta, non 5. Si chiedono solo con «Carica

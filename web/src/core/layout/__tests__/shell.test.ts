@@ -15,19 +15,27 @@ import {
   clampPanelWidth,
   dayBucket,
   groupChats,
+  instanceAgents,
+  instanceInitial,
+  instancePhase,
+  instanceRailVisible,
+  instanceStoreKey,
   panelMaxWidth,
   resolvePanelLayout,
   panelSegment,
   parseShellPath,
   pickActiveAgentId,
+  pickActiveInstanceId,
   readShellPrefs,
   readStoredAgent,
+  readStoredInstance,
   resolveAgentId,
   shellPath,
   shellStoreKey,
   subPath,
   writeShellPrefs,
   writeStoredAgent,
+  writeStoredInstance,
 } from "../shell";
 import { domPronto } from "../../ui/__tests__/dom";
 
@@ -56,18 +64,21 @@ describe("superfici e URL", () => {
       fileTab: "file",
       chatId: null,
       agentId: null,
+      instanceId: null,
     });
     expect(parseShellPath("/file", "libreria")).toEqual({
       surface: "file",
       fileTab: "file",
       chatId: null,
       agentId: null,
+      instanceId: null,
     });
     expect(parseShellPath("/file/artefatti", "libreria")).toEqual({
       surface: "file",
       fileTab: "artifacts",
       chatId: null,
       agentId: null,
+      instanceId: null,
     });
     expect(parseShellPath("/chat/abc-123", "libreria").chatId).toBe("abc-123");
   });
@@ -79,6 +90,7 @@ describe("superfici e URL", () => {
       fileTab: "file",
       chatId: null,
       agentId: "dietitian",
+      instanceId: null,
     });
     // Il prefisso si consuma **prima** di leggere la superficie: un agente che si chiama
     // `file` non diventa la pagina File.
@@ -87,12 +99,14 @@ describe("superfici e URL", () => {
       fileTab: "file",
       chatId: null,
       agentId: "file",
+      instanceId: null,
     });
     expect(parseShellPath("/a/chat/file", "libreria")).toEqual({
       surface: "file",
       fileTab: "file",
       chatId: null,
       agentId: "chat",
+      instanceId: null,
     });
     // Con il prefisso, la superficie e la scheda continuano a funzionare.
     expect(parseShellPath("/a/dietitian/file/artefatti", "libreria")).toEqual({
@@ -100,12 +114,14 @@ describe("superfici e URL", () => {
       fileTab: "artifacts",
       chatId: null,
       agentId: "dietitian",
+      instanceId: null,
     });
     expect(parseShellPath("/a/dietitian/libreria", "libreria")).toEqual({
       surface: "panel",
       fileTab: "file",
       chatId: null,
       agentId: "dietitian",
+      instanceId: null,
     });
     // Una `/a` senza id non è un prefisso: resta un percorso sconosciuto → chat.
     expect(parseShellPath("/a", "libreria")).toEqual({
@@ -113,18 +129,23 @@ describe("superfici e URL", () => {
       fileTab: "file",
       chatId: null,
       agentId: null,
+      instanceId: null,
     });
   });
 
   test("andata e ritorno: quello che si scrive si rilegge", () => {
     const percorsi = [
-      { surface: "chat" as const, fileTab: "file" as const, chatId: null, agentId: null },
-      { surface: "panel" as const, fileTab: "file" as const, chatId: null, agentId: null },
-      { surface: "file" as const, fileTab: "artifacts" as const, chatId: null, agentId: null },
-      { surface: "chat" as const, fileTab: "file" as const, chatId: "abc-123", agentId: null },
-      { surface: "chat" as const, fileTab: "file" as const, chatId: null, agentId: "dietitian" },
-      { surface: "panel" as const, fileTab: "file" as const, chatId: null, agentId: "coach" },
-      { surface: "file" as const, fileTab: "file" as const, chatId: null, agentId: "coach" },
+      { surface: "chat" as const, fileTab: "file" as const, chatId: null, agentId: null, instanceId: null },
+      { surface: "panel" as const, fileTab: "file" as const, chatId: null, agentId: null, instanceId: null },
+      { surface: "file" as const, fileTab: "artifacts" as const, chatId: null, agentId: null, instanceId: null },
+      { surface: "chat" as const, fileTab: "file" as const, chatId: "abc-123", agentId: null, instanceId: null },
+      { surface: "chat" as const, fileTab: "file" as const, chatId: null, agentId: "dietitian", instanceId: null },
+      { surface: "panel" as const, fileTab: "file" as const, chatId: null, agentId: "coach", instanceId: null },
+      { surface: "file" as const, fileTab: "file" as const, chatId: null, agentId: "coach", instanceId: null },
+      { surface: "chat" as const, fileTab: "file" as const, chatId: null, agentId: null, instanceId: "viaggio-1" },
+      { surface: "chat" as const, fileTab: "file" as const, chatId: null, agentId: "planner", instanceId: "viaggio-1" },
+      { surface: "file" as const, fileTab: "artifacts" as const, chatId: null, agentId: "planner", instanceId: "viaggio-1" },
+      { surface: "panel" as const, fileTab: "file" as const, chatId: null, agentId: "coach", instanceId: "casa" },
     ];
     for (const route of percorsi) {
       const path = shellPath("/books", "libreria", route);
@@ -141,6 +162,7 @@ describe("superfici e URL", () => {
         fileTab: "file",
         chatId: "abc-123",
         agentId: "dietitian",
+        instanceId: null,
       }),
     ).toBe("/books/chat/abc-123");
     expect(parseShellPath("/a/dietitian", "libreria").agentId).toBe("dietitian");
@@ -149,6 +171,7 @@ describe("superfici e URL", () => {
       fileTab: "file",
       chatId: null,
       agentId: "dietitian",
+      instanceId: null,
     })).toBe("/fitness/a/dietitian");
   });
 
@@ -400,5 +423,196 @@ describe("agente attivo", () => {
     expect(readStoredAgent("u1", "fitness")).toBe("dietitian");
     // Lo stesso browser, un altro account: l'agente dell'altro non si eredita.
     expect(readStoredAgent("u2", "fitness")).toBeNull();
+  });
+});
+
+/**
+ * Le istanze (ticket 175): la grammatica dell'URL con /i/<id>, il livello che salta
+ * quando l'istanza è una sola, gli agenti dell'istanza e la memoria dell'ultima usata.
+ */
+describe("istanze: URL, rail e agenti", () => {
+  const agenti = [
+    { id: "gym-coach", name: "Coach", badgeLabel: "Allenamenti" },
+    { id: "dietitian", name: "Nutrizionista", badgeLabel: "Dieta" },
+  ];
+  const istanza = (
+    id: string,
+    name: string,
+    agents: { agentId: string; name?: string | null; sort?: number }[],
+  ) => ({ id, name, agents });
+
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  test("/i/<istanza> è un prefisso come /a/<agente>, in qualunque ordine", () => {
+    expect(parseShellPath("/i/viaggio-1", "libreria")).toEqual({
+      surface: "chat",
+      fileTab: "file",
+      chatId: null,
+      agentId: null,
+      instanceId: "viaggio-1",
+    });
+    // I due prefissi convivono: l'istanza prima, l'agente dopo (ordine canonico).
+    expect(parseShellPath("/i/viaggio-1/a/planner/file/artefatti", "libreria")).toEqual({
+      surface: "file",
+      fileTab: "artifacts",
+      chatId: null,
+      agentId: "planner",
+      instanceId: "viaggio-1",
+    });
+    // E anche nell'altro ordine: leggere non costa niente.
+    expect(parseShellPath("/a/planner/i/viaggio-1/libreria", "libreria")).toEqual({
+      surface: "panel",
+      fileTab: "file",
+      chatId: null,
+      agentId: "planner",
+      instanceId: "viaggio-1",
+    });
+    // Un'istanza che si chiama come una superficie non diventa mai una pagina.
+    expect(parseShellPath("/i/file/a/chat/file", "libreria")).toEqual({
+      surface: "file",
+      fileTab: "file",
+      chatId: null,
+      agentId: "chat",
+      instanceId: "file",
+    });
+    // Senza id non è un prefisso: percorso sconosciuto → chat, come oggi.
+    expect(parseShellPath("/i", "libreria")).toEqual({
+      surface: "chat",
+      fileTab: "file",
+      chatId: null,
+      agentId: null,
+      instanceId: null,
+    });
+  });
+
+  test("l'URL dell'istanza: istanza + agente, e con la chat l'istanza resta", () => {
+    expect(
+      shellPath("/trips", "viaggio", {
+        surface: "chat",
+        fileTab: "file",
+        chatId: null,
+        agentId: "planner",
+        instanceId: "viaggio-1",
+      }),
+    ).toBe("/trips/i/viaggio-1/a/planner");
+    // Con la chat aperta l'agente si deriva da lei, ma l'istanza **no**: resta nell'URL,
+    // o un reload tornerebbe alla prima.
+    expect(
+      shellPath("/trips", "viaggio", {
+        surface: "chat",
+        fileTab: "file",
+        chatId: "c1",
+        agentId: "planner",
+        instanceId: "viaggio-1",
+      }),
+    ).toBe("/trips/i/viaggio-1/chat/c1");
+    expect(
+      shellPath("/fitness", "allenamento", {
+        surface: "panel",
+        fileTab: "file",
+        chatId: null,
+        agentId: "coach",
+        instanceId: "casa",
+      }),
+    ).toBe("/fitness/i/casa/a/coach/allenamento");
+    // I deep link di oggi non cambiano: senza istanza nessun segmento in più.
+    expect(
+      shellPath("/fitness", "allenamento", {
+        surface: "chat",
+        fileTab: "file",
+        chatId: null,
+        agentId: "dietitian",
+        instanceId: null,
+      }),
+    ).toBe("/fitness/a/dietitian");
+  });
+
+  test("andata e ritorno con l'istanza, id con caratteri da codificare compresi", () => {
+    const percorsi = [
+      { surface: "chat" as const, fileTab: "file" as const, chatId: null, agentId: null, instanceId: "viaggio 1" },
+      { surface: "chat" as const, fileTab: "file" as const, chatId: null, agentId: "planner", instanceId: "viaggio-1" },
+      { surface: "chat" as const, fileTab: "file" as const, chatId: "c1", agentId: null, instanceId: "viaggio-1" },
+      { surface: "file" as const, fileTab: "artifacts" as const, chatId: null, agentId: "coach", instanceId: "casa" },
+      { surface: "panel" as const, fileTab: "file" as const, chatId: null, agentId: null, instanceId: "casa" },
+    ];
+    for (const route of percorsi) {
+      const path = shellPath("/trips", "viaggio", route);
+      expect(parseShellPath(subPath(path, "/trips"), "viaggio")).toEqual(route);
+    }
+  });
+
+  test("il livello istanza salta con una sola istanza di un'app che ha il default", () => {
+    const una = [istanza("inst-books-u1", "La mia libreria", [{ agentId: "librarian" }])];
+    const due = [...una, istanza("lib-2", "Libri di mare", [{ agentId: "librarian" }])];
+    // Libri e Fitness: un'istanza sola → il rail resta quello di oggi (solo agenti).
+    expect(instanceRailVisible(una, true)).toBe(false);
+    expect(instanceRailVisible([], true)).toBe(false);
+    // Più istanze: il rail le elenca.
+    expect(instanceRailVisible(due, true)).toBe(true);
+    expect(instanceRailVisible(due, false)).toBe(true);
+    // Un'app senza default (Viaggi): il livello c'è appena l'istanza esiste, per il «+».
+    expect(instanceRailVisible(una, false)).toBe(true);
+    expect(instanceRailVisible([], false)).toBe(false);
+  });
+
+  test("la fase: un'app con il default non aspetta e non è mai vuota", () => {
+    // Libri/Fitness: come oggi anche prima che la lista arrivi, o con il default non ancora nato.
+    expect(instancePhase(undefined, true)).toBe("ready");
+    expect(instancePhase([], true)).toBe("ready");
+    // Viaggi: aspetta la lista, e se è vuota invita a creare la prima.
+    expect(instancePhase(undefined, false)).toBe("loading");
+    expect(instancePhase([], false)).toBe("empty");
+    expect(
+      instancePhase([istanza("v1", "Cracovia", [{ agentId: "planner" }])], false),
+    ).toBe("ready");
+  });
+
+  test("l'istanza attiva: l'URL, poi l'ultima usata, poi la prima", () => {
+    const lista = [istanza("a", "A", []), istanza("b", "B", [])];
+    expect(
+      pickActiveInstanceId(lista, { routeInstanceId: "b", storedInstanceId: "a" }),
+    ).toBe("b");
+    expect(
+      pickActiveInstanceId(lista, { routeInstanceId: "sparita", storedInstanceId: "b" }),
+    ).toBe("b");
+    // URL nudo e storage vuoto: la prima.
+    expect(pickActiveInstanceId(lista, {})).toBe("a");
+    expect(pickActiveInstanceId([], { routeInstanceId: "b" })).toBeNull();
+  });
+
+  test("gli agenti dell'istanza: ordine dell'istanza, nome dell'istanza, definizione del manifest", () => {
+    const conNome = istanza("casa", "Casa", [
+      { agentId: "dietitian", name: "Nutrizionista di casa", sort: 0 },
+      { agentId: "gym-coach", sort: 1 },
+    ]);
+    const agentiIstanza = instanceAgents(agenti, conNome);
+    expect(agentiIstanza.map((a) => a.id)).toEqual(["dietitian", "gym-coach"]);
+    expect(agentiIstanza[0]!.name).toBe("Nutrizionista di casa");
+    // Il resto della definizione (badge, icona…) resta del manifest.
+    expect(agentiIstanza[0]!.badgeLabel).toBe("Dieta");
+    expect(agentiIstanza[1]!.name).toBe("Coach");
+    // Senza istanza (caricamento) si mostra il manifest intero, come oggi.
+    expect(instanceAgents(agenti, null).map((a) => a.id)).toEqual(["gym-coach", "dietitian"]);
+    // Un id che il manifest non conosce si salta; se non ne resta nessuno, il manifest intero.
+    expect(
+      instanceAgents(agenti, istanza("x", "X", [{ agentId: "sparito" }, { agentId: "gym-coach" }])).map(
+        (a) => a.id,
+      ),
+    ).toEqual(["gym-coach"]);
+    expect(
+      instanceAgents(agenti, istanza("x", "X", [{ agentId: "sparito" }])).map((a) => a.id),
+    ).toEqual(["gym-coach", "dietitian"]);
+    expect(instanceInitial("  cracovia")).toBe("C");
+    expect(instanceInitial("")).toBe("?");
+  });
+
+  test("l'ultima istanza usata sta per account, come il resto del chrome", () => {
+    expect(instanceStoreKey("u1", "trips")).toBe("fuegolab:instance:u1:trips");
+    writeStoredInstance("u1", "trips", "viaggio-1");
+    expect(readStoredInstance("u1", "trips")).toBe("viaggio-1");
+    // Lo stesso browser, un altro account: l'istanza dell'altro non si eredita.
+    expect(readStoredInstance("u2", "trips")).toBeNull();
   });
 });
