@@ -74,7 +74,8 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
 - [Vista Viaggio](tickets/179-vista-viaggio.md) — timeline, mappa, documenti, import CSV.
 - [Condivisione end-to-end](tickets/180-condivisione-e2e-gate.md) — lo scenario a due membri, e
   il gate.
-- [Motore geo (server)](tickets/213-motore-geo-server.md) — ricerca POI e geocoding con la
+- [Motore geo (server)](tickets/213-motore-geo-server.md) — **chiuso il 2026-12-17** (`2f94b5b`):
+  ricerca POI e geocoding con la
   **Maps Demo Key** (senza carta), **link a Google Maps** (tappa e percorso del giorno), **niente
   routing né ottimizzatore**: l'ordine lo decide l'agente; i voti li racconta uno slave agy.
   — grilling 2026-12-16/17

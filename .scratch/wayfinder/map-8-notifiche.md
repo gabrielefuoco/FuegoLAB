@@ -32,9 +32,9 @@ possono spegnere **per tipo**.
 
 Dal grilling del 2026-12-16:
 
-- [Notifiche nel Core](tickets/189-notifiche-core.md) — tabella `notifications` (destinatario,
-  istanza, tipo, titolo, collegamento, autore, data, letto/non letto), helper `notify()`, rotte,
-  preferenze per tipo, potatura.
+- [Notifiche nel Core](tickets/189-notifiche-core.md) — **chiuso il 2026-12-17** (`41b3047`):
+  tabella `notifications` (destinatario, istanza, tipo, titolo, collegamento, autore, data,
+  letto/non letto), helper `notify()`, rotte, preferenze per tipo, potatura.
 - [La presenza](tickets/190-presenza-battito.md) — battito del client quando la vista è in primo
   piano; con presenza su una cosa, la notifica su quella cosa non si genera.
 - [Le quattro sorgenti](tickets/191-sorgenti-notifiche.md) — menzione, artefatto salvato, proposta

@@ -2,12 +2,12 @@
 id: 189
 title: "Notifiche nel Core: tabella, helper `notify()`, letto/non letto, preferenze per tipo, potatura"
 label: wayfinder:task
-status: open
-assignee: slave-189
+status: closed
+assignee: null
 blocked_by: [170]
 milestone: M10
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -55,3 +55,7 @@ senza letto/non letto. Serve il modello nuovo.
 - La potatura dentro una GET è una scrittura su lettura: se la GET viene ritentata in parallelo, due
   delete concorrenti — è idempotente, ma va testato.
 - `link` come JSON o come campi espliciti: scegliere e documentare (lo usano 192 e 193).
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `41b3047`): tabelle `notifications` (link come campi espliciti `link_kind`/`link_app_id`/`link_chat_id`/`link_artifact_id`) e `notification_preferences` (assenza di riga = tipo acceso) + migration `0017_notifications`; `notify(db, {...}, { now, presenceCheck, newId })` in `core/notifications/notify.ts` — scrive solo se il destinatario non è presente (**presenza iniettabile**, default nessuno presente: la collega 190) e se il tipo è acceso; rotte `GET /api/notifications` (solo oggi + conteggio non lette + potatura idempotente), `POST /api/notifications/:id/read`, `POST /api/notifications/read-all` (404 per id altrui o di un'istanza di cui non si è più membri). 18 test. Su master `bun run typecheck && bun test` verdi (1207 pass, 8 skip).

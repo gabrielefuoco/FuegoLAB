@@ -2,12 +2,12 @@
 id: 213
 title: "Motore geo (server): ricerca POI e geocoding con la Maps Demo Key (senza carta), link a Google Maps, niente routing"
 label: wayfinder:task
-status: open
-assignee: slave-213
+status: closed
+assignee: null
 blocked_by: [177]
 milestone: M15
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -78,3 +78,7 @@ routing, niente ottimizzatore, niente carta.** I voti non sono un campo struttur
 - Un campo di troppo nel field mask potrebbe chiedere uno SKU non concesso dalla Demo Key (rating è
   UGC) — la maschera sta in un posto solo.
 - La chiave Maps JS sta nel browser: va ristretta per referrer (214).
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `2f94b5b`): servizio del Core `server/src/core/places/` — `createPlacesClient` / `createPlacesClientFromEnv` con `searchText` e `searchNearby` (Places API New, **Maps Demo Key** da `GOOGLE_MAPS_DEMO_KEY`, field mask `displayName`/`formattedAddress`/`location`/`primaryType`/`regularOpeningHours`/`id`/`googleMapsUri`, niente rating/foto), freno giornaliero `GEO_DAILY_CAP` (default 100) con errore tipizzato, cache con TTL ≤ 30 giorni (ToS), link a Google Maps come funzioni pure (tappa: `maps/search/?api=1&query=<lat>,<lng>&query_place_id=<id>`; giro: `maps/dir/?api=1&origin=…&destination=…&waypoints=…`). 37 test con fetch finto. I tool `search_places`/`find_nearby_places` del Pianificatore sono del 178.
