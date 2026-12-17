@@ -24,6 +24,7 @@
     "test:contract": "bun run --cwd server test:contract",
     "start": "bun server/src/index.ts",
     "reset:workspace": "bash scripts/reset-workspace.sh",
+    "ytm-login": "bun run scripts/ytm-login.ts",
     "openui:gen": "bun run scripts/gen-openui-artifacts.ts",
     "widgets:check": "bun run scripts/check-widgets.ts",
     "widgets:drill": "bun run scripts/widgets-drill.ts",

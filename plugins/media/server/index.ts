@@ -1,4 +1,5 @@
 import path from "node:path";
+import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { Type } from "typebox";
 import Value from "typebox/value";
@@ -13,6 +14,7 @@ import {
 } from "@core/instances";
 import { defineBackendApp, type RegisteredBackendApp } from "@core/registry/defineBackendApp";
 import type { BackendAgentDefinition } from "@core/registry/types";
+import type { PluginSecretReader } from "@core/secrets/service";
 import { mediaCapabilities } from "../capabilities";
 import { createMediaHitlHandlers } from "./hitlHandlers";
 import {
@@ -25,6 +27,7 @@ import {
 import { mediaSchema } from "./schema";
 import { createVideoTools, VIDEO_TOOL_LABELS } from "./videoTools";
 import { createYtDlp, type YtDlpOptions } from "./ytdlp";
+import { createYtm, type YtmOptions } from "./ytm";
 
 const CURATOR_SYSTEM_PROMPT = `Sei il Curatore: tieni in ordine il catalogo media, le raccolte e i canali seguiti dell'utente.
 
@@ -104,15 +107,52 @@ export interface CreateMediaBackendAppOptions {
   dataDir?: string;
   /** Opzioni del wrapper `yt-dlp` (comando, delay anti-ban, runner finto nei test). */
   ytdlp?: YtDlpOptions;
+  /** Lettore dei segreti d'istanza passato dal Core (ticket 208). */
+  getSecret?: PluginSecretReader;
+  /** Opzioni del wrapper `ytm` (comando, runner finto, timeout). */
+  ytm?: YtmOptions;
+}
+
+/**
+ * Ruolo dell'utente nell'istanza (SQL grezzo: `instance_members` è del Core e lo scoped
+ * db del plugin non la espone fra le sue tabelle; qui serve solo il ruolo).
+ */
+function instanceRole(
+  database: MediaDatabase,
+  instanceId: string,
+  userId: string,
+): string | null {
+  try {
+    const row = database.get(
+      sql`select role from instance_members where instance_id = ${instanceId} and user_id = ${userId}`,
+    ) as unknown;
+    if (typeof row === "string") return row;
+    if (Array.isArray(row)) {
+      return typeof row[0] === "string" ? row[0] : null;
+    }
+    if (row && typeof row === "object") {
+      const role = (row as { role?: unknown }).role;
+      return typeof role === "string" ? role : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export function createMediaBackendApp(
   options: CreateMediaBackendAppOptions = {},
 ): RegisteredBackendApp {
+  const database = options.db ?? defaultDb;
   const service = createMediaService({ db: options.db });
   const resolveInstance =
     options.resolveInstance ?? createInstanceResolver(options.db ?? defaultDb);
   const ytdlp = createYtDlp(options.ytdlp);
+  const ytm = createYtm({
+    ...(options.dataDir !== undefined ? { dataDir: options.dataDir } : {}),
+    ...(options.getSecret ? { getSecret: options.getSecret } : {}),
+    ...(options.ytm ?? {}),
+  });
   const hitlDatabase = options.db as unknown as HitlDatabase | undefined;
 
   const curatorAgent: BackendAgentDefinition = {
@@ -159,6 +199,7 @@ export function createMediaBackendApp(
       video: videoAgent,
     },
     hitlHandlers: createMediaHitlHandlers(),
+    secrets: [{ key: "session", label: "Sessione YouTube Music" }],
 
     mountRoutes(api: Hono<AppEnv>) {
       const readBody = async (c: Parameters<typeof jsonError>[0]) => {
@@ -168,6 +209,25 @@ export function createMediaBackendApp(
           return undefined;
         }
       };
+
+      // ---------------------------------------------------------------------
+      // Sessione YouTube Music (solo titolare; il valore del segreto non esce mai)
+      // ---------------------------------------------------------------------
+
+      // GET /api/media/ytm/status?instance= — viva/morta + data + comando per rinnovare
+      api.get("/media/ytm/status", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "media", resolveInstance);
+        if (instanceRole(database, instanceId, user.id) !== "owner") {
+          return jsonError(
+            c,
+            "FORBIDDEN",
+            "Solo il titolare può vedere lo stato della sessione YouTube Music",
+            403,
+          );
+        }
+        return c.json(await ytm.doctor(instanceId));
+      });
 
       // ---------------------------------------------------------------------
       // Catalogo (sola lettura)
@@ -582,5 +642,28 @@ export {
   transcriptToMarkdown,
   type TranscriptMarkdownInput,
 } from "./subtitles";
+export {
+  YTM_LOGIN_COMMAND,
+  YTM_ORIGIN,
+  YtmError,
+  YtmRateLimitError,
+  YtmSessionDeadError,
+  YtmTimeoutError,
+  YtmUsageError,
+  buildSapisidAuthorization,
+  createYtm,
+  parseYtmSessionSecret,
+  redactYtmText,
+  spawnYtmRunner,
+  ytmLoginCommand,
+  type YtmErrorOutcome,
+  type YtmOptions,
+  type YtmProcessResult,
+  type YtmRunner,
+  type YtmRunnerOptions,
+  type YtmService,
+  type YtmSessionPayload,
+  type YtmSessionStatus,
+} from "./ytm";
 
 export default mediaBackendApp;
