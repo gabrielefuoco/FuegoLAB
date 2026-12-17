@@ -205,7 +205,7 @@ defineBackendApp({
 (`registerPluginDefaultInstances`): al primo uso `ensureDefaultInstance` crea l'istanza
 `inst-<appId>-<userId>` col nome dichiarato e con **tutti** gli agenti del plugin (in ordine di
 dichiarazione). Senza `defaultInstanceName` l'app non ha un'istanza di default: il rail parte
-vuoto e l'istanza nasce dal «+» (è il caso di Viaggi e Studio). Il catalogo storico di
+vuoto e l'istanza nasce dal «+» (è il caso di Viaggi). Il catalogo storico di
 `server/src/core/instances/defaults.ts` resta per Libri, Fitness, Briefing e Media (e come
 ripiego per test/CLI senza core).
 
@@ -344,6 +344,85 @@ resto — artefatti, renderer, routine, notifiche, presenza, istanze — sono ca
 - **`bun test web/src/core/markdown/__tests__/briefingRichRender.test.tsx`** — lo stesso
   documento nel renderer ricco: widget, mermaid, HTML sanificato, YouTube lazy, anteprima
   del link.
+
+## Caso di studio: il plugin Studio — minimale, senza tabelle né pannello
+
+Lo **Studio** (`plugins/studio/`, ticket 205) è la prova del confine opposto a quello del
+Briefing: l'app che non aggiunge **niente** al Core. Un agente, l'**Insegnante**, e la sua
+skill; tutto il resto — workspace, artefatti con frontmatter, superficie a libreria,
+selezione → chat, istanze — è del Core.
+
+### Il plugin: un agente e una skill
+
+- `capabilities.ts` dichiara i prefissi (`studio_`, `/studio`) **riservati** per il futuro,
+  ma il plugin non ha `schema`, non ha `migrationsDir`, non monta rotte, non ha pannello
+  (`hasPanel: false`, `frame: "core"`, `layout: "focus"`), `hitlHandlers: {}`,
+  `createTools: () => []`: `tableNames` è vuoto e la verifica di `defineBackendApp` passa
+  senza tabelle da controllare.
+- L'istanza di default è **«Studio»** in entrambi i posti: `defaultInstanceName` nel manifest
+  web e in `defineBackendApp` (`inst-studio-<userId>` nasce al primo uso).
+- `toolbox: { workspace: true, sandbox: true, skills: "readonly" }` e
+  `policy: { writableDirs: ["notes", "scripts", "out", "studio"] }`: l'Insegnante scrive le
+  lezioni in `studio/<materia>/`, può lanciare comandi nella shell (per i PDF e le
+  conversioni) e legge le skill senza modificarle; `inbox/` resta dell'utente.
+
+### La skill seminata e quella condivisa
+
+- La skill dell'Insegnante si dichiara come `skillSeeds: { studio: studioSkillFiles() }`:
+  il Core la semina in `<workspace>/skills/studio/` (`SKILL.md` + `references/fonti.md`,
+  `lezione.md`, `esempi.md`) prima del loader. Come per il Briefing, il prompt ne vede solo
+  nome e descrizione; il corpo si legge col tool `read` quando serve.
+- La skill **condivisa** `artefatti` (ticket 204) la semina `createCore` una volta per server
+  in `<DATA>/workspaces/_shared/skills/artefatti/`: `skillsDirsFor` la aggiunge a ogni
+  workspace d'istanza. È la convenzione valida per tutte le app che producono documenti.
+- **Il `read` deve poter leggere le skill** (ticket 207). La skill condivisa sta **fuori** dal
+  workspace dell'istanza (`../_shared/skills`), ma il prompt la nomina col suo path assoluto e
+  con `skills/<nome>/SKILL.md`: `createSandboxReadTool` ammette quelle radici
+  (`<workspace>/skills` e `../_shared/skills`) con lo stesso controllo symlink-safe
+  (`assertRealPathUnder`) e nient'altro di `_shared`. Senza, la divulgazione progressiva era
+  una promessa vuota: `read` rispondeva `Percorso non consentito` e l'agente non poteva
+  leggere la convenzione che il prompt gli diceva di seguire. La prova sta in
+  `server/src/core/attachments/__tests__/readSkills.test.ts` e nello scenario e2e.
+
+### Le fonti e le lezioni
+
+- Le fonti si caricano in `inbox/` (`POST /api/workspace/upload`), un formato qualunque:
+  l'agente ha la shell. Testo e markdown si leggono con `read`; i PDF no (`read` li elenca fra
+  i non leggibili) → `bash` col sandbox (`pdftotext -layout inbox/reti.pdf out/reti.txt` o
+  `pypdf`), conversione in `out/`/`notes/`.
+- Le lezioni sono **artefatti**: `studio/<materia>/NN-slug.md` con il frontmatter
+  (`title`, `date`, `tags`, `status: bozza` di default, `order: NN`), scritto con `write` e
+  registrato con `save_artifact({ path })` del Core. `studio/<materia>/fonti.md` è l'indice
+  delle fonti (file di servizio, non si registra).
+- La superficie Artefatti raggruppa per cartella (`studio/<materia>`), filtra per tag e
+  stato, ordina per `order` o data: tutto dalle colonne che il Core indicizza dal frontmatter
+  (ticket 202).
+- Selezione di un passaggio → «Spiega» / «Chiedi all'agente»: `composeArtifactQuestion`
+  (`web/src/core/artifacts/askAgent.ts`, ticket 203) compone citazione, artefatto, sezione e
+  istruzione; la bozza finisce nel composer della chat, non parte da sola.
+- Il corpus code-teacher si importa una volta con
+  `bun run --cwd plugins/studio seed -- …` (ticket 206): `data/lessons/**/*.md` → artefatti in
+  `studio/<sezione>/` col frontmatter derivato e le immagini accanto. Mappatura completa in
+  `plugins/studio/README.md`.
+
+### Le prove
+
+- **`bun test plugins/studio/server/__tests__/studioE2E.test.ts`** — lo scenario 1–6 offline:
+  istanza di default «Studio», upload di un `.txt` e di un `.pdf` in `inbox/`, Insegnante
+  finto coi tool veri (`read`, `write`, `bash`, `save_artifact`) e un finto `pdftotext`
+  dietro un finto sandbox, `studio/reti/01-tcp-udp.md` + `02-http.md` registrati,
+  `GET /api/apps/studio/artifacts` con titolo/data/tag/stato/`order` dal frontmatter, filtri
+  (`tag`, `folder`, `status`) e `sort=order`, la domanda composta da `composeArtifactQuestion`
+  che arriva in chat e ottiene risposta, le skill scoperte nel prompt (nome + descrizione, non
+  il corpo) e lette col `read`, il corpus importato che espone callout/tabella/mermaid/formula.
+- **`bun test plugins/studio/web/__tests__/studioLibrary.test.ts`** — gli stessi DTO nella
+  libreria della superficie: cartelle, filtri per tag/stato, `order`, data dal frontmatter.
+- **`bun test plugins/studio/web/__tests__/studioRichRender.test.tsx`** — la lezione del
+  corpus resa dal motore ricco: callout, tabella, mermaid, formule KaTeX (in linea e in
+  blocco).
+- Il gesto di selezione → bozza nel composer è provato in
+  `web/src/core/layout/__tests__/artifactsSurface.test.tsx` (ticket 203); la funzione pura in
+  `web/src/core/artifacts/__tests__/askAgent.test.ts`.
 
 ## Il contratto condiviso
 
