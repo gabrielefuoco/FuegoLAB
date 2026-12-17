@@ -1202,6 +1202,8 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     const res = await h.confirm(action.id, "user-b", payload);
     expect(res.status).toBe(404);
     expect(res.body.message).toContain("non trovata");
+    // Il piano è UN'azione: l'errore dice quale proposta ricaricare (resta pending).
+    expect(res.body.failedActionId).toBe(action.id);
 
     // Il giorno creato dal primo passo è stato rollbackato con tutto il resto.
     expect(service.listDays(INSTANCE_A)).toEqual([]);

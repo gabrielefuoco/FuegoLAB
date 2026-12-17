@@ -1,6 +1,7 @@
 import type {
   BatchItemResult,
   BatchPartialResponse,
+  HitlErrorCode,
   PendingAction,
 } from "@fuegolab/shared/hitl";
 import { and, eq } from "drizzle-orm";
@@ -77,15 +78,53 @@ function resolveHandler(
   return handler;
 }
 
-function mapSingleConfirmError(err: unknown): never {
+const HITL_ERROR_CODES: ReadonlySet<string> = new Set([
+  "VALIDATION",
+  "NOT_FOUND",
+  "HITL_CONFLICT",
+  "IDEMPOTENCY_CONFLICT",
+  "INTERNAL",
+]);
+
+function toHitlErrorCode(code: string): HitlErrorCode {
+  return HITL_ERROR_CODES.has(code) ? (code as HitlErrorCode) : "INTERNAL";
+}
+
+/**
+ * Un errore del commit diventa un errore HITL **con `failedActionId`**: senza, un piano
+ * multi-passo che fallisce a metà (es. `trips.itinerary` con un `dayId` inesistente)
+ * risponde con l'`AppError` nudo e chi chiama non sa quale proposta ricaricare.
+ * La proposta resta `pending` (rollback), quindi `failedActionId` è proprio l'id da rileggere.
+ */
+function mapSingleConfirmError(err: unknown, failedActionId?: string): never {
   if (err instanceof HitlHttpError) {
-    throw err;
+    if (!failedActionId || err.failedActionId) throw err;
+    throw new HitlHttpError(err.status, err.code, err.message, {
+      failedActionId,
+      ...(err.reason ? { reason: err.reason } : {}),
+      ...(err.details !== undefined ? { details: err.details } : {}),
+      ...(err.currentAction ? { currentAction: err.currentAction } : {}),
+    });
   }
   if (err instanceof AppError) {
     if (err.status === 409) {
-      throw new HitlConflictError(err.message, { reason: err.message });
+      throw new HitlConflictError(err.message, {
+        reason: err.message,
+        ...(failedActionId ? { failedActionId } : {}),
+      });
     }
-    throw err;
+    if (!failedActionId) {
+      if (HITL_ERROR_CODES.has(err.code)) {
+        throw new HitlHttpError(err.status, toHitlErrorCode(err.code), err.message);
+      }
+      throw err;
+    }
+    throw new HitlHttpError(
+      err.status,
+      toHitlErrorCode(err.code),
+      err.message,
+      { failedActionId },
+    );
   }
   if (
     err &&
@@ -95,7 +134,10 @@ function mapSingleConfirmError(err: unknown): never {
   ) {
     const message =
       err instanceof Error ? err.message : "Conflitto durante la conferma";
-    throw new HitlConflictError(message, { reason: message });
+    throw new HitlConflictError(message, {
+      reason: message,
+      ...(failedActionId ? { failedActionId } : {}),
+    });
   }
   throw err;
 }
@@ -355,7 +397,7 @@ export async function confirmAction(
         try {
           result = runCommitSync(row.actionType, handler, tx, plan, ctx);
         } catch (err) {
-          mapSingleConfirmError(err);
+          mapSingleConfirmError(err, actionId);
         }
 
         const [updated] = tx

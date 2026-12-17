@@ -12,9 +12,10 @@ import type { TripsService } from "./tripsService";
  *
  * Ogni rotta risolve l'istanza con `requestInstanceId`: `?instance=<id>` (se si è membri)
  * oppure l'istanza di default dell'utente. Viaggi **non** dichiara un'istanza di default —
- * il viaggio lo crea l'utente col «+» — quindi senza `?instance=` la risposta è 404: non
- * si inventa un contenitore. Il servizio, poi, filtra sempre per `instanceId`: un id di un
- * altro viaggio non esiste (404), non è "vietato" (403).
+ * il viaggio lo crea l'utente col «+» — quindi senza `?instance=` si usa l'**unica**
+ * istanza visibile dell'app (convenzione unica di `instances/request.ts`), e con zero o
+ * più di una si risponde 404: non si inventa un contenitore. Il servizio, poi, filtra
+ * sempre per `instanceId`: un id di un altro viaggio non esiste (404), non è "vietato" (403).
  */
 export interface TripsRouteDeps {
   service: TripsService;

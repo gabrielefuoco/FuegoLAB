@@ -571,6 +571,9 @@ export function createTripsTools(
             query: params.query,
             count: results.length,
             results: results.map(placeView),
+            // La quota della Maps Demo Key è condivisa (server + browser): si mostra qui,
+            // così l'agente (e chi legge il risultato) sa quando fermarsi.
+            quota: client().quota(),
           });
         } catch (err) {
           return errorResult(err);
@@ -625,6 +628,7 @@ export function createTripsTools(
             radiusMeters,
             count: results.length,
             results: results.map(placeView),
+            quota: client().quota(),
           });
         } catch (err) {
           return errorResult(err);
