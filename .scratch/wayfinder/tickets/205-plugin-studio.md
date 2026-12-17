@@ -22,12 +22,14 @@ quelli del Core.
   **istanza di default**: «Studio» (il «+» per altre materie); un solo agente `insegnante`
   (nome «Insegnante», icona, starters), `hasPanel: false`.
 - **La skill dell'Insegnante** (`studio/SKILL.md` + `references/`): distillata da
-  `code-teacher/AGENT.md` — le fonti stanno nella cartella del workspace (l'agente le legge; i
-  **PDF si convertono con bash**: `pdftotext`/`pypdf`, perché `read` non li interpreta), struttura
-  delle lezioni (sezioni, numeri, `# Titolo` in testa, callout `NOTE/TIP/WARNING/IMPORTANT`,
-  mermaid, widget dove serve), scrivere la lezione come artefatto **con il frontmatter** (202) e
-  registrarla con `save_artifact` (la convenzione della skill `artefatti`, 204), rispondere sulle
-  parti selezionate.
+  `code-teacher/AGENT.md` — **le fonti si caricano in `inbox/`** e l'agente ne tiene l'indice
+  **`fonti.md`** nella cartella della materia (nome, tipo, cosa ne ha tratto, letto sì/no); le
+  legge con `read` (i **PDF si convertono con bash**: `pdftotext`/`pypdf`, perché `read` non li
+  interpreta), struttura delle lezioni (sezioni, numeri, `# Titolo` in testa, callout
+  `NOTE/TIP/WARNING/IMPORTANT`, mermaid, widget dove serve), scrivere la lezione come artefatto
+  **con il frontmatter** (202) — `status: bozza` di default, che diventa `pubblicata` quando
+  glielo si chiede in chat — e registrarla con `save_artifact` (la convenzione della skill
+  `artefatti`, 204), rispondere sulle parti selezionate.
 - **Semina della skill nel workspace**: come `seedOpenUiSkill` semina la skill `widget` per la skill
   UI, così il plugin porta la sua skill (o la semina in `_shared/skills`); deve essere idempotente e
   non toccare i file dell'utente.

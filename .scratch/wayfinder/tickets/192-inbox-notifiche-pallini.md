@@ -15,11 +15,12 @@ closed: null
 Dove si vedono le notifiche, lato web (grilling del 2026-12-16, mappa 8): **inbox del launcher** e
 **pallino** nel rail/chat; il Web Push è 193.
 
-- **Inbox del launcher** (`LauncherInbox.tsx`, `useInbox.ts`): una nuova sezione **Notifiche** in
-  cima (le due sezioni di oggi — HITL in attesa, run di routine — restano sotto). Mostra solo le
-  notifiche di oggi (la potatura avviene lato server alla GET, 189). Le non lette si distinguono
-  (pallino/peso del testo); **click = apri il collegamento e segna letta**; un «**segna tutte come
-  lette**». Un contatore sul launcher (bottone/icona) quando ci sono non lette.
+- **Dove**: il pulsante delle notifiche nel launcher (con il numero delle non lette) apre il
+  **popup a schermo intero** descritto in 211; le due sezioni di oggi — HITL in attesa, run di
+  routine — **spariscono** dal launcher (le routine vanno nelle impostazioni, le HITL diventano
+  notifiche). Mostra solo le notifiche di oggi (la potatura avviene lato server alla GET, 189). Le
+  non lette si distinguono; **click = apri il collegamento e segna letta**; un «**segna tutte come
+  lette**».
 - **Pallino nel rail/chat**: un pallino **con un numero** (le non lette) sul bottone dell'app/
   istanza nel rail e sulla chat; in inbox le notifiche restano **righe singole** (nessun
   raggruppamento).

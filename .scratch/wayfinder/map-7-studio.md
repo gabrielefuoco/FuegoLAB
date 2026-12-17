@@ -53,6 +53,15 @@ Dal grilling del 2026-12-16:
 - [Studio end-to-end e documentazione](tickets/207-studio-e2e-docs.md) — fonte caricata → lezione →
   artefatto con proprietà → selezione → chat; e i docs.
 
+Risolte nel giro corto (2026-12-16):
+
+- **`status` lo cambia l'agente**, chiedendolo in chat: l'Insegnante scrive `status: bozza` di
+  default, si pubblica chiedendolo; nessun editor di proprietà in UI in v1. Le bozze si vedono come
+  le altre, con l'etichetta e un filtro → 202, 205.
+- **Le fonti si caricano in `inbox/`** (la cartella standard dei file dell'utente) e l'Insegnante
+  tiene l'indice `fonti.md` nella cartella della materia (nome, tipo, cosa ne ha tratto, letto sì/no)
+  → 205.
+
 Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 - **Studio è un plugin minimale (agente + skill)** — non un'app con tabelle, viste o carte: il
@@ -75,9 +84,6 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
   vedrà scrivendo la skill dell'Insegnante.
 - **Cosa succede quando l'agente riscrive una lezione**: la citazione di una selezione vecchia non
   regge più. V1: la citazione è testo, non un puntatore — si vedrà se basta.
-- **`status` bozza/pubblicata**: chi lo cambia (l'agente o tu), e la superficie mostra le bozze?
-- **Le fonti**: dove lo carichi — `inbox/` del workspace o una cartella apposta — e come l'agente
-  segna quelle già lette.
 
 ## Out of scope
 

@@ -42,6 +42,10 @@ Dal grilling del 2026-12-16:
   guardando, stessi eventi dell'inbox.
 - [Notifiche end-to-end e documentazione](tickets/194-notifiche-e2e-docs.md) — lo scenario con due
   persone e i docs.
+- [Launcher senza inbox e popup delle notifiche](tickets/211-launcher-senza-inbox-popup-notifiche.md)
+  — via «Azioni in attesa» e «Routine» dal launcher: le routine nelle impostazioni, le notifiche
+  (HITL comprese) in un pulsante che apre un popup a schermo intero. (decisione dell'utente,
+  2026-12-16)
 
 Risolte nel grilling delle nebbie (2026-12-16):
 

@@ -73,6 +73,11 @@ Risolte nel grilling delle nebbie (2026-12-16):
 - **Ogni agente ha nome e avatar**: per ora avatar segnaposto, più avanti alcuni disegnati e
   scegliibili. Le **copertine** delle istanze restano nebbia.
 
+Risolte nel giro corto (2026-12-16):
+
+- **Chat condivise**: qualunque membro può rinominarle o archiviarle (come può scriverci); i
+  messaggi di un membro tolto **restano** nell'istanza, col nome di chi li ha scritti → 173.
+
 Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 - **Il titolare è chi crea l'istanza** (chi condivide per primo): aggiunge e rimuove i membri, non
@@ -96,9 +101,6 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
   idea; si aprirà un ticket quando la prima istanza reale chiede «e adesso che faccio oggi?».
 - **Le copertine delle istanze** (l'idea della vecchia «viaggetto»): restano nebbia, da riprendere
   con calma.
-- **Cosa succede alle chat e ai messaggi di un membro tolto**: restano dell'istanza (sono
-  dell'istanza, con autore) — da confermare quando si scriverà il test di 180.
-- **Rinomina/archiviazione delle chat condivise**: chi può rinominare o archiviare una chat.
 ## Out of scope
 
 - **Il passaggio del titolo** di un'istanza a un altro membro: in v1 il titolare resta chi l'ha

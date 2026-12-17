@@ -20,6 +20,9 @@ Le chat sono dell'istanza e le vedono tutti i membri (grilling, 2026-12-16). Ogg
   UI: le proprie bolle a destra, quelle degli altri a sinistra (come l'agente) ma con nome sopra
   e avatar; l'agente ha icona e avatar (stile Telegram). Le chat di un'istanza sono visibili a
   tutti i membri; la sessione Pi resta per chat (una sola memoria per thread).
+- **Chat dell'istanza**: qualunque membro può **rinominare o archiviare** una chat (come può
+  scriverci); i messaggi di un membro tolto **restano** nell'istanza, col nome di chi li ha
+  scritti.
 - **`/human`**: un messaggio che comincia con `/human` viene salvato ma **non sveglia l'agente**
   (nessun turno). Quando l'agente riceve un messaggio nuovo, quel testo è comunque nello storico
   che vede.

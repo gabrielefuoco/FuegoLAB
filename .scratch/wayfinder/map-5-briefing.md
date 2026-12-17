@@ -64,6 +64,11 @@ Risolte nel grilling delle nebbie (2026-12-16):
   raggruppa la lista delle fonti nel pannello, non governa la struttura del briefing → 184.
 - **Il criterio di «stai guardando» è il battito di presenza** (mappa 8, ticket 190).
 
+Risolte nel giro corto (2026-12-16):
+
+- **`save_artifact` su un path esistente fa upsert** (stesso path = stesso artefatto) ed è
+  silenzioso: la notifica arriva solo alla prima creazione, non sugli aggiornamenti → 182.
+
 Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 
 - **Il briefing è un artefatto** (documento markdown), non un oggetto strutturato in tabella; gli
@@ -85,8 +90,6 @@ Decisioni prese senza ticket, sempre nel grilling del 2026-12-16:
 - **Il tool di ricerca web e il feed RSS "vero e proprio"**: l'utente li fornirà in una prossima
   sessione (trovare e assemblare). Fino ad allora niente `web_search`/`web_fetch`, e l'estrazione
   del testo intero dell'articolo (che dipende dal fetch) resta fuori.
-- **Come si chiama l'artefatto** (titolo) e cosa succede se l'agente scrive nello stesso path due
-  volte nello stesso giorno (aggiorna o rifiuta?) — 182/186.
 - **Regola editoriale dell'HITL**: quando l'agente chiede conferma prima di salvare un artefatto e
   quando no (per il briefing giornaliero: no).
 

@@ -42,6 +42,11 @@ Dal grilling dei trasversali (2026-12-16):
 - [CLI e rotte con l'istanza](tickets/210-cli-rotte-istanza.md) — token dell'utente + `--instance`
   nei comandi, default l'istanza di default dell'app; la porta `AUTOMATION` indica l'istanza.
 
+Risolte nel giro corto (2026-12-16):
+
+- **Modello per agente: in v1 solo il default dichiarato dal plugin** — nessun override dell'utente
+  dalle impostazioni → 209.
+
 Decisioni prese senza ticket (nessun lavoro):
 
 - **Registrazione e invito al server**: restano `SIGNUP_MODE=invite` + `INVITE_CODE` globale; gli
@@ -56,8 +61,6 @@ Decisioni prese senza ticket (nessun lavoro):
 
 - **Chiave dei segreti persa o ruotata** (`SECRETS_KEY`): i segreti diventano illeggibili e vanno
   ricaricati a mano; come si ruota e se si documenta e basta — da decidere scrivendo 208.
-- **Quali modelli si possono scegliere** (elenco per provider o testo libero) e se l'override
-  dell'utente esiste già in v1 o solo il default del plugin.
 - **Un token per istanza**: dare a uno script l'accesso a una sola istanza — rimandato, si apre se
   serve.
 

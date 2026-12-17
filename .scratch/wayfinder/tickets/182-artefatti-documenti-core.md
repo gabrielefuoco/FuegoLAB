@@ -18,12 +18,14 @@ widget ed embed) o una pagina HTML — che vive nel workspace e che l'agente reg
 
 - Tabella `artifacts` rinnovata: `id`, `instanceId`, `appId`, `path` (relativo al workspace),
   `kind` (`md | html`), `title`, `createdBy` (l'utente o l'agente), provenienza (`chatId`), `createdAt`,
-  `updatedAt`. Il path è unico per istanza: salvare due volte lo stesso file aggiorna l'artefatto.
+  `updatedAt`. Il path è unico per istanza: **stesso path = stesso artefatto** — `save_artifact` fa
+  **upsert** (titolo e proprietà riletti, `updatedAt` cambia).
 - Tool dell'agente: `save_artifact({ path, title?, kind? })` (o `show_artifact`) — registra il file
   nelle viste. L'agente può chiedere conferma (HITL) o salvare direttamente, in base a cosa salva:
   il brief giornaliero si salva senza conferma; per altro l'agente decide.
-- **Notifica**: ogni artefatto salvato genera una voce in inbox **solo se la persona non sta
-  guardando** (concretizzare: connessione aperta sull'app / finestra in focus; vedi 183).
+- **Notifica**: un artefatto salvato genera una voce in inbox **solo se la persona non sta
+  guardando** (concretizzare: connessione aperta sull'app / finestra in focus; vedi 183) e **solo
+  alla prima creazione**: un aggiornamento sullo stesso path è silenzioso.
 - Le convenzioni di cartella sono suggerite, non imposte: l'agente mette gli artefatti in una
   cartella per obiettivo (es. `briefings/2026-12-16.md`).
 - Migrazione degli artefatti esistenti (spec di widget in tabella): → file markdown con la fence

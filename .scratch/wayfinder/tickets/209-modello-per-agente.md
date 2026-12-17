@@ -19,9 +19,9 @@ agente è in `BackendAgentDefinition` (`server/src/core/registry/types.ts`).
 - **Dichiarazione**: la definizione d'agente (e `PluginAgentMeta`, se serve anche al client) può
   dichiarare un `model` facoltativo — es. il `video` usa un modello economico, l'`Insegnante` uno
   grosso. Senza campo → si usa il globale.
-- **Risoluzione**: `modello dell'agente` → `LLM_MODEL` globale. Se l'utente può fare un override
-  per agente dalle impostazioni, ha la precedenza (in v1: basta il default del plugin; l'override
-  si aggiunge se lo chiedete — vedi la nebbia della mappa).
+- **Risoluzione**: `model` dell'agente → `LLM_MODEL` globale. In v1 **solo il default del
+  plugin**: nessun override dell'utente dalle impostazioni (si aggiunge dopo, senza cambiare il
+  contratto).
 - **Provider**: resta globale (`LLM_PROVIDER`); cambia solo il nome del modello.
 - Il modello effettivo scelto per l'agente si vede da qualche parte (log/telemetria o UI) per non
   indovinare.
