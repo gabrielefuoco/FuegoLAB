@@ -38,8 +38,15 @@ import {
 } from "@/core/ui/shadcn/dropdown-menu";
 import { BrandMark } from "./BrandMark";
 import { RailStrip } from "./RailStrip";
-import { agentBadgeLabel, agentInitial, agentRailVisible, chatTimeLabel, groupChats } from "./shell";
-import type { AgentLike, ChatGroupKey } from "./shell";
+import {
+  agentBadgeLabel,
+  agentInitial,
+  agentRailVisible,
+  chatTimeLabel,
+  groupChats,
+  instanceInitial,
+} from "./shell";
+import type { AgentLike, ChatGroupKey, InstanceLike } from "./shell";
 
 /** Le tre cose che la colonna può mostrare: è la pillola, non tre comandi sparsi. */
 type Vista = "recenti" | "archiviate" | "cerca";
@@ -85,6 +92,17 @@ export interface AppSidebarProps {
   agents?: readonly AgentLike[];
   activeAgentId?: string | null;
   onSelectAgent?: (agentId: string) => void;
+  /**
+   * Le istanze dell'app (ticket 175): quando il livello istanza esiste, il rail le elenca
+   * sopra gli agenti e sul telefono diventano una riga di avatar, come gli agenti.
+   */
+  instances?: readonly InstanceLike[];
+  activeInstanceId?: string | null;
+  onSelectInstance?: (instanceId: string) => void;
+  /** Il «+» che apre la creazione di un'istanza. */
+  onNewInstance?: () => void;
+  /** Il nome dell'istanza attiva, accanto al nome dell'app nella testata. */
+  instanceName?: string;
   /**
    * Il rail ha già il marchio: la colonna da 240 px **non lo ripete**. In testata resta
    * l'identità dell'app — nome e descrizione — perché la top bar non esiste più.
@@ -135,6 +153,11 @@ export function AppSidebar({
   agents = [],
   activeAgentId = null,
   onSelectAgent,
+  instances = [],
+  activeInstanceId = null,
+  onSelectInstance,
+  onNewInstance,
+  instanceName,
   railMode = false,
   strip = false,
   historyOpen = false,
@@ -271,7 +294,12 @@ export function AppSidebar({
           <BrandMark className="h-9 w-9" />
         </span>
       ) : null}
-      <p className="min-w-0 flex-1 truncate text-title font-semibold text-primary">{title}</p>
+      <p className="min-w-0 flex-1 truncate text-title font-semibold text-primary">
+        {title}
+        {instanceName ? (
+          <span className="ml-1.5 text-meta font-normal text-muted">{instanceName}</span>
+        ) : null}
+      </p>
       {mobile ? (
         <Tooltip label={t("shell.collapseAria")} side="bottom">
           <IconButton
@@ -340,6 +368,36 @@ export function AppSidebar({
     return (
       <div className="flex h-full flex-col bg-surface">
         {testata}
+        {instances.length > 0 && onSelectInstance ? (
+          <div className="flex shrink-0 flex-wrap items-center gap-1 px-3 pb-2">
+            {instances.map((instance) => (
+              <IconButton
+                key={instance.id}
+                size="md"
+                variant={instance.id === activeInstanceId ? "accent" : "ghost"}
+                onClick={() => onSelectInstance(instance.id)}
+                aria-pressed={instance.id === activeInstanceId}
+                aria-label={t("shell.openInstance", { name: instance.name })}
+                className="text-meta font-semibold uppercase"
+              >
+                <span aria-hidden="true">{instanceInitial(instance.name)}</span>
+              </IconButton>
+            ))}
+            {onNewInstance ? (
+              <IconButton
+                size="md"
+                variant="ghost"
+                onClick={onNewInstance}
+                aria-label={t("shell.newInstance")}
+              >
+                <Plus className="h-4 w-4" />
+              </IconButton>
+            ) : null}
+            <span className="min-w-0 flex-1 truncate pl-1 text-micro text-muted">
+              {instanceName}
+            </span>
+          </div>
+        ) : null}
         {agentRailVisible(agents) && onSelectAgent ? (
           <div className="flex shrink-0 flex-wrap items-center gap-1 px-3 pb-2">
             {agents.map((agent) => (
@@ -394,10 +452,20 @@ export function AppSidebar({
          * impostazioni, ognuno col suo nome in un popup.
          */
         <RailStrip
-          ariaLabel={railMode ? t("shell.agentsAria") : t("chat.historyAria")}
+          ariaLabel={
+            instances.length > 0
+              ? t("shell.switcherAria")
+              : railMode
+                ? t("shell.agentsAria")
+                : t("chat.historyAria")
+          }
           agents={agents}
           activeAgentId={activeAgentId}
           {...(onSelectAgent ? { onSelectAgent } : {})}
+          instances={instances}
+          activeInstanceId={activeInstanceId}
+          {...(onSelectInstance ? { onSelectInstance } : {})}
+          {...(onNewInstance ? { onNewInstance } : {})}
           onLauncher={onHome ?? (() => navigate("/"))}
           onToggleHistory={onToggleHistory ?? onExpand ?? (() => undefined)}
           historyOpen={historyOpen}

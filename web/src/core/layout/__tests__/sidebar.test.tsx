@@ -193,3 +193,44 @@ describe("AppSidebar aperta", () => {
     expect(host.querySelector('input[type="search"]')).not.toBeNull();
   });
 });
+
+describe("AppSidebar su telefono", () => {
+  const istanze = [
+    { id: "i-1", name: "Cracovia", agents: [] },
+    { id: "i-2", name: "Roma", agents: [] },
+  ];
+
+  test("le istanze sono una riga di avatar in cima, col «+» — niente rail a 56 px", () => {
+    const chiamate: string[] = [];
+    const host = monta(
+      <AppSidebar
+        {...base}
+        title="Viaggi"
+        variant="mobile"
+        instances={istanze}
+        activeInstanceId="i-2"
+        onSelectInstance={(id) => chiamate.push(`istanza:${id}`)}
+        onNewInstance={() => chiamate.push("nuova-istanza")}
+        instanceName="Roma"
+      />,
+    );
+    const bottoni = [...host.querySelectorAll("button")];
+    const apri = bottoni.filter((b) =>
+      (b.getAttribute("aria-label") ?? "").startsWith("Apri "),
+    );
+    expect(apri.map((b) => b.getAttribute("aria-label"))).toEqual(["Apri Cracovia", "Apri Roma"]);
+    expect(apri[1]!.getAttribute("aria-pressed")).toBe("true");
+    clicca(apri[0]!);
+    clicca(host.querySelector('button[aria-label="Nuova istanza"]')!);
+    expect(chiamate).toEqual(["istanza:i-1", "nuova-istanza"]);
+    // Il nome dell'istanza attiva accanto a quello dell'app, nella testata.
+    expect(host.textContent).toContain("Roma");
+    // Il rail da 56 px non esiste sul telefono: nessun <nav> nella vista piena.
+    expect(host.querySelector("nav")).toBeNull();
+  });
+
+  test("con una sola istanza nessuna riga di istanze: gli agenti restano come oggi", () => {
+    const host = monta(<AppSidebar {...base} variant="mobile" />);
+    expect(host.querySelector('button[aria-label="Nuova istanza"]')).toBeNull();
+  });
+});

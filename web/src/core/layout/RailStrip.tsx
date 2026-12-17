@@ -1,8 +1,8 @@
 import { House, PanelLeftOpen, Plus, Settings } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { IconButton, Tooltip, cn } from "@/core/ui";
-import { agentInitial } from "./shell";
-import type { AgentLike } from "./shell";
+import { agentInitial, instanceInitial } from "./shell";
+import type { AgentLike, InstanceLike } from "./shell";
 import { BrandMark } from "./BrandMark";
 
 export interface RailStripProps {
@@ -10,6 +10,16 @@ export interface RailStripProps {
   agents?: readonly AgentLike[];
   activeAgentId?: string | null;
   onSelectAgent?: (agentId: string) => void;
+  /**
+   * Le istanze dell'app (ticket 175): compaiono solo quando il livello istanza esiste
+   * (più d'una, o un'app senza istanza di default). Stanno **sopra** gli agenti, nella
+   * stessa striscia da 56 px: due rail affiancati costavano 56 px in più a ogni schermo.
+   */
+  instances?: readonly InstanceLike[];
+  activeInstanceId?: string | null;
+  onSelectInstance?: (instanceId: string) => void;
+  /** Il «+» in fondo all'elenco delle istanze: apre la creazione. */
+  onNewInstance?: () => void;
   onLauncher: () => void;
   onSettings: () => void;
   onNewChat: () => void;
@@ -41,6 +51,10 @@ export function RailStrip({
   agents = [],
   activeAgentId = null,
   onSelectAgent,
+  instances = [],
+  activeInstanceId = null,
+  onSelectInstance,
+  onNewInstance,
   onLauncher,
   onSettings,
   onNewChat,
@@ -112,6 +126,52 @@ export function RailStrip({
        * (uno per dominio): se un giorno fossero troppi, il problema è il manifest, non il rail.
        */}
       <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-1">
+        {instances.length > 0 ? (
+          <div
+            role="group"
+            aria-label={t("shell.instancesAria")}
+            className="flex w-full flex-col items-center gap-1"
+          >
+            {instances.map((instance) => {
+              const attiva = instance.id === activeInstanceId;
+              return (
+                <Tooltip key={instance.id} label={instance.name}>
+                  <IconButton
+                    size="md"
+                    variant={attiva ? "accent" : "ghost"}
+                    onClick={() => onSelectInstance?.(instance.id)}
+                    aria-pressed={attiva}
+                    aria-label={t("shell.openInstance", { name: instance.name })}
+                    className={cn(
+                      "text-meta font-semibold uppercase",
+                      !attiva && "hover:bg-elevated",
+                    )}
+                  >
+                    <span aria-hidden="true">{instanceInitial(instance.name)}</span>
+                  </IconButton>
+                </Tooltip>
+              );
+            })}
+            {onNewInstance ? (
+              <Tooltip label={t("shell.newInstance")}>
+                <IconButton
+                  size="md"
+                  variant="ghost"
+                  onClick={onNewInstance}
+                  aria-label={t("shell.newInstance")}
+                  className="hover:bg-elevated"
+                >
+                  <Plus className="h-4 w-4" />
+                </IconButton>
+              </Tooltip>
+            ) : null}
+          </div>
+        ) : null}
+
+        {instances.length > 0 && agents.length > 0 ? (
+          <span aria-hidden="true" className="my-0.5 h-px w-6 bg-subtle" />
+        ) : null}
+
         {agents.map((agent) => {
           const attivo = agent.id === activeAgentId;
           const etichetta = [agent.name ?? agent.id, agent.badgeLabel]

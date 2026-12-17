@@ -126,3 +126,100 @@ describe("striscia (rail agenti)", () => {
     expect(chiamate).toEqual(["agente:dietitian"]);
   });
 });
+
+/**
+ * Il livello istanza nel rail (ticket 175): le istanze stanno **sopra** gli agenti, nella
+ * stessa striscia da 56 px, e il «+» in fondo all'elenco apre la creazione.
+ */
+describe("striscia (istanze)", () => {
+  const istanze = [
+    { id: "i-1", name: "Palestra", agents: [] },
+    { id: "i-2", name: "Casa", agents: [] },
+  ];
+
+  function strisciaConIstanze(extra: Partial<Record<string, unknown>> = {}) {
+    const chiamate: string[] = [];
+    const host = monta(
+      <AppSidebar
+        strip
+        chats={[]}
+        activeChatId={null}
+        streamingChatId={null}
+        onSelectChat={() => {}}
+        title="Fitness"
+        agents={agenti}
+        activeAgentId="coach"
+        onSelectAgent={(id: string) => chiamate.push(`agente:${id}`)}
+        instances={istanze}
+        activeInstanceId="i-1"
+        onSelectInstance={(id: string) => chiamate.push(`istanza:${id}`)}
+        onNewInstance={() => chiamate.push("nuova-istanza")}
+        onHome={() => chiamate.push("launcher")}
+        onOpenSettings={() => chiamate.push("impostazioni")}
+        onToggleHistory={() => chiamate.push("cronologia")}
+        onNewChat={() => chiamate.push("nuova")}
+        historyOpen
+        {...extra}
+      />,
+    );
+    return { host, chiamate };
+  }
+
+  test("elenca le istanze con l'attiva premuta, e le mette sopra gli agenti", () => {
+    const { host } = strisciaConIstanze();
+    const gruppo = host.querySelector('[role="group"][aria-label="Istanze dell\'app"]')!;
+    expect(gruppo).not.toBeNull();
+    const bottoni = [...gruppo.querySelectorAll("button")];
+    expect(bottoni.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Apri Palestra",
+      "Apri Casa",
+      "Nuova istanza",
+    ]);
+    expect(bottoni[0]!.getAttribute("aria-pressed")).toBe("true");
+    expect(bottoni[1]!.getAttribute("aria-pressed")).toBe("false");
+    // L'iniziale del nome finché non c'è una copertina: una «C» si legge, un'icona inventata no.
+    expect(bottoni[0]!.textContent).toBe("P");
+    // L'ordine nel DOM: prima le istanze, poi gli agenti.
+    const tutte = [...host.querySelectorAll("nav button")].map((b) =>
+      b.getAttribute("aria-label"),
+    );
+    expect(tutte.indexOf("Apri Palestra") < tutte.indexOf("Parla con Coach")).toBe(true);
+  });
+
+  test("si sceglie l'istanza e si apre la creazione dal «+»", () => {
+    const { host, chiamate } = strisciaConIstanze();
+    clicca(host.querySelector('button[aria-label="Apri Casa"]')!);
+    clicca(host.querySelector('button[aria-label="Nuova istanza"]')!);
+    expect(chiamate).toEqual(["istanza:i-2", "nuova-istanza"]);
+  });
+
+  test("senza istanze il rail resta quello di oggi: nessun gruppo, nessun «+»", () => {
+    const { host } = strisciaConIstanze({ instances: [], onNewInstance: undefined, historyOpen: false });
+    expect(host.querySelector('[role="group"][aria-label="Istanze dell\'app"]')).toBeNull();
+    expect(host.querySelector('button[aria-label="Nuova istanza"]')).toBeNull();
+    expect([...host.querySelectorAll("nav button")].map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Apri le conversazioni",
+      "Nuova chat",
+      "Parla con Coach",
+      "Parla con Nutrizionista",
+      "Torna al Launcher",
+      "Impostazioni",
+    ]);
+  });
+
+  test("un'app senza agenti da mostrare (Viaggi con 1 agente) tiene solo le istanze e il «+»", () => {
+    const { host } = strisciaConIstanze({ agents: [], onSelectAgent: undefined, historyOpen: false });
+    const etichette = [...host.querySelectorAll("nav button")].map((b) =>
+      b.getAttribute("aria-label"),
+    );
+    expect(etichette).toEqual([
+      "Apri le conversazioni",
+      "Nuova chat",
+      "Apri Palestra",
+      "Apri Casa",
+      "Nuova istanza",
+      "Torna al Launcher",
+      "Impostazioni",
+    ]);
+  });
+});

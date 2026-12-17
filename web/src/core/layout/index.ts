@@ -8,6 +8,11 @@ export {
 export { AppSidebar, type AppSidebarProps } from "./AppSidebar";
 export { BrandMark } from "./BrandMark";
 export { FilePage, type FilePageProps } from "./FilePage";
+export {
+  InstancesEmptyState,
+  InstancesLoadingState,
+  type InstancesEmptyStateProps,
+} from "./InstancesEmptyState";
 export { SettingsDialog, type SettingsDialogProps } from "./SettingsDialog";
 export {
   CHAT_MIN,
@@ -22,18 +27,28 @@ export {
   clampPanelWidth,
   dayBucket,
   groupChats,
+  instanceAgents,
+  instanceInitial,
+  instancePhase,
+  instanceRailVisible,
+  instanceStoreKey,
   panelMaxWidth,
   panelSegment,
   parseShellPath,
   pickActiveAgentId,
+  pickActiveInstanceId,
   readStoredAgent,
+  readStoredInstance,
   resolveAgentId,
   shellPath,
   subPath,
   writeStoredAgent,
+  writeStoredInstance,
   type AgentLike,
   type ChatGroup,
   type FileTab,
+  type InstanceLike,
+  type InstancePhase,
   type ShellRoute,
   type ShellSurface,
 } from "./shell";

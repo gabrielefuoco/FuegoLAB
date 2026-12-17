@@ -10,7 +10,8 @@ import type { ChatSummary } from "@fuegolab/shared/apps";
  * `SettingsDialog`) leggono soltanto.
  *
  * Le tre decisioni che queste funzioni difendono:
- * 1. l'URL è la navigazione (`/books/libreria`, `/books/file/artefatti`, `/books/chat/<id>`);
+ * 1. l'URL è la navigazione (`/books/libreria`, `/books/file/artefatti`, `/books/chat/<id>`,
+ *    `/fitness/i/<istanza>/a/<agente>` — ticket 175);
  * 2. la larghezza del pannello si **clampa** al mount e al resize, o un 720 salvato su un
  *    1024 mangia la chat;
  * 3. il `localStorage` è chrome del **dispositivo e dell'account**: la chiave porta lo `userId`.
@@ -46,6 +47,12 @@ export interface ShellRoute {
    * fonte di stato, è la parte di URL che manca quando la chat non c'è.
    */
   agentId: string | null;
+  /**
+   * Istanza scelta **esplicitamente** (`/fitness/i/<instanceId>`). Con una sola istanza —
+   * o con l'istanza di default non ancora materializzata — resta `null`: il livello
+   * istanza salta e l'URL è quello di sempre (`/fitness/a/dietitian`).
+   */
+  instanceId: string | null;
 }
 
 export const CHAT_ROUTE: ShellRoute = {
@@ -53,10 +60,13 @@ export const CHAT_ROUTE: ShellRoute = {
   fileTab: "file",
   chatId: null,
   agentId: null,
+  instanceId: null,
 };
 
 /** Prefisso dell'agente nell'URL: `/books/a/dietitian`. `a` non è mai una superficie. */
 export const AGENT_SEGMENT = "a";
+/** Prefisso dell'istanza nell'URL: `/trips/i/<instanceId>`. `i` non è mai una superficie. */
+export const INSTANCE_SEGMENT = "i";
 
 /** Lo spazio che il pannello può occupare, lasciando `CHAT_MIN` alla chat. */
 export function panelMaxWidth(containerWidth: number): number {
@@ -169,11 +179,23 @@ export function parseShellPath(sub: string, panelSlug: string): ShellRoute {
       }
     });
 
-  // `/a/<agentId>` è un **prefisso**, non una superficie: si consuma prima di leggere il
-  // resto, così un agente che si chiama `file` o `chat` non diventa mai una pagina.
-  const conAgente = segments[0] === AGENT_SEGMENT && Boolean(segments[1]);
-  const agentId = conAgente ? segments[1]! : null;
-  const [first, second] = conAgente ? segments.slice(2) : segments;
+  // `/i/<istanza>` e `/a/<agente>` sono **prefissi**, non superfici: si consumano prima di
+  // leggere il resto, così un agente o un'istanza che si chiamano `file` o `chat` non
+  // diventano mai una pagina. In qualunque ordine (`/i/x/a/y/...` o `/a/y/i/x/...`): il
+  // percorso canonico è istanza poi agente, ma leggere l'altro non costa niente.
+  let instanceId: string | null = null;
+  let agentId: string | null = null;
+  let rest = segments;
+  while (
+    rest.length >= 2 &&
+    (rest[0] === INSTANCE_SEGMENT || rest[0] === AGENT_SEGMENT)
+  ) {
+    const [kind, value, ...tail] = rest;
+    if (kind === INSTANCE_SEGMENT) instanceId ??= value!;
+    else agentId ??= value!;
+    rest = tail;
+  }
+  const [first, second] = rest;
 
   if (first === "file") {
     return {
@@ -181,15 +203,16 @@ export function parseShellPath(sub: string, panelSlug: string): ShellRoute {
       fileTab: second === "artefatti" ? "artifacts" : "file",
       chatId: null,
       agentId,
+      instanceId,
     };
   }
   if (first === "chat") {
-    return { surface: "chat", fileTab: "file", chatId: second ?? null, agentId };
+    return { surface: "chat", fileTab: "file", chatId: second ?? null, agentId, instanceId };
   }
   if (first === panelSlug) {
-    return { surface: "panel", fileTab: "file", chatId: null, agentId };
+    return { surface: "panel", fileTab: "file", chatId: null, agentId, instanceId };
   }
-  return { ...CHAT_ROUTE, agentId };
+  return { ...CHAT_ROUTE, agentId, instanceId };
 }
 
 /**
@@ -201,13 +224,18 @@ export function parseShellPath(sub: string, panelSlug: string): ShellRoute {
  */
 export function shellPath(basePath: string, panelSlug: string, route: ShellRoute): string {
   const base = basePath.replace(/\/+$/, "");
+  const istanza = route.instanceId
+    ? `/${INSTANCE_SEGMENT}/${encodeURIComponent(route.instanceId)}`
+    : "";
   const agente = route.agentId ? `/${AGENT_SEGMENT}/${encodeURIComponent(route.agentId)}` : "";
-  if (route.surface === "panel") return `${base}${agente}/${panelSlug}`;
+  if (route.surface === "panel") return `${base}${istanza}${agente}/${panelSlug}`;
   if (route.surface === "file") {
-    return `${base}${agente}/file${route.fileTab === "artifacts" ? "/artefatti" : ""}`;
+    return `${base}${istanza}${agente}/file${route.fileTab === "artifacts" ? "/artefatti" : ""}`;
   }
-  if (route.chatId) return `${base}/chat/${encodeURIComponent(route.chatId)}`;
-  return `${base}${agente}` || "/";
+  // L'istanza resta anche con la chat aperta: a differenza dell'agente non si deriva da
+  // `chat`, quindi toglierla dall'URL la farebbe perdere a ogni reload.
+  if (route.chatId) return `${base}${istanza}/chat/${encodeURIComponent(route.chatId)}`;
+  return `${base}${istanza}${agente}` || "/";
 }
 
 /** Il percorso che il router ci ha dato, senza il `basePath` dell'app. */
@@ -366,6 +394,129 @@ export function writeStoredAgent(userId: string, appId: string, agentId: string)
     store.setItem(agentStoreKey(userId, appId), agentId);
   } catch {
     // storage pieno o negato: si perde solo la memoria dell'ultimo agente
+  }
+}
+
+// ── istanze (ticket 175) ─────────────────────────────────────────────────────
+
+/** La forma minima di un'istanza per queste regole: l'API ne dichiara di più. */
+export interface InstanceAgentLike {
+  agentId: string;
+  /** Nome dato all'agente **in questa istanza**; `null` = quello del manifest. */
+  name?: string | null;
+  sort?: number;
+}
+
+export interface InstanceLike {
+  id: string;
+  name: string;
+  agents: readonly InstanceAgentLike[];
+}
+
+/**
+ * In che fase è l'app rispetto alle sue istanze:
+ *
+ * - `loading`: l'app **non ha** un'istanza di default e la lista non è ancora arrivata —
+ *   meglio un'attesa breve che montare una chat per un'istanza che non esiste;
+ * - `empty`: nessuna istanza e nessun default — si invita a creare la prima (Viaggi);
+ * - `ready`: c'è qualcosa da mostrare, o l'app ha un default che il server creerà all'uso
+ *   (Libri, Fitness: si comportano come prima anche prima che la lista arrivi).
+ */
+export type InstancePhase = "loading" | "empty" | "ready";
+
+export function instancePhase(
+  instances: readonly InstanceLike[] | undefined,
+  hasDefaultInstance: boolean,
+): InstancePhase {
+  if (instances === undefined) return hasDefaultInstance ? "ready" : "loading";
+  if (instances.length === 0) return hasDefaultInstance ? "ready" : "empty";
+  return "ready";
+}
+
+/**
+ * Il livello istanza nel rail esiste quando le istanze sono **più d'una**, o quando l'app
+ * non ha un'istanza di default (il viaggio, la materia: l'istanza *è* il contenuto, e il
+ * «+» deve restare a portata anche con un'istanza sola).
+ *
+ * Con un default e una sola istanza (Libri, Fitness) salta: il rail mostra gli agenti come
+ * prima.
+ */
+export function instanceRailVisible(
+  instances: readonly InstanceLike[],
+  hasDefaultInstance: boolean,
+): boolean {
+  if (instances.length === 0) return false;
+  return instances.length > 1 || !hasDefaultInstance;
+}
+
+/**
+ * L'istanza attiva, in ordine di autorevolezza: l'**URL** (`/i/<id>`), poi il
+ * **`localStorage`** (l'ultima usata), poi la prima. Un id che la lista non conosce viene
+ * saltato, mai un crash.
+ */
+export function pickActiveInstanceId(
+  instances: readonly InstanceLike[],
+  choice: { routeInstanceId?: string | null; storedInstanceId?: string | null },
+): string | null {
+  for (const candidate of [choice.routeInstanceId, choice.storedInstanceId]) {
+    if (candidate && instances.some((instance) => instance.id === candidate)) return candidate;
+  }
+  return instances[0]?.id ?? null;
+}
+
+/**
+ * Gli agenti **di un'istanza**: le definizioni del manifest (icona, starter, descrizione)
+ * nell'ordine dell'istanza, col nome che l'istanza dà loro. Un id che il manifest non
+ * conosce si salta; se non ne resta nessuno si torna al manifest intero — l'istanza resta
+ * usabile invece di diventare una cornice senza agente.
+ */
+export function instanceAgents<T extends AgentLike>(
+  manifestAgents: readonly T[],
+  instance: InstanceLike | null | undefined,
+): T[] {
+  if (!instance) return [...manifestAgents];
+  const ordered = [...instance.agents].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+  const result: T[] = [];
+  for (const entry of ordered) {
+    const definition = manifestAgents.find((agent) => agent.id === entry.agentId);
+    if (!definition) continue;
+    const name = entry.name?.trim();
+    // Il nome dell'istanza vince su quello del manifest, il resto della definizione (icona,
+    // starter, workspace) resta quella del plugin: è la stessa `T`.
+    result.push(name ? ({ ...definition, name } as T) : definition);
+  }
+  return result.length > 0 ? result : [...manifestAgents];
+}
+
+/** La lettera del bottone dell'istanza nel rail: la prima del nome, mai un `?` vuoto. */
+export function instanceInitial(name: string): string {
+  return name.trim().charAt(0).toUpperCase() || "?";
+}
+
+export const INSTANCE_STORE_PREFIX = "fuegolab:instance:";
+
+/** L'ultima istanza usata, per account e app: due utenti non se la scambiano. */
+export function instanceStoreKey(userId: string, appId: string): string {
+  return `${INSTANCE_STORE_PREFIX}${userId}:${appId}`;
+}
+
+export function readStoredInstance(userId: string, appId: string): string | null {
+  const store = storage();
+  if (!store) return null;
+  try {
+    return store.getItem(instanceStoreKey(userId, appId)) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredInstance(userId: string, appId: string, instanceId: string): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    store.setItem(instanceStoreKey(userId, appId), instanceId);
+  } catch {
+    // storage pieno o negato: si perde solo la memoria dell'ultima istanza
   }
 }
 

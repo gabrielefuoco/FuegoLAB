@@ -8,6 +8,7 @@ export {
   chatHistoryKeys,
   chatKeys,
   fitnessKeys,
+  instancesKeys,
   ANON_USER,
   keyHasUser,
   surfaceRoots,

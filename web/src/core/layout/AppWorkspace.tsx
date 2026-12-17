@@ -18,12 +18,20 @@ import { resolveUi } from "@fuegolab/shared/plugin";
 import { AppSidebar } from "./AppSidebar";
 import { FilePage } from "./FilePage";
 import { SettingsDialog } from "./SettingsDialog";
+import { InstancesEmptyState, InstancesLoadingState } from "./InstancesEmptyState";
+import { CreateInstanceDialog, useCreateInstance, useInstancesQuery } from "@/core/instances";
 import {
   PANEL_MAX,
   PANEL_MIN,
   agentBadgeLabel,
   agentRailVisible,
   SIDEBAR_WIDTH,
+  instanceAgents,
+  instancePhase,
+  instanceRailVisible,
+  pickActiveInstanceId,
+  readStoredInstance,
+  writeStoredInstance,
   resolvePanelLayout,
   panelSegment,
   parseShellPath,
@@ -31,7 +39,7 @@ import {
   shellPath,
   subPath,
 } from "./shell";
-import type { ShellPrefs, ShellRoute, ShellSurface } from "./shell";
+import type { InstancePhase, ShellPrefs, ShellRoute, ShellSurface } from "./shell";
 import { readShellPrefs, readStoredAgent, writeShellPrefs, writeStoredAgent } from "./shell";
 import type { FrontendAppManifest } from "@/core/registry/types";
 
@@ -156,11 +164,55 @@ export function AppWorkspace({
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<ChatShellSnapshot>(SNAPSHOT_INIZIALE);
 
+  // ── istanze (ticket 175) ──────────────────────────────────────────────────
+  //    La lista viene dall'API (`GET /api/v1/instances?app=`). Un'app **con** l'istanza di
+  //    default (Libri, Fitness) si comporta come prima anche prima che la lista arrivi o
+  //    quando il default non è ancora materializzato (lo crea il server all'uso); un'app
+  //    **senza** default (Viaggi, Studio) aspetta la lista e, se è vuota, invita a creare
+  //    la prima. Vedi `instancePhase`.
+  const hasDefaultInstance = Boolean(manifest.defaultInstanceName);
+  const instancesQuery = useInstancesQuery(manifest.id);
+  const instancesData = instancesQuery.data;
+  const instances = useMemo(() => instancesData ?? [], [instancesData]);
+  const phase: InstancePhase =
+    instancesQuery.isError && instancesData === undefined
+      ? hasDefaultInstance
+        ? "ready"
+        : "empty"
+      : instancePhase(instancesData, hasDefaultInstance);
+
+  const [storedInstanceId, setStoredInstanceId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!user?.id) return;
+    setStoredInstanceId(readStoredInstance(user.id, manifest.id));
+  }, [user?.id, manifest.id]);
+
+  const activeInstanceId = pickActiveInstanceId(instances, {
+    routeInstanceId: route.instanceId,
+    storedInstanceId,
+  });
+  const activeInstance = instances.find((instance) => instance.id === activeInstanceId) ?? null;
+  // L'ultima istanza usata si scrive quando cambia: è memoria, non navigazione.
+  useEffect(() => {
+    if (!user?.id || !activeInstanceId) return;
+    writeStoredInstance(user.id, manifest.id, activeInstanceId);
+  }, [user?.id, manifest.id, activeInstanceId]);
+
+  const showInstanceRail =
+    phase === "ready" && instanceRailVisible(instances, hasDefaultInstance);
+
   // ── agente attivo: una conseguenza, non un quarto posto dove vive lo stato ─────
   //    Ordine: la chat aperta (dato vero), l'URL (`/app/a/<id>`), l'ultimo usato in
   //    `localStorage`, il primo del manifest. Vedi `pickActiveAgentId`.
-  const agents = manifest.agents;
+  //    Gli agenti sono quelli dell'**istanza attiva** (definizioni del manifest nel suo
+  //    ordine); senza istanze — caricamento o default non ancora nato — il manifest intero.
+  const agents = useMemo(
+    () => instanceAgents(manifest.agents, activeInstance),
+    [manifest.agents, activeInstance],
+  );
   const multiAgent = agentRailVisible(agents);
+  /** Il rail da 56 px c'è se elenca almeno una cosa: istanze o agenti. */
+  const railVisible = multiAgent || showInstanceRail;
   const [storedAgentId, setStoredAgentId] = useState<string | null>(null);
   useEffect(() => {
     // La chiave porta lo `userId`: si legge **dopo** il login, o sarebbe dell'anonimo.
@@ -185,6 +237,9 @@ export function AppWorkspace({
     if (!user?.id || !activeAgentId) return;
     writeStoredAgent(user.id, manifest.id, activeAgentId);
   }, [user?.id, manifest.id, activeAgentId]);
+
+  const [createInstanceOpen, setCreateInstanceOpen] = useState(false);
+  const createInstanceMutation = useCreateInstance(manifest.id);
 
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const panelOpen = surface === "panel" && panelAvailable;
@@ -233,7 +288,7 @@ export function AppWorkspace({
    */
   const chromeWidth = !isDesktop
     ? 0
-    : multiAgent
+    : railVisible
       ? 56 + (prefs.collapsed ? 0 : SIDEBAR_WIDTH)
       : prefs.collapsed
         ? 56
@@ -248,13 +303,27 @@ export function AppWorkspace({
     panelOpen,
   });
 
+  // `go` riempie i due pezzi che una destinazione può non nominare: l'agente e l'istanza
+  // correnti. Lette da un ref, così la callback resta **stabile** (la usano `createChat`
+  // e l'effetto del prompt esterno).
+  const activeInstanceUrlRef = useRef<string | null>(null);
+  activeInstanceUrlRef.current = showInstanceRail ? activeInstanceId : null;
+
   const go = useCallback(
-    (next: ShellRoute, options?: { replace?: boolean }) => {
+    (
+      next: Omit<ShellRoute, "agentId" | "instanceId"> & {
+        agentId?: string | null;
+        instanceId?: string | null;
+      },
+      options?: { replace?: boolean },
+    ) => {
       // L'agente entra nell'URL solo dove serve (chat aperta = si deriva da lei).
+      // L'istanza resta solo quando il livello istanza esiste (`/i/<id>`).
       navigate(
         shellPath(manifest.basePath, panelSlug, {
           ...next,
           agentId: next.agentId ?? activeAgentRef.current,
+          instanceId: next.instanceId ?? activeInstanceUrlRef.current,
         }),
         options,
       );
@@ -336,6 +405,45 @@ export function AppWorkspace({
     go({ surface: "chat", fileTab: route.fileTab, chatId: null, agentId: null });
     setSidebarMobileOpen(false);
   }, [go, onNewChat, route.fileTab]);
+
+  /**
+   * Cambio istanza: si chiude la chat aperta (le chat sono dell'istanza) e si entra nella
+   * nuova con il suo primo agente. L'istanza va nell'URL (`/i/<id>`) perché a differenza
+   * dell'agente non si deriva da niente: senza, un reload tornerebbe alla prima.
+   */
+  const selectInstance = useCallback(
+    (instanceId: string) => {
+      const target = instances.find((instance) => instance.id === instanceId) ?? null;
+      const targetAgents = instanceAgents(manifest.agents, target);
+      chatControls.current?.selectChat(null);
+      go({
+        surface: "chat",
+        fileTab: route.fileTab,
+        chatId: null,
+        agentId: targetAgents[0]?.id ?? null,
+        instanceId,
+      });
+      setSidebarMobileOpen(false);
+    },
+    [go, instances, manifest.agents, route.fileTab],
+  );
+
+  const submitCreateInstance = useCallback(
+    async (name: string, agentIds: string[]) => {
+      const created = await createInstanceMutation.mutateAsync({ name, agentIds });
+      setCreateInstanceOpen(false);
+      const createdAgents = instanceAgents(manifest.agents, created);
+      chatControls.current?.selectChat(null);
+      go({
+        surface: "chat",
+        fileTab: route.fileTab,
+        chatId: null,
+        agentId: createdAgents[0]?.id ?? null,
+        instanceId: created.id,
+      });
+    },
+    [createInstanceMutation, go, manifest.agents, route.fileTab],
+  );
 
   /*
    * La palette dei comandi (ticket 166) è montata in `App.tsx`, fuori da questa cornice: le
@@ -623,8 +731,13 @@ export function AppWorkspace({
   const overlayAutoCollapse = isDesktop && panelOpen && layout.mode === "overlay";
   const sidebarCollapsedEff =
     prefs.collapsed || layout.autoCollapseSidebar || overlayAutoCollapse;
-  const sidebarCollapsed = multiAgent ? false : sidebarCollapsedEff;
-  const historyVisible = !multiAgent || !sidebarCollapsedEff;
+  const sidebarCollapsed = railVisible ? false : sidebarCollapsedEff;
+  const historyVisible = !railVisible || !sidebarCollapsedEff;
+
+  // Le istanze nel rail solo quando il livello esiste: con una sola istanza di un'app che
+  // ha il default (Libri, Fitness) il rail resta quello di oggi, solo agenti.
+  const railInstances = showInstanceRail ? instances : [];
+  const instanceName = showInstanceRail ? activeInstance?.name : undefined;
 
   const sidebar = (
     <AppSidebar
@@ -646,11 +759,54 @@ export function AppWorkspace({
       title={manifest.name}
       {...(manifest.tagline ? { subtitle: manifest.tagline } : {})}
       collapsed={sidebarCollapsed}
-      railMode={multiAgent}
+      railMode={railVisible}
+      instances={railInstances}
+      activeInstanceId={activeInstanceId}
+      onSelectInstance={selectInstance}
+      onNewInstance={() => setCreateInstanceOpen(true)}
+      {...(instanceName ? { instanceName } : {})}
       onCollapse={() => setPrefs((prev) => ({ ...prev, collapsed: true }))}
       onExpand={() => setPrefs((prev) => ({ ...prev, collapsed: false }))}
     />
   );
+
+  const createInstanceDialog = (
+    <CreateInstanceDialog
+      open={createInstanceOpen}
+      onClose={() => setCreateInstanceOpen(false)}
+      agents={manifest.agents}
+      {...(manifest.defaultInstanceName
+        ? { defaultName: manifest.defaultInstanceName }
+        : {})}
+      onCreate={submitCreateInstance}
+    />
+  );
+
+  // Un'app senza istanza di default (Viaggi, Studio) aspetta la lista, e se è vuota invita
+  // a creare la prima: senza rail e senza colonna, l'uscita al Launcher è nello stato vuoto.
+  if (phase === "loading") {
+    return (
+      <div className="flex h-full min-h-[100svh] flex-col overflow-hidden bg-canvas">
+        <InstancesLoadingState />
+      </div>
+    );
+  }
+
+  if (phase === "empty") {
+    return (
+      <WidgetSourcesProvider value={widgetToolProvider}>
+        <div className="flex h-full min-h-[100svh] flex-col overflow-hidden bg-canvas">
+          <InstancesEmptyState
+            appName={manifest.name}
+            appIcon={manifest.icon}
+            onCreate={() => setCreateInstanceOpen(true)}
+            onHome={() => navigate("/")}
+          />
+        </div>
+        {createInstanceDialog}
+      </WidgetSourcesProvider>
+    );
+  }
 
   return (
     <WidgetSourcesProvider value={widgetToolProvider}>
@@ -671,7 +827,7 @@ export function AppWorkspace({
              * agente. Col rail in più ci sono gli agenti; per il resto comandi, ordine e gesti
              * sono identici — prima erano due componenti che si somigliavano e divergevano.
              */}
-            {isDesktop && multiAgent ? (
+            {isDesktop && railVisible ? (
               <AppSidebar
                 strip
                 chats={agentChats}
@@ -682,9 +838,13 @@ export function AppWorkspace({
                 onOpenSettings={() => setSettingsOpen(true)}
                 onHome={() => navigate("/")}
                 title={manifest.name}
-                agents={agents}
+                agents={multiAgent ? agents : []}
                 activeAgentId={activeAgentId}
                 onSelectAgent={selectAgent}
+                instances={railInstances}
+                activeInstanceId={activeInstanceId}
+                onSelectInstance={selectInstance}
+                onNewInstance={() => setCreateInstanceOpen(true)}
                 historyOpen={!prefs.collapsed}
                 onToggleHistory={() =>
                   setPrefs((prev) => ({ ...prev, collapsed: !prev.collapsed }))
@@ -698,7 +858,7 @@ export function AppWorkspace({
                 className={cn(
                   // Niente `overflow-hidden`: serve lasciar uscire i popup delle icone del rail.
                   "relative hidden shrink-0 md:block",
-                  sidebarCollapsed && !multiAgent ? "w-14" : "w-[264px]",
+                  sidebarCollapsed && !railVisible ? "w-14" : "w-[264px]",
                 )}
               >
                 {isDesktop ? sidebar : null}
@@ -742,7 +902,21 @@ export function AppWorkspace({
                   <span className="min-w-0 flex-1 truncate text-title font-semibold text-primary md:hidden">
                     {manifest.name}
                   </span>
-                  {isDesktop && !panelOpen ? (
+                  {/*
+                   * Il chip dell'agente attivo (ticket 175): nella top bar, dove si guarda per
+                   * sapere «con chi sto parlando». Compare solo con più agenti — con uno solo
+                   * sarebbe il nome dell'app detto due volte.
+                   */}
+                  {multiAgent && activeAgentLabel ? (
+                    <div className="ml-auto flex shrink-0 items-center gap-2">
+                      <Chip size="sm" tone="accent">{activeAgentLabel}</Chip>
+                      {isDesktop && !panelOpen ? (
+                        <div className="rounded-control shadow-soft ring-1 ring-subtle">
+                          {pillolaSuperfici}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : isDesktop && !panelOpen ? (
                     <div className="ml-auto rounded-control shadow-soft ring-1 ring-subtle">
                       {pillolaSuperfici}
                     </div>
@@ -925,6 +1099,11 @@ export function AppWorkspace({
               agents={agents}
               activeAgentId={activeAgentId}
               onSelectAgent={selectAgent}
+              instances={railInstances}
+              activeInstanceId={activeInstanceId}
+              onSelectInstance={selectInstance}
+              onNewInstance={() => setCreateInstanceOpen(true)}
+              {...(instanceName ? { instanceName } : {})}
             />
           </div>
           <button
@@ -945,6 +1124,7 @@ export function AppWorkspace({
             go({ surface: "file", fileTab: "file", chatId: null, agentId: null });
           }}
         />
+        {createInstanceDialog}
       </div>
       {overlay}
     </WidgetSourcesProvider>
