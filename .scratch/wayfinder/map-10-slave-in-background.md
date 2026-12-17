@@ -47,10 +47,10 @@ consigli da uno slave agy.
 
 Dal grilling del 17/12:
 
-- [Il nucleo degli slave](tickets/216-slave-nucleo.md) — tool del Core (`slave_spawn`, `slave_check`,
-  `slave_wait`, `slave_show`, `slave_answer`, `slave_release`), sessione Pi isolata **in
-  background**, protocollo brief/report/progress/note/ask/done, risveglio del master via `waits`,
-  limiti, niente ricorsione.
+- [Il nucleo degli slave](tickets/216-slave-nucleo.md) — **chiuso il 2026-12-17** (`f2bca64`, +
+  `6976651`): tool del Core (`slave_spawn`, `slave_check`, `slave_wait`, `slave_show`,
+  `slave_answer`, `slave_release`), sessione Pi isolata **in background**, protocollo
+  brief/report/progress/note/ask/done, risveglio del master via `waits`, limiti, niente ricorsione.
 - [Lo slave agy](tickets/217-slave-agy.md) — processo `agy -p` nel sandbox, stesso protocollo
   (brief file → report), scelto con `agent: "agy"`; prerequisito: CLI + login sul mate.
 - [Un agente che delega: end-to-end e docs](tickets/218-slave-e2e-docs.md) — lo scenario con pi e

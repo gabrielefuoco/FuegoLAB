@@ -2,12 +2,12 @@
 id: 216
 title: "Slave in background: il nucleo — spawn, protocollo (brief/report/done), risveglio del master"
 label: wayfinder:task
-status: open
-assignee: slave-216
+status: closed
+assignee: null
 blocked_by: []
 milestone: M16
 created: 2026-12-17
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -71,6 +71,19 @@ il plugin resta leggero e porta solo ciò che è suo.
 - Il servizio slave è generico e componibile: nessun riferimento a plugin/dominio nel Core (niente
   Viaggi, niente geo); il formato del report è convenzione del brief, non interpretata dal Core.
 - `bun run typecheck && bun test` verdi.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `f2bca64`; incrocio con 170 corretto in `6976651`): servizio
+`server/src/core/slaves/**` — tool master `slave_spawn(name, brief, agent?, effort?)`,
+`slave_check`, `slave_wait`, `slave_show`, `slave_answer`, `slave_release` (montati solo con
+`policy.slaveTools`), tool worker `slave_done/progress/note/ask`; slave = sessione Pi isolata in
+background (`PiSessionHost.openSubagentSession`, `SessionManager` in memoria, stessi tool del
+master tranne i tool slave, effort = thinkingLevel default low, `recordModelUsage({kind:"subagent"})`);
+brief in `slaves/<runId>.brief.md`, report in `slaves/<runId>.md` con cap 50 KB; `done`/`ask`
+accodano un messaggio nella chat del master e lo risvegliano via waits + coda durevole
+(`wakeWaitWithMessage`); max 4 paralleli; niente ricorsione; YAML = convenzione del brief. 12 test
+con modello finto. Su master `bun run typecheck && bun test` verdi (1073 test all'epoca).
 
 ## Risks
 

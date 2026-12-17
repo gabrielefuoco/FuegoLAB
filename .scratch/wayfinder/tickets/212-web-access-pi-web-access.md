@@ -2,12 +2,12 @@
 id: 212
 title: "Accesso al web per tutti gli agenti: l'estensione pi-web-access in FuegoLAB, SearXNG sul mate e Brave/Tavily in rotazione"
 label: wayfinder:task
-status: open
-assignee: slave-212
+status: closed
+assignee: null
 blocked_by: []
 milestone: M14
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -59,3 +59,18 @@ sviluppo) nelle sessioni Pi di FuegoLAB — zero reimplementazione, con i suoi p
   serve.
 - Compatibilità estensione ↔ pi-coding-agent 1.8.0: pin e test di contratto; se l'estensione
   rompe, il ripiego è il tool del Core (https://pi.dev/packages/pi-web-access è la fonte).
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `9e069b1`; merge `af8d3d9` con incroci risolti su
+`toolPolicy.ts`/`adapter.ts`/`bun.lock`): `pi-web-access` 0.48.x è dipendenza del server e si
+carica in `DefaultResourceLoader` via `additionalExtensionPaths` (`noExtensions: true` resta il
+muro: solo questa estensione); tool nella policy `WEB_ACCESS_TOOL_NAMES` (`web_search`,
+`source_check`, `fetch_content`, `get_search_content`), attivi per gli agenti con workspace,
+opt-out `policy.webAccess: false`; config `data/pi-home/web-search.json` seminata da `.env`
+(`pi/webAccess.ts`): routing **SearXNG → Brave → Tavily → Exa**, pool di chiavi Tavily nativa,
+relay di loopback per la rotazione delle chiavi Brave, `ssrf` come l'harness, comandi
+dell'estensione spenti, chiavi mai in config/log/prompt; `docker-compose.yml` + `searxng/settings.yml`
+e env `SEARXNG_BASE_URL`/`TAVILY_API_KEYS`/`BRAVE_API_KEYS`. Test con provider finto (estensione
+caricata, tool in policy, chiavi non stampate). Resta da verificare dal vivo sul mate: SearXNG
+acceso/spento → fallback Brave.

@@ -46,9 +46,10 @@ Dal grilling dei trasversali (2026-12-16):
   dichiarato dal plugin, fallback al globale; niente tetti di spesa.
 - [CLI e rotte con l'istanza](tickets/210-cli-rotte-istanza.md) — token dell'utente + `--instance`
   nei comandi, default l'istanza di default dell'app; la porta `AUTOMATION` indica l'istanza.
-- [Accesso al web per tutti gli agenti](tickets/212-web-access-pi-web-access.md) — `pi-web-access`
-  caricato nelle sessioni Pi (via `noExtensions`), config in `data/pi-home/web-search.json`:
-  SearXNG sul mate → Brave → Tavily in rotazione → Exa. — grilling 2026-12-16
+- [Accesso al web per tutti gli agenti](tickets/212-web-access-pi-web-access.md) — **chiuso il
+  2026-12-17** (`9e069b1`): `pi-web-access` caricato nelle sessioni Pi, config in
+  `data/pi-home/web-search.json`: SearXNG sul mate → Brave → Tavily in rotazione → Exa.
+  — grilling 2026-12-16
 
 Risolte nel giro corto (2026-12-16):
 
