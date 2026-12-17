@@ -5,6 +5,7 @@ import {
   PANEL_DEFAULT,
   PANEL_MAX,
   PANEL_MIN,
+  activePanel,
   agentBadgeLabel,
   agentInitial,
   agentRailVisible,
@@ -23,6 +24,7 @@ import {
   panelMaxWidth,
   resolvePanelLayout,
   panelSegment,
+  panelSlugs,
   parseShellPath,
   pickActiveAgentId,
   pickActiveInstanceId,
@@ -614,5 +616,78 @@ describe("istanze: URL, rail e agenti", () => {
     expect(readStoredInstance("u1", "trips")).toBe("viaggio-1");
     // Lo stesso browser, un altro account: l'istanza dell'altro non si eredita.
     expect(readStoredInstance("u2", "trips")).toBeNull();
+  });
+});
+
+describe("pannello per agente (ticket 195)", () => {
+  const pannello = (label: string) => ({ label });
+
+  test("ogni agente può dichiarare il proprio pannello; etichetta e slug sono i suoi", () => {
+    const agenti = [
+      { id: "coach", panel: pannello("Allenamento") },
+      { id: "dietitian", panel: pannello("Dieta") },
+    ];
+    // Due pannelli di agente, nessun pannello condiviso del plugin.
+    expect(activePanel(agenti, "coach", null)).toEqual({
+      label: "Allenamento",
+      agent: agenti[0],
+      shared: null,
+    });
+    expect(activePanel(agenti, "dietitian", null)).toEqual({
+      label: "Dieta",
+      agent: agenti[1],
+      shared: null,
+    });
+    // Lo slug segue il pannello dell'agente attivo.
+    expect(panelSegment(activePanel(agenti, "coach", null)!.label)).toBe("allenamento");
+    expect(panelSegment(activePanel(agenti, "dietitian", null)!.label)).toBe("dieta");
+  });
+
+  test("l'agente senza pannello eredita quello condiviso del plugin (Fitness, Libri)", () => {
+    const condiviso = pannello("Libreria");
+    const agenti = [{ id: "librarian" }];
+    expect(activePanel(agenti, "librarian", condiviso)).toEqual({
+      label: "Libreria",
+      agent: null,
+      shared: condiviso,
+    });
+    // Un agente con pannello proprio non usa il condiviso: vince il suo.
+    const misti = [{ id: "a", panel: pannello("Suo") }, { id: "b" }];
+    expect(activePanel(misti, "a", condiviso)?.label).toBe("Suo");
+    expect(activePanel(misti, "b", condiviso)?.shared).toBe(condiviso);
+  });
+
+  test("senza pannello dell'agente né condiviso non c'è pannello (hasPanel: false)", () => {
+    expect(activePanel([{ id: "curator" }], "curator", null)).toBeNull();
+    expect(activePanel([], null, undefined)).toBeNull();
+    // Un agente ignoto ricade sul condiviso, come l'URL vecchio ricade sul primo agente.
+    expect(activePanel([{ id: "curator" }], "sparito", pannello("Dati"))?.label).toBe("Dati");
+  });
+
+  test("il parser riconosce lo slug di qualunque pannello dichiarato dall'app", () => {
+    const slugs = panelSlugs(null, [
+      { panel: pannello("Allenamento") },
+      { panel: pannello("Dieta") },
+    ]);
+    expect(slugs).toEqual(["allenamento", "dieta"]);
+    // Lo slug può stare prima o dopo il prefisso dell'agente.
+    expect(parseShellPath("/a/dietitian/dieta", slugs).surface).toBe("panel");
+    expect(parseShellPath("/a/dietitian/dieta", slugs).agentId).toBe("dietitian");
+    expect(parseShellPath("/allenamento", slugs).surface).toBe("panel");
+    // Uno slug di un altro agente resta la superficie pannello (l'agente attivo decide
+    // quale contenuto mostrare); uno sconosciuto ricade sulla chat.
+    expect(parseShellPath("/a/coach/dieta", slugs).surface).toBe("panel");
+    expect(parseShellPath("/altro", slugs).surface).toBe("chat");
+  });
+
+  test("con un solo pannello (o nessuno) la lista degli slug è quella di sempre", () => {
+    type Agente = { id: string; panel?: { label: string } };
+    const senzaPannello: Agente[] = [{ id: "librarian" }];
+    const conPannello: Agente[] = [{ id: "librarian", panel: pannello("Libreria") }];
+    expect(panelSlugs({ label: "Libreria" }, senzaPannello)).toEqual(["libreria"]);
+    expect(panelSlugs({ label: "Libreria" }, conPannello)).toEqual(["libreria"]);
+    expect(panelSlugs(null, [{ id: "curator" }] as Agente[])).toEqual([]);
+    // Nessun pannello condiviso (undefined) e nessun agente con pannello → nessuna superficie.
+    expect(parseShellPath("/pannello", []).surface).toBe("chat");
   });
 });
