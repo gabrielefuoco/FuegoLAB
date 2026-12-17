@@ -142,8 +142,31 @@ if (cmd === "search") {
       isExplicit: false,
     },
   ];
-  // "due" → due risultati (per provare limiti e proposte con più brani).
-  const results = query.includes("due") ? catalog : catalog.slice(0, 1);
+  // L'artista che lo scenario e2e di Media si passa dal `video` al `musica`: la trascrizione
+  // finta nomina Lucio Battisti e «La canzone del sole» (vedi `fixtures/fake-ytdlp.ts`).
+  if (/battisti/i.test(query)) {
+    finish({
+      query,
+      filter: valueAfter("--filter") || "songs",
+      count: 1,
+      results: [
+        {
+          videoId: "vidBattisti1",
+          title: "La canzone del sole",
+          artists: [{ name: "Lucio Battisti" }],
+          album: { name: "Umanamente uomo: il sogno" },
+          duration: "4:35",
+          duration_seconds: 275,
+          videoType: "MUSIC_VIDEO_TYPE_ATV",
+          isExplicit: false,
+        },
+      ],
+    });
+  }
+  // "due" (e "jazz": lo scenario e2e cerca «jazz per lavorare») → due risultati, per
+  // provare limiti e proposte con più brani.
+  const results =
+    query.includes("due") || /jazz/i.test(query) ? catalog : catalog.slice(0, 1);
   finish({
     query,
     filter: valueAfter("--filter") || "songs",
