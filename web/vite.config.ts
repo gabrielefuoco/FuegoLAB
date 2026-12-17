@@ -19,7 +19,7 @@ export default defineConfig({
        */
       registerType: "prompt",
       injectRegister: null,
-      includeAssets: ["icons/apple-touch-icon.png"],
+      includeAssets: ["icons/apple-touch-icon.png", "push-sw.js"],
       manifest: {
         // `id` esplicito: la PWA installata si aggiorna invece di creare una seconda icona
         // (senza `id` il browser identifica l'app con `start_url`, che qui non cambia).
@@ -74,6 +74,12 @@ export default defineConfig({
         ],
       },
       workbox: {
+        /*
+         * Il service worker generato da Workbox importa `web/public/push-sw.js` (ticket
+         * 193): i due eventi del Web Push — `push` e `notificationclick` — vivono lì,
+         * così l'aggiornamento PWA (`core/pwa/useAppUpdate.ts`) non cambia di una riga.
+         */
+        importScripts: ["push-sw.js"],
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,

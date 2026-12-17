@@ -8,6 +8,7 @@ import {
   fetchNotificationPreferences,
   setNotificationPreference,
 } from "./api";
+import { PushNotificationsToggle } from "./PushNotificationsToggle";
 
 /**
  * Il pannello **Notifiche** delle impostazioni (ticket 192): i quattro interruttori per
@@ -88,6 +89,8 @@ export function NotificationPreferencesPanel() {
 
   return (
     <div>
+      {/* Web Push (ticket 193): il push vale per questo dispositivo, non per il tipo. */}
+      <PushNotificationsToggle />
       {TYPES.map((entry) => (
         <div
           key={entry.type}

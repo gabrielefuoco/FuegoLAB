@@ -1130,6 +1130,19 @@ export const STRINGS_IT = {
     routineHistoryError: "Impossibile leggere lo storico.",
     routineHistoryLoading: "Carico lo storico...",
 
+    /* Web Push (ticket 193): interruttore per dispositivo nel pannello Notifiche. */
+    pushToggle: "Notifiche push su questo dispositivo",
+    pushHint:
+      "Avvisi di sistema, anche ad app chiusa. Solo se non stai già guardando quel bersaglio, e con gli stessi tipi accesi qui sopra.",
+    pushDenied:
+      "Permesso negato dal browser: continuerai a vedere le notifiche nell'inbox. Per riattivarle, riabilita le notifiche per questo sito dalle impostazioni del browser.",
+    pushDisabled:
+      "Il server non ha le chiavi per il push: restano le notifiche nell'inbox.",
+    pushUnsupported: "Questo browser non supporta le notifiche push: restano le notifiche nell'inbox.",
+    pushIosHint:
+      "Su iPhone e iPad le notifiche push funzionano solo se aggiungi FuegoLAB alla schermata Home.",
+    pushEnableError: "Non è stato possibile attivare le notifiche push.",
+    pushDisableError: "Non è stato possibile disattivare le notifiche push.",
   },
   /**
    * Le impostazioni dell'istanza (ticket 176): rinomina, agenti dentro, membri da

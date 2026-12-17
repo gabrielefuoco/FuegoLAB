@@ -6,6 +6,11 @@ import {
 } from "@fuegolab/shared/notifications";
 import type { ChatDb } from "../chat/messagesRepo";
 import {
+  fireAndForgetPush,
+  getPushHub,
+  type PushDispatch,
+} from "../push/dispatch";
+import {
   insertNotificationRow,
   isNotificationTypeEnabled,
   linkToColumns,
@@ -81,6 +86,12 @@ export interface NotifyOptions {
   presenceCheck?: PresenceCheck;
   /** Generatore di id iniettabile (test). Default: `crypto.randomUUID()`. */
   newId?: () => string;
+  /**
+   * Recapito del **Web Push** (ticket 193), iniettabile: nei test si passa un finto e si
+   * guarda se e quante volte è stato chiamato, senza toccare la rete. Assente → l'hub
+   * attivo (`setPushHub`), se c'è; nessun hub → nessun push (VAPID non configurate).
+   */
+  push?: PushDispatch;
 }
 
 /**
@@ -125,7 +136,20 @@ export function notify(
     createdAt: now,
     readAt: null,
   });
-  return toNotificationDto(row);
+  const dto = toNotificationDto(row);
+  // Il push parte **solo** qui: la riga esiste, quindi presenza e preferenze hanno già
+  // detto sì. Fuori da qui non c'è modo di mandare un push per una notifica zittita.
+  const push = options.push;
+  if (push) {
+    try {
+      void Promise.resolve(push(db, dto)).catch(() => {});
+    } catch {
+      // Un recapito che lancia non deve trasformare una notifica scritta in un errore.
+    }
+  } else if (getPushHub()?.sender) {
+    fireAndForgetPush(db, dto);
+  }
+  return dto;
 }
 
 function assertNotifyInput(input: NotifyInput): void {

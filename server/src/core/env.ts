@@ -1,6 +1,7 @@
 import path from "node:path";
 import { parseWebAccessEnv, type WebAccessOptions } from "./pi/webAccess";
 import { parsePlacesEnv, type PlacesEnvOptions } from "./places/env";
+import { parseVapidEnv, type VapidKeys } from "./push/vapid";
 import { parseSecretsKey } from "./secrets/crypto";
 
 export type SignupMode = "invite" | "closed" | "open";
@@ -70,6 +71,13 @@ export interface Env {
    * i segreti già scritti: vanno ricaricati a mano dal titolare.
    */
   secretsKey?: string;
+  /**
+   * **Chiavi VAPID del Web Push** (ticket 193): `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
+   * `VAPID_SUBJECT`. Opzionali: senza, il push è **spento** (l'inbox resta identica) e
+   * `GET /api/push/public-key` risponde `enabled: false`. Se ci sono ma sono storte (una
+   * sola delle due, formato sbagliato, coppia che non corrisponde) l'avvio si ferma qui.
+   */
+  push?: VapidKeys;
 }
 
 export type EnvParseResult =
@@ -227,6 +235,14 @@ export function parseEnv(
     else secretsKey = rawSecretsKey;
   }
 
+  // Web Push (ticket 193). Opzionale come i segreti: senza chiavi VAPID il push è spento
+  // con un log chiaro, il resto delle notifiche funziona. Una configurazione a metà o una
+  // coppia che non corrisponde si scopre qui, non al primo invio.
+  const pushParsed = parseVapidEnv(source);
+  let push: VapidKeys | undefined;
+  if (pushParsed.ok) push = pushParsed.value;
+  else errors.push(...pushParsed.errors);
+
   if (errors.length > 0) {
     return { ok: false, errors };
   }
@@ -255,6 +271,7 @@ export function parseEnv(
       webAccess,
       places,
       ...(secretsKey !== undefined ? { secretsKey } : {}),
+      ...(push !== undefined ? { push } : {}),
     },
   };
 }

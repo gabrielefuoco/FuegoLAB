@@ -711,3 +711,33 @@ export const notificationPreferences = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.type] })],
 );
+
+/**
+ * **Abbonamenti Web Push** (ticket 193): un dispositivo o browser per riga, tanti quanti
+ * se ne vogliono per la stessa persona. Li crea il client dalle impostazioni (chiede il
+ * permesso, si iscrive con la chiave pubblica VAPID e registra qui l'abbonamento).
+ *
+ * `endpoint` è **unico**: è l'indirizzo del dispositivo presso il suo push service, e lo
+ * assegna il browser. Riabbonarsi aggiorna la riga (anche cambiando utente: il
+ * dispositivo passa a chi lo sta usando). `p256dh` e `auth` sono le chiavi del
+ * dispositivo: servono a cifrare il payload (RFC 8291), non escono mai dal server.
+ * `user_agent` è solo per diagnosi («quale dei miei telefoni è questo»).
+ */
+export const pushSubscriptions = sqliteTable(
+  "push_subscriptions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    userAgent: text("user_agent"),
+  },
+  (t) => [
+    uniqueIndex("uq_push_subscriptions_endpoint").on(t.endpoint),
+    index("idx_push_subscriptions_user").on(t.userId),
+  ],
+);

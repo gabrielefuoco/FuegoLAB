@@ -31,6 +31,12 @@ import { createInboxRoutes } from "./inbox/routes";
 import { createNotificationRoutes } from "./notifications/routes";
 import { getPresenceCheck, setPresenceCheck } from "./notifications/notify";
 import { PresenceStore, createPresenceRoutes } from "./presence";
+import {
+  createPushRoutes,
+  createPushService,
+  getPushHub,
+  setPushHub,
+} from "./push";
 import { createInstanceRoutes } from "./instances/routes";
 import { SecretsService, createSecretRoutes } from "./secrets";
 import { errorHandler, jsonError, notFoundHandler } from "./http/errors";
@@ -199,6 +205,9 @@ function mountStatic(app: Hono<AppEnv>, publicDir: string): void {
   });
 }
 
+/** Il log «Web Push spento» si stampa una volta sola per processo (vedi `createCore`). */
+let pushDisabledLogged = false;
+
 /**
  * Composition root: **l'unico** punto che costruisce DB, auth, session host, registry e
  * router. Nessun framework DI: solo dipendenze esplicite passate alle factory.
@@ -363,6 +372,21 @@ export function createCore(config: CoreConfig): Core {
   const presence = new PresenceStore({ now });
   setPresenceCheck(presence.isPresent);
 
+  // Web Push (ticket 193): le chiavi VAPID vengono dal `.env`. Senza chiavi il push è
+  // **spento** e lo dice (una riga di log, non un errore): l'inbox funziona lo stesso.
+  // L'hub vive nel modulo perché `notify()` è una funzione libera: si installa qui e si
+  // toglie allo shutdown.
+  const push = createPushService({ vapid: env.push, now });
+  if (push.enabled) setPushHub(push.hub);
+  else if (!pushDisabledLogged) {
+    // Una volta sola per processo: nei test `createCore` gira decine di volte.
+    pushDisabledLogged = true;
+    console.warn(
+      "[push] Web Push spento: VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY assenti in .env " +
+        "(le notifiche restano nell'inbox).",
+    );
+  }
+
   const api = new Hono<AppEnv>();
   // La porta locale (ticket 151) si difende **prima** del token: `AUTOMATION=off` risponde
   // `404`, `Origin`/`Host` non ammessi `403` senza leggere `Authorization`. La guardia sta
@@ -411,6 +435,8 @@ export function createCore(config: CoreConfig): Core {
   api.route("/", createInboxRoutes({ db: database.db }));
   // Notifiche (ticket 189): le proprie di oggi, letto/non letto, preferenze per tipo.
   api.route("/", createNotificationRoutes({ db: database.db, now }));
+  // Web Push (ticket 193): chiave pubblica VAPID, abbonamenti per dispositivo.
+  api.route("/", createPushRoutes({ db: database.db, now, vapid: env.push }));
   // Presenza (ticket 190): il battito del client aggiorna l'ultimo battito dell'utente.
   api.route("/", createPresenceRoutes({ presence }));
   // Istanze e membri (ticket 172): le rotte browser delle istanze, sotto `/api/v1`.
@@ -583,6 +609,8 @@ export function createCore(config: CoreConfig): Core {
     // La presenza è stato di modulo (la legge `notify()`): si spegne con il core che l'ha
     // accesa, se nessun altro core l'ha già sostituita.
     if (getPresenceCheck() === presence.isPresent) setPresenceCheck(null);
+    // Stesso discorso per il Web Push: si spegne con il core che l'ha acceso.
+    if (getPushHub() === push.hub) setPushHub(null);
 
     if (installAsDefault) {
       // Non lasciare puntatori a risorse chiuse.
