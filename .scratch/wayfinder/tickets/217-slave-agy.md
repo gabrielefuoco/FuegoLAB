@@ -15,8 +15,10 @@ closed: null
 Deciso nel grilling del 17/12 (mappa 10): oltre allo slave pi (216), il master può chiedere uno
 slave **agy** — il CLI Antigravity — con lo stesso protocollo (brief → report → done).
 
-- **`slave_spawn(name, brief, agent: "agy")`**: il Core scrive il brief in un file e lancia
+- **`slave_spawn(name, brief, agent: "agy", effort?)`**: il Core scrive il brief in un file e lancia
   **`agy -p "<brief file>"`** nel sandbox (come fa oggi `slaves` con `hc`), in background.
+  **`--effort`** passato ad agy: default **low** (valori: none|low|medium|high|xhigh|max) — per queste
+  task non serve alto.
 - **Il protocollo dello slave agy**: legge il brief, lavora con i suoi strumenti (`search_web`,
   comandi, file), scrive il **report** nel file indicato e termina (`MAPS_OK`/`DONE` come marker,
   oppure il worker chiama il comando del protocollo del Core); il Core lo intercetta e **risveglia**

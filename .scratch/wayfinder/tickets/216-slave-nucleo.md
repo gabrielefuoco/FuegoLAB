@@ -17,9 +17,11 @@ con lo stesso protocollo di `slaves` (Herdr) che usiamo qui, ma implementato nel
 primitive del Pi SDK. Il **pi** per primo (lo **agy** è in 217).
 
 - **Tool del master** (Core, concessi per-agente dalla tool policy come gli altri):
-  `slave_spawn(name, brief, agent:"pi")`, `slave_check()` (drena la mailbox),
+  `slave_spawn(name, brief, agent:"pi", effort?)`, `slave_check()` (drena la mailbox),
   `slave_wait(name|all, timeout)` (blocca una volta, non un loop), `slave_show(name)`,
   `slave_answer(name, testo)`, `slave_release(name)`.
+- **`effort`** (facoltativo, default **low**): è il `thinkingLevel` della sessione slave — per queste
+  task non serve alto; il master lo alza solo se serve.
 - **Cosa nasce**: una **sessione Pi isolata** (`createAgentSession`: contesto/modello/tool/
   compaction propri, `SessionManager` in memoria) che lavora **in background** — il turno del
   master può chiudersi. Eredita il master: **stessi tool** (tranne i tool degli slave → niente
@@ -30,10 +32,10 @@ primitive del Pi SDK. Il **pi** per primo (lo **agy** è in 217).
   chiude con `slave_done(outcome, body)`; può mandare `slave_progress`, `slave_note`,
   `slave_ask(question, options)`. Il **`done`** (o l'`ask`) accoda un messaggio e **risveglia** il
   master via `waits`/wake (ticket 154) — mai polling.
-- **Lo slave fa i tool e formatta il risultato**: il brief può chiedere un **blocco JSON** finale
-  nel report (es. per «trova posti»: nome, voto con fonte, recensioni, indirizzo, lat/lng,
-  placeId, googleMapsUrl) — il master legge il JSON e non richiama i tool. I tool dei plugin
-  (`search_places`, …) sono tra quelli ereditati dal master, quindi disponibili allo slave pi.
+- **Output leggero: YAML** nel blocco finale del report (aggiornato il 17/12: «un yaml è meglio di
+  json»), non JSON — sono file, gli agenti sono flessibili; il Core non interpreta il contenuto.
+  Il master legge il blocco e completa con i suoi tool (es. `search_places` per le coordinate). I
+  tool dei plugin sono tra quelli ereditati dal master, quindi disponibili allo slave pi.
 - **Limiti**: n. massimo di slave in parallelo (default, es. 4), cap dell'output del report (es.
   50 KB, troncato con nota), niente ricorsione, slave one-shot (niente `say`/steer in v1).
 - **Cosa vede l'utente**: lo spawn e l'esito compaiono nel transcript del master (tool summary); il
