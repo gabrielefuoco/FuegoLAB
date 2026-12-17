@@ -99,18 +99,6 @@ export function createSandboxBashOperations(params: {
 
   return {
     async exec(command, cwd, options) {
-      // Un comando che gira quando il turno finisce viene interrotto: l'abort chiude la
-      // connessione e l'officina chiude il gruppo del comando (ticket 156). La registrazione
-      // si toglie nel `finally`, così i comandi finiti non restano nel registro.
-      const turnClosing = new AbortController();
-      const untrack = params.processes?.trackCloser(
-        () => turnClosing.abort(new Error("turno chiuso")),
-        "sandbox-command",
-      );
-      const signal = options.signal
-        ? AbortSignal.any([options.signal, turnClosing.signal])
-        : turnClosing.signal;
-
       // La cwd la sceglie il runtime, non il modello: se non è nel workspace (di solito
       // è la sandbox della sessione) si esegue nella radice del workspace. Il confine
       // vero resta il volume montato nel container: fuori da lì non esiste nulla.
@@ -123,6 +111,41 @@ export function createSandboxBashOperations(params: {
       // La cwd che il container esegue è anche quella dentro la firma: senza quella
       // stringa identica la richiesta non verifica, che è esattamente il binding voluto.
       const execCwd = volumeCwd || relativeWorkspace;
+
+      // Il pid del gruppo **dentro** il container (ticket 215): arriva con l'evento
+      // `pid` dal supervisor, e alla chiusura del turno si chiude con il verbo `/kill`.
+      let containerPid: number | null = null;
+      const killContainerGroup = (pid: number): void => {
+        const killBody = JSON.stringify({ cwd: execCwd, pid });
+        const killSigned = signSandboxRequest({
+          secret: params.config.token,
+          method: "POST",
+          path: "/kill",
+          cwd: execCwd,
+          body: killBody,
+        });
+        void fetchImpl(`${params.config.url}/kill`, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...killSigned.headers },
+          body: killBody,
+        }).catch(() => {});
+      };
+
+      // Un comando che gira quando il turno finisce viene interrotto: l'abort chiude la
+      // connessione e l'officina chiude il gruppo del comando (ticket 156). La registrazione
+      // si toglie nel `finally`, così i comandi finiti non restano nel registro.
+      const turnClosing = new AbortController();
+      const untrack = params.processes?.trackCloser(
+        () => {
+          turnClosing.abort(new Error("turno chiuso"));
+          if (containerPid !== null) killContainerGroup(containerPid);
+        },
+        "sandbox-command",
+      );
+      const signal = options.signal
+        ? AbortSignal.any([options.signal, turnClosing.signal])
+        : turnClosing.signal;
+
       const body = JSON.stringify({
         cmd: command,
         cwd: execCwd,
@@ -181,7 +204,13 @@ export function createSandboxBashOperations(params: {
           buffer = lines.pop() ?? "";
           for (const line of lines) {
             if (!line.trim()) continue;
-            let evt: { type?: string; data?: string; code?: number; message?: string };
+            let evt: {
+              type?: string;
+              data?: string;
+              code?: number;
+              message?: string;
+              pid?: number;
+            };
             try {
               evt = JSON.parse(line);
             } catch {
@@ -189,6 +218,10 @@ export function createSandboxBashOperations(params: {
             }
             if (evt.type === "out" && typeof evt.data === "string") {
               options.onData(Buffer.from(evt.data, "utf8"));
+            } else if (evt.type === "pid") {
+              if (typeof evt.pid === "number" && Number.isInteger(evt.pid) && evt.pid > 0) {
+                containerPid = evt.pid;
+              }
             } else if (evt.type === "exit") {
               exitCode = typeof evt.code === "number" ? evt.code : null;
             } else if (evt.type === "error") {
