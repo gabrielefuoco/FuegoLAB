@@ -3,7 +3,7 @@ id: 175
 title: "Cornice: rail delle istanze, selettore degli agenti, URL e creazione dal «+»"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-175
 blocked_by: [170, 172]
 milestone: M6
 created: 2026-12-16

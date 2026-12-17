@@ -3,7 +3,7 @@ id: 218
 title: "Un agente che delega: prova end-to-end (pi + agy) e documentazione del protocollo slaves"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-218
 blocked_by: [216, 217]
 milestone: M16
 created: 2026-12-17

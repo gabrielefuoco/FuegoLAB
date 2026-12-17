@@ -3,7 +3,7 @@ id: 213
 title: "Motore geo (server): ricerca POI e geocoding con la Maps Demo Key (senza carta), link a Google Maps, niente routing"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-213
 blocked_by: [177]
 milestone: M15
 created: 2026-12-16

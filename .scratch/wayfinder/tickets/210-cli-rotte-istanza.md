@@ -3,7 +3,7 @@ id: 210
 title: "Le rotte API e la CLI `fuego` con le istanze: token dell'utente, `--instance`, default l'istanza di default"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-210
 blocked_by: [170, 172]
 milestone: M14
 created: 2026-12-16

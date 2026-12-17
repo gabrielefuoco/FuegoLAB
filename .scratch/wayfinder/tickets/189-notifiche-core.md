@@ -3,7 +3,7 @@ id: 189
 title: "Notifiche nel Core: tabella, helper `notify()`, letto/non letto, preferenze per tipo, potatura"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-189
 blocked_by: [170]
 milestone: M10
 created: 2026-12-16
