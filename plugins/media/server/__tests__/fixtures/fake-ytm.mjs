@@ -1,5 +1,6 @@
-// Finto CLI `ytm` per i test del wrapper (ticket 197): nessuna rete, nessuna dipendenza.
-// Legge gli argomenti come il vero CLI e risponde con i codici 0/1/2/3.
+// Finto CLI `ytm` per i test del wrapper e degli agenti di Media (ticket 197, 198):
+// nessuna rete, nessuna dipendenza. Legge gli argomenti come il vero CLI e risponde con i
+// codici 0/1/2/3 e le stesse forme JSON di ytmusicapi.
 import fs from "node:fs";
 
 const args = process.argv.slice(2);
@@ -63,22 +64,31 @@ const fail = (code, text) => {
   process.exit(code);
 };
 
+const finish = (payload) => {
+  if (logPath) fs.appendFileSync(logPath, `end ${cmd} ${Date.now()}\n`);
+  release();
+  console.log(typeof payload === "string" ? payload : JSON.stringify(payload));
+  process.exit(0);
+};
+
+/** Argomenti posizionali: fuori i flag e il separatore `--` (gli id possono iniziare con -). */
+const positional = (from) => args.slice(from).filter((arg) => arg !== "--" && !arg.startsWith("--"));
+const valueAfter = (flag) => {
+  const index = args.indexOf(flag);
+  return index >= 0 ? args[index + 1] ?? "" : "";
+};
+
 if (cmd === "doctor") {
   if (doctorCode === "1") {
     fail(1, `sessione morta (${secretLeak})`);
   }
   const privatePath = process.env.YTM_DATA_DIR || "";
-  console.log(
-    JSON.stringify({
-      esito: "VIVA",
-      yt_li: "1",
-      auth: `${privatePath}/browser.json`,
-      checks: [{ check: "get_account_info", ok: true, detail: "account ok" }],
-    }),
-  );
-  if (logPath) fs.appendFileSync(logPath, `end ${cmd} ${Date.now()}\n`);
-  release();
-  process.exit(0);
+  finish({
+    esito: "VIVA",
+    yt_li: "1",
+    auth: `${privatePath}/browser.json`,
+    checks: [{ check: "get_account_info", ok: true, detail: "account ok" }],
+  });
 }
 
 if (cmd === "search") {
@@ -89,34 +99,232 @@ if (cmd === "search") {
   if (query.includes("crash")) fail(7, `errore imprevisto (${secretLeak})`);
   const pause = sleepMs > 0 ? sleepMs : 120;
   await sleep(pause);
-  if (logPath) fs.appendFileSync(logPath, `end ${cmd} ${Date.now()}\n`);
-  release();
-  console.log(
-    JSON.stringify({
+  if (query.includes("vuoto")) {
+    finish({ query, filter: "songs", count: 0, results: [] });
+  }
+  if (valueAfter("--filter") === "playlists") {
+    finish({
       query,
-      filter: "songs",
-      count: 1,
-      results: [{ videoId: "vid00000001", title: "Brano di prova" }],
-    }),
+      filter: "playlists",
+      count: 2,
+      results: [
+        {
+          playlistId: "PLesistente",
+          title: "Playlist esistente",
+          description: "Una playlist già su YouTube Music",
+          count: 2,
+        },
+        { playlistId: "PLaltra", title: "Altra playlist", count: 5 },
+      ],
+    });
+  }
+  const catalog = [
+    {
+      videoId: "vid00000001",
+      title: "Brano di prova",
+      artists: [{ name: "Artista di prova" }],
+      album: { name: "Album di prova" },
+      duration: "3:45",
+      duration_seconds: 225,
+      videoType: "MUSIC_VIDEO_TYPE_ATV",
+      thumbnails: [{ url: "https://img.example/1.jpg" }],
+      isExplicit: false,
+    },
+    {
+      videoId: "vid00000002",
+      title: "Secondo brano",
+      artists: [{ name: "Altro artista" }],
+      album: { name: "Altro album" },
+      duration: "4:10",
+      duration_seconds: 250,
+      videoType: "MUSIC_VIDEO_TYPE_ATV",
+      thumbnails: [{ url: "https://img.example/2.jpg" }],
+      isExplicit: false,
+    },
+  ];
+  // "due" → due risultati (per provare limiti e proposte con più brani).
+  const results = query.includes("due") ? catalog : catalog.slice(0, 1);
+  finish({
+    query,
+    filter: valueAfter("--filter") || "songs",
+    count: results.length,
+    results,
+  });
+}
+
+if (cmd === "library") {
+  const songs = [
+    {
+      videoId: "lib00000001",
+      title: "In libreria",
+      artists: [{ name: "Artista libreria" }],
+      album: { name: "Album libreria" },
+      duration: "3:00",
+      duration_seconds: 180,
+      videoType: "MUSIC_VIDEO_TYPE_ATV",
+    },
+    {
+      videoId: "lib00000002",
+      title: "Altra in libreria",
+      artists: [{ name: "Artista libreria" }],
+      duration: "3:20",
+      duration_seconds: 200,
+    },
+  ];
+  finish({ count: songs.length, songs });
+}
+
+if (cmd === "history") {
+  const history = [
+    {
+      videoId: "hist00000001",
+      title: "Ascoltato di recente",
+      artists: [{ name: "Artista storico" }],
+      duration: "3:30",
+      duration_seconds: 210,
+      videoType: "MUSIC_VIDEO_TYPE_ATV",
+    },
+    {
+      // Un risultato senza artisti (capita): il parsing non deve rompersi.
+      videoId: "hist00000002",
+      title: "Senza artisti",
+      videoType: null,
+    },
+  ];
+  finish({ count: history.length, history });
+}
+
+if (cmd === "like" || cmd === "unlike") {
+  const ids = positional(1);
+  if (ids.some((id) => id.includes("rate"))) fail(3, `HTTP 429 rate limit (${secretLeak})`);
+  if (ids.some((id) => id.includes("dead"))) fail(1, secretLeak);
+  // `_summary` del CLI: like/unlike rispondono con i tre elenchi.
+  finish(
+    cmd === "like"
+      ? { piaciuti: ids, gia_piaciuti: [], falliti: [] }
+      : { piaciuti: [], gia_piaciuti: ids, falliti: [] },
   );
-  process.exit(0);
+}
+
+if (cmd === "playlist") {
+  const verb = args[1] ?? "";
+  const argOf = (index) => args[index] ?? "";
+
+  if (verb === "list") {
+    finish({
+      count: 1,
+      playlists: [
+        {
+          playlistId: "PLesistente",
+          title: "Playlist esistente",
+          description: "Una playlist già su YouTube Music",
+          count: 2,
+        },
+      ],
+    });
+  }
+
+  if (verb === "show") {
+    const playlistId = argOf(2);
+    if (playlistId === "PLmancante") fail(2, "playlist non trovata");
+    if (playlistId === "PLesistente") {
+      finish({
+        id: "PLesistente",
+        title: "Playlist esistente",
+        description: "Una playlist già su YouTube Music",
+        privacy: "PRIVATE",
+        trackCount: 2,
+        tracks: [
+          {
+            videoId: "esist0000001",
+            title: "Prima traccia esistente",
+            artists: [{ name: "Artista E" }],
+            setVideoId: "sv-1",
+          },
+          {
+            videoId: "esist0000002",
+            title: "Seconda traccia esistente",
+            artists: [{ name: "Artista E" }],
+            setVideoId: "sv-2",
+          },
+        ],
+      });
+    }
+    finish({
+      id: playlistId,
+      title: "Playlist di prova",
+      description: null,
+      privacy: "PRIVATE",
+      trackCount: 0,
+      tracks: [],
+    });
+  }
+
+  if (verb === "create") {
+    const title = argOf(2);
+    if (title.includes("rate")) fail(3, `HTTP 429 rate limit (${secretLeak})`);
+    if (title.includes("dead")) fail(1, secretLeak);
+    if (title.includes("usage")) fail(2, "errore d'uso");
+    finish({
+      playlistId: "PLcreata01",
+      title,
+      privacy: args.includes("--public") ? "PUBLIC" : "PRIVATE",
+    });
+  }
+
+  if (verb === "add") {
+    const playlistId = argOf(2);
+    const ids = positional(3);
+    if (playlistId === "PLbloccata") fail(2, "add_playlist_items: HTTP 400 (blocco temporaneo)");
+    finish({ playlistId, added: ids.length, batches: 1 });
+  }
+
+  if (verb === "remove-items") {
+    const playlistId = argOf(2);
+    const ids = positional(3);
+    // Come il CLI vero: nessun `--json`, una ricevuta di testo.
+    finish(
+      [
+        "ricevuta - rimosso dalla playlist",
+        `playlist: Playlist esistente (${playlistId})`,
+        `tracce rimosse: ${ids.length}`,
+        ids.map((id) => `${id}  traccia rimossa`).join("\n"),
+      ].join("\n"),
+    );
+  }
+
+  if (verb === "edit") {
+    const playlistId = argOf(2);
+    const title = valueAfter("--title");
+    const privacy = valueAfter("--privacy");
+    finish({
+      playlistId,
+      prima: { title: "Playlist esistente", privacy: "PRIVATE" },
+      dopo: {
+        title: title || "Playlist esistente",
+        privacy: privacy || "PRIVATE",
+      },
+    });
+  }
+
+  if (verb === "delete") {
+    const playlistId = argOf(2);
+    finish({
+      distrutto: {
+        playlistId,
+        title: "Playlist esistente",
+        tracce: 2,
+        videoIds: ["esist0000001", "esist0000002"],
+      },
+    });
+  }
+
+  fail(2, `sottocomando playlist sconosciuto: ${verb}`);
 }
 
 if (cmd === "sleep") {
   await sleep(Number(args[1] || "1500"));
-  release();
-  console.log(JSON.stringify({ ok: true }));
-  process.exit(0);
+  finish({ ok: true });
 }
 
-if (cmd === "library" || cmd === "history" || cmd === "playlist" || cmd === "like" || cmd === "unlike") {
-  console.log(JSON.stringify({ ok: true, cmd, args: args.slice(1) }));
-  if (logPath) fs.appendFileSync(logPath, `end ${cmd} ${Date.now()}\n`);
-  release();
-  process.exit(0);
-}
-
-if (logPath) fs.appendFileSync(logPath, `end ${cmd} ${Date.now()}\n`);
-release();
-console.log(JSON.stringify({ ok: true, args }));
-process.exit(0);
+finish({ ok: true, args });

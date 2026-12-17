@@ -194,7 +194,26 @@ export interface MediaServiceDeps {
 }
 
 export function createMediaService(deps: MediaServiceDeps = {}) {
-  const database = deps.db ?? defaultDb;
+  // `let`: la transazione HITL (ticket 198) passa da `withTx`, che la sostituisce per la
+  // durata di una funzione **sincrona** e la ripristina sempre (come fa `booksService`).
+  let database = deps.db ?? defaultDb;
+
+  /**
+   * Esegue `fn` sulla transazione `tx` invece che sul db del plugin.
+   *
+   * `HitlTransaction` non espone `transaction`, ma i metodi di query Drizzle sono identici
+   * al db: basta il cast. `fn` è rigorosamente sincrona (nessun `await` può intrecciarsi
+   * con altre richieste) e il `finally` ripristina sempre il database di prima.
+   */
+  function withTx<T>(tx: unknown, fn: () => T): T {
+    const previous = database;
+    database = tx as MediaDatabase;
+    try {
+      return fn();
+    } finally {
+      database = previous;
+    }
+  }
 
   // -------------------------------------------------------------------------
   // Catalogo (media_items)
@@ -703,6 +722,7 @@ export function createMediaService(deps: MediaServiceDeps = {}) {
   }
 
   return {
+    withTx,
     upsertItem,
     listItems,
     getItemByVideoId,

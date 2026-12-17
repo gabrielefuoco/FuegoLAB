@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { Music, Video as VideoIcon } from "lucide-react";
+import { ListMusic, Music, Video as VideoIcon } from "lucide-react";
 import { definePlugin } from "@fuegolab/shared/plugin-validation";
 import type { FrontendAppManifest } from "@/core/registry/types";
 import { mediaCapabilities } from "../capabilities";
@@ -39,6 +39,19 @@ export const mediaManifest: FrontendAppManifest = definePlugin({
         "Aggiungi il canale @…",
         "Che video nuovi ci sono?",
         "Trascrivi l'ultimo video e riassumilo",
+      ],
+    },
+    {
+      id: "musica",
+      icon: ListMusic,
+      name: "Musica",
+      description:
+        "Cerca su YouTube Music, legge libreria e ascolti, propone raccolte e like.",
+      starters: [
+        "Cerca un brano su YouTube Music",
+        "Che cosa ho ascoltato di recente?",
+        "Crea una raccolta con…",
+        "Metti like a…",
       ],
     },
   ],

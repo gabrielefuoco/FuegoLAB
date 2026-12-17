@@ -56,6 +56,7 @@ describe("istanze di default dichiarate dalle app", () => {
       agents: [
         { agentId: "curator", sort: 0 },
         { agentId: "video", sort: 1 },
+        { agentId: "musica", sort: 2 },
       ],
     });
     expect(defaultInstanceForApp("files")).toBeUndefined();

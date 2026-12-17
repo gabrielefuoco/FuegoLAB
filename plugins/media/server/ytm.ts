@@ -600,7 +600,16 @@ export function createYtm(options: YtmOptions = {}): YtmService {
     args: string[],
     signal?: AbortSignal,
   ): Promise<T> {
-    const { data } = await invoke(instanceId, [...args, "--json"], {
+    return invokeJson<T>(instanceId, [...args, "--json"], signal);
+  }
+
+  /** Come `json`, ma con gli argomenti già completi (le opzioni vanno PRIMA di `--`). */
+  async function invokeJson<T = unknown>(
+    instanceId: string,
+    args: string[],
+    signal?: AbortSignal,
+  ): Promise<T> {
+    const { data } = await invoke(instanceId, args, {
       json: true,
       ...(signal ? { signal } : {}),
     });
@@ -706,16 +715,20 @@ export function createYtm(options: YtmOptions = {}): YtmService {
     },
 
     playlistAdd(instanceId, playlistId, videoIds, opts = {}) {
-      const args = ["playlist", "add", playlistId, ...videoIds];
+      // `--` prima dei videoId: ~6% degli id inizia con un trattino e per argparse
+      // sembrerebbe un'opzione (regola del CLI, vale per add/remove-items/like/unlike).
+      // Le opzioni stanno PRIMA di `--`: dopo sono tutte posizionali.
+      const args = ["playlist", "add", playlistId, "--json"];
       if (opts.duplicates) args.push("--duplicates");
-      return json(instanceId, args, opts.signal);
+      args.push("--", ...videoIds);
+      return invokeJson(instanceId, args, opts.signal);
     },
 
     async playlistRemoveItems(instanceId, playlistId, videoIds, signal) {
       // `remove-items` non ha `--json`: si legge lo stdout (ricevuta) e si redige.
       const { stdout } = await invoke(
         instanceId,
-        ["playlist", "remove-items", playlistId, ...videoIds],
+        ["playlist", "remove-items", playlistId, "--", ...videoIds],
         { json: false, ...(signal ? { signal } : {}) },
       );
       return {
@@ -739,11 +752,11 @@ export function createYtm(options: YtmOptions = {}): YtmService {
     },
 
     like(instanceId, videoIds, signal) {
-      return json(instanceId, ["like", ...videoIds], signal);
+      return invokeJson(instanceId, ["like", "--json", "--", ...videoIds], signal);
     },
 
     unlike(instanceId, videoIds, signal) {
-      return json(instanceId, ["unlike", ...videoIds], signal);
+      return invokeJson(instanceId, ["unlike", "--json", "--", ...videoIds], signal);
     },
   };
 }
