@@ -62,8 +62,9 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
   l'agente risponde.
 - [HITL dell'istanza](tickets/174-hitl-istanza.md) — qualunque membro conferma o annulla; la
   proposta mostra chi l'ha proposta e chi l'ha confermata.
-- [Rail delle istanze e selettore agenti](tickets/175-rail-istanze-selettore-agenti.md) — rail =
-  istanze (quando sono >1), agenti dentro se >1; url con l'istanza; «+» crea (nome + agenti).
+- [Rail delle istanze e selettore agenti](tickets/175-rail-istanze-selettore-agenti.md) — **chiuso
+  il 2026-12-17** (`8cbcaab`): rail = istanze (quando sono >1), agenti dentro se >1; url con
+  l'istanza; «+» crea (nome + agenti).
 - [Impostazioni dell'istanza](tickets/176-impostazioni-istanza.md) — nome, agenti, membri,
   cancellazione: solo titolare.
 - [Plugin Viaggi](tickets/177-plugin-viaggi-schema-rotte.md) — **chiuso il 2026-12-17** (`3c4e470`):

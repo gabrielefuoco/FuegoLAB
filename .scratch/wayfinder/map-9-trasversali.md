@@ -44,8 +44,9 @@ Dal grilling dei trasversali (2026-12-16):
   server. Mai al client, al prompt o ai log.
 - [Modello per agente](tickets/209-modello-per-agente.md) — **chiuso il 2026-12-17** (`eec0bbf`):
   dichiarato dal plugin, fallback al globale; niente tetti di spesa.
-- [CLI e rotte con l'istanza](tickets/210-cli-rotte-istanza.md) — token dell'utente + `--instance`
-  nei comandi, default l'istanza di default dell'app; la porta `AUTOMATION` indica l'istanza.
+- [CLI e rotte con l'istanza](tickets/210-cli-rotte-istanza.md) — **chiuso il 2026-12-17**
+  (`344a463`): token dell'utente + `--instance` nei comandi, default l'istanza di default
+  dell'app; la porta `AUTOMATION` indica l'istanza.
 - [Accesso al web per tutti gli agenti](tickets/212-web-access-pi-web-access.md) — **chiuso il
   2026-12-17** (`9e069b1`): `pi-web-access` caricato nelle sessioni Pi, config in
   `data/pi-home/web-search.json`: SearXNG sul mate → Brave → Tavily in rotazione → Exa.

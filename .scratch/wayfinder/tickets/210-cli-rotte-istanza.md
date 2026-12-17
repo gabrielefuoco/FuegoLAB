@@ -2,12 +2,12 @@
 id: 210
 title: "Le rotte API e la CLI `fuego` con le istanze: token dell'utente, `--instance`, default l'istanza di default"
 label: wayfinder:task
-status: open
-assignee: slave-210
+status: closed
+assignee: null
 blocked_by: [170, 172]
 milestone: M14
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -54,3 +54,7 @@ auth|books|gym|diet|agent`) non conosce le istanze.
   diventare ambiguo.
 - Toccare lo schema delle rotte senza toccare il contratto condiviso (`shared/src/version.ts`,
   `X-Client-Version`) fa sbattere i client vecchi: coordinare con 172.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `344a463`): convenzione unica per l'istanza — `?instance=`/`?instanceId=` nell'URL, `instanceId`/`instance` nel corpo delle POST; senza parametro l'istanza di default dell'app, per le app senza default una sola istanza se ne vede una, `400 VALIDATION` se più d'una (elenca i nomi), `404` se zero. Applicata a rotte plugin, porta AUTOMATION (`/api/v1/agents/:appId/:agentId/messages`, chat e delivery dell'istanza), routine (store/scheduler) e CLI: `fuego --instance <nome|id>` globale sui comandi dati (`books`, `gym`, `diet`, `agent run`) e nuovo `fuego instances [--app <id>] [--json]`; `ensureDefaultInstance` legata all'id deterministico. `docs/spec/04-cli.md` aggiornato. Test: 10 CLI + integrazione server (automation, routines, request). Su master `bun run typecheck && bun test` verdi.

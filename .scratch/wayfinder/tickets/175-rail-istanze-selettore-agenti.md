@@ -2,12 +2,12 @@
 id: 175
 title: "Cornice: rail delle istanze, selettore degli agenti, URL e creazione dal «+»"
 label: wayfinder:task
-status: open
-assignee: slave-175
+status: closed
+assignee: null
 blocked_by: [170, 172]
 milestone: M6
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -50,3 +50,7 @@ Fitness non cambiano).
 - Due livelli di selezione (istanza + agente) possono pesare a 1024px: rail 56 + cronologia 240 +
   pannello. Se non regge, dillo col numero (come da ticket 158).
 - Non si rompono le rotte e i deep link esistenti (`/fitness/a/dietitian`, `/books/chat/<id>`).
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `8cbcaab`): `shell.ts` con segmento `/i/<instanceId>` (parse/serialize, funzioni pure `instancePhase`/`instanceRailVisible`/`pickActiveInstanceId`/`instanceAgents` + localStorage `fuegolab:instance:<userId>:<appId>`); `web/src/core/instances/` (api `GET/POST /api/v1/instances`, query React Query, `CreateInstanceDialog`); rail delle istanze in `RailStrip`/`AppSidebar` (sopra gli agenti, 56px unica, «+» con nome e agenti), selettore agenti dentro l'istanza solo se >1, chip agente attivo in top bar, riga avatar su telefono, stato vuoto per app senza istanza di default; app con una sola istanza (Libri/Fitness) invariate. 22 test. Su master `bun run typecheck && bun test` verdi (1250 pass, 8 skip).
