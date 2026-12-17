@@ -32,3 +32,7 @@ Thumbs.db
 .scratch/*.py
 .scratch/*.png
 .scratch/*.mjs
+
+# materiale di lavoro locale (brief, analisi, screenshot)
+.scratch/*
+!.scratch/wayfinder/
