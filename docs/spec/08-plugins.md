@@ -286,6 +286,35 @@ Due interruttori globali, per spegnere in fretta senza toccare i plugin:
 | `SANDBOX_URL` + `SANDBOX_TOKEN` assenti | nessun agente ha `bash` (il resto funziona) |
 | `SANDBOX_BASH=off` | idem, con l'infrastruttura in piedi: utile per un deployment "solo file" |
 
+### Delegare a uno slave in background: `policy.slaveTools`
+
+Gli **slave in background** sono un servizio del Core (protocollo completo in
+`11-slaves.md`): il plugin non li implementa, dichiara solo **quale agente può delegare**.
+È un permesso per-agente nella stessa `policy` dei confini di scrittura:
+
+```ts
+export const masterAgent = {
+  id: "master",
+  // …
+  toolbox: { workspace: true, sandbox: false, skills: "readonly" },
+  policy: { slaveTools: true },   // monta slave_spawn/check/wait/show/answer/release
+};
+```
+
+- `slaveTools: true` monta i sei tool del master (`CORE_SLAVE_TOOLS`) su quell'agente e li
+  aggiunge alla sua allowlist se dichiara `toolNames`; senza il flag i tool non esistono
+  proprio nella sessione né nella tool policy (`resolveAgentToolPolicy` → `slaveTools: false`).
+- Un agente che non dichiara `slaveTools` non può spawnare slave; uno slave derivato ha
+  sempre `slaveTools: false` e i soli tool worker (`slave_done`, `slave_progress`,
+  `slave_note`, `slave_ask`): la ricorsione è assente dalla superficie dei tool.
+- I limiti (4 slave in parallelo condivisi fra pi e agy, report oltre 50 KB troncato con
+  nota, cap del nome e della sintesi) sono del Core e non si configurano dal plugin.
+- Per lo slave `agent: "agy"` il CLI Antigravity è un prerequisito del **server** (CLI
+  installato e login con l'abbonamento Antigravity, `AGY_BIN` per il percorso): dettagli in
+  `11-slaves.md`.
+- La diagnostica `GET /api/apps/:appId/agents/:agentId/capabilities` espone
+  `slaveTools` e i tool effettivi, così l'audit vede la stessa superficie della sessione.
+
 Nota che spegnere `bash` rende **realmente efficace** `skills: "readonly"`: il blocco è
 applicato dal tool `write`, mentre `bash` potrebbe aggirarlo con `rm -rf skills/`.
 

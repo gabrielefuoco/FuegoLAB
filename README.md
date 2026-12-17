@@ -66,6 +66,7 @@ davvero la chat servono `LLM_PROVIDER`, `LLM_MODEL` e `OPENCODE_API_KEY`.
 | `SANDBOX_URL`, `SANDBOX_TOKEN` | Officina degli agenti. `SANDBOX_TOKEN` è un segreto HMAC condiviso, non un token in chiaro. |
 | `SANDBOX_MODE`, `SANDBOX_BASH`, `WORKSPACES_HOST_DIR` | `single`/`agent`, interruttore globale di `bash`, path **host** dei workspace (servono al supervisor per montarli). |
 | `MAX_CONCURRENT_TURNS` | Tetto ai turni contemporanei; oltre, il turno nasce fallito con `PROVIDER_BUSY` in chat. |
+| `AGY_BIN` | Percorso del CLI Antigravity per lo slave `agent: "agy"` (default `agy` nel `PATH`). Serve anche il login con l'abbonamento Antigravity sul server; dettagli in [docs/spec/11-slaves.md](docs/spec/11-slaves.md). |
 | `AUTOMATION`, `AUTOMATION_AGENTS`, `AUTOMATION_REQUESTS_PER_HOUR` | Porta locale per cron e script (`POST /api/v1/agents/…/messages`). Default `off`: le rotte rispondono `404`. `on` = «mi fido di ogni processo di questo utente OS». Vedi [docs/automation.md](docs/automation.md). |
 
 Se `SANDBOX_URL`/`SANDBOX_TOKEN` mancano (o `SANDBOX_BASH=off`), nessun agente ha `bash`:
@@ -96,7 +97,10 @@ Se `SANDBOX_URL`/`SANDBOX_TOKEN` mancano (o `SANDBOX_BASH=off`), nessun agente h
   `GOLDEN_UPDATE=1 bun test src/core/__tests__/goldenTranscript.test.ts` da `server/`), il
   property-based sul reducer SSE, i test di caos/backpressure, i test del **confine dei
   plugin** (import graph + scoped db) e l'allineamento dei registry generati
-  (`scripts/__tests__/genPluginRegistry.test.ts`).
+  (`scripts/__tests__/genPluginRegistry.test.ts`). Include lo scenario end-to-end degli
+  **slave in background** (pi + finto `agy`, senza rete):
+  `bun test server/src/core/slaves/__tests__/e2e.test.ts` (vedi
+  [docs/spec/11-slaves.md](docs/spec/11-slaves.md)).
 - **`bun run test:contract`** — parla con `@earendil-works/pi-coding-agent` vero e verifica le
   assunzioni del session host (tool attivi esatti, fine turno su `agent_settled`,
   `getContextUsage().tokens`, `abort()` che risolve, compaction). Senza chiave API esce 0 con
@@ -109,6 +113,46 @@ Se `SANDBOX_URL`/`SANDBOX_TOKEN` mancano (o `SANDBOX_BASH=off`), nessun agente h
   plugin `notes` da `scripts/fixtures/fourth-app/`, rigenera i registry e pretende che
   `typecheck` e `bun test` passino con **zero** modifiche sotto `server/src/core/` e
   `web/src/core/` (a parte i due file generati).
+
+---
+
+## Slave in background (delega tra agenti)
+
+Un agente **master** può lanciare **slave in background** e farsi risvegliare quando
+finiscono: è il protocollo di `slaves` (Herdr) implementato come servizio del Core
+(`server/src/core/slaves/**`), generico e riusabile. Un plugin dichiara solo *chi* può
+delegare con `policy: { slaveTools: true }`; senza il flag i tool master non esistono nella
+sessione.
+
+- **Tool del master** — `slave_spawn(name, brief, agent?, effort?)`, `slave_check()`
+  (drena la mailbox), `slave_wait(name?, all?, timeout_ms?)` (blocca una volta, non un
+  loop), `slave_show(name)`, `slave_answer(name, text)`, `slave_release(name)`.
+- **Tool del worker** (solo nella sessione dello slave pi) — `slave_done(outcome, body)`,
+  `slave_progress(message)`, `slave_note(text)`, `slave_ask(question, options?)`.
+- **Due agenti slave** — `"pi"` (default): sessione Pi isolata in memoria che eredita il
+  master (stessi tool del plugin, workspace, policy, `effort` = `thinkingLevel` default
+  `low`), senza i tool slave del master (niente ricorsione), più i tool worker;
+  `"agy"`: processo one-shot del CLI Antigravity (`agy --dangerously-skip-permissions
+  --effort <e> -p …`) nel workspace, senza protocollo tool.
+- **File nel workspace** — il Core scrive il brief in `slaves/<runId>.brief.md`; il report
+  (canale del risultato) è `slaves/<runId>.md` e il Core lo scrive dal `body` di
+  `slave_done` (o dall'output di agy) se manca. Per agy l'esito si legge dall'ultima riga
+  `REPORT: succeeded|failed - <sintesi>`.
+- **Risveglio** — `slave_done` e `slave_ask` accodano un messaggio in chat e chiudono
+  l'attesa in `agent_waits`; se la chat è occupata il messaggio resta durevole in
+  `chat_queue` e riparte al drain del turno finito. `slave_progress` e `slave_note`
+  restano in mailbox senza svegliare nessuno.
+- **Limiti** — massimo **4** slave in parallelo per master (pi e agy insieme; il quinto è
+  rifiutato con errore chiaro), cap del report **50 KB** (troncato con nota), niente
+  ricorsione, timeout di agy 10 minuti.
+- **`agy` sul server** — prerequisiti: CLI Antigravity installato (`agy` nel `PATH` oppure
+  `AGY_BIN`) e login con l'**abbonamento Antigravity**. Lo slave agy consuma
+  l'abbonamento, non i token del provider FuegoLAB (nessuna riga `[model]`); se manca o non
+  parte, `slave_spawn` fallisce con un errore chiaro. In test si usa un finto `agy` senza
+  rete.
+
+Protocollo completo, limiti, prerequisiti e prova end-to-end (scenario 1–6 in
+`server/src/core/slaves/__tests__/e2e.test.ts`): [docs/spec/11-slaves.md](docs/spec/11-slaves.md).
 
 ---
 
@@ -365,7 +409,7 @@ Cosa valida `createBackendRegistry` (chiamato da `createCore`): id unici, tabell
 | `toolLabels` | Etichette umane dei tool ("Cerco nel catalogo..."): finiscono nei passi dello stream. |
 | `toolNames` (opzionale) | Allowlist esplicita: se la dichiari valgono **solo** quei nomi (quindi elenca anche i tuoi) più i tool del Core previsti dal toolbox; se non la dichiari valgono tutti quelli di `createTools` più i tool del Core. |
 | `toolbox` | I tre interruttori indipendenti qui sotto. |
-| `policy` | Confini di scrittura: `writableDirs`, `deniedWriteDirs`, `maxWriteBytes`, `hitlToolNames`. |
+| `policy` | Confini di scrittura: `writableDirs`, `deniedWriteDirs`, `maxWriteBytes`, `hitlToolNames`; più `slaveTools: true` per montare i tool master degli slave in background (vedi [docs/spec/11-slaves.md](docs/spec/11-slaves.md)). |
 
 ```ts
 toolbox: {
