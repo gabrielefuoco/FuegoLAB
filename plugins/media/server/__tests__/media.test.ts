@@ -1,0 +1,594 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { getTableName } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { Hono } from "hono";
+import type { SessionUser } from "@core/auth/auth";
+import type { AppEnv } from "@core/auth/types";
+import * as coreSchema from "@core/db/schema";
+import { runPluginMigrations } from "@core/db/pluginMigrations";
+import { errorHandler, jsonError } from "@core/http/errors";
+import { createInstanceResolver } from "@core/instances";
+import {
+  createMediaBackendApp,
+  createMediaService,
+  mediaBackendApp,
+  type MediaDatabase,
+} from "../index";
+import { mediaSchema } from "../schema";
+
+const CORE_MIGRATIONS_DIR = path.resolve(
+  import.meta.dir,
+  "../../../../server/drizzle",
+);
+const PLUGIN_MIGRATIONS_DIR = path.resolve(import.meta.dir, "../drizzle");
+
+const cleanups: Array<() => void> = [];
+
+afterEach(() => {
+  while (cleanups.length > 0) cleanups.pop()!();
+});
+
+function makeFakeUser(id: string): SessionUser {
+  const now = new Date();
+  return {
+    id,
+    name: id,
+    email: `${id}@example.com`,
+    emailVerified: true,
+    image: null,
+    accentColor: "green",
+    createdAt: now,
+    updatedAt: now,
+  } as SessionUser;
+}
+
+function createHarness() {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "fuegolab-media-test-"));
+  const sqlite = new Database(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON;");
+  sqlite.exec("PRAGMA busy_timeout = 5000;");
+
+  const db = drizzle(sqlite, { schema: { ...coreSchema, ...mediaSchema } });
+  migrate(db, { migrationsFolder: CORE_MIGRATIONS_DIR });
+  runPluginMigrations(sqlite, [
+    {
+      id: "media",
+      tableNames: Object.values(mediaSchema).map((table) => getTableName(table)),
+      migrationsDir: PLUGIN_MIGRATIONS_DIR,
+    },
+  ]);
+
+  const now = new Date();
+  db.insert(coreSchema.user)
+    .values([
+      {
+        id: "user-a",
+        name: "Alice",
+        email: "alice@example.com",
+        emailVerified: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: "user-b",
+        name: "Bob",
+        email: "bob@example.com",
+        emailVerified: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ])
+    .run();
+
+  db.insert(coreSchema.instances)
+    .values([
+      { id: "inst-media-a", appId: "media", name: "I miei media", createdAt: now },
+      { id: "inst-media-b", appId: "media", name: "I miei media", createdAt: now },
+    ])
+    .run();
+
+  db.insert(coreSchema.instanceMembers)
+    .values([
+      { instanceId: "inst-media-a", userId: "user-a", role: "owner" },
+      { instanceId: "inst-media-b", userId: "user-b", role: "owner" },
+    ])
+    .run();
+
+  cleanups.push(() => {
+    try {
+      sqlite.close(false);
+    } catch {
+      // ignore
+    }
+    try {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    } catch {
+      // ignore
+    }
+  });
+
+  return { tempDir, sqlite, db, mediaDb: db as unknown as MediaDatabase };
+}
+
+function createTestApp(harness: ReturnType<typeof createHarness>) {
+  const appDef = createMediaBackendApp({
+    db: harness.mediaDb,
+    resolveInstance: createInstanceResolver(harness.db as never),
+  });
+
+  const app = new Hono<AppEnv>();
+  app.onError(errorHandler);
+
+  const api = new Hono<AppEnv>();
+  api.use("*", async (c, next) => {
+    const userId = c.req.header("x-test-user") ?? "user-a";
+    c.set("user", makeFakeUser(userId));
+    await next();
+  });
+  appDef.mountRoutes(api);
+  api.all("*", (c) => jsonError(c, "NOT_FOUND", "Endpoint non trovato", 404));
+  app.route("/api", api);
+
+  return { app, appDef };
+}
+
+describe("plugin media: dichiarazione e confine", () => {
+  test("id, capability e tabelle rispettano il contratto", () => {
+    expect(mediaBackendApp.id).toBe("media");
+    expect(mediaBackendApp.capabilities.tablePrefix).toBe("media_");
+    expect(mediaBackendApp.capabilities.routePrefix).toBe("/media");
+    expect(mediaBackendApp.tableNames).toEqual([
+      "media_items",
+      "media_collections",
+      "media_collection_items",
+      "media_channels",
+    ]);
+    expect(mediaBackendApp.migrationsDir).toBe(PLUGIN_MIGRATIONS_DIR);
+  });
+
+  test("il manifest web dichiara l'istanza di default «I miei media»", () => {
+    const manifest = fs.readFileSync(
+      path.resolve(import.meta.dir, "../../web/manifest.ts"),
+      "utf8",
+    );
+    expect(manifest).toContain('defaultInstanceName: "I miei media"');
+    expect(manifest).toContain('basePath: "/media"');
+  });
+});
+
+describe("media service: catalogo", () => {
+  test("upsert per videoId è unico per istanza e conserva firstSeenAt", () => {
+    const harness = createHarness();
+    const service = createMediaService({ db: harness.mediaDb });
+
+    const first = service.upsertItem("inst-media-a", {
+      videoId: "vid-1",
+      kind: "music",
+      title: "Canzone",
+      artists: ["Artista A"],
+      album: "Album A",
+      durationMs: 210_000,
+    });
+    expect(first.videoId).toBe("vid-1");
+    expect(first.artists).toEqual(["Artista A"]);
+
+    const updated = service.upsertItem("inst-media-a", {
+      videoId: "vid-1",
+      kind: "music",
+      title: "Canzone (remaster)",
+      album: "Album B",
+    });
+    expect(updated.id).toBe(first.id);
+    expect(updated.title).toBe("Canzone (remaster)");
+    expect(updated.album).toBe("Album B");
+    expect(updated.artists).toEqual(["Artista A"]);
+    expect(updated.firstSeenAt).toBe(first.firstSeenAt);
+
+    const all = service.listItems("inst-media-a");
+    expect(all).toHaveLength(1);
+  });
+
+  test("catalogo mescola music e video, filtra per kind e testo, isola le istanze", () => {
+    const harness = createHarness();
+    const service = createMediaService({ db: harness.mediaDb });
+
+    service.upsertItem("inst-media-a", {
+      videoId: "music-1",
+      kind: "music",
+      title: "Notte",
+      artists: ["Luna"],
+    });
+    service.upsertItem("inst-media-a", {
+      videoId: "video-1",
+      kind: "video",
+      title: "Documentario sul mare",
+      channelTitle: "Canale Blu",
+    });
+    service.upsertItem("inst-media-b", {
+      videoId: "music-b",
+      kind: "music",
+      title: "Solo di Bob",
+      artists: ["Bob"],
+    });
+
+    expect(service.listItems("inst-media-a").map((i) => i.videoId).sort()).toEqual([
+      "music-1",
+      "video-1",
+    ]);
+    expect(
+      service.listItems("inst-media-a", { kind: "video" }).map((i) => i.videoId),
+    ).toEqual(["video-1"]);
+    expect(
+      service.listItems("inst-media-a", { q: "luna" }).map((i) => i.videoId),
+    ).toEqual(["music-1"]);
+    expect(service.getItemByVideoId("inst-media-b", "music-1")).toBeNull();
+    expect(service.getItemByVideoId("inst-media-a", "music-b")).toBeNull();
+  });
+});
+
+describe("media service: raccolte e item", () => {
+  test("CRUD raccolta con descrizione e playlist remota collegata", () => {
+    const harness = createHarness();
+    const service = createMediaService({ db: harness.mediaDb });
+
+    const created = service.createCollection("inst-media-a", {
+      name: "Serate",
+      description: "Da ascoltare la sera",
+      remotePlaylistId: "PL-123",
+    });
+    expect(created.instanceId).toBe("inst-media-a");
+    expect(created.remotePlaylistId).toBe("PL-123");
+
+    expect(service.listCollections("inst-media-a")).toHaveLength(1);
+    expect(service.getCollection("inst-media-b", created.id)).toBeNull();
+    expect(service.listCollections("inst-media-b")).toHaveLength(0);
+
+    const updated = service.updateCollection("inst-media-a", created.id, {
+      name: "Serate tranquille",
+      description: null,
+    });
+    expect(updated?.name).toBe("Serate tranquille");
+    expect(updated?.description).toBeNull();
+    expect(updated?.remotePlaylistId).toBe("PL-123");
+
+    expect(
+      service.updateCollection("inst-media-b", created.id, { name: "Rubata" }),
+    ).toBeNull();
+    expect(service.deleteCollection("inst-media-b", created.id)).toBe(false);
+    expect(service.deleteCollection("inst-media-a", created.id)).toBe(true);
+    expect(service.getCollection("inst-media-a", created.id)).toBeNull();
+  });
+
+  test("una raccolta mescola brani e video; item unici e ordinati; cancellazione a cascata", () => {
+    const harness = createHarness();
+    const service = createMediaService({ db: harness.mediaDb });
+
+    const collection = service.createCollection("inst-media-a", {
+      name: "Mista",
+      remotePlaylistId: "PL-MIX",
+    });
+
+    const first = service.addCollectionItem("inst-media-a", collection.id, {
+      videoId: "music-1",
+    });
+    expect(first?.position).toBe(0);
+
+    const second = service.addCollectionItem("inst-media-a", collection.id, {
+      videoId: "video-1",
+      position: 5,
+    });
+    expect(second?.position).toBe(5);
+
+    // Stesso videoId: idempotente, nessun doppione.
+    const duplicate = service.addCollectionItem("inst-media-a", collection.id, {
+      videoId: "music-1",
+      position: 99,
+    });
+    expect(duplicate?.id).toBe(first?.id);
+    expect(service.listCollectionItems("inst-media-a", collection.id)).toHaveLength(2);
+
+    service.addCollectionItem("inst-media-a", collection.id, {
+      videoId: "music-2",
+    });
+    expect(
+      service
+        .listCollectionItems("inst-media-a", collection.id)
+        .map((i) => [i.videoId, i.position]),
+    ).toEqual([
+      ["music-1", 0],
+      ["music-2", 6],
+      ["video-1", 5],
+    ].sort((a, b) => (a[1] as number) - (b[1] as number)));
+
+    // Un'altra istanza non vede né modifica gli item.
+    expect(service.listCollectionItems("inst-media-b", collection.id)).toHaveLength(0);
+    expect(
+      service.addCollectionItem("inst-media-b", collection.id, { videoId: "x" }),
+    ).toBeNull();
+    expect(
+      service.removeCollectionItem("inst-media-b", collection.id, "music-1"),
+    ).toBe(false);
+
+    expect(
+      service.removeCollectionItem("inst-media-a", collection.id, "video-1"),
+    ).toBe(true);
+    expect(
+      service
+        .listCollectionItems("inst-media-a", collection.id)
+        .map((i) => i.videoId),
+    ).toEqual(["music-1", "music-2"]);
+
+    expect(service.deleteCollection("inst-media-a", collection.id)).toBe(true);
+    expect(service.listCollectionItems("inst-media-a", collection.id)).toHaveLength(0);
+  });
+});
+
+describe("media service: canali", () => {
+  test("CRUD canali, unico per (istanza, channelId), isolamento fra istanze", () => {
+    const harness = createHarness();
+    const service = createMediaService({ db: harness.mediaDb });
+
+    const created = service.createChannel("inst-media-a", {
+      name: "Canale Musica",
+      channelId: "UC-1",
+      url: "@canale-musica",
+    });
+    expect(created.active).toBe(true);
+    expect(created.url).toBe("@canale-musica");
+
+    expect(() =>
+      service.createChannel("inst-media-a", {
+        name: "Doppione",
+        channelId: "UC-1",
+      }),
+    ).toThrow();
+
+    // Stesso channelId in un'altra istanza è lecito.
+    const other = service.createChannel("inst-media-b", {
+      name: "Canale Musica",
+      channelId: "UC-1",
+    });
+    expect(other.instanceId).toBe("inst-media-b");
+
+    expect(service.listChannels("inst-media-a")).toHaveLength(1);
+    expect(service.getChannel("inst-media-a", other.id)).toBeNull();
+
+    const updated = service.updateChannel("inst-media-a", created.id, {
+      active: false,
+      name: "Canale Musica 2",
+    });
+    expect(updated?.active).toBe(false);
+    expect(updated?.name).toBe("Canale Musica 2");
+
+    expect(
+      service.updateChannel("inst-media-b", created.id, { name: "Rubato" }),
+    ).toBeNull();
+    expect(service.deleteChannel("inst-media-b", created.id)).toBe(false);
+    expect(service.deleteChannel("inst-media-a", created.id)).toBe(true);
+    expect(service.getChannel("inst-media-a", created.id)).toBeNull();
+  });
+});
+
+describe("rotte /api/media scoped all'istanza", () => {
+  test("CRUD raccolte, item, catalogo e canali con scope ?instance=", async () => {
+    const harness = createHarness();
+    const service = createMediaService({ db: harness.mediaDb });
+    const { app } = createTestApp(harness);
+
+    service.upsertItem("inst-media-a", {
+      videoId: "vid-a",
+      kind: "music",
+      title: "Brano A",
+      artists: ["Artista"],
+    });
+    service.upsertItem("inst-media-b", {
+      videoId: "vid-b",
+      kind: "music",
+      title: "Brano B",
+    });
+
+    // Catalogo: lettura scoped.
+    const itemsA = await app.request(
+      "/api/media/items?instance=inst-media-a",
+      { headers: { "x-test-user": "user-a" } },
+    );
+    expect(itemsA.status).toBe(200);
+    expect((await itemsA.json()).map((i: { videoId: string }) => i.videoId)).toEqual([
+      "vid-a",
+    ]);
+
+    const itemByVideo = await app.request(
+      "/api/media/items/vid-a?instance=inst-media-a",
+      { headers: { "x-test-user": "user-a" } },
+    );
+    expect(itemByVideo.status).toBe(200);
+
+    const hiddenItem = await app.request(
+      "/api/media/items/vid-b?instance=inst-media-a",
+      { headers: { "x-test-user": "user-a" } },
+    );
+    expect(hiddenItem.status).toBe(404);
+
+    const badKind = await app.request(
+      "/api/media/items?kind=podcast&instance=inst-media-a",
+      { headers: { "x-test-user": "user-a" } },
+    );
+    expect(badKind.status).toBe(400);
+
+    // Non membro dell'istanza → 404.
+    const nonMember = await app.request(
+      "/api/media/collections?instance=inst-media-a",
+      { headers: { "x-test-user": "user-b" } },
+    );
+    expect(nonMember.status).toBe(404);
+
+    // Create collection.
+    const createRes = await app.request(
+      "/api/media/collections?instance=inst-media-a",
+      {
+        method: "POST",
+        headers: { "x-test-user": "user-a", "content-type": "application/json" },
+        body: JSON.stringify({ name: "Preferiti", remotePlaylistId: "PL-1" }),
+      },
+    );
+    expect(createRes.status).toBe(201);
+    const collection = (await createRes.json()) as { id: string; name: string };
+    expect(collection.name).toBe("Preferiti");
+
+    // Validazione body.
+    const invalidRes = await app.request(
+      "/api/media/collections?instance=inst-media-a",
+      {
+        method: "POST",
+        headers: { "x-test-user": "user-a", "content-type": "application/json" },
+        body: JSON.stringify({}),
+      },
+    );
+    expect(invalidRes.status).toBe(400);
+
+    // List / get / patch.
+    const listRes = await app.request(
+      "/api/media/collections?instance=inst-media-a",
+      { headers: { "x-test-user": "user-a" } },
+    );
+    expect(listRes.status).toBe(200);
+    expect((await listRes.json()) as unknown[]).toHaveLength(1);
+
+    const patchRes = await app.request(
+      `/api/media/collections/${collection.id}?instance=inst-media-a`,
+      {
+        method: "PATCH",
+        headers: { "x-test-user": "user-a", "content-type": "application/json" },
+        body: JSON.stringify({ description: "Raccolta personale" }),
+      },
+    );
+    expect(patchRes.status).toBe(200);
+    expect(((await patchRes.json()) as { description: string }).description).toBe(
+      "Raccolta personale",
+    );
+
+    // Un'altra istanza non vede la raccolta.
+    const crossGet = await app.request(
+      `/api/media/collections/${collection.id}?instance=inst-media-b`,
+      { headers: { "x-test-user": "user-b" } },
+    );
+    expect(crossGet.status).toBe(404);
+
+    // Item della raccolta.
+    const addItemRes = await app.request(
+      `/api/media/collections/${collection.id}/items?instance=inst-media-a`,
+      {
+        method: "POST",
+        headers: { "x-test-user": "user-a", "content-type": "application/json" },
+        body: JSON.stringify({ videoId: "vid-a" }),
+      },
+    );
+    expect(addItemRes.status).toBe(201);
+
+    const addVideoRes = await app.request(
+      `/api/media/collections/${collection.id}/items?instance=inst-media-a`,
+      {
+        method: "POST",
+        headers: { "x-test-user": "user-a", "content-type": "application/json" },
+        body: JSON.stringify({ videoId: "video-1", position: 2 }),
+      },
+    );
+    expect(addVideoRes.status).toBe(201);
+
+    const itemsRes = await app.request(
+      `/api/media/collections/${collection.id}/items?instance=inst-media-a`,
+      { headers: { "x-test-user": "user-a" } },
+    );
+    expect(itemsRes.status).toBe(200);
+    expect(
+      ((await itemsRes.json()) as Array<{ videoId: string }>).map((i) => i.videoId),
+    ).toEqual(["vid-a", "video-1"]);
+
+    const addToForeignRes = await app.request(
+      `/api/media/collections/${collection.id}/items?instance=inst-media-b`,
+      {
+        method: "POST",
+        headers: { "x-test-user": "user-b", "content-type": "application/json" },
+        body: JSON.stringify({ videoId: "vid-b" }),
+      },
+    );
+    expect(addToForeignRes.status).toBe(404);
+
+    const removeItemRes = await app.request(
+      `/api/media/collections/${collection.id}/items/video-1?instance=inst-media-a`,
+      { method: "DELETE", headers: { "x-test-user": "user-a" } },
+    );
+    expect(removeItemRes.status).toBe(200);
+
+    // Canali.
+    const channelRes = await app.request(
+      "/api/media/channels?instance=inst-media-a",
+      {
+        method: "POST",
+        headers: { "x-test-user": "user-a", "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "Canale",
+          channelId: "UC-9",
+          url: "@canale",
+        }),
+      },
+    );
+    expect(channelRes.status).toBe(201);
+    const channel = (await channelRes.json()) as { id: string };
+
+    const dupChannelRes = await app.request(
+      "/api/media/channels?instance=inst-media-a",
+      {
+        method: "POST",
+        headers: { "x-test-user": "user-a", "content-type": "application/json" },
+        body: JSON.stringify({ name: "Canale", channelId: "UC-9" }),
+      },
+    );
+    expect(dupChannelRes.status).toBe(409);
+
+    const channelsRes = await app.request(
+      "/api/media/channels?instance=inst-media-a",
+      { headers: { "x-test-user": "user-a" } },
+    );
+    expect((await channelsRes.json()) as unknown[]).toHaveLength(1);
+
+    const patchChannelRes = await app.request(
+      `/api/media/channels/${channel.id}?instance=inst-media-a`,
+      {
+        method: "PATCH",
+        headers: { "x-test-user": "user-a", "content-type": "application/json" },
+        body: JSON.stringify({ active: false }),
+      },
+    );
+    expect(patchChannelRes.status).toBe(200);
+    expect(((await patchChannelRes.json()) as { active: boolean }).active).toBe(false);
+
+    const crossPatchChannel = await app.request(
+      `/api/media/channels/${channel.id}?instance=inst-media-b`,
+      {
+        method: "PATCH",
+        headers: { "x-test-user": "user-b", "content-type": "application/json" },
+        body: JSON.stringify({ name: "Rubato" }),
+      },
+    );
+    expect(crossPatchChannel.status).toBe(404);
+
+    const deleteChannelRes = await app.request(
+      `/api/media/channels/${channel.id}?instance=inst-media-a`,
+      { method: "DELETE", headers: { "x-test-user": "user-a" } },
+    );
+    expect(deleteChannelRes.status).toBe(200);
+
+    const deleteCollectionRes = await app.request(
+      `/api/media/collections/${collection.id}?instance=inst-media-a`,
+      { method: "DELETE", headers: { "x-test-user": "user-a" } },
+    );
+    expect(deleteCollectionRes.status).toBe(200);
+    expect(service.listCollections("inst-media-a")).toHaveLength(0);
+  });
+});

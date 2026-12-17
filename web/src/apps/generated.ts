@@ -6,6 +6,7 @@
 import BooksManifest from "@fuegolab/plugin-books/web";
 import FilesManifest from "@fuegolab/plugin-files/web";
 import FitnessManifest from "@fuegolab/plugin-fitness/web";
+import MediaManifest from "@fuegolab/plugin-media/web";
 
 import type { FrontendAppManifest } from "@/core/registry/types";
 
@@ -14,4 +15,5 @@ export const discoveredFrontendApps: readonly FrontendAppManifest[] = [
   BooksManifest,
   FilesManifest,
   FitnessManifest,
+  MediaManifest,
 ];
