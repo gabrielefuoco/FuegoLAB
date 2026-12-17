@@ -67,10 +67,28 @@ davvero la chat servono `LLM_PROVIDER`, `LLM_MODEL` e `OPENCODE_API_KEY`.
 | `SANDBOX_MODE`, `SANDBOX_BASH`, `WORKSPACES_HOST_DIR` | `single`/`agent`, interruttore globale di `bash`, path **host** dei workspace (servono al supervisor per montarli). |
 | `MAX_CONCURRENT_TURNS` | Tetto ai turni contemporanei; oltre, il turno nasce fallito con `PROVIDER_BUSY` in chat. |
 | `AGY_BIN` | Percorso del CLI Antigravity per lo slave `agent: "agy"` (default `agy` nel `PATH`). Serve anche il login con l'abbonamento Antigravity sul server; dettagli in [docs/spec/11-slaves.md](docs/spec/11-slaves.md). |
+| `YT_DLP_BIN` | Percorso del binario `yt-dlp` usato dall'agente `video` del plugin Media per catalogo canali e sottotitoli (default `yt-dlp` nel `PATH`). Vedi [yt-dlp (plugin Media)](#yt-dlp-plugin-media). |
 | `AUTOMATION`, `AUTOMATION_AGENTS`, `AUTOMATION_REQUESTS_PER_HOUR` | Porta locale per cron e script (`POST /api/v1/agents/…/messages`). Default `off`: le rotte rispondono `404`. `on` = «mi fido di ogni processo di questo utente OS». Vedi [docs/automation.md](docs/automation.md). |
 
 Se `SANDBOX_URL`/`SANDBOX_TOKEN` mancano (o `SANDBOX_BASH=off`), nessun agente ha `bash`:
 `read`/`write` continuano a funzionare.
+
+### yt-dlp (plugin Media)
+
+L'agente `video` del plugin Media usa `yt-dlp` **solo** per dati pubblici: risolvere i canali
+seguiti, leggere il catalogo leggero (id + titolo) e scaricare i **soli sottotitoli** (`it`/`en`,
+nessun audio/video, nessun `ffmpeg`). Nessuna sessione, nessun cookie. Va installato sulla
+macchina del server (stesso host del processo FuegoLAB, non nel sandbox):
+
+```bash
+uv tool install yt-dlp          # oppure: pipx install yt-dlp / py -m pip install yt-dlp
+yt-dlp --version
+```
+
+Se non è nel `PATH`, si punta con `YT_DLP_BIN`. Aggiornamento quando YouTube cambia estrattore
+(errore di download): `uv tool upgrade yt-dlp` (o `pipx upgrade yt-dlp`). Il plugin serializza le
+chiamate e aspetta ~3 s fra una e l'altra (anti-ban); su 429/gating risponde `rate_limited` e
+l'agente si ferma. Sviluppo e test non lo richiedono: la suite usa un finto `yt-dlp`.
 
 ### Comandi
 
