@@ -53,8 +53,9 @@ Dal grilling del 2026-12-16:
 - [Plugin Media: catalogo, raccolte, canali](tickets/196-plugin-media-catalogo-raccolte.md) —
   **chiuso il 2026-12-17** (`c06fe76`): schema e rotte dell'istanza Media (una di default, «I miei
   media»).
-- [Le mani: il plugin chiama `ytm`](tickets/197-mani-ytm-sessione.md) — subprocess del CLI,
-  `--json`, codici 0/1/2/3, serializzazione delle chiamate, sessione dal pannello, `doctor`.
+- [Le mani: il plugin chiama `ytm`](tickets/197-mani-ytm-sessione.md) — **chiuso il 2026-12-17**
+  (`24c81fc`): CLI pinnato, wrapper serializzato, codici 0/1/2/3, **login in WebView/helper locale**
+  (modello BitChord) → segreto d'istanza, `doctor`.
 - [L'agente `musica`](tickets/198-agente-musica.md) — i tool (cerca, libreria, history, propone
   raccolte e like) e il prompt.
 - [L'agente `video`](tickets/199-agente-video.md) — canali seguiti, catalogo video, trascrizioni

@@ -2,12 +2,12 @@
 id: 197
 title: "Le mani: il plugin chiama il CLI `ytm` (subprocess, serializzato) e la sessione si carica con il login in WebView (come BitChord)"
 label: wayfinder:task
-status: open
-assignee: slave-197
+status: closed
+assignee: null
 blocked_by: [196]
 milestone: M12
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -100,3 +100,7 @@ login, stesso cookie jar, stessa sonda):
   il ripiego; il login Google dentro un browser pilotato può mostrare avvisi («browser non
   sicuro») — BitChord lo fa con una WebView nativa, non con un browser automatizzato: da provare
   dal vivo appena c'è l'helper.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `24c81fc`): CLI `ytm` **vendorizzato/pinnato** in `plugins/media/server/ytm/` (unico override `YTM_DATA_DIR` in `config.py`, `PIN.json`, pacing intatto); wrapper `createYtm` **serializzato** (coda globale), timeout, codici 0/1/2/3 in errori tipizzati, `browser.json` materializzato dal segreto `session` in `<DATA>/private/media/<instanceId>/` (0600, fuori dal workspace) con redazione di cookie/header/path in log ed errori; segreto `session` dichiarato dal plugin + rotta `GET /api/media/ytm/status` (solo titolare: viva/morta/assente + data + comando, mai il valore); pannello web `SessionPanel`. **Helper `scripts/ytm-login.ts`** (playwright, Chromium/Chrome/Edge con profilo temporaneo): stessa URL di BitChord (`accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&prompt=select_account&continue=…music.youtube.com`), attende `music.youtube.com` + `__Secure-3PAPISID`, legge i cookie **solo youtube.com/music.youtube.com**, sonda `ytcfg`, calcola `SAPISIDHASH`, fa `PUT /api/v1/instances/:id/secrets/session` e cancella il profilo; ripiego `--manual`. Test con finto `ytm` (codici, serializzazione, niente sessione in uscita) + unità helper; README aggiornato.
