@@ -3,7 +3,7 @@ id: 172
 title: "Rotte delle istanze e dei membri: creare, elencare, rinominare, cancellare, aggiungere e togliere persone"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-172
 blocked_by: [170]
 milestone: M6
 created: 2026-12-16

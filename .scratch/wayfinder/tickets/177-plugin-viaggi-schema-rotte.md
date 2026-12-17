@@ -3,7 +3,7 @@ id: 177
 title: "Plugin Viaggi: schema, capabilities, servizio e rotte (i dati di Viaggetto dentro FuegoLAB)"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-177
 blocked_by: [170, 171]
 milestone: M7
 created: 2026-12-16

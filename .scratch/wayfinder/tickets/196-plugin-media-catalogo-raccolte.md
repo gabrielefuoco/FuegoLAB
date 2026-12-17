@@ -3,7 +3,7 @@ id: 196
 title: "Plugin Media: catalogo, raccolte e canali nel database dell'istanza"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-196
 blocked_by: [170, 171]
 milestone: M12
 created: 2026-12-16

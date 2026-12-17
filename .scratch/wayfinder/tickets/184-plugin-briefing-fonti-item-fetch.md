@@ -3,7 +3,7 @@ id: 184
 title: "Plugin Briefing: fonti, item e il job di fetch (RSS/Atom e YouTube, ETag, finestra 24–48h)"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-184
 blocked_by: [170, 171]
 milestone: M9
 created: 2026-12-16
