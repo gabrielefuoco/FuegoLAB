@@ -35,6 +35,12 @@ export const briefingSources = sqliteTable(
     lastFetchAt: integer("last_fetch_at", { mode: "timestamp_ms" }),
     etag: text("etag"),
     lastModified: text("last_modified"),
+    /**
+     * L'esito dell'ultimo fetch quando è andato male (ticket 187): il pannello Fonti lo
+     * mostra accanto all'ultimo fetch riuscito. Si azzera al primo fetch che riesce.
+     */
+    lastError: text("last_error"),
+    lastErrorAt: integer("last_error_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     index("idx_briefing_sources_instance").on(t.instanceId, t.addedAt),

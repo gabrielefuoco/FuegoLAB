@@ -69,6 +69,12 @@ export interface ChatWorkspaceProps {
      */
     agentId?: string;
     forceNewChat?: boolean;
+    /**
+     * `true` = il messaggio parte subito dopo il prefill, come se la persona avesse premuto
+     * Invio (ticket 187: «Genera adesso» del pannello Fonti). Default `false`: il testo resta
+     * nel composer e si può correggere prima di inviare.
+     */
+    send?: boolean;
     nonce: number;
   };
   onActionsCommitted?: (committed: PendingAction[]) => void;
