@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -170,46 +171,153 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-interface VisibleContext {
+interface CdpContext {
   pages: () => unknown[];
   newPage: () => Promise<unknown>;
   cookies: () => Promise<unknown[]>;
-  close: () => Promise<void>;
-  on: (event: string, listener: () => void) => void;
 }
 
-async function launchVisibleContext(
-  chromium: {
-    launchPersistentContext: (
-      userDataDir: string,
-      options: Record<string, unknown>,
-    ) => Promise<VisibleContext>;
-  },
-  profileDir: string,
-): Promise<VisibleContext> {
-  // Prova il Chromium di Playwright, poi Chrome e Edge installati sul PC: l'utente
-  // spesso ha solo uno dei tre, e va bene qualunque browser vero.
-  const attempts: Array<Record<string, unknown>> = [
-    { headless: false },
-    { headless: false, channel: "chrome" },
-    { headless: false, channel: "msedge" },
-  ];
-  let lastError: unknown = null;
-  for (const attempt of attempts) {
-    try {
-      return await chromium.launchPersistentContext(profileDir, {
-        viewport: null,
-        ...attempt,
-      });
-    } catch (err) {
-      lastError = err;
-    }
+interface CdpBrowser {
+  contexts: () => CdpContext[];
+  close: () => Promise<void>;
+  isConnected?: () => boolean;
+}
+
+interface PlaywrightChromium {
+  connectOverCDP: (endpoint: string) => Promise<CdpBrowser>;
+}
+
+/**
+ * Il browser "vero" installato sul PC. **Non** si usa `chromium.launch()` di Playwright:
+ * aggiunge `--enable-automation` / `--no-sandbox` e Google rifiuta il login
+ * («Questo browser o questa app potrebbero non essere sicuri»). Qui si apre Chrome (o Edge)
+ * con una riga di comando normale — profilo temporaneo + `--remote-debugging-port` — e ci si
+ * attacca via CDP per leggere cookie e `ytcfg`, come faceva il vecchio `ytm auth` con Brave.
+ */
+function findRealBrowser(): string | null {
+  const env = process.env.YTM_LOGIN_BROWSER?.trim();
+  if (env) {
+    if (fs.existsSync(env)) return env;
+    throw new Error(`YTM_LOGIN_BROWSER non esiste: ${env}`);
   }
-  const detail = lastError instanceof Error ? lastError.message : String(lastError);
-  throw new Error(
-    `Non riesco ad aprire Chromium/Chrome/Edge con Playwright: ${redactForLog(detail)}\n` +
-      "Installa il browser di Playwright con `bunx playwright install chromium` oppure usa il ripiego `--manual`.",
+  const candidates: string[] = [];
+  if (process.platform === "win32") {
+    const programFiles = process.env.ProgramFiles ?? "C:\\Program Files";
+    const programFilesX86 =
+      process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)";
+    const local = process.env.LOCALAPPDATA ?? "";
+    candidates.push(
+      path.join(programFiles, "Google", "Chrome", "Application", "chrome.exe"),
+      path.join(programFilesX86, "Google", "Chrome", "Application", "chrome.exe"),
+      ...(local
+        ? [path.join(local, "Google", "Chrome", "Application", "chrome.exe")]
+        : []),
+      path.join(programFiles, "Microsoft", "Edge", "Application", "msedge.exe"),
+      path.join(programFilesX86, "Microsoft", "Edge", "Application", "msedge.exe"),
+    );
+  } else if (process.platform === "darwin") {
+    candidates.push(
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+      "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    );
+  } else {
+    candidates.push(
+      "/usr/bin/google-chrome",
+      "/usr/bin/google-chrome-stable",
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+      "/usr/bin/microsoft-edge",
+    );
+  }
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+async function pickFreePort(): Promise<number> {
+  const { createServer } = await import("node:net");
+  return await new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const address = srv.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+async function waitForCdp(port: number, deadline: number): Promise<void> {
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/json/version`);
+      if (res.ok) return;
+    } catch {
+      // ancora non pronto
+    }
+    await delay(250);
+  }
+  throw new Error("Chrome non ha aperto la porta di debug (CDP) in tempo.");
+}
+
+interface RealBrowser {
+  context: CdpContext;
+  isConnected: () => boolean;
+  close: () => Promise<void>;
+}
+
+async function launchRealBrowser(
+  chromium: PlaywrightChromium,
+  profileDir: string,
+): Promise<RealBrowser> {
+  const exe = findRealBrowser();
+  if (!exe) {
+    throw new Error(
+      "Nessun Chrome/Edge/Chromium trovato su questo PC (puoi indicarlo con YTM_LOGIN_BROWSER) — oppure usa il ripiego `--manual`.",
+    );
+  }
+  const port = await pickFreePort();
+  const child = spawn(
+    exe,
+    [
+      `--user-data-dir=${profileDir}`,
+      `--remote-debugging-port=${port}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-search-engine-choice-screen",
+      "about:blank",
+    ],
+    { stdio: "ignore" },
   );
+  child.on("error", () => {});
+  try {
+    await waitForCdp(port, Date.now() + 25_000);
+    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    const context = browser.contexts()[0];
+    if (!context) throw new Error("Chrome si è aperto senza contesto.");
+    return {
+      context,
+      isConnected: () => browser.isConnected?.() !== false,
+      close: async () => {
+        await browser.close().catch(() => undefined);
+        try {
+          child.kill();
+        } catch {
+          // già chiuso
+        }
+      },
+    };
+  } catch (err) {
+    try {
+      child.kill();
+    } catch {
+      // già chiuso
+    }
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(`Non riesco ad aprire Chrome/Edge: ${redactForLog(detail)}`);
+  }
 }
 
 interface BrowserLoginResult {
@@ -225,9 +333,10 @@ async function runBrowserLogin(): Promise<BrowserLoginResult> {
   );
   try {
     const { chromium } = (await import("playwright")) as unknown as {
-      chromium: Parameters<typeof launchVisibleContext>[0];
+      chromium: PlaywrightChromium;
     };
-    const context = await launchVisibleContext(chromium, profileDir);
+    const browser = await launchRealBrowser(chromium, profileDir);
+    const context = browser.context;
     try {
       const existing = context.pages()[0] as
         | {
@@ -249,15 +358,10 @@ async function runBrowserLogin(): Promise<BrowserLoginResult> {
         "Finestra di login aperta: fai il login Google su YouTube Music (2FA/passkey nella pagina vera).",
       );
 
-      let windowClosed = false;
-      context.on("close", () => {
-        windowClosed = true;
-      });
-
       const deadline = Date.now() + timeoutMs;
       let lastHost = "";
       while (Date.now() < deadline) {
-        if (windowClosed) {
+        if (!browser.isConnected()) {
           throw new Error("La finestra del browser è stata chiusa prima del login.");
         }
         let currentUrl = "";
@@ -301,7 +405,7 @@ async function runBrowserLogin(): Promise<BrowserLoginResult> {
         "Login non completato in tempo: la pagina non è tornata su music.youtube.com con la sessione attiva. Riprova (o usa --manual).",
       );
     } finally {
-      await context.close().catch(() => undefined);
+      await browser.close();
     }
   } finally {
     try {
