@@ -33,12 +33,17 @@ plugin `trips` parla con **Google Maps Platform**.
   waypoint per tempo, distanza e svolte (SKU Pro, $10/1.000). La matrice (`computeRouteMatrix`, **a
   elemento**: origini×destinazioni, max 625 elementi per richiesta) serve solo per i tempi fra
   tappe. (Per orari di apertura o più veicoli esiste la Route Optimization API — fuori v1.)
-- **Freni di budget**: `GEO_DAILY_CAP=300` e **`GEO_MONTHLY_CAP=4000`** da `.env` (le soglie gratuite
-  sono **5.000/mese per ogni SKU Pro**), contatore **per SKU**, cache (i ToS Google ammettono
-  contenuti in cache al massimo **30 giorni**; i **place ID** si possono tenere per sempre), solo i
-  campi che servono, quota hard sul progetto Google Cloud (~500/giorno per API) e budget alert.
-  **Attribuzione** «Powered by Google» dove si mostrano i dati Google. La chiave Google sta lato
-  server (non nel bundle web).
+- **Zero euro per davvero: si parte dalla Google Maps Demo Key** (deciso il 2026-12-16, dopo che
+  l'utente ha detto «manco un euro»). Niente account di fatturazione, niente carta: **100 richieste
+  al giorno per API** (Places API (New), Compute Routes, Maps JS, Geocoding v4) e poi si ferma fino
+  al giorno dopo — nessun addebito possibile; account Google personale (@gmail), niente
+  recensioni/foto (UGC esclusi), termini «testing/prototyping». Il freno è il suo; in più un
+  contatore locale (`GEO_DAILY_CAP=100`) per fermarsi con un messaggio chiaro e la **cache** (ToS:
+  contenuti in cache al massimo **30 giorni**; i **place ID** si possono tenere per sempre).
+  **Passare alla chiave propria** poi è un cambio di `.env` (`GOOGLE_MAPS_API_KEY` + billing): da lì
+  valgono `GEO_DAILY_CAP`/`GEO_MONTHLY_CAP` (5.000/mese per SKU Pro), quota hard sul progetto Cloud
+  (~500/giorno per API) e budget alert — documentato nel README. **Attribuzione** «Powered by
+  Google» dove si mostrano i dati Google. La chiave sta lato server (non nel bundle web).
 - **Niente SDK**: le librerie ufficiali Node (`@googlemaps/places` 3.2.0 preview, `@googlemaps/routing`
   3.3.0) sono client gRPC pesanti; il plugin usa REST + `fetch` (testabile con `fetch` finto). In
   sviluppo esiste la **Maps Demo Key** (gratis, senza billing, limiti giornalieri) per prototipare.
