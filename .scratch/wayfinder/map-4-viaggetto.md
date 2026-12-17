@@ -72,7 +72,8 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
   tabella `trips`; giorni, tappe, documenti con `instanceId`.
 - [Il Pianificatore](tickets/178-pianificatore-tool-hitl.md) — i 16 tool portati; letture
   eseguono, modifiche in proposta HITL.
-- [Vista Viaggio](tickets/179-vista-viaggio.md) — timeline, mappa, documenti, import CSV.
+- [Vista Viaggio](tickets/179-vista-viaggio.md) — **chiuso il 2026-12-17** (`91443f8`): timeline,
+  documenti, import CSV; spazio per la mappa (214).
 - [Condivisione end-to-end](tickets/180-condivisione-e2e-gate.md) — lo scenario a due membri, e
   il gate.
 - [Motore geo (server)](tickets/213-motore-geo-server.md) — **chiuso il 2026-12-17** (`2f94b5b`):

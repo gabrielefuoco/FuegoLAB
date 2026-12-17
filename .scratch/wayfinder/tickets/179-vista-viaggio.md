@@ -2,12 +2,12 @@
 id: 179
 title: "Vista Viaggio: timeline di giorni e tappe, mappa, documenti e import CSV"
 label: wayfinder:task
-status: open
-assignee: slave-179
+status: closed
+assignee: null
 blocked_by: [175, 177]
 milestone: M7
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -48,3 +48,7 @@ viaggio**, non più una dashboard di viaggi (il rail li elenca già, vedi 175).
 
 - La mappa è un pezzo a sé (214): senza, la vista deve reggere lo stesso (spazio riservato).
 - La timeline è densa: a 1024px con rail + pannello può stare stretta — verificare col numero.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `91443f8`): vista Itinerario del plugin `trips` (`hasPanel: true`, pannello = vista dell'istanza attiva, tutte le rotte con `?instance=<id>`): timeline di giorni e tappe con CRUD (ordine su/giù, spostamento tra giorni, sotto-passi, orari con avviso di sovrapposizione, luoghi, descrizioni markdown), spazio riservato per la mappa (`TripMapSlot`, per il 214), documenti per tappa dal workspace dell'istanza (allega da `inbox/`/`out/`, carica in `inbox/`, anteprima con il dialogo allegati, rimozione), import CSV con anteprima ed errori; invalidazione delle query alle conferme HITL (`onActionsCommitted` → `invalidateApp`/`invalidateDomain`). 47 test nuovi; `bun run typecheck && bun test && bun run build:web && bun run gate:fourth-app` verdi su master (1358 pass al merge).
