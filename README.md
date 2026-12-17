@@ -8,7 +8,8 @@ Lo stack: Bun + Hono + SQLite/Drizzle + Better Auth + Pi SDK sul server, PWA Rea
 Tailwind v4 sul client, una CLI `fuego` per far pilotare i domain service da agenti esterni.
 
 Apps di oggi: **Libri** (`books`), **Fitness** (`fitness`: palestra + dieta), **File**
-(`files`: editor con shell), **Briefing** (`briefing`: il morning briefing del Curatore).
+(`files`: editor con shell), **Briefing** (`briefing`: il morning briefing del Curatore),
+**Studio** (`studio`: le lezioni come artefatti).
 Aggiungerne una quarta non richiede di toccare il Core — è il punto di tutta
 l'architettura, ed è quello che spiega la [guida qui sotto](#aggiungere-un-agente).
 
@@ -318,6 +319,68 @@ widget OpenUI, mermaid, HTML sanificato, embed YouTube, anteprima dei link.
 Dettagli e contratto (artefatti-documento, `save_artifact`, renderer, skill):
 [docs/spec/08-plugins.md](docs/spec/08-plugins.md) §«Caso di studio: il plugin Briefing».
 
+---
+
+## Studio: le lezioni come artefatti
+
+L'app **Studio** (`studio`) è il **plugin minimale** (ticket 205): un solo agente,
+l'**Insegnante**, e la sua skill — **zero tabelle, zero rotte, zero pannello**
+(`plugins/studio/`: `capabilities` coi soli prefissi riservati, nessuna migration,
+`createTools: () => []`). Le fonti stanno in `inbox/` nel workspace dell'istanza, le lezioni
+sono **artefatti** del Core in `studio/<materia>/NN-slug.md` e si leggono nella superficie
+**Artefatti** (raggruppata per cartella, filtrabile per tag e stato, ordinata per data o
+`order`). L'istanza di default nasce col nome **«Studio»** (`inst-studio-<userId>`).
+
+- **Caricare una fonte** — i file arrivano in **`inbox/`** col pannello File (upload in
+  `POST /api/workspace/upload?appId=studio&agentId=insegnante&instanceId=…`): l'Insegnante ha
+  la shell (`toolbox.sandbox: true`), quindi il server accetta **qualsiasi formato** (fino a
+  20 MB) e lui lo converte. Testo, markdown e codice li legge con `read`; i **PDF** `read`
+  non li interpreta, si convertono con `bash` (`pdftotext -layout inbox/reti.pdf out/reti.txt`
+  oppure `pypdf`), e le conversioni restano in `out/`/`notes/`. `inbox/` è dell'utente: si
+  legge, non si scrive.
+- **L'Insegnante e le sue skill** — il prompt è breve e nomina due skill, entrambe a
+  **divulgazione progressiva** (nel prompt solo nome, descrizione e path; il corpo si legge
+  con `read` quando serve):
+  - `studio`, del plugin (`skillSeeds` → `<workspace>/skills/studio/SKILL.md` + reference
+    `fonti`, `lezione`, `esempi`): il mestiere dell'Insegnante — fonti e `fonti.md`, PDF via
+    `bash`, struttura della lezione (callout, tabelle, mermaid, formule, widget), bozza o
+    pubblicata;
+  - `artefatti`, **condivisa** (la semina il Core una volta per server in
+    `<DATA>/workspaces/_shared/skills/artefatti/`, visibile a ogni istanza): la convenzione
+    degli artefatti — una cartella per obiettivo, il prefisso d'ordine nel nome, il
+    frontmatter e `save_artifact`.
+- **La convenzione degli artefatti** — una cartella per **materia**
+  (`studio/reti/`, `studio/python/`) e lezioni `NN-slug.md` con `order` allineato al
+  prefisso. Il **frontmatter** in testa al file è la verità delle proprietà: `title`,
+  `date` (`AAAA-MM-GG`), `tags` (es. `[reti, protocolli]`), `status` (`bozza` di default,
+  diventa `pubblicata` quando la persona lo chiede in chat) e `order`. L'Insegnante scrive il
+  file con `write` e lo registra con `save_artifact({ path })` (tool del Core): stesso path =
+  stesso artefatto (aggiorna, non duplica). `studio/<materia>/fonti.md` è l'indice delle
+  fonti (nome, tipo, cosa se n'è tratto, letto sì/no): un file di servizio, **non** un
+  artefatto. Scrive solo in `notes/`, `scripts/`, `out/`, `studio/`; `inbox/` e `skills/` sono
+  in sola lettura.
+- **Selezione → «chiedi all'agente»** — in una lezione si seleziona un passaggio: la
+  superficie offre «Spiega» / «Chiedi all'agente» e lascia nel composer della chat il
+  messaggio precompilato da `composeArtifactQuestion` (ticket 203) — la citazione in blocco,
+  l'istruzione, `Artefatto: <titolo> — <path>` e `Sezione: <heading più vicino>`. La bozza si
+  può correggere e si invia a mano; l'Insegnante risponde su quel passaggio.
+- **Corpus code-teacher** — `bun run --cwd plugins/studio seed -- [--instance <id>]` importa
+  una volta `data/lessons/**/*.md` come artefatti in `studio/<sezione>/` col frontmatter
+  derivato (`title` dal primo H1, `date` dal mtime, `tags` dalla sezione, `order` dal
+  prefisso, `status: pubblicata`) e copia le immagini accanto; il markdown (callout, tabelle,
+  mermaid, formule) resta com'è. Dettagli e mappatura: [plugins/studio/README.md](plugins/studio/README.md).
+- **E2E offline** (nessuna rete, nessuna chiave LLM, agente finto coi tool veri e un finto
+  `pdftotext` dietro un finto sandbox):
+
+  ```bash
+  bun test plugins/studio/server/__tests__/studioE2E.test.ts        # scenario 1–6: fonti → lezione → artefatto → selezione → chat
+  bun test plugins/studio/web/__tests__/studioLibrary.test.ts       # raggruppamento, filtri, ordine dalla superficie
+  bun test plugins/studio/web/__tests__/studioRichRender.test.tsx   # il corpus importato reso: callout, tabella, mermaid, formula
+  ```
+
+Dettagli e contratto (plugin minimale, skill seminata, artefatti con frontmatter, lettura
+delle skill condivise): [docs/spec/08-plugins.md](docs/spec/08-plugins.md) §«Caso di studio:
+il plugin Studio».
 
 ---
 

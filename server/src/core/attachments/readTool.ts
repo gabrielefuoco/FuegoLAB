@@ -7,6 +7,7 @@ import {
   assertRealPathUnder,
 } from "../pi/toolPolicy";
 import { fromContainerWorkspacePath, isInsideWorkspace } from "../workspace/paths";
+import { skillsDirsFor } from "../workspace/skills";
 
 /** Nome dello strumento: è quello di Pi, così i modelli lo conoscono già. */
 export const READ_TOOL = "read";
@@ -49,15 +50,28 @@ export function isInsideUserAttachments(
  * riusato così com'è: qui aggiungiamo solo il confinamento che al SDK manca.
  */
 /**
- * Un path relativo può stare nel workspace (`inbox/x.csv`) o nella vecchia cartella
- * degli allegati (`allegati/<user>/x.csv`): si prova prima dove il file esiste davvero,
- * perché passare un relativo a Pi lo farebbe risolvere sulla cwd della sessione.
+ * Un path relativo può stare nel workspace (`inbox/x.csv`), nella vecchia cartella degli
+ * allegati (`allegati/<user>/x.csv`) o in una delle radici delle skill (`skills/…`): si
+ * prova prima dove il file esiste davvero, perché passare un relativo a Pi lo farebbe
+ * risolvere sulla cwd della sessione.
+ *
+ * Le skill condivise vivono in `<DATA>/workspaces/_shared/skills` (fuori dal workspace
+ * dell'istanza), ma il prompt le nomina con lo stesso `skills/<nome>/SKILL.md`: quel
+ * relativo si risolve anche lì (ticket 207).
  */
 function resolveRelativeReadPath(
   requested: string,
   workspaceDir: string | undefined,
   sandboxDir: string,
 ): string {
+  const normalized = requested.replace(/\\/g, "/").replace(/^\.\//, "");
+  if (workspaceDir && normalized.startsWith("skills/")) {
+    const inside = normalized.slice("skills/".length);
+    for (const dir of skillsDirsFor(workspaceDir)) {
+      const candidate = path.join(dir, ...inside.split("/"));
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
   const bases = [workspaceDir, sandboxDir].filter((b): b is string => Boolean(b));
   for (const base of bases) {
     const candidate = path.join(base, requested);
@@ -130,8 +144,17 @@ function unreadableNotice(filePath: string): string | null {
           typeof translated === "string" &&
           params.workspaceDir !== undefined &&
           isInsideWorkspace(params.workspaceDir, translated);
+        // Le skill (la propria in `<workspace>/skills` e la condivisa in
+        // `../_shared/skills`) sono istruzioni che l'agente deve poter leggere col tool
+        // `read`: il prompt gliene dà il path, quindi restano dentro il confine.
+        const skillRoots = params.workspaceDir ? skillsDirsFor(params.workspaceDir) : [];
+        const skillsRootOf =
+          typeof translated === "string"
+            ? skillRoots.find((dir) => isInsideWorkspace(dir, translated))
+            : undefined;
+        const fromSkills = skillsRootOf !== undefined;
 
-        if (!fromAttachments && !fromWorkspace) {
+        if (!fromAttachments && !fromWorkspace && !fromSkills) {
           throw new PathOutsideAttachments(String(requested ?? ""));
         }
 
@@ -140,7 +163,9 @@ function unreadableNotice(filePath: string): string | null {
         // richiede che resti nell'area da cui stiamo leggendo.
         const readRoot = fromWorkspace
           ? (params.workspaceDir as string)
-          : path.join(params.sandboxDir, "allegati", params.userId);
+          : fromSkills
+            ? (skillsRootOf as string)
+            : path.join(params.sandboxDir, "allegati", params.userId);
         try {
           assertRealPathUnder(readRoot, String(translated ?? requested ?? ""));
         } catch (error) {
