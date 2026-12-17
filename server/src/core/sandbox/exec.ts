@@ -185,8 +185,19 @@ export function createSandboxBashOperations(params: {
 
       if (!res.ok || !res.body) {
         untrack?.();
+        // Il corpo del 400 dice il motivo (`cwd non consentita`, `nonce_reused`, …):
+        // buttarlo via rendeva il guasto un mistero (collaudo dal vivo, 2026-12-17).
+        const reason = await res
+          .text()
+          .then((text) => text.trim().slice(0, 200))
+          .catch(() => "");
+        if (reason) {
+          console.warn(
+            `[sandbox] /exec ha risposto ${res.status}: ${reason}`,
+          );
+        }
         throw new SandboxUnavailable(
-          `Officina ha risposto ${res.status}. Controlla che il servizio sandbox sia attivo.`,
+          `Officina ha risposto ${res.status}${reason ? ` (${reason})` : ""}. Controlla che il servizio sandbox sia attivo.`,
         );
       }
 

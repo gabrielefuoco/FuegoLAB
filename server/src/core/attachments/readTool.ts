@@ -175,8 +175,31 @@ function unreadableNotice(filePath: string): string | null {
           throw error;
         }
 
+        // Una cartella non è un file: `EISDIR: illegal operation on a directory, read`
+        // non dice né cosa è successo né cosa fare (collaudo dal vivo, 2026-12-17).
+        const targetPath = String(translated ?? requested ?? "");
+        try {
+          if (fs.statSync(targetPath).isDirectory()) {
+            const shown =
+              typeof requested === "string" && requested.trim()
+                ? requested.trim()
+                : targetPath;
+            return {
+              content: [
+                {
+                  type: "text" as const,
+                  text: `«${shown}» è una cartella, non un file: elencala con \`bash ls ${shown}\` oppure indica un file al suo interno.`,
+                },
+              ],
+              details: {},
+            };
+          }
+        } catch {
+          // File inesistente o altro: l'errore lo dà il lettore di Pi, con il suo messaggio.
+        }
+
         // Un formato che il lettore non conosce non va decodificato come testo.
-        const notice = unreadableNotice(String(translated ?? requested ?? ""));
+        const notice = unreadableNotice(targetPath);
         if (notice) {
           return {
             content: [{ type: "text" as const, text: notice }],
@@ -185,7 +208,7 @@ function unreadableNotice(filePath: string): string | null {
         }
         return base.execute!(
           toolCallId,
-          { ...(input as object), path: String(translated ?? requested ?? "") },
+          { ...(input as object), path: targetPath },
           signal,
           onUpdate,
           ctx,

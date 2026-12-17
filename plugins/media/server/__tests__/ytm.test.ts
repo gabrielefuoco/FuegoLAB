@@ -202,6 +202,34 @@ describe("wrapper ytm: sessione materializzata e mai esposta", () => {
     expect((dead as Error).message).toContain("ytm-login");
   });
 
+  test("like/unlike: se una riga di progresso finisce su stdout davanti al JSON, si prende il JSON", async () => {
+    const dataDir = tempDir("fuegolab-ytm-noise-");
+    setEnv({
+      FAKE_YTM_NOISE_BEFORE_JSON: "1",
+      FAKE_YTM_CAPTURE: undefined,
+      FAKE_YTM_LOCK: undefined,
+      FAKE_YTM_LOG: undefined,
+      FAKE_YTM_CONFLICTS: undefined,
+      FAKE_YTM_SLEEP_MS: undefined,
+    });
+    try {
+      const ytm = makeWrapper({ dataDir, secrets: { [`${INSTANCE}:session`]: sessionSecret() } });
+      const liked = await ytm.like(INSTANCE, ["vid-1"]);
+      expect(liked).toEqual({ piaciuti: ["vid-1"], gia_piaciuti: [], falliti: [] });
+      const unliked = await ytm.unlike(INSTANCE, ["vid-1"]);
+      expect(unliked).toEqual({ piaciuti: [], gia_piaciuti: ["vid-1"], falliti: [] });
+    } finally {
+      setEnv({
+        FAKE_YTM_NOISE_BEFORE_JSON: undefined,
+        FAKE_YTM_CAPTURE: undefined,
+        FAKE_YTM_LOCK: undefined,
+        FAKE_YTM_LOG: undefined,
+        FAKE_YTM_CONFLICTS: undefined,
+        FAKE_YTM_SLEEP_MS: undefined,
+      });
+    }
+  });
+
   test("serializza le chiamate parallele: due processi ytm non partono insieme", async () => {
     const dataDir = tempDir("fuegolab-ytm-queue-");
     const lock = path.join(dataDir, "ytm.lock");

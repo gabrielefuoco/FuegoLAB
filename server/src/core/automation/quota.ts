@@ -70,7 +70,9 @@ export function createAutomationQuota(
       );
     }
 
-    bucket.used += 1;
+    // Si conta solo ciٍ che entra davvero: un 4xx di validazione (o un 404) non è una
+    // richiesta riuscita e non deve mangiare la quota di uno script che sbaglia un campo.
     await next();
+    if (c.res.status < 400) bucket.used += 1;
   };
 }

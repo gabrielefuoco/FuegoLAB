@@ -128,6 +128,16 @@ const AnswerBody = Type.Object({
   requestId: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
 });
 
+/** Il payload salvato con la proposta (JSON), `undefined` se non è JSON valido. */
+function parseStoredPayload(raw: string | null | undefined): unknown {
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
 function isUniqueKeyViolation(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return (
@@ -341,10 +351,16 @@ export function createAutomationRoutes(deps: AutomationRoutesDeps): Hono<AppEnv>
   });
 
   // GET /api/v1/pending — domande HITL e approvazioni che aspettano una persona.
+  // Filtri opzionali `?app=` e `?instance=`: senza filtri si vedono le proposte di tutte
+  // le app insieme (comodo per un umano, trappola per uno script).
   defineRoute(router, {
     method: "get",
     path: "/v1/pending",
-    handler: ({ user }) => {
+    query: Type.Object({
+      app: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+      instance: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+    }),
+    handler: ({ user, query }) => {
       // Le proposte sono dell'istanza (ticket 174): la porta locale vede quelle delle
       // istanze di cui l'utente è membro, più le proprie legacy senza istanza.
       const instanceIds = listAccessibleInstanceIds(db, user.id);
@@ -355,10 +371,15 @@ export function createAutomationRoutes(deps: AutomationRoutesDeps): Hono<AppEnv>
               inArray(pendingActions.instanceId, instanceIds),
             )
           : eq(pendingActions.userId, user.id);
+      const filters = [visible, eq(pendingActions.status, "pending")];
+      if (query?.app) filters.push(eq(pendingActions.appId, query.app));
+      if (query?.instance) {
+        filters.push(eq(pendingActions.instanceId, query.instance));
+      }
       const rows = db
         .select()
         .from(pendingActions)
-        .where(and(visible, eq(pendingActions.status, "pending")))
+        .where(and(...filters))
         .orderBy(asc(pendingActions.createdAt), asc(pendingActions.id))
         .all();
 
@@ -435,17 +456,20 @@ export function createAutomationRoutes(deps: AutomationRoutesDeps): Hono<AppEnv>
           return { ok: true, decision, action };
         }
 
+        // Senza `payload` né `answer` si conferma **così com'è**: il payload è quello
+        // della card (`{"decision":"confirm"}` da solo è la cosa più naturale per uno
+        // script, e il default di `decision` è già `confirm`).
         const payload =
           body.payload !== undefined
             ? body.payload
             : body.answer !== undefined
               ? { answer: body.answer }
-              : undefined;
+              : parseStoredPayload(row.payloadJson);
         if (payload === undefined) {
           return jsonError(
             c,
             "VALIDATION",
-            "Serve `payload` (azione confermata) oppure `answer` (risposta testuale)",
+            "Payload della proposta illeggibile: rimanda `payload` (azione confermata) oppure `answer` (risposta testuale)",
             400,
           );
         }

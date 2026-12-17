@@ -418,6 +418,28 @@ describe("lettore di file (riuso del tool di Pi, con guardiano)", () => {
     ).rejects.toThrow(/non consentito/);
   });
 
+  test("una cartella non produce l'EISDIR grezzo: dice che è una cartella e cosa fare", async () => {
+    const workspaceDir = path.join(dataDir, "workspaces", "inst-1");
+    fs.mkdirSync(path.join(workspaceDir, "inbox"), { recursive: true });
+
+    const [tool] = createSandboxReadTool({
+      sandboxDir: path.join(dataDir, "sandbox"),
+      userId: "user-1",
+      workspaceDir,
+    });
+    const res = (await tool.execute(
+      "t",
+      { path: "inbox" },
+      undefined,
+      undefined,
+      {} as never,
+    )) as { content: Array<{ type: string; text?: string }> };
+
+    expect(res.content[0].text).toContain("è una cartella");
+    expect(res.content[0].text).toContain("bash ls inbox");
+    expect(res.content[0].text).not.toContain("EISDIR");
+  });
+
   test("il tool legge un file vero dentro la cartella dell'utente", async () => {
     const dir = path.join(dataDir, "sandbox", "allegati", "user-1");
     fs.mkdirSync(dir, { recursive: true });

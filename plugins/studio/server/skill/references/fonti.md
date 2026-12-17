@@ -39,9 +39,10 @@ PY
 Poi `read("out/reti.txt")`. Per un PDF enorme, dividi per pagine/capitoli
 (`pdftotext -f 1 -l 40 inbox/reti.pdf out/reti-01.txt`) e leggi un pezzo alla volta.
 
-Se uno strumento manca, installalo nel sandbox (`apt-get install -y poppler-utils` o
-`pip install …`) — oppure dillo in chat. Se un comando fallisce, riporta l'errore vero:
-non nascondere il fallimento né inventare il contenuto.
+Se uno strumento manca, installalo nel sandbox: `pip install --target ./lib pypdf` (oppure
+`apt-get update && apt-get install -y <pacchetto>` — gli indici apt partono vuoti, senza
+`apt-get update` non trova nulla) — oppure dillo in chat. Se un comando fallisce, riporta
+l'errore vero: non nascondere il fallimento né inventare il contenuto.
 
 ### L'indice `fonti.md`
 

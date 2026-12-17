@@ -67,6 +67,10 @@ const fail = (code, text) => {
 const finish = (payload) => {
   if (logPath) fs.appendFileSync(logPath, `end ${cmd} ${Date.now()}\n`);
   release();
+  // Come il vecchio bug di `like --json`: righe di progresso su stdout prima del JSON.
+  if (process.env.FAKE_YTM_NOISE_BEFORE_JSON && (cmd === "like" || cmd === "unlike")) {
+    console.log("[1/1] like ok: prova");
+  }
   console.log(typeof payload === "string" ? payload : JSON.stringify(payload));
   process.exit(0);
 };

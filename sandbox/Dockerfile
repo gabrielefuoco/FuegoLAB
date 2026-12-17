@@ -12,7 +12,7 @@ FROM oven/bun:1-slim AS base
 USER root
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
-       bash coreutils ca-certificates python3 python3-pip \
+       bash coreutils ca-certificates python3 python3-pip poppler-utils \
        git curl unzip xz-utils build-essential nodejs npm \
   && rm -rf /var/lib/apt/lists/*
 

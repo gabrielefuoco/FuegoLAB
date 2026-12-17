@@ -392,6 +392,19 @@ function parseJsonStdout(
   try {
     return JSON.parse(text);
   } catch {
+    // Difesa: se una riga di progresso è finita su stdout davanti al JSON (es.
+    // `like --json`, collaudo dal vivo 2026-12-17), si prende l'ultimo oggetto JSON
+    // valido invece di buttare via una scrittura già riuscita.
+    const lines = text.split(/\r?\n/);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i]!.trim();
+      if (!line.startsWith("{") || !line.endsWith("}")) continue;
+      try {
+        return JSON.parse(line);
+      } catch {
+        // riga non JSON: si continua a salire
+      }
+    }
     throw new YtmError(
       `ytm non ha restituito JSON valido per ${what}: ${tail(
         redactYtmText(text, privateDir),

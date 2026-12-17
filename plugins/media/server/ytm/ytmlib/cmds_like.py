@@ -26,6 +26,19 @@ def _parse(args) -> list[str]:
     return validate(collect(args.video_ids, args.file))
 
 
+def _log(args, line: str = "") -> None:
+    """Le righe di progresso: con --json vanno su stderr, cosi' stdout resta un solo oggetto JSON.
+
+    (Il collaudo dal vivo ha visto il like mettere il like su YouTube Music e poi
+    rispondere 502 "ytm non ha restituito JSON valido": le righe di progresso
+    finivano su stdout prima del JSON. Stessa regola dei verbi playlist.)
+    """
+    if getattr(args, "json", False):
+        out.err(line)
+    else:
+        out.out(line)
+
+
 def _titles_of(playlist: dict) -> dict[str, str]:
     return {t.get("videoId"): t.get("title", "") for t in playlist.get("tracks", [])}
 
@@ -46,7 +59,7 @@ def run_like(args) -> int:
     for index, video_id in enumerate(ids, 1):
         if video_id in already:
             skipped.append(video_id)
-            out.out(f"[{index}/{len(ids)}] gia piaciuto, salto: {video_id} {titles.get(video_id, '')}")
+            _log(args, f"[{index}/{len(ids)}] gia piaciuto, salto: {video_id} {titles.get(video_id, '')}")
             continue
         try:
             client.call("rate_song", video_id, "LIKE", kind="write", idempotent=True)
@@ -54,14 +67,14 @@ def run_like(args) -> int:
             # Chiave `yt:<videoId>`: l'identita' di una traccia e globale, un
             # brano e un brano anche se lo si incontra in due playlist.
             state.append_write(f"yt:{video_id}", op="like", video_id=video_id, ok=True)
-            out.out(f"[{index}/{len(ids)}] like ok: {video_id} {titles.get(video_id, '')}")
+            _log(args, f"[{index}/{len(ids)}] like ok: {video_id} {titles.get(video_id, '')}")
         except YtmError as exc:
             failed.append((video_id, exc.message))
-            out.out(f"[{index}/{len(ids)}] FALLITO {video_id}: {exc.message}")
+            _log(args, f"[{index}/{len(ids)}] FALLITO {video_id}: {exc.message}")
             if not exc.soft:
                 # 401, gating, circuit breaker: qui si ferma tutto.
-                out.out("")
-                out.out(exc.hint or "")
+                _log(args, "")
+                _log(args, exc.hint or "")
                 _summary(liked, skipped, failed, args)
                 raise
 
@@ -77,18 +90,21 @@ def run_unlike(args) -> int:
     for index, video_id in enumerate(ids, 1):
         if video_id not in already:
             skipped.append(video_id)
-            out.out(f"[{index}/{len(ids)}] non era piaciuto, niente da togliere: {video_id}")
+            _log(args, f"[{index}/{len(ids)}] non era piaciuto, niente da togliere: {video_id}")
             continue
         try:
             client.call("rate_song", video_id, "INDIFFERENT", kind="write", idempotent=True)
             removed.append(video_id)
-            out.out(f"[{index}/{len(ids)}] like tolto: {video_id} {titles.get(video_id, '')}")
+            _log(args, f"[{index}/{len(ids)}] like tolto: {video_id} {titles.get(video_id, '')}")
         except YtmError as exc:
             failed.append((video_id, exc.message))
-            out.out(f"[{index}/{len(ids)}] FALLITO {video_id}: {exc.message}")
+            _log(args, f"[{index}/{len(ids)}] FALLITO {video_id}: {exc.message}")
             if not exc.soft:
-                _summary(removed, skipped, failed, args)
+                _summary(removed, skipped, failed, args, verb="tolti")
                 raise
+    if args.json:
+        _summary(removed, skipped, failed, args, verb="tolti")
+        return 0 if not failed else 3
     # RICEVUTA: cosa e stato tolto.
     out.out("")
     out.out(f"like tolti: {len(removed)}")
@@ -97,17 +113,24 @@ def run_unlike(args) -> int:
     return 0 if not failed else 3
 
 
-def _summary(liked: list[str], skipped: list[str], failed: list, args) -> None:
+def _summary(
+    done: list[str],
+    skipped: list[str],
+    failed: list,
+    args,
+    *,
+    verb: str = "piaciuti",
+) -> None:
     if args.json:
         out.emit_json(
             {
-                "piaciuti": liked,
-                "gia_piaciuti": skipped,
+                verb: done,
+                "saltati": skipped,
                 "falliti": [{"videoId": v, "errore": m} for v, m in failed],
             }
         )
         return
     out.out("")
-    out.kv("like messi", len(liked))
-    out.kv("gia piaciuti (saltati)", len(skipped))
+    out.kv(f"like {verb}" if verb == "tolti" else "like messi", len(done))
+    out.kv("saltati", len(skipped))
     out.kv("falliti", len(failed))

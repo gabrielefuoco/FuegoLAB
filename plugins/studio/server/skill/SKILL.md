@@ -34,7 +34,8 @@ prima lezione (`skills/artefatti/SKILL.md`). Qui sta solo il mestiere dell'Inseg
 - Testo, markdown, codice: `read`.
 - **I PDF `read` non li interpreta.** Convertili con `bash` nel sandbox e leggi il testo:
   `pdftotext -layout inbox/reti.pdf out/reti.txt` oppure, se `pdftotext` manca,
-  `python3 -c "import pypdf; ..."` (installa con `apt`/`pip` se serve). Stesso discorso
+  `python3 -c "import pypdf; ..."` (installa con `pip install --target ./lib pypdf` se
+  serve; per `apt`, prima `apt-get update`). Stesso discorso
   per EPUB e altri formati: `pandoc`, `unzip` via bash.
 - Le conversioni stanno in `out/` o `notes/`: sono temporanee, non artefatti.
 - Libri lunghi: leggi a capitoli, aggiorna `fonti.md` man mano.

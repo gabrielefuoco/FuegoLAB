@@ -60,6 +60,7 @@ import {
 } from "../types";
 import { toMeasureSignal, toProviderEvents } from "./translate";
 import { todayPromptLine } from "./today";
+import { containerWorkspacePath } from "../../workspace/paths";
 import { setDefaultProviderHost } from "../defaultHost";
 import { GROUP_KILL_GRACE_MS } from "@fuegolab/shared/process";
 import {
@@ -1039,7 +1040,12 @@ export class PiSessionHost implements ProviderHost {
         );
 
     const { session } = await createAgentSession({
-      cwd: input.sandboxDir,
+      // La `<cwd>` del system prompt è quella che vede `bash`: la radice del workspace
+      // nel sandbox (`/work/<chiave>`). Con `/app/data/sandbox` l'agente faceva un `cd`
+      // a vuoto a ogni sessione (collaudo dal vivo, 2026-12-17).
+      cwd: input.workspaceDir
+        ? containerWorkspacePath(path.basename(input.workspaceDir))
+        : input.sandboxDir,
       agentDir: input.agentDir,
       model,
       modelRuntime: rt,

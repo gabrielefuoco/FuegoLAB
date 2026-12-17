@@ -696,7 +696,7 @@ describe("core/automation — pending", () => {
     expect(foreign.status).toBe(404);
   });
 
-  test("senza payload né answer la risposta è un 400 esplicito", async () => {
+  test("senza payload né answer si conferma così com'è (il payload è quello della card)", async () => {
     const h = createHarness();
     cleanups.push(h.cleanup);
     await createChat(h);
@@ -707,7 +707,38 @@ describe("core/automation — pending", () => {
       headers: headers(),
       body: JSON.stringify({}),
     });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ok: boolean;
+      action: { status: string };
+    };
+    expect(body.ok).toBe(true);
+    expect(body.action.status).toBe("confirmed");
+  });
+
+  test("GET /pending si filtra per app e per istanza", async () => {
+    const h = createHarness();
+    cleanups.push(h.cleanup);
+    await createChat(h);
+    seedPending(h, { id: "pa-app" });
+
+    const mine = await h.app.request("/api/v1/pending?app=fake-app", {
+      headers: headers(),
+    });
+    expect(mine.status).toBe(200);
+    expect(
+      ((await mine.json()) as { pending: Array<{ id: string }> }).pending.map(
+        (action) => action.id,
+      ),
+    ).toEqual(["pa-app"]);
+
+    const other = await h.app.request("/api/v1/pending?app=altro", {
+      headers: headers(),
+    });
+    expect(other.status).toBe(200);
+    expect(
+      ((await other.json()) as { pending: unknown[] }).pending,
+    ).toEqual([]);
   });
 });
 
