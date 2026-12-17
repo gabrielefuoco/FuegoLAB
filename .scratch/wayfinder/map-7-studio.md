@@ -53,8 +53,9 @@ Dal grilling del 2026-12-16:
   divulgazione progressiva, più due righe nel system prompt.
 - [Il plugin minimale Studio](tickets/205-plugin-studio.md) — **chiuso il 2026-12-17** (`37f3e3a`):
   agente Insegnante, la sua skill, nessuna tabella, nessun pannello; istanza di default «Studio».
-- [Import del corpus code-teacher](tickets/206-import-corpus-code-teacher.md) — `data/lessons/**/*.md`
-  → artefatti in `studio/<materia>/` con frontmatter; il sito statico non si tocca.
+- [Import del corpus code-teacher](tickets/206-import-corpus-code-teacher.md) — **chiuso il
+  2026-12-17** (`a39ef25`): `data/lessons/**/*.md` → artefatti in `studio/<materia>/` con
+  frontmatter; il sito statico non si tocca.
 - [Studio end-to-end e documentazione](tickets/207-studio-e2e-docs.md) — fonte caricata → lezione →
   artefatto con proprietà → selezione → chat; e i docs.
 

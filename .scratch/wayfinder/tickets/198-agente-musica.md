@@ -2,12 +2,12 @@
 id: 198
 title: "L'agente `musica`: cerca, legge libreria e history, propone raccolte e like"
 label: wayfinder:task
-status: open
-assignee: slave-198
+status: closed
+assignee: null
 blocked_by: [197]
 milestone: M12
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -52,3 +52,7 @@ dal catalogo e da YouTube Music, e **propone** — non scrive mai direttamente. 
   non id) e il payload ha un tetto.
 - Il catalogo cresce a ogni ricerca: nessuna potatura in v1 (vedi la nebbia della mappa) — non
   esagerare.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `b8a393c`): agente **`musica`** («Musica») nel plugin Media (definizione server + manifest web accanto a `curator` e `video`, `{ agentId: "musica", sort: 2 }` nell'istanza di default), prompt breve in italiano (tutto è una proposta, sessione morta → si segnala e si ferma, niente dati d'account, nome+descrizione per le raccolte) e i tool: **lettura** `media_search` (via wrapper `ytm`, salva in `media_items`), `media_get_library`, `media_get_history`, `media_list_collections`, `media_get_collection`; **proposta HITL** (`media.collection`, `media.like`, handler in `hitlHandlers.ts`) — creare/aggiungere/togliere/modificare/cancellare raccolte, anche playlist esistenti come raccolte collegate (`remotePlaylistId`), like/unlike — card con titoli (payload max 100 tracce), conferma → handler chiama `ytm` e aggiorna locale (ricevute; 429 → card pending e niente in locale; annulla → nessuna chiamata). Test con finto `ytm`.

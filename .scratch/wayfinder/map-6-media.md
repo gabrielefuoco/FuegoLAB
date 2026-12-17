@@ -56,8 +56,8 @@ Dal grilling del 2026-12-16:
 - [Le mani: il plugin chiama `ytm`](tickets/197-mani-ytm-sessione.md) — **chiuso il 2026-12-17**
   (`24c81fc`): CLI pinnato, wrapper serializzato, codici 0/1/2/3, **login in WebView/helper locale**
   (modello BitChord) → segreto d'istanza, `doctor`.
-- [L'agente `musica`](tickets/198-agente-musica.md) — i tool (cerca, libreria, history, propone
-  raccolte e like) e il prompt.
+- [L'agente `musica`](tickets/198-agente-musica.md) — **chiuso il 2026-12-17** (`b8a393c`): i tool
+  (cerca, libreria, history, propone raccolte e like con card HITL) e il prompt.
 - [L'agente `video`](tickets/199-agente-video.md) — canali seguiti, catalogo video, trascrizioni
   yt-dlp, riassunti in chat, la proposta al `musica`.
 - [I pannelli dei due agenti](tickets/200-pannelli-media.md) — Musica (raccolte, coda delle

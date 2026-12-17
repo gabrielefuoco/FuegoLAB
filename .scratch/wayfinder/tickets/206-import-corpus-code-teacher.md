@@ -2,12 +2,12 @@
 id: 206
 title: "Import del corpus code-teacher: `data/lessons/**/*.md` → artefatti in `studio/<materia>/` col frontmatter"
 label: wayfinder:task
-status: open
-assignee: slave-206
+status: closed
+assignee: null
 blocked_by: [202, 205]
 milestone: M13
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -45,3 +45,7 @@ code-teacher e il sito statico si lascia dov'è (nessun export in v1).
 - Il corpus è grande (decine di file): lo script non deve passare dagli LLM — è una conversione di
   file, non un turno dell'agente.
 - Nomi con spazi/accenti o file sciolti fuori sezione: decidere la cartella e documentarlo.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `a39ef25`): seed `plugins/studio/server/seed/importCorpus.ts` (CLI `bun run --cwd plugins/studio seed -- [--src] [--instance] [--user] [--data]`): legge `C:/Users/gabri/APP/code-teacher/data/lessons/`, mappa sezioni `NN-slug/*.md` e file sciolti in `studio/<sezione>/<file>.md` con frontmatter derivato (`title` dal primo H1, `order` dal prefisso, `tags` dalla sezione, `date` dal mtime, `status: pubblicata`), copia le `img/` nella stessa struttura relativa, registra ogni file come artefatto via `resolveArtifactProperties` + `saveArtifact` (upsert idempotente); crea l'istanza di default `inst-studio-<userId>` se manca. 7 test su corpus di fixture; smoke sul corpus reale: 183 lezioni importate, secondo giro 0 creati / 183 invariati.
