@@ -2,12 +2,12 @@
 id: 192
 title: "Inbox del launcher con le notifiche di oggi, letta al click, «segna tutte», pallini e interruttori per tipo"
 label: wayfinder:task
-status: open
-assignee: slave-192
+status: closed
+assignee: null
 blocked_by: [189, 175]
 milestone: M10
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -53,3 +53,7 @@ Dove si vedono le notifiche, lato web (grilling del 2026-12-16, mappa 8): **inbo
   illeggibile — decidere cosa sta in cima e cosa si piega.
 - Navigare dal click verso un artefatto o un'istanza richiede le rotte della shell (175): se il
   collegamento chiama un percorso che non esiste ancora, il click porta a vuoto.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `8199fbb`): pulsante Notifiche nel launcher con pallino numerico → **popup a schermo intero** (Radix Dialog, sfondo oscurato, focus trap, Esc), **pagine laterali** (swipe, frecce, tastiera, «N di M»), non lette distinte, **click = apri + segna letta**, «Segna tutte come lette», bersaglio sparito → toast «non c'è più»; notifiche HITL confermabili/annullabili in loco (stesse rotte, `invalidateApp`); pallini numerici su rail/istanze/chat (`UnreadBadgesProvider`); pannello Notifiche nelle impostazioni con i quattro interruttori su `GET/PUT /api/notifications/preferences`; mobile 390 con tap target 44px.

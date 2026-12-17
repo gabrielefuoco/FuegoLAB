@@ -2,12 +2,12 @@
 id: 190
 title: "La presenza: battito del client quando la vista è in primo piano, e la soppressione della notifica"
 label: wayfinder:task
-status: open
-assignee: slave-190
+status: closed
+assignee: null
 blocked_by: [189]
 milestone: M10
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -51,3 +51,7 @@ un'app.
 - La presenza è "best effort": se il battito si perde, si notifica una cosa già vista (male
   minore); se resta acceso per errore, si perde una notifica (peggio) — il TTL deve essere corto.
 - Più dispositivi: l'ultimo battito di chiunque o per dispositivo? Vedi la nebbia della mappa.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `65504cc`): `server/src/core/presence/` — `PresenceStore` in memoria (ultimo battito per utente, TTL 45s letto alla lettura, `beatCoversTarget`: stessa chat per menzione/HITL, stesso artefatto, stessa istanza per i membri), rotta `POST /api/presence` (ack `{ ok, ttlMs }`), `setPresenceCheck(presence.isPresent)` in `core.ts` all'avvio (staccato allo shutdown). Client `web/src/core/presence/`: `PresenceHeartbeat` (batte solo con `visibilityState === "visible"` + focus, subito e ogni 20s; tace e cancella il timer su `visibilitychange`/`blur`), `sendPresenceBeat` best effort, `usePresenceHeartbeat` montato in `AppWorkspace`. 38 test nuovi. Nota: il client non emette ancora `artifactId` (nel guscio manca la vista singolo artefatto); API/store/hook lo supportano già.

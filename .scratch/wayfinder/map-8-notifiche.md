@@ -35,19 +35,22 @@ Dal grilling del 2026-12-16:
 - [Notifiche nel Core](tickets/189-notifiche-core.md) — **chiuso il 2026-12-17** (`41b3047`):
   tabella `notifications` (destinatario, istanza, tipo, titolo, collegamento, autore, data,
   letto/non letto), helper `notify()`, rotte, preferenze per tipo, potatura.
-- [La presenza](tickets/190-presenza-battito.md) — battito del client quando la vista è in primo
-  piano; con presenza su una cosa, la notifica su quella cosa non si genera.
+- [La presenza](tickets/190-presenza-battito.md) — **chiuso il 2026-12-17** (`65504cc`): battito del
+  client quando la vista è in primo piano; con presenza su una cosa, la notifica su quella cosa non
+  si genera.
 - [Le quattro sorgenti](tickets/191-sorgenti-notifiche.md) — menzione, artefatto salvato, proposta
   HITL dell'agente, aggiunta/rimozione da un'istanza.
-- [Inbox e pallini](tickets/192-inbox-notifiche-pallini.md) — sezione Notifiche nell'inbox del
-  launcher (solo oggi), letta al click, «segna tutte», pallino nel rail/chat, interruttori per tipo.
+- [Inbox e pallini](tickets/192-inbox-notifiche-pallini.md) — **chiuso il 2026-12-17** (`8199fbb`):
+  popup a schermo intero dal launcher (solo oggi), letta al click, «segna tutte», pallini nel
+  rail/chat, interruttori per tipo.
 - [Web Push](tickets/193-web-push.md) — abbonamenti, service worker, invio solo se non stai
   guardando, stessi eventi dell'inbox.
 - [Notifiche end-to-end e documentazione](tickets/194-notifiche-e2e-docs.md) — lo scenario con due
   persone e i docs.
 - [Launcher senza inbox e popup delle notifiche](tickets/211-launcher-senza-inbox-popup-notifiche.md)
-  — via «Azioni in attesa» e «Routine» dal launcher: le routine nelle impostazioni, le notifiche
-  (HITL comprese) in un pulsante che apre un popup a schermo intero. (decisione dell'utente,
+  — **chiuso il 2026-12-17** (`8199fbb`): via «Azioni in attesa» e «Routine» dal launcher: le
+  routine nelle impostazioni, le notifiche (HITL comprese) in un pulsante che apre un popup a
+  schermo intero. (decisione dell'utente,
   2026-12-16)
 
 Risolte nel grilling delle nebbie (2026-12-16):

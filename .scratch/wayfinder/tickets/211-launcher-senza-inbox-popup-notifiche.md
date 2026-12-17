@@ -2,12 +2,12 @@
 id: 211
 title: "Launcher senza inbox: via «Azioni in attesa» e «Routine»; le notifiche in un popup a schermo intero"
 label: wayfinder:task
-status: open
-assignee: slave-192
+status: closed
+assignee: null
 blocked_by: [189, 192]
 milestone: M10
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -56,3 +56,7 @@ attesa** (proposte HITL) e **Routine** (gli ultimi run) — **spariscono** dal l
 - Le notifiche HITL sono azionabili: il popup deve reggere conferma/annulla e l'invalidazione delle
   cache (`invalidateApp`) come faceva l'inbox.
 - Un popup a schermo intero deve tenere il focus e la tastiera (Esc chiude, niente trappole).
+
+## Resolution
+
+Risolto il 2026-12-17 (stesso slave di 192, commit `8199fbb`): via «Azioni in attesa» e «Routine» dal launcher (`LauncherInbox`, `LauncherHitlSection`, `LauncherRoutinesSection`, `useInbox` smontati); rotta `/routines` rimossa e voce della command palette tolta; `RoutinesPage` in modalità `embedded` dentro le impostazioni (gruppo Agente, elenco globale di tutte le routine con `app · agente`, creazione, pausa, elimina, segreti webhook, storico run con `GET /api/routines/:id/runs`); `GET /api/inbox` resta sul server per risolvere le card HITL del popup.
