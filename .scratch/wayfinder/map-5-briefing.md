@@ -44,9 +44,9 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
 - [Renderer ricco condiviso](tickets/181-renderer-ricco-condiviso.md) — **chiuso il 2026-12-17**
   (`9ae24ec`): si estende il motore della chat (mermaid lazy, HTML sanificato, embed YouTube,
   anteprime link lato server); un motore solo per chat, artefatti e viste.
-- [Artefatti come documenti](tickets/182-artefatti-documenti-core.md) — un artefatto è un documento
-  (markdown o pagina HTML) nel workspace, registrato dal tool `save_artifact(path)`; notifica solo
-  se non stai guardando; HITL facoltativo.
+- [Artefatti come documenti](tickets/182-artefatti-documenti-core.md) — **chiuso il 2026-12-17**
+  (`5f05a36`): un artefatto è un documento (markdown o pagina HTML) nel workspace, registrato dal
+  tool `save_artifact(path)`; notifica solo se non stai guardando; HITL facoltativo.
 - [Superficie Artefatti e File in impostazioni](tickets/183-superficie-artefatti-file-in-impostazioni.md)
   — il terzo pannello è Artefatti, pieno e di pari importanza alla chat; i File si raggiungono
   dalle impostazioni.

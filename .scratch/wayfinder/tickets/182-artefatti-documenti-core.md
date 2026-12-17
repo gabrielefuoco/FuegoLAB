@@ -2,12 +2,12 @@
 id: 182
 title: "Artefatti come documenti: tabella nel Core, il tool che registra un path, la notifica"
 label: wayfinder:task
-status: open
-assignee: slave-182
+status: closed
+assignee: null
 blocked_by: [181]
 milestone: M8
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -56,3 +56,7 @@ widget ed embed) o una pagina HTML — che vive nel workspace e che l'agente reg
 
 - Toccare `artifacts` rompe `web/src/core/artifacts/*` e i test: rifare le API web insieme (183).
 - I file degli artefatti devono stare nel workspace dell'istanza e non uscirne (path traversal).
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `5f05a36`): tabella `artifacts` rinnovata (`instanceId`, `path` unico per istanza, `kind` `md|html`, `title`, `createdBy` utente/agente, `chatId`, `createdAt`/`updatedAt`) con migration `0020_artifacts_documents.sql`; migrazione dei vecchi artefatti (spec di widget) in file markdown con fence `openui-lang` nel workspace dell'istanza (`core/db/artifactsLegacy.ts`, idempotente); tool del Core **`save_artifact({ path, title?, kind? })`** con upsert su (istanza, path), kind dedotto dal file, titolo dal documento, path traversal vietato; notifica `notify(..., type: "artifact")` **solo alla prima creazione** a tutti i membri con `link { kind: "artifact", appId, artifactId }` (presenza e preferenze applicate da `notify()`); rimossi `pin_page`/`propose_page` del vecchio modello e aggiornata la skill widget; web adeguato (api/query per istanza, `FilePage` con markdown via `AssistantBody` e HTML in iframe sandbox, rinomina/elimina/modifica in chat, command palette). Test: rotte, `saveArtifactTool`, `artifactsLegacy`. Su master `bun run typecheck && bun test && bun run build:web` verdi (1433 pass, 8 skip).
