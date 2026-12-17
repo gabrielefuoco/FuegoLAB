@@ -44,7 +44,10 @@ describe("istanze di default dichiarate dalle app", () => {
     });
     expect(defaultInstanceForApp("media")).toMatchObject({
       name: "I miei media",
-      agents: [{ agentId: "curator", sort: 0 }],
+      agents: [
+        { agentId: "curator", sort: 0 },
+        { agentId: "video", sort: 1 },
+      ],
     });
     expect(defaultInstanceForApp("files")).toBeUndefined();
     expect(defaultInstanceForApp("viaggi")).toBeUndefined();

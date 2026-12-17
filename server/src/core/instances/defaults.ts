@@ -6,8 +6,7 @@
  * migration, ma ha bisogno degli stessi nomi e degli stessi agenti per creare
  * l'istanza di default di ogni utente esistente. Libri → «La mia libreria» (un solo
  * agente, il Bibliotecario), Fitness → «Palestra» (Coach e Nutrizionista), Briefing →
- * «Il mio briefing» (Curatore), Media → «I miei media» (Curatore, segnaposto finché
- * `musica`/`video` non arrivano). Le app che non compaiono qui non hanno istanza di
+ * «Il mio briefing» (Curatore), Media → «I miei media» (Curatore e Video; `musica` arriva con 198). Le app che non compaiono qui non hanno istanza di
  * default: il rail parte vuoto (Viaggi, Studio).
  */
 export interface DefaultInstanceDefinition {
@@ -38,7 +37,10 @@ export const DEFAULT_INSTANCE_DEFINITIONS: readonly DefaultInstanceDefinition[] 
   {
     appId: "media",
     name: "I miei media",
-    agents: [{ agentId: "curator", sort: 0 }],
+    agents: [
+      { agentId: "curator", sort: 0 },
+      { agentId: "video", sort: 1 },
+    ],
   },
 ];
 
