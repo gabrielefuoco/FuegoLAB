@@ -23,9 +23,44 @@ import { useActiveMediaInstance } from "./useActiveMediaInstance";
  *
  * Lo vede solo il titolare: il membro semplice non può caricare né rinnovare il segreto
  * (e il server risponde 403). Il valore del segreto non arriva mai al client.
+ *
+ * Ticket 200: la scheda **Sessione** del pannello Musica monta `SessionPanel` con
+ * l'istanza già risolta (`instanceId`/`role`); senza prop la risolve dal guscio (pannello
+ * condiviso del plugin).
  */
-export function SessionPanel() {
+export interface SessionPanelProps {
+  /** L'istanza di cui mostrare la sessione; `undefined` = si legge dal guscio. */
+  instanceId?: string | null;
+  instanceName?: string | null;
+  role?: string | null;
+  loading?: boolean;
+}
+
+export function SessionPanel(props: SessionPanelProps) {
+  if (props.instanceId !== undefined) {
+    return <SessionPanelContent {...props} />;
+  }
+  return <SessionPanelConnected />;
+}
+
+function SessionPanelConnected() {
   const { instanceId, name, role, loading } = useActiveMediaInstance();
+  return (
+    <SessionPanelContent
+      instanceId={instanceId}
+      instanceName={name}
+      role={role}
+      loading={loading}
+    />
+  );
+}
+
+function SessionPanelContent({
+  instanceId = null,
+  instanceName = null,
+  role = null,
+  loading = false,
+}: SessionPanelProps) {
   if (loading) {
     return (
       <div className="space-y-2 px-4 py-5 text-meta text-secondary">
@@ -45,13 +80,13 @@ export function SessionPanel() {
       <div className="space-y-2 px-4 py-5">
         <SectionHeader title="Sessione YouTube Music" icon={<Music className="h-3.5 w-3.5" />} />
         <p className="text-meta text-secondary">
-          Solo il titolare dell'istanza «{name ?? instanceId}» può vedere e rinnovare la
+          Solo il titolare dell'istanza «{instanceName ?? instanceId}» può vedere e rinnovare la
           sessione YouTube Music. I membri la usano in lettura, senza poterla cambiare.
         </p>
       </div>
     );
   }
-  return <SessionPanelView instanceId={instanceId} instanceName={name} />;
+  return <SessionPanelView instanceId={instanceId} instanceName={instanceName} />;
 }
 
 export interface SessionPanelViewProps {

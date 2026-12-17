@@ -115,10 +115,14 @@ function createHarness() {
   return { tempDir, sqlite, db, mediaDb: db as unknown as MediaDatabase };
 }
 
-function createTestApp(harness: ReturnType<typeof createHarness>) {
+function createTestApp(
+  harness: ReturnType<typeof createHarness>,
+  options: Omit<Parameters<typeof createMediaBackendApp>[0] & {}, "db" | "resolveInstance"> = {},
+) {
   const appDef = createMediaBackendApp({
     db: harness.mediaDb,
     resolveInstance: createInstanceResolver(harness.db as never),
+    ...options,
   });
 
   const app = new Hono<AppEnv>();
@@ -590,5 +594,246 @@ describe("rotte /api/media scoped all'istanza", () => {
     );
     expect(deleteCollectionRes.status).toBe(200);
     expect(service.listCollections("inst-media-a")).toHaveLength(0);
+  });
+});
+
+describe("pannelli Media: rotte del ticket 200", () => {
+  test("POST /api/media/channels con { url } risolve il canale con yt-dlp e lo aggiunge", async () => {
+    const harness = createHarness();
+    const service = createMediaService({ db: harness.mediaDb });
+    const { app } = createTestApp(harness, {
+      ytdlp: {
+        minIntervalMs: 0,
+        runner: async () => ({
+          exitCode: 0,
+          stdout: JSON.stringify({
+            channel_id: "UCabcdefghijklmnopqrstuv",
+            channel: "Canale Risolto",
+          }),
+          stderr: "",
+        }),
+      },
+    });
+
+    const res = await app.request(
+      "/api/media/channels?instance=inst-media-a",
+      {
+        method: "POST",
+        headers: { "x-test-user": "user-a", "content-type": "application/json" },
+        body: JSON.stringify({ url: "@canale" }),
+      },
+    );
+    expect(res.status).toBe(201);
+    const created = (await res.json()) as {
+      name: string;
+      channelId: string;
+      url: string;
+      active: boolean;
+    };
+    expect(created.name).toBe("Canale Risolto");
+    expect(created.channelId).toBe("UCabcdefghijklmnopqrstuv");
+    expect(created.url).toBe(
+      "https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv",
+    );
+    expect(service.listChannels("inst-media-a")).toHaveLength(1);
+
+    // Stesso canale, di nuovo: 409.
+    const dup = await app.request(
+      "/api/media/channels?instance=inst-media-a",
+      {
+        method: "POST",
+        headers: { "x-test-user": "user-a", "content-type": "application/json" },
+        body: JSON.stringify({ url: "@canale" }),
+      },
+    );
+    expect(dup.status).toBe(409);
+
+    // Un corpo senza url né channelId resta un 400.
+    const bad = await app.request(
+      "/api/media/channels?instance=inst-media-a",
+      {
+        method: "POST",
+        headers: { "x-test-user": "user-a", "content-type": "application/json" },
+        body: JSON.stringify({ name: "Solo nome" }),
+      },
+    );
+    expect(bad.status).toBe(400);
+  });
+
+  test("POST /api/media/channels con { url } e yt-dlp che fallisce → 400 leggibile", async () => {
+    const harness = createHarness();
+    const { app } = createTestApp(harness, {
+      ytdlp: {
+        minIntervalMs: 0,
+        runner: async () => ({
+          exitCode: 0,
+          stdout: "non json",
+          stderr: "",
+        }),
+      },
+    });
+    const res = await app.request(
+      "/api/media/channels?instance=inst-media-a",
+      {
+        method: "POST",
+        headers: { "x-test-user": "user-a", "content-type": "application/json" },
+        body: JSON.stringify({ url: "@rotto" }),
+      },
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { message?: string };
+    expect(body.message).toContain("yt-dlp");
+  });
+
+  test("GET /api/media/proposals elenca solo le proposte in attesa dell'istanza", async () => {
+    const harness = createHarness();
+    const now = new Date();
+    harness.db
+      .insert(coreSchema.chatSessions)
+      .values([
+        {
+          id: "chat-media-a",
+          userId: "user-a",
+          appId: "media",
+          agentId: "musica",
+          instanceId: "inst-media-a",
+          piSessionPath: "/tmp/sess-a",
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: "chat-media-b",
+          userId: "user-b",
+          appId: "media",
+          agentId: "musica",
+          instanceId: "inst-media-b",
+          piSessionPath: "/tmp/sess-b",
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+    harness.db
+      .insert(coreSchema.pendingActions)
+      .values([
+        {
+          id: "act-a-pending",
+          userId: "user-a",
+          instanceId: "inst-media-a",
+          appId: "media",
+          chatId: "chat-media-a",
+          turnId: "turn-1",
+          actionType: "media.collection",
+          payloadJson: JSON.stringify({ operation: "create", name: "Serate" }),
+          status: "pending",
+          createdAt: now,
+        },
+        {
+          id: "act-a-confirmed",
+          userId: "user-a",
+          instanceId: "inst-media-a",
+          appId: "media",
+          chatId: "chat-media-a",
+          turnId: "turn-1",
+          actionType: "media.like",
+          payloadJson: JSON.stringify({ operation: "like", tracks: [] }),
+          status: "confirmed",
+          createdAt: now,
+        },
+        {
+          id: "act-b-pending",
+          userId: "user-b",
+          instanceId: "inst-media-b",
+          appId: "media",
+          chatId: "chat-media-b",
+          turnId: "turn-2",
+          actionType: "media.collection",
+          payloadJson: JSON.stringify({ operation: "delete" }),
+          status: "pending",
+          createdAt: now,
+        },
+      ])
+      .run();
+
+    const { app } = createTestApp(harness);
+    const res = await app.request("/api/media/proposals?instance=inst-media-a", {
+      headers: { "x-test-user": "user-a" },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      proposals: Array<{
+        id: string;
+        chatId: string;
+        actionType: string;
+        payload: Record<string, unknown>;
+        createdAt: string;
+      }>;
+    };
+    expect(body.proposals).toHaveLength(1);
+    expect(body.proposals[0]!.id).toBe("act-a-pending");
+    expect(body.proposals[0]!.chatId).toBe("chat-media-a");
+    expect(body.proposals[0]!.actionType).toBe("media.collection");
+    expect(body.proposals[0]!.payload).toEqual({
+      operation: "create",
+      name: "Serate",
+    });
+    expect(Number.isFinite(Date.parse(body.proposals[0]!.createdAt))).toBe(true);
+
+    // Un'estranea non vede le proposte dell'istanza: 404.
+    const foreign = await app.request(
+      "/api/media/proposals?instance=inst-media-a",
+      { headers: { "x-test-user": "user-b" } },
+    );
+    expect(foreign.status).toBe(404);
+  });
+
+  test("GET /api/media/videos dice quali video hanno il transcript nel workspace", async () => {
+    const harness = createHarness();
+    const service = createMediaService({ db: harness.mediaDb });
+    const { app } = createTestApp(harness, { dataDir: harness.tempDir });
+
+    service.upsertItem("inst-media-a", {
+      videoId: "vid-transcribed",
+      kind: "video",
+      title: "Video trascritto",
+      channelTitle: "Canale",
+    });
+    service.upsertItem("inst-media-a", {
+      videoId: "vid-fresh",
+      kind: "video",
+      title: "Video nuovo",
+    });
+    service.upsertItem("inst-media-a", {
+      videoId: "vid-music",
+      kind: "music",
+      title: "Brano",
+    });
+
+    const transcriptDir = path.join(
+      harness.tempDir,
+      "workspaces",
+      "inst-media-a",
+      "out",
+      "transcripts",
+    );
+    fs.mkdirSync(transcriptDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(transcriptDir, "vid-transcribed.md"),
+      "# Trascrizione",
+      "utf8",
+    );
+
+    const res = await app.request("/api/media/videos?instance=inst-media-a", {
+      headers: { "x-test-user": "user-a" },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      videos: Array<{ videoId: string; transcribed: boolean; title: string }>;
+    };
+    const byId = new Map(body.videos.map((video) => [video.videoId, video]));
+    expect([...byId.keys()].sort()).toEqual(["vid-fresh", "vid-transcribed"]);
+    expect(byId.get("vid-transcribed")!.transcribed).toBe(true);
+    expect(byId.get("vid-fresh")!.transcribed).toBe(false);
+    expect(byId.get("vid-fresh")!.title).toBe("Video nuovo");
   });
 });
