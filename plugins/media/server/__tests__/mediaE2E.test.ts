@@ -759,13 +759,14 @@ describe("Media end-to-end: ricerca → proposta → conferma → raccolta, vide
         "Cerca «jazz per lavorare» e proponi una raccolta",
       );
 
-      // I tool del musica sono i sette del plugin (più il `read` del Core, senza
+      // I tool del musica sono gli otto del plugin (più il `read` del Core, senza
       // workspace): niente file, niente comandi, nessun tool del video.
       expect(observed.toolNames.musica).toEqual([
         "media_get_collection",
         "media_get_history",
         "media_get_library",
         "media_list_collections",
+        "media_list_music_proposals",
         "media_propose_collection",
         "media_propose_like",
         "media_search",

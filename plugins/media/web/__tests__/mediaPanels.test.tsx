@@ -236,6 +236,72 @@ describe("pannello Musica", () => {
     expect(host.textContent).toContain("bun run ytm-login -- --instance inst-media-a");
   });
 
+  test("nella Coda entra anche lo spunto del video, e la riga apre la chat del video", async () => {
+    const now = "2026-12-17T10:00:00.000Z";
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/media/proposals?")) {
+        return json({
+          proposals: [
+            {
+              id: "spunto-1",
+              chatId: "chat-video-7",
+              actionType: "media.music_proposal",
+              payload: {
+                origin: "video",
+                videoId: "vidCiao001",
+                videoTitle: "Ciao dal canale",
+                artists: ["Lucio Battisti"],
+                tracks: [
+                  { artist: "Lucio Battisti", title: "La canzone del sole" },
+                ],
+                note: "Nominato nella trascrizione del video",
+              },
+              createdAt: now,
+              originAgent: "video",
+            },
+          ],
+        });
+      }
+      return json([]);
+    }) as typeof fetch;
+
+    const host = monta(
+      <MusicaPanelView
+        instanceId="inst-media-a"
+        instanceName="I miei media"
+        role="owner"
+      />,
+    );
+    await flush();
+
+    const queueTab = [...host.querySelectorAll('button[role="tab"]')].find((b) =>
+      b.textContent?.includes("In coda"),
+    )!;
+    // Lo spunto conta nel badge della coda come le altre proposte.
+    expect(queueTab.textContent).toContain("1");
+    act(() => (queueTab as HTMLButtonElement).click());
+    await flush();
+
+    // L'etichetta dice da dove viene: uno spunto del video, non una modifica del musica.
+    expect(host.textContent).toContain("Spunto dal video");
+    expect(host.textContent).toContain("Ciao dal canale");
+    expect(host.textContent).toContain("Lucio Battisti");
+
+    const spuntoRow = [...host.querySelectorAll("button")].find((b) =>
+      b.getAttribute("aria-label")?.includes("Spunto dal video"),
+    )!;
+    expect(spuntoRow.getAttribute("aria-label")).toContain("Ciao dal canale");
+    expect(spuntoRow.getAttribute("aria-label")).toContain("Apri la chat");
+    act(() => (spuntoRow as HTMLButtonElement).click());
+    await flush();
+    // La chat è quella che ha scritto la proposta (del video): l'URL non nomina l'agente,
+    // il guscio lo ricava da `chat.agentId`.
+    expect(host.querySelector('[data-testid="location"]')!.textContent).toBe(
+      "/media/i/inst-media-a/chat/chat-video-7",
+    );
+  });
+
   test("il membro non titolare non vede l'avviso di sessione e nella scheda Sessione legge il limite", async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();

@@ -787,6 +787,118 @@ describe("pannelli Media: rotte del ticket 200", () => {
     expect(foreign.status).toBe(404);
   });
 
+  test("GET /api/media/proposals include gli spunti del video, con l'agente d'origine e la chat del video", async () => {
+    const harness = createHarness();
+    const now = new Date("2026-12-17T10:00:00.000Z");
+    harness.db
+      .insert(coreSchema.chatSessions)
+      .values([
+        {
+          id: "chat-media-a",
+          userId: "user-a",
+          appId: "media",
+          agentId: "musica",
+          instanceId: "inst-media-a",
+          piSessionPath: "/tmp/sess-a",
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: "chat-video-a",
+          userId: "user-a",
+          appId: "media",
+          agentId: "video",
+          instanceId: "inst-media-a",
+          piSessionPath: "/tmp/sess-video-a",
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+    const musicPayload = {
+      origin: "video",
+      videoId: "vidCiao001",
+      videoTitle: "Ciao dal canale",
+      artists: ["Lucio Battisti"],
+      tracks: [{ artist: "Lucio Battisti", title: "La canzone del sole" }],
+      note: "Nominato nella trascrizione del video",
+    };
+    harness.db
+      .insert(coreSchema.pendingActions)
+      .values([
+        {
+          id: "act-video-pending",
+          userId: "user-a",
+          instanceId: "inst-media-a",
+          appId: "media",
+          chatId: "chat-video-a",
+          turnId: "turn-video-1",
+          actionType: "media.music_proposal",
+          payloadJson: JSON.stringify(musicPayload),
+          status: "pending",
+          createdAt: now,
+        },
+        {
+          id: "act-musica-pending",
+          userId: "user-a",
+          instanceId: "inst-media-a",
+          appId: "media",
+          chatId: "chat-media-a",
+          turnId: "turn-1",
+          actionType: "media.collection",
+          payloadJson: JSON.stringify({ operation: "create", name: "Serate" }),
+          status: "pending",
+          createdAt: new Date(now.getTime() + 1000),
+        },
+        {
+          id: "act-video-confermata",
+          userId: "user-a",
+          instanceId: "inst-media-a",
+          appId: "media",
+          chatId: "chat-video-a",
+          turnId: "turn-video-1",
+          actionType: "media.music_proposal",
+          payloadJson: JSON.stringify(musicPayload),
+          status: "confirmed",
+          createdAt: now,
+        },
+      ])
+      .run();
+
+    const { app } = createTestApp(harness);
+    const res = await app.request("/api/media/proposals?instance=inst-media-a", {
+      headers: { "x-test-user": "user-a" },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      proposals: Array<{
+        id: string;
+        chatId: string;
+        actionType: string;
+        payload: Record<string, unknown>;
+        originAgent: string | null;
+        createdAt: string;
+      }>;
+    };
+    // Lo spunto del video entra nella coda accanto alle proposte del musica.
+    expect(body.proposals.map((row) => row.id)).toEqual([
+      "act-musica-pending",
+      "act-video-pending",
+    ]);
+    const spunto = body.proposals.find((row) => row.id === "act-video-pending")!;
+    expect(spunto.actionType).toBe("media.music_proposal");
+    // La proposta resta legata alla chat che l'ha scritta: quella del video.
+    expect(spunto.chatId).toBe("chat-video-a");
+    expect(spunto.originAgent).toBe("video");
+    expect(spunto.payload).toEqual(musicPayload);
+    // Le proposte del musica non hanno un `origin` nel payload: nessun agente inventato.
+    expect(
+      body.proposals.find((row) => row.id === "act-musica-pending")!.originAgent,
+    ).toBeNull();
+    // Una proposta confermata non è più in coda.
+    expect(body.proposals.map((row) => row.id)).not.toContain("act-video-confermata");
+  });
+
   test("GET /api/media/videos dice quali video hanno il transcript nel workspace", async () => {
     const harness = createHarness();
     const service = createMediaService({ db: harness.mediaDb });

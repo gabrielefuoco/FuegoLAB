@@ -270,6 +270,8 @@ describe("agente musica: definizione, prompt e manifest", () => {
     expect(prompt).toContain("descrizione");
     expect(prompt).toContain("rate_limited");
     expect(prompt).toContain("Non ritentare");
+    // Gli spunti del video si leggono con il tool dedicato, non a memoria.
+    expect(prompt).toContain("media_list_music_proposals");
 
     // Solo tool: niente file, niente comandi, niente skill.
     expect(musica.toolbox).toEqual({
@@ -284,6 +286,7 @@ describe("agente musica: definizione, prompt e manifest", () => {
       "media_get_history",
       "media_list_collections",
       "media_get_collection",
+      "media_list_music_proposals",
       "media_propose_collection",
       "media_propose_like",
     ];
@@ -335,6 +338,133 @@ describe("agente musica: definizione, prompt e manifest", () => {
 // ---------------------------------------------------------------------------
 
 describe("agente musica: lettura", () => {
+  test("media_list_music_proposals: solo gli spunti in attesa dell'istanza, senza scritture né HITL", async () => {
+    const harness = createHarness();
+    const { call, emitted, ctx } = makeCtx(harness);
+    const now = new Date("2026-12-17T10:00:00.000Z");
+
+    // La chat del video e quella di un'altra istanza (le proposte stanno sulla loro chat).
+    harness.db
+      .insert(coreSchema.chatSessions)
+      .values([
+        {
+          id: "chat-video-1",
+          userId: "user-a",
+          appId: "media",
+          agentId: "video",
+          instanceId: INSTANCE,
+          piSessionPath: path.join(harness.tempDir, "chat-video-1.jsonl"),
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: "chat-altra-istanza",
+          userId: "user-b",
+          appId: "media",
+          agentId: "video",
+          instanceId: "inst-media-b",
+          piSessionPath: path.join(harness.tempDir, "chat-altra-istanza.jsonl"),
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    const payload = {
+      origin: "video",
+      videoId: "vidCiao001",
+      videoTitle: "Ciao dal canale",
+      artists: ["Lucio Battisti"],
+      tracks: [
+        { artist: "Lucio Battisti", title: "La canzone del sole", note: "citato" },
+      ],
+      note: "Nominato nella trascrizione del video",
+    };
+    const row = (
+      id: string,
+      overrides: {
+        status?: "pending" | "confirmed" | "rejected" | "expired";
+        userId?: string;
+        instanceId?: string;
+        chatId?: string;
+        actionType?: string;
+        payloadJson?: string;
+      } = {},
+    ) => ({
+      id,
+      userId: "user-a",
+      instanceId: INSTANCE,
+      appId: "media",
+      chatId: "chat-video-1",
+      turnId: "turn-video-1",
+      actionType: "media.music_proposal",
+      payloadJson: JSON.stringify(payload),
+      status: "pending" as const,
+      createdAt: now,
+      ...overrides,
+    });
+    harness.db
+      .insert(coreSchema.pendingActions)
+      .values([
+        row("spunto-pending"),
+        row("spunto-confermata", { status: "confirmed" }),
+        row("spunto-rifiutata", { status: "rejected" }),
+        row("spunto-scaduta", { status: "expired" }),
+        row("spunto-altra-istanza", {
+          userId: "user-b",
+          instanceId: "inst-media-b",
+          chatId: "chat-altra-istanza",
+        }),
+        row("raccolta-non-spunto", {
+          actionType: MEDIA_COLLECTION_ACTION_TYPE,
+          payloadJson: JSON.stringify({ operation: "create", name: "Serate" }),
+        }),
+      ])
+      .run();
+
+    const result = await call("media_list_music_proposals", {});
+    expect(result.status).toBe("ok");
+    expect(result.count).toBe(1);
+    expect(result.proposals).toHaveLength(1);
+    expect(result.proposals[0]).toEqual({
+      id: "spunto-pending",
+      createdAt: now.toISOString(),
+      origin: "video",
+      videoId: "vidCiao001",
+      videoTitle: "Ciao dal canale",
+      artists: ["Lucio Battisti"],
+      tracks: [
+        { title: "La canzone del sole", artist: "Lucio Battisti", note: "citato" },
+      ],
+      note: "Nominato nella trascrizione del video",
+      chatId: "chat-video-1",
+    });
+
+    // Sola lettura: nessuna card proposta, nessuna riga toccata, nessuna chiamata a ytm.
+    expect(emitted).toHaveLength(0);
+    expect(ytmCalls(harness)).toHaveLength(0);
+    const still = pendingRow(harness, "spunto-pending");
+    expect(still.status).toBe("pending");
+    expect(still.chatId).toBe("chat-video-1");
+
+    // Il limite taglia, non cambia il filtro.
+    const limited = await call("media_list_music_proposals", { limit: 1 });
+    expect(limited.count).toBe(1);
+
+    // E senza istanza nel contesto il tool non ha perimetro di dati.
+    const { instanceId: _senzaIstanza, ...restoCtx } = ctx;
+    const senzaIstanza = harness.appDef.agents.musica!.createTools({
+      ...restoCtx,
+      chatInstanceId: null,
+    } as ToolContext);
+    const tool = senzaIstanza.find(
+      (entry) => entry.name === "media_list_music_proposals",
+    )!;
+    await expect(
+      tool.execute("tc-2", {} as never, undefined, undefined, {} as never),
+    ).rejects.toThrow(/istanza|instanceId/i);
+  });
+
   test("media_search salva i brani nel catalogo (kind music) e li ritorna con isNew", async () => {
     const harness = createHarness();
     const { call } = makeCtx(harness);

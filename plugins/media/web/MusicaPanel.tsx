@@ -35,6 +35,11 @@ import { useActiveMediaInstance } from "./useActiveMediaInstance";
  * `pending_actions` della card HITL in chat, cliccabili per aprire la chat — e la scheda
  * **Sessione** (impostazioni: stato vivo/morto e comando per rinnovarla, ticket 197).
  *
+ * Nella coda ci sono anche gli spunti che il `video` lascia al `musica`
+ * (`media.music_proposal`, etichetta «Spunto dal video»): la riga apre la **chat del
+ * video**, e il guscio ne ricava l'agente da `chat.agentId` (l'URL non nomina l'agente
+ * quando c'è una chat: `shellPath` in `core/layout/shell.ts`).
+ *
  * Con sessione morta un avviso chiaro sta in cima al pannello: i tool del musica si
  * fermano e non si riparano da soli.
  */
@@ -407,6 +412,8 @@ function QueueTab({
               <button
                 type="button"
                 onClick={() =>
+                  // La chat è quella che ha scritto la proposta: per uno spunto del video è
+                  // la chat del `video`, e il guscio apre l'agente giusto da `chat.agentId`.
                   navigate(
                     `/media/i/${encodeURIComponent(instanceId)}/chat/${encodeURIComponent(proposal.chatId)}`,
                   )
