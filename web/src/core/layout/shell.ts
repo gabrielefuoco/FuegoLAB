@@ -166,8 +166,71 @@ export function panelSegment(label: string): string {
   return slug || "pannello";
 }
 
+/** Un pannello per le regole pure: basta l'etichetta (lo slug ne deriva). */
+export interface PanelLabelLike {
+  label: string;
+}
+
+/**
+ * I segmenti d'URL che valgono «superficie pannello» in un'app (ticket 195): quello del
+ * pannello **condiviso** del plugin (se il `RootComponent` ne passa uno) più quello di ogni
+ * pannello dichiarato da un **agente**. Il parser li deve conoscere **prima** di sapere
+ * quale agente è attivo — l'agente si legge proprio dall'URL (`/a/<id>`).
+ *
+ * Con un solo pannello la lista ha un solo elemento (o nessuno): l'URL resta quello di
+ * sempre. Due etichette con lo stesso segmento si riducono a uno: l'agente nell'URL
+ * disambigua.
+ */
+export function panelSlugs<A extends { panel?: PanelLabelLike }>(
+  pluginPanel: PanelLabelLike | null | undefined,
+  agents: readonly A[],
+): string[] {
+  const labels = [
+    ...(pluginPanel ? [pluginPanel.label] : []),
+    ...agents.flatMap((agent) => (agent.panel ? [agent.panel.label] : [])),
+  ];
+  return [...new Set(labels.map(panelSegment))];
+}
+
+export interface ActivePanel<A, P> {
+  /** L'etichetta del pannello mostrato: quella dell'agente, o quella condivisa del plugin. */
+  label: string;
+  /** L'agente che lo dichiara, quando il pannello è **suo**. */
+  agent: A | null;
+  /** Il pannello **condiviso** del plugin, quando l'agente non ne dichiara uno. */
+  shared: P | null;
+}
+
+/**
+ * Il pannello che la cornice mostra (ticket 195), deciso dall'**agente attivo**:
+ *
+ * - l'agente dichiara un `panel` → si mostra quello (`agent` valorizzato);
+ * - l'agente non ne dichiara uno → il pannello **condiviso** del plugin, quello che il
+ *   `RootComponent` passa alla cornice (`shared`: è l'eccezione, il caso di Fitness e Libri);
+ * - nessuno dei due → `null`, niente pannello (come oggi con `hasPanel: false`).
+ *
+ * Etichetta e slug sono **per-agente** quando il pannello è dell'agente, **del plugin**
+ * quando è condiviso: sono quelle del pannello che si vede davvero. L'agente nell'URL
+ * (`/a/<id>/<slug>`) disambigua due pannelli con lo stesso segmento.
+ */
+export function activePanel<
+  A extends { id: string; panel?: PanelLabelLike },
+  P extends PanelLabelLike,
+>(
+  agents: readonly A[],
+  activeAgentId: string | null | undefined,
+  pluginPanel: P | null | undefined,
+): ActivePanel<A, P> | null {
+  const agent = agents.find((entry) => entry.id === activeAgentId && entry.panel) ?? null;
+  if (agent?.panel) return { label: agent.panel.label, agent, shared: null };
+  if (pluginPanel) return { label: pluginPanel.label, agent: null, shared: pluginPanel };
+  return null;
+}
+
 /** Percorso sotto `basePath` → stato della cornice. */
-export function parseShellPath(sub: string, panelSlug: string): ShellRoute {
+export function parseShellPath(sub: string, panelSlug: string | readonly string[]): ShellRoute {
+  const slugs = typeof panelSlug === "string" ? [panelSlug] : panelSlug;
+
   const segments = sub
     .split("/")
     .filter(Boolean)
@@ -209,7 +272,7 @@ export function parseShellPath(sub: string, panelSlug: string): ShellRoute {
   if (first === "chat") {
     return { surface: "chat", fileTab: "file", chatId: second ?? null, agentId, instanceId };
   }
-  if (first === panelSlug) {
+  if (first !== undefined && slugs.includes(first)) {
     return { surface: "panel", fileTab: "file", chatId: null, agentId, instanceId };
   }
   return { ...CHAT_ROUTE, agentId, instanceId };

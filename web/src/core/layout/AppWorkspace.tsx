@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ComponentType, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { FolderOpen, Maximize2, MessageSquare, Minimize2, X } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -23,6 +23,7 @@ import { CreateInstanceDialog, useCreateInstance, useInstancesQuery } from "@/co
 import {
   PANEL_MAX,
   PANEL_MIN,
+  activePanel,
   agentBadgeLabel,
   agentRailVisible,
   SIDEBAR_WIDTH,
@@ -34,6 +35,7 @@ import {
   writeStoredInstance,
   resolvePanelLayout,
   panelSegment,
+  panelSlugs,
   parseShellPath,
   pickActiveAgentId,
   shellPath,
@@ -129,11 +131,13 @@ export function AppWorkspace({
   const { user } = useAuth();
   const userId = user?.id ?? "anon";
 
-  const panelAvailable = Boolean(panel) && manifest.layout !== "tabs";
-  const panelSlug = panelSegment(panel?.label ?? "");
-  const route = parseShellPath(subPath(location.pathname, manifest.basePath), panelSlug);
-  const surface: ShellSurface =
-    route.surface === "panel" && !panelAvailable ? "chat" : route.surface;
+  // Il parser accetta lo slug di **qualunque** pannello dichiarato dall'app (condiviso del
+  // plugin o di un agente): l'agente attivo si legge proprio da questo URL, quindi non si
+  // può sapere prima quale pannello sarà quello mostrato (ticket 195).
+  const route = parseShellPath(
+    subPath(location.pathname, manifest.basePath),
+    panelSlugs(panel, manifest.agents),
+  );
 
   const [prefs, setPrefs] = useState<ShellPrefs>(() =>
     readShellPrefs(userId, manifest.id),
@@ -227,6 +231,29 @@ export function AppWorkspace({
     routeAgentId: route.agentId,
     storedAgentId,
   });
+
+  // ── il pannello dell'agente attivo (ticket 195) ──────────────────────────────
+  //    L'agente dichiara il suo `panel` nel manifest → si mostra quello; se non lo dichiara
+  //    eredita il pannello **condiviso** del plugin (`panel` passato dal `RootComponent`: è
+  //    l'eccezione, il caso di Fitness e Libri); se non c'è nessuno dei due, niente pannello.
+  //    Etichetta e slug sono quelli del pannello mostrato (per-agente o del plugin).
+  const shownPanel =
+    manifest.layout === "tabs" ? null : activePanel(agents, activeAgentId, panel);
+  const panelAvailable = shownPanel !== null;
+  const panelLabel = shownPanel?.label ?? "";
+  /** Il pannello condiviso del plugin (quando l'agente non ne dichiara uno). */
+  const sharedPanel = shownPanel?.shared ?? null;
+  /** Il contenuto del pannello dichiarato dall'agente attivo, se è lui a portarne uno. */
+  const agentPanel = shownPanel?.agent?.panel ?? null;
+  const AgentPanelComponent = agentPanel?.component ?? null;
+  const panelSlug = panelSegment(panelLabel);
+  const surface: ShellSurface =
+    route.surface === "panel" && !panelAvailable ? "chat" : route.surface;
+  // Letto da un ref dentro `go`: con il pannello per-agente lo slug cambia col cambio
+  // agente, ma `go` deve restare **stabile** (lo usano `createChat` e la palette).
+  const panelSlugRef = useRef(panelSlug);
+  panelSlugRef.current = panelSlug;
+
   // Letto da un ref dentro `go`: la callback resta **stabile**, o cambierebbe identità a
   // ogni cambio agente (e `createChat` con lei, e l'effetto del prompt esterno).
   const activeAgentRef = useRef<string | null>(activeAgentId);
@@ -320,7 +347,7 @@ export function AppWorkspace({
       // L'agente entra nell'URL solo dove serve (chat aperta = si deriva da lei).
       // L'istanza resta solo quando il livello istanza esiste (`/i/<id>`).
       navigate(
-        shellPath(manifest.basePath, panelSlug, {
+        shellPath(manifest.basePath, panelSlugRef.current, {
           ...next,
           agentId: next.agentId ?? activeAgentRef.current,
           instanceId: next.instanceId ?? activeInstanceUrlRef.current,
@@ -328,7 +355,7 @@ export function AppWorkspace({
         options,
       );
     },
-    [navigate, manifest.basePath, panelSlug],
+    [navigate, manifest.basePath],
   );
 
   const setSurface = useCallback(
@@ -665,11 +692,11 @@ export function AppWorkspace({
    */
   const pillolaOpzioni = [
     { value: "chat" as const, label: t("common.tabChat"), icon: MessageSquare },
-    ...(panel
+    ...(panelAvailable
       ? [
           {
             value: "panel" as const,
-            label: panel.label,
+            label: panelLabel,
             ...(BrandIcon ? { icon: BrandIcon } : {}),
           },
         ]
@@ -957,7 +984,7 @@ export function AppWorkspace({
                   {layout.mode === "overlay" && isDesktop && !fullscreen ? (
                     <button
                       type="button"
-                      aria-label={t("shell.closePanel", { label: panel!.label })}
+                      aria-label={t("shell.closePanel", { label: panelLabel })}
                       onClick={() => setSurface("chat")}
                       className="fixed inset-0 z-[var(--z-overlay)] cursor-default bg-backdrop"
                     />
@@ -966,7 +993,7 @@ export function AppWorkspace({
                   {isDesktop && !fullscreen && layout.mode === "split" ? (
                     <div
                       role="separator"
-                      aria-label={t("shell.resizePanel", { label: panel!.label })}
+                      aria-label={t("shell.resizePanel", { label: panelLabel })}
                       aria-orientation="vertical"
                       aria-valuenow={layout.effectiveWidth}
                       aria-valuemin={PANEL_MIN}
@@ -992,7 +1019,7 @@ export function AppWorkspace({
 
                   <section
                     ref={panelRef}
-                    aria-label={panel!.label}
+                    aria-label={panelLabel}
                     className={cn(
                       "flex min-h-0 flex-col bg-surface",
                       /*
@@ -1011,7 +1038,7 @@ export function AppWorkspace({
                     )}
                   >
                     <PanelHeader
-                      label={panel!.label}
+                      label={panelLabel}
                       brandIcon={BrandIcon}
                       isDesktop={isDesktop}
                       fullscreen={fullscreen}
@@ -1020,16 +1047,16 @@ export function AppWorkspace({
                       pillola={pillolaSuperfici}
                     />
 
-                    {panel!.tabs?.length ? (
+                    {sharedPanel?.tabs?.length ? (
                       <div className="shrink-0 px-4 pb-2">
                         <SegmentedControl
-                          ariaLabel={panel!.label}
+                          ariaLabel={panelLabel}
                           semantics="tabs"
                           size="sm"
                           scrollable
-                          value={panel!.activeTab ?? panel!.tabs[0]!.id}
-                          onChange={(id) => panel!.onSelectTab?.(id)}
-                          options={panel!.tabs.map((tab) => ({
+                          value={sharedPanel.activeTab ?? sharedPanel.tabs[0]!.id}
+                          onChange={(id) => sharedPanel.onSelectTab?.(id)}
+                          options={sharedPanel.tabs.map((tab) => ({
                             value: tab.id,
                             label: tab.label,
                             ...(tab.icon ? { icon: tab.icon } : {}),
@@ -1039,7 +1066,26 @@ export function AppWorkspace({
                       </div>
                     ) : null}
 
-                    <div className="min-h-0 flex-1">{panel!.content}</div>
+                    {/*
+                     * Il contenuto: il pannello **dell'agente** attivo (lazy, come la radice
+                     * del plugin: il suo chunk si scarica alla prima apertura) o, in mancanza,
+                     * il pannello **condiviso** del plugin.
+                     */}
+                    <div className="min-h-0 flex-1">
+                      {sharedPanel ? (
+                        sharedPanel.content
+                      ) : AgentPanelComponent ? (
+                        <Suspense
+                          fallback={
+                            <div className="flex h-full items-center justify-center text-meta text-muted">
+                              {t("panel.loading")}
+                            </div>
+                          }
+                        >
+                          <AgentPanelComponent />
+                        </Suspense>
+                      ) : null}
+                    </div>
                   </section>
                 </>
               ) : null}
@@ -1060,7 +1106,7 @@ export function AppWorkspace({
             <BottomTab
               active={surface === "panel"}
               onClick={() => setSurface("panel")}
-              label={panel!.label}
+              label={panelLabel}
               icon={<BrandIcon className="h-4 w-4" />}
             />
           ) : null}

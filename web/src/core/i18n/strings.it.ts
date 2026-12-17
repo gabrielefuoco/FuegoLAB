@@ -939,6 +939,10 @@ export const STRINGS_IT = {
     starter2: "Aggiungi una tappa a Roma",
     starter3: "Cosa vediamo il primo giorno?",
   },
+  // Pannello per-agente (ticket 195): il core rende il pannello dichiarato dall'agente attivo.
+  panel: {
+    loading: "Caricamento del pannello…",
+  },
 } as const satisfies Record<string, Record<string, string>>;
 
 export type StringsCatalog = typeof STRINGS_IT;
