@@ -47,6 +47,7 @@ import { resolveProvider } from "./providers/registry";
 import type { ProviderHost } from "./providers/types";
 import type { ProviderDescriptor } from "@fuegolab/shared/provider";
 import { createCapabilitiesRoutes } from "./pi/capabilitiesRoutes";
+import { createLinkPreviewRoutes } from "./linkPreview/routes";
 import type { BackendAppDefinition } from "./registry/types";
 import {
   createBackendRegistry,
@@ -400,6 +401,8 @@ export function createCore(config: CoreConfig): Core {
   );
   api.route("/", createWorkspaceRoutes({ dataDir: env.dataDir, getApp }));
   api.route("/", createSkillRoutes({ dataDir: env.dataDir, getApp }));
+  // Anteprime OpenGraph dei link nudi (ticket 181): fetcher lato server, cache e anti-SSRF.
+  api.route("/", createLinkPreviewRoutes());
   api.route("/", createCapabilitiesRoutes({ db: database.db, getApp, sessionHost }));
 
   for (const appDefinition of appMap.values()) {

@@ -15,7 +15,7 @@ describe("Markdown (pure SSR & sanitization)", () => {
     expect(isExternalUrl("mailto:test@example.com")).toBe(false);
   });
 
-  test("renderizza GFM (lista, tabella, codice), KaTeX ($ e $$), link esterni sicuri e blocca HTML raw / javascript:", () => {
+  test("renderizza GFM (lista, tabella, codice), KaTeX ($ e $$), link esterni sicuri e sanifica l'HTML raw / javascript:", () => {
     const source = [
       "# Titolo",
       "",
@@ -62,7 +62,8 @@ describe("Markdown (pure SSR & sanitization)", () => {
     expect(html.includes('node="')).toBe(false);
     expect(html.includes("javascript:")).toBe(false);
     expect(html.includes("<script>")).toBe(false);
-    expect(html.includes("&lt;script&gt;")).toBe(true);
+    expect(html.includes("window.__xss")).toBe(false);
+    expect(html.includes("&lt;script&gt;")).toBe(false);
   });
 
   test("splitUnclosedDisplayMath isola blocchi $$ aperti e ignora $$ dentro code fence o inline code", () => {

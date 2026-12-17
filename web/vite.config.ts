@@ -83,7 +83,13 @@ export default defineConfig({
          * all'installazione e la build fallirebbe sul limite di 2 MiB. Si scarica alla
          * prima apertura di un widget e poi lo tiene la cache HTTP del browser.
          */
-        globIgnores: ["**/OpenUIRenderer-*.js", "**/OpenUIRenderer-*.css"],
+        globIgnores: [
+          "**/OpenUIRenderer-*.js",
+          "**/OpenUIRenderer-*.css",
+          // mermaid è self-hosted (~3,5 MB) e si carica solo se un documento ha un
+          // diagramma: non deve entrare nel precache della PWA all'installazione.
+          "**/vendor/mermaid.min.js",
+        ],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         runtimeCaching: [
           {
