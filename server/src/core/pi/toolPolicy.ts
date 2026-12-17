@@ -45,7 +45,24 @@ export interface AgentToolPolicySpec {
    * mai un default. Chi non lo dichiara non li vede proprio.
    */
   slaveTools?: boolean;
+  /**
+   * Accesso al web (ticket 212): `false` esclude i tool dell'estensione `pi-web-access`
+   * per questo agente. Default: attivi per ogni agente con workspace.
+   */
+  webAccess?: boolean;
 }
+
+/**
+ * I tool che l'estensione `pi-web-access` registra nelle sessioni Pi (nomi di default,
+ * nessun `toolNames` override). Stanno nella policy come i tool del core: un agente con
+ * workspace li eredita senza dichiararli, e può escluderli con `policy.webAccess: false`.
+ */
+export const WEB_ACCESS_TOOL_NAMES = [
+  "web_search",
+  "source_check",
+  "fetch_content",
+  "get_search_content",
+] as const;
 
 /** La policy risolta per un agente: è questa che i tool applicano e la diagnostica espone. */
 export interface ResolvedToolPolicy {
@@ -54,6 +71,8 @@ export interface ResolvedToolPolicy {
   sandboxBashEnabled: boolean;
   skillsMode: SkillsMode;
   coreToolNames: readonly string[];
+  /** Tool dell'estensione `pi-web-access` (accesso al web). */
+  webToolNames: readonly string[];
   pluginToolNames: readonly string[];
   allowedToolNames: readonly string[];
   writableDirs: readonly string[];
@@ -185,6 +204,7 @@ export function defaultToolPolicy(params: {
     sandboxBashEnabled: false,
     skillsMode: allowSkillsWrite ? "readwrite" : "readonly",
     coreToolNames: [],
+    webToolNames: [],
     pluginToolNames: [],
     allowedToolNames: [],
     writableDirs,
@@ -221,6 +241,11 @@ export function resolveAgentToolPolicy(params: {
   coreToolNames?: readonly string[];
   pluginToolNames?: readonly string[];
   bashGloballyEnabled?: boolean;
+  /**
+   * `false` se l'estensione `pi-web-access` non è disponibile in questo processo (non
+   * installata): i tool del web restano fuori dalla policy invece di rompere le sessioni.
+   */
+  webAccessAvailable?: boolean;
 }): ResolvedToolPolicy {
   const toolbox = params.agent.toolbox ?? {};
   const workspaceEnabled = toolbox.workspace === true;
@@ -255,6 +280,15 @@ export function resolveAgentToolPolicy(params: {
     ]),
   ];
   const pluginToolNames = params.pluginToolNames ?? [];
+  // Accesso al web (ticket 212): per ogni agente con workspace, salvo opt-out esplicito
+  // dell'agente o estensione non installata. Senza workspace non ci sono sessioni con
+  // file/skill, e i tool del web non aggiungono nulla a un agente di sola chat.
+  const webToolNames =
+    workspaceEnabled &&
+    spec.webAccess !== false &&
+    params.webAccessAvailable !== false
+      ? [...WEB_ACCESS_TOOL_NAMES]
+      : [];
 
   return {
     agentId: params.agent.id,
@@ -262,8 +296,11 @@ export function resolveAgentToolPolicy(params: {
     sandboxBashEnabled,
     skillsMode,
     coreToolNames,
+    webToolNames,
     pluginToolNames: [...pluginToolNames],
-    allowedToolNames: [...new Set([...pluginToolNames, ...coreToolNames])],
+    allowedToolNames: [
+      ...new Set([...pluginToolNames, ...webToolNames, ...coreToolNames]),
+    ],
     writableDirs: writable,
     deniedWriteDirs: denied,
     maxWriteBytes: normalizeMaxWriteBytes(spec.maxWriteBytes),

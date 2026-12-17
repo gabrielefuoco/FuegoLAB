@@ -33,6 +33,13 @@ import {
   type ResolvedToolPolicy,
 } from "../../pi/toolPolicy";
 import {
+  parseWebAccessEnv,
+  prepareWebAccess,
+  resolvePiWebAccessExtensionPath,
+  type WebAccessOptions,
+  type WebAccessRuntime,
+} from "../../pi/webAccess";
+import {
   ChatBusyError,
   DEFAULT_MAX_CONCURRENT_TURNS,
   DEFAULT_TURN_TIMEOUT_MS,
@@ -182,6 +189,11 @@ export interface PiSessionHostOptions {
   sessionFactory?: SessionFactory;
   /** Configurazione del container officina; assente = nessun `bash` agli agenti. */
   sandboxConfig?: SandboxConfig | null;
+  /**
+   * Accesso al web (ticket 212). Default: letto da `.env` (`SEARXNG_BASE_URL`,
+   * `BRAVE_API_KEYS`, `TAVILY_API_KEYS`, `WEB_ACCESS_SSRF_ALLOW_RANGES`).
+   */
+  webAccess?: WebAccessOptions;
 }
 
 export class SessionStorageError extends Error {
@@ -778,6 +790,15 @@ export class PiSessionHost implements ProviderHost {
   private readonly turnTimeoutMs: number;
   readonly maxConcurrentTurns: number;
   private readonly customSessionFactory?: SessionFactory;
+  /**
+   * Accesso al web (ticket 212): l'estensione `pi-web-access` è una dipendenza del server,
+   * quindi la sua presenza si decide una volta qui (la policy e il turno devono raccontare
+   * la stessa superficie). `null` = pacchetto non installato, nessun tool web in policy.
+   */
+  private readonly webAccessAvailable: boolean;
+  private readonly webAccessOptions?: WebAccessOptions;
+  private webAccessRuntime: WebAccessRuntime | null = null;
+  private webAccessPreparing: Promise<WebAccessRuntime> | null = null;
 
   /**
    * Le chiusure dei gruppi di processi dei turni già chiusi (ticket `156`). Il `release()`
@@ -819,6 +840,53 @@ export class PiSessionHost implements ProviderHost {
         ? Math.floor(rawMax)
         : DEFAULT_MAX_CONCURRENT_TURNS;
     this.customSessionFactory = options.sessionFactory;
+    this.webAccessOptions = options.webAccess;
+    this.webAccessAvailable = resolvePiWebAccessExtensionPath() !== null;
+  }
+
+  /**
+   * Porta su l'accesso al web **prima** che l'estensione venga caricata: relay Brave,
+   * `<agentDir>/web-search.json`, `PI_CODING_AGENT_DIR`/pool Tavily. Idempotente.
+   */
+  private async ensureWebAccess(): Promise<WebAccessRuntime> {
+    if (this.webAccessRuntime) return this.webAccessRuntime;
+    if (!this.webAccessPreparing) {
+      const webAccess = this.resolveWebAccessOptions();
+      this.webAccessPreparing = prepareWebAccess({
+        agentDir: this.agentDir,
+        webAccess,
+      })
+        .then((runtime) => {
+          this.webAccessRuntime = runtime;
+          return runtime;
+        })
+        .finally(() => {
+          this.webAccessPreparing = null;
+        });
+    }
+    return this.webAccessPreparing;
+  }
+
+  private resolveWebAccessOptions(): WebAccessOptions {
+    if (this.webAccessOptions) return this.webAccessOptions;
+    const parsed = parseWebAccessEnv(process.env);
+    if (parsed.ok) return parsed.value;
+    // Mai i valori: solo i nomi delle variabili sbagliate.
+    console.warn(
+      `[web-access] configurazione non valida (${parsed.errors.join("; ")}): accesso al web senza SearXNG/chiavi`,
+    );
+    return { braveApiKeys: [], tavilyApiKeys: [], ssrfAllowRanges: [] };
+  }
+
+  private async closeWebAccess(): Promise<void> {
+    const runtime = this.webAccessRuntime;
+    this.webAccessRuntime = null;
+    if (!runtime) return;
+    try {
+      await runtime.close();
+    } catch {
+      // chiusura del relay: niente da fare
+    }
   }
 
   /**
@@ -911,6 +979,12 @@ export class PiSessionHost implements ProviderHost {
       console.warn(`[skills:${input.agent.id}] ${warning}`);
     }
 
+    // Accesso al web (ticket 212): relay/config/prima che il loader carichi l'estensione,
+    // che legge `<agentDir>/web-search.json` una volta sola all'import.
+    const webAccess = this.webAccessAvailable
+      ? await this.ensureWebAccess()
+      : { extensionPath: null };
+
     const loader = new DefaultResourceLoader({
       cwd: input.sandboxDir,
       agentDir: input.agentDir,
@@ -930,6 +1004,11 @@ export class PiSessionHost implements ProviderHost {
         // che non c'è. Un agente senza workspace resta un agente che non disegna.
         input.ui && input.workspaceDir ? [WIDGET_PREAMBLE] : [],
       noExtensions: true,
+      // `noExtensions` resta il muro: scopriamo solo questa estensione, dichiarata come
+      // dipendenza del server. Niente estensioni personali in `agentDir`/settings.
+      additionalExtensionPaths: webAccess.extensionPath
+        ? [webAccess.extensionPath]
+        : [],
     });
     await loader.reload();
 
@@ -1210,6 +1289,7 @@ export class PiSessionHost implements ProviderHost {
       }),
       pluginToolNames: pluginTools.map((tool) => tool.name),
       bashGloballyEnabled: this.bashGloballyEnabled(),
+      webAccessAvailable: this.webAccessAvailable,
     });
 
     const coreTools = [
@@ -1256,11 +1336,18 @@ export class PiSessionHost implements ProviderHost {
     }
 
     // Gli strumenti del core si aggiungono a quelli del plugin: un agente nuovo li
-    // eredita senza doverli dichiarare.
+    // eredita senza doverli dichiarare. I tool del web (ticket 212) sono nella policy:
+    // arrivano dall'estensione `pi-web-access`, non da `customTools`.
     const customTools = [...pluginTools, ...coreTools];
     const allowedToolNames = agent.toolNames
-      ? [...new Set([...agent.toolNames, ...coreTools.map((tool) => tool.name)])]
-      : customTools.map((tool) => tool.name);
+      ? [
+          ...new Set([
+            ...agent.toolNames,
+            ...policy.webToolNames,
+            ...coreTools.map((tool) => tool.name),
+          ]),
+        ]
+      : [...customTools.map((tool) => tool.name), ...policy.webToolNames];
 
     const factoryInput: SessionFactoryInput = {
       userId,
@@ -1460,6 +1547,7 @@ export class PiSessionHost implements ProviderHost {
       this.trackProcessClosure(session);
       disposeQuietly(session);
     }
+    void this.closeWebAccess();
   }
 
   /** Turni attivi in questo momento (osservabilità e test). */
@@ -1501,13 +1589,20 @@ export class PiSessionHost implements ProviderHost {
       coreToolNames,
       pluginToolNames,
       bashGloballyEnabled,
+      webAccessAvailable: this.webAccessAvailable,
     });
     // Stessa allowlist del turno: se l'agente dichiara `toolNames`, il core si aggiunge.
     return {
       ...policy,
       allowedToolNames: agent.toolNames
-        ? [...new Set([...agent.toolNames, ...coreToolNames])]
-        : [...pluginToolNames, ...coreToolNames],
+        ? [
+            ...new Set([
+              ...agent.toolNames,
+              ...policy.webToolNames,
+              ...coreToolNames,
+            ]),
+          ]
+        : policy.allowedToolNames,
     };
   }
 

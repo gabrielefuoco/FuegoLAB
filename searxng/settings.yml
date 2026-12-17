@@ -1,0 +1,16 @@
+# SearXNG del mate (ticket 212): primo fornitore di ricerca di `pi-web-access`.
+# Montato in /etc/searxng dal docker-compose; il resto viene dal default dell'immagine.
+# `json` serve a `pi-web-access` (`/search?format=json`), che l'immagine di default non abilita.
+use_default_settings: true
+
+general:
+  instance_name: "fuegolab"
+
+search:
+  formats:
+    - html
+    - json
+
+server:
+  limiter: false
+  image_proxy: false

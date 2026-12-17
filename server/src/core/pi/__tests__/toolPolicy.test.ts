@@ -126,6 +126,10 @@ describe("policy risolta per agente", () => {
     expect(policy.sandboxBashEnabled).toBe(false);
     expect(policy.allowedToolNames).toEqual([
       "get_library",
+      "web_search",
+      "source_check",
+      "fetch_content",
+      "get_search_content",
       "read",
       "write",
       "deliver_file",

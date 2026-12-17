@@ -1,4 +1,5 @@
 import path from "node:path";
+import { parseWebAccessEnv, type WebAccessOptions } from "./pi/webAccess";
 
 export type SignupMode = "invite" | "closed" | "open";
 
@@ -48,6 +49,11 @@ export interface Env {
    * `providers/registry.ts` (un solo elenco di id ammessi).
    */
   agentProvider?: string;
+  /**
+   * Accesso al web per gli agenti (ticket 212): SearXNG, chiavi Brave/Tavily in rotazione.
+   * Le chiavi restano qui (lette da `.env`) e non vengono mai stampate né messe in config.
+   */
+  webAccess: WebAccessOptions;
 }
 
 export type EnvParseResult =
@@ -178,6 +184,13 @@ export function parseEnv(
 
   const automation = parseAutomation(source, errors);
 
+  // Accesso al web (ticket 212). Opzionale: senza variabili si accende solo Exa (keyless).
+  const webAccessParsed = parseWebAccessEnv(source);
+  const webAccess: WebAccessOptions = webAccessParsed.ok
+    ? webAccessParsed.value
+    : { braveApiKeys: [], tavilyApiKeys: [], ssrfAllowRanges: [] };
+  if (!webAccessParsed.ok) errors.push(...webAccessParsed.errors);
+
   if (errors.length > 0) {
     return { ok: false, errors };
   }
@@ -203,6 +216,7 @@ export function parseEnv(
       maxConcurrentTurns,
       automation,
       ...(agentProvider !== undefined ? { agentProvider } : {}),
+      webAccess,
     },
   };
 }

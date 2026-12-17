@@ -1075,18 +1075,26 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
 
     try {
       const active = acquired.session.getActiveToolNames();
-      // I tool dichiarati dal plugin, più il lettore del core (allegati).
-      expect(active).toEqual([
-        "search_books",
-        "get_library",
-        "propose_book_actions",
-        "propose_book_delete",
-        // core: lettura (allegati + workspace) e scrittura nel workspace. `bash` non
-        // c'è perché nel test manca la configurazione del sandbox: è spento di default.
-        "read",
-        "write",
-        "deliver_file",
-      ]);
+      // I tool dichiarati dal plugin, i tool del web (ticket 212, estensione pi-web-access),
+      // più lettura/scrittura/consegna del core. `bash` non c'è perché nel test manca la
+      // configurazione del sandbox: è spento di default.
+      expect([...active].sort()).toEqual(
+        [
+          "search_books",
+          "get_library",
+          "propose_book_actions",
+          "propose_book_delete",
+          // core: lettura (allegati + workspace) e scrittura nel workspace.
+          "read",
+          "write",
+          "deliver_file",
+          // web: l'estensione pi-web-access, caricata in ogni sessione Pi del server.
+          "web_search",
+          "source_check",
+          "fetch_content",
+          "get_search_content",
+        ].sort(),
+      );
       // `read` c'è ma è il nostro, confinato alla cartella degli allegati (vedi
       // attachments/__tests__): qui si verifica che non arrivino gli altri tool di sistema.
       // `read` e `write` sono nostri e confinati (allegati + workspace); questi no.
