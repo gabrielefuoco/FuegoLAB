@@ -2,12 +2,12 @@
 id: 204
 title: "La skill condivisa sugli artefatti: cartelle, nomi, frontmatter, save_artifact — a divulgazione progressiva"
 label: wayfinder:task
-status: open
-assignee: slave-204
+status: closed
+assignee: null
 blocked_by: [202]
 milestone: M13
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -48,3 +48,7 @@ una volta e letta dall'agente quando serve** — non ripetuta nel prompt di ogni
   unico, come la nota su `widget` vs `openui` in `openuiSkill.ts`.
 - La cartella condivisa sta in `workspaces/_shared` (fuori dalle istanze): se si pulisce quel livello
   si perdono le skill di tutti — va seminata all'avvio, o documentata come installazione.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `3d42f52`): skill condivisa **`artefatti`** in `server/src/core/workspace/artefatti/` (`SKILL.md` + `references/proprieta.md`, `references/esempi.md`), seminata in modo idempotente all'avvio da `createCore` in `<DATA>/workspaces/_shared/skills/artefatti` (`workspace/artefattiSkill.ts`) e scoperta anche dai workspace d'istanza (test); la descrizione di due righe è ciò che entra nel prompt. Contenuto: cartella per obiettivo, prefisso d'ordine (`AAAA-MM-GG`, `NN-slug`), frontmatter con le cinque proprietà standard + esempio, quando chiamare `save_artifact` (diretto o con conferma).

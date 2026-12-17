@@ -2,12 +2,12 @@
 id: 205
 title: "Il plugin minimale Studio: l'agente Insegnante, la sua skill — zero tabelle, zero pannello"
 label: wayfinder:task
-status: open
-assignee: slave-204
+status: closed
+assignee: null
 blocked_by: [202, 204]
 milestone: M13
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -59,3 +59,7 @@ quelli del Core.
   quali campi sono obbligatori (capability, layout) e usare i valori minimi.
 - La skill dell'Insegnante non deve ripetere la convenzione degli artefatti: quella è di 204 (il
   nome della skill si cita, non si copia).
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `37f3e3a`): plugin `studio` **minimale** (zero tabelle, zero rotte, zero pannello): manifest web (`id: studio`, basePath `/studio`, `hasPanel: false`, `defaultInstanceName: "Studio"`, agente `insegnante` «Insegnante» con starters) + plugin server (`defineBackendApp`: capabilities `studio_`/`/studio`, agente `insegnante`, prompt breve, skill seminata `studio/SKILL.md` + `references/{fonti,lezione,esempi}.md` distillata da `code-teacher/AGENT.md` — fonti in `inbox/` + indice `fonti.md`, PDF via bash `pdftotext`/`pypdf`, struttura lezione con callout/mermaid, frontmatter `status: bozza` → `pubblicata`, `save_artifact` con la convenzione `artefatti`, risposte sulle selezioni); registry rigenerati, dipendenze workspace, i18n. Test: skill seminata e scoperta, plugin registrato, istanza di default «Studio», skill dell'Insegnante nel workspace. `bun run build:web` e `gate:fourth-app` verdi.
