@@ -9,8 +9,9 @@ import {
 } from "@fuegolab/shared/artifacts";
 import type { AppEnv } from "../auth/types";
 import { db as defaultDb } from "../db/client";
-import { artifacts, chatMessages, chatSessions } from "../db/schema";
+import { artifacts, chatMessages } from "../db/schema";
 import { jsonError } from "../http/errors";
+import { findAccessibleChat } from "../instances/access";
 import type { PluginGlobalView } from "../registry/defineBackendApp";
 import { insertArtifact, serializeArtifact } from "./store";
 
@@ -78,10 +79,8 @@ export function createArtifactRoutes(deps: ArtifactRoutesDeps = {}) {
     const messageId = typeof input.messageId === "string" ? input.messageId : null;
 
     if (chatId) {
-      const [chat] = await db
-        .select({ id: chatSessions.id, appId: chatSessions.appId })
-        .from(chatSessions)
-        .where(and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)));
+      // La chat è dell'istanza (ticket 172): la può citare chi ne è membro.
+      const chat = findAccessibleChat(db, chatId, user.id);
       if (!chat || chat.appId !== appId) {
         return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
       }

@@ -3,7 +3,7 @@ import type { AppEnv } from "../auth/types";
 import type { ChatDb } from "../chat/messagesRepo";
 import { AppError } from "../http/errors";
 import { assertMember } from "./membership";
-import { ensureDefaultInstance } from "./store";
+import { ensureDefaultInstance, findInstanceById } from "./store";
 
 /**
  * Risoluzione dell'istanza per le rotte dei plugin (ticket 171).
@@ -37,6 +37,15 @@ export function createInstanceResolver(db: ChatDb): InstanceResolver {
     if (trimmed) {
       // Non-membro → 404: non deve nemmeno poter indovinare che l'istanza esiste.
       assertMember(db, trimmed, userId);
+      // Un'istanza di un'altra app non vale qui: stesso 404, non si attraversano le app.
+      const instance = findInstanceById(db, trimmed);
+      if (!instance || instance.appId !== appId) {
+        throw new AppError(
+          "NOT_FOUND",
+          `Istanza "${trimmed}" non trovata per l'app "${appId}".`,
+          404,
+        );
+      }
       return trimmed;
     }
     const instance = ensureDefaultInstance(db, { userId, appId });

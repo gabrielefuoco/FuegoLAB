@@ -28,6 +28,7 @@ import * as coreSchema from "./db/schema";
 import { setEnv, type Env } from "./env";
 import { createHitlRoutes } from "./hitl/routes";
 import { createInboxRoutes } from "./inbox/routes";
+import { createInstanceRoutes } from "./instances/routes";
 import { errorHandler, jsonError, notFoundHandler } from "./http/errors";
 import { createClientVersionGuard } from "./http/clientVersion";
 import { requestLogger } from "./http/logger";
@@ -345,17 +346,25 @@ export function createCore(config: CoreConfig): Core {
 
   const api = new Hono<AppEnv>();
   // La porta locale (ticket 151) si difende **prima** del token: `AUTOMATION=off` risponde
-  // `404`, `Origin`/`Host` non ammessi `403` senza leggere `Authorization`. Il middleware
-  // sta qui, non dentro le rotte, perché l'ordine è parte del contratto — e con `off`
-  // risponde `404` anche a chi non ha un token, come se la rotta non esistesse.
-  api.use(
-    "/v1/*",
-    createAutomationGuard({
-      enabled: env.automation.enabled,
-      port: env.port,
-      trustedOrigins: env.trustedOrigins,
-    }),
-  );
+  // `404`, `Origin`/`Host` non ammessi `403` senza leggere `Authorization`. La guardia sta
+  // **solo** sulle rotte dell'automazione (`/v1/agents/*`, `/v1/deliveries/*`,
+  // `/v1/pending*`) e su `/v1/routines/*` (stessa promessa, vedi `routines/routes.ts`):
+  // le rotte `/v1/instances*` e `/v1/users` (ticket 172) sono rotte browser normali e con
+  // `AUTOMATION=off` (default) non devono rispondere 404, né farsi bloccare dall'`Origin`.
+  const automationGuard = createAutomationGuard({
+    enabled: env.automation.enabled,
+    port: env.port,
+    trustedOrigins: env.trustedOrigins,
+  });
+  for (const pattern of [
+    "/v1/agents/*",
+    "/v1/deliveries/*",
+    "/v1/pending",
+    "/v1/pending/*",
+    "/v1/routines/*",
+  ]) {
+    api.use(pattern, automationGuard);
+  }
   api.use("*", createClientVersionGuard(metrics));
   api.use("*", createRequireAuth(auth, { db: database.db, now }));
   api.use(
@@ -381,6 +390,8 @@ export function createCore(config: CoreConfig): Core {
   // Inbox del launcher (ticket 168): azioni in attesa di tutte le app + ultimi run di
   // routine, in un giro solo. Conferma e scarto restano le rotte HITL qui sopra.
   api.route("/", createInboxRoutes({ db: database.db }));
+  // Istanze e membri (ticket 172): le rotte browser delle istanze, sotto `/api/v1`.
+  api.route("/", createInstanceRoutes({ db: database.db, getApp }));
   if (env.automation.enabled) {
     api.route(
       "/",
@@ -414,8 +425,8 @@ export function createCore(config: CoreConfig): Core {
       now,
     }),
   );
-  api.route("/", createWorkspaceRoutes({ dataDir: env.dataDir, getApp }));
-  api.route("/", createSkillRoutes({ dataDir: env.dataDir, getApp }));
+  api.route("/", createWorkspaceRoutes({ db: database.db, dataDir: env.dataDir, getApp }));
+  api.route("/", createSkillRoutes({ db: database.db, dataDir: env.dataDir, getApp }));
   // Anteprime OpenGraph dei link nudi (ticket 181): fetcher lato server, cache e anti-SSRF.
   api.route("/", createLinkPreviewRoutes());
   api.route("/", createCapabilitiesRoutes({ db: database.db, getApp, sessionHost }));

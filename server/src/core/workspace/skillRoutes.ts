@@ -3,12 +3,15 @@ import path from "node:path";
 import { Hono } from "hono";
 import type { SkillDto, SkillListDto } from "@fuegolab/shared/skills";
 import type { AppEnv } from "../auth/types";
+import { db as defaultDb } from "../db/client";
 import { jsonError } from "../http/errors";
+import { roleOf } from "../instances/membership";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
 import { workspaceDirFor, isInsideWorkspace } from "./paths";
 import { skillsDirsFor } from "./skills";
 
 export interface SkillRoutesDeps {
+  db?: typeof defaultDb;
   dataDir?: string;
   getApp?: (
     appId: string,
@@ -72,16 +75,22 @@ export function validateSkillContent(
 
 export function createSkillRoutes(deps: SkillRoutesDeps = {}): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
+  const db = deps.db ?? defaultDb;
   const getApp = deps.getApp ?? defaultGetBackendApp;
 
+  /**
+   * Il workspace è dell'istanza: lo vedono solo i suoi membri (ticket 172). `null` = 404,
+   * sia per un agente senza workspace sia per un estraneo.
+   */
   const resolveWorkspace = (
-    _userId: string,
+    userId: string,
     appId: string,
     agentId: string,
     instanceId: string,
   ) => {
     const agent = getApp(appId)?.agents[agentId];
     if (!agent?.toolbox?.workspace || !instanceId) return null;
+    if (!roleOf(db, instanceId, userId)) return null;
     try {
       return workspaceDirFor(instanceId, deps.dataDir);
     } catch {
@@ -119,7 +128,8 @@ export function createSkillRoutes(deps: SkillRoutesDeps = {}): Hono<AppEnv> {
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
-    const instanceId = c.req.query("instanceId") ?? "";
+    const instanceId =
+      c.req.query("instanceId") ?? c.req.query("instance") ?? "";
     const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);
     if (!workspaceDir) return jsonError(c, "NOT_FOUND", "Workspace non disponibile", 404);
 
@@ -151,7 +161,8 @@ export function createSkillRoutes(deps: SkillRoutesDeps = {}): Hono<AppEnv> {
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
-    const instanceId = c.req.query("instanceId") ?? "";
+    const instanceId =
+      c.req.query("instanceId") ?? c.req.query("instance") ?? "";
     const name = c.req.param("name");
 
     const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);
@@ -192,7 +203,8 @@ export function createSkillRoutes(deps: SkillRoutesDeps = {}): Hono<AppEnv> {
     const user = c.get("user");
     const appId = c.req.query("appId") ?? "";
     const agentId = c.req.query("agentId") ?? "";
-    const instanceId = c.req.query("instanceId") ?? "";
+    const instanceId =
+      c.req.query("instanceId") ?? c.req.query("instance") ?? "";
     const name = c.req.param("name");
 
     const workspaceDir = resolveWorkspace(user.id, appId, agentId, instanceId);

@@ -5,8 +5,9 @@ import { Hono } from "hono";
 import type { AttachmentDto } from "@fuegolab/shared/apps";
 import type { AppEnv } from "../auth/types";
 import { db as defaultDb } from "../db/client";
-import { attachments, chatSessions } from "../db/schema";
+import { attachments } from "../db/schema";
 import { jsonError } from "../http/errors";
+import { findAccessibleChat } from "../instances/access";
 import { getBackendApp } from "../registry";
 import { containerWorkspacePath } from "../workspace/paths";
 import {
@@ -55,14 +56,8 @@ export function createAttachmentRoutes(deps: AttachmentRoutesDeps = {}): Hono<Ap
     const user = c.get("user");
     const chatId = c.req.param("chatId");
 
-    const [chat] = await db
-      .select({
-        id: chatSessions.id,
-        appId: chatSessions.appId,
-        agentId: chatSessions.agentId,
-      })
-      .from(chatSessions)
-      .where(and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)));
+    // La chat è dell'istanza (ticket 172): la vede chi ne è membro, 404 per gli altri.
+    const chat = findAccessibleChat(db, chatId, user.id);
 
     if (!chat) return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
 
@@ -132,22 +127,28 @@ export function createAttachmentRoutes(deps: AttachmentRoutesDeps = {}): Hono<Ap
     );
   });
 
-  // GET /api/attachments/:id — solo il proprietario può scaricare
+  // GET /api/attachments/:id — visibile ai membri dell'istanza della chat
   router.get("/attachments/:id", async (c) => {
     const user = c.get("user");
     const id = c.req.param("id");
 
-    const [row] = await db
-      .select()
-      .from(attachments)
-      .where(and(eq(attachments.id, id), eq(attachments.userId, user.id)));
+    const [row] = await db.select().from(attachments).where(eq(attachments.id, id));
 
-    // 404 anche per gli allegati altrui: non si conferma che esistano.
+    // 404 anche per gli allegati altrui: non si conferma che esistano. Con un'istanza
+    // decide l'appartenenza alla chat (ticket 172), senza vale l'autore del caricamento.
     if (!row) return jsonError(c, "NOT_FOUND", "Allegato non trovato", 404);
+    if (row.chatId) {
+      if (!findAccessibleChat(db, row.chatId, user.id)) {
+        return jsonError(c, "NOT_FOUND", "Allegato non trovato", 404);
+      }
+    } else if (row.userId !== user.id) {
+      return jsonError(c, "NOT_FOUND", "Allegato non trovato", 404);
+    }
 
     let filePath: string;
     try {
-      filePath = attachmentPathFor(user.id, row.id, deps.dataDir);
+      // Il file sta nella cartella di chi l'ha caricato, non di chi lo scarica.
+      filePath = attachmentPathFor(row.userId, row.id, deps.dataDir);
     } catch {
       return jsonError(c, "NOT_FOUND", "Allegato non trovato", 404);
     }
@@ -317,17 +318,22 @@ export function stageAttachmentsForAgent(params: {
  */
 export async function deleteChatAttachmentFiles(
   db: typeof defaultDb,
-  params: { userId: string; chatId: string; dataDir?: string; stagedDir?: string },
+  params: { userId?: string; chatId: string; dataDir?: string; stagedDir?: string },
 ): Promise<void> {
+  // Tutti gli allegati della chat, non solo quelli di chi la cancella: in un'istanza
+  // condivisa la chat è di tutti i membri (ticket 172). Il file su disco sta però
+  // nella cartella di chi l'ha caricato.
   const rows = await db
-    .select({ id: attachments.id, filename: attachments.filename })
+    .select({
+      id: attachments.id,
+      userId: attachments.userId,
+      filename: attachments.filename,
+    })
     .from(attachments)
-    .where(
-      and(eq(attachments.userId, params.userId), eq(attachments.chatId, params.chatId)),
-    );
+    .where(eq(attachments.chatId, params.chatId));
 
   for (const row of rows) {
-    removeAttachmentFile(params.userId, row.id, params.dataDir);
+    removeAttachmentFile(row.userId, row.id, params.dataDir);
 
     if (!params.stagedDir) continue;
     const name = stagedAttachmentName(row);

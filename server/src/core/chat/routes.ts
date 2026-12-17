@@ -19,7 +19,9 @@ import { jsonError } from "../http/errors";
 import { MAX_MESSAGE_CHARS } from "../http/rateLimit";
 import type { MetricsRegistry } from "../observability/metrics";
 import { workspaceDirFor, workspaceKeyForChat } from "../workspace/paths";
-import { ensureDefaultInstance } from "../instances/store";
+import { accessibleChatWhere, findAccessibleChat } from "../instances/access";
+import { assertMember } from "../instances/membership";
+import { ensureDefaultInstance, findInstanceById } from "../instances/store";
 import { CORE_TOOL_LABELS } from "../attachments/readTool";
 import {
   attachmentsForMessages,
@@ -417,6 +419,13 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
   };
 
   /**
+   * La chat per chi la chiede (ticket 172): membro dell'istanza della chat, oppure autore
+   * per le chat storiche senza istanza. `null` = 404, senza confermare che l'id esiste.
+   */
+  const loadChat = (chatId: string, userId: string) =>
+    findAccessibleChat(db, chatId, userId);
+
+  /**
    * `POST /messages` su chat occupata: `202` con la ricevuta della coda, non più `409`.
    *
    * Il `409 CHAT_BUSY` sparisce **solo** da qui: allegati in coda non ci vanno (una
@@ -479,6 +488,17 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       return jsonError(c, "NOT_FOUND", "App non trovata", 404);
     }
 
+    // `?instance=<id>` (o `instanceId`) restringe a una sola istanza: chi non ne è membro
+    // riceve 404, come sulle rotte dei plugin.
+    const requestedInstance = (
+      c.req.query("instance") ??
+      c.req.query("instanceId") ??
+      ""
+    ).trim();
+    if (requestedInstance) {
+      assertMember(db, requestedInstance, user.id);
+    }
+
     const rows = await db
       .select({
         chat: chatSessions,
@@ -493,7 +513,15 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         ),
       )
       .where(
-        and(eq(chatSessions.userId, user.id), eq(chatSessions.appId, appId)),
+        and(
+          eq(chatSessions.appId, appId),
+          // Le chat delle istanze di cui è titolare o membro, più le storiche senza
+          // istanza di cui è autore (ticket 172: dalla proprietà all'appartenenza).
+          accessibleChatWhere(db, user.id),
+          ...(requestedInstance
+            ? [eq(chatSessions.instanceId, requestedInstance)]
+            : []),
+        ),
       )
       .groupBy(chatSessions.id)
       .orderBy(desc(chatSessions.updatedAt), desc(chatSessions.id));
@@ -541,7 +569,14 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
     let instanceId =
       typeof body?.instanceId === "string" ? body.instanceId.trim() : undefined;
-    if (!instanceId) {
+    if (instanceId) {
+      // Chi crea una chat in un'istanza deve esserne membro: un non-membro riceve 404.
+      assertMember(db, instanceId, user.id);
+      const instance = findInstanceById(db, instanceId);
+      if (!instance || instance.appId !== appId) {
+        return jsonError(c, "NOT_FOUND", "Istanza non trovata", 404);
+      }
+    } else {
       instanceId = ensureDefaultInstance(db, { userId: user.id, appId })?.id;
     }
 
@@ -590,12 +625,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     const user = c.get("user");
     const chatId = c.req.param("chatId");
 
-    const [chat] = await db
-      .select()
-      .from(chatSessions)
-      .where(
-        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
-      );
+    const chat = loadChat(chatId, user.id);
 
     if (!chat) {
       return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
@@ -687,18 +717,13 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     const user = c.get("user");
     const chatId = c.req.param("chatId");
 
-    const [chat] = await db
-      .select()
-      .from(chatSessions)
-      .where(
-        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
-      );
+    const chat = loadChat(chatId, user.id);
 
     if (!chat) {
       return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
     }
 
-    if (sessionHost.isBusy(user.id, chatId)) {
+    if (sessionHost.isBusy(chat.userId, chatId)) {
       return jsonError(
         c,
         "CHAT_BUSY",
@@ -759,9 +784,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         const rows = tx
           .update(chatSessions)
           .set(patch)
-          .where(
-            and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
-          )
+          .where(eq(chatSessions.id, chatId))
           .returning()
           .all();
 
@@ -792,18 +815,13 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     const user = c.get("user");
     const chatId = c.req.param("chatId");
 
-    const [chat] = await db
-      .select()
-      .from(chatSessions)
-      .where(
-        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
-      );
+    const chat = loadChat(chatId, user.id);
 
     if (!chat) {
       return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
     }
 
-    if (sessionHost.isBusy(user.id, chatId)) {
+    if (sessionHost.isBusy(chat.userId, chatId)) {
       return jsonError(
         c,
         "CHAT_BUSY",
@@ -822,7 +840,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       throw err;
     }
 
-    sessionHost.dispose(user.id, chatId);
+    sessionHost.dispose(chat.userId, chatId);
 
     // I file su disco non seguono il cascade SQL: si tolgono esplicitamente. Oltre a
     // `uploads/`, si portano via le **copie fatte per l'agente** in `<ws>/inbox/`: senza
@@ -844,9 +862,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
     await db
       .delete(chatSessions)
-      .where(
-        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
-      );
+      .where(eq(chatSessions.id, chatId));
 
     removeResolvedSessionPath(resolvedPath);
 
@@ -864,25 +880,20 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     const user = c.get("user");
     const chatId = c.req.param("chatId");
 
-    const [chat] = await db
-      .select({ id: chatSessions.id })
-      .from(chatSessions)
-      .where(
-        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
-      );
+    const chat = loadChat(chatId, user.id);
 
     if (!chat) {
       return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
     }
 
-    const activeTurnId = sessionHost.getActiveTurnId(user.id, chatId);
+    const activeTurnId = sessionHost.getActiveTurnId(chat.userId, chatId);
     if (!activeTurnId) {
       return c.json({ aborted: false, turnId: null });
     }
 
     // `false` = il turno era già stato fermato da un altro Stop (o la sessione non è
     // ancora aperta): niente eccezione, solo l'esito.
-    const aborted = await sessionHost.abort(user.id, chatId);
+    const aborted = await sessionHost.abort(chat.userId, chatId);
     return c.json({ aborted, turnId: aborted ? activeTurnId : null });
   });
 
@@ -924,12 +935,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       );
     }
 
-    const [chat] = await db
-      .select({ id: chatSessions.id })
-      .from(chatSessions)
-      .where(
-        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
-      );
+    const chat = loadChat(chatId, user.id);
 
     if (!chat) {
       return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
@@ -938,7 +944,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     const outcome = await performIdempotentSteer({
       db,
       sessionHost,
-      userId: user.id,
+      userId: chat.userId,
       chatId,
       content,
       clientMessageId,
@@ -966,12 +972,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
   router.get("/chats/:chatId/queue", async (c) => {
     const user = c.get("user");
     const chatId = c.req.param("chatId");
-    const [chat] = await db
-      .select({ id: chatSessions.id })
-      .from(chatSessions)
-      .where(
-        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
-      );
+    const chat = loadChat(chatId, user.id);
     if (!chat) {
       return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
     }
@@ -982,12 +983,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
   router.post("/chats/:chatId/queue/pause", async (c) => {
     const user = c.get("user");
     const chatId = c.req.param("chatId");
-    const [chat] = await db
-      .select({ id: chatSessions.id })
-      .from(chatSessions)
-      .where(
-        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
-      );
+    const chat = loadChat(chatId, user.id);
     if (!chat) {
       return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
     }
@@ -1000,12 +996,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
   router.post("/chats/:chatId/queue/resume", async (c) => {
     const user = c.get("user");
     const chatId = c.req.param("chatId");
-    const [chat] = await db
-      .select({ id: chatSessions.id })
-      .from(chatSessions)
-      .where(
-        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
-      );
+    const chat = loadChat(chatId, user.id);
     if (!chat) {
       return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
     }
@@ -1024,12 +1015,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
     const user = c.get("user");
     const chatId = c.req.param("chatId");
     const itemId = c.req.param("itemId");
-    const [chat] = await db
-      .select({ id: chatSessions.id })
-      .from(chatSessions)
-      .where(
-        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
-      );
+    const chat = loadChat(chatId, user.id);
     if (!chat) {
       return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
     }
@@ -1081,12 +1067,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       );
     }
 
-    const [chat] = await db
-      .select()
-      .from(chatSessions)
-      .where(
-        and(eq(chatSessions.id, chatId), eq(chatSessions.userId, user.id)),
-      );
+    const chat = loadChat(chatId, user.id);
 
     if (!chat) {
       return jsonError(c, "NOT_FOUND", "Chat non trovata", 404);
@@ -1120,7 +1101,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       if (attachmentIds.length > 0) {
         return jsonError(c, "VALIDATION", "/compact non accetta allegati", 400);
       }
-      if (sessionHost.isBusy(user.id, chatId)) {
+      if (sessionHost.isBusy(chat.userId, chatId)) {
         return jsonError(
           c,
           "CHAT_BUSY",
@@ -1132,7 +1113,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       let compactSession: OpenedSession;
       try {
         compactSession = await sessionHost.openSession({
-          userId: user.id,
+          userId: chat.userId,
           appId: chat.appId,
           agent,
           chatId,
@@ -1243,7 +1224,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
     // Se un run è già attivo, instrada con steer() sullo stesso turnId (ticket 124:
     // idempotente e con persistenza **sempre**, anche per disposizione `"handled"`).
-    const activeTurnId = sessionHost.getActiveTurnId(user.id, chatId);
+    const activeTurnId = sessionHost.getActiveTurnId(chat.userId, chatId);
     if (activeTurnId) {
       if (!content) {
         // Un turno in corso non può ricevere allegati (non esiste un turno nuovo a cui
@@ -1258,7 +1239,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       const outcome = await performIdempotentSteer({
         db,
         sessionHost,
-        userId: user.id,
+        userId: chat.userId,
         chatId,
         content,
         clientMessageId,
@@ -1306,7 +1287,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
      * in un `409`. Il `409` resta solo per gli allegati, che hanno una transazione propria e
      * non si accodano in questa iterazione.
      */
-    if (sessionHost.isBusy(user.id, chatId) || atCapacity()) {
+    if (sessionHost.isBusy(chat.userId, chatId) || atCapacity()) {
       if (attachmentIds.length > 0) {
         return jsonError(
           c,
@@ -1371,7 +1352,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
         });
       }
       acquired = await sessionHost.openSession({
-        userId: user.id,
+        userId: chat.userId,
         appId: chat.appId,
         agent,
         chatId,
@@ -1485,7 +1466,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
           // Disconnessione (ticket 125): `detach` lascia correre il turno, `abort` lo
           // ferma come uno Stop. Mai fatale: qui non si può più rispondere a nessuno.
           if (disconnectPolicy === "abort") {
-            void sessionHost.abort(user.id, chatId).catch(() => {});
+            void sessionHost.abort(chat.userId, chatId).catch(() => {});
           }
         });
 
@@ -1691,12 +1672,7 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
                 : {}),
               updatedAt: finishedAt,
             })
-            .where(
-              and(
-                eq(chatSessions.id, chatId),
-                eq(chatSessions.userId, user.id),
-              ),
-            );
+            .where(eq(chatSessions.id, chatId));
 
           // Timeout del turno (ticket 125): il client deve ricevere un codice stabile
           // **prima** di `turn_end`, così mostra il messaggio d'errore e chiude comunque
