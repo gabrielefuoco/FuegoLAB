@@ -3,7 +3,7 @@ id: 207
 title: "Studio end-to-end: fonte caricata → lezione con frontmatter → superficie che raggruppa e filtra → selezione in chat; e i docs"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-207
 blocked_by: [203, 204, 205, 206]
 milestone: M13
 created: 2026-12-16
