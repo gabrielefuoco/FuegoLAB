@@ -2,12 +2,12 @@
 id: 183
 title: "Superficie Artefatti come terzo pannello; i File traslocano nelle impostazioni"
 label: wayfinder:task
-status: open
-assignee: slave-183
+status: closed
+assignee: null
 blocked_by: [182]
 milestone: M8
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -50,3 +50,7 @@ Deciso nel grilling del 2026-12-16 (mappa 5): oggi la superficie «File» ha due
 - `localStorage` e i deep link esistenti (`/books/file`, `fileTab`) vanno migrati o fatti decadere
   senza crash (un URL vecchio ricade sulla chat).
 - A 1024px: rail + cronologia + artefatti + chat. Se non regge, dirlo col numero (come 158).
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `95b9c7a`): `ShellSurface` = `chat | panel | artifacts` (via `file` e `FileTab`; `/app/artifacts` apre la superficie, i vecchi `/app/file` ricadono su chat); nuova `ArtifactsSurface` (`web/src/core/artifacts/`): elenco per data, markdown via `AssistantBody`, HTML in **iframe sandbox**, download, rinomina/elimina, «modifica in chat», deep-link `?artefatto=`; **File** (workspace) e skill traslocano a pagina intera dentro le impostazioni (`WorkspaceFilesView`, `SkillsView`), non più superficie; presenza: il battito manda `artifactId` solo con l'artefatto aperto nella superficie (e `chatId` null quando la chat è nascosta), così la notifica di 182 è soppressa solo in quel caso; aggiornati i target delle notifiche e la command palette a `/artifacts?artefatto=`. Test: `artifactsSurface.test.tsx`, `artifactsShell.test.tsx`, `group.test.ts`, shell/commands aggiornati; `bun run build:web` verde.
