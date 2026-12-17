@@ -424,6 +424,146 @@ selezione → chat, istanze — è del Core.
   `web/src/core/layout/__tests__/artifactsSurface.test.tsx` (ticket 203); la funzione pura in
   `web/src/core/artifacts/__tests__/askAgent.test.ts`.
 
+## Caso di studio: il plugin Media — un motore, due agenti, due pannelli
+
+**Media** (`plugins/media/`, mappa 6, ticket 195–201) è l'app che porta due agenti nella
+stessa istanza — **`musica`** (YouTube Music) e **`video`** (canali e trascrizioni) — con un
+**motore unico** di dominio e il pannello che segue l'agente attivo. Tutto gira **sul
+server**: il plugin lancia i CLI `ytm` e `yt-dlp` sulla macchina di FuegoLAB, non nel
+sandbox; gli agenti vedono solo i loro tool.
+
+### Dati del plugin: catalogo, raccolte, canali
+
+- `capabilities.ts`: `tablePrefix: "media_"`, `routePrefix: "/media"`; istanza di default
+  **«I miei media»** (`inst-media-<userId>`, con `curator`, `video`, `musica`).
+- Tabelle (tutte con `instance_id`, migration `plugins/media/server/drizzle/0000_init_media.sql`):
+  `media_items` (catalogo per `videoId`, `kind: music | video`; lo stesso id vale per un video
+  e per la sua traccia musicale), `media_collections` (raccolte locali, con
+  `remotePlaylistId` quando sono collegate a una playlist di YouTube Music),
+  `media_collection_items` (una raccolta è un insieme di `videoId`: può mescolare brani e
+  video), `media_channels` (i canali seguiti di Media, lista propria dell'app). Il catalogo
+  non si pota in v1.
+- **Nessuna tabella `proposals`**: le proposte stanno in `pending_actions` del Core (HITL
+  dell'istanza, ticket 174) come per ogni altro plugin — `media.collection`, `media.like`,
+  `media.music_proposal` (handler in `plugins/media/server/hitlHandlers.ts`).
+- Rotte del pannello e della CLI, tutte scoped all'istanza (`?instance=`): `GET/POST/PATCH/DELETE
+  /api/media/collections…` e i loro item, `GET /api/media/items`, `GET/POST/PATCH/DELETE
+  /api/media/channels`, `GET /api/media/videos` (con `transcribed` sì/no dal workspace),
+  `GET /api/media/proposals` (la coda del pannello: le stesse `pending_actions` della card),
+  `GET /api/media/ytm/status` (solo titolare: `ytm doctor`).
+
+### I due agenti e il passaggio del testimone
+
+- **`musica`** — `toolbox: { workspace: false, sandbox: false, skills: "off" }`: niente file,
+  niente comandi. Lettura: `media_search` (via `ytm search --json`, gli item entrano nel
+  catalogo come `kind: music`), `media_get_library`, `media_get_history`,
+  `media_list_collections`, `media_get_collection`. Proposte HITL: `media_propose_collection`
+  (create / update / delete / add_items / remove_items — anche collegare una playlist già
+  esistente con `remotePlaylistId`: si legge, non si riscrive) e `media_propose_like`
+  (like / unlike). La card porta i **titoli** (non solo gli id; payload con tetto a
+  `MAX_PROPOSAL_TRACKS`), la dedupe è per contenuto nello stesso turno. Alla conferma
+  l'handler **prima** chiama `ytm` (in `plan`, fuori transazione) e **poi** scrive in locale:
+  se `ytm` fallisce (429, sessione morta) la card resta in attesa e non si scrive niente;
+  all'annulla non si chiama nulla. I distruttivi non chiedono due volte: sono già confermati
+  dalla card, e la ricevuta dice cosa è stato tolto/cancellato (titoli). La creazione di una
+  playlist remota è **vuota** e poi popolata (`playlist create` → `playlist add`), come
+  vuole YouTube Music.
+- **`video`** — `toolbox: { workspace: true, sandbox: false, skills: "readonly" }`: legge e
+  scrive file, nessun comando. `media_list_channels`, `media_add_channel` (URL, handle
+  `@nome` o `UC…` → `channelId` e nome li risolve `yt-dlp`), `media_remove_channel`,
+  `media_channel_videos` (catalogo leggero id + titolo → `media_items` con `kind: video`),
+  `media_transcribe` (SOLI sottotitoli `it`/`en`, pulizia in markdown, il documento va in
+  `out/transcripts/<videoId>.md` nel workspace dell'istanza e **non** nel contesto del turno),
+  `media_propose_music`. Tutto è pubblico: nessuna sessione, nessun cookie. Il riassunto lo fa
+  in chat leggendo il file; se vuole lo salva come **artefatto** (`write` in `out/` +
+  `save_artifact` del Core: un `.md` con frontmatter, come Briefing e Studio).
+- **Il passaggio** — quando la trascrizione nomina un artista o un brano, il `video` scrive
+  una proposta `media.music_proposal` con `origin: "video"` (video, artisti, brani, nota):
+  non tocca raccolte né like. Alla conferma è una ricevuta (`origin`, `videoId`, `artists`,
+  `trackCount`) e il `musica` la riprende: cerca l'artista e propone **lui** la raccolta o i
+  like. Nessun tool di handoff: il passaggio è una proposta scritta nel motore.
+
+### Il wrapper di `ytm` e di `yt-dlp`
+
+- **`ytm`** (`plugins/media/server/ytm.ts`): il CLI è **vendorizzato e pinnato** in
+  `plugins/media/server/ytm/` (`ytm.py` + `ytmlib/`, hash in `PIN.json`; unico override
+  `YTM_DATA_DIR` in `ytmlib/config.py`). Lo esegue `uv run` (dipendenze PEP 723 dichiarate in
+  testa; `YTM_UV_BIN` per il percorso). I **codici di uscita sono il contratto**: `0` ok
+  (JSON), `1` sessione morta (`YtmSessionDeadError`), `2` errore d'uso (`YtmUsageError`),
+  `3` rate limit/gating (`YtmRateLimitError`), più timeout (`YtmTimeoutError`) e "errore" per
+  il resto. Il comando `auth` **non è raggiungibile** dal wrapper.
+- **La sessione è il segreto d'istanza `session`** (ticket 208; dichiarato in
+  `defineBackendApp({ secrets: [{ key: "session", label: "Sessione YouTube Music" }] })`). A
+  ogni chiamata il wrapper materializza `<DATA>/private/media/<instanceId>/browser.json`
+  (0600, **fuori dal workspace**) e passa `YTM_DATA_DIR` al processo; il file e il segreto
+  non compaiono **mai** in log, errori o risposte (`redactYtmText`). Se il segreto manca o è
+  corrotto la sessione è morta e **nessun** processo parte. La carica il **titolare** dal
+  proprio PC con l'helper `bun run ytm-login -- --instance <nome|id>` (login Google in un
+  browser vero → cookie dei soli domini `youtube.com`/`music.youtube.com`, `SAPISIDHASH`
+  calcolato, `PUT /api/v1/instances/:id/secrets/session`; ripiego `--manual --file`).
+- **Una chiamata alla volta**: una coda **di modulo** (`enqueueYtm`) serializza **tutte** le
+  chiamate a `ytm` del processo, anche fra istanze — InnerTube in parallelo risponde 429.
+  Nessun retry automatico: sessione morta e rate limit sono esiti **tipizzati** che il tool
+  traduce in `session_dead` / `rate_limited` con l'invito a fermarsi.
+- **`yt-dlp`** (`plugins/media/server/ytdlp.ts`): solo dati pubblici — risoluzione del canale,
+  catalogo leggero (`--flat-playlist --print`), sottotitoli (`--write-subs`/`--write-auto-subs`,
+  mai audio/video, niente `ffmpeg`), con sonda preventiva e scelta della lingua. Serializzato
+  anche lui, con un **delay minimo fra i video** (anti-ban, `minIntervalMs`); 429/gating →
+  `YtDlpRateLimitError` → il tool risponde `rate_limited` e si ferma; niente sottotitoli →
+  `no_subtitles`.
+- **Sviluppo e test non li richiedono**: la suite usa un finto `ytm`
+  (`__tests__/fixtures/fake-ytm.mjs`, che parla la stessa lingua del vero: codici 0/1/2/3,
+  forme JSON di `ytmusicapi`, lucchetto per scoprire chiamate concorrenti) e un finto
+  `yt-dlp` (`__tests__/fixtures/fake-ytdlp.ts`). In produzione servono `python` ≥ 3.11, `uv`
+  e `yt-dlp` sulla macchina del server (README, sezioni «yt-dlp» e «YouTube Music (`ytm`) e
+  sessione»).
+
+### I pannelli: Musica e Video
+
+- **`musica` attivo** → `MusicaPanel` (`plugins/media/web/MusicaPanel.tsx`): scheda
+  **Raccolte** (nome, numero di brani, chip «YouTube Music» + `remotePlaylistId`, i brani con
+  titolo/artista/durata dal catalogo), scheda **In coda** (le proposte in attesa dell'istanza
+  — `GET /api/media/proposals`, la stessa fonte della card HITL — cliccabili per aprire la
+  chat della proposta), scheda **Sessione** (riuso di `SessionPanel`: stato vivo/morto, data,
+  comando `ytm-login` da copiare; avviso `role=alert` per il titolare se la sessione è morta o
+  assente).
+- **`video` attivo** → `VideoPanel` (`plugins/media/web/VideoPanel.tsx`): canali seguiti
+  (attiva/spegni, rimozione a due tocchi, aggiunta con URL o handle via `POST
+  /api/media/channels` che risolve con `yt-dlp`) e video del catalogo (titolo, canale, data,
+  «trascritto» sì/no).
+- Le card HITL (`media.collection`, `media.like`) sono dichiarate nel manifest
+  (`hitlRenderers`: `plugins/media/web/hitl/mediaHitlRenderers.tsx`) e usano le stesse parole
+  della coda (`proposalLabels.ts`): operazione, tono, titoli non id, ricevuta.
+- **Istanza condivisa**: i dati (raccolte, canali, catalogo, workspace) sono dell'istanza e
+  tutti i membri li vedono; la **sessione** è del titolare — solo lui la carica e ne vede lo
+  stato (`GET /api/media/ytm/status` → 403 per un membro), le scritture vanno sul suo account.
+
+### Le prove
+
+- **`bun test plugins/media/server/__tests__/mediaE2E.test.ts`** — lo scenario 1–5, 7 e 8
+  offline: due `FakeAgentSession` (una per agente) coi **tool veri** e le rotte vere del Core,
+  finti `ytm` e `yt-dlp`. Musica: ricerca → item nel catalogo → proposta con i titoli →
+  conferma → raccolta locale + `playlist create`/`playlist add` sul finto `ytm`; proposta
+  annullata → niente. Like confermato → `like` sul finto `ytm`. Video: canale da handle →
+  `channelId`, catalogo video, trascrizione (sottotitoli finti) → lettura del file →
+  riassunto in chat → `.md` registrato come artefatto → `GET /api/media/videos` dice
+  «trascritto». Passaggio: la trascrizione nomina un artista → `media.music_proposal` con
+  `origin: video` → confermata → il `musica` cerca l'artista e propone la raccolta. Sessione
+  morta: `search` con codice 1 → `session_dead`, una sola chiamata, nessun segreto; `GET
+  /api/media/ytm/status` dice morta/viva. Serializzazione: due ricerche nello stesso turno,
+  lucchetto del finto `ytm` mai in conflitto e log `start`/`end` alternati. Istanza condivisa:
+  il secondo membro vede le stesse raccolte e gli stessi canali; il membro riceve 403 sullo
+  stato della sessione, chi non è membro 404.
+- **`bun test plugins/media/web/__tests__/mediaRailPanels.test.tsx`** — scenario 6: nel guscio
+  vero (`MediaApp` → `AppWorkspace` con `mediaManifest`) il rail porta da Musica (raccolte,
+  coda delle proposte) a Video (canali, video), con lo slug dell'URL che segue l'agente.
+- Gli altri: `ytm.test.ts` (wrapper, codici, coda, segreto), `music.test.ts` (tool e proposte
+  del `musica`), `video.test.ts` (tool del `video` e wrapper `yt-dlp`), `media.test.ts`
+  (servizio e rotte), `mediaPanels.test.tsx` + `proposalLabels.test.ts` + `manifestPanels.test.tsx`
+  (le due viste, le parole delle proposte, il manifest).
+- Documentazione utente: `README.md` §«Media: YouTube Music e video» e le sezioni di
+  installazione `ytm`/`yt-dlp`/`ytm-login`.
+
 ## Il contratto condiviso
 
 `shared/src/plugin.ts` — nessun React, nessun database, leggibile da server e client:
@@ -462,7 +602,7 @@ Due estensioni lo completano nei rispettivi mondi:
 | Testata del pannello (titolo, contatore, linguette, chiudi) | core, alimentata da `panel` |
 | Barra mobile a due voci e pagine esclusive (<768 px) | core |
 | Due colonne su tablet (768–1199 px) | core |
-| Contenuto del pannello | **plugin** |
+| Contenuto del pannello | **plugin** — il pannello dell'agente attivo (195) o quello condiviso |
 | Prompt, tool, schema, handler HITL | **plugin** |
 
 Quindi l'app intera può essere ~100 righe:
@@ -486,6 +626,55 @@ export default function BooksApp() {
 Fitness fa la stessa cosa dichiarando `tabs: [Live, Dieta, Storico, Metriche]`: per
 questo ha ereditato il pannello, il tutto schermo e le pagine su telefono senza
 scriverne una riga.
+
+## Il pannello per agente
+
+Il pannello **segue l'agente attivo** (ticket 195): è una regola del prodotto, non
+dell'app che la usa per prima (Media). Il plugin dichiara il pannello **dell'agente** nel
+manifest, accanto alla sua icona:
+
+```ts
+// plugins/media/web/manifest.ts — il manifest web (FrontendAgentMeta.panel)
+agents: [
+  {
+    id: "musica",
+    name: "Musica",
+    description: "Cerca su YouTube Music, legge libreria e ascolti, propone raccolte e like.",
+    panel: { label: "Musica", component: MusicaPanel },   // tipicamente lazy, come la radice
+  },
+  {
+    id: "video",
+    name: "Video",
+    panel: { label: "Video", component: VideoPanel },
+  },
+],
+```
+
+- **Agente attivo** (`pickActiveAgentId`): la chat aperta (dato vero), poi l'URL
+  (`/app/a/<agente>`), poi l'ultimo usato in `localStorage`, poi il primo del manifest. Se
+  l'istanza attiva esiste, gli agenti sono quelli dell'**istanza** (nel suo ordine); senza
+  istanze — caricamento o default non ancora nato — il manifest intero.
+- **Chi mostra cosa** (`activePanel(agents, activeAgentId, pannelloCondiviso)` in
+  `web/src/core/layout/shell.ts`, funzione pura): l'agente dichiara un `panel` → si mostra
+  quello; se non lo dichiara **eredita** il pannello condiviso del plugin (il `panel` che il
+  `RootComponent` passa ad `AppWorkspace`: è l'eccezione, il caso di Libri e Fitness); se non
+  c'è né l'uno né l'altro, l'agente non ha pannello e la pillola resta `Chat | Artefatti`.
+- **Etichetta, pillola, URL**: `label` è la voce della pillola, la testata del pannello e lo
+  slug dell'URL (`panelSegment(label)`): cambiando agente lo slug cambia con lui
+  (`/media/a/musica/musica` → `/media/a/video/video`). Il parser accetta lo slug di qualunque
+  pannello dichiarato (`panelSlugs`), perché l'agente attivo si legge proprio da quell'URL.
+- **Il contenuto non riceve l'istanza dal guscio**: il pannello è un componente del plugin e
+  rilegge l'istanza attiva con la stessa regola del guscio (stesso `?instance=` in URL, stessa
+  cache di `useInstancesQuery(appId)`: una richiesta sola). Vedi
+  `plugins/media/web/useActiveMediaInstance.ts` e, per Briefing,
+  `plugins/briefing/web/useActiveBriefingInstance.ts`.
+- **`hasPanel: true`** resta necessario perché la superficie esista; con `layout: "tabs"` il
+  pannello non c'è (le linguette del plugin sono un'altra cosa).
+
+Le prove: la regola pura in `web/src/core/layout/__tests__/shell.test.ts`, il comportamento
+nel guscio vero (`AppWorkspace` con due agenti e due pannelli, cambio agente dal rail, slug
+nell'URL) in `web/src/core/layout/__tests__/agentPanel.test.tsx`, e su un'app vera — Musica →
+Video e ritorno — in `plugins/media/web/__tests__/mediaRailPanels.test.tsx` (ticket 201).
 
 ## Scrivere un plugin
 

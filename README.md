@@ -9,7 +9,8 @@ Tailwind v4 sul client, una CLI `fuego` per far pilotare i domain service da age
 
 Apps di oggi: **Libri** (`books`), **Fitness** (`fitness`: palestra + dieta), **File**
 (`files`: editor con shell), **Briefing** (`briefing`: il morning briefing del Curatore),
-**Studio** (`studio`: le lezioni come artefatti).
+**Studio** (`studio`: le lezioni come artefatti), **Media** (`media`: YouTube Music e video,
+due agenti e due pannelli).
 Aggiungerne una quarta non richiede di toccare il Core — è il punto di tutta
 l'architettura, ed è quello che spiega la [guida qui sotto](#aggiungere-un-agente).
 
@@ -381,6 +382,63 @@ sono **artefatti** del Core in `studio/<materia>/NN-slug.md` e si leggono nella 
 Dettagli e contratto (plugin minimale, skill seminata, artefatti con frontmatter, lettura
 delle skill condivise): [docs/spec/08-plugins.md](docs/spec/08-plugins.md) §«Caso di studio:
 il plugin Studio».
+
+---
+
+## Media: YouTube Music e video, due agenti e due pannelli
+
+L'app **Media** (`media`, `plugins/media/`) è il **motore unico** con **due agenti** nella
+stessa istanza («I miei media», `inst-media-<userId>`): dati dell'istanza — catalogo per
+`videoId`, raccolte, canali seguiti — e ogni modifica all'account YouTube Music è una
+**proposta** da confermare, mai una scrittura diretta. Tutto gira **sul server**: il plugin
+chiama i CLI sulla macchina di FuegoLAB, non nel sandbox.
+
+- **`musica`** (YouTube Music, con la sessione dell'istanza) — legge (`media_search`,
+  `media_get_library`, `media_get_history`, `media_list_collections`,
+  `media_get_collection`) e propone (`media_propose_collection`: creare / aggiornare /
+  aggiungere / togliere / cancellare una raccolta, anche collegando una playlist già
+  esistente; `media_propose_like`: like / unlike). La card HITL mostra i **titoli**; alla
+  conferma l'handler chiama `ytm` e aggiorna raccolta e catalogo, all'annulla non tocca
+  niente. Non ha né file né comandi: quello che sa fare passa dai suoi tool.
+- **`video`** (tutto pubblico, **senza** sessione) — canali seguiti (`media_list_channels`,
+  `media_add_channel` da URL o handle `@nome`, `media_remove_channel`),
+  `media_channel_videos` (id + titolo, entrano nel catalogo come `kind: video`),
+  `media_transcribe` (solo sottotitoli `it`/`en` con `yt-dlp`, mai audio/video; il markdown
+  pulito finisce in `out/transcripts/<videoId>.md`, il riassunto lo fa in chat leggendo il
+  file) e `media_propose_music` (quando la trascrizione nomina un artista, una proposta
+  `origin: video` che il `musica` riprende). Ha il workspace (legge la trascrizione, salva i
+  riassunti come **artefatti** con `write` + `save_artifact`), non la shell.
+- **Il pannello segue l'agente attivo** — nel rail si passa da **Musica** (raccolte con i
+  brani, coda delle proposte in attesa, scheda **Sessione** con lo stato e il comando per
+  rinnovarla) a **Video** (canali seguiti: attiva/spegni, aggiungi, rimuovi; video del
+  catalogo con «trascritto» sì/no). I riassunti lunghi sono artefatti: si leggono nella
+  superficie **Artefatti** come gli altri.
+- **Installazione sulla macchina del server** (stesso host del processo FuegoLAB, non nel
+  sandbox): `python` ≥ 3.11 e `uv` per il CLI `ytm` vendorizzato (`uv run` con le dipendenze
+  PEP 723: `ytmusicapi`, `websocket-client`) e `yt-dlp` per il lato video — sezioni
+  [YouTube Music (`ytm`) e sessione](#youtube-music-ytm-e-sessione-plugin-media) e
+  [yt-dlp](#yt-dlp-plugin-media) qui sopra. Se `uv`/`yt-dlp` non sono nel `PATH`:
+  `YTM_UV_BIN`, `YT_DLP_BIN`.
+- **La sessione è dell'istanza** (`SECRETS_KEY` obbligatoria): il **titolare** la carica dal
+  proprio PC con `bun run ytm-login -- --instance "I miei media"` (login Google in un browser
+  vero, oppure `--manual --file headers.txt`); il segreto `session` non torna mai al client.
+  In un'istanza condivisa i membri usano la stessa sessione (le scritture vanno sull'account
+  del titolare) e solo il titolare vede lo stato. Sessione morta → il tool risponde
+  «sessione morta» e si ferma (nessun retry), il pannello lo mostra in avviso e rimanda a
+  `ytm-login`. Le chiamate a `ytm` sono **serializzate** (coda unica, nessun processo
+  parallelo) e i codici `0/1/2/3` diventano errori tipizzati; il comando `auth` non è
+  esposto ai tool.
+- **E2E offline** (nessuna rete, nessuna chiave LLM, i CLI finti `ytm` e `yt-dlp`, gli
+  agenti finti coi **tool veri** e le rotte vere del Core):
+
+  ```bash
+  bun test plugins/media/server/__tests__/mediaE2E.test.ts      # scenario 1–5, 7 e 8
+  bun test plugins/media/web/__tests__/mediaRailPanels.test.tsx # scenario 6: il rail cambia agente → cambia pannello
+  ```
+
+Dettagli e contratto (pannello per agente, il plugin Media, il wrapper del CLI):
+[docs/spec/08-plugins.md](docs/spec/08-plugins.md) §«Il pannello per agente» e §«Caso di
+studio: il plugin Media».
 
 ---
 
