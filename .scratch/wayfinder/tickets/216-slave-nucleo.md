@@ -16,6 +16,12 @@ Deciso nel grilling del 17/12 (mappa 10): un agente **master** può lanciare **s
 con lo stesso protocollo di `slaves` (Herdr) che usiamo qui, ma implementato nel Core con le
 primitive del Pi SDK. Il **pi** per primo (lo **agy** è in 217).
 
+**Servizio del Core, generico e riusabile**: gli slave sono un servizio del Core che qualunque
+agente (di qualunque plugin) può usare; il modulo non contiene **nulla di specifico di un plugin**
+(né Viaggi né geo né YAML di dominio). Il plugin dichiara solo **chi** può usarlo (tool policy,
+`toolNames`). Stesso principio per ogni meccanismo: se è essenziale e condivisibile sta nel Core;
+il plugin resta leggero e porta solo ciò che è suo.
+
 - **Tool del master** (Core, concessi per-agente dalla tool policy come gli altri):
   `slave_spawn(name, brief, agent:"pi", effort?)`, `slave_check()` (drena la mailbox),
   `slave_wait(name|all, timeout)` (blocca una volta, non un loop), `slave_show(name)`,
@@ -62,6 +68,8 @@ primitive del Pi SDK. Il **pi** per primo (lo **agy** è in 217).
 - I limiti (paralleli, cap report) sono applicati con errori chiari; uno slave non può spawnare
   slave.
 - I tool slave sono nella tool policy: un agente li ha solo se dichiarati.
+- Il servizio slave è generico e componibile: nessun riferimento a plugin/dominio nel Core (niente
+  Viaggi, niente geo); il formato del report è convenzione del brief, non interpretata dal Core.
 - `bun run typecheck && bun test` verdi.
 
 ## Risks

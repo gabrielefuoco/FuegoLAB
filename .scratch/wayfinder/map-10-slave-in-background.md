@@ -20,6 +20,10 @@ consigli da uno slave agy.
 
 ## Notes
 
+- **Servizio del Core, generico**: gli slave sono un meccanismo del Core che qualunque agente può
+  usare — nessuna logica di plugin (niente Viaggi/geo) nel servizio; il plugin dichiara solo chi ha
+  i tool slave (tool policy). Vale in generale: le feature essenziali e condivisibili stanno nel
+  Core, i plugin restano leggeri e ad hoc.
 - **Primitive Pi SDK** (`@earendil-works/pi-coding-agent`): `createAgentSession()` (sessione
   isolata: contesto, modello, tool, compaction), `SessionManager.inMemory()`, `prompt()` che
   risolve a fine run, `steer()`/`followUp()`/`abort()`/`waitForIdle()`,

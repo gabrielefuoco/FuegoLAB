@@ -43,6 +43,10 @@ stesso DB di dominio (peso, BF, deficit, volume di allenamento) tramite tool rea
 
 Regola: **un'app ha scrittura esclusiva sui propri dati e può esporre soli tool read-only alle altre.**
 
+Regola: **le feature essenziali e condivisibili stanno nel Core**, come servizi riusabili e
+componibili (istanze, notifiche, artefatti, slave in background, accesso al web…); un plugin dichiara
+solo ciò che è ad hoc per sé e resta leggero, veloce da scrivere e specializzato.
+
 ## Modello HITL: Propose & Commit
 
 Vincolo tecnico di Pi SDK: una sessione attiva non accetta nuovi prompt finché il run non termina.
