@@ -3,7 +3,7 @@ id: 206
 title: "Import del corpus code-teacher: `data/lessons/**/*.md` → artefatti in `studio/<materia>/` col frontmatter"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-206
 blocked_by: [202, 205]
 milestone: M13
 created: 2026-12-16

@@ -3,7 +3,7 @@ id: 200
 title: "I pannelli dei due agenti Media: Musica (raccolte, coda delle proposte) e Video (canali, video); sessione in impostazioni"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-200
 blocked_by: [195, 196]
 milestone: M12
 created: 2026-12-16
