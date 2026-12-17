@@ -2,12 +2,12 @@
 id: 217
 title: "Lo slave agy: processo `agy -p` nel sandbox, stesso protocollo (brief file → report)"
 label: wayfinder:task
-status: open
-assignee: slave-217
+status: closed
+assignee: null
 blocked_by: [216]
 milestone: M16
 created: 2026-12-17
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -55,3 +55,16 @@ slave **agy** — il CLI Antigravity — con lo stesso protocollo (brief → rep
   Core conosce solo «processo + brief + report».
 - L'installazione sul mate + login e' un prerequisito dell'utente: finche' non c'e', lo slave agy
   resta un'opzione locale (qui sulla macchina di sviluppo).
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `52bf77f`): `slave_spawn(..., agent: "agy", effort?)` scrive
+il brief in `slaves/<runId>.brief.md` e lancia `agy --dangerously-skip-permissions --effort <e> -p
+<bootstrap>` nel workspace (processo in gruppo proprio); effort default **low**
+(none|low|medium|high|xhigh|max); protocollo identico a 216 (report `slaves/<runId>.md` + riga
+`REPORT: succeeded|failed - sintesi`, risveglio del master via waits/chat_queue; senza report →
+`failed` con l'output catturato); `agy` mancante o non avviato → errore chiaro allo spawn; timeout
+10 min con chiusura del gruppo, cap output 64 KB, cap report 50 KB, 4 paralleli condivisi pi+agy;
+`release`/`disposeAll` chiudono il processo; nessuna riga `[model]` (consuma l'abbonamento). 10 test
+con finto agy. Da verificare live sul mate: CLI `agy` + login Antigravity.
+`bun run typecheck && bun test` verdi su master (1075 pass, 8 skip).

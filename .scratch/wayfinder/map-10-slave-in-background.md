@@ -51,8 +51,9 @@ Dal grilling del 17/12:
   `6976651`): tool del Core (`slave_spawn`, `slave_check`, `slave_wait`, `slave_show`,
   `slave_answer`, `slave_release`), sessione Pi isolata **in background**, protocollo
   brief/report/progress/note/ask/done, risveglio del master via `waits`, limiti, niente ricorsione.
-- [Lo slave agy](tickets/217-slave-agy.md) — processo `agy -p` nel sandbox, stesso protocollo
-  (brief file → report), scelto con `agent: "agy"`; prerequisito: CLI + login sul mate.
+- [Lo slave agy](tickets/217-slave-agy.md) — **chiuso il 2026-12-17** (`52bf77f`): processo
+  `agy -p` nel sandbox, stesso protocollo (brief file → report), scelto con `agent: "agy"`;
+  prerequisito live: CLI + login sul mate.
 - [Un agente che delega: end-to-end e docs](tickets/218-slave-e2e-docs.md) — lo scenario con pi e
   agy, e la documentazione.
 
