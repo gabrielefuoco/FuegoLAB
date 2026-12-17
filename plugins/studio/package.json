@@ -7,8 +7,12 @@
     "./web": "./web/index.ts",
     "./server": "./server/index.ts"
   },
+  "scripts": {
+    "seed": "bun run server/seed/importCorpus.ts"
+  },
   "dependencies": {
     "@fuegolab/shared": "workspace:*",
+    "drizzle-orm": "0.45.4",
     "lucide-react": "^0.480.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
