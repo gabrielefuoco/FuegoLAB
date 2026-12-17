@@ -65,8 +65,8 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
 - [Rail delle istanze e selettore agenti](tickets/175-rail-istanze-selettore-agenti.md) — **chiuso
   il 2026-12-17** (`8cbcaab`): rail = istanze (quando sono >1), agenti dentro se >1; url con
   l'istanza; «+» crea (nome + agenti).
-- [Impostazioni dell'istanza](tickets/176-impostazioni-istanza.md) — nome, agenti, membri,
-  cancellazione: solo titolare.
+- [Impostazioni dell'istanza](tickets/176-impostazioni-istanza.md) — **chiuso il 2026-12-17**
+  (`27ed1de`): nome, agenti, membri, cancellazione: solo titolare.
 - [Plugin Viaggi](tickets/177-plugin-viaggi-schema-rotte.md) — **chiuso il 2026-12-17** (`3c4e470`):
   il viaggio è l'istanza, niente
   tabella `trips`; giorni, tappe, documenti con `instanceId`.

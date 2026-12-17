@@ -2,12 +2,12 @@
 id: 176
 title: "Impostazioni dell'istanza: nome, agenti dentro, membri da aggiungere e togliere"
 label: wayfinder:task
-status: open
-assignee: slave-176
+status: closed
+assignee: null
 blocked_by: [172, 175]
 milestone: M6
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -45,3 +45,7 @@ il **titolare** che amministra l'istanza, con le parti che il modello prevede.
 - La conferma di cancellazione non deve essere un `window.confirm`: c'è il design system.
 - Il picker degli utenti mostra persone che non conosci: va bene su un server di persone fidate,
   ma minimo indispensabile (nome, email).
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `27ed1de`): `InstanceSettingsPanel` (`web/src/core/instances/`) dentro `SettingsDialog` nel gruppo «Istanza» per l'istanza attiva — il titolare rinomina (`PATCH name`), aggiunge/toglie gli agenti dell'app (minimo uno), gestisce i membri (lista nome/email/ruolo, aggiunta fra gli utenti registrati con ricerca via `GET /api/v1/users`, rimozione dei non-titolari, passaggio del titolo con conferma), cancella l'istanza con conferma a parole (`AlertDialog`); il membro semplice vede gli stessi dati in sola lettura (nessun bottone, nessuna fetch di `/users`). Nuovi helper API/query (`instancesKeys.members/users`, `useInstanceMembersQuery`, `useUsersQuery`, `useInstanceMutations`) con invalidazione di `instancesKeys.byApp`; `AppWorkspace` passa istanza e agenti del manifest e, dopo la cancellazione, chiude le impostazioni e seleziona un'altra istanza o torna al launcher. 9 test nuovi. `bun run typecheck && bun test` verdi su master.
