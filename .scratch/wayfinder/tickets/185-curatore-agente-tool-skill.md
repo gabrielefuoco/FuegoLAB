@@ -2,12 +2,12 @@
 id: 185
 title: "Il Curatore: l'agente unico della Briefing, i suoi tool e la skill a divulgazione progressiva"
 label: wayfinder:task
-status: open
-assignee: slave-185
+status: closed
+assignee: null
 blocked_by: [184, 182]
 milestone: M9
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -59,3 +59,7 @@ approfondimenti (file `.md` nel workspace, o niente) lo decide lui.
   taglia va tagliato **davvero** — la skill lunga è un costo a ogni briefing.
 - Il tool `briefing_get_items` deve poter essere chiamato senza passare 200 item inutili: serve un
   tetto e un ordinamento per `publishedAt`.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `8b1f465`): agente `curator` con prompt breve (ruolo, dove scrivere `briefings/AAAA-MM-GG.md`, `save_artifact` senza conferma per il briefing, struttura editoriale, rimandi a embed/widget) e i **4 tool del plugin**: `briefing_list_sources`, `briefing_add_source` (discovery feed: canale YouTube/handle → feed nativo, sito → `<link rel="alternate">` + probing `/feed`/`/rss`, validazione con una chiamata, nome proposto), `briefing_set_source`, `briefing_get_items` (novità dall'ultimo briefing o da data, tetto e ordinamento per `publishedAt`); **skill `briefing`** a divulgazione progressiva in `<workspace>/skills/briefing/` (`SKILL.md` + 3 `references/`) seminata dai plugin tramite `seedSkillFiles`/`skillSeeds` nel Core (`workspace/skills.ts`, `registry/types.ts`, adapter); `briefings/` tra le aree scrivibili. 23 test nuovi (`curator.test.ts`). Su master `bun run typecheck && bun test` verdi.

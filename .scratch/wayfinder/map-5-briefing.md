@@ -53,8 +53,9 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
 - [Plugin Briefing: fonti, item e fetch](tickets/184-plugin-briefing-fonti-item-fetch.md) —
   **chiuso il 2026-12-17** (`61ef28d`): fonti dell'app Briefing; RSS/Atom + YouTube; job
   deterministico con ETag e finestra 24–48h; seed delle 41 fonti.
-- [Il Curatore](tickets/185-curatore-agente-tool-skill.md) — un agente solo, i tool delle fonti e
-  degli item, la skill a divulgazione progressiva (`<workspace>/skills/briefing/`).
+- [Il Curatore](tickets/185-curatore-agente-tool-skill.md) — **chiuso il 2026-12-17** (`8b1f465`):
+  un agente solo, i tool delle fonti e degli item, la skill a divulgazione progressiva
+  (`<workspace>/skills/briefing/`).
 - [La routine delle 06:00](tickets/186-routine-0600-briefing.md) — cron 06:00 Europe/Rome, il
   briefing si scrive sempre; «fammi il briefing» a mano.
 - [Vista Briefing](tickets/187-vista-briefing-fonti.md) — il pannello Fonti (tier, active,
