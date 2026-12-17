@@ -1,0 +1,24 @@
+{
+  "source": "C:/Users/gabri/.agents/skills/youtube-music/bin (ytm.py + ytmlib/)",
+  "pinnedAt": "2026-12-17",
+  "overrides": {
+    "ytmlib/config.py": "DATA_DIR = Path(os.environ.get(\"YTM_DATA_DIR\", SKILL_DIR / \".data\"))"
+  },
+  "files": {
+    "ytm.py": "48f1cdbac7eb60f561edc97e5403218c1ecc375c5a97a3c23a5ec5d3f94cb02a",
+    "ytmlib/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ytmlib/client.py": "0286d126dfd617ccc1c68586fec2eb18eb6b06d95ad637363f6fcc9d5e14d14c",
+    "ytmlib/cmds_auth.py": "63c9246c01a635d84820e5e5416c070fc3b2a081f2531b852275de80b26431a5",
+    "ytmlib/cmds_decide.py": "3bdbbc8e638aa519c3ee2b5e3b0ca064023fe2e72cf73cc7bf299669a65b3252",
+    "ytmlib/cmds_like.py": "3e450db1cb89852419b13f50bcaae23e1564cbd68163337541cba0801aba2731",
+    "ytmlib/cmds_migrate.py": "ef859ea58317f3757fb2bcfe48da8fce2b9b96a225cbec0d00d201f84d543210",
+    "ytmlib/cmds_playlist.py": "c986d4a8d468fae50f28f231d6582ec8b71e9152e79124de90456b31d0b69d42",
+    "ytmlib/cmds_read.py": "10f5b2fcaa79b99eff73ca240814660b354e34747d3054bacd09b6601a6d9bcd",
+    "ytmlib/config.py": "8ff451af47833c6c01a55d52d9c65554d49f757a4b83041662ab704ba9fc7a01",
+    "ytmlib/errors.py": "8a6b74789f6e5846cc960c9eb4b7b53b5da8e7f667513ca3aa057229c851377c",
+    "ytmlib/ids.py": "d0e0614e0f11dbda502ff49c9fa2c2b7ff0e79369766a1e90c9af200fc75a3d4",
+    "ytmlib/matching.py": "0c0135e4305f4924a929a6492a143ffab9e2bc184431b8a8394db55bdd59d14f",
+    "ytmlib/out.py": "ab09e99c1de0e314435054e41f03ce2c87cb707535aaa624961973824adce30a",
+    "ytmlib/state.py": "7273beb92374fa676eb0b49ae1900efb3c21df67e9d885a5070beeadc085aff8"
+  }
+}

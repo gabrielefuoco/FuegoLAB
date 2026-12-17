@@ -93,6 +93,60 @@ Se non è nel `PATH`, si punta con `YT_DLP_BIN`. Aggiornamento quando YouTube ca
 chiamate e aspetta ~3 s fra una e l'altra (anti-ban); su 429/gating risponde `rate_limited` e
 l'agente si ferma. Sviluppo e test non lo richiedono: la suite usa un finto `yt-dlp`.
 
+### YouTube Music (`ytm`) e sessione (plugin Media)
+
+Il wrapper `ytm` del plugin Media esegue il CLI **vendorizzato e pinnato** in
+`plugins/media/server/ytm/` (copia di `ytm.py` + `ytmlib/` della skill `youtube-music`; pin e
+hash in `plugins/media/server/ytm/PIN.json`). L'unico override è `DATA_DIR` in
+`ytmlib/config.py` (`YTM_DATA_DIR`), il pacing resta intatto. La skill non va installata sul
+server: gira tutto sulla macchina di FuegoLAB, non nel sandbox.
+
+Requisiti sulla macchina del server (stesso host del processo FuegoLAB):
+
+```bash
+python --version        # >= 3.11
+uv --version            # https://docs.astral.sh/uv/  (oppure: pipx install uv)
+```
+
+`uv` esegue `plugins/media/server/ytm/ytm.py` con le dipendenze dichiarate in testa
+(PEP 723: `ytmusicapi>=1.12`, `websocket-client>=1.7`) in un ambiente effimero, senza
+installazioni Python globali. Se `uv` non è nel `PATH`, puntalo con `YTM_UV_BIN`. Per il lato
+video serve anche `yt-dlp` (sezione qui sopra). **Aggiornamento**: si sostituiscono i file in
+`plugins/media/server/ytm/` con una versione nuova della skill, si rigenera `PIN.json` e si
+rieseguono i test; il pacing in `ytmlib/config.py` non si tocca.
+
+**Sessione (segreto dell'istanza).** Serve `SECRETS_KEY` (vedi sopra). Il **titolare** carica
+la sessione dal proprio PC con il login Google nella pagina vera (Chromium/Chrome/Edge con
+profilo temporaneo; se Playwright non ha il browser: `bunx playwright install chromium`):
+
+```bash
+bun run ytm-login -- --instance "I miei media"     # nome o id dell'istanza; accetta --url, --token
+bun run ytm-login -- --instance <id> --manual --file headers.txt   # ripiego senza browser
+```
+
+Lo script apre `accounts.google.com/ServiceLogin?...&continue=https://music.youtube.com/`,
+quando la pagina torna su `music.youtube.com` legge il cookie jar tenendo **solo** i domini
+`youtube.com`/`music.youtube.com` (mai `.google.com`), sonda `ytcfg`, calcola
+`authorization: SAPISIDHASH …`, chiude il browser, cancella il profilo temporaneo e fa
+`PUT /api/v1/instances/:id/secrets/session`. Non stampa mai cookie, header o il valore del
+segreto. Se Google mostra l'avviso «browser non sicuro» (login dentro un browser pilotato), usa
+il ripiego `--manual`. Il ripiego `--manual` accetta il blocco header (`cookie`, `authorization`,
+`x-goog-authuser`, `origin`) o una cURL copiata da DevTools e ricalcola `SAPISIDHASH`.
+
+Lato server il wrapper materializza `browser.json` dal segreto in
+`<DATA_DIR>/private/media/<instanceId>/` (permessi 0600, **fuori dal workspace**) e lancia il
+CLI con `YTM_DATA_DIR` puntato lì: il file e la cartella non compaiono mai in log, errori o
+risposte. Le chiamate a `ytm` sono **serializzate** (coda unica, nessun processo parallelo),
+hanno un timeout e i codici di uscita diventano errori tipizzati: `0` ok, `1` sessione morta
+(si ferma e rimanda a `ytm-login`, nessun retry), `2` errore d'uso, `3` rate limit/gating. Il
+comando `auth` del CLI non è esposto ai tool.
+
+Pannello **Sessione** del plugin (solo titolare): `GET /api/media/ytm/status` esegue `ytm doctor`
+e mostra stato (viva/morta/non impostata), data di cattura e il comando da copiare per
+rinnovarla; il valore del segreto non torna mai al client. In un'istanza condivisa la sessione
+è del titolare: i membri la usano in lettura e le scritture vanno sul suo account YouTube
+Music.
+
 ### Comandi
 
 | Comando | Cosa fa |

@@ -12,7 +12,7 @@ export const mediaManifest: FrontendAppManifest = definePlugin({
   icon: Music,
   accent: "purple",
   layout: "focus",
-  hasPanel: false,
+  hasPanel: true,
   frame: "core",
   defaultInstanceName: "I miei media",
   agents: [
