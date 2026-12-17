@@ -2,12 +2,12 @@
 id: 214
 title: "La mappa che si vede: Google Maps JS, marker numerati per giorno, frecce tra le tappe, link a Google Maps"
 label: wayfinder:task
-status: open
-assignee: slave-214
+status: closed
+assignee: null
 blocked_by: [179]
 milestone: M15
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -57,3 +57,7 @@ li disegna l'agente come frecce.
 - `AdvancedMarkerElement` senza `mapId` non si disegna: il mapId va creato in console e messo in env.
 - La chiave Maps JS sta nel bundle: restrizioni per referrer obbligatorie; i caricamenti oltre le
   100/giorno sono bloccati dalla Demo Key (213).
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `8233fd6`): `TripMap` lazy (Google Maps JavaScript API caricata solo nel chunk della vista Viaggio) con `VITE_GOOGLE_MAPS_DEMO_KEY` + `VITE_GOOGLE_MAPS_MAP_ID` e placeholder chiaro senza chiave/mapId; marker numerati e colorati per giorno (`AdvancedMarkerElement`) con popup (nome, orario, indirizzo, descrizione, «Apri in Google Maps»), frecce dritte (`Polyline`) tra tappe consecutive del giorno selezionato, fit-bounds giorno/viaggio, legenda e filtro, «Percorso del giorno» con waypoint, attribuzione Google, avviso per le tappe senza coordinate; link puri replicati dal 213 (stesse stringhe). 12 test nuovi; `bun run build:web` verde (Google solo nel chunk lazy).

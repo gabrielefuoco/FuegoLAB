@@ -81,9 +81,9 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
   **Maps Demo Key** (senza carta), **link a Google Maps** (tappa e percorso del giorno), **niente
   routing né ottimizzatore**: l'ordine lo decide l'agente; i voti li racconta uno slave agy.
   — grilling 2026-12-16/17
-- [La mappa che si vede](tickets/214-mappa-posti-e-percorsi.md) — **Google Maps JS**, marker
-  numerati e colorati per giorno, frecce dritte tra le tappe, fit-bounds, popup, link a Google
-  Maps. — grilling 2026-12-16/17
+- [La mappa che si vede](tickets/214-mappa-posti-e-percorsi.md) — **chiuso il 2026-12-17**
+  (`8233fd6`): **Google Maps JS**, marker numerati e colorati per giorno, frecce dritte tra le
+  tappe, fit-bounds, popup, link a Google Maps. — grilling 2026-12-16/17
 
 Risolte nel grilling geo (16–17/12, deepsearch `C:/Users/gabri/Documents/Second_Brain/Senza nome
 1.md`, prova dello slave agy, mappa 10):
