@@ -1,5 +1,6 @@
 import path from "node:path";
 import { parseWebAccessEnv, type WebAccessOptions } from "./pi/webAccess";
+import { parsePlacesEnv, type PlacesEnvOptions } from "./places/env";
 
 export type SignupMode = "invite" | "closed" | "open";
 
@@ -54,6 +55,11 @@ export interface Env {
    * Le chiavi restano qui (lette da `.env`) e non vengono mai stampate né messe in config.
    */
   webAccess: WebAccessOptions;
+  /**
+   * Motore geo lato server (ticket 213): Places API (New) con la Maps Demo Key e il freno
+   * giornaliero `GEO_DAILY_CAP`. La chiave resta qui, non viene mai stampata né loggata.
+   */
+  places: PlacesEnvOptions;
 }
 
 export type EnvParseResult =
@@ -191,6 +197,14 @@ export function parseEnv(
     : { braveApiKeys: [], tavilyApiKeys: [], ssrfAllowRanges: [] };
   if (!webAccessParsed.ok) errors.push(...webAccessParsed.errors);
 
+  // Motore geo (ticket 213). Opzionale: senza chiave il client Places risponde con un
+  // errore tipizzato al primo uso, il Core parte lo stesso.
+  const placesParsed = parsePlacesEnv(source);
+  const places: PlacesEnvOptions = placesParsed.ok
+    ? placesParsed.value
+    : { apiKey: "", dailyCap: 100 };
+  if (!placesParsed.ok) errors.push(...placesParsed.errors);
+
   if (errors.length > 0) {
     return { ok: false, errors };
   }
@@ -217,6 +231,7 @@ export function parseEnv(
       automation,
       ...(agentProvider !== undefined ? { agentProvider } : {}),
       webAccess,
+      places,
     },
   };
 }
