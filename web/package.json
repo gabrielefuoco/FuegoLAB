@@ -12,6 +12,7 @@
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fuegolab/plugin-books": "workspace:*",
+    "@fuegolab/plugin-briefing": "workspace:*",
     "@fuegolab/plugin-files": "workspace:*",
     "@fuegolab/plugin-fitness": "workspace:*",
     "@fuegolab/plugin-media": "workspace:*",

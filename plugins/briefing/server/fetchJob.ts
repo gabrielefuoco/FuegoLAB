@@ -1,0 +1,219 @@
+import { and, asc, eq } from "drizzle-orm";
+import { db as defaultDb } from "@core/db/client";
+import { parseFeed } from "./feedParser";
+import { briefingItems, briefingSources } from "./schema";
+import type {
+  FetchReport,
+  SourceFetchReport,
+} from "./types";
+
+/**
+ * Il job di fetch del Briefing (ticket 184): codice del plugin, non dell'agente.
+ *
+ * Per ogni fonte **attiva** dell'istanza:
+ * - conditional GET con `If-None-Match` / `If-Modified-Since` (ETag e Last-Modified
+ *   stanno nelle colonne della fonte, non in un `.state.json`);
+ * - 304 → nessun item nuovo, ma il fetch è riuscito: `lastFetchAt` avanza;
+ * - 200 → parsing RSS/Atom/YouTube, filtro sulla finestra, inserimento degli item nuovi
+ *   (unici per `guid` e per URL normalizzato dentro l'istanza).
+ *
+ * La finestra parte dall'ultimo fetch riuscito (`lastFetchAt`), con default 24h se non
+ * c'è mai stato e safety cap a 48h se l'ultimo è più vecchio.
+ */
+
+export type FetchLike = (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) => Promise<Response>;
+
+export type BriefingDatabase = typeof defaultDb;
+
+export interface FetchJobOptions {
+  database: BriefingDatabase;
+  instanceId: string;
+  fetchImpl?: FetchLike;
+  /** Orologio iniettabile (test deterministici). */
+  now?: Date;
+  /** Finestra quando la fonte non è mai stata letta (default 24h). */
+  lookbackHours?: number;
+  /** Tetto massimo della finestra (default 48h). */
+  maxWindowHours?: number;
+}
+
+const HOUR_MS = 3_600_000;
+const DEFAULT_LOOKBACK_HOURS = 24;
+const DEFAULT_MAX_WINDOW_HOURS = 48;
+const FETCH_TIMEOUT_MS = 15_000;
+
+const REQUEST_HEADERS: Record<string, string> = {
+  "User-Agent": "FuegoLAB-Briefing/0.1 (+https://fuegolab.local)",
+  Accept:
+    "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+};
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+export async function runFetchJob(
+  options: FetchJobOptions,
+): Promise<FetchReport> {
+  const database = options.database;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const now = options.now ?? new Date();
+  const lookbackHours = options.lookbackHours ?? DEFAULT_LOOKBACK_HOURS;
+  const maxWindowHours = options.maxWindowHours ?? DEFAULT_MAX_WINDOW_HOURS;
+  const capStart = now.getTime() - maxWindowHours * HOUR_MS;
+
+  const sources = database
+    .select()
+    .from(briefingSources)
+    .where(
+      and(
+        eq(briefingSources.instanceId, options.instanceId),
+        eq(briefingSources.active, true),
+      ),
+    )
+    .orderBy(asc(briefingSources.addedAt), asc(briefingSources.id))
+    .all();
+
+  const sourceReports: SourceFetchReport[] = [];
+
+  for (const source of sources) {
+    const windowStart = source.lastFetchAt
+      ? new Date(Math.max(source.lastFetchAt.getTime(), capStart))
+      : new Date(now.getTime() - lookbackHours * HOUR_MS);
+
+    const report: SourceFetchReport = {
+      sourceId: source.id,
+      name: source.name,
+      url: source.url,
+      status: "error",
+      windowStart: windowStart.toISOString(),
+      parsed: 0,
+      inWindow: 0,
+      inserted: 0,
+      duplicates: 0,
+      outOfWindow: 0,
+    };
+
+    const headers: Record<string, string> = { ...REQUEST_HEADERS };
+    if (source.etag) headers["If-None-Match"] = source.etag;
+    if (source.lastModified) {
+      headers["If-Modified-Since"] = source.lastModified;
+    }
+
+    try {
+      const res = await fetchImpl(source.url, {
+        method: "GET",
+        headers,
+        redirect: "follow",
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+
+      if (res.status === 304) {
+        await res.body?.cancel().catch(() => {});
+        database
+          .update(briefingSources)
+          .set({
+            lastFetchAt: now,
+            etag: res.headers.get("etag") ?? source.etag,
+            lastModified:
+              res.headers.get("last-modified") ?? source.lastModified,
+          })
+          .where(
+            and(
+              eq(briefingSources.id, source.id),
+              eq(briefingSources.instanceId, options.instanceId),
+            ),
+          )
+          .run();
+        report.status = "not_modified";
+        report.httpStatus = 304;
+        sourceReports.push(report);
+        continue;
+      }
+
+      report.httpStatus = res.status;
+      if (res.status !== 200) {
+        await res.body?.cancel().catch(() => {});
+        report.status = "error";
+        report.error = `HTTP ${res.status}`;
+        sourceReports.push(report);
+        continue;
+      }
+
+      const xml = await res.text();
+      const parsed = parseFeed(xml, { baseUrl: source.url });
+      if (parsed.format === "unknown") {
+        report.status = "error";
+        report.error = "Formato feed non riconosciuto";
+        sourceReports.push(report);
+        continue;
+      }
+
+      report.parsed = parsed.items.length;
+
+      for (const item of parsed.items) {
+        // Data illeggibile o assente: come la skill, si tratta come "adesso" (in finestra).
+        const publishedAt = item.publishedAt ?? now;
+        if (publishedAt.getTime() < windowStart.getTime()) {
+          report.outOfWindow += 1;
+          continue;
+        }
+        report.inWindow += 1;
+
+        const inserted = database
+          .insert(briefingItems)
+          .values({
+            id: crypto.randomUUID(),
+            instanceId: options.instanceId,
+            sourceId: source.id,
+            guid: item.guid,
+            url: item.url,
+            title: item.title,
+            summary: item.summary || null,
+            publishedAt,
+            fetchedAt: now,
+          })
+          .onConflictDoNothing()
+          .returning({ id: briefingItems.id })
+          .get();
+        if (inserted) report.inserted += 1;
+        else report.duplicates += 1;
+      }
+
+      // Fetch riuscito: lo stato della fonte (ETag compreso) avanza qui.
+      database
+        .update(briefingSources)
+        .set({
+          lastFetchAt: now,
+          etag: res.headers.get("etag") ?? null,
+          lastModified: res.headers.get("last-modified") ?? null,
+        })
+        .where(
+          and(
+            eq(briefingSources.id, source.id),
+            eq(briefingSources.instanceId, options.instanceId),
+          ),
+        )
+        .run();
+      report.status = "ok";
+    } catch (error) {
+      report.status = "error";
+      report.error = errorMessage(error);
+    }
+
+    sourceReports.push(report);
+  }
+
+  return {
+    instanceId: options.instanceId,
+    fetchedAt: now.toISOString(),
+    sources: sourceReports,
+    totalParsed: sourceReports.reduce((sum, entry) => sum + entry.parsed, 0),
+    totalInserted: sourceReports.reduce((sum, entry) => sum + entry.inserted, 0),
+    errors: sourceReports.filter((entry) => entry.status === "error").length,
+  };
+}

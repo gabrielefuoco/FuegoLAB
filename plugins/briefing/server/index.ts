@@ -1,0 +1,328 @@
+import path from "node:path";
+import type { Context } from "hono";
+import { Hono } from "hono";
+import { Type } from "typebox";
+import Value from "typebox/value";
+import type { AppEnv } from "@core/auth/types";
+import { db as defaultDb } from "@core/db/client";
+import { jsonError } from "@core/http/errors";
+import {
+  createInstanceResolver,
+  requestInstanceId,
+  type InstanceResolver,
+} from "@core/instances";
+import {
+  defineBackendApp,
+  type RegisteredBackendApp,
+} from "@core/registry/defineBackendApp";
+import type { BackendAgentDefinition } from "@core/registry/types";
+import { briefingCapabilities } from "../capabilities";
+import {
+  BriefingValidationError,
+  briefingService as defaultBriefingService,
+  createBriefingService,
+  type BriefingDatabase,
+} from "./briefingService";
+import type { FetchLike } from "./fetchJob";
+import { briefingSchema } from "./schema";
+import type {
+  CreateBriefingSourceInput,
+  UpdateBriefingSourcePatch,
+} from "./types";
+
+/**
+ * Plugin Briefing (ticket 184): le fonti dell'app, il job di fetch e la lettura degli
+ * item nuovi. Il Curatore (agente unico, ticket 185) porterà prompt, tool e skill;
+ * qui c'è la definizione minima perché l'app esista e dichiari il suo agente.
+ */
+const CURATOR_SYSTEM_PROMPT = `Sei il Curatore: l'unico agente dell'app Briefing.
+
+Leggi gli item nuovi delle fonti e scrivi il briefing del giorno come artefatto
+(\`briefings/AAAA-MM-GG.md\`). Rispondi in italiano, conciso.`;
+
+const SourceKindSchema = Type.Union([
+  Type.Literal("rss"),
+  Type.Literal("youtube"),
+]);
+const SourceTierSchema = Type.Union([
+  Type.Literal("important"),
+  Type.Literal("normal"),
+]);
+
+const CreateSourceSchema = Type.Object(
+  {
+    name: Type.String({ minLength: 1, maxLength: 200 }),
+    url: Type.String({ minLength: 1, maxLength: 2048 }),
+    kind: SourceKindSchema,
+    tier: Type.Optional(SourceTierSchema),
+    category: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    active: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+const UpdateSourceSchema = Type.Object(
+  {
+    name: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+    url: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+    kind: Type.Optional(SourceKindSchema),
+    tier: Type.Optional(SourceTierSchema),
+    category: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    active: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+function validationErrorResponse(
+  c: Context<AppEnv>,
+  error: unknown,
+): Response {
+  if (error instanceof BriefingValidationError) {
+    return jsonError(c, "VALIDATION", error.message, 400);
+  }
+  throw error;
+}
+
+/** `undefined` se assente, `null` se non è una data ISO valida. */
+function parseQueryDate(value: string | undefined): Date | undefined | null {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const ms = Date.parse(trimmed);
+  return Number.isFinite(ms) ? new Date(ms) : null;
+}
+
+async function readJsonBody(
+  c: Context<AppEnv>,
+): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
+  try {
+    return { ok: true, body: await c.req.json() };
+  } catch {
+    return {
+      ok: false,
+      response: jsonError(c, "VALIDATION", "Corpo JSON non valido", 400),
+    };
+  }
+}
+
+export interface CreateBriefingBackendAppOptions {
+  db?: BriefingDatabase;
+  resolveInstance?: InstanceResolver;
+  fetchImpl?: FetchLike;
+  now?: () => Date;
+}
+
+export function createBriefingBackendApp(
+  options: CreateBriefingBackendAppOptions = {},
+): RegisteredBackendApp {
+  const service =
+    options.db || options.fetchImpl || options.now
+      ? createBriefingService({
+          db: options.db,
+          fetchImpl: options.fetchImpl,
+          now: options.now,
+        })
+      : defaultBriefingService;
+
+  const resolveInstance =
+    options.resolveInstance ??
+    createInstanceResolver(options.db ?? defaultDb);
+
+  const curatorAgent: BackendAgentDefinition = {
+    id: "curator",
+    name: "Curatore",
+    systemPrompt: CURATOR_SYSTEM_PROMPT,
+    thinkingLevel: "low",
+    // Il Curatore lavora nel workspace dell'istanza (scrive i briefing come artefatti),
+    // senza shell: i tool e la skill arrivano con il ticket 185.
+    toolbox: { workspace: true, sandbox: false, skills: "readonly" },
+    toolLabels: {},
+    createTools: () => [],
+  };
+
+  return defineBackendApp({
+    id: "briefing",
+    capabilities: briefingCapabilities,
+    schema: briefingSchema,
+    migrationsDir: path.resolve(import.meta.dir, "drizzle"),
+    agents: { curator: curatorAgent },
+    hitlHandlers: {},
+    mountRoutes(api: Hono<AppEnv>) {
+      // GET /api/briefing/sources
+      api.get("/briefing/sources", (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "briefing",
+          resolveInstance,
+        );
+        return c.json(service.listSources(instanceId));
+      });
+
+      // POST /api/briefing/sources
+      api.post("/briefing/sources", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "briefing",
+          resolveInstance,
+        );
+        const parsed = await readJsonBody(c);
+        if (!parsed.ok) return parsed.response;
+        if (!Value.Check(CreateSourceSchema, parsed.body)) {
+          return jsonError(c, "VALIDATION", "Dati fonte non validi", 400);
+        }
+        try {
+          const source = service.createSource(
+            instanceId,
+            parsed.body as CreateBriefingSourceInput,
+          );
+          return c.json(source, 201);
+        } catch (error) {
+          return validationErrorResponse(c, error);
+        }
+      });
+
+      // PATCH /api/briefing/sources/:id
+      api.patch("/briefing/sources/:id", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "briefing",
+          resolveInstance,
+        );
+        const parsed = await readJsonBody(c);
+        if (!parsed.ok) return parsed.response;
+        if (!Value.Check(UpdateSourceSchema, parsed.body)) {
+          return jsonError(c, "VALIDATION", "Dati aggiornamento non validi", 400);
+        }
+        try {
+          const updated = service.updateSource(
+            instanceId,
+            c.req.param("id"),
+            parsed.body as UpdateBriefingSourcePatch,
+          );
+          if (!updated) {
+            return jsonError(c, "NOT_FOUND", "Fonte non trovata", 404);
+          }
+          return c.json(updated);
+        } catch (error) {
+          return validationErrorResponse(c, error);
+        }
+      });
+
+      // DELETE /api/briefing/sources/:id
+      api.delete("/briefing/sources/:id", (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "briefing",
+          resolveInstance,
+        );
+        const removed = service.deleteSource(instanceId, c.req.param("id"));
+        if (!removed) {
+          return jsonError(c, "NOT_FOUND", "Fonte non trovata", 404);
+        }
+        return c.json({ ok: true });
+      });
+
+      // POST /api/briefing/fetch — il job, non l'agente
+      api.post("/briefing/fetch", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "briefing",
+          resolveInstance,
+        );
+        return c.json(await service.fetch(instanceId));
+      });
+
+      // GET /api/briefing/items?since=&publishedSince=&sourceId=&limit=
+      api.get("/briefing/items", (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "briefing",
+          resolveInstance,
+        );
+
+        const since = parseQueryDate(c.req.query("since"));
+        if (since === null) {
+          return jsonError(c, "VALIDATION", "Parametro since non valido", 400);
+        }
+        const publishedSince = parseQueryDate(c.req.query("publishedSince"));
+        if (publishedSince === null) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Parametro publishedSince non valido",
+            400,
+          );
+        }
+
+        const limitRaw = c.req.query("limit");
+        let limit: number | undefined;
+        if (limitRaw !== undefined) {
+          const parsed = Number(limitRaw);
+          if (!Number.isFinite(parsed) || parsed <= 0) {
+            return jsonError(c, "VALIDATION", "Parametro limit non valido", 400);
+          }
+          limit = Math.trunc(parsed);
+        }
+
+        const sourceId = c.req.query("sourceId")?.trim() || undefined;
+        return c.json(
+          service.listItems(instanceId, {
+            ...(since ? { since } : {}),
+            ...(publishedSince ? { publishedSince } : {}),
+            ...(sourceId ? { sourceId } : {}),
+            ...(limit !== undefined ? { limit } : {}),
+          }),
+        );
+      });
+    },
+  });
+}
+
+export const briefingBackendApp: RegisteredBackendApp =
+  createBriefingBackendApp();
+
+export default briefingBackendApp;
+
+export {
+  briefingService,
+  createBriefingService,
+  BriefingValidationError,
+  type BriefingDatabase,
+  type BriefingService,
+  type BriefingServiceDeps,
+} from "./briefingService";
+export {
+  cleanHtmlText,
+  decodeEntities,
+  normalizeUrl,
+  parseFeed,
+  parseFeedDate,
+  type ParseFeedOptions,
+  type ParsedFeed,
+  type ParsedFeedFormat,
+  type ParsedFeedItem,
+} from "./feedParser";
+export {
+  runFetchJob,
+  type FetchJobOptions,
+  type FetchLike,
+} from "./fetchJob";
+export { briefingCapabilities } from "../capabilities";
+export {
+  briefingItems,
+  briefingSchema,
+  briefingSources,
+} from "./schema";
+export type * from "./types";
