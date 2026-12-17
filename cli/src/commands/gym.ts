@@ -6,10 +6,10 @@ import type {
   LogSetResponse,
   SetType,
 } from "@fuegolab/shared/fitness";
-import { resolveClientConfig } from "../config";
 import { appError, usageError } from "../errors";
 import { GROUP_HELP } from "../help";
-import { createApiClient, type FetchLike } from "../http";
+import { createCliApiClient } from "../api";
+import type { FetchLike } from "../http";
 import { writeJson, writeLine, type OutputWriters } from "../output";
 import {
   assertNoExtraPositionals,
@@ -53,8 +53,12 @@ export async function runGymCommand(
     }
     assertNoExtraPositionals(parsed.positionals);
 
-    const cfg = resolveClientConfig({ urlFlag: parsed.values.url });
-    const api = createApiClient({ baseUrl: cfg.url, token: cfg.token, fetchImpl });
+    const api = await createCliApiClient({
+      urlFlag: parsed.values.url,
+      instance: parsed.values.instance,
+      appId: "fitness",
+      fetchImpl,
+    });
     const result = await api.get<ExerciseDto[]>("/api/fitness/exercises", {
       muscle: parsed.values.muscle,
       q: parsed.values.q,
@@ -105,8 +109,12 @@ export async function runGymCommand(
       throw usageError("Opzione obbligatoria mancante: --exercise <id>.");
     }
 
-    const cfg = resolveClientConfig({ urlFlag: parsed.values.url });
-    const api = createApiClient({ baseUrl: cfg.url, token: cfg.token, fetchImpl });
+    const api = await createCliApiClient({
+      urlFlag: parsed.values.url,
+      instance: parsed.values.instance,
+      appId: "fitness",
+      fetchImpl,
+    });
     const result = await api.get<LoadSuggestionDto>("/api/fitness/suggest-load", {
       exerciseId,
       variantId: parsed.values.variant,
@@ -182,8 +190,12 @@ export async function runGymCommand(
       ...(rawSetType ? { setType: rawSetType as SetType } : {}),
     };
 
-    const cfg = resolveClientConfig({ urlFlag: parsed.values.url });
-    const api = createApiClient({ baseUrl: cfg.url, token: cfg.token, fetchImpl });
+    const api = await createCliApiClient({
+      urlFlag: parsed.values.url,
+      instance: parsed.values.instance,
+      appId: "fitness",
+      fetchImpl,
+    });
     const result = await api.post<LogSetResponse>(
       `/api/fitness/workouts/${encodeURIComponent(workoutId)}/sets`,
       body,
@@ -217,8 +229,12 @@ export async function runGymCommand(
     const muscle = parsed.values.group ?? parsed.values.muscle;
     const windowDays = parseWindowDays(parsed.values.window);
 
-    const cfg = resolveClientConfig({ urlFlag: parsed.values.url });
-    const api = createApiClient({ baseUrl: cfg.url, token: cfg.token, fetchImpl });
+    const api = await createCliApiClient({
+      urlFlag: parsed.values.url,
+      instance: parsed.values.instance,
+      appId: "fitness",
+      fetchImpl,
+    });
     const result = await api.get<GymMetricsSummaryDto>("/api/fitness/metrics", {
       muscle,
       exerciseId: parsed.values.exercise,

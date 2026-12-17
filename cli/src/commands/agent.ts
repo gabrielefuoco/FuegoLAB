@@ -1,5 +1,6 @@
 import { CliError, usageError } from "../errors";
 import { resolveClientConfig } from "../config";
+import { resolveInstanceArg, validateInstanceArg } from "../api";
 import type { FetchLike } from "../http";
 import { writeJson, writeLine, type OutputWriters } from "../output";
 import { parseCommandArgs, parseNumberArg } from "../parse";
@@ -209,11 +210,39 @@ export async function runAgentCommand(
   const doFetch: FetchLike = fetchImpl ?? globalThis.fetch;
   const [appId, agentId] = target.split("/") as [string, string];
 
+  // `--instance <nome|id>` (ticket 210): si risolve a monte fra le istanze dell'app
+  // dell'agente; senza, il server sceglie la default. Errori chiari, rispettando `--json`.
+  validateInstanceArg(parsed.values.instance);
+  let instanceId: string | undefined;
+  try {
+    instanceId = await resolveInstanceArg({
+      raw: parsed.values.instance,
+      appId,
+      cfg,
+      fetchImpl: doFetch,
+    });
+  } catch (err) {
+    if (err instanceof CliError) {
+      exitWith(
+        writers,
+        json,
+        AGENT_EXIT.TURN_FAILED,
+        { error: { code: "INSTANCE_NOT_FOUND", message: err.message } },
+        err.message,
+      );
+    }
+    throw err;
+  }
+
+  const messagesPath = `/api/v1/agents/${encodeURIComponent(appId)}/${encodeURIComponent(agentId)}/messages${
+    instanceId ? `?instance=${encodeURIComponent(instanceId)}` : ""
+  }`;
+
   const sent = await callApi(
     doFetch,
     { url: cfg.url, token: cfg.token },
     "POST",
-    `/api/v1/agents/${encodeURIComponent(appId)}/${encodeURIComponent(agentId)}/messages`,
+    messagesPath,
     {
       content: text,
       ...(clientMessageId ? { clientMessageId } : {}),

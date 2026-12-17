@@ -9,6 +9,7 @@ import {
   defaultInstanceForApp,
   defaultInstanceId,
 } from "./defaults";
+import { roleOf } from "./membership";
 
 export type InstanceRow = typeof instances.$inferSelect;
 export type InstanceAgentRow = typeof instanceAgents.$inferSelect;
@@ -62,10 +63,31 @@ export function listInstanceAgents(
 }
 
 /**
+ * Le istanze di cui l'utente è titolare o membro, eventualmente filtrate per app.
+ * Ordinate per creazione: è l'ordine con cui le mostrano le rotte e la CLI.
+ */
+export function listInstancesForMember(
+  db: ChatDb,
+  params: { userId: string; appId?: string },
+): InstanceRow[] {
+  const filters = [eq(instanceMembers.userId, params.userId)];
+  if (params.appId) filters.push(eq(instances.appId, params.appId));
+  return db
+    .select({ instance: instances })
+    .from(instanceMembers)
+    .innerJoin(instances, eq(instances.id, instanceMembers.instanceId))
+    .where(and(...filters))
+    .orderBy(asc(instances.createdAt), asc(instances.id))
+    .all()
+    .map((row) => row.instance);
+}
+
+/**
  * Garantisce che l'utente abbia la sua istanza di default per l'app (se l'app ne
- * dichiara una). Idempotente: se il titolare ne ha già una, la restituisce senza
- * scrivere; altrimenti crea istanza, agenti del manifest e il titolare come `owner`.
- * Usata all'uso (chat/routine) e compatibile con la migration (stesso id deterministico).
+ * dichiara una). Idempotente: l'id è deterministico (`inst-<appId>-<userId>`, lo stesso
+ * della migration); se l'istanza esiste ma l'utente non è ancora membro (righe seminate
+ * dai test) completa agenti e titolarità senza toccare il resto.
+ * Usata all'uso (chat/rotte/routine) e compatibile con la migration.
  */
 export function ensureDefaultInstance(
   db: ChatDb,
@@ -74,10 +96,10 @@ export function ensureDefaultInstance(
   const definition = defaultInstanceForApp(params.appId);
   if (!definition) return null;
 
-  const existing = findOwnedInstance(db, params);
-  if (existing) return existing;
-
   const id = defaultInstanceId(params.appId, params.userId);
+  const existing = findInstanceById(db, id);
+  if (existing && roleOf(db, id, params.userId)) return existing;
+
   const now = params.now ?? new Date();
 
   db.transaction(

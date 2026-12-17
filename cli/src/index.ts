@@ -4,6 +4,7 @@ import { runAuthCommand } from "./commands/auth";
 import { runBooksCommand } from "./commands/books";
 import { runDietCommand } from "./commands/diet";
 import { runGymCommand } from "./commands/gym";
+import { runInstancesCommand } from "./commands/instances";
 import { CliError, usageError } from "./errors";
 import { GROUP_HELP, MAIN_HELP } from "./help";
 import type { FetchLike } from "./http";
@@ -49,6 +50,9 @@ export async function runCli(
         return 0;
       case "books":
         await runBooksCommand(rest, writers, options.fetchImpl);
+        return 0;
+      case "instances":
+        await runInstancesCommand(rest, writers, options.fetchImpl);
         return 0;
       default:
         throw usageError(`Comando o gruppo sconosciuto: '${group}'.`);

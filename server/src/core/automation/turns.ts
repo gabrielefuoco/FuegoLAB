@@ -14,6 +14,7 @@ import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/t
 import { runHeadlessTurn } from "../chat/headlessTurn";
 import type { HeadlessTurnDeps, HeadlessTurnInput } from "../chat/headlessTurn";
 import { ensureDefaultInstance } from "../instances/store";
+import { canAccessChat } from "../instances/access";
 
 /**
  * Il **delivery** dell'automazione (ticket 151).
@@ -77,6 +78,11 @@ export function findAutomationMessage(
     appId: string;
     agentId: string;
     clientMessageId: string;
+    /**
+     * L'istanza della porta (ticket 210): con un'istanza la chiave è dell'istanza, non
+     * dell'autore — due membri che usano la stessa `clientMessageId` sono lo stesso invio.
+     */
+    instanceId?: string | null;
     now?: Date;
   },
 ): AutomationMessageRow | null {
@@ -94,7 +100,9 @@ export function findAutomationMessage(
     .innerJoin(chatSessions, eq(chatSessions.id, chatMessages.chatId))
     .where(
       and(
-        eq(chatSessions.userId, params.userId),
+        params.instanceId
+          ? eq(chatSessions.instanceId, params.instanceId)
+          : eq(chatSessions.userId, params.userId),
         eq(chatSessions.appId, params.appId),
         eq(chatSessions.agentId, params.agentId),
         eq(chatMessages.clientMessageId, params.clientMessageId),
@@ -158,6 +166,12 @@ export function findOrCreateAutomationChat(
     userId: string;
     appId: string;
     agentId: string;
+    /**
+     * L'istanza scelta dalla porta (ticket 210): la chat dell'agente è **dell'istanza**
+     * (condivisa fra i membri), non dell'autore. Senza istanza resta il comportamento
+     * storico per autore (`userId`), per i chiamanti legacy e le app senza istanze.
+     */
+    instanceId?: string | null;
     dataDir?: string | undefined;
     now?: Date;
   },
@@ -172,7 +186,9 @@ export function findOrCreateAutomationChat(
     .from(chatSessions)
     .where(
       and(
-        eq(chatSessions.userId, params.userId),
+        params.instanceId
+          ? eq(chatSessions.instanceId, params.instanceId)
+          : eq(chatSessions.userId, params.userId),
         eq(chatSessions.appId, params.appId),
         eq(chatSessions.agentId, params.agentId),
         eq(chatSessions.archived, false),
@@ -186,6 +202,14 @@ export function findOrCreateAutomationChat(
 
   const id = crypto.randomUUID();
   const now = params.now ?? new Date();
+  const resolvedInstanceId =
+    params.instanceId ??
+    ensureDefaultInstance(db, {
+      userId: params.userId,
+      appId: params.appId,
+      now,
+    })?.id ??
+    null;
   const sessionsDir = sessionsDirFor(
     params.userId,
     params.appId,
@@ -201,12 +225,7 @@ export function findOrCreateAutomationChat(
       userId: params.userId,
       appId: params.appId,
       agentId: params.agentId,
-      instanceId:
-        ensureDefaultInstance(db, {
-          userId: params.userId,
-          appId: params.appId,
-          now,
-        })?.id ?? null,
+      instanceId: resolvedInstanceId,
       title: "Nuova chat",
       piSessionPath: buildPiSessionPath(params.userId, params.appId, params.agentId, id),
       archived: false,
@@ -246,18 +265,26 @@ export function readDelivery(
       assistantMessageId: chatTurns.assistantMessageId,
       errorCode: chatTurns.errorCode,
       errorMessage: chatTurns.errorMessage,
+      chatUserId: chatSessions.userId,
+      chatInstanceId: chatSessions.instanceId,
     })
     .from(chatTurns)
     .innerJoin(chatSessions, eq(chatSessions.id, chatTurns.chatId))
-    .where(
-      and(
-        eq(chatTurns.id, params.deliveryId),
-        eq(chatSessions.userId, params.userId),
-      ),
-    )
+    .where(eq(chatTurns.id, params.deliveryId))
     .get();
 
   if (!turn) return null;
+  // L'accesso segue l'istanza della chat (ticket 210): un membro può leggere l'esito di
+  // un turno della chat condivisa; un estraneo no, e una chat storica resta dell'autore.
+  if (
+    !canAccessChat(
+      db,
+      { instanceId: turn.chatInstanceId, userId: turn.chatUserId },
+      params.userId,
+    )
+  ) {
+    return null;
+  }
 
   const terminal = turn.status !== "running";
   let answer: string | null = null;

@@ -24,7 +24,7 @@ punto di tutta l'architettura, ed è quello che spiega la [guida qui sotto](#agg
 | `web/src/core/` | La cornice: layout (`AppWorkspace`, pannello, barra mobile), chat, HITL carousel, design system, i18n, PWA. |
 | `web/src/apps/` | `registry.ts` (valida l'insieme) e `generated.ts` (manifest dei plugin, generato). |
 | `plugins/<id>/` | Un plugin: `capabilities.ts`, `server/`, `web/`. Vedi `plugins/books` (completo), `plugins/files` (minimo), `plugins/fitness` (due agenti, tabelle, rotte multiple). |
-| `cli/src/` | CLI `fuego`: `auth`, `books`, `gym`, `diet`. |
+| `cli/src/` | CLI `fuego`: `auth`, `books`, `gym`, `diet`, `agent`, `instances` (con `--instance <nome|id>`). |
 | `sandbox/`, `supervisor/` | Officina degli agenti: container dove girano i comandi (`bash`), con un supervisor che ne crea uno per workspace. |
 | `scripts/` | `gen-plugin-registry.ts`, `gate-fourth-app.ts`, `e2e.sh`, `backup.sh`, `reset-workspace.sh`, fixture della quarta app. |
 | `docs/spec/` | Specifica tecnica per area (`08-plugins.md` è la versione lunga di questa guida). |

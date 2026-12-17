@@ -169,11 +169,11 @@ interface ErrorBody {
 }
 
 describe("rotte Viaggi: istanza", () => {
-  test("senza ?instance= → 404 (Viaggi non ha istanza di default)", async () => {
+  test("senza ?instance= → usa l'unica istanza dell'app (Viaggi non ha default)", async () => {
     const { app } = createApp();
     const res = await app.request("/api/trips/days", { headers: A });
-    expect(res.status).toBe(404);
-    expect(((await res.json()) as ErrorBody).code).toBe("NOT_FOUND");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([]);
   });
 
   test("senza autenticazione → 401", async () => {

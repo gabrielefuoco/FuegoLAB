@@ -20,7 +20,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { AppEnv } from "../../auth/types";
-import { chatQueue, routineRuns, routines } from "../../db/schema";
+import { chatQueue, instanceMembers, instances, routineRuns, routines } from "../../db/schema";
 import { errorHandler } from "../../http/errors";
 import type { ProviderHost } from "../../providers/types";
 import type { BackendAppDefinition } from "../../registry/types";
@@ -114,6 +114,19 @@ function createHarness(
 ): Harness {
   const tdb = track(createTempTestDb());
   tdb.seedUsers([{ id: "u1", name: "Alice", email: "alice@example.com" }]);
+  // Ticket 210: una routine è dell'istanza. L'app finta dei test non dichiara una
+  // default: con una sola istanza del chiamante è quella che la rotta sceglie.
+  const seededAt = new Date();
+  tdb.db
+    .insert(instances)
+    .values({ id: "inst-dieta-u1", appId: APP_ID, name: "Dieta", createdAt: seededAt })
+    .onConflictDoNothing()
+    .run();
+  tdb.db
+    .insert(instanceMembers)
+    .values({ instanceId: "inst-dieta-u1", userId: "u1", role: "owner" })
+    .onConflictDoNothing()
+    .run();
 
   const now = options.now ?? (() => new Date());
   const deps: RoutineSchedulerDeps = {
@@ -126,7 +139,7 @@ function createHarness(
   const app = new Hono<AppEnv>();
   app.onError(errorHandler);
   app.use("/api/*", async (c, next) => {
-    c.set("user", makeFakeSessionUser("u1"));
+    c.set("user", makeFakeSessionUser(c.req.header("x-test-user") ?? "u1"));
     await next();
   });
   app.route("/api", createRoutineRoutes(deps));
@@ -681,5 +694,113 @@ describe("ticket 153 — segreto: generazione e hash", () => {
     expect(
       h.tdb.db.select().from(routineRuns).where(and(eq(routineRuns.routineId, id))).all(),
     ).toHaveLength(2);
+  });
+});
+
+describe("ticket 210 — la routine è dell'istanza", () => {
+  test("senza parametro usa l'unica istanza dell'app e la salva sulla routine", async () => {
+    const h = createHarness();
+    const { id } = await createScheduleRoutine(h);
+    expect(findRoutine(h.tdb.db, id)?.instanceId).toBe("inst-dieta-u1");
+  });
+
+  test("due istanze: senza indicazione VALIDATION; con instanceId/?instance= sceglie quella", async () => {
+    const h = createHarness();
+    h.tdb.db
+      .insert(instances)
+      .values({
+        id: "inst-dieta-b",
+        appId: APP_ID,
+        name: "Dieta B",
+        createdAt: new Date(),
+      })
+      .run();
+    h.tdb.db
+      .insert(instanceMembers)
+      .values({ instanceId: "inst-dieta-b", userId: "u1", role: "owner" })
+      .run();
+
+    const ambiguous = await h.request("POST", "/routines", {
+      name: "Ambigua",
+      instruction: "Istruzione",
+      appId: APP_ID,
+      agentId: AGENT_ID,
+      triggerKind: "schedule",
+      cron: "0 9 * * 0",
+      timezone: "Europe/Rome",
+    });
+    expect(ambiguous.status).toBe(400);
+    const body = (await ambiguous.json()) as { code: string; message: string };
+    expect(body.code).toBe("VALIDATION");
+    expect(body.message).toContain("?instance=<id>");
+
+    const inBody = await createScheduleRoutine(h, { instanceId: "inst-dieta-b" });
+    expect(findRoutine(h.tdb.db, inBody.id)?.instanceId).toBe("inst-dieta-b");
+
+    const viaQuery = await h.request("POST", "/routines?instance=inst-dieta-u1", {
+      name: "Sulla prima",
+      instruction: "Istruzione",
+      appId: APP_ID,
+      agentId: AGENT_ID,
+      triggerKind: "schedule",
+      cron: "0 9 * * 0",
+      timezone: "Europe/Rome",
+    });
+    expect(viaQuery.status).toBe(201);
+    const queryBody = (await viaQuery.json()) as { routine: { id: string } };
+    expect(findRoutine(h.tdb.db, queryBody.routine.id)?.instanceId).toBe(
+      "inst-dieta-u1",
+    );
+  });
+
+  test("un membro dell'istanza vede la routine condivisa; un estraneo no (404)", async () => {
+    const h = createHarness();
+    h.tdb.seedUsers([
+      { id: "u2", name: "Bob", email: "bob@example.com" },
+      { id: "u3", name: "Carla", email: "carla@example.com" },
+    ]);
+    h.tdb.db
+      .insert(instances)
+      .values({
+        id: "inst-dieta-shared",
+        appId: APP_ID,
+        name: "Condivisa",
+        createdAt: new Date(),
+      })
+      .run();
+    h.tdb.db
+      .insert(instanceMembers)
+      .values([
+        { instanceId: "inst-dieta-shared", userId: "u1", role: "owner" },
+        { instanceId: "inst-dieta-shared", userId: "u2", role: "member" },
+      ])
+      .run();
+
+    const { id } = await createScheduleRoutine(h, {
+      instanceId: "inst-dieta-shared",
+    });
+
+    const memberRead = await h.app.request(`/api/routines/${id}`, {
+      headers: { "x-test-user": "u2" },
+    });
+    expect(memberRead.status).toBe(200);
+    const memberList = await h.app.request("/api/routines", {
+      headers: { "x-test-user": "u2" },
+    });
+    expect(memberList.status).toBe(200);
+    const listBody = (await memberList.json()) as {
+      routines: Array<{ id: string }>;
+    };
+    expect(listBody.routines.map((routine) => routine.id)).toContain(id);
+
+    const strangerRead = await h.app.request(`/api/routines/${id}`, {
+      headers: { "x-test-user": "u3" },
+    });
+    expect(strangerRead.status).toBe(404);
+    const strangerList = await h.app.request(
+      `/api/routines?instance=inst-dieta-shared`,
+      { headers: { "x-test-user": "u3" } },
+    );
+    expect(strangerList.status).toBe(404);
   });
 });
