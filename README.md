@@ -8,8 +8,9 @@ Lo stack: Bun + Hono + SQLite/Drizzle + Better Auth + Pi SDK sul server, PWA Rea
 Tailwind v4 sul client, una CLI `fuego` per far pilotare i domain service da agenti esterni.
 
 Apps di oggi: **Libri** (`books`), **Fitness** (`fitness`: palestra + dieta), **File**
-(`files`: editor con shell). Aggiungerne una quarta non richiede di toccare il Core — è il
-punto di tutta l'architettura, ed è quello che spiega la [guida qui sotto](#aggiungere-un-agente).
+(`files`: editor con shell), **Briefing** (`briefing`: il morning briefing del Curatore).
+Aggiungerne una quarta non richiede di toccare il Core — è il punto di tutta
+l'architettura, ed è quello che spiega la [guida qui sotto](#aggiungere-un-agente).
 
 ---
 
@@ -190,6 +191,45 @@ sessione.
 
 Protocollo completo, limiti, prerequisiti e prova end-to-end (scenario 1–6 in
 `server/src/core/slaves/__tests__/e2e.test.ts`): [docs/spec/11-slaves.md](docs/spec/11-slaves.md).
+
+---
+
+## Briefing: il morning briefing
+
+L'app **Briefing** (`briefing`) è il morning briefing della mattina: un solo agente, il
+**Curatore**, legge gli item nuovi delle fonti (RSS/Atom e canali YouTube, due tier:
+`important` e `normal`) e scrive il **briefing di oggi** come **artefatto** —
+`briefings/AAAA-MM-GG.md` nel workspace dell'istanza — visibile nella superficie
+**Artefatti** (il terzo pannello del Core) e reso dal motore ricco condiviso: markdown,
+widget OpenUI, mermaid, HTML sanificato, embed YouTube, anteprima dei link.
+
+- **Fonti e fetch** — `plugins/briefing/` con due tabelle (`briefing_sources`,
+  `briefing_items`): il job di fetch è deterministico (conditional GET con ETag, finestra
+  dall'ultimo fetch riuscito, 24–48h; un secondo fetch non duplica). Le fonti si aggiungono
+  dal pannello **Fonti** (con discovery: incolli l'URL del sito o del canale) o in chat col
+  Curatore.
+- **Routine 06:00** — alla nascita dell'istanza il Core le crea la routine di default
+  (`curator`, `0 6 * * *`, `Europe/Rome`): `beforeRun` = fetch, poi il Curatore scrive il
+  briefing. La stessa cosa a mano: «fammi il briefing di oggi» in chat oppure «Genera
+  adesso» nel pannello.
+- **Artefatti come documenti** — il Curatore lo scrive con `write` e lo registra con
+  `save_artifact` (tool del Core): un artefatto è un documento del workspace, il file è la
+  verità; stesso path = stesso artefatto (aggiorna, non duplica). La **notifica** in inbox
+  (`type: artifact`) arriva solo alla prima creazione e solo se non stai guardando (battito
+  di presenza); l'aggiornamento è silenzioso. Anche a giornata vuota il file esiste e dice
+  «Niente di rilevante oggi».
+- **La skill del Curatore** — `skills/briefing/` nel workspace (seminata dal plugin, in
+  sola lettura): `SKILL.md` con la procedura e le reference (`fonti`, `redazione`,
+  `approfondimenti`), a divulgazione progressiva; il prompt resta breve.
+- **E2E offline** (nessuna rete, nessuna chiave LLM):
+
+  ```bash
+  bun test plugins/briefing/server/__tests__/briefingE2E.test.ts        # scenario 1–6
+  bun test web/src/core/markdown/__tests__/briefingRichRender.test.tsx  # il documento nel renderer
+  ```
+
+Dettagli e contratto (artefatti-documento, `save_artifact`, renderer, skill):
+[docs/spec/08-plugins.md](docs/spec/08-plugins.md) §«Caso di studio: il plugin Briefing».
 
 ---
 
