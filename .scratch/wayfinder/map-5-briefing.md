@@ -62,8 +62,8 @@ Dal grilling del 2026-12-16 (le decisioni sono scritte nei ticket che le attuano
 - [Vista Briefing](tickets/187-vista-briefing-fonti.md) — **chiuso il 2026-12-17** (`e2592a5`):
   il pannello Fonti (tier, active, aggiungi con discovery, ultimo errore, «Genera adesso»); i
   briefing sono artefatti per data.
-- [Briefing end-to-end](tickets/188-briefing-e2e-docs.md) — il giro completo con feed finti, e la
-  documentazione.
+- [Briefing end-to-end](tickets/188-briefing-e2e-docs.md) — **chiuso il 2026-12-17** (`5c96242`):
+  il giro completo con feed finti, e la documentazione.
 
 Risolte nel grilling delle nebbie (2026-12-16):
 
