@@ -3,7 +3,7 @@ id: 217
 title: "Lo slave agy: processo `agy -p` nel sandbox, stesso protocollo (brief file → report)"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-217
 blocked_by: [216]
 milestone: M16
 created: 2026-12-17

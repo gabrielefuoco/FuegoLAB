@@ -3,7 +3,7 @@ id: 171
 title: "Scope dei dati per istanza: `instanceId` in ogni tabella, guardia, Libri e Fitness convertiti"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-171
 blocked_by: [170]
 milestone: M6
 created: 2026-12-16
