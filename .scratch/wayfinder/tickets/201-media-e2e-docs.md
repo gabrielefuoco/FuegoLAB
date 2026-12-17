@@ -3,7 +3,7 @@ id: 201
 title: "Media end-to-end: ricerca → proposta → conferma → raccolta, video → trascrizione → proposta al musica; e i docs"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: slave-201
 blocked_by: [198, 199, 200]
 milestone: M12
 created: 2026-12-16
