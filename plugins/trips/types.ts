@@ -128,3 +128,126 @@ export interface CreateTripDocumentInput {
   fileName: string;
   fileType: string;
 }
+
+// ---------------------------------------------------------------------------
+// Proposte HITL del Pianificatore (ticket 178)
+// ---------------------------------------------------------------------------
+
+/**
+ * Una **tappa proposta**: gli stessi campi della tappa, più il link a Google Maps
+ * (ticket 213). Il link viaggia nel payload della proposta — la card lo mostra e lo si
+ * può aprire — ma **non** è una colonna: si ricalcola da coordinate e `place_id`.
+ */
+export interface TripsStageDraft {
+  activityTitle: string;
+  description?: string | null;
+  timeSlot?: string | null;
+  icon?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  locationAddress?: string | null;
+  subSteps?: string[];
+  imageUrl?: string | null;
+  /** Link a Google Maps (`core/places/links.ts`): `search/?api=1&query=…&query_place_id=…`. */
+  mapsUrl?: string | null;
+}
+
+/**
+ * Un passo del piano proposto dal Pianificatore (`trips.itinerary`).
+ *
+ * `label` è la riga leggibile che la card mostra («+ Tappa: «Pranzo da Nino» — Via Roma 1»):
+ * il commit la ignora, la usa solo chi legge il piano. `key`/`dayKey` legano fra loro i
+ * passi dello **stesso** piano: `create_day` con `key: "g1"` e le tappe che lo citano,
+ * così una proposta di più giorni nasce e si riempie in un colpo solo.
+ */
+export type TripsOperation =
+  | {
+      op: "create_day";
+      label: string;
+      key?: string;
+      title: string;
+      subtitle?: string | null;
+      zones?: string | null;
+      dateStr?: string | null;
+      dayName?: string | null;
+      anchorAddress?: string | null;
+      anchorLat?: number | null;
+      anchorLng?: number | null;
+    }
+  | {
+      op: "update_trip_day";
+      label: string;
+      dayId: string;
+      title?: string;
+      subtitle?: string | null;
+      zones?: string | null;
+      dateStr?: string | null;
+      dayName?: string | null;
+      anchorAddress?: string | null;
+      anchorLat?: number | null;
+      anchorLng?: number | null;
+      sortOrder?: number;
+    }
+  | {
+      op: "delete_trip_day";
+      label: string;
+      dayId: string;
+      /** Solo per la card: il titolo del giorno che sparisce. */
+      title?: string | null;
+    }
+  | ({
+      op: "add_trip_stage";
+      label: string;
+      dayId?: string;
+      dayKey?: string;
+      sortOrder?: number;
+    } & TripsStageDraft)
+  | {
+      op: "update_trip_stage";
+      label: string;
+      stageId: string;
+      dayId?: string;
+      sortOrder?: number;
+      timeSlot?: string | null;
+      icon?: string | null;
+      activityTitle?: string;
+      description?: string | null;
+      lat?: number | null;
+      lng?: number | null;
+      locationAddress?: string | null;
+      subSteps?: string[];
+      imageUrl?: string | null;
+      mapsUrl?: string | null;
+    }
+  | {
+      op: "delete_trip_stage";
+      label: string;
+      stageId: string;
+      activityTitle?: string | null;
+    }
+  | {
+      op: "move_trip_stage";
+      label: string;
+      stageId: string;
+      targetDayId: string;
+      sortOrder?: number;
+    };
+
+/** Il payload della proposta `trips.itinerary`: una riga leggibile e i passi da applicare. */
+export interface TripsItineraryPayload {
+  summary: string;
+  operations: TripsOperation[];
+}
+
+/** L'esito del commit: gli id toccati, per la ricevuta della card. */
+export interface TripsItineraryResult {
+  summary: string;
+  createdDayIds: string[];
+  updatedDayIds: string[];
+  deletedDayIds: string[];
+  createdStageIds: string[];
+  updatedStageIds: string[];
+  deletedStageIds: string[];
+  /** Tappe rimaste senza coordinate (geocodifica non riuscita o rimandata). */
+  ungeocodedStageIds: string[];
+}

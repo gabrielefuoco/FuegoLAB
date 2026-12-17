@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { db as defaultDb } from "@core/db/client";
+import type { HitlTransaction } from "@core/hitl/handlerTypes";
 import { AppError } from "@core/http/errors";
 import { isInsideWorkspace, workspaceDirFor } from "@core/workspace/paths";
 import type {
@@ -65,6 +66,13 @@ export interface TripsService {
   deleteDocument(instanceId: string, documentId: string): boolean;
   /** Il file di un documento dell'istanza, pronto da servire. `null` = non c'è (404). */
   resolveDocumentFile(instanceId: string, documentId: string): ResolvedDocumentFile | null;
+
+  /**
+   * Esegue `fn` con il servizio legato alla **transazione** `tx` (ticket 178): lo usano gli
+   * handler HITL, che devono fare tutte le scritture del piano dentro un solo commit.
+   * Come in `books`: `fn` è sincrona, perché dentro `db.transaction` non si sospende.
+   */
+  withTx<T>(tx: HitlTransaction, fn: () => T): T;
 }
 
 /**
@@ -195,7 +203,7 @@ const INVALID_DOCUMENT_PATH =
   "Percorso del documento non valido: usa un file relativo dentro inbox/ o out/ dell'istanza";
 
 export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
-  const database = deps.db ?? defaultDb;
+  let database = deps.db ?? defaultDb;
   const dataDir = deps.dataDir;
   const now = deps.now ?? (() => new Date());
 
@@ -275,6 +283,16 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
   }
 
   return {
+    withTx(tx, fn) {
+      const previous = database;
+      database = tx as unknown as TripsDatabase;
+      try {
+        return fn();
+      } finally {
+        database = previous;
+      }
+    },
+
     // ------------------------------------------------------------------ giorni
     listDays(instanceId) {
       return database
