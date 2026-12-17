@@ -1,15 +1,22 @@
 import "katex/dist/katex.min.css";
 import "./markdown.css";
-import { memo } from "react";
+import { Children, isValidElement, memo, type ReactNode } from "react";
 import ReactMarkdown, {
   defaultUrlTransform,
   type Components,
   type Options as ReactMarkdownOptions,
 } from "react-markdown";
 import rehypeKatex from "rehype-katex";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { cn } from "@/core/ui";
+import { LinkPreview } from "./LinkPreview";
+import { MermaidDiagram } from "./MermaidDiagram";
+import { remarkHtmlFences } from "./remarkHtmlFences";
+import { YouTubeEmbed } from "./YouTubeEmbed";
+import { parseYouTubeId } from "./youtube";
 
 export interface MarkdownProps {
   source: string;
@@ -19,9 +26,50 @@ export interface MarkdownProps {
 const REMARK_PLUGINS: ReactMarkdownOptions["remarkPlugins"] = [
   remarkGfm,
   remarkMath,
+  remarkHtmlFences,
 ];
-// rehype-katex v7 omits throwOnError from Options because its catch handler always falls back to throwOnError: false.
+
+/**
+ * Schema GitHub-like, esteso con i tag utili alla prosa e con `strip` più severo:
+ * script/style/svg/iframe spariscono con tutto il loro contenuto. `on*` e
+ * `javascript:` sono già fuori dallo schema di default; `rehype-raw` parsifica
+ * l'HTML e `rehype-sanitize` lo ripulisce **prima** di KaTeX.
+ */
+const HTML_SCHEMA = {
+  ...defaultSchema,
+  strip: [
+    ...(defaultSchema.strip ?? []),
+    "style",
+    "svg",
+    "math",
+    "iframe",
+    "object",
+    "embed",
+    "form",
+    "template",
+    "meta",
+    "link",
+    "base",
+  ],
+  tagNames: [
+    ...(defaultSchema.tagNames ?? []),
+    "figure",
+    "figcaption",
+    "mark",
+    "time",
+    "small",
+  ],
+  attributes: {
+    ...defaultSchema.attributes,
+    time: ["dateTime"],
+  },
+};
+
+// L'ordine conta: rehype-raw crea i nodi HTML, rehype-sanitize li pulisce, KaTeX
+// genera l'HTML fidato dei math dopo la sanificazione.
 const REHYPE_PLUGINS: ReactMarkdownOptions["rehypePlugins"] = [
+  rehypeRaw,
+  [rehypeSanitize, HTML_SCHEMA],
   [rehypeKatex, { strict: false }],
 ];
 
@@ -147,6 +195,52 @@ export function isExternalUrl(href: string): boolean {
   return /^https?:\/\//i.test(href);
 }
 
+function nodeText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(nodeText).join("");
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return nodeText(node.props.children);
+  }
+  return "";
+}
+
+function meaningfulChildren(children: ReactNode): ReactNode[] {
+  return Children.toArray(children).filter(
+    (child) => !(typeof child === "string" && child.trim() === ""),
+  );
+}
+
+function standaloneLink(
+  children: ReactNode,
+): { href: string; children: ReactNode } | null {
+  const nodes = meaningfulChildren(children);
+  if (nodes.length !== 1) return null;
+  const only = nodes[0];
+  if (!isValidElement<{ href?: unknown; children?: ReactNode }>(only)) {
+    return null;
+  }
+  if (typeof only.props.href !== "string" || !only.props.href) return null;
+  return { href: only.props.href, children: only.props.children };
+}
+
+function fenceFromChildren(
+  children: ReactNode,
+): { lang: string | null; text: string } | null {
+  const nodes = meaningfulChildren(children);
+  if (nodes.length !== 1) return null;
+  const only = nodes[0];
+  if (!isValidElement<{ className?: string; children?: ReactNode }>(only)) {
+    return null;
+  }
+  const className =
+    typeof only.props.className === "string" ? only.props.className : "";
+  const match = /(?:^|\s)language-([^\s]+)/.exec(className);
+  return {
+    lang: match ? match[1]!.toLowerCase() : null,
+    text: nodeText(only.props.children),
+  };
+}
+
 const MARKDOWN_COMPONENTS: Components = {
   a({ href, children, node: _node, ...rest }) {
     const safeHref = href ? defaultUrlTransform(href) : "";
@@ -164,6 +258,29 @@ const MARKDOWN_COMPONENTS: Components = {
         {children}
       </a>
     );
+  },
+  p({ children, node: _node, ...rest }) {
+    const link = standaloneLink(children);
+    if (link) {
+      const safeHref = defaultUrlTransform(link.href);
+      if (safeHref && isExternalUrl(safeHref)) {
+        const videoId = parseYouTubeId(safeHref);
+        if (videoId) return <YouTubeEmbed videoId={videoId} />;
+        return <LinkPreview href={safeHref}>{link.children}</LinkPreview>;
+      }
+    }
+    return <p {...rest}>{children}</p>;
+  },
+  pre({ children, node: _node, ...rest }) {
+    const fence = fenceFromChildren(children);
+    if (fence?.lang === "mermaid") {
+      return <MermaidDiagram code={fence.text} />;
+    }
+    if (fence?.lang === "youtube") {
+      const videoId = parseYouTubeId(fence.text);
+      if (videoId) return <YouTubeEmbed videoId={videoId} />;
+    }
+    return <pre {...rest}>{children}</pre>;
   },
   table({ children, node: _node, ...rest }) {
     return (
