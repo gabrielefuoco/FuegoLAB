@@ -10,6 +10,7 @@ import { t } from "@/core/i18n/strings.it";
 import { BottomTab, Chip, IconButton, SegmentedControl, Tooltip, cn } from "@/core/ui";
 import { useArtifactsQuery, useArtifactMutations } from "@/core/artifacts/queries";
 import { onShellCommand } from "@/core/command/bus";
+import { buildPresenceBeat, usePresenceHeartbeat } from "@/core/presence";
 import { useSurfaceRefresh } from "@/core/data";
 import { buildToolProvider } from "@/core/widgets/toolProvider";
 import { WidgetSourcesProvider } from "@/core/widgets/SourcesContext";
@@ -613,6 +614,17 @@ export function AppWorkspace({
   // Sul telefono il pannello è una vista piena: la chat non resta dietro a 0 px.
   const chatHidden =
     surface === "file" || (panelOpen && (fullscreen || !isDesktop));
+
+  // Presenza (ticket 190): il battito dice dove si sta guardando — l'app, l'istanza e la
+  // chat davvero a schermo (l'URL se la nomina, o lo snapshot della chat che è aperta).
+  // Nessun `artifactId`: il guscio non ha una vista di un singolo artefatto (la pagina
+  // Artefatti tiene l'aperto dentro di sé).
+  const presenceBeat = buildPresenceBeat({
+    appId: manifest.id,
+    instanceId: activeInstanceId,
+    chatId: chatHidden ? null : (route.chatId ?? snapshot.activeChatId),
+  });
+  usePresenceHeartbeat(presenceBeat);
 
   // Sorgenti dati dei widget: **un solo costruttore** per chat e artefatti.
   const widgetToolProvider = useMemo(
