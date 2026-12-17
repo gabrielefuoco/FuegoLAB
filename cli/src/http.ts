@@ -10,6 +10,8 @@ export interface ApiClientOptions {
   baseUrl: string;
   token: string;
   fetchImpl?: FetchLike;
+  /** Id dell'istanza risolta (ticket 210): finisce in `?instance=<id>` a ogni richiesta. */
+  instanceId?: string;
 }
 
 export interface ApiClient {
@@ -57,7 +59,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       body?: unknown;
     },
   ): Promise<T> {
-    const targetUrl = buildUrl(options.baseUrl, routePath, opts?.query);
+    const targetUrl = buildUrl(options.baseUrl, routePath, {
+      ...opts?.query,
+      ...(options.instanceId ? { instance: options.instanceId } : {}),
+    });
     const headers: Record<string, string> = {
       Authorization: `Bearer ${options.token}`,
       Accept: "application/json",

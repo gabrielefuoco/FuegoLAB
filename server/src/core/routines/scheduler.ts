@@ -100,6 +100,7 @@ export function enqueueRunItem(
     userId: routine.userId,
     appId: routine.appId,
     agentId: routine.agentId,
+    instanceId: routine.instanceId,
     dataDir: deps.dataDir,
     now: now(),
   });

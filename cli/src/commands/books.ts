@@ -1,8 +1,8 @@
 import type { BookItem } from "@fuegolab/shared/books";
-import { resolveClientConfig } from "../config";
 import { usageError } from "../errors";
 import { GROUP_HELP } from "../help";
-import { createApiClient, type FetchLike } from "../http";
+import { createCliApiClient } from "../api";
+import type { FetchLike } from "../http";
 import { writeJson, writeLine, type OutputWriters } from "../output";
 import {
   assertNoExtraPositionals,
@@ -50,8 +50,12 @@ export async function runBooksCommand(
       max: 10,
     });
 
-    const cfg = resolveClientConfig({ urlFlag: parsed.values.url });
-    const api = createApiClient({ baseUrl: cfg.url, token: cfg.token, fetchImpl });
+    const api = await createCliApiClient({
+      urlFlag: parsed.values.url,
+      instance: parsed.values.instance,
+      appId: "books",
+      fetchImpl,
+    });
     const books = await api.get<BookItem[]>("/api/books", {
       status,
       q: parsed.values.q,

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, lte } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import type {
   RoutineDto,
   RoutineLimitPolicy,
@@ -116,20 +116,37 @@ export function findRoutine(db: ChatDb, id: string): RoutineRow | null {
 
 export function listRoutines(
   db: ChatDb,
-  params: { userId: string; appId?: string; agentId?: string },
+  params: {
+    userId: string;
+    appId?: string;
+    agentId?: string;
+    /** Con un'istanza esplicita si filtra a quella (la membership la verifica la rotta). */
+    instanceId?: string;
+    /** Le istanze di cui l'utente è membro: le routine dell'istanza sono visibili a tutti. */
+    accessibleInstanceIds?: string[];
+  },
 ): RoutineDto[] {
-  const where = params.appId
-    ? and(
-        eq(routines.userId, params.userId),
-        eq(routines.appId, params.appId),
-        ...(params.agentId ? [eq(routines.agentId, params.agentId)] : []),
-      )
-    : eq(routines.userId, params.userId);
+  const scope =
+    params.instanceId !== undefined
+      ? eq(routines.instanceId, params.instanceId)
+      : (() => {
+          const legacy = and(
+            isNull(routines.instanceId),
+            eq(routines.userId, params.userId),
+          );
+          const ids = params.accessibleInstanceIds ?? [];
+          return ids.length > 0
+            ? or(legacy, inArray(routines.instanceId, ids))
+            : legacy;
+        })();
+  const conditions = [scope];
+  if (params.appId) conditions.push(eq(routines.appId, params.appId));
+  if (params.agentId) conditions.push(eq(routines.agentId, params.agentId));
 
   const rows = db
     .select()
     .from(routines)
-    .where(where)
+    .where(and(...conditions))
     .orderBy(desc(routines.updatedAt))
     .all();
 

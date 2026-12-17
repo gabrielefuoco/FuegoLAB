@@ -15,6 +15,8 @@ import {
   chatMessages,
   chatSessions,
   chatTurns,
+  instanceMembers,
+  instances,
   pendingActions,
   user as userTable,
 } from "../../db/schema";
@@ -114,6 +116,34 @@ function createHarness(options: HarnessOptions = {}): Harness {
         createdAt: now,
         updatedAt: now,
       },
+    ])
+    .onConflictDoNothing()
+    .run();
+
+  // Ticket 210: la porta risolve l'istanza anche per le app senza istanza di default
+  // dichiarata (come l'app finta dei test). Un'istanza per utente: senza `instanceId` la
+  // porta ricade su quella sola; i test sulle due istanze ne aggiungono una seconda.
+  db.insert(instances)
+    .values([
+      {
+        id: "inst-fake-app-user-1",
+        appId: "fake-app",
+        name: "Test 1",
+        createdAt: now,
+      },
+      {
+        id: "inst-fake-app-user-2",
+        appId: "fake-app",
+        name: "Test 2",
+        createdAt: now,
+      },
+    ])
+    .onConflictDoNothing()
+    .run();
+  db.insert(instanceMembers)
+    .values([
+      { instanceId: "inst-fake-app-user-1", userId: "user-1", role: "owner" },
+      { instanceId: "inst-fake-app-user-2", userId: "user-2", role: "owner" },
     ])
     .onConflictDoNothing()
     .run();
@@ -707,5 +737,122 @@ describe("core/automation — il turno headless", () => {
       .all()
       .filter((row) => row.role === "assistant");
     expect(assistants).toHaveLength(0);
+  });
+});
+
+describe("core/automation — istanza della porta (ticket 210)", () => {
+  test("due istanze: senza indicazione VALIDATION, con instanceId/?instance= sceglie quella giusta", async () => {
+    const h = createHarness();
+    cleanups.push(h.cleanup);
+
+    h.db
+      .insert(instances)
+      .values({
+        id: "inst-fake-app-b",
+        appId: "fake-app",
+        name: "Seconda",
+        createdAt: new Date(),
+      })
+      .run();
+    h.db
+      .insert(instanceMembers)
+      .values({ instanceId: "inst-fake-app-b", userId: "user-1", role: "owner" })
+      .run();
+
+    // Due istanze per user-1 e nessuna default dichiarata: senza parametro è ambiguo.
+    const ambiguous = await send(h, { content: "senza istanza" });
+    expect(ambiguous.status).toBe(400);
+    const ambiguousBody = (await ambiguous.json()) as { code: string; message: string };
+    expect(ambiguousBody.code).toBe("VALIDATION");
+    expect(ambiguousBody.message).toContain("?instance=<id>");
+
+    // Istanza nel corpo (`instanceId`): la chat nasce su quell'istanza.
+    const inBody = await send(h, {
+      content: "sulla seconda",
+      instanceId: "inst-fake-app-b",
+    });
+    expect(inBody.status).toBe(202);
+    const receiptB = (await inBody.json()) as { deliveryId: string };
+    const chatsForB = h.db
+      .select()
+      .from(chatSessions)
+      .all()
+      .filter((chat) => chat.instanceId === "inst-fake-app-b");
+    expect(chatsForB).toHaveLength(1);
+    expect(chatsForB[0]?.userId).toBe("user-1");
+
+    // Istanza nella query (`?instance=`): l'altra istanza, altra chat.
+    const viaQuery = await h.app.request(
+      "/api/v1/agents/fake-app/tester/messages?instance=inst-fake-app-user-1",
+      {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ content: "sulla prima" }),
+      },
+    );
+    expect(viaQuery.status).toBe(202);
+    const receiptA = (await viaQuery.json()) as { deliveryId: string };
+    const chatsForA = h.db
+      .select()
+      .from(chatSessions)
+      .all()
+      .filter((chat) => chat.instanceId === "inst-fake-app-user-1");
+    expect(chatsForA).toHaveLength(1);
+    expect(chatsForA[0]?.id).not.toBe(chatsForB[0]?.id);
+
+    const doneA = await waitForTerminal(h, receiptA.deliveryId);
+    expect(doneA.status).toBe("completed");
+    const doneB = await waitForTerminal(h, receiptB.deliveryId);
+    expect(doneB.status).toBe("completed");
+  });
+
+  test("un estraneo non usa l'istanza (404); un membro sì e ne legge il delivery", async () => {
+    const h = createHarness();
+    cleanups.push(h.cleanup);
+
+    const first = await send(h, { content: "di user-1" });
+    expect(first.status).toBe(202);
+    const receipt = (await first.json()) as { deliveryId: string };
+
+    // user-2 non è membro dell'istanza di user-1 → 404, senza indovinare l'id.
+    const foreign = await send(
+      h,
+      { content: "intruso", instanceId: "inst-fake-app-user-1" },
+      { "x-test-user": "user-2" },
+    );
+    expect(foreign.status).toBe(404);
+    const foreignRead = await readDelivery(h, receipt.deliveryId, {
+      "x-test-user": "user-2",
+    });
+    expect(foreignRead.status).toBe(404);
+
+    // Diventato membro, user-2 usa la stessa chat dell'istanza e legge il delivery.
+    h.db
+      .insert(instanceMembers)
+      .values({ instanceId: "inst-fake-app-user-1", userId: "user-2", role: "member" })
+      .run();
+
+    const member = await send(
+      h,
+      { content: "dal membro", instanceId: "inst-fake-app-user-1" },
+      { "x-test-user": "user-2" },
+    );
+    expect(member.status).toBe(202);
+    const memberReceipt = (await member.json()) as { deliveryId: string; };
+    const chats = h.db
+      .select()
+      .from(chatSessions)
+      .all()
+      .filter((chat) => chat.instanceId === "inst-fake-app-user-1");
+    expect(chats).toHaveLength(1);
+
+    const memberRead = await readDelivery(h, memberReceipt.deliveryId, {
+      "x-test-user": "user-2",
+    });
+    expect(memberRead.status).toBe(200);
+    const ownRead = await readDelivery(h, receipt.deliveryId, {
+      "x-test-user": "user-2",
+    });
+    expect(ownRead.status).toBe(200);
   });
 });

@@ -13,6 +13,9 @@ export function parseCommandArgs<T extends NonNullable<ParseArgsConfig["options"
         ...options,
         json: { type: "boolean" as const },
         url: { type: "string" as const },
+        // Convenzione unica delle rotte (ticket 210): nome o id dell'istanza su cui
+        // operare; senza, il server usa l'istanza di default dell'app per il chiamante.
+        instance: { type: "string" as const },
         help: { type: "boolean" as const, short: "h" },
       },
       allowPositionals,

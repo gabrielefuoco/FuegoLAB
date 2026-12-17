@@ -9,10 +9,10 @@ import type {
   NutritionStateDto,
   RecipeDto,
 } from "@fuegolab/shared/fitness";
-import { resolveClientConfig } from "../config";
 import { appError, usageError } from "../errors";
 import { GROUP_HELP } from "../help";
-import { createApiClient, type FetchLike } from "../http";
+import { createCliApiClient } from "../api";
+import type { FetchLike } from "../http";
 import { writeJson, writeLine, type OutputWriters } from "../output";
 import {
   assertNoExtraPositionals,
@@ -114,8 +114,12 @@ export async function runDietCommand(
     assertNoExtraPositionals(parsed.positionals);
 
     const date = parseIsoDateArg(parsed.values.date, "--date", true);
-    const cfg = resolveClientConfig({ urlFlag: parsed.values.url });
-    const api = createApiClient({ baseUrl: cfg.url, token: cfg.token, fetchImpl });
+    const api = await createCliApiClient({
+      urlFlag: parsed.values.url,
+      instance: parsed.values.instance,
+      appId: "fitness",
+      fetchImpl,
+    });
     const result = await api.get<NutritionStateDto>(
       "/api/fitness/nutrition-state",
       { date },
@@ -173,8 +177,12 @@ export async function runDietCommand(
       ...(parsed.values.notes !== undefined ? { notes: parsed.values.notes } : {}),
     };
 
-    const cfg = resolveClientConfig({ urlFlag: parsed.values.url });
-    const api = createApiClient({ baseUrl: cfg.url, token: cfg.token, fetchImpl });
+    const api = await createCliApiClient({
+      urlFlag: parsed.values.url,
+      instance: parsed.values.instance,
+      appId: "fitness",
+      fetchImpl,
+    });
     const result = await api.post<BodyCheckinDto>("/api/fitness/checkins", body);
 
     if (parsed.values.json) {
@@ -221,8 +229,12 @@ export async function runDietCommand(
       max: 200,
     });
 
-    const cfg = resolveClientConfig({ urlFlag: parsed.values.url });
-    const api = createApiClient({ baseUrl: cfg.url, token: cfg.token, fetchImpl });
+    const api = await createCliApiClient({
+      urlFlag: parsed.values.url,
+      instance: parsed.values.instance,
+      appId: "fitness",
+      fetchImpl,
+    });
     const result = await api.get<FoodDto[]>("/api/fitness/foods", {
       q,
       barcode: parsed.values.barcode,
@@ -311,8 +323,12 @@ export async function runDietCommand(
       ...(gramStep !== undefined ? { gramStep } : {}),
     };
 
-    const cfg = resolveClientConfig({ urlFlag: parsed.values.url });
-    const api = createApiClient({ baseUrl: cfg.url, token: cfg.token, fetchImpl });
+    const api = await createCliApiClient({
+      urlFlag: parsed.values.url,
+      instance: parsed.values.instance,
+      appId: "fitness",
+      fetchImpl,
+    });
     const calculated = await api.post<CalculateRecipeResponse>(
       "/api/fitness/recipes/calculate",
       calcPayload,

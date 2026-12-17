@@ -31,6 +31,8 @@ import {
   chatQueue,
   chatSessions,
   chatTurns,
+  instanceMembers,
+  instances,
   pendingActions,
   routineRuns,
 } from "../../db/schema";
@@ -140,6 +142,18 @@ interface Harness {
 function createHarness(onTurn: (turn: RunningTurn) => void): Harness {
   const tdb = track(createTempTestDb());
   tdb.seedUsers([{ id: USER_ID, name: "Alice", email: "alice@example.com" }]);
+  // Ticket 210: la porta AUTOMATION risolve l'istanza (qui una sola per l'app finta).
+  const seededAt = new Date();
+  tdb.db
+    .insert(instances)
+    .values({ id: `inst-${APP_ID}-${USER_ID}`, appId: APP_ID, name: "Libreria", createdAt: seededAt })
+    .onConflictDoNothing()
+    .run();
+  tdb.db
+    .insert(instanceMembers)
+    .values({ instanceId: `inst-${APP_ID}-${USER_ID}`, userId: USER_ID, role: "owner" })
+    .onConflictDoNothing()
+    .run();
 
   const host = fakeHost(onTurn);
   const getApp = (id: string) => (id === APP_ID ? appDef : undefined);

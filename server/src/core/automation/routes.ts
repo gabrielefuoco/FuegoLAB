@@ -13,6 +13,10 @@ import { defineRoute } from "../http/defineRoute";
 import { getRequestId, jsonError } from "../http/errors";
 import { MAX_MESSAGE_CHARS } from "../http/rateLimit";
 import {
+  createInstanceResolver,
+  requestInstanceId,
+} from "../instances/request";
+import {
   confirmAction,
   HitlHttpError,
   rejectAction,
@@ -93,6 +97,13 @@ const SendMessageBody = Type.Object({
   clientMessageId: Type.Optional(
     Type.String({ minLength: 1, maxLength: MAX_AUTOMATION_KEY_CHARS }),
   ),
+  /**
+   * Istanza della porta (ticket 210): stesso schema delle altre rotte (`?instance=<id>`
+   * nell'URL oppure `instanceId`/`instance` nel corpo). Senza, l'istanza di default
+   * dell'app per il chiamante.
+   */
+  instanceId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+  instance: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
 });
 
 const DeliveryParams = Type.Object({
@@ -128,6 +139,7 @@ export function createAutomationRoutes(deps: AutomationRoutesDeps): Hono<AppEnv>
   const now = deps.now ?? (() => new Date());
   const dataDir = deps.dataDir;
   const launchTurn = deps.launchTurn ?? runAutomationTurn;
+  const resolveInstance = createInstanceResolver(db);
   const router = new Hono<AppEnv>();
 
   // Quota oraria per token: le letture non consumano (regola 8).
@@ -164,6 +176,16 @@ export function createAutomationRoutes(deps: AutomationRoutesDeps): Hono<AppEnv>
         return jsonError(c, "VALIDATION", "Messaggio vuoto", 400);
       }
 
+      // L'istanza si risolve dopo le difese della porta (agente/allowlist), con la
+      // convenzione unica: `?instance=` o `instanceId` nel corpo, altrimenti la default.
+      const instanceId = requestInstanceId(
+        c,
+        user,
+        params.appId,
+        resolveInstance,
+        body,
+      );
+
       const key = body.clientMessageId
         ? automationKey(body.clientMessageId)
         : null;
@@ -175,6 +197,7 @@ export function createAutomationRoutes(deps: AutomationRoutesDeps): Hono<AppEnv>
           appId: params.appId,
           agentId: params.agentId,
           clientMessageId: key,
+          instanceId,
           now: now(),
         });
         if (existing) {
@@ -189,6 +212,7 @@ export function createAutomationRoutes(deps: AutomationRoutesDeps): Hono<AppEnv>
         userId: user.id,
         appId: params.appId,
         agentId: params.agentId,
+        instanceId,
         dataDir,
         now: now(),
       });
@@ -225,6 +249,7 @@ export function createAutomationRoutes(deps: AutomationRoutesDeps): Hono<AppEnv>
             appId: params.appId,
             agentId: params.agentId,
             clientMessageId: key,
+            instanceId,
             now: now(),
           });
           if (existing) {

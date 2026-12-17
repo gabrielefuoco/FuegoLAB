@@ -38,6 +38,8 @@ fuego diet checkin --weight 88.6 --bf 17.5
 fuego diet search "ricotta" --json
 fuego diet recipe calc --file recipe.json --json
 fuego books list --status read --min-rating 8 --json
+fuego books list --instance "Vacanze" --json     # nome o id dell'istanza
+fuego instances [--app <appId>] [--json]           # le proprie istanze (titolare o membro)
 ```
 
 Regole:
@@ -59,6 +61,39 @@ Regole:
 
 Il DB conserva **solo** l'hash SHA-256; il confronto è in tempo costante; il token non finisce mai nei log.
 
+## Istanze: la convenzione unica e `--instance` (ticket 210)
+
+Il token API resta **dell'utente** e vale per tutte le sue istanze (da titolare o da membro);
+l'istanza si sceglie per richiesta. La convenzione è una sola, per le rotte dei plugin, la porta
+macchina (`/api/v1/agents/...`), le routine e la CLI:
+
+- **istanza esplicita**: `?instance=<id>` (o `?instanceId=<id>`) nell'URL; le POST accettano anche
+  `instanceId` (o `instance`) nel corpo JSON. Deve essere un'istanza dell'app di cui il chiamante è
+  titolare o membro: un non-membro (o un'istanza di un'altra app) riceve `404`, senza confermare che
+  l'id esiste;
+- **senza parametro**: l'istanza di **default** dell'app per il chiamante, auto-creata se l'app la
+  dichiara (Libri → «La mia libreria», Fitness → «Palestra»). Se l'app non dichiara una default e il
+  chiamante ne vede una sola, si usa quella; se ne vede più d'una e nessuna è la default →
+  `400 VALIDATION` con un messaggio che chiede `?instance=<id>`; se non ne vede nessuna → `404`.
+
+Nella CLI `--instance <nome|id>` è un'opzione globale dei comandi che toccano i dati (`books`, `gym`,
+`diet`, `agent run`). La CLI risolve il **nome** in id listando `GET /api/v1/instances?app=<appId>`
+(fra le istanze del chiamante, titolare o membro) e poi passa `?instance=<id>` alla rotta; l'id è
+accettato direttamente. Nome sconosciuto, nome ambiguo (due istanze con lo stesso nome: usare l'id) o
+istanza di cui non si è membri danno un errore chiaro con exit code `1`; `--instance` vuoto è un errore
+d'uso (`2`). Senza `--instance` la CLI non manda nulla e il server sceglie la default dell'app.
+
+```bash
+fuego instances                          # id, app, nome, ruolo (owner|member)
+fuego instances --app books --json       # macchina-readable
+fuego books list --instance "Vacanze"    # per nome
+fuego books list --instance inst-...     # per id
+```
+
+La porta `AUTOMATION` e le rotte delle routine seguono la stessa regola: il messaggio della porta
+accetta `?instance=` o `instanceId` nel corpo, e una routine appartiene all'istanza (la scelta
+avviene alla creazione; poi l'id della routine basta, con l'accesso verificato sulla membership).
+
 ## Cosa non è la CLI
 
 Non è una scorciatoia per aggirare l'autorizzazione, e non è un secondo modo di accedere al DB. Se un
@@ -73,7 +108,11 @@ uno script c'è una porta dedicata, `/api/v1/*`, con la stessa identità (`Autho
 
 ```bash
 fuego agent run "<app>/<agente>" "<testo>" [--wait] [--json] [--id <chiave>] [--timeout <s>]
+                 [--instance <nome|id>]
 ```
+
+`--instance` sceglie l'istanza (nome o id fra le proprie); senza, la default dell'app per il
+chiamante. La CLI la risolve a monte e la passa alla porta come `?instance=<id>`.
 
 Exit code `0…5` (`0` fatto, `1` turno fallito/rifiutato, `2` uso sbagliato, `3` l'agente aspetta una
 persona, `4` timeout dell'attesa — il lavoro continua, `5` host non in esecuzione). Richiede

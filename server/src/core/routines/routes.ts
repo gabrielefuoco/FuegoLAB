@@ -34,7 +34,13 @@ import {
   type RoutineRow,
 } from "./store";
 import { enqueueRoutineRun, runRoutineNow, type RoutineSchedulerDeps } from "./scheduler";
-import { ensureDefaultInstance } from "../instances/store";
+import {
+  createInstanceResolver,
+  requestInstanceId,
+  requestedInstance,
+} from "../instances/request";
+import { assertMember, roleOf } from "../instances/membership";
+import { findInstanceById, listInstancesForMember } from "../instances/store";
 
 /**
  * Le rotte delle routine (ticket 153).
@@ -103,11 +109,20 @@ export function createRoutineRoutes(deps: RoutineRoutesDeps): Hono<AppEnv> {
   const schedDeps: RoutineSchedulerDeps = { ...deps, db };
   const router = new Hono<AppEnv>();
   const now = deps.now ?? (() => new Date());
+  const resolveInstance = createInstanceResolver(db);
 
-  const loadOwned = (id: string, userId: string): RoutineRow | null => {
+  /**
+   * Una routine è dell'**istanza** (ticket 170/210): la vedono e la usano i membri
+   * dell'istanza. Le routine storiche senza istanza restano dell'autore (`userId`).
+   * Un estraneo riceve `null` → `404`, senza confermare che l'id esiste.
+   */
+  const loadAccessible = (id: string, userId: string): RoutineRow | null => {
     const routine = findRoutine(db, id);
-    if (!routine || routine.userId !== userId) return null;
-    return routine;
+    if (!routine) return null;
+    if (routine.instanceId) {
+      return roleOf(db, routine.instanceId, userId) ? routine : null;
+    }
+    return routine.userId === userId ? routine : null;
   };
 
   /**
@@ -126,7 +141,7 @@ export function createRoutineRoutes(deps: RoutineRoutesDeps): Hono<AppEnv> {
    */
   const runHandler = async (c: Context<AppEnv>) => {
     const user = c.get("user");
-    const routine = loadOwned(c.req.param("id") ?? "", user.id);
+    const routine = loadAccessible(c.req.param("id") ?? "", user.id);
     if (!routine) return jsonError(c, "NOT_FOUND", "Routine non trovata", 404);
 
     const body = (await c.req.json<unknown>().catch(() => null)) as
@@ -199,11 +214,31 @@ export function createRoutineRoutes(deps: RoutineRoutesDeps): Hono<AppEnv> {
     const user = c.get("user");
     const appId = c.req.query("appId");
     const agentId = c.req.query("agentId");
+    const requested = requestedInstance(c);
+    if (requested) {
+      // Un non-membro (o un'istanza di un'altra app quando `appId` è indicato) → 404.
+      assertMember(db, requested, user.id);
+      if (appId && findInstanceById(db, requested)?.appId !== appId) {
+        return jsonError(
+          c,
+          "NOT_FOUND",
+          `Istanza "${requested}" non trovata per l'app "${appId}".`,
+          404,
+        );
+      }
+    }
+    const accessibleInstanceIds = requested
+      ? undefined
+      : listInstancesForMember(db, {
+          userId: user.id,
+          ...(appId ? { appId } : {}),
+        }).map((instance) => instance.id);
     return c.json({
       routines: listRoutines(db, {
         userId: user.id,
         ...(appId ? { appId } : {}),
         ...(agentId ? { agentId } : {}),
+        ...(requested ? { instanceId: requested } : { accessibleInstanceIds }),
       }),
     });
   });
@@ -266,12 +301,22 @@ export function createRoutineRoutes(deps: RoutineRoutesDeps): Hono<AppEnv> {
     }
 
     const secret = triggerKind === "webhook" ? generateWebhookSecret() : null;
-    const requestedInstanceId =
-      typeof body.instanceId === "string" ? body.instanceId.trim() : "";
-    const instanceId =
-      requestedInstanceId ||
-      ensureDefaultInstance(db, { userId: user.id, appId, now: now() })?.id ||
-      null;
+    for (const key of ["instanceId", "instance"] as const) {
+      if (
+        body[key] !== undefined &&
+        (typeof body[key] !== "string" || !body[key].trim())
+      ) {
+        return jsonError(
+          c,
+          "VALIDATION",
+          `Il campo \`${key}\` deve essere una stringa non vuota`,
+          400,
+        );
+      }
+    }
+    // Convenzione unica (ticket 210): istanza esplicita (query o corpo), altrimenti la
+    // default dell'app per il chiamante (auto-creata se l'app la dichiara).
+    const instanceId = requestInstanceId(c, user, appId, resolveInstance, body);
     const routine = insertRoutine(db, {
       id: crypto.randomUUID(),
       userId: user.id,
@@ -319,14 +364,14 @@ export function createRoutineRoutes(deps: RoutineRoutesDeps): Hono<AppEnv> {
 
   router.get("/routines/:id", async (c) => {
     const user = c.get("user");
-    const routine = loadOwned(c.req.param("id"), user.id);
+    const routine = loadAccessible(c.req.param("id"), user.id);
     if (!routine) return jsonError(c, "NOT_FOUND", "Routine non trovata", 404);
     return c.json({ routine: serializeRoutine(routine) });
   });
 
   router.patch("/routines/:id", async (c) => {
     const user = c.get("user");
-    const routine = loadOwned(c.req.param("id"), user.id);
+    const routine = loadAccessible(c.req.param("id"), user.id);
     if (!routine) return jsonError(c, "NOT_FOUND", "Routine non trovata", 404);
 
     const body = await readJson(c);
@@ -436,7 +481,7 @@ export function createRoutineRoutes(deps: RoutineRoutesDeps): Hono<AppEnv> {
 
   router.delete("/routines/:id", async (c) => {
     const user = c.get("user");
-    const routine = loadOwned(c.req.param("id"), user.id);
+    const routine = loadAccessible(c.req.param("id"), user.id);
     if (!routine) return jsonError(c, "NOT_FOUND", "Routine non trovata", 404);
     deleteRoutine(db, routine.id);
     return c.json({ ok: true });
@@ -444,7 +489,7 @@ export function createRoutineRoutes(deps: RoutineRoutesDeps): Hono<AppEnv> {
 
   router.post("/routines/:id/pause", async (c) => {
     const user = c.get("user");
-    const routine = loadOwned(c.req.param("id"), user.id);
+    const routine = loadAccessible(c.req.param("id"), user.id);
     if (!routine) return jsonError(c, "NOT_FOUND", "Routine non trovata", 404);
     const updated = updateRoutine(db, {
       id: routine.id,
@@ -456,7 +501,7 @@ export function createRoutineRoutes(deps: RoutineRoutesDeps): Hono<AppEnv> {
 
   router.post("/routines/:id/resume", async (c) => {
     const user = c.get("user");
-    const routine = loadOwned(c.req.param("id"), user.id);
+    const routine = loadAccessible(c.req.param("id"), user.id);
     if (!routine) return jsonError(c, "NOT_FOUND", "Routine non trovata", 404);
 
     // Riprendendo, la prossima occorrenza si ricalcola da **adesso**: una pausa lunga non
@@ -486,7 +531,7 @@ export function createRoutineRoutes(deps: RoutineRoutesDeps): Hono<AppEnv> {
 
   router.get("/routines/:id/runs", async (c) => {
     const user = c.get("user");
-    const routine = loadOwned(c.req.param("id"), user.id);
+    const routine = loadAccessible(c.req.param("id"), user.id);
     if (!routine) return jsonError(c, "NOT_FOUND", "Routine non trovata", 404);
     const raw = Number(c.req.query("limit") ?? 50);
     const limit = Number.isFinite(raw) ? Math.min(Math.max(raw, 1), 200) : 50;
@@ -495,7 +540,7 @@ export function createRoutineRoutes(deps: RoutineRoutesDeps): Hono<AppEnv> {
 
   router.post("/routines/:id/secret/rotate", async (c) => {
     const user = c.get("user");
-    const routine = loadOwned(c.req.param("id"), user.id);
+    const routine = loadAccessible(c.req.param("id"), user.id);
     if (!routine) return jsonError(c, "NOT_FOUND", "Routine non trovata", 404);
     if (routine.triggerKind !== "webhook") {
       return jsonError(
@@ -517,7 +562,7 @@ export function createRoutineRoutes(deps: RoutineRoutesDeps): Hono<AppEnv> {
 
   router.post("/routines/:id/secret/revoke", async (c) => {
     const user = c.get("user");
-    const routine = loadOwned(c.req.param("id"), user.id);
+    const routine = loadAccessible(c.req.param("id"), user.id);
     if (!routine) return jsonError(c, "NOT_FOUND", "Routine non trovata", 404);
     updateRoutine(db, {
       id: routine.id,

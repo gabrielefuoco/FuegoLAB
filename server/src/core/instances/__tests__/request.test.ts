@@ -72,11 +72,82 @@ describe("risoluzione dell'istanza per le rotte (ticket 171)", () => {
     expect((thrown as AppError).status).toBe(404);
   });
 
-  test("un'app senza istanza di default e senza ?instance= risponde 404", () => {
+  test("un'app senza istanza di default e senza ?instance= risponde 404 se non ce n'è nessuna", () => {
     const { db } = setup();
     const resolve = createInstanceResolver(db);
     expect(() => resolve({ appId: "viaggi", userId: "user-a" })).toThrow(
-      /Nessuna istanza di default/,
+      /Nessuna istanza/,
     );
+  });
+
+  test("con una sola istanza dell'app (senza default dichiarata) si usa quella", () => {
+    const { db } = setup();
+    const resolve = createInstanceResolver(db);
+    const now = new Date();
+    db.insert(instances)
+      .values({ id: "inst-viaggio", appId: "viaggi", name: "Viaggio", createdAt: now })
+      .run();
+    db.insert(instanceMembers)
+      .values({ instanceId: "inst-viaggio", userId: "user-a", role: "owner" })
+      .run();
+
+    expect(resolve({ appId: "viaggi", userId: "user-a" })).toBe("inst-viaggio");
+    // Un membro della stessa istanza la vede come la sua unica istanza dell'app.
+    db.insert(instanceMembers)
+      .values({ instanceId: "inst-viaggio", userId: "user-b", role: "member" })
+      .run();
+    expect(resolve({ appId: "viaggi", userId: "user-b" })).toBe("inst-viaggio");
+  });
+
+  test("con più istanze e nessuna default: VALIDATION chiaro che chiede ?instance=", () => {
+    const { db } = setup();
+    const resolve = createInstanceResolver(db);
+    const now = new Date();
+    db.insert(instances)
+      .values([
+        { id: "inst-a", appId: "viaggi", name: "Mare", createdAt: now },
+        { id: "inst-b", appId: "viaggi", name: "Montagna", createdAt: now },
+      ])
+      .run();
+    db.insert(instanceMembers)
+      .values([
+        { instanceId: "inst-a", userId: "user-a", role: "owner" },
+        { instanceId: "inst-b", userId: "user-a", role: "owner" },
+      ])
+      .run();
+
+    let thrown: unknown;
+    try {
+      resolve({ appId: "viaggi", userId: "user-a" });
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(AppError);
+    expect((thrown as AppError).code).toBe("VALIDATION");
+    expect((thrown as AppError).status).toBe(400);
+    expect((thrown as AppError).message).toContain("?instance=<id>");
+    expect((thrown as AppError).message).toContain("Mare");
+    expect((thrown as AppError).message).toContain("Montagna");
+
+    // Con l'istanza esplicita si sceglie, senza ambiguità.
+    expect(resolve({ appId: "viaggi", userId: "user-a", requested: "inst-b" })).toBe(
+      "inst-b",
+    );
+  });
+
+  test("l'istanza di default dichiarata vince anche se l'utente ha un'altra istanza", () => {
+    const { db } = setup();
+    const resolve = createInstanceResolver(db);
+    const now = new Date();
+    db.insert(instances)
+      .values({ id: "inst-books-custom", appId: "books", name: "Club", createdAt: now })
+      .run();
+    db.insert(instanceMembers)
+      .values({ instanceId: "inst-books-custom", userId: "user-a", role: "owner" })
+      .run();
+
+    const id = resolve({ appId: "books", userId: "user-a" });
+    expect(id).toBe(defaultInstanceId("books", "user-a"));
+    expect(id).not.toBe("inst-books-custom");
   });
 });

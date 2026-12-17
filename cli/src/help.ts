@@ -5,16 +5,18 @@ Uso:
   fuego <gruppo> --help
 
 Gruppi disponibili:
-  auth    Gestione credenziali e token API (~/.config/fuegolab/credentials.json)
-  agent   Far lavorare un agente da uno script, e leggere l'esito
-  gym     Esercizi, suggerimenti carico, log serie e metriche palestra
-  diet    Stato nutrizionale, check-in, ricerca alimenti e calcolo ricette
-  books   Libreria personale
+  auth      Gestione credenziali e token API (~/.config/fuegolab/credentials.json)
+  agent     Far lavorare un agente da uno script, e leggere l'esito
+  gym       Esercizi, suggerimenti carico, log serie e metriche palestra
+  diet      Stato nutrizionale, check-in, ricerca alimenti e calcolo ricette
+  books     Libreria personale
+  instances Elenca le proprie istanze (titolare o membro) e i loro id
 
 Opzioni globali:
-  --json          Output JSON puro su stdout (nessun testo umano)
-  --url <url>     Sovrascrive URL server (default: FUEGO_URL o mate)
-  -h, --help      Mostra questo aiuto`;
+  --json              Output JSON puro su stdout (nessun testo umano)
+  --url <url>         Sovrascrive URL server (default: FUEGO_URL o mate)
+  --instance <nome|id> Istanza su cui operare (default: quella di default dell'app)
+  -h, --help          Mostra questo aiuto`;
 
 export const GROUP_HELP: Record<string, string> = {
   agent: `fuego agent — la porta locale per gli script (ticket 151)
@@ -72,5 +74,16 @@ Comandi:
 
 Comandi:
   fuego books list [--status read|to_read|all] [--q <testo>]
-      [--min-rating <n>] [--json]`,
+      [--min-rating <n>] [--instance <nome|id>] [--json]
+
+  --instance <nome|id> sceglie l'istanza; senza, quella di default dell'app.`,
+
+  instances: `fuego instances — Le proprie istanze (ticket 210)
+
+Comandi:
+  fuego instances [--app <id>] [--json]
+      Elenca id, app, nome e ruolo (owner|member) delle istanze di cui si è membri.
+
+  Sui comandi che toccano dati (books, gym, diet, agent) l'opzione
+  --instance <nome|id> sceglie l'istanza; senza, vale quella di default dell'app.`,
 };

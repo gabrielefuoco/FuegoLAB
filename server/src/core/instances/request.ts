@@ -2,25 +2,35 @@ import type { Context } from "hono";
 import type { AppEnv } from "../auth/types";
 import type { ChatDb } from "../chat/messagesRepo";
 import { AppError } from "../http/errors";
+import { defaultInstanceForApp } from "./defaults";
 import { assertMember } from "./membership";
-import { ensureDefaultInstance, findInstanceById } from "./store";
+import {
+  ensureDefaultInstance,
+  findInstanceById,
+  listInstancesForMember,
+} from "./store";
 
 /**
- * Risoluzione dell'istanza per le rotte dei plugin (ticket 171).
+ * Risoluzione dell'istanza per **tutte** le rotte che toccano dati (ticket 171, 172, 210).
  *
- * Le rotte esistenti di Libri e Fitness non conoscevano le istanze: finora ogni query
- * filtrava `userId`. Qui la regola, volutamente semplice (il ticket 172 rifinirà le
- * guardie di appartenenza e aggiungerà le rotte vere delle istanze):
+ * La convenzione è una sola, e vale per le rotte dei plugin, quelle macchina
+ * (`/api/v1/agents/:appId/:agentId/messages`), quelle delle routine e la CLI:
  *
- * 1. se la richiesta porta `?instance=<id>` (o `?instanceId=<id>`) si usa quello, dopo
- *    aver verificato che l'utente ne sia membro (`assertMember`: un non-membro riceve
- *    404, non 403);
- * 2. altrimenti si usa l'**istanza di default** dell'utente per l'app, creandola se
- *    manca (`ensureDefaultInstance`, idempotente): è il comportamento storico per chi
- *    ha una sola istanza, e combacia con il backfill della migration 0016.
+ * 1. **istanza esplicita**: `?instance=<id>` (o `?instanceId=<id>`) nell'URL; i corpi
+ *    JSON delle POST accettano l'alias `instanceId` (o `instance`). Deve essere
+ *    un'istanza dell'app di cui l'utente è titolare o membro: un non-membro riceve
+ *    `404` (non deve nemmeno poter indovinare che l'id esiste), un'istanza di un'altra
+ *    app lo stesso `404` (non si attraversano le app);
+ * 2. **senza parametro**: l'**istanza di default** dell'app per il chiamante.
+ *    - Se l'app dichiara un'istanza di default (`defaults.ts`), si usa quella,
+ *      creandola se manca (`ensureDefaultInstance`, idempotente);
+ *    - se l'app non ne dichiara una e il chiamante ne vede **una sola**, si usa quella;
+ *    - se l'app non ne dichiara una e il chiamante ne vede **più d'una**, nessuna è la
+ *      default: `400 VALIDATION` con un messaggio che dice di indicare `?instance=<id>`;
+ *    - se non ne vede nessuna: `404` (non si inventa un contenitore).
  *
- * Un'app senza istanza di default (es. il plugin di prova `notes`) e senza `?instance=`
- * risponde 404: non si inventa un contenitore.
+ * Il valore esplicito è sempre l'**id** dell'istanza: i nomi si risolvono a monte (la CLI
+ * lista le proprie istanze con `GET /api/v1/instances` e traduce nome → id).
  */
 export interface ResolveInstanceInput {
   appId: string;
@@ -48,25 +58,70 @@ export function createInstanceResolver(db: ChatDb): InstanceResolver {
       }
       return trimmed;
     }
-    const instance = ensureDefaultInstance(db, { userId, appId });
-    if (!instance) {
+
+    if (defaultInstanceForApp(appId)) {
+      const instance = ensureDefaultInstance(db, { userId, appId });
+      if (!instance) {
+        throw new AppError(
+          "NOT_FOUND",
+          `Nessuna istanza di default per l'app "${appId}" (passa ?instance=<id>).`,
+          404,
+        );
+      }
+      return instance.id;
+    }
+
+    const mine = listInstancesForMember(db, { userId, appId });
+    if (mine.length === 1) return mine[0]!.id;
+    if (mine.length > 1) {
       throw new AppError(
-        "NOT_FOUND",
-        `Nessuna istanza di default per l'app "${appId}" (passa ?instance=<id>).`,
-        404,
+        "VALIDATION",
+        `L'app "${appId}" ha più istanze (${mine
+          .map((instance) => instance.name)
+          .join(", ")}) e nessuna è quella di default: indica ?instance=<id>.`,
+        400,
       );
     }
-    return instance.id;
+    throw new AppError(
+      "NOT_FOUND",
+      `Nessuna istanza per l'app "${appId}" (passa ?instance=<id>).`,
+      404,
+    );
   };
 }
 
-/** Legge `?instance=`/`?instanceId=` dalla richiesta e risolve l'istanza. */
+/**
+ * L'istanza indicata dalla richiesta: prima `?instance=`/`?instanceId=`, poi — per le
+ * rotte POST — `instanceId`/`instance` nel corpo JSON. `null` se non c'è.
+ */
+export function requestedInstance(
+  c: Context<AppEnv>,
+  body?: unknown,
+): string | null {
+  for (const raw of [c.req.query("instance"), c.req.query("instanceId")]) {
+    if (raw?.trim()) return raw.trim();
+  }
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    const record = body as Record<string, unknown>;
+    for (const key of ["instanceId", "instance"]) {
+      const value = record[key];
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+  }
+  return null;
+}
+
+/** Legge l'istanza dalla richiesta (query o corpo) e la risolve. */
 export function requestInstanceId(
   c: Context<AppEnv>,
   user: { id: string },
   appId: string,
   resolve: InstanceResolver,
+  body?: unknown,
 ): string {
-  const requested = c.req.query("instance") ?? c.req.query("instanceId");
-  return resolve({ appId, userId: user.id, requested: requested ?? null });
+  return resolve({
+    appId,
+    userId: user.id,
+    requested: requestedInstance(c, body),
+  });
 }
