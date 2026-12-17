@@ -10,7 +10,7 @@ import type { ChatSummary } from "@fuegolab/shared/apps";
  * `SettingsDialog`) leggono soltanto.
  *
  * Le tre decisioni che queste funzioni difendono:
- * 1. l'URL è la navigazione (`/books/libreria`, `/books/file/artefatti`, `/books/chat/<id>`,
+ * 1. l'URL è la navigazione (`/books/libreria`, `/books/artifacts`, `/books/chat/<id>`,
  *    `/fitness/i/<istanza>/a/<agente>` — ticket 175);
  * 2. la larghezza del pannello si **clampa** al mount e al resize, o un 720 salvato su un
  *    1024 mangia la chat;
@@ -32,13 +32,17 @@ export const SIDEBAR_WIDTH = 264;
 /** Sotto questa larghezza di colonna il pannello non sta di fianco: diventa una superficie sopra. */
 export const SPLIT_THRESHOLD = PANEL_MIN + CHAT_MIN + 1;
 
-/** Le tre voci della pillola. `panel` = chat **più** pannello affiancato. */
-export type ShellSurface = "chat" | "panel" | "file";
-export type FileTab = "file" | "artifacts";
+/**
+ * Le tre voci della pillola. `panel` = chat **più** pannello affiancato.
+ *
+ * Il terzo pannello è **Artefatti** (ticket 183): i File del workspace non sono più una
+ * superficie, si raggiungono dalle impostazioni. `file` e `FileTab` non esistono più: un URL
+ * vecchio (`/books/file`, `/books/file/artefatti`) ricade sulla chat, senza crash.
+ */
+export type ShellSurface = "chat" | "panel" | "artifacts";
 
 export interface ShellRoute {
   surface: ShellSurface;
-  fileTab: FileTab;
   /** Chat aperta. `null` = la più recente (o nessuna). */
   chatId: string | null;
   /**
@@ -57,7 +61,6 @@ export interface ShellRoute {
 
 export const CHAT_ROUTE: ShellRoute = {
   surface: "chat",
-  fileTab: "file",
   chatId: null,
   agentId: null,
   instanceId: null,
@@ -65,6 +68,8 @@ export const CHAT_ROUTE: ShellRoute = {
 
 /** Prefisso dell'agente nell'URL: `/books/a/dietitian`. `a` non è mai una superficie. */
 export const AGENT_SEGMENT = "a";
+/** Segmento della superficie Artefatti: `/books/artifacts` (ticket 183). */
+export const ARTIFACTS_SEGMENT = "artifacts";
 /** Prefisso dell'istanza nell'URL: `/trips/i/<instanceId>`. `i` non è mai una superficie. */
 export const INSTANCE_SEGMENT = "i";
 
@@ -260,20 +265,17 @@ export function parseShellPath(sub: string, panelSlug: string | readonly string[
   }
   const [first, second] = rest;
 
-  if (first === "file") {
-    return {
-      surface: "file",
-      fileTab: second === "artefatti" ? "artifacts" : "file",
-      chatId: null,
-      agentId,
-      instanceId,
-    };
+  // La superficie Artefatti (ticket 183): `/artifacts`. Un vecchio `/file` o
+  // `/file/artefatti` non è più una superficie e ricade sulla chat, come qualunque
+  // percorso sconosciuto.
+  if (first === ARTIFACTS_SEGMENT) {
+    return { surface: "artifacts", chatId: null, agentId, instanceId };
   }
   if (first === "chat") {
-    return { surface: "chat", fileTab: "file", chatId: second ?? null, agentId, instanceId };
+    return { surface: "chat", chatId: second ?? null, agentId, instanceId };
   }
   if (first !== undefined && slugs.includes(first)) {
-    return { surface: "panel", fileTab: "file", chatId: null, agentId, instanceId };
+    return { surface: "panel", chatId: null, agentId, instanceId };
   }
   return { ...CHAT_ROUTE, agentId, instanceId };
 }
@@ -292,8 +294,8 @@ export function shellPath(basePath: string, panelSlug: string, route: ShellRoute
     : "";
   const agente = route.agentId ? `/${AGENT_SEGMENT}/${encodeURIComponent(route.agentId)}` : "";
   if (route.surface === "panel") return `${base}${istanza}${agente}/${panelSlug}`;
-  if (route.surface === "file") {
-    return `${base}${istanza}${agente}/file${route.fileTab === "artifacts" ? "/artefatti" : ""}`;
+  if (route.surface === "artifacts") {
+    return `${base}${istanza}${agente}/${ARTIFACTS_SEGMENT}`;
   }
   // L'istanza resta anche con la chat aperta: a differenza dell'agente non si deriva da
   // `chat`, quindi toglierla dall'URL la farebbe perdere a ogni reload.
@@ -309,6 +311,11 @@ export function subPath(pathname: string, basePath: string): string {
   return pathname.startsWith(`${base}/`) ? pathname.slice(base.length) : pathname;
 }
 
+/**
+ * Il chrome del dispositivo. La **superficie** non sta qui: è navigazione, vive nell'URL.
+ * Un vecchio storage che portava anche `surface: "file"` o `fileTab` viene letto lo stesso —
+ * quei campi si ignorano, non sono più una preferenza (ticket 183).
+ */
 export interface ShellPrefs {
   collapsed: boolean;
   panelWidth: number;

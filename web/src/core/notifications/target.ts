@@ -8,7 +8,7 @@ import { fetchInstances } from "@/core/instances/api";
  *
  * Il server non conosce gli URL del web (un plugin può cambiare `basePath`), quindi il
  * percorso si compone qui: `app`, `istanza` (`/i/<id>`), `chat` (`/i/<id>/chat/<chat>`),
- * `artefatto` (`/i/<id>/file/artefatti?artefatto=<id>`).
+ * `artefatto` (`/i/<id>/artifacts?artefatto=<id>` — la superficie Artefatti, ticket 183).
  *
  * Prima di navigare si **verifica** che il bersaglio esista ancora: una notifica vive tutto
  * il giorno anche se l'artefatto, la chat o l'istanza spariscono. Se non c'è più si
@@ -39,7 +39,7 @@ export function notificationPath(
     case "chat":
       return `${prefix}/chat/${encodeURIComponent(link.chatId)}`;
     case "artifact":
-      return `${prefix}/file/artefatti?artefatto=${encodeURIComponent(link.artifactId)}`;
+      return `${prefix}/artifacts?artefatto=${encodeURIComponent(link.artifactId)}`;
   }
 }
 

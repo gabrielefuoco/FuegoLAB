@@ -117,8 +117,11 @@ export function fitnessKeys(userId: string) {
   };
 }
 
-/** Le superfici della cornice. Una superficie si rilegge quando diventa attiva. */
-export type Surface = "chat" | "libreria" | "file";
+/**
+ * Le superfici della cornice. Una superficie si rilegge quando diventa attiva.
+ * Il terzo pannello è **artifacts** (ticket 183): i File non sono una superficie.
+ */
+export type Surface = "chat" | "libreria" | "artifacts";
 
 /** `chatHistoryKeys` non è in `surfaceRoots`: le pagine vecchie non si rileggono quando la
  * superficie torna visibile (si vedano i commenti su `chatHistoryKeys`). */
@@ -139,7 +142,7 @@ export function surfaceRoots(
       return [chatKeys.root(userId)];
     case "libreria":
       return [booksKeys.root(userId), fitnessKeys(userId).root];
-    case "file":
+    case "artifacts":
       return [artifactsKeys.root(userId)];
   }
 }

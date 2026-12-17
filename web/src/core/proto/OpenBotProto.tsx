@@ -1045,12 +1045,10 @@ function VariantE() {
                 surface === "panel" && "hidden md:flex",
               )}
             >
-              {surface === "file" ? (
+              {surface === "artifacts" ? (
                 <div className="max-w-2xl rounded-card bg-surface px-4 py-3 text-meta text-secondary shadow-soft">
-                  <b className="text-primary">Pagina File</b> — punto aperto del ticket 158: il
-                  workspace dei file è per agente, ma oggi la pagina «File» legge sempre il primo
-                  agente del manifest. Con l&apos;agente attivo su «Nutrizionista» qui non sappiamo
-                  ancora cosa mostrare.
+                  <b className="text-primary">Superficie Artefatti</b> — il terzo pannello
+                  (ticket 183): qui si leggono i documenti dell&apos;istanza, per data.
                 </div>
               ) : (
                 <>

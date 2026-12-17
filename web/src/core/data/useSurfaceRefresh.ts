@@ -6,7 +6,7 @@ import { useCurrentUserId } from "./useCurrentUserId";
 /**
  * *Una superficie si rilegge quando diventa visibile* — questo è l'hook che lo fa.
  *
- * `surface` dice **quale** superficie (chat, libreria, file), `attivo` dice se è quella
+ * `surface` dice **quale** superficie (chat, libreria, artifacts), `attivo` dice se è quella
  * che la persona sta guardando adesso. Al passaggio `false → true` si rifà la query di
  * **quella** superficie e di nessun'altra: rifarle tutte è lo stesso lavoro di un reload,
  * ed è il motivo per cui la cornice vecchia faceva fatica.

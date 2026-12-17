@@ -48,7 +48,7 @@ export interface SettingsDialogProps {
   /** Nome dell'agente attivo: la seconda sezione parla di lui. */
   agentName?: string;
   archivedCount: number;
-  /** Porta alla pagina «File», scheda «File e skill». */
+  /** Porta alla pagina «File e skill», a pagina intera (ticket 183). */
   onOpenFiles: () => void;
   /** L'istanza attiva (ticket 176), con le definizioni d'agente dell'app. */
   instanceSettings?: SettingsInstance;
@@ -222,7 +222,7 @@ export function SettingsDialog({
                   <ListRow
                     leading={<FileText className="h-4 w-4 text-muted" />}
                     title={t("shell.agentFilesTitle")}
-                    subtitle={t("shell.agentFilesHint")}
+                    subtitle={t("filesPage.settingsHint")}
                     trailing={
                       <ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />
                     }

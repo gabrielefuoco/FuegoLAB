@@ -4,7 +4,7 @@ import "@/core/ui/__tests__/dom";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { act, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, useLocation } from "react-router-dom";
@@ -16,7 +16,7 @@ import type { ChatSummary } from "@fuegolab/shared/apps";
  * Stesso rimedio di `ui/__tests__/shadcn.test.tsx`: se un test precedente ha importato
  * `@openuidev/react-ui` prima che `dom.ts` registrasse `document`, Radix congela
  * `useLayoutEffect` a no-op e il menu non compare nel DOM. Si ripristina prima di
- * caricare `FilePage` (che importa la ricetta dropdown).
+ * caricare `ArtifactsSurface` (che importa la ricetta dropdown).
  */
 const reqDialog = createRequire(import.meta.resolve("@radix-ui/react-dialog"));
 const uleDir = fs.realpathSync(
@@ -34,16 +34,16 @@ const { AuthProvider } = await import("@/core/auth/AuthContext");
 const { ThemeProvider } = await import("@/core/theme/ThemeProvider");
 const { ToastProvider } = await import("@/core/ui");
 const { useArtifactsQuery } = await import("@/core/artifacts/queries");
+const { ArtifactsSurface } = await import("@/core/artifacts/ArtifactsSurface");
 const { ChatWorkspace } = await import("@/core/chat/ChatWorkspace");
-const { FilePage } = await import("../FilePage");
 
 /**
- * Gli artefatti nella pagina File (ticket 182): **documenti** del workspace dell'istanza.
- *
- * Si provano i gesti che contano: la lista dell'istanza (titolo, path, tipo), l'apertura
- * di un markdown (il contenuto si legge dal server) e di una pagina HTML (iframe sandbox),
- * la rinomina col PATCH e la lista che si rilegge da React Query, l'eliminazione a due
- * tempi, e «Modifica in chat» che lascia la bozza nel composer senza inviare.
+ * La superficie Artefatti (ticket 183): il terzo pannello, non più una scheda dentro la
+ * pagina File. Si provano i gesti che contano: la lista dell'istanza raggruppata **per
+ * data**, l'apertura di un markdown (il contenuto si legge dal server) e di una pagina HTML
+ * (iframe sandbox), il download del file, la rinomina col PATCH e la lista che si rilegge da
+ * React Query, l'eliminazione a due tempi, `?artefatto=<id>` come ingresso, e «Modifica in
+ * chat» che lascia la bozza nel composer senza inviare.
  */
 
 const ISTANZA = "inst-books-a";
@@ -76,6 +76,15 @@ function artefatto(overrides: Partial<ArtifactDto> = {}): ArtifactDto {
   };
 }
 
+const oggiIso = () => {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 10, 0).toISOString();
+};
+const ieriIso = () => {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 10, 0).toISOString();
+};
+
 interface Chiamata {
   url: string;
   method: string;
@@ -96,7 +105,7 @@ function rispostaJson(body: unknown, status = 200): Response {
   });
 }
 
-function monta(nodo: ReactNode, percorso = "/books/file/artefatti") {
+function monta(nodo: ReactNode, percorso = "/books/artifacts") {
   const contenitore = document.createElement("div");
   document.body.appendChild(contenitore);
   const queryClient = new QueryClient({
@@ -186,18 +195,18 @@ function apriMenu(trigger: HTMLElement) {
   });
 }
 
-/** La lista vera, quella che si rilegge da React Query dopo l'invalidazione. */
-function PaginaConQuery() {
+/** La superficie con l'aperto controllato dalla cornice, come in `AppWorkspace`. */
+function SuperficieConQuery() {
   const query = useArtifactsQuery("books", ISTANZA);
+  const [openId, setOpenId] = useState<string | null>(null);
   return (
-    <FilePage
+    <ArtifactsSurface
       appId="books"
-      agent={null}
-      tab="artifacts"
-      onTab={() => {}}
       artifacts={query.data ?? []}
-      artifactsError={query.error instanceof Error ? query.error.message : null}
-      onArtifactsChanged={() => {}}
+      error={query.error instanceof Error ? query.error.message : null}
+      onChanged={() => {}}
+      openId={openId}
+      onOpenId={setOpenId}
     />
   );
 }
@@ -279,19 +288,21 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-describe("la lista degli artefatti dell'istanza", () => {
-  test("chiede la lista dell'istanza e mostra titolo, path e tipo del documento", async () => {
+describe("la lista degli artefatti dell'istanza, per data", () => {
+  test("chiede la lista dell'istanza e raggruppa per giorno (oggi, ieri, poi la data)", async () => {
+    const vecchio = new Date(2020, 0, 2, 10, 0).toISOString();
     serverArtefatti = [
-      artefatto(),
+      artefatto({ id: "a-oggi", title: "Il briefing di oggi", updatedAt: oggiIso() }),
       artefatto({
-        id: "a2",
+        id: "a-ieri",
         path: "report/index.html",
         kind: "html",
         title: "Report mensile",
-        updatedAt: "2026-12-17T09:00:00.000Z",
+        updatedAt: ieriIso(),
       }),
+      artefatto({ id: "a-vecchio", title: "Archivio", updatedAt: vecchio }),
     ];
-    const host = monta(<PaginaConQuery />);
+    const host = monta(<SuperficieConQuery />);
     await attendi(() => host.textContent?.includes("Il briefing di oggi") ?? false);
 
     expect(
@@ -299,15 +310,20 @@ describe("la lista degli artefatti dell'istanza", () => {
         (c) => c.method === "GET" && c.url === `/api/apps/books/artifacts?instance=${ISTANZA}`,
       ),
     ).toBe(true);
-    expect(host.textContent).toContain("briefings/2026-12-16.md");
-    expect(host.textContent).toContain("Report mensile");
-    expect(host.textContent).toContain("report/index.html");
-    expect(host.textContent).toContain("Markdown");
-    expect(host.textContent).toContain("Pagina HTML");
+    // I gruppi per data, il più recente in cima.
+    const sezioni = [...host.querySelectorAll("section[aria-label]")].map((s) =>
+      s.getAttribute("aria-label"),
+    );
+    expect(sezioni).toEqual(["Oggi", "Ieri", "2 gennaio 2020"]);
+    expect(host.querySelector('section[aria-label="Oggi"]')?.textContent).toContain("briefings/2026-12-16.md");
+    expect(host.querySelector('section[aria-label="Ieri"]')?.textContent).toContain("Report mensile");
+    expect(host.querySelector('section[aria-label="Ieri"]')?.textContent).toContain("Pagina HTML");
+    expect(host.querySelector('section[aria-label="Oggi"]')?.textContent).toContain("Markdown");
+    expect(host.querySelector('section[aria-label="2 gennaio 2020"]')?.textContent).toContain("Archivio");
   });
 
   test("apre un markdown: chiede il contenuto e lo rende con il motore della chat", async () => {
-    const host = monta(<PaginaConQuery />);
+    const host = monta(<SuperficieConQuery />);
     await attendi(() => host.textContent?.includes("Il briefing di oggi") ?? false);
 
     clicca(host.querySelector('button[aria-label="Apri Il briefing di oggi"]')!);
@@ -316,6 +332,14 @@ describe("la lista degli artefatti dell'istanza", () => {
     );
     await attendi(() => host.textContent?.includes("una notizia") ?? false);
     expect(host.querySelector("iframe")).toBeNull();
+  });
+
+  test("`?artefatto=<id>` apre direttamente il documento (ingresso di notifiche e palette)", async () => {
+    const host = monta(<SuperficieConQuery />, "/books/artifacts?artefatto=a1");
+    await attendi(() =>
+      chiamate.some((c) => c.method === "GET" && c.url === "/api/artifacts/a1/content"),
+    );
+    await attendi(() => host.textContent?.includes("una notizia") ?? false);
   });
 
   test("apre una pagina HTML: la mette in un iframe sandbox, senza same-origin", async () => {
@@ -327,7 +351,7 @@ describe("la lista degli artefatti dell'istanza", () => {
       kind: "html",
       content: "<html><body><h1>Report</h1></body></html>",
     };
-    const host = monta(<PaginaConQuery />);
+    const host = monta(<SuperficieConQuery />);
     await attendi(() => host.textContent?.includes("Report") ?? false);
 
     clicca(host.querySelector('button[aria-label="Apri Report"]')!);
@@ -336,11 +360,50 @@ describe("la lista degli artefatti dell'istanza", () => {
     expect(frame.getAttribute("sandbox")).toBe("");
     expect(frame.getAttribute("srcdoc")).toContain("<h1>Report</h1>");
   });
+
+  test("il documento si scarica così com'è, col nome del file nel workspace", async () => {
+    const host = monta(<SuperficieConQuery />);
+    await attendi(() => host.textContent?.includes("Il briefing di oggi") ?? false);
+    clicca(host.querySelector('button[aria-label="Apri Il briefing di oggi"]')!);
+    await attendi(() => host.textContent?.includes("una notizia") ?? false);
+
+    const linkCliccati: Element[] = [];
+    const protoAncora = Object.getPrototypeOf(document.createElement("a")) as {
+      click: () => void;
+    };
+    const clickOriginale = protoAncora.click;
+    const createOriginale = URL.createObjectURL;
+    const revokeOriginale = URL.revokeObjectURL;
+    let tipoBlob = "";
+    protoAncora.click = function (this: Element) {
+      linkCliccati.push(this);
+    };
+    URL.createObjectURL = ((blob: Blob) => {
+      tipoBlob = blob.type;
+      return "blob:artefatto";
+    }) as typeof URL.createObjectURL;
+    URL.revokeObjectURL = (() => {}) as typeof URL.revokeObjectURL;
+    try {
+      const scarica = host.querySelector(
+        'button[aria-label="Scarica Il briefing di oggi"]',
+      ) as HTMLButtonElement;
+      expect(scarica).not.toBeNull();
+      clicca(scarica);
+      expect(linkCliccati).toHaveLength(1);
+      expect(linkCliccati[0]!.getAttribute("download")).toBe("2026-12-16.md");
+      expect(linkCliccati[0]!.getAttribute("href")).toContain("blob:artefatto");
+      expect(tipoBlob).toContain("text/markdown");
+    } finally {
+      protoAncora.click = clickOriginale;
+      URL.createObjectURL = createOriginale;
+      URL.revokeObjectURL = revokeOriginale;
+    }
+  });
 });
 
 describe("rinomina ed elimina", () => {
   test("dal menu: PATCH col titolo nuovo e la lista si rilegge con React Query", async () => {
-    const host = monta(<PaginaConQuery />);
+    const host = monta(<SuperficieConQuery />);
     await attendi(() => host.textContent?.includes("Il briefing di oggi") ?? false);
 
     const trigger = host.querySelector(
@@ -376,7 +439,7 @@ describe("rinomina ed elimina", () => {
   });
 
   test("Esc annulla la rinomina senza chiamare il PATCH", async () => {
-    const host = monta(<PaginaConQuery />);
+    const host = monta(<SuperficieConQuery />);
     await attendi(() => host.textContent?.includes("Il briefing di oggi") ?? false);
 
     const trigger = host.querySelector(
@@ -401,7 +464,7 @@ describe("rinomina ed elimina", () => {
   });
 
   test("elimina chiede conferma due volte prima del DELETE (e il file non si tocca)", async () => {
-    const host = monta(<PaginaConQuery />);
+    const host = monta(<SuperficieConQuery />);
     await attendi(() => host.textContent?.includes("Il briefing di oggi") ?? false);
 
     const trigger = host.querySelector(
@@ -431,6 +494,7 @@ describe("Modifica in chat", () => {
   function Shell() {
     const location = useLocation();
     const query = useArtifactsQuery("books", ISTANZA);
+    const [openId, setOpenId] = useState<string | null>(null);
     return (
       <>
         <span data-testid="percorso">{location.pathname}</span>
@@ -442,14 +506,13 @@ describe("Modifica in chat", () => {
           initialChatId="chat-1"
           toolProvider={{}}
         />
-        <FilePage
+        <ArtifactsSurface
           appId="books"
-          agent={null}
-          tab="artifacts"
-          onTab={() => {}}
           artifacts={query.data ?? []}
-          artifactsError={null}
-          onArtifactsChanged={() => {}}
+          error={null}
+          onChanged={() => {}}
+          openId={openId}
+          onOpenId={setOpenId}
         />
       </>
     );
