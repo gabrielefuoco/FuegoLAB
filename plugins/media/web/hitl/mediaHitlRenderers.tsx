@@ -1,0 +1,207 @@
+import type { PendingAction } from "@fuegolab/shared/hitl";
+import { HitlReceiptRow } from "@/core/hitl/HitlReceiptRow";
+import type { HitlCardBodyProps, HitlRendererEntry } from "@/core/hitl/types";
+import { t } from "@/core/i18n/strings.it";
+import { Chip } from "@/core/ui";
+import {
+  MEDIA_COLLECTION_ACTION_TYPE,
+  MEDIA_LIKE_ACTION_TYPE,
+  collectionOperationHeader,
+  likeOperationHeader,
+  limitTitles,
+  privacyLabel,
+  trackArtistLine,
+  tracksOf,
+  type MediaCollectionProposalPayloadView,
+  type MediaLikeProposalPayloadView,
+  type MediaProposalResultView,
+  type MediaProposalTrackView,
+} from "../proposalLabels";
+
+/**
+ * Le card HITL di Media (ticket 200): `media.collection` e `media.like`.
+ *
+ * La proposta nasce nel motore (198) e vive in `pending_actions`; qui c'è solo la resa
+ * grafica: **titoli, non id** (i brani sono già nel payload con titolo e artisti), cosa
+ * cambia in chiaro, e la ricevuta di quello che è stato fatto davvero.
+ */
+
+function trackCountLabel(count: number): string {
+  return count === 1
+    ? t("media.receiptTrackOne")
+    : t("media.receiptTracksCount", { count });
+}
+
+function TrackList({ tracks }: { tracks: MediaProposalTrackView[] }) {
+  const { visible, hiddenCount } = limitTitles(tracks);
+  if (tracks.length === 0) return null;
+  return (
+    <ul className="divide-y divide-subtle border-y border-subtle">
+      {visible.map((track, index) => {
+        const artists = trackArtistLine(track);
+        return (
+          <li
+            key={`${track.videoId}-${index}`}
+            className="flex min-w-0 items-baseline justify-between gap-2 py-1.5"
+          >
+            <span className="min-w-0 flex-1 truncate text-meta text-primary">
+              {track.title}
+            </span>
+            {artists ? (
+              <span className="shrink-0 truncate text-micro text-muted">
+                {artists}
+              </span>
+            ) : null}
+          </li>
+        );
+      })}
+      {hiddenCount > 0 ? (
+        <li className="py-1.5 text-micro text-muted">
+          {t("media.tracksMore", { count: hiddenCount })}
+        </li>
+      ) : null}
+    </ul>
+  );
+}
+
+function CollectionProposalBody({
+  draft,
+}: HitlCardBodyProps<MediaCollectionProposalPayloadView>) {
+  const operation = draft.operation ?? null;
+  const tracks = tracksOf(draft);
+  const privacy = privacyLabel(draft.privacy);
+  const isUpdateOnly = operation === "update";
+  const name = draft.name?.trim() || null;
+  const title = name ?? t("media.collectionNameFallback");
+
+  return (
+    <div className="space-y-3">
+      <div className="min-w-0">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span className="truncate text-body font-semibold text-primary">
+            {title}
+          </span>
+          {privacy ? <Chip size="sm">{privacy}</Chip> : null}
+          {draft.remotePlaylistId ? (
+            <Chip size="sm" tone="accent">
+              {t("media.youtubeMusicLinked")}
+            </Chip>
+          ) : null}
+        </div>
+        {isUpdateOnly && !name ? (
+          <p className="mt-1 text-meta text-secondary">
+            {t("media.collectionNameUpdating")}
+          </p>
+        ) : null}
+        {draft.description?.trim() ? (
+          <p className="mt-1 whitespace-pre-line text-meta text-secondary">
+            {draft.description.trim()}
+          </p>
+        ) : null}
+        {draft.remotePlaylistId ? (
+          <p className="mt-1 break-all text-micro text-muted">
+            {t("media.collectionRemoteLink", { id: draft.remotePlaylistId })}
+          </p>
+        ) : null}
+      </div>
+
+      <TrackList tracks={tracks} />
+
+      {draft.note?.trim() ? (
+        <p className="text-meta text-muted">{draft.note.trim()}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function CollectionProposalReceipt({
+  action,
+}: {
+  action: PendingAction<MediaCollectionProposalPayloadView>;
+}) {
+  const payload = action.payload ?? {};
+  const result = (action.result ?? null) as MediaProposalResultView | null;
+  const operation = result?.operation ?? payload.operation ?? null;
+  const name =
+    result?.name?.trim() ||
+    payload.name?.trim() ||
+    t("media.collectionNameFallback");
+  const count =
+    result?.tracks?.count ??
+    (Array.isArray(payload.tracks) ? payload.tracks.length : 0);
+  const remoteApplied = Boolean(result?.remoteApplied);
+  const summaryParts = [trackCountLabel(count)];
+  if (remoteApplied) summaryParts.push(t("media.receiptCollectionRemote"));
+
+  return (
+    <HitlReceiptRow
+      status={action.status}
+      title={name}
+      rejectedTitle={`${collectionOperationHeader(operation).label}: ${name}`}
+      summary={summaryParts.join(" · ")}
+    />
+  );
+}
+
+function LikeProposalBody({
+  draft,
+}: HitlCardBodyProps<MediaLikeProposalPayloadView>) {
+  const tracks = tracksOf(draft);
+  const count = tracks.length;
+  const unlike = draft.operation === "unlike";
+  const sentence = unlike
+    ? count === 1
+      ? t("media.unlikeChangeOne")
+      : t("media.unlikeChanges", { count })
+    : count === 1
+      ? t("media.likeChangeOne")
+      : t("media.likeChanges", { count });
+
+  return (
+    <div className="space-y-3">
+      <p className="text-meta font-medium text-primary">{sentence}</p>
+      <TrackList tracks={tracks} />
+      {draft.note?.trim() ? (
+        <p className="text-meta text-muted">{draft.note.trim()}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function LikeProposalReceipt({
+  action,
+}: {
+  action: PendingAction<MediaLikeProposalPayloadView>;
+}) {
+  const payload = action.payload ?? {};
+  const result = (action.result ?? null) as MediaProposalResultView | null;
+  const operation = result?.operation ?? payload.operation ?? "like";
+  const count =
+    result?.count ?? (Array.isArray(payload.tracks) ? payload.tracks.length : 0);
+  const header = likeOperationHeader(operation);
+
+  return (
+    <HitlReceiptRow
+      status={action.status}
+      title={header.label}
+      summary={`${trackCountLabel(count)} · ${t("media.receiptLikeDone")}`}
+    />
+  );
+}
+
+const collectionRenderer: HitlRendererEntry<MediaCollectionProposalPayloadView> = {
+  getHeader: (draft) => collectionOperationHeader(draft.operation),
+  CardBody: CollectionProposalBody,
+  ReceiptRow: CollectionProposalReceipt,
+};
+
+const likeRenderer: HitlRendererEntry<MediaLikeProposalPayloadView> = {
+  getHeader: (draft) => likeOperationHeader(draft.operation),
+  CardBody: LikeProposalBody,
+  ReceiptRow: LikeProposalReceipt,
+};
+
+export const mediaHitlRenderers: Record<string, HitlRendererEntry<any>> = {
+  [MEDIA_COLLECTION_ACTION_TYPE]: collectionRenderer,
+  [MEDIA_LIKE_ACTION_TYPE]: likeRenderer,
+};

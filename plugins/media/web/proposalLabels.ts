@@ -1,0 +1,170 @@
+import { t } from "@/core/i18n/strings.it";
+
+/**
+ * Come si leggono le proposte Media (ticket 200): le stesse parole nella card HITL e nella
+ * coda del pannello Musica. Regole pure, senza React, così i test le prendono da sole.
+ *
+ * Il payload è quello che scrivono i tool del `musica` (198): la forma è ridichiarata qui
+ * (solo i campi che la card mostra) per non far dipendere il web dal server del plugin.
+ */
+
+export interface MediaProposalTrackView {
+  videoId: string;
+  title: string;
+  artists?: string[];
+}
+
+export type MediaCollectionOperationView =
+  | "create"
+  | "update"
+  | "delete"
+  | "add_items"
+  | "remove_items";
+
+export interface MediaCollectionProposalPayloadView {
+  operation?: MediaCollectionOperationView | string;
+  collectionId?: string | null;
+  name?: string | null;
+  description?: string | null;
+  privacy?: "PRIVATE" | "PUBLIC" | "UNLISTED" | string | null;
+  remotePlaylistId?: string | null;
+  tracks?: MediaProposalTrackView[] | null;
+  note?: string | null;
+}
+
+export interface MediaLikeProposalPayloadView {
+  operation?: "like" | "unlike" | string;
+  tracks?: MediaProposalTrackView[] | null;
+  note?: string | null;
+}
+
+export interface MediaProposalResultView {
+  operation?: string;
+  name?: string | null;
+  remotePlaylistId?: string | null;
+  remoteApplied?: boolean;
+  collectionId?: string | null;
+  tracks?: { count?: number; titles?: string[] } | null;
+  count?: number;
+  titles?: string[];
+  message?: string;
+}
+
+export type ProposalTone = "accent" | "neutral" | "danger";
+
+export const MEDIA_COLLECTION_ACTION_TYPE = "media.collection";
+export const MEDIA_LIKE_ACTION_TYPE = "media.like";
+
+/** Quanti titoli si elencano prima di «+N altri». */
+export const PROPOSAL_TITLE_LIMIT = 8;
+
+export function collectionOperationHeader(
+  operation: string | null | undefined,
+): { label: string; tone: ProposalTone } {
+  switch (operation) {
+    case "create":
+      return { label: t("media.operationCreate"), tone: "accent" };
+    case "update":
+      return { label: t("media.operationUpdate"), tone: "neutral" };
+    case "delete":
+      return { label: t("media.operationDelete"), tone: "danger" };
+    case "add_items":
+      return { label: t("media.operationAddItems"), tone: "accent" };
+    case "remove_items":
+      return { label: t("media.operationRemoveItems"), tone: "danger" };
+    default:
+      return { label: t("media.operationUnknown"), tone: "neutral" };
+  }
+}
+
+export function likeOperationHeader(
+  operation: string | null | undefined,
+): { label: string; tone: ProposalTone } {
+  if (operation === "unlike") {
+    return { label: t("media.operationUnlike"), tone: "danger" };
+  }
+  return { label: t("media.operationLike"), tone: "accent" };
+}
+
+export function proposalHeader(
+  actionType: string,
+  payload: unknown,
+): { label: string; tone: ProposalTone } {
+  const record = asRecord(payload);
+  if (actionType === MEDIA_LIKE_ACTION_TYPE) {
+    return likeOperationHeader(stringOrNull(record?.operation));
+  }
+  if (actionType === MEDIA_COLLECTION_ACTION_TYPE) {
+    return collectionOperationHeader(stringOrNull(record?.operation));
+  }
+  return { label: t("media.operationUnknown"), tone: "neutral" };
+}
+
+export function tracksOf(payload: unknown): MediaProposalTrackView[] {
+  const record = asRecord(payload);
+  const raw = record?.tracks;
+  if (!Array.isArray(raw)) return [];
+  const tracks: MediaProposalTrackView[] = [];
+  for (const entry of raw) {
+    const row = asRecord(entry);
+    if (!row) continue;
+    const title = stringOrNull(row.title);
+    const videoId = stringOrNull(row.videoId);
+    if (!title || !videoId) continue;
+    const artists = Array.isArray(row.artists)
+      ? row.artists.filter(
+          (name): name is string => typeof name === "string" && name.trim() !== "",
+        )
+      : undefined;
+    tracks.push({ videoId, title, ...(artists ? { artists } : {}) });
+  }
+  return tracks;
+}
+
+export function trackArtistLine(track: MediaProposalTrackView): string {
+  return (track.artists ?? []).join(", ");
+}
+
+/** La riga che riassume la proposta nella coda del pannello: nome, o i titoli dei brani. */
+export function proposalSummary(payload: unknown): string {
+  const record = asRecord(payload);
+  const name = stringOrNull(record?.name);
+  if (name) return name;
+  const tracks = tracksOf(payload);
+  if (tracks.length === 0) return "";
+  const shown = tracks.slice(0, 3).map((track) => track.title);
+  const rest = tracks.length - shown.length;
+  const head = shown.join(", ");
+  return rest > 0
+    ? `${head} · ${t("media.tracksMore", { count: rest })}`
+    : head;
+}
+
+export function privacyLabel(privacy: string | null | undefined): string | null {
+  if (privacy === "PRIVATE") return t("media.privacyPrivate");
+  if (privacy === "PUBLIC") return t("media.privacyPublic");
+  if (privacy === "UNLISTED") return t("media.privacyUnlisted");
+  return null;
+}
+
+/** Le prime `limit` tracce da elencare nella card, con quante ne restano fuori. */
+export function limitTitles<T>(
+  items: readonly T[],
+  limit = PROPOSAL_TITLE_LIMIT,
+): { visible: T[]; hiddenCount: number } {
+  if (items.length <= limit) return { visible: [...items], hiddenCount: 0 };
+  return { visible: items.slice(0, limit), hiddenCount: items.length - limit };
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  return value as Record<string, unknown>;
+}
+
+function stringOrNull(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}

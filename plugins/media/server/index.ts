@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -15,8 +16,14 @@ import {
 import { defineBackendApp, type RegisteredBackendApp } from "@core/registry/defineBackendApp";
 import type { BackendAgentDefinition } from "@core/registry/types";
 import type { PluginSecretReader } from "@core/secrets/service";
+import { safeResolveUnder } from "@core/pi/paths";
+import { workspaceDirFor } from "@core/workspace/paths";
 import { mediaCapabilities } from "../capabilities";
-import { createMediaHitlHandlers } from "./hitlHandlers";
+import {
+  MEDIA_COLLECTION_ACTION_TYPE,
+  MEDIA_LIKE_ACTION_TYPE,
+  createMediaHitlHandlers,
+} from "./hitlHandlers";
 import {
   MediaConflictError,
   MediaValidationError,
@@ -27,7 +34,8 @@ import {
 import { mediaSchema } from "./schema";
 import { createMusicTools, MUSIC_TOOL_LABELS } from "./musicTools";
 import { createVideoTools, VIDEO_TOOL_LABELS } from "./videoTools";
-import { createYtDlp, type YtDlpOptions } from "./ytdlp";
+import { TRANSCRIPTS_DIR } from "./videoTools";
+import { YtDlpError, createYtDlp, type YtDlpOptions } from "./ytdlp";
 import { createYtm, type YtmOptions } from "./ytm";
 
 const CURATOR_SYSTEM_PROMPT = `Sei il Curatore: tieni in ordine il catalogo media, le raccolte e i canali seguiti dell'utente.
@@ -106,6 +114,21 @@ const ChannelCreateSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/**
+ * Aggiunta di un canale da URL o handle (pannello Video, ticket 200): il `channelId` e il
+ * nome li risolve `yt-dlp`, come fa il tool `media_add_channel`. Il corpo con `channelId`
+ * resta la via diretta (CLI, test, import).
+ */
+const ChannelResolveSchema = Type.Object(
+  {
+    url: Type.String({ minLength: 1, maxLength: 500 }),
+    name: Type.Optional(
+      Type.Union([Type.String({ minLength: 1, maxLength: 200 }), Type.Null()]),
+    ),
+  },
+  { additionalProperties: false },
+);
+
 const ChannelPatchSchema = Type.Object(
   {
     name: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
@@ -117,6 +140,29 @@ const ChannelPatchSchema = Type.Object(
 );
 
 const VALID_KINDS = new Set(["music", "video"]);
+
+/** Una proposta Media in attesa, come la legge il pannello (coda delle proposte). */
+export interface MediaProposalQueueItem {
+  id: string;
+  chatId: string;
+  actionType: string;
+  payload: unknown;
+  createdAt: string;
+}
+
+/** `true` se il transcript del video esiste già nel workspace dell'istanza. */
+function transcriptExists(workspaceDir: string, videoId: string): boolean {
+  try {
+    const file = safeResolveUnder(
+      workspaceDir,
+      ...TRANSCRIPTS_DIR.split("/"),
+      `${videoId}.md`,
+    );
+    return fs.existsSync(file);
+  } catch {
+    return false;
+  }
+}
 
 export interface CreateMediaBackendAppOptions {
   db?: MediaDatabase;
@@ -528,6 +574,76 @@ export function createMediaBackendApp(
       });
 
       // ---------------------------------------------------------------------
+      // Coda delle proposte e video del pannello (ticket 200)
+      // ---------------------------------------------------------------------
+
+      // GET /api/media/proposals?instance= — le proposte in attesa dell'istanza
+      // (`pending_actions`), stessa fonte della card HITL in chat: create/aggiungi/togli
+      // raccolta e like/unlike. Nessuna duplicazione: si legge la tabella del motore.
+      api.get("/media/proposals", (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const rows = database.all(sql`
+          select id, chat_id, action_type, payload_json, created_at
+          from pending_actions
+          where instance_id = ${instanceId}
+            and status = 'pending'
+            and action_type in (${MEDIA_COLLECTION_ACTION_TYPE}, ${MEDIA_LIKE_ACTION_TYPE})
+          order by created_at desc, id desc
+        `) as unknown as Array<Record<string, unknown>>;
+        const proposals: MediaProposalQueueItem[] = rows.map((row) => {
+          let payload: unknown = null;
+          const rawPayload = row.payload_json;
+          if (typeof rawPayload === "string") {
+            try {
+              payload = JSON.parse(rawPayload);
+            } catch {
+              payload = null;
+            }
+          }
+          const createdRaw = row.created_at;
+          const createdMs = typeof createdRaw === "number"
+            ? createdRaw
+            : Number(createdRaw);
+          return {
+            id: String(row.id),
+            chatId: String(row.chat_id),
+            actionType: String(row.action_type),
+            payload,
+            createdAt: Number.isFinite(createdMs)
+              ? new Date(createdMs).toISOString()
+              : new Date(0).toISOString(),
+          };
+        });
+        return c.json({ proposals });
+      });
+
+      // GET /api/media/videos?instance= — i video del catalogo con «trascritto» sì/no
+      // (il transcript vive nel workspace dell'istanza: `out/transcripts/<videoId>.md`).
+      api.get("/media/videos", (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const workspaceDir = workspaceDirFor(instanceId, options.dataDir);
+        const videos = service
+          .listItems(instanceId, { kind: "video" })
+          .map((item) => ({
+            ...item,
+            transcribed: transcriptExists(workspaceDir, item.videoId),
+          }));
+        return c.json({ videos });
+      });
+
+      // ---------------------------------------------------------------------
       // Canali seguiti
       // ---------------------------------------------------------------------
 
@@ -553,6 +669,38 @@ export function createMediaBackendApp(
           resolveInstance,
         );
         const body = await readBody(c);
+        const byUrl =
+          body !== undefined &&
+          typeof body === "object" &&
+          body !== null &&
+          !Array.isArray(body) &&
+          "url" in body &&
+          !("channelId" in body);
+        if (byUrl) {
+          if (!Value.Check(ChannelResolveSchema, body)) {
+            return jsonError(c, "VALIDATION", "Dati canale non validi", 400);
+          }
+          try {
+            const resolved = await ytdlp.resolveChannel(body.url);
+            const created = service.createChannel(instanceId, {
+              name: body.name?.trim() || resolved.name,
+              channelId: resolved.channelId,
+              url: resolved.url,
+            });
+            return c.json(created, 201);
+          } catch (err) {
+            if (err instanceof YtDlpError) {
+              return jsonError(c, "VALIDATION", err.message, 400);
+            }
+            if (err instanceof MediaValidationError) {
+              return jsonError(c, "VALIDATION", err.message, 400);
+            }
+            if (err instanceof MediaConflictError) {
+              return jsonError(c, "VALIDATION", err.message, 409);
+            }
+            throw err;
+          }
+        }
         if (body === undefined || !Value.Check(ChannelCreateSchema, body)) {
           return jsonError(c, "VALIDATION", "Dati canale non validi", 400);
         }

@@ -3,6 +3,15 @@ import { ListMusic, Music, Video as VideoIcon } from "lucide-react";
 import { definePlugin } from "@fuegolab/shared/plugin-validation";
 import type { FrontendAppManifest } from "@/core/registry/types";
 import { mediaCapabilities } from "../capabilities";
+import { mediaHitlRenderers } from "./hitl/mediaHitlRenderers";
+
+/** I due pannelli degli agenti Media (ticket 200), caricati alla prima apertura. */
+const MusicaPanel = lazy(() =>
+  import("./MusicaPanel").then((module) => ({ default: module.MusicaPanel })),
+);
+const VideoPanel = lazy(() =>
+  import("./VideoPanel").then((module) => ({ default: module.VideoPanel })),
+);
 
 export const mediaManifest: FrontendAppManifest = definePlugin({
   id: "media",
@@ -34,6 +43,7 @@ export const mediaManifest: FrontendAppManifest = definePlugin({
       description:
         "Segue i canali, trascrive i video dai sottotitoli e propone al musica.",
       workspace: true,
+      panel: { label: "Video", component: VideoPanel },
       starters: [
         "Mostrami i canali che seguo",
         "Aggiungi il canale @…",
@@ -47,6 +57,7 @@ export const mediaManifest: FrontendAppManifest = definePlugin({
       name: "Musica",
       description:
         "Cerca su YouTube Music, legge libreria e ascolti, propone raccolte e like.",
+      panel: { label: "Musica", component: MusicaPanel },
       starters: [
         "Cerca un brano su YouTube Music",
         "Che cosa ho ascoltato di recente?",
@@ -56,5 +67,6 @@ export const mediaManifest: FrontendAppManifest = definePlugin({
     },
   ],
   capabilities: mediaCapabilities,
+  hitlRenderers: mediaHitlRenderers,
   RootComponent: lazy(() => import("./MediaApp")),
 });
