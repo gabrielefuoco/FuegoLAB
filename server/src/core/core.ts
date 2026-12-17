@@ -59,6 +59,8 @@ import { readSandboxConfig, type SandboxConfig } from "./sandbox/exec";
 import { GROUP_KILL_GRACE_MS } from "@fuegolab/shared/process";
 import { EMPTY_TURN_PROCESSES_REPORT, type TurnProcessesReport } from "./process/turnProcesses";
 import { withWaitTools } from "./waits/tools";
+import { SlaveService } from "./slaves/service";
+import { withSlaveTools } from "./slaves/tools";
 import { createSkillRoutes } from "./workspace/skillRoutes";
 import { createWorkspaceRoutes } from "./workspace/routes";
 
@@ -316,6 +318,19 @@ export function createCore(config: CoreConfig): Core {
     sessionFactory: config.sessionFactory,
   });
 
+  // 3b. Slave in background (ticket 216): servizio del Core, generico. I tool del master si
+  //     montano solo sugli agenti che li dichiarano (`policy.slaveTools`), come le attese.
+  const slaveService = new SlaveService({
+    db: database.db,
+    sessionHost,
+    getApp: (appId) => appMap.get(appId),
+    dataDir: env.dataDir,
+    now,
+  });
+  for (const [appId, appDef] of appMap) {
+    appMap.set(appId, withSlaveTools(appDef, { service: slaveService }));
+  }
+
   // 4. Router Hono: pubbliche, protette, 404 JSON, statiche.
   const app = new Hono<AppEnv>();
   app.onError(errorHandler);
@@ -520,6 +535,7 @@ export function createCore(config: CoreConfig): Core {
       );
     }
 
+    slaveService.disposeAll();
     sessionHost.disposeAll();
     // Il DB si chiude **subito** dopo: da qui in poi nessuno scrive più, e l'unica cosa
     // che aspetta è la grazia dei gruppi di processi (che non tocca il disco). Così

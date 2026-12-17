@@ -40,6 +40,11 @@ export interface AgentToolPolicySpec {
   maxWriteBytes?: number;
   /** Tool di dominio che mutano stato: devono passare da HITL, mai scrivere di nascosto. */
   hitlToolNames?: readonly string[];
+  /**
+   * Tool degli slave in background (ticket 216): delegare è un permesso **per-agente**,
+   * mai un default. Chi non lo dichiara non li vede proprio.
+   */
+  slaveTools?: boolean;
 }
 
 /** La policy risolta per un agente: è questa che i tool applicano e la diagnostica espone. */
@@ -55,6 +60,8 @@ export interface ResolvedToolPolicy {
   deniedWriteDirs: readonly string[];
   maxWriteBytes: number;
   hitlToolNames: readonly string[];
+  /** `true` se l'agente dichiara i tool degli slave (`policy.slaveTools`). */
+  slaveTools: boolean;
 }
 
 /** Violazione della policy: un rifiuto esplicito, non un errore generico di I/O. */
@@ -184,11 +191,25 @@ export function defaultToolPolicy(params: {
     deniedWriteDirs,
     maxWriteBytes: DEFAULT_MAX_WRITE_BYTES,
     hitlToolNames: [],
+    slaveTools: false,
   };
 }
 
 /** I tool del core che la policy conosce; un nome sconosciuto resta fuori (fail-closed). */
 export const CORE_WORKSPACE_TOOLS = ["read", "write", "deliver_file", "bash"] as const;
+
+/**
+ * I tool degli slave del master (ticket 216): delegare in background è un permesso del
+ * Core, dichiarato per-agente da `policy.slaveTools` (vedi `slaves/tools.ts`).
+ */
+export const CORE_SLAVE_TOOLS = [
+  "slave_spawn",
+  "slave_check",
+  "slave_wait",
+  "slave_show",
+  "slave_answer",
+  "slave_release",
+] as const;
 
 /**
  * Resolve la policy di un agente. Non filtra i tool che il session host costruisce (quella
@@ -226,7 +247,13 @@ export function resolveAgentToolPolicy(params: {
       : [...DEFAULT_WRITABLE_DIRS]
   ).filter((area) => !denied.includes(area));
 
-  const coreToolNames = params.coreToolNames ?? [];
+  const slaveTools = spec.slaveTools === true;
+  const coreToolNames = [
+    ...new Set([
+      ...(params.coreToolNames ?? []),
+      ...(slaveTools ? [...CORE_SLAVE_TOOLS] : []),
+    ]),
+  ];
   const pluginToolNames = params.pluginToolNames ?? [];
 
   return {
@@ -234,13 +261,14 @@ export function resolveAgentToolPolicy(params: {
     workspaceEnabled,
     sandboxBashEnabled,
     skillsMode,
-    coreToolNames: [...coreToolNames],
+    coreToolNames,
     pluginToolNames: [...pluginToolNames],
     allowedToolNames: [...new Set([...pluginToolNames, ...coreToolNames])],
     writableDirs: writable,
     deniedWriteDirs: denied,
     maxWriteBytes: normalizeMaxWriteBytes(spec.maxWriteBytes),
     hitlToolNames: [...(spec.hitlToolNames ?? [])],
+    slaveTools,
   };
 }
 

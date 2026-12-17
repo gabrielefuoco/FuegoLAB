@@ -103,6 +103,72 @@ export function buildWakePrompt(params: {
 }
 
 /**
+ * Il **risveglio senza routine** (ticket 216): lo slave che chiude (o che fa una domanda)
+ * accoda un messaggio nella chat del master e chiude l'attesa che il master aveva aperto
+ * allo spawn, con lo stesso `closeWait` di `wakeWaitsForRoutineRun` (`closed_at IS NULL`).
+ *
+ * Perché non passa da un run di routine: non c'è una routine da eseguire — c'è un messaggio
+ * per il master. La **durabilità** sta nella coda della chat (`chat_queue`): se la chat è
+ * occupata il messaggio resta `queued` e riparte al drain del turno in corso; se il processo
+ * muore, il recovery all'avvio lo drena. Il `clientMessageId` rende il risveglio idempotente.
+ */
+export function wakeWaitWithMessage(
+  deps: Pick<WakeDeps, "db" | "sessionHost" | "getApp" | "dataDir" | "now">,
+  params: {
+    waitId?: string | null;
+    userId: string;
+    appId: string;
+    agentId: string;
+    chatId: string;
+    text: string;
+    clientMessageId: string;
+  },
+):
+  | { ok: true; queued: boolean }
+  | { ok: false; reason: "queue_full" | "chat_missing" } {
+  const now = deps.now ?? (() => new Date());
+  if (params.waitId) {
+    // Best-effort: se l'attesa è già chiusa (scaduta, chiusa dall'agente) il messaggio
+    // parte lo stesso — il messaggio è la cosa che conta, la riga è contabilità.
+    closeWait(deps.db, { id: params.waitId, reason: "woken", now: now() });
+  }
+
+  const atCapacity =
+    deps.sessionHost.getActiveTurnCount() >= deps.sessionHost.maxConcurrentTurns;
+
+  let item: ReturnType<typeof enqueueChatMessage>;
+  try {
+    item = enqueueChatMessage(deps.db, {
+      chatId: params.chatId,
+      userId: params.userId,
+      text: params.text,
+      clientMessageId: params.clientMessageId,
+      holdReason: atCapacity ? "server-busy" : null,
+      now: now(),
+    });
+  } catch {
+    // Chat sparita (FK) o DB in chiusura: nessun posto dove svegliare.
+    return { ok: false, reason: "chat_missing" };
+  }
+  if (!item.ok) return { ok: false, reason: "queue_full" };
+
+  // Esplicito e non bloccante, come `wakeWaitsForRoutineRun`: il risveglio non aspetta il
+  // turno, e se la chat è occupata la coda fa il suo lavoro.
+  void drainChatQueue(
+    {
+      db: deps.db,
+      sessionHost: deps.sessionHost,
+      getApp: deps.getApp,
+      dataDir: deps.dataDir,
+      now,
+    },
+    params.chatId,
+  );
+
+  return { ok: true, queued: item.item.status === "queued" };
+}
+
+/**
  * Sveglia le attese di un run.
  *
  * - con `waitId`: **solo** quella, e deve essere aperta e svegliabile da questa routine

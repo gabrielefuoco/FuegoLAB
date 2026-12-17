@@ -38,10 +38,12 @@ import {
   DEFAULT_TURN_TIMEOUT_MS,
   ProviderBusyError,
   type OpenedSession,
+  type OpenedSubagentSession,
   type OpenSessionParams,
   type ProviderHost,
   type ProviderRunTurnOptions,
   type SteerResult,
+  type SubagentSessionInput,
   type TurnRuntimeRef,
 } from "../types";
 import { toMeasureSignal, toProviderEvents } from "./translate";
@@ -153,6 +155,11 @@ export interface SessionFactoryInput {
   agentDir: string;
   /** Superficie OpenUI dichiarata dal plugin (capability `ui`): preset del vocabolario. */
   ui?: { preset: "minimal" | "full" };
+  /**
+   * Presente solo per la sessione di uno **slave** (ticket 216): `SessionManager` in memoria,
+   * niente JSONL su disco. `chatId` in questo caso è `slave-<runId>`.
+   */
+  subagent?: { runId: string };
 }
 
 export type SessionFactory = (
@@ -755,6 +762,12 @@ export class PiSessionHost implements ProviderHost {
    */
   private readonly activeTurns = new Map<string, ActiveTurn>();
 
+  /**
+   * Le sessioni degli slave in background (ticket 216): non stanno in `activeTurns` (non
+   * sono turni di chat), ma `disposeAll()` allo shutdown le chiude come le altre.
+   */
+  private readonly subagentSessions = new Set<PiProviderSession>();
+
   private readonly dataDir: string;
   private readonly sandboxConfig: SandboxConfig | null;
   private readonly agentDir: string;
@@ -920,10 +933,13 @@ export class PiSessionHost implements ProviderHost {
     });
     await loader.reload();
 
-    const sessionManager = openOrCreateSessionManager(
-      input.sandboxDir,
-      input.sessionsDir,
-    );
+    const sessionManager = input.subagent
+      ? // Slave in background (ticket 216): sessione **in memoria**, non un JSONL su disco.
+        SessionManager.inMemory(input.sandboxDir)
+      : openOrCreateSessionManager(
+          input.sandboxDir,
+          input.sessionsDir,
+        );
 
     const { session } = await createAgentSession({
       cwd: input.sandboxDir,
@@ -1105,15 +1121,6 @@ export class PiSessionHost implements ProviderHost {
   }): Promise<AgentSessionLike> {
     const { userId, appId, agent, chatId, turnRef, ui } = input;
 
-    // Validate path segments up-front before touching disk.
-    const sessionsDir = sessionsDirFor(
-      userId,
-      appId,
-      agent.id,
-      chatId,
-      this.dataDir,
-    );
-
     // Lock userId/appId/agentId/chatId in closure so no tool can accept or spoof userId.
     const toolCtx: ToolContext = Object.freeze({
       userId,
@@ -1131,6 +1138,46 @@ export class PiSessionHost implements ProviderHost {
       emitDelivered: (attachment: DeliveredAttachment) =>
         turnRef.current.emitDelivered?.(attachment),
     });
+
+    return this.buildAgentSession({
+      userId,
+      appId,
+      agent,
+      sessionKey: chatId,
+      toolCtx,
+      ...(input.processes ? { processes: input.processes } : {}),
+      ...(ui ? { ui } : {}),
+    });
+  }
+
+  /**
+   * Il pezzo comune fra il turno della chat e la sessione di uno slave (ticket 216): stessa
+   * policy, stessi confini, stessi tool ereditati dal master. Cambia solo il tipo di
+   * sessione (JSONL per la chat, `SessionManager` in memoria per lo slave) e chi la possiede.
+   */
+  private async buildAgentSession(input: {
+    userId: string;
+    appId: string;
+    agent: BackendAgentDefinition & { toolNames?: string[] };
+    /** Segmento del path sessione: `chatId` per la chat, `slave-<runId>` per uno slave. */
+    sessionKey: string;
+    toolCtx: ToolContext;
+    /** I processi del turno: il tool `bash` li registra, il `dispose` li chiude. */
+    processes?: TurnProcesses;
+    /** Il plugin dichiara `ui`: skill OpenUI nel workspace + preambolo nel prompt. */
+    ui?: { preset: "minimal" | "full" };
+    subagent?: { runId: string };
+  }): Promise<AgentSessionLike> {
+    const { userId, appId, agent, toolCtx, ui, subagent } = input;
+
+    // Validate path segments up-front before touching disk.
+    const sessionsDir = sessionsDirFor(
+      userId,
+      appId,
+      agent.id,
+      input.sessionKey,
+      this.dataDir,
+    );
 
     // Il workspace esiste solo se l'agente lo dichiara: senza `toolbox` resta il
     // comportamento di prima (solo i tool del plugin) e niente file su disco.
@@ -1188,7 +1235,7 @@ export class PiSessionHost implements ProviderHost {
         ...createDeliverFileTool({
           ctx: toolCtx,
           workspaceDir,
-          assistantMessageId: () => turnRef.current.assistantMessageId,
+          assistantMessageId: () => toolCtx.assistantMessageId,
           dataDir: this.dataDir,
           policy,
         }),
@@ -1216,7 +1263,7 @@ export class PiSessionHost implements ProviderHost {
       userId,
       appId,
       agent,
-      chatId,
+      chatId: input.sessionKey,
       toolCtx,
       allowedToolNames,
       customTools,
@@ -1225,6 +1272,7 @@ export class PiSessionHost implements ProviderHost {
       sandboxDir: this.sandboxDir,
       agentDir: this.agentDir,
       ...(ui ? { ui } : {}),
+      ...(subagent ? { subagent } : {}),
     };
 
     const session = this.customSessionFactory
@@ -1249,6 +1297,48 @@ export class PiSessionHost implements ProviderHost {
     }
 
     return session;
+  }
+
+  /**
+   * Apre la sessione isolata di uno **slave** in background (ticket 216): stesso workspace,
+   * stessi tool (l'agente passato è già derivato dal master senza i tool slave), stessa
+   * policy; `SessionManager` in memoria e nessuna prenotazione nel registro dei turni della
+   * chat (lo slave non occupa lo slot di un turno, il tetto è del servizio slave).
+   */
+  async openSubagentSession(
+    input: SubagentSessionInput,
+  ): Promise<OpenedSubagentSession> {
+    const processes = new TurnProcesses();
+    const raw = await this.buildAgentSession({
+      userId: input.userId,
+      appId: input.appId,
+      agent: input.agent,
+      sessionKey: `slave-${input.runId}`,
+      toolCtx: input.toolCtx,
+      processes,
+      ...(input.ui ? { ui: input.ui } : {}),
+      subagent: { runId: input.runId },
+    });
+    const session = new PiProviderSession(raw, {
+      turnTimeoutMs: this.turnTimeoutMs,
+      processes,
+      measure: new TurnMeasure({
+        turnId: input.runId,
+        appId: input.appId,
+        agentId: input.agent.id,
+        provider: PI_DESCRIPTOR.id,
+      }),
+    });
+    this.subagentSessions.add(session);
+    let released = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      this.subagentSessions.delete(session);
+      this.trackProcessClosure(session);
+      disposeQuietly(session);
+    };
+    return { session, release, measure: session.measure };
   }
 
   /**
@@ -1358,6 +1448,11 @@ export class PiSessionHost implements ProviderHost {
       const session = entry.session;
       entry.session = null;
       entry.turnRef.current = emptyTurnRuntime();
+      this.trackProcessClosure(session);
+      disposeQuietly(session);
+    }
+    for (const session of [...this.subagentSessions]) {
+      this.subagentSessions.delete(session);
       this.trackProcessClosure(session);
       disposeQuietly(session);
     }
