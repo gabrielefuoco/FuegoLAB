@@ -42,10 +42,12 @@ code-teacher resta dov'è (l'export statico è fuori scope in v1).
 
 Dal grilling del 2026-12-16:
 
-- [Artefatti con frontmatter](tickets/202-frontmatter-artefatti-filtri.md) — proprietà YAML scritte
-  dall'agente, lette dal Core; cartelle per obiettivo; superficie raggruppata e filtrabile.
-- [Selezione → «chiedi all'agente»](tickets/203-selezione-chiedi-agente.md) — funzione del renderer
-  condiviso: da un pezzo selezionato in un artefatto, in chat la citazione col contesto.
+- [Artefatti con frontmatter](tickets/202-frontmatter-artefatti-filtri.md) — **chiuso il 2026-12-17**
+  (`b2177b8`): proprietà YAML scritte dall'agente, lette dal Core; cartelle per obiettivo;
+  superficie raggruppata e filtrabile.
+- [Selezione → «chiedi all'agente»](tickets/203-selezione-chiedi-agente.md) — **chiuso il
+  2026-12-17** (`b2177b8`): funzione del renderer condiviso: da un pezzo selezionato in un
+  artefatto, in chat la citazione col contesto.
 - [La skill condivisa sugli artefatti](tickets/204-skill-artefatti.md) — la convenzione (cartella,
   nomi, frontmatter, save_artifact) in una skill a divulgazione progressiva, più due righe nel
   system prompt.

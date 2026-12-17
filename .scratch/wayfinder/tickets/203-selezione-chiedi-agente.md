@@ -2,12 +2,12 @@
 id: 203
 title: "Selezione in un artefatto → «chiedi all'agente»: la citazione col contesto va in chat"
 label: wayfinder:task
-status: open
-assignee: slave-202
+status: closed
+assignee: null
 blocked_by: [181, 183]
 milestone: M13
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -47,3 +47,7 @@ un artefatto e un'azione lo manda in chat all'agente come citazione col contesto
 
 - La selezione è fragile su mobile (touch): decidere se l'azione compare anche lì o solo desktop.
 - Se il testo selezionato è lunghissimo, il messaggio va troncato o riportato come blocco citazione.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `b2177b8`): `askAgent.ts` (`composeArtifactQuestion`: istruzione + quote in blocco `>` troncata a 1200 caratteri + titolo/path dell'artefatto + sezione più vicina) e `selection.tsx` (`ArtifactSelectionAction`: toolbar discreta «Spiega» / «Chiedi all'agente» sulla selezione, `nearestHeadingText` dal DOM; solo markdown, non chat né HTML); al click stessa strada di «Modifica in chat»: si apre la chat dell'artefatto (o una nuova dell'agente attivo) con la bozza precompilata (`requestArtifactDraft`, senza `send` — non parte da sola). Test: `askAgent.test.ts`, `selection.test.ts`.

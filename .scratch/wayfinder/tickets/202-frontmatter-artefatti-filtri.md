@@ -2,12 +2,12 @@
 id: 202
 title: "Artefatti con frontmatter: proprietà YAML scritte dall'agente e lette dal Core; cartelle e filtri nella superficie"
 label: wayfinder:task
-status: open
-assignee: slave-202
+status: closed
+assignee: null
 blocked_by: [182, 183]
 milestone: M13
 created: 2026-12-16
-closed: null
+closed: 2026-12-17
 ---
 
 ## Question
@@ -55,3 +55,7 @@ filtrare, ordinare.
 - Due fonti di verità (file e riga): la riga è una **copia indicizzata**, il file comanda. Se
   l'artefatto viene modificato a mano nel workspace senza `save_artifact`, la riga è stantia: dirlo
   nel documento e, se serve, rileggere al bisogno.
+
+## Resolution
+
+Risolto il 2026-12-17 (slave pi, commit `b2177b8`): il frontmatter YAML viene letto da `save_artifact` e dalle rotte; le cinque proprietà standard (`title`, `date`, `tags`, `status`, `order`) diventano colonne di `artifacts` (più il frontmatter grezzo in JSON) con migration `0023_artifacts_frontmatter` (backfill `date` da `created_at`); YAML rotto → errore chiaro e nessuna riga; proprietà fuori standard ignorate; `store` e `GET /api/apps/:appId/artifacts` con filtri e ordinamento in SQL (`status`, tag ripetibile in AND, `folder`, `sort=date|order|updated`, `dir`, `limit`); superficie Artefatti a libreria: gruppi per cartella collassabili, filtri status/tag, ordinamento data/`order`, scheda con le proprietà, markdown reso senza frontmatter; spostare un file = nuovo artefatto sul nuovo path (ADR 0002 aggiornato). Test: `frontmatter.test.ts`, `library.test.ts`, `saveArtifactTool.test.ts`, web `group.test.ts` + superficie.
