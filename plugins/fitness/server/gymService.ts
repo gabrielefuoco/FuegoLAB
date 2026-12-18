@@ -718,6 +718,48 @@ export function createGymService(deps: GymServiceDeps = {}) {
   }
 
   /**
+   * Elimina un template della scheda.
+   *
+   * Scelta di prodotto (documentata perché è l'unica parte opinabile): i workout già
+   * programmati (o avviati/completati) che citavano il template **restano**. La FK
+   * `workouts.template_id` è `ON DELETE SET NULL`: la sessione in calendario perde solo il
+   * collegamento alla scheda, non la sua esistenza. Cancellare la scheda non deve far
+   * sparire di nascosto una sessione che l'utente vede in «Programmati» (o peggio dallo
+   * storico). Il conteggio di quelli rimasti torna al chiamante, così l'agente può dirlo.
+   */
+  function deleteTemplate(
+    instanceId: string,
+    templateId: string,
+  ): { templateId: string; name: string; keptPlannedWorkouts: number } {
+    const template = requireOwnedTemplate(instanceId, templateId);
+    const linked = db
+      .select({ id: workouts.id })
+      .from(workouts)
+      .where(
+        and(
+          eq(workouts.instanceId, instanceId),
+          eq(workouts.templateId, templateId),
+        ),
+      )
+      .all();
+
+    db.delete(workoutTemplates)
+      .where(
+        and(
+          eq(workoutTemplates.id, templateId),
+          eq(workoutTemplates.instanceId, instanceId),
+        ),
+      )
+      .run();
+
+    return {
+      templateId: template.id,
+      name: template.name,
+      keptPlannedWorkouts: linked.length,
+    };
+  }
+
+  /**
    * Sincrono (sicuro dentro db.transaction HITL): crea/aggiorna un template
    * verificando la proprietà di ogni exerciseId/variantId, e opzionalmente programma una sessione.
    */
@@ -1622,6 +1664,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
     createVariant,
     listTemplates,
     getTemplate,
+    deleteTemplate,
     upsertTemplateSync,
     tuneExerciseSync,
     listWorkouts,

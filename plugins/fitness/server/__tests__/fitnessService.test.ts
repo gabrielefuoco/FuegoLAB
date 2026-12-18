@@ -238,6 +238,9 @@ describe("Fitness App: Segregazione Agenti, Registry & Prompt", () => {
       "gym_get_metrics",
       "gym_propose_template",
       "gym_propose_exercise_tuning",
+      "gym_list_templates",
+      "gym_list_workouts",
+      "gym_propose_delete",
       "diet_get_nutrition_state",
     ]);
     expect(coachNames.some((n) => n.startsWith("diet_propose_"))).toBe(false);
@@ -293,6 +296,7 @@ describe("Fitness App: Segregazione Agenti, Registry & Prompt", () => {
       "diet.plan_patch",
       "diet.recipe",
       "fitness.profile_upsert",
+      "gym.delete",
       "gym.exercise_tuning",
       "gym.template",
     ]);

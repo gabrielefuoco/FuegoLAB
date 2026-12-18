@@ -67,6 +67,7 @@ import {
 } from "./messagesRepo";
 import { notifyMentions, usernameOf, type MentionChat } from "./mentions";
 import { humanContextForTurn, parseHumanMessage } from "./human";
+import { hitlOutcomeContextForTurn } from "../hitl/outcome";
 import {
   findAcceptedSteer,
   performIdempotentSteer,
@@ -1816,7 +1817,8 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
             opened.session,
             // I messaggi `/human` arrivati dopo l'ultimo turno chiuso precedono il prompt
             // del turno (ticket 173): l'agente li trova nello storico che vede.
-            humanContextForTurn(db, chatId) +
+            hitlOutcomeContextForTurn(db, chatId) +
+              humanContextForTurn(db, chatId) +
               resolvePrompt(content, agent, workspaceKeyForChat(chat)) +
               attachmentNote,
           );

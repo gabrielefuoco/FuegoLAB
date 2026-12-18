@@ -32,6 +32,12 @@ export {
 } from "./idempotency";
 export { createHitlRoutes } from "./routes";
 export {
+  hitlOutcomeContextForTurn,
+  hitlOutcomePrefix,
+  pendingHitlOutcomes,
+  type HitlOutcomeEntry,
+} from "./outcome";
+export {
   expirePendingActionsForChat,
   expirePendingActionsOfOtherTurns,
   expireUnansweredPendingActions,

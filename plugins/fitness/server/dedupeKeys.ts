@@ -101,3 +101,17 @@ export function gymExerciseTuningDedupeKey(payload: {
     .join("/");
   return buildDedupeKey(["tuning", payload.variantId, targets]);
 }
+
+/**
+ * `gym.delete`: l'entità da eliminare (template o workout). Due card per la stessa entità
+ * nello stesso turno sono lo stesso doppione; una card per un'altra entità è un'altra cosa.
+ */
+export function gymDeleteDedupeKey(payload: {
+  kind: "template" | "workout";
+  templateId?: string | null | undefined;
+  workoutId?: string | null | undefined;
+}): string | null {
+  const id = payload.kind === "template" ? payload.templateId : payload.workoutId;
+  if (!id) return null;
+  return buildDedupeKey(["gym-delete", payload.kind, id]);
+}

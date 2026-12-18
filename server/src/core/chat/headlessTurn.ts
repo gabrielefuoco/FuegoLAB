@@ -7,6 +7,7 @@ import type { ChatDb } from "./messagesRepo";
 import { finalizeChatMessageWithSeq } from "./messagesRepo";
 import { makeChatTitle, resolvePromptText } from "./prompt";
 import { humanContextForTurn } from "./human";
+import { hitlOutcomeContextForTurn } from "../hitl/outcome";
 import {
   finishDurableTurn,
   needsResumeNote,
@@ -144,6 +145,7 @@ export async function runHeadlessTurn(
     // I messaggi `/human` arrivati dopo l'ultimo turno chiuso entrano nello storico del
     // modello qui (ticket 173): la memoria di Pi è il JSONL della sessione e non li contiene.
     const promptBase =
+      hitlOutcomeContextForTurn(db, input.chatId) +
       humanContextForTurn(db, input.chatId) +
       resolvePromptText(
         input.content,

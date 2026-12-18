@@ -25,7 +25,7 @@ import { t } from "@/core/i18n/strings.it";
 import {
   Button,
   Chip,
-  IconButton,
+  ConfirmDeleteButton,
   ListRow,
   ResponsiveSheet,
   SearchField,
@@ -50,6 +50,7 @@ import {
   completeWorkout,
   createExercise,
   createWorkout,
+  deleteTemplate,
   deleteWorkoutSet,
   fetchActiveWorkout,
   fetchExercises,
@@ -127,6 +128,14 @@ export function LiveWorkoutView() {
   // Quick start title
   const [newTitle, setNewTitle] = useState("");
   const [startingWorkout, setStartingWorkout] = useState(false);
+
+  // Cestini a due tempi: quale riga sta chiedendo conferma (una per lista)
+  const [confirmDeletePlannedId, setConfirmDeletePlannedId] = useState<
+    string | null
+  >(null);
+  const [confirmDeleteTemplateId, setConfirmDeleteTemplateId] = useState<
+    string | null
+  >(null);
 
   const handleApiError = useApiErrorToast();
 
@@ -284,12 +293,35 @@ export function LiveWorkoutView() {
   };
 
   const handleDeletePlanned = async (workoutId: string) => {
+    // Primo tap: il cestino diventa «Elimina?». Secondo tap: cancella davvero.
+    if (confirmDeletePlannedId !== workoutId) {
+      setConfirmDeletePlannedId(workoutId);
+      return;
+    }
+    setConfirmDeletePlannedId(null);
     try {
       await cancelOrDeleteWorkout(workoutId);
       invalidateWorkoutQueries();
       showToast(t("fitnessLive.deletePlannedToast"), "info");
     } catch (err) {
       handleApiError(err, t("fitnessLive.deletePlannedError"));
+    }
+  };
+
+  const handleDeleteTemplate = async (templateId: string) => {
+    if (confirmDeleteTemplateId !== templateId) {
+      setConfirmDeleteTemplateId(templateId);
+      return;
+    }
+    setConfirmDeleteTemplateId(null);
+    try {
+      await deleteTemplate(templateId);
+      void queryClient.invalidateQueries({ queryKey: keys.templates });
+      // I workout già programmati dalla scheda restano (perdono solo il collegamento).
+      invalidateWorkoutQueries();
+      showToast(t("fitnessLive.deleteTemplateToast"), "info");
+    } catch (err) {
+      handleApiError(err, t("fitnessLive.deleteTemplateError"));
     }
   };
 
@@ -552,7 +584,11 @@ export function LiveWorkoutView() {
                 <ListRow
                   key={w.id}
                   title={w.title}
-                  subtitle={`${w.scheduledFor ? formatShortDate(w.scheduledFor) : t("fitnessLive.toSchedule")} · ${t("fitnessLive.exercisesCount", { count: w.exerciseCount })}`}
+                  subtitle={`${w.scheduledFor ? formatShortDate(w.scheduledFor) : t("fitnessLive.toSchedule")} · ${
+                    w.exerciseCount === 1
+                      ? t("fitnessLive.exercisesCountOne")
+                      : t("fitnessLive.exercisesCount", { count: w.exerciseCount })
+                  }`}
                   leading={<Calendar className="h-4 w-4 text-accent" />}
                   trailing={
                     <div className="flex items-center gap-1.5">
@@ -564,16 +600,14 @@ export function LiveWorkoutView() {
                       >
                         {t("fitnessLive.start")}
                       </Button>
-                      <IconButton
-                        size="sm"
-                        variant="ghost"
-                        aria-label={t("fitnessLive.deleteItemAria", {
+                      <ConfirmDeleteButton
+                        confirming={confirmDeletePlannedId === w.id}
+                        label={t("fitnessLive.deleteItemAria", {
                           title: w.title,
                         })}
-                        onClick={() => void handleDeletePlanned(w.id)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5 text-muted hover:text-danger" />
-                      </IconButton>
+                        confirmLabel={t("common.confirmDelete")}
+                        onTrigger={() => void handleDeletePlanned(w.id)}
+                      />
                     </div>
                   }
                 />
@@ -589,20 +623,34 @@ export function LiveWorkoutView() {
                 <ListRow
                   key={tpl.id}
                   title={tpl.name}
-                  subtitle={t("fitnessLive.exercisesCount", {
-                    count: tpl.items.length,
-                  })}
+                  subtitle={
+                    tpl.items.length === 1
+                      ? t("fitnessLive.exercisesCountOne")
+                      : t("fitnessLive.exercisesCount", {
+                          count: tpl.items.length,
+                        })
+                  }
                   trailing={
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={startingWorkout}
-                      onClick={() =>
-                        void handleStartNewWorkout({ templateId: tpl.id })
-                      }
-                    >
-                      {t("fitnessLive.start")}
-                    </Button>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={startingWorkout}
+                        onClick={() =>
+                          void handleStartNewWorkout({ templateId: tpl.id })
+                        }
+                      >
+                        {t("fitnessLive.start")}
+                      </Button>
+                      <ConfirmDeleteButton
+                        confirming={confirmDeleteTemplateId === tpl.id}
+                        label={t("fitnessLive.deleteTemplateAria", {
+                          name: tpl.name,
+                        })}
+                        confirmLabel={t("common.confirmDelete")}
+                        onTrigger={() => void handleDeleteTemplate(tpl.id)}
+                      />
+                    </div>
                   }
                 />
               ))}
@@ -647,6 +695,21 @@ export function LiveWorkoutView() {
   // ============================================================================
   // WORKOUT ATTIVO
   // ============================================================================
+  // Riepilogo con i plurali giusti: «1 esercizio · 1 serie», non «1 esercizi».
+  const activeExerciseCount = activeWorkout.exercises.length;
+  const activeSetCount = activeWorkout.exercises.reduce(
+    (s, e) => s + e.sets.length,
+    0,
+  );
+  const activeExercisesLabel =
+    activeExerciseCount === 1
+      ? t("fitnessLive.exercisesCountOne")
+      : t("fitnessLive.exercisesCount", { count: activeExerciseCount });
+  const activeSetsLabel =
+    activeSetCount === 1
+      ? t("fitnessLive.setsCountOne")
+      : t("fitnessLive.setsCount", { count: activeSetCount });
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
       {/* Header sessione attiva */}
@@ -659,13 +722,7 @@ export function LiveWorkoutView() {
             </h2>
           </div>
           <p className="text-micro text-muted">
-            {t("fitnessLive.activeSummary", {
-              exercises: activeWorkout.exercises.length,
-              sets: activeWorkout.exercises.reduce(
-                (s, e) => s + e.sets.length,
-                0,
-              ),
-            })}
+            {`${activeExercisesLabel} · ${activeSetsLabel}`}
           </p>
         </div>
 
@@ -730,9 +787,11 @@ export function LiveWorkoutView() {
                     {mg.label}
                   </span>
                   <span className="mt-0.5 text-micro tabular-nums text-muted">
-                    {t("fitnessLive.exercisesCount", {
-                      count: muscleCounts[mg.id],
-                    })}
+                    {muscleCounts[mg.id] === 1
+                      ? t("fitnessLive.exercisesCountOne")
+                      : t("fitnessLive.exercisesCount", {
+                          count: muscleCounts[mg.id],
+                        })}
                   </span>
                 </button>
               ))}

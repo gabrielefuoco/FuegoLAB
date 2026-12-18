@@ -106,6 +106,16 @@ export function mountGymRoutes(
     return c.json(gymSvc.listTemplates(instanceId));
   });
 
+  // Specchia `DELETE /fitness/workouts/:id`: 404 se non esiste o è di un'altra istanza,
+  // 200 `{ ok: true }`. I workout già programmati dal template restano (FK `set null`):
+  // vedi `gymService.deleteTemplate`.
+  api.delete("/fitness/templates/:id", (c) => {
+    const user = c.get("user");
+    const instanceId = requestInstanceId(c, user, "fitness", resolveInstance);
+    gymSvc.deleteTemplate(instanceId, c.req.param("id"));
+    return c.json({ ok: true });
+  });
+
   // --- Workouts, Live Sets & Metrics ---
   api.get("/fitness/workouts", (c) => {
     const user = c.get("user");
