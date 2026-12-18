@@ -18,6 +18,8 @@ export interface ResponsiveSheetProps {
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
+  /** Radix: `preventDefault` ferma la chiusura del foglio (per widget interni). */
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
 }
 
 /**
@@ -35,6 +37,7 @@ export function ResponsiveSheet({
   children,
   footer,
   className,
+  onEscapeKeyDown,
 }: ResponsiveSheetProps) {
   return (
     <Dialog
@@ -45,6 +48,7 @@ export function ResponsiveSheet({
     >
       <SheetContent
         aria-label={title}
+        {...(onEscapeKeyDown ? { onEscapeKeyDown } : {})}
         {...(subtitle ? {} : { "aria-describedby": undefined })}
         className={cn(
           "inset-x-0 bottom-0 max-h-[88dvh] w-full rounded-t-[var(--radius-sheet)]",

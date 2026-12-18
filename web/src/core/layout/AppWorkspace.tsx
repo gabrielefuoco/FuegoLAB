@@ -176,7 +176,16 @@ export function AppWorkspace({
   // I File non sono più una superficie: si aprono a pagina intera dalle impostazioni.
   const [filesPageOpen, setFilesPageOpen] = useState(false);
   // L'artefatto aperto nella superficie Artefatti: serve alla cornice per la presenza.
-  const [openArtifactId, setOpenArtifactId] = useState<string | null>(null);
+  // La **sorgente di verità** è l'URL (`?artefatto=<id>`), lo stato lo segue: con due
+  // scritture (stato + URL) la chiusura riapriva il documento per una race fra
+  // `setState` urgente e la transition di React Router (QA UI g2, 2026-12-18).
+  const [openArtifactId, setOpenArtifactId] = useState<string | null>(() =>
+    new URLSearchParams(location.search).get("artefatto"),
+  );
+  const artefattoDaUrl = new URLSearchParams(location.search).get("artefatto");
+  useEffect(() => {
+    setOpenArtifactId(artefattoDaUrl);
+  }, [artefattoDaUrl]);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<ChatShellSnapshot>(SNAPSHOT_INIZIALE);
 
@@ -219,35 +228,19 @@ export function AppWorkspace({
     writeStoredInstance(user.id, manifest.id, activeInstanceId);
   }, [user?.id, manifest.id, activeInstanceId]);
 
-  // Gli artefatti sono dell'istanza: cambiando istanza l'aperto non esiste più. Il primo
-  // giro non conta (un figlio può aver già letto `?artefatto=` nell'effetto di mount) e
-  // nemmeno il passaggio `undefined → id` mentre arrivano le istanze: azzerare lì
-  // cancellava il deep link `?artefatto=` (QA UI 2026-12-18).
-  const lastInstanceRef = useRef<string | null | undefined>(undefined);
-  useEffect(() => {
-    if (
-      lastInstanceRef.current &&
-      activeInstanceId &&
-      lastInstanceRef.current !== activeInstanceId
-    ) {
-      setOpenArtifactId(null);
-    }
-    if (activeInstanceId) lastInstanceRef.current = activeInstanceId;
-  }, [activeInstanceId]);
-
-  // L'artefatto aperto vive anche nell'URL (`?artefatto=<id>`): reload, indietro e link
-  // condivisi riaprono lo stesso documento (QA UI 2026-12-18).
+  // Aprire un artefatto scrive l'URL e basta (lo stato segue): reload, indietro e link
+  // condivisi riaprono lo stesso documento. Aprire **aggiunge** una voce di cronologia
+  // (Indietro → lista, Avanti → documento); chiudere la **sostituisce**, così non si
+  // torna al documento appena chiuso (QA UI g2, 2026-12-18).
   const apriArtefatto = useCallback(
     (id: string | null) => {
-      setOpenArtifactId(id);
       const params = new URLSearchParams(location.search);
       if (id) params.set("artefatto", id);
       else params.delete("artefatto");
       const search = params.toString();
-      navigate(
-        { pathname: location.pathname, search: search ? `?${search}` : "" },
-        { replace: true },
-      );
+      const target = `${location.pathname}${search ? `?${search}` : ""}`;
+      if (`${location.pathname}${location.search}` === target) return;
+      navigate(target, { replace: id === null });
     },
     [location.pathname, location.search, navigate],
   );

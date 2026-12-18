@@ -194,6 +194,11 @@ export function StageEditSheet({
     <ResponsiveSheet
       open={open}
       onClose={onClose}
+      onEscapeKeyDown={(event) => {
+        // Con la lista dei suggerimenti aperta Esc chiude solo la lista: il foglio (e i
+        // campi digitati) restano (QA UI g2, 2026-12-18).
+        if (placeListOpen) event.preventDefault();
+      }}
       title={stage ? t("trips.editStageTitle") : t("trips.createStageTitle")}
       {...(stage ? { subtitle: stage.activityTitle } : {})}
       footer={
@@ -310,6 +315,7 @@ export function StageEditSheet({
               }
             }}
             role="combobox"
+            {...(placeListOpen ? { "data-escape-claim": "true" } : {})}
             aria-expanded={placeListOpen}
             aria-controls={placeListId}
             aria-autocomplete="list"

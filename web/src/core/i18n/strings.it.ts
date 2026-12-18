@@ -233,6 +233,7 @@ export const STRINGS_IT = {
     inboxLoadError: "Impossibile leggere l'inbox.",
   },
   chat: {
+    messagesAria: "Messaggi della conversazione",
     attachmentAttach: "Allega un file",
     attachmentRemove: "Togli l'allegato",
     attachmentDownload: "Scarica l'allegato",
@@ -1246,6 +1247,7 @@ export const STRINGS_IT = {
     download: "Scarica",
     downloadAria: "Scarica {title}",
     downloadError: "Impossibile scaricare l'artefatto",
+    listLoadError: "Impossibile caricare gli artefatti",
   },
   filesPage: {
     title: "File e skill",
@@ -1267,9 +1269,16 @@ export const STRINGS_IT = {
     refreshNow: "Aggiorna adesso",
     refreshing: "Aggiorno…",
     refreshDone: "Fonti aggiornate: {count} nuovi item",
+    refreshDoneOne: "Fonti aggiornate: 1 nuovo item",
     refreshDonePartial:
       "Fonti aggiornate: {count} nuovi item · {errors} fonti fallite (dettagli sotto)",
+    refreshDonePartialOneItem:
+      "Fonti aggiornate: 1 nuovo item · {errors} fonti fallite (dettagli sotto)",
+    refreshDonePartialOneError:
+      "Fonti aggiornate: {count} nuovi item · 1 fonte fallita (dettagli sotto)",
+    refreshDonePartialOneOne: "Fonti aggiornate: 1 nuovo item · 1 fonte fallita (dettagli sotto)",
     refreshFailedSources: "Aggiornamento non riuscito per {errors} fonti (dettagli sotto)",
+    refreshFailedSourcesOne: "Aggiornamento non riuscito per 1 fonte (dettagli sotto)",
     refreshNone: "Nessun nuovo item",
     refreshFailed: "Aggiornamento delle fonti non riuscito",
     generatePrompt: "Fammi il briefing di oggi",

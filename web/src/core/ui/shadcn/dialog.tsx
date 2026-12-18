@@ -24,6 +24,10 @@ function useCaptureEscape(onClose: (() => void) | null) {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (document.querySelector("[data-radix-popper-content-wrapper]")) return;
+      // Chi ha aperto un widget interno (es. la lista di suggerimenti del campo Luogo)
+      // dichiara di gestire Escape con `data-escape-claim`: il foglio non si chiude.
+      const attivo = document.activeElement;
+      if (attivo && typeof attivo.closest === "function" && attivo.closest("[data-escape-claim]")) return;
       event.preventDefault();
       event.stopPropagation();
       onClose();

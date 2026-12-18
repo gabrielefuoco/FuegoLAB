@@ -4,10 +4,10 @@ import "@/core/ui/__tests__/dom";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { act, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ArtifactContentDto, ArtifactDto } from "@fuegolab/shared/artifacts";
 import type { ChatSummary } from "@fuegolab/shared/apps";
@@ -200,10 +200,26 @@ function apriMenu(trigger: HTMLElement) {
   });
 }
 
-/** La superficie con l'aperto controllato dalla cornice, come in `AppWorkspace`. */
+/**
+ * La superficie con l'aperto controllato dalla cornice, come in `AppWorkspace`:
+ * la sorgente di verità è l'URL (`?artefatto=`), lo stato lo segue.
+ */
 function SuperficieConQuery() {
   const query = useArtifactsQuery("books", ISTANZA);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const daUrl = new URLSearchParams(location.search).get("artefatto");
+  const [openId, setOpenId] = useState<string | null>(daUrl);
+  useEffect(() => setOpenId(daUrl), [daUrl]);
+  const apri = (id: string | null) => {
+    const params = new URLSearchParams(location.search);
+    if (id) params.set("artefatto", id);
+    else params.delete("artefatto");
+    const search = params.toString();
+    const target = `${location.pathname}${search ? `?${search}` : ""}`;
+    if (`${location.pathname}${location.search}` === target) return;
+    navigate(target, { replace: id === null });
+  };
   return (
     <ArtifactsSurface
       appId="books"
@@ -211,7 +227,7 @@ function SuperficieConQuery() {
       error={query.error instanceof Error ? query.error.message : null}
       onChanged={() => {}}
       openId={openId}
-      onOpenId={setOpenId}
+      onOpenId={apri}
     />
   );
 }

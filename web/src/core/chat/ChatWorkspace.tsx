@@ -1593,8 +1593,13 @@ export function ChatWorkspace({
       )}
 
       {/* Area Messaggi */}
+      <h1 className="sr-only">
+        {activeChat?.title ?? agenteCorrente?.name ?? t("chat.newChatTitle")}
+      </h1>
       <div
         ref={messagesRef}
+        role="log"
+        aria-label={t("chat.messagesAria")}
         onScroll={handleMessagesScroll}
         onPointerDown={handleMessagesPointerDown}
         onWheel={() => {
@@ -1683,6 +1688,7 @@ export function ChatWorkspace({
           return (
             <div
               key={msg.id}
+              role="article"
               className={cn("group", isOwn && "flex flex-col items-end gap-0.5")}
             >
               {msg.role === "user" ? (

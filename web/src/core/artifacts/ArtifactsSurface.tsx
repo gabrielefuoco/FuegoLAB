@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -253,11 +253,12 @@ function ArtifactDocument({
   }
   if (contentQuery.isError) {
     return (
-      <p className="text-meta text-danger">
-        {contentQuery.error instanceof Error
-          ? contentQuery.error.message
-          : t("artifacts.loadError")}
-      </p>
+      <div className="space-y-2">
+        <p className="text-meta text-danger">{t("artifacts.loadError")}</p>
+        <Button size="sm" variant="secondary" onClick={() => void contentQuery.refetch()}>
+          {t("common.retry")}
+        </Button>
+      </div>
     );
   }
   const { kind, content } = contentQuery.data;
@@ -348,12 +349,6 @@ export function ArtifactsSurface({
   const navigate = useNavigate();
   const location = useLocation();
   const { showToast } = useToast();
-  const artefattoDaQuery = new URLSearchParams(location.search).get("artefatto");
-  useEffect(() => {
-    // Solo se diverso dall'aperto: con l'URL sincronizzato, riaprire lo stesso id
-    // rilancerebbe una navigazione inutile.
-    if (artefattoDaQuery && artefattoDaQuery !== openId) onOpenId(artefattoDaQuery);
-  }, [artefattoDaQuery, openId, onOpenId]);
 
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
@@ -557,7 +552,12 @@ export function ArtifactsSurface({
     <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-5xl p-4 md:p-6">
         {error ? (
-          <p className="text-meta text-danger">{error}</p>
+          <div className="space-y-2">
+            <p className="text-meta text-danger">{t("artifactsSurface.listLoadError")}</p>
+            <Button size="sm" variant="secondary" onClick={onChanged}>
+              {t("common.retry")}
+            </Button>
+          </div>
         ) : artifacts.length === 0 ? (
           <p className="text-meta text-muted">{t("artifacts.empty")}</p>
         ) : (
