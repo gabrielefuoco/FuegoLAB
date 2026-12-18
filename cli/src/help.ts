@@ -17,7 +17,7 @@ Opzioni globali:
   --url <url>         Sovrascrive URL server (default: FUEGO_URL o mate)
   --instance <nome|id> Istanza su cui operare (default: quella di default dell'app)
 
-Credenziali: ~/.config/fuegolab/credentials.json (da `fuego auth login`), oppure
+Credenziali: ~/.config/fuegolab/credentials.json (da fuego auth login), oppure
 l'ambiente FUEGO_TOKEN (token) e FUEGO_URL (server). Non c'è un flag --token.
   -h, --help          Mostra questo aiuto`;
 
