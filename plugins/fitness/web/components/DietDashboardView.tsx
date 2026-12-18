@@ -735,7 +735,10 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                   <div className="font-semibold text-primary">
                     {activePlan.name}
                   </div>
-                  <div className="grid grid-cols-2 gap-2 tabular-nums text-secondary">
+                  {/* due colonne solo se ci stanno: a 390 «Riposo: 2200 kcal (P 175 / C 195 /
+                      G 80)» si spezzava a metà parentesi. Con `flex-wrap` ogni riga resta
+                      intera e va sotto quando non c'è spazio. */}
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums text-secondary">
                     <div>
                       <span className="text-muted">
                         {t("fitnessDiet.trainingLabel")}

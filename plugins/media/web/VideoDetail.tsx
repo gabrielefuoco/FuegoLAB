@@ -39,6 +39,23 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
+/**
+ * Il file della trascrizione è un documento per il modello: titolo del video, link, canale,
+ * lingua e poi l'intestazione `## Trascrizione` con il parlato (`server/subtitles.ts`).
+ * Nel dettaglio del video titolo, canale e link sono già in cima e la sezione ha il suo
+ * titolo: si rende solo il parlato, così «Trascrizione» non compare due volte di fila.
+ * Se il file non ha quell'intestazione (trascrizioni vecchie) si mostra com'è.
+ */
+export function transcriptBody(markdown: string): string {
+  const lines = markdown.split(/\r?\n/);
+  const start = lines.findIndex((line) => /^##\s+Trascrizione\s*$/i.test(line));
+  if (start === -1) return markdown;
+  return lines
+    .slice(start + 1)
+    .join("\n")
+    .trim();
+}
+
 export function VideoDetail({ instanceId, videoId, onBack }: VideoDetailProps) {
   const userId = useCurrentUserId();
   const keys = mediaKeys(userId, instanceId);
@@ -209,7 +226,7 @@ export function VideoDetail({ instanceId, videoId, onBack }: VideoDetailProps) {
           ) : (
             <div className="min-w-0">
               <Markdown
-                source={transcriptQuery.data ?? ""}
+                source={transcriptBody(transcriptQuery.data ?? "")}
                 className="text-meta text-primary"
               />
             </div>

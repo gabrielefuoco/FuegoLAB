@@ -613,6 +613,7 @@ function DietRecipeBody({
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1">
+              {/* `FieldInput` è `w-full` di base: qui la misura fissa va forzata con `!` */}
               <FieldInput
                 density="compact"
                 type="number"
@@ -628,7 +629,7 @@ function DietRecipeBody({
                   )
                 }
                 aria-label={t("fitnessHitl.gramsAria", { name: ing.name })}
-                className="w-16 text-right tabular-nums"
+                className="w-16! text-right tabular-nums"
               />
               <span className="text-micro text-muted">g</span>
             </div>
@@ -663,7 +664,7 @@ function DietRecipeBody({
               prepMinutes: Math.min(600, Math.round(toNum(e.target.value, 0, 0))),
             })
           }
-          className="w-20 text-right tabular-nums"
+          className="w-20! text-right tabular-nums"
         />
       </div>
 
