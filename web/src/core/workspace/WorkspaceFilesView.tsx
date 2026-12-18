@@ -11,7 +11,6 @@ import type { WorkspaceEntryDto, WorkspaceUsageDto } from "@fuegolab/shared/work
 import {
   Button,
   ConfirmDeleteButton,
-  IconButton,
   Tooltip,
   useToast,
 } from "@/core/ui";
@@ -165,32 +164,35 @@ export function WorkspaceFilesView({
             {t("files.up")}
           </Button>
         ) : null}
-        <Tooltip label={t("files.refresh")} side="bottom">
-          <IconButton
+        {/* Aggiorna accanto a «Carica»: la stessa riga di comandi, non un'icona sciolta a
+            sinistra. Il bottone con testo cresce a 44px col dito (`tap-target`). */}
+        <div className="ml-auto flex items-center gap-1.5">
+          <Tooltip label={t("files.refresh")} side="bottom">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                void load(path);
+                void refreshUsage();
+              }}
+              aria-label={t("files.refresh")}
+            >
+              {loading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+            </Button>
+          </Tooltip>
+          <Button
             size="sm"
-            variant="ghost"
-            onClick={() => {
-              void load(path);
-              void refreshUsage();
-            }}
-            aria-label={t("files.refresh")}
+            variant="secondary"
+            onClick={() => inputRef.current?.click()}
+            leadingIcon={<Upload className="h-3.5 w-3.5" />}
           >
-            {loading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-          </IconButton>
-        </Tooltip>
-        <span className="flex-1" />
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => inputRef.current?.click()}
-          leadingIcon={<Upload className="h-3.5 w-3.5" />}
-        >
-          {t("files.upload")}
-        </Button>
+            {t("files.upload")}
+          </Button>
+        </div>
         <input
           ref={inputRef}
           type="file"
@@ -258,7 +260,7 @@ export function WorkspaceFilesView({
             <ConfirmDeleteButton
               confirming={confirming === entry.path}
               onTrigger={() => void handleDelete(entry)}
-              label={t("files.delete")}
+              label={t("files.deleteAria", { name: entry.name })}
               confirmLabel={t("files.confirmDelete")}
               confirmShortLabel={t("files.confirmShort")}
             />

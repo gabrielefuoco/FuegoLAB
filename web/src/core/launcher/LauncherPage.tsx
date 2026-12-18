@@ -203,7 +203,7 @@ export function LauncherPage() {
                       <div className="truncate text-title text-primary">
                         {app.name}
                       </div>
-                      <div className="truncate text-meta text-secondary">
+                      <div className="line-clamp-2 text-meta text-secondary">
                         {app.tagline}
                       </div>
                     </div>

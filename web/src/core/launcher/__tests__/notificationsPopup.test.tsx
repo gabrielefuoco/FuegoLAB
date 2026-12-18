@@ -359,6 +359,35 @@ describe("NotificationsPopup", () => {
     expect(document.body.textContent).not.toContain("Apri\n");
   });
 
+  test("a schermo intero il pager dichiara l'ingombro al layer dei toast (e lo toglie)", async () => {
+    // Il toast di sistema sta a fondo centro: senza clearance coprirebbe «1 di 25».
+    const rectOriginale = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      return {
+        height: 48,
+        width: 0,
+        top: 0,
+        left: 0,
+        bottom: 48,
+        right: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      } as DOMRect;
+    };
+    try {
+      montaPopup({ notifiche: [notifica()] });
+      await attendi();
+      expect(document.documentElement.style.getPropertyValue("--toast-clearance")).toBe("60px");
+
+      act(() => radice?.unmount());
+      radice = null;
+      expect(document.documentElement.style.getPropertyValue("--toast-clearance")).toBe("");
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = rectOriginale;
+    }
+  });
+
   test("Esc chiude il popup", async () => {
     const { spie } = montaPopup({ notifiche: [notifica()] });
     await attendi();

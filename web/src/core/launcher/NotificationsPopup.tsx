@@ -94,6 +94,33 @@ export function NotificationsPopup({ open, onClose }: NotificationsPopupProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  /**
+   * Il popup è a schermo intero e ha il pager in fondo: il toast di sistema (fondo centro)
+   * copriva «1 di 25». Il pager, quando si monta, dichiara al layer dei toast il proprio
+   * ingombro (`--toast-clearance` sulla radice, tenuto aggiornato col `ResizeObserver`):
+   * così il toast resta sopra il pager. Quando il pager sparisce la variabile si toglie.
+   */
+  const pagerObserverRef = useRef<ResizeObserver | null>(null);
+  const pagerRef = useCallback((node: HTMLDivElement | null) => {
+    const root = document.documentElement;
+    pagerObserverRef.current?.disconnect();
+    pagerObserverRef.current = null;
+    if (!node) {
+      root.style.removeProperty("--toast-clearance");
+      return;
+    }
+    const misura = () => {
+      const height = Math.round(node.getBoundingClientRect().height);
+      if (height > 0) root.style.setProperty("--toast-clearance", `${height + 12}px`);
+      else root.style.removeProperty("--toast-clearance");
+    };
+    misura();
+    const observer =
+      typeof ResizeObserver === "function" ? new ResizeObserver(misura) : null;
+    observer?.observe(node);
+    pagerObserverRef.current = observer;
+  }, []);
+
   const goTo = useCallback(
     (next: number) => {
       if (pages.length === 0) return;
@@ -321,7 +348,10 @@ export function NotificationsPopup({ open, onClose }: NotificationsPopupProps) {
                 </section>
               ))}
             </div>
-            <div className="flex shrink-0 items-center justify-center gap-3 border-t border-subtle px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <div
+              ref={pagerRef}
+              className="flex shrink-0 items-center justify-center gap-3 border-t border-subtle px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+            >
               <IconButton
                 size="md"
                 variant="ghost"

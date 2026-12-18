@@ -338,6 +338,10 @@ export function AppWorkspace({
    */
   const [shellWidth, setShellWidth] = useState(0);
   useEffect(() => {
+    // La shell non è nel DOM mentre le istanze caricano (Viaggi, Studio): l'effetto deve
+    // ripartire quando la fase cambia, o `shellWidth` resta 0 e il layout ripiega sullo
+    // split cieco (a 768 la chat finiva larga 28px — QA UX giro B).
+    if (phase !== "ready") return;
     const node = shellRef.current;
     if (!node) return;
     const misura = () => {
@@ -348,7 +352,7 @@ export function AppWorkspace({
     const observer = new ResizeObserver(misura);
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [phase]);
 
   /*
    * Quanto chrome c'è a sinistra, secondo l'**intenzione** e non secondo ciò che si vede: se si

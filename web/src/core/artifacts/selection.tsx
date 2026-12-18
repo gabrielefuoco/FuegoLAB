@@ -64,6 +64,65 @@ interface SelectedState extends ArtifactSelection {
   left: number;
 }
 
+/** Ingombro della pillola (due bottoni `sm` + `p-1`) e respiro dal testo. */
+const TOOLBAR_HEIGHT = 44;
+const TOOLBAR_GAP = 8;
+
+/** I tag che sono un **blocco di testo**: sotto quello si poggia la toolbar. */
+const TEXT_BLOCK_TAGS = /^(P|LI|H[1-6]|BLOCKQUOTE|PRE|TD|TH|DT|DD|FIGCAPTION)$/;
+
+/**
+ * Il blocco di testo che contiene la selezione (paragrafo, voce, heading, cella…): la
+ * toolbar va **sotto il blocco**, non a ridosso della riga selezionata, o coprirebbe la riga
+ * di testo subito sotto.
+ */
+export function selectionBlock(container: HTMLElement, node: Node | null): HTMLElement | null {
+  if (!node) return null;
+  let el: Element | null =
+    node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+  while (el && el !== container) {
+    if (TEXT_BLOCK_TAGS.test(el.tagName)) return el as HTMLElement;
+    el = el.parentElement;
+  }
+  return null;
+}
+
+export interface ToolbarRect {
+  top: number;
+  bottom: number;
+  left: number;
+  width: number;
+}
+
+/**
+ * Dove poggiare la pillola, in coordinate di viewport:
+ * 1. sotto il **blocco** della selezione (il paragrafo intero resta leggibile);
+ * 2. se il blocco esce dal fondo del viewport, sopra la selezione (non copre la riga
+ *    selezionata);
+ * 3. altrimenti a ridosso della selezione, come prima.
+ */
+export function selectionToolbarPosition(
+  selectionRect: ToolbarRect,
+  blockBottom: number | null,
+  viewportHeight: number,
+): { top: number; left: number } {
+  const ingombro = TOOLBAR_HEIGHT + TOOLBAR_GAP;
+  let top: number;
+  if (blockBottom !== null && blockBottom + ingombro <= viewportHeight) {
+    top = blockBottom + TOOLBAR_GAP;
+  } else if (blockBottom !== null && selectionRect.top - ingombro >= 0) {
+    // Il blocco è più lungo del viewport: si sta sopra la selezione, non addosso alla riga
+    // selezionata.
+    top = selectionRect.top - ingombro;
+  } else {
+    top = selectionRect.bottom + TOOLBAR_GAP;
+  }
+  return {
+    top: Math.round(top),
+    left: Math.round(selectionRect.left + selectionRect.width / 2),
+  };
+}
+
 export function ArtifactSelectionAction({
   children,
   onAsk,
@@ -92,11 +151,22 @@ export function ArtifactSelectionAction({
       typeof range.getBoundingClientRect === "function"
         ? range.getBoundingClientRect()
         : null;
+    if (!rect) {
+      setSelected(null);
+      return;
+    }
+    const block = selectionBlock(container, range.commonAncestorContainer);
+    const blockBottom = block ? block.getBoundingClientRect().bottom : null;
+    const posizione = selectionToolbarPosition(
+      { top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width },
+      blockBottom,
+      window.innerHeight,
+    );
     setSelected({
       quote,
       section: nearestHeadingText(container, range.startContainer),
-      top: rect ? rect.bottom : 0,
-      left: rect ? rect.left + rect.width / 2 : 0,
+      top: posizione.top,
+      left: posizione.left,
     });
   }, []);
 
@@ -124,7 +194,7 @@ export function ArtifactSelectionAction({
           aria-label={t("artifactAsk.actionAria")}
           style={{
             position: "fixed",
-            top: selected.top + 8,
+            top: selected.top,
             left: selected.left,
             transform: "translateX(-50%)",
           }}

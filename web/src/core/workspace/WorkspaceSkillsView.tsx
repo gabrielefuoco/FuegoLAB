@@ -5,7 +5,6 @@ import { SKILL_TEMPLATE } from "@fuegolab/shared/skills";
 import {
   Button,
   ConfirmDeleteButton,
-  IconButton,
   Tooltip,
   useToast,
 } from "@/core/ui";
@@ -143,29 +142,32 @@ export function WorkspaceSkillsView({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <Tooltip label={t("skills.refresh")} side="bottom">
-          <IconButton
+        {/* Aggiorna accanto a «Nuova»: la stessa riga di comandi, non un'icona sciolta a
+            sinistra. Il bottone con testo cresce a 44px col dito (`tap-target`). */}
+        <div className="ml-auto flex items-center gap-1.5">
+          <Tooltip label={t("skills.refresh")} side="bottom">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => void load()}
+              aria-label={t("skills.refresh")}
+            >
+              {loading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+            </Button>
+          </Tooltip>
+          <Button
             size="sm"
-            variant="ghost"
-            onClick={() => void load()}
-            aria-label={t("skills.refresh")}
+            variant="secondary"
+            onClick={startNew}
+            leadingIcon={<Plus className="h-3.5 w-3.5" />}
           >
-            {loading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-          </IconButton>
-        </Tooltip>
-        <span className="flex-1" />
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={startNew}
-          leadingIcon={<Plus className="h-3.5 w-3.5" />}
-        >
-          {t("skills.new")}
-        </Button>
+            {t("skills.new")}
+          </Button>
+        </div>
       </div>
 
       {warnings.length > 0 ? (
@@ -222,7 +224,7 @@ export function WorkspaceSkillsView({
                   <ConfirmDeleteButton
                     confirming={confirming === skill.dirName}
                     onTrigger={() => void handleDelete(skill)}
-                    label={t("skills.delete")}
+                    label={t("skills.deleteAria", { name: skill.dirName })}
                     confirmLabel={t("skills.confirmDelete")}
                     confirmShortLabel={t("skills.confirmShort")}
                   />

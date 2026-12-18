@@ -385,6 +385,8 @@ describe("la lista degli artefatti dell'istanza, per cartella", () => {
       'button[aria-label="Apri o chiudi la cartella report"]',
     ) as HTMLButtonElement;
     expect(bottone.getAttribute("aria-expanded")).toBe("true");
+    // L'intestazione della cartella è un bersaglio comodo, non una riga alta 14px.
+    expect(bottone.className).toContain("tap-target");
     clicca(bottone);
     expect(host.querySelector('section[aria-label="report"]')?.textContent).not.toContain(
       "Report mensile",
@@ -586,10 +588,19 @@ describe("la libreria: filtri per proprietà, ordinamento, scheda", () => {
       [...host.querySelectorAll('section[aria-label="lezioni"] h3')].map((h) => h.textContent);
     // Per data: il più recente prima.
     expect(titoliLezioni()).toEqual(["Terza lezione", "Seconda lezione", "Prima lezione"]);
+    // Il titolo lungo va a capo su due righe, non troncato a una.
+    const titolo = host.querySelector('button[aria-label^="Apri"] h3');
+    expect(titolo?.className).toContain("line-clamp-2");
+    expect(titolo?.className).not.toContain("truncate");
+    // I chip dell'ordinamento dicono per cosa si ordina, anche a voce.
+    expect(chip(host, "Data").getAttribute("aria-label")).toBe("Ordina per data dell'artefatto");
 
-    clicca(chip(host, "Ordine"));
+    clicca(chip(host, "Ordine nel documento"));
     expect(titoliLezioni()).toEqual(["Prima lezione", "Seconda lezione", "Terza lezione"]);
-    expect(chip(host, "Ordine").getAttribute("aria-pressed")).toBe("true");
+    expect(chip(host, "Ordine nel documento").getAttribute("aria-pressed")).toBe("true");
+    expect(chip(host, "Ordine nel documento").getAttribute("aria-label")).toBe(
+      "Ordina per ordine nel documento",
+    );
   });
 
   test("nella scheda si vedono le proprietà del frontmatter (standard e dell'app)", async () => {
