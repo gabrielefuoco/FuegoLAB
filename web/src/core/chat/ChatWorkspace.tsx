@@ -18,9 +18,6 @@ import {
 import {
   AlertCircle,
   Check,
-  ChevronDown,
-  ChevronRight,
-  History,
   Loader2,
   Mic,
   Paperclip,
@@ -99,49 +96,6 @@ const EMPTY_CHATS: ChatSummary[] = [];
 const TURN_POLL_MS = 3000;
 /** Massimo di auto-riparazioni consecutive per widget rotti nella stessa chat. */
 const MAX_WIDGET_AUTO_REPAIRS = 2;
-
-function ThinkingPartBlock({
-  part,
-  isStreaming,
-}: {
-  part: Extract<StreamPart, { kind: "thinking" }>;
-  isStreaming: boolean;
-}) {
-  const isFinished = part.done !== false || !isStreaming;
-  const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
-  const isExpanded = userExpanded !== null ? userExpanded : !isFinished;
-
-  return (
-    <div className="rounded-control border border-subtle bg-elevated/45 px-3 py-2 text-meta text-muted">
-      {isFinished ? (
-        <button
-          type="button"
-          onClick={() => setUserExpanded((prev) => !(prev ?? false))}
-          aria-expanded={isExpanded}
-          aria-label={t("chat.thinkingToggleAria")}
-          className="flex w-full items-center gap-1.5 text-left font-medium text-secondary transition-colors hover:text-primary"
-        >
-          {isExpanded ? (
-            <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-          ) : (
-            <ChevronRight className="h-3.5 w-3.5 shrink-0" />
-          )}
-          <span>{t("chat.thinkingDone")}</span>
-        </button>
-      ) : (
-        <div className="flex items-center gap-1.5 font-medium text-secondary">
-          <Loader2 className="h-3 w-3 shrink-0 animate-spin text-accent" />
-          <span>{t("chat.thinkingActive")}</span>
-        </div>
-      )}
-      {isExpanded && part.text && (
-        <div className="mt-1.5 whitespace-pre-wrap border-l-2 border-subtle pl-3 text-meta italic text-muted">
-          {part.text}
-        </div>
-      )}
-    </div>
-  );
-}
 
 function ToolStepRow({
   label,
@@ -1586,13 +1540,6 @@ export function ChatWorkspace({
       return aperta && aperta.agentId !== routeAgentId ? null : prev;
     });
   }, [routeAgentId]);
-
-  // Ogni chat appartiene a un agente: il drawer che si apre dalle «Archiviate» parla dello
-  // stesso agente del resto della cornice, non di tutti.
-  const agentChats = useMemo(
-    () => (currentAgentId ? chats.filter((c) => c.agentId === currentAgentId) : chats),
-    [chats, currentAgentId],
-  );
 
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-canvas [container-type:inline-size]">

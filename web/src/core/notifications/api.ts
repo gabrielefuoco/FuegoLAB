@@ -1,3 +1,4 @@
+import { readErrorMessage } from "@/core/http/errorMessage";
 import type { InboxDto } from "@fuegolab/shared/inbox";
 import { INBOX_MAX_LIMIT } from "@fuegolab/shared/inbox";
 import type {
@@ -25,8 +26,10 @@ export class NotificationsApiError extends Error {
 }
 
 async function readError(res: Response, fallback: string): Promise<NotificationsApiError> {
-  const body = (await res.json().catch(() => null)) as { message?: string } | null;
-  return new NotificationsApiError(res.status, body?.message ?? `${fallback} (${res.status})`);
+  return new NotificationsApiError(
+    res.status,
+    await readErrorMessage(res, `${fallback} (${res.status})`),
+  );
 }
 
 async function jsonRequest<T>(

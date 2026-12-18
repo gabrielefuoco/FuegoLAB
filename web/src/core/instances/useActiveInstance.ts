@@ -34,16 +34,19 @@ export interface ActiveInstance {
 export function routeInstanceId(
   pathname: string,
   basePath: string,
-  panelLabel: string,
+  panelLabel: string | readonly string[] = [],
 ): string | null {
-  const slug = panelSegment(panelLabel);
+  const slug =
+    typeof panelLabel === "string"
+      ? panelSegment(panelLabel)
+      : panelLabel.map(panelSegment);
   return parseShellPath(subPath(pathname, basePath), slug).instanceId;
 }
 
 export function useActiveInstance(
   appId: string,
   basePath: string,
-  panelLabel: string,
+  panelLabel: string | readonly string[] = [],
 ): ActiveInstance {
   const userId = useCurrentUserId();
   const location = useLocation();

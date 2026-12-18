@@ -1,3 +1,4 @@
+import { readErrorMessage } from "@/core/http/errorMessage";
 import { t } from "@/core/i18n/strings.it";
 
 /**
@@ -59,8 +60,9 @@ export type FeedDiscoveryResult =
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { credentials: "include", ...init });
   if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { message?: string } | null;
-    throw new Error(body?.message ?? t("common.unknownError", { status: res.status }));
+    throw new Error(
+      await readErrorMessage(res, t("common.unknownError", { status: res.status })),
+    );
   }
   return (await res.json()) as T;
 }

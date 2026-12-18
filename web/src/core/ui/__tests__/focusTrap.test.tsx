@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import "./dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { useRef } from "react";
 import { useFocusTrap } from "../useFocusTrap";
 
 /**

@@ -2,7 +2,6 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import type { CSSProperties, ComponentType, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { Maximize2, MessageSquare, Minimize2, Pin, X } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
-import type { ArtifactDto } from "@fuegolab/shared/artifacts";
 import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
 import type { ChatHeaderControls, ChatShellSnapshot, ChatWorkspaceProps } from "@/core/chat/types";
 import { useAuth } from "@/core/auth/AuthContext";
@@ -593,7 +592,6 @@ export function AppWorkspace({
     // pillola non la vedeva e restava ferma fino al `pointerup`.
     const node = contentRef.current;
     if (!stato || !node) return;
-    const container = contentRef.current?.clientWidth ?? 0;
     // Trascinare a sinistra allarga il pannello.
     const next = Math.min(
       layout.maxWidth,

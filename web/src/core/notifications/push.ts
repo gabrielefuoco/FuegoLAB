@@ -1,3 +1,5 @@
+import { readErrorMessage } from "@/core/http/errorMessage";
+
 /**
  * Il **Web Push** dal lato del browser (ticket 193): iscrizione e disiscrizione del
  * dispositivo, e le chiamate alle rotte `/api/push/*`.
@@ -34,8 +36,7 @@ export type PushDeviceState =
 export type PushToggleOutcome = PushDeviceState | "error";
 
 async function readError(res: Response, fallback: string): Promise<Error> {
-  const body = (await res.json().catch(() => null)) as { message?: string } | null;
-  const error = new Error(body?.message ?? `${fallback} (${res.status})`);
+  const error = new Error(await readErrorMessage(res, `${fallback} (${res.status})`));
   error.name = "PushApiError";
   return error;
 }

@@ -1,4 +1,5 @@
 import type { ArtifactContentDto, ArtifactDto } from "@fuegolab/shared/artifacts";
+import { readErrorMessage } from "@/core/http/errorMessage";
 
 /**
  * Artefatti (ticket 182): il client parla solo con le rotte del core.
@@ -11,8 +12,7 @@ import type { ArtifactContentDto, ArtifactDto } from "@fuegolab/shared/artifacts
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { credentials: "include", ...init });
   if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { message?: string } | null;
-    throw new Error(body?.message ?? `Errore ${res.status}`);
+    throw new Error(await readErrorMessage(res, `Errore ${res.status}`));
   }
   return (await res.json()) as T;
 }

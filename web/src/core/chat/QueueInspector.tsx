@@ -203,9 +203,6 @@ function QueueRow({
   cancelling: boolean;
   onCancel: () => void;
 }) {
-  // `position` è null quando l'elemento non aspetta più (è partito): lì il numero non esiste
-  // e al suo posto gira l'indicatore del turno in corso.
-  const inCorso = item.position === null;
   const motivo = item.holdReason ? t(HOLD_LABEL[item.holdReason]) : null;
 
   return (
