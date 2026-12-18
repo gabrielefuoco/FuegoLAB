@@ -65,6 +65,45 @@ function makeApp() {
 const skillMd = (name: string, description: string, body = "# Istruzioni\n") =>
   `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}`;
 
+describe("skill condivise (skillsDirsFor)", () => {
+  test("la skill condivisa in _shared/skills si legge senza l'avviso «manca SKILL.md»", async () => {
+    const app = makeApp();
+    const workspace = ensureWorkspace("inst-1", dataDir);
+    const shared = path.join(path.dirname(workspace), "_shared", "skills", "artefatti");
+    fs.mkdirSync(shared, { recursive: true });
+    fs.writeFileSync(
+      path.join(shared, "SKILL.md"),
+      skillMd("artefatti", "Come si scrivono e salvano gli artefatti di un'istanza"),
+      "utf8",
+    );
+
+    const res = await app.request(
+      "/api/skills?appId=files&agentId=file-editor&instanceId=inst-1",
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      skills: Array<{ dirName: string; description: string }>;
+      warnings: string[];
+    };
+    expect(body.warnings).toEqual([]);
+    expect(body.skills.map((s) => s.dirName)).toContain("artefatti");
+    expect(body.skills.find((s) => s.dirName === "artefatti")?.description).toContain(
+      "artefatti",
+    );
+  });
+
+  test("senza skill condivise non ci sono avvisi", async () => {
+    const app = makeApp();
+    ensureWorkspace("inst-1", dataDir);
+    const res = await app.request(
+      "/api/skills?appId=files&agentId=file-editor&instanceId=inst-1",
+    );
+    const body = (await res.json()) as { skills: unknown[]; warnings: string[] };
+    expect(body.skills).toEqual([]);
+    expect(body.warnings).toEqual([]);
+  });
+});
+
 describe("skill — validazione del contenuto", () => {
   test("senza frontmatter è un errore esplicito", () => {
     const res = validateSkillContent("x", "# solo corpo");

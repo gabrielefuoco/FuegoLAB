@@ -460,10 +460,11 @@ body,
 
 .scroll-slim::-webkit-scrollbar-thumb {
   border-radius: 9999px;
-  background-color: transparent;
+  /* A riposo un filo visibile: dice che c'è altro da scorrere (QA UI g2, dialog Impostazioni). */
+  background-color: color-mix(in oklab, var(--text-muted) 18%, transparent);
 }
 
-/* Visibile solo mentre si scorre o col puntatore sopra: a riposo la barra non c'è. */
+/* Più marcata mentre si scorre o col puntatore sopra. */
 .scroll-slim[data-scrolling="true"]::-webkit-scrollbar-thumb,
 .scroll-slim:hover::-webkit-scrollbar-thumb {
   background-color: color-mix(in oklab, var(--text-muted) 45%, transparent);

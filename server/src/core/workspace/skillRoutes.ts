@@ -104,9 +104,16 @@ export function createSkillRoutes(deps: SkillRoutesDeps = {}): Hono<AppEnv> {
     return isInsideWorkspace(workspaceDir, dir) ? dir : null;
   };
 
-  const readSkill = (workspaceDir: string, name: string): SkillDto | null => {
-    const dir = skillDir(workspaceDir, name);
-    if (!dir) return null;
+  /**
+   * Legge una skill dalla cartella in cui sta davvero: le skill condivise vivono in
+   * `<DATA>/workspaces/_shared/skills/<nome>`, non in `<workspace>/skills/<nome>`
+   * (cercarle lì dava «artefatti: manca SKILL.md» in ogni workspace — QA UI g2).
+   */
+  const readSkill = (
+    workspaceDir: string,
+    dir: string,
+    name: string,
+  ): SkillDto | null => {
     const filePath = path.join(dir, "SKILL.md");
     if (!fs.existsSync(filePath)) return null;
     const content = fs.readFileSync(filePath, "utf8");
@@ -141,7 +148,7 @@ export function createSkillRoutes(deps: SkillRoutesDeps = {}): Hono<AppEnv> {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
         if (!NAME_RE.test(entry.name)) continue;
-        const skill = readSkill(workspaceDir, entry.name);
+        const skill = readSkill(workspaceDir, path.join(dir, entry.name), entry.name);
         if (skill) {
           skills.push(skill);
         } else {
@@ -193,7 +200,7 @@ export function createSkillRoutes(deps: SkillRoutesDeps = {}): Hono<AppEnv> {
     fs.writeFileSync(path.join(dir, "SKILL.md"), content, "utf8");
 
     return c.json({
-      skill: readSkill(workspaceDir, name),
+      skill: readSkill(workspaceDir, path.join(workspaceDir, "skills", name), name),
       warnings: check.warnings,
     });
   });
