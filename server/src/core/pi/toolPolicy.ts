@@ -216,7 +216,15 @@ export function defaultToolPolicy(params: {
 }
 
 /** I tool del core che la policy conosce; un nome sconosciuto resta fuori (fail-closed). */
-export const CORE_WORKSPACE_TOOLS = ["read", "write", "deliver_file", "bash"] as const;
+export const CORE_WORKSPACE_TOOLS = [
+  "read",
+  "write",
+  "move_file",
+  "delete_file",
+  "deliver_file",
+  "save_artifact",
+  "bash",
+] as const;
 
 /**
  * I tool degli slave del master (ticket 216): delegare in background è un permesso del

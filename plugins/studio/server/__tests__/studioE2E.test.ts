@@ -657,7 +657,9 @@ describe("Studio end-to-end: fonti → lezione → artefatto → selezione → c
       // Nessun tool di dominio: solo quelli del Core attorno al workspace.
       expect(observed.toolNames).toEqual([
         "bash",
+        "delete_file",
         "deliver_file",
+        "move_file",
         "read",
         "save_artifact",
         "write",

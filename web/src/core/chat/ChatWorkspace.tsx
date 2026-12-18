@@ -1020,6 +1020,29 @@ export function ChatWorkspace({
   useEffect(() => {
     isStreamingRef.current = isStreaming;
   }, [isStreaming]);
+  const turnActive = isStreaming || Boolean(activeTurnId);
+
+  const handleAbort = useCallback(async () => {
+    const wasStreaming = isStreamingRef.current;
+    await abort();
+    const targetChatId = activeChatIdRef.current;
+    if (!wasStreaming && targetChatId) {
+      void queryClient.invalidateQueries({
+        queryKey: chatKeys.messagesLatest(userId, targetChatId),
+      });
+    }
+  }, [abort, queryClient, userId]);
+
+  // Se un turno seguito tramite polling (dopo reload) termina senza SSE, riallinea elenco chat e coda.
+  const prevPolledTurnIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const prev = prevPolledTurnIdRef.current;
+    prevPolledTurnIdRef.current = activeTurnId;
+    if (prev && !activeTurnId && !isStreaming && activeChatId) {
+      void invalidateChatList();
+      void refreshQueue(activeChatId);
+    }
+  }, [activeChatId, activeTurnId, invalidateChatList, isStreaming, refreshQueue]);
 
   /**
    * Ticket 169: `Esc` nel composer, con un turno in corso e il campo vuoto, ferma il turno —
@@ -1038,11 +1061,11 @@ export function ChatWorkspace({
       if (document.activeElement !== textareaRef.current) return;
       if (input.trim().length > 0) return;
       event.preventDefault();
-      void abort();
+      void handleAbort();
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [abort, activeTurnId, input, isStreaming]);
+  }, [activeTurnId, handleAbort, input, isStreaming]);
 
   // Auto-scroll sui nuovi messaggi / parti in arrivo.
   // Si agisce **solo** sul contenitore dei messaggi: `scrollIntoView` risalirebbe fino
@@ -1983,7 +2006,7 @@ export function ChatWorkspace({
               // perché l'overlay di sviluppo ferma l'evento prima del campo.
             }}
             placeholder={
-              isStreaming
+              turnActive
                 ? t("chat.steerPlaceholder")
                 : t("chat.placeholder")
             }
@@ -2003,11 +2026,11 @@ export function ChatWorkspace({
             <Mic className="h-4 w-4" />
           </IconButton>
 
-          {isStreaming && (
+          {turnActive && (
             <IconButton
               size="sm"
               variant="danger"
-              onClick={() => void abort()}
+              onClick={() => void handleAbort()}
               aria-label={t("chat.abortAria")}
               title={t("chat.abortAria")}
               className="mb-0.5 h-9 w-9"
@@ -2016,7 +2039,7 @@ export function ChatWorkspace({
             </IconButton>
           )}
 
-          {(!isStreaming || input.trim().length > 0) && (
+          {(!turnActive || input.trim().length > 0) && (
             <IconButton
               type="submit"
               variant={
@@ -2026,7 +2049,7 @@ export function ChatWorkspace({
               }
               disabled={(!input.trim() && pendingFiles.length === 0) || uploadingFiles > 0}
               aria-label={t("chat.sendAria")}
-              title={isStreaming ? t("chat.sendSteerTitle") : t("chat.sendAria")}
+              title={turnActive ? t("chat.sendSteerTitle") : t("chat.sendAria")}
               className="mb-0.5"
             >
               <Send className="h-4 w-4" />

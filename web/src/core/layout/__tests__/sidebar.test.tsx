@@ -192,6 +192,94 @@ describe("AppSidebar aperta", () => {
     clicca(cerca);
     expect(host.querySelector('input[type="search"]')).not.toBeNull();
   });
+
+  test("«Cerca» trova anche le chat archiviate e con zero risultati mostra «Nessun risultato per …»", () => {
+    const now = new Date().toISOString();
+    const chats = [
+      {
+        id: "c-act",
+        appId: "books",
+        agentId: "librarian",
+        title: "Romanzi russi",
+        archived: false,
+        pendingCount: 0,
+        lastContextTokens: null,
+        updatedAt: now,
+      },
+      {
+        id: "c-arc",
+        appId: "books",
+        agentId: "librarian",
+        title: "Saggi di storia",
+        archived: true,
+        pendingCount: 0,
+        lastContextTokens: null,
+        updatedAt: now,
+      },
+    ];
+    const host = monta(
+      <AppSidebar {...base} chats={chats} onCollapse={() => {}} onExpand={() => {}} />,
+    );
+    const cerca = [...host.querySelectorAll('[role="tab"]')].find(
+      (el) => (el.getAttribute("aria-label") ?? el.textContent) === "Cerca",
+    )!;
+    clicca(cerca);
+
+    const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const reactProps = Object.entries(input).find(([k]) => k.startsWith("__reactProps"))?.[1] as
+      | { onChange?: (e: { target: { value: string } }) => void }
+      | undefined;
+
+    act(() => {
+      reactProps?.onChange?.({ target: { value: "storia" } });
+    });
+    expect(host.textContent).toContain("Saggi di storia");
+    expect(host.textContent).toContain("Archiviata");
+    expect(host.textContent).not.toContain("Romanzi russi");
+
+    act(() => {
+      reactProps?.onChange?.({ target: { value: "inesistente" } });
+    });
+    expect(host.textContent).toContain("Nessun risultato per «inesistente»");
+    expect(host.textContent).not.toContain("Nessuna conversazione.");
+  });
+
+  test("il menu della riga ha aria-label contestuali con il titolo della chat", () => {
+    const chat = {
+      id: "c1",
+      appId: "books",
+      agentId: "librarian",
+      title: "Primo in coda",
+      updatedAt: new Date().toISOString(),
+      archived: false,
+      pendingCount: 0,
+      lastContextTokens: null,
+    };
+    const host = monta(
+      <AppSidebar
+        {...base}
+        chats={[chat]}
+        onCollapse={() => {}}
+        onExpand={() => {}}
+        onRenameChat={async () => {}}
+        onToggleArchiveChat={async () => {}}
+        onDeleteChat={async () => {}}
+      />,
+    );
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Azioni per «Primo in coda»"]')!;
+    act(() => {
+      trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+      trigger.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    const labels = [...document.body.querySelectorAll('[role="menuitem"]')].map((el) =>
+      el.getAttribute("aria-label"),
+    );
+    expect(labels).toEqual([
+      "Rinomina Primo in coda",
+      "Archivia Primo in coda",
+      "Elimina Primo in coda",
+    ]);
+  });
 });
 
 describe("AppSidebar su telefono", () => {

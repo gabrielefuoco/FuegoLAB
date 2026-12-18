@@ -34,6 +34,9 @@ Ogni artefatto sta in una cartella che dice **a cosa serve**, non chi lo scrive:
 - **Stesso path = stesso artefatto.** Per aggiornare un documento si riscrive lo stesso
   file e si richiama `save_artifact` sullo stesso path: niente nuova notifica, niente
   duplicato. Un path nuovo è un artefatto nuovo.
+- **Spostare o eliminare senza doppioni.** Se devi spostare, rinominare o eliminare un
+  documento o un artefatto usa `move_file` o `delete_file` invece di copiare lasciando
+  l'originale sul disco: aggiornano o rimuovono automaticamente anche l'indice degli artefatti.
 
 ## 2. Il nome dice l'ordine
 

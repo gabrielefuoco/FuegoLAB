@@ -173,6 +173,9 @@ describe("pannello per agente (ticket 195)", () => {
     });
     const host = monta(<AppWorkspace manifest={app} hitlRenderers={{}} />);
     await attendi(() => bottoneAgente(host, "Beta") !== null);
+    // Nessun chip decorativo col nome dell'agente nell'header sopra la chat.
+    const topBar = host.querySelector("div.flex.h-12");
+    expect(topBar?.textContent).not.toContain("Alfa");
 
     // Si apre il pannello dell'agente attivo (il primo: Alfa).
     const tabAlfa = tabSuperficie(host, "Pannello Alfa");

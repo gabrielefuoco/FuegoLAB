@@ -1,9 +1,14 @@
+import fs from "node:fs";
 import path from "node:path";
+import { Type } from "typebox";
 import {
   createBashToolDefinition,
   createWriteToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import type { CustomToolDefinition } from "../registry/types";
+import { db as defaultDb } from "../db/client";
+import { deleteArtifactByPath, moveArtifactPath } from "../artifacts/store";
+import { normalizeArtifactPath } from "../artifacts/paths";
+import type { CustomToolDefinition, ToolContext } from "../registry/types";
 import {
   defaultToolPolicy,
   describeWritableAreas,
@@ -20,6 +25,8 @@ import {
 } from "./paths";
 
 export const WRITE_TOOL = "write";
+export const MOVE_FILE_TOOL = "move_file";
+export const DELETE_FILE_TOOL = "delete_file";
 export const BASH_TOOL = "bash";
 
 /**
@@ -54,6 +61,105 @@ export class ReadOnlyArea extends Error {
   }
 }
 
+function resolveWorkspaceCandidate(
+  workspaceDir: string,
+  instanceId: string,
+  rawPath: unknown,
+  label: string,
+): string {
+  // Stessa traduzione di `read`: il modello usa un solo namespace (/work/...).
+  const fromContainer =
+    typeof rawPath === "string"
+      ? fromContainerWorkspacePath(instanceId, rawPath)
+      : null;
+  const requestedFromModel =
+    fromContainer !== null
+      ? fromContainer === ""
+        ? workspaceDir
+        : path.join(workspaceDir, fromContainer)
+      : rawPath;
+
+  // Un path relativo va risolto **qui** sul workspace: su Pi la cwd della sessione
+  // punta alla sandbox condivisa e scriverebbe altrove.
+  const requested =
+    typeof requestedFromModel === "string"
+      ? path.isAbsolute(requestedFromModel)
+        ? requestedFromModel
+        : path.join(workspaceDir, requestedFromModel)
+      : requestedFromModel;
+
+  if (
+    typeof requested !== "string" ||
+    !isInsideWorkspace(workspaceDir, requested)
+  ) {
+    throw new Error(
+      `${label} rifiutata: "${String(requested ?? "")}" non è dentro il workspace dell'agente.`,
+    );
+  }
+  return requested;
+}
+
+function resolveAndGuardWorkspaceTarget(params: {
+  workspaceDir: string;
+  instanceId: string;
+  allowSkillsWrite: boolean;
+  policy: ResolvedToolPolicy;
+  rawPath: unknown;
+  contentBytes?: number;
+  label: string;
+}): string {
+  const requested = resolveWorkspaceCandidate(
+    params.workspaceDir,
+    params.instanceId,
+    params.rawPath,
+    params.label,
+  );
+  if (
+    !params.allowSkillsWrite &&
+    isReadOnlyArea(params.workspaceDir, requested)
+  ) {
+    throw new ReadOnlyArea(requested);
+  }
+  return guardWorkspaceWrite({
+    policy: params.policy,
+    workspaceDir: params.workspaceDir,
+    targetPath: requested,
+    label: params.label,
+    ...(params.contentBytes !== undefined
+      ? { contentBytes: params.contentBytes }
+      : {}),
+  });
+}
+
+function relativeWorkspaceArtifactPath(
+  workspaceDir: string,
+  realTarget: string,
+): string | null {
+  const realRoot = fs.existsSync(workspaceDir)
+    ? fs.realpathSync(workspaceDir)
+    : path.resolve(workspaceDir);
+  const rel = path.relative(realRoot, realTarget).replace(/\\/g, "/");
+  return normalizeArtifactPath(rel);
+}
+
+function moveFileOnDisk(fromPath: string, toPath: string): void {
+  fs.mkdirSync(path.dirname(toPath), { recursive: true });
+  try {
+    fs.renameSync(fromPath, toPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== "EXDEV") throw err;
+    fs.copyFileSync(fromPath, toPath);
+    fs.unlinkSync(fromPath);
+  }
+}
+
+function jsonToolResult(data: unknown) {
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
+    details: {},
+  };
+}
+
 /**
  * `write` nativo di Pi, confinato al workspace dell'agente. Mai sopra gli allegati
  * caricati dall'utente (stanno altrove) e mai dentro le aree blindate.
@@ -86,54 +192,18 @@ export function createWorkspaceWriteTool(params: {
       async execute(...args: Parameters<NonNullable<typeof base.execute>>) {
         const [toolCallId, input, signal, onUpdate, ctx] = args;
         const rawPath = (input as { path?: string } | null)?.path;
-        // Stessa traduzione di `read`: il modello usa un solo namespace (/work/...).
-        const fromContainer =
-          typeof rawPath === "string"
-            ? fromContainerWorkspacePath(instanceId, rawPath)
-            : null;
-        const requestedFromModel =
-          fromContainer !== null
-            ? fromContainer === ""
-              ? params.workspaceDir
-              : path.join(params.workspaceDir, fromContainer)
-            : rawPath;
-
-        // Un path relativo va risolto **qui** sul workspace: se lo passassimo a Pi, lui
-        // lo risolverebbe sulla cwd della sessione (la sandbox condivisa) e scriverebbe
-        // altrove, dopo che il guardiano ha validato tutt'altro.
-        const requested =
-          typeof requestedFromModel === "string"
-            ? path.isAbsolute(requestedFromModel)
-              ? requestedFromModel
-              : path.join(params.workspaceDir, requestedFromModel)
-            : requestedFromModel;
-
-        if (
-          typeof requested !== "string" ||
-          !isInsideWorkspace(params.workspaceDir, requested)
-        ) {
-          throw new Error(
-            `Scrittura rifiutata: "${String(requested ?? "")}" non è dentro il workspace dell'agente.`,
-          );
-        }
-        if (
-          !params.allowSkillsWrite &&
-          isReadOnlyArea(params.workspaceDir, requested as string)
-        ) {
-          throw new ReadOnlyArea(String(requested));
-        }
-        // Guardiano reale (ticket 130): symlink risolti, dimensione, aree dichiarate.
-        // `realPath` è dove si scrive davvero, così un link dentro il workspace non
-        // porta il file altrove dopo che il controllo è passato.
         const content = (input as { content?: unknown } | null)?.content;
-        const realPath = guardWorkspaceWrite({
-          policy,
+        const realPath = resolveAndGuardWorkspaceTarget({
           workspaceDir: params.workspaceDir,
-          targetPath: requested,
+          instanceId,
+          allowSkillsWrite: params.allowSkillsWrite,
+          policy,
+          rawPath,
           contentBytes:
             typeof content === "string"
               ? Buffer.byteLength(content, "utf8")
               : undefined,
+          label: "Scrittura",
         });
 
         const result = (await base.execute!(
@@ -158,6 +228,209 @@ export function createWorkspaceWriteTool(params: {
               }
             : {}),
         };
+      },
+    } as CustomToolDefinition,
+  ];
+}
+
+/**
+ * `move_file({ from, to })` — sposta o rinomina un file dentro le aree scrivibili del
+ * workspace. Se `from` è un artefatto registrato, aggiorna la stessa riga (`path`) invece
+ * di lasciare un duplicato.
+ */
+export function createWorkspaceMoveFileTool(params: {
+  ctx?: ToolContext;
+  workspaceDir: string;
+  agentId: string;
+  allowSkillsWrite: boolean;
+  policy?: ResolvedToolPolicy;
+  database?: typeof defaultDb;
+}): CustomToolDefinition[] {
+  const policy =
+    params.policy ??
+    defaultToolPolicy({
+      agentId: params.agentId,
+      allowSkillsWrite: params.allowSkillsWrite,
+    });
+  const instanceId = path.basename(params.workspaceDir);
+  const db = params.database ?? defaultDb;
+
+  return [
+    {
+      name: MOVE_FILE_TOOL,
+      label: "Sposto il file...",
+      description:
+        "Sposta o rinomina un file dentro le aree scrivibili del workspace senza creare duplicati. " +
+        "Usalo quando la persona chiede di spostare o rinominare un file o un artefatto: crea le cartelle di destinazione se mancano e aggiorna il percorso dell'artefatto registrato senza duplicarlo. " +
+        describeWritableAreas(policy),
+      parameters: Type.Object({
+        from: Type.String({
+          minLength: 1,
+          description: "Percorso del file sorgente nel workspace (es. briefings/2026-12-16.md).",
+        }),
+        to: Type.String({
+          minLength: 1,
+          description: "Nuovo percorso del file o cartella di destinazione nel workspace (es. out/briefings-qa3/2026-12-16.md).",
+        }),
+      }),
+      async execute(_toolCallId: string, input: { from?: unknown; to?: unknown }) {
+        const rawFrom = typeof input?.from === "string" ? input.from.trim() : "";
+        const rawTo = typeof input?.to === "string" ? input.to.trim() : "";
+        if (!rawFrom || !rawTo) {
+          throw new Error("Spostamento rifiutato: specifica sia `from` sia `to`.");
+        }
+
+        const realFrom = resolveAndGuardWorkspaceTarget({
+          workspaceDir: params.workspaceDir,
+          instanceId,
+          allowSkillsWrite: params.allowSkillsWrite,
+          policy,
+          rawPath: rawFrom,
+          label: "Spostamento",
+        });
+
+        if (!fs.existsSync(realFrom)) {
+          throw new Error(`Spostamento rifiutato: il file "${rawFrom}" non esiste nel workspace.`);
+        }
+        if (!fs.statSync(realFrom).isFile()) {
+          throw new Error(`Spostamento rifiutato: "${rawFrom}" non è un file.`);
+        }
+
+        const initialTo = resolveAndGuardWorkspaceTarget({
+          workspaceDir: params.workspaceDir,
+          instanceId,
+          allowSkillsWrite: params.allowSkillsWrite,
+          policy,
+          rawPath: rawTo,
+          label: "Spostamento",
+        });
+
+        const toIsDirHint =
+          rawTo.endsWith("/") ||
+          rawTo.endsWith("\\") ||
+          (fs.existsSync(initialTo) && fs.statSync(initialTo).isDirectory());
+        const realTo = toIsDirHint
+          ? resolveAndGuardWorkspaceTarget({
+              workspaceDir: params.workspaceDir,
+              instanceId,
+              allowSkillsWrite: params.allowSkillsWrite,
+              policy,
+              rawPath: path.join(initialTo, path.basename(realFrom)),
+              label: "Spostamento",
+            })
+          : initialTo;
+
+        if (fs.existsSync(realTo) && fs.statSync(realTo).isDirectory()) {
+          throw new Error(`Spostamento rifiutato: la destinazione "${rawTo}" è una cartella.`);
+        }
+
+        const fromRel = relativeWorkspaceArtifactPath(params.workspaceDir, realFrom);
+        const toRel = relativeWorkspaceArtifactPath(params.workspaceDir, realTo);
+
+        if (realFrom !== realTo) {
+          moveFileOnDisk(realFrom, realTo);
+        }
+
+        const chatInstanceId = params.ctx?.chatInstanceId ?? null;
+        const movedArtifact =
+          chatInstanceId && fromRel && toRel
+            ? moveArtifactPath(db, {
+                instanceId: chatInstanceId,
+                fromPath: fromRel,
+                toPath: toRel,
+                absoluteToPath: realTo,
+              })
+            : null;
+
+        return jsonToolResult({
+          status: "ok",
+          from: fromRel ?? rawFrom,
+          to: toRel ?? rawTo,
+          artifactUpdated: Boolean(movedArtifact),
+          ...(movedArtifact ? { artifact: movedArtifact } : {}),
+          message: movedArtifact
+            ? `Spostato ${fromRel} → ${toRel} e aggiornato l'artefatto registrato.`
+            : `Spostato ${fromRel ?? rawFrom} → ${toRel ?? rawTo}.`,
+        });
+      },
+    } as CustomToolDefinition,
+  ];
+}
+
+/**
+ * `delete_file({ path })` — elimina un file nelle aree scrivibili del workspace e
+ * deregistra l'eventuale artefatto collegato.
+ */
+export function createWorkspaceDeleteFileTool(params: {
+  ctx?: ToolContext;
+  workspaceDir: string;
+  agentId: string;
+  allowSkillsWrite: boolean;
+  policy?: ResolvedToolPolicy;
+  database?: typeof defaultDb;
+}): CustomToolDefinition[] {
+  const policy =
+    params.policy ??
+    defaultToolPolicy({
+      agentId: params.agentId,
+      allowSkillsWrite: params.allowSkillsWrite,
+    });
+  const instanceId = path.basename(params.workspaceDir);
+  const db = params.database ?? defaultDb;
+
+  return [
+    {
+      name: DELETE_FILE_TOOL,
+      label: "Elimino il file...",
+      description:
+        "Elimina un file dentro le aree scrivibili del workspace e rimuove l'eventuale artefatto registrato per quel percorso. " +
+        "Usalo quando la persona chiede di eliminare o rimuovere un file o un artefatto. " +
+        describeWritableAreas(policy),
+      parameters: Type.Object({
+        path: Type.String({
+          minLength: 1,
+          description: "Percorso del file da eliminare nel workspace (es. out/bozza.md).",
+        }),
+      }),
+      async execute(_toolCallId: string, input: { path?: unknown }) {
+        const rawPath = typeof input?.path === "string" ? input.path.trim() : "";
+        if (!rawPath) {
+          throw new Error("Eliminazione rifiutata: specifica `path`.");
+        }
+
+        const realTarget = resolveAndGuardWorkspaceTarget({
+          workspaceDir: params.workspaceDir,
+          instanceId,
+          allowSkillsWrite: params.allowSkillsWrite,
+          policy,
+          rawPath,
+          label: "Eliminazione",
+        });
+
+        if (!fs.existsSync(realTarget)) {
+          throw new Error(`Eliminazione rifiutata: il file "${rawPath}" non esiste nel workspace.`);
+        }
+        if (!fs.statSync(realTarget).isFile()) {
+          throw new Error(`Eliminazione rifiutata: "${rawPath}" non è un file.`);
+        }
+
+        const rel = relativeWorkspaceArtifactPath(params.workspaceDir, realTarget);
+        fs.unlinkSync(realTarget);
+
+        const chatInstanceId = params.ctx?.chatInstanceId ?? null;
+        const deletedArtifact =
+          chatInstanceId && rel
+            ? deleteArtifactByPath(db, { instanceId: chatInstanceId, path: rel })
+            : null;
+
+        return jsonToolResult({
+          status: "ok",
+          path: rel ?? rawPath,
+          artifactDeleted: Boolean(deletedArtifact),
+          message: deletedArtifact
+            ? `Eliminato ${rel} e rimosso l'artefatto registrato.`
+            : `Eliminato ${rel ?? rawPath}.`,
+        });
       },
     } as CustomToolDefinition,
   ];

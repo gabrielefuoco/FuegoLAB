@@ -22,6 +22,7 @@ import {
   type MediaDatabase,
 } from "../index";
 import { mediaSchema } from "../schema";
+import { createVideoTools } from "../videoTools";
 import { FAKE_YT_DLP_SCRIPT } from "./fixtures/fake-ytdlp";
 
 const CORE_MIGRATIONS_DIR = path.resolve(
@@ -337,6 +338,61 @@ describe("agente video: catalogo video del canale", () => {
       channelId: "UCsconosciuto",
     });
     expect(unknown.status).toBe("not_found");
+  });
+
+  test("media_channel_videos con query filtra prima di inserire nel catalogo e usa limit default 10", async () => {
+    const harness = createHarness();
+    const seenLimits: Array<number | undefined> = [];
+    const customTools = createVideoTools(makeCtx(harness).ctx, {
+      service: harness.service,
+      ytdlp: {
+        resolveChannel: async () => ({
+          channelId: "UCted001",
+          name: "TED-Ed",
+          url: "https://www.youtube.com/channel/UCted001",
+        }),
+        listChannelVideos: async (_url, limit) => {
+          seenLimits.push(limit);
+          return [
+            { videoId: "vid1", title: "How sleep cleans the brain" },
+            { videoId: "vid2", title: "The history of pasta" },
+            { videoId: "vid3", title: "Why do we SLEEP?" },
+          ];
+        },
+        probeVideo: async () => {
+          throw new Error("unused");
+        },
+        transcribe: async () => {
+          throw new Error("unused");
+        },
+      },
+    });
+    const listVideosTool = customTools.find((t) => t.name === "media_channel_videos")!;
+    harness.service.createChannel("inst-media-a", {
+      name: "TED-Ed",
+      channelId: "UCted001",
+      url: "https://www.youtube.com/channel/UCted001",
+    });
+
+    const raw = await listVideosTool.execute(
+      "tc-q",
+      { channelId: "UCted001", query: "sleep" } as never,
+      undefined,
+      undefined,
+      {} as never,
+    );
+    const parsed = JSON.parse((raw.content[0] as { text: string }).text);
+
+    expect(seenLimits).toEqual([10]);
+    expect(parsed.count).toBe(2);
+    expect(parsed.newCount).toBe(2);
+    expect(parsed.videos.map((v: { videoId: string }) => v.videoId)).toEqual(["vid1", "vid3"]);
+    // Solo i video corrispondenti a `query` sono entrati in catalogo (vid2 escluso).
+    const catalogIds = harness.service
+      .listItems("inst-media-a", { kind: "video" })
+      .map((item) => item.videoId)
+      .sort();
+    expect(catalogIds).toEqual(["vid1", "vid3"]);
   });
 
   test("un canale che finisce in 429/gating risponde rate_limited e non insiste", async () => {

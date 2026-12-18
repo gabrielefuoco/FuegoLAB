@@ -16,6 +16,7 @@ import { ThemeProvider } from "@openuidev/react-ui";
 import { useTheme } from "@/core/theme/ThemeProvider";
 import { chartColors, chartPalette } from "./chartPalette";
 import { chatLibrary } from "./libraryOverrides";
+import { normalizeOpenUiSpec } from "./normalizeSpec";
 import type { WidgetToolProvider } from "./toolProvider";
 
 export interface OpenUIRendererProps {
@@ -69,7 +70,7 @@ export default function OpenUIRenderer({
     >
       <div data-openui-theme={mode} className="min-w-0" data-palette={palette.barChartPalette?.join(",")}>
         <Renderer
-          response={response}
+          response={normalizeOpenUiSpec(response)}
           library={chatLibrary}
           isStreaming={isStreaming}
           {...(onAction ? { onAction } : {})}

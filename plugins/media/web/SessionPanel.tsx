@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { KeyRound, Music, RefreshCw, Terminal } from "lucide-react";
 import { useCurrentUserId, volatileQueryOptions } from "@/core/data";
 import {
@@ -99,7 +99,6 @@ export function SessionPanelView({
   instanceName = null,
 }: SessionPanelViewProps) {
   const userId = useCurrentUserId();
-  const queryClient = useQueryClient();
   const keys = mediaKeys(userId, instanceId);
   const query = useQuery<YtmSessionStatus>({
     queryKey: keys.ytmStatus,
@@ -109,7 +108,8 @@ export function SessionPanelView({
 
   const status = query.data;
   const reload = () => {
-    void queryClient.invalidateQueries({ queryKey: keys.ytmStatus });
+    if (query.isFetching) return;
+    void query.refetch({ cancelRefetch: false });
   };
 
   const stateLabel =

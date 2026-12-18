@@ -7,7 +7,7 @@ import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
 import type { ChatHeaderControls, ChatShellSnapshot, ChatWorkspaceProps } from "@/core/chat/types";
 import { useAuth } from "@/core/auth/AuthContext";
 import { t } from "@/core/i18n/strings.it";
-import { BottomTab, Chip, IconButton, SegmentedControl, Tooltip, cn } from "@/core/ui";
+import { BottomTab, IconButton, SegmentedControl, Tooltip, cn } from "@/core/ui";
 import { useArtifactsQuery, useArtifactMutations } from "@/core/artifacts/queries";
 import { ArtifactsSurface } from "@/core/artifacts/ArtifactsSurface";
 import { onShellCommand } from "@/core/command/bus";
@@ -25,7 +25,6 @@ import {
   PANEL_MAX,
   PANEL_MIN,
   activePanel,
-  agentBadgeLabel,
   agentRailVisible,
   SIDEBAR_WIDTH,
   instanceAgents,
@@ -756,7 +755,6 @@ export function AppWorkspace({
     ? snapshot.activeChatId
     : null;
   const archivedCount = agentChats.filter((chat) => chat.archived).length;
-  const activeAgentLabel = agentBadgeLabel(agents, activeAgentId);
   const BrandIcon = manifest.icon;
 
   /*
@@ -1003,21 +1001,7 @@ export function AppWorkspace({
                   <span className="min-w-0 flex-1 truncate text-title font-semibold text-primary md:hidden">
                     {manifest.name}
                   </span>
-                  {/*
-                   * Il chip dell'agente attivo (ticket 175): nella top bar, dove si guarda per
-                   * sapere «con chi sto parlando». Compare solo con più agenti — con uno solo
-                   * sarebbe il nome dell'app detto due volte.
-                   */}
-                  {multiAgent && activeAgentLabel ? (
-                    <div className="ml-auto flex shrink-0 items-center gap-2">
-                      <Chip size="sm" tone="accent">{activeAgentLabel}</Chip>
-                      {isDesktop && !panelOpen ? (
-                        <div className="rounded-control shadow-soft ring-1 ring-subtle">
-                          {pillolaSuperfici}
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : isDesktop && !panelOpen ? (
+                  {isDesktop && !panelOpen ? (
                     <div className="ml-auto rounded-control shadow-soft ring-1 ring-subtle">
                       {pillolaSuperfici}
                     </div>
