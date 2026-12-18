@@ -64,14 +64,17 @@ export function Stepper({
     <div
       role="group"
       aria-label={ariaLabel}
-      className="inline-flex h-9 items-center rounded-pill bg-elevated shadow-soft"
+      // `tap-target`: col dito la pillola cresce a 44px di alto (non a 36), così i due
+      // `-`/`+` e il valore sono bersagli comodi senza pseudo-elementi che si rubano
+      // il tocco a vicenda.
+      className="tap-target inline-flex h-9 items-center rounded-pill bg-elevated shadow-soft"
     >
       <button
         type="button"
         disabled={disabled || atMinLocked}
         onClick={handleDecrement}
         aria-label={t("common.decreaseValue", { label: ariaLabel })}
-        className="flex h-full w-9 items-center justify-center rounded-l-pill text-secondary transition-colors hover:bg-surface/60 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+        className="tap-target-square flex h-full w-9 items-center justify-center rounded-l-pill text-secondary transition-colors hover:bg-surface/60 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Minus className="h-3.5 w-3.5" />
       </button>
@@ -84,7 +87,7 @@ export function Stepper({
           type="button"
           disabled={disabled || !allowClear || value === null}
           onClick={handleClear}
-          className="min-w-[3.25rem] px-1.5 text-center text-body font-semibold tabular-nums text-primary disabled:cursor-default"
+          className="flex h-full min-w-[3.25rem] items-center justify-center px-1.5 text-center text-body font-semibold tabular-nums text-primary disabled:cursor-default"
         >
           {value === null ? (
             <span className="font-normal text-muted">--</span>
@@ -104,7 +107,7 @@ export function Stepper({
         disabled={disabled || atMax}
         onClick={handleIncrement}
         aria-label={t("common.increaseValue", { label: ariaLabel })}
-        className="flex h-full w-9 items-center justify-center rounded-r-pill text-secondary transition-colors hover:bg-surface/60 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+        className="tap-target-square flex h-full w-9 items-center justify-center rounded-r-pill text-secondary transition-colors hover:bg-surface/60 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Plus className="h-3.5 w-3.5" />
       </button>
