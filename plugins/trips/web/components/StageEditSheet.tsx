@@ -261,9 +261,13 @@ export function StageEditSheet({
             {t("trips.stageDeleteHint")}
           </p>
         )}
+        {/* `w-full min-w-0` sui campi: senza, un `<input>` senza larghezza tiene la sua
+            larghezza intrinseca (~262px a 16px) e a 390px la seconda colonna della griglia
+            usciva dal foglio. */}
         <FieldInput
           label={t("trips.stageTitle")}
           placeholder={t("trips.stageTitlePlaceholder")}
+          className="w-full min-w-0"
           value={values.activityTitle}
           onChange={(event) => set("activityTitle", event.target.value)}
           autoFocus
@@ -273,6 +277,8 @@ export function StageEditSheet({
           <FieldInput
             label={t("trips.stageTime")}
             placeholder={t("trips.stageTimePlaceholder")}
+            wrapperClassName="min-w-0"
+            className="w-full min-w-0"
             value={values.timeSlot}
             onChange={(event) => set("timeSlot", event.target.value)}
           />
@@ -280,6 +286,8 @@ export function StageEditSheet({
             label={t("trips.stageIcon")}
             placeholder={t("trips.stageIconPlaceholder")}
             maxLength={5}
+            wrapperClassName="min-w-0"
+            className="w-full min-w-0"
             value={values.icon}
             onChange={(event) => set("icon", event.target.value)}
           />

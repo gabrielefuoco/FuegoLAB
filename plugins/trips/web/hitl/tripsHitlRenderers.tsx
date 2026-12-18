@@ -100,11 +100,14 @@ function TripsProposalReceipt({
   );
 }
 
+/**
+ * L'etichetta della card è **breve e fissa**, come negli altri plugin (un `Chip` non va a
+ * capo: `whitespace-nowrap`). Il sommario del piano, che può essere lungo, sta già nel
+ * corpo della card dove va a capo; ripeterlo qui lo faceva uscire dal bordo a 390px.
+ */
 const itineraryRenderer: HitlRendererEntry<TripsItineraryPayload> = {
-  getHeader: (draft) => ({
-    label:
-      (typeof draft?.summary === "string" && draft.summary.trim()) ||
-      t("trips.hitlTitle"),
+  getHeader: () => ({
+    label: t("trips.hitlTitle"),
     tone: "accent",
   }),
   CardBody: TripsProposalBody,

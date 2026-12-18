@@ -68,7 +68,6 @@ export function CsvImportSheet({
       open={open}
       onClose={onClose}
       title={t("trips.csvImportTitle")}
-      subtitle={t("trips.csvImportHint", { columns: ITINERARY_CSV_HEADERS.join(", ") })}
       footer={
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
@@ -89,6 +88,13 @@ export function CsvImportSheet({
       }
     >
       <div className="flex flex-col gap-3">
+        {/* L'elenco delle colonne sta nel corpo e va a capo: come sottotitolo del foglio
+            veniva troncato (`truncate`) e a 390px si leggeva «Giorno, Ora Inizio, Tit…». */}
+        <p className="text-meta text-secondary">
+          {t("trips.csvImportHint", {
+            columns: ITINERARY_CSV_HEADERS.join(", "),
+          })}
+        </p>
         {globalError && <ErrorBanner message={globalError} size="sm" />}
 
         <div className="flex flex-wrap items-center gap-2">

@@ -109,6 +109,24 @@
   line-height: var(--text-meta--line-height);
 }
 
+/*
+ * I bottoni-icona del widget (frecce di scorrimento della tabella, paginatore) sono 32×32:
+ * col dito sono sotto i 44px. Restano 32px nel layout — la libreria li posiziona da sé — e
+ * l'area che risponde al tocco si allarga di 6px per lato (32 + 12 = 44), come fanno i
+ * `.tap-target-square` della shell.
+ */
+@media (pointer: coarse) {
+  :root [data-openui-theme] .openui-icon-button {
+    position: relative;
+  }
+
+  :root [data-openui-theme] .openui-icon-button::after {
+    content: "";
+    position: absolute;
+    inset: -0.375rem;
+  }
+}
+
 /* Nel peso la scala si ferma a 600: dove la libreria mette 700 o 800, si legge come un titolo. */
 :root [data-openui-theme] th,
 :root [data-openui-theme] strong {

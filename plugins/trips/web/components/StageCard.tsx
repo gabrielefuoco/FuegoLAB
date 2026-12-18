@@ -168,6 +168,7 @@ export function StageCard({
               <IconButton
                 size="md"
                 variant="ghost"
+                className="tap-target-square"
                 aria-label={t("trips.stageMoveUp")}
                 disabled={busy || position <= 1}
                 onClick={() => onMove("up")}
@@ -177,6 +178,7 @@ export function StageCard({
               <IconButton
                 size="md"
                 variant="ghost"
+                className="tap-target-square"
                 aria-label={t("trips.stageMoveDown")}
                 disabled={busy || position >= total}
                 onClick={() => onMove("down")}
