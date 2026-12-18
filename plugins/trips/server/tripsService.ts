@@ -4,6 +4,7 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { db as defaultDb } from "@core/db/client";
 import type { HitlTransaction } from "@core/hitl/handlerTypes";
 import { AppError } from "@core/http/errors";
+import type { PlacesClient } from "@core/places";
 import { isInsideWorkspace, workspaceDirFor } from "@core/workspace/paths";
 import type {
   CreateTripDayInput,
@@ -15,6 +16,7 @@ import type {
   UpdateTripDayInput,
   UpdateTripStageInput,
 } from "../types";
+import { resolvePlacesClient } from "./places";
 import { tripsDays, tripsDocuments, tripsStages } from "./schema";
 
 /**
@@ -31,12 +33,35 @@ import { tripsDays, tripsDocuments, tripsStages } from "./schema";
  */
 export type TripsDatabase = typeof defaultDb;
 
+/** Le coordinate risolte per una tappa. */
+export interface StageCoordinates {
+  lat: number;
+  lng: number;
+}
+
+/**
+ * Geocodifica di un indirizzo: `null` = niente coordinate (chiave Places assente, quota
+ * finita, zero risultati). Non lancia mai: una tappa senza coordinate è meglio di un 500.
+ */
+export type GeocodeAddress = (query: string) => Promise<StageCoordinates | null>;
+
+/** I campi del luogo di una tappa che servono per capire se c'è da geocodificare. */
+export interface StagePlaceInput {
+  locationAddress?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+}
+
 export interface TripsServiceDeps {
   db?: TripsDatabase;
   /** Cartella dati: i workspace stanno in `<dataDir>/workspaces/<instanceId>`. Default: `DATA_DIR`. */
   dataDir?: string;
   /** Orologio (test): default `new Date()`. */
   now?: () => Date;
+  /** Servizio Places del Core: default quello condiviso per processo (`places.ts`). */
+  places?: PlacesClient;
+  /** Geocodifica iniettabile (test): default `places` + `searchText`. */
+  geocode?: GeocodeAddress;
 }
 
 export interface ResolvedDocumentFile {
@@ -53,6 +78,18 @@ export interface TripsService {
   deleteDay(instanceId: string, dayId: string): boolean;
 
   listStages(instanceId: string, dayId?: string): TripStage[];
+  /**
+   * Le coordinate da salvare per una tappa quando l'utente non ne ha scelte: geocodifica
+   * `locationAddress` con Places. `null` = non c'è niente da risolvere (nessun indirizzo,
+   * coordinate già presenti, indirizzo invariato in una PATCH, o ricerca fallita): la
+   * tappa si salva lo stesso, eventualmente «senza coordinate».
+   */
+  geocodeStage(
+    instanceId: string,
+    input: StagePlaceInput,
+    /** Presente in una PATCH: serve a non rifare la ricerca se l'indirizzo non è cambiato. */
+    stageId?: string,
+  ): Promise<StageCoordinates | null>;
   createStage(instanceId: string, input: CreateTripStageInput): TripStage;
   updateStage(
     instanceId: string,
@@ -202,10 +239,34 @@ function isRealFileInsideWorkspace(workspaceDir: string, target: string): boolea
 const INVALID_DOCUMENT_PATH =
   "Percorso del documento non valido: usa un file relativo dentro inbox/ o out/ dell'istanza";
 
+/**
+ * La geocodifica di default: **una** `searchText` con `maxResults: 1` sul client Places
+ * condiviso (la quota vive dentro il client, quindi non se ne crea uno per richiesta).
+ * Qualunque errore — `MISSING_API_KEY`, `DAILY_CAP_REACHED`, rete giù — vale `null`: la
+ * tappa nasce comunque e la UI la mostra come «Senza coordinate».
+ */
+function defaultGeocode(places?: PlacesClient): GeocodeAddress {
+  return async (query) => {
+    try {
+      const results = await resolvePlacesClient(places).searchText({
+        query,
+        maxResults: 1,
+        languageCode: "it",
+      });
+      const location = results[0]?.location;
+      if (!location) return null;
+      return { lat: location.lat, lng: location.lng };
+    } catch {
+      return null;
+    }
+  };
+}
+
 export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
   let database = deps.db ?? defaultDb;
   const dataDir = deps.dataDir;
   const now = deps.now ?? (() => new Date());
+  const geocode = deps.geocode ?? defaultGeocode(deps.places);
 
   /** `<dataDir>/workspaces/<instanceId>`, o `null` se l'id non è un segmento valido. */
   function workspaceDirOf(instanceId: string): string | null {
@@ -387,6 +448,47 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
         .orderBy(asc(tripsStages.sortOrder), asc(tripsStages.createdAt), asc(tripsStages.id))
         .all()
         .map(toStageDto);
+    },
+
+    async geocodeStage(instanceId, input, stageId) {
+      // Coordinate esplicite (un suggerimento scelto, o una PATCH che le manda): niente ricerca.
+      const givenLat = nullableNumber(input.lat);
+      const givenLng = nullableNumber(input.lng);
+      if (givenLat !== null || givenLng !== null) return null;
+
+      const address = nullableText(input.locationAddress);
+      if (!address) return null;
+
+      if (stageId) {
+        const existing = database
+          .select()
+          .from(tripsStages)
+          .where(and(eq(tripsStages.instanceId, instanceId), eq(tripsStages.id, stageId)))
+          .get();
+        // Tappa inesistente (404 lo dà `updateStage`) o indirizzo invariato con coordinate
+        // già buone: non si consuma quota per una PATCH che non tocca il luogo.
+        if (!existing) return null;
+        if (
+          existing.locationAddress === address &&
+          existing.lat !== null &&
+          existing.lng !== null
+        ) {
+          return null;
+        }
+      }
+
+      let resolved: StageCoordinates | null = null;
+      try {
+        resolved = await geocode(address);
+      } catch {
+        return null;
+      }
+      if (!resolved) return null;
+      const lat = nullableNumber(resolved.lat);
+      const lng = nullableNumber(resolved.lng);
+      if (lat === null || lng === null) return null;
+      if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+      return { lat, lng };
     },
 
     createStage(instanceId, input) {

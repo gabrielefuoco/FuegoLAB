@@ -212,10 +212,20 @@ export default function TripsApp() {
         description: nullableText(values.description),
         subSteps: values.subSteps,
       };
+      // Coordinate: quelle scelte da un suggerimento (o già presenti) viaggiano esplicite,
+      // così il server non rifà la ricerca. Se il luogo è stato riscritto a mano si mandano
+      // `null`: le coordinate vecchie non valgono più e il server geocodifica l'indirizzo
+      // nuovo (o salva la tappa «senza coordinate», senza mai un 500).
+      const coords =
+        values.lat !== null && values.lng !== null
+          ? { lat: values.lat, lng: values.lng }
+          : values.placeChanged
+            ? { lat: null, lng: null }
+            : {};
 
       const ok = await mutate(async () => {
         if (!editing) {
-          await createStage(instanceId!, { ...common, dayId: values.dayId });
+          await createStage(instanceId!, { ...common, ...coords, dayId: values.dayId });
           return;
         }
         // Cambio di giorno: si rinumera il giorno di partenza e quello di arrivo, e la
@@ -227,6 +237,7 @@ export default function TripsApp() {
         const ownSortOrder = moves?.find((patch) => patch.id === editing.id)?.sortOrder;
         await updateStage(instanceId!, editing.id, {
           ...common,
+          ...coords,
           dayId: values.dayId,
           ...(ownSortOrder !== undefined ? { sortOrder: ownSortOrder } : {}),
         });
@@ -416,6 +427,7 @@ export default function TripsApp() {
             open={stageSheet !== null}
             stage={stageSheet?.stage ?? null}
             dayId={stageSheet?.dayId ?? days[0]?.id ?? ""}
+            instanceId={instanceId ?? ""}
             days={days}
             busy={busy}
             onClose={() => setStageSheet(null)}

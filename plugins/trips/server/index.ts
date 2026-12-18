@@ -59,6 +59,7 @@ export function createTripsBackendApp(
   const service = createTripsService({
     db: options.db,
     dataDir: options.dataDir,
+    ...(options.places ? { places: options.places } : {}),
   });
   const resolveInstance =
     options.resolveInstance ?? createInstanceResolver(options.db ?? defaultDb);
@@ -98,7 +99,11 @@ export function createTripsBackendApp(
     agents: { planner: plannerAgent },
     hitlHandlers: createTripsHitlHandlers({ service }),
     mountRoutes(api: Hono<AppEnv>) {
-      mountTripsRoutes(api, { service, resolveInstance });
+      mountTripsRoutes(api, {
+        service,
+        resolveInstance,
+        ...(options.places ? { places: options.places } : {}),
+      });
     },
   });
 }
@@ -109,7 +114,10 @@ export {
   createTripsService,
   DOCUMENT_DIRS,
   normalizeDocumentFile,
+  type GeocodeAddress,
   type ResolvedDocumentFile,
+  type StageCoordinates,
+  type StagePlaceInput,
   type TripsDatabase,
   type TripsService,
   type TripsServiceDeps,

@@ -12,6 +12,7 @@ import {
   fetchDocuments,
   fetchStages,
   listWorkspace,
+  searchPlaces,
   updateDay,
   updateStage,
 } from "../tripsApi";
@@ -112,6 +113,44 @@ describe("rotte di Viaggi: sempre ?instance=<id>", () => {
       messaggio = error instanceof Error ? error.message : String(error);
     }
     expect(messaggio).toBe("Giorno non trovato");
+  });
+});
+
+describe("ricerca posti del campo Luogo", () => {
+  test("chiama /api/trips/places/search con istanza e testo, e torna i risultati", async () => {
+    const server = serverFinto({
+      results: [
+        {
+          name: "Castello del Wawel",
+          address: "Wawel 5, Cracovia",
+          lat: 50.0546,
+          lng: 19.9354,
+          placeId: "place-wawel",
+        },
+      ],
+    });
+    const risultati = await searchPlaces("viaggio-a", "Wawel 5");
+    expect(risultati).toHaveLength(1);
+    expect(risultati[0]?.placeId).toBe("place-wawel");
+    expect(server.url[0]).toBe(
+      "/api/trips/places/search?instance=viaggio-a&q=Wawel+5",
+    );
+  });
+
+  test("errore del server → TripsApiError con il messaggio del servizio", async () => {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ code: "RATE_LIMITED", message: "Limite giornaliero" }), {
+        status: 429,
+        headers: { "content-type": "application/json" },
+      })) as unknown as typeof fetch;
+    let errore: unknown;
+    try {
+      await searchPlaces("viaggio-a", "Wawel");
+    } catch (err) {
+      errore = err;
+    }
+    expect(errore instanceof Error).toBe(true);
+    expect((errore as { status?: number }).status).toBe(429);
   });
 });
 

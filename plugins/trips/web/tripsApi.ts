@@ -116,6 +116,29 @@ export function deleteDay(instanceId: string, dayId: string): Promise<{ ok: true
 
 // ── tappe ──────────────────────────────────────────────────────────────────────
 
+/** Un suggerimento per il campo Luogo: il minimo che serve a riempire il campo e la mappa. */
+export interface PlaceSuggestion {
+  name: string | null;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  placeId: string;
+}
+
+/** `GET /api/trips/places/search`: i suggerimenti di luogo per il campo Luogo (max 5). */
+export async function searchPlaces(
+  instanceId: string,
+  query: string,
+): Promise<PlaceSuggestion[]> {
+  const params = new URLSearchParams({ instance: instanceId, q: query });
+  const payload = await request<{ results: PlaceSuggestion[] }>(
+    `/api/trips/places/search?${params.toString()}`,
+    undefined,
+    t("trips.placeSearchError"),
+  );
+  return payload.results ?? [];
+}
+
 export function fetchStages(instanceId: string): Promise<TripStage[]> {
   return request(`/api/trips/stages?${instanceQuery(instanceId)}`, undefined, t("trips.loadError"));
 }
