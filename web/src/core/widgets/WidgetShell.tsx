@@ -26,7 +26,7 @@ import { cn } from "@/core/ui/cn";
 export type WidgetShellVariant = "message" | "page" | "preview" | "proposal";
 
 const VARIANT_CLASSES: Record<WidgetShellVariant, string> = {
-  message: "rounded-card bg-surface p-4 shadow-soft",
+  message: "rounded-card bg-surface p-3 shadow-soft md:p-4",
   page: "p-0",
   preview: "rounded-control bg-canvas p-2",
   proposal: "p-0",

@@ -885,7 +885,7 @@ export function AppWorkspace({
   // a creare la prima: senza rail e senza colonna, l'uscita al Launcher è nello stato vuoto.
   if (phase === "loading") {
     return (
-      <div className="flex h-full min-h-[100svh] flex-col overflow-hidden bg-canvas">
+      <div className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas">
         <InstancesLoadingState />
       </div>
     );
@@ -894,7 +894,7 @@ export function AppWorkspace({
   if (phase === "empty") {
     return (
       <WidgetSourcesProvider value={widgetToolProvider}>
-        <div className="flex h-full min-h-[100svh] flex-col overflow-hidden bg-canvas">
+        <div className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas">
           <InstancesEmptyState
             appName={manifest.name}
             appIcon={manifest.icon}
@@ -909,7 +909,7 @@ export function AppWorkspace({
 
   return (
     <WidgetSourcesProvider value={widgetToolProvider}>
-      <div className="flex h-full min-h-[100svh] flex-col overflow-hidden bg-canvas">
+      <div className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas">
         <div
           ref={shellRef}
           className="flex min-h-0 flex-1"
@@ -984,6 +984,7 @@ export function AppWorkspace({
                 className={cn(
                   "flex min-w-0 flex-1 flex-col",
                   surface === "artifacts" ? "bg-surface" : "bg-canvas",
+                  panelOpen && (fullscreen || !isDesktop) && "hidden",
                 )}
               >
                 <div className="flex h-12 shrink-0 items-center gap-3 px-3 md:px-4">
@@ -1089,7 +1090,7 @@ export function AppWorkspace({
                         ? "relative flex-1"
                         : layout.mode === "overlay" && isDesktop
                           ? "fixed inset-y-0 right-0 z-[var(--z-overlay)] w-[min(30rem,92vw)] shadow-panel"
-                          : "relative w-full shrink-0 shadow-panel md:w-[var(--panel-width)]",
+                          : "relative min-w-0 flex-1 shadow-panel md:flex-none md:w-[var(--panel-width)]",
                     )}
                   >
                     <PanelHeader
@@ -1126,7 +1127,7 @@ export function AppWorkspace({
                      * del plugin: il suo chunk si scarica alla prima apertura) o, in mancanza,
                      * il pannello **condiviso** del plugin.
                      */}
-                    <div className="min-h-0 flex-1">
+                    <div className="flex min-h-0 flex-1 flex-col">
                       {sharedPanel ? (
                         sharedPanel.content
                       ) : AgentPanelComponent ? (

@@ -183,10 +183,10 @@ function AssistantTurnContent({
         // card dentro card. Con un widget la bolla si ritira e il widget prende la superficie.
         // Il padding resta anche senza cornice: il testo non deve toccare il bordo.
           containsWidget
-            ? "px-4 py-2"
+            ? "px-0 py-1 md:px-2 md:py-2"
             : // La **bolla** si ferma alla misura di lettura, non solo il testo dentro: una card
               // larga 832 px con dentro 575 px di prosa lascia una fascia bianca vuota a destra.
-              "max-w-[var(--reading-column)] rounded-card bg-surface px-4 py-3 shadow-soft",
+              "max-w-[var(--reading-column)] rounded-card bg-surface px-3.5 py-2.5 shadow-soft md:px-4 md:py-3",
         )}
       >
       {hasParts ? (
@@ -307,7 +307,7 @@ function TurnActions({
  * `cqw` misura il **contenitore** (la colonna della chat), non la finestra: è la stessa regola
  * della responsività dei widget.
  */
-export const FLUSSO_CHAT = "mx-auto w-full max-w-[72rem] px-[clamp(1rem,2.5cqw,2.5rem)]";
+export const FLUSSO_CHAT = "mx-auto w-full max-w-[72rem] px-2.5 md:px-[clamp(1rem,2.5cqw,2.5rem)]";
 
 /** `/human ciao` → «ciao»: il comando non si legge nella bolla (QA giro 3, D10). */
 function testoMostrato(raw: string): string {
@@ -720,10 +720,14 @@ export function ChatWorkspace({
     if (currentAgentId) void createChat(currentAgentId);
   };
 
-  // 5. Auto-grow textarea fino a ~5 righe (max-h-32)
+  // 5. Auto-grow textarea fino a ~5 righe (max-h-32); campo vuoto resta sempre a 1 riga
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
+    if (!input) {
+      el.style.height = "";
+      return;
+    }
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
   }, [input]);
@@ -1596,7 +1600,7 @@ export function ChatWorkspace({
           "pt-4",
         )}
       >
-        <div className={cn("space-y-6", FLUSSO_CHAT)}>
+        <div className={cn("space-y-4 md:space-y-6", FLUSSO_CHAT)}>
         {hasMore && (
           <div className="flex justify-center">
             <Button
@@ -1673,7 +1677,7 @@ export function ChatWorkspace({
                   <>
                     {/* La stessa misura della prosa: una bolla utente larga quanto mezza finestra
                         non si legge meglio di una riga da 68 caratteri. */}
-                    <div className="max-w-[min(85%,var(--reading-column))] whitespace-pre-wrap rounded-card rounded-br-control bg-accent-soft px-4 py-2 text-body text-primary">
+                    <div className="max-w-[min(92%,var(--reading-column))] whitespace-pre-wrap rounded-card rounded-br-control bg-accent-soft px-3 py-2 text-body text-primary md:max-w-[min(85%,var(--reading-column))] md:px-4">
                       <MentionText text={testoMostrato(msg.content)} />
                     </div>
                     {msg.attachments && msg.attachments.length > 0 && (
@@ -1698,16 +1702,17 @@ export function ChatWorkspace({
                     </div>
                   </>
                 ) : (
-                  <div className="flex items-start gap-2">
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-1 md:gap-x-2 md:gap-y-0.5">
                     <ChatAvatar
                       name={author?.name ?? "?"}
                       image={author?.image ?? null}
+                      className="size-6 md:row-span-2 md:size-8 md:self-start"
                     />
-                    <div className="flex min-w-0 flex-col items-start gap-0.5">
-                      <span className="text-micro font-medium text-secondary">
-                        {author?.name ?? "?"}
-                      </span>
-                      <div className="max-w-[min(85%,var(--reading-column))] whitespace-pre-wrap rounded-card rounded-bl-control bg-elevated px-4 py-2 text-body text-primary">
+                    <span className="min-w-0 truncate text-micro font-medium text-secondary">
+                      {author?.name ?? "?"}
+                    </span>
+                    <div className="col-span-2 flex min-w-0 flex-col items-start gap-0.5 md:col-span-1 md:col-start-2">
+                      <div className="max-w-[min(92%,var(--reading-column))] whitespace-pre-wrap rounded-card rounded-bl-control bg-elevated px-3 py-2 text-body text-primary md:max-w-[min(85%,var(--reading-column))] md:px-4">
                         <MentionText text={testoMostrato(msg.content)} />
                       </div>
                       {msg.attachments && msg.attachments.length > 0 && (
@@ -1729,18 +1734,19 @@ export function ChatWorkspace({
                   </div>
                 )
               ) : (
-                <div className="flex items-start gap-2">
+                <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-1 md:gap-x-2 md:gap-y-0.5">
                   <ChatAvatar
                     name={agenteBolla?.name ?? "?"}
                     icon={agenteBolla?.icon}
                     tone="agent"
+                    className="size-6 md:row-span-2 md:size-8 md:self-start"
                   />
-                  <div className="min-w-0 flex-1">
-                    {/* Il nome dell'agente accanto alla bolla: l'avatar è decorativo e da
-                        solo non dice chi parla (QA UI 2026-12-18). */}
-                    <span className="mb-0.5 block text-micro font-medium text-secondary">
-                      {agenteBolla?.name ?? "?"}
-                    </span>
+                  {/* Il nome dell'agente accanto alla bolla: l'avatar è decorativo e da
+                      solo non dice chi parla (QA UI 2026-12-18). */}
+                  <span className="min-w-0 truncate text-micro font-medium text-secondary">
+                    {agenteBolla?.name ?? "?"}
+                  </span>
+                  <div className="col-span-2 min-w-0 md:col-span-1 md:col-start-2">
                     <AssistantTurnContent
                       idPrefix={msg.id}
                       parts={msg.parts}
@@ -1809,13 +1815,17 @@ export function ChatWorkspace({
             isWaiting ||
             steerNotice ||
             Boolean(currentTurnId && actionsByTurn[currentTurnId]?.length)) && (
-            <div className="flex items-start gap-2">
+            <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-1 md:gap-x-2 md:gap-y-0.5">
             <ChatAvatar
               name={agenteBolla?.name ?? "?"}
               icon={agenteBolla?.icon}
               tone="agent"
+              className="size-6 md:row-span-2 md:size-8 md:self-start"
             />
-            <div className="group min-w-0 flex-1">
+            <span className="min-w-0 truncate text-micro font-medium text-secondary">
+              {agenteBolla?.name ?? "?"}
+            </span>
+            <div className="group col-span-2 min-w-0 md:col-span-1 md:col-start-2">
             <AssistantTurnContent
               idPrefix={currentTurnId ?? "streaming"}
               parts={parts}
@@ -1882,7 +1892,7 @@ export function ChatWorkspace({
           e.preventDefault();
           void handleFilesPicked(e.dataTransfer.files);
         }}
-        className="shrink-0 bg-canvas pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2"
+        className="shrink-0 bg-canvas pb-2 pt-1.5 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pt-2"
       >
         {/* Lo stesso flusso dei messaggi: il campo di scrittura e le bolle condividono i bordi. */}
         <div className={FLUSSO_CHAT}>
@@ -1927,7 +1937,7 @@ export function ChatWorkspace({
             e.target.value = "";
           }}
         />
-        <div className="flex w-full items-end gap-2 rounded-composer bg-surface py-2 pl-4 pr-2 ring-1 ring-subtle shadow-soft transition-shadow focus-within:shadow-[0_0_0_4px_var(--composer-focus-glow),var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)]">
+        <div className="flex w-full items-end gap-1.5 rounded-composer bg-surface py-1.5 pl-3 pr-1.5 shadow-soft ring-1 ring-subtle transition-shadow focus-within:shadow-lift focus-within:ring-1 focus-within:ring-[var(--composer-focus-ring)] md:gap-2 md:py-2 md:pl-4 md:pr-2">
           <IconButton
             variant="ghost"
             onClick={() => fileInputRef.current?.click()}
@@ -1957,7 +1967,10 @@ export function ChatWorkspace({
                 ? t("chat.steerPlaceholder")
                 : t("chat.placeholder")
             }
-            className="max-h-32 flex-1 resize-none bg-transparent py-1 text-field text-primary outline-none placeholder:text-muted focus:outline-none focus-visible:outline-none"
+            className={cn(
+              "max-h-32 min-w-0 flex-1 resize-none bg-transparent py-1 text-field text-primary outline-none placeholder:text-muted focus:outline-none focus-visible:outline-none",
+              !input && "overflow-hidden whitespace-nowrap placeholder:truncate",
+            )}
           />
 
           {/* Messaggi vocali: posto riservato, funzione non ancora attiva.

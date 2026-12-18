@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "bun:test";
 import "@/core/ui/__tests__/dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { AuthProvider } from "@/core/auth/AuthContext";
 import { ThemeProvider } from "@/core/theme/ThemeProvider";
+import { WidgetShell } from "../WidgetShell";
 import { normalizeOpenUiSpec } from "../normalizeSpec";
 
 const { default: OpenUIRenderer } = await import("../OpenUIRenderer");
@@ -87,5 +91,29 @@ kpiQueue = OverviewCardItem(IconText(Icon("bookmark", "text"), "neutral", "m", "
     } finally {
       console.error = consoleErrOrig;
     }
+  });
+
+  test("WidgetShell e containment CSS mantengono i widget contenuti e le tabelle scorrevoli su mobile", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => {
+      root!.render(
+        <WidgetShell variant="message">
+          <div>contenuto</div>
+        </WidgetShell>,
+      );
+    });
+    const shell = host.querySelector("[data-widget-shell='message']") as HTMLElement;
+    expect(shell.className).toContain("min-w-0");
+    expect(shell.className).toContain("w-full");
+    expect(shell.className).toContain("p-3");
+
+    const css = readFileSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../theme/openui-containment.css"),
+      "utf8",
+    );
+    expect(css).toContain("overflow-x: auto");
+    expect(css).not.toContain("table-layout: fixed");
   });
 });
