@@ -630,7 +630,7 @@ export function ArtifactsSurface({
               <div
                 role="group"
                 aria-label={t("artifactsLibrary.sortAria")}
-                className="ml-auto flex flex-wrap items-center gap-1.5"
+                className="ml-auto flex min-w-0 flex-wrap items-center gap-1.5"
               >
                 <span className="text-micro uppercase tracking-wider text-muted">
                   {t("artifactsLibrary.sortLabel")}

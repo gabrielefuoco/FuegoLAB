@@ -1312,7 +1312,7 @@ export const STRINGS_IT = {
     sortDateAria: "Ordina per data dell'artefatto",
     sortOrder: "Ordine nel documento",
     sortOrderAria: "Ordina per ordine nel documento",
-    searchPlaceholder: "Cerca per titolo, percorso o tag…",
+    searchPlaceholder: "Cerca artefatti…",
     searchAria: "Cerca negli artefatti",
     noMatches: "Nessun artefatto corrisponde ai filtri.",
     clearFilters: "Azzera i filtri",
