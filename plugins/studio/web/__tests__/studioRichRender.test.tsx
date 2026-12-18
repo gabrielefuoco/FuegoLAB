@@ -73,10 +73,12 @@ describe("Studio: il corpus code-teacher importato si legge reso (207)", () => {
     expect(html).toContain("<h1>Nomi, oggetti e mutabilità in Python</h1>");
     expect(html).toContain("<em>Una variabile non è una scatola");
 
-    // Callout in stile GitHub: il blockquote col marcatore e il suo testo, col codice
-    // inline reso (non è HTML grezzo da sanificare: resta prosa markdown).
-    expect(html).toContain("<blockquote>");
-    expect(html).toContain("[!IMPORTANT] Quando usare is e quando usare ==");
+    // Callout in stile GitHub: il blockquote `[!IMPORTANT]` diventa un callout reso
+    // (etichetta e tinta in CSS, marcatore tolto dal testo), col codice inline reso
+    // (non è HTML grezzo da sanificare: resta prosa markdown).
+    expect(html).toContain("md-callout md-callout-important");
+    expect(html).toContain("Quando usare is e quando usare ==");
+    expect(html).not.toContain("[!IMPORTANT]");
     expect(html).toContain("Usa <code>is</code> solo per i singleton.");
 
     // Tabella GFM nella sua cornice scorrevole.
