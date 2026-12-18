@@ -269,9 +269,10 @@ export function AppSidebar({
         ))}
 
         {vista === "cerca" && queryRicerca.length > 0 && filtrate.length === 0 ? (
-          <p className="px-2 py-6 text-center text-meta text-muted">
-            {t("shell.noResults", { query: queryRicerca })}
-          </p>
+          <div className="px-2 py-6 text-center text-meta text-muted">
+            <p>{t("shell.noResults", { query: queryRicerca })}</p>
+            <p className="pt-1">{t("shell.noResultsHint")}</p>
+          </div>
         ) : elenco.length === 0 ? (
           <p className="px-2 py-6 text-center text-meta text-muted">
             {vista === "archiviate" ? t("chat.noArchivedChats") : t("shell.noChats")}
