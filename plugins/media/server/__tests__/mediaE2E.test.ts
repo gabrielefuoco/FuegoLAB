@@ -507,6 +507,17 @@ function createWorld(): MediaWorld {
     say(emit, `Ricevuto: ${text}`);
   };
 
+  /** I preamboli `[sistema]` (esiti HITL, /human) precedono il testo della persona. */
+  const testoUtente = (text: string): string => {
+    let out = text;
+    while (out.startsWith("[sistema]")) {
+      const sep = out.indexOf("\n\n");
+      if (sep === -1) break;
+      out = out.slice(sep + 2);
+    }
+    return out;
+  };
+
   const sessionFactory: SessionFactory = async (input) => {
     const byName = new Map(input.customTools.map((tool) => [tool.name, tool]));
     const agentId = input.agent.id;
@@ -536,12 +547,12 @@ function createWorld(): MediaWorld {
           (await call(name, args)).text;
 
         if (agentId === "musica") {
-          await musicaTurn(text, emit as (event: unknown) => void, useJson);
+          await musicaTurn(testoUtente(text), emit as (event: unknown) => void, useJson);
           return;
         }
         if (agentId === "video") {
           await videoTurn(
-            text,
+            testoUtente(text),
             emit as (event: unknown) => void,
             useJson,
             useText,
