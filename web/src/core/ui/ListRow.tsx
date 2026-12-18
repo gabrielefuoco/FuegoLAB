@@ -40,9 +40,9 @@ export function ListRow({
   );
 
   const baseClass = cn(
-    "flex w-full items-center gap-3 border-b border-subtle px-4 py-3 text-left transition-colors",
+    "group/row flex w-full items-center gap-3 border-b border-subtle px-4 py-3 text-left transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)]",
     active && "bg-elevated",
-    onClick && "cursor-pointer hover:bg-elevated",
+    onClick && "cursor-pointer hover:bg-elevated active:bg-elevated/80",
     className,
   );
 

@@ -11,6 +11,8 @@ import {
   SearchField,
   SegmentedControl,
   Tooltip,
+  cn,
+  useChangedAfterMount,
 } from "@/core/ui";
 import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import {
@@ -34,6 +36,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
   const [search, setSearch] = useState("");
   const [ratingFilter, setRatingFilter] = useState<RatingFilter>("all");
   const [sortMode, setSortMode] = useState<SortMode>("recent");
+  const tabAnimated = useChangedAfterMount(statusTab);
 
   const {
     data: books = [],
@@ -121,7 +124,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
                       ? t("books.sortRecent")
                       : t("books.sortRating"),
                 })}
-                className="tap-target inline-flex shrink-0 items-center gap-1 rounded-pill bg-elevated px-3 py-1 text-micro font-medium text-secondary shadow-[var(--shadow-soft)] transition-colors hover:text-primary"
+                className="tap-target inline-flex shrink-0 items-center gap-1 rounded-pill bg-elevated px-3 py-1 text-micro font-medium text-secondary shadow-[var(--shadow-soft)] transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-primary active:scale-[0.98]"
               >
                 <ArrowDownWideNarrow className="h-3 w-3 text-accent" />
                 {sortMode === "recent"
@@ -191,7 +194,13 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
           /* Due colonne quando **c'è spazio**, non quando la finestra è larga: con il pannello
              affiancato a 420px i titoli diventavano «Fondazio…». `@container` misura il
              contenitore, quindi il pannello a tutta larghezza torna a due colonne da solo. */
-          <div className="@container grid grid-cols-1 @[34rem]:grid-cols-2">
+          <div
+            key={statusTab}
+            className={cn(
+              "@container grid grid-cols-1 @[34rem]:grid-cols-2",
+              tabAnimated && "motion-rise-fast",
+            )}
+          >
             {filteredBooks.map((book) => (
               <ListRow
                 key={book.id}

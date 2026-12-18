@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button } from "../Button";
 import { Chip } from "../Chip";
@@ -409,5 +411,29 @@ describe("Nuovi primitivi (ConfirmDeleteButton, SearchField, StatusState, Skelet
     expect(tbl).toContain("<table");
     expect(tbl).toContain("<th");
     expect(tbl).toContain("<td");
+  });
+});
+
+describe("Fondamenta del movimento", () => {
+  test("tokens.css dichiara i token di moto e prefers-reduced-motion", () => {
+    const tokensPath = fileURLToPath(new URL("../../theme/tokens.css", import.meta.url));
+    const css = fs.readFileSync(tokensPath, "utf8");
+    for (const token of [
+      "--motion-fast:",
+      "--motion-base:",
+      "--motion-slow:",
+      "--ease-out:",
+      "--ease-in:",
+      "@media (prefers-reduced-motion: reduce)",
+    ]) {
+      expect(css).toContain(token);
+    }
+  });
+
+  test("Button in loading senza leadingIcon mantiene la larghezza del testo", () => {
+    const html = render(<Button loading>Salva</Button>);
+    expect(html).toContain("animate-spin");
+    expect(html).toContain("opacity-0");
+    expect(html).toContain("Salva");
   });
 });

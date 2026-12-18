@@ -205,7 +205,7 @@ export function WorkspaceSkillsView({
                 <button
                   type="button"
                   onClick={() => openSkill(skill)}
-                  className="tap-target flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-control py-2 text-left transition-colors hover:text-accent"
+                  className="tap-target flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-control px-2 py-2 text-left transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated/60 hover:text-accent"
                 >
                   <span className="flex items-center gap-1.5 text-body text-primary">
                     <Sparkles className="h-3.5 w-3.5 text-accent" />

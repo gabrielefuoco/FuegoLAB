@@ -28,6 +28,8 @@ import {
   SearchField,
   SegmentedControl,
   Stepper,
+  cn,
+  useChangedAfterMount,
   useToast,
 } from "@/core/ui";
 import { FieldInput, FieldTextarea } from "@/core/ui/Field";
@@ -124,8 +126,8 @@ function MacroBar({
       {target !== null && (
         <div className="h-1.5 w-full overflow-hidden rounded-pill bg-elevated">
           <div
-            className="h-full bg-accent transition-all"
-            style={{ width: `${pct}%` }}
+            className="h-full w-full origin-left bg-accent transition-transform duration-[var(--motion-base)] ease-[var(--ease-out)]"
+            style={{ transform: `scaleX(${pct / 100})` }}
           />
         </div>
       )}
@@ -167,6 +169,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
   const keys = useFitnessKeys();
 
   const [subTab, setSubTab] = useState<DietSubTab>("today");
+  const subTabAnimated = useChangedAfterMount(subTab);
   const [recipeSlotFilter, setRecipeSlotFilter] = useState<MealSlot | "all">(
     "all",
   );
@@ -521,7 +524,10 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             ))}
           </div>
         ) : subTab === "today" ? (
-          <div className="divide-y divide-subtle">
+          <div
+            key="today"
+            className={cn("divide-y divide-subtle", subTabAnimated && "motion-rise-fast")}
+          >
             {/* Target del giorno */}
             <section className="space-y-3 px-4 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-meta">
@@ -712,7 +718,10 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             )}
           </div>
         ) : subTab === "plan" ? (
-          <div className="divide-y divide-subtle">
+          <div
+            key="plan"
+            className={cn("divide-y divide-subtle", subTabAnimated && "motion-rise-fast")}
+          >
             {!activePlan ? (
               <div className="px-6 py-12 text-center text-meta">
                 <p className="text-secondary">{t("fitnessDiet.noActivePlan")}</p>
@@ -799,7 +808,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             )}
           </div>
         ) : subTab === "recipes" ? (
-          <div>
+          <div key="recipes" className={cn(subTabAnimated && "motion-rise-fast")}>
             <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-b border-subtle px-4 py-3">
               <Chip
                 size="sm"
@@ -830,7 +839,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               filteredRecipes.map((r) => (
                 <div
                   key={r.id}
-                  className="flex w-full items-center gap-3 border-b border-subtle px-4 py-3 transition-colors hover:bg-elevated"
+                  className="flex w-full items-center gap-3 border-b border-subtle px-4 py-3 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated"
                 >
                   <button
                     type="button"
@@ -861,7 +870,10 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
           </div>
         ) : (
           /* Alimenti (ricerca locale + barcode) */
-          <div className="divide-y divide-subtle">
+          <div
+            key="foods"
+            className={cn("divide-y divide-subtle", subTabAnimated && "motion-rise-fast")}
+          >
             <div className="space-y-2 px-4 py-3">
               <div className="flex gap-2">
                 <SearchField

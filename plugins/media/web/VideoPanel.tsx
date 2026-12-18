@@ -13,7 +13,10 @@ import {
   ListRow,
   QueryRetryState,
   SegmentedControl,
+  cn,
+  useChangedAfterMount,
 } from "@/core/ui";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import {
   addChannelFromUrl,
   deleteChannel,
@@ -74,10 +77,12 @@ export function VideoPanelView({
   const [tab, setTab] = useState<VideoTab>("channels");
   // Il video aperto nel dettaglio (dentro il pannello, non una rotta nuova).
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
+  const tabAnimated = useChangedAfterMount(tab);
+  const detailAnimated = useChangedAfterMount(selectedVideoId);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="shrink-0 space-y-2 px-3 pt-3">
+      <div className="shrink-0 space-y-2.5 px-4 pt-3">
         <div className="min-w-0">
           <h2 className="flex items-center gap-1.5 truncate text-body font-semibold text-primary">
             <VideoIcon className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
@@ -101,20 +106,26 @@ export function VideoPanelView({
       </div>
 
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto pt-3">
-        {tab === "channels" ? (
-          <ChannelsTab instanceId={instanceId} />
-        ) : selectedVideoId ? (
-          <VideoDetail
-            instanceId={instanceId}
-            videoId={selectedVideoId}
-            onBack={() => setSelectedVideoId(null)}
-          />
-        ) : (
-          <VideosTab
-            instanceId={instanceId}
-            onSelect={(videoId) => setSelectedVideoId(videoId)}
-          />
-        )}
+        <div key={tab} className={cn(tabAnimated && "motion-rise-fast")}>
+          {tab === "channels" ? (
+            <ChannelsTab instanceId={instanceId} />
+          ) : selectedVideoId ? (
+            <div key={selectedVideoId} className={cn(detailAnimated && "motion-rise-fast")}>
+              <VideoDetail
+                instanceId={instanceId}
+                videoId={selectedVideoId}
+                onBack={() => setSelectedVideoId(null)}
+              />
+            </div>
+          ) : (
+            <div className={cn(detailAnimated && "motion-rise-fast")}>
+              <VideosTab
+                instanceId={instanceId}
+                onSelect={(videoId) => setSelectedVideoId(videoId)}
+              />
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -196,7 +207,7 @@ function ChannelsTab({ instanceId }: { instanceId: string }) {
 
   return (
     <div className="space-y-3">
-      <form onSubmit={onSubmit} className="space-y-2 px-3">
+      <form onSubmit={onSubmit} className="space-y-2 px-4">
         <FieldInput
           label={t("media.channelAddLabel")}
           density="compact"
@@ -226,7 +237,7 @@ function ChannelsTab({ instanceId }: { instanceId: string }) {
       </form>
 
       {actionError ? (
-        <div className="px-3">
+        <div className="px-4">
           <ErrorBanner
             size="sm"
             message={actionError}
@@ -236,7 +247,7 @@ function ChannelsTab({ instanceId }: { instanceId: string }) {
       ) : null}
 
       {channelsQuery.isError && channels.length === 0 ? (
-        <div className="px-3">
+        <div className="px-4">
           <QueryRetryState
             message={errorMessage(channelsQuery.error)}
             onRetry={() => void channelsQuery.refetch()}
@@ -251,7 +262,10 @@ function ChannelsTab({ instanceId }: { instanceId: string }) {
           {channels.map((channel) => (
             <li key={channel.id}>
               <ListRow
-                className={busyId === channel.id ? "opacity-60" : undefined}
+                className={cn(
+                  "transition-opacity duration-[var(--motion-fast)] ease-[var(--ease-out)]",
+                  busyId === channel.id && "opacity-60",
+                )}
                 title={
                   <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                     <span className="truncate">{channel.name}</span>
@@ -333,9 +347,29 @@ function VideosTab({
     [videosQuery.data],
   );
 
+  if (videosQuery.isLoading) {
+    return (
+      <div
+        role="status"
+        aria-label={t("media.loading")}
+        className="divide-y divide-subtle border-t border-subtle"
+      >
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="flex items-center justify-between gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="h-3 w-1/2" />
+            </div>
+            <Skeleton className="h-5 w-16 rounded-pill" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   if (videosQuery.isError && videos.length === 0) {
     return (
-      <div className="px-3">
+      <div className="px-4">
         <QueryRetryState
           message={errorMessage(videosQuery.error)}
           onRetry={() => void videosQuery.refetch()}

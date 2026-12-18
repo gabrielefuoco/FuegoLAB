@@ -86,6 +86,17 @@ Due ombre: `shadow-soft` (a riposo) e `shadow-lift` (sollevato), tinte col color
 Ombre dedicate a pannello e barre (`--panel-shadow`, `--ui-bar-shadow`) restano variabili CSS
 perché cambiano col tema.
 
+## Movimento
+
+Il movimento è segnale di cambio stato, mai decorazione.
+
+- **Token** (in `web/src/core/theme/tokens.css`):
+  - Durate: `--motion-fast: 140ms` (hover, press, focus, menu), `--motion-base: 200ms` (chip, tab, righe, disclosure, toast), `--motion-slow: 240ms` (pannelli, sheet, dialog). Mai sopra i 300 ms.
+  - Easing: `--ease-out: cubic-bezier(0.2, 0, 0, 1)` in entrata/interazione, `--ease-in: cubic-bezier(0.4, 0, 1, 1)` in uscita. Niente bounce o elasticità; nessun loop infinito salvo spinner e skeleton.
+- **Proprietà**: si animano solo `transform` (`translate`, `scale`, `scaleX` per barre di progresso) e `opacity`, più `color`/`background-color`/`box-shadow` sulle transizioni di stato e `grid-template-rows` (`0fr → 1fr`) per le disclosure. Mai animare `width`, `height`, `top` o `margin` in loop.
+- **Cosa non si anima**: testo in streaming token-per-token, contenuto al primo paint (niente flash-in di pagine intere), liste lunghe con stagger (al massimo 3–5 elementi).
+- **Accessibilità**: `@media (prefers-reduced-motion: reduce)` azzera durate e iterazioni (0.01ms) su animazioni e transizioni.
+
 ## Componenti (Components)
 
 - **Un solo controllo segmentato**: `SegmentedControl` (icona opzionale, `semantics="tabs"`).

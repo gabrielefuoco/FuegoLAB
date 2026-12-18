@@ -237,7 +237,7 @@ export function WorkspaceFilesView({
                 onClick={() =>
                   entry.type === "dir" ? void load(entry.path) : void handleDownload(entry)
                 }
-                className="tap-target flex min-w-0 flex-1 items-center gap-2 rounded-control py-2 text-left transition-colors hover:text-accent"
+                className="tap-target flex min-w-0 flex-1 items-center gap-2 rounded-control px-2 py-2 text-left transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated/60 hover:text-accent"
               >
                 {entry.type === "dir" ? (
                   <Folder className="h-4 w-4 shrink-0 text-accent" />

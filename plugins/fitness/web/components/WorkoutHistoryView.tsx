@@ -178,7 +178,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
             {planned.map((w) => (
               <div
                 key={w.id}
-                className="flex w-full items-center gap-3 border-b border-subtle px-4 py-3 transition-colors hover:bg-elevated"
+                className="flex w-full items-center gap-3 border-b border-subtle px-4 py-3 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated"
               >
                 <button
                   type="button"
@@ -267,7 +267,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
             completed.map((w) => (
               <div
                 key={w.id}
-                className="flex w-full items-center gap-3 border-b border-subtle px-4 py-3 transition-colors hover:bg-elevated"
+                className="flex w-full items-center gap-3 border-b border-subtle px-4 py-3 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated"
               >
                 <button
                   type="button"

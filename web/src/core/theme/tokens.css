@@ -192,6 +192,13 @@
   --ui-bottom-shadow: 0 -2px 6px rgb(6 4 2 / 0.32), 0 -8px 20px -10px rgb(6 4 2 / 0.52);
   --ui-scroll-thumb: color-mix(in oklab, var(--text-primary) 24%, transparent);
   --ui-scroll-thumb-hover: color-mix(in oklab, var(--text-primary) 40%, transparent);
+
+  /* Movimento (DESIGN.md «Movimento»): durate e curve condivise. */
+  --motion-fast: 140ms;
+  --motion-base: 200ms;
+  --motion-slow: 240ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
 }
 
 [data-theme="light"] {
@@ -540,7 +547,7 @@ body,
 @layer components {
   .tap-actions {
     opacity: 0;
-    transition: opacity 120ms ease;
+    transition: opacity var(--motion-fast) var(--ease-out);
   }
 
   .group:hover .tap-actions,
@@ -553,6 +560,253 @@ body,
     .tap-actions {
       opacity: 1;
     }
+  }
+}
+
+/*
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Movimento condiviso (DESIGN.md «Movimento»)
+ *
+ * Solo `transform` (translate/scale) e `opacity`, più `grid-template-rows` per le
+ * disclosure. Durate corte (140–240 ms) e curve lineari-out / accelerate-in,
+ * azzerate sotto `prefers-reduced-motion: reduce`.
+ * ─────────────────────────────────────────────────────────────────────────────
+ */
+@keyframes fuego-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fuego-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes fuego-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fuego-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes fuego-slide-right-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes fuego-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fuego-dialog-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+@keyframes fuego-sheet-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fuego-sheet-up-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+@keyframes fuego-sheet-right-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes fuego-sheet-right-out {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+
+@keyframes fuego-disclosure-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+
+@layer components {
+  .motion-fade-in {
+    animation: fuego-fade-in var(--motion-fast) var(--ease-out) both;
+  }
+
+  .motion-rise-fast {
+    animation: fuego-rise-in var(--motion-fast) var(--ease-out) both;
+  }
+
+  .motion-rise-in {
+    animation: fuego-rise-in var(--motion-base) var(--ease-out) both;
+  }
+
+  .motion-pop-in {
+    animation: fuego-pop-in var(--motion-fast) var(--ease-out) both;
+  }
+
+  .motion-panel-in {
+    animation: fuego-slide-right-in var(--motion-slow) var(--ease-out) both;
+  }
+
+  .motion-toast-in {
+    animation: fuego-rise-in var(--motion-base) var(--ease-out) both;
+  }
+
+  .motion-disclosure-in {
+    display: grid;
+    animation: fuego-disclosure-in var(--motion-base) var(--ease-out) both;
+  }
+
+  .motion-disclosure-inner {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .motion-card-lift {
+    transition:
+      transform var(--motion-fast) var(--ease-out),
+      box-shadow var(--motion-fast) var(--ease-out),
+      background-color var(--motion-fast) var(--ease-out);
+  }
+
+  .motion-card-lift:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-lift);
+  }
+
+  .motion-overlay-state[data-state="open"] {
+    animation: fuego-fade-in var(--motion-base) var(--ease-out) both;
+  }
+
+  .motion-overlay-state[data-state="closed"] {
+    animation: fuego-fade-out var(--motion-fast) var(--ease-in) both;
+  }
+
+  .motion-dialog-state[data-state="open"] {
+    animation: fuego-dialog-in var(--motion-slow) var(--ease-out) both;
+  }
+
+  .motion-dialog-state[data-state="closed"] {
+    animation: fuego-dialog-out var(--motion-fast) var(--ease-in) both;
+  }
+
+  .motion-sheet-state[data-state="open"] {
+    animation: fuego-sheet-up-in var(--motion-slow) var(--ease-out) both;
+  }
+
+  .motion-sheet-state[data-state="closed"] {
+    animation: fuego-sheet-up-out var(--motion-fast) var(--ease-in) both;
+  }
+
+  @media (min-width: 640px) {
+    .motion-sheet-state[data-state="open"] {
+      animation: fuego-sheet-right-in var(--motion-slow) var(--ease-out) both;
+    }
+
+    .motion-sheet-state[data-state="closed"] {
+      animation: fuego-sheet-right-out var(--motion-fast) var(--ease-in) both;
+    }
+  }
+
+  .motion-popover-state[data-state="open"] {
+    animation: fuego-pop-in var(--motion-fast) var(--ease-out) both;
+  }
+
+  .motion-popover-state[data-state="closed"] {
+    animation: fuego-fade-out var(--motion-fast) var(--ease-in) both;
+  }
+
+  .motion-tooltip-state[data-state="delayed-open"],
+  .motion-tooltip-state[data-state="instant-open"] {
+    animation: fuego-pop-in var(--motion-fast) var(--ease-out) both;
+  }
+
+  .motion-tooltip-state[data-state="closed"] {
+    animation: fuego-fade-out var(--motion-fast) var(--ease-in) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

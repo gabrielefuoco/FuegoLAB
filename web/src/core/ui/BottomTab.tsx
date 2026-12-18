@@ -22,13 +22,13 @@ export function BottomTab({
       onClick={onClick}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "group relative flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-micro font-medium transition-colors",
+        "group relative flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-micro font-medium transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)]",
         active ? "text-accent" : "text-muted hover:text-secondary",
       )}
     >
       <div
         className={cn(
-          "relative flex h-7 w-11 items-center justify-center rounded-pill transition-colors",
+          "relative flex h-7 w-11 items-center justify-center rounded-pill transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] group-active:scale-[0.96]",
           active
             ? "bg-accent-soft text-accent shadow-soft"
             : "group-hover:bg-elevated",

@@ -30,7 +30,7 @@ export function DropdownMenuContent({
       <DropdownMenuPrimitive.Content
         sideOffset={sideOffset}
         className={cn(
-          "z-[var(--z-toast)] min-w-44 rounded-control bg-surface p-1 text-meta text-primary shadow-lift ring-1 ring-subtle",
+          "motion-popover-state z-[var(--z-toast)] min-w-44 rounded-control bg-surface p-1 text-meta text-primary shadow-lift ring-1 ring-subtle",
           className,
         )}
         {...props}
@@ -49,7 +49,7 @@ export function DropdownMenuItem({
   return (
     <DropdownMenuPrimitive.Item
       className={cn(
-        "tap-target flex cursor-pointer items-center gap-2 rounded-control px-3 py-1.5 outline-none transition-colors",
+        "tap-target flex cursor-pointer items-center gap-2 rounded-control px-3 py-1.5 outline-none transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)]",
         "data-[highlighted]:bg-elevated data-[disabled]:pointer-events-none data-[disabled]:opacity-45",
         variant === "danger"
           ? "text-danger data-[highlighted]:bg-danger-soft"

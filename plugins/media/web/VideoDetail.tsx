@@ -10,6 +10,7 @@ import {
   ErrorBanner,
   QueryRetryState,
 } from "@/core/ui";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import {
   fetchTranscriptMarkdown,
   fetchVideos,
@@ -95,7 +96,7 @@ export function VideoDetail({ instanceId, videoId, onBack }: VideoDetailProps) {
   });
 
   const backButton = (
-    <div className="px-3">
+    <div className="px-4">
       <Button
         variant="ghost"
         size="sm"
@@ -112,9 +113,10 @@ export function VideoDetail({ instanceId, videoId, onBack }: VideoDetailProps) {
       return (
         <div className="space-y-3">
           {backButton}
-          <p className="px-4 py-6 text-center text-meta text-secondary">
-            {t("media.loading")}
-          </p>
+          <div role="status" aria-label={t("media.loading")} className="space-y-2 px-4 py-3">
+            <Skeleton className="h-4 w-3/4" />
+            <Skeleton className="h-3 w-1/2" />
+          </div>
         </div>
       );
     }
@@ -122,7 +124,7 @@ export function VideoDetail({ instanceId, videoId, onBack }: VideoDetailProps) {
       return (
         <div className="space-y-3">
           {backButton}
-          <div className="px-3">
+          <div className="px-4">
             <QueryRetryState
               message={errorMessage(videosQuery.error, t("media.loadError"))}
               onRetry={() => void videosQuery.refetch()}
@@ -148,7 +150,7 @@ export function VideoDetail({ instanceId, videoId, onBack }: VideoDetailProps) {
     <div className="space-y-3 pb-4">
       {backButton}
 
-      <div className="min-w-0 space-y-1.5 px-3">
+      <div className="min-w-0 space-y-1.5 px-4">
         <h3 className="break-words text-body font-semibold text-primary">
           {video.title}
         </h3>
@@ -181,7 +183,7 @@ export function VideoDetail({ instanceId, videoId, onBack }: VideoDetailProps) {
       </div>
 
       {!video.transcribed ? (
-        <div className="space-y-2 px-3">
+        <div className="space-y-2 px-4">
           <Button
             variant="soft"
             size="sm"
@@ -201,14 +203,16 @@ export function VideoDetail({ instanceId, videoId, onBack }: VideoDetailProps) {
           ) : null}
         </div>
       ) : (
-        <section className="space-y-2 border-t border-subtle px-3 pt-3">
+        <section className="space-y-2 border-t border-subtle px-4 pt-3">
           <h4 className="text-meta font-semibold text-primary">
             {t("media.transcriptTitle")}
           </h4>
           {transcriptQuery.isLoading ? (
-            <p className="py-2 text-meta text-secondary">
-              {t("media.transcriptLoading")}
-            </p>
+            <div role="status" aria-label={t("media.transcriptLoading")} className="space-y-2 py-2">
+              <Skeleton className="h-3.5 w-full" />
+              <Skeleton className="h-3.5 w-5/6" />
+              <Skeleton className="h-3.5 w-4/6" />
+            </div>
           ) : transcriptQuery.isError ? (
             <div className="space-y-2">
               <ErrorBanner
@@ -224,7 +228,7 @@ export function VideoDetail({ instanceId, videoId, onBack }: VideoDetailProps) {
               />
             </div>
           ) : (
-            <div className="min-w-0">
+            <div className="motion-rise-fast min-w-0">
               <Markdown
                 source={transcriptBody(transcriptQuery.data ?? "")}
                 className="text-meta text-primary"

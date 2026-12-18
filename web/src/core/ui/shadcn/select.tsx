@@ -108,7 +108,7 @@ export function SelectContent({
         position={position}
         sideOffset={sideOffset}
         className={cn(
-          "z-[var(--z-toast)] min-w-32 overflow-hidden rounded-control bg-surface text-meta text-primary shadow-lift ring-1 ring-subtle",
+          "motion-popover-state z-[var(--z-toast)] min-w-32 overflow-hidden rounded-control bg-surface text-meta text-primary shadow-lift ring-1 ring-subtle",
           position === "popper"
             ? "max-h-[min(18rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)]"
             : "max-h-72",
@@ -146,7 +146,7 @@ export function SelectItem({
   return (
     <SelectPrimitive.Item
       className={cn(
-        "tap-target relative flex w-full cursor-pointer select-none items-center rounded-control py-1.5 pl-7 pr-3 text-meta text-primary outline-none transition-colors",
+        "tap-target relative flex w-full cursor-pointer select-none items-center rounded-control py-1.5 pl-7 pr-3 text-meta text-primary outline-none transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)]",
         "data-[highlighted]:bg-elevated data-[state=checked]:font-medium data-[disabled]:pointer-events-none data-[disabled]:opacity-45",
         className,
       )}

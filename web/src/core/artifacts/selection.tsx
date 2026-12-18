@@ -190,22 +190,26 @@ export function ArtifactSelectionAction({
       {children}
       {selected ? (
         <div
-          role="toolbar"
-          aria-label={t("artifactAsk.actionAria")}
           style={{
             position: "fixed",
             top: selected.top,
             left: selected.left,
             transform: "translateX(-50%)",
           }}
-          className="z-50 flex items-center gap-1 rounded-pill bg-surface p-1 shadow-panel ring-1 ring-subtle"
+          className="z-[var(--z-toast)]"
         >
-          <Button size="sm" variant="soft" onClick={() => scegli("explain")}>
-            {t("artifactAsk.explain")}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => scegli("ask")}>
-            {t("artifactAsk.ask")}
-          </Button>
+          <div
+            role="toolbar"
+            aria-label={t("artifactAsk.actionAria")}
+            className="motion-pop-in flex items-center gap-1 rounded-pill bg-surface p-1 shadow-panel ring-1 ring-subtle"
+          >
+            <Button size="sm" variant="soft" onClick={() => scegli("explain")}>
+              {t("artifactAsk.explain")}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => scegli("ask")}>
+              {t("artifactAsk.ask")}
+            </Button>
+          </div>
         </div>
       ) : null}
     </div>

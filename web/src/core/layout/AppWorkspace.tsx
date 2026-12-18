@@ -6,7 +6,7 @@ import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
 import type { ChatHeaderControls, ChatShellSnapshot, ChatWorkspaceProps } from "@/core/chat/types";
 import { useAuth } from "@/core/auth/AuthContext";
 import { t } from "@/core/i18n/strings.it";
-import { BottomTab, IconButton, SegmentedControl, Tooltip, cn } from "@/core/ui";
+import { BottomTab, IconButton, SegmentedControl, Tooltip, cn, useChangedAfterMount } from "@/core/ui";
 import { useArtifactsQuery, useArtifactMutations } from "@/core/artifacts/queries";
 import { ArtifactsSurface } from "@/core/artifacts/ArtifactsSurface";
 import { onShellCommand } from "@/core/command/bus";
@@ -313,6 +313,9 @@ export function AppWorkspace({
 
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const panelOpen = surface === "panel" && panelAvailable;
+  const surfaceAnimated = useChangedAfterMount(surface);
+  const panelTabAnimated = useChangedAfterMount(sharedPanel?.activeTab);
+  const agentPanelAnimated = useChangedAfterMount(activeAgentId);
   const shellRef = useRef<HTMLDivElement | null>(null);
   /**
    * La colonna del **contenuto** (top bar, chat, pannello): la shell meno rail e
@@ -1021,7 +1024,12 @@ export function AppWorkspace({
                 </div>
 
                 {surface === "artifacts" ? (
-                  <section className="flex min-h-0 flex-1 flex-col">
+                  <section
+                    className={cn(
+                      "flex min-h-0 flex-1 flex-col",
+                      surfaceAnimated && "motion-rise-fast",
+                    )}
+                  >
                     <ArtifactsSurface
                       appId={manifest.id}
                       artifacts={artifacts}
@@ -1047,7 +1055,7 @@ export function AppWorkspace({
                       type="button"
                       aria-label={t("shell.closePanel", { label: panelLabel })}
                       onClick={() => setSurface("chat")}
-                      className="fixed inset-0 z-[var(--z-overlay)] cursor-default bg-backdrop"
+                      className="motion-fade-in fixed inset-0 z-[var(--z-overlay)] cursor-default bg-backdrop"
                     />
                   ) : null}
 
@@ -1073,7 +1081,7 @@ export function AppWorkspace({
                           rendeva come due colonne al 50%. */}
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-y-0 left-[5px] w-[2px] bg-transparent transition-colors group-hover:bg-accent group-focus-visible:bg-accent"
+                        className="pointer-events-none absolute inset-y-0 left-[5px] w-[2px] bg-transparent transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] group-hover:bg-accent group-focus-visible:bg-accent"
                       />
                     </div>
                   ) : null}
@@ -1083,6 +1091,7 @@ export function AppWorkspace({
                     aria-label={panelLabel}
                     className={cn(
                       "flex min-h-0 flex-col bg-surface",
+                      surfaceAnimated && "motion-panel-in",
                       /*
                        * La superficie che porta una cucitura è **posizionata**: un discendente
                        * posizionato di un fratello precedente (la radice di `ChatWorkspace`)
@@ -1134,7 +1143,15 @@ export function AppWorkspace({
                      */}
                     <div className="flex min-h-0 flex-1 flex-col">
                       {sharedPanel ? (
-                        sharedPanel.content
+                        <div
+                          key={sharedPanel.activeTab ?? "__single"}
+                          className={cn(
+                            "flex min-h-0 flex-1 flex-col",
+                            panelTabAnimated && "motion-rise-fast",
+                          )}
+                        >
+                          {sharedPanel.content}
+                        </div>
                       ) : AgentPanelComponent ? (
                         <Suspense
                           fallback={
@@ -1143,7 +1160,15 @@ export function AppWorkspace({
                             </div>
                           }
                         >
-                          <AgentPanelComponent />
+                          <div
+                            key={activeAgentId ?? "__agent"}
+                            className={cn(
+                              "flex min-h-0 flex-1 flex-col",
+                              agentPanelAnimated && "motion-rise-fast",
+                            )}
+                          >
+                            <AgentPanelComponent />
+                          </div>
                         </Suspense>
                       ) : null}
                     </div>
@@ -1185,13 +1210,18 @@ export function AppWorkspace({
         {/* ── SIDEBAR SU TELEFONO: vista piena da sinistra, sopra tutto ─────── */}
         <div
           className={cn(
-            "fixed inset-0 z-[var(--z-overlay)] flex transition-transform duration-300 ease-out md:hidden",
-            sidebarMobileOpen ? "translate-x-0" : "-translate-x-full",
+            "fixed inset-0 z-[var(--z-overlay)] flex md:hidden",
+            sidebarMobileOpen ? "pointer-events-auto" : "pointer-events-none",
           )}
           aria-hidden={sidebarMobileOpen ? undefined : true}
           inert={sidebarMobileOpen ? undefined : true}
         >
-          <div className="flex w-[85%] max-w-sm flex-col bg-surface shadow-[var(--panel-shadow)]">
+          <div
+            className={cn(
+              "relative z-10 flex w-[85%] max-w-sm flex-col bg-surface shadow-[var(--panel-shadow)] transition-transform duration-[var(--motion-slow)] ease-[var(--ease-out)]",
+              sidebarMobileOpen ? "translate-x-0" : "-translate-x-full",
+            )}
+          >
             <AppSidebar
               variant="mobile"
               chats={agentChats}
@@ -1220,7 +1250,10 @@ export function AppWorkspace({
             type="button"
             aria-label={t("common.close")}
             onClick={() => setSidebarMobileOpen(false)}
-            className="flex-1 bg-backdrop"
+            className={cn(
+              "flex-1 bg-backdrop transition-opacity duration-[var(--motion-slow)] ease-[var(--ease-out)]",
+              sidebarMobileOpen ? "opacity-100" : "opacity-0",
+            )}
           />
         </div>
 
@@ -1228,7 +1261,7 @@ export function AppWorkspace({
             Non è una superficie della pillola e non ha un URL suo: la cornice resta montata
             dietro (la chat vive), il vecchio `/app/file` ricade sulla chat. */}
         {filesPageOpen ? (
-          <div className="fixed inset-0 z-[var(--z-overlay)] flex flex-col bg-canvas">
+          <div className="motion-rise-in fixed inset-0 z-[var(--z-overlay)] flex flex-col bg-canvas">
             <FilePage
               appId={manifest.id}
               instanceId={activeInstanceId ?? null}

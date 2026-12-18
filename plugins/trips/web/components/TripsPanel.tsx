@@ -8,6 +8,8 @@ import {
   QueryRetryState,
   SegmentedControl,
   Tooltip,
+  cn,
+  useChangedAfterMount,
 } from "@/core/ui";
 import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import type { TripDay, TripDocument, TripStage } from "../../types";
@@ -149,6 +151,8 @@ export function TripsPanel({
   const activeDay = days.find((day) => day.id === activeDayId) ?? null;
   const activeStages = activeDayId ? (stagesByDay[activeDayId] ?? []) : [];
   const collisions = useMemo(() => findTimeCollisions(activeStages), [activeStages]);
+  const viewAnimated = useChangedAfterMount(view);
+  const dayAnimated = useChangedAfterMount(activeDayId);
 
   if (loading) {
     return (
@@ -236,7 +240,14 @@ export function TripsPanel({
               onSelectDay={setSelectedDayId}
             />
           ) : activeDay ? (
-            <section className="flex shrink-0 flex-col gap-3" aria-label={activeDay.title}>
+            <section
+              key={activeDay.id}
+              className={cn(
+                "flex shrink-0 flex-col gap-3",
+                (viewAnimated || dayAnimated) && "motion-rise-fast",
+              )}
+              aria-label={activeDay.title}
+            >
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <h3 className="break-words text-title font-semibold text-primary">

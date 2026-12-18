@@ -239,7 +239,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           {toasts.map((item) => (
             <div
               key={item.id}
-              className="pointer-events-auto w-full max-w-sm"
+              className="motion-toast-in pointer-events-auto w-full max-w-sm"
               onMouseEnter={() => handleMouseEnter(item.id)}
               onMouseLeave={() => handleMouseLeave(item.id)}
               onFocus={() => handleFocus(item.id)}

@@ -758,7 +758,7 @@ export function LiveWorkoutView() {
                 setExerciseSearch("");
               }
             }}
-            className="tap-target flex w-full items-center justify-between px-4 py-3 text-left text-meta font-medium text-accent transition-colors hover:bg-elevated"
+            className="tap-target flex w-full items-center justify-between px-4 py-3 text-left text-meta font-medium text-accent transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated"
           >
             <span className="inline-flex items-center gap-1.5">
               <Plus className="h-4 w-4" />
@@ -772,34 +772,38 @@ export function LiveWorkoutView() {
           </button>
 
           {pickerOpen && !selectedMuscle && (
-            <div
-              className="grid grid-cols-3 border-t border-subtle bg-surface"
-              aria-label={t("fitnessLive.muscleGroupsAria")}
-            >
-              {MUSCLE_GROUP_META.map((mg) => (
-                <button
-                  key={mg.id}
-                  type="button"
-                  onClick={() => setSelectedMuscle(mg.id)}
-                  className="flex flex-col items-start justify-between border-b border-r border-subtle px-3 py-3 text-left transition-colors hover:bg-elevated [&:nth-child(3n)]:border-r-0"
+            <div className="motion-disclosure-in">
+              <div className="motion-disclosure-inner">
+                <div
+                  className="grid grid-cols-3 border-t border-subtle bg-surface"
+                  aria-label={t("fitnessLive.muscleGroupsAria")}
                 >
-                  <span className="text-meta font-medium text-primary">
-                    {mg.label}
-                  </span>
-                  <span className="mt-0.5 text-micro tabular-nums text-muted">
-                    {muscleCounts[mg.id] === 1
-                      ? t("fitnessLive.exercisesCountOne")
-                      : t("fitnessLive.exercisesCount", {
-                          count: muscleCounts[mg.id],
-                        })}
-                  </span>
-                </button>
-              ))}
+                  {MUSCLE_GROUP_META.map((mg) => (
+                    <button
+                      key={mg.id}
+                      type="button"
+                      onClick={() => setSelectedMuscle(mg.id)}
+                      className="flex flex-col items-start justify-between border-b border-r border-subtle px-3 py-3 text-left transition-[background-color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated active:scale-[0.98] [&:nth-child(3n)]:border-r-0"
+                    >
+                      <span className="text-meta font-medium text-primary">
+                        {mg.label}
+                      </span>
+                      <span className="mt-0.5 text-micro tabular-nums text-muted">
+                        {muscleCounts[mg.id] === 1
+                          ? t("fitnessLive.exercisesCountOne")
+                          : t("fitnessLive.exercisesCount", {
+                              count: muscleCounts[mg.id],
+                            })}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
 
           {pickerOpen && selectedMuscle && (
-            <div className="border-t border-subtle bg-surface">
+            <div className="motion-rise-fast border-t border-subtle bg-surface">
               <div className="flex items-center justify-between gap-2 border-b border-subtle px-3 py-2">
                 <button
                   type="button"
@@ -852,7 +856,7 @@ export function LiveWorkoutView() {
                           onClick={() =>
                             void handlePickExercise(ex, defaultVariant?.id)
                           }
-                          className="tap-target flex w-full items-center justify-between gap-2 text-left transition-colors hover:text-accent disabled:opacity-50"
+                          className="tap-target flex w-full items-center justify-between gap-2 text-left transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-accent disabled:opacity-50"
                         >
                           <span className="truncate text-body font-medium text-primary">
                             {ex.name}
@@ -999,7 +1003,7 @@ export function LiveWorkoutView() {
                               aria-label={t("fitnessLive.deleteSetAria", {
                                 num: s.setNumber,
                               })}
-                              className="text-muted hover:text-danger"
+                              className="tap-target inline-flex items-center justify-center rounded-control p-1 text-muted transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated hover:text-danger"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>

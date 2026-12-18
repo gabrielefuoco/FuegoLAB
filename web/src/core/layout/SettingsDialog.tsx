@@ -21,7 +21,7 @@ import {
 } from "@/core/instances";
 import { NotificationPreferencesPanel } from "@/core/notifications";
 import { RoutinesPage } from "@/core/routines/RoutinesPage";
-import { IconButton, ListRow } from "@/core/ui";
+import { IconButton, ListRow, cn, useChangedAfterMount } from "@/core/ui";
 import {
   Dialog,
   DialogClose,
@@ -106,6 +106,7 @@ export function SettingsDialog({
   // alle impostazioni invece di restare su una vista senza dati.
   const vista: SettingsView =
     view === "instance" && !instanceSettings ? "main" : view;
+  const vistaAnimated = useChangedAfterMount(vista);
 
   return (
     <Dialog
@@ -150,7 +151,13 @@ export function SettingsDialog({
                 </IconButton>
               </DialogClose>
             </DialogHeader>
-            <div className="min-h-0 flex-1 overflow-hidden">
+            <div
+              key="routines"
+              className={cn(
+                "min-h-0 flex-1 overflow-hidden",
+                vistaAnimated && "motion-rise-fast",
+              )}
+            >
               <RoutinesPage
                 embedded
                 activeAppId={instanceSettings?.instance.appId}
@@ -183,7 +190,13 @@ export function SettingsDialog({
                 </IconButton>
               </DialogClose>
             </DialogHeader>
-            <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
+            <div
+              key="instance"
+              className={cn(
+                "scroll-slim min-h-0 flex-1 overflow-y-auto",
+                vistaAnimated && "motion-rise-fast",
+              )}
+            >
               <InstanceSettingsPanel
                 instance={instanceSettings.instance}
                 agents={instanceSettings.agents}
@@ -205,7 +218,7 @@ export function SettingsDialog({
               </DialogClose>
             </DialogHeader>
 
-            <div className="space-y-6">
+            <div key="main" className={cn("space-y-6", vistaAnimated && "motion-rise-fast")}>
               <section className="space-y-1">
                 <h3 className="flex items-center gap-1.5 px-1 pb-1 text-micro font-medium uppercase tracking-wider text-muted">
                   <User className="h-3.5 w-3.5" /> {t("shell.profileGroup")}
@@ -237,7 +250,10 @@ export function SettingsDialog({
                     title={t("routines.title")}
                     subtitle={t("notifications.routinesEntryHint")}
                     trailing={
-                      <ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />
+                      <ChevronRight
+                        className="h-4 w-4 text-muted transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)] group-hover/row:translate-x-0.5"
+                        aria-hidden="true"
+                      />
                     }
                     onClick={() => setView("routines")}
                   />
@@ -248,7 +264,7 @@ export function SettingsDialog({
                       subtitle={t("filesPage.settingsHint")}
                       trailing={
                         <ChevronRight
-                          className="h-4 w-4 text-muted"
+                          className="h-4 w-4 text-muted transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)] group-hover/row:translate-x-0.5"
                           aria-hidden="true"
                         />
                       }
@@ -281,7 +297,7 @@ export function SettingsDialog({
                         }
                         trailing={
                           <ChevronRight
-                            className="h-4 w-4 text-muted"
+                            className="h-4 w-4 text-muted transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)] group-hover/row:translate-x-0.5"
                             aria-hidden="true"
                           />
                         }
@@ -295,7 +311,7 @@ export function SettingsDialog({
                         subtitle={t("shell.newInstanceHint")}
                         trailing={
                           <ChevronRight
-                            className="h-4 w-4 text-muted"
+                            className="h-4 w-4 text-muted transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)] group-hover/row:translate-x-0.5"
                             aria-hidden="true"
                           />
                         }
