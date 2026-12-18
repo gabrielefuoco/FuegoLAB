@@ -57,8 +57,10 @@ interface MapHandle {
 function buildMarkerContent(marker: MapMarker): HTMLButtonElement {
   const pin = document.createElement("button");
   pin.type = "button";
+  // `tap-target-block`: il pin resta 28px (sette pin più grandi coprirebbero la mappa) ma
+  // l'area che risponde al tocco si allarga a 48px col dito.
   pin.className =
-    "flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-2 border-white text-micro font-medium text-white shadow-soft";
+    "tap-target-block relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-2 border-white text-micro font-medium text-white shadow-soft";
   pin.style.backgroundColor = marker.color;
   pin.dataset.tripMarker = `${marker.dayId}:${marker.stage.id}`;
   pin.setAttribute(
@@ -450,7 +452,8 @@ export function TripMap({
                   setScope("day");
                 }}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-pill px-2 py-1 text-micro transition-colors",
+                  // `tap-target`: a riposo il bottone è alto 22px, col dito ne servono 44.
+                  "tap-target inline-flex items-center gap-1.5 rounded-pill px-2 py-1 text-micro transition-colors",
                   active
                     ? "bg-elevated text-primary shadow-soft"
                     : "text-secondary hover:bg-elevated hover:text-primary",

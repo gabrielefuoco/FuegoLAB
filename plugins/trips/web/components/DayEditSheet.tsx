@@ -129,9 +129,12 @@ export function DayEditSheet({
             {t("trips.dayDeleteHint")}
           </p>
         )}
+        {/* I campi vogliono `w-full min-w-0`: un `<input>` senza larghezza usa quella
+            intrinseca (~262px a 16px) e a 390px la colonna «Data» usciva dal foglio. */}
         <FieldInput
           label={t("trips.dayTitle")}
           placeholder={t("trips.dayTitlePlaceholder")}
+          className="w-full min-w-0"
           value={values.title}
           onChange={(event) => set("title", event.target.value)}
           autoFocus
@@ -140,6 +143,7 @@ export function DayEditSheet({
         <FieldInput
           label={t("trips.daySubtitle")}
           placeholder={t("trips.daySubtitlePlaceholder")}
+          className="w-full min-w-0"
           value={values.subtitle}
           onChange={(event) => set("subtitle", event.target.value)}
         />
@@ -147,12 +151,16 @@ export function DayEditSheet({
           <FieldInput
             label={t("trips.dayName")}
             placeholder={t("trips.dayNamePlaceholder")}
+            wrapperClassName="min-w-0"
+            className="w-full min-w-0"
             value={values.dayName}
             onChange={(event) => set("dayName", event.target.value)}
           />
           <FieldInput
             label={t("trips.dayDate")}
             placeholder={t("trips.dayDatePlaceholder")}
+            wrapperClassName="min-w-0"
+            className="w-full min-w-0"
             value={values.dateStr}
             onChange={(event) => set("dateStr", event.target.value)}
           />
@@ -167,6 +175,7 @@ export function DayEditSheet({
         <FieldInput
           label={t("trips.dayAnchor")}
           placeholder={t("trips.dayAnchorPlaceholder")}
+          className="w-full min-w-0"
           value={values.anchorAddress}
           onChange={(event) => set("anchorAddress", event.target.value)}
         />

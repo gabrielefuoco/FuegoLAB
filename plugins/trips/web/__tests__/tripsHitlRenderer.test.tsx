@@ -44,15 +44,17 @@ const payload: TripsItineraryPayload = {
 };
 
 describe("card HITL Viaggi: trips.itinerary", () => {
-  test("l'header è il sommario del piano", () => {
+  test("l'header è l'etichetta breve della card, non il sommario", () => {
     const renderer = tripsHitlRenderers[TRIPS_ITINERARY_ACTION]!;
+    // Il sommario lungo resta nel corpo (dove va a capo): nel `Chip` dell'header, che non
+    // va a capo, usciva dal bordo della card a 390px.
     expect(renderer.getHeader(payload)).toEqual({
-      label: "Quattro giorni a Vienna",
+      label: "Itinerario",
       tone: "accent",
     });
     expect(
-      renderer.getHeader({ summary: "  ", operations: [] }).label.length > 0,
-    ).toBe(true);
+      renderer.getHeader({ summary: "  ", operations: [] }).label,
+    ).toBe("Itinerario");
   });
 
   test("il corpo elenca i passi con le etichette dell'agente", () => {

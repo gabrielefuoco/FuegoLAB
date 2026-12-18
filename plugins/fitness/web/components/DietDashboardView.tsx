@@ -103,9 +103,12 @@ function MacroBar({
       : 0;
   return (
     <div className="space-y-1">
-      <div className="flex items-baseline justify-between text-meta tabular-nums">
+      {/* `flex-wrap` + `whitespace-nowrap`: nelle tre colonne da 111px i macro si
+          toccavano («Proteine0 / 175») e il valore si spezzava a metà («Carboidrati» +
+          «0 / 195 g» su tre righe). Cosà il valore va a capo intero. */}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-meta tabular-nums">
         <span className="text-secondary">{label}</span>
-        <span>
+        <span className="whitespace-nowrap">
           <span className="font-semibold text-primary">
             {Math.round(consumed)}
           </span>

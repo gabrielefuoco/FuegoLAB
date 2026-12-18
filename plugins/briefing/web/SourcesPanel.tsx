@@ -555,8 +555,15 @@ function SourceRow({
     : t("briefing.tierNormal");
 
   return (
-    <ListRow className={busy ? "opacity-60" : undefined}>
-      <div className="min-w-0 flex-1">
+    <ListRow
+      className={
+        // `flex-wrap` + `basis-56`: a 390px i tre comandi a destra (tier, occhio, cestino)
+        // prendevano 190px e il nome della fonte restava con 150px — «Simon Willison's …».
+        // Con la base di 224px i comandi vanno a capo e il nome ha tutta la riga.
+        busy ? "flex-wrap opacity-60" : "flex-wrap"
+      }
+    >
+      <div className="min-w-0 flex-1 basis-56">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="truncate text-body font-medium text-primary">
             {source.name}
@@ -585,7 +592,7 @@ function SourceRow({
           </p>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="ml-auto flex shrink-0 items-center gap-1">
         <button
           type="button"
           onClick={onToggleTier}
@@ -609,6 +616,7 @@ function SourceRow({
         <IconButton
           size="sm"
           variant={source.active ? "soft" : "ghost"}
+          className="tap-target-square"
           aria-pressed={source.active}
           aria-label={t("briefing.toggleActiveAria", { name: source.name })}
           onClick={onToggleActive}
