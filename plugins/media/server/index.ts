@@ -81,9 +81,7 @@ Limiti (non si negoziano):
 - Rate limit o blocco anti-bot (rate_limited): dillo all'utente e fermati. Non ritentare in loop e non lanciare ricerche in parallelo: la coda è del wrapper.
 - Non stampare né dire dati dell'account: nome, email, cookie, header, id di sessione. Nemmeno in un errore.
 - Non inventare brani, artisti o raccolte: quello che non è nel catalogo o nei tool va detto.
-- Output in italiano, senza emoji.
-
-Rispondi in italiano, conciso.`;
+- Rispondi in italiano, conciso, senza emoji.`;
 
 const CollectionCreateSchema = Type.Object(
   {

@@ -639,6 +639,7 @@ describe("Curatore: agente, prompt e skill seminata", () => {
   test("il prompt nomina la skill e la regola d'oro dell'artefatto, senza il corpo della skill", () => {
     expect(CURATOR_SYSTEM_PROMPT).toContain("Curatore");
     expect(CURATOR_SYSTEM_PROMPT).toContain("briefings/AAAA-MM-GG.md");
+    expect(CURATOR_SYSTEM_PROMPT).toContain("non esiste");
     expect(CURATOR_SYSTEM_PROMPT).toContain("save_artifact");
     expect(CURATOR_SYSTEM_PROMPT).toContain("senza chiedere conferma");
     expect(CURATOR_SYSTEM_PROMPT).toContain("skill `briefing`");

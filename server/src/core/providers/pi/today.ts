@@ -36,3 +36,31 @@ export function todayPromptLine(now: Date = new Date()): string {
     `Usa questa data quando serve il giorno di oggi: nomi di file, frontmatter, finestre di tempo.`
   );
 }
+
+/**
+ * Regole di risposta condivise da tutti gli agenti (Core, per chat e slave).
+ * Stanno qui accanto alla data di oggi così ogni sessione le riceve una volta sola
+ * senza duplicarle nei prompt dei singoli plugin.
+ */
+export const SHARED_BEHAVIOUR_RULES = `Regole di risposta:
+- Numeri e fatti: verifica ogni conteggio sui dati letti (ripassa elenchi e tabelle prima di scrivere un totale) e non affermare com'è un file o una cartella che non hai letto.
+- Card HITL: se una card mostra già passi o bozza, in chat scrivi 2–4 righe di sintesi e rimanda alla card, senza ripetere l'elenco.
+- Dati essenziali: chiedi quelli mancanti prima di proporre (non dopo); se procedi con un default, dichiara le assunzioni.
+- Chiusura: non chiudere con domande generiche («Se vuoi…», «Vuoi che…») se non proponi un passo concreto.
+- Date: mai proporre date nel passato come esempio o opzione (usa la data di oggi qui sopra).
+- Skill: quando leggi una skill, leggi il file intero una volta sola invece di leggerne più pezzi.`;
+
+/**
+ * Compone il system prompt effettivo passato a Pi: prompt dell'agente, data di oggi,
+ * regole condivise ed eventuale blocco delle skill (uguale per chat e slave, con o
+ * senza workspace).
+ */
+export function composeAgentSystemPrompt(
+  agentSystemPrompt: string,
+  skillPrompt?: string,
+  now: Date = new Date(),
+): string {
+  const base = `${agentSystemPrompt}\n\n${todayPromptLine(now)}\n\n${SHARED_BEHAVIOUR_RULES}`;
+  const trimmedSkills = skillPrompt?.trim();
+  return trimmedSkills ? `${base}\n\n${trimmedSkills}` : base;
+}
