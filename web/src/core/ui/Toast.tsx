@@ -232,7 +232,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       {toasts.length > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-16 z-[var(--z-toast)] flex flex-col items-center gap-2 px-4 sm:bottom-5">
+        /* `--toast-clearance`: quanto spazio lasciare in basso quando una superficie a schermo
+           intero ha una sua barra (il pager delle notifiche). La imposta chi la disegna,
+           sulla radice; senza, resta quella di sempre (sopra la barra del telefono). */
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4rem_+_var(--toast-clearance,0px))] z-[var(--z-toast)] flex flex-col items-center gap-2 px-4 sm:bottom-[calc(1.25rem_+_var(--toast-clearance,0px))]">
           {toasts.map((item) => (
             <div
               key={item.id}

@@ -641,6 +641,11 @@ export function ArtifactsSurface({
                     size="sm"
                     active={sortBy === sort}
                     aria-pressed={sortBy === sort}
+                    aria-label={
+                      sort === "date"
+                        ? t("artifactsLibrary.sortDateAria")
+                        : t("artifactsLibrary.sortOrderAria")
+                    }
                     onClick={() => setSortBy(sort)}
                   >
                     {sort === "date"
@@ -675,7 +680,7 @@ export function ArtifactsSurface({
                           folder: gruppo.label,
                         })}
                         onClick={() => toggleFolder(gruppo.key)}
-                        className="flex items-center gap-1.5 px-1 text-micro font-medium uppercase tracking-wider text-muted transition-colors hover:text-primary"
+                        className="tap-target -my-1 flex items-center gap-1.5 rounded-control px-1 py-1 text-micro font-medium uppercase tracking-wider text-muted transition-colors hover:text-primary"
                       >
                         <ChevronDown
                           aria-hidden="true"
@@ -715,7 +720,7 @@ export function ArtifactsSurface({
                                     })}
                                     className="min-w-0 flex-1 text-left"
                                   >
-                                    <h3 className="truncate text-title font-medium text-primary">
+                                    <h3 className="line-clamp-2 break-words text-title font-medium text-primary">
                                       {artifact.title}
                                     </h3>
                                     <p className="mt-1 truncate text-meta text-muted">

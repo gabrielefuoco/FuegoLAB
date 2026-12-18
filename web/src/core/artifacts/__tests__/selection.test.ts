@@ -55,3 +55,31 @@ test("prima del primo heading non c'è sezione; senza nodo nemmeno", () => {
   expect(nearestHeadingText(container, container.querySelector("p")!.firstChild)).toBeNull();
   container.remove();
 });
+
+/* La toolbar «Spiega / Chiedi all'agente» sta **sotto il blocco** selezionato, non a
+ * ridosso della riga selezionata (dove copriva la riga di testo subito sotto). */
+const { selectionBlock, selectionToolbarPosition } = await import("../selection");
+
+test("il blocco della selezione è il paragrafo (o la voce, la cella, l'heading)", () => {
+  const container = document.createElement("div");
+  container.innerHTML =
+    "<p id='p'>Testo <em>con</em> enfasi</p><ul><li id='li'>Voce</li></ul><blockquote><p id='q'>Citazione</p></blockquote>";
+  expect(
+    selectionBlock(container, container.querySelector("p em")!.firstChild),
+  ).toBe(container.querySelector("p"));
+  expect(selectionBlock(container, container.querySelector("li")!.firstChild)).toBe(container.querySelector("li"));
+  // Il più vicino: il paragrafo dentro la citazione, non la citazione intera.
+  expect(selectionBlock(container, container.querySelector("blockquote p")!.firstChild)).toBe(container.querySelector("blockquote p"));
+  expect(selectionBlock(container, null)).toBeNull();
+  expect(selectionBlock(container, container)).toBeNull();
+});
+
+test("la toolbar preferisce il fondo del blocco, non la riga sotto la selezione", () => {
+  const selezione = { top: 300, bottom: 326, left: 400, width: 120 };
+  // Blocco (paragrafo) che finisce a 420: la toolbar va sotto il blocco, non sotto la riga.
+  expect(selectionToolbarPosition(selezione, 420, 900)).toEqual({ top: 428, left: 460 });
+  // Blocco che esce dal viewport: si va sopra la selezione (44px + 8px di respiro).
+  expect(selectionToolbarPosition(selezione, 1200, 900)).toEqual({ top: 248, left: 460 });
+  // Senza un blocco riconosciuto: si resta a ridosso della selezione.
+  expect(selectionToolbarPosition(selezione, null, 900)).toEqual({ top: 334, left: 460 });
+});
