@@ -179,13 +179,19 @@ export function AppSidebar({
      «Archiviate» in fondo, fuori dallo sguardo e in una posizione che dipendeva da quante chat
      avevi — più chat, più in basso il comando. Ora sono un comando solo, fermo in cima, e la
      lista mostra la scelta. */
-  const elenco = vista === "archiviate" ? archiviate : attive;
+  const elenco =
+    vista === "archiviate"
+      ? archiviate
+      : vista === "cerca"
+        ? chats
+        : attive;
+  const queryRicerca = ricerca.trim();
 
   const filtrate = useMemo(() => {
-    const query = ricerca.trim().toLowerCase();
+    const query = queryRicerca.toLowerCase();
     if (!query) return elenco;
     return elenco.filter((chat) => chat.title.toLowerCase().includes(query));
-  }, [elenco, ricerca]);
+  }, [elenco, queryRicerca]);
 
   const cambiaVista = (next: Vista) => {
     setVista(next);
@@ -254,6 +260,7 @@ export function AppSidebar({
                 chat={chat}
                 active={chat.id === activeChatId}
                 streaming={chat.id === streamingChatId}
+                showArchivedHint={vista === "cerca"}
                 onSelect={() => onSelectChat(chat.id)}
                 {...(onRenameChat ? { onRename: onRenameChat } : {})}
                 {...(onToggleArchiveChat ? { onToggleArchive: onToggleArchiveChat } : {})}
@@ -263,14 +270,13 @@ export function AppSidebar({
           </div>
         ))}
 
-        {elenco.length === 0 ? (
+        {vista === "cerca" && queryRicerca.length > 0 && filtrate.length === 0 ? (
+          <p className="px-2 py-6 text-center text-meta text-muted">
+            {t("shell.noResults", { query: queryRicerca })}
+          </p>
+        ) : elenco.length === 0 ? (
           <p className="px-2 py-6 text-center text-meta text-muted">
             {vista === "archiviate" ? t("chat.noArchivedChats") : t("shell.noChats")}
-          </p>
-        ) : null}
-        {elenco.length > 0 && filtrate.length === 0 ? (
-          <p className="px-2 py-6 text-center text-meta text-muted">
-            {t("shell.noResults", { query: ricerca })}
           </p>
         ) : null}
       </div>
@@ -506,6 +512,7 @@ function ChatRow({
   chat,
   active,
   streaming,
+  showArchivedHint = false,
   onSelect,
   onRename,
   onToggleArchive,
@@ -514,6 +521,7 @@ function ChatRow({
   chat: ChatSummary;
   active: boolean;
   streaming: boolean;
+  showArchivedHint?: boolean;
   onSelect: () => void;
   onRename?: (chatId: string, title: string) => Promise<void>;
   onToggleArchive?: (chatId: string) => Promise<void>;
@@ -622,7 +630,9 @@ function ChatRow({
           <span className="min-w-0 flex-1">
             <span className="block truncate">{chat.title}</span>
             <span className="block truncate text-micro text-muted">
-              {chatTimeLabel(chat.updatedAt)}
+              {showArchivedHint && chat.archived
+                ? `${chatTimeLabel(chat.updatedAt)} · ${t("shell.archivedItem")}`
+                : chatTimeLabel(chat.updatedAt)}
             </span>
           </span>
           {/* Stato per chat: le notifiche non lette (numero, ticket 192), altrimenti una
@@ -661,6 +671,7 @@ function ChatRow({
           <DropdownMenuContent side="right" align="start">
             {onRename ? (
               <DropdownMenuItem
+                aria-label={t("chat.renameChatAria", { title: chat.title })}
                 onSelect={() => {
                   setDraft(chat.title);
                   setEditing(true);
@@ -671,7 +682,14 @@ function ChatRow({
               </DropdownMenuItem>
             ) : null}
             {onToggleArchive ? (
-              <DropdownMenuItem onSelect={() => void onToggleArchive(chat.id)}>
+              <DropdownMenuItem
+                aria-label={
+                  chat.archived
+                    ? t("chat.restoreChatAria", { title: chat.title })
+                    : t("chat.archiveChatAria", { title: chat.title })
+                }
+                onSelect={() => void onToggleArchive(chat.id)}
+              >
                 {chat.archived ? (
                   <ArchiveRestore className="h-3.5 w-3.5 text-muted" />
                 ) : (
@@ -685,6 +703,7 @@ function ChatRow({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   variant="danger"
+                  aria-label={t("chat.deleteChatAria", { title: chat.title })}
                   /* Due tempi nello stesso posto: il primo `onSelect` chiede, il secondo esegue.
                      Una conferma in un dialogo sopra il menu sarebbe un terzo livello. */
                   onSelect={(event) => {

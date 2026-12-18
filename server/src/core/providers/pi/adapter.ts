@@ -27,8 +27,12 @@ import { seedOpenUiSkill } from "../../workspace/openuiSkill";
 import { WIDGET_PREAMBLE } from "@fuegolab/shared/openui";
 import {
   createWorkspaceBashTool,
+  createWorkspaceDeleteFileTool,
+  createWorkspaceMoveFileTool,
   createWorkspaceWriteTool,
   BASH_TOOL,
+  DELETE_FILE_TOOL,
+  MOVE_FILE_TOOL,
   createSaveArtifactTool,
   SAVE_ARTIFACT_TOOL,
 } from "../../workspace/tools";
@@ -287,7 +291,13 @@ export function planCoreToolNames(params: {
   if (params.workspaceEnabled) {
     // `save_artifact` (ticket 182) sta con il workspace: registra un documento del
     // workspace nelle viste. Senza workspace non c'è documento da registrare.
-    names.push("write", DELIVER_FILE_TOOL, SAVE_ARTIFACT_TOOL);
+    names.push(
+      "write",
+      MOVE_FILE_TOOL,
+      DELETE_FILE_TOOL,
+      DELIVER_FILE_TOOL,
+      SAVE_ARTIFACT_TOOL,
+    );
     if (params.sandboxBashEnabled) names.push(BASH_TOOL);
   }
   return names;
@@ -1336,6 +1346,20 @@ export class PiSessionHost implements ProviderHost {
     if (workspaceDir) {
       coreTools.push(
         ...createWorkspaceWriteTool({
+          workspaceDir,
+          agentId: agent.id,
+          allowSkillsWrite: (toolbox.skills ?? "off") === "readwrite",
+          policy,
+        }),
+        ...createWorkspaceMoveFileTool({
+          ctx: toolCtx,
+          workspaceDir,
+          agentId: agent.id,
+          allowSkillsWrite: (toolbox.skills ?? "off") === "readwrite",
+          policy,
+        }),
+        ...createWorkspaceDeleteFileTool({
+          ctx: toolCtx,
           workspaceDir,
           agentId: agent.id,
           allowSkillsWrite: (toolbox.skills ?? "off") === "readwrite",

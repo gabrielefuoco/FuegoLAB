@@ -111,7 +111,14 @@ describe("GET /api/apps/:appId/agents/:agentId/capabilities", () => {
     expect(body.workspaceEnabled).toBe(true);
     expect(body.skillsMode).toBe("readonly");
     expect(body.sandboxBashEnabled).toBe(false);
-    expect(body.tools.core).toEqual(["read", "write", "deliver_file", "save_artifact"]);
+    expect(body.tools.core).toEqual([
+      "read",
+      "write",
+      "move_file",
+      "delete_file",
+      "deliver_file",
+      "save_artifact",
+    ]);
     expect(body.tools.web).toContain("web_search");
     expect(body.tools.web).toContain("fetch_content");
     expect(body.tools.core).not.toContain("bash");

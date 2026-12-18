@@ -1,4 +1,6 @@
+import path from "node:path";
 import {
+  artifactKindFromPath,
   isArtifactStatus,
   type ArtifactCreatorKind,
   type ArtifactDto,
@@ -9,6 +11,7 @@ import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { ChatDb } from "../chat/messagesRepo";
 import { artifacts, instanceMembers } from "../db/schema";
 import { notify, type PresenceCheck } from "../notifications/notify";
+import { deriveArtifactTitle } from "./document";
 
 /**
  * Le operazioni che scrivono e leggono `artifacts` (ticket 182), in un posto solo.
@@ -83,7 +86,7 @@ export function serializeArtifact(row: ArtifactRow): ArtifactDto {
 }
 
 /** Ciò che serve per salvare: il `db` del core (o una transazione, che ha gli stessi builder). */
-export type ArtifactWriteDb = Pick<ChatDb, "select" | "insert" | "update">;
+export type ArtifactWriteDb = Pick<ChatDb, "select" | "insert" | "update" | "delete">;
 
 export interface SaveArtifactInput {
   instanceId: string;
@@ -270,6 +273,72 @@ export function saveArtifact(
   };
   const inserted = db.insert(artifacts).values(row).returning().all()[0]!;
   return { artifact: serializeArtifact(inserted), created: true };
+}
+
+function filenameFallbackTitle(relativePath: string): string {
+  return path.basename(relativePath, path.extname(relativePath)) || "Artefatto";
+}
+
+/**
+ * Aggiorna il percorso di un artefatto già registrato quando il file viene spostato o
+ * rinominato (`move_file`). Mantiene la stessa riga (`id`), e aggiorna il titolo solo se
+ * quello vecchio coincideva col fallback del nome file.
+ */
+export function moveArtifactPath(
+  db: ChatDb,
+  params: {
+    instanceId: string;
+    fromPath: string;
+    toPath: string;
+    absoluteToPath: string;
+    now?: () => Date;
+  },
+): ArtifactDto | null {
+  const now = (params.now ?? (() => new Date()))();
+  return db.transaction(
+    (tx) => {
+      const existing = findArtifactByPath(tx, params.instanceId, params.fromPath);
+      if (!existing) return null;
+      if (params.fromPath === params.toPath) return serializeArtifact(existing);
+
+      const conflict = findArtifactByPath(tx, params.instanceId, params.toPath);
+      if (conflict && conflict.id !== existing.id) {
+        tx.delete(artifacts).where(eq(artifacts.id, conflict.id)).run();
+      }
+
+      const nextKind = artifactKindFromPath(params.toPath) ?? existing.kind;
+      const nextTitle =
+        existing.title === filenameFallbackTitle(params.fromPath)
+          ? deriveArtifactTitle(params.absoluteToPath, nextKind, params.toPath)
+          : existing.title;
+
+      const [updated] = tx
+        .update(artifacts)
+        .set({
+          path: params.toPath,
+          kind: nextKind,
+          title: nextTitle,
+          updatedAt: now,
+        })
+        .where(eq(artifacts.id, existing.id))
+        .returning()
+        .all();
+
+      return serializeArtifact(updated ?? existing);
+    },
+    { behavior: "immediate" },
+  );
+}
+
+/** Rimuove la riga d'indice dell'artefatto quando il file viene eliminato (`delete_file`). */
+export function deleteArtifactByPath(
+  db: ChatDb,
+  params: { instanceId: string; path: string },
+): ArtifactDto | null {
+  const existing = findArtifactByPath(db, params.instanceId, params.path);
+  if (!existing) return null;
+  db.delete(artifacts).where(eq(artifacts.id, existing.id)).run();
+  return serializeArtifact(existing);
 }
 
 /**

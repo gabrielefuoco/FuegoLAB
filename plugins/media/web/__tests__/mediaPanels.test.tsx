@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { ToastProvider } from "@/core/ui";
 import { MusicaPanelView } from "../MusicaPanel";
+import { SessionPanel } from "../SessionPanel";
 import { VideoPanelView } from "../VideoPanel";
 
 const { createRoot } = await import("react-dom/client");
@@ -515,5 +516,65 @@ describe("pannello Video", () => {
     expect(host.textContent).toContain("non trascritto");
     expect(host.textContent).toContain("Canale Uno");
     expect(host.textContent).toContain("2026");
+  });
+});
+
+describe("pannello Sessione", () => {
+  test("«Controlla ora» avvia una sola GET /api/media/ytm/status anche su click ravvicinati", async () => {
+    let statusCalls = 0;
+    const pending: Array<(res: Response) => void> = [];
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/media/ytm/status?")) {
+        statusCalls += 1;
+        if (statusCalls === 1) {
+          return Promise.resolve(
+            json({
+              state: "viva",
+              live: true,
+              updatedAt: "2026-12-17T10:00:00.000Z",
+              checkedAt: "2026-12-17T10:05:00.000Z",
+              command: "bun run ytm-login -- --instance inst-media-a",
+            }),
+          );
+        }
+        return new Promise<Response>((resolve) => {
+          pending.push(resolve);
+        });
+      }
+      return Promise.resolve(json([]));
+    }) as unknown as typeof fetch;
+
+    const host = monta(
+      <SessionPanel
+        instanceId="inst-media-a"
+        instanceName="I miei media"
+        role="owner"
+      />,
+    );
+    await flush();
+    expect(statusCalls).toBe(1);
+
+    const button = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Controlla ora"),
+    )!;
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await flush();
+    expect(statusCalls).toBe(2);
+
+    pending.shift()?.(
+      json({
+        state: "viva",
+        live: true,
+        updatedAt: "2026-12-17T10:00:00.000Z",
+        checkedAt: "2026-12-17T10:06:00.000Z",
+        command: "bun run ytm-login -- --instance inst-media-a",
+      }),
+    );
+    await flush();
+    expect(statusCalls).toBe(2);
   });
 });

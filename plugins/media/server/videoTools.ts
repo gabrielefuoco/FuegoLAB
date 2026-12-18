@@ -78,11 +78,17 @@ const ChannelVideosParamsSchema = Type.Object({
     minLength: 1,
     description: "channel_id YouTube (UC…) oppure id interno del canale in Media",
   }),
+  query: Type.Optional(
+    Type.String({
+      description:
+        "Filtro opzionale sul titolo (case-insensitive) applicato prima di inserire nel catalogo: passalo quando cerchi un video preciso per non importare tutto il canale.",
+    }),
+  ),
   limit: Type.Optional(
     Type.Number({
       minimum: 1,
       maximum: 100,
-      description: "Numero massimo di video da leggere (default 20)",
+      description: "Numero massimo di video da leggere dal canale (default 10, max 100)",
     }),
   ),
 });
@@ -301,7 +307,7 @@ export function createVideoTools(
       name: "media_channel_videos",
       label: VIDEO_TOOL_LABELS.media_channel_videos!,
       description:
-        "Legge il catalogo leggero (id + titolo) dei video di un canale seguito e li registra in media_items con kind video. Ritorna i video con isNew (non erano ancora nel catalogo).",
+        "Legge il catalogo leggero (id + titolo) dei video di un canale seguito e li registra in media_items con kind video. Ritorna i video con isNew (non erano ancora nel catalogo). Se cerchi un video preciso passa `query` per non importare tutto il canale. Default limit: 10.",
       parameters: ChannelVideosParamsSchema,
       async execute(
         _toolCallId: string,
@@ -324,10 +330,14 @@ export function createVideoTools(
         try {
           const entries = await ytdlp.listChannelVideos(
             channelUrl,
-            params.limit ?? 20,
+            params.limit ?? 10,
             signal,
           );
-          const videos = entries.map((entry) => {
+          const needle = params.query?.trim().toLowerCase() ?? "";
+          const filtered = needle
+            ? entries.filter((entry) => entry.title.toLowerCase().includes(needle))
+            : entries;
+          const videos = filtered.map((entry) => {
             const existing = service.getItemByVideoId(
               instanceId,
               entry.videoId,

@@ -983,8 +983,9 @@ describe("Media end-to-end: ricerca → proposta → conferma → raccolta, vide
       );
 
       // I tool del video sono quelli veri: i sei del plugin più quelli del Core col
-      // workspace (`read`, `write`, `deliver_file`, `save_artifact`).
+      // workspace (`read`, `write`, `move_file`, `delete_file`, `deliver_file`, `save_artifact`).
       expect(observed.toolNames.video).toEqual([
+        "delete_file",
         "deliver_file",
         "media_add_channel",
         "media_channel_videos",
@@ -992,6 +993,7 @@ describe("Media end-to-end: ricerca → proposta → conferma → raccolta, vide
         "media_propose_music",
         "media_remove_channel",
         "media_transcribe",
+        "move_file",
         "read",
         "save_artifact",
         "write",

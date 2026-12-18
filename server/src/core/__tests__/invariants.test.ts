@@ -1094,10 +1094,12 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
           "get_library",
           "propose_book_actions",
           "propose_book_delete",
-          // core: lettura (allegati + workspace), scrittura nel workspace e registrazione
-          // degli artefatti (ticket 182).
+          // core: lettura (allegati + workspace), scrittura/spostamento/rimozione nel workspace
+          // e registrazione degli artefatti (ticket 182).
           "read",
           "write",
+          "move_file",
+          "delete_file",
           "deliver_file",
           "save_artifact",
           // web: l'estensione pi-web-access, caricata in ogni sessione Pi del server.
