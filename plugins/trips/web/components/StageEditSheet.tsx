@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import {
   Button,
@@ -8,6 +9,7 @@ import {
   fieldControlClass,
 } from "@/core/ui";
 import type { TripDay, TripStage } from "../../types";
+import { searchPlaces, type PlaceSuggestion } from "../tripsApi";
 import { subStepsToText, textToSubSteps } from "../tripUtils";
 
 export interface StageFormValues {
@@ -18,6 +20,14 @@ export interface StageFormValues {
   description: string;
   subSteps: string[];
   dayId: string;
+  /** Coordinate scelte da un suggerimento (o quelle originali, se il luogo non è cambiato). */
+  lat: number | null;
+  lng: number | null;
+  /**
+   * `true` se il luogo è stato riscritto a mano: le coordinate vecchie non valgono più e
+   * il server deve geocodificare il nuovo indirizzo.
+   */
+  placeChanged: boolean;
 }
 
 export interface StageEditSheetProps {
@@ -26,6 +36,8 @@ export interface StageEditSheetProps {
   stage: TripStage | null;
   /** Il giorno in cui nasce una tappa nuova. */
   dayId: string;
+  /** Il viaggio: la ricerca posti è una sua rotta (`/api/trips/places/search`). */
+  instanceId: string;
   days: readonly TripDay[];
   busy: boolean;
   onClose: () => void;
@@ -53,16 +65,35 @@ const EMPTY: FormState = {
   dayId: "",
 };
 
+/** Quanto si aspetta prima di chiedere i suggerimenti: ~400 ms, il tempo di una parola. */
+const PLACE_DEBOUNCE_MS = 400;
+/** Sotto due caratteri la ricerca Places non ha senso (e il server risponde 400). */
+const MIN_PLACE_QUERY = 2;
+
+interface PlaceSearchState {
+  status: "idle" | "searching" | "done" | "error";
+  results: PlaceSuggestion[];
+}
+
+const PLACE_SEARCH_IDLE: PlaceSearchState = { status: "idle", results: [] };
+
 /**
  * Il foglio della tappa (ticket 179): crea o modifica titolo, orario, icona, luogo,
  * descrizione (markdown), sotto-passi (uno per riga) e **giorno** — così una tappa si
  * sposta in un altro giorno senza uscire dalla scheda. Porta `StageCreateModal` +
  * `StageEditModal` di Viaggetto sul `ResponsiveSheet` del core.
+ *
+ * Il campo **Luogo** ha l'autocompletamento: mentre si scrive (debounce ~400 ms, minimo 2
+ * caratteri) si chiedono i suggerimenti a `/api/trips/places/search`; sceglierne uno
+ * riempie il campo con l'indirizzo e porta con sé le coordinate, così la tappa compare
+ * sulla mappa. Se invece si scrive e basta, il server geocodifica al salvataggio (o salva
+ * senza coordinate: la tappa non si perde).
  */
 export function StageEditSheet({
   open,
   stage,
   dayId,
+  instanceId,
   days,
   busy,
   onClose,
@@ -71,6 +102,15 @@ export function StageEditSheet({
 }: StageEditSheetProps) {
   const [values, setValues] = useState<FormState>(EMPTY);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [placeCoords, setPlaceCoords] = useState<{
+    lat: number | null;
+    lng: number | null;
+    dirty: boolean;
+  }>({ lat: null, lng: null, dirty: false });
+  const [placeSearch, setPlaceSearch] = useState<PlaceSearchState>(PLACE_SEARCH_IDLE);
+  const [placeListDismissed, setPlaceListDismissed] = useState(false);
+  const placeInputId = useId();
+  const placeListId = useId();
 
   useEffect(() => {
     if (!open) return;
@@ -87,11 +127,65 @@ export function StageEditSheet({
           }
         : { ...EMPTY, dayId },
     );
+    setPlaceCoords({ lat: stage?.lat ?? null, lng: stage?.lng ?? null, dirty: false });
+    setPlaceSearch(PLACE_SEARCH_IDLE);
+    setPlaceListDismissed(false);
     setConfirmingDelete(false);
   }, [open, stage, dayId]);
 
+  // Suggerimenti: solo mentre il luogo è stato davvero riscritto a mano.
+  useEffect(() => {
+    if (!open || !placeCoords.dirty || !instanceId) {
+      setPlaceSearch(PLACE_SEARCH_IDLE);
+      return;
+    }
+    const query = values.locationAddress.trim();
+    if (query.length < MIN_PLACE_QUERY) {
+      setPlaceSearch(PLACE_SEARCH_IDLE);
+      return;
+    }
+    let cancelled = false;
+    setPlaceSearch({ status: "searching", results: [] });
+    const timer = setTimeout(() => {
+      void searchPlaces(instanceId, query).then(
+        (results) => {
+          if (!cancelled) setPlaceSearch({ status: "done", results });
+        },
+        () => {
+          if (!cancelled) setPlaceSearch({ status: "error", results: [] });
+        },
+      );
+    }, PLACE_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, instanceId, placeCoords.dirty, values.locationAddress]);
+
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setValues((prev) => ({ ...prev, [key]: value }));
+
+  const onPlaceChange = (text: string) => {
+    set("locationAddress", text);
+    // Il testo cambia: le coordinate di prima non sono più le sue.
+    setPlaceCoords({ lat: null, lng: null, dirty: true });
+    setPlaceListDismissed(false);
+  };
+
+  const chooseSuggestion = (suggestion: PlaceSuggestion) => {
+    setValues((prev) => ({
+      ...prev,
+      locationAddress: suggestion.address ?? suggestion.name ?? "",
+    }));
+    // Coordinate esplicite: il server non rifà la ricerca e la tappa nasce sulla mappa.
+    setPlaceCoords({ lat: suggestion.lat, lng: suggestion.lng, dirty: false });
+    setPlaceListDismissed(false);
+  };
+
+  const placeListOpen =
+    !placeListDismissed &&
+    placeSearch.status === "done" &&
+    placeSearch.results.length > 0;
 
   const canSave =
     values.activityTitle.trim().length > 0 && values.dayId.length > 0 && !busy;
@@ -151,6 +245,9 @@ export function StageEditSheet({
             description: values.description,
             subSteps: textToSubSteps(values.subStepsText),
             dayId: values.dayId,
+            lat: placeCoords.lat,
+            lng: placeCoords.lng,
+            placeChanged: placeCoords.dirty,
           });
         }}
       >
@@ -196,12 +293,82 @@ export function StageEditSheet({
             ))}
           </select>
         </label>
-        <FieldInput
-          label={t("trips.stagePlace")}
-          placeholder={t("trips.stagePlacePlaceholder")}
-          value={values.locationAddress}
-          onChange={(event) => set("locationAddress", event.target.value)}
-        />
+        <div className="space-y-1">
+          <label className="block text-meta" htmlFor={placeInputId}>
+            <span className="block text-secondary">{t("trips.stagePlace")}</span>
+          </label>
+          <input
+            id={placeInputId}
+            className={fieldControlClass({ className: "w-full min-w-0" })}
+            placeholder={t("trips.stagePlacePlaceholder")}
+            value={values.locationAddress}
+            onChange={(event) => onPlaceChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && placeListOpen) {
+                event.preventDefault();
+                setPlaceListDismissed(true);
+              }
+            }}
+            role="combobox"
+            aria-expanded={placeListOpen}
+            aria-controls={placeListId}
+            aria-autocomplete="list"
+            aria-label={t("trips.stagePlace")}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {placeSearch.status === "searching" ? (
+            <p className="flex items-center gap-1.5 text-micro text-muted" role="status">
+              <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
+              {t("trips.placeSearching")}
+            </p>
+          ) : placeSearch.status === "error" ? (
+            <p className="text-micro text-danger" role="status">
+              {t("trips.placeSearchError")}
+            </p>
+          ) : placeSearch.status === "done" && placeSearch.results.length === 0 ? (
+            <p className="text-micro text-muted" role="status">
+              {t("trips.placeSearchEmpty")}
+            </p>
+          ) : values.locationAddress.trim().length < MIN_PLACE_QUERY ? (
+            <p className="text-micro text-muted">{t("trips.stagePlaceHint")}</p>
+          ) : null}
+          {placeListOpen && (
+            <ul
+              id={placeListId}
+              role="listbox"
+              aria-label={t("trips.stagePlaceSuggestions")}
+              className="max-h-56 w-full min-w-0 overflow-y-auto overflow-x-hidden rounded-control border border-subtle bg-canvas"
+            >
+              {placeSearch.results.map((suggestion) => (
+                <li
+                  key={suggestion.placeId}
+                  role="option"
+                  aria-selected={false}
+                  tabIndex={0}
+                  className="tap-target flex min-h-11 min-w-0 cursor-pointer flex-col justify-center gap-0.5 px-3 py-1.5 hover:bg-elevated focus:bg-elevated focus:outline-none"
+                  onClick={() => chooseSuggestion(suggestion)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      chooseSuggestion(suggestion);
+                    }
+                  }}
+                >
+                  <span className="block w-full truncate text-meta text-primary">
+                    {suggestion.name ?? suggestion.address ?? ""}
+                  </span>
+                  {suggestion.address &&
+                  suggestion.address !== suggestion.name ? (
+                    <span className="block w-full truncate text-micro text-muted">
+                      {suggestion.address}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
         <FieldTextarea
           label={t("trips.stageDescription")}
           placeholder={t("trips.stageDescriptionPlaceholder")}

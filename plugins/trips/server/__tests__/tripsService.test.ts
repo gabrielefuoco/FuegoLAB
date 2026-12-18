@@ -610,6 +610,121 @@ describe("documenti nel workspace dell'istanza", () => {
   });
 });
 
+describe("geocodifica della tappa (fallback server)", () => {
+  test("indirizzo senza coordinate → usa il geocoder iniettato e torna le coordinate", async () => {
+    const h = createHarness();
+    const calls: string[] = [];
+    const service = createTripsService({
+      db: h.db,
+      dataDir: h.dataDir,
+      geocode: async (query) => {
+        calls.push(query);
+        return { lat: 50.0546, lng: 19.9354 };
+      },
+    });
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Wawel",
+      locationAddress: "Wawel 5, Cracovia",
+    });
+
+    const coords = await service.geocodeStage(INSTANCE_A, {
+      locationAddress: "Wawel 5, Cracovia",
+    });
+    expect(coords).toEqual({ lat: 50.0546, lng: 19.9354 });
+    expect(calls).toEqual(["Wawel 5, Cracovia"]);
+
+    // Con le coordinate risolte la tappa si salva con lat/lng (come fa la rotta).
+    const saved = service.updateStage(INSTANCE_A, stage.id, { ...(coords ?? {}) });
+    expect(saved?.lat).toBe(50.0546);
+    expect(saved?.lng).toBe(19.9354);
+  });
+
+  test("il geocoder fallisce (o non trova niente) → nessuna coordinata, nessuna eccezione", async () => {
+    const h = createHarness();
+    const offline = createTripsService({
+      db: h.db,
+      dataDir: h.dataDir,
+      geocode: async () => {
+        throw new Error("rete giù");
+      },
+    });
+    expect(
+      await offline.geocodeStage(INSTANCE_A, { locationAddress: "Wawel 5, Cracovia" }),
+    ).toBeNull();
+
+    const empty = createTripsService({
+      db: h.db,
+      dataDir: h.dataDir,
+      geocode: async () => null,
+    });
+    expect(
+      await empty.geocodeStage(INSTANCE_A, { locationAddress: "Wawel 5, Cracovia" }),
+    ).toBeNull();
+  });
+
+  test("coordinate esplicite → il geocoder non viene chiamato", async () => {
+    const h = createHarness();
+    let calls = 0;
+    const service = createTripsService({
+      db: h.db,
+      dataDir: h.dataDir,
+      geocode: async () => {
+        calls += 1;
+        return { lat: 1, lng: 2 };
+      },
+    });
+    expect(
+      await service.geocodeStage(INSTANCE_A, {
+        locationAddress: "Wawel 5, Cracovia",
+        lat: 50.0546,
+        lng: 19.9354,
+      }),
+    ).toBeNull();
+    expect(await service.geocodeStage(INSTANCE_A, { locationAddress: "   " })).toBeNull();
+    expect(calls).toBe(0);
+  });
+
+  test("PATCH con indirizzo invariato e coordinate presenti → nessuna geocodifica", async () => {
+    const h = createHarness();
+    let calls = 0;
+    const service = createTripsService({
+      db: h.db,
+      dataDir: h.dataDir,
+      geocode: async () => {
+        calls += 1;
+        return { lat: 50.0546, lng: 19.9354 };
+      },
+    });
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Wawel",
+      locationAddress: "Wawel 5, Cracovia",
+      lat: 50.0546,
+      lng: 19.9354,
+    });
+    expect(
+      await service.geocodeStage(
+        INSTANCE_A,
+        { locationAddress: "Wawel 5, Cracovia" },
+        stage.id,
+      ),
+    ).toBeNull();
+    expect(calls).toBe(0);
+
+    // Indirizzo nuovo → si geocodifica.
+    const moved = await service.geocodeStage(
+      INSTANCE_A,
+      { locationAddress: "Rynek Główny, Cracovia", lat: null, lng: null },
+      stage.id,
+    );
+    expect(moved).toEqual({ lat: 50.0546, lng: 19.9354 });
+    expect(calls).toBe(1);
+  });
+});
+
 // Il tipo `tripsDays` è usato solo come riferimento nello schema: la tabella esiste.
 test("lo schema del plugin dichiara le tre tabelle", () => {
   expect(Object.keys(tripsSchema).sort()).toEqual(["tripsDays", "tripsDocuments", "tripsStages"]);
