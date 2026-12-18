@@ -550,7 +550,10 @@ export function createMediaHitlHandlers(
                 name: nextName,
                 description: nextDescription,
                 remotePlaylistId,
-                tracks,
+                // La ricevuta dice quanti brani ha davvero la raccolta, non quelli
+                // elencati nel payload (un rename non ne elenca): prima usciva
+                // «0 brani» su una playlist da 10 (QA giro 3, D3).
+                tracks: localCollectionTracks(instanceId, collection.id),
                 remoteCalled: hasPatch && Boolean(collection.remotePlaylistId),
               };
             }

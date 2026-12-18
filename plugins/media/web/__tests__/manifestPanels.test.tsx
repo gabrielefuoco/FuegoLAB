@@ -17,6 +17,7 @@ describe("manifest web Media: i pannelli degli agenti e le card HITL (ticket 200
     expect(Object.keys(mediaManifest.hitlRenderers ?? {}).sort()).toEqual([
       "media.collection",
       "media.like",
+      "media.music_proposal",
     ]);
   });
 });

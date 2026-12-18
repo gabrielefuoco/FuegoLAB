@@ -317,7 +317,7 @@ const ItineraryDaySchema = Type.Object({
       locationAddress: Type.Optional(
         Type.String({ description: "Indirizzo o nome del posto: è quello che viene geocodificato" }),
       ),
-      icon: Type.Optional(Type.String()),
+      icon: Type.Optional(Type.String({ description: "Una singola emoji (es. \"🏛️\", \"🍽️\"): NON il nome di un'icona" })),
       lat: Type.Optional(Type.Number({ minimum: -90, maximum: 90 })),
       lng: Type.Optional(Type.Number({ minimum: -180, maximum: 180 })),
       subSteps: Type.Optional(Type.Array(Type.String())),

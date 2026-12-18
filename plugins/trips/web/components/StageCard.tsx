@@ -11,6 +11,7 @@ import {
   Pencil,
 } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
+import { stageIcon } from "../stageIcon";
 import { Markdown } from "@/core/markdown/Markdown";
 import { Button, IconButton } from "@/core/ui";
 import type { TripStage } from "../../types";
@@ -64,7 +65,7 @@ export function StageCard({
           aria-hidden="true"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-elevated text-lg"
         >
-          {stage.icon ? <span>{stage.icon}</span> : <MapPin className="h-4 w-4 text-muted" />}
+          {stageIcon(stage.icon) ? <span>{stageIcon(stage.icon)}</span> : <MapPin className="h-4 w-4 text-muted" />}
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">

@@ -130,6 +130,12 @@ export interface StartDurableTurnInput {
   hidden?: boolean;
   /** Titolo da impostare se la chat è ancora "Nuova chat" (primo messaggio). */
   title?: string;
+  /**
+   * Non far scadere le proposte HITL degli altri turni: serve ai messaggi di **risveglio**
+   * (slave in background che finisce) — non sono una nuova richiesta della persona e non
+   * devono invalidare il piano che sta ancora guardando (QA giro 3, D1).
+   */
+  keepPending?: boolean;
   now?: Date;
 }
 
@@ -176,12 +182,15 @@ export function startDurableTurn(
 
         // Ticket 146: un turno nuovo invalida il contesto delle proposte precedenti. La
         // scadenza è nella stessa transazione del turno: se l'insert fallisce (chat già
-        // occupata) non scade niente.
-        expirePendingActionsOfOtherTurns(
-          tx,
-          { chatId: input.chatId, turnId: input.turnId },
-          now,
-        );
+        // occupata) non scade niente. I messaggi di risveglio (keepPending) non scadono
+        // nulla: non sono una richiesta della persona (QA giro 3, D1).
+        if (!input.keepPending) {
+          expirePendingActionsOfOtherTurns(
+            tx,
+            { chatId: input.chatId, turnId: input.turnId },
+            now,
+          );
+        }
 
         const row = insertChatMessageInTx(tx, {
           id: input.messageId,

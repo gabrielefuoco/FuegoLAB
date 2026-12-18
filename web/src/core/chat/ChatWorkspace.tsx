@@ -355,6 +355,16 @@ function TurnActions({
  */
 export const FLUSSO_CHAT = "mx-auto w-full max-w-[72rem] px-[clamp(1rem,2.5cqw,2.5rem)]";
 
+/** `/human ciao` → «ciao»: il comando non si legge nella bolla (QA giro 3, D10). */
+function testoMostrato(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed === "/human") return "";
+  if (trimmed.startsWith("/human") && /^\s/.test(trimmed.slice(6))) {
+    return trimmed.slice(6).trim();
+  }
+  return raw;
+}
+
 export function ChatWorkspace({
   appId,
   instanceId = null,
@@ -1593,9 +1603,6 @@ export function ChatWorkspace({
       )}
 
       {/* Area Messaggi */}
-      <h1 className="sr-only">
-        {activeChat?.title ?? agenteCorrente?.name ?? t("chat.newChatTitle")}
-      </h1>
       <div
         ref={messagesRef}
         role="log"
@@ -1697,7 +1704,7 @@ export function ChatWorkspace({
                     {/* La stessa misura della prosa: una bolla utente larga quanto mezza finestra
                         non si legge meglio di una riga da 68 caratteri. */}
                     <div className="max-w-[min(85%,var(--reading-column))] rounded-card rounded-br-control bg-accent-soft px-4 py-2 text-body text-primary">
-                      <MentionText text={msg.content} />
+                      <MentionText text={testoMostrato(msg.content)} />
                     </div>
                     {msg.attachments && msg.attachments.length > 0 && (
                       <div className="flex flex-wrap justify-end gap-1.5 px-1">
@@ -1731,7 +1738,7 @@ export function ChatWorkspace({
                         {author?.name ?? "?"}
                       </span>
                       <div className="max-w-[min(85%,var(--reading-column))] rounded-card rounded-bl-control bg-elevated px-4 py-2 text-body text-primary">
-                        <MentionText text={msg.content} />
+                        <MentionText text={testoMostrato(msg.content)} />
                       </div>
                       {msg.attachments && msg.attachments.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">

@@ -78,7 +78,13 @@ export function StageWalletSheet({
     enabled: open && Boolean(instanceId),
     ...volatileQueryOptions,
   });
-  const entries = listing.data?.entries ?? [];
+  const allEntries = listing.data?.entries ?? [];
+  // Un file già allegato alla tappa non si ripropone nell'elenco con «Allega»: dopo
+  // l'upload compariva il doppione a un click (QA giro 3, D7).
+  const attachedFiles = new Set(documents.map((doc) => doc.file));
+  const entries = allEntries.filter(
+    (entry) => entry.type === "dir" || !attachedFiles.has(entry.path),
+  );
 
   const changeRoot = (next: WalletRoot) => {
     setRoot(next);

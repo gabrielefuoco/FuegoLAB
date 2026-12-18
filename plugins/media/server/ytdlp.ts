@@ -560,9 +560,23 @@ export function createYtDlp(options: YtDlpOptions = {}): YtDlpTranscriptService 
 
     const dir = fs.mkdtempSync(path.join(tmpBase, "fuegolab-media-subs-"));
     try {
-      await downloadSubtitles(id, requested, dir, opts.signal);
+      // Una lingua alla volta: YouTube può rispondere 429 su una traduzione automatica
+      // (es. \`it\`) mentre l'originale (\`en\`) si scarica — e una sola chiamata con
+      // \`--sub-langs it,en\` faceva fallire tutto (QA giro 3, D2).
+      let firstError: unknown = null;
+      for (const lang of requested) {
+        try {
+          await downloadSubtitles(id, [lang], dir, opts.signal);
+        } catch (error) {
+          if (!firstError) firstError = error;
+          if (opts.signal?.aborted) throw error;
+          continue;
+        }
+        if (readDownloadedSubtitles(dir, id).size > 0) break;
+      }
       const downloaded = readDownloadedSubtitles(dir, id);
       if (downloaded.size === 0) {
+        if (firstError) throw firstError;
         throw new YtDlpNoSubtitlesError();
       }
 

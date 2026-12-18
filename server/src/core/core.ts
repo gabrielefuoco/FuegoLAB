@@ -459,7 +459,7 @@ export function createCore(config: CoreConfig): Core {
   // Presenza (ticket 190): il battito del client aggiorna l'ultimo battito dell'utente.
   api.route("/", createPresenceRoutes({ presence }));
   // Istanze e membri (ticket 172): le rotte browser delle istanze, sotto `/api/v1`.
-  api.route("/", createInstanceRoutes({ db: database.db, getApp }));
+  api.route("/", createInstanceRoutes({ db: database.db, dataDir: env.dataDir, getApp }));
   // Segreti delle istanze (ticket 208): elenco dichiarati, scrittura, azzeramento — solo
   // il titolare. Il valore non torna mai al client: solo `set` e la data.
   api.route("/", createSecretRoutes({ db: database.db, secrets: secretsService, getApp }));

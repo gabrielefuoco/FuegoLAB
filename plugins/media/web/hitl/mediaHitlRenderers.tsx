@@ -6,14 +6,18 @@ import { Chip } from "@/core/ui";
 import {
   MEDIA_COLLECTION_ACTION_TYPE,
   MEDIA_LIKE_ACTION_TYPE,
+  MEDIA_MUSIC_PROPOSAL_ACTION_TYPE,
   collectionOperationHeader,
   likeOperationHeader,
   limitTitles,
+  musicProposalHeader,
+  musicProposalSummary,
   privacyLabel,
   trackArtistLine,
   tracksOf,
   type MediaCollectionProposalPayloadView,
   type MediaLikeProposalPayloadView,
+  type MediaMusicProposalPayloadView,
   type MediaProposalResultView,
   type MediaProposalTrackView,
 } from "../proposalLabels";
@@ -210,7 +214,90 @@ const likeRenderer: HitlRendererEntry<MediaLikeProposalPayloadView> = {
   ReceiptRow: LikeProposalReceipt,
 };
 
+/**
+ * Lo spunto che il `video` lascia al `musica` (`media.music_proposal`): la card che mancava
+ * — senza, l'utente leggeva «Azione non supportata» e la proposta restava irrisolvibile
+ * (QA giro 3, D1).
+ */
+function MusicProposalBody({
+  draft,
+}: HitlCardBodyProps<MediaMusicProposalPayloadView>) {
+  const riepilogo = musicProposalSummary(draft);
+  const videoTitle = draft.videoTitle?.trim() ?? "";
+  const artists = (draft.artists ?? []).filter(
+    (name): name is string => typeof name === "string" && name.trim() !== "",
+  );
+  const brani = Array.isArray(draft.tracks) ? draft.tracks : [];
+  const nota = testoNota(draft.note);
+  return (
+    <div className="space-y-3">
+      {riepilogo ? (
+        <p className="text-meta font-medium text-primary">{riepilogo}</p>
+      ) : null}
+      {videoTitle ? (
+        <p className="text-micro text-muted">
+          {t("media.musicProposalFromVideo", { title: videoTitle })}
+        </p>
+      ) : null}
+      {artists.length > 0 && !videoTitle ? (
+        <p className="text-meta text-secondary">{artists.join(", ")}</p>
+      ) : null}
+      {brani.length > 0 ? (
+        <ul className="divide-y divide-subtle border-y border-subtle">
+          {brani.slice(0, 8).map((brano, index) => (
+            <li key={index} className="py-1.5 text-meta">
+              <span className="font-medium text-primary">
+                {brano?.title?.trim() || "—"}
+              </span>
+              {brano?.artist?.trim() ? (
+                <span className="text-muted"> · {brano.artist.trim()}</span>
+              ) : null}
+              {brano?.note?.trim() ? (
+                <span className="block text-micro text-muted">
+                  {testoNota(brano.note)}
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {nota ? <p className="text-meta text-muted">{nota}</p> : null}
+    </div>
+  );
+}
+
+function MusicProposalReceipt({
+  action,
+}: {
+  action: PendingAction<MediaMusicProposalPayloadView>;
+}) {
+  const payload = action.payload ?? ({} as MediaMusicProposalPayloadView);
+  const result = (action.result ?? null) as { trackCount?: number } | null;
+  const count =
+    typeof result?.trackCount === "number"
+      ? result.trackCount
+      : Array.isArray(payload.tracks)
+        ? payload.tracks.length
+        : 0;
+  const header = musicProposalHeader();
+  return (
+    <HitlReceiptRow
+      status={action.status}
+      title={header.label}
+      summary={`${trackCountLabel(count)} · ${t("media.musicProposalReceipt")}`}
+    />
+  );
+}
+
+const musicProposalRenderer: HitlRendererEntry<MediaMusicProposalPayloadView> =
+  {
+    getHeader: () => musicProposalHeader(),
+    CardBody: MusicProposalBody,
+    ReceiptRow: MusicProposalReceipt,
+  };
+
 export const mediaHitlRenderers: Record<string, HitlRendererEntry<any>> = {
   [MEDIA_COLLECTION_ACTION_TYPE]: collectionRenderer,
   [MEDIA_LIKE_ACTION_TYPE]: likeRenderer,
+  [MEDIA_MUSIC_PROPOSAL_ACTION_TYPE]: musicProposalRenderer,
 };

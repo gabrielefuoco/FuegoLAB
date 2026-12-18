@@ -156,7 +156,7 @@ export function VideoDetail({ instanceId, videoId, onBack }: VideoDetailProps) {
           href={youtubeUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-meta font-medium text-accent underline-offset-2 hover:underline"
+          className="tap-target inline-flex min-h-11 items-center gap-1 text-meta font-medium text-accent underline-offset-2 hover:underline"
         >
           {t("media.videoOpenYoutube")}
           <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />

@@ -1001,6 +1001,10 @@ export function createMusicTools(
           let description = params.description?.trim() || null;
           let remotePlaylistId = params.remotePlaylistId?.trim() || null;
 
+          // Per update/delete il modello spesso non ripete il nome: la card mostra
+          // quello vero della raccolta (QA giro 3, D3).
+          if (!name && collection) name = collection.name;
+
           if (operation === "create") {
             if (remotePlaylistId) {
               // Playlist già esistente su YouTube Music: si legge per nome, descrizione

@@ -354,7 +354,7 @@ describe("StageWalletSheet — documenti della tappa dal workspace del viaggio",
           path: "inbox",
           entries: [
             { name: "tickets", path: "inbox/tickets", type: "dir", size: 0, modifiedAt: "2026-12-01T10:00:00.000Z" },
-            { name: "biglietto.pdf", path: "inbox/biglietto.pdf", type: "file", size: 2048, modifiedAt: "2026-12-01T10:00:00.000Z" },
+            { name: "nuovo.pdf", path: "inbox/nuovo.pdf", type: "file", size: 2048, modifiedAt: "2026-12-01T10:00:00.000Z" },
           ],
         }),
         { status: 200, headers: { "content-type": "application/json" } },
@@ -383,7 +383,10 @@ describe("StageWalletSheet — documenti della tappa dal workspace del viaggio",
         bottone.textContent?.includes("Allega"),
       );
     await attendi(allegatiVisibili);
+    // Il documento già allegato compare fra i documenti della tappa ma NON nell'elenco
+    // del workspace con un secondo «Allega» (QA giro 3, D7): qui c'è solo «nuovo.pdf».
     expect(document.body.textContent).toContain("biglietto.pdf");
+    expect(document.body.textContent).toContain("nuovo.pdf");
     // La richiesta porta l'istanza: senza `?instance=` il servizio non sa quale viaggio sia.
     expect(chiamate[0]).toContain("/api/workspace?");
     expect(chiamate[0]).toContain("instanceId=viaggio-a");
@@ -397,7 +400,7 @@ describe("StageWalletSheet — documenti della tappa dal workspace del viaggio",
     // File del workspace: «Allega» crea il documento con il path relativo del workspace.
     clicca(bottoneConTesto(document.body, "Allega"));
     expect(allegati).toEqual([
-      { file: "inbox/biglietto.pdf", fileName: "biglietto.pdf", fileType: "application/pdf" },
+      { file: "inbox/nuovo.pdf", fileName: "nuovo.pdf", fileType: "application/pdf" },
     ]);
 
     // Cartella: si entra e si allega un file di testo con il mime giusto.

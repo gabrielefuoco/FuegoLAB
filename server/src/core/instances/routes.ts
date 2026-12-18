@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { Type } from "typebox";
@@ -5,6 +6,7 @@ import type { AppEnv } from "../auth/types";
 import type { ChatDb } from "../chat/messagesRepo";
 import { db as defaultDb } from "../db/client";
 import {
+  chatSessions,
   instanceAgents,
   instanceMembers,
   instances,
@@ -17,6 +19,8 @@ import { ensureDefaultRoutine } from "../routines/defaults";
 import { NotInstanceMemberError, roleOf, type InstanceRole } from "./membership";
 import { findInstanceById, listInstanceAgents, type InstanceRow } from "./store";
 import { notify } from "../notifications/notify";
+import { sessionsDirFor } from "../pi/paths";
+import { workspaceDirFor } from "../workspace/paths";
 
 /**
  * API delle **istanze** e dei **membri** (ticket 172).
@@ -111,6 +115,8 @@ export interface UserSummaryDto {
 
 export interface InstanceRoutesDeps {
   db?: typeof defaultDb;
+  /** Per cancellare anche la cartella del workspace dell'istanza (QA giro 3, D4). */
+  dataDir?: string;
   /** Solo per validare gli agenti di un'app quando si crea/modifica un'istanza. */
   getApp?: (appId: string) =>
     | { agents: Record<string, unknown>; defaultRoutine?: PluginDefaultRoutine }
@@ -431,7 +437,43 @@ export function createInstanceRoutes(
           403,
         );
       }
+      // Le chat dell'istanza (per i file di sessione): lette prima della cascade.
+      const chats = db
+        .select({
+          id: chatSessions.id,
+          userId: chatSessions.userId,
+          appId: chatSessions.appId,
+          agentId: chatSessions.agentId,
+        })
+        .from(chatSessions)
+        .where(eq(chatSessions.instanceId, params.id))
+        .all();
+
       db.delete(instances).where(eq(instances.id, params.id)).run();
+
+      // Il cascade SQL non tocca il disco: la cartella del workspace dell'istanza (file,
+      // skill, ok — dentro c'è il lavoro dell'istanza cancellata) e i JSONL delle sue chat
+      // se ne vanno con lei (QA giro 3, D4).
+      if (deps.dataDir) {
+        try {
+          fs.rmSync(workspaceDirFor(params.id, deps.dataDir), {
+            recursive: true,
+            force: true,
+          });
+        } catch {
+          // Best-effort: l'istanza è già cancellata dal DB.
+        }
+        for (const chat of chats) {
+          try {
+            fs.rmSync(
+              sessionsDirFor(chat.userId, chat.appId, chat.agentId, chat.id, deps.dataDir),
+              { recursive: true, force: true },
+            );
+          } catch {
+            // Best-effort.
+          }
+        }
+      }
       return { ok: true };
     },
   });

@@ -43,13 +43,25 @@ export interface StageCoordinates {
  * Geocodifica di un indirizzo: `null` = niente coordinate (chiave Places assente, quota
  * finita, zero risultati). Non lancia mai: una tappa senza coordinate è meglio di un 500.
  */
-export type GeocodeAddress = (query: string) => Promise<StageCoordinates | null>;
+export type GeocodeAddress = (
+  query: string,
+  bias?: { lat: number; lng: number } | null,
+) => Promise<StageCoordinates | null>;
 
 /** I campi del luogo di una tappa che servono per capire se c'è da geocodificare. */
 export interface StagePlaceInput {
   locationAddress?: string | null;
   lat?: number | null;
   lng?: number | null;
+  /** Il giorno di destinazione (solo in creazione): serve per l'ancora come bias. */
+  dayId?: string | null;
+}
+
+/** I campi dell'ancora di un giorno da geocodificare (UI: indirizzo a mano). */
+export interface DayAnchorInput {
+  anchorAddress?: string | null;
+  anchorLat?: number | null;
+  anchorLng?: number | null;
 }
 
 export interface TripsServiceDeps {
@@ -89,6 +101,13 @@ export interface TripsService {
     input: StagePlaceInput,
     /** Presente in una PATCH: serve a non rifare la ricerca se l'indirizzo non è cambiato. */
     stageId?: string,
+  ): Promise<StageCoordinates | null>;
+  /** Come geocodeStage, per l'ancora del giorno scritta a mano dalla UI (QA giro 3, D6). */
+  geocodeDayAnchor(
+    instanceId: string,
+    input: DayAnchorInput,
+    /** Presente in una PATCH: non rifà la ricerca se l'indirizzo non è cambiato. */
+    dayId?: string,
   ): Promise<StageCoordinates | null>;
   createStage(instanceId: string, input: CreateTripStageInput): TripStage;
   updateStage(
@@ -246,12 +265,21 @@ const INVALID_DOCUMENT_PATH =
  * tappa nasce comunque e la UI la mostra come «Senza coordinate».
  */
 function defaultGeocode(places?: PlacesClient): GeocodeAddress {
-  return async (query) => {
+  return async (query, bias) => {
     try {
       const results = await resolvePlacesClient(places).searchText({
         query,
         maxResults: 1,
         languageCode: "it",
+        // Con l'ancora del giorno come preferenza: «Via Indipendenza 1» senza città
+        // finiva in Puglia invece che a Bologna (QA giro 3, D3).
+        ...(bias
+          ? {
+              locationBias: {
+                circle: { lat: bias.lat, lng: bias.lng, radiusMeters: 60000 },
+              },
+            }
+          : {}),
       });
       const location = results[0]?.location;
       if (!location) return null;
@@ -477,9 +505,64 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
         }
       }
 
+      // Preferenza geografica: l'ancora del giorno della tappa (se c'è).
+      const dayId = stageId
+        ? database
+            .select({ dayId: tripsStages.dayId })
+            .from(tripsStages)
+            .where(and(eq(tripsStages.instanceId, instanceId), eq(tripsStages.id, stageId)))
+            .get()?.dayId ?? null
+        : nullableText(input.dayId);
+      let bias: { lat: number; lng: number } | null = null;
+      if (dayId) {
+        const day = database
+          .select({ anchorLat: tripsDays.anchorLat, anchorLng: tripsDays.anchorLng })
+          .from(tripsDays)
+          .where(and(eq(tripsDays.instanceId, instanceId), eq(tripsDays.id, dayId)))
+          .get();
+        const aLat = nullableNumber(day?.anchorLat);
+        const aLng = nullableNumber(day?.anchorLng);
+        if (aLat !== null && aLng !== null) bias = { lat: aLat, lng: aLng };
+      }
+
       let resolved: StageCoordinates | null = null;
       try {
-        resolved = await geocode(address);
+        resolved = await geocode(address, bias);
+      } catch {
+        return null;
+      }
+      if (!resolved) return null;
+      const lat = nullableNumber(resolved.lat);
+      const lng = nullableNumber(resolved.lng);
+      if (lat === null || lng === null) return null;
+      if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+      return { lat, lng };
+    },
+
+    async geocodeDayAnchor(instanceId, input, dayId) {
+      const givenLat = nullableNumber(input.anchorLat);
+      const givenLng = nullableNumber(input.anchorLng);
+      if (givenLat !== null || givenLng !== null) return null;
+      const address = nullableText(input.anchorAddress);
+      if (!address) return null;
+      if (dayId) {
+        const existing = database
+          .select()
+          .from(tripsDays)
+          .where(and(eq(tripsDays.instanceId, instanceId), eq(tripsDays.id, dayId)))
+          .get();
+        if (!existing) return null;
+        if (
+          existing.anchorAddress === address &&
+          existing.anchorLat !== null &&
+          existing.anchorLng !== null
+        ) {
+          return null;
+        }
+      }
+      let resolved: StageCoordinates | null = null;
+      try {
+        resolved = await geocode(address, null);
       } catch {
         return null;
       }

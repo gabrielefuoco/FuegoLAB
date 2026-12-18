@@ -1439,6 +1439,8 @@ export const STRINGS_IT = {
     operationLike: "Like",
     operationUnlike: "Togli like",
     operationMusicProposal: "Spunto dal video",
+    musicProposalFromVideo: "Dal video: {title}",
+    musicProposalReceipt: "spunto preso in carico",
     operationUnknown: "Proposta Media",
     collectionNameFallback: "Raccolta",
     collectionNameUpdating: "Modifica della raccolta",

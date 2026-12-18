@@ -227,8 +227,15 @@ export function mountTripsRoutes(
     path: "/trips/days",
     body: CreateDayBody,
     status: 201,
-    handler: ({ c, user, body }) =>
-      service.createDay(instanceOf(c, user), body),
+    handler: async ({ c, user, body }) => {
+      const instanceId = instanceOf(c, user);
+      // L'ancora scritta a mano dalla UI si geocodifica come il luogo di una tappa.
+      const coords = await service.geocodeDayAnchor(instanceId, body);
+      return service.createDay(
+        instanceId,
+        coords ? { ...body, anchorLat: coords.lat, anchorLng: coords.lng } : body,
+      );
+    },
   });
 
   defineRoute(api, {
@@ -236,8 +243,13 @@ export function mountTripsRoutes(
     path: "/trips/days/:id",
     params: IdParams,
     body: UpdateDayBody,
-    handler: ({ c, user, params, body }) => {
-      const updated = service.updateDay(instanceOf(c, user), params.id, body);
+    handler: async ({ c, user, params, body }) => {
+      const instanceId = instanceOf(c, user);
+      const coords = await service.geocodeDayAnchor(instanceId, body, params.id);
+      const patch = coords
+        ? { ...body, anchorLat: coords.lat, anchorLng: coords.lng }
+        : body;
+      const updated = service.updateDay(instanceId, params.id, patch);
       if (!updated) throw new AppError("NOT_FOUND", "Giorno non trovato", 404);
       return updated;
     },

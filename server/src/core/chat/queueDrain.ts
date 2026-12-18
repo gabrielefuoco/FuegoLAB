@@ -250,6 +250,9 @@ async function drainOnce(
     messageId,
     content: item.text,
     clientMessageId: item.clientMessageId,
+    // Il risveglio di uno slave in background non è una nuova richiesta della persona:
+    // non deve far scadere la card HITL che sta ancora guardando (QA giro 3, D1).
+    ...(item.clientMessageId?.startsWith("slave:") ? { keepPending: true } : {}),
     ...(chat.title === "Nuova chat" ? { title: makeChatTitle(item.text) } : {}),
     now: now(),
   });

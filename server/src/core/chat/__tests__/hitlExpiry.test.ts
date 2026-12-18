@@ -324,6 +324,63 @@ describe("ticket 146 — scadenza delle proposte HITL", () => {
     expect(row.resolvedAt).toBeNull();
   });
 
+  test("un turno di risveglio (keepPending) non fa scadere le proposte degli altri turni", () => {
+    const tdb = track(createTempTestDb());
+    tdb.seedUsers([{ id: "u1", name: "Alice", email: "alice@example.com" }]);
+    seedChat(tdb, { id: "c-wake" });
+
+    expect(
+      startDurableTurn(tdb.db, {
+        turnId: "turn-1",
+        chatId: "c-wake",
+        userId: "u1",
+        messageId: "m-1",
+        content: "primo",
+      }).ok,
+    ).toBe(true);
+    const pending = propose(tdb, { chatId: "c-wake", turnId: "turn-1" });
+    const chiudi = (turnId: string) =>
+      tdb.db
+        .update(coreSchema.chatTurns)
+        .set({ status: "completed", finishedAt: new Date() })
+        .where(eq(coreSchema.chatTurns.id, turnId))
+        .run();
+    chiudi("turn-1");
+
+    // Il risveglio di uno slave non è una richiesta della persona: la card resta valida.
+    expect(
+      startDurableTurn(tdb.db, {
+        turnId: "turn-wake",
+        chatId: "c-wake",
+        userId: "u1",
+        messageId: "m-2",
+        content: "[slave] ha finito",
+        clientMessageId: "slave:run-1:done:msg-1",
+        keepPending: true,
+      }).ok,
+    ).toBe(true);
+    expect(
+      tdb.db.select().from(pendingActions).where(eq(pendingActions.id, pending.id)).get()!
+        .status,
+    ).toBe("pending");
+
+    // Un turno normale, invece, la scade come sempre.
+    chiudi("turn-wake");
+    expect(
+      startDurableTurn(tdb.db, {
+        turnId: "turn-3",
+        chatId: "c-wake",
+        userId: "u1",
+        messageId: "m-3",
+        content: "terzo",
+      }).ok,
+    ).toBe(true);
+    expect(
+      tdb.db.select().from(pendingActions).where(eq(pendingActions.id, pending.id)).get()!
+        .status,
+    ).toBe("expired");
+  });
+
   test("steer non fa scadere nulla: il messaggio entra nello stesso turno", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
