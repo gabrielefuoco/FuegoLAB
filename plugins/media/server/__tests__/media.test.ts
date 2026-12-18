@@ -20,6 +20,7 @@ import {
   type MediaDatabase,
 } from "../index";
 import { mediaSchema } from "../schema";
+import { FAKE_YT_DLP_SCRIPT } from "./fixtures/fake-ytdlp";
 
 const CORE_MIGRATIONS_DIR = path.resolve(
   import.meta.dir,
@@ -947,5 +948,217 @@ describe("pannelli Media: rotte del ticket 200", () => {
     expect(byId.get("vid-transcribed")!.transcribed).toBe(true);
     expect(byId.get("vid-fresh")!.transcribed).toBe(false);
     expect(byId.get("vid-fresh")!.title).toBe("Video nuovo");
+  });
+});
+
+describe("GET /api/media/items: filtro testo q (catalogo Musica)", () => {
+  test("q filtra case-insensitive su titolo, artisti e album e si combina con kind", async () => {
+    const harness = createHarness();
+    const service = createMediaService({ db: harness.mediaDb });
+    const { app } = createTestApp(harness);
+
+    service.upsertItem("inst-media-a", {
+      videoId: "vid-battisti",
+      kind: "music",
+      title: "La canzone del sole",
+      artists: ["Lucio Battisti"],
+      album: "Umanamente uomo",
+    });
+    service.upsertItem("inst-media-a", {
+      videoId: "vid-altro",
+      kind: "music",
+      title: "Altro brano",
+      artists: ["Artista Due"],
+      album: "Un altro album",
+    });
+    service.upsertItem("inst-media-a", {
+      videoId: "vid-video",
+      kind: "video",
+      title: "Video su Battisti",
+      channelTitle: "Canale",
+    });
+
+    const perArtista = await app.request(
+      "/api/media/items?kind=music&q=BATTISTI&instance=inst-media-a",
+      { headers: { "x-test-user": "user-a" } },
+    );
+    expect(perArtista.status).toBe(200);
+    expect(
+      ((await perArtista.json()) as Array<{ videoId: string }>).map((i) => i.videoId),
+    ).toEqual(["vid-battisti"]);
+
+    // Anche l'album è nel testo cercato, e `kind` continua a filtrare.
+    const perAlbum = await app.request(
+      "/api/media/items?kind=music&q=umanamente&instance=inst-media-a",
+      { headers: { "x-test-user": "user-a" } },
+    );
+    expect(
+      ((await perAlbum.json()) as Array<{ videoId: string }>).map((i) => i.videoId),
+    ).toEqual(["vid-battisti"]);
+
+    const senzaMatch = await app.request(
+      "/api/media/items?kind=music&q=zzz&instance=inst-media-a",
+      { headers: { "x-test-user": "user-a" } },
+    );
+    expect(await senzaMatch.json()).toEqual([]);
+  });
+});
+
+describe("POST /api/media/videos/:id/transcribe", () => {
+  function harnessConFakeYtDlp() {
+    const harness = createHarness();
+    const fakeBin = path.join(harness.tempDir, "fake-yt-dlp.ts");
+    fs.writeFileSync(fakeBin, FAKE_YT_DLP_SCRIPT, "utf8");
+    const service = createMediaService({ db: harness.mediaDb });
+    const { app } = createTestApp(harness, {
+      dataDir: harness.tempDir,
+      ytdlp: { command: [process.execPath, fakeBin], minIntervalMs: 0 },
+    });
+    return { harness, service, app, fakeBin };
+  }
+
+  test("trascrive un video del catalogo senza agente: file nel workspace e video «trascritto»", async () => {
+    const { harness, service, app } = harnessConFakeYtDlp();
+    service.upsertItem("inst-media-a", {
+      videoId: "vidCiao001",
+      kind: "video",
+      title: "Ciao dal canale",
+      channelTitle: "Canale di prova",
+    });
+
+    const res = await app.request(
+      "/api/media/videos/vidCiao001/transcribe?instance=inst-media-a",
+      { method: "POST", headers: { "x-test-user": "user-a" } },
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      transcript: { path: string; language?: string; lines?: number; chars?: number };
+    };
+    expect(body.transcript.path).toBe("out/transcripts/vidCiao001.md");
+    expect(body.transcript.language).toBe("it");
+    expect(body.transcript.lines).toBeGreaterThan(0);
+    expect(body.transcript.chars).toBeGreaterThan(0);
+
+    const file = path.join(
+      harness.tempDir,
+      "workspaces",
+      "inst-media-a",
+      "out",
+      "transcripts",
+      "vidCiao001.md",
+    );
+    expect(fs.existsSync(file)).toBe(true);
+    const markdown = fs.readFileSync(file, "utf8");
+    // Il titolo viene dalla sonda di yt-dlp (il finto risponde «Video di prova»).
+    expect(markdown).toContain("# Video di prova");
+    expect(markdown).toContain("- Canale: Canale di prova");
+    expect(markdown).toContain("Lucio Battisti");
+
+    // La GET dei video lo dà ormai per trascritto.
+    const list = await app.request("/api/media/videos?instance=inst-media-a", {
+      headers: { "x-test-user": "user-a" },
+    });
+    const videos = ((await list.json()) as {
+      videos: Array<{ videoId: string; transcribed: boolean }>;
+    }).videos;
+    expect(videos.find((v) => v.videoId === "vidCiao001")?.transcribed).toBe(true);
+  });
+
+  test("video inesistente nel catalogo → 404", async () => {
+    const { app } = harnessConFakeYtDlp();
+    const res = await app.request(
+      "/api/media/videos/vidSconosciuto/transcribe?instance=inst-media-a",
+      { method: "POST", headers: { "x-test-user": "user-a" } },
+    );
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { code: string }).code).toBe("NOT_FOUND");
+  });
+
+  test("idempotente: se il transcript c'è già non richiama yt-dlp e lo restituisce", async () => {
+    const { harness, service, app, fakeBin } = harnessConFakeYtDlp();
+    service.upsertItem("inst-media-a", {
+      videoId: "vid-idem",
+      kind: "video",
+      title: "Video idempotente",
+    });
+    const url = "/api/media/videos/vid-idem/transcribe?instance=inst-media-a";
+    const first = await app.request(url, {
+      method: "POST",
+      headers: { "x-test-user": "user-a" },
+    });
+    expect(first.status).toBe(200);
+
+    // Il finto yt-dlp sparisce: se la rotta lo richiamasse fallirebbe.
+    fs.rmSync(fakeBin, { force: true });
+    const second = await app.request(url, {
+      method: "POST",
+      headers: { "x-test-user": "user-a" },
+    });
+    expect(second.status).toBe(200);
+    const body = (await second.json()) as {
+      transcript: { path: string; chars: number; alreadyExisted?: boolean };
+    };
+    expect(body.transcript.path).toBe("out/transcripts/vid-idem.md");
+    expect(body.transcript.alreadyExisted).toBe(true);
+    expect(body.transcript.chars).toBeGreaterThan(0);
+    // Il workspace esiste davvero: il file c'è.
+    expect(
+      fs.existsSync(
+        path.join(
+          harness.tempDir,
+          "workspaces",
+          "inst-media-a",
+          "out",
+          "transcripts",
+          "vid-idem.md",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  test("senza sottotitoli → 422; yt-dlp assente nel processo → 503 tipizzato", async () => {
+    const harness = createHarness();
+    const fakeBin = path.join(harness.tempDir, "fake-yt-dlp.ts");
+    fs.writeFileSync(fakeBin, FAKE_YT_DLP_SCRIPT, "utf8");
+    const service = createMediaService({ db: harness.mediaDb });
+    service.upsertItem("inst-media-a", {
+      videoId: "vidnosubs001",
+      kind: "video",
+      title: "Senza sottotitoli",
+    });
+    const { app } = createTestApp(harness, {
+      dataDir: harness.tempDir,
+      ytdlp: { command: [process.execPath, fakeBin], minIntervalMs: 0 },
+    });
+    const noSubs = await app.request(
+      "/api/media/videos/vidnosubs001/transcribe?instance=inst-media-a",
+      { method: "POST", headers: { "x-test-user": "user-a" } },
+    );
+    expect(noSubs.status).toBe(422);
+    expect(((await noSubs.json()) as { code: string }).code).toBe("VALIDATION");
+
+    // yt-dlp non eseguibile: errore tipizzato e chiaro, non un 500 nudo.
+    const harness2 = createHarness();
+    const service2 = createMediaService({ db: harness2.mediaDb });
+    service2.upsertItem("inst-media-a", {
+      videoId: "vid-senza-bin",
+      kind: "video",
+      title: "Video senza binario",
+    });
+    const { app: app2 } = createTestApp(harness2, {
+      dataDir: harness2.tempDir,
+      ytdlp: {
+        command: ["yt-dlp-binario-che-non-esiste-xyz"],
+        minIntervalMs: 0,
+      },
+    });
+    const unavailable = await app2.request(
+      "/api/media/videos/vid-senza-bin/transcribe?instance=inst-media-a",
+      { method: "POST", headers: { "x-test-user": "user-a" } },
+    );
+    expect(unavailable.status).toBe(503);
+    const body = (await unavailable.json()) as { code: string; message: string };
+    expect(body.code).toBe("INTERNAL");
+    expect(body.message).toContain("yt-dlp non è disponibile");
   });
 });

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { ChevronRight, ListMusic, Music } from "lucide-react";
@@ -7,7 +7,9 @@ import { t } from "@/core/i18n/strings.it";
 import {
   Chip,
   ErrorBanner,
+  ListRow,
   QueryRetryState,
+  SearchField,
   SegmentedControl,
   SectionHeader,
 } from "@/core/ui";
@@ -30,10 +32,14 @@ import { SessionPanel } from "./SessionPanel";
 import { useActiveMediaInstance } from "./useActiveMediaInstance";
 
 /**
- * Il pannello dell'agente **musica** (ticket 200): le raccolte dell'istanza con i loro
+ * Il pannello dell'agente **musica** (ticket 200): il **Catalogo** dell'istanza con la
+ * ricerca (tutti i brani, non solo quelli dentro una raccolta), le raccolte con i loro
  * brani (titolo, artista, durata), la coda delle proposte in attesa — le stesse
  * `pending_actions` della card HITL in chat, cliccabili per aprire la chat — e la scheda
  * **Sessione** (impostazioni: stato vivo/morto e comando per rinnovarla, ticket 197).
+ *
+ * Il Catalogo è la prima scheda e quella che si apre: è la vista più utile (tutto il
+ * catalogo, cercabile), mentre le Raccolte sono un sottoinsieme.
  *
  * Nella coda ci sono anche gli spunti che il `video` lascia al `musica`
  * (`media.music_proposal`, etichetta «Spunto dal video»): la riga apre la **chat del
@@ -44,7 +50,7 @@ import { useActiveMediaInstance } from "./useActiveMediaInstance";
  * fermano e non si riparano da soli.
  */
 
-type MusicaTab = "collections" | "queue" | "session";
+type MusicaTab = "catalog" | "collections" | "queue" | "session";
 
 export function MusicaPanel() {
   const { instanceId, name, role, loading } = useActiveMediaInstance();
@@ -84,7 +90,7 @@ export function MusicaPanelView({
 }: MusicaPanelViewProps) {
   const userId = useCurrentUserId();
   const keys = mediaKeys(userId, instanceId);
-  const [tab, setTab] = useState<MusicaTab>("collections");
+  const [tab, setTab] = useState<MusicaTab>("catalog");
   const isOwner = role === "owner";
 
   const collectionsQuery = useQuery({
@@ -161,6 +167,7 @@ export function MusicaPanelView({
           value={tab}
           onChange={setTab}
           options={[
+            { value: "catalog", label: t("media.tabCatalog") },
             { value: "collections", label: t("media.tabCollections") },
             {
               value: "queue",
@@ -175,6 +182,7 @@ export function MusicaPanelView({
       </div>
 
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto pt-3">
+        {tab === "catalog" ? <CatalogTab instanceId={instanceId} /> : null}
         {tab === "collections" ? (
           <CollectionsTab
             collectionsQuery={collectionsQuery}
@@ -198,6 +206,109 @@ export function MusicaPanelView({
           />
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** Attesa fra l'ultimo tasto e la chiamata al server (ricerca del catalogo). */
+const CATALOG_DEBOUNCE_MS = 250;
+
+/**
+ * La tab **Catalogo**: tutti i brani dell'istanza (`kind=music`), cercabili per titolo,
+ * artisti o album. La ricerca è filtrata dal server (`q`, case-insensitive) e parte con
+ * un debounce di 250 ms: niente richiesta a ogni tasto. Le righe sono di sola lettura.
+ */
+function CatalogTab({ instanceId }: { instanceId: string }) {
+  const userId = useCurrentUserId();
+  const keys = mediaKeys(userId, instanceId);
+  const [search, setSearch] = useState("");
+  const [debounced, setDebounced] = useState("");
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebounced(search.trim());
+    }, CATALOG_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const catalogQuery = useQuery({
+    queryKey: keys.catalog(debounced),
+    queryFn: () =>
+      fetchCatalogItems(instanceId, {
+        kind: "music",
+        ...(debounced ? { q: debounced } : {}),
+        limit: 500,
+      }),
+    ...volatileQueryOptions,
+  });
+  const items = useMemo(
+    () => catalogQuery.data ?? [],
+    [catalogQuery.data],
+  );
+
+  return (
+    <div className="space-y-3">
+      <div className="px-3">
+        <SearchField
+          value={search}
+          onChange={setSearch}
+          placeholder={t("media.catalogSearchPlaceholder")}
+          ariaLabel={t("media.catalogSearchAria")}
+          clearAriaLabel={t("media.catalogSearchClearAria")}
+          variant="bordered"
+        />
+      </div>
+
+      {catalogQuery.isError && items.length === 0 ? (
+        <div className="px-3">
+          <ErrorBanner
+            message={
+              catalogQuery.error instanceof Error
+                ? catalogQuery.error.message
+                : t("media.loadError")
+            }
+          />
+          <QueryRetryState
+            message={t("media.loadError")}
+            onRetry={() => void catalogQuery.refetch()}
+          />
+        </div>
+      ) : catalogQuery.isLoading ? (
+        <p className="px-4 py-6 text-center text-meta text-secondary">
+          {t("media.catalogLoading")}
+        </p>
+      ) : items.length === 0 ? (
+        <p className="px-4 py-6 text-center text-meta text-secondary">
+          {debounced
+            ? t("media.catalogNoResults", { query: debounced })
+            : t("media.catalogEmpty")}
+        </p>
+      ) : (
+        <ul className="border-t border-subtle">
+          {items.map((item) => {
+            const artists = item.artists.join(", ");
+            const subtitle = [artists, item.album ?? ""]
+              .filter((part) => part.length > 0)
+              .join(" · ");
+            const duration = formatDuration(item.durationMs);
+            return (
+              <li key={item.id}>
+                <ListRow
+                  title={item.title || t("media.trackUnknown")}
+                  subtitle={subtitle.length > 0 ? subtitle : undefined}
+                  trailing={
+                    duration ? (
+                      <span className="text-micro tabular-nums text-muted">
+                        {duration}
+                      </span>
+                    ) : undefined
+                  }
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

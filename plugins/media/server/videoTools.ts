@@ -1,12 +1,9 @@
-import fs from "node:fs";
 import { Type, type Static } from "typebox";
 import { proposePendingAction, type HitlDatabase } from "@core/hitl/propose";
-import { safeResolveUnder } from "@core/pi/paths";
 import type {
   CustomToolDefinition,
   ToolContext,
 } from "@core/registry/types";
-import { workspaceDirFor } from "@core/workspace/paths";
 import {
   MEDIA_MUSIC_PROPOSAL_ACTION_TYPE,
   mediaMusicProposalDedupeKey,
@@ -20,6 +17,7 @@ import {
   type MediaChannel,
   type MediaService,
 } from "./mediaService";
+import { transcribeVideoToWorkspace } from "./transcribe";
 import {
   YtDlpError,
   YtDlpNoSubtitlesError,
@@ -27,6 +25,8 @@ import {
   createYtDlp,
   type YtDlpTranscriptService,
 } from "./ytdlp";
+
+export { TRANSCRIPTS_DIR } from "./transcribe";
 
 /**
  * I tool dell'agente `video` (ticket 199): canali seguiti, catalogo leggero dei video,
@@ -47,8 +47,6 @@ export const VIDEO_TOOL_LABELS: Record<string, string> = {
   media_propose_music: "Preparo la proposta al musica...",
 };
 
-/** Cartella del workspace dove finiscono le trascrizioni (area scrivibile `out/`). */
-export const TRANSCRIPTS_DIR = "out/transcripts";
 
 const ListChannelsParamsSchema = Type.Object({
   activeOnly: Type.Optional(Type.Boolean()),
@@ -375,43 +373,27 @@ export function createVideoTools(
       ) {
         const instanceId = requireInstanceId(ctx);
         try {
-          const transcript = await ytdlp.transcribe(params.videoId, {
+          // Stessa funzione della rotta del pannello Video: niente logica duplicata.
+          const transcript = await transcribeVideoToWorkspace({
+            ytdlp,
+            service,
+            instanceId,
+            videoId: params.videoId,
             ...(params.langs ? { langs: params.langs } : {}),
             ...(signal ? { signal } : {}),
+            ...(dataDir !== undefined ? { dataDir } : {}),
           });
-
-          // Il documento è grande: sta nel workspace, non nel contesto del turno.
-          const dir = safeResolveUnder(
-            workspaceDirFor(instanceId, dataDir),
-            ...TRANSCRIPTS_DIR.split("/"),
-          );
-          fs.mkdirSync(dir, { recursive: true });
-          const fileName = `${transcript.videoId}.md`;
-          const absolutePath = safeResolveUnder(dir, fileName);
-          fs.writeFileSync(absolutePath, transcript.markdown, "utf8");
-          const relativePath = `${TRANSCRIPTS_DIR}/${fileName}`;
-
-          // Il video trascritto entra nel catalogo come `video` (senza sovrascrivere una
-          // traccia musicale con lo stesso videoId).
-          if (!service.getItemByVideoId(instanceId, transcript.videoId)) {
-            service.upsertItem(instanceId, {
-              videoId: transcript.videoId,
-              kind: "video",
-              title: transcript.title,
-              channelTitle: transcript.channelTitle,
-            });
-          }
 
           return textResult({
             status: "ok",
             videoId: transcript.videoId,
             title: transcript.title,
             channelTitle: transcript.channelTitle,
-            language: transcript.lang,
-            path: relativePath,
+            language: transcript.language,
+            path: transcript.path,
             lines: transcript.lines,
             chars: transcript.chars,
-            message: `Trascrizione salvata in ${relativePath} (${transcript.chars} caratteri). Leggi il file e riassumi in chat: non incollarlo.`,
+            message: `Trascrizione salvata in ${transcript.path} (${transcript.chars} caratteri). Leggi il file e riassumi in chat: non incollarlo.`,
           });
         } catch (err) {
           const mapped = ytdlpFailure(err);

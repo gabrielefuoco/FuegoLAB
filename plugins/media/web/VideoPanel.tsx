@@ -26,11 +26,16 @@ import {
   type MediaVideoDto,
 } from "./api";
 import { useActiveMediaInstance } from "./useActiveMediaInstance";
+import { VideoDetail } from "./VideoDetail";
 
 /**
  * Il pannello dell'agente **video** (ticket 200): i canali seguiti dell'istanza (lista,
  * attiva/spegni, aggiungi con URL o handle, rimuovi) e i video del catalogo (titolo,
  * canale, data, «trascritto» sì/no — il transcript vive nel workspace dell'istanza).
+ *
+ * Ogni riga dei video apre il **dettaglio** dentro il pannello (niente pagina nuova):
+ * titolo, canale, data, link a YouTube, stato della trascrizione, il markdown del
+ * transcript e il pulsante «Trascrivi» per i video che non ce l'hanno ancora.
  *
  * Il pannello è dell'agente attivo: cambiando agente nel rail, questo lascia il posto a
  * quello del `musica`. Mobile 390 e tap target 44 px: li porta il design system.
@@ -67,8 +72,8 @@ export function VideoPanelView({
   instanceName = null,
 }: VideoPanelViewProps) {
   const [tab, setTab] = useState<VideoTab>("channels");
-  const userId = useCurrentUserId();
-  const keys = mediaKeys(userId, instanceId);
+  // Il video aperto nel dettaglio (dentro il pannello, non una rotta nuova).
+  const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -84,7 +89,10 @@ export function VideoPanelView({
           size="sm"
           fullWidth
           value={tab}
-          onChange={setTab}
+          onChange={(next) => {
+            setSelectedVideoId(null);
+            setTab(next);
+          }}
           options={[
             { value: "channels", label: t("media.tabChannels") },
             { value: "videos", label: t("media.tabVideos") },
@@ -95,8 +103,17 @@ export function VideoPanelView({
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto pt-3">
         {tab === "channels" ? (
           <ChannelsTab instanceId={instanceId} />
+        ) : selectedVideoId ? (
+          <VideoDetail
+            instanceId={instanceId}
+            videoId={selectedVideoId}
+            onBack={() => setSelectedVideoId(null)}
+          />
         ) : (
-          <VideosTab instanceId={instanceId} />
+          <VideosTab
+            instanceId={instanceId}
+            onSelect={(videoId) => setSelectedVideoId(videoId)}
+          />
         )}
       </div>
     </div>
@@ -297,7 +314,13 @@ function ChannelsTab({ instanceId }: { instanceId: string }) {
   );
 }
 
-function VideosTab({ instanceId }: { instanceId: string }) {
+function VideosTab({
+  instanceId,
+  onSelect,
+}: {
+  instanceId: string;
+  onSelect: (videoId: string) => void;
+}) {
   const userId = useCurrentUserId();
   const keys = mediaKeys(userId, instanceId);
   const videosQuery = useQuery({
@@ -341,6 +364,7 @@ function VideosTab({ instanceId }: { instanceId: string }) {
             <ListRow
               title={video.title}
               subtitle={subtitle}
+              onClick={() => onSelect(video.videoId)}
               trailing={
                 <Chip size="sm" tone={video.transcribed ? "accent" : "neutral"}>
                   {video.transcribed

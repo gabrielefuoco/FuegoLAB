@@ -51,6 +51,19 @@ export class YtDlpRateLimitError extends YtDlpError {
   }
 }
 
+/**
+ * `yt-dlp` non è eseguibile in questo processo (binario assente / non nel PATH): la
+ * trascrizione non può partire. Errore tipizzato, distinto da un fallimento di YouTube.
+ */
+export class YtDlpUnavailableError extends YtDlpError {
+  constructor(
+    message = "yt-dlp non è disponibile sul server: la trascrizione non può partire.",
+  ) {
+    super(message);
+    this.name = "YtDlpUnavailableError";
+  }
+}
+
 /** Il video non ha sottotitoli (né manuali né automatici) in nessuna delle lingue chieste. */
 export class YtDlpNoSubtitlesError extends YtDlpError {
   constructor(message = "Il video non ha sottotitoli in italiano o inglese.") {
@@ -103,7 +116,20 @@ export function spawnYtDlpRunner(
       child.stderr.on("data", (chunk: string) => {
         stderr += chunk;
       });
-      child.on("error", (err) => reject(err));
+      child.on("error", (err) => {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || code === "EACCES") {
+          reject(
+            new YtDlpUnavailableError(
+              `yt-dlp non è disponibile sul server (comando "${bin}" non eseguibile: ${code}).`,
+            ),
+          );
+          return;
+        }
+        reject(
+          new YtDlpError(`yt-dlp non è partito: ${err.message}`),
+        );
+      });
       child.on("close", (code) => {
         resolve({ exitCode: code ?? 1, stdout, stderr });
       });
