@@ -268,7 +268,7 @@ describe("ChatWorkspace messaggi silenziosi e budget auto-riparazione", () => {
     // Il messaggio silenzioso non appare né come bolla né come nodo nel flusso messaggi.
     expect(host.textContent).not.toContain("PROMPT SILENZIOSO NASCOSTO");
     expect(host.textContent).toContain("Risposta visibile dopo la riparazione");
-    const flowContainer = host.querySelector("div.space-y-6");
+    const flowContainer = host.querySelector('[role="log"] > div');
     // 3 messaggi visibili + <div ref={bottomRef} /> = 4 figli (nessun nodo vuoto per il messaggio hidden).
     expect(flowContainer?.children.length).toBe(4);
 

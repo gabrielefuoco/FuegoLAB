@@ -227,4 +227,34 @@ describe("Esc nel composer (ticket 169)", () => {
     expect(server.abort()).toBe(0);
     expect(bottone(host, "Interrompi") === undefined).toBe(true);
   });
+
+  test("composer mobile: placeholder compatto su una riga e altezza azzerata quando è vuoto", async () => {
+    const server = serverTurnoInfinito();
+    const host = mount();
+    await waitFor(() => host.querySelector("textarea") !== null);
+
+    const ta = campo(host);
+    expect(ta.getAttribute("rows")).toBe("1");
+    expect((ta.placeholder ?? "").length <= 16).toBe(true);
+    expect(ta.className).toContain("whitespace-nowrap");
+    expect(ta.className).toContain("placeholder:truncate");
+    expect(ta.style.height).toBe("");
+
+    // Scrive testo su più righe e poi svuota: l'altezza inline deve azzerarsi per restare a 1 riga.
+    Object.defineProperty(ta, "scrollHeight", { configurable: true, value: 84 });
+    scrivi(ta, "riga 1\nriga 2\nriga 3");
+    expect(ta.style.height).toBe("84px");
+    scrivi(ta, "");
+    expect(ta.style.height).toBe("");
+
+    // Durante un turno in corso (steer), il placeholder resta corto e non va a capo.
+    scrivi(ta, "ciao");
+    invio(ta);
+    await waitFor(() => server.invii() === 1);
+    await waitFor(() => bottone(host, "Interrompi") !== undefined);
+    expect(ta.value).toBe("");
+    expect((ta.placeholder ?? "").length <= 24).toBe(true);
+    expect(ta.className).toContain("whitespace-nowrap");
+    expect(ta.style.height).toBe("");
+  });
 });

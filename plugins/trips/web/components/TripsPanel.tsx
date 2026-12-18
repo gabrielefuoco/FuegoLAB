@@ -95,7 +95,7 @@ export function TripsPanel({
   return (
     <div className="scroll-slim flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
       {/* testata: il viaggio (nome dell'istanza), la vista, le azioni */}
-      <header className="flex flex-col gap-2">
+      <header className="flex shrink-0 flex-col gap-2">
         <div className="min-w-0">
           <h2 className="truncate text-title font-semibold text-primary">
             {tripName ?? t("trips.appName")}
@@ -152,7 +152,7 @@ export function TripsPanel({
           <div
             role="tablist"
             aria-label={t("trips.daysAria")}
-            className="scroll-slim -mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
+            className="scroll-slim -mx-1 flex shrink-0 gap-2 overflow-x-auto px-1 pb-1"
           >
             {days.map((day, index) => (
               <Chip
@@ -176,7 +176,7 @@ export function TripsPanel({
               onSelectDay={setSelectedDayId}
             />
           ) : activeDay ? (
-            <section className="flex flex-col gap-3" aria-label={activeDay.title}>
+            <section className="flex shrink-0 flex-col gap-3" aria-label={activeDay.title}>
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <h3 className="break-words text-title font-semibold text-primary">

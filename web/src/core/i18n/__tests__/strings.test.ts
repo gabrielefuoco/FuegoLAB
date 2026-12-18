@@ -14,7 +14,7 @@ describe("strings.it catalog (pure)", () => {
   });
 
   test("t() risolve chiavi esistenti e interpola i parametri", () => {
-    expect(t("chat.placeholder")).toBe("Scrivi un messaggio…");
+    expect(t("chat.placeholder")).toBe("Messaggio…");
     expect(t("hitl.batchConfirm", { count: 3 })).toBe("Conferma tutti (3)");
     expect(t("books.changeEdition", { count: 2 })).toBe("Cambia edizione (2)");
   });

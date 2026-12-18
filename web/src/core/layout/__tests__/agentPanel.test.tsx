@@ -250,4 +250,53 @@ describe("pannello per agente (ticket 195)", () => {
     expect(tablist!.querySelectorAll('button[role="tab"]')).toHaveLength(2);
     expect(tabSuperficie(host, "Pannello")).toBeNull();
   });
+
+  test("su mobile il pannello prende l'intera larghezza e vincola l'altezza con flex-col per lo scorrimento", async () => {
+    const matchOrig = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+
+    try {
+      const app = manifest({
+        agents: [{ id: "planner", name: "Pianificatore", description: "Viaggi" }],
+      });
+      const host = monta(
+        <AppWorkspace
+          manifest={app}
+          hitlRenderers={{}}
+          panel={{
+            label: "Itinerario",
+            content: <div data-testid="trips-scroll" className="min-h-0 flex-1 overflow-y-auto">Contenuto</div>,
+          }}
+        />,
+        "/prova/itinerario",
+      );
+      await attendi(() => host.querySelector('[data-testid="trips-scroll"]') !== null);
+
+      const shellRoot = host.firstElementChild as HTMLElement;
+      expect(shellRoot.className).toContain("min-h-0");
+      expect(shellRoot.className).not.toContain("min-h-[100svh]");
+
+      const panelSection = host.querySelector('section[aria-label="Itinerario"]') as HTMLElement;
+      expect(panelSection).not.toBeNull();
+      expect(panelSection.className).toContain("min-w-0");
+      expect(panelSection.className).toContain("flex-1");
+
+      const contentHost = host.querySelector('[data-testid="trips-scroll"]')!.parentElement as HTMLElement;
+      expect(contentHost.className).toContain("flex");
+      expect(contentHost.className).toContain("flex-col");
+      expect(contentHost.className).toContain("min-h-0");
+      expect(contentHost.className).toContain("flex-1");
+    } finally {
+      window.matchMedia = matchOrig;
+    }
+  });
 });

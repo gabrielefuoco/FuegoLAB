@@ -506,7 +506,7 @@ body,
      * spariva). Lì la scatola resta 36px e si allarga l'**area che risponde** con un
      * pseudo-elemento — stessa cosa che faceva `after:-inset-1` scritto a mano nell'header.
      */
-    .tap-target {
+    .tap-target:not(.tap-target-square) {
       min-height: 2.75rem;
     }
 

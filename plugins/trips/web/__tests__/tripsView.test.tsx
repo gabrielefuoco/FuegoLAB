@@ -812,4 +812,19 @@ describe("TripMap — Google Maps JS (ticket 214)", () => {
     expect(chiamate).toBe(2);
     expect(log.maps).toHaveLength(1);
   });
+
+  test("TripsPanel usa contenitore scorrevole min-h-0 flex-1 e shrink-0 su testata/linguette/sezione", () => {
+    const host = pannello();
+    const scroller = host.firstElementChild as HTMLElement;
+    expect(scroller.className).toContain("min-h-0");
+    expect(scroller.className).toContain("flex-1");
+    expect(scroller.className).toContain("overflow-y-auto");
+
+    const header = scroller.querySelector("header")!;
+    const tablist = scroller.querySelector('[role="tablist"][aria-label="Giorni del viaggio"]')!;
+    const section = scroller.querySelector("section")!;
+    expect(header.className).toContain("shrink-0");
+    expect(tablist.className).toContain("shrink-0");
+    expect(section.className).toContain("shrink-0");
+  });
 });
