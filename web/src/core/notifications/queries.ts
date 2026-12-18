@@ -30,6 +30,9 @@ export function useNotificationsQuery(options: { enabled?: boolean } = {}) {
     queryKey: notificationsKeys.list(userId),
     queryFn: fetchNotifications,
     ...volatileQueryOptions,
+    // Un minuto: il pallino compare anche senza reload o cambio fuoco (QA UI 2026-12-18).
+    // `refetchIntervalInBackground` resta spento: a scheda nascosta non si chiede niente.
+    refetchInterval: 60_000,
     enabled: userId !== ANON_USER && (options.enabled ?? true),
   });
 }
