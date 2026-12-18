@@ -7,6 +7,7 @@ import { MemoryRouter } from "react-router-dom";
 import { ToastProvider } from "@/core/ui";
 import { MusicaPanelView } from "../MusicaPanel";
 import { VideoPanelView } from "../VideoPanel";
+import { transcriptBody } from "../VideoDetail";
 
 const { createRoot } = await import("react-dom/client");
 
@@ -257,7 +258,9 @@ describe("pannello Video · dettaglio e trascrizione", () => {
         expect(target.searchParams.get("instanceId")).toBe("inst-media-a");
         const path = target.searchParams.get("path");
         if (path === "out/transcripts/vid-trascritto.md") {
-          return text("# Trascrizione vecchia\n\nCiao a tutti dal video.");
+          return text(
+            "# Video trascritto\n\n- Video: https://youtu.be/vid-trascritto\n- Canale: Canale Uno\n- Lingua: it\n\n## Trascrizione\n\nCiao a tutti dal video.",
+          );
         }
         if (path === "out/transcripts/vid-nuovo.md" && nuovoTrascritto) {
           return text("# Trascrizione nuova\n\nNuovo parlato trascritto.");
@@ -304,6 +307,11 @@ describe("pannello Video · dettaglio e trascrizione", () => {
     // La trascrizione è letta dal workspace e resa in markdown.
     expect(host.textContent).toContain("Trascrizione");
     expect(host.textContent).toContain("Ciao a tutti dal video.");
+    // Una sola intestazione «Trascrizione»: quella della sezione. L'intestazione del
+    // documento (`## Trascrizione`) e il preambolo (titolo/link/canale) sono già in cima.
+    expect(host.textContent?.match(/Trascrizione/g)).toHaveLength(1);
+    expect(host.querySelectorAll("h1").length).toBe(0);
+    expect(host.textContent).not.toContain("Lingua: it");
     expect(
       calls.some(
         (c) =>
@@ -348,5 +356,28 @@ describe("pannello Video · dettaglio e trascrizione", () => {
         b.textContent?.includes("Trascrivi"),
       ),
     ).toBe(false);
+  });
+});
+
+describe("transcriptBody", () => {
+  test("toglie preambolo e intestazione del documento: resta il parlato", () => {
+    const doc = [
+      "# Titolo del video",
+      "",
+      "- Video: https://youtu.be/abc",
+      "- Canale: Canale Uno",
+      "- Lingua: it",
+      "",
+      "## Trascrizione",
+      "",
+      "Prima battuta.",
+      "Seconda battuta.",
+    ].join("\n");
+    expect(transcriptBody(doc)).toBe("Prima battuta.\nSeconda battuta.");
+  });
+
+  test("senza intestazione «## Trascrizione» il documento resta com'è", () => {
+    const doc = "# Trascrizione vecchia\n\nCiao a tutti dal video.";
+    expect(transcriptBody(doc)).toBe(doc);
   });
 });

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, List, Map as MapIcon, MapPin, Pencil, Plus, Upload } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import {
@@ -21,6 +21,79 @@ import { StageCard } from "./StageCard";
 import { TripMap } from "./TripMap";
 
 export type TripsView = "timeline" | "map";
+
+/**
+ * Sfumatura ai bordi della riga dei giorni: quando i giorni sono più di quanti ne stiano
+ * nella larghezza del pannello (a 390 sono cinque linguette da 172px) il bordo sfuma e dice
+ * «ce n'è altri di là», senza badge né frecce. `mask-image` invece di un velo colorato:
+ * funziona su qualunque sfondo e non copre niente (i bordi restano cliccabili).
+ */
+export function edgeMask(left: boolean, right: boolean): string | undefined {
+  if (!left && !right) return undefined;
+  const stops = [
+    ...(left ? ["transparent 0", "#000 1.5rem"] : ["#000 0"]),
+    ...(right ? ["#000 calc(100% - 1.5rem)", "transparent 100%"] : ["#000 100%"]),
+  ];
+  return `linear-gradient(to right, ${stops.join(", ")})`;
+}
+
+function DayTabs({
+  days,
+  activeDayId,
+  onSelect,
+}: {
+  days: readonly TripDay[];
+  activeDayId: string | null;
+  onSelect: (dayId: string) => void;
+}) {
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    const update = () => {
+      const right = row.scrollWidth - row.clientWidth - row.scrollLeft > 2;
+      const left = row.scrollLeft > 2;
+      setEdges((prev) =>
+        prev.left === left && prev.right === right ? prev : { left, right },
+      );
+    };
+    update();
+    row.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(row);
+    return () => {
+      row.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, [days]);
+
+  const mask = edgeMask(edges.left, edges.right);
+
+  return (
+    <div
+      ref={rowRef}
+      role="tablist"
+      aria-label={t("trips.daysAria")}
+      className="scroll-slim -mx-1 flex shrink-0 gap-2 overflow-x-auto px-1 pb-1"
+      style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
+    >
+      {days.map((day, index) => (
+        <Chip
+          key={day.id}
+          role="tab"
+          aria-selected={day.id === activeDayId}
+          active={day.id === activeDayId}
+          tone="accent"
+          onClick={() => onSelect(day.id)}
+        >
+          {dayTabLabel(day, index)}
+        </Chip>
+      ))}
+    </div>
+  );
+}
 
 export interface TripsPanelProps {
   /** Il nome del viaggio (l'istanza attiva). */
@@ -149,24 +222,11 @@ export function TripsPanel({
       ) : (
         <>
           {/* i giorni: linguette scorrevoli; il giorno scelto è anche quello della mappa */}
-          <div
-            role="tablist"
-            aria-label={t("trips.daysAria")}
-            className="scroll-slim -mx-1 flex shrink-0 gap-2 overflow-x-auto px-1 pb-1"
-          >
-            {days.map((day, index) => (
-              <Chip
-                key={day.id}
-                role="tab"
-                aria-selected={day.id === activeDayId}
-                active={day.id === activeDayId}
-                tone="accent"
-                onClick={() => setSelectedDayId(day.id)}
-              >
-                {dayTabLabel(day, index)}
-              </Chip>
-            ))}
-          </div>
+          <DayTabs
+            days={days}
+            activeDayId={activeDayId}
+            onSelect={setSelectedDayId}
+          />
 
           {view === "map" ? (
             <TripMap

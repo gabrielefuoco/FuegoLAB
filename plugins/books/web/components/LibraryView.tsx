@@ -93,8 +93,10 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
 
         {/* Chip filtri voto + toggle ordinamento (solo su Letti) */}
         {statusTab === "read" && (
-          <div className="flex items-center gap-2">
-            <div className="no-scrollbar flex flex-1 gap-1.5 overflow-x-auto py-0.5">
+          <div className="flex items-start gap-2">
+            {/* a 390 i cinque chip non ci stanno in una riga (302px su 264): vanno a capo
+                invece di scorrere, così «Senza voto» non si legge troncato a metà parola */}
+            <div className="flex flex-1 flex-wrap gap-1.5 py-0.5">
               {RATING_FILTER_OPTIONS.map((chip) => (
                 <Chip
                   key={chip.id}

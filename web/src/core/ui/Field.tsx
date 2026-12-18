@@ -100,7 +100,15 @@ export function FieldInput({
 }: FieldInputProps) {
   const input = (
     <input
-      className={fieldControlClass({ density, surface, className })}
+      // `w-full min-w-0`: un campo senza larghezza propria si prende quella che ha
+      // (altrimenti vale la larghezza intrinseca del carattere — su mobile 16px sono
+      // ~262px, e il campo esce dal foglio). Chi vuole una misura fissa la impone con
+      // `!` (es. `w-20!`): questo è un default, non un vincolo.
+      className={fieldControlClass({
+        density,
+        surface,
+        className: cn("w-full min-w-0", className),
+      })}
       {...rest}
     />
   );
@@ -135,7 +143,7 @@ export function FieldTextarea({
       className={fieldControlClass({
         density,
         surface,
-        className: cn("w-full resize-none", className),
+        className: cn("w-full min-w-0 resize-none", className),
       })}
       {...rest}
     />

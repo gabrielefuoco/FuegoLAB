@@ -8,7 +8,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/core/ui";
-import { TripsPanel } from "../components/TripsPanel";
+import { TripsPanel, edgeMask } from "../components/TripsPanel";
 import type { TripDay, TripDocument, TripStage } from "../../types";
 import type { GoogleMapsApi } from "../googleMaps";
 
@@ -826,5 +826,17 @@ describe("TripMap — Google Maps JS (ticket 214)", () => {
     expect(header.className).toContain("shrink-0");
     expect(tablist.className).toContain("shrink-0");
     expect(section.className).toContain("shrink-0");
+  });
+});
+
+describe("linguette dei giorni — indizio di scorrimento", () => {
+  test("la sfumatura compare solo dal lato dove c'è altro da scorrere", () => {
+    expect(edgeMask(false, false)).toBe(undefined);
+    expect(edgeMask(false, true)).toContain("transparent 100%");
+    expect(edgeMask(false, true)).not.toContain("transparent 0");
+    expect(edgeMask(true, false)).toContain("transparent 0");
+    expect(edgeMask(true, false)).not.toContain("transparent 100%");
+    expect(edgeMask(true, true)).toContain("transparent 0");
+    expect(edgeMask(true, true)).toContain("transparent 100%");
   });
 });
