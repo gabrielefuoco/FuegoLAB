@@ -241,6 +241,7 @@ describe("AppSidebar aperta", () => {
       reactProps?.onChange?.({ target: { value: "inesistente" } });
     });
     expect(host.textContent).toContain("Nessun risultato per «inesistente»");
+    expect(host.textContent).toContain("La ricerca guarda solo il titolo delle conversazioni.");
     expect(host.textContent).not.toContain("Nessuna conversazione.");
   });
 

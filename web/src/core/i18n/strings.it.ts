@@ -100,6 +100,8 @@ export const STRINGS_IT = {
     searchAria: "Cerca nelle conversazioni",
     noChats: "Nessuna conversazione.",
     noResults: "Nessun risultato per «{query}»",
+    /** La ricerca guarda solo il titolo: dirlo evita di crederla rotta. */
+    noResultsHint: "La ricerca guarda solo il titolo delle conversazioni.",
     groupToday: "Oggi",
     groupYesterday: "Ieri",
     groupWeek: "Ultimi 7 giorni",
