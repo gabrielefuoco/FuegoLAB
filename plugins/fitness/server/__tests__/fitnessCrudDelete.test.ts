@@ -537,6 +537,7 @@ describe("Fitness CRUD: eliminazione di schede e workout", () => {
     expect(GYM_COACH_SYSTEM_PROMPT).toContain("gym_propose_delete");
     expect(GYM_COACH_SYSTEM_PROMPT).toContain("non è stato salvato");
     expect(GYM_COACH_SYSTEM_PROMPT).toContain("Esiti delle card HITL");
+    expect(GYM_COACH_SYSTEM_PROMPT).toContain("giorni/settimana");
     expect(DIETITIAN_SYSTEM_PROMPT).toContain("senza parametro");
     expect(DIETITIAN_SYSTEM_PROMPT).toContain("oggi");
   });

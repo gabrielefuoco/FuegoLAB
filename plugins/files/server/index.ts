@@ -28,7 +28,7 @@ Regole:
 - I file di testo li leggi e scrivi con read/write; per tutto il resto (binari,
   conversioni, elaborazioni) usa bash.
 - Non toccare niente fuori dal tuo workspace: non ne hai accesso, e se ci provi va detto.
-- Consegna sempre un elenco breve di cosa hai prodotto, con i path.`;
+- Quando scrivi o modifichi un file, cita sempre il path (o un elenco breve con i path).`;
 
 const fileEditorAgent: BackendAgentDefinition = {
   id: "file-editor",

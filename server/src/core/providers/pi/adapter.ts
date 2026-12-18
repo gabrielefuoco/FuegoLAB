@@ -63,7 +63,7 @@ import {
   type TurnRuntimeRef,
 } from "../types";
 import { toMeasureSignal, toProviderEvents } from "./translate";
-import { todayPromptLine } from "./today";
+import { composeAgentSystemPrompt } from "./today";
 import { containerWorkspacePath } from "../../workspace/paths";
 import { setDefaultProviderHost } from "../defaultHost";
 import { GROUP_KILL_GRACE_MS } from "@fuegolab/shared/process";
@@ -1022,11 +1022,9 @@ export class PiSessionHost implements ProviderHost {
       additionalSkillPaths: input.workspaceDir
         ? skillsDirsFor(input.workspaceDir).filter((dir) => fs.existsSync(dir))
         : [],
-      systemPromptOverride: () => {
-        // La data di oggi (Core, per tutti gli agenti): il modello non ha un orologio.
-        const base = `${input.agent.systemPrompt}\n\n${todayPromptLine()}`;
-        return skillPrompt ? `${base}\n\n${skillPrompt}` : base;
-      },
+      systemPromptOverride: () =>
+        // La data di oggi e le regole condivise (Core, per tutti gli agenti e slave).
+        composeAgentSystemPrompt(input.agent.systemPrompt, skillPrompt),
       appendSystemPromptOverride: () =>
         // Le due righe che restano nel prompt: la grammatica è nella skill, non qui.
         // Solo con un workspace: senza, la skill non esiste e il modello cercherebbe un file

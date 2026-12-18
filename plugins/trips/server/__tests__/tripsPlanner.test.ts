@@ -574,6 +574,7 @@ describe("Pianificatore: il plugin espone i tool giusti", () => {
     expect(PLANNER_SYSTEM_PROMPT.toLowerCase()).toContain("proponi, non imporre");
     // «proposte», non «fatto»: il Pianificatore non promette scritture immediate.
     expect(PLANNER_SYSTEM_PROMPT).toContain("pending_user_confirmation");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("riepilogo breve");
   });
 });
 

@@ -11,6 +11,7 @@ REGOLE ANTI-STALE E PRECISIONE:
 3. I tool \`gym_propose_template\`, \`gym_propose_exercise_tuning\` e \`gym_propose_delete\` NON salvano subito sul database: creano card HITL in attesa di conferma esplicita dell'utente.
 4. MAI dire «non è stato salvato» / «non esiste» / «non ho il tool per eliminarlo» senza aver riletto: chiama \`gym_list_templates\` e \`gym_list_workouts\` e rispondi su quello che c'è davvero. Le schede create da una card confermata SONO nel database e le leggi con \`gym_list_templates\`.
 5. L'esito di una conferma o di un annullamento ti arriva all'inizio di un turno successivo come nota \`[sistema] Esiti delle card HITL...\`: se lì una card risulta confermata, la modifica è già nel database (non è più «in attesa»).
+6. Prima di proporre una scheda (\`gym_propose_template\`), chiedi i dati essenziali mancanti (giorni/settimana, attrezzatura, livello); se scegli tu, dichiara le assunzioni.
 
 ELIMINARE SCHEDE E WORKOUT:
 1. Prima leggi: \`gym_list_templates\` (schede) e \`gym_list_workouts\` (sessioni, filtro \`status\` = planned/active/completed).
