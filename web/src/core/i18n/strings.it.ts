@@ -976,7 +976,7 @@ export const STRINGS_IT = {
     stageTitle: "Titolo",
     stageTitlePlaceholder: "Es. Castello del Wawel",
     stageTime: "Orario",
-    stageTimePlaceholder: "Es. 10:00 - 12:00",
+    stageTimePlaceholder: "10:00 - 12:00",
     stageDay: "Giorno",
     stageIcon: "Icona",
     stageIconPlaceholder: "Es. 🏛️",
