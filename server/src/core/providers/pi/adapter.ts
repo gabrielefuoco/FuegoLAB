@@ -20,6 +20,12 @@ import type {
   TurnOutcome,
 } from "@fuegolab/shared/provider";
 import { READ_TOOL, createSandboxReadTool } from "../../attachments/readTool";
+import type { ChatDb } from "../../chat/messagesRepo";
+import {
+  HITL_STATUS_TOOL,
+  HITL_WAIT_TOOL,
+  createHitlTools,
+} from "../../hitl/tools";
 import type { SandboxConfig } from "../../sandbox/exec";
 import { ensureWorkspace, workspaceKeyForChat } from "../../workspace/paths";
 import { loadAgentSkills, seedSkillFiles, skillsDirsFor } from "../../workspace/skills";
@@ -185,6 +191,7 @@ export type SessionFactory = (
 ) => Promise<AgentSessionLike>;
 
 export interface PiSessionHostOptions {
+  db?: ChatDb;
   dataDir?: string;
   agentDir?: string;
   sandboxDir?: string;
@@ -287,7 +294,7 @@ export function planCoreToolNames(params: {
   workspaceEnabled: boolean;
   sandboxBashEnabled: boolean;
 }): string[] {
-  const names = [READ_TOOL];
+  const names = [READ_TOOL, HITL_STATUS_TOOL, HITL_WAIT_TOOL];
   if (params.workspaceEnabled) {
     // `save_artifact` (ticket 182) sta con il workspace: registra un documento del
     // workspace nelle viste. Senza workspace non c'è documento da registrare.
@@ -797,6 +804,7 @@ export class PiSessionHost implements ProviderHost {
    */
   private readonly subagentSessions = new Set<PiProviderSession>();
 
+  private readonly db?: ChatDb;
   private readonly dataDir: string;
   private readonly sandboxConfig: SandboxConfig | null;
   private readonly agentDir: string;
@@ -828,6 +836,7 @@ export class PiSessionHost implements ProviderHost {
   private runtimePromise: Promise<ModelRuntime> | null = null;
 
   constructor(options: PiSessionHostOptions = {}) {
+    this.db = options.db;
     this.dataDir = getDataDir(options.dataDir);
     this.sandboxConfig = options.sandboxConfig ?? null;
     this.agentDir = options.agentDir
@@ -1337,6 +1346,10 @@ export class PiSessionHost implements ProviderHost {
         sandboxDir: this.sandboxDir,
         userId,
         workspaceDir,
+      }),
+      ...createHitlTools({
+        ctx: toolCtx,
+        ...(this.db ? { database: this.db as never } : {}),
       }),
     ];
     // Un artefatto è un documento dell'istanza (ticket 182): il tool del core sta con il

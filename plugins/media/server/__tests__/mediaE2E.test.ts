@@ -770,9 +770,11 @@ describe("Media end-to-end: ricerca → proposta → conferma → raccolta, vide
         "Cerca «jazz per lavorare» e proponi una raccolta",
       );
 
-      // I tool del musica sono gli otto del plugin (più il `read` del Core, senza
-      // workspace): niente file, niente comandi, nessun tool del video.
+      // I tool del musica sono gli otto del plugin (più quelli sempre presenti del Core:
+      // `read`, `hitl_status`, `hitl_wait`, senza workspace): niente file, niente comandi, nessun tool del video.
       expect(observed.toolNames.musica).toEqual([
+        "hitl_status",
+        "hitl_wait",
         "media_get_collection",
         "media_get_history",
         "media_get_library",
@@ -983,10 +985,12 @@ describe("Media end-to-end: ricerca → proposta → conferma → raccolta, vide
       );
 
       // I tool del video sono quelli veri: i sei del plugin più quelli del Core col
-      // workspace (`read`, `write`, `move_file`, `delete_file`, `deliver_file`, `save_artifact`).
+      // workspace (`read`, `hitl_status`, `hitl_wait`, `write`, `move_file`, `delete_file`, `deliver_file`, `save_artifact`).
       expect(observed.toolNames.video).toEqual([
         "delete_file",
         "deliver_file",
+        "hitl_status",
+        "hitl_wait",
         "media_add_channel",
         "media_channel_videos",
         "media_list_channels",

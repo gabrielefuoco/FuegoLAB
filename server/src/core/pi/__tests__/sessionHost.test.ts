@@ -241,7 +241,9 @@ describe("PiSessionHost: una sessione per turno, niente pool", () => {
 
   test("release() dispone la sessione, svuota il registro ed è idempotente", async () => {
     const dataDir = mkTempDir();
-    const fake = new FakeAgentSession({ activeToolNames: ["ping_tool", "read"] });
+    const fake = new FakeAgentSession({
+      activeToolNames: ["ping_tool", "read", "hitl_status", "hitl_wait"],
+    });
     const host = makeHost({
       dataDir,
       sessionFactory: async () => fake,
@@ -269,7 +271,9 @@ describe("PiSessionHost: una sessione per turno, niente pool", () => {
 
   test("dispose(userId, chatId) chiude la sessione attiva; disposeAll non lancia su sessioni già disposte", async () => {
     const dataDir = mkTempDir();
-    const fake = new FakeAgentSession({ activeToolNames: ["ping_tool", "read"] });
+    const fake = new FakeAgentSession({
+      activeToolNames: ["ping_tool", "read", "hitl_status", "hitl_wait"],
+    });
     const host = makeHost({ dataDir, sessionFactory: async () => fake });
 
     await host.openSession({
@@ -598,8 +602,13 @@ describe("PiSessionHost: una sessione per turno, niente pool", () => {
         turnRuntime: { turnId: `turn-real-${i}`, emitHitlProposed: () => {} },
       });
       try {
-        // i tool del plugin più quello che il core aggiunge sempre
-        expect(acq.session.getActiveToolNames()).toEqual(["ping_tool", "read"]);
+        // i tool del plugin più quelli che il core aggiunge sempre
+        expect(acq.session.getActiveToolNames()).toEqual([
+          "ping_tool",
+          "read",
+          "hitl_status",
+          "hitl_wait",
+        ]);
       } finally {
         acq.release();
       }

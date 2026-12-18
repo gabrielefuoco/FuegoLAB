@@ -23,7 +23,7 @@ describe("core/providers/pi — la data di oggi nel prompt", () => {
   test("la guida condivisa entra nel system prompt composto (con e senza skill) e resta breve", () => {
     const lines = SHARED_BEHAVIOUR_RULES.split("\n").filter((l) => l.trim().length > 0);
     expect(lines.length).toBeGreaterThanOrEqual(5);
-    expect(lines.length).toBeLessThanOrEqual(7);
+    expect(lines.length).toBeLessThanOrEqual(8);
 
     const fixedNow = new Date("2026-12-18T10:00:00.000Z");
     const withoutSkills = composeAgentSystemPrompt("Prompt agente.", "", fixedNow);
@@ -31,6 +31,8 @@ describe("core/providers/pi — la data di oggi nel prompt", () => {
     expect(withoutSkills).toContain("2026-12-18");
     expect(withoutSkills).toContain(SHARED_BEHAVIOUR_RULES);
     expect(withoutSkills).toContain("Card HITL:");
+    expect(withoutSkills).toContain("hitl_wait");
+    expect(withoutSkills).toContain("hitl_status");
     expect(withoutSkills).toContain("Dati essenziali:");
     expect(withoutSkills).toContain("Date:");
 

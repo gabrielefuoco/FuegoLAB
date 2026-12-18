@@ -1,6 +1,7 @@
 import { and, eq, ne } from "drizzle-orm";
 import { pendingActions } from "../db/schema";
 import type { HitlDatabase } from "./propose";
+import { closeHitlWaitsForActions, closeHitlWaitsForChat } from "./waits";
 
 /**
  * Scadenza delle proposte (ticket 146, decisione del ticket 141).
@@ -30,7 +31,7 @@ export function expirePendingActionsForChat(
   chatId: string,
   now = new Date(),
 ): number {
-  return writer
+  const expired = writer
     .update(pendingActions)
     .set({ status: "expired", resolvedAt: now })
     .where(
@@ -40,7 +41,9 @@ export function expirePendingActionsForChat(
       ),
     )
     .returning({ id: pendingActions.id })
-    .all().length;
+    .all();
+  closeHitlWaitsForChat(writer, chatId, "expired", now);
+  return expired.length;
 }
 
 /** Evento (b): parte un nuovo turno, quindi il contesto delle proposte precedenti è cambiato. */
@@ -49,7 +52,7 @@ export function expirePendingActionsOfOtherTurns(
   params: { chatId: string; turnId: string },
   now = new Date(),
 ): number {
-  return writer
+  const expired = writer
     .update(pendingActions)
     .set({ status: "expired", resolvedAt: now })
     .where(
@@ -60,7 +63,15 @@ export function expirePendingActionsOfOtherTurns(
       ),
     )
     .returning({ id: pendingActions.id })
-    .all().length;
+    .all();
+  if (expired.length > 0) {
+    closeHitlWaitsForActions(writer, {
+      actionIds: expired.map((row) => row.id),
+      reason: "expired",
+      now,
+    });
+  }
+  return expired.length;
 }
 
 /**
@@ -82,7 +93,7 @@ export function expireUnansweredPendingActions(
   params: { chatId: string; turnId: string },
   now = new Date(),
 ): number {
-  return writer
+  const expired = writer
     .update(pendingActions)
     .set({ status: "expired", resolvedAt: now })
     .where(
@@ -93,5 +104,13 @@ export function expireUnansweredPendingActions(
       ),
     )
     .returning({ id: pendingActions.id })
-    .all().length;
+    .all();
+  if (expired.length > 0) {
+    closeHitlWaitsForActions(writer, {
+      actionIds: expired.map((row) => row.id),
+      reason: "expired",
+      now,
+    });
+  }
+  return expired.length;
 }

@@ -440,7 +440,16 @@ export function createAutomationRoutes(deps: AutomationRoutesDeps): Hono<AppEnv>
         );
       }
 
-      const hitlDeps: HitlDeps = { database: db, getApp: deps.getApp };
+      const hitlDeps: HitlDeps = {
+        database: db,
+        getApp: deps.getApp,
+        wake: {
+          sessionHost: deps.sessionHost,
+          getApp: deps.getApp,
+          dataDir: deps.dataDir,
+          now: deps.now,
+        },
+      };
       const decision = body.decision ?? "confirm";
 
       try {

@@ -335,6 +335,7 @@ export function createCore(config: CoreConfig): Core {
   });
 
   const sessionHost = provider.createHost({
+    db: database.db,
     dataDir: env.dataDir,
     llmProvider: env.llmProvider,
     llmModel: env.llmModel,
@@ -448,7 +449,14 @@ export function createCore(config: CoreConfig): Core {
     }),
   );
   api.route("/", createMetricsRoutes({ metrics, sessionHost }));
-  api.route("/", createHitlRoutes({ database: database.db, getApp }));
+  api.route(
+    "/",
+    createHitlRoutes({
+      database: database.db,
+      getApp,
+      wake: { sessionHost, getApp, dataDir: env.dataDir, now },
+    }),
+  );
   // Inbox del launcher (ticket 168): azioni in attesa di tutte le app + ultimi run di
   // routine, in un giro solo. Conferma e scarto restano le rotte HITL qui sopra.
   api.route("/", createInboxRoutes({ db: database.db }));

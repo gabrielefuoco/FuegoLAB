@@ -46,7 +46,7 @@ function lastTurnFinishedAt(db: ChatDb, chatId: string): Date | null {
  * Dal payload di una card, la cosa che l'utente chiamerebbe per nome. Il Core non conosce
  * gli schemi dei plugin: guarda i campi che per convenzione descrivono l'entità.
  */
-function labelFromPayload(raw: string): string | null {
+export function labelFromPayload(raw: string): string | null {
   let payload: unknown;
   try {
     payload = JSON.parse(raw);
@@ -55,13 +55,33 @@ function labelFromPayload(raw: string): string | null {
   }
   if (!payload || typeof payload !== "object") return null;
   const rec = payload as Record<string, unknown>;
-  for (const key of ["name", "title", "description", "exerciseName", "date"]) {
-    const value = rec[key];
-    if (typeof value === "string" && value.trim().length > 0) {
-      return value.trim();
+  const metadata =
+    rec.metadata && typeof rec.metadata === "object"
+      ? (rec.metadata as Record<string, unknown>)
+      : null;
+  for (const candidate of [
+    rec.name,
+    rec.title,
+    rec.description,
+    rec.videoTitle,
+    rec.exerciseName,
+    metadata?.title,
+    rec.date,
+  ]) {
+    if (typeof candidate === "string" && candidate.trim().length > 0) {
+      return candidate.trim();
     }
   }
   return null;
+}
+
+export function parseResultJson(raw: string | null): unknown {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -97,19 +117,11 @@ export function pendingHitlOutcomes(db: ChatDb, chatId: string): HitlOutcomeEntr
     ) {
       continue;
     }
-    let result: unknown = null;
-    if (row.resultJson) {
-      try {
-        result = JSON.parse(row.resultJson);
-      } catch {
-        result = null;
-      }
-    }
     entries.push({
       actionType: row.actionType,
       status: row.status,
       label: labelFromPayload(row.payloadJson),
-      result,
+      result: parseResultJson(row.resultJson),
     });
   }
   return entries;

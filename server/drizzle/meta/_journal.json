@@ -169,6 +169,13 @@
       "when": 1798598800000,
       "tag": "0023_artifacts_frontmatter",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1798685200000,
+      "tag": "0024_hitl_waits",
+      "breakpoints": true
     }
   ]
 }

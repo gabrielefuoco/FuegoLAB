@@ -1094,9 +1094,11 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
           "get_library",
           "propose_book_actions",
           "propose_book_delete",
-          // core: lettura (allegati + workspace), scrittura/spostamento/rimozione nel workspace
+          // core: lettura (allegati + workspace), HITL asincrono, scrittura/spostamento/rimozione nel workspace
           // e registrazione degli artefatti (ticket 182).
           "read",
+          "hitl_status",
+          "hitl_wait",
           "write",
           "move_file",
           "delete_file",

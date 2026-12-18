@@ -531,6 +531,8 @@ describe("diagnostica: tool effettivi e aree scrivibili per agente", () => {
     expect(librarian.agentId).toBe("librarian");
     expect(librarian.coreToolNames).toEqual([
       "read",
+      "hitl_status",
+      "hitl_wait",
       "write",
       "move_file",
       "delete_file",
@@ -555,7 +557,7 @@ describe("diagnostica: tool effettivi e aree scrivibili per agente", () => {
     const noWorkspace = host.inspectAgentPolicy(
       agentDef({ id: "dietitian", toolbox: {} }),
     );
-    expect(noWorkspace.coreToolNames).toEqual(["read"]);
+    expect(noWorkspace.coreToolNames).toEqual(["read", "hitl_status", "hitl_wait"]);
     expect(noWorkspace.workspaceEnabled).toBe(false);
   });
 

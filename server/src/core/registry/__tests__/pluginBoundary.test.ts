@@ -485,6 +485,9 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       // `sort_order`, `frontmatter` su `artifacts` — la copia indicizzata del frontmatter
       // YAML del file, per filtrare e ordinare in SQL.
       "0023_artifacts_frontmatter.sql",
+      // 0024: attese HITL asincrone (`hitl_waits`): collega una `pending_action` al turno
+      // in attesa così conferma/rifiuto risvegliano la chat.
+      "0024_hitl_waits.sql",
     ]);
   });
 });
