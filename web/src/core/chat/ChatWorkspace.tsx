@@ -1711,6 +1711,11 @@ export function ChatWorkspace({
           // sinistra, con nome e avatar (ticket 173). Un messaggio legacy senza autore
           // era di chi ha aperto la chat: per chi guarda, è una bolla propria.
           const isOwn = msg.role === "user" && (!author || author.id === userId);
+          // La bolla con un widget non ha il tetto della colonna di lettura: prende tutto lo
+          // spazio. La riga delle azioni deve seguire la stessa misura.
+          const bollaWidget =
+            hasWidget(msg.content) ||
+            (msg.parts?.some((part) => part.kind === "text" && hasWidget(part.text)) ?? false);
           return (
             <div
               key={msg.id}
@@ -1821,7 +1826,17 @@ export function ChatWorkspace({
                         msg.content.trim().length > 0 ? (
                           // La riga delle azioni sta **sotto la bolla**, alla sua stessa misura:
                           // senza il tetto, `justify-end` la spingeva a 470 px dalla bolla.
-                          <div className="tap-actions mt-2 flex max-w-[var(--reading-column)] items-center justify-end">
+                          // Il tetto è `--reading-column` in `ch`, quindi vale il **corpo del
+                          // testo** della bolla (`text-body`): senza, a 1440 la bolla finiva a
+                          // 571px e la riga a 653px (l'icona 80px a destra — QA UX giro B).
+                          <div
+                            className={cn(
+                              "tap-actions mt-2 flex items-center justify-end text-body",
+                              bollaWidget
+                                ? "w-full"
+                                : "max-w-[var(--reading-column)]",
+                            )}
+                          >
                             <CopyButton
                               text={msg.content}
                               label={t("common.copyMessage")}
