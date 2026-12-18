@@ -47,6 +47,12 @@ export interface SettingsDialogProps {
   onClose: () => void;
   /** Nome dell'agente attivo: la seconda sezione parla di lui. */
   agentName?: string;
+  /**
+   * `true` se l'agente attivo dichiara `workspace: true` nel manifest. La riga «File, skill e
+   * artefatti» esiste solo in quel caso: un agente senza workspace aprirebbe una pagina che
+   * dice «Questo agente non ha un workspace» — meglio non offrirla.
+   */
+  agentHasWorkspace?: boolean;
   archivedCount: number;
   /** Porta alla pagina «File e skill», a pagina intera (ticket 183). */
   onOpenFiles: () => void;
@@ -69,11 +75,16 @@ type SettingsView = "main" | "routines" | "instance";
  * Le routine (ticket 211) si gestiscono da qui: la voce sta nel gruppo dell'agente ma
  * l'elenco è **globale** (tutte le routine con l'agente e l'app a cui appartengono, storico
  * dei run compreso). La vecchia rotta `/routines` non esiste più.
+ *
+ * La riga «File, skill e artefatti» compare **solo se l'agente attivo ha un workspace**
+ * (`agentHasWorkspace`): un agente senza workspace non ne ha uno da mostrare, e la pagina
+ * l'avrebbe detto solo dopo averla aperta.
  */
 export function SettingsDialog({
   open,
   onClose,
   agentName,
+  agentHasWorkspace = false,
   archivedCount,
   onOpenFiles,
   instanceSettings,
@@ -219,15 +230,20 @@ export function SettingsDialog({
                     }
                     onClick={() => setView("routines")}
                   />
-                  <ListRow
-                    leading={<FileText className="h-4 w-4 text-muted" />}
-                    title={t("shell.agentFilesTitle")}
-                    subtitle={t("filesPage.settingsHint")}
-                    trailing={
-                      <ChevronRight className="h-4 w-4 text-muted" aria-hidden="true" />
-                    }
-                    onClick={onOpenFiles}
-                  />
+                  {agentHasWorkspace ? (
+                    <ListRow
+                      leading={<FileText className="h-4 w-4 text-muted" />}
+                      title={t("shell.agentFilesTitle")}
+                      subtitle={t("filesPage.settingsHint")}
+                      trailing={
+                        <ChevronRight
+                          className="h-4 w-4 text-muted"
+                          aria-hidden="true"
+                        />
+                      }
+                      onClick={onOpenFiles}
+                    />
+                  ) : null}
                   <ListRow
                     leading={<Pin className="h-4 w-4 text-muted" />}
                     title={t("shell.historyTitle")}

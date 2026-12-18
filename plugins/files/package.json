@@ -9,9 +9,11 @@
   },
   "dependencies": {
     "@fuegolab/shared": "workspace:*",
+    "@tanstack/react-query": "^5.70.0",
     "lucide-react": "^0.480.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.4.0"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

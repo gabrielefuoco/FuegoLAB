@@ -710,6 +710,11 @@ export function AppWorkspace({
   // altro (non c'è un "workspace condiviso" da cui pescare).
   const filesAgent =
     agents.find((agent) => agent.id === activeAgentId && agent.workspace) ?? null;
+  // Senza workspace la pagina non si apre (la riga nelle impostazioni non c'è): se ci si
+  // finiva da un altro agente, si richiude invece di mostrare una pagina vuota.
+  useEffect(() => {
+    if (filesPageOpen && !filesAgent) setFilesPageOpen(false);
+  }, [filesPageOpen, filesAgent]);
   const agentChats = useMemo(
     () =>
       multiAgent
@@ -1221,6 +1226,7 @@ export function AppWorkspace({
           open={settingsOpen}
           onClose={() => setSettingsOpen(false)}
           agentName={agents.find((agent) => agent.id === activeAgentId)?.name}
+          agentHasWorkspace={Boolean(filesAgent)}
           archivedCount={archivedCount}
           onOpenFiles={() => {
             setSettingsOpen(false);

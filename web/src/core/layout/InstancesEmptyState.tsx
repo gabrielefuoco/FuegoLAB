@@ -17,6 +17,9 @@ export interface InstancesEmptyStateProps {
  * Lo stato vuoto di un'app **senza istanza di default** (Viaggi, Studio): non c'è niente da
  * mostrare finché la prima istanza non esiste, e il modo per farla nascere è qui, grande
  * quanto merita — non un «+» da trovare in un rail che non c'è.
+ *
+ * Il titolo è il **nome dell'app** (`h1`, es. «File»): dice in che app si è. Il messaggio
+ * «Qui non c'è ancora niente» viene dopo, come testo secondario.
  */
 export function InstancesEmptyState({
   appName,
@@ -43,10 +46,12 @@ export function InstancesEmptyState({
           )}
         </span>
         <div className="space-y-1">
-          <h1 className="text-title font-semibold text-primary">
+          {/* Il titolo è il **nome dell'app** (si sa in che app si è); il messaggio dice che
+              è vuota, non il contrario. */}
+          <h1 className="text-title font-semibold text-primary">{appName}</h1>
+          <p className="text-body text-secondary">
             {t("shell.emptyInstancesTitle")}
-          </h1>
-          <p className="text-meta text-secondary">{appName}</p>
+          </p>
           <p className="text-meta text-muted">{t("shell.emptyInstancesBody")}</p>
         </div>
         <Button leadingIcon={<Plus className="h-4 w-4" />} onClick={onCreate}>

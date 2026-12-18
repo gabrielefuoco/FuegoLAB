@@ -37,6 +37,10 @@ export const STRINGS_IT = {
       "Legge, scrive e converte file nel suo workspace: testi, documenti, immagini. Con shell.",
     openPanel: "File dell'agente",
     panelTitle: "File dell'agente",
+    /* Il pannello dell'agente `file-editor` (ticket 208): la pillola e lo slug dell'URL. */
+    panelLabel: "File",
+    panelInstanceLoading: "Carico l'istanza...",
+    panelInstanceMissing: "Nessuna istanza di File: creala per vedere i file dell'agente.",
     panelRoot: "radice del workspace",
     up: "Su",
     refresh: "Aggiorna elenco",
@@ -1203,6 +1207,25 @@ export const STRINGS_IT = {
       "«{name}» sarà eliminata per sempre insieme alle sue chat, ai suoi file e ai suoi agenti. I membri perdono l'accesso. Non si può annullare.",
     deleteConfirmAction: "Cancella per sempre",
     deleteFailed: "Non è stato possibile cancellare l'istanza.",
+    /* Segreti dell'istanza (ticket 208): il valore non torna mai indietro. */
+    secretsTitle: "Segreti",
+    secretsHint:
+      "Il valore lo legge solo il server: qui si scrive e si azzera, e non viene mai mostrato.",
+    secretsLoading: "Carico i segreti...",
+    secretsLoadError: "Impossibile leggere i segreti.",
+    secretsEmpty: "Questa app non dichiara segreti.",
+    secretConfigured: "Configurato",
+    secretNotConfigured: "Non configurato",
+    secretUpdatedAt: "Scritto il {date}",
+    secretValueLabel: "Valore di «{label}»",
+    saveSecret: "Salva segreto",
+    secretSaveFailed: "Non è stato possibile salvare il segreto.",
+    secretSaved: "Segreto salvato.",
+    deleteSecretAria: "Elimina il segreto {label}",
+    deleteSecretConfirmAria: "Conferma l'eliminazione del segreto {label}",
+    deleteSecretConfirm: "Elimina?",
+    secretDeleted: "Segreto eliminato.",
+    secretDeleteFailed: "Non è stato possibile eliminare il segreto.",
   },
   /* Ticket 183: la superficie Artefatti (terzo pannello) e i File nelle impostazioni. */
   artifactsSurface: {

@@ -84,6 +84,15 @@ const UTENTI: UserSummaryDto[] = [
   { id: "u-dora", name: "Dora", email: "dora@studio.it" },
 ];
 
+const SEGRETI: import("../api").InstanceSecretDto[] = [
+  {
+    key: "session",
+    label: "Sessione YouTube Music",
+    set: true,
+    updatedAt: "2026-12-17T10:00:00.000Z",
+  },
+];
+
 let radice: Root | null = null;
 const originalFetch = globalThis.fetch;
 const originalConfirm = window.confirm;
@@ -195,6 +204,11 @@ function serverFinto(
       return risposta(200, { ok: true });
     }
 
+    // I segreti (ticket 208): il pannello li chiede solo al titolare.
+    if (url === `${base}/secrets` && method === "GET") {
+      return risposta(200, { secrets: [] });
+    }
+
     return risposta(404, { message: "non trovato" });
   }) as typeof fetch;
   return { chiamate, stato };
@@ -227,6 +241,8 @@ function monta(instance: InstanceDto = istanza()) {
   client.setQueryData(instancesKeys.byApp(ANON_USER, instance.appId), [instance]);
   client.setQueryData(instancesKeys.members(ANON_USER, instance.id), MEMBRI);
   client.setQueryData(instancesKeys.users(ANON_USER), UTENTI);
+  // I segreti dichiarati dall'app (il pannello li mostra solo al titolare).
+  client.setQueryData(instancesKeys.secrets(ANON_USER, instance.id), SEGRETI);
   const cancellate: string[] = [];
   const contenitore = document.createElement("div");
   document.body.appendChild(contenitore);
@@ -336,6 +352,16 @@ describe("InstanceSettingsPanel — titolare", () => {
     expect(host.querySelector<HTMLInputElement>('input:not([type="search"])')!.value).toBe(
       "Palestra di casa",
     );
+  });
+
+  test("titolare: la sezione Segreti c'è e mostra le chiavi dichiarate dall'app", async () => {
+    serverFinto();
+    const { host } = monta();
+    await attesa();
+
+    expect(host.textContent).toContain("Segreti");
+    expect(host.textContent).toContain("Sessione YouTube Music");
+    expect(host.textContent).toContain("Configurato");
   });
 
   test("se il server rifiuta la rinomina, il messaggio resta nel pannello", async () => {
@@ -554,5 +580,8 @@ describe("InstanceSettingsPanel — membro semplice", () => {
 
     // E non si scarica l'elenco degli utenti registrati: non serve a un membro.
     expect(server.chiamate.filter((c) => c.url.includes("/users"))).toHaveLength(0);
+    // Né i segreti dell'istanza: la sezione non esiste per un membro (il server drebbe 403).
+    expect(host.textContent).not.toContain("Segreti");
+    expect(server.chiamate.filter((c) => c.url.includes("/secrets"))).toHaveLength(0);
   });
 });

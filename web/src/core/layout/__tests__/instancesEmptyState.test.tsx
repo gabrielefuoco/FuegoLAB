@@ -43,8 +43,10 @@ describe("stato vuoto delle istanze", () => {
         onHome={() => {}}
       />,
     );
+    // Il titolo è il **nome dell'app**: si sa in che app si è. Il messaggio «Qui non c'è
+    // ancora niente» resta, come testo secondario.
+    expect(host.querySelector("h1")?.textContent).toBe("Viaggi");
     expect(host.textContent).toContain("Qui non c'è ancora niente");
-    expect(host.textContent).toContain("Viaggi");
     const bottone = [...host.querySelectorAll("button")].find((b) =>
       b.textContent?.includes("Crea la prima"),
     )!;
