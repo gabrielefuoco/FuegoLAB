@@ -319,6 +319,32 @@ function testoMostrato(raw: string): string {
   return raw;
 }
 
+/** Altezza massima del composer (~5 righe): oltre, scorre dentro. */
+export const COMPOSER_MAX_HEIGHT = 128;
+
+/**
+ * Adatta l'altezza del campo di scrittura al testo. Con la chat nascosta (`hidden`) o il
+ * campo vuoto non si scrive niente: `scrollHeight` è 0 e `height: 0px` renderebbe
+ * invisibile una bozza iniettata da fuori.
+ */
+export function fitComposerHeight(
+  el: HTMLTextAreaElement | null | undefined,
+  value: string,
+): void {
+  if (!el) return;
+  if (!value) {
+    el.style.height = "";
+    return;
+  }
+  el.style.height = "auto";
+  const altezza = el.scrollHeight;
+  if (!altezza) {
+    el.style.height = "";
+    return;
+  }
+  el.style.height = `${Math.min(altezza, COMPOSER_MAX_HEIGHT)}px`;
+}
+
 export function ChatWorkspace({
   appId,
   instanceId = null,
@@ -330,6 +356,7 @@ export function ChatWorkspace({
   onActionsCommitted,
   showLauncherButton = true,
   headerless = false,
+  surfaceHidden = false,
   initialChatId,
   onShellSnapshot,
   onChatActivated,
@@ -610,6 +637,12 @@ export function ChatWorkspace({
 
   // Turno in corso sul server (anche dopo un reload: lo dice `GET /messages`).
   const activeTurnId = latestPage?.activeTurnId ?? null;
+  /**
+   * La lettura dei messaggi è fallita e non c'è niente da mostrare: senza questo, la chat
+   * sembrava **vuota** (con le domande di partenza) e l'unico segnale era un toast che
+   * spariva. Ora resta un errore a schermo con «Riprova».
+   */
+  const messaggiNonCaricati = latestQuery.isError && serverMessages === null;
   // «Carica precedenti»: finché non si chiede, lo dice il cursore della pagina recente; poi
   // decide la catena delle pagine vecchie.
   const hasMore = olderQuery.data
@@ -720,17 +753,13 @@ export function ChatWorkspace({
     if (currentAgentId) void createChat(currentAgentId);
   };
 
-  // 5. Auto-grow textarea fino a ~5 righe (max-h-32); campo vuoto resta sempre a 1 riga
+  // 5. Auto-grow textarea fino a ~5 righe (max-h-32); campo vuoto resta sempre a 1 riga.
+  //    Dipende anche da `surfaceHidden`: una bozza iniettata mentre la chat è nascosta
+  //    (Artefatti → «Spiega», «Modifica in chat») misurava `scrollHeight` 0 e restava alta
+  //    0 px — testo invisibile nel composer. Quando la chat torna a schermo si rifà.
   useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    if (!input) {
-      el.style.height = "";
-      return;
-    }
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
-  }, [input]);
+    fitComposerHeight(textareaRef.current, input);
+  }, [input, surfaceHidden]);
 
   /**
    * La coda della chat (ticket 152). Si legge una volta all'apertura e si rilegge a fine
@@ -1620,7 +1649,23 @@ export function ChatWorkspace({
          * 700 px di vuoto intorno: non diceva cosa sa fare l'agente, né da dove cominciare.
          * Il click riempie il campo — non invia: così si può correggere prima di premere Invio.
          */}
-        {visibleMessages.length === 0 && !isStreaming && (
+        {visibleMessages.length === 0 && !isStreaming && messaggiNonCaricati && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-danger bg-danger-soft px-3 py-2 text-meta text-danger"
+          >
+            <span>{t("chat.messagesLoadError")}</span>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={latestQuery.isFetching}
+              onClick={() => void latestQuery.refetch()}
+            >
+              {t("common.retry")}
+            </Button>
+          </div>
+        )}
+        {visibleMessages.length === 0 && !isStreaming && !messaggiNonCaricati && (
           <div className="flex flex-col items-start gap-3 py-8">
             <div className="min-w-0">
               <p className="text-title font-semibold text-primary">
@@ -1774,7 +1819,9 @@ export function ChatWorkspace({
                       }
                       actionsSlot={
                         msg.content.trim().length > 0 ? (
-                          <div className="tap-actions mt-2 flex items-center justify-end">
+                          // La riga delle azioni sta **sotto la bolla**, alla sua stessa misura:
+                          // senza il tetto, `justify-end` la spingeva a 470 px dalla bolla.
+                          <div className="tap-actions mt-2 flex max-w-[var(--reading-column)] items-center justify-end">
                             <CopyButton
                               text={msg.content}
                               label={t("common.copyMessage")}

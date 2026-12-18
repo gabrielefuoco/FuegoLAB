@@ -196,6 +196,119 @@ export function splitUnclosedDisplayMath(source: string): SplitDisplayMathResult
   };
 }
 
+/**
+ * I `$` di **valuta** non sono formule.
+ *
+ * `remark-math` legge ogni coppia di `$` singoli come matematica in linea: nel briefing
+ * «**$120.000 in contanti** per grant (fino a $20.000 di overhead)» diventava un'unica
+ * formula KaTeX illeggibile (`120.000incontantip……`). Le formule vere non cominciano con una
+ * cifra (`$I = \frac{9d}{4}$`), la valuta sì: qui si scrive `\$` davanti ai `$` seguiti da una
+ * cifra, lasciando intatti code (dove il backslash si vedrebbe) e blocchi `$$…$$`.
+ */
+export function escapeCurrencyDollars(source: string): string {
+  let out = "";
+  let i = 0;
+  let fenceChar: "`" | "~" | null = null;
+  let fenceLen = 0;
+  let atLineStart = true;
+
+  while (i < source.length) {
+    if (atLineStart) {
+      let indent = 0;
+      while (indent < 3 && source[i + indent] === " ") indent += 1;
+      const marker = source[i + indent];
+      if (marker === "`" || marker === "~") {
+        let run = 0;
+        while (source[i + indent + run] === marker) run += 1;
+        const lineEnd = source.indexOf("\n", i + indent + run);
+        const restOfLine =
+          lineEnd === -1
+            ? source.slice(i + indent + run)
+            : source.slice(i + indent + run, lineEnd);
+        if (run >= 3) {
+          const apre: boolean =
+            fenceChar === null && (marker !== "`" || !restOfLine.includes("`"));
+          const chiude: boolean =
+            fenceChar === marker && run >= fenceLen && /^[ \t\r]*$/.test(restOfLine);
+          if (apre || chiude) {
+            const end = lineEnd === -1 ? source.length : lineEnd + 1;
+            out += source.slice(i, end);
+            i = end;
+            fenceChar = apre ? (marker as "`" | "~") : null;
+            fenceLen = apre ? run : 0;
+            atLineStart = true;
+            continue;
+          }
+        }
+      }
+      if (fenceChar !== null) {
+        const lineEnd = source.indexOf("\n", i);
+        const end = lineEnd === -1 ? source.length : lineEnd + 1;
+        out += source.slice(i, end);
+        i = end;
+        atLineStart = true;
+        continue;
+      }
+      atLineStart = false;
+    }
+
+    const ch = source[i]!;
+    if (ch === "\n") {
+      out += ch;
+      i += 1;
+      atLineStart = true;
+      continue;
+    }
+    if (ch === "\\") {
+      out += source.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    if (ch === "`") {
+      let tickLen = 0;
+      while (source[i + tickLen] === "`") tickLen += 1;
+      let search = i + tickLen;
+      let end = -1;
+      while (search < source.length) {
+        if (source[search] === "`") {
+          let closeLen = 0;
+          while (source[search + closeLen] === "`") closeLen += 1;
+          if (closeLen === tickLen) {
+            end = search + closeLen;
+            break;
+          }
+          search += closeLen;
+        } else {
+          search += 1;
+        }
+      }
+      if (end === -1) {
+        out += source.slice(i, i + tickLen);
+        i += tickLen;
+      } else {
+        out += source.slice(i, end);
+        i = end;
+      }
+      continue;
+    }
+    if (ch === "$" && source[i + 1] === "$") {
+      const close = source.indexOf("$$", i + 2);
+      const end = close === -1 ? source.length : close + 2;
+      out += source.slice(i, end);
+      i = end;
+      continue;
+    }
+    if (ch === "$" && /[0-9]/.test(source[i + 1] ?? "")) {
+      out += "\\$";
+      i += 1;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
 export function isExternalUrl(href: string): boolean {
   return /^https?:\/\//i.test(href);
 }
@@ -301,16 +414,17 @@ export const Markdown = memo(function Markdown({
   className,
 }: MarkdownProps) {
   const { stable, pendingMath } = splitUnclosedDisplayMath(source);
+  const prosa = stable ? escapeCurrencyDollars(stable) : stable;
   return (
     <div className={cn("md-prose", className)}>
-      {stable && (
+      {prosa && (
         <ReactMarkdown
           remarkPlugins={REMARK_PLUGINS}
           rehypePlugins={REHYPE_PLUGINS}
           urlTransform={defaultUrlTransform}
           components={MARKDOWN_COMPONENTS}
         >
-          {stable}
+          {prosa}
         </ReactMarkdown>
       )}
       {pendingMath && (

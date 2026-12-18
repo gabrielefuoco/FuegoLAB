@@ -334,6 +334,31 @@ describe("NotificationsPopup", () => {
     );
   });
 
+  test("proposta HITL già gestita: niente «Apri», resta la spiegazione", async () => {
+    montaPopup({
+      notifiche: [
+        notifica({
+          id: "n-9",
+          type: "hitl",
+          title: "Il Musica propone: media.collection",
+          link: { kind: "chat", appId: "media", chatId: "chat-1" },
+        }),
+      ],
+      azioni: [],
+    });
+    await attendi();
+
+    expect(document.body.textContent).toContain(
+      "La proposta è già stata gestita o è scaduta.",
+    );
+    // Niente finta affordance: l'apertura portava a un collegamento morto.
+    const apri = [...document.body.querySelectorAll("button")].filter((b) =>
+      /^Apri/.test(b.getAttribute("aria-label") ?? ""),
+    );
+    expect(apri).toHaveLength(0);
+    expect(document.body.textContent).not.toContain("Apri\n");
+  });
+
   test("Esc chiude il popup", async () => {
     const { spie } = montaPopup({ notifiche: [notifica()] });
     await attendi();

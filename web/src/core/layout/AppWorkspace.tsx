@@ -809,6 +809,7 @@ export function AppWorkspace({
         pendingDraft={pendingDraft}
         onActionsCommitted={onActionsCommitted}
         headerless
+        surfaceHidden={chatHidden}
         controlsRef={chatControls}
         initialChatId={route.chatId}
         onShellSnapshot={handleSnapshot}
