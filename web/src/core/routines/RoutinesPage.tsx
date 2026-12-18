@@ -108,6 +108,8 @@ export function RoutinesPage({
 
   const formId = useId();
   const [routines, setRoutines] = useState<RoutineDto[] | null>(null);
+  /** La lettura è fallita: senza, l-errore restava un giro di spinner con scritto «Impossibile». */
+  const [loadFailed, setLoadFailed] = useState(false);
   /** id istanza → nome: per dire su quale istanza gira una routine (D13). */
   const [instanceNames, setInstanceNames] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -136,6 +138,7 @@ export function RoutinesPage({
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    setLoadFailed(false);
     try {
       const res = await fetch("/api/routines", { credentials: "include" });
       if (res.status === 401) {
@@ -143,12 +146,14 @@ export function RoutinesPage({
         return;
       }
       if (!res.ok) {
+        setLoadFailed(true);
         showToast(t("routines.loadError"), "error");
         return;
       }
       const body = (await res.json()) as { routines: RoutineDto[] };
       setRoutines(body.routines);
     } catch {
+      setLoadFailed(true);
       showToast(t("routines.loadError"), "error");
     }
   }, [navigate, showToast]);
@@ -454,7 +459,7 @@ export function RoutinesPage({
             variant="ghost"
             size="sm"
             onClick={() => void load()}
-            aria-label={t("routines.loadError")}
+            aria-label={t("routines.refreshAria")}
           >
             <RefreshCw className="h-4 w-4" />
           </Button>
@@ -480,7 +485,7 @@ export function RoutinesPage({
             size="sm"
             className="ml-auto"
             onClick={() => void load()}
-            aria-label={t("routines.loadError")}
+            aria-label={t("routines.refreshAria")}
           >
             <RefreshCw className="h-4 w-4" />
           </Button>
@@ -643,10 +648,22 @@ export function RoutinesPage({
       </section>
 
       <section className="flex flex-col gap-2">
-        {routines === null && (
-          <div className="flex items-center gap-2 text-meta text-muted">
+        {routines === null && !loadFailed && (
+          <div role="status" className="flex items-center gap-2 text-meta text-muted">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <span>{t("routines.loading")}</span>
+          </div>
+        )}
+
+        {routines === null && loadFailed && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-danger bg-danger-soft px-3 py-2 text-meta text-danger"
+          >
             <span>{t("routines.loadError")}</span>
+            <Button size="sm" variant="secondary" onClick={() => void load()}>
+              {t("common.retry")}
+            </Button>
           </div>
         )}
 

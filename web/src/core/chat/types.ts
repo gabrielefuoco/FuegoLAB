@@ -87,6 +87,12 @@ export interface ChatWorkspaceProps {
   /** Nasconde la barra interna: il workspace la sostituisce con la sua. */
   headerless?: boolean;
   /**
+   * La cornice ha nascosto la chat (`hidden` + `inert`) perché davanti c'è un'altra
+   * superficie. La chat resta montata, ma alcune misure del DOM (l'altezza del composer)
+   * valgono zero finché è nascosta: chi le usa deve rifarle quando torna a schermo.
+   */
+  surfaceHidden?: boolean;
+  /**
    * Chat da aprire per prima. Viene dall'URL (`/books/chat/<id>`): indietro/avanti e il
    * refresh devono riaprire quella, non l'ultima.
    */

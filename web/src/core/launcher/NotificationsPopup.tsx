@@ -387,37 +387,56 @@ function PlainPage({
 }) {
   const notification = page.notification;
   const unread = notification.readAt === null;
+  /**
+   * Proposta HITL già gestita o scaduta: l'azione non c'è più. «Apri →» però portava a un
+   * collegamento morto — toast d'errore e notifica segnata letta. Qui l'apertura non si
+   * offre più: resta il titolo e la spiegazione, senza finta affordance.
+   */
+  const azioneSvanita = notification.type === "hitl" && hitlReady && !page.action;
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-4">
       <PageMeta notification={notification} />
-      <button
-        type="button"
-        onClick={onOpen}
-        disabled={busy}
-        aria-label={t("notifications.openNotification", { title: notification.title })}
-        className={cn(
-          "flex min-h-11 w-full flex-col items-start gap-2 rounded-panel px-4 py-4 text-left transition-colors",
-          unread
-            ? "bg-accent-soft ring-1 ring-accent"
-            : "bg-canvas ring-1 ring-subtle hover:bg-elevated",
-        )}
-      >
-        <span className="flex w-full items-start gap-2">
-          {unread ? (
-            <span
-              aria-hidden="true"
-              className="mt-1.5 h-2 w-2 shrink-0 rounded-pill bg-accent"
-            />
-          ) : null}
+      {azioneSvanita ? (
+        <div
+          className={cn(
+            "flex min-h-11 w-full flex-col items-start gap-2 rounded-panel px-4 py-4 text-left",
+            unread ? "bg-accent-soft ring-1 ring-accent" : "bg-canvas ring-1 ring-subtle",
+          )}
+        >
           <span className="min-w-0 flex-1 text-body font-medium text-primary">
             {notification.title}
           </span>
-        </span>
-        <span className="flex items-center gap-1 text-meta font-medium text-accent">
-          {t("notifications.open")}
-          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-        </span>
-      </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onOpen}
+          disabled={busy}
+          aria-label={t("notifications.openNotification", { title: notification.title })}
+          className={cn(
+            "flex min-h-11 w-full flex-col items-start gap-2 rounded-panel px-4 py-4 text-left transition-colors",
+            unread
+              ? "bg-accent-soft ring-1 ring-accent"
+              : "bg-canvas ring-1 ring-subtle hover:bg-elevated",
+          )}
+        >
+          <span className="flex w-full items-start gap-2">
+            {unread ? (
+              <span
+                aria-hidden="true"
+                className="mt-1.5 h-2 w-2 shrink-0 rounded-pill bg-accent"
+              />
+            ) : null}
+            <span className="min-w-0 flex-1 text-body font-medium text-primary">
+              {notification.title}
+            </span>
+          </span>
+          <span className="flex items-center gap-1 text-meta font-medium text-accent">
+            {t("notifications.open")}
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+        </button>
+      )}
       {notification.type === "hitl" && !page.action ? (
         hitlLoading ? (
           <Skeleton className="h-4 w-48" />
