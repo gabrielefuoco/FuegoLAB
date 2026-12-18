@@ -100,6 +100,7 @@ describe("SettingsDialog", () => {
         open
         onClose={() => {}}
         agentName="Coach"
+        agentHasWorkspace
         archivedCount={2}
         onOpenFiles={() => {
           openedFiles += 1;
@@ -132,6 +133,32 @@ describe("SettingsDialog", () => {
       navButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(openedFiles).toBe(1);
+  });
+
+  test("senza workspace dell'agente la riga «File, skill e artefatti» non esiste", async () => {
+    globalThis.fetch = (async () =>
+      risposta(200, PREFS)) as unknown as typeof fetch;
+    let openedFiles = 0;
+    monta(
+      <SettingsDialog
+        open
+        onClose={() => {}}
+        agentName="Voce"
+        agentHasWorkspace={false}
+        archivedCount={0}
+        onOpenFiles={() => {
+          openedFiles += 1;
+        }}
+      />,
+    );
+    await attendi(30);
+
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).not.toContain("File, skill e artefatti");
+    // Il resto del gruppo dell'agente c'è comunque: routine e cronologia.
+    expect(dialog.textContent).toContain("Routine");
+    expect(dialog.textContent).toContain("Cronologia");
+    expect(openedFiles).toBe(0);
   });
 
   test("il pannello Notifiche legge le preferenze e le salva con PUT", async () => {

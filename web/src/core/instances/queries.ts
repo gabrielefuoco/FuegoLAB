@@ -10,14 +10,18 @@ import {
   addInstanceMember,
   createInstance,
   deleteInstance,
+  deleteInstanceSecret,
   fetchInstanceMembers,
+  fetchInstanceSecrets,
   fetchInstances,
   fetchUsers,
   patchInstance,
+  putInstanceSecret,
   removeInstanceAgent,
   removeInstanceMember,
   type InstanceDto,
   type InstanceMemberDto,
+  type InstanceSecretDto,
   type UserSummaryDto,
 } from "./api";
 
@@ -205,6 +209,11 @@ export function useInstanceMutations(appId: string) {
       void queryClient.invalidateQueries({
         queryKey: membersKey(updated.id),
       });
+      // Chi ha passato il titolo non è più titolare: i segreti non si rileggono (e non
+      // restano in cache addosso a chi non può più vederli).
+      queryClient.removeQueries({
+        queryKey: instancesKeys.secrets(userId, updated.id),
+      });
     },
   });
 
@@ -217,4 +226,54 @@ export function useInstanceMutations(appId: string) {
     removeMember,
     transferOwnership,
   };
+}
+
+/**
+ * I **segreti** di un'istanza (ticket 208): li vede e li scrive **solo il titolare** — la
+ * rotta risponde 403 a chi non lo è, quindi la query si accende solo per lui.
+ */
+export function useInstanceSecretsQuery(
+  instanceId: string | null,
+  enabled = true,
+) {
+  const userId = useCurrentUserId();
+  return useQuery<InstanceSecretDto[]>({
+    queryKey: instancesKeys.secrets(userId, instanceId ?? ""),
+    queryFn: () => fetchInstanceSecrets(instanceId!),
+    ...volatileQueryOptions,
+    enabled: enabled && userId !== ANON_USER && Boolean(instanceId),
+  });
+}
+
+/**
+ * Scrivere e azzerare un segreto (ticket 208). Il server risponde con la voce aggiornata
+ * (chiave, `set`, data) e **mai** con il valore: la cache si aggiorna con quella, senza
+ * rileggere niente.
+ */
+export function useInstanceSecretMutations(instanceId: string) {
+  const queryClient = useQueryClient();
+  const userId = useCurrentUserId();
+  const key = instancesKeys.secrets(userId, instanceId);
+
+  const replace = (entry: InstanceSecretDto) => {
+    queryClient.setQueryData<InstanceSecretDto[]>(key, (prev) =>
+      prev
+        ? prev.map((item) => (item.key === entry.key ? entry : item))
+        : prev,
+    );
+  };
+
+  const save = useMutation({
+    mutationFn: (input: { key: string; value: string }) =>
+      putInstanceSecret(instanceId, input.key, input.value),
+    onSuccess: replace,
+  });
+
+  const remove = useMutation({
+    mutationFn: (secretKey: string) =>
+      deleteInstanceSecret(instanceId, secretKey),
+    onSuccess: replace,
+  });
+
+  return { save, remove };
 }

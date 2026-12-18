@@ -13,6 +13,10 @@
  * | `POST`   | `/api/v1/instances/:id/agents`          | solo il titolare           |
  * | `DELETE` | `/api/v1/instances/:id/agents/:agentId` | solo il titolare (min. 1)  |
  * | `GET`    | `/api/v1/users`                         | ogni utente registrato     |
+ *
+ * Segreti dell'istanza (ticket 208): `GET/PUT/DELETE /api/v1/instances/:id/secrets(/:key)`,
+ * **solo il titolare**. Il server dice *quali* chiavi sono configurate e *quando* sono state
+ * scritte: il valore non esce mai, né in lettura né dopo la scrittura.
  */
 
 export interface InstanceAgentDto {
@@ -44,6 +48,17 @@ export interface UserSummaryDto {
   id: string;
   name: string;
   email: string;
+}
+
+/**
+ * Un segreto **dichiarato** dal plugin dell'istanza (ticket 208): la chiave, l'etichetta per
+ * il pannello, se è configurato e quando è stato scritto l'ultima volta. Mai il valore.
+ */
+export interface InstanceSecretDto {
+  key: string;
+  label: string;
+  set: boolean;
+  updatedAt: string | null;
 }
 
 export class InstancesApiError extends Error {
@@ -199,4 +214,61 @@ export async function fetchUsers(): Promise<UserSummaryDto[]> {
     users?: UserSummaryDto[];
   } | null;
   return Array.isArray(body?.users) ? body.users : [];
+}
+
+/** `GET /api/v1/instances/:id/secrets` — solo il titolare: chiavi dichiarate, mai i valori. */
+export async function fetchInstanceSecrets(
+  id: string,
+): Promise<InstanceSecretDto[]> {
+  const res = await fetch(`/api/v1/instances/${encodeURIComponent(id)}/secrets`, {
+    credentials: "include",
+  });
+  if (!res.ok) throw await erroreDa(res, `Errore ${res.status}`);
+  const body = (await res.json().catch(() => null)) as {
+    secrets?: InstanceSecretDto[];
+  } | null;
+  return Array.isArray(body?.secrets) ? body.secrets : [];
+}
+
+/** `PUT /api/v1/instances/:id/secrets/:key` — scrive (o sovrascrive) il valore. */
+export async function putInstanceSecret(
+  id: string,
+  key: string,
+  value: string,
+): Promise<InstanceSecretDto> {
+  const res = await fetch(
+    `/api/v1/instances/${encodeURIComponent(id)}/secrets/${encodeURIComponent(key)}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ value }),
+    },
+  );
+  if (!res.ok) throw await erroreDa(res, `Errore ${res.status}`);
+  const body = (await res.json().catch(() => null)) as {
+    secret?: InstanceSecretDto;
+  } | null;
+  if (!body?.secret) {
+    throw new InstancesApiError(res.status, "Risposta senza segreto");
+  }
+  return body.secret;
+}
+
+/** `DELETE /api/v1/instances/:id/secrets/:key` — azzera il segreto. */
+export async function deleteInstanceSecret(
+  id: string,
+  key: string,
+): Promise<InstanceSecretDto> {
+  const res = await fetch(
+    `/api/v1/instances/${encodeURIComponent(id)}/secrets/${encodeURIComponent(key)}`,
+    { method: "DELETE", credentials: "include" },
+  );
+  if (!res.ok) throw await erroreDa(res, `Errore ${res.status}`);
+  const body = (await res.json().catch(() => null)) as {
+    secret?: InstanceSecretDto;
+  } | null;
+  return (
+    body?.secret ?? { key, label: key, set: false, updatedAt: null }
+  );
 }

@@ -26,6 +26,7 @@ import { Input } from "@/core/ui/shadcn/input";
 import { Label } from "@/core/ui/shadcn/label";
 import type { InstanceAgentOption } from "./CreateInstanceDialog";
 import type { InstanceDto, InstanceMemberDto, UserSummaryDto } from "./api";
+import { InstanceSecretsSection } from "./InstanceSecretsSection";
 import {
   useInstanceMembersQuery,
   useInstanceMutations,
@@ -44,6 +45,10 @@ import {
  *
  * La lista delle istanze (rail compreso) resta la verità: le mutazioni stanno in
  * `useInstanceMutations` e la invalidano a ogni successo.
+ *
+ * I **segreti** dell'istanza (ticket 208) stanno in `InstanceSecretsSection`: li vede e li
+ * scrive **solo il titolare** (le rotte rispondono 403 agli altri), quindi la sezione non si
+ * disegna per un membro semplice.
  */
 export interface InstanceSettingsPanelProps {
   instance: InstanceDto;
@@ -481,6 +486,9 @@ export function InstanceSettingsPanel({
           </p>
         ) : null}
       </section>
+
+      {/* ── Segreti (solo titolare, ticket 208) ────────────────────────────── */}
+      {isOwner ? <InstanceSecretsSection instanceId={instance.id} /> : null}
 
       {/* ── Cancella istanza (solo titolare) ───────────────────────────────── */}
       {isOwner ? (

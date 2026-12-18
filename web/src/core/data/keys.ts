@@ -67,6 +67,9 @@ export const instancesKeys = {
     ["instances", userId, "app", appId] as const,
   members: (userId: string, instanceId: string) =>
     ["instances", userId, "members", instanceId] as const,
+  /** I segreti dichiarati di un'istanza (ticket 208): chiavi e stato, mai i valori. */
+  secrets: (userId: string, instanceId: string) =>
+    ["instances", userId, "secrets", instanceId] as const,
   users: (userId: string) => ["users", userId] as const,
 };
 

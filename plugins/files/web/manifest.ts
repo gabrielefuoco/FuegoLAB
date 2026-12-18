@@ -5,6 +5,11 @@ import { definePlugin } from "@fuegolab/shared/plugin-validation";
 import type { FrontendAppManifest } from "@/core/registry/types";
 import { filesCapabilities } from "../capabilities";
 
+/** Il pannello dell'agente `file-editor` (ticket 208): i file del workspace dell'istanza. */
+const FilesPanel = lazy(() =>
+  import("./FilesPanel").then((module) => ({ default: module.FilesPanel })),
+);
+
 export const filesManifest: FrontendAppManifest = definePlugin({
   id: "files",
   name: t("files.appName"),
@@ -13,7 +18,7 @@ export const filesManifest: FrontendAppManifest = definePlugin({
   icon: FilePen,
   accent: "blue",
   layout: "focus",
-  hasPanel: false,
+  hasPanel: true,
   frame: "core",
   agents: [
     {
@@ -24,6 +29,8 @@ export const filesManifest: FrontendAppManifest = definePlugin({
       name: t("files.editorName"),
       badgeLabel: t("files.editorBadge"),
       description: t("files.editorDesc"),
+      // La pillola Chat/Pannello e `/files/a/file-editor/file`: i file dell'istanza attiva.
+      panel: { label: t("files.panelLabel"), component: FilesPanel },
     },
   ],
   capabilities: filesCapabilities,
