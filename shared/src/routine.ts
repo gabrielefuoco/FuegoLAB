@@ -29,6 +29,8 @@ export interface RoutineDto {
   id: string;
   appId: string;
   agentId: string;
+  /** L'istanza dove gira la routine (i suoi file stanno lì — QA giro 3, D2/D13). */
+  instanceId?: string | null;
   name: string;
   instruction: string;
   triggerKind: RoutineTriggerKind;

@@ -713,7 +713,12 @@ export function createInstanceRoutes(
   defineRoute(router, {
     method: "get",
     path: "/v1/users",
-    handler: () => {
+    query: Type.Object({
+      /** Ricerca per nome o email (QA giro 3, D10: prima il parametro era ignorato). */
+      q: Type.Optional(Type.String({ maxLength: 120 })),
+    }),
+    handler: ({ query }) => {
+      const needle = query?.q?.trim().toLowerCase() ?? "";
       const rows = db
         .select({
           id: userTable.id,
@@ -722,7 +727,13 @@ export function createInstanceRoutes(
         })
         .from(userTable)
         .orderBy(asc(userTable.name), asc(userTable.email))
-        .all();
+        .all()
+        .filter(
+          (row) =>
+            !needle ||
+            row.name.toLowerCase().includes(needle) ||
+            row.email.toLowerCase().includes(needle),
+        );
       return { users: rows satisfies UserSummaryDto[] };
     },
   });

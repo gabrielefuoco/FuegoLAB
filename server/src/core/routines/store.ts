@@ -63,6 +63,7 @@ export function serializeRoutine(
     id: row.id,
     appId: row.appId,
     agentId: row.agentId,
+    instanceId: row.instanceId ?? null,
     name: row.name,
     instruction: row.instruction,
     triggerKind: row.triggerKind as RoutineTriggerKind,

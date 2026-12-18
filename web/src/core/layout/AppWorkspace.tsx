@@ -1264,6 +1264,10 @@ export function AppWorkspace({
             setSettingsOpen(false);
             setFilesPageOpen(true);
           }}
+          onNewInstance={() => {
+            setSettingsOpen(false);
+            setCreateInstanceOpen(true);
+          }}
           {...(activeInstance
             ? {
                 instanceSettings: {

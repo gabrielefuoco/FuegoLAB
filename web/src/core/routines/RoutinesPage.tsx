@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Loader2, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, Loader2, Pencil, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import type { RoutineDto, RoutineRunDto, RoutineRunStatus } from "@fuegolab/shared/routine";
 import { frontendApps } from "@/apps/registry";
 import { t, type StringKey } from "@/core/i18n/strings.it";
@@ -89,15 +89,27 @@ export interface RoutinesPageProps {
    * freccia indietro — le impostazioni hanno la loro testata e la loro chiusura.
    */
   embedded?: boolean;
+  /**
+   * L'app/istanza da cui si aprono le routine: una routine creata qui deve nascere su
+   * **questa** istanza, non su quella di default (QA giro 3, D2).
+   */
+  activeAppId?: string;
+  activeInstanceId?: string | null;
 }
 
-export function RoutinesPage({ embedded = false }: RoutinesPageProps = {}) {
+export function RoutinesPage({
+  embedded = false,
+  activeAppId,
+  activeInstanceId,
+}: RoutinesPageProps = {}) {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const options = useMemo(agentOptions, []);
 
   const formId = useId();
   const [routines, setRoutines] = useState<RoutineDto[] | null>(null);
+  /** id istanza → nome: per dire su quale istanza gira una routine (D13). */
+  const [instanceNames, setInstanceNames] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<RoutineDto | null>(null);
   const [secret, setSecret] = useState<{ routineId: string; value: string } | null>(
@@ -118,9 +130,10 @@ export function RoutinesPage({ embedded = false }: RoutinesPageProps = {}) {
     Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Rome",
   );
   const [preview, setPreview] = useState<
-    { ok: true; at: string | null } | { ok: false } | null
+    { ok: true; at: string | null } | { ok: false; message: string } | null
   >(null);
   const [creating, setCreating] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -144,6 +157,22 @@ export function RoutinesPage({ embedded = false }: RoutinesPageProps = {}) {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/v1/instances", { credentials: "include" })
+      .then(async (res) => (res.ok ? ((await res.json()) as { instances?: Array<{ id: string; name: string }> }) : null))
+      .then((body) => {
+        if (cancelled || !body?.instances) return;
+        const map: Record<string, string> = {};
+        for (const instance of body.instances) map[instance.id] = instance.name;
+        setInstanceNames(map);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Anteprima della prossima occorrenza: si ricalcola a ogni modifica dell'espressione.
   useEffect(() => {
     if (triggerKind !== "schedule" || !cron.trim()) {
@@ -157,14 +186,20 @@ export function RoutinesPage({ embedded = false }: RoutinesPageProps = {}) {
         .then(async (res) => {
           if (cancelled) return;
           if (!res.ok) {
-            setPreview({ ok: false });
+            const err = (await res.json().catch(() => null)) as { message?: string } | null;
+            setPreview({
+              ok: false,
+              message: err?.message ?? t("routines.nextRunInvalid"),
+            });
             return;
           }
           const body = (await res.json()) as { nextRunAt: string | null };
           setPreview({ ok: true, at: body.nextRunAt });
         })
         .catch(() => {
-          if (!cancelled) setPreview({ ok: false });
+          if (!cancelled) {
+            setPreview({ ok: false, message: t("routines.nextRunInvalid") });
+          }
         });
     }, 250);
     return () => {
@@ -172,6 +207,25 @@ export function RoutinesPage({ embedded = false }: RoutinesPageProps = {}) {
       clearTimeout(timer);
     };
   }, [cron, timezone, triggerKind]);
+
+  /** Riempie il form con una routine esistente per modificarla (PATCH) — QA giro 3, D4. */
+  const startEdit = (routine: RoutineDto) => {
+    setEditingId(routine.id);
+    setName(routine.name);
+    setAgentKey(`${routine.appId}/${routine.agentId}`);
+    setInstruction(routine.instruction);
+    setTriggerKind(routine.triggerKind === "webhook" ? "webhook" : "schedule");
+    if (routine.cron) setCron(routine.cron);
+    setTimezone(routine.timezone);
+    setSecret(null);
+  };
+
+  const resetForm = () => {
+    setEditingId(null);
+    setName("");
+    setInstruction("");
+    setSecret(null);
+  };
 
   const create = async () => {
     const option = options.find((candidate) => candidate.key === agentKey);
@@ -181,6 +235,29 @@ export function RoutinesPage({ embedded = false }: RoutinesPageProps = {}) {
     }
     setCreating(true);
     try {
+      if (editingId) {
+        const res = await fetch(`/api/routines/${editingId}`, {
+          method: "PATCH",
+          credentials: "include",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            name: name.trim() || t("routines.namePlaceholder"),
+            instruction: instruction.trim(),
+            triggerKind,
+            timezone,
+            ...(triggerKind === "schedule" ? { cron: cron.trim() } : {}),
+          }),
+        });
+        if (!res.ok) {
+          const err = (await res.json().catch(() => null)) as { message?: string } | null;
+          showToast(err?.message ?? t("routines.updateError"), "error");
+          return;
+        }
+        showToast(t("routines.updated"));
+        resetForm();
+        await load();
+        return;
+      }
       const res = await fetch("/api/routines", {
         method: "POST",
         credentials: "include",
@@ -190,6 +267,11 @@ export function RoutinesPage({ embedded = false }: RoutinesPageProps = {}) {
           instruction: instruction.trim(),
           appId: option.appId,
           agentId: option.agentId,
+          // La routine nasce nell'istanza da cui si è aperta la pagina (se l'agente è
+          // di quell'app): altrimenti finiva sempre su quella di default (D2).
+          ...(option.appId === activeAppId && activeInstanceId
+            ? { instanceId: activeInstanceId }
+            : {}),
           triggerKind,
           timezone,
           ...(triggerKind === "schedule" ? { cron: cron.trim() } : {}),
@@ -208,8 +290,7 @@ export function RoutinesPage({ embedded = false }: RoutinesPageProps = {}) {
       if (body.webhookSecret) {
         setSecret({ routineId: body.routine.id, value: body.webhookSecret });
       }
-      setName("");
-      setInstruction("");
+      resetForm();
       await load();
     } catch {
       showToast(t("routines.createError"), "error");
@@ -435,7 +516,9 @@ export function RoutinesPage({ embedded = false }: RoutinesPageProps = {}) {
       )}
 
       <section className="rounded-card bg-surface p-4 ring-1 ring-subtle">
-        <h2 className="text-body font-medium text-primary">{t("routines.newTitle")}</h2>
+        <h2 className="text-body font-medium text-primary">
+          {editingId ? t("routines.editTitle") : t("routines.newTitle")}
+        </h2>
         <div className="mt-3 flex flex-col gap-3">
           <div className="flex flex-col gap-1">
             <Label htmlFor={`${formId}-name`}>{t("routines.nameLabel")}</Label>
@@ -453,7 +536,7 @@ export function RoutinesPage({ embedded = false }: RoutinesPageProps = {}) {
             <Select
               value={agentKey}
               onValueChange={setAgentKey}
-              disabled={options.length === 0}
+              disabled={options.length === 0 || editingId !== null}
             >
               <SelectTrigger
                 id={`${formId}-agent`}
@@ -533,7 +616,7 @@ export function RoutinesPage({ embedded = false }: RoutinesPageProps = {}) {
                     ? preview.at
                       ? t("routines.nextRunLabel", { when: formatWhen(preview.at) })
                       : t("routines.nextRunUnknown")
-                    : t("routines.nextRunInvalid")}
+                    : preview.message}
               </p>
             </>
           )}
@@ -545,8 +628,17 @@ export function RoutinesPage({ embedded = false }: RoutinesPageProps = {}) {
             leadingIcon={!creating ? <Plus className="h-4 w-4" /> : undefined}
             className="disabled:opacity-100 disabled:hover:opacity-100 disabled:bg-elevated disabled:text-secondary disabled:shadow-none"
           >
-            {creating ? t("routines.creating") : t("routines.create")}
+            {creating
+              ? t("routines.creating")
+              : editingId
+                ? t("routines.saveEdit")
+                : t("routines.create")}
           </Button>
+          {editingId ? (
+            <Button variant="ghost" onClick={resetForm}>
+              {t("routines.cancelEdit")}
+            </Button>
+          ) : null}
         </div>
       </section>
 
@@ -599,6 +691,9 @@ export function RoutinesPage({ embedded = false }: RoutinesPageProps = {}) {
 
             <p className="mt-1 text-micro text-secondary">
               {appAgentLabel(routine.appId, routine.agentId)}
+              {routine.instanceId && instanceNames[routine.instanceId]
+                ? ` · ${instanceNames[routine.instanceId]}`
+                : ""}
             </p>
 
             <p className="mt-1 text-micro text-muted">
@@ -615,6 +710,14 @@ export function RoutinesPage({ embedded = false }: RoutinesPageProps = {}) {
             </p>
 
             <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                leadingIcon={<Pencil className="h-3.5 w-3.5" />}
+                onClick={() => startEdit(routine)}
+              >
+                {t("routines.edit")}
+              </Button>
               <Button
                 size="sm"
                 variant="secondary"

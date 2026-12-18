@@ -1703,7 +1703,7 @@ export function ChatWorkspace({
                   <>
                     {/* La stessa misura della prosa: una bolla utente larga quanto mezza finestra
                         non si legge meglio di una riga da 68 caratteri. */}
-                    <div className="max-w-[min(85%,var(--reading-column))] rounded-card rounded-br-control bg-accent-soft px-4 py-2 text-body text-primary">
+                    <div className="max-w-[min(85%,var(--reading-column))] whitespace-pre-wrap rounded-card rounded-br-control bg-accent-soft px-4 py-2 text-body text-primary">
                       <MentionText text={testoMostrato(msg.content)} />
                     </div>
                     {msg.attachments && msg.attachments.length > 0 && (
@@ -1737,7 +1737,7 @@ export function ChatWorkspace({
                       <span className="text-micro font-medium text-secondary">
                         {author?.name ?? "?"}
                       </span>
-                      <div className="max-w-[min(85%,var(--reading-column))] rounded-card rounded-bl-control bg-elevated px-4 py-2 text-body text-primary">
+                      <div className="max-w-[min(85%,var(--reading-column))] whitespace-pre-wrap rounded-card rounded-bl-control bg-elevated px-4 py-2 text-body text-primary">
                         <MentionText text={testoMostrato(msg.content)} />
                       </div>
                       {msg.attachments && msg.attachments.length > 0 && (

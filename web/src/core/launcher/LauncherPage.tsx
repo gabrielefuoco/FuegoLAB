@@ -66,7 +66,7 @@ export function LauncherPage() {
             <IconButton
               variant="surface"
               onClick={() => openCommandPalette()}
-              aria-label={t("command.openButton")}
+              aria-label={t("command.title")}
             >
               <Search className="h-4 w-4" />
             </IconButton>

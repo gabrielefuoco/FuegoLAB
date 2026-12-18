@@ -8,6 +8,7 @@ import {
   FileText,
   Palette,
   Pin,
+  Plus,
   Sparkles,
   User,
   X,
@@ -58,6 +59,11 @@ export interface SettingsDialogProps {
   onOpenFiles: () => void;
   /** L'istanza attiva (ticket 176), con le definizioni d'agente dell'app. */
   instanceSettings?: SettingsInstance;
+  /**
+   * «Nuova istanza» (QA giro 3, D1): con l'istanza di default e una sola istanza il rail
+   * non c'è e il «+» non era raggiungibile in 5 app su 7.
+   */
+  onNewInstance?: () => void;
 }
 
 type SettingsView = "main" | "routines" | "instance";
@@ -88,6 +94,7 @@ export function SettingsDialog({
   archivedCount,
   onOpenFiles,
   instanceSettings,
+  onNewInstance,
 }: SettingsDialogProps) {
   const [view, setView] = useState<SettingsView>("main");
 
@@ -144,7 +151,11 @@ export function SettingsDialog({
               </DialogClose>
             </DialogHeader>
             <div className="min-h-0 flex-1 overflow-hidden">
-              <RoutinesPage embedded />
+              <RoutinesPage
+                embedded
+                activeAppId={instanceSettings?.instance.appId}
+                activeInstanceId={instanceSettings?.instance.id ?? null}
+              />
             </div>
           </>
         ) : vista === "instance" && instanceSettings ? (
@@ -252,29 +263,45 @@ export function SettingsDialog({
                 </div>
               </section>
 
-              {instanceSettings ? (
+              {instanceSettings || onNewInstance ? (
                 <section className="space-y-1">
                   <h3 className="flex items-center gap-1.5 px-1 pb-1 text-micro font-medium uppercase tracking-wider text-muted">
                     <Building2 className="h-3.5 w-3.5" />{" "}
                     {t("instanceSettings.groupTitle")}
                   </h3>
                   <div className="overflow-hidden rounded-card bg-canvas">
-                    <ListRow
-                      leading={<Building2 className="h-4 w-4 text-muted" />}
-                      title={instanceSettings.instance.name}
-                      subtitle={
-                        instanceSettings.instance.role === "owner"
-                          ? t("instanceSettings.entryHint")
-                          : t("instanceSettings.entryHintReadOnly")
-                      }
-                      trailing={
-                        <ChevronRight
-                          className="h-4 w-4 text-muted"
-                          aria-hidden="true"
-                        />
-                      }
-                      onClick={() => setView("instance")}
-                    />
+                    {instanceSettings ? (
+                      <ListRow
+                        leading={<Building2 className="h-4 w-4 text-muted" />}
+                        title={instanceSettings.instance.name}
+                        subtitle={
+                          instanceSettings.instance.role === "owner"
+                            ? t("instanceSettings.entryHint")
+                            : t("instanceSettings.entryHintReadOnly")
+                        }
+                        trailing={
+                          <ChevronRight
+                            className="h-4 w-4 text-muted"
+                            aria-hidden="true"
+                          />
+                        }
+                        onClick={() => setView("instance")}
+                      />
+                    ) : null}
+                    {onNewInstance ? (
+                      <ListRow
+                        leading={<Plus className="h-4 w-4 text-accent" />}
+                        title={t("shell.newInstance")}
+                        subtitle={t("shell.newInstanceHint")}
+                        trailing={
+                          <ChevronRight
+                            className="h-4 w-4 text-muted"
+                            aria-hidden="true"
+                          />
+                        }
+                        onClick={onNewInstance}
+                      />
+                    ) : null}
                   </div>
                 </section>
               ) : null}

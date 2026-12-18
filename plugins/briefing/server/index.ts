@@ -58,6 +58,9 @@ const CreateSourceSchema = Type.Object(
     tier: Type.Optional(SourceTierSchema),
     category: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     active: Type.Optional(Type.Boolean()),
+    // Convenzione del Core: le POST accettano l'istanza anche nel corpo (QA giro 3, D9).
+    instanceId: Type.Optional(Type.String({ maxLength: 200 })),
+    instance: Type.Optional(Type.String({ maxLength: 200 })),
   },
   { additionalProperties: false },
 );
@@ -70,6 +73,8 @@ const UpdateSourceSchema = Type.Object(
     tier: Type.Optional(SourceTierSchema),
     category: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     active: Type.Optional(Type.Boolean()),
+    instanceId: Type.Optional(Type.String({ maxLength: 200 })),
+    instance: Type.Optional(Type.String({ maxLength: 200 })),
   },
   { additionalProperties: false },
 );
@@ -213,14 +218,15 @@ export function createBriefingBackendApp(
       // POST /api/briefing/sources
       api.post("/briefing/sources", async (c) => {
         const user = c.get("user");
+        const parsed = await readJsonBody(c);
+        if (!parsed.ok) return parsed.response;
         const instanceId = requestInstanceId(
           c,
           user,
           "briefing",
           resolveInstance,
+          parsed.body,
         );
-        const parsed = await readJsonBody(c);
-        if (!parsed.ok) return parsed.response;
         if (!Value.Check(CreateSourceSchema, parsed.body)) {
           return jsonError(c, "VALIDATION", "Dati fonte non validi", 400);
         }
@@ -238,14 +244,15 @@ export function createBriefingBackendApp(
       // PATCH /api/briefing/sources/:id
       api.patch("/briefing/sources/:id", async (c) => {
         const user = c.get("user");
+        const parsed = await readJsonBody(c);
+        if (!parsed.ok) return parsed.response;
         const instanceId = requestInstanceId(
           c,
           user,
           "briefing",
           resolveInstance,
+          parsed.body,
         );
-        const parsed = await readJsonBody(c);
-        if (!parsed.ok) return parsed.response;
         if (!Value.Check(UpdateSourceSchema, parsed.body)) {
           return jsonError(c, "VALIDATION", "Dati aggiornamento non validi", 400);
         }
@@ -299,11 +306,20 @@ export function createBriefingBackendApp(
       // POST /api/briefing/fetch — il job, non l'agente
       api.post("/briefing/fetch", async (c) => {
         const user = c.get("user");
+        // Corpo opzionale: `{ "instanceId": "…" }` (convenzione del Core, QA giro 3, D9).
+        let body: unknown;
+        try {
+          const raw = await c.req.text();
+          if (raw.trim()) body = JSON.parse(raw) as unknown;
+        } catch {
+          return jsonError(c, "VALIDATION", "Corpo JSON non valido", 400);
+        }
         const instanceId = requestInstanceId(
           c,
           user,
           "briefing",
           resolveInstance,
+          body,
         );
         return c.json(await service.fetch(instanceId));
       });
