@@ -124,9 +124,29 @@ export function fetchCollectionItems(
   );
 }
 
-export function fetchCatalogItems(instanceId: string): Promise<MediaItemDto[]> {
+export interface CatalogQuery {
+  kind?: MediaKind;
+  /** Filtro testo (titolo, artisti, album, canale), case-insensitive lato server. */
+  q?: string;
+  limit?: number;
+}
+
+/**
+ * Il catalogo dell'istanza (`GET /api/media/items`). Senza filtri sono i primi 500 brani:
+ * è la mappa che la tab Raccolte usa per risolvere i titoli dei brani.
+ */
+export function fetchCatalogItems(
+  instanceId: string,
+  filters: CatalogQuery = {},
+): Promise<MediaItemDto[]> {
+  const extra: Record<string, string> = {
+    limit: String(filters.limit ?? 500),
+  };
+  if (filters.kind) extra.kind = filters.kind;
+  const q = filters.q?.trim();
+  if (q) extra.q = q;
   return request<MediaItemDto[]>(
-    `/api/media/items?${instanceQuery(instanceId, { limit: "500" })}`,
+    `/api/media/items?${instanceQuery(instanceId, extra)}`,
     undefined,
     "Impossibile leggere il catalogo",
   );
@@ -196,6 +216,51 @@ export function fetchVideos(instanceId: string): Promise<MediaVideoDto[]> {
   ).then((body) => (Array.isArray(body.videos) ? body.videos : []));
 }
 
+/** Il transcript di un video: il markdown sta nel workspace dell'istanza. */
+export interface MediaTranscriptInfo {
+  path: string;
+  language?: string | null;
+  lines?: number;
+  chars?: number;
+  /** `true` se il file c'era già e il server non ha richiamato `yt-dlp`. */
+  alreadyExisted?: boolean;
+}
+
+/**
+ * Legge il markdown della trascrizione dal workspace (`/api/workspace/file`, che risponde
+ * come download: qui si legge il corpo come testo).
+ */
+export async function fetchTranscriptMarkdown(
+  instanceId: string,
+  videoId: string,
+): Promise<string> {
+  const query = new URLSearchParams({
+    appId: "media",
+    agentId: "video",
+    instanceId,
+    path: `out/transcripts/${videoId}.md`,
+  });
+  const res = await fetch(`/api/workspace/file?${query.toString()}`, {
+    credentials: "include",
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, "Impossibile leggere la trascrizione"));
+  }
+  return res.text();
+}
+
+/** Trascrive un video senza agente: `POST /api/media/videos/:id/transcribe`. */
+export function transcribeVideo(
+  instanceId: string,
+  videoId: string,
+): Promise<MediaTranscriptInfo> {
+  return request<{ transcript?: MediaTranscriptInfo }>(
+    `/api/media/videos/${encodeURIComponent(videoId)}/transcribe?${instanceQuery(instanceId)}`,
+    { method: "POST" },
+    "Trascrizione non riuscita",
+  ).then((body) => body.transcript ?? { path: `out/transcripts/${videoId}.md` });
+}
+
 export function mediaKeys(userId: string, instanceId: string) {
   const root = ["media", userId, instanceId] as const;
   return {
@@ -205,9 +270,12 @@ export function mediaKeys(userId: string, instanceId: string) {
     collectionItems: (collectionId: string) =>
       [...root, "collection-items", collectionId] as const,
     items: [...root, "items"] as const,
+    catalog: (q: string) => [...root, "catalog", q] as const,
     proposals: [...root, "proposals"] as const,
     channels: [...root, "channels"] as const,
     videos: [...root, "videos"] as const,
+    transcript: (videoId: string) =>
+      [...root, "transcript", videoId] as const,
   };
 }
 

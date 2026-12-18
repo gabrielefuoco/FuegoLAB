@@ -16,7 +16,6 @@ import {
 import { defineBackendApp, type RegisteredBackendApp } from "@core/registry/defineBackendApp";
 import type { BackendAgentDefinition } from "@core/registry/types";
 import type { PluginSecretReader } from "@core/secrets/service";
-import { safeResolveUnder } from "@core/pi/paths";
 import { workspaceDirFor } from "@core/workspace/paths";
 import { mediaCapabilities } from "../capabilities";
 import {
@@ -35,8 +34,19 @@ import {
 import { mediaSchema } from "./schema";
 import { createMusicTools, MUSIC_TOOL_LABELS } from "./musicTools";
 import { createVideoTools, VIDEO_TOOL_LABELS } from "./videoTools";
-import { TRANSCRIPTS_DIR } from "./videoTools";
-import { YtDlpError, createYtDlp, type YtDlpOptions } from "./ytdlp";
+import {
+  transcribeVideoToWorkspace,
+  transcriptFileExists,
+  transcriptRelativePath,
+} from "./transcribe";
+import {
+  YtDlpError,
+  YtDlpNoSubtitlesError,
+  YtDlpRateLimitError,
+  YtDlpUnavailableError,
+  createYtDlp,
+  type YtDlpOptions,
+} from "./ytdlp";
 import { createYtm, type YtmOptions } from "./ytm";
 
 const VIDEO_SYSTEM_PROMPT = `Sei Video, l'agente dei video del plugin Media.
@@ -150,20 +160,6 @@ export interface MediaProposalQueueItem {
    * `media.music_proposal` arrivano dal `video`), altrimenti `null`.
    */
   originAgent: string | null;
-}
-
-/** `true` se il transcript del video esiste già nel workspace dell'istanza. */
-function transcriptExists(workspaceDir: string, videoId: string): boolean {
-  try {
-    const file = safeResolveUnder(
-      workspaceDir,
-      ...TRANSCRIPTS_DIR.split("/"),
-      `${videoId}.md`,
-    );
-    return fs.existsSync(file);
-  } catch {
-    return false;
-  }
 }
 
 export interface CreateMediaBackendAppOptions {
@@ -642,9 +638,76 @@ export function createMediaBackendApp(
           .listItems(instanceId, { kind: "video" })
           .map((item) => ({
             ...item,
-            transcribed: transcriptExists(workspaceDir, item.videoId),
+            transcribed: transcriptFileExists(workspaceDir, item.videoId),
           }));
         return c.json({ videos });
+      });
+
+      // POST /api/media/videos/:id/transcribe?instance= — trascrive un video del
+      // catalogo senza agente: stessa funzione del tool `media_transcribe` (soli
+      // sottotitoli, markdown in out/transcripts/<videoId>.md).
+      api.post("/media/videos/:id/transcribe", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const videoId = c.req.param("id");
+        const item = service.getItemByVideoId(instanceId, videoId);
+        if (!item) {
+          return jsonError(c, "NOT_FOUND", "Video non trovato", 404);
+        }
+        const workspaceDir = workspaceDirFor(instanceId, options.dataDir);
+        const relativePath = transcriptRelativePath(videoId);
+
+        // Idempotente: se il transcript c'è già non si richiama yt-dlp (YouTube
+        // ringrazia), si restituisce quello che c'è.
+        if (transcriptFileExists(workspaceDir, videoId)) {
+          let chars = 0;
+          try {
+            chars = fs.readFileSync(path.join(workspaceDir, relativePath), "utf8").length;
+          } catch {
+            chars = 0;
+          }
+          return c.json({
+            transcript: { path: relativePath, chars, alreadyExisted: true },
+          });
+        }
+
+        try {
+          const saved = await transcribeVideoToWorkspace({
+            ytdlp,
+            service,
+            instanceId,
+            videoId,
+            dataDir: options.dataDir,
+            signal: c.req.raw.signal,
+          });
+          return c.json({
+            transcript: {
+              path: saved.path,
+              language: saved.language,
+              lines: saved.lines,
+              chars: saved.chars,
+            },
+          });
+        } catch (err) {
+          if (err instanceof YtDlpRateLimitError) {
+            return jsonError(c, "RATE_LIMITED", err.message, 429);
+          }
+          if (err instanceof YtDlpNoSubtitlesError) {
+            return jsonError(c, "VALIDATION", err.message, 422);
+          }
+          if (err instanceof YtDlpUnavailableError) {
+            return jsonError(c, "INTERNAL", err.message, 503);
+          }
+          if (err instanceof YtDlpError) {
+            return jsonError(c, "VALIDATION", err.message, 400);
+          }
+          throw err;
+        }
       });
 
       // ---------------------------------------------------------------------
@@ -850,6 +913,7 @@ export {
   YtDlpError,
   YtDlpNoSubtitlesError,
   YtDlpRateLimitError,
+  YtDlpUnavailableError,
   channelVideosUrl,
   createYtDlp,
   isYtDlpRateLimitText,

@@ -184,6 +184,13 @@ describe("pannello Musica", () => {
     );
     await flush();
 
+    // Il pannello si apre sul Catalogo: si passa alle Raccolte.
+    const collectionsTab = [...host.querySelectorAll('button[role="tab"]')].find(
+      (b) => b.textContent?.includes("Raccolte"),
+    )!;
+    act(() => (collectionsTab as HTMLButtonElement).click());
+    await flush();
+
     // Raccolte: nome, numero di brani, id remoto quando c'è.
     expect(host.textContent).toContain("Serate");
     expect(host.textContent).toContain("2 brani");

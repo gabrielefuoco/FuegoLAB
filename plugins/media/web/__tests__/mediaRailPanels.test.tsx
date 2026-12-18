@@ -371,6 +371,8 @@ describe("pannelli di Media nel guscio: il pannello segue l'agente attivo (200, 
     expect(tabSuperficie(host, "Video")).toBeNull();
     clicca(tabSuperficie(host, "Musica")!);
 
+    // La prima scheda è il Catalogo: si passa alle Raccolte.
+    clicca(linguettaPannello(host, "Musica", "Raccolte")!);
     await attendi(() => host.textContent?.includes("Serate") ?? false);
     // Raccolte: nome, numero di brani, playlist remota.
     expect(host.textContent).toContain("Serate");
@@ -421,6 +423,7 @@ describe("pannelli di Media nel guscio: il pannello segue l'agente attivo (200, 
     await attendi(() => tabSuperficie(host, "Musica") !== null);
     expect(tabSuperficie(host, "Video")).toBeNull();
     clicca(tabSuperficie(host, "Musica")!);
+    clicca(linguettaPannello(host, "Musica", "Raccolte")!);
     await attendi(() => host.textContent?.includes("Serate") ?? false);
     expect(host.textContent).toContain("2 brani");
     expect(host.textContent).not.toContain("Canale Uno");
