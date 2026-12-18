@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ChevronDown,
   Eye,
   EyeOff,
   Plus,
@@ -21,9 +22,10 @@ import {
   QueryRetryState,
   SearchField,
   SegmentedControl,
-  SectionHeader,
+  cn,
   useToast,
 } from "@/core/ui";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import {
   briefingKeys,
   createSource,
@@ -119,7 +121,20 @@ export function SourcesPanelView({
   const [refreshing, setRefreshing] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [collapsedGroups, setCollapsedGroups] = useState<{
+    important: boolean;
+    normal: boolean;
+  }>({ important: false, normal: false });
+  const [toggledGroups, setToggledGroups] = useState<{
+    important: boolean;
+    normal: boolean;
+  }>({ important: false, normal: false });
   const nonceRef = useRef(0);
+
+  const toggleGroup = (group: "important" | "normal") => {
+    setToggledGroups((prev) => (prev[group] ? prev : { ...prev, [group]: true }));
+    setCollapsedGroups((prev) => ({ ...prev, [group]: !prev[group] }));
+  };
 
   const sourcesQuery = useQuery<BriefingSource[]>({
     queryKey: keys.sources,
@@ -341,114 +356,118 @@ export function SourcesPanelView({
         </div>
 
         {addOpen ? (
-          <form
-            onSubmit={(event) => void runDiscovery(event)}
-            className="space-y-2 rounded-control bg-elevated p-3"
-            aria-label={t("briefing.addSourceTitle")}
-          >
-            <FieldInput
-              label={t("briefing.urlLabel")}
-              surface="surface"
-              type="url"
-              inputMode="url"
-              autoFocus
-              placeholder={t("briefing.urlPlaceholder")}
-              value={addUrl}
-              onChange={(event) => {
-                setAddUrl(event.target.value);
-                // Un URL nuovo invalida la discovery precedente: si ricomincia.
-                if (discovery.status !== "idle") setDiscovery({ status: "idle" });
-              }}
-              aria-label={t("briefing.urlAria")}
-              className="tap-target w-full"
-            />
-            <Button
-              type="submit"
-              variant="primary"
-              size="sm"
-              loading={discovery.status === "loading"}
-              disabled={!addUrl.trim()}
-              fullWidth
-            >
-              {discovery.status === "loading"
-                ? t("briefing.discovering")
-                : t("briefing.discover")}
-            </Button>
-
-            {discoveryError ? <ErrorBanner size="sm" message={discoveryError} /> : null}
-
-            {found ? (
-              <div className="space-y-2 border-t border-subtle pt-2">
-                <p className="text-meta text-secondary">
-                  {t("briefing.feedFound", {
-                    title: found.title || found.url,
-                  })}
-                  {" · "}
-                  {t("briefing.feedMeta", {
-                    kind:
-                      found.kind === "youtube"
-                        ? t("briefing.kindYoutube")
-                        : t("briefing.kindRss"),
-                    items: found.items,
-                  })}
-                  {found.latestPublishedAt
-                    ? ` · ${t("briefing.feedLatest", {
-                        date: formatBriefingDate(found.latestPublishedAt) ?? "",
-                      })}`
-                    : null}
-                </p>
+          <div className="motion-disclosure-in">
+            <div className="motion-disclosure-inner">
+              <form
+                onSubmit={(event) => void runDiscovery(event)}
+                className="space-y-2 rounded-control bg-elevated p-3"
+                aria-label={t("briefing.addSourceTitle")}
+              >
                 <FieldInput
-                  label={t("briefing.nameLabel")}
+                  label={t("briefing.urlLabel")}
                   surface="surface"
-                  value={addName}
-                  onChange={(event) => setAddName(event.target.value)}
-                  aria-label={t("briefing.nameAria")}
-                  maxLength={200}
+                  type="url"
+                  inputMode="url"
+                  autoFocus
+                  placeholder={t("briefing.urlPlaceholder")}
+                  value={addUrl}
+                  onChange={(event) => {
+                    setAddUrl(event.target.value);
+                    // Un URL nuovo invalida la discovery precedente: si ricomincia.
+                    if (discovery.status !== "idle") setDiscovery({ status: "idle" });
+                  }}
+                  aria-label={t("briefing.urlAria")}
                   className="tap-target w-full"
                 />
-                <div className="space-y-1">
-                  <span className="block text-meta text-secondary">
-                    {t("briefing.tierLabel")}
-                  </span>
-                  <SegmentedControl
-                    ariaLabel={t("briefing.tierLabel")}
-                    size="sm"
-                    fullWidth
-                    semantics="toggle"
-                    value={addTier}
-                    onChange={(value: string) =>
-                      setAddTier(value as BriefingSourceTier)
-                    }
-                    options={[
-                      { value: "normal", label: t("briefing.tierNormal") },
-                      { value: "important", label: t("briefing.tierImportant") },
-                    ]}
-                  />
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="sm"
-                    loading={adding}
-                    disabled={!addName.trim()}
-                    onClick={() => void submitAdd()}
-                    fullWidth
-                  >
-                    {adding ? t("briefing.adding") : t("briefing.confirmAdd")}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={resetAddForm}
-                  >
-                    {t("common.cancel")}
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-          </form>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  loading={discovery.status === "loading"}
+                  disabled={!addUrl.trim()}
+                  fullWidth
+                >
+                  {discovery.status === "loading"
+                    ? t("briefing.discovering")
+                    : t("briefing.discover")}
+                </Button>
+
+                {discoveryError ? <ErrorBanner size="sm" message={discoveryError} /> : null}
+
+                {found ? (
+                  <div className="motion-rise-fast space-y-2 border-t border-subtle pt-2">
+                    <p className="text-meta text-secondary">
+                      {t("briefing.feedFound", {
+                        title: found.title || found.url,
+                      })}
+                      {" · "}
+                      {t("briefing.feedMeta", {
+                        kind:
+                          found.kind === "youtube"
+                            ? t("briefing.kindYoutube")
+                            : t("briefing.kindRss"),
+                        items: found.items,
+                      })}
+                      {found.latestPublishedAt
+                        ? ` · ${t("briefing.feedLatest", {
+                            date: formatBriefingDate(found.latestPublishedAt) ?? "",
+                          })}`
+                        : null}
+                    </p>
+                    <FieldInput
+                      label={t("briefing.nameLabel")}
+                      surface="surface"
+                      value={addName}
+                      onChange={(event) => setAddName(event.target.value)}
+                      aria-label={t("briefing.nameAria")}
+                      maxLength={200}
+                      className="tap-target w-full"
+                    />
+                    <div className="space-y-1">
+                      <span className="block text-meta text-secondary">
+                        {t("briefing.tierLabel")}
+                      </span>
+                      <SegmentedControl
+                        ariaLabel={t("briefing.tierLabel")}
+                        size="sm"
+                        fullWidth
+                        semantics="toggle"
+                        value={addTier}
+                        onChange={(value: string) =>
+                          setAddTier(value as BriefingSourceTier)
+                        }
+                        options={[
+                          { value: "normal", label: t("briefing.tierNormal") },
+                          { value: "important", label: t("briefing.tierImportant") },
+                        ]}
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        loading={adding}
+                        disabled={!addName.trim()}
+                        onClick={() => void submitAdd()}
+                        fullWidth
+                      >
+                        {adding ? t("briefing.adding") : t("briefing.confirmAdd")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={resetAddForm}
+                      >
+                        {t("common.cancel")}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </form>
+            </div>
+          </div>
         ) : null}
 
         {sources.length > 0 ? (
@@ -463,11 +482,23 @@ export function SourcesPanelView({
         ) : null}
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+      <div className="scroll-slim min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
         {instanceLoading || sourcesQuery.isLoading ? (
-          <p className="px-4 py-10 text-center text-meta text-muted">
-            {t("briefing.loading")}
-          </p>
+          <div
+            role="status"
+            aria-label={t("briefing.loading")}
+            className="divide-y divide-subtle"
+          >
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <Skeleton className="h-4 w-1/2" />
+                  <Skeleton className="h-3 w-1/3" />
+                </div>
+                <Skeleton className="h-7 w-20 rounded-pill" />
+              </div>
+            ))}
+          </div>
         ) : sourcesQuery.isError ? (
           <QueryRetryState
             message={t("briefing.loadError")}
@@ -485,42 +516,82 @@ export function SourcesPanelView({
           <>
             {groups.important.length > 0 ? (
               <section aria-label={t("briefing.tierImportant")}>
-                <SectionHeader
-                  title={t("briefing.groupImportant", {
-                    count: groups.important.length,
-                  })}
-                />
-                {groups.important.map((source) => (
-                  <SourceRow
-                    key={source.id}
-                    source={source}
-                    busy={busyId === source.id}
-                    confirmingDelete={confirmDeleteId === source.id}
-                    onToggleTier={() => void toggleTier(source)}
-                    onToggleActive={() => void toggleActive(source)}
-                    onDelete={() => void confirmDelete(source)}
+                <button
+                  type="button"
+                  aria-expanded={!collapsedGroups.important}
+                  onClick={() => toggleGroup("important")}
+                  className="tap-target flex w-full items-center justify-between border-b border-subtle bg-surface/60 px-4 py-2 text-left text-micro font-semibold uppercase tracking-wider text-muted transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated/60 hover:text-primary"
+                >
+                  <span>
+                    {t("briefing.groupImportant", {
+                      count: groups.important.length,
+                    })}
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      "h-3.5 w-3.5 shrink-0 transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)]",
+                      collapsedGroups.important && "-rotate-90",
+                    )}
+                    aria-hidden="true"
                   />
-                ))}
+                </button>
+                {!collapsedGroups.important ? (
+                  <div className={toggledGroups.important ? "motion-disclosure-in" : undefined}>
+                    <div className={toggledGroups.important ? "motion-disclosure-inner" : undefined}>
+                      {groups.important.map((source) => (
+                        <SourceRow
+                          key={source.id}
+                          source={source}
+                          busy={busyId === source.id}
+                          confirmingDelete={confirmDeleteId === source.id}
+                          onToggleTier={() => void toggleTier(source)}
+                          onToggleActive={() => void toggleActive(source)}
+                          onDelete={() => void confirmDelete(source)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </section>
             ) : null}
             {groups.normal.length > 0 ? (
               <section aria-label={t("briefing.tierNormal")}>
-                <SectionHeader
-                  title={t("briefing.groupNormal", {
-                    count: groups.normal.length,
-                  })}
-                />
-                {groups.normal.map((source) => (
-                  <SourceRow
-                    key={source.id}
-                    source={source}
-                    busy={busyId === source.id}
-                    confirmingDelete={confirmDeleteId === source.id}
-                    onToggleTier={() => void toggleTier(source)}
-                    onToggleActive={() => void toggleActive(source)}
-                    onDelete={() => void confirmDelete(source)}
+                <button
+                  type="button"
+                  aria-expanded={!collapsedGroups.normal}
+                  onClick={() => toggleGroup("normal")}
+                  className="tap-target flex w-full items-center justify-between border-b border-subtle bg-surface/60 px-4 py-2 text-left text-micro font-semibold uppercase tracking-wider text-muted transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated/60 hover:text-primary"
+                >
+                  <span>
+                    {t("briefing.groupNormal", {
+                      count: groups.normal.length,
+                    })}
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      "h-3.5 w-3.5 shrink-0 transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)]",
+                      collapsedGroups.normal && "-rotate-90",
+                    )}
+                    aria-hidden="true"
                   />
-                ))}
+                </button>
+                {!collapsedGroups.normal ? (
+                  <div className={toggledGroups.normal ? "motion-disclosure-in" : undefined}>
+                    <div className={toggledGroups.normal ? "motion-disclosure-inner" : undefined}>
+                      {groups.normal.map((source) => (
+                        <SourceRow
+                          key={source.id}
+                          source={source}
+                          busy={busyId === source.id}
+                          confirmingDelete={confirmDeleteId === source.id}
+                          onToggleTier={() => void toggleTier(source)}
+                          onToggleActive={() => void toggleActive(source)}
+                          onDelete={() => void confirmDelete(source)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </section>
             ) : null}
           </>
@@ -556,12 +627,13 @@ function SourceRow({
 
   return (
     <ListRow
-      className={
+      className={cn(
         // `flex-wrap` + `basis-56`: a 390px i tre comandi a destra (tier, occhio, cestino)
         // prendevano 190px e il nome della fonte restava con 150px — «Simon Willison's …».
         // Con la base di 224px i comandi vanno a capo e il nome ha tutta la riga.
-        busy ? "flex-wrap opacity-60" : "flex-wrap"
-      }
+        "flex-wrap transition-[opacity,background-color] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated/50",
+        busy && "opacity-60",
+      )}
     >
       <div className="min-w-0 flex-1 basis-56">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -601,11 +673,12 @@ function SourceRow({
             name: source.name,
             tier: tierLabel,
           })}
-          className={
+          className={cn(
+            "tap-target inline-flex h-8 items-center gap-1 rounded-pill px-3 text-micro font-medium transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] active:scale-[0.98]",
             important
-              ? "tap-target inline-flex h-8 items-center gap-1 rounded-pill bg-accent-soft px-3 text-micro font-medium text-accent transition-colors hover:bg-accent hover:text-accent-fg"
-              : "tap-target inline-flex h-8 items-center gap-1 rounded-pill bg-elevated px-3 text-micro font-medium text-secondary transition-colors hover:text-primary"
-          }
+              ? "bg-accent-soft text-accent hover:bg-accent hover:text-accent-fg"
+              : "bg-elevated text-secondary hover:text-primary",
+          )}
         >
           <Star
             className={important ? "h-3.5 w-3.5 fill-current" : "h-3.5 w-3.5"}

@@ -12,7 +12,10 @@ import {
   SearchField,
   SegmentedControl,
   SectionHeader,
+  cn,
+  useChangedAfterMount,
 } from "@/core/ui";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import {
   fetchCatalogItems,
   fetchCollectionItems,
@@ -91,6 +94,7 @@ export function MusicaPanelView({
   const userId = useCurrentUserId();
   const keys = mediaKeys(userId, instanceId);
   const [tab, setTab] = useState<MusicaTab>("catalog");
+  const tabAnimated = useChangedAfterMount(tab);
   const isOwner = role === "owner";
 
   const collectionsQuery = useQuery({
@@ -142,7 +146,7 @@ export function MusicaPanelView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="shrink-0 space-y-2 px-3 pt-3">
+      <div className="shrink-0 space-y-2.5 px-4 pt-3">
         <div className="min-w-0">
           <h2 className="flex items-center gap-1.5 truncate text-body font-semibold text-primary">
             <Music className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
@@ -182,29 +186,31 @@ export function MusicaPanelView({
       </div>
 
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto pt-3">
-        {tab === "catalog" ? <CatalogTab instanceId={instanceId} /> : null}
-        {tab === "collections" ? (
-          <CollectionsTab
-            collectionsQuery={collectionsQuery}
-            collections={collections}
-            collectionQueries={collectionQueries}
-            itemsByVideoId={itemsByVideoId}
-          />
-        ) : null}
-        {tab === "queue" ? (
-          <QueueTab
-            instanceId={instanceId}
-            proposalsQuery={proposalsQuery}
-            proposals={proposals}
-          />
-        ) : null}
-        {tab === "session" ? (
-          <SessionPanel
-            instanceId={instanceId}
-            instanceName={instanceName}
-            role={role}
-          />
-        ) : null}
+        <div key={tab} className={cn(tabAnimated && "motion-rise-fast")}>
+          {tab === "catalog" ? <CatalogTab instanceId={instanceId} /> : null}
+          {tab === "collections" ? (
+            <CollectionsTab
+              collectionsQuery={collectionsQuery}
+              collections={collections}
+              collectionQueries={collectionQueries}
+              itemsByVideoId={itemsByVideoId}
+            />
+          ) : null}
+          {tab === "queue" ? (
+            <QueueTab
+              instanceId={instanceId}
+              proposalsQuery={proposalsQuery}
+              proposals={proposals}
+            />
+          ) : null}
+          {tab === "session" ? (
+            <SessionPanel
+              instanceId={instanceId}
+              instanceName={instanceName}
+              role={role}
+            />
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -248,7 +254,7 @@ function CatalogTab({ instanceId }: { instanceId: string }) {
 
   return (
     <div className="space-y-3">
-      <div className="px-3">
+      <div className="px-4">
         <SearchField
           value={search}
           onChange={setSearch}
@@ -260,7 +266,7 @@ function CatalogTab({ instanceId }: { instanceId: string }) {
       </div>
 
       {catalogQuery.isError && items.length === 0 ? (
-        <div className="px-3">
+        <div className="px-4">
           <ErrorBanner
             message={
               catalogQuery.error instanceof Error
@@ -274,9 +280,21 @@ function CatalogTab({ instanceId }: { instanceId: string }) {
           />
         </div>
       ) : catalogQuery.isLoading ? (
-        <p className="px-4 py-6 text-center text-meta text-secondary">
-          {t("media.catalogLoading")}
-        </p>
+        <div
+          role="status"
+          aria-label={t("media.catalogLoading")}
+          className="divide-y divide-subtle border-t border-subtle"
+        >
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="flex items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-3 w-1/2" />
+              </div>
+              <Skeleton className="h-3 w-10 shrink-0" />
+            </div>
+          ))}
+        </div>
       ) : items.length === 0 ? (
         <p className="px-4 py-6 text-center text-meta text-secondary">
           {debounced
@@ -342,7 +360,7 @@ function CollectionsTab({
 
   if (collectionsQuery.isError && collections.length === 0) {
     return (
-      <div className="px-3">
+      <div className="px-4">
         <ErrorBanner
           message={
             collectionsQuery.error instanceof Error
@@ -383,7 +401,7 @@ function CollectionsTab({
                   prev === collection.id ? null : collection.id,
                 )
               }
-              className="tap-target flex min-h-11 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-elevated"
+              className="tap-target flex min-h-11 w-full items-center gap-3 px-4 py-3 text-left transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated"
             >
               <div className="min-w-0 flex-1">
                 <div className="truncate text-body font-medium text-primary">
@@ -410,53 +428,54 @@ function CollectionsTab({
                 </div>
               </div>
               <ChevronRight
-                className={
-                  expanded
-                    ? "h-4 w-4 shrink-0 rotate-90 text-muted transition-transform"
-                    : "h-4 w-4 shrink-0 text-muted transition-transform"
-                }
+                className={cn(
+                  "h-4 w-4 shrink-0 text-muted transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)]",
+                  expanded && "rotate-90",
+                )}
                 aria-hidden
               />
             </button>
             {expanded ? (
-              <div className="bg-canvas px-4 pb-3">
-                {query?.isError ? (
-                  <ErrorBanner size="sm" message={t("media.loadError")} />
-                ) : rows.length === 0 ? (
-                  <p className="py-2 text-meta text-muted">
-                    {t("media.collectionsEmpty")}
-                  </p>
-                ) : (
-                  <ul className="divide-y divide-subtle border-t border-subtle">
-                    {rows.map((row) => {
-                      const item = itemsByVideoId.get(row.videoId);
-                      const artists = (item?.artists ?? []).join(", ");
-                      const duration = formatDuration(item?.durationMs);
-                      return (
-                        <li
-                          key={row.id}
-                          className="flex min-h-11 min-w-0 items-center gap-3 py-2"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-meta font-medium text-primary">
-                              {item?.title ?? t("media.trackUnknown")}
-                            </div>
-                            {artists ? (
-                              <div className="truncate text-micro text-secondary">
-                                {artists}
+              <div className="motion-disclosure-in">
+                <div className="motion-disclosure-inner bg-canvas px-4 pb-3">
+                  {query?.isError ? (
+                    <ErrorBanner size="sm" message={t("media.loadError")} />
+                  ) : rows.length === 0 ? (
+                    <p className="py-2 text-meta text-muted">
+                      {t("media.collectionsEmpty")}
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-subtle border-t border-subtle">
+                      {rows.map((row) => {
+                        const item = itemsByVideoId.get(row.videoId);
+                        const artists = (item?.artists ?? []).join(", ");
+                        const duration = formatDuration(item?.durationMs);
+                        return (
+                          <li
+                            key={row.id}
+                            className="flex min-h-11 min-w-0 items-center gap-3 py-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-meta font-medium text-primary">
+                                {item?.title ?? t("media.trackUnknown")}
                               </div>
+                              {artists ? (
+                                <div className="truncate text-micro text-secondary">
+                                  {artists}
+                                </div>
+                              ) : null}
+                            </div>
+                            {duration ? (
+                              <span className="shrink-0 text-micro tabular-nums text-muted">
+                                {duration}
+                              </span>
                             ) : null}
-                          </div>
-                          {duration ? (
-                            <span className="shrink-0 text-micro tabular-nums text-muted">
-                              {duration}
-                            </span>
-                          ) : null}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
               </div>
             ) : null}
           </li>
@@ -530,7 +549,7 @@ function QueueTab({
                   )
                 }
                 aria-label={`${header.label}${summary ? `: ${summary}` : ""} — ${t("media.queueOpenChat")}`}
-                className="tap-target flex min-h-11 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-elevated"
+                className="group/row tap-target flex min-h-11 w-full items-center gap-3 px-4 py-3 text-left transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -548,7 +567,7 @@ function QueueTab({
                   ) : null}
                 </div>
                 <ChevronRight
-                  className="h-4 w-4 shrink-0 text-muted"
+                  className="h-4 w-4 shrink-0 text-muted transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)] group-hover/row:translate-x-0.5"
                   aria-hidden
                 />
               </button>

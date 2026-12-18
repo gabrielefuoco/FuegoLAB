@@ -140,10 +140,13 @@ export function SessionPanelView({
         icon={<Music className="h-3.5 w-3.5" />}
       />
       <div className="space-y-4 px-4 py-4">
-        <div className="rounded-card bg-canvas p-3 ring-1 ring-subtle">
+        <div className="rounded-card bg-canvas p-4 shadow-soft ring-1 ring-subtle">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-meta text-secondary">Stato</span>
             <Chip size="sm" tone={tone}>
+              {status?.state === "viva" ? (
+                <span className="h-1.5 w-1.5 shrink-0 rounded-pill bg-current" aria-hidden="true" />
+              ) : null}
               {stateLabel}
             </Chip>
             {status?.live ? (
@@ -188,7 +191,7 @@ export function SessionPanelView({
           </div>
         </div>
 
-        <div className="rounded-card bg-canvas p-3 ring-1 ring-subtle">
+        <div className="rounded-card bg-canvas p-4 shadow-soft ring-1 ring-subtle">
           <div className="flex items-center gap-1.5 text-meta font-medium text-primary">
             <KeyRound className="h-3.5 w-3.5 text-muted" />
             Rinnova la sessione

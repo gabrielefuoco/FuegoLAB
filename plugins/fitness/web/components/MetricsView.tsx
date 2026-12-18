@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, MessageSquare } from "lucide-react";
+import { ChevronDown, MessageSquare } from "lucide-react";
 import type { GymMetricsSummaryDto } from "@fuegolab/shared/fitness";
 import { t } from "@/core/i18n/strings.it";
-import { Chip, QueryRetryState, SegmentedControl } from "@/core/ui";
+import { Chip, QueryRetryState, SegmentedControl, cn } from "@/core/ui";
 import { SectionHeader } from "@/core/ui/SectionHeader";
 import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import {
@@ -219,9 +219,13 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                   const progSign = ex.progressionPctPer30Days > 0 ? "+" : "";
 
                   return (
-                    <div key={key} className="px-4 py-3">
+                    <div
+                      key={key}
+                      className="px-4 py-3 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated/40"
+                    >
                       <button
                         type="button"
+                        aria-expanded={expanded}
                         onClick={() =>
                           setExpandedRmKey((prev) =>
                             prev === key ? null : key,
@@ -263,11 +267,13 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                         </div>
 
                         <span className="mt-1 shrink-0 text-muted">
-                          {expanded ? (
-                            <ChevronUp className="h-4 w-4" />
-                          ) : (
-                            <ChevronDown className="h-4 w-4" />
-                          )}
+                          <ChevronDown
+                            className={cn(
+                              "h-4 w-4 transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)]",
+                              expanded && "rotate-180",
+                            )}
+                            aria-hidden="true"
+                          />
                         </span>
                       </button>
 
@@ -295,48 +301,50 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
                       )}
 
                       {expanded && ex.rmTable && (
-                        <div className="mt-2.5 overflow-hidden rounded-control border border-subtle">
-                          <Table
-                            aria-label={t("fitnessMetrics.rmTableAria", {
-                              name: ex.exerciseName,
-                            })}
-                          >
-                            <TableHeader>
-                              <TableRow className="hover:bg-transparent">
-                                <TableHead>{t("fitnessMetrics.rmCol")}</TableHead>
-                                <TableHead className="text-right">
-                                  {t("fitnessMetrics.loadCol")}
-                                </TableHead>
-                                <TableHead className="border-l border-subtle">
-                                  {t("fitnessMetrics.rmCol")}
-                                </TableHead>
-                                <TableHead className="text-right">
-                                  {t("fitnessMetrics.loadCol")}
-                                </TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {[1, 2, 3, 4, 5].map((rmLeft) => {
-                                const rmRight = rmLeft + 5;
-                                return (
-                                  <TableRow key={rmLeft} className="tabular-nums">
-                                    <TableCell className="py-1.5 text-micro text-muted">
-                                      {t("fitnessMetrics.rmSuffix", { rm: rmLeft })}
-                                    </TableCell>
-                                    <TableCell className="py-1.5 text-right font-medium text-primary">
-                                      {ex.rmTable?.[rmLeft] ?? "--"}
-                                    </TableCell>
-                                    <TableCell className="border-l border-subtle py-1.5 text-micro text-muted">
-                                      {t("fitnessMetrics.rmSuffix", { rm: rmRight })}
-                                    </TableCell>
-                                    <TableCell className="py-1.5 text-right font-medium text-primary">
-                                      {ex.rmTable?.[rmRight] ?? "--"}
-                                    </TableCell>
-                                  </TableRow>
-                                );
+                        <div className="motion-disclosure-in mt-2.5">
+                          <div className="motion-disclosure-inner overflow-hidden rounded-control border border-subtle">
+                            <Table
+                              aria-label={t("fitnessMetrics.rmTableAria", {
+                                name: ex.exerciseName,
                               })}
-                            </TableBody>
-                          </Table>
+                            >
+                              <TableHeader>
+                                <TableRow className="hover:bg-transparent">
+                                  <TableHead>{t("fitnessMetrics.rmCol")}</TableHead>
+                                  <TableHead className="text-right">
+                                    {t("fitnessMetrics.loadCol")}
+                                  </TableHead>
+                                  <TableHead className="border-l border-subtle">
+                                    {t("fitnessMetrics.rmCol")}
+                                  </TableHead>
+                                  <TableHead className="text-right">
+                                    {t("fitnessMetrics.loadCol")}
+                                  </TableHead>
+                                </TableRow>
+                              </TableHeader>
+                              <TableBody>
+                                {[1, 2, 3, 4, 5].map((rmLeft) => {
+                                  const rmRight = rmLeft + 5;
+                                  return (
+                                    <TableRow key={rmLeft} className="tabular-nums">
+                                      <TableCell className="py-1.5 text-micro text-muted">
+                                        {t("fitnessMetrics.rmSuffix", { rm: rmLeft })}
+                                      </TableCell>
+                                      <TableCell className="py-1.5 text-right font-medium text-primary">
+                                        {ex.rmTable?.[rmLeft] ?? "--"}
+                                      </TableCell>
+                                      <TableCell className="border-l border-subtle py-1.5 text-micro text-muted">
+                                        {t("fitnessMetrics.rmSuffix", { rm: rmRight })}
+                                      </TableCell>
+                                      <TableCell className="py-1.5 text-right font-medium text-primary">
+                                        {ex.rmTable?.[rmRight] ?? "--"}
+                                      </TableCell>
+                                    </TableRow>
+                                  );
+                                })}
+                              </TableBody>
+                            </Table>
+                          </div>
                         </div>
                       )}
                     </div>
