@@ -45,7 +45,6 @@ export {
   type TooltipProps,
   type TooltipProviderProps,
 } from "./Tooltip";
-export { useFocusTrap } from "./useFocusTrap";
 export {
   FieldInput,
   FieldTextarea,

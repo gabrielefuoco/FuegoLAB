@@ -20,12 +20,6 @@ const WidgetDevPage = import.meta.env.DEV
     )
   : null;
 
-/** Prototipo delle aggiunte da OpenBot: solo in sviluppo. Vedi `core/proto/OpenBotProto.tsx`. */
-const OpenBotProto = import.meta.env.DEV
-  ? lazy(() =>
-      import("@/core/proto/OpenBotProto").then((m) => ({ default: m.OpenBotProto })),
-    )
-  : null;
 
 const queryClient = new QueryClient({ defaultOptions: queryClientOptions });
 // Ogni invalidazione fa avanzare `dataVersion`: i widget la usano come `key`, così si
@@ -84,17 +78,6 @@ export function App() {
                     <Route path="/__dev/widgets" element={<WidgetDevPage />} />
                   ) : null}
 
-
-                  {OpenBotProto ? (
-                    <Route
-                      path="/__dev/proto"
-                      element={
-                        <AuthGuard>
-                          <OpenBotProto />
-                        </AuthGuard>
-                      }
-                    />
-                  ) : null}
 
 
                   <Route

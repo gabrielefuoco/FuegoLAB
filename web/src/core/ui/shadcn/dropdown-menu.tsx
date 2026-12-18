@@ -10,8 +10,7 @@ import { cn } from "../cn";
  * dello schermo e la navigazione da tastiera sono le tre cose che a mano si sbagliano sempre.
  *
  * Cosa **non** è: un secondo design system. Le classi sono token nostri (`bg-surface`,
- * `shadow-lift`, `text-meta`, `rounded-control`), e `shadcn-bridge.css` mappa le variabili
- * shadcn (`--popover`, `--border`, `--radius`) sui token A2.2 per le ricette che verranno.
+ * `shadow-lift`, `text-meta`, `rounded-control`).
  *
  * `cn` qui **non** fa merge (non abbiamo `tailwind-merge`): per questo non c'è un default che
  * venga sovrascritto dal chiamante sullo stesso gruppo di proprietà. Chi estende, aggiunge.
