@@ -6,6 +6,8 @@ import { WorkspaceSkillsView } from "@/core/workspace/WorkspaceSkillsView";
 
 export interface FilePageProps {
   appId: string;
+  /** L'istanza attiva: il workspace è il suo (ticket 170). Senza, il server risponde 404. */
+  instanceId?: string | null;
   /** L'agente attivo con un workspace: i file e le skill sono i suoi. */
   agent: { id: string; name: string } | null;
   /** Torna alle impostazioni (la pagina si raggiunge da lì, in modo secondario). */
@@ -23,7 +25,7 @@ export interface FilePageProps {
  *
  * La pagina copre la cornice senza smontarla: la chat resta montata dietro.
  */
-export function FilePage({ appId, agent, onBack, onClose }: FilePageProps) {
+export function FilePage({ appId, instanceId, agent, onBack, onClose }: FilePageProps) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
       <header className="flex h-12 shrink-0 items-center gap-2 px-3 md:px-4">
@@ -68,6 +70,7 @@ export function FilePage({ appId, agent, onBack, onClose }: FilePageProps) {
                 <WorkspaceFilesView
                   appId={appId}
                   agentId={agent.id}
+                  instanceId={instanceId ?? null}
                   agentName={agent.name}
                   active
                 />
@@ -79,7 +82,12 @@ export function FilePage({ appId, agent, onBack, onClose }: FilePageProps) {
                 <Sparkles className="h-3.5 w-3.5" /> {t("shell.skillsSection")}
               </h2>
               <div className="rounded-card bg-surface p-3 shadow-soft">
-                <WorkspaceSkillsView appId={appId} agentId={agent.id} active />
+                <WorkspaceSkillsView
+                  appId={appId}
+                  agentId={agent.id}
+                  instanceId={instanceId ?? null}
+                  active
+                />
               </div>
               <p className="px-1 text-micro text-muted">{t("shell.skillsPageHint")}</p>
             </section>

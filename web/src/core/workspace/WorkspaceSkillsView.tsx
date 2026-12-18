@@ -29,9 +29,14 @@ const NAME_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
  * Vivono nella pagina «File», accanto al workspace, perché **sono file come gli altri**
  * (`skills/` dentro il workspace): da qui si vedono, si modificano e si eliminano.
  */
-export function WorkspaceSkillsView({ appId, agentId, active }: WorkspaceSkillsViewProps) {
+export function WorkspaceSkillsView({
+  appId,
+  agentId,
+  instanceId,
+  active,
+}: WorkspaceSkillsViewProps) {
   const { showToast } = useToast();
-  const target: SkillsTarget = { appId, agentId };
+  const target: SkillsTarget = { appId, agentId, instanceId };
 
   const [skills, setSkills] = useState<SkillDto[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -54,7 +59,7 @@ export function WorkspaceSkillsView({ appId, agentId, active }: WorkspaceSkillsV
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appId, agentId, showToast]);
+  }, [appId, agentId, instanceId, showToast]);
 
   useEffect(() => {
     if (!active) return;

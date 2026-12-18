@@ -45,6 +45,7 @@ export interface WorkspaceFilesViewProps extends WorkspaceTarget {
 export function WorkspaceFilesView({
   appId,
   agentId,
+  instanceId,
   agentName,
   active,
 }: WorkspaceFilesViewProps) {
@@ -56,15 +57,15 @@ export function WorkspaceFilesView({
   const [confirming, setConfirming] = useState<string | null>(null);
   const [usage, setUsage] = useState<WorkspaceUsageDto | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const target: WorkspaceTarget = { appId, agentId };
+  const target: WorkspaceTarget = { appId, agentId, instanceId };
 
   /**
    * Cifra "spazio usato": non c'è una quota, e non c'è una barra. Si ricalcola dopo ogni
    * modifica (upload, cancellazione) perché è l'unico momento in cui cambia davvero.
    */
   const refreshUsage = useCallback(async () => {
-    setUsage(await workspaceUsage({ appId, agentId }));
-  }, [appId, agentId]);
+    setUsage(await workspaceUsage({ appId, agentId, instanceId }));
+  }, [appId, agentId, instanceId]);
 
   const load = useCallback(
     async (nextPath: string) => {
@@ -80,7 +81,7 @@ export function WorkspaceFilesView({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [appId, agentId, showToast],
+    [appId, agentId, instanceId, showToast],
   );
 
   useEffect(() => {

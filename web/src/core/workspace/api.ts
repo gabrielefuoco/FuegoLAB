@@ -8,6 +8,8 @@ import { readErrorMessage } from "@/core/http/errorMessage";
 export interface WorkspaceTarget {
   appId: string;
   agentId: string;
+  /** L'istanza: i file vivono nel workspace dell'istanza (ticket 170), non dell'agente. */
+  instanceId?: string | null;
 }
 
 function query(target: WorkspaceTarget, extra: Record<string, string> = {}): string {
@@ -16,6 +18,7 @@ function query(target: WorkspaceTarget, extra: Record<string, string> = {}): str
     agentId: target.agentId,
     ...extra,
   });
+  if (target.instanceId) params.set("instanceId", target.instanceId);
   return params.toString();
 }
 

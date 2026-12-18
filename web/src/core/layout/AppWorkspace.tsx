@@ -1206,6 +1206,7 @@ export function AppWorkspace({
           <div className="fixed inset-0 z-[var(--z-overlay)] flex flex-col bg-canvas">
             <FilePage
               appId={manifest.id}
+              instanceId={activeInstanceId ?? null}
               agent={filesAgent ? { id: filesAgent.id, name: filesAgent.name } : null}
               onBack={() => {
                 setFilesPageOpen(false);

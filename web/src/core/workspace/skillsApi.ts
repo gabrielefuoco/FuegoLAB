@@ -4,10 +4,14 @@ import { readErrorMessage } from "@/core/http/errorMessage";
 export interface SkillsTarget {
   appId: string;
   agentId: string;
+  /** L'istanza: le skill vivono nel suo workspace. */
+  instanceId?: string | null;
 }
 
 function query(target: SkillsTarget): string {
-  return new URLSearchParams({ appId: target.appId, agentId: target.agentId }).toString();
+  const params = new URLSearchParams({ appId: target.appId, agentId: target.agentId });
+  if (target.instanceId) params.set("instanceId", target.instanceId);
+  return params.toString();
 }
 
 export async function listSkills(target: SkillsTarget): Promise<SkillListDto> {
