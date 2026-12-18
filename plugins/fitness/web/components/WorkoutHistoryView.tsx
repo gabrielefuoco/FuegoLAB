@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Calendar, Copy, Play, Trash2 } from "lucide-react";
+import { Calendar, Copy, Play } from "lucide-react";
 import type { WorkoutDto, WorkoutSummaryDto } from "@fuegolab/shared/fitness";
 import { useApiErrorToast } from "@/core/http/useApiErrorToast";
 import { t } from "@/core/i18n/strings.it";
 import {
   Button,
   Chip,
-  IconButton,
+  ConfirmDeleteButton,
   QueryRetryState,
   ResponsiveSheet,
   useToast,
@@ -43,6 +43,8 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
     null,
   );
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Cestino a due tempi: la riga che sta chiedendo conferma
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const handleApiError = useApiErrorToast();
 
@@ -112,11 +114,37 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
   };
 
   const handleDeletePlanned = async (workoutId: string) => {
+    if (confirmDeleteId !== workoutId) {
+      setConfirmDeleteId(workoutId);
+      return;
+    }
+    setConfirmDeleteId(null);
     setBusyId(workoutId);
     try {
       await cancelOrDeleteWorkout(workoutId);
       invalidateAllWorkouts();
       showToast(t("fitnessHistory.deletePlannedToast"), "info");
+    } catch (err) {
+      handleApiError(err, t("fitnessHistory.deleteError"));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteCompleted = async (workoutId: string) => {
+    if (confirmDeleteId !== workoutId) {
+      setConfirmDeleteId(workoutId);
+      return;
+    }
+    setConfirmDeleteId(null);
+    setBusyId(workoutId);
+    try {
+      await cancelOrDeleteWorkout(workoutId);
+      if (selectedWorkoutId === workoutId) setSelectedWorkoutId(null);
+      // Storico e metriche leggono le stesse serie: si rifanno insieme.
+      invalidateAllWorkouts();
+      void queryClient.invalidateQueries({ queryKey: keys.root });
+      showToast(t("fitnessHistory.deleteCompletedToast"), "info");
     } catch (err) {
       handleApiError(err, t("fitnessHistory.deleteError"));
     } finally {
@@ -167,9 +195,11 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                         ? formatShortDate(w.scheduledFor)
                         : t("fitnessHistory.dateTbd")}{" "}
                       ·{" "}
-                      {t("fitnessHistory.exercisesCount", {
-                        count: w.exerciseCount,
-                      })}
+                      {w.exerciseCount === 1
+                        ? t("fitnessHistory.exercisesCountOne")
+                        : t("fitnessHistory.exercisesCount", {
+                            count: w.exerciseCount,
+                          })}
                     </div>
                   </div>
                 </button>
@@ -183,17 +213,15 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                   >
                     {t("fitnessHistory.startBtn")}
                   </Button>
-                  <IconButton
-                    size="sm"
-                    variant="ghost"
+                  <ConfirmDeleteButton
+                    confirming={confirmDeleteId === w.id}
                     disabled={busyId === w.id}
-                    aria-label={t("fitnessHistory.deleteWorkoutAria", {
+                    label={t("fitnessHistory.deleteWorkoutAria", {
                       title: w.title,
                     })}
-                    onClick={() => void handleDeletePlanned(w.id)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5 text-muted hover:text-danger" />
-                  </IconButton>
+                    confirmLabel={t("common.confirmDelete")}
+                    onTrigger={() => void handleDeletePlanned(w.id)}
+                  />
                 </div>
               </div>
             ))}
@@ -281,6 +309,15 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                   >
                     {t("fitnessHistory.cloneBtn")}
                   </Button>
+                  <ConfirmDeleteButton
+                    confirming={confirmDeleteId === w.id}
+                    disabled={busyId === w.id}
+                    label={t("fitnessHistory.deleteWorkoutAria", {
+                      title: w.title,
+                    })}
+                    confirmLabel={t("common.confirmDelete")}
+                    onTrigger={() => void handleDeleteCompleted(w.id)}
+                  />
                 </div>
               </div>
             ))

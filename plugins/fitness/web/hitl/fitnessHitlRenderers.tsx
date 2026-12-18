@@ -40,12 +40,14 @@ import {
   parseDietPlanPatchResult,
   parseDietRecipeResult,
   parseFitnessProfileUpsertResult,
+  parseGymDeleteResult,
   parseGymExerciseTuningResult,
   parseGymTemplateResult,
   PLAN_MEAL_SLOTS,
   roundStep,
   todayIso,
   WORK_ACTIVITY_LABELS,
+  type GymDeletePayload,
 } from "../fitnessUtils";
 
 const PLAN_MACRO_BOUNDS: MacroBounds = {
@@ -1166,7 +1168,64 @@ function FitnessProfileUpsertReceipt({
 }
 
 // ============================================================================
-// Registry map of all 6 renderers
+// 7. gym.delete (template | workout)
+// ============================================================================
+
+const DELETE_STATUS_LABEL: Record<
+  "planned" | "active" | "completed",
+  string
+> = {
+  planned: t("fitnessHitl.deleteStatusPlanned"),
+  active: t("fitnessHitl.deleteStatusActive"),
+  completed: t("fitnessHitl.deleteStatusCompleted"),
+};
+
+/** Card di sola lettura: dice cosa sparisce, la conferma è il bottone della card. */
+function GymDeleteBody({ draft }: HitlCardBodyProps<GymDeletePayload>) {
+  return (
+    <p className="text-meta text-secondary">
+      {draft.kind === "template"
+        ? t("fitnessHitl.deleteTemplateBody", {
+            name: draft.name,
+            count:
+              draft.itemCount === 1
+                ? t("fitnessHitl.exercisesCountOne")
+                : t("fitnessHitl.exercisesCount", { count: draft.itemCount }),
+          })
+        : t("fitnessHitl.deleteWorkoutBody", {
+            title: draft.title,
+            status: DELETE_STATUS_LABEL[draft.status],
+          })}
+    </p>
+  );
+}
+
+function GymDeleteReceipt({ action }: { action: PendingAction<GymDeletePayload> }) {
+  const parsed = parseGymDeleteResult(action.result);
+  const isTemplate = action.payload.kind === "template";
+  const payloadName =
+    action.payload.kind === "template"
+      ? action.payload.name
+      : action.payload.title;
+  const name = parsed?.name ?? payloadName;
+  const summary =
+    isTemplate && parsed && parsed.keptPlannedWorkouts > 0
+      ? `${t("fitnessHitl.receiptDeletedTemplate")} · ${t("fitnessHitl.deleteKeptWorkouts", { count: parsed.keptPlannedWorkouts })}`
+      : isTemplate
+        ? t("fitnessHitl.receiptDeletedTemplate")
+        : t("fitnessHitl.receiptDeletedWorkout");
+  return (
+    <HitlReceiptRow
+      status={action.status}
+      title={name}
+      rejectedTitle={name}
+      summary={summary}
+    />
+  );
+}
+
+// ============================================================================
+// Registry map of all 7 renderers
 // ============================================================================
 
 const gymTemplateRenderer: HitlRendererEntry<GymTemplatePayload> = {
@@ -1239,8 +1298,21 @@ const fitnessProfileUpsertRenderer: HitlRendererEntry<FitnessProfileUpsertPayloa
     ReceiptRow: FitnessProfileUpsertReceipt,
   };
 
+const gymDeleteRenderer: HitlRendererEntry<GymDeletePayload> = {
+  getHeader: (draft) => ({
+    label:
+      draft.kind === "template"
+        ? t("fitnessHitl.headerDeleteTemplate")
+        : t("fitnessHitl.headerDeleteWorkout"),
+    tone: "danger",
+  }),
+  CardBody: GymDeleteBody,
+  ReceiptRow: GymDeleteReceipt,
+};
+
 export const fitnessHitlRenderers: Record<string, HitlRendererEntry<any>> = {
   "gym.template": gymTemplateRenderer,
+  "gym.delete": gymDeleteRenderer,
   "gym.exercise_tuning": gymExerciseTuningRenderer,
   "diet.plan_patch": dietPlanPatchRenderer,
   "diet.recipe": dietRecipeRenderer,

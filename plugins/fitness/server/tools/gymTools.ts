@@ -20,9 +20,11 @@ import {
   type FitnessToolsDeps,
 } from "./shared";
 import {
+  gymDeleteDedupeKey,
   gymExerciseTuningDedupeKey,
   gymTemplateDedupeKey,
 } from "../dedupeKeys";
+import type { GymDeletePayload } from "../hitlHandlers";
 
 const GymListExercisesParamsSchema = Type.Object({
   muscle: Type.Optional(
@@ -82,6 +84,61 @@ const GymProposeExerciseTuningParamsSchema = Type.Object({
   ),
   reason: Type.String({ minLength: 1 }),
 });
+
+const GymListTemplatesParamsSchema = Type.Object({
+  nameContains: Type.Optional(
+    Type.String({ description: "Filtro testuale sul nome della scheda" }),
+  ),
+});
+
+const GymListWorkoutsParamsSchema = Type.Object({
+  status: Type.Optional(
+    Type.Union([
+      Type.Literal("planned"),
+      Type.Literal("active"),
+      Type.Literal("completed"),
+    ]),
+  ),
+  fromDate: Type.Optional(
+    Type.String({
+      pattern: "^\\d{4}-\\d{2}-\\d{2}$",
+      description: "Data ISO YYYY-MM-DD minima",
+    }),
+  ),
+  toDate: Type.Optional(
+    Type.String({
+      pattern: "^\\d{4}-\\d{2}-\\d{2}$",
+      description: "Data ISO YYYY-MM-DD massima",
+    }),
+  ),
+  limit: Type.Optional(Type.Number({ minimum: 1, maximum: 50 })),
+});
+
+const GymProposeDeleteParamsSchema = Type.Object({
+  kind: Type.Union([Type.Literal("template"), Type.Literal("workout")]),
+  id: Type.Optional(
+    Type.String({
+      description: "Id esatto di template o workout (preferito quando lo conosci)",
+    }),
+  ),
+  name: Type.Optional(
+    Type.String({
+      description:
+        "Nome del template o titolo del workout: usato se manca `id`, deve essere univoco",
+    }),
+  ),
+  status: Type.Optional(
+    Type.Union([
+      Type.Literal("planned"),
+      Type.Literal("active"),
+      Type.Literal("completed"),
+    ]),
+  ),
+});
+
+function normalizeName(value: string): string {
+  return value.trim().toLowerCase();
+}
 
 /**
  * Tool esclusivi del Coach Palestra (`gym-coach`):
@@ -330,6 +387,288 @@ export function createGymCoachTools(
           createdActionId: action.id,
           actionType: action.actionType,
           summary: `Proposta tuning per ${exerciseName} (${variantName}) in attesa di conferma.`,
+        });
+      },
+    },
+
+    {
+      name: "gym_list_templates",
+      label: GYM_TOOL_LABELS.gym_list_templates!,
+      description:
+        "Elenca le schede/template salvati nel DB (id, nome, esercizi con serie e rep target, note, aggiornamento). Usalo SEMPRE prima di proporre una modifica o un'eliminazione, e per rispondere a «quali schede ho?».",
+      parameters: GymListTemplatesParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof GymListTemplatesParamsSchema>,
+      ) {
+        try {
+          const all = gymSvc.listTemplates(instanceIdOf(ctx));
+          const needle = params.nameContains
+            ? normalizeName(params.nameContains)
+            : null;
+          const templates = needle
+            ? all.filter((tpl) => normalizeName(tpl.name).includes(needle))
+            : all;
+          return textResult({
+            total: templates.length,
+            templates: templates.map((tpl) => ({
+              id: tpl.id,
+              name: tpl.name,
+              notes: tpl.notes,
+              updatedAt: tpl.updatedAt,
+              itemCount: tpl.items.length,
+              items: tpl.items.map((item) => ({
+                exerciseName: item.exerciseName,
+                variantName: item.variantName,
+                targetSets: item.targetSets,
+                repMin: item.repMin,
+                repMax: item.repMax,
+                repTarget: item.repTarget,
+                targetRpe: item.targetRpe,
+              })),
+            })),
+          });
+        } catch (err) {
+          return textResult({
+            status: "error",
+            message:
+              err instanceof Error ? err.message : "Errore lettura schede",
+          });
+        }
+      },
+    },
+
+    {
+      name: "gym_list_workouts",
+      label: GYM_TOOL_LABELS.gym_list_workouts!,
+      description:
+        "Elenca i workout dell'istanza (programmati, in corso o completati) con id, titolo, data, numero esercizi/serie e stato. User per rispondere a «cosa ho in programma / cosa ho fatto» e per trovare l'id da eliminare.",
+      parameters: GymListWorkoutsParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof GymListWorkoutsParamsSchema>,
+      ) {
+        try {
+          const workouts = gymSvc.listWorkouts(instanceIdOf(ctx), {
+            status: params.status,
+            fromDate: params.fromDate,
+            toDate: params.toDate,
+            limit: params.limit ?? 20,
+          });
+          return textResult({
+            total: workouts.length,
+            workouts: workouts.map((w) => ({
+              id: w.id,
+              title: w.title,
+              status: w.status,
+              scheduledFor: w.scheduledFor,
+              startedAt: w.startedAt,
+              endedAt: w.endedAt,
+              templateId: w.templateId,
+              exerciseCount: w.exerciseCount,
+              totalWorkingSets: w.totalWorkingSets,
+              muscles: w.muscles,
+            })),
+          });
+        } catch (err) {
+          return textResult({
+            status: "error",
+            message:
+              err instanceof Error ? err.message : "Errore lettura workout",
+          });
+        }
+      },
+    },
+
+    {
+      name: "gym_propose_delete",
+      label: GYM_TOOL_LABELS.gym_propose_delete!,
+      description:
+        "Prepara una card HITL per eliminare una scheda/template o un workout (programmato, in corso o completato). Accetta l'id oppure il nome/titolo (deve essere univoco: in caso di ambiguità restituisce i candidati). Non cancella nulla senza conferma dell'utente.",
+      parameters: GymProposeDeleteParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof GymProposeDeleteParamsSchema>,
+      ) {
+        const instanceId = instanceIdOf(ctx);
+        let payload: GymDeletePayload;
+
+        if (params.kind === "template") {
+          let template: { id: string; name: string; itemCount: number } | null =
+            null;
+          if (params.id) {
+            try {
+              const tpl = gymSvc.getTemplate(instanceId, params.id);
+              template = {
+                id: tpl.id,
+                name: tpl.name,
+                itemCount: tpl.items.length,
+              };
+            } catch {
+              return textResult({
+                status: "error",
+                message: `Template con id ${params.id} non trovato. Usa gym_list_templates per leggere quelli esistenti.`,
+              });
+            }
+          } else if (params.name) {
+            const needle = normalizeName(params.name);
+            const matches = gymSvc
+              .listTemplates(instanceId)
+              .filter((tpl) => normalizeName(tpl.name).includes(needle));
+            if (matches.length === 0) {
+              const available = gymSvc
+                .listTemplates(instanceId)
+                .map((tpl) => `"${tpl.name}"`)
+                .join(", ");
+              return textResult({
+                status: "error",
+                message: `Nessun template corrisponde a "${params.name}". Presenti: ${available || "nessuno"}.`,
+              });
+            }
+            if (matches.length > 1) {
+              return textResult({
+                status: "ambiguous",
+                message: `Più template corrispondono a "${params.name}": scegline uno e richiama il tool con l'id.`,
+                candidates: matches.map((tpl) => ({
+                  id: tpl.id,
+                  name: tpl.name,
+                  itemCount: tpl.items.length,
+                })),
+              });
+            }
+            const tpl = matches[0]!;
+            template = {
+              id: tpl.id,
+              name: tpl.name,
+              itemCount: tpl.items.length,
+            };
+          } else {
+            return textResult({
+              status: "error",
+              message: "Serve `id` oppure `name` del template da eliminare.",
+            });
+          }
+
+          payload = {
+            kind: "template",
+            templateId: template.id,
+            name: template.name,
+            itemCount: template.itemCount,
+          };
+        } else {
+          let workout: {
+            id: string;
+            title: string;
+            status: "planned" | "active" | "completed";
+            scheduledFor: string | null;
+            startedAt: string | null;
+          } | null = null;
+
+          if (params.id) {
+            try {
+              const w = gymSvc.getWorkout(instanceId, params.id);
+              workout = {
+                id: w.id,
+                title: w.title,
+                status: w.status,
+                scheduledFor: w.scheduledFor,
+                startedAt: w.startedAt,
+              };
+            } catch {
+              return textResult({
+                status: "error",
+                message: `Workout con id ${params.id} non trovato. Usa gym_list_workouts per leggere quelli esistenti.`,
+              });
+            }
+          } else if (params.name) {
+            const needle = normalizeName(params.name);
+            const candidates = gymSvc
+              .listWorkouts(instanceId, {
+                status: params.status,
+                limit: 200,
+              })
+              .filter((w) => normalizeName(w.title).includes(needle));
+            if (candidates.length === 0) {
+              const recent = gymSvc
+                .listWorkouts(instanceId, { status: params.status, limit: 10 })
+                .map(
+                  (w) =>
+                    `"${w.title}" (${w.status}${w.scheduledFor ? ` ${w.scheduledFor}` : ""})`,
+                )
+                .join(", ");
+              return textResult({
+                status: "error",
+                message: `Nessun workout corrisponde a "${params.name}". Recenti: ${recent || "nessuno"}.`,
+              });
+            }
+            if (candidates.length > 1) {
+              return textResult({
+                status: "ambiguous",
+                message: `Più workout corrispondono a "${params.name}": scegline uno e richiama il tool con l'id.`,
+                candidates: candidates.map((w) => ({
+                  id: w.id,
+                  title: w.title,
+                  status: w.status,
+                  scheduledFor: w.scheduledFor,
+                  startedAt: w.startedAt,
+                })),
+              });
+            }
+            const w = candidates[0]!;
+            workout = {
+              id: w.id,
+              title: w.title,
+              status: w.status,
+              scheduledFor: w.scheduledFor,
+              startedAt: w.startedAt,
+            };
+          } else {
+            return textResult({
+              status: "error",
+              message: "Serve `id` oppure `name` (titolo) del workout da eliminare.",
+            });
+          }
+
+          payload = {
+            kind: "workout",
+            workoutId: workout.id,
+            title: workout.title,
+            status: workout.status,
+            scheduledFor: workout.scheduledFor,
+          };
+        }
+
+        const { action, deduplicated } = proposePendingAction(
+          {
+            userId: ctx.userId,
+
+            // Ticket 174: la proposta nasce dell'istanza della chat e con l'autore del turno.
+
+            instanceId: ctx.chatInstanceId ?? null,
+
+            proposedBy: ctx.authorId ?? ctx.userId,
+            appId: ctx.appId,
+            chatId: ctx.chatId,
+            turnId: ctx.turnId,
+            actionType: "gym.delete",
+            payload,
+            dedupeKey: gymDeleteDedupeKey(payload),
+          },
+          { database },
+        );
+
+        if (!deduplicated) {
+          ctx.emitHitlProposed(action);
+        }
+
+        return textResult({
+          status: "pending_user_confirmation",
+          createdActionId: action.id,
+          actionType: action.actionType,
+          summary:
+            payload.kind === "template"
+              ? `Proposta eliminazione scheda "${payload.name}" in attesa di conferma utente.`
+              : `Proposta eliminazione workout "${payload.title}" (${payload.status}) in attesa di conferma utente.`,
         });
       },
     },

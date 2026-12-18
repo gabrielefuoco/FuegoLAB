@@ -6,7 +6,6 @@ import {
   MessageSquare,
   Plus,
   Scale,
-  Trash2,
 } from "lucide-react";
 import type {
   AdherenceStatus,
@@ -23,7 +22,7 @@ import { t } from "@/core/i18n/strings.it";
 import {
   Button,
   Chip,
-  IconButton,
+  ConfirmDeleteButton,
   ListRow,
   ResponsiveSheet,
   SearchField,
@@ -192,6 +191,10 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
     fatG: 15,
   });
   const [savingMeal, setSavingMeal] = useState(false);
+  // Cestino a due tempi del pasto: quale log sta chiedendo conferma
+  const [confirmDeleteLogId, setConfirmDeleteLogId] = useState<string | null>(
+    null,
+  );
 
   // Food search
   const [foodQuery, setFoodQuery] = useState("");
@@ -378,9 +381,16 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
   };
 
   const handleDeleteLog = async (id: string) => {
+    // Cestino a due tempi: primo tap «Elimina?», secondo tap cancella.
+    if (confirmDeleteLogId !== id) {
+      setConfirmDeleteLogId(id);
+      return;
+    }
+    setConfirmDeleteLogId(null);
     try {
       await deleteNutritionLog(id);
       invalidateDiet();
+      showToast(t("fitnessDiet.deleteMealToast"), "info");
     } catch (err) {
       handleApiError(err, t("fitnessDiet.deleteMealError"));
     }
@@ -670,16 +680,14 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
                     title={log.description}
                     subtitle={`${MEAL_SLOT_LABELS[log.mealSlot]} · ${ADHERENCE_LABELS[log.adherence]} · ${Math.round(log.kcal)} kcal (P ${Math.round(log.proteinG)} / C ${Math.round(log.carbsG)} / G ${Math.round(log.fatG)})`}
                     trailing={
-                      <IconButton
-                        size="sm"
-                        variant="ghost"
-                        aria-label={t("fitnessDiet.deleteMealAria", {
+                      <ConfirmDeleteButton
+                        confirming={confirmDeleteLogId === log.id}
+                        label={t("fitnessDiet.deleteMealAria", {
                           desc: log.description,
                         })}
-                        onClick={() => void handleDeleteLog(log.id)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5 text-muted hover:text-danger" />
-                      </IconButton>
+                        confirmLabel={t("common.confirmDelete")}
+                        onTrigger={() => void handleDeleteLog(log.id)}
+                      />
                     }
                   />
                 ))

@@ -111,6 +111,12 @@ export function fetchTemplates(): Promise<WorkoutTemplateDto[]> {
   return apiRequest<WorkoutTemplateDto[]>("/api/fitness/templates");
 }
 
+export function deleteTemplate(id: string): Promise<{ ok: true }> {
+  return apiRequest<{ ok: true }>(`/api/fitness/templates/${id}`, {
+    method: "DELETE",
+  });
+}
+
 export function fetchActiveWorkout(): Promise<WorkoutDto | null> {
   return apiRequest<WorkoutDto | null>("/api/fitness/workouts/active");
 }

@@ -88,6 +88,9 @@ export function createFitnessBackendApp(
       "gym_get_metrics",
       "gym_propose_template",
       "gym_propose_exercise_tuning",
+      "gym_list_templates",
+      "gym_list_workouts",
+      "gym_propose_delete",
       "diet_get_nutrition_state",
     ],
     // File sì, comandi no (come il Libraio): note e schede nel workspace, nessuna shell.

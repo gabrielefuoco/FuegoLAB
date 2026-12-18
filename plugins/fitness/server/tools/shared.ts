@@ -49,10 +49,13 @@ export function textResult(data: unknown) {
 
 export const GYM_TOOL_LABELS: Record<string, string> = {
   gym_list_exercises: "Leggo il catalogo esercizi...",
+  gym_list_templates: "Leggo le schede salvate...",
+  gym_list_workouts: "Leggo i workout...",
   gym_get_history: "Consulto lo storico allenamenti...",
   gym_get_metrics: "Calcolo progressione, stalli e ACWR...",
   gym_propose_template: "Preparo scheda workout...",
   gym_propose_exercise_tuning: "Preparo aggiustamento carico...",
+  gym_propose_delete: "Preparo eliminazione...",
   diet_get_nutrition_state: "Controllo stato nutrizionale...",
 };
 
@@ -98,6 +101,23 @@ const DietGetNutritionStateParamsSchema = Type.Object({
     }),
   ),
 });
+
+/**
+ * La data di **oggi** nel fuso dell'utente (Europe/Rome), non in UTC: la PWA scrive i log
+ * con la data locale (`todayIso()` in `fitnessUtils.ts`) e il system prompt del Core dice
+ * all'agente la data ISO di Roma. Con il default in UTC, fra mezzanotte e l'una il tool
+ * avrebbe risposto «oggi» parlando del giorno prima.
+ */
+const ROME_ISO_DATE = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Rome",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export function todayIsoInRome(now: Date = new Date()): string {
+  return ROME_ISO_DATE.format(now);
+}
 
 export function createGymGetMetricsTool(
   ctx: ToolContext,
@@ -158,14 +178,18 @@ export function createDietGetNutritionStateTool(
     name: "diet_get_nutrition_state",
     label: GYM_TOOL_LABELS.diet_get_nutrition_state!,
     description:
-      "Restituisce in sola lettura piano attivo, target/consumo odierno, trend peso 14gg, stima settimane di deficit, sgarri recenti e stato di completezza del profilo fitness.",
+      "Restituisce in sola lettura piano attivo, target/consumo odierno, trend peso 14gg, stima settimane di deficit, sgarri recenti e stato di completezza del profilo fitness. Senza `date` risponde su **oggi** (data ISO di Europe/Rome).",
     parameters: DietGetNutritionStateParamsSchema,
     async execute(
       _toolCallId: string,
       params: Static<typeof DietGetNutritionStateParamsSchema>,
     ) {
       const instanceId = instanceIdOf(ctx);
-      const state = dietSvc.getNutritionState(instanceId, params.date);
+      // Senza `date` esplicita: **oggi** a Roma (vedi `todayIsoInRome`).
+      const state = dietSvc.getNutritionState(
+        instanceId,
+        params.date ?? todayIsoInRome(),
+      );
       const profile = fitnessSvc.getProfile(instanceId);
       const completeness = fitnessSvc.profileCompleteness(profile);
       return textResult({

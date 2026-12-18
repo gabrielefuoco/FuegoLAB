@@ -389,6 +389,48 @@ function isRecord(val: unknown): val is Record<string, unknown> {
   return typeof val === "object" && val !== null;
 }
 
+/**
+ * `gym.delete` (card HITL di eliminazione scheda/workout): il payload arriva dal tool con
+ * l'identità già risolta, il risultato dal commit. I tipi vivono qui (e non in
+ * `@fuegolab/shared/fitness`) perché li usano solo questo plugin e i suoi renderer.
+ */
+export type GymDeletePayload =
+  | { kind: "template"; templateId: string; name: string; itemCount: number }
+  | {
+      kind: "workout";
+      workoutId: string;
+      title: string;
+      status: "planned" | "active" | "completed";
+      scheduledFor?: string | null;
+    };
+
+export interface GymDeleteResult {
+  kind: "template" | "workout";
+  name: string;
+  keptPlannedWorkouts: number;
+}
+
+export function parseGymDeleteResult(result: unknown): GymDeleteResult | null {
+  if (!isRecord(result)) return null;
+  const kind = result.kind;
+  if (kind !== "template" && kind !== "workout") return null;
+  const name =
+    typeof result.name === "string"
+      ? result.name
+      : typeof result.title === "string"
+        ? result.title
+        : null;
+  if (!name) return null;
+  return {
+    kind,
+    name,
+    keptPlannedWorkouts:
+      typeof result.keptPlannedWorkouts === "number"
+        ? result.keptPlannedWorkouts
+        : 0,
+  };
+}
+
 export function parseGymTemplateResult(
   result: unknown,
 ): GymTemplateResult | null {

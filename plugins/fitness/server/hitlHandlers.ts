@@ -20,6 +20,7 @@ import { dietService as defaultDietService, type DietService } from "./dietServi
 import {
   dietDailyLogDedupeKey,
   dietRecipeDedupeKey,
+  gymDeleteDedupeKey,
   gymExerciseTuningDedupeKey,
   gymTemplateDedupeKey,
 } from "./dedupeKeys";
@@ -73,6 +74,54 @@ export const GymExerciseTuningPayloadSchema = Type.Object({
   ),
   reason: Type.String({ minLength: 1 }),
 });
+
+/**
+ * `gym.delete`: eliminazione di un template o di un workout, con l'identità già risolta
+ * dal tool (id + etichetta leggibile), così la card dice cosa sparisce senza rileggere il DB.
+ */
+export const GymDeletePayloadSchema = Type.Union([
+  Type.Object({
+    kind: Type.Literal("template"),
+    templateId: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    itemCount: Type.Number({ minimum: 0 }),
+  }),
+  Type.Object({
+    kind: Type.Literal("workout"),
+    workoutId: Type.String({ minLength: 1 }),
+    title: Type.String({ minLength: 1 }),
+    status: Type.Union([
+      Type.Literal("planned"),
+      Type.Literal("active"),
+      Type.Literal("completed"),
+    ]),
+    scheduledFor: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  }),
+]);
+
+export type GymDeletePayload =
+  | {
+      kind: "template";
+      templateId: string;
+      name: string;
+      itemCount: number;
+    }
+  | {
+      kind: "workout";
+      workoutId: string;
+      title: string;
+      status: "planned" | "active" | "completed";
+      scheduledFor?: string | null;
+    };
+
+export type GymDeleteResult =
+  | {
+      kind: "template";
+      templateId: string;
+      name: string;
+      keptPlannedWorkouts: number;
+    }
+  | { kind: "workout"; workoutId: string; title: string };
 
 export const MacroTargetsSchema = Type.Object({
   kcal: Type.Number({ minimum: 800, maximum: 8000 }),
@@ -277,6 +326,36 @@ export function createFitnessHitlHandlers(
           itemCount: template.items.length,
           scheduledWorkoutId: scheduledWorkout?.id ?? null,
           scheduledFor: scheduledWorkout?.scheduledFor ?? null,
+        };
+        return result;
+      },
+    }),
+
+    "gym.delete": defineHitlHandler({
+      payloadSchema: GymDeletePayloadSchema,
+      computeDedupeKey: gymDeleteDedupeKey,
+
+      commit(tx, _plan, { instanceId, editedPayload }) {
+        const payload = editedPayload as GymDeletePayload;
+        if (payload.kind === "template") {
+          const deleted = gymSvc.withTx(tx, () =>
+            gymSvc.deleteTemplate(instanceId, payload.templateId),
+          );
+          const result: GymDeleteResult = {
+            kind: "template",
+            templateId: deleted.templateId,
+            name: deleted.name,
+            keptPlannedWorkouts: deleted.keptPlannedWorkouts,
+          };
+          return result;
+        }
+        gymSvc.withTx(tx, () =>
+          gymSvc.cancelOrDeleteWorkout(instanceId, payload.workoutId),
+        );
+        const result: GymDeleteResult = {
+          kind: "workout",
+          workoutId: payload.workoutId,
+          title: payload.title,
         };
         return result;
       },
