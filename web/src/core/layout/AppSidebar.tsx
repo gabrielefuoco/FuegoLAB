@@ -28,6 +28,7 @@ import {
   SegmentedControl,
   Tooltip,
   cn,
+  useChangedAfterMount,
 } from "@/core/ui";
 import {
   DropdownMenu,
@@ -167,6 +168,7 @@ export function AppSidebar({
   const badges = useUnreadBadges();
   const [vista, setVista] = useState<Vista>("recenti");
   const [ricerca, setRicerca] = useState("");
+  const vistaAnimated = useChangedAfterMount(vista);
 
   const mobile = variant === "mobile";
   const mostraStriscia = strip || collapsed;
@@ -228,7 +230,7 @@ export function AppSidebar({
 
   const campoRicerca =
     vista === "cerca" ? (
-      <div className="shrink-0 px-3 pb-2">
+      <div className="motion-rise-fast shrink-0 px-3 pb-2">
         <SearchField
           variant="inset"
           autoFocus
@@ -246,7 +248,13 @@ export function AppSidebar({
       {pillola}
       {campoRicerca}
 
-      <div className="scroll-slim min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+      <div
+        key={vista}
+        className={cn(
+          "scroll-slim min-h-0 flex-1 overflow-y-auto px-3 pb-3",
+          vistaAnimated && "motion-rise-fast",
+        )}
+      >
         {gruppi.map((gruppo) => (
           <div key={gruppo.key} className="pb-1">
             <p className="px-2 pb-1.5 pt-3 text-micro font-medium uppercase tracking-wider text-muted">
@@ -358,7 +366,7 @@ export function AppSidebar({
             ? `${t("launcher.backToLauncher")}, ${t("notifications.badgeAria", { count: badges.total })}`
             : t("launcher.backToLauncher")
         }
-        className="tap-target flex min-h-11 w-full items-center gap-3 rounded-control px-2 py-2 text-meta text-secondary transition-colors hover:bg-elevated hover:text-primary"
+        className="tap-target flex min-h-11 w-full items-center gap-3 rounded-control px-2 py-2 text-meta text-secondary transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated hover:text-primary"
       >
         <House className="h-4 w-4 shrink-0" />
         <span>{t("launcher.home")}</span>
@@ -368,7 +376,7 @@ export function AppSidebar({
         type="button"
         onClick={onOpenSettings}
         aria-label={t("shell.settings")}
-        className="tap-target flex min-h-11 w-full items-center gap-3 rounded-control px-2 py-2 text-meta text-secondary transition-colors hover:bg-elevated hover:text-primary"
+        className="tap-target flex min-h-11 w-full items-center gap-3 rounded-control px-2 py-2 text-meta text-secondary transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated hover:text-primary"
       >
         <Settings className="h-4 w-4 shrink-0" />
         <span>{t("shell.settings")}</span>
@@ -609,7 +617,7 @@ function ChatRow({
      */
     <div
       className={cn(
-        "group/row relative flex items-center rounded-control transition-colors",
+        "group/row relative flex items-center rounded-control transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)]",
         active ? "bg-elevated text-primary" : "text-secondary hover:bg-elevated/60",
       )}
     >
@@ -662,7 +670,7 @@ function ChatRow({
               variant="ghost"
               disabled={busy}
               aria-label={t("chat.rowActionsAria", { title: chat.title })}
-              className="mr-1 shrink-0 text-muted opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+              className="mr-1 shrink-0 text-muted opacity-0 transition-opacity duration-[var(--motion-fast)] ease-[var(--ease-out)] group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
             >
               <MoreHorizontal className="h-3.5 w-3.5" />
             </IconButton>

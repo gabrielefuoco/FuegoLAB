@@ -36,7 +36,7 @@ export function Chip({
         : "bg-elevated text-secondary hover:text-primary";
 
   const sharedClass = cn(
-    "inline-flex shrink-0 items-center gap-1.5 rounded-pill font-medium transition-colors whitespace-nowrap",
+    "inline-flex shrink-0 items-center gap-1.5 rounded-pill font-medium transition-[color,background-color,box-shadow,opacity,transform] duration-[var(--motion-base)] ease-[var(--ease-out)] whitespace-nowrap",
     size === "sm" ? "px-3 py-0.5 text-micro" : "px-3.5 py-1 text-meta",
     toneClass,
     className,
@@ -50,7 +50,10 @@ export function Chip({
     <button
       type={type}
       onClick={onClick}
-      className={cn("tap-target", sharedClass)}
+      className={cn(
+        "tap-target cursor-pointer active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100",
+        sharedClass,
+      )}
       {...rest}
     >
       {children}

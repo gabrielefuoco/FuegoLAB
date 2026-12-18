@@ -17,12 +17,12 @@ export interface SearchFieldProps {
 }
 
 const VARIANT_CLASSES: Record<SearchFieldVariant, string> = {
-  pill: "rounded-pill bg-surface px-3.5 py-2 shadow-[var(--shadow-soft)] ring-1 ring-[var(--border-subtle)] transition-shadow focus-within:shadow-[0_0_0_4px_var(--composer-focus-glow),var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)] pointer-coarse:py-0",
-  bar: "border-b border-subtle px-3 py-2 focus-within:border-strong pointer-coarse:py-0",
+  pill: "rounded-pill bg-surface px-3.5 py-2 shadow-[var(--shadow-soft)] ring-1 ring-[var(--border-subtle)] transition-[box-shadow,ring-color] duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-within:shadow-[0_0_0_4px_var(--composer-focus-glow),var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)] pointer-coarse:py-0",
+  bar: "border-b border-subtle px-3 py-2 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-within:border-strong pointer-coarse:py-0",
   inset:
-    "rounded-control bg-elevated px-3 py-1.5 focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)] pointer-coarse:py-0",
+    "rounded-control bg-elevated px-3 py-1.5 transition-shadow duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)] pointer-coarse:py-0",
   bordered:
-    "rounded-control border border-subtle bg-surface px-3 py-1.5 focus-within:border-strong focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)] pointer-coarse:py-0",
+    "rounded-control border border-subtle bg-surface px-3 py-1.5 transition-[border-color,box-shadow] duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-within:border-strong focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)] pointer-coarse:py-0",
 };
 
 /**
@@ -66,7 +66,7 @@ export function SearchField({
           type="button"
           onClick={() => onChange("")}
           aria-label={clearAriaLabel ?? t("common.clearSearch")}
-          className="tap-target inline-flex shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:text-primary pointer-coarse:min-w-11"
+          className="tap-target inline-flex shrink-0 items-center justify-center rounded-control text-muted transition-[color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-primary active:scale-[0.94] pointer-coarse:min-w-11"
         >
           <X className="h-3.5 w-3.5" aria-hidden />
         </button>

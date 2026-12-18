@@ -153,7 +153,7 @@ export function SegmentedControl<T extends string>({
               if (!disabled && opt.value !== value) onChange(opt.value);
             }}
             className={cn(
-              "inline-flex shrink-0 items-center justify-center gap-1 rounded-pill font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed",
+              "inline-flex shrink-0 items-center justify-center gap-1 rounded-pill font-medium whitespace-nowrap transition-[color,background-color,box-shadow,transform] duration-[var(--motion-base)] ease-[var(--ease-out)] active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100",
               fullWidth && (collapseInactive ? "flex-auto" : "flex-1"),
               fullWidth && collapseInactive && !soloIcona && "min-w-0 overflow-hidden",
               /*

@@ -36,7 +36,7 @@ export function ConfirmDeleteButton({
         onClick={onTrigger}
         aria-label={activeLabel}
         className={cn(
-          "tap-target inline-flex shrink-0 items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-45 pointer-coarse:min-w-11",
+          "tap-target inline-flex shrink-0 items-center justify-center transition-[color,background-color,opacity,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100 pointer-coarse:min-w-11",
           confirming
             ? "h-7 rounded-pill bg-danger-soft px-2.5 text-micro font-medium text-danger hover:opacity-90"
             : "h-7 w-7 rounded-control text-muted hover:bg-elevated hover:text-danger",

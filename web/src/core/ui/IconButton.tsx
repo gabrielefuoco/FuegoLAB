@@ -43,7 +43,7 @@ export function IconButton({
     <button
       type={type}
       className={cn(
-        "tap-target tap-target-square inline-flex shrink-0 items-center justify-center rounded-pill transition-colors disabled:cursor-not-allowed",
+        "tap-target tap-target-square inline-flex shrink-0 items-center justify-center rounded-pill transition-[color,background-color,box-shadow,opacity,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         className,

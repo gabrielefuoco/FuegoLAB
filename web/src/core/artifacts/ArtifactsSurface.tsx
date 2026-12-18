@@ -18,7 +18,7 @@ import {
   type ArtifactStatus,
 } from "@fuegolab/shared/artifacts";
 import { t } from "@/core/i18n/strings.it";
-import { Button, Chip, IconButton, cn, useToast } from "@/core/ui";
+import { Button, Chip, IconButton, cn, useChangedAfterMount, useToast } from "@/core/ui";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -358,7 +358,9 @@ export function ArtifactsSurface({
   const [tagFilters, setTagFilters] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState<ArtifactSortBy>("date");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [toggledFolders, setToggledFolders] = useState<Record<string, boolean>>({});
   const { remove, rename, invalidate } = useArtifactMutations(appId);
+  const openAnimated = useChangedAfterMount(openId);
   const aperto = artifacts.find((artifact) => artifact.id === openId) ?? null;
 
   const tagOptions = useMemo(() => artifactTagOptions(artifacts), [artifacts]);
@@ -386,6 +388,7 @@ export function ArtifactsSurface({
     );
   };
   const toggleFolder = (folder: string) => {
+    setToggledFolders((prev) => (prev[folder] ? prev : { ...prev, [folder]: true }));
     setCollapsed((prev) => ({ ...prev, [folder]: !prev[folder] }));
   };
   const azzeraFiltri = () => {
@@ -489,7 +492,13 @@ export function ArtifactsSurface({
   if (aperto) {
     return (
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-4xl space-y-3 p-4 md:p-6">
+        <div
+          key={aperto.id}
+          className={cn(
+            "mx-auto w-full max-w-4xl space-y-3 p-4 md:p-6",
+            openAnimated && "motion-rise-fast",
+          )}
+        >
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -680,12 +689,12 @@ export function ArtifactsSurface({
                           folder: gruppo.label,
                         })}
                         onClick={() => toggleFolder(gruppo.key)}
-                        className="tap-target -my-1 flex items-center gap-1.5 rounded-control px-1 py-1 text-micro font-medium uppercase tracking-wider text-muted transition-colors hover:text-primary"
+                        className="tap-target -my-1 flex items-center gap-1.5 rounded-control px-1 py-1 text-micro font-medium uppercase tracking-wider text-muted transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-primary"
                       >
                         <ChevronDown
                           aria-hidden="true"
                           className={cn(
-                            "h-3.5 w-3.5 transition-transform",
+                            "h-3.5 w-3.5 transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)]",
                             chiuso && "-rotate-90",
                           )}
                         />
@@ -695,68 +704,72 @@ export function ArtifactsSurface({
                       {chiuso ? null : (
                         /* `min-w-0` sul grid item: senza, il `min-content` del figlio allarga la cella e la
                            pagina sfonda la finestra (misurato a 390: section 586 su viewport 390). */
-                        <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3 [&>*]:min-w-0">
-                          {gruppo.artifacts.map((artifact) => (
-                            <div
-                              key={artifact.id}
-                              className="group/card flex min-w-0 flex-col rounded-card bg-canvas p-4 shadow-soft"
-                            >
-                              <div className="flex items-start justify-between gap-2">
-                                {renamingId === artifact.id ? (
-                                  <ArtifactNameForm
-                                    initial={artifact.title}
-                                    ariaLabel={t("artifacts.renameAria", {
-                                      title: artifact.title,
-                                    })}
-                                    onConfirm={(title) => void confermaRinomina(artifact, title)}
-                                    onCancel={() => setRenamingId(null)}
-                                  />
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenId(artifact.id)}
-                                    aria-label={t("artifacts.openAria", {
-                                      title: artifact.title,
-                                    })}
-                                    className="min-w-0 flex-1 text-left"
-                                  >
-                                    <h3 className="line-clamp-2 break-words text-title font-medium text-primary">
-                                      {artifact.title}
-                                    </h3>
-                                    <p className="mt-1 truncate text-meta text-muted">
-                                      {artifact.path}
-                                    </p>
-                                  </button>
-                                )}
-                                <ArtifactMenu
-                                  artifact={artifact}
-                                  onRename={(next) => setRenamingId(next.id)}
-                                  onDelete={(next) => void rimuovi(next)}
-                                  className="shrink-0 text-muted opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-                                />
-                              </div>
-                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                                <Chip size="sm">
-                                  {artifact.kind === "html"
-                                    ? t("artifacts.kindHtml")
-                                    : t("artifacts.kindMd")}
-                                </Chip>
-                                {artifact.status ? (
-                                  <Chip size="sm" tone="accent">
-                                    {statusLabel(artifact.status)}
-                                  </Chip>
-                                ) : null}
-                                {artifact.tags.map((tag) => (
-                                  <Chip key={tag} size="sm">
-                                    {tag}
-                                  </Chip>
-                                ))}
-                                <span className="min-w-0 flex-1 truncate text-right text-micro text-muted">
-                                  {formatArtifactDate(artifact)}
-                                </span>
-                              </div>
+                        <div className={toggledFolders[gruppo.key] ? "motion-disclosure-in" : undefined}>
+                          <div className={toggledFolders[gruppo.key] ? "motion-disclosure-inner" : undefined}>
+                            <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3 [&>*]:min-w-0">
+                              {gruppo.artifacts.map((artifact) => (
+                                <div
+                                  key={artifact.id}
+                                  className="motion-card-lift group/card flex min-w-0 flex-col rounded-card bg-canvas p-4 shadow-soft"
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    {renamingId === artifact.id ? (
+                                      <ArtifactNameForm
+                                        initial={artifact.title}
+                                        ariaLabel={t("artifacts.renameAria", {
+                                          title: artifact.title,
+                                        })}
+                                        onConfirm={(title) => void confermaRinomina(artifact, title)}
+                                        onCancel={() => setRenamingId(null)}
+                                      />
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => onOpenId(artifact.id)}
+                                        aria-label={t("artifacts.openAria", {
+                                          title: artifact.title,
+                                        })}
+                                        className="min-w-0 flex-1 text-left"
+                                      >
+                                        <h3 className="line-clamp-2 break-words text-title font-medium text-primary">
+                                          {artifact.title}
+                                        </h3>
+                                        <p className="mt-1 truncate text-meta text-muted">
+                                          {artifact.path}
+                                        </p>
+                                      </button>
+                                    )}
+                                    <ArtifactMenu
+                                      artifact={artifact}
+                                      onRename={(next) => setRenamingId(next.id)}
+                                      onDelete={(next) => void rimuovi(next)}
+                                      className="shrink-0 text-muted opacity-0 transition-opacity duration-[var(--motion-fast)] ease-[var(--ease-out)] group-hover/card:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                                    />
+                                  </div>
+                                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                    <Chip size="sm">
+                                      {artifact.kind === "html"
+                                        ? t("artifacts.kindHtml")
+                                        : t("artifacts.kindMd")}
+                                    </Chip>
+                                    {artifact.status ? (
+                                      <Chip size="sm" tone="accent">
+                                        {statusLabel(artifact.status)}
+                                      </Chip>
+                                    ) : null}
+                                    {artifact.tags.map((tag) => (
+                                      <Chip key={tag} size="sm">
+                                        {tag}
+                                      </Chip>
+                                    ))}
+                                    <span className="min-w-0 flex-1 truncate text-right text-micro text-muted">
+                                      {formatArtifactDate(artifact)}
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
                             </div>
-                          ))}
+                          </div>
                         </div>
                       )}
                     </section>

@@ -75,7 +75,7 @@ export function Tooltip({
           sideOffset={sideOffset}
           collisionPadding={8}
           className={cn(
-            "pointer-events-none z-[var(--z-toast)] max-w-xs break-words rounded-control bg-tooltip px-2 py-1 text-micro font-medium text-tooltip-fg shadow-soft",
+            "motion-tooltip-state pointer-events-none z-[var(--z-toast)] max-w-xs break-words rounded-control bg-tooltip px-2 py-1 text-micro font-medium text-tooltip-fg shadow-soft",
             className,
           )}
         >

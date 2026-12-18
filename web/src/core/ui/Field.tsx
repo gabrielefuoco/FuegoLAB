@@ -8,7 +8,7 @@ export type FieldDensity = "compact" | "default";
 export type FieldSurface = "canvas" | "surface";
 
 const BASE_CONTROL_CLASS =
-  "rounded-control border border-subtle text-meta text-primary placeholder:text-muted focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50";
+  "rounded-control border border-subtle text-meta text-primary placeholder:text-muted transition-[border-color,box-shadow] duration-[var(--motion-fast)] ease-[var(--ease-out)] focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] focus:outline-none disabled:opacity-50";
 
 const DENSITY_CLASSES: Record<FieldDensity, string> = {
   compact: "px-2 py-1",

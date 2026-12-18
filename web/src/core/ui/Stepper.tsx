@@ -74,7 +74,7 @@ export function Stepper({
         disabled={disabled || atMinLocked}
         onClick={handleDecrement}
         aria-label={t("common.decreaseValue", { label: ariaLabel })}
-        className="tap-target-square flex h-full w-9 items-center justify-center rounded-l-pill text-secondary transition-colors hover:bg-surface/60 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+        className="tap-target-square flex h-full w-9 items-center justify-center rounded-l-pill text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-surface/60 hover:text-primary active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100"
       >
         <Minus className="h-3.5 w-3.5" />
       </button>
@@ -107,7 +107,7 @@ export function Stepper({
         disabled={disabled || atMax}
         onClick={handleIncrement}
         aria-label={t("common.increaseValue", { label: ariaLabel })}
-        className="tap-target-square flex h-full w-9 items-center justify-center rounded-r-pill text-secondary transition-colors hover:bg-surface/60 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+        className="tap-target-square flex h-full w-9 items-center justify-center rounded-r-pill text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-surface/60 hover:text-primary active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100"
       >
         <Plus className="h-3.5 w-3.5" />
       </button>

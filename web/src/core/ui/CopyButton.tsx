@@ -52,7 +52,7 @@ export function CopyButton({
           onClick={() => void handleCopy()}
           aria-label={copied ? t("common.copied") : copyLabel}
           className={cn(
-            "tap-target inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-elevated hover:text-primary pointer-coarse:min-w-11",
+            "tap-target inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-control text-muted transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated hover:text-primary active:scale-[0.96] pointer-coarse:min-w-11",
             copied && "text-accent hover:text-accent",
             className,
           )}

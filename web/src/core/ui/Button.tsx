@@ -51,7 +51,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       className={cn(
-        "tap-target inline-flex items-center justify-center rounded-pill whitespace-nowrap transition-colors disabled:cursor-not-allowed",
+        "tap-target relative inline-flex items-center justify-center rounded-pill whitespace-nowrap transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         fullWidth && "w-full",
@@ -59,8 +59,26 @@ export function Button({
       )}
       {...rest}
     >
-      {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : leadingIcon}
-      {children}
+      {leadingIcon ? (
+        <>
+          {loading ? (
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+          ) : (
+            leadingIcon
+          )}
+          {children}
+        </>
+      ) : loading ? (
+        <>
+          <span className="inline-flex items-center gap-[inherit] opacity-0">{children}</span>
+          <Loader2
+            className="pointer-events-none absolute h-3.5 w-3.5 animate-spin"
+            aria-hidden="true"
+          />
+        </>
+      ) : (
+        children
+      )}
     </button>
   );
 }

@@ -9,7 +9,7 @@ const SURFACE_CLASSES: Record<InputSurface, string> = {
 };
 
 const BASE_CLASSES =
-  "w-full rounded-control border border-subtle px-3 py-2 text-body text-primary placeholder:text-muted outline-none transition-colors focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] disabled:cursor-not-allowed disabled:opacity-50";
+  "w-full rounded-control border border-subtle px-3 py-2 text-body text-primary placeholder:text-muted outline-none transition-[border-color,box-shadow] duration-[var(--motion-fast)] ease-[var(--ease-out)] focus:border-strong focus-visible:ring-2 focus-visible:ring-[var(--composer-focus-ring)] disabled:cursor-not-allowed disabled:opacity-50";
 
 export interface InputProps extends React.ComponentPropsWithoutRef<"input"> {
   surface?: InputSurface;
