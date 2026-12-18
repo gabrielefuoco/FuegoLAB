@@ -180,6 +180,13 @@ export function StepsBlock({
   const expanded = open ?? (isStreaming && active);
   const visible = isStreaming && !open ? entries.slice(-3) : entries;
   const hidden = entries.length - visible.length;
+  /*
+   * Le righe animano solo quando il blocco è **visibile**: chiuso, il contenitore
+   * (`chat-disclosure`) è alto 0 e `inert`, quindi la dissolvenza non si vedrebbe —
+   * partiva invece a ogni reload della cronologia, una per riga. All'apertura (o durante
+   * lo stream) la classe c'è, e le righe entrano in dissolvenza con il blocco.
+   */
+  const animateRows = expanded;
 
   /*
    * `Trace` di shadcn (ricetta, non dipendenza): una riga di apertura **senza riquadro** — la
@@ -225,7 +232,7 @@ export function StepsBlock({
                 <details
                   key={entry.key}
                   open={!entry.done && isStreaming}
-                  className="chat-enter-fade py-0.5"
+                  className={animateRows ? "chat-enter-fade py-0.5" : "py-0.5"}
                 >
                   <summary className="cursor-pointer list-none text-micro font-medium text-muted">
                     {entry.done ? t("chat.thoughtOnce") : t("chat.thinkingNow")}
@@ -240,7 +247,7 @@ export function StepsBlock({
                   label={entry.label}
                   status={entry.status}
                   count={entry.count}
-                  className="chat-enter-fade"
+                  className={animateRows ? "chat-enter-fade" : undefined}
                 />
               ),
             )}

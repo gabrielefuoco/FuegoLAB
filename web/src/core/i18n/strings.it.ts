@@ -1375,7 +1375,8 @@ export const STRINGS_IT = {
     queueOpenChat: "Apri la chat",
     channelsEmpty: "Nessun canale seguito: aggiungi un URL o un handle @canale.",
     channelAddLabel: "Aggiungi un canale",
-    channelAddPlaceholder: "@canale oppure https://youtube.com/@canale",
+    // 259px a 16px mono: entra intero nel campo da 358px del pannello a 390 (prima 403px → tagliato).
+    channelAddPlaceholder: "@canale oppure link YouTube",
     channelAddAria: "URL o handle del canale",
     channelAddSubmit: "Aggiungi",
     channelActive: "Seguito",
