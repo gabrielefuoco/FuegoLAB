@@ -34,9 +34,34 @@ export { createHitlRoutes } from "./routes";
 export {
   hitlOutcomeContextForTurn,
   hitlOutcomePrefix,
+  labelFromPayload,
+  parseResultJson,
   pendingHitlOutcomes,
   type HitlOutcomeEntry,
 } from "./outcome";
+export {
+  HITL_STATUS_TOOL,
+  HITL_TOOL_LABELS,
+  HITL_TOOL_NAMES,
+  HITL_WAIT_TOOL,
+  createHitlTools,
+  type HitlToolsParams,
+} from "./tools";
+export {
+  MAX_HITL_WAIT_NOTE_CHARS,
+  buildHitlWakeMessage,
+  claimOpenHitlWaitsForActions,
+  closeHitlWaitsForActions,
+  closeHitlWaitsForChat,
+  listOpenHitlWaits,
+  openHitlWait,
+  reopenHitlWaits,
+  wakeHitlWaitersForActions,
+  type HitlWaitClosedReason,
+  type HitlWaitRow,
+  type HitlWakeDeps,
+  type OpenHitlWaitInput,
+} from "./waits";
 export {
   expirePendingActionsForChat,
   expirePendingActionsOfOtherTurns,
@@ -58,6 +83,7 @@ export {
   type GetBackendAppFn,
   type HitlDatabase,
   type HitlDeps,
+  type HitlWakeDeps as ServiceHitlWakeDeps,
   type PendingActionRow,
   type ProposeActionInput,
   type ProposeActionResult,

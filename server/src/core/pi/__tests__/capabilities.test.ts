@@ -113,6 +113,8 @@ describe("GET /api/apps/:appId/agents/:agentId/capabilities", () => {
     expect(body.sandboxBashEnabled).toBe(false);
     expect(body.tools.core).toEqual([
       "read",
+      "hitl_status",
+      "hitl_wait",
       "write",
       "move_file",
       "delete_file",

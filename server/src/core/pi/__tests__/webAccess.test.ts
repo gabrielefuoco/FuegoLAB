@@ -194,6 +194,8 @@ describe("tool policy: i tool del web sono di tutti gli agenti con workspace", (
     const policy = host.inspectAgentPolicy(agentDef());
     expect(policy.coreToolNames).toEqual([
       "read",
+      "hitl_status",
+      "hitl_wait",
       "write",
       "move_file",
       "delete_file",

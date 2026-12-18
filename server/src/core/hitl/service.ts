@@ -35,6 +35,7 @@ import {
   safeAfterCommit,
 } from "./executeHandler";
 import type { HitlActionContext } from "./handlerTypes";
+import { wakeHitlWaitersForActions, type HitlWakeDeps } from "./waits";
 import {
   cleanupPendingActionsForChat,
   proposePendingAction,
@@ -63,7 +64,10 @@ export type GetBackendAppFn = typeof getBackendApp;
 export interface HitlDeps {
   database?: HitlDatabase;
   getApp?: GetBackendAppFn;
+  wake?: HitlWakeDeps;
 }
+
+export type { HitlWakeDeps };
 
 function resolveHandler(
   getApp: GetBackendAppFn,
@@ -433,6 +437,8 @@ export async function confirmAction(
   // Fase 3: cleanup post-commit (rename copertina, unlink vecchi file).
   safeAfterCommit(handler, result, plan, ctx);
 
+  wakeHitlWaitersForActions(database, [txOutcome.dto], deps.wake);
+
   return txOutcome.dto;
 }
 
@@ -536,6 +542,8 @@ export async function rejectAction(
       throw err;
     }
   }
+
+  wakeHitlWaitersForActions(database, [claimOutcome.dto], deps.wake);
 
   return claimOutcome.dto;
 }
@@ -732,6 +740,7 @@ async function batchConfirmAtomic(
     ctx: HitlActionContext;
   }> = [];
   const committed: PendingAction[] = [];
+  const newlyCommitted: PendingAction[] = [];
 
   try {
     database.transaction(
@@ -823,8 +832,10 @@ async function batchConfirmAtomic(
             .returning()
             .all();
 
+          const dto = toPendingActionDto(updated, { database });
           postCommitTargets.push({ handler, result, plan, ctx });
-          committed.push(toPendingActionDto(updated, { database }));
+          committed.push(dto);
+          newlyCommitted.push(dto);
         }
       },
       { behavior: "immediate" },
@@ -841,6 +852,8 @@ async function batchConfirmAtomic(
   for (const target of postCommitTargets) {
     safeAfterCommit(target.handler, target.result, target.plan, target.ctx);
   }
+
+  wakeHitlWaitersForActions(database, newlyCommitted, deps.wake);
 
   return { status: 200, body: committed };
 }

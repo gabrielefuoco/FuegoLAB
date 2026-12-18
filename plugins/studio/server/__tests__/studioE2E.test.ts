@@ -654,11 +654,13 @@ describe("Studio end-to-end: fonti → lezione → artefatto → selezione → c
       // ── 2. L'Insegnante legge le fonti e scrive + registra le lezioni ─────────────
       await sendMessage("Prepara le lezioni dalle fonti in inbox");
 
-      // Nessun tool di dominio: solo quelli del Core attorno al workspace.
+      // Nessun tool di dominio: solo quelli del Core attorno al workspace e HITL.
       expect(observed.toolNames).toEqual([
         "bash",
         "delete_file",
         "deliver_file",
+        "hitl_status",
+        "hitl_wait",
         "move_file",
         "read",
         "save_artifact",

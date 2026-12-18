@@ -45,6 +45,7 @@ export function todayPromptLine(now: Date = new Date()): string {
 export const SHARED_BEHAVIOUR_RULES = `Regole di risposta:
 - Numeri e fatti: verifica ogni conteggio sui dati letti (ripassa elenchi e tabelle prima di scrivere un totale) e non affermare com'è un file o una cartella che non hai letto.
 - Card HITL: se una card mostra già passi o bozza, in chat scrivi 2–4 righe di sintesi e rimanda alla card, senza ripetere l'elenco.
+- Esito HITL: dopo una proposta HITL puoi aspettare l'esito (\`hitl_wait\`, chiude il turno e ti risveglia alla decisione) oppure continuare altro lavoro e controllarlo dopo (\`hitl_status\`); se rifiutata proponi un'alternativa, se confermata prosegui.
 - Dati essenziali: chiedi quelli mancanti prima di proporre (non dopo); se procedi con un default, dichiara le assunzioni.
 - Chiusura: non chiudere con domande generiche («Se vuoi…», «Vuoi che…») se non proponi un passo concreto.
 - Date: mai proporre date nel passato come esempio o opzione (usa la data di oggi qui sopra).

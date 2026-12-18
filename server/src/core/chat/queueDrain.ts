@@ -241,6 +241,8 @@ async function drainOnce(
 
   const turnId = crypto.randomUUID();
   const messageId = crypto.randomUUID();
+  const isSlaveWake = item.clientMessageId?.startsWith("slave:") ?? false;
+  const isHitlWake = item.clientMessageId?.startsWith("hitl:") ?? false;
   const started = startDurableTurn(db, {
     turnId,
     chatId,
@@ -250,10 +252,14 @@ async function drainOnce(
     messageId,
     content: item.text,
     clientMessageId: item.clientMessageId,
-    // Il risveglio di uno slave in background non è una nuova richiesta della persona:
-    // non deve far scadere la card HITL che sta ancora guardando (QA giro 3, D1).
-    ...(item.clientMessageId?.startsWith("slave:") ? { keepPending: true } : {}),
-    ...(chat.title === "Nuova chat" ? { title: makeChatTitle(item.text) } : {}),
+    // Il risveglio (slave in background o attesa HITL) non è una nuova richiesta della
+    // persona: non deve far scadere altre card HITL che sta ancora guardando (QA giro 3, D1).
+    // I risvegli HITL restano hidden in chat_messages così non compaiono come bolle utente.
+    ...(isSlaveWake || isHitlWake ? { keepPending: true } : {}),
+    ...(isHitlWake ? { hidden: true } : {}),
+    ...(!isHitlWake && chat.title === "Nuova chat"
+      ? { title: makeChatTitle(item.text) }
+      : {}),
     now: now(),
   });
 

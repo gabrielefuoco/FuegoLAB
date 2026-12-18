@@ -418,6 +418,47 @@ export const pendingActions = sqliteTable(
 );
 
 /**
+ * **Attese HITL asincrone**: collegamento fra una `pending_action` e un agente che ha
+ * dichiarato `hitl_wait` chiudendo il turno per essere risvegliato appena l'utente decide.
+ *
+ * - Aperta = `closed_at IS NULL`. La chiusura (`UPDATE ... WHERE closed_at IS NULL RETURNING`)
+ *   funge da claim atomico: due conferme concorrenti non svegliano mai due volte.
+ * - `ON DELETE CASCADE` sia su `chat_sessions` sia su `pending_actions`: cancellando chat
+ *   o proposta la riga sparisce senza orfani.
+ */
+export const hitlWaits = sqliteTable(
+  "hitl_waits",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    appId: text("app_id").notNull(),
+    agentId: text("agent_id").notNull(),
+    chatId: text("chat_id")
+      .notNull()
+      .references(() => chatSessions.id, { onDelete: "cascade" }),
+    openedTurnId: text("opened_turn_id").notNull(),
+    actionId: text("action_id")
+      .notNull()
+      .references(() => pendingActions.id, { onDelete: "cascade" }),
+    note: text("note"),
+    openedAt: integer("opened_at", { mode: "timestamp_ms" }).notNull(),
+    closedAt: integer("closed_at", { mode: "timestamp_ms" }),
+    closedReason: text("closed_reason", {
+      enum: ["woken", "expired", "closed_by_agent"],
+    }),
+  },
+  (t) => [
+    index("idx_hitl_waits_action_open").on(t.actionId, t.closedAt),
+    index("idx_hitl_waits_chat_open").on(t.chatId, t.closedAt),
+    uniqueIndex("uq_hitl_waits_open_action")
+      .on(t.chatId, t.actionId)
+      .where(sql`${t.closedAt} IS NULL`),
+  ],
+);
+
+/**
  * Artefatti: un widget che la persona ha **fissato**.
  *
  * Tre livelli (DESIGN.md → «Ciclo di vita degli artefatti»): il turno vive nel messaggio e
