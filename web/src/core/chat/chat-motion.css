@@ -1,0 +1,137 @@
+/*
+ * Movimento della chat (DESIGN.md → Movimento, Stati).
+ *
+ * Regole che valgono qui dentro, senza eccezioni:
+ * - solo `transform` e `opacity` (più `grid-template-rows` per l'apertura dei passi: è
+ *   l'unica proprietà che anima un'altezza "a misura" senza misurarla in JavaScript);
+ * - durate 120–200 ms, easing `cubic-bezier(0.2, 0, 0, 1)` (i token arrivano da
+ *   `--motion-fast`/`--ease-out`: i fallback qui sotto servono finché non esistono);
+ * - niente animazioni infinite (restano solo gli spinner esistenti), niente rimbalzi,
+ *   niente cascate sulle liste lunghe;
+ * - `prefers-reduced-motion: reduce` → tutto istantaneo.
+ *
+ * Le classi sono un vocabolario chiuso: se serve un movimento nuovo, si aggiunge qui.
+ * Il foglio è importato da `ChatWorkspace.tsx` (nessuna modifica a `core/theme`).
+ */
+
+/* Entrata di contenuto nuovo: fade + rise di 5px. Un elemento la riceve **al mount**;
+ * le animazioni CSS partono una volta sola, quindi non si riavviano ai re-render. */
+@keyframes chat-rise {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes chat-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes chat-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Contenuto nuovo (bolla, passi, card, striscia): 180 ms. */
+.chat-enter {
+  animation: chat-rise var(--motion-slow, 180ms)
+    var(--ease-out, cubic-bezier(0.2, 0, 0, 1)) backwards;
+}
+
+/* Variazioni brevi dentro qualcosa che c'è già (riga di passo, pillola, banner): 140 ms. */
+.chat-enter-fast {
+  animation: chat-rise var(--motion-fast, 140ms)
+    var(--ease-out, cubic-bezier(0.2, 0, 0, 1)) backwards;
+}
+
+/* Contenuto che entra **dentro** qualcosa che sta già entrando (una riga di passo dentro
+ * una bolla nuova): solo opacità, così i due `translateY` non si sommano. */
+.chat-enter-fade {
+  animation: chat-fade var(--motion-fast, 140ms) linear backwards;
+}
+
+/* Cambio chat: solo dissolvenza, max 120 ms, mai su un contenuto che è appena arrivato
+ * dal server (la classe si mette solo dopo il primo mount, vedi `ChatWorkspace`). */
+.chat-fade-in {
+  animation: chat-fade var(--motion-chat, 120ms) linear backwards;
+}
+
+/* Bottone che appare accanto a un altro (Interrompi): cresce di poco invece di comparire
+ * a scatto. `scale` parte da 0.92, non da zero: il layout non si muove. */
+.chat-pop {
+  animation: chat-pop var(--motion-fast, 140ms)
+    var(--ease-out, cubic-bezier(0.2, 0, 0, 1)) backwards;
+}
+
+/* Apertura/chiusura dei passi: `0fr → 1fr` sul contenitore. Il contenuto resta montato,
+ * così l'altezza finale è quella vera (nessun `max-height` da indovinare) e il corpo sotto
+ * non salta. */
+.chat-disclosure {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion-base, 170ms)
+    var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.chat-disclosure[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.chat-disclosure > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Il chevron gira invece di essere sostituito: un solo `ChevronRight`, ruotato. */
+.chat-chevron {
+  transition: transform var(--motion-fast, 140ms)
+    var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+[aria-expanded="true"] > .chat-chevron {
+  transform: rotate(90deg);
+}
+
+/* Composer: Invia ↔ Interrompi si scambiano nello stesso posto con opacità e scala, e il
+ * cambio di variante (surface → accent) è una transizione di colore, non uno scatto. */
+.chat-morph {
+  transition:
+    opacity var(--motion-fast, 140ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    transform var(--motion-fast, 140ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    background-color var(--motion-fast, 140ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    color var(--motion-fast, 140ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+/* Il cursore/indicatore «sta scrivendo» non pulsa: resta fermo, così lo streaming non
+ * lampeggia. Lo spinner esistente (`animate-spin`) è l'unica animazione continua. */
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-enter,
+  .chat-enter-fast,
+  .chat-enter-fade,
+  .chat-fade-in,
+  .chat-pop {
+    animation: none !important;
+  }
+
+  .chat-disclosure,
+  .chat-chevron,
+  .chat-morph {
+    transition: none !important;
+  }
+}

@@ -84,6 +84,18 @@ import { QueueInspector } from "./QueueInspector";
 import { ChatAvatar } from "./ChatAvatar";
 import { MentionText } from "./MentionText";
 import { buildGroups, CompactionDivider, StepsBlock } from "./StreamSteps";
+// Movimento della chat (entrate, disclosure dei passi, morph del composer): vocabolario
+// chiuso in un foglio suo, che rispetta `prefers-reduced-motion`. Vedi chat-motion.css.
+import "./chat-motion.css";
+
+/** `prefers-reduced-motion: reduce`: lo scroll animato diventa istantaneo. */
+function reducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
 interface LocalChatMessage extends ChatMessageDto {
   steerNote?: string;
@@ -240,14 +252,14 @@ function AssistantTurnContent({
       )}
 
       {showWaiting && (
-        <div className="flex items-center gap-2 text-meta italic text-muted">
+        <div className="chat-enter-fade flex items-center gap-2 text-meta italic text-muted">
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
           <span>{t("chat.thinkingWait")}</span>
         </div>
       )}
 
       {steerNotice && (
-        <div className="inline-flex items-center gap-2 rounded-pill border border-subtle bg-surface px-2 py-1 text-micro text-accent">
+        <div className="chat-enter-fast inline-flex items-center gap-2 rounded-pill border border-subtle bg-surface px-2 py-1 text-micro text-accent">
           <Check className="h-3 w-3" />
           {steerNotice}
         </div>
@@ -526,6 +538,25 @@ export function ChatWorkspace({
   const knownOldIdsRef = useRef<Set<string>>(new Set());
   // Id nati in questa sessione tramite stream: sempre ammessi all'auto-riparazione.
   const sessionBornIdsRef = useRef<Set<string>>(new Set());
+  /**
+   * Movimento di entrata dei messaggi. `seenEntryIdsRef` = id già visti in questa chat;
+   * `freshEntryIdsRef` = id a cui va la classe `chat-enter` (resta: la classe si toglie solo
+   * smontando, così l'animazione non si riavvia né si tronca a metà).
+   * `entriesHydratedRef` impedisce che la cronologia appena letta dal server — o una pagina
+   * di «Carica precedenti» — arrivi come una cascata di dissolvenze: si animano solo i
+   * messaggi comparsi **dopo** che la chat è a schermo, al massimo due per volta.
+   */
+  const seenEntryIdsRef = useRef<Set<string>>(new Set());
+  const freshEntryIdsRef = useRef<Set<string>>(new Set());
+  const entriesHydratedRef = useRef(false);
+  /**
+   * Nonce del cambio chat: la dissolvenza del contenuto (`chat-fade-in`, 120 ms) si vede solo
+   * quando la chat **cambia** dopo il primo mount — al reload `nonce` è 0 e non c'è flash.
+   */
+  const chatSwitchRef = useRef<{ chatId: string | null; nonce: number }>({
+    chatId: activeChatId,
+    nonce: 0,
+  });
 
   if (prevRepairChatIdRef.current !== activeChatId) {
     prevRepairChatIdRef.current = activeChatId;
@@ -534,6 +565,19 @@ export function ChatWorkspace({
     seenPagesCountRef.current = 0;
     knownOldIdsRef.current = new Set();
     sessionBornIdsRef.current = new Set();
+    seenEntryIdsRef.current = new Set();
+    freshEntryIdsRef.current = new Set();
+    entriesHydratedRef.current = false;
+  }
+
+  if (chatSwitchRef.current.chatId !== activeChatId) {
+    // `nonce` avanza solo passando **da una chat a un'altra**: l'apertura iniziale (nessuna →
+    // l'ultima chat) e il ritorno a «nessuna» non sono cambi di conversazione da dissolvere.
+    const cambio = chatSwitchRef.current.chatId !== null && activeChatId !== null;
+    chatSwitchRef.current = {
+      chatId: activeChatId,
+      nonce: cambio ? chatSwitchRef.current.nonce + 1 : chatSwitchRef.current.nonce,
+    };
   }
 
   // La **pagina più recente** è una `useQuery` a sé (ticket 159, voce 5): è l'unica che si
@@ -634,6 +678,34 @@ export function ChatWorkspace({
     () => messages.filter((m) => !m.hidden),
     [messages],
   );
+
+  // Un messaggio comparso **adesso** prende `chat-enter` (fade + rise 180 ms). Il conteggio
+  // serve a distinguere «è arrivato un messaggio» da «è arrivata la cronologia»: oltre due
+  // id nuovi in un colpo sono una pagina di storia, non una bolla, e non si anima niente.
+  if (entriesHydratedRef.current) {
+    const nonVisti = visibleMessages.filter(
+      (m) => !seenEntryIdsRef.current.has(m.id),
+    );
+    if (nonVisti.length > 0 && nonVisti.length <= 2) {
+      for (const m of nonVisti) freshEntryIdsRef.current.add(m.id);
+    }
+  }
+
+  // Segna visti dopo il commit: da qui in poi nessun re-render li considera nuovi.
+  // Dichiarato **prima** dell'effetto che idrata, così nello stesso commit la cronologia
+  // viene prima marcata e poi dichiarata idratata.
+  useEffect(() => {
+    for (const m of visibleMessages) seenEntryIdsRef.current.add(m.id);
+  }, [visibleMessages]);
+
+  // La chat è «idratata» quando la sua pagina di messaggi è arrivata (anche vuota): da lì
+  // in poi i messaggi nuovi sono davvero nuovi. Una chat senza cronologia (appena creata)
+  // è idratata subito, così il primo messaggio inviato entra con la sua animazione.
+  useEffect(() => {
+    if (serverMessages !== null || latestQuery.isError) {
+      entriesHydratedRef.current = true;
+    }
+  }, [activeChatId, serverMessages, latestQuery.isError]);
 
   // Turno in corso sul server (anche dopo un reload: lo dice `GET /messages`).
   const activeTurnId = latestPage?.activeTurnId ?? null;
@@ -879,6 +951,9 @@ export function ChatWorkspace({
     },
     onTurnStart: (turnId, userMessageId) => {
       setCurrentTurnId(turnId);
+      // La bolla ottimistica sta già a schermo: cambiandole id è un nodo nuovo, e senza
+      // questo si vedrebbe una seconda entrata (un lampo) su un messaggio già letto.
+      seenEntryIdsRef.current.add(userMessageId);
       const localId = pendingLocalMsgIdRef.current;
       if (localId) {
         setLocalMessages((prev) =>
@@ -890,6 +965,7 @@ export function ChatWorkspace({
       }
     },
     onSteerQueued: ({ turnId, userMessageId }) => {
+      if (userMessageId) seenEntryIdsRef.current.add(userMessageId);
       const localId = pendingLocalMsgIdRef.current;
       if (localId) {
         setLocalMessages((prev) =>
@@ -910,6 +986,7 @@ export function ChatWorkspace({
     // `/human` (ticket 173): salvato, nessun turno. La bolla ottimistica prende l'id
     // della riga vera, così al refetch non si sdoppia.
     onHumanSaved: ({ turnId, userMessageId }) => {
+      seenEntryIdsRef.current.add(userMessageId);
       const localId = pendingLocalMsgIdRef.current;
       if (localId) {
         setLocalMessages((prev) =>
@@ -966,6 +1043,8 @@ export function ChatWorkspace({
 
       const resolvedChatId = activeChatIdRef.current ?? "";
       sessionBornIdsRef.current.add(assistantMessageId);
+      // Il testo è già a schermo nella bolla di streaming: la bolla definitiva non rientra.
+      seenEntryIdsRef.current.add(assistantMessageId);
       setLocalMessages((prev) => [
         ...prev,
         {
@@ -1064,7 +1143,10 @@ export function ChatWorkspace({
     if (!scroller) return;
     scroller.scrollTo({
       top: scroller.scrollHeight,
-      behavior: isStreaming ? "auto" : "smooth",
+      // Mentre lo stream scrive si sta agganciati senza animazione (un `smooth` per ogni
+      // delta è un inseguimento continuo: sembra jitter). I salti veri — messaggio nuovo,
+      // turno che parte o finisce — scorrono morbidi. Con reduced-motion: sempre istantaneo.
+      behavior: isStreaming || reducedMotion() ? "auto" : "smooth",
     });
   }, [messages.length, parts, isWaiting, isStreaming]);
 
@@ -1629,7 +1711,15 @@ export function ChatWorkspace({
           "pt-4",
         )}
       >
-        <div className={cn("space-y-4 md:space-y-6", FLUSSO_CHAT)}>
+        <div
+          key={`chat-content-${chatSwitchRef.current.nonce}`}
+          className={cn(
+            "space-y-4 md:space-y-6",
+            FLUSSO_CHAT,
+            // Solo al cambio chat (nonce > 0): 120 ms di dissolvenza, mai al reload.
+            chatSwitchRef.current.nonce > 0 && "chat-fade-in",
+          )}
+        >
         {hasMore && (
           <div className="flex justify-center">
             <Button
@@ -1720,7 +1810,13 @@ export function ChatWorkspace({
             <div
               key={msg.id}
               role="article"
-              className={cn("group", isOwn && "flex flex-col items-end gap-0.5")}
+              className={cn(
+                "group",
+                isOwn && "flex flex-col items-end gap-0.5",
+                // Solo le bolle comparse dopo il caricamento della chat: la cronologia
+                // letta dal server non si anima (sarebbe una cascata a ogni apertura).
+                freshEntryIdsRef.current.has(msg.id) && "chat-enter",
+              )}
             >
               {msg.role === "user" ? (
                 isOwn ? (
@@ -1877,7 +1973,7 @@ export function ChatWorkspace({
             isWaiting ||
             steerNotice ||
             Boolean(currentTurnId && actionsByTurn[currentTurnId]?.length)) && (
-            <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-1 md:gap-x-2 md:gap-y-0.5">
+            <div className="chat-enter grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-1 md:gap-x-2 md:gap-y-0.5">
             <ChatAvatar
               name={agenteBolla?.name ?? "?"}
               icon={agenteBolla?.icon}
@@ -1921,14 +2017,14 @@ export function ChatWorkspace({
           )}
 
         {activeTurnId && !isStreaming && (
-          <div className="flex items-center gap-2 rounded-control border border-subtle bg-elevated/45 px-3 py-2 text-meta text-secondary">
+          <div className="chat-enter-fast flex items-center gap-2 rounded-control border border-subtle bg-elevated/45 px-3 py-2 text-meta text-secondary">
             <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
             <span>{t("chat.turnRunning")}</span>
           </div>
         )}
 
         {error && (
-          <div className="flex items-center justify-between gap-2 rounded-control border border-danger bg-danger-soft px-3 py-2 text-meta text-danger">
+          <div className="chat-enter-fast flex items-center justify-between gap-2 rounded-control border border-danger bg-danger-soft px-3 py-2 text-meta text-danger">
             <span>{error}</span>
             <button
               type="button"
@@ -1971,7 +2067,7 @@ export function ChatWorkspace({
           />
         )}
         {(pendingFiles.length > 0 || uploadingFiles > 0) && (
-          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+          <div className="chat-enter-fast mb-2 flex flex-wrap items-center gap-1.5">
             {pendingFiles.map((file) => (
               <AttachmentPill
                 key={file.id}
@@ -2048,6 +2144,8 @@ export function ChatWorkspace({
             <Mic className="h-4 w-4" />
           </IconButton>
 
+          {/* Interrompi entra con `chat-pop` (opacity + scala, 140 ms) invece di comparire
+              a scatto accanto a Invia. */}
           {turnActive && (
             <IconButton
               size="sm"
@@ -2055,28 +2153,30 @@ export function ChatWorkspace({
               onClick={() => void handleAbort()}
               aria-label={t("chat.abortAria")}
               title={t("chat.abortAria")}
-              className="mb-0.5 h-9 w-9"
+              className="chat-pop mb-0.5 h-9 w-9"
             >
               <Square className="h-3.5 w-3.5 fill-current" />
             </IconButton>
           )}
 
-          {(!turnActive || input.trim().length > 0) && (
-            <IconButton
-              type="submit"
-              variant={
-                (!input.trim() && pendingFiles.length === 0) || uploadingFiles > 0
-                  ? "surface"
-                  : "accent"
-              }
-              disabled={(!input.trim() && pendingFiles.length === 0) || uploadingFiles > 0}
-              aria-label={t("chat.sendAria")}
-              title={turnActive ? t("chat.sendSteerTitle") : t("chat.sendAria")}
-              className="mb-0.5"
-            >
-              <Send className="h-4 w-4" />
-            </IconButton>
-          )}
+          {/* Invia c'è **sempre**, anche a turno attivo e campo vuoto: prima compariva alla
+              prima lettera digitata e il campo si restringeva di 36 px sotto le dita (e
+              spariva svuotandolo). Da spento è `surface`, da acceso `accent`: il passaggio
+              è una transizione di colore (`chat-morph`), non uno scambio di bottone. */}
+          <IconButton
+            type="submit"
+            variant={
+              (!input.trim() && pendingFiles.length === 0) || uploadingFiles > 0
+                ? "surface"
+                : "accent"
+            }
+            disabled={(!input.trim() && pendingFiles.length === 0) || uploadingFiles > 0}
+            aria-label={t("chat.sendAria")}
+            title={turnActive ? t("chat.sendSteerTitle") : t("chat.sendAria")}
+            className="chat-morph mb-0.5"
+          >
+            <Send className="h-4 w-4" />
+          </IconButton>
         </div>
         </div>
       </form>
