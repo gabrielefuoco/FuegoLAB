@@ -74,7 +74,10 @@ export function HitlCard({
         : undefined;
 
   const shell = cn(
-    "flex w-full flex-col justify-between overflow-hidden rounded-panel border p-4 shadow-soft",
+    // `chat-enter`: la card entra con la stessa dissolvenza+rise delle bolle (vocabolario di
+    // `chat-motion.css`). Un'animazione al mount, quindi non si riavvia quando la card passa
+    // da `pending` a confermata/rifiutata né quando cambia il payload in modifica.
+    "chat-enter flex w-full flex-col justify-between overflow-hidden rounded-panel border p-4 shadow-soft",
     // Nel carosello della chat la card è un'unità che scorre da sola.
     variant === "chat" && "shrink-0 snap-start",
     variant === "chat" && "sm:w-[440px]",
@@ -168,7 +171,9 @@ export function HitlCard({
         )
       )}
 
-      {error && <ErrorBanner size="sm" message={error} className="mt-2" />}
+      {error && (
+        <ErrorBanner size="sm" message={error} className="chat-enter-fast mt-2" />
+      )}
     </div>
   );
 }

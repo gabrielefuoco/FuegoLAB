@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertCircle, Check, ChevronDown, ChevronRight, Loader2, Scissors, Wrench } from "lucide-react";
+import { AlertCircle, Check, ChevronRight, Loader2, Scissors, Wrench } from "lucide-react";
 import type { StreamPart } from "@fuegolab/shared/sse";
 import { t } from "@/core/i18n/strings.it";
 import { Tooltip } from "@/core/ui";
@@ -194,47 +194,59 @@ export function StepsBlock({
         aria-expanded={expanded}
         className="tap-target -mx-1 flex w-full items-center gap-1.5 rounded-control px-1 py-1 text-left text-meta text-muted transition-colors hover:text-secondary"
       >
-        {expanded ? (
-          <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-        ) : (
-          <ChevronRight className="h-3.5 w-3.5 shrink-0" />
-        )}
-        <span className="min-w-0 flex-1 truncate">{stepsSummary(entries)}</span>
+        {/* Un solo chevron, ruotato dal CSS: sostituire l'icona a ogni click faceva
+            "saltare" la riga invece di accompagnarla. */}
+        <ChevronRight className="chat-chevron h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate tabular-nums">{stepsSummary(entries)}</span>
         {active ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" /> : null}
       </button>
 
-      {expanded ? (
-        <div className="ml-2 flex flex-col gap-0.5 border-l border-subtle pl-3">
-          {hidden > 0 ? (
-            <button
-              type="button"
-              onClick={() => setOpen(true)}
-              className="tap-target w-full rounded-control py-1 text-left text-micro text-muted"
-            >
-              {t("chat.earlierSteps", { n: String(hidden) })}
-            </button>
-          ) : null}
-          {visible.map((entry) =>
-            entry.kind === "thinking" ? (
-              <details key={entry.key} open={!entry.done && isStreaming} className="py-0.5">
-                <summary className="cursor-pointer list-none text-micro font-medium text-muted">
-                  {entry.done ? t("chat.thoughtOnce") : t("chat.thinkingNow")}
-                </summary>
-                <p className="mt-1 whitespace-pre-wrap text-micro italic text-muted">
-                  {entry.text}
-                </p>
-              </details>
-            ) : (
-              <ToolStepTraceLine
-                key={entry.key}
-                label={entry.label}
-                status={entry.status}
-                count={entry.count}
-              />
-            ),
-          )}
+      {/* `0fr → 1fr` (chat-motion.css): il corpo resta montato, quindi l'altezza è quella
+          vera e il contenuto sotto non salta. Chiuso, `inert` lo toglie dal giro del
+          tabulatore e dalle tecnologie assistive. */}
+      <div
+        className="chat-disclosure"
+        data-open={expanded ? "true" : "false"}
+        inert={!expanded}
+      >
+        <div>
+          <div className="ml-2 flex flex-col gap-0.5 border-l border-subtle pl-3">
+            {hidden > 0 ? (
+              <button
+                type="button"
+                onClick={() => setOpen(true)}
+                className="tap-target w-full rounded-control py-1 text-left text-micro text-muted"
+              >
+                {t("chat.earlierSteps", { n: String(hidden) })}
+              </button>
+            ) : null}
+            {visible.map((entry) =>
+              entry.kind === "thinking" ? (
+                <details
+                  key={entry.key}
+                  open={!entry.done && isStreaming}
+                  className="chat-enter-fade py-0.5"
+                >
+                  <summary className="cursor-pointer list-none text-micro font-medium text-muted">
+                    {entry.done ? t("chat.thoughtOnce") : t("chat.thinkingNow")}
+                  </summary>
+                  <p className="mt-1 whitespace-pre-wrap text-micro italic text-muted">
+                    {entry.text}
+                  </p>
+                </details>
+              ) : (
+                <ToolStepTraceLine
+                  key={entry.key}
+                  label={entry.label}
+                  status={entry.status}
+                  count={entry.count}
+                  className="chat-enter-fade"
+                />
+              ),
+            )}
+          </div>
         </div>
-      ) : null}
+      </div>
     </Trace>
   );
 }
