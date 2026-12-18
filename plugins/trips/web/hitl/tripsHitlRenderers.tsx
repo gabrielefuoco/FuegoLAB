@@ -90,7 +90,11 @@ function TripsProposalReceipt({
     <HitlReceiptRow
       status={action.status}
       title={title}
-      summary={t("trips.hitlStepsCount", { count: steps })}
+      summary={
+        steps === 1
+          ? t("trips.hitlStepsCountOne")
+          : t("trips.hitlStepsCount", { count: steps })
+      }
       tone="accent"
     />
   );

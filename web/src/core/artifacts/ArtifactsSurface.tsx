@@ -6,6 +6,7 @@ import {
   Download,
   FileText,
   MessageSquare,
+  Search,
   MoreHorizontal,
   Pencil,
   RefreshCw,
@@ -216,6 +217,23 @@ function ArtifactPropertiesCard({ artifact }: { artifact: ArtifactDto }) {
  * same-origin: non tocca i cookie né il dominio dell'app. Il contenuto si può anche
  * scaricare così com'è.
  */
+/**
+ * Il documento ripete spesso il titolo come `# ...`: la cornice lo mostra già come H1,
+ * quindi la prima intestazione identica si toglie (un solo H1 per pagina — QA UI 2026-12-18).
+ */
+function senzaTitoloDuplicato(markdown: string, title: string): string {
+  const match = /^\s*#\s+(.+?)\s*(?:\r?\n)+/.exec(markdown);
+  if (!match) return markdown;
+  const norm = (value: string) =>
+    value
+      .replace(/[«»"'`]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  if (norm(match[1]!) !== norm(title)) return markdown;
+  return markdown.slice(match[0].length);
+}
+
 function ArtifactDocument({
   artifact,
   toolProvider,
@@ -282,7 +300,7 @@ function ArtifactDocument({
         <div key={`artifact-md-${artifact.id}-${dataVersion}`} className="min-w-0">
           <ArtifactSelectionAction onAsk={onAsk ?? (() => {})}>
             <AssistantBody
-              text={stripArtifactFrontmatter(content)}
+              text={senzaTitoloDuplicato(stripArtifactFrontmatter(content), artifact.title)}
               {...(toolProvider ? { toolProvider } : {})}
             />
           </ArtifactSelectionAction>
@@ -332,12 +350,15 @@ export function ArtifactsSurface({
   const { showToast } = useToast();
   const artefattoDaQuery = new URLSearchParams(location.search).get("artefatto");
   useEffect(() => {
-    if (artefattoDaQuery) onOpenId(artefattoDaQuery);
-  }, [artefattoDaQuery, onOpenId]);
+    // Solo se diverso dall'aperto: con l'URL sincronizzato, riaprire lo stesso id
+    // rilancerebbe una navigazione inutile.
+    if (artefattoDaQuery && artefattoDaQuery !== openId) onOpenId(artefattoDaQuery);
+  }, [artefattoDaQuery, openId, onOpenId]);
 
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
-  // La libreria: filtri per proprietà, ordinamento, cartelle chiuse.
+  // La libreria: ricerca, filtri per proprietà, ordinamento, cartelle chiuse.
+  const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ArtifactStatus | null>(null);
   const [tagFilters, setTagFilters] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState<ArtifactSortBy>("date");
@@ -350,11 +371,20 @@ export function ArtifactsSurface({
     () => filterArtifacts(artifacts, { status: statusFilter, tags: tagFilters }),
     [artifacts, statusFilter, tagFilters],
   );
+  const cercati = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return filtrati;
+    return filtrati.filter((artifact) =>
+      [artifact.title, artifact.path, ...(artifact.tags ?? [])].some((value) =>
+        (value ?? "").toLowerCase().includes(q),
+      ),
+    );
+  }, [filtrati, query]);
   const gruppi = useMemo(
-    () => groupArtifactsByFolder(filtrati, { by: sortBy }),
-    [filtrati, sortBy],
+    () => groupArtifactsByFolder(cercati, { by: sortBy }),
+    [cercati, sortBy],
   );
-  const filtriAttivi = statusFilter !== null || tagFilters.length > 0;
+  const filtriAttivi = query.trim().length > 0 || statusFilter !== null || tagFilters.length > 0;
 
   const toggleTag = (tag: string) => {
     setTagFilters((prev) =>
@@ -365,6 +395,7 @@ export function ArtifactsSurface({
     setCollapsed((prev) => ({ ...prev, [folder]: !prev[folder] }));
   };
   const azzeraFiltri = () => {
+    setQuery("");
     setStatusFilter(null);
     setTagFilters([]);
   };
@@ -472,7 +503,7 @@ export function ArtifactsSurface({
                 onOpenId(null);
                 setRenamingId(null);
               }}
-              className="mr-auto inline-flex items-center gap-1.5 text-meta text-accent hover:underline"
+              className="tap-target mr-auto inline-flex items-center gap-1.5 text-meta text-accent hover:underline"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               {t("shell.artifactBackToAll")}
@@ -537,6 +568,19 @@ export function ArtifactsSurface({
               aria-label={t("artifactsLibrary.filtersAria")}
               className="flex flex-wrap items-center gap-x-4 gap-y-2"
             >
+              <div className="relative min-w-0 flex-1 basis-56">
+                <Input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={t("artifactsLibrary.searchPlaceholder")}
+                  aria-label={t("artifactsLibrary.searchAria")}
+                  className="tap-target w-full pl-8"
+                />
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                />
+              </div>
               <div
                 role="group"
                 aria-label={t("artifactsLibrary.statusFilterAria")}

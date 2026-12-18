@@ -202,12 +202,26 @@ export function SourcesPanelView({
     setRefreshing(true);
     try {
       const result = await fetchBriefingNow(instanceId);
-      showToast(
-        result.totalInserted > 0
-          ? t("briefing.refreshDone", { count: result.totalInserted })
-          : t("briefing.refreshNone"),
-        result.errors > 0 ? "info" : "success",
-      );
+      // I fallimenti si dicono: con 14 fonti YouTube in 503 il toast diceva solo
+      // «Fonti aggiornate: 11 nuovi item» (QA UI 2026-12-18).
+      if (result.errors > 0) {
+        showToast(
+          result.totalInserted > 0
+            ? t("briefing.refreshDonePartial", {
+                count: result.totalInserted,
+                errors: result.errors,
+              })
+            : t("briefing.refreshFailedSources", { errors: result.errors }),
+          result.totalInserted > 0 ? "info" : "error",
+        );
+      } else {
+        showToast(
+          result.totalInserted > 0
+            ? t("briefing.refreshDone", { count: result.totalInserted })
+            : t("briefing.refreshNone"),
+          "success",
+        );
+      }
       await invalidate();
     } catch (error) {
       showToast(

@@ -19,6 +19,15 @@ import {
 } from "../proposalLabels";
 
 /**
+ * La nota arriva dal modello: a volte è JSON-escaped (con i backslash davanti alle
+ * virgolette). Si mostra come l'ha pensata una persona (QA UI 2026-12-18).
+ */
+function testoNota(note: string | null | undefined): string {
+  if (typeof note !== "string") return "";
+  return note.trim().replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+}
+
+/**
  * Le card HITL di Media (ticket 200): `media.collection` e `media.like`.
  *
  * La proposta nasce nel motore (198) e vive in `pending_actions`; qui c'è solo la resa
@@ -107,8 +116,8 @@ function CollectionProposalBody({
 
       <TrackList tracks={tracks} />
 
-      {draft.note?.trim() ? (
-        <p className="text-meta text-muted">{draft.note.trim()}</p>
+      {testoNota(draft.note) ? (
+        <p className="text-meta text-muted">{testoNota(draft.note)}</p>
       ) : null}
     </div>
   );
@@ -161,8 +170,8 @@ function LikeProposalBody({
     <div className="space-y-3">
       <p className="text-meta font-medium text-primary">{sentence}</p>
       <TrackList tracks={tracks} />
-      {draft.note?.trim() ? (
-        <p className="text-meta text-muted">{draft.note.trim()}</p>
+      {testoNota(draft.note) ? (
+        <p className="text-meta text-muted">{testoNota(draft.note)}</p>
       ) : null}
     </div>
   );

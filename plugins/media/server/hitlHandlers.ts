@@ -35,6 +35,11 @@ import {
  * cosa è stato distrutto (titoli, non id).
  */
 export const MEDIA_MUSIC_PROPOSAL_ACTION_TYPE = "media.music_proposal";
+/** «1 brano» / «3 brani»: il conteggio si legge, non si storce (QA UI 2026-12-18). */
+function braniLabel(count: number): string {
+  return count === 1 ? "1 brano" : `${count} brani`;
+}
+
 export const MEDIA_COLLECTION_ACTION_TYPE = "media.collection";
 export const MEDIA_LIKE_ACTION_TYPE = "media.like";
 
@@ -669,8 +674,8 @@ export function createMediaHitlHandlers(
               }
               const receipt = titlesReceipt(plan.tracks);
               const message = plan.remoteCalled
-                ? `Raccolta «${created.name}» creata con ${receipt.count} brani${remoteSuffix}.`
-                : `Raccolta «${created.name}» collegata alla playlist YouTube Music ${plan.remotePlaylistId} con ${receipt.count} brani.`;
+                ? `Raccolta «${created.name}» creata con ${braniLabel(receipt.count)}${remoteSuffix}.`
+                : `Raccolta «${created.name}» collegata alla playlist YouTube Music ${plan.remotePlaylistId} con ${braniLabel(receipt.count)}.`;
               return {
                 acknowledged: true,
                 operation: plan.operation,
@@ -724,8 +729,8 @@ export function createMediaHitlHandlers(
               const receipt = titlesReceipt(plan.tracks);
               service.deleteCollection(instanceId, plan.collectionId!);
               const message = plan.remoteCalled
-                ? `Raccolta «${name}» cancellata${remoteSuffix}: ${receipt.count} brani persi.`
-                : `Raccolta «${name}» cancellata in locale: ${receipt.count} brani persi.`;
+                ? `Raccolta «${name}» cancellata${remoteSuffix}: ${braniLabel(receipt.count)} persi.`
+                : `Raccolta «${name}» cancellata in locale: ${braniLabel(receipt.count)} persi.`;
               return {
                 acknowledged: true,
                 operation: plan.operation,
@@ -756,8 +761,8 @@ export function createMediaHitlHandlers(
               }
               const receipt = titlesReceipt(plan.tracks);
               const message = plan.remoteCalled
-                ? `Aggiunti ${receipt.count} brani a «${collection.name}»${remoteSuffix}.`
-                : `Aggiunti ${receipt.count} brani a «${collection.name}» (raccolta locale).`;
+                ? `Aggiunti ${braniLabel(receipt.count)} a «${collection.name}»${remoteSuffix}.`
+                : `Aggiunti ${braniLabel(receipt.count)} a «${collection.name}» (raccolta locale).`;
               return {
                 acknowledged: true,
                 operation: plan.operation,
@@ -794,8 +799,8 @@ export function createMediaHitlHandlers(
               }
               const receipt = titlesReceipt(removed);
               const message = plan.remoteCalled
-                ? `Tolti ${receipt.count} brani da «${collection.name}»${remoteSuffix}.`
-                : `Tolti ${receipt.count} brani da «${collection.name}» (raccolta locale).`;
+                ? `Tolti ${braniLabel(receipt.count)} da «${collection.name}»${remoteSuffix}.`
+                : `Tolti ${braniLabel(receipt.count)} da «${collection.name}» (raccolta locale).`;
               return {
                 acknowledged: true,
                 operation: plan.operation,
@@ -856,8 +861,8 @@ export function createMediaHitlHandlers(
             titles: receipt.titles,
             message:
               plan.operation === "like"
-                ? `Like messi su ${receipt.count} brani: ${joinTitles(receipt.titles)}.`
-                : `Like tolti da ${receipt.count} brani: ${joinTitles(receipt.titles)}.`,
+                ? `Like messi su ${braniLabel(receipt.count)}: ${joinTitles(receipt.titles)}.`
+                : `Like tolti da ${braniLabel(receipt.count)}: ${joinTitles(receipt.titles)}.`,
           };
         });
       },

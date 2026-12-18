@@ -166,6 +166,12 @@ export function AppWorkspace({
     const timer = setTimeout(carica, 1500);
     return () => clearTimeout(timer);
   }, []);
+  // Il titolo della scheda dice in che app si è (QA UI 2026-12-18).
+  const appTitleEffect = manifest.name;
+  useEffect(() => {
+    if (appTitleEffect) document.title = `${appTitleEffect} · FuegoLAB`;
+  }, [appTitleEffect]);
+
   const [settingsOpen, setSettingsOpen] = useState(false);
   // I File non sono più una superficie: si aprono a pagina intera dalle impostazioni.
   const [filesPageOpen, setFilesPageOpen] = useState(false);
@@ -191,7 +197,12 @@ export function AppWorkspace({
         : "empty"
       : instancePhase(instancesData, hasDefaultInstance);
 
-  const [storedInstanceId, setStoredInstanceId] = useState<string | null>(null);
+  // Lazy: al primo render l'id c'è già (l'auth guard aspetta la sessione) e leggerlo
+  // in una `useEffect` faceva partire la selezione con `null` (QA UI 2026-12-18: rientrando
+  // in Media l'agente tornava Video e la memoria veniva sovrascritta).
+  const [storedInstanceId, setStoredInstanceId] = useState<string | null>(() =>
+    user?.id ? readStoredInstance(user.id, manifest.id) : null,
+  );
   useEffect(() => {
     if (!user?.id) return;
     setStoredInstanceId(readStoredInstance(user.id, manifest.id));
@@ -209,14 +220,37 @@ export function AppWorkspace({
   }, [user?.id, manifest.id, activeInstanceId]);
 
   // Gli artefatti sono dell'istanza: cambiando istanza l'aperto non esiste più. Il primo
-  // giro non conta (un figlio può aver già letto `?artefatto=` nell'effetto di mount).
+  // giro non conta (un figlio può aver già letto `?artefatto=` nell'effetto di mount) e
+  // nemmeno il passaggio `undefined → id` mentre arrivano le istanze: azzerare lì
+  // cancellava il deep link `?artefatto=` (QA UI 2026-12-18).
   const lastInstanceRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    if (lastInstanceRef.current !== undefined && lastInstanceRef.current !== activeInstanceId) {
+    if (
+      lastInstanceRef.current &&
+      activeInstanceId &&
+      lastInstanceRef.current !== activeInstanceId
+    ) {
       setOpenArtifactId(null);
     }
-    lastInstanceRef.current = activeInstanceId;
+    if (activeInstanceId) lastInstanceRef.current = activeInstanceId;
   }, [activeInstanceId]);
+
+  // L'artefatto aperto vive anche nell'URL (`?artefatto=<id>`): reload, indietro e link
+  // condivisi riaprono lo stesso documento (QA UI 2026-12-18).
+  const apriArtefatto = useCallback(
+    (id: string | null) => {
+      setOpenArtifactId(id);
+      const params = new URLSearchParams(location.search);
+      if (id) params.set("artefatto", id);
+      else params.delete("artefatto");
+      const search = params.toString();
+      navigate(
+        { pathname: location.pathname, search: search ? `?${search}` : "" },
+        { replace: true },
+      );
+    },
+    [location.pathname, location.search, navigate],
+  );
 
   const showInstanceRail =
     phase === "ready" && instanceRailVisible(instances, hasDefaultInstance);
@@ -233,7 +267,9 @@ export function AppWorkspace({
   const multiAgent = agentRailVisible(agents);
   /** Il rail da 56 px c'è se elenca almeno una cosa: istanze o agenti. */
   const railVisible = multiAgent || showInstanceRail;
-  const [storedAgentId, setStoredAgentId] = useState<string | null>(null);
+  const [storedAgentId, setStoredAgentId] = useState<string | null>(() =>
+    user?.id ? readStoredAgent(user.id, manifest.id) : null,
+  );
   useEffect(() => {
     // La chiave porta lo `userId`: si legge **dopo** il login, o sarebbe dell'anonimo.
     if (!user?.id) return;
@@ -1006,7 +1042,7 @@ export function AppWorkspace({
                       error={artifactsError}
                       onChanged={refreshArtifacts}
                       openId={openArtifactId}
-                      onOpenId={setOpenArtifactId}
+                      onOpenId={apriArtefatto}
                       {...(widgetToolProvider ? { toolProvider: widgetToolProvider } : {})}
                     />
                   </section>
@@ -1134,7 +1170,10 @@ export function AppWorkspace({
         </div>
 
         {/* ── BARRA IN BASSO (telefono): tre voci, come la pillola ─────────── */}
-        <nav className="relative z-[var(--z-chrome)] flex shrink-0 bg-surface px-2 pt-0.5 pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_0_0_var(--border-subtle)] md:hidden">
+        <nav
+          aria-label={t("shell.navAria")}
+          className="relative z-[var(--z-chrome)] flex shrink-0 bg-surface px-2 pt-0.5 pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_0_0_var(--border-subtle)] md:hidden"
+        >
           <BottomTab
             active={surface === "chat"}
             onClick={() => setSurface("chat")}

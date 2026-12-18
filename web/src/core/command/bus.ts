@@ -29,3 +29,22 @@ export function runShellCommand(command: ShellCommand): boolean {
   for (const listener of [...listeners]) listener(command);
   return true;
 }
+
+/**
+ * Apertura della palette da un **pulsante** (touch, dove `Ctrl+K` non esiste): la palette
+ * è montata in `App.tsx` e questo bus le dice di aprirsi, esattamente come per i comandi.
+ */
+const paletteOpeners = new Set<() => void>();
+
+export function onOpenCommandPalette(listener: () => void): () => void {
+  paletteOpeners.add(listener);
+  return () => {
+    paletteOpeners.delete(listener);
+  };
+}
+
+/** Apre la palette; `false` se non è montata (nessuno ascolta). */
+export function openCommandPalette(): boolean {
+  for (const listener of [...paletteOpeners]) listener();
+  return paletteOpeners.size > 0;
+}

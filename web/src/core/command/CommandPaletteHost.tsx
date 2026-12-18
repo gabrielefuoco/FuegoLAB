@@ -25,6 +25,7 @@ import {
   type CommandSources,
 } from "./commands";
 import { runShellCommand } from "./bus";
+import { onOpenCommandPalette } from "./bus";
 import { useCommandHotkey } from "./useCommandHotkey";
 
 /**
@@ -46,6 +47,12 @@ export function CommandPaletteHost() {
 
   const [open, setOpen] = useState(false);
   useCommandHotkey(autenticato, () => setOpen((valore) => !valore));
+
+  // Apertura da un pulsante (touch): stesso ingresso della scorciatoia.
+  useEffect(() => {
+    if (!autenticato) return;
+    return onOpenCommandPalette(() => setOpen(true));
+  }, [autenticato]);
 
   // Cambio pagina: la palette non resta aperta sopra una rotta che non ha chiesto lei.
   useEffect(() => {

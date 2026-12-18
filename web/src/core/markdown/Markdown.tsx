@@ -14,6 +14,7 @@ import remarkMath from "remark-math";
 import { cn } from "@/core/ui";
 import { LinkPreview } from "./LinkPreview";
 import { MermaidDiagram } from "./MermaidDiagram";
+import { remarkCallouts } from "./remarkCallouts";
 import { remarkHtmlFences } from "./remarkHtmlFences";
 import { YouTubeEmbed } from "./YouTubeEmbed";
 import { parseYouTubeId } from "./youtube";
@@ -27,6 +28,7 @@ const REMARK_PLUGINS: ReactMarkdownOptions["remarkPlugins"] = [
   remarkGfm,
   remarkMath,
   remarkHtmlFences,
+  remarkCallouts,
 ];
 
 /**
@@ -62,6 +64,9 @@ const HTML_SCHEMA = {
   attributes: {
     ...defaultSchema.attributes,
     time: ["dateTime"],
+    // I callout (`remarkCallouts`) sono `<div class="md-callout md-callout-<tipo>">`: la
+    // sanificazione deve lasciar passare la classe, o il div torna nudo (QA UI).
+    div: ["className", "dataCallout"],
   },
 };
 

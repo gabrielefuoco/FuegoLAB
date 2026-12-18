@@ -757,7 +757,7 @@ describe("TripMap — Google Maps JS (ticket 214)", () => {
     expect(lineeAttive(log)).toHaveLength(2);
     expect(log.fitBounds[log.fitBounds.length - 1]!.points).toHaveLength(4);
     // La tappa senza coordinate resta fuori dalla mappa e si segnala.
-    expect(host.textContent).toContain("1 tappe senza coordinate");
+    expect(host.textContent).toContain("1 tappa senza coordinate");
   });
 
   test("la legenda sceglie il giorno e riporta all'ambito «giorno»", async () => {

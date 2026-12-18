@@ -425,7 +425,9 @@ export function TripMap({
 
       {withoutCoords > 0 && (
         <p className="text-micro text-warning">
-          {t("trips.mapWithoutCoords", { count: withoutCoords })}
+          {withoutCoords === 1
+            ? t("trips.mapWithoutCoordsOne")
+            : t("trips.mapWithoutCoords", { count: withoutCoords })}
         </p>
       )}
 

@@ -131,13 +131,17 @@ export function WorkspaceFilesView({
 
   const handleUpload = async (files: FileList | null) => {
     if (!files?.length) return;
+    let uploaded = 0;
     for (const file of Array.from(files)) {
       setBusy(file.name);
       const result = await uploadWorkspaceFile(target, file);
-      if (!result.ok) showToast(result.message, "error");
+      if (result.ok) uploaded += 1;
+      else showToast(result.message, "error");
     }
     setBusy(null);
-    showToast(t("files.uploadedToast"), "info");
+    // Il toast di successo solo se qualcosa è entrato davvero (prima diceva «caricato»
+    // anche dopo un 404 — QA UI 2026-12-18).
+    if (uploaded > 0) showToast(t("files.uploadedToast"), "info");
     await load(path);
     await refreshUsage();
   };

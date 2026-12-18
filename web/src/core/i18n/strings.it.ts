@@ -87,6 +87,7 @@ export const STRINGS_IT = {
    * perché è del core: un'app nuova la eredita senza scrivere una riga di copy.
    */
   shell: {
+    navAria: "Navigazione principale",
     collapseAria: "Richiudi la barra",
     expandAria: "Apri le conversazioni",
     closeSidebarAria: "Chiudi le conversazioni",
@@ -162,6 +163,7 @@ export const STRINGS_IT = {
   command: {
     /** La palette dei comandi (ticket 166): una sola, dal Launcher e da dentro un'app. */
     title: "Palette dei comandi",
+    openButton: "Cerca",
     placeholder: "Cerca app, agenti, chat e azioni…",
     hint: "Frecce per muoverti · Invio per aprire",
     empty: "Nessun risultato per «{query}»",
@@ -965,7 +967,9 @@ export const STRINGS_IT = {
     dayStagesEmpty: "Nessuna tappa in questo giorno",
     dayStagesEmptyHint: "Aggiungi la prima tappa o chiedila all'agente.",
     dayStageCount: "{count} tappe",
+    dayStageCountOne: "1 tappa",
     daysCount: "{count} giorni",
+    daysCountOne: "1 giorno",
     editDay: "Modifica giorno",
     editDayTitle: "Dettagli del giorno",
     createDayTitle: "Nuovo giorno",
@@ -1076,12 +1080,14 @@ export const STRINGS_IT = {
     mapEmpty: "Nessuna tappa con coordinate da mostrare",
     mapEmptyHint: "Le tappe senza coordinate restano nella timeline, da sistemare.",
     mapWithoutCoords: "{count} tappe senza coordinate: restano nella timeline, da sistemare",
+    mapWithoutCoordsOne: "1 tappa senza coordinate: resta nella timeline, da sistemare",
     mapAttribution: "Dati cartografici © Google",
     stageNoCoordinates: "Senza coordinate: non compare sulla mappa",
 
     // ── card HITL dell'itinerario (ticket 178) ──────────────────────────────
     hitlTitle: "Itinerario",
     hitlStepsCount: "{count} passi",
+    hitlStepsCountOne: "1 passo",
     hitlMoreSteps: "…e altri {count} passi",
     hitlReceiptFallback: "Itinerario aggiornato",
   },
@@ -1094,6 +1100,7 @@ export const STRINGS_IT = {
     title: "Notifiche",
     openAria: "Notifiche",
     openAriaUnread: "Notifiche, {count} non lette",
+    openAriaUnreadOne: "Notifiche, 1 non letta",
     unreadCount: "{count} non lette",
     unreadCountOne: "1 non letta",
     allRead: "Tutto letto",
@@ -1232,6 +1239,9 @@ export const STRINGS_IT = {
     refreshNow: "Aggiorna adesso",
     refreshing: "Aggiorno…",
     refreshDone: "Fonti aggiornate: {count} nuovi item",
+    refreshDonePartial:
+      "Fonti aggiornate: {count} nuovi item · {errors} fonti fallite (dettagli sotto)",
+    refreshFailedSources: "Aggiornamento non riuscito per {errors} fonti (dettagli sotto)",
     refreshNone: "Nessun nuovo item",
     refreshFailed: "Aggiornamento delle fonti non riuscito",
     generatePrompt: "Fammi il briefing di oggi",
@@ -1292,6 +1302,8 @@ export const STRINGS_IT = {
     sortLabel: "Ordina",
     sortDate: "Data",
     sortOrder: "Ordine",
+    searchPlaceholder: "Cerca per titolo, percorso o tag…",
+    searchAria: "Cerca negli artefatti",
     noMatches: "Nessun artefatto corrisponde ai filtri.",
     clearFilters: "Azzera i filtri",
     propertiesTitle: "Proprietà",

@@ -100,7 +100,11 @@ export function TripsPanel({
           <h2 className="truncate text-title font-semibold text-primary">
             {tripName ?? t("trips.appName")}
           </h2>
-          <p className="text-micro text-muted">{t("trips.daysCount", { count: days.length })}</p>
+          <p className="text-micro text-muted">
+            {days.length === 1
+              ? t("trips.daysCountOne")
+              : t("trips.daysCount", { count: days.length })}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedControl<TripsView>
@@ -210,7 +214,9 @@ export function TripsPanel({
 
               <div className="flex items-center gap-2">
                 <p className="text-micro text-muted">
-                  {t("trips.dayStageCount", { count: activeStages.length })}
+                  {activeStages.length === 1
+                    ? t("trips.dayStageCountOne")
+                    : t("trips.dayStageCount", { count: activeStages.length })}
                 </p>
                 <Button
                   className="ml-auto"

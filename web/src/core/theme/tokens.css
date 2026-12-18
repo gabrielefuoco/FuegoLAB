@@ -522,8 +522,18 @@ body,
     .tap-target-square::after {
       content: "";
       position: absolute;
-      /* Quattro per lato: 36 + 8 = 44px di bersaglio, senza toccare il layout. */
-      inset: -0.25rem;
+      /* Sei per lato: 32 + 12 = 44px di bersaglio, senza toccare il layout. */
+      inset: -0.375rem;
+    }
+
+    /* Interruttori (24px di alto): dieci per lato in verticale = 44px. */
+    .tap-target-tall::after {
+      inset: -0.625rem -0.25rem;
+    }
+
+    /* Swatch / pastiglie quadrate piccole (24px): dieci per lato = 44x44. */
+    .tap-target-block::after {
+      inset: -0.625rem;
     }
   }
 }

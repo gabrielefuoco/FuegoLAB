@@ -1031,7 +1031,7 @@ describe("agente musica: proposta di like", () => {
       count: 1,
       titles: ["Brano di prova"],
     });
-    expect(confirmed.result.message).toContain("Like tolti da 1 brani");
+    expect(confirmed.result.message).toContain("Like tolti da 1 brano");
     expect(ytmCalls(harness)).toContain("unlike --json -- vid00000001");
 
     // Il brano citato dalla proposta entra nel catalogo (kind music).

@@ -1753,6 +1753,11 @@ export function ChatWorkspace({
                     tone="agent"
                   />
                   <div className="min-w-0 flex-1">
+                    {/* Il nome dell'agente accanto alla bolla: l'avatar è decorativo e da
+                        solo non dice chi parla (QA UI 2026-12-18). */}
+                    <span className="mb-0.5 block text-micro font-medium text-secondary">
+                      {agenteBolla?.name ?? "?"}
+                    </span>
                     <AssistantTurnContent
                       idPrefix={msg.id}
                       parts={msg.parts}
@@ -1953,6 +1958,7 @@ export function ChatWorkspace({
           <textarea
             ref={textareaRef}
             rows={1}
+            aria-label={t("chat.placeholder")}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {

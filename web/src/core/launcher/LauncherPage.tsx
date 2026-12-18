@@ -1,8 +1,9 @@
-import { Bell, ChevronRight, LogOut, Settings, X } from "lucide-react";
-import { useState } from "react";
+import { Bell, ChevronRight, LogOut, Search, Settings, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { AccentColor } from "@fuegolab/shared/apps";
 import { frontendApps } from "@/apps/registry";
+import { openCommandPalette } from "@/core/command/bus";
 import { useAuth } from "@/core/auth/AuthContext";
 import { t } from "@/core/i18n/strings.it";
 import { UnreadBadge, useUnreadBadges } from "@/core/notifications";
@@ -43,6 +44,10 @@ export function LauncherPage() {
   const [showNotifications, setShowNotifications] = useState(false);
   const badges = useUnreadBadges();
 
+  useEffect(() => {
+    document.title = t("common.appName");
+  }, []);
+
   return (
     <div className="flex h-full min-h-[100svh] flex-col overflow-hidden bg-canvas text-primary">
       <header className="flex shrink-0 items-center justify-between border-b border-subtle px-5 py-4">
@@ -56,6 +61,16 @@ export function LauncherPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          {/* La palette dei comandi da touch: `Ctrl+K` non esiste su un telefono. */}
+          <Tooltip label={t("command.title")} side="bottom">
+            <IconButton
+              variant="surface"
+              onClick={() => openCommandPalette()}
+              aria-label={t("command.openButton")}
+            >
+              <Search className="h-4 w-4" />
+            </IconButton>
+          </Tooltip>
           {/* Notifiche (ticket 192 + 211): il pulsante col numero delle non lette apre il
               popup a schermo intero. Azioni in attesa e routine non stanno più nel launcher:
               le prime sono notifiche, le seconde vivono nelle impostazioni. */}
@@ -65,9 +80,11 @@ export function LauncherPage() {
               className="relative"
               onClick={() => setShowNotifications(true)}
               aria-label={
-                badges.total > 0
-                  ? t("notifications.openAriaUnread", { count: badges.total })
-                  : t("notifications.openAria")
+                badges.total === 1
+                  ? t("notifications.openAriaUnreadOne")
+                  : badges.total > 1
+                    ? t("notifications.openAriaUnread", { count: badges.total })
+                    : t("notifications.openAria")
               }
             >
               <Bell className="h-4 w-4 text-accent" />
@@ -132,7 +149,7 @@ export function LauncherPage() {
                         aria-pressed={accent === opt.id}
                         onClick={() => setAccent(opt.id)}
                         className={cn(
-                          "h-6 w-6 rounded-control transition-transform",
+                          "tap-target-square tap-target-block relative h-6 w-6 rounded-control transition-transform",
                           accent === opt.id &&
                             "scale-110 ring-2 ring-primary ring-offset-2 ring-offset-surface",
                         )}
@@ -174,9 +191,11 @@ export function LauncherPage() {
                   key={app.id}
                   type="button"
                   onClick={() => navigate(app.basePath)}
-                  className="group flex items-center justify-between rounded-card bg-surface px-4 py-4 text-left shadow-soft transition-transform hover:shadow-lift active:scale-[0.99] lg:px-5 lg:py-5"
+                  className="group flex items-center justify-between gap-3 rounded-card bg-surface px-4 py-4 text-left shadow-soft transition-transform hover:shadow-lift active:scale-[0.99] lg:px-5 lg:py-5"
                 >
-                  <div className="flex items-center gap-4">
+                  {/* `min-w-0 flex-1`: senza, il testo non si restringe, l'ellissi non parte
+                      e la chevron viene spinta fuori dalla card (QA UI 2026-12-18). */}
+                  <div className="flex min-w-0 flex-1 items-center gap-4">
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-card bg-accent-soft text-accent">
                       <Icon className="h-5 w-5" />
                     </div>

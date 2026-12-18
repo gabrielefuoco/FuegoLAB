@@ -329,3 +329,78 @@
   color: var(--text-muted);
   font-size: var(--text-micro);
 }
+
+/*
+ * Callout GitHub-style (`> [!NOTE] …`): il remark plugin li trasforma in
+ * `<div class="md-callout md-callout-<tipo>">`. L'etichetta è un `::before` (nessun
+ * testo extra nel DOM per chi legge con uno screen reader va bene: è decorativo ma
+ * il tipo si legge anche da `data-callout` — l'etichetta qui è visibile).
+ */
+.md-prose .md-callout {
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 0.5rem;
+  padding: 0.625rem 0.875rem;
+}
+
+.md-prose .md-callout::before {
+  display: block;
+  margin-bottom: 0.15rem;
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.md-prose .md-callout-note::before {
+  content: "Nota";
+}
+
+.md-prose .md-callout-tip {
+  border-left-color: var(--success);
+  background: var(--success-soft);
+}
+
+.md-prose .md-callout-tip::before {
+  content: "Consiglio";
+  color: var(--success);
+}
+
+.md-prose .md-callout-important {
+  border-left-color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.md-prose .md-callout-important::before {
+  content: "Importante";
+  color: var(--warning);
+}
+
+.md-prose .md-callout-warning {
+  border-left-color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.md-prose .md-callout-warning::before {
+  content: "Attenzione";
+  color: var(--warning);
+}
+
+.md-prose .md-callout-caution {
+  border-left-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.md-prose .md-callout-caution::before {
+  content: "Cautela";
+  color: var(--danger);
+}
+
+.md-prose .md-callout > :first-child {
+  margin-top: 0;
+}
+
+.md-prose .md-callout > :last-child {
+  margin-bottom: 0;
+}
