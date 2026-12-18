@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import "../../../../web/src/core/ui/__tests__/dom";
-import { act, type ReactNode } from "react";
+import { act } from "react";
 import type { Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

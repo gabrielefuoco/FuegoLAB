@@ -19,7 +19,6 @@ import type {
   ProfileCompletenessDto,
   ProfileTdeeEstimateResult,
   RecipeDto,
-  TodayScheduleDto,
   WorkoutDto,
   WorkoutExerciseDto,
   WorkoutSummaryDto,
@@ -119,10 +118,6 @@ export function deleteTemplate(id: string): Promise<{ ok: true }> {
 
 export function fetchActiveWorkout(): Promise<WorkoutDto | null> {
   return apiRequest<WorkoutDto | null>("/api/fitness/workouts/active");
-}
-
-export function fetchTodaySchedule(): Promise<TodayScheduleDto> {
-  return apiRequest<TodayScheduleDto>("/api/fitness/workouts/today");
 }
 
 export function fetchWorkouts(

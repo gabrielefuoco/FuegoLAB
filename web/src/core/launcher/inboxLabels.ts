@@ -1,6 +1,4 @@
-import type { RoutineRunStatus } from "@fuegolab/shared/routine";
 import { frontendApps } from "@/apps/registry";
-import { t, type StringKey } from "@/core/i18n/strings.it";
 
 /**
  * Le etichette dell'inbox del launcher (ticket 168): regole pure, senza React.
@@ -42,19 +40,6 @@ export function chatPathFor(
   const basePath =
     apps.find((candidate) => candidate.id === appId)?.basePath ?? `/${appId}`;
   return `${basePath.replace(/\/+$/, "")}/chat/${chatId}`;
-}
-
-const RUN_STATUS_KEY: Record<RoutineRunStatus, StringKey> = {
-  queued: "routines.runStatusQueued",
-  running: "routines.runStatusRunning",
-  completed: "routines.runStatusCompleted",
-  failed: "routines.runStatusFailed",
-  cancelled: "routines.runStatusCancelled",
-  skipped: "routines.runStatusSkipped",
-};
-
-export function routineStatusLabel(status: RoutineRunStatus): string {
-  return t(RUN_STATUS_KEY[status]);
 }
 
 /**

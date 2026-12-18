@@ -284,7 +284,7 @@ describe("NotificationsPopup", () => {
 
   test("HITL: la card si conferma in loco e la notifica si segna letta", async () => {
     const chiamate: string[] = [];
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
       chiamate.push(url);
       if (url === "/api/actions/act-1/confirm") {

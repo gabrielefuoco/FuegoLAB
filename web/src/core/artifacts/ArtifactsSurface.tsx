@@ -379,7 +379,6 @@ export function ArtifactsSurface({
     () => groupArtifactsByFolder(cercati, { by: sortBy }),
     [cercati, sortBy],
   );
-  const filtriAttivi = query.trim().length > 0 || statusFilter !== null || tagFilters.length > 0;
 
   const toggleTag = (tag: string) => {
     setTagFilters((prev) =>

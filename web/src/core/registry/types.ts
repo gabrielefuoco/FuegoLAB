@@ -1,6 +1,6 @@
 import type { ComponentType, LazyExoticComponent } from "react";
 import type { AccentColor } from "@fuegolab/shared/apps";
-import type { PluginAgentMeta, PluginMeta, WorkspaceLayout } from "@fuegolab/shared/plugin";
+import type { PluginAgentMeta, PluginMeta } from "@fuegolab/shared/plugin";
 import type { HitlRendererEntry } from "@/core/hitl/types";
 
 export type { AppFrameMode, WorkspaceLayout } from "@fuegolab/shared/plugin";

@@ -9,8 +9,3 @@ const EVENT = "fuegolab:artifacts-changed";
 export function notifyArtifactsChanged(): void {
   window.dispatchEvent(new Event(EVENT));
 }
-
-export function onArtifactsChanged(handler: () => void): () => void {
-  window.addEventListener(EVENT, handler);
-  return () => window.removeEventListener(EVENT, handler);
-}

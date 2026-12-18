@@ -123,17 +123,15 @@
    * caratteri per riga a 1360 e a 176 nelle righe lunghe. Un token dichiarato e mai applicato è
    * un bug come un raggio inventato.
    */
-  --chat-column: 52rem;
   --reading-column: 68ch;
 
   /*
-   * Cinque piani, uno per famiglia. Prima erano un accidente: due `z-30` che non significavano
+   * Piani di impilamento, uno per famiglia. Prima erano un accidente: due `z-30` che non significavano
    * la stessa cosa (il gruppo di sinistra e la pillola), tre `z-50` diversi (cassetto, dialogo,
    * toast) e un tooltip che dichiarava 50 ma dentro il rail (contesto a 30) ne otteneva 30.
    * La regola: il piano si dichiara **dove serve**, e chi sta dentro un contesto di impilamento
    * eredita quello del padre — quindi il rail non deve essere un contesto.
    */
-  --z-base: 0;
   --z-chrome: 20; /* barre e colonne dentro una superficie */
   --z-floating: 30; /* ciò che galleggia sopra la tela: rail, pillola, maniglia */
   --z-overlay: 40; /* sopra tutto: cassetti, dialoghi, pannello in overlay */
@@ -193,7 +191,6 @@
   --panel-ring: rgb(235 220 195 / 0.16);
 
   /* Token UI additivi (coerenza barre, colonne di lettura e scrollbar) */
-  --ui-reading-wide: 1200px;
   --ui-bar-shadow: 0 2px 6px rgb(6 4 2 / 0.36), 0 8px 20px -10px rgb(6 4 2 / 0.56);
   --ui-bottom-shadow: 0 -2px 6px rgb(6 4 2 / 0.32), 0 -8px 20px -10px rgb(6 4 2 / 0.52);
   --ui-scroll-thumb: color-mix(in oklab, var(--text-primary) 24%, transparent);
