@@ -423,7 +423,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la catena del core è quella attesa (0000–0023, istanze, scope per istanza, notifiche, artefatti documenti, segreti, push, proprietà degli artefatti)", () => {
+  test("la catena del core è quella attesa (0000–0025, istanze, scope per istanza, notifiche, artefatti documenti, segreti, push, proprietà degli artefatti, libri)", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -488,6 +488,11 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       // 0024: attese HITL asincrone (`hitl_waits`): collega una `pending_action` al turno
       // in attesa così conferma/rifiuto risvegliano la chat.
       "0024_hitl_waits.sql",
+      // 0025: Libri (ticket 219): metadati ricchi (`pages`, `publisher`, `language`,
+      // `long_description`), `flair_json`, `gallery_json` e voto in mezzi punti nella
+      // colonna `rating` (backfill `2n`). Vive nella catena del Core perché `books` è un
+      // plugin storico: la baseline di `__pos_plugin_migrations` salterebbe i suoi file.
+      "0025_books_metadata.sql",
     ]);
   });
 });

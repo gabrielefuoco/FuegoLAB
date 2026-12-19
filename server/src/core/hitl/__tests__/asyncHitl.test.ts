@@ -803,7 +803,11 @@ describe("migration 0024 hitl_waits", () => {
     fs.writeFileSync(journalPath, JSON.stringify(journal, null, 2));
 
     const applied = applyGuardedMigrations({ sqlite, db }, { dbPath, migrationsFolder });
-    expect(applied.pending.map((e) => e.tag)).toEqual(["0024_hitl_waits"]);
+    expect(applied.pending.map((e) => e.tag)).toEqual([
+      "0024_hitl_waits",
+      // La coda del journal viene ripristinata in blocco: dopo la 0024 c'è la 0025 dei Libri.
+      "0025_books_metadata",
+    ]);
     expect(
       sqlite
         .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'hitl_waits'")

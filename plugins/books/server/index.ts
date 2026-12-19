@@ -18,9 +18,15 @@ import { booksCapabilities } from "../capabilities";
 import { booksViews } from "./views";
 import {
   booksService as defaultBooksService,
+  BookValidationError,
   createBooksService,
+  EXTRA_IMAGE_KINDS,
+  MAX_FLAIR_ITEMS,
+  MAX_FLAIR_LENGTH,
+  MAX_GALLERY_IMAGE_BYTES,
   type BooksDatabase,
   type BooksService,
+  type BookSort,
   type FetchLike,
 } from "./booksService";
 import {
@@ -32,19 +38,66 @@ import { LIBRARIAN_SYSTEM_PROMPT } from "./prompt";
 import { booksSchema } from "./schema";
 import { createBooksTools } from "./tools";
 
+const RatingSchema = Type.Union([
+  Type.Number({ minimum: 0, maximum: 10, multipleOf: 0.5 }),
+  Type.Null(),
+]);
+
+const FlairSchema = Type.Array(Type.String({ minLength: 1, maxLength: MAX_FLAIR_LENGTH }), {
+  maxItems: MAX_FLAIR_ITEMS,
+});
+
 const BookPatchSchema = Type.Object(
   {
     status: Type.Optional(
       Type.Union([Type.Literal("read"), Type.Literal("to_read")]),
     ),
-    rating: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+    // Voto 0–10 con passi di 0,5 (es. 8.5): fuori passo o fuori scala = 400.
+    rating: Type.Optional(RatingSchema),
     readAt: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     notes: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    description: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    longDescription: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    pages: Type.Optional(Type.Union([Type.Integer({ minimum: 1 }), Type.Null()])),
+    publisher: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    language: Type.Optional(
+      Type.Union([Type.String({ maxLength: 40 }), Type.Null()]),
+    ),
+    flair: Type.Optional(FlairSchema),
+    // `gallery` non è modificabile via JSON: solo con POST /api/books/:id/images.
+  },
+  { additionalProperties: false },
+);
+
+const BookCreateSchema = Type.Object(
+  {
+    title: Type.String({ minLength: 1 }),
+    authors: Type.Optional(Type.Array(Type.String())),
+    publishedYear: Type.Optional(
+      Type.Union([Type.Integer({ minimum: 1, maximum: 2999 }), Type.Null()]),
+    ),
+    isbn13: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    status: Type.Optional(
+      Type.Union([Type.Literal("read"), Type.Literal("to_read")]),
+    ),
+    rating: Type.Optional(RatingSchema),
+    readAt: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    notes: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    description: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    longDescription: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    pages: Type.Optional(Type.Union([Type.Integer({ minimum: 1 }), Type.Null()])),
+    publisher: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    language: Type.Optional(
+      Type.Union([Type.String({ maxLength: 40 }), Type.Null()]),
+    ),
+    flair: Type.Optional(FlairSchema),
   },
   { additionalProperties: false },
 );
 
 const VALID_STATUS_FILTERS = new Set(["read", "to_read", "all"]);
+const VALID_SORTS = new Set<BookSort>(["recent", "rating", "title", "readAt"]);
+const VALID_IMAGE_KINDS = new Set(["cover", "spine", "back", "other"]);
 
 const COVER_CONTENT_TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
@@ -128,7 +181,7 @@ export function createBooksBackendApp(
     }),
 
     mountRoutes(api: Hono<AppEnv>) {
-      // GET /api/books
+      // GET /api/books?status=&q=&flair=&sort=&minRating=&maxRating=
       api.get("/books", async (c) => {
         const user = c.get("user");
         const instanceId = requestInstanceId(c, user, "books", resolveInstance);
@@ -141,13 +194,68 @@ export function createBooksBackendApp(
             400,
           );
         }
+        const rawSort = c.req.query("sort");
+        if (rawSort !== undefined && !VALID_SORTS.has(rawSort as BookSort)) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Parametro sort non valido (attesi: recent, rating, title, readAt)",
+            400,
+          );
+        }
+        const rawMinRating = c.req.query("minRating");
+        const rawMaxRating = c.req.query("maxRating");
+        const minRating = rawMinRating !== undefined ? Number(rawMinRating) : undefined;
+        const maxRating = rawMaxRating !== undefined ? Number(rawMaxRating) : undefined;
+        if (
+          (minRating !== undefined && !Number.isFinite(minRating)) ||
+          (maxRating !== undefined && !Number.isFinite(maxRating))
+        ) {
+          return jsonError(c, "VALIDATION", "Parametri voto non validi", 400);
+        }
 
         const q = c.req.query("q");
+        const flair = c.req.query("flair");
+        const limitRaw = c.req.query("limit");
+        const limit = limitRaw !== undefined ? Number(limitRaw) : undefined;
+        if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
+          return jsonError(c, "VALIDATION", "Parametro limit non valido", 400);
+        }
+
         const list = await service.list(instanceId, {
           status: rawStatus as BookStatus | "all" | undefined,
           search: q,
+          ...(flair !== undefined ? { flair } : {}),
+          ...(rawSort !== undefined ? { sort: rawSort as BookSort } : {}),
+          ...(minRating !== undefined ? { minRating } : {}),
+          ...(maxRating !== undefined ? { maxRating } : {}),
+          ...(limit !== undefined ? { limit } : {}),
         });
         return c.json(list);
+      });
+
+      // POST /api/books (creazione diretta senza agente; idempotente per titolo+autore)
+      api.post("/books", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "books", resolveInstance);
+        let body: unknown;
+        try {
+          body = await c.req.json();
+        } catch {
+          return jsonError(c, "VALIDATION", "Corpo JSON non valido", 400);
+        }
+        if (!Value.Check(BookCreateSchema, body)) {
+          return jsonError(c, "VALIDATION", "Dati libro non validi", 400);
+        }
+        try {
+          const created = await service.createDirect(instanceId, body as never);
+          return c.json(created, 201);
+        } catch (err) {
+          if (err instanceof BookValidationError) {
+            return jsonError(c, "VALIDATION", err.message, 400);
+          }
+          throw err;
+        }
       });
 
       // GET /api/books/stats
@@ -190,15 +298,22 @@ export function createBooksBackendApp(
           return jsonError(c, "VALIDATION", "Dati aggiornamento non validi", 400);
         }
 
-        const updated = await service.patchDirect(
-          instanceId,
-          c.req.param("id"),
-          body as BookPatchRequest,
-        );
-        if (!updated) {
-          return jsonError(c, "NOT_FOUND", "Libro non trovato", 404);
+        try {
+          const updated = await service.patchDirect(
+            instanceId,
+            c.req.param("id"),
+            body as BookPatchRequest,
+          );
+          if (!updated) {
+            return jsonError(c, "NOT_FOUND", "Libro non trovato", 404);
+          }
+          return c.json(updated);
+        } catch (err) {
+          if (err instanceof BookValidationError) {
+            return jsonError(c, "VALIDATION", err.message, 400);
+          }
+          throw err;
         }
-        return c.json(updated);
       });
 
       // DELETE /api/books/:id
@@ -210,6 +325,109 @@ export function createBooksBackendApp(
           return jsonError(c, "NOT_FOUND", "Libro non trovato", 404);
         }
         return c.json({ ok: true });
+      });
+
+      // POST /api/books/:id/images (multipart: `kind` = spine|back|other + `file`)
+      api.post("/books/:id/images", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "books", resolveInstance);
+
+        let form: FormData;
+        try {
+          form = await c.req.formData();
+        } catch {
+          return jsonError(c, "VALIDATION", "Corpo multipart non valido", 400);
+        }
+
+        const kind = String(form.get("kind") ?? "").trim();
+        if (!(EXTRA_IMAGE_KINDS as readonly string[]).includes(kind)) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Tipo immagine non valido (attesi: spine, back, other)",
+            400,
+          );
+        }
+
+        const file = form.get("file");
+        if (!(file instanceof Blob)) {
+          return jsonError(c, "VALIDATION", "File immagine mancante", 400);
+        }
+        if (file.size > MAX_GALLERY_IMAGE_BYTES) {
+          return jsonError(c, "VALIDATION", "Immagine troppo grande (max 5 MB)", 413);
+        }
+        const bytes = new Uint8Array(await file.arrayBuffer());
+
+        try {
+          const updated = await service.addGalleryImage(
+            instanceId,
+            c.req.param("id"),
+            kind as never,
+            bytes,
+          );
+          if (!updated) {
+            return jsonError(c, "NOT_FOUND", "Libro non trovato", 404);
+          }
+          return c.json(updated);
+        } catch (err) {
+          if (err instanceof BookValidationError) {
+            return jsonError(c, "VALIDATION", err.message, 400);
+          }
+          throw err;
+        }
+      });
+
+      // DELETE /api/books/:id/images/:kind (rimuove un'immagine extra della galleria)
+      api.delete("/books/:id/images/:kind", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "books", resolveInstance);
+        const kind = c.req.param("kind");
+        if (!(EXTRA_IMAGE_KINDS as readonly string[]).includes(kind)) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Tipo immagine non rimovibile (attesi: spine, back, other)",
+            400,
+          );
+        }
+        const updated = await service.removeGalleryImage(
+          instanceId,
+          c.req.param("id"),
+          kind as never,
+        );
+        if (!updated) {
+          return jsonError(c, "NOT_FOUND", "Libro non trovato", 404);
+        }
+        return c.json(updated);
+      });
+
+      // GET /api/books/:id/images/:kind (serve l'immagine del libro all'utente proprietario)
+      api.get("/books/:id/images/:kind", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "books", resolveInstance);
+        const kind = c.req.param("kind");
+        if (!VALID_IMAGE_KINDS.has(kind)) {
+          return jsonError(c, "NOT_FOUND", "Immagine non trovata", 404);
+        }
+        const filePath = service.resolveGalleryImagePath(
+          instanceId,
+          c.req.param("id"),
+          kind as never,
+        );
+        if (!filePath) {
+          return jsonError(c, "NOT_FOUND", "Immagine non trovata", 404);
+        }
+        const ext = path.extname(filePath).toLowerCase();
+        const contentType = COVER_CONTENT_TYPES[ext] ?? "application/octet-stream";
+        return new Response(Bun.file(filePath), {
+          headers: {
+            "Content-Type": contentType,
+            "Cache-Control": "private, max-age=604800, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "inline",
+            "Content-Security-Policy": "sandbox",
+          },
+        });
       });
 
       // GET /api/books/covers/:file (serve solo copertine appartenenti all'utente loggato)

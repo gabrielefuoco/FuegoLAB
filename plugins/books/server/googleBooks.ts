@@ -32,6 +32,8 @@ export interface GoogleVolume {
     authors?: string[];
     publishedDate?: string;
     description?: string;
+    pageCount?: number;
+    publisher?: string;
     categories?: string[];
     language?: string;
     industryIdentifiers?: Array<{ type: string; identifier: string }>;
@@ -169,7 +171,16 @@ function mapVolume(vol: GoogleVolume): {
 
   const rawCover =
     info.imageLinks?.thumbnail ?? info.imageLinks?.smallThumbnail;
-  const desc = info.description?.replace(/<[^>]+>/g, "").trim() ?? null;
+  // Google restituisce la trama integrale: `longDescription` è quella, `description`
+  // resta la sinossi breve (primi 450 caratteri) come prima.
+  const fullDescription = info.description?.replace(/<[^>]+>/g, "").trim() ?? null;
+  const desc = fullDescription;
+  const pageCount =
+    typeof info.pageCount === "number" &&
+    Number.isInteger(info.pageCount) &&
+    info.pageCount > 0
+      ? info.pageCount
+      : null;
 
   return {
     candidate: {
@@ -178,8 +189,12 @@ function mapVolume(vol: GoogleVolume): {
       title: info.subtitle ? `${info.title}: ${info.subtitle}` : info.title,
       authors: info.authors ?? [],
       publishedYear: extractYear(info.publishedDate),
+      pageCount,
+      publisher: info.publisher?.trim() || null,
+      language: info.language?.trim() || null,
       categories: info.categories ?? [],
       description: desc ? desc.slice(0, 450) : null,
+      longDescription: fullDescription,
       coverUrl: normalizeCoverUrl(rawCover),
     },
     language: info.language,

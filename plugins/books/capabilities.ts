@@ -34,9 +34,10 @@ export const booksCapabilities: PluginCapabilities = {
         // (la forma del suo tool `get_library`) su un array, e la pagina usciva vuota.
         description:
           "La libreria dell'utente: **array** di libri, non un oggetto. Campi: title, authors, " +
-          "status (read/to_read), rating (1-10), publishedYear, readAt, categories. " +
-          "Si usa così: `books = Query(\"library\", {})`. `authors` e `categories` sono array: " +
-          "non si stampano da soli in una tabella.",
+          "status (read/to_read), rating (0-10 con passi di 0,5), publishedYear, readAt, " +
+          "categories, flair (etichette libere), pages, publisher, language, longDescription. " +
+          "Si usa così: `books = Query(\"library\", {})`. `authors`, `flair` e `categories` " +
+          "sono array: non si stampano da soli in una tabella.",
       },
       {
         name: "stats",

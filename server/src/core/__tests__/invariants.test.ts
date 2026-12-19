@@ -948,7 +948,8 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
     const all = tdb.db.select().from(books).all();
     expect(all).toHaveLength(1);
     expect(all[0]!.status).toBe("read");
-    expect(all[0]!.rating).toBe(10);
+    // Il voto è in mezzi punti nel DB: il 10 letto diventa rating_half 20.
+    expect(all[0]!.ratingHalf).toBe(20);
 
     // Anche a livello DB puro, l'indice univoco uq_books_user_dedupe blocca un insert duplicato
     expect(() =>
