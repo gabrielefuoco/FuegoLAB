@@ -125,6 +125,12 @@ export interface RunTurnInput {
   timeoutMs?: number;
   /** Chiamata quando il budget scade, prima dell'`abort()`. */
   onTimeout?: () => void;
+  /**
+   * Consegna il testo come **messaggio custom dell'host** (in Pi `role:"custom"`,
+   * persistito come `custom_message`, non un input umano) invece che come prompt utente.
+   * Il valore identifica il tipo di evento (es. `fuegolab.wake`).
+   */
+  customType?: string;
 }
 
 /**

@@ -320,14 +320,17 @@ export function renderAnswerPrompt(answer: string): string {
 
 function renderDoneWake(run: SlaveRun): string {
   return [
+    "[sistema] Evento di sistema (risveglio slave, non un messaggio della persona).",
     `[slave] Il tuo slave "${run.name}" (run ${run.runId}) ha finito: ${run.outcome ?? run.state}.`,
     `Sintesi: ${run.summary ?? "(nessuna sintesi)"}`,
     `Report completo: \`${run.reportRelPath}\` — leggilo con slave_show("${run.name}").`,
+    "Se l'esito è già in mailbox/report e l'hai già letto, non ripetere il lavoro: riprendi solo se resta qualcosa da fare.",
   ].join("\n");
 }
 
 function renderAskWake(run: SlaveRun, question: string, options: string[]): string {
   return [
+    "[sistema] Evento di sistema (risveglio slave, non un messaggio della persona).",
     `[slave] Il tuo slave "${run.name}" (run ${run.runId}) ti fa una domanda:`,
     question,
     ...(options.length > 0 ? [`Opzioni: ${options.join(" | ")}`] : []),

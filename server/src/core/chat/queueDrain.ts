@@ -69,6 +69,12 @@ export interface QueueDrainResult {
 }
 
 const draining = new Set<string>();
+/**
+ * Chat per cui è arrivata una chiamata a `drainChatQueue` mentre un drain era in corso.
+ * Il drain attivo la ricontrolla prima di uscire: senza, la chiamata scartata con
+ * `hold: "draining"` lascerebbe l'elemento appena accodato orfano in `queued`.
+ */
+const rerunRequested = new Set<string>();
 
 /** `true` se un drain è in corso su questa chat in questo processo (diagnostica e test). */
 export function isDrainingQueue(chatId: string): boolean {
@@ -78,6 +84,7 @@ export function isDrainingQueue(chatId: string): boolean {
 /** Solo per i test: dimentica i drain in corso (nessuno stato persistente). */
 export function resetQueueDrainState(): void {
   draining.clear();
+  rerunRequested.clear();
 }
 
 interface ChatRow {
@@ -243,6 +250,7 @@ async function drainOnce(
   const messageId = crypto.randomUUID();
   const isSlaveWake = item.clientMessageId?.startsWith("slave:") ?? false;
   const isHitlWake = item.clientMessageId?.startsWith("hitl:") ?? false;
+  const isWake = isSlaveWake || isHitlWake;
   const started = startDurableTurn(db, {
     turnId,
     chatId,
@@ -254,10 +262,10 @@ async function drainOnce(
     clientMessageId: item.clientMessageId,
     // Il risveglio (slave in background o attesa HITL) non è una nuova richiesta della
     // persona: non deve far scadere altre card HITL che sta ancora guardando (QA giro 3, D1).
-    // I risvegli HITL restano hidden in chat_messages così non compaiono come bolle utente.
-    ...(isSlaveWake || isHitlWake ? { keepPending: true } : {}),
-    ...(isHitlWake ? { hidden: true } : {}),
-    ...(!isHitlWake && chat.title === "Nuova chat"
+    // Ogni risveglio resta hidden in chat_messages: non è una bolla utente in UI ed è solo
+    // la contabilità del turno; il titolo non viene mai preso dal testo del risveglio.
+    ...(isWake ? { keepPending: true, hidden: true } : {}),
+    ...(!isWake && chat.title === "Nuova chat"
       ? { title: makeChatTitle(item.text) }
       : {}),
     now: now(),
@@ -295,6 +303,8 @@ async function drainOnce(
        * una persona sì. Vedi `./hitlPolicy.ts` per il perché di questa forma.
        */
       hitlPolicy: hitlPolicyForQueueItem(db, item.id),
+      /** Risveglio: in Pi parte come messaggio custom, non come prompt utente. */
+      ...(isWake ? { wake: true } : {}),
     },
   );
 
@@ -333,6 +343,10 @@ export async function drainChatQueue(
   chatId: string,
 ): Promise<QueueDrainResult> {
   if (draining.has(chatId)) {
+    // Il drain attivo è ancora dentro il suo ciclo: gli si chiede un altro giro prima di
+    // uscire. Senza questo flag la chiamata verrebbe scartata e l'elemento appena
+    // accodato (es. wake di uno slave) resterebbe `queued` fino al prossimo evento.
+    rerunRequested.add(chatId);
     return { started: 0, hold: "draining" };
   }
   draining.add(chatId);
@@ -341,16 +355,27 @@ export async function drainChatQueue(
   let lastHold: QueueDrainResult["hold"] = "done";
   try {
     for (;;) {
-      const { result } = await drainOnce(deps, chatId);
-      started += result.started;
-      lastHold = result.hold;
-      if (result.hold !== "done") break;
+      rerunRequested.delete(chatId);
+      let failed = false;
+      try {
+        for (;;) {
+          const { result } = await drainOnce(deps, chatId);
+          started += result.started;
+          lastHold = result.hold;
+          if (result.hold !== "done") break;
+        }
+      } catch {
+        // DB chiuso, sessione che non apre: la coda resta com'è e il prossimo drain riprova.
+        lastHold = "done";
+        failed = true;
+      }
+      // Un'altra chiamata è arrivata mentre questo drain era in corso (e aveva già
+      // ritornato `draining`): si fa un altro giro prima di liberare la chat.
+      if (failed || !rerunRequested.has(chatId)) break;
     }
-  } catch {
-    // DB chiuso, sessione che non apre: la coda resta com'è e il prossimo drain riprova.
-    lastHold = "done";
   } finally {
     draining.delete(chatId);
+    rerunRequested.delete(chatId);
   }
 
   return { started, hold: lastHold };

@@ -90,6 +90,12 @@ export interface OpenedSession {
 export interface ProviderRunTurnOptions {
   timeoutMs?: number;
   onTimeout?: () => void;
+  /**
+   * Consegna il testo come messaggio **custom** del provider (in Pi `role:"custom"`,
+   * `customType` = questo valore) invece del prompt utente: un risveglio/evento di
+   * sistema non è una richiesta della persona e non deve comparire come tale nel JSONL.
+   */
+  customType?: string;
 }
 
 /**

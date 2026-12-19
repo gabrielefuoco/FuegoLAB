@@ -284,6 +284,14 @@ function waitForAbort(signal: AbortSignal): Promise<void> {
 
 export class FakeAgentSession implements AgentSessionLike {
   readonly promptHistory: Array<{ text: string; options?: PromptOptions }> = [];
+  readonly customMessages: Array<{
+    customType: string;
+    content: string;
+    display: boolean;
+    details?: unknown;
+    triggerTurn?: boolean;
+    deliverAs?: "steer" | "followUp" | "nextTurn";
+  }> = [];
   readonly steerHistory: Array<{ text: string }> = [];
   /** Istruzioni ricevute da `compact()`: `undefined` quando non ce ne sono. */
   readonly compactHistory: Array<{ instructions: string | undefined }> = [];
@@ -441,11 +449,41 @@ export class FakeAgentSession implements AgentSessionLike {
     if (this.disposed) {
       throw new Error("FakeAgentSession è già stata dismessa");
     }
+    this.promptHistory.push({ text, options });
+    await this.runPromptTurn(text, options);
+  }
+
+  async sendCustomMessage(
+    message: {
+      customType: string;
+      content: string;
+      display: boolean;
+      details?: unknown;
+    },
+    options?: {
+      triggerTurn?: boolean;
+      deliverAs?: "steer" | "followUp" | "nextTurn";
+    },
+  ): Promise<void> {
+    if (this.disposed) {
+      throw new Error("FakeAgentSession è già stata dismessa");
+    }
+    this.customMessages.push({
+      customType: message.customType,
+      content: message.content,
+      display: message.display,
+      ...(message.details !== undefined ? { details: message.details } : {}),
+      ...(options?.triggerTurn !== undefined ? { triggerTurn: options.triggerTurn } : {}),
+      ...(options?.deliverAs !== undefined ? { deliverAs: options.deliverAs } : {}),
+    });
+    await this.runPromptTurn(message.content, undefined);
+  }
+
+  private async runPromptTurn(text: string, options?: PromptOptions): Promise<void> {
     if (this.activePromptPromise) {
       throw new Error("FakeAgentSession: prompt() concorrente non consentito");
     }
 
-    this.promptHistory.push({ text, options });
     this.currentTurnBuffer = "";
     this.settledCurrentTurn = false;
 
