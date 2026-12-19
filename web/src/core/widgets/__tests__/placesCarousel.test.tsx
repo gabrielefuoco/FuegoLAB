@@ -1,0 +1,141 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import "@/core/ui/__tests__/dom";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { AuthProvider } from "@/core/auth/AuthContext";
+import { ThemeProvider } from "@/core/theme/ThemeProvider";
+import type { WidgetAction } from "../types";
+
+const { default: OpenUIRenderer } = await import("../OpenUIRenderer");
+
+let root: Root | null = null;
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  document.body.innerHTML = "";
+});
+
+async function flush(ms = 40) {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+}
+
+describe("PlacesCarousel OpenUI widget", () => {
+  const SPEC = [
+    'root = PlacesCarousel("Colazione francese in centro — Vienna", "Innere Stadt (1010 Wien)", "Giorno 1|Giorno 2|Giorno 3", [PlaceCard("PARÉMI", 4.6, "7,50–9 €", "7:30–18 mar–sab", "Bäckerstraße 10", "Boulangerie dietro Stephansdom", 48.2086, 16.3757), PlaceCard("Kaffeeküche", 0, "", "7–19 lun–ven", "Schottentor Passage 8", "Caffè Tribeka", 48.2131, 16.3612)])',
+  ].join("\n");
+
+  test("parsa e rende card con foto, voto, prezzo, giorni; click giorno + Chiedi all'agente emette l'azione", async () => {
+    const errors: string[] = [];
+    const actions: WidgetAction[] = [];
+    let successCount = 0;
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+
+    act(() => {
+      root!.render(
+        <AuthProvider>
+          <ThemeProvider>
+            <OpenUIRenderer
+              response={SPEC}
+              onAction={(event) => actions.push(event as WidgetAction)}
+              onParseError={(msg) => errors.push(msg)}
+              onParseSuccess={() => {
+                successCount += 1;
+              }}
+            />
+          </ThemeProvider>
+        </AuthProvider>,
+      );
+    });
+    await flush();
+
+    expect(errors).toEqual([]);
+    expect(successCount >= 1).toBe(true);
+    expect(host.textContent).toContain("Colazione francese in centro — Vienna");
+    expect(host.textContent).toContain("2 posti");
+    expect(host.textContent).toContain("PARÉMI");
+    expect(host.textContent).toContain("★ 4.6");
+    expect(host.textContent).toContain("7,50–9 €");
+    expect(host.textContent).toContain("Bäckerstraße 10");
+    expect(host.textContent).toContain("7:30–18 mar–sab");
+    expect(host.textContent).toContain("Kaffeeküche");
+    // rating === 0 non mostra il badge stella sulla seconda card
+    expect(host.textContent).not.toContain("★ 0.0");
+
+    // URL foto richiesto
+    const paremiImg = host.querySelector('img[alt="PARÉMI"]') as HTMLImageElement;
+    expect(paremiImg).not.toBeNull();
+    expect(paremiImg.getAttribute("src")).toBe(
+      "/api/places/photo?name=PAR%C3%89MI&lat=48.2086&lng=16.3757&i=0",
+    );
+
+    // Click su Giorno 2 della prima card -> mostra barra azione in fondo
+    expect(host.textContent).not.toContain("Chiedi all'agente");
+    const paremiCard = paremiImg.closest("article")!;
+    const day2Btn = [...paremiCard.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Giorno 2",
+    )!;
+    act(() => day2Btn.click());
+    await flush(10);
+
+    expect(day2Btn.getAttribute("aria-pressed")).toBe("true");
+    expect(host.textContent).toContain("Aggiungi PARÉMI come tappa al Giorno 2");
+
+    // Click su «Chiedi all'agente» -> emette azione utente esatta
+    const askBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Chiedi all'agente"),
+    )!;
+    act(() => askBtn.click());
+
+    expect(actions.length).toBe(1);
+    expect(actions[0]?.type).toBe("continue_conversation");
+    expect(actions[0]?.humanFriendlyMessage).toBe(
+      "Aggiungi «PARÉMI» (Bäckerstraße 10, ore 7:30–18 mar–sab) come tappa al Giorno 2",
+    );
+  });
+
+  test("fallback foto su onError sostituisce img con tile di ripiego e funziona anche dentro Card", async () => {
+    const errors: string[] = [];
+    const insideCardSpec = [
+      'root = Card([head, places])',
+      'head = CardHeader("Locali", "Selezione")',
+      'places = PlacesCarousel("Caffè", "Centro", "Giorno 1", [PlaceCard("PARÉMI", 4.6, "8 €", "8–18", "Bäckerstraße 10", "Boulangerie", 48.2086, 16.3757)])',
+    ].join("\n");
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+
+    act(() => {
+      root!.render(
+        <AuthProvider>
+          <ThemeProvider>
+            <OpenUIRenderer
+              response={insideCardSpec}
+              onParseError={(msg) => errors.push(msg)}
+            />
+          </ThemeProvider>
+        </AuthProvider>,
+      );
+    });
+    await flush();
+
+    expect(errors).toEqual([]);
+    const img = host.querySelector('img[alt="PARÉMI"]') as HTMLImageElement;
+    expect(img).not.toBeNull();
+
+    // Simula errore HTTP/rete sull'immagine (404)
+    act(() => {
+      img.dispatchEvent(new Event("error"));
+    });
+    await flush(10);
+
+    expect(host.querySelector('img[alt="PARÉMI"]')).toBeNull();
+    expect(host.querySelector('[data-place-photo-fallback="true"]')).not.toBeNull();
+  });
+});

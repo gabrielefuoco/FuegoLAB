@@ -4,6 +4,7 @@ import { useFormName, useIsStreaming, useTriggerAction } from "@openuidev/react-
 import { AlertCircle, Check, ChevronRight, Info, TriangleAlert } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { cn } from "@/core/ui/cn";
+import { PlaceCard, PlacesCarousel } from "./PlacesCarousel";
 
 /**
  * **Override mirati** sulla libreria di OpenUI.
@@ -240,6 +241,10 @@ function conIconaTollerante<C extends { component: unknown }>(def: C): C {
  */
 export const chatLibrary = openuiChatLibrary.extend({
   components: {
+    add: [
+      PlaceCard,
+      { component: PlacesCarousel, slots: ["Card"] },
+    ] as never,
     override: [
       clampHeight(openuiChatLibrary.components.BarChart as never),
       clampHeight(openuiChatLibrary.components.LineChart as never),

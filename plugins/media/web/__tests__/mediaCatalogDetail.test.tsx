@@ -92,7 +92,7 @@ afterEach(() => {
 });
 
 describe("pannello Musica · Catalogo", () => {
-  test("il Catalogo è la prima tab, elenca i brani e la ricerca chiama l'API dopo il debounce", async () => {
+  test("Account è la prima tab, poi Catalogo elenca i brani e la ricerca chiama l'API dopo il debounce", async () => {
     const itemCalls: string[] = [];
     const catalogo = [
       item({
@@ -136,13 +136,18 @@ describe("pannello Musica · Catalogo", () => {
     );
     await flush();
 
-    // La tab attiva di partenza è Catalogo.
+    // La prima tab è Account; si passa a Catalogo.
     const tabs = [...host.querySelectorAll('button[role="tab"]')];
-    expect(tabs[0]?.textContent).toContain("Catalogo");
+    expect(tabs[0]?.textContent).toContain("Account");
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+    const catalogTab = tabs.find((b) => b.textContent?.includes("Catalogo"))!;
+    act(() => (catalogTab as HTMLButtonElement).click());
+    await flush();
 
-    // Prima chiamata: solo brani music del catalogo, nessun filtro testo.
-    const first = new URL(itemCalls[0]!, "http://localhost");
+    // Prima chiamata di CatalogTab: solo brani music del catalogo, nessun filtro testo.
+    const catalogCalls = itemCalls.filter((url) => url.includes("kind=music"));
+    expect(catalogCalls.length >= 1).toBe(true);
+    const first = new URL(catalogCalls[0]!, "http://localhost");
     expect(first.searchParams.get("kind")).toBe("music");
     expect(first.searchParams.get("q")).toBeNull();
     expect(first.searchParams.get("instance")).toBe("inst-media-a");
@@ -191,6 +196,11 @@ describe("pannello Musica · Catalogo", () => {
     const host = monta(
       <MusicaPanelView instanceId="inst-media-a" instanceName="I miei media" />,
     );
+    await flush();
+    const catalogTab = [...host.querySelectorAll('button[role="tab"]')].find((b) =>
+      b.textContent?.includes("Catalogo"),
+    )!;
+    act(() => (catalogTab as HTMLButtonElement).click());
     await flush();
     expect(host.textContent).toContain("Nessun brano nel catalogo.");
   });

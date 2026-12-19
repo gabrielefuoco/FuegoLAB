@@ -69,6 +69,76 @@ export interface MediaChannelDto {
   addedAt: string;
 }
 
+export type AccountServiceState = "viva" | "morta" | "assente";
+
+export interface MediaAccountStatus {
+  music: {
+    connected: boolean;
+    state: AccountServiceState;
+    accountName?: string | null;
+  };
+  video: {
+    connected: boolean;
+    state: AccountServiceState;
+  };
+}
+
+export interface MediaAccountPlaylist {
+  id: string;
+  title: string;
+  description: string | null;
+  privacy: string | null;
+  itemCount: number;
+  thumbnails: string[];
+  editable: boolean;
+}
+
+export interface MediaAccountTrack {
+  videoId: string;
+  title: string;
+  artists: string[];
+  album: string | null;
+  thumbUrl: string | null;
+}
+
+export interface MediaAccountSubscription {
+  channelId: string;
+  name: string;
+  thumbUrl: string | null;
+}
+
+export interface MediaAccountVideo {
+  videoId: string;
+  title: string;
+  thumbUrl: string | null;
+  channelTitle: string | null;
+}
+
+export class MediaApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "MediaApiError";
+    this.status = status;
+  }
+}
+
+export function isSessionAuthError(error: unknown): boolean {
+  return (
+    error instanceof MediaApiError &&
+    (error.status === 409 || error.status === 503)
+  );
+}
+
+/** Non ritenta su errori di sessione assente/scaduta (409/503): vanno mostrati subito. */
+export function retryUnlessSessionError(
+  failureCount: number,
+  error: unknown,
+): boolean {
+  return !isSessionAuthError(error) && failureCount < 1;
+}
+
 /** Una proposta Media in attesa (la stessa riga `pending_actions` della card HITL in chat). */
 export interface MediaProposalDto {
   id: string;
@@ -92,7 +162,8 @@ async function request<T>(
 ): Promise<T> {
   const res = await fetch(url, { credentials: "include", ...init });
   if (!res.ok) {
-    throw new Error(await readErrorMessage(res, fallback || `HTTP ${res.status}`));
+    const msg = await readErrorMessage(res, fallback || `HTTP ${res.status}`);
+    throw new MediaApiError(msg, res.status);
   }
   return (await res.json()) as T;
 }
@@ -261,11 +332,121 @@ export function transcribeVideo(
   ).then((body) => body.transcript ?? { path: `out/transcripts/${videoId}.md` });
 }
 
+export async function fetchAccountStatus(
+  instanceId: string,
+): Promise<MediaAccountStatus | null> {
+  const raw = await request<unknown>(
+    `/api/media/account?${instanceQuery(instanceId)}`,
+    undefined,
+    "Impossibile leggere lo stato dell'account",
+  );
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const body = raw as Partial<MediaAccountStatus>;
+  if (!body.music || typeof body.music !== "object") return null;
+  return {
+    music: body.music,
+    video:
+      body.video && typeof body.video === "object"
+        ? body.video
+        : { connected: false, state: "assente" },
+  };
+}
+
+export function fetchAccountPlaylists(
+  instanceId: string,
+): Promise<MediaAccountPlaylist[]> {
+  return request<{ playlists?: MediaAccountPlaylist[] }>(
+    `/api/media/account/playlists?${instanceQuery(instanceId)}`,
+    undefined,
+    "Impossibile leggere le playlist dell'account",
+  ).then((body) => (Array.isArray(body.playlists) ? body.playlists : []));
+}
+
+export function fetchAccountLikedSongs(
+  instanceId: string,
+  limit = 20,
+): Promise<MediaAccountTrack[]> {
+  return request<{ items?: MediaAccountTrack[] }>(
+    `/api/media/account/liked-songs?${instanceQuery(instanceId, { limit: String(limit) })}`,
+    undefined,
+    "Impossibile leggere i brani piaciuti",
+  ).then((body) => (Array.isArray(body.items) ? body.items : []));
+}
+
+export function fetchAccountHistory(
+  instanceId: string,
+  limit = 20,
+): Promise<MediaAccountTrack[]> {
+  return request<{ items?: MediaAccountTrack[] }>(
+    `/api/media/account/history?${instanceQuery(instanceId, { limit: String(limit) })}`,
+    undefined,
+    "Impossibile leggere la cronologia musicale",
+  ).then((body) => (Array.isArray(body.items) ? body.items : []));
+}
+
+export function fetchAccountSubscriptions(
+  instanceId: string,
+): Promise<MediaAccountSubscription[]> {
+  return request<{ items?: MediaAccountSubscription[] }>(
+    `/api/media/account/subscriptions?${instanceQuery(instanceId)}`,
+    undefined,
+    "Impossibile leggere i canali iscritti",
+  ).then((body) => (Array.isArray(body.items) ? body.items : []));
+}
+
+export function fetchAccountVideoLiked(
+  instanceId: string,
+  limit = 20,
+): Promise<MediaAccountVideo[]> {
+  return request<{ items?: MediaAccountVideo[] }>(
+    `/api/media/account/video/liked?${instanceQuery(instanceId, { limit: String(limit) })}`,
+    undefined,
+    "Impossibile leggere i video piaciuti",
+  ).then((body) => (Array.isArray(body.items) ? body.items : []));
+}
+
+export function fetchAccountWatchLater(
+  instanceId: string,
+  limit = 20,
+): Promise<MediaAccountVideo[]> {
+  return request<{ items?: MediaAccountVideo[] }>(
+    `/api/media/account/video/watch-later?${instanceQuery(instanceId, { limit: String(limit) })}`,
+    undefined,
+    "Impossibile leggere Guarda dopo",
+  ).then((body) => (Array.isArray(body.items) ? body.items : []));
+}
+
+/** Opzionale: se il backend non espone la rotta (404/405/501), restituisce null senza errore. */
+export async function fetchAccountVideoHistory(
+  instanceId: string,
+  limit = 20,
+): Promise<MediaAccountVideo[] | null> {
+  const url = `/api/media/account/video/history?${instanceQuery(instanceId, { limit: String(limit) })}`;
+  const res = await fetch(url, { credentials: "include" });
+  if (res.status === 404 || res.status === 405 || res.status === 501) {
+    return null;
+  }
+  if (!res.ok) {
+    const msg = await readErrorMessage(res, "Impossibile leggere la cronologia video");
+    throw new MediaApiError(msg, res.status);
+  }
+  const body = (await res.json()) as { items?: MediaAccountVideo[] };
+  return Array.isArray(body.items) ? body.items : [];
+}
+
 export function mediaKeys(userId: string, instanceId: string) {
   const root = ["media", userId, instanceId] as const;
   return {
     root,
     ytmStatus: ["media", userId, "ytm-status", instanceId] as const,
+    account: [...root, "account"] as const,
+    accountPlaylists: [...root, "account-playlists"] as const,
+    accountLikedSongs: [...root, "account-liked-songs"] as const,
+    accountHistory: [...root, "account-history"] as const,
+    accountSubscriptions: [...root, "account-subscriptions"] as const,
+    accountVideoLiked: [...root, "account-video-liked"] as const,
+    accountWatchLater: [...root, "account-watch-later"] as const,
+    accountVideoHistory: [...root, "account-video-history"] as const,
     collections: [...root, "collections"] as const,
     collectionItems: (collectionId: string) =>
       [...root, "collection-items", collectionId] as const,
