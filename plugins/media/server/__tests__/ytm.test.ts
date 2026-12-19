@@ -19,6 +19,7 @@ import {
   YtmRateLimitError,
   YtmSessionDeadError,
   YtmTimeoutError,
+  YtmUnavailableError,
   YtmUsageError,
   createMediaBackendApp,
   createYtm,
@@ -200,6 +201,33 @@ describe("wrapper ytm: sessione materializzata e mai esposta", () => {
     }
     // Il codice 1 dice cosa fare, senza riparare nulla da solo.
     expect((dead as Error).message).toContain("ytm-login");
+  });
+
+  test("libreria: exit 4 (azione non disponibile) non e un rate limit 429; il 429 vero resta codice 3", async () => {
+    const dataDir = tempDir("fuegolab-ytm-unavailable-");
+    setEnv({ FAKE_YTM_CAPTURE: undefined, FAKE_YTM_LOCK: undefined, FAKE_YTM_LOG: undefined, FAKE_YTM_CONFLICTS: undefined, FAKE_YTM_SLEEP_MS: undefined });
+    const ytm = makeWrapper({ dataDir, secrets: { [`${INSTANCE}:session`]: sessionSecret() } });
+
+    const unavailable = await ytm
+      .libraryAdd(INSTANCE, ["vidnotoken1"])
+      .catch((err) => err);
+    expect(unavailable).toBeInstanceOf(YtmUnavailableError);
+    expect(unavailable).not.toBeInstanceOf(YtmRateLimitError);
+    expect((unavailable as YtmError).outcome).toBe("non_disponibile");
+    expect((unavailable as YtmError).exitCode).toBe(4);
+    expect((unavailable as Error).message).toContain(
+      "Non riesco a salvare questo brano in libreria",
+    );
+    expect((unavailable as Error).message).toContain("video musicale");
+    expect((unavailable as Error).message).not.toContain("rate limit");
+    expect((unavailable as Error).message).not.toContain("SUPERSEGRETO123");
+
+    const rate = await ytm
+      .libraryAdd(INSTANCE, ["vidrate0001"])
+      .catch((err) => err);
+    expect(rate).toBeInstanceOf(YtmRateLimitError);
+    expect((rate as YtmError).exitCode).toBe(3);
+    expect((rate as Error).message).toContain("rate limit/gating");
   });
 
   test("like/unlike: se una riga di progresso finisce su stdout davanti al JSON, si prende il JSON", async () => {

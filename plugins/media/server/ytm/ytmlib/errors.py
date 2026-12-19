@@ -4,6 +4,8 @@
 1 sessione morta (o non diagnosticabile): il CLI non prova a ripararla
 2 errore d'uso: comando sbagliato, argomenti mancanti, id inesistente
 3 rate limit, gating anti-bot, blocco temporaneo, errore di rete
+4 azione non disponibile per uno o piu elementi (niente token, video non
+  salvabile in libreria): non e un rate limit e non si ritenta piu tardi
 
 La regola che non si negozia: `ytm auth` non parte mai da solo. Quando la
 sessione e morta ogni comando dice cosa fare ed esce con 1.
@@ -17,6 +19,7 @@ EXIT_OK = 0
 EXIT_SESSION = 1
 EXIT_USAGE = 2
 EXIT_GATED = 3
+EXIT_UNAVAILABLE = 4
 
 # Segreti che non devono mai arrivare alla console, nemmeno dentro il testo di
 # un'eccezione. Sono qui perche una stringa d'errore non la controlliamo:

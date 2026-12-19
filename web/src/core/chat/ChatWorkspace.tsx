@@ -565,6 +565,12 @@ export function ChatWorkspace({
   //    non serve più nessun «salta il prossimo fetch» (`skipNextMessagesFetchRef`, sparito).
   //    Il turno che continua senza stream lo segue `refetchInterval`, non un `setInterval`.
   const isStreamingRef = useRef(false);
+  /**
+   * Dopo una decisione HITL il server può accodare un turno di wake: finché questa
+   * finestra è aperta il polling dei messaggi continua anche se nell'ultima lettura
+   * `activeTurnId` era ancora nullo (il turno può nascere un attimo dopo).
+   */
+  const wakeWatchUntilRef = useRef(0);
   // Contatore per chat: azzerato su cambio chat, messaggio umano o widget riuscito.
   const autoRepairCountRef = useRef(0);
   const prevRepairChatIdRef = useRef<string | null>(activeChatId);
@@ -632,6 +638,8 @@ export function ChatWorkspace({
       if (data?.actions?.some((action) => action.status === "pending")) {
         return PENDING_POLL_MS;
       }
+      // Decisione appena presa: il turno di wake può non essere ancora visibile.
+      if (Date.now() < wakeWatchUntilRef.current) return TURN_POLL_MS;
       return false;
     },
   });
@@ -1034,6 +1042,18 @@ export function ChatWorkspace({
           ),
         );
         pendingLocalMsgIdRef.current = null;
+      }
+      // `steer_queued` arriva da solo: questo stream non seguirà il turno fino a
+      // `turn_end` (es. messaggio inviato nel turno di wake di una decisione HITL).
+      // Il turnId appena ricevuto è il turno attivo da seguire con il polling dei
+      // messaggi, così risposta e nuove card compaiono senza reload.
+      const chatId = activeChatIdRef.current;
+      if (chatId) {
+        const queryKey = chatKeys.messagesLatest(userId, chatId);
+        queryClient.setQueryData<MessagesPage>(queryKey, (prev) =>
+          prev ? { ...prev, activeTurnId: turnId } : prev,
+        );
+        void queryClient.invalidateQueries({ queryKey });
       }
     },
     // `/human` (ticket 173): salvato, nessun turno. La bolla ottimistica prende l'id
@@ -1449,6 +1469,19 @@ export function ChatWorkspace({
         return;
       }
 
+      /**
+       * `steer_queued` (QA4 N4): questo stream finisce qui, il turno che ha accolto il
+       * messaggio (es. wake HITL) continua sul server. Si segue con il polling dei
+       * messaggi finché non finisce, così risposta e card compaiono senza reload.
+       */
+      if (result.mode === "steer") {
+        wakeWatchUntilRef.current = Date.now() + 8000;
+        void queryClient.invalidateQueries({
+          queryKey: chatKeys.messagesLatest(userId, targetChatId),
+        });
+        return;
+      }
+
       // Compaction manuale andata a buon fine (o fallita): l'unica traccia visibile è il
       // divisore, che vive solo in memoria. Il riassunto vero è nel JSONL di Pi.
       const compaction = result.mode === "compact" ? result.compaction : null;
@@ -1602,6 +1635,13 @@ export function ChatWorkspace({
       };
     });
     if (!wasPending) return;
+    // Conferma/scarto può aver svegliato l'agente con un turno di wake (attesa HITL
+    // chiusa): si rilegge la pagina messaggi per scoprirne l'`activeTurnId` e seguirlo
+    // con il polling, invece di restare con lo stato vecchio fino al reload.
+    wakeWatchUntilRef.current = Date.now() + 8000;
+    void queryClient.invalidateQueries({
+      queryKey: chatKeys.messagesLatest(userId, updated.chatId),
+    });
     patchChats((prev) =>
       prev.map((c) =>
         c.id === updated.chatId

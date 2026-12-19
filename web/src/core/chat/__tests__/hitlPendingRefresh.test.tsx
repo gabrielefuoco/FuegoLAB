@@ -251,7 +251,8 @@ describe("pending HITL aggiornate senza reload (QA2 B5)", () => {
     );
     expect(buttonsByText(host, "Conferma")).toHaveLength(0);
     expect(host.textContent).toContain("Confermato: Itinerario QA2");
-    // La decisione locale aggiorna la cache: niente refetch immediato per fermare il polling.
-    expect(messagesCalls).toBe(callsBeforeConfirm);
+    // La decisione locale rilegge i messaggi per scoprire un eventuale turno di wake
+    // (QA4 N4): lo stato della card resta comunque aggiornato subito dalla cache.
+    expect(messagesCalls > callsBeforeConfirm).toBe(true);
   });
 });

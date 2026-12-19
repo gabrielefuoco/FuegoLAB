@@ -32,6 +32,7 @@ export type YtmErrorOutcome =
   | "sessione_morta"
   | "uso"
   | "rate_limit"
+  | "non_disponibile"
   | "timeout"
   | "errore";
 
@@ -72,6 +73,17 @@ export class YtmRateLimitError extends YtmError {
   constructor(message: string) {
     super(message, "rate_limit", 3);
     this.name = "YtmRateLimitError";
+  }
+}
+
+/**
+ * Codice 4: azione applicativa non disponibile per il brano richiesto (es. un
+ * video musicale da salvare in libreria). Non e un rate limit: non serve aspettare.
+ */
+export class YtmUnavailableError extends YtmError {
+  constructor(message: string) {
+    super(message, "non_disponibile", 4);
+    this.name = "YtmUnavailableError";
   }
 }
 
@@ -417,10 +429,39 @@ function parseJsonStdout(
   }
 }
 
+function failureReasonsFromStdout(stdout: string): string[] {
+  const lines = stdout.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!.trim();
+    if (!line.startsWith("{") || !line.endsWith("}")) continue;
+    try {
+      const parsed = JSON.parse(line) as {
+        falliti?: Array<{ errore?: unknown }>;
+      };
+      if (!Array.isArray(parsed.falliti)) continue;
+      return parsed.falliti
+        .map((item) => (typeof item?.errore === "string" ? item.errore.trim() : ""))
+        .filter(Boolean);
+    } catch {
+      // riga non JSON: si continua a salire
+    }
+  }
+  return [];
+}
+
+function unavailableActionLabel(args: readonly string[]): string {
+  if (args[0] === "library" && args[1] === "add") return "salvare questo brano in libreria";
+  if (args[0] === "library" && args[1] === "remove") return "togliere questo brano dalla libreria";
+  if (args[0] === "library" && args[1] === "subscribe") return "iscrivere questo artista";
+  if (args[0] === "library" && args[1] === "unsubscribe") return "disiscrivere questo artista";
+  return "completare questa azione su YouTube Music";
+}
+
 function interpretFailure(
   result: YtmProcessResult,
   privateDir: string,
   timeoutMs: number,
+  args: readonly string[] = [],
 ): never {
   const detail = tail(
     redactYtmText(`${result.stderr}\n${result.stdout}`, privateDir),
@@ -447,6 +488,13 @@ function interpretFailure(
           detail ? ` (${detail})` : ""
         }`,
       );
+    case 4: {
+      const reasons = failureReasonsFromStdout(result.stdout);
+      const reason = reasons.length > 0 ? reasons.join("; ") : detail || "azione non disponibile";
+      throw new YtmUnavailableError(
+        `Non riesco a ${unavailableActionLabel(args)}: ${reason}`,
+      );
+    }
     default:
       throw new YtmError(
         `ytm è fallito (codice ${result.exitCode}).${detail ? ` ${detail}` : ""}`,
@@ -676,7 +724,7 @@ export function createYtm(options: YtmOptions = {}): YtmService {
         throw new YtmError(`Impossibile eseguire ytm: ${clean}`, "errore");
       }
       if (result.timedOut || result.exitCode !== 0) {
-        interpretFailure(result, privateDir, timeoutMs);
+        interpretFailure(result, privateDir, timeoutMs, args);
       }
       if (!opts.json) {
         return { stdout: result.stdout, data: null };
