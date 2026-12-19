@@ -102,6 +102,20 @@ function readPlace(node: PlaceCardNode | undefined): PlaceCardData {
   };
 }
 
+const SUBTITLE_COUNT_RE =
+  /\b\d+\s+(?:post[io]|luogh[io]|risultat[io]|local[ei]|tapp[ae])\b/i;
+
+function formatPlacesSubtitle(
+  subtitle: string | undefined,
+  countLabel: string,
+): string {
+  const trimmed = subtitle?.trim() ?? "";
+  if (trimmed && SUBTITLE_COUNT_RE.test(trimmed)) {
+    return trimmed;
+  }
+  return [trimmed, countLabel].filter(Boolean).join(" · ");
+}
+
 function PlaceFallbackIcon({ place }: { place: PlaceCardData }) {
   const text = `${place.name} ${place.note}`.toLowerCase();
   if (/colazion|caff|coffee|bar|pasticc|forno|boulanger|bakery|croissant|brunch/.test(text)) {
@@ -140,6 +154,7 @@ export function PlacesCarouselRenderer({
     places.length === 1
       ? t("places.countOne")
       : t("places.countMany", { count: places.length });
+  const subtitleLine = formatPlacesSubtitle(props.subtitle, countLabel);
 
   const selectedPlace =
     selected && selected.placeIndex >= 0 && selected.placeIndex < places.length
@@ -165,11 +180,7 @@ export function PlacesCarouselRenderer({
           <h3 className="text-title font-medium text-primary">{props.title}</h3>
         ) : null}
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="text-meta text-secondary">
-            {[props.subtitle?.trim(), countLabel]
-              .filter((part): part is string => Boolean(part))
-              .join(" · ")}
-          </p>
+          <p className="text-meta text-secondary">{subtitleLine}</p>
           {places.length > 1 ? (
             <span className="text-micro text-muted min-[900px]:hidden">
               {t("places.scrollHint")}
@@ -314,7 +325,9 @@ export function PlacesCarouselRenderer({
         </div>
       ) : null}
 
-      <p className="text-micro text-muted">{t("places.footerHint")}</p>
+      {days.length > 0 && places.length > 0 ? (
+        <p className="text-micro text-muted">{t("places.footerHint")}</p>
+      ) : null}
     </div>
   );
 }

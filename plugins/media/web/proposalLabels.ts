@@ -51,13 +51,38 @@ export interface MediaMusicProposalPayloadView {
   note?: string | null;
 }
 
+export interface MediaAccountArtistView {
+  channelId?: string | null;
+  name?: string | null;
+}
+
+export interface MediaAccountPlaylistProposalPayloadView {
+  operation?: MediaCollectionOperationView | string;
+  playlistId?: string | null;
+  name?: string | null;
+  description?: string | null;
+  privacy?: "PRIVATE" | "PUBLIC" | "UNLISTED" | string | null;
+  rename?: boolean | null;
+  tracks?: MediaProposalTrackView[] | null;
+  note?: string | null;
+}
+
+export interface MediaAccountLibraryProposalPayloadView {
+  operation?: "add" | "remove" | "subscribe" | "unsubscribe" | string;
+  tracks?: MediaProposalTrackView[] | null;
+  artists?: MediaAccountArtistView[] | null;
+  note?: string | null;
+}
+
 export interface MediaProposalResultView {
   operation?: string;
   name?: string | null;
+  playlistId?: string | null;
   remotePlaylistId?: string | null;
   remoteApplied?: boolean;
   collectionId?: string | null;
   tracks?: { count?: number; titles?: string[] } | null;
+  artists?: { count?: number; names?: string[] } | null;
   count?: number;
   titles?: string[];
   message?: string;
@@ -68,6 +93,8 @@ export type ProposalTone = "accent" | "neutral" | "danger";
 export const MEDIA_COLLECTION_ACTION_TYPE = "media.collection";
 export const MEDIA_LIKE_ACTION_TYPE = "media.like";
 export const MEDIA_MUSIC_PROPOSAL_ACTION_TYPE = "media.music_proposal";
+export const MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE = "media.account_playlist";
+export const MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE = "media.account_library";
 
 /** Quanti titoli si elencano prima di «+N altri». */
 export const PROPOSAL_TITLE_LIMIT = 8;
@@ -105,6 +132,42 @@ export function musicProposalHeader(): { label: string; tone: ProposalTone } {
   return { label: t("media.operationMusicProposal"), tone: "accent" };
 }
 
+export function accountPlaylistOperationHeader(
+  operation: string | null | undefined,
+): { label: string; tone: ProposalTone } {
+  switch (operation) {
+    case "create":
+      return { label: t("media.accountPlaylistOpCreate"), tone: "accent" };
+    case "update":
+      return { label: t("media.accountPlaylistOpUpdate"), tone: "neutral" };
+    case "delete":
+      return { label: t("media.accountPlaylistOpDelete"), tone: "danger" };
+    case "add_items":
+      return { label: t("media.accountPlaylistOpAddItems"), tone: "accent" };
+    case "remove_items":
+      return { label: t("media.accountPlaylistOpRemoveItems"), tone: "danger" };
+    default:
+      return { label: t("media.operationUnknown"), tone: "neutral" };
+  }
+}
+
+export function accountLibraryOperationHeader(
+  operation: string | null | undefined,
+): { label: string; tone: ProposalTone } {
+  switch (operation) {
+    case "add":
+      return { label: t("media.accountLibraryOpAdd"), tone: "accent" };
+    case "remove":
+      return { label: t("media.accountLibraryOpRemove"), tone: "danger" };
+    case "subscribe":
+      return { label: t("media.accountLibraryOpSubscribe"), tone: "accent" };
+    case "unsubscribe":
+      return { label: t("media.accountLibraryOpUnsubscribe"), tone: "danger" };
+    default:
+      return { label: t("media.operationUnknown"), tone: "neutral" };
+  }
+}
+
 export function proposalHeader(
   actionType: string,
   payload: unknown,
@@ -115,6 +178,12 @@ export function proposalHeader(
   }
   if (actionType === MEDIA_COLLECTION_ACTION_TYPE) {
     return collectionOperationHeader(stringOrNull(record?.operation));
+  }
+  if (actionType === MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE) {
+    return accountPlaylistOperationHeader(stringOrNull(record?.operation));
+  }
+  if (actionType === MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE) {
+    return accountLibraryOperationHeader(stringOrNull(record?.operation));
   }
   if (actionType === MEDIA_MUSIC_PROPOSAL_ACTION_TYPE) {
     return musicProposalHeader();
@@ -145,6 +214,22 @@ export function tracksOf(payload: unknown): MediaProposalTrackView[] {
 
 export function trackArtistLine(track: MediaProposalTrackView): string {
   return (track.artists ?? []).join(", ");
+}
+
+export function artistsOf(payload: unknown): Array<{ key: string; name: string }> {
+  const record = asRecord(payload);
+  const raw = record?.artists;
+  if (!Array.isArray(raw)) return [];
+  const out: Array<{ key: string; name: string }> = [];
+  raw.forEach((entry, index) => {
+    const row = asRecord(entry);
+    if (!row) return;
+    const channelId = stringOrNull(row.channelId);
+    const name = stringOrNull(row.name) ?? channelId;
+    if (!name) return;
+    out.push({ key: channelId ?? `${name}-${index}`, name });
+  });
+  return out;
 }
 
 /** La riga che riassume la proposta nella coda del pannello: nome, o i titoli dei brani. */
@@ -186,6 +271,13 @@ export function proposalSummary(payload: unknown): string {
   if (name) return name;
   const tracks = tracksOf(payload);
   if (tracks.length === 0) {
+    const artists = artistsOf(payload);
+    if (artists.length > 0 && record?.videoId === undefined && record?.videoTitle === undefined) {
+      const shown = artists.slice(0, 3).map((artist) => artist.name);
+      const rest = artists.length - shown.length;
+      const head = shown.join(", ");
+      return rest > 0 ? `${head} · ${t("media.tracksMore", { count: rest })}` : head;
+    }
     // Uno spunto del video non ha `videoId` nei brani: si legge con le sue parole.
     return record?.videoId !== undefined || record?.videoTitle !== undefined
       ? musicProposalSummary(payload)

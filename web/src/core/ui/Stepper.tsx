@@ -13,6 +13,7 @@ export interface StepperProps {
   allowClear?: boolean;
   disabled?: boolean;
   suffix?: string;
+  formatValue?: (value: number) => string;
   ariaLabel?: string;
 }
 
@@ -27,6 +28,7 @@ export function Stepper({
   allowClear = false,
   disabled = false,
   suffix = "",
+  formatValue,
   ariaLabel = t("common.value"),
 }: StepperProps) {
   const handleDecrement = () => {
@@ -93,7 +95,9 @@ export function Stepper({
             <span className="font-normal text-muted">--</span>
           ) : (
             <>
-              <span className="text-accent">{value}</span>
+              <span className="text-accent">
+                {formatValue ? formatValue(value) : value}
+              </span>
               {suffix && (
                 <span className="text-meta font-normal text-muted">{suffix}</span>
               )}

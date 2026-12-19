@@ -176,6 +176,15 @@ describe("LibraryView — card, filtri flair e ordinamento", () => {
 
     clicca(bottoneConTesto(host, "La vegetariana"));
     expect(selected).toEqual(["b1"]);
+
+    // BUG-1: `@container` deve stare su un antenato della griglia `@[34rem]:grid-cols-2`, non sulla griglia stessa
+    const grid = host.querySelector(".grid") as HTMLElement | null;
+    expect(grid).not.toBeNull();
+    expect(grid!.className).toContain("@[34rem]:grid-cols-2");
+    expect(grid!.className.split(/\s+/)).not.toContain("@container");
+    const containerAncestor = grid!.parentElement;
+    expect(containerAncestor).not.toBeNull();
+    expect(containerAncestor!.className.split(/\s+/)).toContain("@container");
   });
 });
 
@@ -207,6 +216,7 @@ describe("BookDetailSheet — voto 0,5, flair editabili e salvataggio", () => {
     expect(document.body.textContent).toContain("Adelphi · 176 pp. · ISBN 9788845978432");
     expect(document.body.textContent).toContain("Coreano");
     expect(document.body.textContent).toContain("8,5");
+    expect(document.body.textContent).not.toContain("8.5");
 
     // Incrementa di 0,5 -> 9, poi decrementa -> 8,5
     const plus = document.body.querySelector('button[aria-label="Aumenta Voto"]') as HTMLButtonElement;
@@ -215,6 +225,7 @@ describe("BookDetailSheet — voto 0,5, flair editabili e salvataggio", () => {
     expect(document.body.textContent).toContain("9/10");
     clicca(minus);
     expect(document.body.textContent).toContain("8,5/10");
+    expect(document.body.textContent).not.toContain("8.5");
 
     // Aggiungi un flair e salva
     const flairInput = document.body.querySelector('input[placeholder="Aggiungi genere o etichetta..."]') as HTMLInputElement;

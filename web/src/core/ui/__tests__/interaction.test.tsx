@@ -7,6 +7,7 @@ import { ConfirmDeleteButton } from "../ConfirmDeleteButton";
 import { IconButton } from "../IconButton";
 import { SearchField } from "../SearchField";
 import { ErrorBanner, QueryRetryState } from "../StatusState";
+import { Stepper } from "../Stepper";
 
 /**
  * Il comportamento dei primitivi: quando sono bottoni, fanno quello che un bottone fa.
@@ -168,5 +169,37 @@ describe("StatusState", () => {
     clicca(buttons[1]!);
     expect(dismissCount).toBe(1);
     expect(retryCount).toBe(1);
+  });
+});
+
+describe("Stepper", () => {
+  test("formatValue formatta il valore visualizzato senza rompere incrementi/decrementi e clear", () => {
+    function Esempio() {
+      const [val, setVal] = useState<number | null>(8.5);
+      return (
+        <Stepper
+          value={val}
+          onChange={setVal}
+          min={0}
+          max={10}
+          step={0.5}
+          allowClear
+          suffix="/10"
+          ariaLabel="Voto"
+          formatValue={(n) => n.toString().replace(".", ",")}
+        />
+      );
+    }
+
+    const host = monta(<Esempio />);
+    expect(host.textContent).toContain("8,5/10");
+    expect(host.textContent).not.toContain("8.5");
+
+    const plus = host.querySelector('button[aria-label="Aumenta Voto"]')!;
+    const minus = host.querySelector('button[aria-label="Diminuisci Voto"]')!;
+    clicca(plus);
+    expect(host.textContent).toContain("9/10");
+    clicca(minus);
+    expect(host.textContent).toContain("8,5/10");
   });
 });

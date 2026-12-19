@@ -15,6 +15,8 @@ describe("manifest web Media: i pannelli degli agenti e le card HITL (ticket 200
 
   test("le card HITL di Media sono dichiarate nel manifest (anche per il launcher)", () => {
     expect(Object.keys(mediaManifest.hitlRenderers ?? {}).sort()).toEqual([
+      "media.account_library",
+      "media.account_playlist",
       "media.collection",
       "media.like",
       "media.music_proposal",

@@ -186,12 +186,12 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
       </header>
 
       {/* Griglia card (1 colonna su stretto, 2 colonne da >=544px del contenitore) */}
-      <div className="scroll-slim min-h-0 flex-1 overflow-y-auto p-4">
+      <div className="scroll-slim @container min-h-0 flex-1 overflow-y-auto p-4">
         {isLoading ? (
           <div
             role="status"
             aria-label={t("books.loadingLibrary")}
-            className="@container grid grid-cols-1 gap-3 @[34rem]:grid-cols-2"
+            className="grid grid-cols-1 gap-3 @[34rem]:grid-cols-2"
           >
             {[0, 1, 2, 3].map((i) => (
               <div
@@ -245,7 +245,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
           <div
             key={statusTab}
             className={cn(
-              "@container grid grid-cols-1 gap-3 @[34rem]:grid-cols-2",
+              "grid grid-cols-1 gap-3 @[34rem]:grid-cols-2",
               tabAnimated && "motion-rise-fast",
             )}
           >

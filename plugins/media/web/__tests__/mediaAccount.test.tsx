@@ -278,6 +278,113 @@ describe("Media · Account tab (Musica)", () => {
     await flush();
     expect(host.textContent).toContain("Nessuna playlist nell'account");
   });
+
+  test("B2/B6/B7/B8: menu overlay mantiene absolute, tap-target, stato account non troncato e mosaico senza riquadri finti", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/media/account?")) {
+        return json({
+          music: { connected: true, state: "viva", accountName: "Gabriele" },
+          video: { connected: true, state: "viva" },
+        });
+      }
+      if (url.startsWith("/api/media/account/playlists?")) {
+        return json({
+          playlists: [
+            {
+              id: "PL-one",
+              title: "Solo Una",
+              description: null,
+              privacy: null,
+              itemCount: 5,
+              thumbnails: ["https://img.example/only-one.jpg"],
+              editable: true,
+            },
+            {
+              id: "PL-two",
+              title: "Due Cover",
+              description: null,
+              privacy: null,
+              itemCount: 2,
+              thumbnails: [
+                "https://img.example/two-a.jpg",
+                "https://img.example/two-b.jpg",
+              ],
+              editable: false,
+            },
+          ],
+        });
+      }
+      if (url.startsWith("/api/media/account/liked-songs?")) {
+        return json({
+          items: [
+            {
+              videoId: "song-1",
+              title: "So What",
+              artists: ["Miles Davis"],
+              album: null,
+              thumbUrl: "https://img.example/so-what.jpg",
+            },
+          ],
+        });
+      }
+      if (url.startsWith("/api/media/account/")) {
+        return json({ items: [] });
+      }
+      return json([]);
+    }) as typeof fetch;
+
+    const host = monta(
+      <MusicaPanelView
+        instanceId="inst-media-a"
+        instanceName="I miei media"
+        role="owner"
+      />,
+    );
+    await flush();
+
+    // B2: il wrapper del bottone overlay ha `absolute` e NON `relative` (che vincerebbe nel CSS)
+    const playlistMenuBtn = host.querySelector(
+      'button[aria-label="Azioni per la playlist Solo Una"]',
+    ) as HTMLButtonElement;
+    expect(playlistMenuBtn).not.toBeNull();
+    const playlistMenuWrapper = playlistMenuBtn.parentElement!;
+    expect(playlistMenuWrapper.className.split(/\s+/)).toContain("absolute");
+    expect(playlistMenuWrapper.className.split(/\s+/)).not.toContain("relative");
+
+    const trackMenuBtn = host.querySelector(
+      'button[aria-label="Azioni per So What"]',
+    ) as HTMLButtonElement;
+    expect(trackMenuBtn).not.toBeNull();
+    const trackMenuWrapper = trackMenuBtn.parentElement!;
+    expect(trackMenuWrapper.className.split(/\s+/)).toContain("absolute");
+    expect(trackMenuWrapper.className.split(/\s+/)).not.toContain("relative");
+
+    // B7: i bottoni menu hanno `tap-target` e `tap-target-square` (44px touch via ::after)
+    expect(playlistMenuBtn.className).toContain("tap-target");
+    expect(playlistMenuBtn.className).toContain("tap-target-square");
+    expect(trackMenuBtn.className).toContain("tap-target");
+    expect(trackMenuBtn.className).toContain("tap-target-square");
+
+    // B6: stato account leggibile senza `truncate`
+    const statusText = [...host.querySelectorAll("span")].find((el) =>
+      el.textContent?.includes("YouTube Music attivo"),
+    );
+    expect(statusText).toBeDefined();
+    expect(statusText!.className).not.toContain("truncate");
+
+    // B8: mosaico con 1 thumbnail non crea celle segnaposto finte; 2 thumbnails usa griglia 2x1
+    const cards = [...host.querySelectorAll("article")];
+    const oneCard = cards.find((c) => c.textContent?.includes("Solo Una"))!;
+    const oneMosaic = oneCard.querySelector(".aspect-square")!;
+    expect(oneMosaic.querySelectorAll("img").length).toBe(1);
+    expect(oneMosaic.querySelectorAll('[aria-hidden="true"]').length).toBe(0);
+
+    const twoCard = cards.find((c) => c.textContent?.includes("Due Cover"))!;
+    const twoMosaic = twoCard.querySelector(".aspect-square")!;
+    expect(twoMosaic.querySelectorAll("img").length).toBe(2);
+    expect(twoMosaic.querySelectorAll('[aria-hidden="true"]').length).toBe(0);
+  });
 });
 
 describe("Media · Account tab (Video)", () => {
