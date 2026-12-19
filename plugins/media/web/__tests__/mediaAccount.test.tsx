@@ -385,10 +385,136 @@ describe("Media · Account tab (Musica)", () => {
     expect(twoMosaic.querySelectorAll("img").length).toBe(2);
     expect(twoMosaic.querySelectorAll('[aria-hidden="true"]').length).toBe(0);
   });
+
+  test("N3: mosaico deduplica la stessa cover in risoluzioni diverse (=s192/=s576, =w226/=w544, -192/-576, -s192/-s576) ma affianca cover diverse", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/media/account?")) {
+        return json({
+          music: { connected: true, state: "viva", accountName: "Gabriele" },
+          video: { connected: true, state: "viva" },
+        });
+      }
+      if (url.startsWith("/api/media/account/playlists?")) {
+        return json({
+          playlists: [
+            {
+              id: "PL-same-s",
+              title: "Stessa Cover S",
+              description: null,
+              privacy: null,
+              itemCount: 3,
+              thumbnails: [
+                "https://yt3.googleusercontent.com/ys1z8zIzHAXYTKU4VjyADk4wtM9PkBfa2=s192",
+                "https://yt3.googleusercontent.com/ys1z8zIzHAXYTKU4VjyADk4wtM9PkBfa2=s576",
+              ],
+              editable: true,
+            },
+            {
+              id: "PL-same-wh",
+              title: "Stessa Cover WH",
+              description: null,
+              privacy: null,
+              itemCount: 10,
+              thumbnails: [
+                "https://yt3.googleusercontent.com/kLTCXD6t5=w226-h226-l90-rj",
+                "https://yt3.googleusercontent.com/kLTCXD6t5=w544-h544-l90-rj",
+              ],
+              editable: false,
+            },
+            {
+              id: "LM",
+              title: "Liked Music",
+              description: null,
+              privacy: null,
+              itemCount: 318,
+              thumbnails: [
+                "https://www.gstatic.com/youtube/media/ytm/images/pbg/liked-songs-delhi-192.png",
+                "https://www.gstatic.com/youtube/media/ytm/images/pbg/liked-songs-delhi-576.png",
+              ],
+              editable: false,
+            },
+            {
+              id: "PL-same-dash-s",
+              title: "Stessa Cover DashS",
+              description: null,
+              privacy: null,
+              itemCount: 2,
+              thumbnails: [
+                "https://img.example/cover-s192",
+                "https://img.example/cover-s576",
+              ],
+              editable: false,
+            },
+            {
+              id: "PL-diff",
+              title: "Cover Diverse",
+              description: null,
+              privacy: null,
+              itemCount: 4,
+              thumbnails: [
+                "https://yt3.googleusercontent.com/coverAlpha=s192",
+                "https://yt3.googleusercontent.com/coverBeta=s192",
+                "https://yt3.googleusercontent.com/coverAlpha=s576",
+                "https://yt3.googleusercontent.com/coverBeta=s576",
+              ],
+              editable: false,
+            },
+          ],
+        });
+      }
+      if (url.startsWith("/api/media/account/")) {
+        return json({ items: [] });
+      }
+      return json([]);
+    }) as typeof fetch;
+
+    const host = monta(
+      <MusicaPanelView
+        instanceId="inst-media-a"
+        instanceName="I miei media"
+        role="owner"
+      />,
+    );
+    await flush();
+
+    const cards = [...host.querySelectorAll("article")];
+    for (const [title, expectedSrc] of [
+      [
+        "Stessa Cover S",
+        "https://yt3.googleusercontent.com/ys1z8zIzHAXYTKU4VjyADk4wtM9PkBfa2=s576",
+      ],
+      [
+        "Stessa Cover WH",
+        "https://yt3.googleusercontent.com/kLTCXD6t5=w544-h544-l90-rj",
+      ],
+      [
+        "Liked Music",
+        "https://www.gstatic.com/youtube/media/ytm/images/pbg/liked-songs-delhi-576.png",
+      ],
+      ["Stessa Cover DashS", "https://img.example/cover-s576"],
+    ] as const) {
+      const card = cards.find((c) => c.textContent?.includes(title))!;
+      const mosaic = card.querySelector(".aspect-square")!;
+      const imgs = [...mosaic.querySelectorAll("img")];
+      expect(imgs.length).toBe(1);
+      expect(imgs[0]!.getAttribute("src")).toBe(expectedSrc);
+      expect(mosaic.className).not.toContain("grid-cols-2");
+    }
+
+    const diffCard = cards.find((c) => c.textContent?.includes("Cover Diverse"))!;
+    const diffMosaic = diffCard.querySelector(".aspect-square")!;
+    const diffImgs = [...diffMosaic.querySelectorAll("img")];
+    expect(diffMosaic.className).toContain("grid-cols-2");
+    expect(diffImgs.map((img) => img.getAttribute("src"))).toEqual([
+      "https://yt3.googleusercontent.com/coverAlpha=s576",
+      "https://yt3.googleusercontent.com/coverBeta=s576",
+    ]);
+  });
 });
 
 describe("Media · Account tab (Video)", () => {
-  test("mostra Piaciuti nei video e Guarda dopo con azioni bozza, nasconde cronologia se 404", async () => {
+  test("mostra Piaciuti nei video e Guarda dopo con solo Aggiungi a playlist (niente like/rimozione WL non supportati), nasconde cronologia se 404", async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.startsWith("/api/media/account/video/liked?")) {
@@ -446,18 +572,34 @@ describe("Media · Account tab (Video)", () => {
     // Rotta cronologia video 404 -> sezione nascosta
     expect(host.textContent).not.toContain("Cronologia di YouTube");
 
-    const menuBtn = host.querySelector(
+    // Menu su Piaciuti nei video: solo Aggiungi a playlist…
+    const likedMenuBtn = host.querySelector(
+      'button[aria-label="Azioni per How to walk correctly"]',
+    ) as HTMLButtonElement;
+    act(() => likedMenuBtn.click());
+    await flush(10);
+    expect(
+      [...likedMenuBtn.parentElement!.querySelectorAll('[role="menuitem"]')].map(
+        (b) => b.textContent,
+      ),
+    ).toEqual(["Aggiungi a playlist…"]);
+    act(() => likedMenuBtn.click());
+
+    // Menu su Guarda dopo: solo Aggiungi a playlist…, niente like né Togli da Guarda dopo
+    const watchLaterMenuBtn = host.querySelector(
       'button[aria-label="Azioni per Why does a microphone go eee"]',
     ) as HTMLButtonElement;
-    act(() => menuBtn.click());
+    act(() => watchLaterMenuBtn.click());
     await flush(10);
-    const removeWatchLater = [...host.querySelectorAll('[role="menuitem"]')].find((b) =>
-      b.textContent?.includes("Togli da Guarda dopo"),
-    ) as HTMLButtonElement;
-    expect(removeWatchLater).toBeDefined();
-    act(() => removeWatchLater.click());
+    const watchLaterItems = [
+      ...watchLaterMenuBtn.parentElement!.querySelectorAll('[role="menuitem"]'),
+    ];
+    expect(watchLaterItems.map((b) => b.textContent)).toEqual([
+      "Aggiungi a playlist…",
+    ]);
+    act(() => (watchLaterItems[0] as HTMLButtonElement).click());
     expect(getArtifactDraft()?.text).toContain(
-      "Togli «Why does a microphone go eee» da Guarda dopo",
+      "Aggiungi il video «Why does a microphone go eee» alla playlist «…»",
     );
   });
 });
