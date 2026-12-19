@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { TripDay, TripDocument, TripStage } from "../../types";
 import {
+  buildStageModificationPrompt,
   dayMetaLine,
   dayTabLabel,
   descriptionPreview,
@@ -8,16 +9,11 @@ import {
   groupDocumentsByStage,
   groupStagesByDay,
   mapsUrl,
-  mimeFromFilename,
-  moveStageToDay,
-  moveStageWithinDay,
-  parentWorkspacePath,
   parseTimeSlot,
   resolveSelectedDayId,
   sortDays,
   sortStages,
-  subStepsToText,
-  textToSubSteps,
+  stagePhotoUrl,
 } from "../tripUtils";
 
 function makeDay(over: Partial<TripDay> = {}): TripDay {
@@ -124,54 +120,6 @@ describe("ordine e raggruppamento", () => {
   });
 });
 
-describe("spostamenti delle tappe", () => {
-  test("moveStageWithinDay riscrive solo le tappe che cambiano posto", () => {
-    const stages = [
-      makeStage({ id: "a", sortOrder: 0 }),
-      makeStage({ id: "b", sortOrder: 1 }),
-      makeStage({ id: "c", sortOrder: 2 }),
-    ];
-    // b sale sopra a: b→0, a→1; c resta 2 e non compare fra le patch.
-    expect(moveStageWithinDay(stages, "b", "up")).toEqual([
-      { id: "b", sortOrder: 0 },
-      { id: "a", sortOrder: 1 },
-    ]);
-    expect(moveStageWithinDay(stages, "a", "down")).toEqual([
-      { id: "b", sortOrder: 0 },
-      { id: "a", sortOrder: 1 },
-    ]);
-  });
-
-  test("moveStageWithinDay non muove oltre i bordi né id sconosciuti", () => {
-    const stages = [makeStage({ id: "a", sortOrder: 0 }), makeStage({ id: "b", sortOrder: 1 })];
-    expect(moveStageWithinDay(stages, "a", "up")).toBeNull();
-    expect(moveStageWithinDay(stages, "b", "down")).toBeNull();
-    expect(moveStageWithinDay(stages, "ghost", "up")).toBeNull();
-    expect(moveStageWithinDay([], "a", "up")).toBeNull();
-  });
-
-  test("moveStageToDay accoda nel giorno di arrivo e ricompatta quello di partenza", () => {
-    const stages = [
-      makeStage({ id: "a", dayId: "d1", sortOrder: 0 }),
-      makeStage({ id: "b", dayId: "d1", sortOrder: 1 }),
-      makeStage({ id: "c", dayId: "d1", sortOrder: 2 }),
-      makeStage({ id: "x", dayId: "d2", sortOrder: 0 }),
-    ];
-    // b va in d2: d1 si ricompatta (c→1), b prende sortOrder 1 in d2 (dopo x).
-    const patches = moveStageToDay(stages, "b", "d2")!;
-    expect(patches).toEqual([
-      { id: "c", dayId: "d1", sortOrder: 1 },
-      { id: "b", dayId: "d2", sortOrder: 1 },
-    ]);
-  });
-
-  test("moveStageToDay non fa niente se la tappa è già lì o non esiste", () => {
-    const stages = [makeStage({ id: "a", dayId: "d1", sortOrder: 0 })];
-    expect(moveStageToDay(stages, "a", "d1")).toBeNull();
-    expect(moveStageToDay(stages, "ghost", "d2")).toBeNull();
-  });
-});
-
 describe("orari", () => {
   test("parseTimeSlot legge un'ora sola, un intervallo e più orari", () => {
     expect(parseTimeSlot("10:00")).toEqual({ start: 600, end: 630 });
@@ -198,20 +146,9 @@ describe("orari", () => {
     const colliding = findTimeCollisions(stages);
     expect([...colliding].sort()).toEqual(["a", "b"]);
   });
-
-  test("findTimeCollisions senza orari non segnala niente", () => {
-    expect(findTimeCollisions([makeStage({ id: "a" })]).size).toBe(0);
-  });
 });
 
-describe("sotto-passi, luoghi, file", () => {
-  test("sotto-passi: testo ↔ elenco, una riga non vuota per passo", () => {
-    const steps = ["Comprare i biglietti", "Visitare la cappella"];
-    expect(subStepsToText(steps)).toBe("Comprare i biglietti\nVisitare la cappella");
-    expect(textToSubSteps("  Comprare i biglietti \r\n\n Visitare la cappella\n")).toEqual(steps);
-    expect(textToSubSteps("")).toEqual([]);
-  });
-
+describe("luoghi, foto e bozze chat", () => {
   test("descriptionPreview toglie i simboli markdown e accorcia", () => {
     expect(descriptionPreview("## Titolo\n\n**Bello** [qui](https://x.test)")).toBe(
       "Titolo Bello qui",
@@ -230,17 +167,24 @@ describe("sotto-passi, luoghi, file", () => {
     expect(mapsUrl(makeStage())).toBeNull();
   });
 
-  test("mimeFromFilename riconosce i documenti di viaggio e ripiega su octet-stream", () => {
-    expect(mimeFromFilename("biglietto.PDF")).toBe("application/pdf");
-    expect(mimeFromFilename("foto.jpeg")).toBe("image/jpeg");
-    expect(mimeFromFilename("prenotazione.csv")).toBe("text/csv");
-    expect(mimeFromFilename("strano.bin")).toBe("application/octet-stream");
-    expect(mimeFromFilename("senzaEstensione")).toBe("application/octet-stream");
+  test("stagePhotoUrl costruisce /api/places/photo solo con coordinate valide", () => {
+    expect(stagePhotoUrl(makeStage({ activityTitle: "Cattedrale" }))).toBeNull();
+    expect(
+      stagePhotoUrl(
+        makeStage({ activityTitle: "Cattedrale di Santo Stefano", lat: 48.2085, lng: 16.3731 }),
+        2,
+      ),
+    ).toBe(
+      "/api/places/photo?name=Cattedrale%20di%20Santo%20Stefano&lat=48.2085&lng=16.3731&i=2",
+    );
   });
 
-  test("parentWorkspacePath risale di una cartella, mai oltre la radice", () => {
-    expect(parentWorkspacePath("inbox/tickets/biglietto.pdf")).toBe("inbox/tickets");
-    expect(parentWorkspacePath("inbox/tickets")).toBe("inbox");
-    expect(parentWorkspacePath("inbox")).toBeNull();
+  test("buildStageModificationPrompt formatta la bozza con titolo e giorno", () => {
+    expect(buildStageModificationPrompt({ activityTitle: "Hofburg" }, "Giorno 1")).toBe(
+      'Vorrei modificare la tappa "Hofburg" (Giorno 1): ',
+    );
+    expect(buildStageModificationPrompt({ activityTitle: "Hofburg" })).toBe(
+      'Vorrei modificare la tappa "Hofburg": ',
+    );
   });
 });

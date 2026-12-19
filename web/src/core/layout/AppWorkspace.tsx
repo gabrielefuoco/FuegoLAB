@@ -705,6 +705,7 @@ export function AppWorkspace({
   // Sul telefono il pannello è una vista piena: la chat non resta dietro a 0 px. Anche
   // Artefatti e la pagina File (dalle impostazioni) prendono tutto lo schermo, ma la chat
   // **non si smonta**: resta nascosta e inert dietro (`hidden`).
+  const mobileViewport = useMobileKeyboardViewport(!isDesktop);
   const chatHidden =
     surface === "artifacts" ||
     filesPageOpen ||
@@ -917,7 +918,20 @@ export function AppWorkspace({
 
   return (
     <WidgetSourcesProvider value={widgetToolProvider}>
-      <div className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas">
+      <div
+        data-kb-open={mobileViewport.keyboardOpen ? "true" : undefined}
+        style={
+          mobileViewport.keyboardOpen
+            ? ({
+                "--kb-inset": "0px",
+                ...(mobileViewport.viewportHeight
+                  ? { height: `${mobileViewport.viewportHeight}px` }
+                  : {}),
+              } as CSSProperties)
+            : undefined
+        }
+        className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas"
+      >
         <div
           ref={shellRef}
           className="flex min-h-0 flex-1"
@@ -973,7 +987,7 @@ export function AppWorkspace({
             ) : null}
           </div>
 
-          <div ref={contentRef} className="relative flex min-w-0 flex-1 flex-col">
+          <div ref={contentRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             {/*
              * Niente top bar: l'identità sta nella colonna di sinistra, e qui resta un solo
              * comando, **flottante** in alto a destra — la pillola delle superfici. Prima una
@@ -990,7 +1004,7 @@ export function AppWorkspace({
                */}
               <div
                 className={cn(
-                  "flex min-w-0 flex-1 flex-col",
+                  "flex min-h-0 min-w-0 flex-1 flex-col",
                   surface === "artifacts" ? "bg-surface" : "bg-canvas",
                   panelOpen && (fullscreen || !isDesktop) && "hidden",
                 )}
@@ -1183,7 +1197,7 @@ export function AppWorkspace({
         {/* ── BARRA IN BASSO (telefono): tre voci, come la pillola ─────────── */}
         <nav
           aria-label={t("shell.navAria")}
-          className="relative z-[var(--z-chrome)] flex shrink-0 bg-surface px-2 pt-0.5 pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_0_0_var(--border-subtle)] md:hidden"
+          className="relative z-[var(--z-chrome)] flex shrink-0 bg-surface px-2 pt-0.5 pb-[var(--kb-inset,env(safe-area-inset-bottom))] shadow-[0_-1px_0_0_var(--border-subtle)] md:hidden"
         >
           <BottomTab
             active={surface === "chat"}
@@ -1304,6 +1318,177 @@ export function AppWorkspace({
       {overlay}
     </WidgetSourcesProvider>
   );
+}
+
+export interface MobileViewportInput {
+  isMobile: boolean;
+  innerHeight: number;
+  visualHeight: number | null;
+  baselineHeight?: number;
+  screenHeight?: number;
+  isEditableFocused?: boolean;
+}
+
+export interface MobileViewportState {
+  keyboardOpen: boolean;
+  viewportHeight: number | null;
+}
+
+const KEYBOARD_LAYOUT_DIFF_PX = 100;
+const KEYBOARD_BASELINE_DIFF_PX = 120;
+const KEYBOARD_SCREEN_DIFF_PX = 240;
+
+/**
+ * Calcola lo stato della tastiera virtuale su mobile confrontando `innerHeight` e
+ * `visualViewport.height` (o la riduzione rispetto all'altezza base quando un campo è a fuoco).
+ * Su desktop o browser privi di `visualViewport` lascia invariato il layout.
+ */
+export function computeMobileViewportState(
+  input: MobileViewportInput,
+): MobileViewportState {
+  if (!input.isMobile || input.visualHeight === null || input.visualHeight <= 0) {
+    return { keyboardOpen: false, viewportHeight: null };
+  }
+
+  const layoutGap = input.innerHeight - input.visualHeight;
+  const baselineGap =
+    typeof input.baselineHeight === "number" && input.baselineHeight > 0
+      ? input.baselineHeight - input.visualHeight
+      : 0;
+  const screenGap =
+    typeof input.screenHeight === "number" && input.screenHeight > 0
+      ? input.screenHeight - input.visualHeight
+      : 0;
+
+  const keyboardOpen =
+    layoutGap > KEYBOARD_LAYOUT_DIFF_PX ||
+    (baselineGap > KEYBOARD_BASELINE_DIFF_PX && Boolean(input.isEditableFocused)) ||
+    (baselineGap > KEYBOARD_BASELINE_DIFF_PX + 60 &&
+      screenGap > KEYBOARD_SCREEN_DIFF_PX);
+
+  return {
+    keyboardOpen,
+    viewportHeight: keyboardOpen ? Math.round(input.visualHeight) : null,
+  };
+}
+
+function isEditableElementActive(): boolean {
+  if (typeof document === "undefined") return false;
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) return false;
+  const tag = active.tagName;
+  return (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    active.isContentEditable
+  );
+}
+
+function useMobileKeyboardViewport(isMobile: boolean): MobileViewportState {
+  const [state, setState] = useState<MobileViewportState>({
+    keyboardOpen: false,
+    viewportHeight: null,
+  });
+  const baselineRef = useRef<{ width: number; height: number } | null>(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const vv = window.visualViewport;
+    if (!isMobile || !vv) {
+      wasOpenRef.current = false;
+      setState((prev) =>
+        prev.keyboardOpen || prev.viewportHeight !== null
+          ? { keyboardOpen: false, viewportHeight: null }
+          : prev,
+      );
+      return;
+    }
+
+    let timerId: number | null = null;
+
+    const measure = () => {
+      const width = window.innerWidth;
+      const innerHeight = window.innerHeight;
+      const visualHeight = vv.height;
+      const editable = isEditableElementActive();
+
+      if (
+        !baselineRef.current ||
+        Math.abs(baselineRef.current.width - width) > 20
+      ) {
+        baselineRef.current = {
+          width,
+          height: Math.max(innerHeight, visualHeight),
+        };
+      } else if (!editable && innerHeight - visualHeight <= KEYBOARD_LAYOUT_DIFF_PX) {
+        baselineRef.current.height = Math.max(
+          baselineRef.current.height,
+          innerHeight,
+        );
+      }
+
+      const next = computeMobileViewportState({
+        isMobile: true,
+        innerHeight,
+        visualHeight,
+        baselineHeight: baselineRef.current.height,
+        screenHeight: typeof window.screen?.height === "number" ? window.screen.height : 0,
+        isEditableFocused: editable,
+      });
+
+      const root = document.documentElement;
+      if (next.keyboardOpen) {
+        root.dataset.kbOpen = "true";
+        root.style.setProperty("--kb-inset", "0px");
+        if (vv.offsetTop > 0 && typeof window.scrollTo === "function") {
+          window.scrollTo(0, 0);
+        }
+      } else {
+        delete root.dataset.kbOpen;
+        root.style.removeProperty("--kb-inset");
+        if (wasOpenRef.current && window.scrollY > 0 && typeof window.scrollTo === "function") {
+          window.scrollTo(0, 0);
+        }
+      }
+      wasOpenRef.current = next.keyboardOpen;
+
+      setState((prev) =>
+        prev.keyboardOpen === next.keyboardOpen &&
+        prev.viewportHeight === next.viewportHeight
+          ? prev
+          : next,
+      );
+    };
+
+    const scheduleMeasure = () => {
+      measure();
+      if (timerId !== null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(measure, 80);
+    };
+
+    measure();
+    vv.addEventListener("resize", measure);
+    vv.addEventListener("scroll", measure);
+    window.addEventListener("resize", measure);
+    document.addEventListener("focusin", scheduleMeasure);
+    document.addEventListener("focusout", scheduleMeasure);
+
+    return () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+      vv.removeEventListener("resize", measure);
+      vv.removeEventListener("scroll", measure);
+      window.removeEventListener("resize", measure);
+      document.removeEventListener("focusin", scheduleMeasure);
+      document.removeEventListener("focusout", scheduleMeasure);
+      const root = document.documentElement;
+      delete root.dataset.kbOpen;
+      root.style.removeProperty("--kb-inset");
+    };
+  }, [isMobile]);
+
+  return state;
 }
 
 /** `matchMedia` come stato: la cornice deve sapere se è telefono o desktop, non solo il CSS. */

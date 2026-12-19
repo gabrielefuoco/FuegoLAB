@@ -331,6 +331,18 @@ function testoMostrato(raw: string): string {
   return raw;
 }
 
+/** Soglia (px) sotto cui lo scroller è considerato «in fondo». */
+export const SCROLL_BOTTOM_THRESHOLD_PX = 40;
+
+/** Vero quando lo scroller è già al fondo entro la tolleranza. */
+export function isNearScrollBottom(el: {
+  scrollHeight: number;
+  scrollTop: number;
+  clientHeight: number;
+}): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight < SCROLL_BOTTOM_THRESHOLD_PX;
+}
+
 /** Altezza massima del composer (~5 righe): oltre, scorre dentro. */
 export const COMPOSER_MAX_HEIGHT = 128;
 
@@ -432,6 +444,8 @@ export function ChatWorkspace({
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const messagesRef = useRef<HTMLDivElement | null>(null);
+  const messagesContentRef = useRef<HTMLDivElement | null>(null);
+  const lastClientHeightRef = useRef<number>(0);
   /**
    * Si segue il fondo **solo se** la persona è al fondo (`stickRef`). Prima si faceva
    * `scrollTo(bottom)` a ogni parte in arrivo: il contenuto cresceva e scorreva da solo,
@@ -1138,9 +1152,10 @@ export function ChatWorkspace({
   // ai contenitori con overflow-hidden (shell, workspace), spostando il composer e
   // lasciando un vuoto in fondo alla pagina.
   useEffect(() => {
-    if (!stickRef.current) return;
+    if (!stickRef.current || surfaceHidden) return;
     const scroller = messagesRef.current;
     if (!scroller) return;
+    lastClientHeightRef.current = scroller.clientHeight;
     scroller.scrollTo({
       top: scroller.scrollHeight,
       // Mentre lo stream scrive si sta agganciati senza animazione (un `smooth` per ogni
@@ -1148,20 +1163,61 @@ export function ChatWorkspace({
       // turno che parte o finisce — scorrono morbidi. Con reduced-motion: sempre istantaneo.
       behavior: isStreaming || reducedMotion() ? "auto" : "smooth",
     });
-  }, [messages.length, parts, isWaiting, isStreaming]);
+  }, [messages.length, parts, isWaiting, isStreaming, surfaceHidden]);
+
+  // Ancoraggio al fondo al resize del contenitore (tastiera mobile, pannello, widget lazy,
+  // ritorno da pannello/artefatti): se l'utente è in fondo resta in fondo senza spazio morto;
+  // se è risalito non si forza.
+  useEffect(() => {
+    if (surfaceHidden) return;
+    const scroller = messagesRef.current;
+    const content = messagesContentRef.current;
+    if (!scroller) return;
+    lastClientHeightRef.current = scroller.clientHeight;
+
+    const anchorIfStuck = () => {
+      if (scroller.clientHeight === 0) return;
+      lastClientHeightRef.current = scroller.clientHeight;
+      if (!stickRef.current) return;
+      scroller.scrollTo({ top: scroller.scrollHeight, behavior: "auto" });
+    };
+
+    const observer =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(anchorIfStuck) : null;
+    observer?.observe(scroller);
+    if (content) observer?.observe(content);
+
+    const vv = typeof window !== "undefined" ? window.visualViewport : null;
+    vv?.addEventListener("resize", anchorIfStuck);
+
+    return () => {
+      observer?.disconnect();
+      vv?.removeEventListener("resize", anchorIfStuck);
+    };
+  }, [activeChatId, surfaceHidden]);
 
   // Lo scroller: starci in fondo significa restare agganciati (tolleranza 40 px, perché la
-  // barra e il padding non danno mai un numero esatto); allontanarsi sgancia.
+  // barra e il padding non danno mai un numero esatto); allontanarsi sgancia. Se lo scroll
+  // arriva insieme a un cambio di altezza (tastiera aperta/chiusa), non si sgancia.
   const handleMessagesScroll = useCallback(() => {
     const el = messagesRef.current;
-    if (!el) return;
-    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    if (!el || el.clientHeight === 0) return;
+    const prevHeight = lastClientHeightRef.current;
+    if (prevHeight > 0 && el.clientHeight !== prevHeight) {
+      lastClientHeightRef.current = el.clientHeight;
+      if (stickRef.current) {
+        el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
+        return;
+      }
+    }
+    lastClientHeightRef.current = el.clientHeight;
+    stickRef.current = isNearScrollBottom(el);
   }, []);
 
-  // Un gesto dentro l'elenco (clic, selezione, rotella) è «sto guardando qui»: si sgancia
-  // **prima** che il layout cambi, così il bersaglio del click non si sposta sotto il dito.
+  // Durante lo streaming un tocco nell'elenco (clic sui passi) sgancia **prima** che il
+  // layout si sposti; da fermo un tap (es. per chiudere la tastiera) non deve sganciare.
   const handleMessagesPointerDown = useCallback(() => {
-    stickRef.current = false;
+    if (isStreamingRef.current) stickRef.current = false;
   }, []);
 
   /**
@@ -1694,8 +1750,8 @@ export function ChatWorkspace({
         aria-label={t("chat.messagesAria")}
         onScroll={handleMessagesScroll}
         onPointerDown={handleMessagesPointerDown}
-        onWheel={() => {
-          stickRef.current = false;
+        onWheel={(event) => {
+          if (event.deltaY < 0) stickRef.current = false;
         }}
         className={cn(
           // Lo scroller occupa **tutta** la larghezza della chat: la barra di scorrimento deve
@@ -1712,6 +1768,7 @@ export function ChatWorkspace({
         )}
       >
         <div
+          ref={messagesContentRef}
           key={`chat-content-${chatSwitchRef.current.nonce}`}
           className={cn(
             "space-y-4 md:space-y-6",
@@ -2050,7 +2107,7 @@ export function ChatWorkspace({
           e.preventDefault();
           void handleFilesPicked(e.dataTransfer.files);
         }}
-        className="shrink-0 bg-canvas pb-2 pt-1.5 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pt-2"
+        className="shrink-0 bg-canvas pb-2 pt-1.5 md:pb-[max(0.75rem,var(--kb-inset,env(safe-area-inset-bottom)))] md:pt-2"
       >
         {/* Lo stesso flusso dei messaggi: il campo di scrittura e le bolle condividono i bordi. */}
         <div className={FLUSSO_CHAT}>

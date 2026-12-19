@@ -1,12 +1,8 @@
 import type { TripDay, TripDocument, TripStage } from "../types";
 
 /**
- * Regole pure della vista Viaggio (ticket 179): ordine di giorni e tappe, spostamenti,
- * collisioni orarie, sotto-passi, link a Maps, tipo mime di un file del workspace.
- *
- * Niente React, niente rete: qui sta tutto ciò che si può sbagliare senza vederlo — e che
- * quindi un test prende senza montare un browser. Portate da Viaggetto (`utils/timeUtils.ts`,
- * `TripDetail.tsx`) e adattate agli id testuali del Core.
+ * Regole pure della vista Viaggio (sola lettura): ordine di giorni e tappe,
+ * collisioni orarie, anteprima descrizione, link Maps e URL foto luogo.
  */
 
 // ── ordine e raggruppamento ────────────────────────────────────────────────────
@@ -82,77 +78,6 @@ export function dayMetaLine(day: TripDay): string {
     .join(" · ");
 }
 
-// ── spostamenti (ordine e giorno) ──────────────────────────────────────────────
-
-export interface StageOrderPatch {
-  id: string;
-  sortOrder: number;
-}
-
-export interface StageMovePatch extends StageOrderPatch {
-  dayId: string;
-}
-
-/**
- * Sposta una tappa di una posizione dentro il suo giorno. Restituisce **solo** le tappe il
- * cui `sortOrder` cambia davvero (`null` = non si muove: già in cima/fondo, o id ignoto):
- * riordinare due tappe non deve riscrivere anche le altre otto.
- */
-export function moveStageWithinDay(
-  dayStages: readonly TripStage[],
-  stageId: string,
-  direction: "up" | "down",
-): StageOrderPatch[] | null {
-  const ordered = sortStages(dayStages);
-  const index = ordered.findIndex((stage) => stage.id === stageId);
-  if (index < 0) return null;
-  const target = direction === "up" ? index - 1 : index + 1;
-  if (target < 0 || target >= ordered.length) return null;
-
-  const next = [...ordered];
-  const moved = next[index]!;
-  next[index] = next[target]!;
-  next[target] = moved;
-
-  const patches: StageOrderPatch[] = [];
-  next.forEach((stage, position) => {
-    if (stage.sortOrder !== position) patches.push({ id: stage.id, sortOrder: position });
-  });
-  return patches;
-}
-
-/**
- * Sposta una tappa in un altro giorno dello stesso viaggio: la coda del giorno di arrivo,
- * e il giorno di partenza ricompattato senza buchi.
- */
-export function moveStageToDay(
-  allStages: readonly TripStage[],
-  stageId: string,
-  targetDayId: string,
-): StageMovePatch[] | null {
-  const stage = allStages.find((entry) => entry.id === stageId);
-  if (!stage || stage.dayId === targetDayId) return null;
-
-  const source = sortStages(
-    allStages.filter((entry) => entry.dayId === stage.dayId && entry.id !== stage.id),
-  );
-  const target = sortStages(allStages.filter((entry) => entry.dayId === targetDayId));
-
-  const patches: StageMovePatch[] = [];
-  source.forEach((entry, position) => {
-    if (entry.sortOrder !== position) {
-      patches.push({ id: entry.id, dayId: entry.dayId, sortOrder: position });
-    }
-  });
-  target.forEach((entry, position) => {
-    if (entry.sortOrder !== position) {
-      patches.push({ id: entry.id, dayId: entry.dayId, sortOrder: position });
-    }
-  });
-  patches.push({ id: stage.id, dayId: targetDayId, sortOrder: target.length });
-  return patches;
-}
-
 // ── orari ──────────────────────────────────────────────────────────────────────
 
 export interface TimeRange {
@@ -200,10 +125,10 @@ export function findTimeCollisions(stages: readonly TripStage[]): Set<string> {
   return colliding;
 }
 
-// ── sotto-passi ────────────────────────────────────────────────────────────────
+// ── descrizione, luoghi e foto ─────────────────────────────────────────────────
 
-/** L'anteprima di una descrizione markdown su una riga (scheda chiusa): niente simboli. */
-export function descriptionPreview(source: string, maxChars = 140): string {
+/** L'anteprima di una descrizione markdown (scheda chiusa): niente simboli. */
+export function descriptionPreview(source: string, maxChars = 160): string {
   const plain = source
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
@@ -213,21 +138,6 @@ export function descriptionPreview(source: string, maxChars = 140): string {
     .trim();
   return plain.length > maxChars ? `${plain.slice(0, maxChars - 1).trimEnd()}…` : plain;
 }
-
-/** I sotto-passi come li scrive il campo di testo: uno per riga. */
-export function subStepsToText(steps: readonly string[]): string {
-  return steps.join("\n");
-}
-
-/** Il campo di testo → sotto-passi: una riga non vuota = un passo. */
-export function textToSubSteps(text: string): string[] {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-}
-
-// ── luoghi e file ──────────────────────────────────────────────────────────────
 
 /** «Apri in Maps»: l'indirizzo se c'è, altrimenti le coordinate. `null` = nessun luogo. */
 export function mapsUrl(
@@ -243,42 +153,34 @@ export function mapsUrl(
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
 
-const MIME_BY_EXTENSION: Record<string, string> = {
-  pdf: "application/pdf",
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  webp: "image/webp",
-  gif: "image/gif",
-  heic: "image/heic",
-  avif: "image/avif",
-  txt: "text/plain",
-  log: "text/plain",
-  md: "text/markdown",
-  markdown: "text/markdown",
-  csv: "text/csv",
-  tsv: "text/tab-separated-values",
-  json: "application/json",
-  yml: "text/yaml",
-  yaml: "text/yaml",
-  zip: "application/zip",
-  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-};
-
 /**
- * Il tipo di un file del workspace dall'estensione: il documento di viaggio porta un
- * `fileType` (non un `File`), e l'anteprima lo legge per decidere come mostrarlo.
+ * URL della foto del luogo via proxy (`/api/places/photo`).
+ * Senza coordinate valide restituisce `null` e la card mostra solo il tile di fallback.
  */
-export function mimeFromFilename(name: string): string {
-  const dot = name.lastIndexOf(".");
-  const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
-  return MIME_BY_EXTENSION[extension] ?? "application/octet-stream";
+export function stagePhotoUrl(
+  stage: Pick<TripStage, "activityTitle" | "lat" | "lng">,
+  index = 0,
+): string | null {
+  if (
+    typeof stage.lat !== "number" ||
+    !Number.isFinite(stage.lat) ||
+    typeof stage.lng !== "number" ||
+    !Number.isFinite(stage.lng)
+  ) {
+    return null;
+  }
+  const name = encodeURIComponent(stage.activityTitle.trim());
+  return `/api/places/photo?name=${name}&lat=${stage.lat}&lng=${stage.lng}&i=${index}`;
 }
 
-/** Il genitore di un path del workspace (`inbox/a/b.pdf` → `inbox/a`), `null` alla radice. */
-export function parentWorkspacePath(workspacePath: string): string | null {
-  const segments = workspacePath.split("/").filter(Boolean);
-  if (segments.length <= 1) return null;
-  return segments.slice(0, -1).join("/");
+/** Bozza precompilata per chiedere al Pianificatore di modificare la tappa in chat. */
+export function buildStageModificationPrompt(
+  stage: Pick<TripStage, "activityTitle">,
+  dayTitle?: string | null,
+): string {
+  const title = stage.activityTitle.trim();
+  const day = dayTitle?.trim();
+  return day
+    ? `Vorrei modificare la tappa "${title}" (${day}): `
+    : `Vorrei modificare la tappa "${title}": `;
 }
