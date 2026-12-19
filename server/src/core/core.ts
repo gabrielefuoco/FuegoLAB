@@ -60,6 +60,9 @@ import type { ProviderHost } from "./providers/types";
 import type { ProviderDescriptor } from "@fuegolab/shared/provider";
 import { createCapabilitiesRoutes } from "./pi/capabilitiesRoutes";
 import { createLinkPreviewRoutes } from "./linkPreview/routes";
+import { createPlacesClientFromEnv } from "./places";
+import { createPlacePhotosService } from "./places/photos";
+import { createPlacePhotoRoutes } from "./places/routes";
 import type { BackendAppDefinition } from "./registry/types";
 import {
   createBackendRegistry,
@@ -508,6 +511,25 @@ export function createCore(config: CoreConfig): Core {
   api.route("/", createSkillRoutes({ db: database.db, dataDir: env.dataDir, getApp }));
   // Anteprime OpenGraph dei link nudi (ticket 181): fetcher lato server, cache e anti-SSRF.
   api.route("/", createLinkPreviewRoutes());
+  // Foto dei posti: scraping Google Maps con fallback silenzioso (lista vuota) e proxy
+  // bytes. Il placeId mancante si risolve con il Places client del Core (Demo Key).
+  const placesForPhotos = createPlacesClientFromEnv(env.places);
+  const placePhotos = createPlacePhotosService({
+    resolvePlaceId: async ({ name, lat, lng }) => {
+      try {
+        const found = await placesForPhotos.searchText({
+          query: name,
+          maxResults: 1,
+          languageCode: "it",
+          locationBias: { circle: { lat, lng, radiusMeters: 3000 } },
+        });
+        return found[0]?.placeId ?? null;
+      } catch {
+        return null;
+      }
+    },
+  });
+  api.route("/", createPlacePhotoRoutes({ service: placePhotos }));
   api.route("/", createCapabilitiesRoutes({ db: database.db, getApp, sessionHost }));
 
   for (const appDefinition of appMap.values()) {

@@ -576,6 +576,15 @@ describe("Pianificatore: il plugin espone i tool giusti", () => {
     expect(PLANNER_SYSTEM_PROMPT).toContain("pending_user_confirmation");
     expect(PLANNER_SYSTEM_PROMPT).toContain("riepilogo breve");
   });
+
+  test("il system prompt usa PlacesCarousel/PlaceCard per gli elenchi di posti", () => {
+    expect(PLANNER_SYSTEM_PROMPT).toContain("PlacesCarousel");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("PlaceCard(");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("Giorno 1|Giorno 2");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("nome, voto (numero");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("voto, prezzo e orari solo se verificati");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("/api/places/photo");
+  });
 });
 
 describe("Pianificatore: tool di lettura con servizi finti", () => {
