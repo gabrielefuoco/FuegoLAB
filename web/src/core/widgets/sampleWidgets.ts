@@ -133,4 +133,10 @@ s1 = Series("Pagine", [320, 410, 280])
 
 Febbraio è il mese migliore. Se vuoi ti preparo un piano per i prossimi tre.`,
   },
+  {
+    id: "places",
+    title: "Ricerca locali",
+    note: "PlacesCarousel + PlaceCard: foto con fallback, voto, prezzo, chip giorni e barra azione.",
+    spec: `root = PlacesCarousel("Colazione francese in centro — Vienna", "Innere Stadt (1010 Wien) · croissant + cappuccino ~5,50–9,50 €", "Giorno 1|Giorno 2|Giorno 3", [PlaceCard("PARÉMI", 4.6, "7,50–9 €", "7:30–18 mar–sab", "Bäckerstraße 10", "Boulangerie dietro Stephansdom", 48.2086, 16.3757), PlaceCard("Bäckerei Arthur Grimm", 4.6, "5,50–7 €", "6:30–17 dom chiuso", "Kurrentgasse 10", "Forno dal 1536 · miglior qualità/prezzo", 48.2108, 16.3694)])`,
+  },
 ];

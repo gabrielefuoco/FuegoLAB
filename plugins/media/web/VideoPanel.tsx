@@ -29,22 +29,16 @@ import {
   type MediaVideoDto,
 } from "./api";
 import { useActiveMediaInstance } from "./useActiveMediaInstance";
+import { VideoAccountTab } from "./VideoAccountTab";
 import { VideoDetail } from "./VideoDetail";
 
 /**
- * Il pannello dell'agente **video** (ticket 200): i canali seguiti dell'istanza (lista,
- * attiva/spegni, aggiungi con URL o handle, rimuovi) e i video del catalogo (titolo,
- * canale, data, «trascritto» sì/no — il transcript vive nel workspace dell'istanza).
- *
- * Ogni riga dei video apre il **dettaglio** dentro il pannello (niente pagina nuova):
- * titolo, canale, data, link a YouTube, stato della trascrizione, il markdown del
- * transcript e il pulsante «Trascrivi» per i video che non ce l'hanno ancora.
- *
- * Il pannello è dell'agente attivo: cambiando agente nel rail, questo lascia il posto a
- * quello del `musica`. Mobile 390 e tap target 44 px: li porta il design system.
+ * Il pannello dell'agente **video** (ticket 200 + Account): i canali seguiti dell'istanza,
+ * i video del catalogo con dettaglio e trascrizione, e la scheda **Account** con i video
+ * piaciuti, Guarda dopo ed eventuale cronologia YouTube.
  */
 
-type VideoTab = "channels" | "videos";
+type VideoTab = "channels" | "videos" | "account";
 
 export function VideoPanel() {
   const { instanceId, name, loading } = useActiveMediaInstance();
@@ -101,6 +95,7 @@ export function VideoPanelView({
           options={[
             { value: "channels", label: t("media.tabChannels") },
             { value: "videos", label: t("media.tabVideos") },
+            { value: "account", label: t("media.tabAccount") },
           ]}
         />
       </div>
@@ -109,6 +104,8 @@ export function VideoPanelView({
         <div key={tab} className={cn(tabAnimated && "motion-rise-fast")}>
           {tab === "channels" ? (
             <ChannelsTab instanceId={instanceId} />
+          ) : tab === "account" ? (
+            <VideoAccountTab instanceId={instanceId} />
           ) : selectedVideoId ? (
             <div key={selectedVideoId} className={cn(detailAnimated && "motion-rise-fast")}>
               <VideoDetail

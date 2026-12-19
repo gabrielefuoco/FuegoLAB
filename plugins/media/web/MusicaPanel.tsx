@@ -31,29 +31,21 @@ import {
   type YtmSessionStatus,
 } from "./api";
 import { proposalHeader, proposalSummary } from "./proposalLabels";
+import { MusicaAccountTab } from "./MusicaAccountTab";
 import { SessionPanel } from "./SessionPanel";
 import { useActiveMediaInstance } from "./useActiveMediaInstance";
 
 /**
- * Il pannello dell'agente **musica** (ticket 200): il **Catalogo** dell'istanza con la
- * ricerca (tutti i brani, non solo quelli dentro una raccolta), le raccolte con i loro
- * brani (titolo, artista, durata), la coda delle proposte in attesa — le stesse
- * `pending_actions` della card HITL in chat, cliccabili per aprire la chat — e la scheda
- * **Sessione** (impostazioni: stato vivo/morto e comando per rinnovarla, ticket 197).
- *
- * Il Catalogo è la prima scheda e quella che si apre: è la vista più utile (tutto il
- * catalogo, cercabile), mentre le Raccolte sono un sottoinsieme.
- *
- * Nella coda ci sono anche gli spunti che il `video` lascia al `musica`
- * (`media.music_proposal`, etichetta «Spunto dal video»): la riga apre la **chat del
- * video**, e il guscio ne ricava l'agente da `chat.agentId` (l'URL non nomina l'agente
- * quando c'è una chat: `shellPath` in `core/layout/shell.ts`).
- *
- * Con sessione morta un avviso chiaro sta in cima al pannello: i tool del musica si
- * fermano e non si riparano da soli.
+ * Il pannello dell'agente **musica** (ticket 200 + vista Account):
+ * - **Account**: stato YouTube Music / YouTube, brani piaciuti, playlist del tuo account
+ *   con mosaico 2×2 e menu azioni via bozza all'agente, canali iscritti, ultimi ascolti;
+ * - **Catalogo**: tutti i brani dell'istanza con ricerca;
+ * - **Raccolte**: raccolte dell'istanza con i brani;
+ * - **In coda**: coda delle proposte in attesa (incluse quelle dal `video`);
+ * - **Sessione**: stato vivo/morto e comando per rinnovarla.
  */
 
-type MusicaTab = "catalog" | "collections" | "queue" | "session";
+type MusicaTab = "account" | "catalog" | "collections" | "queue" | "session";
 
 export function MusicaPanel() {
   const { instanceId, name, role, loading } = useActiveMediaInstance();
@@ -93,7 +85,7 @@ export function MusicaPanelView({
 }: MusicaPanelViewProps) {
   const userId = useCurrentUserId();
   const keys = mediaKeys(userId, instanceId);
-  const [tab, setTab] = useState<MusicaTab>("catalog");
+  const [tab, setTab] = useState<MusicaTab>("account");
   const tabAnimated = useChangedAfterMount(tab);
   const isOwner = role === "owner";
 
@@ -171,6 +163,7 @@ export function MusicaPanelView({
           value={tab}
           onChange={setTab}
           options={[
+            { value: "account", label: t("media.tabAccount") },
             { value: "catalog", label: t("media.tabCatalog") },
             { value: "collections", label: t("media.tabCollections") },
             {
@@ -187,6 +180,14 @@ export function MusicaPanelView({
 
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto pt-3">
         <div key={tab} className={cn(tabAnimated && "motion-rise-fast")}>
+          {tab === "account" ? (
+            <MusicaAccountTab
+              instanceId={instanceId}
+              instanceName={instanceName}
+              isOwner={isOwner}
+              onOpenSession={() => setTab("session")}
+            />
+          ) : null}
           {tab === "catalog" ? <CatalogTab instanceId={instanceId} /> : null}
           {tab === "collections" ? (
             <CollectionsTab
