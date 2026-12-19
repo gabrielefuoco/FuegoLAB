@@ -125,6 +125,26 @@ function textResult(data: unknown) {
   };
 }
 
+/**
+ * La scheda del libro arriva al modello **completa**: senza `description` e
+ * `longDescription` il Libraio dichiarava che autore, editore e trama non esistevano
+ * (QA1 BUG-4). Per non gonfiare il contesto: la sinossi breve c'è sempre (accorciata),
+ * la trama lunga solo quando la selezione è ristretta (≤ 6 libri, es. `search` sul titolo).
+ */
+const LIBRARY_LONG_DESCRIPTION_MAX_BOOKS = 6;
+const LIBRARY_DESCRIPTION_MAX_CHARS = 360;
+const LIBRARY_LONG_DESCRIPTION_MAX_CHARS = 1800;
+
+/** Testo accorciato con l'ellissi quando supera il tetto; `null` se non c'è. */
+function clipText(value: string | null | undefined, maxChars: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  return trimmed.length > maxChars
+    ? `${trimmed.slice(0, maxChars - 1).trimEnd()}…`
+    : trimmed;
+}
+
 /** L'istanza del turno (ticket 171): senza, i tool non hanno un perimetro di dati. */
 function requireInstanceId(ctx: ToolContext): string {
   if (!ctx.instanceId) {
@@ -162,7 +182,7 @@ export function createBooksTools(
       name: "get_library",
       label: "Leggo la tua libreria...",
       description:
-        "Restituisce la libreria aggiornata dell'utente ordinata dal più recente al più vecchio, con filtri opzionali su stato, voto (0-10, passi 0,5), etichetta (flair), ordinamento e testo.",
+        "Restituisce la libreria aggiornata dell'utente ordinata dal più recente al più vecchio, con filtri opzionali su stato, voto (0-10, passi 0,5), etichetta (flair), ordinamento e testo. Ogni libro include la sinossi breve (description); la trama lunga (longDescription) c'è quando la selezione è ristretta (≤ 6 libri: usa search o i filtri per leggere il dettaglio di un libro preciso) — in quel caso la risposta ha longDescriptionsIncluded: true.",
       parameters: GetLibraryParamsSchema,
       async execute(
         _toolCallId: string,
@@ -178,9 +198,12 @@ export function createBooksTools(
           limit: params.limit ?? 80,
         });
 
-        // Risposta compatta (omette sinossi lunghe per proteggere il budget di token)
+        // Scheda completa (autore, editore, pagine, sinossi e, se la selezione è ristretta,
+        // trama lunga): il payload compatto faceva inventare assenze al modello (QA1 BUG-4).
+        const longDescriptionsIncluded = list.length <= LIBRARY_LONG_DESCRIPTION_MAX_BOOKS;
         return textResult({
           totalMatched: list.length,
+          longDescriptionsIncluded,
           books: list.map((b) => ({
             id: b.id,
             externalId: b.externalId,
@@ -196,6 +219,15 @@ export function createBooksTools(
             language: b.language,
             readAt: b.readAt,
             notes: b.notes,
+            description: clipText(b.description, LIBRARY_DESCRIPTION_MAX_CHARS),
+            ...(longDescriptionsIncluded
+              ? {
+                  longDescription: clipText(
+                    b.longDescription,
+                    LIBRARY_LONG_DESCRIPTION_MAX_CHARS,
+                  ),
+                }
+              : {}),
           })),
         });
       },

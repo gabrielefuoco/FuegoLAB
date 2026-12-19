@@ -15,7 +15,7 @@ import {
   type MediaProposalTrack,
 } from "./hitlHandlers";
 import {
-  normalizeAccountPlaylists,
+  loadAccountPlaylists,
   normalizePlaylistDetails,
   type AccountPlaylist,
   type AccountPlaylistDetails,
@@ -238,8 +238,8 @@ export async function readAccountPlaylists(
   signal?: AbortSignal,
 ): Promise<{ status: "ok"; count: number; playlists: AccountPlaylist[] } | Record<string, unknown>> {
   try {
-    const raw = await ytm.accountPlaylists(instanceId, signal);
-    const playlists = normalizeAccountPlaylists(raw);
+    // Con il conteggio di «Liked Music» (`LM`) innestato dal dettaglio (QA2 B3).
+    const playlists = await loadAccountPlaylists(ytm, instanceId, signal);
     return { status: "ok", count: playlists.length, playlists };
   } catch (err) {
     const mapped = accountYtmFailure(err);

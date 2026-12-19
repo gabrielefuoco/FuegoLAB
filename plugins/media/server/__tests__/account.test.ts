@@ -14,7 +14,6 @@ import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
 import {
   MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE,
   MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE,
-  MEDIA_LIKE_ACTION_TYPE,
   buildYoutubeCookieJar,
   createMediaBackendApp,
   createMediaService,
@@ -408,7 +407,7 @@ describe("rotte account: stato, playlist, preferiti, cronologia, iscrizioni, vid
     });
   });
 
-  test("playlists: forma contrattuale, editable e cache breve (una sola chiamata a ytm)", async () => {
+  test("playlists: forma contrattuale, editable, conteggio di Liked Music e cache breve (una sola chiamata a ytm)", async () => {
     const harness = createHarness();
     const first = await callRoute(
       harness,
@@ -416,6 +415,17 @@ describe("rotte account: stato, playlist, preferiti, cronologia, iscrizioni, vid
     );
     expect(first.status).toBe(200);
     expect(first.body.playlists).toEqual([
+      {
+        // QA2 B3: il feed `playlist list` non porta il conteggio di LM (0 brani): il numero
+        // vero arriva dal dettaglio (`playlist show LM` → trackCount 316).
+        id: "LM",
+        title: "Liked Music",
+        description: "Auto playlist",
+        privacy: null,
+        itemCount: 316,
+        thumbnails: ["https://img.example/liked.jpg"],
+        editable: false,
+      },
       {
         id: "PLesistente",
         title: "Playlist esistente",
@@ -426,10 +436,14 @@ describe("rotte account: stato, playlist, preferiti, cronologia, iscrizioni, vid
         editable: true,
       },
     ]);
+    expect(first.body.playlists[0].itemCount).not.toBe(0);
     const callsAfterFirst = ytmCalls(harness).filter((call) =>
       call.startsWith("playlist list"),
     );
     expect(callsAfterFirst).toHaveLength(1);
+    expect(
+      ytmCalls(harness).filter((call) => call.startsWith("playlist show LM")),
+    ).toEqual(["playlist show LM --limit 1 --json"]);
 
     const second = await callRoute(
       harness,
@@ -438,6 +452,10 @@ describe("rotte account: stato, playlist, preferiti, cronologia, iscrizioni, vid
     expect(second.status).toBe(200);
     expect(
       ytmCalls(harness).filter((call) => call.startsWith("playlist list")),
+    ).toHaveLength(1);
+    // Anche il conteggio di LM viene dalla cache breve: nessuna seconda chiamata.
+    expect(
+      ytmCalls(harness).filter((call) => call.startsWith("playlist show LM")),
     ).toHaveLength(1);
   });
 
@@ -585,8 +603,14 @@ describe("tool account: letture", () => {
 
     const playlists = await call("media_account_playlists", {});
     expect(playlists.status).toBe("ok");
-    expect(playlists.count).toBe(1);
+    expect(playlists.count).toBe(2);
     expect(playlists.playlists[0]).toMatchObject({
+      id: "LM",
+      title: "Liked Music",
+      itemCount: 316,
+      editable: false,
+    });
+    expect(playlists.playlists[1]).toMatchObject({
       id: "PLesistente",
       title: "Playlist esistente",
       editable: true,
@@ -646,7 +670,7 @@ describe("tool account: letture", () => {
 
     const playlists = await call("media_account_playlists", {});
     expect(playlists.status).toBe("ok");
-    expect(playlists.count).toBe(1);
+    expect(playlists.count).toBe(2);
 
     const items = await call("media_playlist_items", { playlistId: "PLesistente" });
     expect(items.status).toBe("ok");
@@ -856,9 +880,13 @@ describe("proposte HITL account: playlist, libreria, like video", () => {
     );
   });
 
-  test("video: media_propose_account_playlist e media_propose_like con handler condivisi", async () => {
+  test("video: media_propose_account_playlist con handler condivisi (niente like dai video)", async () => {
     const harness = createHarness();
-    const { call } = makeCtx(harness, "video");
+    const { call, tools } = makeCtx(harness, "video");
+
+    // QA2 B4: il like video non è supportato in modo affidabile (rate_song tocca i Liked
+    // Songs di YouTube Music, non i «Piaciuti nei video»): il tool non esiste più.
+    expect(tools.map((tool) => tool.name)).not.toContain("media_propose_like");
 
     const created = await call("media_propose_account_playlist", {
       operation: "create",
@@ -877,21 +905,5 @@ describe("proposte HITL account: playlist, libreria, like video", () => {
     expect(ytmCalls(harness)).toContain(
       "playlist add PLcreata01 --json -- vidLL000001",
     );
-
-    const like = await call("media_propose_like", {
-      operation: "like",
-      tracks: [{ videoId: "vidWL000001", title: "Video da vedere" }],
-    });
-    expect(like.status).toBe("pending_user_confirmation");
-    const likeRow = pendingRow(harness, like.actionId);
-    expect(likeRow.actionType).toBe(MEDIA_LIKE_ACTION_TYPE);
-    const liked = await confirmProposal(harness, like.actionId);
-    expect(liked.result).toMatchObject({
-      acknowledged: true,
-      operation: "like",
-      remoteApplied: true,
-      count: 1,
-    });
-    expect(ytmCalls(harness)).toContain("like --json -- vidWL000001");
   });
 });

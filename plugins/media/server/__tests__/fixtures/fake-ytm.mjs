@@ -335,8 +335,16 @@ if (cmd === "playlist") {
 
   if (verb === "list") {
     finish({
-      count: 1,
+      count: 2,
       playlists: [
+        {
+          // «Liked Music»: come il feed vero, il conteggio non c'è (e editable resta false).
+          playlistId: "LM",
+          title: "Liked Music",
+          description: "Auto playlist",
+          owned: false,
+          thumbnails: [{ url: "https://img.example/liked.jpg" }],
+        },
         {
           playlistId: "PLesistente",
           title: "Playlist esistente",
@@ -353,6 +361,24 @@ if (cmd === "playlist") {
     const playlistId = argOf(2);
     if (playlistId === "PLmancante") fail(2, "playlist non trovata");
     if (playlistId === "PLaccountErrore") fail(1, secretLeak);
+    if (playlistId === "LM") {
+      // Il conteggio vero dei piaciuti sta solo qui (`get_playlist('LM')` → trackCount).
+      finish({
+        id: "LM",
+        title: "Liked Music",
+        description: "Auto playlist",
+        privacy: "PRIVATE",
+        trackCount: 316,
+        tracks: [
+          {
+            videoId: "like0000001",
+            title: "Brano piaciuto",
+            artists: [{ name: "Artista like" }],
+            setVideoId: "sv-l1",
+          },
+        ],
+      });
+    }
     if (playlistId === "PLesistente") {
       finish({
         id: "PLesistente",

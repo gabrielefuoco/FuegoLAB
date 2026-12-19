@@ -1004,7 +1004,6 @@ describe("Media end-to-end: ricerca → proposta → conferma → raccolta, vide
         "media_list_channels",
         "media_playlist_items",
         "media_propose_account_playlist",
-        "media_propose_like",
         "media_propose_music",
         "media_remove_channel",
         "media_transcribe",

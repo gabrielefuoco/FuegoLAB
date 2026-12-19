@@ -37,9 +37,13 @@ import { mediaSchema } from "./schema";
 import { createMusicTools, MUSIC_TOOL_LABELS } from "./musicTools";
 import { createVideoTools, VIDEO_TOOL_LABELS } from "./videoTools";
 import {
+  LIKED_MUSIC_PLAYLIST_ID,
+  loadAccountPlaylists,
   normalizeAccountPlaylists,
   normalizeAccountTracks,
   normalizeSubscriptions,
+  playlistTrackCount,
+  withPlaylistTrackCount,
 } from "./account";
 import {
   transcribeVideoToWorkspace,
@@ -71,7 +75,8 @@ Cosa fai:
 - Leggi il catalogo leggero di un canale con media_channel_videos (solo id e titolo, default 10): se cerchi un video preciso passa query per non importare tutto il canale; solo i video corrispondenti entrano nel catalogo Media come kind video.
 - Trascrivi un video con media_transcribe: solo sottotitoli (italiano e inglese), mai audio o video. La trascrizione finisce in un file nel workspace (out/transcripts/<videoId>.md): non incollarla in chat, leggila e riassumi in chat i punti principali. Se l'utente vuole conservarla, puoi salvare un .md dedicato nel workspace (out/).
 - Hai accesso all'account YouTube dell'istanza (la stessa sessione cookies di YouTube Music): leggi playlist e brani con media_account_playlists e media_playlist_items, i video piaciuti con media_video_liked, Guarda dopo con media_video_watch_later. Usa i tool account per i dati dell'account.
-- Per ogni scrittura sull'account (creare/modificare/cancellare playlist, aggiungere/togliere video, like/unlike) proponi una card HITL con media_propose_account_playlist o media_propose_like: non scrivere mai direttamente. Alla conferma l'handler esegue e riporta la ricevuta; all'annulla non si scrive nulla.
+- Per ogni scrittura sull'account (creare/modificare/cancellare playlist, aggiungere/togliere video) proponi una card HITL con media_propose_account_playlist: non scrivere mai direttamente. Alla conferma l'handler esegue e riporta la ricevuta; all'annulla non si scrive nulla.
+- I like/unlike NON sono un'azione del video: il like del wrapper scrive sui Liked Songs di YouTube Music (non sui «Piaciuti nei video» di YouTube, che restano di sola lettura con media_video_liked). Se l'utente chiede di mettere mi piace a un video, dilli che da qui non si può e non proporre card: il like dei video si gestisce su YouTube.
 - Quando la trascrizione nomina un artista o un brano, scrivi una proposta al musica con media_propose_music (origin: video): la proposta resta in attesa di conferma e il musica la riprende. Non scrivere mai raccolte, like o playlist direttamente.
 
 Limiti:
@@ -256,7 +261,6 @@ export function createMediaBackendApp(
       "media_video_liked",
       "media_video_watch_later",
       "media_propose_account_playlist",
-      "media_propose_like",
     ],
     // File sì (legge la trascrizione, salva note in out/), comandi no: yt-dlp lo chiama
     // il plugin, non il sandbox. Le skill sono in sola lettura.
@@ -450,8 +454,12 @@ export function createMediaBackendApp(
           resolveInstance,
         );
         try {
-          const playlists = normalizeAccountPlaylists(
-            await ytm.accountPlaylists(instanceId, c.req.raw.signal),
+          // `loadAccountPlaylists` innesta il conteggio di «Liked Music» (`LM`), che il
+          // feed `playlist list` non espone (QA2 B3).
+          const playlists = await loadAccountPlaylists(
+            ytm,
+            instanceId,
+            c.req.raw.signal,
           );
           return c.json({ playlists });
         } catch (err) {
@@ -1226,6 +1234,9 @@ export {
   type CookiePair,
 } from "./youtubeCookies";
 export {
+  LIKED_MUSIC_PLAYLIST_ID,
+  accountPlaylistsLoader,
+  loadAccountPlaylists,
   normalizeAccountPlaylist,
   normalizeAccountPlaylists,
   normalizeAccountTrack,
@@ -1235,6 +1246,8 @@ export {
   normalizePlaylistDetails,
   normalizeSubscription,
   normalizeSubscriptions,
+  playlistTrackCount,
+  withPlaylistTrackCount,
   type AccountLibraryAlbum,
   type AccountLibraryArtist,
   type AccountPlaylist,

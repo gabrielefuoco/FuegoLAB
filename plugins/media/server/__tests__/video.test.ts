@@ -188,11 +188,16 @@ describe("agente video: definizione, prompt e manifest", () => {
       "media_video_liked",
       "media_video_watch_later",
       "media_propose_account_playlist",
-      "media_propose_like",
     ]);
     for (const name of (video as { toolNames?: string[] }).toolNames!) {
       expect(video.toolLabels?.[name]?.length ?? 0).toBeGreaterThan(0);
     }
+    // QA2 B4: il like del wrapper scrive sui Liked Songs di YouTube Music, non sui «Piaciuti
+    // nei video»: il video non propone più una card di like e il prompt lo dice.
+    expect((video as { toolNames?: string[] }).toolNames).not.toContain(
+      "media_propose_like",
+    );
+    expect(video.systemPrompt).toContain("I like/unlike NON sono un'azione del video");
 
     const { tools } = makeCtx(harness);
     expect(tools.map((entry) => entry.name)).toEqual([
@@ -207,7 +212,6 @@ describe("agente video: definizione, prompt e manifest", () => {
       "media_video_liked",
       "media_video_watch_later",
       "media_propose_account_playlist",
-      "media_propose_like",
     ]);
     for (const entry of tools) {
       expect(entry.label.length).toBeGreaterThan(0);

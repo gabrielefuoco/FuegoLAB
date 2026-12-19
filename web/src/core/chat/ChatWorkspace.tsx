@@ -70,6 +70,7 @@ import {
   fetchMessagesPage,
   groupActionsByTurn,
   MessagesFetchError,
+  type MessagesPage,
 } from "./messagesApi";
 import {
   ChatApiError,
@@ -106,6 +107,12 @@ const EMPTY_CHATS: ChatSummary[] = [];
 
 /** Ogni quanto si rilegge la chat mentre un turno gira sul server senza stream. */
 const TURN_POLL_MS = 3000;
+/**
+ * Ogni quanto si rilegge la chat finché ci sono azioni HITL in attesa: la decisione può
+ * arrivare da un'altra porta (API, altra finestra, notifica) e questa chat non riceve
+ * nessun evento — senza un polling leggero la card resterebbe «in attesa» fino al reload.
+ */
+const PENDING_POLL_MS = 4000;
 /** Massimo di auto-riparazioni consecutive per widget rotti nella stessa chat. */
 const MAX_WIDGET_AUTO_REPAIRS = 2;
 
@@ -333,6 +340,21 @@ function testoMostrato(raw: string): string {
 
 /** Soglia (px) sotto cui lo scroller è considerato «in fondo». */
 export const SCROLL_BOTTOM_THRESHOLD_PX = 40;
+
+/**
+ * Il testo che parte in chat quando si tocca un'azione di un widget: il messaggio già
+ * pronto per l'utente e, **solo se il form ha campi**, i valori scelti. `formState` arriva
+ * `{}` (non `undefined`) per le azioni senza campi: senza il controllo sul numero di chiavi
+ * ogni messaggio si portava dietro `\n\nValori del form: {}` (QA1 BUG-2).
+ */
+export function widgetActionText(action: WidgetAction): string {
+  const formState = action.formState ?? {};
+  const values =
+    Object.keys(formState).length > 0
+      ? `\n\nValori del form: ${JSON.stringify(formState)}`
+      : "";
+  return `${action.humanFriendlyMessage}${values}`;
+}
 
 /** Vero quando lo scroller è già al fondo entro la tolleranza. */
 export function isNearScrollBottom(el: {
@@ -604,7 +626,13 @@ export function ChatWorkspace({
     ...volatileQueryOptions,
     refetchInterval: (query) => {
       if (isStreamingRef.current) return false;
-      return query.state.data?.activeTurnId ? TURN_POLL_MS : false;
+      const data = query.state.data;
+      if (data?.activeTurnId) return TURN_POLL_MS;
+      // Azioni in attesa: la decisione può arrivare da un'altra porta (QA2 B5).
+      if (data?.actions?.some((action) => action.status === "pending")) {
+        return PENDING_POLL_MS;
+      }
+      return false;
     },
   });
   const latestPage = latestQuery.data ?? null;
@@ -737,10 +765,21 @@ export function ChatWorkspace({
   const loadingMore = olderQuery.isFetching;
 
   const serverActions = latestPage?.actions;
+  // Ultimo stato visto per ogni azione: una decisione presa **da un'altra porta** (API, altra
+  // finestra, notifica) cambia lo stato sul server e il polling rilegge la pagina (QA2 B5).
+  const vistiStatiAzioniRef = useRef<Map<string, PendingAction["status"]>>(new Map());
   useEffect(() => {
     if (!serverActions) return;
+    let statoCambiato = false;
+    for (const action of serverActions) {
+      const prima = vistiStatiAzioniRef.current.get(action.id);
+      if (prima !== undefined && prima !== action.status) statoCambiato = true;
+      vistiStatiAzioniRef.current.set(action.id, action.status);
+    }
     setActionsByTurn(groupActionsByTurn(serverActions));
-  }, [serverActions]);
+    // Il `pendingCount` della lista chat è dell'altra porta: si riallinea anche lui.
+    if (statoCambiato) void queryClient.invalidateQueries({ queryKey: chatsKey });
+  }, [serverActions, queryClient, chatsKey]);
 
   // Cambio chat: si torna agganciati al fondo (si apre una conversazione nuova).
   useEffect(() => {
@@ -1269,8 +1308,7 @@ export function ChatWorkspace({
         return;
       }
       autoRepairCountRef.current = 0;
-      const values = action.formState ? `\n\nValori del form: ${JSON.stringify(action.formState)}` : "";
-      void sendWidgetTurn(`${action.humanFriendlyMessage}${values}`);
+      void sendWidgetTurn(widgetActionText(action));
     },
     [sendWidgetTurn],
   );
@@ -1537,6 +1575,21 @@ export function ChatWorkspace({
       (a) => a.id === updated.id,
     );
     const wasPending = !previous || previous.status === "pending";
+
+    // La fotografia nella cache è quella da cui riparte il polling delle pending: si
+    // aggiorna anche lì, così una decisione presa qui ferma subito il polling (QA2 B5).
+    queryClient.setQueryData<MessagesPage>(
+      chatKeys.messagesLatest(userId, updated.chatId),
+      (prev) =>
+        prev
+          ? {
+              ...prev,
+              actions: prev.actions.map((a) =>
+                a.id === updated.id ? updated : a,
+              ),
+            }
+          : prev,
+    );
 
     setActionsByTurn((prev) => {
       const list = prev[updated.turnId] ?? [];
