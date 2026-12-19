@@ -1,15 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import type { BookItem, BookUpsertPayload } from "@fuegolab/shared/books";
+import type { BookUpsertPayload } from "@fuegolab/shared/books";
 import {
   applyEditionToDraft,
   buildSimilarBooksPrompt,
+  collectLibraryFlairs,
   computeLibraryCounts,
+  computeStars,
   filterAndSortBooks,
+  formatRating,
   formatReadDate,
+  getBookFlair,
   parseBookUpsertResult,
+  resolveBookGallerySlots,
+  type BookViewItem,
 } from "../bookUtils";
 
-function makeBook(overrides: Partial<BookItem> = {}): BookItem {
+function makeBook(overrides: Partial<BookViewItem> = {}): BookViewItem {
   return {
     id: "b-1",
     externalId: null,
@@ -40,6 +46,19 @@ describe("books pure utils", () => {
     expect(formatted.toLowerCase()).toBe("dic 2026");
   });
 
+  test("computeStars e formatRating gestiscono la scala 0–10 a passi 0,5", () => {
+    expect(computeStars(null)).toEqual({ full: 0, half: false, empty: 5 });
+    expect(computeStars(0)).toEqual({ full: 0, half: false, empty: 5 });
+    expect(computeStars(8.5)).toEqual({ full: 4, half: true, empty: 0 });
+    expect(computeStars(10)).toEqual({ full: 5, half: false, empty: 0 });
+    expect(computeStars(8)).toEqual({ full: 4, half: false, empty: 1 });
+    expect(computeStars(5)).toEqual({ full: 2, half: true, empty: 2 });
+
+    expect(formatRating(8.5)).toBe("8,5");
+    expect(formatRating(10)).toBe("10");
+    expect(formatRating(null)).toBe("--");
+  });
+
   test("computeLibraryCounts conta letti e da leggere", () => {
     const books = [
       makeBook({ id: "1", status: "read" }),
@@ -49,13 +68,13 @@ describe("books pure utils", () => {
     expect(computeLibraryCounts(books)).toEqual({ read: 2, toRead: 1 });
   });
 
-  test("filterAndSortBooks filtra per stato, ricerca, fasce di voto e ordina per voto/recenti", () => {
-    const books: BookItem[] = [
-      makeBook({ id: "r1", title: "Solaris", authors: ["Stanislaw Lem"], rating: 9, readAt: "2026-12-05" }),
-      makeBook({ id: "r2", title: "Dune", authors: ["Frank Herbert"], rating: 8, readAt: "2026-12-03" }),
-      makeBook({ id: "r3", title: "Un libro medio", authors: ["Autore Tre"], rating: 6, readAt: "2026-12-02" }),
+  test("filterAndSortBooks filtra per stato, ricerca, fasce di voto (incluse mezze), flair e ordina", () => {
+    const books: BookViewItem[] = [
+      makeBook({ id: "r1", title: "Solaris", authors: ["Stanislaw Lem"], rating: 9, readAt: "2026-12-05", flair: ["Fantascienza", "Classico"] }),
+      makeBook({ id: "r2", title: "La vegetariana", authors: ["Han Kang"], rating: 8.5, readAt: "2026-12-03", flair: ["Narrativa"] }),
+      makeBook({ id: "r3", title: "Un libro medio", authors: ["Autore Tre"], rating: 6.5, readAt: "2026-12-02", flair: ["Narrativa"] }),
       makeBook({ id: "r4", title: "Senza Voto", authors: ["Autore Quattro"], rating: null, readAt: "2026-12-01" }),
-      makeBook({ id: "r5", title: "Capolavoro", authors: ["Italo Calvino"], rating: 10, readAt: "2026-11-15" }),
+      makeBook({ id: "r5", title: "Capolavoro", authors: ["Italo Calvino"], rating: 10, readAt: "2026-11-15", flair: ["Classico"] }),
       makeBook({ id: "t1", title: "Il deserto dei Tartari", authors: ["Dino Buzzati"], status: "to_read", rating: null, readAt: null }),
     ];
 
@@ -80,12 +99,36 @@ describe("books pure utils", () => {
     ).toEqual(["r5", "r1", "r2", "r3", "r4"]);
 
     expect(
-      filterAndSortBooks(books, { status: "read", search: "calvino", ratingFilter: "all", sortMode: "recent" }).map((b) => b.id),
-    ).toEqual(["r5"]);
+      filterAndSortBooks(books, { status: "read", search: "", ratingFilter: "all", sortMode: "title" }).map((b) => b.id),
+    ).toEqual(["r5", "r2", "r4", "r1", "r3"]);
+
+    expect(
+      filterAndSortBooks(books, { status: "read", search: "", ratingFilter: "all", sortMode: "recent", flairFilter: "Narrativa" }).map((b) => b.id),
+    ).toEqual(["r2", "r3"]);
 
     expect(
       filterAndSortBooks(books, { status: "to_read", search: "buzzati", ratingFilter: "9-10", sortMode: "rating" }).map((b) => b.id),
     ).toEqual(["t1"]);
+  });
+
+  test("getBookFlair, collectLibraryFlairs e resolveBookGallerySlots usano fallback puliti", () => {
+    const b1 = makeBook({ id: "1", flair: ["Narrativa", "Sudcoreana"], categories: ["Altro"] });
+    const b2 = makeBook({ id: "2", categories: ["Narrativa"] });
+    expect(getBookFlair(b1)).toEqual(["Narrativa", "Sudcoreana"]);
+    expect(getBookFlair(b2)).toEqual(["Narrativa"]);
+    expect(collectLibraryFlairs([b1, b2], "read")).toEqual(["Narrativa", "Sudcoreana"]);
+
+    const slots = resolveBookGallerySlots(
+      makeBook({
+        coverUrl: "/cover.jpg",
+        gallery: [{ kind: "spine", url: "/spine.jpg" }],
+      }),
+    );
+    expect(slots.map((s) => [s.kind, s.url])).toEqual([
+      ["cover", "/cover.jpg"],
+      ["spine", "/spine.jpg"],
+      ["back", null],
+    ]);
   });
 
   test("applyEditionToDraft scambia edizione, rimette la precedente tra le alternative e preserva sinossi/categorie", () => {
@@ -135,7 +178,6 @@ describe("books pure utils", () => {
       "Solaris (Ed. C)",
     ]);
 
-    // Gestisce anche alternative senza externalId senza eliminare altre edizioni null
     const nextDraft: BookUpsertPayload = { ...draft, ...patched };
     const patchedNull = applyEditionToDraft(nextDraft, nextDraft.alternatives![1]!);
     expect(patchedNull.metadata.title).toBe("Solaris (Ed. C)");

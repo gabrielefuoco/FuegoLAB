@@ -199,6 +199,13 @@
   --motion-slow: 240ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Safe-area inferiore per mobile: diventa 0px quando la tastiera virtuale è aperta. */
+  --kb-inset: env(safe-area-inset-bottom, 0px);
+}
+
+[data-kb-open="true"] {
+  --kb-inset: 0px;
 }
 
 [data-theme="light"] {
