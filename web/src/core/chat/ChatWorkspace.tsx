@@ -1079,6 +1079,17 @@ export function ChatWorkspace({
           [action.turnId]: [...list, action],
         };
       });
+      // Tieni allineata anche la pagina della chat: se l'azione resta pending
+      // (decisione da un'altra porta), il refetchInterval deve pollarla anche
+      // se la card è nata in streaming nella sessione corrente (QA6 N1).
+      const pendingKey = chatKeys.messagesLatest(userId, action.chatId);
+      queryClient.setQueryData<MessagesPage>(pendingKey, (prev) =>
+        prev
+          ? prev.actions.some((a) => a.id === action.id)
+            ? prev
+            : { ...prev, actions: [...prev.actions, action] }
+          : prev,
+      );
       patchChats((prev) =>
         prev.map((c) =>
           c.id === action.chatId
@@ -2168,8 +2179,12 @@ export function ChatWorkspace({
 
         {activeTurnId && !isStreaming && (
           <div className="chat-enter-fast flex items-center gap-2 rounded-control border border-subtle bg-elevated/45 px-3 py-2 text-meta text-secondary">
-            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
-            <span>{t("chat.turnRunning")}</span>
+            {steerNotice ? (
+              <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
+            ) : (
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+            )}
+            <span>{steerNotice ?? t("chat.turnRunning")}</span>
           </div>
         )}
 
