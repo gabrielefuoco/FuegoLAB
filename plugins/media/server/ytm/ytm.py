@@ -27,7 +27,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ytmlib import cmds_auth, cmds_decide, cmds_like, cmds_migrate, cmds_playlist, cmds_read  # noqa: E402
+from ytmlib import cmds_auth, cmds_account, cmds_decide, cmds_like, cmds_migrate, cmds_playlist, cmds_read  # noqa: E402
 from ytmlib import out  # noqa: E402
 from ytmlib.errors import EXIT_GATED, EXIT_OK, EXIT_USAGE, YtmError  # noqa: E402
 
@@ -82,6 +82,54 @@ def build_parser() -> argparse.ArgumentParser:
     songs.add_argument("--limit", type=int, default=25)
     songs.add_argument("--json", action="store_true")
     songs.set_defaults(func=cmds_read.run_library_songs)
+
+    liked = library_sub.add_parser("liked", help="brani piaciuti (Liked Songs)")
+    liked.add_argument("--limit", type=int, default=25)
+    liked.add_argument("--json", action="store_true")
+    liked.set_defaults(func=cmds_account.run_library_liked)
+
+    albums = library_sub.add_parser("albums", help="album in libreria")
+    albums.add_argument("--limit", type=int, default=25)
+    albums.add_argument("--json", action="store_true")
+    albums.set_defaults(func=cmds_account.run_library_albums)
+
+    artists = library_sub.add_parser("artists", help="artisti in libreria")
+    artists.add_argument("--limit", type=int, default=25)
+    artists.add_argument("--json", action="store_true")
+    artists.set_defaults(func=cmds_account.run_library_artists)
+
+    subscriptions = library_sub.add_parser("subscriptions", help="artisti a cui sei iscritto")
+    subscriptions.add_argument("--limit", type=int, default=25)
+    subscriptions.add_argument("--json", action="store_true")
+    subscriptions.set_defaults(func=cmds_account.run_library_subscriptions)
+
+    lib_add = library_sub.add_parser("add", help="salva brani nella libreria")
+    lib_add.add_argument("video_ids", nargs="*", metavar="videoId")
+    lib_add.add_argument("--file", metavar="PATH", help="un videoId per riga")
+    lib_add.add_argument("--json", action="store_true")
+    lib_add.set_defaults(func=cmds_account.run_library_add)
+
+    lib_remove = library_sub.add_parser("remove", help="togli brani dalla libreria")
+    lib_remove.add_argument("video_ids", nargs="*", metavar="videoId")
+    lib_remove.add_argument("--file", metavar="PATH", help="un videoId per riga")
+    lib_remove.add_argument("--json", action="store_true")
+    lib_remove.set_defaults(func=cmds_account.run_library_remove)
+
+    lib_subscribe = library_sub.add_parser("subscribe", help="iscriviti ad artisti (channelId)")
+    lib_subscribe.add_argument("channel_ids", nargs="+", metavar="channelId")
+    lib_subscribe.add_argument("--json", action="store_true")
+    lib_subscribe.set_defaults(func=cmds_account.run_library_subscribe)
+
+    lib_unsubscribe = library_sub.add_parser("unsubscribe", help="disiscriviti da artisti (channelId)")
+    lib_unsubscribe.add_argument("channel_ids", nargs="+", metavar="channelId")
+    lib_unsubscribe.add_argument("--json", action="store_true")
+    lib_unsubscribe.set_defaults(func=cmds_account.run_library_unsubscribe)
+
+    account = sub.add_parser("account", help="dati dell'account YouTube Music")
+    account_sub = account.add_subparsers(dest="sub", required=True, metavar="<sottocomando>")
+    account_info = account_sub.add_parser("info", help="nome, handle e foto dell'account")
+    account_info.add_argument("--json", action="store_true")
+    account_info.set_defaults(func=cmds_account.run_account_info)
 
     history = sub.add_parser("history", help="cosa hai ascoltato")
     history.add_argument("--limit", type=int, default=25)

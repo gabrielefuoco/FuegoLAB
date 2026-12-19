@@ -81,8 +81,26 @@ if (has("--skip-download") && has("--dump-single-json")) {
   process.exit(0);
 }
 
-// Catalogo leggero del canale: id + titolo, uno per riga (tab).
+// Catalogo leggero del canale o playlist account (WL/LL): id + titolo, uno per riga (tab).
 if (has("--flat-playlist") && has("--print")) {
+  if (url.includes("list=WL") || url.includes("list=LL")) {
+    if (process.env.FAKE_YT_DLP_AUTH_FAIL === "1") {
+      console.error("ERROR: Login required");
+      process.exit(1);
+    }
+    const cookiesFile = valueAfter("--cookies");
+    if (!cookiesFile || !fs.existsSync(cookiesFile)) {
+      console.error("ERROR: Login required: cookies mancanti");
+      process.exit(1);
+    }
+    if (url.includes("list=WL")) {
+      console.log("vidWL000001\\tVideo da vedere\\tCanale WL\\thttps://img.example/wl1.jpg");
+      console.log("vidWL000002\\tAltro da vedere\\tNA\\tNA");
+    } else {
+      console.log("vidLL000001\\tVideo piaciuto\\tCanale LL\\thttps://img.example/ll1.jpg");
+    }
+    process.exit(0);
+  }
   console.log("vidCiao001\\tCiao dal canale");
   console.log("vidCiao002\\tSecondo video");
   console.log("vidCiao002\\tDuplicato ignorato");

@@ -179,7 +179,103 @@ if (cmd === "search") {
   });
 }
 
+if (cmd === "account") {
+  const verb = args[1] ?? "";
+  if (verb === "info") {
+    finish({
+      accountName: "Alice Prova",
+      channelHandle: "@aliceprova",
+      accountPhotoUrl: "https://img.example/avatar.jpg",
+    });
+  }
+  fail(2, `sottocomando account sconosciuto: ${verb}`);
+}
+
 if (cmd === "library") {
+  const verb = args[1] ?? "";
+  if (verb === "liked") {
+    const limit = Number(valueAfter("--limit") || "50");
+    const tracks = [
+      {
+        videoId: "like0000001",
+        title: "Brano piaciuto",
+        artists: [{ name: "Artista like" }],
+        album: { name: "Album like" },
+        duration: "3:10",
+        duration_seconds: 190,
+        thumbnails: [{ url: "https://img.example/like.jpg" }],
+      },
+      {
+        videoId: "like0000002",
+        title: "Altro piaciuto",
+        artists: [{ name: "Altro artista" }],
+        duration: "2:40",
+        duration_seconds: 160,
+      },
+    ].slice(0, limit);
+    finish({ count: tracks.length, tracks });
+  }
+  if (verb === "albums") {
+    finish({
+      count: 1,
+      albums: [
+        {
+          browseId: "MPREb_album1",
+          playlistId: "OLAK5uy_album1",
+          title: "Album in libreria",
+          artists: [{ name: "Artista album" }],
+          year: "2020",
+          thumbnails: [{ url: "https://img.example/album.jpg" }],
+        },
+      ],
+    });
+  }
+  if (verb === "artists") {
+    finish({
+      count: 1,
+      artists: [
+        {
+          browseId: "UCartista1",
+          artist: "Artista in libreria",
+          subscribers: "1K",
+          thumbnails: [{ url: "https://img.example/artist.jpg" }],
+        },
+      ],
+    });
+  }
+  if (verb === "subscriptions") {
+    finish({
+      count: 1,
+      subscriptions: [
+        {
+          browseId: "UCiscritto1",
+          artist: "Artista seguito",
+          subscribers: "2K",
+          thumbnails: [{ url: "https://img.example/sub.jpg" }],
+        },
+      ],
+    });
+  }
+  if (verb === "add" || verb === "remove") {
+    const ids = positional(2);
+    if (ids.some((id) => id.includes("dead"))) fail(1, secretLeak);
+    if (ids.some((id) => id.includes("rate"))) fail(3, `HTTP 429 rate limit (${secretLeak})`);
+    if (verb === "add") {
+      finish({ added: ids, saltati: [], falliti: [] });
+    }
+    finish({ removed: ids, saltati: [], falliti: [] });
+  }
+  if (verb === "subscribe") {
+    const ids = positional(2);
+    if (ids.some((id) => id.includes("dead"))) fail(1, secretLeak);
+    finish({ iscritti: ids, falliti: [] });
+  }
+  if (verb === "unsubscribe") {
+    const ids = positional(2);
+    if (ids.some((id) => id.includes("dead"))) fail(1, secretLeak);
+    finish({ disiscritti: ids, falliti: [] });
+  }
+
   const songs = [
     {
       videoId: "lib00000001",
@@ -246,6 +342,8 @@ if (cmd === "playlist") {
           title: "Playlist esistente",
           description: "Una playlist già su YouTube Music",
           count: 2,
+          owned: true,
+          thumbnails: [{ url: "https://img.example/playlist.jpg" }],
         },
       ],
     });
@@ -254,6 +352,7 @@ if (cmd === "playlist") {
   if (verb === "show") {
     const playlistId = argOf(2);
     if (playlistId === "PLmancante") fail(2, "playlist non trovata");
+    if (playlistId === "PLaccountErrore") fail(1, secretLeak);
     if (playlistId === "PLesistente") {
       finish({
         id: "PLesistente",

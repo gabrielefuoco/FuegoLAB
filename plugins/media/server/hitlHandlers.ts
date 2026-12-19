@@ -9,6 +9,7 @@ import {
   type MediaCollection,
   type MediaService,
 } from "./mediaService";
+import { normalizePlaylistDetails } from "./account";
 import {
   YtmError,
   YtmRateLimitError,
@@ -42,6 +43,10 @@ function braniLabel(count: number): string {
 
 export const MEDIA_COLLECTION_ACTION_TYPE = "media.collection";
 export const MEDIA_LIKE_ACTION_TYPE = "media.like";
+/** CRUD su una playlist dell'account YouTube / YouTube Music (non solo raccolte locali). */
+export const MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE = "media.account_playlist";
+/** Salva/togli brani dalla libreria e iscrive/disiscrive artisti dell'account. */
+export const MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE = "media.account_library";
 
 /** Tetto del payload di una proposta: la card resta leggibile e il payload leggero. */
 export const MAX_PROPOSAL_TRACKS = 100;
@@ -153,6 +158,85 @@ export type MediaLikeProposalPayload = Static<
   typeof MediaLikeProposalPayloadSchema
 >;
 
+export const MediaAccountArtistSchema = Type.Object({
+  channelId: Type.String({ minLength: 1, maxLength: 128 }),
+  name: Type.Optional(
+    Type.Union([Type.String({ maxLength: 200 }), Type.Null()]),
+  ),
+});
+
+export type MediaAccountArtist = Static<typeof MediaAccountArtistSchema>;
+
+export const MediaAccountPlaylistProposalPayloadSchema = Type.Object({
+  operation: MediaCollectionOperationSchema,
+  /** Playlist dell'account (obbligatoria per update/delete/add_items/remove_items). */
+  playlistId: Type.Optional(
+    Type.Union([Type.String({ minLength: 1, maxLength: 128 }), Type.Null()]),
+  ),
+  name: Type.Optional(
+    Type.Union([Type.String({ minLength: 1, maxLength: 200 }), Type.Null()]),
+  ),
+  description: Type.Optional(
+    Type.Union([Type.String({ maxLength: 2000 }), Type.Null()]),
+  ),
+  privacy: Type.Optional(Type.Union([MediaPrivacySchema, Type.Null()])),
+  /** `false` = `name` è solo l'etichetta della card, non un rename. */
+  rename: Type.Optional(Type.Boolean()),
+  tracks: Type.Optional(
+    Type.Array(MediaProposalTrackSchema, { maxItems: MAX_PROPOSAL_TRACKS }),
+  ),
+  note: Type.Optional(
+    Type.Union([Type.String({ maxLength: 2000 }), Type.Null()]),
+  ),
+});
+
+export type MediaAccountPlaylistProposalPayload = Static<
+  typeof MediaAccountPlaylistProposalPayloadSchema
+>;
+
+export const MediaAccountLibraryProposalPayloadSchema = Type.Object({
+  operation: Type.Union([
+    Type.Literal("add"),
+    Type.Literal("remove"),
+    Type.Literal("subscribe"),
+    Type.Literal("unsubscribe"),
+  ]),
+  tracks: Type.Optional(
+    Type.Array(MediaProposalTrackSchema, { maxItems: MAX_PROPOSAL_TRACKS }),
+  ),
+  artists: Type.Optional(
+    Type.Array(MediaAccountArtistSchema, { maxItems: MAX_PROPOSAL_TRACKS }),
+  ),
+  note: Type.Optional(
+    Type.Union([Type.String({ maxLength: 2000 }), Type.Null()]),
+  ),
+});
+
+export type MediaAccountLibraryProposalPayload = Static<
+  typeof MediaAccountLibraryProposalPayloadSchema
+>;
+
+/** Ricevuta di una proposta su playlist dell'account. */
+export interface MediaAccountPlaylistProposalResult {
+  acknowledged: true;
+  operation: MediaCollectionOperation;
+  playlistId: string | null;
+  name: string | null;
+  remoteApplied: true;
+  tracks: { count: number; titles: string[] };
+  message: string;
+}
+
+/** Ricevuta di una proposta sulla libreria/iscrizioni dell'account. */
+export interface MediaAccountLibraryProposalResult {
+  acknowledged: true;
+  operation: "add" | "remove" | "subscribe" | "unsubscribe";
+  remoteApplied: true;
+  tracks: { count: number; titles: string[] };
+  artists: { count: number; names: string[] };
+  message: string;
+}
+
 /** Ricevuta di una proposta di raccolta, dopo il commit (cosa è stato fatto). */
 export interface MediaCollectionProposalResult {
   acknowledged: true;
@@ -238,6 +322,50 @@ export function mediaLikeProposalDedupeKey(payload: {
   return buildDedupeKey(["media-like", operation, [...trackIds].sort().join(",")]);
 }
 
+/** Identità di una proposta su playlist dell'account: operazione + playlist + brani. */
+export function mediaAccountPlaylistProposalDedupeKey(payload: {
+  operation?: string | null;
+  playlistId?: string | null;
+  name?: string | null;
+  tracks?: readonly { videoId?: string | null }[] | null;
+}): string | null {
+  const operation = payload.operation?.trim();
+  if (!operation) return null;
+  const target = payload.playlistId?.trim() || payload.name?.trim() || null;
+  if (!target) return null;
+  const trackIds = (payload.tracks ?? [])
+    .map((track) => track.videoId?.trim() ?? "")
+    .filter((id) => id.length > 0)
+    .sort()
+    .join(",");
+  const parts = ["media-account-playlist", operation, target];
+  if (trackIds) parts.push(trackIds);
+  return buildDedupeKey(parts);
+}
+
+/** Identità di una proposta sulla libreria/iscrizioni dell'account. */
+export function mediaAccountLibraryProposalDedupeKey(payload: {
+  operation?: string | null;
+  tracks?: readonly { videoId?: string | null }[] | null;
+  artists?: readonly { channelId?: string | null }[] | null;
+}): string | null {
+  const operation = payload.operation?.trim();
+  if (!operation) return null;
+  const trackIds = (payload.tracks ?? [])
+    .map((track) => track.videoId?.trim() ?? "")
+    .filter((id) => id.length > 0)
+    .sort()
+    .join(",");
+  const artistIds = (payload.artists ?? [])
+    .map((artist) => artist.channelId?.trim() ?? "")
+    .filter((id) => id.length > 0)
+    .sort()
+    .join(",");
+  const target = trackIds || artistIds;
+  if (!target) return null;
+  return buildDedupeKey(["media-account-library", operation, target]);
+}
+
 /**
  * Normalizza le tracce di una proposta: niente titoli vuoti, niente doppioni per
  * `videoId`, un tetto al payload (`MAX_PROPOSAL_TRACKS`).
@@ -310,6 +438,19 @@ interface CollectionPlan {
 interface LikePlan {
   operation: "like" | "unlike";
   tracks: MediaProposalTrack[];
+}
+
+interface AccountPlaylistPlan {
+  operation: MediaCollectionOperation;
+  playlistId: string | null;
+  name: string | null;
+  tracks: MediaProposalTrack[];
+}
+
+interface AccountLibraryPlan {
+  operation: "add" | "remove" | "subscribe" | "unsubscribe";
+  tracks: MediaProposalTrack[];
+  artists: Array<{ channelId: string; name: string }>;
 }
 
 function titlesReceipt(tracks: readonly MediaProposalTrack[]): {
@@ -868,6 +1009,324 @@ export function createMediaHitlHandlers(
                 : `Like tolti da ${braniLabel(receipt.count)}: ${joinTitles(receipt.titles)}.`,
           };
         });
+      },
+    }),
+
+    [MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE]: defineHitlHandler({
+      payloadSchema: MediaAccountPlaylistProposalPayloadSchema,
+      computeDedupeKey: mediaAccountPlaylistProposalDedupeKey,
+
+      async plan(payload, ctx): Promise<AccountPlaylistPlan> {
+        const instanceId = ctx.instanceId;
+        const operation = payload.operation;
+        const tracks = normalizeProposalTracks(payload.tracks);
+        const playlistIdIn = payload.playlistId?.trim() || null;
+        const nameIn = payload.name?.trim() || null;
+        const descriptionProvided = payload.description !== undefined;
+        const description =
+          payload.description === undefined
+            ? null
+            : payload.description === null
+              ? ""
+              : payload.description.trim();
+        const privacy = payload.privacy ?? null;
+
+        try {
+          switch (operation) {
+            case "create": {
+              if (!nameIn) {
+                throw new HitlValidationError(
+                  "Una playlist si crea con un nome.",
+                );
+              }
+              if (nameIn.includes("<") || nameIn.includes(">")) {
+                throw new HitlValidationError(
+                  "Il nome della playlist non può contenere < o >.",
+                );
+              }
+              const created = asRecord(
+                await ytm.playlistCreate(instanceId, {
+                  title: nameIn,
+                  ...(descriptionProvided ? { description: description ?? "" } : {}),
+                  ...(privacy === "PUBLIC" ? { public: true } : {}),
+                }),
+              );
+              const createdId =
+                typeof created?.playlistId === "string" &&
+                created.playlistId.trim()
+                  ? created.playlistId.trim()
+                  : null;
+              if (!createdId) {
+                throw new AppError(
+                  "AGENT_ERROR",
+                  "ytm non ha restituito l'id della playlist creata.",
+                  502,
+                );
+              }
+              if (privacy === "UNLISTED") {
+                await ytm.playlistEdit(instanceId, createdId, {
+                  privacy: "UNLISTED",
+                });
+              }
+              if (tracks.length > 0) {
+                await ytm.playlistAdd(
+                  instanceId,
+                  createdId,
+                  tracks.map((track) => track.videoId),
+                  { duplicates: false },
+                );
+              }
+              return {
+                operation,
+                playlistId: createdId,
+                name: nameIn,
+                tracks,
+              };
+            }
+
+            case "update": {
+              if (!playlistIdIn) {
+                throw new HitlValidationError(
+                  "playlistId obbligatorio per aggiornare una playlist.",
+                );
+              }
+              const patch: {
+                title?: string;
+                description?: string;
+                privacy?: MediaPrivacy;
+              } = {};
+              if (nameIn && payload.rename !== false) patch.title = nameIn;
+              if (descriptionProvided) patch.description = description ?? "";
+              if (privacy) patch.privacy = privacy;
+              if (
+                patch.title === undefined &&
+                patch.description === undefined &&
+                patch.privacy === undefined
+              ) {
+                throw new HitlValidationError(
+                  "Cosa cambia? Indica almeno uno tra name, description, privacy.",
+                );
+              }
+              await ytm.playlistEdit(instanceId, playlistIdIn, patch);
+              return {
+                operation,
+                playlistId: playlistIdIn,
+                name: nameIn,
+                tracks,
+              };
+            }
+
+            case "delete": {
+              if (!playlistIdIn) {
+                throw new HitlValidationError(
+                  "playlistId obbligatorio per cancellare una playlist.",
+                );
+              }
+              let remoteTracks: MediaProposalTrack[] = [];
+              let remoteName: string | null = null;
+              try {
+                const remote = normalizePlaylistDetails(
+                  await ytm.playlistShow(instanceId, playlistIdIn, {
+                    limit: MAX_PROPOSAL_TRACKS,
+                  }),
+                );
+                if (remote) {
+                  remoteName = remote.title;
+                  remoteTracks = remote.items.map((item) => ({
+                    videoId: item.videoId,
+                    title: item.title,
+                    ...(item.artists.length > 0
+                      ? { artists: item.artists }
+                      : {}),
+                  }));
+                }
+              } catch (err) {
+                const mapped = ytmHttpError(err);
+                if (mapped) throw mapped;
+                throw err;
+              }
+              await ytm.playlistDelete(instanceId, playlistIdIn);
+              return {
+                operation,
+                playlistId: playlistIdIn,
+                name: nameIn ?? remoteName,
+                tracks: tracks.length > 0 ? tracks : remoteTracks,
+              };
+            }
+
+            case "add_items": {
+              if (!playlistIdIn) {
+                throw new HitlValidationError(
+                  "playlistId obbligatorio per aggiungere brani.",
+                );
+              }
+              if (tracks.length === 0) {
+                throw new HitlValidationError(
+                  "Nessun brano da aggiungere: indica i videoId in tracks.",
+                );
+              }
+              await ytm.playlistAdd(
+                instanceId,
+                playlistIdIn,
+                tracks.map((track) => track.videoId),
+                { duplicates: true },
+              );
+              return {
+                operation,
+                playlistId: playlistIdIn,
+                name: nameIn,
+                tracks,
+              };
+            }
+
+            case "remove_items": {
+              if (!playlistIdIn) {
+                throw new HitlValidationError(
+                  "playlistId obbligatorio per togliere brani.",
+                );
+              }
+              if (tracks.length === 0) {
+                throw new HitlValidationError(
+                  "Nessun brano da togliere: indica i videoId in tracks.",
+                );
+              }
+              await ytm.playlistRemoveItems(
+                instanceId,
+                playlistIdIn,
+                tracks.map((track) => track.videoId),
+              );
+              return {
+                operation,
+                playlistId: playlistIdIn,
+                name: nameIn,
+                tracks,
+              };
+            }
+          }
+        } catch (err) {
+          const mapped = ytmHttpError(err);
+          if (mapped) throw mapped;
+          throw err;
+        }
+      },
+
+      commit(_tx, rawPlan): MediaAccountPlaylistProposalResult {
+        const plan = rawPlan as AccountPlaylistPlan;
+        const receipt = titlesReceipt(plan.tracks);
+        const playlistId = plan.playlistId;
+        const label = plan.name ?? playlistId ?? "playlist";
+        const idSuffix = playlistId ? ` (${playlistId})` : "";
+        let message: string;
+        switch (plan.operation) {
+          case "create":
+            message = `Playlist YouTube Music «${label}» creata${idSuffix} con ${braniLabel(receipt.count)}.`;
+            break;
+          case "update":
+            message = `Playlist YouTube Music «${label}» aggiornata${idSuffix}.`;
+            break;
+          case "delete":
+            message = `Playlist YouTube Music «${label}» cancellata${idSuffix}: ${braniLabel(receipt.count)} persi.`;
+            break;
+          case "add_items":
+            message = `Aggiunti ${braniLabel(receipt.count)} alla playlist «${label}»${idSuffix}.`;
+            break;
+          case "remove_items":
+            message = `Tolti ${braniLabel(receipt.count)} dalla playlist «${label}»${idSuffix}.`;
+            break;
+        }
+        return {
+          acknowledged: true,
+          operation: plan.operation,
+          playlistId,
+          name: plan.name,
+          remoteApplied: true,
+          tracks: receipt,
+          message,
+        };
+      },
+    }),
+
+    [MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE]: defineHitlHandler({
+      payloadSchema: MediaAccountLibraryProposalPayloadSchema,
+      computeDedupeKey: mediaAccountLibraryProposalDedupeKey,
+
+      async plan(payload, ctx): Promise<AccountLibraryPlan> {
+        const instanceId = ctx.instanceId;
+        const operation = payload.operation;
+        const tracks = normalizeProposalTracks(payload.tracks);
+        const artists = (payload.artists ?? [])
+          .map((artist) => ({
+            channelId: artist.channelId.trim(),
+            name: artist.name?.trim() || artist.channelId.trim(),
+          }))
+          .filter((artist) => artist.channelId.length > 0);
+        try {
+          if (operation === "add" || operation === "remove") {
+            if (tracks.length === 0) {
+              throw new HitlValidationError(
+                "Nessun brano: indica i videoId in tracks.",
+              );
+            }
+            const ids = tracks.map((track) => track.videoId);
+            if (operation === "add") {
+              await ytm.libraryAdd(instanceId, ids);
+            } else {
+              await ytm.libraryRemove(instanceId, ids);
+            }
+            return { operation, tracks, artists: [] };
+          }
+          if (artists.length === 0) {
+            throw new HitlValidationError(
+              "Nessun artista: indica gli channelId in artists.",
+            );
+          }
+          const channelIds = artists.map((artist) => artist.channelId);
+          if (operation === "subscribe") {
+            await ytm.subscribeArtists(instanceId, channelIds);
+          } else {
+            await ytm.unsubscribeArtists(instanceId, channelIds);
+          }
+          return { operation, tracks: [], artists };
+        } catch (err) {
+          const mapped = ytmHttpError(err);
+          if (mapped) throw mapped;
+          throw err;
+        }
+      },
+
+      commit(_tx, rawPlan): MediaAccountLibraryProposalResult {
+        const plan = rawPlan as AccountLibraryPlan;
+        const trackReceipt = titlesReceipt(plan.tracks);
+        const artistNames = plan.artists
+          .slice(0, RECEIPT_TITLE_LIMIT)
+          .map((artist) => artist.name);
+        const artistReceipt = {
+          count: plan.artists.length,
+          names: artistNames,
+        };
+        let message: string;
+        switch (plan.operation) {
+          case "add":
+            message = `Salvati in libreria ${braniLabel(trackReceipt.count)}: ${joinTitles(trackReceipt.titles)}.`;
+            break;
+          case "remove":
+            message = `Tolti dalla libreria ${braniLabel(trackReceipt.count)}: ${joinTitles(trackReceipt.titles)}.`;
+            break;
+          case "subscribe":
+            message = `Iscritto agli artisti: ${joinTitles(artistReceipt.names)}.`;
+            break;
+          case "unsubscribe":
+            message = `Disiscritto dagli artisti: ${joinTitles(artistReceipt.names)}.`;
+            break;
+        }
+        return {
+          acknowledged: true,
+          operation: plan.operation,
+          remoteApplied: true,
+          tracks: trackReceipt,
+          artists: artistReceipt,
+          message,
+        };
       },
     }),
   };

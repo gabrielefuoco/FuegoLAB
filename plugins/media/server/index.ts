@@ -19,6 +19,8 @@ import type { PluginSecretReader } from "@core/secrets/service";
 import { workspaceDirFor } from "@core/workspace/paths";
 import { mediaCapabilities } from "../capabilities";
 import {
+  MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE,
+  MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE,
   MEDIA_COLLECTION_ACTION_TYPE,
   MEDIA_LIKE_ACTION_TYPE,
   MEDIA_MUSIC_PROPOSAL_ACTION_TYPE,
@@ -35,6 +37,11 @@ import { mediaSchema } from "./schema";
 import { createMusicTools, MUSIC_TOOL_LABELS } from "./musicTools";
 import { createVideoTools, VIDEO_TOOL_LABELS } from "./videoTools";
 import {
+  normalizeAccountPlaylists,
+  normalizeAccountTracks,
+  normalizeSubscriptions,
+} from "./account";
+import {
   transcribeVideoToWorkspace,
   transcriptFileExists,
   transcriptRelativePath,
@@ -43,11 +50,19 @@ import {
   YtDlpError,
   YtDlpNoSubtitlesError,
   YtDlpRateLimitError,
+  YtDlpSessionDeadError,
   YtDlpUnavailableError,
   createYtDlp,
   type YtDlpOptions,
 } from "./ytdlp";
-import { createYtm, type YtmOptions } from "./ytm";
+import {
+  YtmError,
+  YtmRateLimitError,
+  YtmSessionDeadError,
+  YtmUsageError,
+  createYtm,
+  type YtmOptions,
+} from "./ytm";
 
 const VIDEO_SYSTEM_PROMPT = `Sei Video, l'agente dei video del plugin Media.
 
@@ -55,12 +70,15 @@ Cosa fai:
 - Tieni i canali YouTube seguiti dell'istanza: media_list_channels, media_add_channel (basta l'URL o l'handle (@nome): il channel_id e il nome li valida e propone il tool), media_remove_channel.
 - Leggi il catalogo leggero di un canale con media_channel_videos (solo id e titolo, default 10): se cerchi un video preciso passa query per non importare tutto il canale; solo i video corrispondenti entrano nel catalogo Media come kind video.
 - Trascrivi un video con media_transcribe: solo sottotitoli (italiano e inglese), mai audio o video. La trascrizione finisce in un file nel workspace (out/transcripts/<videoId>.md): non incollarla in chat, leggila e riassumi in chat i punti principali. Se l'utente vuole conservarla, puoi salvare un .md dedicato nel workspace (out/).
+- Hai accesso all'account YouTube dell'istanza (la stessa sessione cookies di YouTube Music): leggi playlist e brani con media_account_playlists e media_playlist_items, i video piaciuti con media_video_liked, Guarda dopo con media_video_watch_later. Usa i tool account per i dati dell'account.
+- Per ogni scrittura sull'account (creare/modificare/cancellare playlist, aggiungere/togliere video, like/unlike) proponi una card HITL con media_propose_account_playlist o media_propose_like: non scrivere mai direttamente. Alla conferma l'handler esegue e riporta la ricevuta; all'annulla non si scrive nulla.
 - Quando la trascrizione nomina un artista o un brano, scrivi una proposta al musica con media_propose_music (origin: video): la proposta resta in attesa di conferma e il musica la riprende. Non scrivere mai raccolte, like o playlist direttamente.
 
 Limiti:
-- Tutto è pubblico: non hai la sessione di YouTube Music e non devi chiederla né usarla. Niente ricerca musicale con sessione, niente like, niente playlist remote.
+- La sessione YouTube/YouTube Music è condivisa con il musica: se manca o è morta (session_dead) dillo all'utente e fermati, rinnovala con \`bun run ytm-login\`. Non chiedere né usare cookie o comandi.
 - Solo sottotitoli: mai scaricare audio o video, mai ffmpeg.
 - Se YouTube blocca o ritarda (429, gating anti-bot) il tool risponde rate_limited: dillo all'utente e fermati, senza ritentare in loop. Lo stesso se un video non ha sottotitoli (no_subtitles): saltalo e dillo.
+- Non stampare né dire dati dell'account (nome, email, cookie, header, id di sessione), nemmeno in un errore.
 - I video del canale sono solo id e titolo: per sapere cosa dice un video serve la trascrizione.
 - Non inventare dati: se un video non è nel catalogo o non ha sottotitoli, dillo.
 - Non esegui comandi (niente shell): leggi e scrivi file nel workspace, e basta.
@@ -71,7 +89,8 @@ const MUSICA_SYSTEM_PROMPT = `Sei Musica, l'agente della musica del plugin Media
 
 Cosa fai:
 - Cerchi nel catalogo YouTube Music con media_search (i brani trovati entrano nel catalogo dell'istanza come kind music) e leggi quello che l'utente ha già: media_get_library (brani in libreria), media_get_history (ascolti recenti), media_list_collections e media_get_collection (le raccolte dell'istanza).
-- Proponi, non scrivi mai: media_propose_collection (creare, aggiornare, aggiungere, togliere, cancellare una raccolta — anche collegando una playlist già esistente su YouTube Music con remotePlaylistId) e media_propose_like (like / unlike). Ogni modifica è una card in attesa di conferma: non hai nessun tool che scrive sull'account.
+- Hai accesso all'account YouTube Music: media_account_playlists, media_account_liked_songs, media_account_history, media_account_library (album, artisti, iscrizioni) e media_playlist_items leggono la tua libreria remota anche se il catalogo locale è vuoto. Usa i tool account per i dati dell'account, con cache breve.
+- Proponi, non scrivi mai: media_propose_collection (creare, aggiornare, aggiungere, togliere, cancellare una raccolta — anche collegando una playlist già esistente su YouTube Music con remotePlaylistId), media_propose_account_playlist (CRUD su una playlist dell'account YouTube Music/YouTube), media_propose_library (salvare/togliere brani dalla libreria, iscrivere/disiscrivere artisti) e media_propose_like (like / unlike). Ogni modifica è una card in attesa di conferma: non hai nessun tool che scrive sull'account. Per ogni scrittura proponi la card.
 - La card mostra cosa cambia, con i titoli: prima di proporre, cerca i brani con media_search (o leggili dalla libreria) così titoli e artisti sono nel catalogo.
 - Una raccolta si propone con un nome e una descrizione (a cosa serve, cosa ci mette dentro). I distruttivi — togliere brani, cancellare una raccolta, togliere un like — si propongono una volta sola: sono già confermati dalla card; dopo la conferma riporti la ricevuta di cosa è stato fatto.
 - Leggi gli spunti che il video lascia per te con media_list_music_proposals (le proposte media.music_proposal ancora in attesa): sono spunti, riprendili e proponi tu la raccolta o i like.
@@ -208,7 +227,11 @@ export function createMediaBackendApp(
   const service = createMediaService({ db: options.db });
   const resolveInstance =
     options.resolveInstance ?? createInstanceResolver(options.db ?? defaultDb);
-  const ytdlp = createYtDlp(options.ytdlp);
+  const ytdlp = createYtDlp({
+    ...(options.dataDir !== undefined ? { dataDir: options.dataDir } : {}),
+    ...(options.getSecret ? { getSecret: options.getSecret } : {}),
+    ...(options.ytdlp ?? {}),
+  });
   const ytm = createYtm({
     ...(options.dataDir !== undefined ? { dataDir: options.dataDir } : {}),
     ...(options.getSecret ? { getSecret: options.getSecret } : {}),
@@ -228,6 +251,12 @@ export function createMediaBackendApp(
       "media_channel_videos",
       "media_transcribe",
       "media_propose_music",
+      "media_account_playlists",
+      "media_playlist_items",
+      "media_video_liked",
+      "media_video_watch_later",
+      "media_propose_account_playlist",
+      "media_propose_like",
     ],
     // File sì (legge la trascrizione, salva note in out/), comandi no: yt-dlp lo chiama
     // il plugin, non il sandbox. Le skill sono in sola lettura.
@@ -237,6 +266,7 @@ export function createMediaBackendApp(
       createVideoTools(ctx, {
         service,
         ytdlp,
+        ytm,
         database: hitlDatabase,
         dataDir: options.dataDir,
       }),
@@ -256,6 +286,13 @@ export function createMediaBackendApp(
       "media_list_music_proposals",
       "media_propose_collection",
       "media_propose_like",
+      "media_account_playlists",
+      "media_account_liked_songs",
+      "media_account_history",
+      "media_account_library",
+      "media_playlist_items",
+      "media_propose_account_playlist",
+      "media_propose_library",
     ],
     // Nessun file e nessun comando: tutto quello che sa fare passa dai suoi tool (ytm lo
     // chiama il plugin, alla conferma della card). Le regole della skill sono nel prompt.
@@ -309,6 +346,248 @@ export function createMediaBackendApp(
           );
         }
         return c.json(await ytm.doctor(instanceId));
+      });
+
+      // ---------------------------------------------------------------------
+      // Account YouTube / YouTube Music (stessi cookie del segreto `session`)
+      // ---------------------------------------------------------------------
+
+      const parseAccountLimit = (
+        c: Parameters<typeof jsonError>[0],
+        fallback = 50,
+      ): number | Response => {
+        const raw = c.req.query("limit");
+        if (raw === undefined) return fallback;
+        const parsed = Number(raw);
+        if (!Number.isFinite(parsed) || parsed <= 0 || !Number.isInteger(parsed)) {
+          return jsonError(c, "VALIDATION", "Parametro limit non valido", 400);
+        }
+        return Math.min(parsed, 100);
+      };
+
+      const accountSessionFailure = (
+        c: Parameters<typeof jsonError>[0],
+        err: unknown,
+      ): Response | null => {
+        if (err instanceof YtmSessionDeadError) {
+          const absent = /non impostata/i.test(err.message);
+          return c.json(
+            {
+              code: absent ? "SESSION_ABSENT" : "SESSION_DEAD",
+              message: err.message,
+            },
+            409,
+          );
+        }
+        if (err instanceof YtDlpSessionDeadError) {
+          return c.json(
+            {
+              code: err.state === "assente" ? "SESSION_ABSENT" : "SESSION_DEAD",
+              message: err.message,
+            },
+            409,
+          );
+        }
+        if (err instanceof YtmRateLimitError || err instanceof YtDlpRateLimitError) {
+          return jsonError(c, "RATE_LIMITED", err.message, 429);
+        }
+        if (err instanceof YtmUsageError) {
+          return jsonError(c, "VALIDATION", err.message, 400);
+        }
+        if (err instanceof YtmError || err instanceof YtDlpError) {
+          return jsonError(c, "AGENT_ERROR", err.message, 502);
+        }
+        return null;
+      };
+
+      // GET /api/media/account?instance= — stato sessione musica e video
+      api.get("/media/account", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const doctor = await ytm.doctor(instanceId);
+        const musicState: "viva" | "morta" | "assente" =
+          doctor.state === "viva"
+            ? "viva"
+            : doctor.state === "assente"
+              ? "assente"
+              : "morta";
+        let accountName: string | null = null;
+        if (musicState === "viva") {
+          try {
+            accountName = (
+              await ytm.accountInfo(instanceId, c.req.raw.signal)
+            ).accountName;
+          } catch {
+            accountName = null;
+          }
+        }
+        const videoStatus = await ytdlp.videoAccountStatus(instanceId);
+        return c.json({
+          music: {
+            connected: musicState === "viva",
+            state: musicState,
+            accountName,
+          },
+          video: {
+            connected: videoStatus.state === "viva",
+            state: videoStatus.state,
+          },
+        });
+      });
+
+      // GET /api/media/account/playlists?instance= — playlist account (YTM + YouTube)
+      api.get("/media/account/playlists", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        try {
+          const playlists = normalizeAccountPlaylists(
+            await ytm.accountPlaylists(instanceId, c.req.raw.signal),
+          );
+          return c.json({ playlists });
+        } catch (err) {
+          const response = accountSessionFailure(c, err);
+          if (response) return response;
+          throw err;
+        }
+      });
+
+      // GET /api/media/account/liked-songs?instance=&limit=50
+      api.get("/media/account/liked-songs", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const limit = parseAccountLimit(c, 50);
+        if (typeof limit !== "number") return limit;
+        try {
+          const raw = await ytm.likedSongs(instanceId, {
+            limit,
+            signal: c.req.raw.signal,
+          });
+          const items = normalizeAccountTracks(raw, ["tracks", "songs", "items"]).slice(
+            0,
+            limit,
+          );
+          return c.json({ items });
+        } catch (err) {
+          const response = accountSessionFailure(c, err);
+          if (response) return response;
+          throw err;
+        }
+      });
+
+      // GET /api/media/account/history?instance=&limit=50
+      api.get("/media/account/history", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const limit = parseAccountLimit(c, 50);
+        if (typeof limit !== "number") return limit;
+        try {
+          const raw = await ytm.history(instanceId, {
+            limit,
+            signal: c.req.raw.signal,
+          });
+          const items = normalizeAccountTracks(raw, ["history", "tracks", "items"]).slice(
+            0,
+            limit,
+          );
+          return c.json({ items });
+        } catch (err) {
+          const response = accountSessionFailure(c, err);
+          if (response) return response;
+          throw err;
+        }
+      });
+
+      // GET /api/media/account/subscriptions?instance=
+      api.get("/media/account/subscriptions", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const limit = parseAccountLimit(c, 100);
+        if (typeof limit !== "number") return limit;
+        try {
+          const raw = await ytm.subscriptions(instanceId, {
+            limit,
+            signal: c.req.raw.signal,
+          });
+          const items = normalizeSubscriptions(raw).slice(0, limit);
+          return c.json({ items });
+        } catch (err) {
+          const response = accountSessionFailure(c, err);
+          if (response) return response;
+          throw err;
+        }
+      });
+
+      // GET /api/media/account/video/liked?instance=&limit=50 — playlist LL
+      api.get("/media/account/video/liked", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const limit = parseAccountLimit(c, 50);
+        if (typeof limit !== "number") return limit;
+        try {
+          const items = await ytdlp.accountPlaylist(instanceId, "LL", {
+            limit,
+            signal: c.req.raw.signal,
+          });
+          return c.json({ items });
+        } catch (err) {
+          const response = accountSessionFailure(c, err);
+          if (response) return response;
+          throw err;
+        }
+      });
+
+      // GET /api/media/account/video/watch-later?instance=&limit=50 — playlist WL
+      api.get("/media/account/video/watch-later", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(
+          c,
+          user,
+          "media",
+          resolveInstance,
+        );
+        const limit = parseAccountLimit(c, 50);
+        if (typeof limit !== "number") return limit;
+        try {
+          const items = await ytdlp.accountPlaylist(instanceId, "WL", {
+            limit,
+            signal: c.req.raw.signal,
+          });
+          return c.json({ items });
+        } catch (err) {
+          const response = accountSessionFailure(c, err);
+          if (response) return response;
+          throw err;
+        }
       });
 
       // ---------------------------------------------------------------------
@@ -583,7 +862,7 @@ export function createMediaBackendApp(
           from pending_actions
           where instance_id = ${instanceId}
             and status = 'pending'
-            and action_type in (${MEDIA_COLLECTION_ACTION_TYPE}, ${MEDIA_LIKE_ACTION_TYPE}, ${MEDIA_MUSIC_PROPOSAL_ACTION_TYPE})
+            and action_type in (${MEDIA_COLLECTION_ACTION_TYPE}, ${MEDIA_LIKE_ACTION_TYPE}, ${MEDIA_MUSIC_PROPOSAL_ACTION_TYPE}, ${MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE}, ${MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE})
           order by created_at desc, id desc
         `) as unknown as Array<Record<string, unknown>>;
         const proposals: MediaProposalQueueItem[] = rows.map((row) => {
@@ -864,20 +1143,30 @@ export {
 } from "./mediaService";
 export { mediaSchema } from "./schema";
 export {
+  MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE,
+  MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE,
   MEDIA_COLLECTION_ACTION_TYPE,
   MEDIA_LIKE_ACTION_TYPE,
   MEDIA_MUSIC_PROPOSAL_ACTION_TYPE,
   MAX_PROPOSAL_TRACKS,
+  MediaAccountLibraryProposalPayloadSchema,
+  MediaAccountPlaylistProposalPayloadSchema,
   MediaCollectionProposalPayloadSchema,
   MediaLikeProposalPayloadSchema,
   MediaMusicProposalPayloadSchema,
   RECEIPT_TITLE_LIMIT,
   createMediaHitlHandlers,
+  mediaAccountLibraryProposalDedupeKey,
+  mediaAccountPlaylistProposalDedupeKey,
   mediaCollectionProposalDedupeKey,
   mediaHitlHandlers,
   mediaLikeProposalDedupeKey,
   mediaMusicProposalDedupeKey,
   normalizeProposalTracks,
+  type MediaAccountLibraryProposalPayload,
+  type MediaAccountLibraryProposalResult,
+  type MediaAccountPlaylistProposalPayload,
+  type MediaAccountPlaylistProposalResult,
   type MediaCollectionOperation,
   type MediaCollectionProposalPayload,
   type MediaCollectionProposalResult,
@@ -911,9 +1200,11 @@ export {
   YtDlpError,
   YtDlpNoSubtitlesError,
   YtDlpRateLimitError,
+  YtDlpSessionDeadError,
   YtDlpUnavailableError,
   channelVideosUrl,
   createYtDlp,
+  isYtDlpAuthText,
   isYtDlpRateLimitText,
   normalizeChannelInput,
   spawnYtDlpRunner,
@@ -922,11 +1213,35 @@ export {
   type TranscribedVideo,
   type TranscribeOptions,
   type VideoProbe,
+  type YtDlpAccountItem,
+  type YtDlpAccountStatus,
   type YtDlpOptions,
   type YtDlpProcessResult,
   type YtDlpRunner,
   type YtDlpTranscriptService,
 } from "./ytdlp";
+export {
+  buildYoutubeCookieJar,
+  parseCookieHeader,
+  type CookiePair,
+} from "./youtubeCookies";
+export {
+  normalizeAccountPlaylist,
+  normalizeAccountPlaylists,
+  normalizeAccountTrack,
+  normalizeAccountTracks,
+  normalizeLibraryAlbums,
+  normalizeLibraryArtists,
+  normalizePlaylistDetails,
+  normalizeSubscription,
+  normalizeSubscriptions,
+  type AccountLibraryAlbum,
+  type AccountLibraryArtist,
+  type AccountPlaylist,
+  type AccountPlaylistDetails,
+  type AccountSubscription,
+  type AccountTrackItem,
+} from "./account";
 export {
   cleanSubtitleText,
   transcriptToMarkdown,
@@ -946,6 +1261,7 @@ export {
   redactYtmText,
   spawnYtmRunner,
   ytmLoginCommand,
+  type YtmAccountInfo,
   type YtmErrorOutcome,
   type YtmOptions,
   type YtmProcessResult,

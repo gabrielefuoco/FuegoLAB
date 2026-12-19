@@ -183,6 +183,12 @@ describe("agente video: definizione, prompt e manifest", () => {
       "media_channel_videos",
       "media_transcribe",
       "media_propose_music",
+      "media_account_playlists",
+      "media_playlist_items",
+      "media_video_liked",
+      "media_video_watch_later",
+      "media_propose_account_playlist",
+      "media_propose_like",
     ]);
     for (const name of (video as { toolNames?: string[] }).toolNames!) {
       expect(video.toolLabels?.[name]?.length ?? 0).toBeGreaterThan(0);
@@ -196,6 +202,12 @@ describe("agente video: definizione, prompt e manifest", () => {
       "media_channel_videos",
       "media_transcribe",
       "media_propose_music",
+      "media_account_playlists",
+      "media_playlist_items",
+      "media_video_liked",
+      "media_video_watch_later",
+      "media_propose_account_playlist",
+      "media_propose_like",
     ]);
     for (const entry of tools) {
       expect(entry.label.length).toBeGreaterThan(0);
@@ -365,6 +377,13 @@ describe("agente video: catalogo video del canale", () => {
         transcribe: async () => {
           throw new Error("unused");
         },
+        accountPlaylist: async () => {
+          throw new Error("unused");
+        },
+        videoAccountStatus: async () => ({
+          connected: true,
+          state: "viva" as const,
+        }),
       },
     });
     const listVideosTool = customTools.find((t) => t.name === "media_channel_videos")!;

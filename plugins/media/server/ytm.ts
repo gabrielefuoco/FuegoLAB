@@ -141,6 +141,8 @@ export interface YtmOptions {
   /** Timeout di un singolo processo `ytm` (default 120 s). */
   timeoutMs?: number;
   now?: () => Date;
+  /** Cache breve delle letture account (default 30 s, 0 = nessuna cache). */
+  cacheTtlMs?: number;
 }
 
 export const YTM_ORIGIN = "https://music.youtube.com";
@@ -454,8 +456,52 @@ function interpretFailure(
   }
 }
 
+export interface YtmAccountInfo {
+  accountName: string | null;
+  channelHandle: string | null;
+  accountPhotoUrl: string | null;
+}
+
 export interface YtmService {
   doctor(instanceId: string): Promise<YtmSessionStatus>;
+  accountInfo(instanceId: string, signal?: AbortSignal): Promise<YtmAccountInfo>;
+  accountPlaylists(instanceId: string, signal?: AbortSignal): Promise<unknown>;
+  likedSongs(
+    instanceId: string,
+    options?: { limit?: number; signal?: AbortSignal },
+  ): Promise<unknown>;
+  subscriptions(
+    instanceId: string,
+    options?: { limit?: number; signal?: AbortSignal },
+  ): Promise<unknown>;
+  libraryAlbums(
+    instanceId: string,
+    options?: { limit?: number; signal?: AbortSignal },
+  ): Promise<unknown>;
+  libraryArtists(
+    instanceId: string,
+    options?: { limit?: number; signal?: AbortSignal },
+  ): Promise<unknown>;
+  libraryAdd(
+    instanceId: string,
+    videoIds: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<unknown>;
+  libraryRemove(
+    instanceId: string,
+    videoIds: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<unknown>;
+  subscribeArtists(
+    instanceId: string,
+    channelIds: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<unknown>;
+  unsubscribeArtists(
+    instanceId: string,
+    channelIds: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<unknown>;
   search(
     instanceId: string,
     query: string,
@@ -526,6 +572,40 @@ export function createYtm(options: YtmOptions = {}): YtmService {
   const runner = options.runner ?? spawnYtmRunner(command);
   const timeoutMs = Math.max(1, Math.trunc(options.timeoutMs ?? DEFAULT_TIMEOUT_MS));
   const now = options.now ?? (() => new Date());
+  const cacheTtlMs = Math.max(0, Math.trunc(options.cacheTtlMs ?? 30_000));
+  const accountCache = new Map<string, { at: number; value: unknown }>();
+
+  function cacheKey(instanceId: string, name: string, params: unknown): string {
+    return `${instanceId}:${name}:${JSON.stringify(params ?? null)}`;
+  }
+
+  function invalidateAccountCache(instanceId: string): void {
+    const prefix = `${instanceId}:`;
+    for (const key of [...accountCache.keys()]) {
+      if (key.startsWith(prefix)) accountCache.delete(key);
+    }
+  }
+
+  async function cachedJson<T>(
+    instanceId: string,
+    name: string,
+    params: unknown,
+    args: string[],
+    signal?: AbortSignal,
+  ): Promise<T> {
+    const key = cacheKey(instanceId, name, params);
+    if (cacheTtlMs > 0) {
+      const hit = accountCache.get(key);
+      if (hit && now().getTime() - hit.at <= cacheTtlMs) {
+        return hit.value as T;
+      }
+    }
+    const data = await json<T>(instanceId, args, signal);
+    if (cacheTtlMs > 0) {
+      accountCache.set(key, { at: now().getTime(), value: data });
+    }
+    return data;
+  }
 
   function privateDirFor(instanceId: string): string {
     return safeResolveUnder(
@@ -694,6 +774,115 @@ export function createYtm(options: YtmOptions = {}): YtmService {
       return json(instanceId, args, opts.signal);
     },
 
+    async accountInfo(instanceId, signal) {
+      const raw = await cachedJson<Record<string, unknown>>(
+        instanceId,
+        "accountInfo",
+        {},
+        ["account", "info"],
+        signal,
+      );
+      const record = raw && typeof raw === "object" ? raw : {};
+      const text = (value: unknown) =>
+        typeof value === "string" && value.trim() ? value.trim() : null;
+      return {
+        accountName: text(record.accountName),
+        channelHandle: text(record.channelHandle),
+        accountPhotoUrl: text(record.accountPhotoUrl),
+      };
+    },
+
+    accountPlaylists(instanceId, signal) {
+      return cachedJson(instanceId, "accountPlaylists", {}, ["playlist", "list"], signal);
+    },
+
+    likedSongs(instanceId, opts = {}) {
+      return cachedJson(
+        instanceId,
+        "likedSongs",
+        { limit: opts.limit ?? 25 },
+        ["library", "liked", ...withLimit(opts.limit)],
+        opts.signal,
+      );
+    },
+
+    subscriptions(instanceId, opts = {}) {
+      return cachedJson(
+        instanceId,
+        "subscriptions",
+        { limit: opts.limit ?? 25 },
+        ["library", "subscriptions", ...withLimit(opts.limit)],
+        opts.signal,
+      );
+    },
+
+    libraryAlbums(instanceId, opts = {}) {
+      return cachedJson(
+        instanceId,
+        "libraryAlbums",
+        { limit: opts.limit ?? 25 },
+        ["library", "albums", ...withLimit(opts.limit)],
+        opts.signal,
+      );
+    },
+
+    libraryArtists(instanceId, opts = {}) {
+      return cachedJson(
+        instanceId,
+        "libraryArtists",
+        { limit: opts.limit ?? 25 },
+        ["library", "artists", ...withLimit(opts.limit)],
+        opts.signal,
+      );
+    },
+
+    async libraryAdd(instanceId, videoIds, signal) {
+      if (videoIds.length === 0) {
+        throw new YtmUsageError("Nessun brano da salvare in libreria.");
+      }
+      const data = await invokeJson(
+        instanceId,
+        ["library", "add", "--json", "--", ...videoIds],
+        signal,
+      );
+      invalidateAccountCache(instanceId);
+      return data;
+    },
+
+    async libraryRemove(instanceId, videoIds, signal) {
+      if (videoIds.length === 0) {
+        throw new YtmUsageError("Nessun brano da togliere dalla libreria.");
+      }
+      const data = await invokeJson(
+        instanceId,
+        ["library", "remove", "--json", "--", ...videoIds],
+        signal,
+      );
+      invalidateAccountCache(instanceId);
+      return data;
+    },
+
+    async subscribeArtists(instanceId, channelIds, signal) {
+      if (channelIds.length === 0) {
+        throw new YtmUsageError("Nessun artista da seguire.");
+      }
+      const args = ["library", "subscribe", "--json", "--", ...channelIds];
+      // subscribe accetta channelId; il separatore protegge id che iniziano con -.
+      const data = await invokeJson(instanceId, args, signal);
+      invalidateAccountCache(instanceId);
+      return data;
+    },
+
+    async unsubscribeArtists(instanceId, channelIds, signal) {
+      if (channelIds.length === 0) {
+        throw new YtmUsageError("Nessun artista da smettere di seguire.");
+      }
+      const args = ["library", "unsubscribe", "--json", "--", ...channelIds];
+      const data = await invokeJson(instanceId, args, signal);
+      invalidateAccountCache(instanceId);
+      return data;
+    },
+
     library(instanceId, opts = {}) {
       return json(
         instanceId,
@@ -703,7 +892,13 @@ export function createYtm(options: YtmOptions = {}): YtmService {
     },
 
     history(instanceId, opts = {}) {
-      return json(instanceId, ["history", ...withLimit(opts.limit)], opts.signal);
+      return cachedJson(
+        instanceId,
+        "history",
+        { limit: opts.limit ?? 25 },
+        ["history", ...withLimit(opts.limit)],
+        opts.signal,
+      );
     },
 
     playlistList(instanceId, signal) {
@@ -718,23 +913,27 @@ export function createYtm(options: YtmOptions = {}): YtmService {
       );
     },
 
-    playlistCreate(instanceId, input, signal) {
+    async playlistCreate(instanceId, input, signal) {
       const args = ["playlist", "create", input.title];
       if (input.description !== undefined) {
         args.push("--description", input.description);
       }
       if (input.public) args.push("--public");
-      return json(instanceId, args, signal);
+      const data = await json(instanceId, args, signal);
+      invalidateAccountCache(instanceId);
+      return data;
     },
 
-    playlistAdd(instanceId, playlistId, videoIds, opts = {}) {
+    async playlistAdd(instanceId, playlistId, videoIds, opts = {}) {
       // `--` prima dei videoId: ~6% degli id inizia con un trattino e per argparse
       // sembrerebbe un'opzione (regola del CLI, vale per add/remove-items/like/unlike).
       // Le opzioni stanno PRIMA di `--`: dopo sono tutte posizionali.
       const args = ["playlist", "add", playlistId, "--json"];
       if (opts.duplicates) args.push("--duplicates");
       args.push("--", ...videoIds);
-      return invokeJson(instanceId, args, opts.signal);
+      const data = await invokeJson(instanceId, args, opts.signal);
+      invalidateAccountCache(instanceId);
+      return data;
     },
 
     async playlistRemoveItems(instanceId, playlistId, videoIds, signal) {
@@ -744,32 +943,41 @@ export function createYtm(options: YtmOptions = {}): YtmService {
         ["playlist", "remove-items", playlistId, "--", ...videoIds],
         { json: false, ...(signal ? { signal } : {}) },
       );
+      invalidateAccountCache(instanceId);
       return {
         ok: true,
         output: redactYtmText(stdout.trim(), privateDirFor(instanceId)),
       };
     },
 
-    playlistEdit(instanceId, playlistId, patch, signal) {
+    async playlistEdit(instanceId, playlistId, patch, signal) {
       const args = ["playlist", "edit", playlistId];
       if (patch.title !== undefined) args.push("--title", patch.title);
       if (patch.description !== undefined) {
         args.push("--description", patch.description);
       }
       if (patch.privacy !== undefined) args.push("--privacy", patch.privacy);
-      return json(instanceId, args, signal);
+      const data = await json(instanceId, args, signal);
+      invalidateAccountCache(instanceId);
+      return data;
     },
 
-    playlistDelete(instanceId, playlistId, signal) {
-      return json(instanceId, ["playlist", "delete", playlistId], signal);
+    async playlistDelete(instanceId, playlistId, signal) {
+      const data = await json(instanceId, ["playlist", "delete", playlistId], signal);
+      invalidateAccountCache(instanceId);
+      return data;
     },
 
-    like(instanceId, videoIds, signal) {
-      return invokeJson(instanceId, ["like", "--json", "--", ...videoIds], signal);
+    async like(instanceId, videoIds, signal) {
+      const data = await invokeJson(instanceId, ["like", "--json", "--", ...videoIds], signal);
+      invalidateAccountCache(instanceId);
+      return data;
     },
 
-    unlike(instanceId, videoIds, signal) {
-      return invokeJson(instanceId, ["unlike", "--json", "--", ...videoIds], signal);
+    async unlike(instanceId, videoIds, signal) {
+      const data = await invokeJson(instanceId, ["unlike", "--json", "--", ...videoIds], signal);
+      invalidateAccountCache(instanceId);
+      return data;
     },
   };
 }
