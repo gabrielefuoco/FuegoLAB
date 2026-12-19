@@ -2,15 +2,16 @@
 
 Tutti i comandi passano da `Ytm.call` (pacing, classificazione errori) e
 rispettano il contratto dei codici di uscita (0 ok, 1 sessione morta, 2 uso,
-3 rate limit/gating). Le scritture sono sempre esplicite: l'agente le propone
-via card HITL, alla conferma il wrapper lancia il comando.
+3 rate limit/gating, 4 azione non disponibile per uno o piu elementi). Le
+scritture sono sempre esplicite: l'agente le propone via card HITL, alla
+conferma il wrapper lancia il comando.
 """
 
 from __future__ import annotations
 
 from . import out
 from .client import Ytm
-from .errors import EXIT_USAGE, YtmError
+from .errors import EXIT_UNAVAILABLE, EXIT_USAGE, YtmError
 from .ids import clean_id, collect, validate
 
 
@@ -109,20 +110,44 @@ def run_library_subscriptions(args) -> int:
     return 0
 
 
-def _library_token(client: Ytm, video_id: str, action: str) -> tuple[str | None, bool | None]:
-    """Trova il feedbackToken per aggiungere/togliere un brano dalla libreria."""
+def _library_token(client: Ytm, video_id: str, action: str) -> dict:
+    """Legge stato e feedbackToken per aggiungere/togliere un brano dalla libreria.
+
+    Il token di `edit_song_library_status` arriva dal menu del brano in
+    `get_watch_playlist`. Non tutti i brani lo hanno: in YouTube Music la
+    libreria contiene brani audio (`MUSIC_VIDEO_TYPE_ATV`), mentre i video
+    musicali (OMV/UGC) si possono mettere tra i piaciuti o in playlist ma non
+    salvare in libreria. In quel caso il token manca per un motivo applicativo
+    (non e rate limit) e il chiamante deve dirlo con chiarezza.
+    """
     watch = client.call("get_watch_playlist", videoId=video_id, limit=1, kind="read")
     tracks = watch.get("tracks", []) if isinstance(watch, dict) else []
     for track in tracks:
         if track.get("videoId") != video_id:
             continue
         tokens = track.get("feedbackTokens") or {}
-        if isinstance(tokens, dict):
-            token = tokens.get(action)
-            if isinstance(token, str) and token:
-                return token, track.get("inLibrary")
-        return None, track.get("inLibrary")
-    return None, None
+        token = tokens.get(action) if isinstance(tokens, dict) else None
+        if isinstance(token, str) and token:
+            return {"token": token, "inLibrary": track.get("inLibrary"), "videoType": track.get("videoType")}
+        return {"token": None, "inLibrary": track.get("inLibrary"), "videoType": track.get("videoType")}
+    return {"token": None, "inLibrary": None, "videoType": None}
+
+
+def _unavailable_reason(probe: dict, action: str) -> str:
+    if probe.get("inLibrary") is None:
+        return "brano non trovato su YouTube Music"
+    video_type = probe.get("videoType")
+    if isinstance(video_type, str) and video_type and video_type != "MUSIC_VIDEO_TYPE_ATV":
+        if action == "add":
+            return (
+                "questo brano e un video musicale, non un brano audio: YouTube Music "
+                "permette di salvarlo in libreria solo come brano audio; scarta la "
+                "proposta e puoi aggiungerlo a una playlist o mettergli mi piace"
+            )
+        return "questo elemento e un video musicale, non un brano della libreria"
+    if action == "add":
+        return "questo brano non espone l'azione per salvarlo in libreria"
+    return "questo brano non espone l'azione per toglierlo dalla libreria"
 
 
 def _run_library_change(args, action: str) -> int:
@@ -130,41 +155,64 @@ def _run_library_change(args, action: str) -> int:
     client = Ytm()
     done, skipped, failed = [], [], []
     already_key = "added" if action == "add" else "removed"
+
+    # Prima si leggono tutti i brani, poi si scrive: se uno non e gestibile
+    # l'azione non parte e la libreria resta esattamente com'era.
+    steps: list[tuple[str, str]] = []
     for index, video_id in enumerate(ids, 1):
         if args.json:
             out.err(f"[{index}/{len(ids)}] libreria: {video_id}")
         try:
-            token, in_library = _library_token(client, video_id, action)
+            probe = _library_token(client, video_id, action)
+            in_library = probe.get("inLibrary")
             if in_library is True and action == "add":
                 skipped.append(video_id)
                 continue
             if in_library is False and action == "remove":
                 skipped.append(video_id)
                 continue
+            token = probe.get("token")
             if not token:
-                failed.append({"videoId": video_id, "errore": "feedbackToken non disponibile"})
+                failed.append({"videoId": video_id, "errore": _unavailable_reason(probe, action)})
                 continue
+            steps.append((video_id, token))
+        except YtmError as exc:
+            failed.append({"videoId": video_id, "errore": exc.message})
+            if not exc.soft:
+                if args.json:
+                    out.emit_json({already_key: done, "saltati": skipped, "falliti": failed})
+                raise
+
+    if failed:
+        for item in failed:
+            out.err(f"{item['videoId']}: {item['errore']}")
+        if args.json:
+            out.emit_json({already_key: done, "saltati": skipped, "falliti": failed})
+            return EXIT_UNAVAILABLE
+        out.kv(already_key, len(done))
+        out.kv("saltati", len(skipped))
+        out.kv("falliti", len(failed))
+        return EXIT_UNAVAILABLE
+
+    for index, (video_id, token) in enumerate(steps, 1):
+        if args.json:
+            out.err(f"[{index}/{len(steps)}] scrittura libreria: {video_id}")
+        try:
             client.call("edit_song_library_status", [token], kind="write")
             done.append(video_id)
         except YtmError as exc:
             failed.append({"videoId": video_id, "errore": exc.message})
             if not exc.soft:
                 if args.json:
-                    out.emit_json(
-                        {
-                            already_key: done,
-                            "saltati": skipped,
-                            "falliti": failed,
-                        }
-                    )
+                    out.emit_json({already_key: done, "saltati": skipped, "falliti": failed})
                 raise
     if args.json:
         out.emit_json({already_key: done, "saltati": skipped, "falliti": failed})
-        return 0 if not failed else 3
+        return 0 if not failed else EXIT_UNAVAILABLE
     out.kv(already_key, len(done))
     out.kv("saltati", len(skipped))
     out.kv("falliti", len(failed))
-    return 0 if not failed else 3
+    return 0 if not failed else EXIT_UNAVAILABLE
 
 
 def run_library_add(args) -> int:
@@ -193,10 +241,10 @@ def run_library_subscribe(args) -> int:
                 raise
     if args.json:
         out.emit_json({"iscritti": done, "falliti": failed})
-        return 0 if not failed else 3
+        return 0 if not failed else EXIT_UNAVAILABLE
     out.kv("iscritti", len(done))
     out.kv("falliti", len(failed))
-    return 0 if not failed else 3
+    return 0 if not failed else EXIT_UNAVAILABLE
 
 
 def run_library_unsubscribe(args) -> int:

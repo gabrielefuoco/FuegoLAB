@@ -880,6 +880,29 @@ describe("proposte HITL account: playlist, libreria, like video", () => {
     );
   });
 
+  test("media_propose_library: add di un video musicale risponde 422 chiaro, non 429", async () => {
+    const harness = createHarness();
+    const { call } = makeCtx(harness, "musica");
+    await call("media_search", { query: "brano", limit: 5 });
+
+    const add = await call("media_propose_library", {
+      operation: "add",
+      tracks: [{ videoId: "vidnotoken1", title: "Video musicale" }],
+    });
+    expect(add.status).toBe("pending_user_confirmation");
+    const err = await confirmProposal(harness, add.actionId).catch((error) => error);
+    expect((err as { status?: number }).status).toBe(422);
+    expect(String((err as Error).message)).toContain(
+      "Non riesco a salvare questo brano in libreria",
+    );
+    expect(String((err as Error).message)).toContain("video musicale");
+    expect(String((err as Error).message)).not.toContain("rate limit");
+    // La scrittura non e mai partita: nessuna chiamata di modifica a ytm.
+    expect(ytmCalls(harness).filter((entry) => entry.includes("library add"))).toEqual([
+      "library add --json -- vidnotoken1",
+    ]);
+  });
+
   test("video: media_propose_account_playlist con handler condivisi (niente like dai video)", async () => {
     const harness = createHarness();
     const { call, tools } = makeCtx(harness, "video");

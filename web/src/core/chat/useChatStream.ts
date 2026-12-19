@@ -189,6 +189,7 @@ export function useChatStream(
       let turnTimedOut = false;
       /** `/compact`: nessun `turn_start`, un solo divisore. */
       let sawTurnStart = false;
+      let sawSteerQueued = false;
       let compaction: CompactionSummary | null = null;
 
       const handleParsedEvent = (ev: SseEvent) => {
@@ -231,6 +232,7 @@ export function useChatStream(
           }
 
           case "steer_queued":
+            sawSteerQueued = true;
             setSteerNotice(t("chat.steerAdded"));
             callbacksRef.current.onSteerQueued?.(ev.data);
             break;
@@ -437,11 +439,13 @@ export function useChatStream(
 
         return {
           ok: true,
-          mode: !sawTurnStart && compaction
-            ? "compact"
-            : isSteerRequest
-              ? "steer"
-              : "turn",
+          mode: !sawTurnStart && sawSteerQueued
+            ? "steer"
+            : !sawTurnStart && compaction
+              ? "compact"
+              : isSteerRequest
+                ? "steer"
+                : "turn",
           ...(compaction && !sawTurnStart ? { compaction } : {}),
         };
       } catch (err) {

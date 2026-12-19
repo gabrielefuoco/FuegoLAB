@@ -14,6 +14,7 @@ import {
   YtmError,
   YtmRateLimitError,
   YtmSessionDeadError,
+  YtmUnavailableError,
   YtmUsageError,
   createYtm,
   type YtmService,
@@ -414,6 +415,9 @@ function ytmHttpError(err: unknown): Error | null {
   }
   if (err instanceof YtmRateLimitError) {
     return new AppError("RATE_LIMITED", err.message);
+  }
+  if (err instanceof YtmUnavailableError) {
+    return new AppError("VALIDATION", err.message, 422);
   }
   if (err instanceof YtmUsageError) {
     return new AppError("VALIDATION", err.message);

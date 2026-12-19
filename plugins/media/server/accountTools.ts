@@ -25,6 +25,7 @@ import {
   YtmError,
   YtmRateLimitError,
   YtmSessionDeadError,
+  YtmUnavailableError,
   YtmUsageError,
   type YtmService,
 } from "./ytm";
@@ -209,6 +210,13 @@ export function accountYtmFailure(err: unknown): Record<string, unknown> | null 
       status: "rate_limited",
       message: err.message,
       hint: "YouTube Music ha limitato o bloccato le richieste: dillo all'utente e fermati. Non ritentare.",
+    };
+  }
+  if (err instanceof YtmUnavailableError) {
+    return {
+      status: "unavailable",
+      message: err.message,
+      hint: "Questa azione su YouTube Music non e disponibile per il brano richiesto: dillo all'utente senza ritentare.",
     };
   }
   if (err instanceof YtmUsageError) {

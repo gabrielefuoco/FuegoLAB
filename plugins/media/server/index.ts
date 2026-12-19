@@ -103,6 +103,7 @@ Cosa fai:
 Limiti (non si negoziano):
 - Sessione YouTube Music morta (session_dead): dillo all'utente, fermati e rimanda alle impostazioni, dove si rinnova. Non tentare di ripararla, non chiedere né usare cookie, porte di debug o comandi.
 - Rate limit o blocco anti-bot (rate_limited): dillo all'utente e fermati. Non ritentare in loop e non lanciare ricerche in parallelo: la coda è del wrapper.
+- In libreria YouTube Music si salvano solo brani audio: non proporre di salvare in libreria un video musicale (per i video proponi playlist o like).
 - Non stampare né dire dati dell'account: nome, email, cookie, header, id di sessione. Nemmeno in un errore.
 - Non inventare brani, artisti o raccolte: quello che non è nel catalogo o nei tool va detto.
 - Rispondi in italiano, conciso, senza emoji.`;
@@ -1267,6 +1268,7 @@ export {
   YtmRateLimitError,
   YtmSessionDeadError,
   YtmTimeoutError,
+  YtmUnavailableError,
   YtmUsageError,
   buildSapisidAuthorization,
   createYtm,

@@ -75,6 +75,15 @@ const finish = (payload) => {
   process.exit(0);
 };
 
+/** Esito applicativo non disponibile (exit 4): JSON su stdout, motivo su stderr. */
+const finishUnavailable = (payload, text) => {
+  console.error(text);
+  if (logPath) fs.appendFileSync(logPath, `end ${cmd} ${Date.now()}\n`);
+  release();
+  console.log(JSON.stringify(payload));
+  process.exit(4);
+};
+
 /** Argomenti posizionali: fuori i flag e il separatore `--` (gli id possono iniziare con -). */
 const positional = (from) => args.slice(from).filter((arg) => arg !== "--" && !arg.startsWith("--"));
 const valueAfter = (flag) => {
@@ -260,6 +269,19 @@ if (cmd === "library") {
     const ids = positional(2);
     if (ids.some((id) => id.includes("dead"))) fail(1, secretLeak);
     if (ids.some((id) => id.includes("rate"))) fail(3, `HTTP 429 rate limit (${secretLeak})`);
+    if (ids.some((id) => id.includes("notoken") || id.includes("video"))) {
+      const falliti = ids.map((videoId) => ({
+        videoId,
+        errore:
+          "questo brano e un video musicale, non un brano audio: YouTube Music permette di salvarlo in libreria solo come brano audio",
+      }));
+      finishUnavailable(
+        verb === "add"
+          ? { added: [], saltati: [], falliti }
+          : { removed: [], saltati: [], falliti },
+        `library ${verb}: azione non disponibile per ${ids.join(", ")}`,
+      );
+    }
     if (verb === "add") {
       finish({ added: ids, saltati: [], falliti: [] });
     }
