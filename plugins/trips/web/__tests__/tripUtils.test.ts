@@ -157,13 +157,40 @@ describe("luoghi, foto e bozze chat", () => {
     expect(descriptionPreview("a".repeat(30), 10)).toBe(`${"a".repeat(9)}…`);
   });
 
-  test("mapsUrl preferisce l'indirizzo, ripiega sulle coordinate, niente senza luogo", () => {
+  test("mapsUrl preferisce le coordinate, ripiega sull'indirizzo, niente senza luogo", () => {
+    // Con coordinate valide il link punta al punto esatto, anche se l'indirizzo è parziale
+    // (QA1 BUG-3: «1100-148 Lisbona, Portogallo» non identifica la Praça do Comércio).
+    expect(
+      mapsUrl(
+        makeStage({
+          activityTitle: "Praça do Comércio",
+          locationAddress: "1100-148 Lisbona, Portogallo",
+          lat: 38.7072828,
+          lng: -9.1363613,
+        }),
+      ),
+    ).toBe(
+      "https://www.google.com/maps/search/?api=1&query=38.7072828%2C-9.1363613",
+    );
+    // Vienna: indirizzo completo ma le coordinate restano la sorgente più precisa.
+    expect(
+      mapsUrl(
+        makeStage({
+          activityTitle: "Stephansdom",
+          locationAddress: "Stephansplatz 3, 1010 Wien, Austria",
+          lat: 48.2085,
+          lng: 16.3731,
+        }),
+      ),
+    ).toBe("https://www.google.com/maps/search/?api=1&query=48.2085%2C16.3731");
+    // Senza coordinate si usa l'indirizzo (comportamento di prima).
     expect(mapsUrl(makeStage({ locationAddress: "Wawel 5, Cracovia" }))).toBe(
       "https://www.google.com/maps/search/?api=1&query=Wawel%205%2C%20Cracovia",
     );
-    expect(mapsUrl(makeStage({ lat: 50.05, lng: 19.93 }))).toBe(
-      "https://www.google.com/maps/search/?api=1&query=50.05%2C19.93",
-    );
+    // Coordinate non finite = come se non ci fossero.
+    expect(
+      mapsUrl(makeStage({ locationAddress: "Wawel 5, Cracovia", lat: Number.NaN, lng: 19.93 })),
+    ).toBe("https://www.google.com/maps/search/?api=1&query=Wawel%205%2C%20Cracovia");
     expect(mapsUrl(makeStage())).toBeNull();
   });
 

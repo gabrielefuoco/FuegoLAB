@@ -91,6 +91,116 @@ export interface AccountPlaylist {
 
 const SYSTEM_PLAYLISTS = new Set(["WL", "LL", "LM"]);
 
+/** La playlist «Liked Music»: nel feed `playlist list` non porta il conteggio (QA2 B3). */
+export const LIKED_MUSIC_PLAYLIST_ID = "LM";
+
+/**
+ * Il conteggio vero di una playlist letto dal dettaglio (`get_playlist`/`get_liked_songs`):
+ * `trackCount` (o `count`/`itemCount`) — `null` se il dettaglio non lo espone.
+ */
+export function playlistTrackCount(raw: unknown): number | null {
+  const record = asRecord(raw);
+  if (!record) return null;
+  for (const key of ["trackCount", "count", "itemCount"]) {
+    const value = record[key];
+    if (value === undefined || value === null) continue;
+    const count = countFrom(value);
+    if (count > 0) return count;
+  }
+  return null;
+}
+
+/**
+ * Innesta il conteggio letto dal dettaglio su una playlist che nel feed non lo espone
+ * (es. «Liked Music»): la card mostrava «0 brani» invece del numero dei piaciuti.
+ */
+export function withPlaylistTrackCount(
+  playlists: AccountPlaylist[],
+  playlistId: string,
+  count: number | null,
+): AccountPlaylist[] {
+  if (count === null || count <= 0) return playlists;
+  return playlists.map((playlist) =>
+    playlist.id === playlistId && playlist.itemCount === 0
+      ? { ...playlist, itemCount: count }
+      : playlist,
+  );
+}
+
+/** Quello che serve al caricatore delle playlist: il wrapper `ytm` (o un finto nei test). */
+export interface AccountPlaylistsSource {
+  accountPlaylists(instanceId: string, signal?: AbortSignal): Promise<unknown>;
+  playlistShow(
+    instanceId: string,
+    playlistId: string,
+    options?: { limit?: number; signal?: AbortSignal },
+  ): Promise<unknown>;
+}
+
+/** Cache breve (60 s) del conteggio dei piaciuti, per istanza. */
+const LIKED_MUSIC_COUNT_TTL_MS = 60_000;
+
+/**
+ * Legge le playlist dell'account normalizzate, con il conteggio di «Liked Music» (`LM`)
+ * innestato dal dettaglio (`playlist show LM`, cache breve) quando il feed non lo espone.
+ * Un errore sul solo dettaglio non fa cadere la lettura: `LM` resta senza conteggio.
+ */
+export function accountPlaylistsLoader(
+  source: AccountPlaylistsSource,
+  options: { cacheTtlMs?: number; now?: () => number } = {},
+): (instanceId: string, signal?: AbortSignal) => Promise<AccountPlaylist[]> {
+  const ttlMs = options.cacheTtlMs ?? LIKED_MUSIC_COUNT_TTL_MS;
+  const now = options.now ?? (() => Date.now());
+  const counts = new Map<string, { at: number; count: number }>();
+
+  return async (instanceId, signal) => {
+    const playlists = normalizeAccountPlaylists(
+      await source.accountPlaylists(instanceId, signal),
+    );
+    const needsCount = playlists.some(
+      (playlist) =>
+        playlist.id === LIKED_MUSIC_PLAYLIST_ID && playlist.itemCount === 0,
+    );
+    if (!needsCount) return playlists;
+    const hit = counts.get(instanceId);
+    let count: number | null =
+      hit && now() - hit.at < ttlMs ? hit.count : null;
+    if (count === null) {
+      try {
+        count = playlistTrackCount(
+          await source.playlistShow(instanceId, LIKED_MUSIC_PLAYLIST_ID, {
+            limit: 1,
+            ...(signal ? { signal } : {}),
+          }),
+        );
+      } catch {
+        count = null;
+      }
+      if (count !== null) counts.set(instanceId, { at: now(), count });
+    }
+    return withPlaylistTrackCount(playlists, LIKED_MUSIC_PLAYLIST_ID, count);
+  };
+}
+
+const loadersBySource = new WeakMap<
+  AccountPlaylistsSource,
+  ReturnType<typeof accountPlaylistsLoader>
+>();
+
+/** Come `accountPlaylistsLoader`, con un caricatore solo per sorgente (la cache vive lì). */
+export function loadAccountPlaylists(
+  source: AccountPlaylistsSource,
+  instanceId: string,
+  signal?: AbortSignal,
+): Promise<AccountPlaylist[]> {
+  let loader = loadersBySource.get(source);
+  if (!loader) {
+    loader = accountPlaylistsLoader(source);
+    loadersBySource.set(source, loader);
+  }
+  return loader(instanceId, signal);
+}
+
 function privacyLabel(raw: unknown): string | null {
   const value = text(raw)?.toUpperCase();
   if (!value) return null;

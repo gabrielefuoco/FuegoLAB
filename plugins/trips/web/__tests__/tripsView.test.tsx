@@ -288,7 +288,10 @@ describe("TripsPanel — timeline in sola lettura", () => {
     expect(asked).toEqual(["d1:s1"]);
 
     const mapsAnchor = host.querySelector('a[href^="https://www.google.com/maps/search/"]');
-    expect(mapsAnchor?.getAttribute("href")).toContain("Wawel%205");
+    // Con coordinate valide il link apre il punto esatto (QA1 BUG-3), non l'indirizzo.
+    expect(mapsAnchor?.getAttribute("href")).toBe(
+      "https://www.google.com/maps/search/?api=1&query=50.0546%2C19.9354",
+    );
   });
 
   test("viaggio senza giorni e giorno senza tappe: stati vuoti solo lettura", () => {

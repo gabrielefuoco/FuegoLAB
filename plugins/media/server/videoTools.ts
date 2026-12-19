@@ -5,12 +5,8 @@ import type {
   ToolContext,
 } from "@core/registry/types";
 import {
-  MEDIA_LIKE_ACTION_TYPE,
   MEDIA_MUSIC_PROPOSAL_ACTION_TYPE,
-  MAX_PROPOSAL_TRACKS,
-  mediaLikeProposalDedupeKey,
   mediaMusicProposalDedupeKey,
-  type MediaLikeProposalPayload,
   type MediaMusicProposalPayload,
   type MediaMusicTrack,
 } from "./hitlHandlers";
@@ -40,7 +36,6 @@ import {
   executeProposeAccountPlaylist,
   readAccountPlaylists,
   readPlaylistItems,
-  resolveAccountProposalTracks,
 } from "./accountTools";
 
 export { TRANSCRIPTS_DIR } from "./transcribe";
@@ -67,7 +62,6 @@ export const VIDEO_TOOL_LABELS: Record<string, string> = {
   media_video_liked: "Leggo i video piaciuti...",
   media_video_watch_later: "Leggo Guarda dopo...",
   media_propose_account_playlist: "Preparo la proposta per la playlist...",
-  media_propose_like: "Preparo la proposta di like...",
 };
 
 
@@ -616,85 +610,6 @@ export function createVideoTools(
             signal,
           ),
         );
-      },
-    },
-
-    {
-      name: "media_propose_like",
-      label: VIDEO_TOOL_LABELS.media_propose_like!,
-      description:
-        "Propone like o unlike su uno o più video YouTube (card HITL in attesa di conferma). Alla conferma l'handler chiama ytm rate_song. Non scrive nulla senza conferma.",
-      parameters: Type.Object({
-        operation: Type.Union([Type.Literal("like"), Type.Literal("unlike")], {
-          description: "like oppure unlike",
-        }),
-        tracks: Type.Array(
-          Type.Object({
-            videoId: Type.String({ minLength: 1, maxLength: 64 }),
-            title: Type.Optional(
-              Type.String({ minLength: 1, maxLength: 300 }),
-            ),
-            artists: Type.Optional(Type.Array(Type.String({ maxLength: 200 }))),
-          }),
-          { minItems: 1, maxItems: MAX_PROPOSAL_TRACKS },
-        ),
-        note: Type.Optional(
-          Type.String({
-            maxLength: 2000,
-            description: "Perché questi like: una riga di contesto per la card",
-          }),
-        ),
-      }),
-      async execute(
-        _toolCallId: string,
-        params: {
-          operation: "like" | "unlike";
-          tracks: Array<{ videoId: string; title?: string; artists?: string[] }>;
-          note?: string;
-        },
-      ) {
-        const instanceId = requireInstanceId(ctx);
-        const resolved = resolveAccountProposalTracks(
-          instanceId,
-          service,
-          params.tracks,
-        );
-        if ("error" in resolved) {
-          return textResult({ status: "error", message: resolved.error });
-        }
-        const tracks = resolved.tracks;
-        const note = params.note?.trim() || null;
-        const payload: MediaLikeProposalPayload = {
-          operation: params.operation,
-          tracks,
-          ...(note ? { note } : {}),
-        };
-        const { action, deduplicated } = proposePendingAction(
-          {
-            userId: ctx.userId,
-            instanceId: ctx.chatInstanceId ?? null,
-            proposedBy: ctx.authorId ?? ctx.userId,
-            appId: ctx.appId,
-            chatId: ctx.chatId,
-            turnId: ctx.turnId,
-            actionType: MEDIA_LIKE_ACTION_TYPE,
-            payload,
-            dedupeKey: mediaLikeProposalDedupeKey(payload),
-          },
-          { database },
-        );
-        if (!deduplicated) ctx.emitHitlProposed(action);
-        return textResult({
-          status: "pending_user_confirmation",
-          operation: params.operation,
-          actionId: action.id,
-          deduplicated,
-          trackCount: tracks.length,
-          summary:
-            params.operation === "like"
-              ? `Mettere like su ${tracks.length} video.`
-              : `Togliere il like da ${tracks.length} video.`,
-        });
       },
     },
   ];

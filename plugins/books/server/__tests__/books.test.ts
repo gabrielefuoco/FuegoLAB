@@ -940,7 +940,11 @@ describe("Books tools, HITL commit & deduplica", () => {
 
     expect(data.totalMatched).toBe(3);
     expect(data.books.map((b: BookItem) => b.id)).toEqual([b2.id, b3.id, b1.id]);
-    expect(data.books[0].description).toBeUndefined();
+    // La scheda non è più compatta (QA1 BUG-4): `description` c'è sempre (qui `null`, il libro
+    // non ne ha) e con pochi libri arriva anche `longDescription`.
+    expect(data.longDescriptionsIncluded).toBe(true);
+    expect(data.books[0].description).toBeNull();
+    expect(data.books[0].longDescription).toBeNull();
   });
 });
 
@@ -1721,6 +1725,58 @@ describe("Libri: voto 0,5, metadati ricchi, flair e galleria immagini", () => {
     expect(lib.books[0].pages).toBe(688);
     expect(lib.books[0].publisher).toBe("Fanucci");
     expect(lib.books[0].language).toBe("it");
+    // QA1 BUG-4: la scheda completa (sinossi + trama lunga) arriva al modello quando la
+    // selezione è ristretta: senza, il Libraio dichiarava che autore/editore/trama mancavano.
+    expect(lib.longDescriptionsIncluded).toBe(true);
+    expect(lib.books[0].authors).toEqual(["Frank Herbert"]);
+    expect(lib.books[0].description).toBe("Sinossi breve di Dune");
+    expect(lib.books[0].longDescription).toBe(
+      "Trama lunga di Dune, il pianeta delle spezie.",
+    );
+
+    // Con una selezione ampia (> 6 libri) la trama lunga resta fuori (budget di token) ma la
+    // sinossi breve c'è sempre; il flag dice al modello di rileggere la scheda con `search`.
+    const many = createBooksTools(
+      {
+        userId: "user-b",
+        instanceId: "user-b",
+        appId: "books",
+        agentId: "librarian",
+        chatId: "chat-b",
+        turnId: "turn-many",
+        emitHitlProposed: () => {},
+      },
+      { service, database: harness.hitlDb },
+    ).find((t) => t.name === "get_library")!;
+    for (let i = 0; i < 7; i += 1) {
+      service.createDirectSync("user-b", {
+        title: `Libro ${i}`,
+        authors: [`Autore ${i}`],
+        status: "read",
+        description: `Sinossi ${i}`,
+        longDescription: `Trama lunga ${i}`,
+      });
+    }
+    const wideRes = await many.execute("tc-many", {}, undefined, undefined, {} as any);
+    const wide = JSON.parse((wideRes.content[0] as { text: string }).text);
+    expect(wide.totalMatched).toBe(7);
+    expect(wide.longDescriptionsIncluded).toBe(false);
+    expect(wide.books[0].description).toBeTruthy();
+    expect(wide.books[0]).not.toHaveProperty("longDescription");
+    const narrowRes = await many.execute(
+      "tc-many-one",
+      { search: "Libro 3" },
+      undefined,
+      undefined,
+      {} as any,
+    );
+    const narrow = JSON.parse((narrowRes.content[0] as { text: string }).text);
+    expect(narrow.longDescriptionsIncluded).toBe(true);
+    expect(narrow.books[0].longDescription).toBe("Trama lunga 3");
+
+    // La regola di prompt: non dichiarare assenze senza aver letto il payload.
+    expect(LIBRARIAN_SYSTEM_PROMPT).toContain("Non dichiarare MAI che un campo di un libro manca");
+    expect(LIBRARIAN_SYSTEM_PROMPT).toContain("longDescriptionsIncluded");
 
     // HITL: voto fuori passo (8.3) rifiutato dallo schema → 400
     const emittedBad: PendingAction[] = [];

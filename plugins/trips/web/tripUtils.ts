@@ -139,16 +139,26 @@ export function descriptionPreview(source: string, maxChars = 160): string {
   return plain.length > maxChars ? `${plain.slice(0, maxChars - 1).trimEnd()}…` : plain;
 }
 
-/** «Apri in Maps»: l'indirizzo se c'è, altrimenti le coordinate. `null` = nessun luogo. */
+/**
+ * «Apri in Maps»: le coordinate se ci sono (sono il punto esatto), altrimenti l'indirizzo.
+ * L'indirizzo testuale da solo è ambiguo quando il geocoding salva solo CAP e località
+ * (es. «1100-148 Lisbona, Portogallo»): con `lat`/`lng` validi il link apre il posto. `null`
+ * = nessun luogo.
+ */
 export function mapsUrl(
   stage: Pick<TripStage, "locationAddress" | "lat" | "lng">,
 ): string | null {
+  const hasCoordinates =
+    typeof stage.lat === "number" &&
+    Number.isFinite(stage.lat) &&
+    typeof stage.lng === "number" &&
+    Number.isFinite(stage.lng);
   const address = stage.locationAddress?.trim() ?? "";
-  const coordinates =
-    typeof stage.lat === "number" && typeof stage.lng === "number"
-      ? `${stage.lat},${stage.lng}`
+  const query = hasCoordinates
+    ? `${stage.lat},${stage.lng}`
+    : address.length > 0
+      ? address
       : "";
-  const query = address.length > 0 ? address : coordinates;
   if (query.length === 0) return null;
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
