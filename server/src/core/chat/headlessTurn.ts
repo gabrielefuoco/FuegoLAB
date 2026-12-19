@@ -16,9 +16,12 @@ import {
   type TurnErrorCode,
 } from "./turns";
 import type { ProviderHost } from "../providers/types";
-import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
+import type { BackendAppDefinition, BackendAgentDefinition } from "../registry/types";
 import { expireUnansweredPendingActions } from "../hitl/expiry";
 import { HITL_NO_ANSWER, HITL_NO_ANSWER_MESSAGE, type HitlPolicy } from "./hitlPolicy";
+
+/** Tipo del messaggio custom Pi per un risveglio/evento di sistema (non un input umano). */
+export const WAKE_CUSTOM_TYPE = "fuegolab.wake";
 
 /**
  * Il turno **headless**: la stessa macchina a stati della chat, senza SSE e senza client.
@@ -54,6 +57,11 @@ export interface HeadlessTurnInput {
    * automation) o `require-answer` (run di routine). Vedi `./hitlPolicy.ts`.
    */
   hitlPolicy?: HitlPolicy;
+  /**
+   * Il turno nasce da un **risveglio** (slave/HITL): non è una richiesta della persona.
+   * Il prompt parte come messaggio custom Pi (`fuegolab.wake`) e non cambia il titolo.
+   */
+  wake?: boolean;
 }
 
 export async function runHeadlessTurn(
@@ -160,7 +168,11 @@ export async function runHeadlessTurn(
     const prompt = needsResumeNote(db, input.chatId, input.turnId)
       ? `${RESUME_AFTER_RESTART_NOTE}\n\n${promptBase}`
       : promptBase;
-    const turnResult = await deps.sessionHost.runTurn(opened.session, prompt);
+    const turnResult = await deps.sessionHost.runTurn(
+      opened.session,
+      prompt,
+      input.wake ? { customType: WAKE_CUSTOM_TYPE } : undefined,
+    );
 
     const rawText = opened.session.assistantText() ?? "";
     const isAborted = turnResult.timedOut || turnResult.aborted;
@@ -173,7 +185,9 @@ export async function runHeadlessTurn(
     const finishedAt = new Date();
     const contextTokens = opened.session.contextTokens() ?? null;
     const candidateTitle =
-      input.chatTitle === "Nuova chat" ? makeChatTitle(input.content) : undefined;
+      !input.wake && input.chatTitle === "Nuova chat"
+        ? makeChatTitle(input.content)
+        : undefined;
 
     finalizeChatMessageWithSeq(db, {
       chatId: input.chatId,

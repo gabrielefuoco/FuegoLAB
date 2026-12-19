@@ -133,8 +133,27 @@ export interface CompactionResultLike {
   summary: string;
 }
 
+export type AgentSessionCustomMessage = {
+  customType: string;
+  content: string;
+  display: boolean;
+  details?: unknown;
+};
+
 export interface AgentSessionLike {
   prompt(text: string, options?: PromptOptions): Promise<void>;
+  /**
+   * Messaggio custom del SDK (Pi): `role:"custom"` nel JSONL, non un input umano.
+   * Opzionale perché i fake storici possono implementare solo `prompt()`; in quel caso
+   * `runTurn` ricade sul prompt (che resta hidden lato Fuegolab).
+   */
+  sendCustomMessage?(
+    message: AgentSessionCustomMessage,
+    options?: {
+      triggerTurn?: boolean;
+      deliverAs?: "steer" | "followUp" | "nextTurn";
+    },
+  ): Promise<void>;
   steer(text: string): Promise<"queued" | "handled">;
   subscribe(listener: AgentSessionEventListener): () => void;
   abort(): Promise<void>;
@@ -156,6 +175,8 @@ export interface RunTurnOptions {
   promptOptions?: PromptOptions;
   signal?: AbortSignal;
   onTimeout?: () => void;
+  /** Se presente, il testo parte come messaggio custom dell'host (`role:"custom"`). */
+  customType?: string;
 }
 
 export interface RunTurnResult {
@@ -622,7 +643,14 @@ export async function runTurn(
   arm();
 
   try {
-    await session.prompt(text, opts.promptOptions);
+    if (opts.customType && typeof session.sendCustomMessage === "function") {
+      await session.sendCustomMessage(
+        { customType: opts.customType, content: text, display: false },
+        { triggerTurn: true },
+      );
+    } else {
+      await session.prompt(text, opts.promptOptions);
+    }
   } finally {
     disarm();
     if (opts.signal && onSignalAbort) {
@@ -713,6 +741,7 @@ export class PiProviderSession implements ProviderSession {
     const result = await runTurn(this.session, input.text, {
       timeoutMs: input.timeoutMs ?? this.options.turnTimeoutMs,
       ...(input.onTimeout ? { onTimeout: input.onTimeout } : {}),
+      ...(input.customType ? { customType: input.customType } : {}),
     });
     return {
       timedOut: result.timedOut,
@@ -1513,6 +1542,7 @@ export class PiSessionHost implements ProviderHost {
       text,
       timeoutMs: opts.timeoutMs ?? this.turnTimeoutMs,
       ...(opts.onTimeout ? { onTimeout: opts.onTimeout } : {}),
+      ...(opts.customType ? { customType: opts.customType } : {}),
     });
   }
 
