@@ -62,14 +62,57 @@ function videoStatusText(status: MediaAccountStatus["video"]): string {
   return t("media.accountVideoAbsent");
 }
 
+function normalizeThumbnailKey(src: string): string {
+  const hashIdx = src.indexOf("#");
+  const withoutHash = hashIdx >= 0 ? src.slice(0, hashIdx) : src;
+  const queryIdx = withoutHash.indexOf("?");
+  const pathPart = queryIdx >= 0 ? withoutHash.slice(0, queryIdx) : withoutHash;
+  const queryPart = queryIdx >= 0 ? withoutHash.slice(queryIdx) : "";
+
+  const normalizedPath = pathPart
+    // Parametri Google FIFE in coda al path (`=s192`, `=w226-h226-l90-rj`, ...)
+    .replace(/=[^/]+$/, "")
+    // Varianti di taglia nel nome file (`-s192`, `-192.png`, `-576.png`)
+    .replace(
+      /(?:-s\d{2,5}|-\d{3,5})(\.[a-z0-9]{2,5})?$/i,
+      (_match, ext: string | undefined) => ext ?? "",
+    );
+
+  return `${normalizedPath}${queryPart}`;
+}
+
+function thumbnailSizeHint(src: string): number {
+  const match = src.match(
+    /(?:=[swh](\d{2,5})|-s(\d{2,5})|-(\d{3,5})(?:\.[a-z0-9]{2,5})?)(?:[^/?#]*)?(?:[?#].*)?$/i,
+  );
+  if (!match) return 0;
+  return Number.parseInt(match[1] ?? match[2] ?? match[3] ?? "0", 10) || 0;
+}
+
+/** Deduplica per immagine base, preferendo la variante a risoluzione maggiore. */
+export function dedupePlaylistThumbnails(thumbnails: readonly string[]): string[] {
+  const chosen: Array<{ key: string; src: string; size: number }> = [];
+  const indexByKey = new Map<string, number>();
+
+  for (const raw of thumbnails) {
+    const src = raw.trim();
+    if (!src) continue;
+    const key = normalizeThumbnailKey(src);
+    const size = thumbnailSizeHint(src);
+    const existingIdx = indexByKey.get(key);
+    if (existingIdx === undefined) {
+      indexByKey.set(key, chosen.length);
+      chosen.push({ key, src, size });
+    } else if (size > chosen[existingIdx]!.size) {
+      chosen[existingIdx] = { key, src, size };
+    }
+  }
+
+  return chosen.map((entry) => entry.src);
+}
+
 function PlaylistMosaic({ thumbnails }: { thumbnails: string[] }) {
-  const urls = Array.from(
-    new Set(
-      thumbnails
-        .map((src) => src.trim())
-        .filter((src) => src.length > 0),
-    ),
-  ).slice(0, 4);
+  const urls = dedupePlaylistThumbnails(thumbnails).slice(0, 4);
 
   if (urls.length <= 1) {
     return (

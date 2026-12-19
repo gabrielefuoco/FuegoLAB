@@ -145,6 +145,14 @@ export function VideoAccountTab({ instanceId }: VideoAccountTabProps) {
 
   const showSessionBanner = Boolean(sessionAuthFailure) || videoStateBroken;
 
+  const buildVideoMenuItems = (video: MediaAccountVideo): ActionMenuItem[] => [
+    {
+      label: t("media.accountVideoAddToPlaylist"),
+      onSelect: () =>
+        openDraft(t("media.draftAddVideoToPlaylist", { title: video.title })),
+    },
+  ];
+
   return (
     <div className="space-y-5 px-4 pb-6">
       {showSessionBanner ? (
@@ -174,15 +182,7 @@ export function VideoAccountTab({ instanceId }: VideoAccountTabProps) {
           error={likedQuery.error}
           emptyLabel={t("media.accountVideoLikedEmpty")}
           onRetry={() => void likedQuery.refetch()}
-          buildMenuItems={(video) => [
-            {
-              label: t("media.accountVideoAddToPlaylist"),
-              onSelect: () =>
-                openDraft(
-                  t("media.draftAddVideoToPlaylist", { title: video.title }),
-                ),
-            },
-          ]}
+          buildMenuItems={buildVideoMenuItems}
         />
       </section>
 
@@ -197,27 +197,7 @@ export function VideoAccountTab({ instanceId }: VideoAccountTabProps) {
           error={watchLaterQuery.error}
           emptyLabel={t("media.accountWatchLaterEmpty")}
           onRetry={() => void watchLaterQuery.refetch()}
-          buildMenuItems={(video) => [
-            {
-              label: t("media.accountVideoAddToPlaylist"),
-              onSelect: () =>
-                openDraft(
-                  t("media.draftAddVideoToPlaylist", { title: video.title }),
-                ),
-            },
-            {
-              label: t("media.accountVideoRemoveWatchLater"),
-              onSelect: () =>
-                openDraft(
-                  t("media.draftRemoveWatchLater", { title: video.title }),
-                ),
-            },
-            {
-              label: t("media.accountVideoLike"),
-              onSelect: () =>
-                openDraft(t("media.draftLikeVideo", { title: video.title })),
-            },
-          ]}
+          buildMenuItems={buildVideoMenuItems}
         />
       </section>
 
