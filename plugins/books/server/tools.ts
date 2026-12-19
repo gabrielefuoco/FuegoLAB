@@ -13,6 +13,9 @@ import type {
 } from "@core/registry/types";
 import {
   booksService as defaultBooksService,
+  BookValidationError,
+  clampRating,
+  normalizeFlair,
   type BooksService,
 } from "./booksService";
 import { bookDeleteDedupeKey, bookUpsertDedupeKey } from "./dedupeKeys";
@@ -43,8 +46,19 @@ const GetLibraryParamsSchema = Type.Object({
       Type.Literal("all"),
     ]),
   ),
-  minRating: Type.Optional(Type.Number({ minimum: 1, maximum: 10 })),
-  maxRating: Type.Optional(Type.Number({ minimum: 1, maximum: 10 })),
+  minRating: Type.Optional(Type.Number({ minimum: 0, maximum: 10 })),
+  maxRating: Type.Optional(Type.Number({ minimum: 0, maximum: 10 })),
+  flair: Type.Optional(
+    Type.String({ description: "Filtra per etichetta (flair) esatta" }),
+  ),
+  sort: Type.Optional(
+    Type.Union([
+      Type.Literal("recent"),
+      Type.Literal("rating"),
+      Type.Literal("title"),
+      Type.Literal("readAt"),
+    ]),
+  ),
   search: Type.Optional(
     Type.String({ description: "Filtro testuale su titolo o autore" }),
   ),
@@ -57,8 +71,12 @@ const ProposeBookActionItemSchema = Type.Object({
     Type.String({ description: "Obbligatorio se mode = update" }),
   ),
   status: Type.Union([Type.Literal("read"), Type.Literal("to_read")]),
+  // Voto 0–10 con passi di 0,5 (es. 8.5).
   rating: Type.Optional(
-    Type.Union([Type.Number({ minimum: 1, maximum: 10 }), Type.Null()]),
+    Type.Union([
+      Type.Number({ minimum: 0, maximum: 10, multipleOf: 0.5 }),
+      Type.Null(),
+    ]),
   ),
   readAt: Type.Optional(
     Type.Union([
@@ -67,6 +85,16 @@ const ProposeBookActionItemSchema = Type.Object({
     ]),
   ),
   notes: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  flair: Type.Optional(
+    Type.Array(
+      Type.String({
+        minLength: 1,
+        maxLength: 40,
+        description: "Etichetta libera (genere/tema), es. 'fantascienza'",
+      }),
+      { maxItems: 20 },
+    ),
+  ),
   metadata: EditionSchema,
   alternatives: Type.Optional(Type.Array(EditionSchema)),
 });
@@ -118,7 +146,7 @@ export function createBooksTools(
       name: "search_books",
       label: "Cerco metadati...",
       description:
-        "Cerca metadati ufficiali di un libro su Google Books (priorità edizioni italiane). Restituisce titolo, autori, anno, ISBN-13, sinossi breve e copertina.",
+        "Cerca metadati ufficiali di un libro su Google Books (priorità edizioni italiane). Restituisce titolo, autori, anno, ISBN-13, pagine (pageCount), editore (publisher), lingua (language), sinossi breve (description), trama lunga (longDescription) e copertina.",
       parameters: SearchBooksParamsSchema,
       async execute(
         _toolCallId: string,
@@ -134,7 +162,7 @@ export function createBooksTools(
       name: "get_library",
       label: "Leggo la tua libreria...",
       description:
-        "Restituisce la libreria aggiornata dell'utente ordinata dal più recente al più vecchio, con filtri opzionali su stato, voto e testo.",
+        "Restituisce la libreria aggiornata dell'utente ordinata dal più recente al più vecchio, con filtri opzionali su stato, voto (0-10, passi 0,5), etichetta (flair), ordinamento e testo.",
       parameters: GetLibraryParamsSchema,
       async execute(
         _toolCallId: string,
@@ -145,6 +173,8 @@ export function createBooksTools(
           minRating: params.minRating,
           maxRating: params.maxRating,
           search: params.search,
+          ...(params.flair !== undefined ? { flair: params.flair } : {}),
+          ...(params.sort !== undefined ? { sort: params.sort } : {}),
           limit: params.limit ?? 80,
         });
 
@@ -160,6 +190,10 @@ export function createBooksTools(
             categories: b.categories,
             status: b.status,
             rating: b.rating,
+            flair: b.flair,
+            pages: b.pages,
+            publisher: b.publisher,
+            language: b.language,
             readAt: b.readAt,
             notes: b.notes,
           })),
@@ -171,7 +205,7 @@ export function createBooksTools(
       name: "propose_book_actions",
       label: "Preparo le schede...",
       description:
-        "Crea una o più schede HITL di aggiunta/modifica in attesa di conferma utente. Non scrive mai direttamente sulla tabella books.",
+        "Crea una o più schede HITL di aggiunta/modifica in attesa di conferma utente. Non scrive mai direttamente sulla tabella books. Accetta voto 0-10 a passi di 0,5, flair (etichette libere), pagine, editore, lingua, trama lunga (longDescription) e sinossi breve (description) dentro metadata.",
       parameters: ProposeBookActionsParamsSchema,
       async execute(
         _toolCallId: string,
@@ -193,15 +227,26 @@ export function createBooksTools(
               });
             }
           }
+          if (item.flair !== undefined) {
+            try {
+              normalizeFlair(item.flair);
+            } catch (err) {
+              if (err instanceof BookValidationError) {
+                return textResult({ status: "error", message: err.message });
+              }
+              throw err;
+            }
+          }
         }
 
         const createdIds: string[] = [];
         const todayIso = new Date().toISOString().slice(0, 10);
 
         for (const item of params.actions) {
+          // Voto a passi di 0,5, limitato a 0..10 (il tool normalizza, lo schema HITL poi valida).
           const normalizedRating =
             item.status === "read" && item.rating != null
-              ? Math.min(10, Math.max(1, Math.round(item.rating)))
+              ? clampRating(item.rating)
               : null;
 
           const normalizedReadAt =
@@ -227,6 +272,9 @@ export function createBooksTools(
             rating: normalizedRating,
             readAt: normalizedReadAt,
             notes: item.notes ?? null,
+            ...(item.flair !== undefined
+              ? { flair: normalizeFlair(item.flair) }
+              : {}),
             metadata,
             alternatives: safeAlternatives,
           };

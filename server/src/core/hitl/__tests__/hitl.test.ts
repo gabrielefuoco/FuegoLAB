@@ -248,7 +248,7 @@ describe("HITL Engine", () => {
                 authorsJson: JSON.stringify(["Stanisław Lem"]),
                 dedupeKey: `${p.title.toLowerCase()}|lem-${confirmCalls}`,
                 status: "read",
-                rating: p.rating,
+                ratingHalf: p.rating == null ? null : p.rating * 2,
                 createdAt: now,
                 updatedAt: now,
               })
@@ -305,7 +305,7 @@ describe("HITL Engine", () => {
       .where(eq(books.instanceId, "inst-test-a"))
       .all();
     expect(savedBooks).toHaveLength(1);
-    expect(savedBooks[0].rating).toBe(9);
+    expect(savedBooks[0].ratingHalf).toBe(18);
   });
 
   test("doppio confirm concorrente durante plan: claim atomico esegue l'handler una sola volta", async () => {
@@ -473,7 +473,7 @@ describe("HITL Engine", () => {
                 authorsJson: JSON.stringify(["Autore"]),
                 dedupeKey: `${p.title.toLowerCase()}|autore`,
                 status: "read",
-                rating: p.rating,
+                ratingHalf: p.rating == null ? null : p.rating * 2,
                 createdAt: now,
                 updatedAt: now,
               })
@@ -895,7 +895,7 @@ describe("HITL Engine", () => {
                 authorsJson: JSON.stringify(["Autore"]),
                 dedupeKey: `${p.title.toLowerCase()}|autore`,
                 status: "read",
-                rating: p.rating,
+                ratingHalf: p.rating == null ? null : p.rating * 2,
                 createdAt: now,
                 updatedAt: now,
               })

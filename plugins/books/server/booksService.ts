@@ -1,12 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import type {
+  BookCreateRequest,
+  BookExtraImageKind,
+  BookGalleryImage,
   BookItem,
+  BookImageKind,
   BookPatchRequest,
   BookStatus,
   BookUpsertPayload,
 } from "@fuegolab/shared/books";
-import { and, desc, eq, gte, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { db as defaultDb } from "@core/db/client";
 import { HitlConflictError } from "@core/hitl/errors";
 import type { HitlTransaction } from "@core/hitl/handlerTypes";
@@ -48,6 +52,143 @@ const MAX_COVER_BYTES = 2 * 1024 * 1024;
 const MIN_COVER_BYTES = 2500;
 const MAX_COVER_REDIRECTS = 2;
 const ALLOWED_COVER_FILE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
+
+/** Limite upload immagini della galleria (post del libro: costa laterale, fronte, retro). */
+export const MAX_GALLERY_IMAGE_BYTES = 5 * 1024 * 1024;
+/** Etichette libere (flair): quante e quanto lunghe. */
+export const MAX_FLAIR_ITEMS = 20;
+export const MAX_FLAIR_LENGTH = 40;
+export const EXTRA_IMAGE_KINDS: readonly BookExtraImageKind[] = [
+  "spine",
+  "back",
+  "other",
+];
+
+/** Errore di validazione dei campi del libro (le rotte lo traducono in 400). */
+export class BookValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BookValidationError";
+  }
+}
+
+/** Voto 0–10 con passi di 0,5 (es. 8.5). */
+export function isValidRatingValue(raw: unknown): raw is number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return false;
+  if (raw < 0 || raw > 10) return false;
+  return Math.abs(raw * 2 - Math.round(raw * 2)) < 1e-9;
+}
+
+/**
+ * Da voto API (0–10, passi 0,5) a **mezzi punti** interi per il DB (0..20).
+ * `null` resta `null`; un valore fuori scala o fuori passo è un errore, mai un clamp silenzioso.
+ */
+export function ratingToHalf(raw: number | null | undefined): number | null {
+  if (raw == null) return null;
+  if (!isValidRatingValue(raw)) {
+    throw new BookValidationError(
+      "Voto non valido: atteso un numero tra 0 e 10 con passi di 0,5.",
+    );
+  }
+  return Math.round(raw * 2);
+}
+
+/** Da mezzi punti in DB al voto API (0–10, passi 0,5). */
+export function ratingFromHalf(half: number | null | undefined): number | null {
+  if (half == null) return null;
+  return half / 2;
+}
+
+/** Normalizza e valida il flair: stringhe non vuote, max 20 voci da max 40 caratteri. */
+export function normalizeFlair(raw: unknown): string[] {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) {
+    throw new BookValidationError("flair deve essere un elenco di stringhe.");
+  }
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") {
+      throw new BookValidationError("flair deve essere un elenco di stringhe.");
+    }
+    const trimmed = item.trim().replace(/\s+/g, " ");
+    if (!trimmed) continue;
+    if (trimmed.length > MAX_FLAIR_LENGTH) {
+      throw new BookValidationError(
+        `Etichetta troppo lunga (max ${MAX_FLAIR_LENGTH} caratteri): "${trimmed.slice(0, 50)}…".`,
+      );
+    }
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  if (out.length > MAX_FLAIR_ITEMS) {
+    throw new BookValidationError(
+      `Troppe etichette (max ${MAX_FLAIR_ITEMS}).`,
+    );
+  }
+  return out;
+}
+
+/** Pagine: intero >= 1 oppure `null`. */
+export function normalizePages(raw: unknown): number | null {
+  if (raw == null) return null;
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1) {
+    throw new BookValidationError("pages deve essere un intero >= 1.");
+  }
+  return raw;
+}
+
+function normalizeOptionalText(raw: unknown, field: string): string | null {
+  if (raw == null) return null;
+  if (typeof raw !== "string") {
+    throw new BookValidationError(`${field} deve essere una stringa.`);
+  }
+  const trimmed = raw.trim();
+  return trimmed ? trimmed : null;
+}
+
+/** Lingua: codice ISO 639-1 (es. "it") oppure nome ("Italiano"), normalizzato in trim. */
+export function normalizeLanguage(raw: unknown): string | null {
+  const text = normalizeOptionalText(raw, "language");
+  if (!text) return null;
+  if (text.length > 40) {
+    throw new BookValidationError("language troppo lungo (max 40 caratteri).");
+  }
+  return text;
+}
+
+interface StoredGalleryEntry {
+  kind: BookExtraImageKind;
+  /** Path relativo a `coversRoot`: `<instanceId>/<bookId>.<kind>.<ext>`. */
+  path: string;
+}
+
+function parseGalleryEntries(raw: string): StoredGalleryEntry[] {
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (x): x is StoredGalleryEntry =>
+        x !== null &&
+        typeof x === "object" &&
+        typeof (x as { kind?: unknown }).kind === "string" &&
+        (EXTRA_IMAGE_KINDS as readonly string[]).includes(
+          (x as { kind: string }).kind,
+        ) &&
+        typeof (x as { path?: unknown }).path === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** URL pubblico-relativo (stessa origine, cookie) di un'immagine del libro. */
+export function bookImageUrl(bookId: string, kind: BookImageKind): string {
+  return `/api/books/${bookId}/images/${kind}`;
+}
+
 
 function defaultCoversRoot(): string {
   return safeResolveUnder(getDataDir(), "covers");
@@ -406,9 +547,13 @@ function normalizeReadAtString(raw: string | null | undefined): string | null {
   return null;
 }
 
-function clampRating(raw: number | null | undefined): number | null {
+/**
+ * Arrotonda al mezzo punto più vicino e limita a 0..10: per i percorsi che non devono
+ * fallire (il tool dell'agente normalizza così prima di proporre).
+ */
+export function clampRating(raw: number | null | undefined): number | null {
   if (raw == null || !Number.isFinite(raw)) return null;
-  return Math.min(10, Math.max(1, Math.round(raw)));
+  return Math.min(10, Math.max(0, Math.round(raw * 2) / 2));
 }
 
 function safeJsonArray(raw: string): string[] {
@@ -422,7 +567,67 @@ function safeJsonArray(raw: string): string[] {
   }
 }
 
+/**
+ * Scrive (o sostituisce) l'immagine extra di un libro: `<coversRoot>/<instanceId>/<bookId>.<kind>.<ext>`.
+ * Stessa cartella della copertina, quindi `removeBookCoverFilesSync` la pulisce con le altre.
+ */
+export function writeGalleryImageFileSync(
+  instanceId: string,
+  bookId: string,
+  kind: BookExtraImageKind,
+  ext: CoverImageExt,
+  bytes: Uint8Array,
+  coversRoot = defaultCoversRoot(),
+): string {
+  const userDir = safeResolveUnder(coversRoot, instanceId);
+  fs.mkdirSync(userDir, { recursive: true });
+
+  // Una sola immagine per kind: le varianti con altra estensione vanno via.
+  for (const otherExt of ["jpg", "png", "webp"] as const) {
+    if (otherExt === ext) continue;
+    const stale = safeResolveUnder(userDir, `${bookId}.${kind}.${otherExt}`);
+    try {
+      if (fs.existsSync(stale)) fs.unlinkSync(stale);
+    } catch {
+      // best-effort
+    }
+  }
+
+  const filename = `${bookId}.${kind}.${ext}`;
+  fs.writeFileSync(safeResolveUnder(userDir, filename), bytes);
+  return `${instanceId}/${filename}`;
+}
+
+export function removeGalleryImageFileSync(
+  instanceId: string,
+  bookId: string,
+  kind: BookExtraImageKind,
+  coversRoot = defaultCoversRoot(),
+): void {
+  for (const ext of ["jpg", "png", "webp"] as const) {
+    const target = safeResolveUnder(
+      coversRoot,
+      instanceId,
+      `${bookId}.${kind}.${ext}`,
+    );
+    try {
+      if (fs.existsSync(target)) fs.unlinkSync(target);
+    } catch {
+      // best-effort
+    }
+  }
+}
+
 function toBookItem(row: typeof books.$inferSelect): BookItem {
+  const coverUrl = row.coverPath
+    ? `/api/books/covers/${path.basename(row.coverPath)}`
+    : null;
+  const gallery: BookGalleryImage[] = [];
+  if (coverUrl) gallery.push({ kind: "cover", url: coverUrl });
+  for (const entry of parseGalleryEntries(row.galleryJson ?? "[]")) {
+    gallery.push({ kind: entry.kind, url: bookImageUrl(row.id, entry.kind) });
+  }
+
   return {
     id: row.id,
     externalId: row.externalId,
@@ -432,11 +637,15 @@ function toBookItem(row: typeof books.$inferSelect): BookItem {
     publishedYear: row.publishedYear,
     categories: safeJsonArray(row.categoriesJson),
     description: row.description,
-    coverUrl: row.coverPath
-      ? `/api/books/covers/${path.basename(row.coverPath)}`
-      : null,
+    longDescription: row.longDescription,
+    pages: row.pages,
+    publisher: row.publisher,
+    language: row.language,
+    coverUrl,
+    gallery,
     status: row.status,
-    rating: row.rating,
+    rating: ratingFromHalf(row.ratingHalf),
+    flair: safeJsonArray(row.flairJson ?? "[]"),
     notes: row.notes,
     readAt: row.readAt,
     createdAt: row.createdAt.toISOString(),
@@ -447,6 +656,22 @@ function toBookItem(row: typeof books.$inferSelect): BookItem {
 export interface UpsertSyncOptions {
   resolvedCoverPath?: string | null;
   resolvedCoverExt?: CoverImageExt | null;
+  /** Id scelto a monte (il nome del file copertina scaricata usa lo stesso id). */
+  forcedBookId?: string;
+}
+
+export type BookSort = "recent" | "rating" | "title" | "readAt";
+
+export interface ListBooksFilters {
+  status?: BookStatus | "all";
+  /** Estremi in unità API (0–10, anche con .5). */
+  minRating?: number;
+  maxRating?: number;
+  search?: string;
+  /** Filtra per etichetta (confronto senza accenti né maiuscole). */
+  flair?: string;
+  sort?: BookSort;
+  limit?: number;
 }
 
 export function createBooksService(deps: BooksServiceDeps = {}) {
@@ -484,13 +709,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
    */
   function listSync(
     instanceId: string,
-    filters?: {
-      status?: BookStatus | "all";
-      minRating?: number;
-      maxRating?: number;
-      search?: string;
-      limit?: number;
-    },
+    filters?: ListBooksFilters,
   ): BookItem[] {
     const conditions = [eq(books.instanceId, instanceId)];
 
@@ -498,38 +717,62 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
       conditions.push(eq(books.status, filters.status));
     }
     if (typeof filters?.minRating === "number") {
-      conditions.push(gte(books.rating, filters.minRating));
+      conditions.push(
+        gte(books.ratingHalf, Math.ceil(filters.minRating * 2 - 1e-9)),
+      );
     }
     if (typeof filters?.maxRating === "number") {
-      conditions.push(lte(books.rating, filters.maxRating));
+      conditions.push(
+        lte(books.ratingHalf, Math.floor(filters.maxRating * 2 + 1e-9)),
+      );
     }
 
     const limit = Math.min(Math.max(filters?.limit ?? 500, 1), 500);
-    const hasSearch = Boolean(filters?.search?.trim());
+    const searchTerm = filters?.search?.trim();
+    const flairTerm = filters?.flair?.trim();
+    const hasSearch = Boolean(searchTerm);
+    const hasFlair = Boolean(flairTerm);
 
-    // Ordine sempre dal più recente al più vecchio.
+    // Ordine di default dal più recente al più vecchio.
     // created_at è timestamp_ms (ms): dividere per 1000 prima di date(..., 'unixepoch').
+    const recentOrder = [
+      desc(
+        sql`coalesce(${books.readAt}, date(${books.createdAt} / 1000, 'unixepoch'))`,
+      ),
+      desc(books.createdAt),
+    ];
+    const sort = filters?.sort ?? "recent";
+    const orderBy =
+      sort === "rating"
+        ? [desc(sql`coalesce(${books.ratingHalf}, -1)`), ...recentOrder]
+        : sort === "title"
+          ? [asc(sql`lower(${books.title})`), ...recentOrder]
+          : recentOrder;
+
     const query = database
       .select()
       .from(books)
       .where(and(...conditions))
-      .orderBy(
-        desc(
-          sql`coalesce(${books.readAt}, date(${books.createdAt} / 1000, 'unixepoch'))`,
-        ),
-        desc(books.createdAt),
-      );
+      .orderBy(...orderBy);
 
-    const rows = hasSearch ? query.all() : query.limit(limit).all();
+    const rows = hasSearch || hasFlair ? query.all() : query.limit(limit).all();
 
     let mapped = rows.map(toBookItem);
     if (hasSearch) {
-      const q = normalizeForDedupe(filters!.search!);
+      const q = normalizeForDedupe(searchTerm!);
       mapped = mapped.filter(
         (b) =>
           normalizeForDedupe(b.title).includes(q) ||
           b.authors.some((a) => normalizeForDedupe(a).includes(q)),
       );
+    }
+    if (hasFlair) {
+      const wanted = normalizeForDedupe(flairTerm!);
+      mapped = mapped.filter((b) =>
+        b.flair.some((f) => normalizeForDedupe(f) === wanted),
+      );
+    }
+    if (hasSearch || hasFlair) {
       mapped = mapped.slice(0, limit);
     }
 
@@ -593,6 +836,21 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
     return undefined;
   }
 
+  function metaPages(raw: unknown): number | null {
+    return typeof raw === "number" && Number.isInteger(raw) && raw >= 1
+      ? raw
+      : null;
+  }
+
+  function metaText(raw: unknown): string | null {
+    return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+  }
+
+  /** Un campo di arricchimento riempie solo un vuoto: il dato dell'utente non si tocca. */
+  function fillOnly<T>(current: T | null, incoming: T | null): T | null {
+    return current ?? incoming;
+  }
+
   function upsertFromHitlSync(
     instanceId: string,
     payload: BookUpsertPayload,
@@ -600,8 +858,9 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
   ): BookItem {
     const now = new Date();
     const todayIso = now.toISOString().slice(0, 10);
-    const normalizedRating =
-      payload.status === "read" ? clampRating(payload.rating) : null;
+    // Voto in mezzi punti (0..20): 0–10 con passi di 0,5. Fuori passo → errore, mai clamp.
+    const normalizedRatingHalf =
+      payload.status === "read" ? ratingToHalf(payload.rating) : null;
     const normalizedReadAt =
       payload.status === "read"
         ? (normalizeReadAtString(payload.readAt) ?? todayIso)
@@ -611,8 +870,13 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
       payload.metadata.authors,
     );
 
+    const metaPagesValue = metaPages(payload.metadata.pageCount);
+    const metaPublisher = metaText(payload.metadata.publisher);
+    const metaLanguage = metaText(payload.metadata.language);
+    const metaLongDescription = metaText(payload.metadata.longDescription);
+
     const existing = findExistingForUpsert(instanceId, payload, nextDedupeKey);
-    const bookId = existing?.id ?? crypto.randomUUID();
+    const bookId = existing?.id ?? options.forcedBookId ?? crypto.randomUUID();
 
     const coverPath =
       options.resolvedCoverPath !== undefined
@@ -660,6 +924,11 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
         }
       }
 
+      const nextFlair =
+        payload.flair !== undefined
+          ? normalizeFlair(payload.flair)
+          : safeJsonArray(existing.flairJson);
+
       const updated = database
         .update(books)
         .set({
@@ -673,10 +942,15 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
             payload.metadata.categories ?? safeJsonArray(existing.categoriesJson),
           ),
           description: payload.metadata.description ?? existing.description,
+          longDescription: fillOnly(existing.longDescription, metaLongDescription),
+          pages: fillOnly(existing.pages, metaPagesValue),
+          publisher: fillOnly(existing.publisher, metaPublisher),
+          language: fillOnly(existing.language, metaLanguage),
+          flairJson: JSON.stringify(nextFlair),
           coverPath,
           dedupeKey: nextDedupeKey,
           status: payload.status,
-          rating: normalizedRating,
+          ratingHalf: normalizedRatingHalf,
           readAt: normalizedReadAt,
           notes: payload.notes ?? existing.notes,
           updatedAt: now,
@@ -700,10 +974,16 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
         publishedYear: payload.metadata.publishedYear ?? null,
         categoriesJson: JSON.stringify(payload.metadata.categories ?? []),
         description: payload.metadata.description ?? null,
+        longDescription: metaLongDescription,
+        pages: metaPagesValue,
+        publisher: metaPublisher,
+        language: metaLanguage,
+        flairJson: JSON.stringify(normalizeFlair(payload.flair ?? [])),
+        galleryJson: "[]",
         coverPath,
         dedupeKey: nextDedupeKey,
         status: payload.status,
-        rating: normalizedRating,
+        ratingHalf: normalizedRatingHalf,
         readAt: normalizedReadAt,
         notes: payload.notes ?? null,
         createdAt: now,
@@ -714,6 +994,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
 
     return toBookItem(inserted!);
   }
+
 
   function removeSync(
     instanceId: string,
@@ -735,6 +1016,344 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
     return true;
   }
 
+  function patchDirectSync(
+    instanceId: string,
+    bookId: string,
+    patch: BookPatchRequest,
+  ): BookItem | null {
+    const existing = database
+      .select()
+      .from(books)
+      .where(and(eq(books.id, bookId), eq(books.instanceId, instanceId)))
+      .get();
+
+    if (!existing) return null;
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const nextStatus = patch.status ?? existing.status;
+
+    const nextRatingHalf =
+      nextStatus === "read"
+        ? patch.rating !== undefined
+          ? ratingToHalf(patch.rating)
+          : existing.ratingHalf
+        : null;
+
+    const nextReadAt =
+      nextStatus === "read"
+        ? patch.readAt !== undefined
+          ? normalizeReadAtString(patch.readAt)
+          : (existing.readAt ?? todayIso)
+        : null;
+
+    const nextPages =
+      patch.pages !== undefined ? normalizePages(patch.pages) : existing.pages;
+    const nextFlair =
+      patch.flair !== undefined
+        ? normalizeFlair(patch.flair)
+        : safeJsonArray(existing.flairJson);
+
+    const updated = database
+      .update(books)
+      .set({
+        status: nextStatus,
+        ratingHalf: nextRatingHalf,
+        readAt: nextReadAt,
+        notes: patch.notes !== undefined ? patch.notes : existing.notes,
+        description:
+          patch.description !== undefined
+            ? patch.description
+            : existing.description,
+        longDescription:
+          patch.longDescription !== undefined
+            ? patch.longDescription
+            : existing.longDescription,
+        pages: nextPages,
+        publisher:
+          patch.publisher !== undefined
+            ? normalizeOptionalText(patch.publisher, "publisher")
+            : existing.publisher,
+        language:
+          patch.language !== undefined
+            ? normalizeLanguage(patch.language)
+            : existing.language,
+        flairJson: JSON.stringify(nextFlair),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(books.id, bookId), eq(books.instanceId, instanceId)))
+      .returning()
+      .get();
+
+    return updated ? toBookItem(updated) : null;
+  }
+
+  /**
+   * Creazione diretta (`POST /api/books`), senza passare dall'agente.
+   * Se esiste già un libro con la stessa dedupeKey (titolo + primo autore), lo aggiorna
+   * con i campi forniti: un doppione non nasce mai da un POST ripetuto.
+   */
+  function createDirectSync(
+    instanceId: string,
+    input: BookCreateRequest,
+  ): BookItem {
+    const title = typeof input.title === "string" ? input.title.trim() : "";
+    if (!title) {
+      throw new BookValidationError("Titolo obbligatorio.");
+    }
+    if (input.authors !== undefined && !Array.isArray(input.authors)) {
+      throw new BookValidationError("authors deve essere un elenco di stringhe.");
+    }
+    const authors = (input.authors ?? [])
+      .map((a) => (typeof a === "string" ? a.trim() : ""))
+      .filter(Boolean);
+
+    const now = new Date();
+    const todayIso = now.toISOString().slice(0, 10);
+    const nextDedupeKey = dedupeKey(title, authors);
+
+    const existing = database
+      .select()
+      .from(books)
+      .where(
+        and(eq(books.instanceId, instanceId), eq(books.dedupeKey, nextDedupeKey)),
+      )
+      .get();
+
+    const nextStatus = input.status ?? existing?.status ?? "to_read";
+    const ratingInput =
+      input.rating !== undefined
+        ? input.rating
+        : existing
+          ? ratingFromHalf(existing.ratingHalf)
+          : null;
+    const nextRatingHalf =
+      nextStatus === "read" ? ratingToHalf(ratingInput) : null;
+    const nextReadAt =
+      nextStatus === "read"
+        ? input.readAt !== undefined
+          ? normalizeReadAtString(input.readAt)
+          : (existing?.readAt ?? todayIso)
+        : null;
+    const nextPages =
+      input.pages !== undefined
+        ? normalizePages(input.pages)
+        : (existing?.pages ?? null);
+    const nextFlair =
+      input.flair !== undefined
+        ? normalizeFlair(input.flair)
+        : existing
+          ? safeJsonArray(existing.flairJson)
+          : [];
+    const nextDescription =
+      input.description !== undefined
+        ? input.description
+        : (existing?.description ?? null);
+    const nextLongDescription =
+      input.longDescription !== undefined
+        ? input.longDescription
+        : (existing?.longDescription ?? null);
+    const nextPublisher =
+      input.publisher !== undefined
+        ? normalizeOptionalText(input.publisher, "publisher")
+        : (existing?.publisher ?? null);
+    const nextLanguage =
+      input.language !== undefined
+        ? normalizeLanguage(input.language)
+        : (existing?.language ?? null);
+    const nextNotes =
+      input.notes !== undefined ? input.notes : (existing?.notes ?? null);
+    const nextPublishedYear =
+      input.publishedYear !== undefined
+        ? input.publishedYear
+        : (existing?.publishedYear ?? null);
+    const nextIsbn13 =
+      input.isbn13 !== undefined
+        ? (input.isbn13 ? input.isbn13.trim() || null : null)
+        : (existing?.isbn13 ?? null);
+
+    if (existing) {
+      const updated = database
+        .update(books)
+        .set({
+          title,
+          authorsJson: JSON.stringify(authors),
+          publishedYear: nextPublishedYear,
+          isbn13: nextIsbn13,
+          status: nextStatus,
+          ratingHalf: nextRatingHalf,
+          readAt: nextReadAt,
+          notes: nextNotes,
+          description: nextDescription,
+          longDescription: nextLongDescription,
+          pages: nextPages,
+          publisher: nextPublisher,
+          language: nextLanguage,
+          flairJson: JSON.stringify(nextFlair),
+          updatedAt: now,
+        })
+        .where(and(eq(books.id, existing.id), eq(books.instanceId, instanceId)))
+        .returning()
+        .get();
+      return toBookItem(updated!);
+    }
+
+    const inserted = database
+      .insert(books)
+      .values({
+        id: crypto.randomUUID(),
+        instanceId,
+        externalId: null,
+        isbn13: nextIsbn13,
+        title,
+        authorsJson: JSON.stringify(authors),
+        publishedYear: nextPublishedYear,
+        categoriesJson: "[]",
+        description: nextDescription,
+        longDescription: nextLongDescription,
+        pages: nextPages,
+        publisher: nextPublisher,
+        language: nextLanguage,
+        flairJson: JSON.stringify(nextFlair),
+        galleryJson: "[]",
+        coverPath: null,
+        dedupeKey: nextDedupeKey,
+        status: nextStatus,
+        ratingHalf: nextRatingHalf,
+        readAt: nextReadAt,
+        notes: nextNotes,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning()
+      .get();
+    return toBookItem(inserted!);
+  }
+
+  /**
+   * Aggiunge (o sostituisce) un'immagine della galleria del libro.
+   * Valida tipo, magic bytes (jpeg/png/webp) e dimensione (max 5 MB): `BookValidationError`.
+   */
+  function addGalleryImageSync(
+    instanceId: string,
+    bookId: string,
+    kind: BookExtraImageKind,
+    bytes: Uint8Array,
+  ): BookItem | null {
+    if (!(EXTRA_IMAGE_KINDS as readonly string[]).includes(kind)) {
+      throw new BookValidationError(
+        "Tipo immagine non valido (attesi: spine, back, other).",
+      );
+    }
+    if (bytes.byteLength === 0) {
+      throw new BookValidationError("Immagine vuota.");
+    }
+    if (bytes.byteLength > MAX_GALLERY_IMAGE_BYTES) {
+      throw new BookValidationError("Immagine troppo grande (max 5 MB).");
+    }
+    const ext = detectImageExt(bytes);
+    if (!ext) {
+      throw new BookValidationError(
+        "Formato immagine non supportato (attesi: jpeg, png, webp).",
+      );
+    }
+
+    const row = database
+      .select()
+      .from(books)
+      .where(and(eq(books.id, bookId), eq(books.instanceId, instanceId)))
+      .get();
+    if (!row) return null;
+
+    const storedPath = writeGalleryImageFileSync(
+      instanceId,
+      bookId,
+      kind,
+      ext,
+      bytes,
+      coversRoot,
+    );
+    const entries = parseGalleryEntries(row.galleryJson ?? "[]").filter(
+      (e) => e.kind !== kind,
+    );
+    entries.push({ kind, path: storedPath });
+
+    const updated = database
+      .update(books)
+      .set({ galleryJson: JSON.stringify(entries), updatedAt: new Date() })
+      .where(and(eq(books.id, bookId), eq(books.instanceId, instanceId)))
+      .returning()
+      .get();
+    return updated ? toBookItem(updated) : null;
+  }
+
+  function removeGalleryImageSync(
+    instanceId: string,
+    bookId: string,
+    kind: BookExtraImageKind,
+  ): BookItem | null {
+    const row = database
+      .select()
+      .from(books)
+      .where(and(eq(books.id, bookId), eq(books.instanceId, instanceId)))
+      .get();
+    if (!row) return null;
+
+    const entries = parseGalleryEntries(row.galleryJson ?? "[]");
+    const nextEntries = entries.filter((e) => e.kind !== kind);
+    removeGalleryImageFileSync(instanceId, bookId, kind, coversRoot);
+    if (nextEntries.length === entries.length) {
+      return toBookItem(row);
+    }
+
+    const updated = database
+      .update(books)
+      .set({ galleryJson: JSON.stringify(nextEntries), updatedAt: new Date() })
+      .where(and(eq(books.id, bookId), eq(books.instanceId, instanceId)))
+      .returning()
+      .get();
+    return updated ? toBookItem(updated) : null;
+  }
+
+  /** File su disco dell'immagine richiesta (`cover` compresa), o `null` se non c'è. */
+  function resolveGalleryImagePath(
+    instanceId: string,
+    bookId: string,
+    kind: BookImageKind,
+  ): string | null {
+    const row = database
+      .select()
+      .from(books)
+      .where(and(eq(books.id, bookId), eq(books.instanceId, instanceId)))
+      .get();
+    if (!row) return null;
+
+    const stored =
+      kind === "cover"
+        ? row.coverPath
+        : parseGalleryEntries(row.galleryJson ?? "[]").find(
+            (e) => e.kind === kind,
+          )?.path;
+    if (!stored) return null;
+
+    // Il DB conserva `<instanceId>/<file>`; in ogni caso si risolve per solo basename
+    // dentro la cartella dell'istanza (nessun path traversal possibile).
+    let fullPath: string;
+    try {
+      fullPath = safeResolveUnder(coversRoot, instanceId, path.basename(stored));
+    } catch {
+      return null;
+    }
+    const ext = path.extname(fullPath).toLowerCase();
+    if (!ALLOWED_COVER_FILE_EXTS.has(ext)) return null;
+    try {
+      if (!fs.existsSync(fullPath)) return null;
+      if (!fs.statSync(fullPath).isFile()) return null;
+      return fullPath;
+    } catch {
+      return null;
+    }
+  }
+
   return {
     dedupeKey,
     coversRoot,
@@ -742,13 +1361,7 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
 
     async list(
       instanceId: string,
-      filters?: {
-        status?: BookStatus | "all";
-        minRating?: number;
-        maxRating?: number;
-        search?: string;
-        limit?: number;
-      },
+      filters?: ListBooksFilters,
     ): Promise<BookItem[]> {
       return listSync(instanceId, filters);
     },
@@ -840,92 +1453,53 @@ export function createBooksService(deps: BooksServiceDeps = {}) {
         { fetchImpl, coversRoot },
       );
 
-      // If inserting a new book, pass targetBookId via resolvedCoverPath + precomputed id if needed
-      if (!existing && downloadedPath) {
-        const now = new Date();
-        const todayIso = now.toISOString().slice(0, 10);
-        const normalizedRating =
-          payload.status === "read" ? clampRating(payload.rating) : null;
-        const normalizedReadAt =
-          payload.status === "read"
-            ? (normalizeReadAtString(payload.readAt) ?? todayIso)
-            : null;
-        const inserted = database
-          .insert(books)
-          .values({
-            id: targetBookId,
-            instanceId,
-            externalId: payload.metadata.externalId ?? null,
-            isbn13: payload.metadata.isbn13 ?? null,
-            title: payload.metadata.title,
-            authorsJson: JSON.stringify(payload.metadata.authors),
-            publishedYear: payload.metadata.publishedYear ?? null,
-            categoriesJson: JSON.stringify(payload.metadata.categories ?? []),
-            description: payload.metadata.description ?? null,
-            coverPath: downloadedPath,
-            dedupeKey: nextDedupeKey,
-            status: payload.status,
-            rating: normalizedRating,
-            readAt: normalizedReadAt,
-            notes: payload.notes ?? null,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .returning()
-          .get();
-        return toBookItem(inserted!);
-      }
-
       return upsertFromHitlSync(instanceId, payload, {
         resolvedCoverPath: downloadedPath ?? existing?.coverPath ?? null,
+        forcedBookId: existing ? undefined : targetBookId,
       });
     },
+
+    patchDirectSync,
 
     async patchDirect(
       instanceId: string,
       bookId: string,
       patch: BookPatchRequest,
     ): Promise<BookItem | null> {
-      const existing = database
-        .select()
-        .from(books)
-        .where(and(eq(books.id, bookId), eq(books.instanceId, instanceId)))
-        .get();
-
-      if (!existing) return null;
-
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const nextStatus = patch.status ?? existing.status;
-
-      const nextRating =
-        nextStatus === "read"
-          ? patch.rating !== undefined
-            ? clampRating(patch.rating)
-            : existing.rating
-          : null;
-
-      const nextReadAt =
-        nextStatus === "read"
-          ? patch.readAt !== undefined
-            ? normalizeReadAtString(patch.readAt)
-            : (existing.readAt ?? todayIso)
-          : null;
-
-      const updated = database
-        .update(books)
-        .set({
-          status: nextStatus,
-          rating: nextRating,
-          readAt: nextReadAt,
-          notes: patch.notes !== undefined ? patch.notes : existing.notes,
-          updatedAt: new Date(),
-        })
-        .where(and(eq(books.id, bookId), eq(books.instanceId, instanceId)))
-        .returning()
-        .get();
-
-      return updated ? toBookItem(updated) : null;
+      return patchDirectSync(instanceId, bookId, patch);
     },
+
+    createDirectSync,
+
+    async createDirect(
+      instanceId: string,
+      input: BookCreateRequest,
+    ): Promise<BookItem> {
+      return createDirectSync(instanceId, input);
+    },
+
+    addGalleryImageSync,
+
+    async addGalleryImage(
+      instanceId: string,
+      bookId: string,
+      kind: BookExtraImageKind,
+      bytes: Uint8Array,
+    ): Promise<BookItem | null> {
+      return addGalleryImageSync(instanceId, bookId, kind, bytes);
+    },
+
+    removeGalleryImageSync,
+
+    async removeGalleryImage(
+      instanceId: string,
+      bookId: string,
+      kind: BookExtraImageKind,
+    ): Promise<BookItem | null> {
+      return removeGalleryImageSync(instanceId, bookId, kind);
+    },
+
+    resolveGalleryImagePath,
 
     removeSync,
 

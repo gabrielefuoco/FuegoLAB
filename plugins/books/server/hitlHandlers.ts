@@ -11,6 +11,8 @@ import type { HitlHandler } from "@core/registry/types";
 import {
   booksService as defaultBooksService,
   fetchValidatedCover,
+  MAX_FLAIR_ITEMS,
+  MAX_FLAIR_LENGTH,
   removeBookCoverFilesSync,
   type BooksService,
   type CoverImageExt,
@@ -24,8 +26,16 @@ export const EditionSchema = Type.Object({
   title: Type.String({ minLength: 1 }),
   authors: Type.Array(Type.String()),
   publishedYear: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+  // Metadati ricchi (pagina, editore, lingua, trama lunga): arricchiti da Google Books
+  // quando ci sono, altrimenti restano null. Mai inventati.
+  pageCount: Type.Optional(Type.Union([Type.Integer({ minimum: 1 }), Type.Null()])),
+  publisher: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  language: Type.Optional(Type.Union([Type.String({ maxLength: 40 }), Type.Null()])),
   categories: Type.Optional(Type.Array(Type.String())),
+  // Sinossi breve.
   description: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  // Trama lunga.
+  longDescription: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   coverUrl: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 });
 
@@ -33,9 +43,19 @@ export const BookUpsertPayloadSchema = Type.Object({
   mode: Type.Union([Type.Literal("add"), Type.Literal("update")]),
   bookId: Type.Optional(Type.String({ minLength: 1 })),
   status: Type.Union([Type.Literal("read"), Type.Literal("to_read")]),
-  rating: Type.Union([Type.Number({ minimum: 1, maximum: 10 }), Type.Null()]),
+  // Voto 0–10 con passi di 0,5 (es. 8.5).
+  rating: Type.Union([
+    Type.Number({ minimum: 0, maximum: 10, multipleOf: 0.5 }),
+    Type.Null(),
+  ]),
   readAt: Type.Union([Type.String(), Type.Null()]),
   notes: Type.Union([Type.String(), Type.Null()]),
+  // Etichette libere (generi/temi).
+  flair: Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: MAX_FLAIR_LENGTH }), {
+      maxItems: MAX_FLAIR_ITEMS,
+    }),
+  ),
   metadata: EditionSchema,
   alternatives: Type.Optional(Type.Array(EditionSchema)),
 });

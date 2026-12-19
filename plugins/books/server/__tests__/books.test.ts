@@ -1189,7 +1189,21 @@ describe("REST /api/books, copertine, path traversal e registry", () => {
     expect(ownerCover.headers.get("content-disposition")).toBe("inline");
     expect(ownerCover.headers.get("content-security-policy")).toBe("sandbox");
 
-    // PATCH clamp rating 1..10 e normalizzazione readAt
+    // PATCH: voto fuori passo (0,5) o fuori scala -> 400, mai clamp silenzioso
+    const badStepPatch = await app.request(`/api/books/${bookA.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: "user=user-a" },
+      body: JSON.stringify({ status: "read", rating: 14.6 }),
+    });
+    expect(badStepPatch.status).toBe(400);
+    const badStepPatch2 = await app.request(`/api/books/${bookA.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: "user=user-a" },
+      body: JSON.stringify({ status: "read", rating: 8.3 }),
+    });
+    expect(badStepPatch2.status).toBe(400);
+
+    // PATCH con i nuovi campi: voto a passi di 0,5, pagine, editore, lingua, trama, flair
     const patchRes = await app.request(`/api/books/${bookA.id}`, {
       method: "PATCH",
       headers: {
@@ -1198,16 +1212,39 @@ describe("REST /api/books, copertine, path traversal e registry", () => {
       },
       body: JSON.stringify({
         status: "read",
-        rating: 14.6,
+        rating: 8.5,
         readAt: "2026-12-08T15:00:00Z",
         notes: "Capolavoro",
+        pages: 512,
+        publisher: "Bompiani",
+        language: "it",
+        description: "Sinossi breve",
+        longDescription: "Trama lunga del romanzo.",
+        flair: ["classico", "giallo"],
       }),
     });
     expect(patchRes.status).toBe(200);
     const patched = (await patchRes.json()) as BookItem;
     expect(patched.status).toBe("read");
-    expect(patched.rating).toBe(10);
+    expect(patched.rating).toBe(8.5);
     expect(patched.readAt).toBe("2026-12-08");
+    expect(patched.pages).toBe(512);
+    expect(patched.publisher).toBe("Bompiani");
+    expect(patched.language).toBe("it");
+    expect(patched.description).toBe("Sinossi breve");
+    expect(patched.longDescription).toBe("Trama lunga del romanzo.");
+    expect(patched.flair).toEqual(["classico", "giallo"]);
+    expect(patched.gallery).toEqual([
+      { kind: "cover", url: `/api/books/covers/${coverFile}` },
+    ]);
+
+    // La galleria non si scrive via JSON
+    const galleryPatch = await app.request(`/api/books/${bookA.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: "user=user-a" },
+      body: JSON.stringify({ gallery: [] }),
+    });
+    expect(galleryPatch.status).toBe(400);
 
     // GET /api/books con filtri
     const listRes = await app.request("/api/books?status=read&q=eco", {
@@ -1256,5 +1293,613 @@ describe("REST /api/books, copertine, path traversal e registry", () => {
     expect(LIBRARIAN_SYSTEM_PROMPT).toContain("CONSIGLI DI LETTURA");
     expect(app.hitlHandlers["book.upsert"]).toBeDefined();
     expect(app.hitlHandlers["book.delete"]).toBeDefined();
+  });
+});
+
+describe("Libri: voto 0,5, metadati ricchi, flair e galleria immagini", () => {
+  test("POST /api/books accetta i nuovi campi e valida rating 0-10 a passi di 0,5, flair e pagine", async () => {
+    const harness = createHarness();
+    const { app } = createTestServer(harness);
+
+    const create = await app.request("/api/books", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: "user=user-a" },
+      body: JSON.stringify({
+        title: "Il gioco dell'angelo",
+        authors: ["Carlos Ruiz Zafón"],
+        publishedYear: 2008,
+        status: "read",
+        rating: 8.5,
+        pages: 512,
+        publisher: "Mondadori",
+        language: "it",
+        description: "Sinossi breve",
+        longDescription: "Trama lunga: un giovane scrittore a Barcellona.",
+        flair: ["  gotico ", "mistero", "GOTICO"],
+      }),
+    });
+    expect(create.status).toBe(201);
+    const created = (await create.json()) as BookItem;
+    expect(created.rating).toBe(8.5);
+    expect(created.pages).toBe(512);
+    expect(created.publisher).toBe("Mondadori");
+    expect(created.language).toBe("it");
+    expect(created.description).toBe("Sinossi breve");
+    expect(created.longDescription).toBe("Trama lunga: un giovane scrittore a Barcellona.");
+    // trim + dedupe case-insensitive conservando il primo ordine
+    expect(created.flair).toEqual(["gotico", "mistero"]);
+    expect(created.gallery).toEqual([]);
+    expect(created.readAt).toBeTruthy();
+
+    // Stesso titolo/autore → aggiorna, non duplica
+    const again = await app.request("/api/books", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: "user=user-a" },
+      body: JSON.stringify({ title: "Il gioco dell'angelo", authors: ["Carlos Ruiz Zafón"], rating: 9 }),
+    });
+    expect(again.status).toBe(201);
+    const updated = (await again.json()) as BookItem;
+    expect(updated.id).toBe(created.id);
+    expect(updated.rating).toBe(9);
+    expect(updated.pages).toBe(512);
+    expect(updated.flair).toEqual(["gotico", "mistero"]);
+
+    // Fuori passo / fuori scala / tipi sbagliati → 400
+    for (const body of [
+      { title: "X", rating: 8.3 },
+      { title: "X", rating: 10.5 },
+      { title: "X", rating: -0.5 },
+      { title: "X", pages: 0 },
+      { title: "X", pages: 12.5 },
+      { title: "X", flair: "non-un-array" },
+      { title: "X", flair: Array.from({ length: 21 }, (_, i) => `tag-${i}`) },
+      { title: "X", flair: ["x".repeat(41)] },
+      { title: "X", gallery: [] },
+      { title: "" },
+    ]) {
+      const res = await app.request("/api/books", {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: "user=user-a" },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(400);
+    }
+
+    // Valori di confine validi: 0 e 10 con mezzo punto
+    for (const rating of [0, 0.5, 9.5, 10]) {
+      const res = await app.request("/api/books", {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: "user=user-a" },
+        body: JSON.stringify({ title: `Confine ${rating}`, status: "read", rating }),
+      });
+      expect(res.status).toBe(201);
+      expect(((await res.json()) as BookItem).rating).toBe(rating);
+    }
+  });
+
+  test("GET /api/books: filtro ?flair= e ordinamento ?sort=rating|title|readAt", async () => {
+    const harness = createHarness();
+    const { app } = createTestServer(harness);
+    const service = createBooksService({ db: harness.db, coversRoot: harness.coversRoot });
+
+    const post = async (body: Record<string, unknown>) => {
+      const res = await app.request("/api/books", {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: "user=user-a" },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(201);
+      return (await res.json()) as BookItem;
+    };
+
+    const low = await post({ title: "Zeta", authors: ["A"], status: "read", rating: 5, readAt: "2024-01-10", flair: ["saggio"] });
+    const high = await post({ title: "Alfa", authors: ["B"], status: "read", rating: 9.5, readAt: "2026-03-01", flair: ["fantascienza", "distopia"] });
+    const mid = await post({ title: "Medio", authors: ["C"], status: "to_read", flair: ["fantascienza"] });
+
+    const listRes = await app.request("/api/books?flair=FANTASCIENZA", {
+      headers: { cookie: "user=user-a" },
+    });
+    expect(listRes.status).toBe(200);
+    const byFlair = (await listRes.json()) as BookItem[];
+    expect(byFlair.map((b) => b.id).sort()).toEqual([high.id, mid.id].sort());
+
+    const byRating = (await (
+      await app.request("/api/books?sort=rating", { headers: { cookie: "user=user-a" } })
+    ).json()) as BookItem[];
+    // Senza voto in fondo, poi dal voto più alto al più basso
+    expect(byRating.map((b) => b.id)).toEqual([high.id, low.id, mid.id]);
+
+    const byTitle = (await (
+      await app.request("/api/books?sort=title", { headers: { cookie: "user=user-a" } })
+    ).json()) as BookItem[];
+    expect(byTitle.map((b) => b.title)).toEqual(["Alfa", "Medio", "Zeta"]);
+
+    const sorted = (await (
+      await app.request("/api/books?sort=readAt&status=read", { headers: { cookie: "user=user-a" } })
+    ).json()) as BookItem[];
+    expect(sorted.map((b) => b.id)).toEqual([high.id, low.id]);
+
+    const badSort = await app.request("/api/books?sort=autore", {
+      headers: { cookie: "user=user-a" },
+    });
+    expect(badSort.status).toBe(400);
+
+    // Filtri di voto del service in unità API (0-10 con mezzi punti)
+    expect(service.listSync("user-a", { minRating: 9 }).map((b) => b.id)).toEqual([high.id]);
+    expect(service.listSync("user-a", { maxRating: 5 }).map((b) => b.id)).toEqual([low.id]);
+    expect(service.listSync("user-a", { flair: "Distopia" }).map((b) => b.id)).toEqual([high.id]);
+  });
+
+  test("service: upsert HITL con metadati ricchi; i dati già dell'utente non vengono sovrascritti", async () => {
+    const harness = createHarness();
+    const service = createBooksService({ db: harness.db, coversRoot: harness.coversRoot });
+
+    const created = await service.upsertFromHitl("user-a", {
+      mode: "add",
+      status: "read",
+      rating: 8.5,
+      readAt: "2026-02-01",
+      notes: null,
+      flair: ["distopia", "classico"],
+      metadata: {
+        externalId: "vol-1984",
+        title: "1984",
+        authors: ["George Orwell"],
+        publishedYear: 1949,
+        pageCount: 328,
+        publisher: "Mondadori",
+        language: "it",
+        description: "Sinossi breve",
+        longDescription: "Trama lunga di 1984.",
+      },
+    });
+    expect(created.rating).toBe(8.5);
+    expect(created.pages).toBe(328);
+    expect(created.publisher).toBe("Mondadori");
+    expect(created.language).toBe("it");
+    expect(created.longDescription).toBe("Trama lunga di 1984.");
+    expect(created.flair).toEqual(["distopia", "classico"]);
+
+    // L'utente corregge a mano le pagine e l'editore
+    const patched = await service.patchDirect("user-a", created.id, {
+      pages: 400,
+      publisher: "Einaudi",
+    });
+    expect(patched!.pages).toBe(400);
+    expect(patched!.publisher).toBe("Einaudi");
+
+    // Un arricchimento successivo (stessa entità, metadata diversi) non sovrascrive quei dati
+    const enriched = await service.upsertFromHitl("user-a", {
+      mode: "update",
+      bookId: created.id,
+      status: "read",
+      rating: 9,
+      readAt: "2026-02-01",
+      notes: null,
+      metadata: {
+        externalId: "vol-1984",
+        title: "1984",
+        authors: ["George Orwell"],
+        pageCount: 100,
+        publisher: "Altro editore",
+        language: "en",
+        longDescription: "Altra trama",
+      },
+    });
+    expect(enriched.id).toBe(created.id);
+    expect(enriched.rating).toBe(9);
+    expect(enriched.pages).toBe(400);
+    expect(enriched.publisher).toBe("Einaudi");
+    expect(enriched.language).toBe("it");
+    expect(enriched.longDescription).toBe("Trama lunga di 1984.");
+    // flair non passato → resta quello esistente
+    expect(enriched.flair).toEqual(["distopia", "classico"]);
+
+    // Voto fuori passo nel service → errore di validazione, mai clamp silenzioso
+    await expect(
+      service.upsertFromHitl("user-a", {
+        mode: "update",
+        bookId: created.id,
+        status: "read",
+        rating: 8.3,
+        readAt: null,
+        notes: null,
+        metadata: { title: "1984", authors: ["George Orwell"] },
+      }),
+    ).rejects.toThrow(/Voto non valido/);
+    await expect(
+      service.patchDirect("user-a", created.id, { rating: 11 }),
+    ).rejects.toThrow(/Voto non valido/);
+    await expect(
+      service.patchDirect("user-a", created.id, { pages: 0 }),
+    ).rejects.toThrow(/pages/);
+  });
+
+  test("immagini della galleria: upload multipart, GET servita, DELETE, errori e pulizia su delete libro", async () => {
+    const harness = createHarness();
+    const { app } = createTestServer(harness, { requireCookieHeader: true });
+    const service = createBooksService({ db: harness.db, coversRoot: harness.coversRoot });
+
+    const book = await service.createDirect("user-a", {
+      title: "La coscienza di Zeno",
+      authors: ["Italo Svevo"],
+      status: "read",
+      rating: 8,
+    });
+
+    const upload = async (
+      userId: string,
+      bookId: string,
+      kind: string,
+      bytes: ArrayBuffer,
+      name = "img.jpg",
+    ) => {
+      const form = new FormData();
+      form.set("kind", kind);
+      form.set("file", new File([bytes], name, { type: "image/jpeg" }));
+      return app.request(`/api/books/${bookId}/images`, {
+        method: "POST",
+        headers: { cookie: `user=${userId}` },
+        body: form,
+      });
+    };
+
+    // Senza cookie → 401
+    const unauth = await app.request(`/api/books/${book.id}/images/spine`);
+    expect(unauth.status).toBe(401);
+
+    // Upload dorso (JPEG) → 200 con la galleria aggiornata
+    const spineRes = await upload("user-a", book.id, "spine", makeImageBytes(JPEG_MAGIC, 4000));
+    expect(spineRes.status).toBe(200);
+    const withSpine = (await spineRes.json()) as BookItem;
+    expect(withSpine.gallery).toEqual([
+      { kind: "spine", url: `/api/books/${book.id}/images/spine` },
+    ]);
+    expect(fs.existsSync(path.join(harness.coversRoot, "user-a", `${book.id}.spine.jpg`))).toBe(true);
+
+    // Upload retro (PNG) → due immagini
+    const backRes = await upload("user-a", book.id, "back", makeImageBytes(PNG_MAGIC, 4000), "back.png");
+    expect(backRes.status).toBe(200);
+    const withBack = (await backRes.json()) as BookItem;
+    expect(withBack.gallery.map((g) => g.kind)).toEqual(["spine", "back"]);
+
+    // GET immagine: proprietario 200, altro utente 404, tipo non valido 404
+    const getImg = await app.request(`/api/books/${book.id}/images/spine`, {
+      headers: { cookie: "user=user-a" },
+    });
+    expect(getImg.status).toBe(200);
+    expect(getImg.headers.get("content-type")).toBe("image/jpeg");
+    expect(getImg.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(new Uint8Array(await getImg.arrayBuffer()).byteLength).toBe(4000);
+
+    const otherImg = await app.request(`/api/books/${book.id}/images/spine`, {
+      headers: { cookie: "user=user-b" },
+    });
+    expect(otherImg.status).toBe(404);
+
+    const unknownKind = await app.request(`/api/books/${book.id}/images/posteriore`, {
+      headers: { cookie: "user=user-a" },
+    });
+    expect(unknownKind.status).toBe(404);
+
+    // Validazioni upload: kind non ammesso (cover no via JSON), magic bytes errati, troppo grande, libro altrui
+    const coverUpload = await upload("user-a", book.id, "cover", makeImageBytes(JPEG_MAGIC, 3000));
+    expect(coverUpload.status).toBe(400);
+
+    const svgUpload = await upload(
+      "user-a",
+      book.id,
+      "other",
+      new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'></svg>").buffer as ArrayBuffer,
+      "fake.jpg",
+    );
+    expect(svgUpload.status).toBe(400);
+
+    const bigBytes = makeImageBytes(JPEG_MAGIC, 5 * 1024 * 1024 + 10);
+    const bigUpload = await upload("user-a", book.id, "other", bigBytes);
+    expect(bigUpload.status).toBe(413);
+
+    const otherUserUpload = await upload("user-b", book.id, "other", makeImageBytes(JPEG_MAGIC, 3000));
+    expect(otherUserUpload.status).toBe(404);
+
+    // Sostituzione con WebP: la vecchia .jpg sparisce
+    const replace = await upload("user-a", book.id, "spine", makeImageBytes(WEBP_MAGIC, 3000), "spine.webp");
+    expect(replace.status).toBe(200);
+    expect(fs.existsSync(path.join(harness.coversRoot, "user-a", `${book.id}.spine.jpg`))).toBe(false);
+    expect(fs.existsSync(path.join(harness.coversRoot, "user-a", `${book.id}.spine.webp`))).toBe(true);
+
+    // DELETE immagine extra
+    const delSpine = await app.request(`/api/books/${book.id}/images/spine`, {
+      method: "DELETE",
+      headers: { cookie: "user=user-a" },
+    });
+    expect(delSpine.status).toBe(200);
+    const afterDel = (await delSpine.json()) as BookItem;
+    expect(afterDel.gallery.map((g) => g.kind)).toEqual(["back"]);
+    expect(
+      (await app.request(`/api/books/${book.id}/images/spine`, { headers: { cookie: "user=user-a" } })).status,
+    ).toBe(404);
+
+    // La copertina non si cancella con DELETE /images/cover
+    const delCover = await app.request(`/api/books/${book.id}/images/cover`, {
+      method: "DELETE",
+      headers: { cookie: "user=user-a" },
+    });
+    expect(delCover.status).toBe(400);
+
+    // DELETE del libro pulisce anche i file della galleria
+    const delBook = await app.request(`/api/books/${book.id}`, {
+      method: "DELETE",
+      headers: { cookie: "user=user-a" },
+    });
+    expect(delBook.status).toBe(200);
+    expect(fs.existsSync(path.join(harness.coversRoot, "user-a", `${book.id}.back.png`))).toBe(false);
+  });
+
+  test("tool e HITL: propose_book_actions con voto 8.5, flair, pagine, editore, lingua e trama lunga", async () => {
+    const harness = createHarness();
+    const service = createBooksService({ db: harness.db, coversRoot: harness.coversRoot });
+    const { app } = createTestServer(harness);
+
+    const emitted: PendingAction[] = [];
+    const tools = createBooksTools(
+      {
+        userId: "user-a",
+        instanceId: "user-a",
+        appId: "books",
+        agentId: "librarian",
+        chatId: "chat-a",
+        turnId: "turn-rich",
+        emitHitlProposed: (a) => emitted.push(a),
+      },
+      { service, database: harness.hitlDb },
+    );
+
+    const res = await tools
+      .find((t) => t.name === "propose_book_actions")!
+      .execute(
+        "tc-rich",
+        {
+          actions: [
+            {
+              mode: "add",
+              status: "read",
+              rating: 8.5,
+              readAt: "2026-12-05",
+              notes: null,
+              flair: ["distopia", "fantascienza"],
+              metadata: {
+                externalId: "vol-dune",
+                title: "Dune",
+                authors: ["Frank Herbert"],
+                publishedYear: 1965,
+                pageCount: 688,
+                publisher: "Fanucci",
+                language: "it",
+                description: "Sinossi breve di Dune",
+                longDescription: "Trama lunga di Dune, il pianeta delle spezie.",
+                coverUrl: null,
+              },
+            },
+          ],
+        },
+        undefined,
+        undefined,
+        {} as any,
+      );
+    expect(JSON.parse((res.content[0] as { text: string }).text).status).toBe(
+      "pending_user_confirmation",
+    );
+    expect(emitted).toHaveLength(1);
+    const richPayload = emitted[0]!.payload as BookUpsertPayload;
+    expect(richPayload.rating).toBe(8.5);
+    expect(richPayload.flair).toEqual(["distopia", "fantascienza"]);
+
+    const confirm = await app.request(`/api/actions/${emitted[0]!.id}/confirm`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-test-user": "user-a" },
+      body: JSON.stringify({ payload: emitted[0]!.payload }),
+    });
+    expect(confirm.status).toBe(200);
+
+    const [saved] = service.listSync("user-a");
+    expect(saved!.rating).toBe(8.5);
+    expect(saved!.pages).toBe(688);
+    expect(saved!.publisher).toBe("Fanucci");
+    expect(saved!.language).toBe("it");
+    expect(saved!.description).toBe("Sinossi breve di Dune");
+    expect(saved!.longDescription).toBe("Trama lunga di Dune, il pianeta delle spezie.");
+    expect(saved!.flair).toEqual(["distopia", "fantascienza"]);
+
+    // get_library espone flair/pagine/editore/lingua e filtra per flair
+    const libRes = await tools
+      .find((t) => t.name === "get_library")!
+      .execute("tc-lib", { flair: "distopia" }, undefined, undefined, {} as any);
+    const lib = JSON.parse((libRes.content[0] as { text: string }).text);
+    expect(lib.totalMatched).toBe(1);
+    expect(lib.books[0].flair).toEqual(["distopia", "fantascienza"]);
+    expect(lib.books[0].pages).toBe(688);
+    expect(lib.books[0].publisher).toBe("Fanucci");
+    expect(lib.books[0].language).toBe("it");
+
+    // HITL: voto fuori passo (8.3) rifiutato dallo schema → 400
+    const emittedBad: PendingAction[] = [];
+    const toolsBad = createBooksTools(
+      {
+        userId: "user-a",
+        instanceId: "user-a",
+        appId: "books",
+        agentId: "librarian",
+        chatId: "chat-a",
+        turnId: "turn-rich-bad",
+        emitHitlProposed: (a) => emittedBad.push(a),
+      },
+      { service, database: harness.hitlDb },
+    );
+    await toolsBad
+      .find((t) => t.name === "propose_book_actions")!
+      .execute(
+        "tc-rich-bad",
+        {
+          actions: [
+            {
+              mode: "update",
+              bookId: saved!.id,
+              status: "read",
+              rating: 9,
+              readAt: "2026-12-05",
+              notes: null,
+              metadata: { title: "Dune", authors: ["Frank Herbert"] },
+            },
+          ],
+        },
+        undefined,
+        undefined,
+        {} as any,
+      );
+    expect(emittedBad).toHaveLength(1);
+    const badRating = await app.request(`/api/actions/${emittedBad[0]!.id}/confirm`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-test-user": "user-a" },
+      body: JSON.stringify({
+        payload: { ...(emittedBad[0]!.payload as BookUpsertPayload), rating: 8.3 },
+      }),
+    });
+    expect(badRating.status).toBe(400);
+  });
+
+  test("Google Books mappa pageCount, publisher, language, description breve e trama lunga", async () => {
+    const longText = "Una trama molto lunga. ".repeat(40).trim();
+    const mockFetch: FetchLike = async () =>
+      new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: "vol-meta",
+              volumeInfo: {
+                title: "Il nome della rosa",
+                authors: ["Umberto Eco"],
+                publishedDate: "1980",
+                description: longText,
+                pageCount: 512,
+                publisher: "Bompiani",
+                language: "it",
+                categories: ["Narrativa"],
+                industryIdentifiers: [{ type: "ISBN_13", identifier: "9788845200000" }],
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    const results = await searchGoogleBooks(
+      { query: "Il nome della rosa" },
+      { apiKey: "test-key", fetchImpl: mockFetch },
+    );
+    expect(results[0]!.pageCount).toBe(512);
+    expect(results[0]!.publisher).toBe("Bompiani");
+    expect(results[0]!.language).toBe("it");
+    expect(results[0]!.longDescription).toBe(longText);
+    expect(results[0]!.description!.length).toBe(450);
+  });
+
+  test("migrazione 0025: DB con libri esistenti → colonne nuove, flair '[]' e voto 2n (stesso valore API)", () => {
+    const fullDir = MIGRATIONS_DIR;
+    const oldDir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-books-mig-old-"));
+    cleanups.push(() => fs.rmSync(oldDir, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(oldDir, "meta"), { recursive: true });
+    for (const name of fs.readdirSync(fullDir)) {
+      if (!name.endsWith(".sql")) continue;
+      if (name >= "0025") continue;
+      fs.copyFileSync(path.join(fullDir, name), path.join(oldDir, name));
+    }
+    const journal = JSON.parse(
+      fs.readFileSync(path.join(fullDir, "meta", "_journal.json"), "utf8"),
+    ) as { entries: Array<{ idx: number }> };
+    journal.entries = journal.entries.filter((e) => e.idx < 25);
+    fs.writeFileSync(
+      path.join(oldDir, "meta", "_journal.json"),
+      JSON.stringify(journal, null, 2),
+    );
+
+    const sqlite = new Database(":memory:");
+    cleanups.push(() => sqlite.close(false));
+    sqlite.exec("PRAGMA foreign_keys = ON;");
+    const db = drizzle(sqlite, { schema });
+    migrate(db, { migrationsFolder: oldDir });
+
+    const now = new Date();
+    db.insert(coreSchema.user)
+      .values({ id: "user-a", name: "Alice", email: "alice@example.com", emailVerified: true, createdAt: now, updatedAt: now })
+      .run();
+    db.insert(coreSchema.instances)
+      .values({ id: "inst-a", appId: "books", name: "Libreria", createdAt: now })
+      .run();
+
+    // Vecchio schema: niente colonne nuove, voto intero 1..10
+    const oldCols = (sqlite.query("PRAGMA table_info(books)").all() as Array<{ name: string }>).map(
+      (c) => c.name,
+    );
+    expect(oldCols).toContain("rating");
+    expect(oldCols).not.toContain("pages");
+    expect(oldCols).not.toContain("flair_json");
+
+    sqlite
+      .query(
+        "INSERT INTO books (id, instance_id, title, authors_json, categories_json, description, dedupe_key, status, rating, notes, read_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        "book-old",
+        "inst-a",
+        "Solaris",
+        '["Stanislaw Lem"]',
+        "[]",
+        "Sinossi",
+        "solaris|stanislaw lem",
+        "read",
+        8,
+        null,
+        "2025-05-01",
+        now.getTime(),
+        now.getTime(),
+      );
+
+    migrate(db, { migrationsFolder: fullDir });
+
+    const newCols = (sqlite.query("PRAGMA table_info(books)").all() as Array<{ name: string }>).map(
+      (c) => c.name,
+    );
+    for (const col of ["pages", "publisher", "language", "long_description", "flair_json", "gallery_json"]) {
+      expect(newCols).toContain(col);
+    }
+
+    const row = sqlite
+      .query("SELECT rating, flair_json, gallery_json, pages, publisher, language, long_description FROM books WHERE id = 'book-old'")
+      .get() as {
+      rating: number;
+      flair_json: string;
+      gallery_json: string;
+      pages: number | null;
+      publisher: string | null;
+      language: string | null;
+      long_description: string | null;
+    };
+    // Backfill: il vecchio voto 8 diventa 16 mezzi punti → lo stesso 8 nel DTO
+    expect(row.rating).toBe(16);
+    expect(row.flair_json).toBe("[]");
+    expect(row.gallery_json).toBe("[]");
+    expect(row.pages).toBeNull();
+    expect(row.publisher).toBeNull();
+    expect(row.language).toBeNull();
+    expect(row.long_description).toBeNull();
+
+    const service = createBooksService({
+      db: db as unknown as BooksDatabase,
+      coversRoot: path.join(os.tmpdir(), "pos-books-mig-old-covers"),
+    });
+    const item = service.getByIdSync("inst-a", "book-old");
+    expect(item!.rating).toBe(8);
+    expect(item!.flair).toEqual([]);
+    expect(item!.gallery).toEqual([]);
   });
 });
