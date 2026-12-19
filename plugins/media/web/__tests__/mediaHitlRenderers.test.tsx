@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { PendingAction } from "@fuegolab/shared/hitl";
+import { HitlCard } from "@/core/hitl/HitlCard";
 import { mediaHitlRenderers } from "../hitl/mediaHitlRenderers";
 import {
+  MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE,
+  MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE,
   MEDIA_COLLECTION_ACTION_TYPE,
   MEDIA_LIKE_ACTION_TYPE,
 } from "../proposalLabels";
@@ -192,5 +195,250 @@ describe("card HITL Media: media.like", () => {
     });
     expect(html).toContain("Like");
     expect(html).toContain("1 brano");
+  });
+});
+
+describe("card HITL Media: media.account_playlist", () => {
+  test("create: HitlCard mostra Scarta/Conferma, titolo, privacy, nota e niente 'Azione non supportata'", () => {
+    const payload = {
+      operation: "create",
+      name: "QA2 Test",
+      privacy: "PRIVATE",
+      description: "Playlist serale",
+      tracks: [
+        {
+          videoId: "vid-acc-1",
+          title: "Eleganza all'Alba",
+          artists: ["Strumentale Jazz"],
+        },
+      ],
+      note: "Richiesta dalla chat",
+    };
+    const pending = action({
+      actionType: MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE,
+      payload,
+    });
+    const renderer = mediaHitlRenderers[MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE]!;
+    expect(renderer).toBeDefined();
+    expect(renderer.getHeader(payload)).toEqual({
+      label: "Nuova playlist",
+      tone: "accent",
+    });
+
+    const cardHtml = renderToStaticMarkup(
+      createElement(HitlCard, {
+        action: pending,
+        renderer,
+        draft: payload,
+        onDraftChange: () => {},
+        busy: false,
+        onConfirm: () => {},
+        onReject: () => {},
+      }),
+    );
+    expect(cardHtml).not.toContain("Azione non supportata");
+    expect(cardHtml).toContain("Scarta");
+    expect(cardHtml).toContain("Conferma");
+    expect(cardHtml).toContain("Creare la playlist «QA2 Test»");
+    expect(cardHtml).toContain("Privata");
+    expect(cardHtml).toContain("Playlist serale");
+    expect(cardHtml).toContain("Eleganza all&#x27;Alba");
+    expect(cardHtml).toContain("Richiesta dalla chat");
+    expect(cardHtml).not.toContain("vid-acc-1");
+  });
+
+  test("update, add_items, remove_items, delete: intestazioni e testi coerenti", () => {
+    const renderer = mediaHitlRenderers[MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE]!;
+
+    expect(
+      renderer.getHeader({ operation: "update", playlistId: "PL1", name: "Jazz" }),
+    ).toEqual({ label: "Aggiorna playlist", tone: "neutral" });
+    const updateHtml = body(MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE, {
+      operation: "update",
+      playlistId: "PL1",
+      name: "Jazz QA",
+      rename: false,
+      privacy: "UNLISTED",
+    });
+    expect(updateHtml).toContain("Aggiornare la playlist «Jazz QA»");
+    expect(updateHtml).toContain("Non elencata");
+    expect(updateHtml).not.toContain("Nuovo nome:");
+
+    const addOneHtml = body(MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE, {
+      operation: "add_items",
+      playlistId: "PL1",
+      name: "Jazz QA",
+      tracks: [{ videoId: "v1", title: "Brano Uno" }],
+    });
+    expect(addOneHtml).toContain("Aggiungere 1 brano a «Jazz QA»");
+    expect(addOneHtml).toContain("Brano Uno");
+
+    const removeManyHtml = body(MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE, {
+      operation: "remove_items",
+      playlistId: "PL1",
+      name: "Jazz QA",
+      tracks: [
+        { videoId: "v1", title: "Uno" },
+        { videoId: "v2", title: "Due" },
+      ],
+    });
+    expect(renderer.getHeader({ operation: "remove_items" })).toEqual({
+      label: "Togli dalla playlist",
+      tone: "danger",
+    });
+    expect(removeManyHtml).toContain("Togliere 2 brani da «Jazz QA»");
+
+    expect(renderer.getHeader({ operation: "delete" })).toEqual({
+      label: "Elimina playlist",
+      tone: "danger",
+    });
+    const deleteHtml = body(MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE, {
+      operation: "delete",
+      playlistId: "PL1",
+      name: "Vecchia",
+    });
+    expect(deleteHtml).toContain("Eliminare la playlist «Vecchia»");
+  });
+
+  test("ricevute confirm/reject e resilienza con payload minimale", () => {
+    const createPayload = { operation: "create", name: "QA2 Test" };
+    const confirmedCreate = receipt(
+      MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE,
+      createPayload,
+      {
+        acknowledged: true,
+        operation: "create",
+        playlistId: "PLG2x",
+        name: "QA2 Test",
+        remoteApplied: true,
+        tracks: { count: 0, titles: [] },
+        message: "Playlist YouTube Music «QA2 Test» creata (PLG2x) con 0 brani.",
+      },
+      "confirmed",
+    );
+    expect(confirmedCreate).toContain("QA2 Test");
+    expect(confirmedCreate).toContain("Creata");
+    expect(confirmedCreate).toContain("0 brani");
+    expect(confirmedCreate).toContain("su YouTube Music");
+
+    const confirmedAdd = receipt(
+      MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE,
+      { operation: "add_items", name: "QA2 Test" },
+      {
+        acknowledged: true,
+        operation: "add_items",
+        playlistId: "PLG2x",
+        name: "QA2 Test",
+        remoteApplied: true,
+        tracks: { count: 1, titles: ["Eleganza all'Alba"] },
+      },
+      "confirmed",
+    );
+    expect(confirmedAdd).toContain("Aggiunti 1 brano");
+
+    const rejected = receipt(
+      MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE,
+      createPayload,
+      null,
+      "rejected",
+    );
+    expect(rejected).toContain("Nuova playlist: QA2 Test");
+    expect(rejected).toContain("Scartato");
+
+    const minimalHtml = body(MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE, {});
+    expect(minimalHtml).toContain("Playlist YouTube Music");
+  });
+});
+
+describe("card HITL Media: media.account_library", () => {
+  test("add/remove brani e subscribe/unsubscribe artisti con ricevute", () => {
+    const renderer = mediaHitlRenderers[MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE]!;
+    expect(renderer).toBeDefined();
+
+    const addPayload = {
+      operation: "add",
+      tracks: [
+        { videoId: "v-lib-1", title: "Mi arrendo", artists: ["Artista"] },
+      ],
+      note: "Salva nei miei brani",
+    };
+    expect(renderer.getHeader(addPayload)).toEqual({
+      label: "Salva in libreria",
+      tone: "accent",
+    });
+    const addHtml = body(MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE, addPayload);
+    expect(addHtml).toContain("Salvare 1 brano in libreria");
+    expect(addHtml).toContain("Mi arrendo");
+    expect(addHtml).toContain("Salva nei miei brani");
+    expect(addHtml).not.toContain("v-lib-1");
+
+    const subPayload = {
+      operation: "subscribe",
+      artists: [
+        { channelId: "UC-secret-1", name: "Valerio Rosso" },
+        { channelId: "UC-secret-2", name: "Nirvana" },
+      ],
+    };
+    expect(renderer.getHeader(subPayload)).toEqual({
+      label: "Iscriviti a canali",
+      tone: "accent",
+    });
+    const subHtml = body(MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE, subPayload);
+    expect(subHtml).toContain("Iscriversi a 2 artisti");
+    expect(subHtml).toContain("Valerio Rosso");
+    expect(subHtml).toContain("Nirvana");
+    expect(subHtml).not.toContain("UC-secret-1");
+
+    expect(renderer.getHeader({ operation: "remove" })).toEqual({
+      label: "Togli dalla libreria",
+      tone: "danger",
+    });
+    expect(renderer.getHeader({ operation: "unsubscribe" })).toEqual({
+      label: "Disiscriviti da canali",
+      tone: "danger",
+    });
+
+    const addReceipt = receipt(
+      MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE,
+      addPayload,
+      {
+        acknowledged: true,
+        operation: "add",
+        remoteApplied: true,
+        tracks: { count: 1, titles: ["Mi arrendo"] },
+        artists: { count: 0, names: [] },
+      },
+      "confirmed",
+    );
+    expect(addReceipt).toContain("Salva in libreria");
+    expect(addReceipt).toContain("1 brano");
+    expect(addReceipt).toContain("salvati in libreria");
+
+    const subReceipt = receipt(
+      MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE,
+      subPayload,
+      {
+        acknowledged: true,
+        operation: "subscribe",
+        remoteApplied: true,
+        tracks: { count: 0, titles: [] },
+        artists: { count: 2, names: ["Valerio Rosso", "Nirvana"] },
+      },
+      "confirmed",
+    );
+    expect(subReceipt).toContain("Iscriviti a canali");
+    expect(subReceipt).toContain("2 artisti");
+
+    const rejectedSub = receipt(
+      MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE,
+      subPayload,
+      null,
+      "rejected",
+    );
+    expect(rejectedSub).toContain("Iscriviti a canali");
+    expect(rejectedSub).toContain("Scartato");
+
+    const emptyHtml = body(MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE, {});
+    expect(emptyHtml).toContain("Proposta Media");
   });
 });

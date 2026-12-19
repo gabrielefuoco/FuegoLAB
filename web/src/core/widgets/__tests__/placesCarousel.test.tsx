@@ -147,4 +147,36 @@ describe("PlacesCarousel OpenUI widget", () => {
     expect(host.querySelector('img[alt="PARÉMI"]')).toBeNull();
     expect(host.querySelector('[data-place-photo-fallback="true"]')).not.toBeNull();
   });
+
+  test("BUG-5 / N3: nasconde footerHint senza giorni e non duplica il conteggio nel sottotitolo", async () => {
+    const errors: string[] = [];
+    const edgeSpec = [
+      'root = PlacesCarousel("Colazioni a Lisbona", "Baixa e Alfama · 2 posti", "", [PlaceCard("Fábrica da Nata", 4.7, "€", "8–23", "Praça dos Restauradores", "Pastel de nata", 38.715, -9.142), PlaceCard("Copenhagen Coffee Lab", 4.5, "€€", "8–18", "Rua Nova da Piedade 10", "Specialty coffee", 38.714, -9.151)])',
+    ].join("\n");
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+
+    act(() => {
+      root!.render(
+        <AuthProvider>
+          <ThemeProvider>
+            <OpenUIRenderer
+              response={edgeSpec}
+              onParseError={(msg) => errors.push(msg)}
+            />
+          </ThemeProvider>
+        </AuthProvider>,
+      );
+    });
+    await waitFor(() => host.querySelector('img[alt="Fábrica da Nata"]') !== null);
+
+    expect(errors).toEqual([]);
+    // N3: nessun «2 posti · 2 posti»
+    expect(host.textContent).toContain("Baixa e Alfama · 2 posti");
+    expect(host.textContent).not.toContain("2 posti · 2 posti");
+    // BUG-5: nessun footer hint quando days è vuoto
+    expect(host.textContent).not.toContain("Tocca un giorno");
+  });
 });

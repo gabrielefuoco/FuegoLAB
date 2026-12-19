@@ -4,9 +4,14 @@ import type { HitlCardBodyProps, HitlRendererEntry } from "@/core/hitl/types";
 import { t } from "@/core/i18n/strings.it";
 import { Chip } from "@/core/ui";
 import {
+  MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE,
+  MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE,
   MEDIA_COLLECTION_ACTION_TYPE,
   MEDIA_LIKE_ACTION_TYPE,
   MEDIA_MUSIC_PROPOSAL_ACTION_TYPE,
+  accountLibraryOperationHeader,
+  accountPlaylistOperationHeader,
+  artistsOf,
   collectionOperationHeader,
   likeOperationHeader,
   limitTitles,
@@ -15,6 +20,8 @@ import {
   privacyLabel,
   trackArtistLine,
   tracksOf,
+  type MediaAccountLibraryProposalPayloadView,
+  type MediaAccountPlaylistProposalPayloadView,
   type MediaCollectionProposalPayloadView,
   type MediaLikeProposalPayloadView,
   type MediaMusicProposalPayloadView,
@@ -43,6 +50,12 @@ function trackCountLabel(count: number): string {
   return count === 1
     ? t("media.receiptTrackOne")
     : t("media.receiptTracksCount", { count });
+}
+
+function artistCountLabel(count: number): string {
+  return count === 1
+    ? t("media.receiptArtistOne")
+    : t("media.receiptArtistsCount", { count });
 }
 
 function TrackList({ tracks }: { tracks: MediaProposalTrackView[] }) {
@@ -296,8 +309,289 @@ const musicProposalRenderer: HitlRendererEntry<MediaMusicProposalPayloadView> =
     ReceiptRow: MusicProposalReceipt,
   };
 
+function accountPlaylistTitle(
+  operation: string | null | undefined,
+  name: string | null,
+  trackCount: number,
+): string {
+  switch (operation) {
+    case "create":
+      return name
+        ? t("media.accountPlaylistTitleCreate", { name })
+        : t("media.accountPlaylistTitleCreateUnnamed");
+    case "update":
+      return name
+        ? t("media.accountPlaylistTitleUpdate", { name })
+        : t("media.accountPlaylistTitleUpdateUnnamed");
+    case "delete":
+      return name
+        ? t("media.accountPlaylistTitleDelete", { name })
+        : t("media.accountPlaylistTitleDeleteUnnamed");
+    case "add_items":
+      if (name) {
+        return trackCount === 1
+          ? t("media.accountPlaylistTitleAddOne", { name })
+          : t("media.accountPlaylistTitleAddMany", { count: trackCount, name });
+      }
+      return trackCount === 1
+        ? t("media.accountPlaylistTitleAddOneUnnamed")
+        : t("media.accountPlaylistTitleAddManyUnnamed", { count: trackCount });
+    case "remove_items":
+      if (name) {
+        return trackCount === 1
+          ? t("media.accountPlaylistTitleRemoveOne", { name })
+          : t("media.accountPlaylistTitleRemoveMany", {
+              count: trackCount,
+              name,
+            });
+      }
+      return trackCount === 1
+        ? t("media.accountPlaylistTitleRemoveOneUnnamed")
+        : t("media.accountPlaylistTitleRemoveManyUnnamed", {
+            count: trackCount,
+          });
+    default:
+      return name ?? t("media.accountPlaylistFallback");
+  }
+}
+
+function AccountPlaylistProposalBody({
+  draft,
+}: HitlCardBodyProps<MediaAccountPlaylistProposalPayloadView>) {
+  const safeDraft = draft ?? {};
+  const operation = safeDraft.operation ?? null;
+  const tracks = tracksOf(safeDraft);
+  const privacy = privacyLabel(safeDraft.privacy);
+  const name = safeDraft.name?.trim() || null;
+  const description =
+    typeof safeDraft.description === "string" ? safeDraft.description.trim() : "";
+  const descriptionCleared = safeDraft.description === null;
+  const showNewName =
+    operation === "update" && safeDraft.rename !== false && Boolean(name);
+
+  return (
+    <div className="space-y-3">
+      <div className="min-w-0">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span className="text-body font-semibold text-primary">
+            {accountPlaylistTitle(operation, name, tracks.length)}
+          </span>
+          {privacy ? <Chip size="sm">{privacy}</Chip> : null}
+          <Chip size="sm" tone="accent">
+            {t("media.youtubeMusicLinked")}
+          </Chip>
+        </div>
+        {showNewName && name ? (
+          <p className="mt-1 text-meta text-secondary">
+            {t("media.accountPlaylistNewName", { name })}
+          </p>
+        ) : null}
+        {description ? (
+          <p className="mt-1 whitespace-pre-line text-meta text-secondary">
+            {description}
+          </p>
+        ) : descriptionCleared ? (
+          <p className="mt-1 text-meta text-secondary">
+            {t("media.accountPlaylistDescriptionCleared")}
+          </p>
+        ) : null}
+      </div>
+
+      <TrackList tracks={tracks} />
+
+      {testoNota(safeDraft.note) ? (
+        <p className="text-meta text-muted">{testoNota(safeDraft.note)}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function AccountPlaylistProposalReceipt({
+  action,
+}: {
+  action: PendingAction<MediaAccountPlaylistProposalPayloadView>;
+}) {
+  const payload = action.payload ?? {};
+  const result = (action.result ?? null) as MediaProposalResultView | null;
+  const operation = result?.operation ?? payload.operation ?? null;
+  const name =
+    result?.name?.trim() ||
+    payload.name?.trim() ||
+    t("media.accountPlaylistFallback");
+  const count =
+    result?.tracks?.count ??
+    (Array.isArray(payload.tracks) ? payload.tracks.length : 0);
+  const header = accountPlaylistOperationHeader(operation);
+
+  let summary: string;
+  switch (operation) {
+    case "create":
+      summary = `${t("media.receiptAccountCreated")} · ${trackCountLabel(count)} · ${t("media.receiptCollectionRemote")}`;
+      break;
+    case "update":
+      summary = `${t("media.receiptAccountUpdated")} · ${t("media.receiptCollectionRemote")}`;
+      break;
+    case "delete":
+      summary = `${t("media.receiptAccountDeleted")} · ${trackCountLabel(count)}`;
+      break;
+    case "add_items":
+      summary = `${t("media.receiptAccountAdded")} ${trackCountLabel(count)} · ${t("media.receiptCollectionRemote")}`;
+      break;
+    case "remove_items":
+      summary = `${t("media.receiptAccountRemoved")} ${trackCountLabel(count)} · ${t("media.receiptCollectionRemote")}`;
+      break;
+    default:
+      summary = result?.message?.trim() || t("media.receiptCollectionRemote");
+      break;
+  }
+
+  return (
+    <HitlReceiptRow
+      status={action.status}
+      title={name}
+      rejectedTitle={`${header.label}: ${name}`}
+      summary={summary}
+      tone={header.tone === "danger" ? "danger" : "accent"}
+    />
+  );
+}
+
+function ArtistList({
+  artists,
+}: {
+  artists: Array<{ key: string; name: string }>;
+}) {
+  const { visible, hiddenCount } = limitTitles(artists);
+  if (artists.length === 0) return null;
+  return (
+    <ul className="divide-y divide-subtle border-y border-subtle">
+      {visible.map((artist) => (
+        <li key={artist.key} className="py-1.5 text-meta text-primary">
+          <span className="block truncate">{artist.name}</span>
+        </li>
+      ))}
+      {hiddenCount > 0 ? (
+        <li className="py-1.5 text-micro text-muted">
+          {t("media.tracksMore", { count: hiddenCount })}
+        </li>
+      ) : null}
+    </ul>
+  );
+}
+
+function accountLibrarySentence(
+  operation: string | null | undefined,
+  trackCount: number,
+  artistCount: number,
+): string {
+  switch (operation) {
+    case "add":
+      return trackCount === 1
+        ? t("media.accountLibraryAddOne")
+        : t("media.accountLibraryAddMany", { count: trackCount });
+    case "remove":
+      return trackCount === 1
+        ? t("media.accountLibraryRemoveOne")
+        : t("media.accountLibraryRemoveMany", { count: trackCount });
+    case "subscribe":
+      return artistCount === 1
+        ? t("media.accountLibrarySubscribeOne")
+        : t("media.accountLibrarySubscribeMany", { count: artistCount });
+    case "unsubscribe":
+      return artistCount === 1
+        ? t("media.accountLibraryUnsubscribeOne")
+        : t("media.accountLibraryUnsubscribeMany", { count: artistCount });
+    default:
+      return t("media.operationUnknown");
+  }
+}
+
+function AccountLibraryProposalBody({
+  draft,
+}: HitlCardBodyProps<MediaAccountLibraryProposalPayloadView>) {
+  const safeDraft = draft ?? {};
+  const operation = safeDraft.operation ?? null;
+  const tracks = tracksOf(safeDraft);
+  const artists = artistsOf(safeDraft);
+  const sentence = accountLibrarySentence(
+    operation,
+    tracks.length,
+    artists.length,
+  );
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <p className="text-meta font-medium text-primary">{sentence}</p>
+        <Chip size="sm" tone="accent">
+          {t("media.youtubeMusicLinked")}
+        </Chip>
+      </div>
+      <TrackList tracks={tracks} />
+      <ArtistList artists={artists} />
+      {testoNota(safeDraft.note) ? (
+        <p className="text-meta text-muted">{testoNota(safeDraft.note)}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function AccountLibraryProposalReceipt({
+  action,
+}: {
+  action: PendingAction<MediaAccountLibraryProposalPayloadView>;
+}) {
+  const payload = action.payload ?? {};
+  const result = (action.result ?? null) as MediaProposalResultView | null;
+  const operation = result?.operation ?? payload.operation ?? "add";
+  const header = accountLibraryOperationHeader(operation);
+  const isArtistOp = operation === "subscribe" || operation === "unsubscribe";
+
+  let summary: string;
+  if (isArtistOp) {
+    const artistCount =
+      result?.artists?.count ??
+      (Array.isArray(payload.artists) ? payload.artists.length : 0);
+    summary = `${artistCountLabel(artistCount)} · ${t("media.receiptCollectionRemote")}`;
+  } else {
+    const trackCount =
+      result?.tracks?.count ??
+      (Array.isArray(payload.tracks) ? payload.tracks.length : 0);
+    const doneLabel =
+      operation === "remove"
+        ? t("media.receiptAccountLibraryRemoved")
+        : t("media.receiptAccountLibraryAdded");
+    summary = `${trackCountLabel(trackCount)} · ${doneLabel}`;
+  }
+
+  return (
+    <HitlReceiptRow
+      status={action.status}
+      title={header.label}
+      summary={summary}
+      tone={header.tone === "danger" ? "danger" : "accent"}
+    />
+  );
+}
+
+const accountPlaylistRenderer: HitlRendererEntry<MediaAccountPlaylistProposalPayloadView> =
+  {
+    getHeader: (draft) => accountPlaylistOperationHeader(draft?.operation),
+    CardBody: AccountPlaylistProposalBody,
+    ReceiptRow: AccountPlaylistProposalReceipt,
+  };
+
+const accountLibraryRenderer: HitlRendererEntry<MediaAccountLibraryProposalPayloadView> =
+  {
+    getHeader: (draft) => accountLibraryOperationHeader(draft?.operation),
+    CardBody: AccountLibraryProposalBody,
+    ReceiptRow: AccountLibraryProposalReceipt,
+  };
+
 export const mediaHitlRenderers: Record<string, HitlRendererEntry<any>> = {
   [MEDIA_COLLECTION_ACTION_TYPE]: collectionRenderer,
   [MEDIA_LIKE_ACTION_TYPE]: likeRenderer,
   [MEDIA_MUSIC_PROPOSAL_ACTION_TYPE]: musicProposalRenderer,
+  [MEDIA_ACCOUNT_PLAYLIST_ACTION_TYPE]: accountPlaylistRenderer,
+  [MEDIA_ACCOUNT_LIBRARY_ACTION_TYPE]: accountLibraryRenderer,
 };

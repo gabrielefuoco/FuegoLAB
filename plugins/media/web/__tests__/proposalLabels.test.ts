@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { formatDay, formatDuration } from "../api";
 import {
+  accountLibraryOperationHeader,
+  accountPlaylistOperationHeader,
+  artistsOf,
   collectionOperationHeader,
   likeOperationHeader,
   limitTitles,
@@ -44,10 +47,52 @@ describe("proposalLabels: le parole delle proposte Media", () => {
     expect(
       proposalHeader("media.collection", { operation: "update" }),
     ).toEqual({ label: "Modifica raccolta", tone: "neutral" });
+    expect(accountPlaylistOperationHeader("create")).toEqual({
+      label: "Nuova playlist",
+      tone: "accent",
+    });
+    expect(accountPlaylistOperationHeader("delete")).toEqual({
+      label: "Elimina playlist",
+      tone: "danger",
+    });
+    expect(
+      proposalHeader("media.account_playlist", { operation: "add_items" }),
+    ).toEqual({ label: "Aggiungi alla playlist", tone: "accent" });
+    expect(accountLibraryOperationHeader("subscribe")).toEqual({
+      label: "Iscriviti a canali",
+      tone: "accent",
+    });
+    expect(
+      proposalHeader("media.account_library", { operation: "remove" }),
+    ).toEqual({ label: "Togli dalla libreria", tone: "danger" });
     expect(proposalHeader("altro.tipo", {})).toEqual({
       label: "Proposta Media",
       tone: "neutral",
     });
+  });
+
+  test("artistsOf e proposalSummary per proposte artisti account", () => {
+    expect(
+      artistsOf({
+        artists: [
+          { channelId: "UC1", name: "Valerio Rosso" },
+          { channelId: "UC2" },
+          { channelId: "" },
+        ],
+      }),
+    ).toEqual([
+      { key: "UC1", name: "Valerio Rosso" },
+      { key: "UC2", name: "UC2" },
+    ]);
+    expect(
+      proposalSummary({
+        operation: "subscribe",
+        artists: [
+          { channelId: "UC1", name: "Valerio Rosso" },
+          { channelId: "UC2", name: "Nirvana" },
+        ],
+      }),
+    ).toBe("Valerio Rosso, Nirvana");
   });
 
   test("lo spunto del video si legge «Spunto dal video» e riassume video e artisti", () => {

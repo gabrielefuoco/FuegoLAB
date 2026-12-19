@@ -142,8 +142,12 @@ export function ActionMenuButton({
 
   if (items.length === 0) return null;
 
+  const hasPositionClass = /\b(?:static|relative|absolute|fixed|sticky)\b/.test(
+    className ?? "",
+  );
+
   return (
-    <div ref={rootRef} className={cn("relative", className)}>
+    <div ref={rootRef} className={cn(!hasPositionClass && "relative", className)}>
       <IconButton
         size="sm"
         variant={variant === "surface" ? "ghost" : variant}

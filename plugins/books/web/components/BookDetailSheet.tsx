@@ -385,6 +385,7 @@ export function BookDetailSheet({
                   allowClear
                   disabled={saving}
                   suffix={t("books.ratingOutOfTen")}
+                  formatValue={formatRating}
                   ariaLabel={t("books.ratingLabel")}
                 />
                 <StarRating rating={rating} size="lg" />

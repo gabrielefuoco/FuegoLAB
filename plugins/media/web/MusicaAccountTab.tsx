@@ -63,12 +63,70 @@ function videoStatusText(status: MediaAccountStatus["video"]): string {
 }
 
 function PlaylistMosaic({ thumbnails }: { thumbnails: string[] }) {
-  const cells = [0, 1, 2, 3].map((idx) => thumbnails[idx] ?? null);
+  const urls = Array.from(
+    new Set(
+      thumbnails
+        .map((src) => src.trim())
+        .filter((src) => src.length > 0),
+    ),
+  ).slice(0, 4);
+
+  if (urls.length <= 1) {
+    return (
+      <div className="aspect-square overflow-hidden rounded-control bg-elevated">
+        <ThumbnailImage
+          src={urls[0] ?? null}
+          alt=""
+          fallback={<Music className="h-7 w-7 opacity-50" aria-hidden />}
+          className="h-full w-full"
+        />
+      </div>
+    );
+  }
+
+  if (urls.length === 2) {
+    return (
+      <div className="grid aspect-square grid-cols-2 grid-rows-1 gap-0.5 overflow-hidden rounded-control bg-elevated">
+        {urls.map((src, idx) => (
+          <ThumbnailImage
+            key={`${src}-${idx}`}
+            src={src}
+            alt=""
+            fallback={<Music className="h-5 w-5 opacity-50" aria-hidden />}
+            className="h-full w-full"
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (urls.length === 3) {
+    return (
+      <div className="grid aspect-square grid-cols-2 grid-rows-2 gap-0.5 overflow-hidden rounded-control bg-elevated">
+        <ThumbnailImage
+          src={urls[0]}
+          alt=""
+          fallback={<Music className="h-5 w-5 opacity-50" aria-hidden />}
+          className="row-span-2 h-full w-full"
+        />
+        {urls.slice(1).map((src, idx) => (
+          <ThumbnailImage
+            key={`${src}-${idx}`}
+            src={src}
+            alt=""
+            fallback={<Music className="h-4 w-4 opacity-50" aria-hidden />}
+            className="h-full w-full"
+          />
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div className="grid aspect-square grid-cols-2 grid-rows-2 gap-0.5 overflow-hidden rounded-control bg-elevated">
-      {cells.map((src, idx) => (
+      {urls.map((src, idx) => (
         <ThumbnailImage
-          key={idx}
+          key={`${src}-${idx}`}
           src={src}
           alt=""
           fallback={<Music className="h-4 w-4 opacity-50" aria-hidden />}
@@ -271,15 +329,15 @@ export function MusicaAccountTab({
             <div className="truncate text-body font-medium text-primary">
               {displayName}
             </div>
-            <div className="mt-0.5 flex items-center gap-1.5 text-micro text-secondary">
+            <div className="mt-0.5 flex items-start gap-1.5 text-micro leading-snug text-secondary">
               <span
                 className={cn(
-                  "inline-block h-2 w-2 shrink-0 rounded-pill",
+                  "mt-1 inline-block h-2 w-2 shrink-0 rounded-pill",
                   statusDotClass(account.music.state),
                 )}
                 aria-hidden="true"
               />
-              <span className="truncate">
+              <span className="min-w-0 break-words">
                 {musicStatusText(account.music)} · {videoStatusText(account.video)}
               </span>
             </div>
