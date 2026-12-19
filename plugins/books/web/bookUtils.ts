@@ -20,18 +20,9 @@ export interface BookGalleryItem {
  * pagine, editore, lingua, trama lunga, flair e galleria immagini). Tutto opzionale così i
  * record precedenti o i test minimi continuano a funzionare senza rotture.
  */
-export type BookViewItem = BookItem & {
-  pages?: number | null;
-  publisher?: string | null;
-  language?: string | null;
-  longDescription?: string | null;
-  flair?: string[] | null;
-  gallery?: BookGalleryItem[] | null;
-};
+export type BookViewItem = BookItem;
 
-export type BookViewPatchRequest = BookPatchRequest & {
-  flair?: string[];
-};
+export type BookViewPatchRequest = BookPatchRequest;
 
 export type RatingFilter = "all" | "9-10" | "7-8" | "1-6" | "unrated";
 export type SortMode = "recent" | "rating" | "title";
@@ -104,9 +95,9 @@ export function formatRating(rating: number | null): string {
     : String(rounded).replace(".", ",");
 }
 
-/** Flair effettivi del libro: usa `flair` se presente, altrimenti ripiega su `categories`. */
+/** Flair effettivi del libro: usa `flair` se presente e non vuoto, altrimenti ripiega su `categories`. */
 export function getBookFlair(book: Pick<BookViewItem, "flair" | "categories">): string[] {
-  const source = Array.isArray(book.flair) ? book.flair : book.categories;
+  const source = Array.isArray(book.flair) && book.flair.length > 0 ? book.flair : book.categories;
   return source
     .map((item) => item.trim())
     .filter((item) => item.length > 0);

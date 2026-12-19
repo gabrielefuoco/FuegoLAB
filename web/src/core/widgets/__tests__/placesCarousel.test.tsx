@@ -22,6 +22,15 @@ async function flush(ms = 40) {
   });
 }
 
+async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await flush(25);
+    if (predicate()) return;
+  }
+  throw new Error("Timeout in attesa della condizione UI");
+}
+
 describe("PlacesCarousel OpenUI widget", () => {
   const SPEC = [
     'root = PlacesCarousel("Colazione francese in centro — Vienna", "Innere Stadt (1010 Wien)", "Giorno 1|Giorno 2|Giorno 3", [PlaceCard("PARÉMI", 4.6, "7,50–9 €", "7:30–18 mar–sab", "Bäckerstraße 10", "Boulangerie dietro Stephansdom", 48.2086, 16.3757), PlaceCard("Kaffeeküche", 0, "", "7–19 lun–ven", "Schottentor Passage 8", "Caffè Tribeka", 48.2131, 16.3612)])',
@@ -52,7 +61,7 @@ describe("PlacesCarousel OpenUI widget", () => {
         </AuthProvider>,
       );
     });
-    await flush();
+    await waitFor(() => host.querySelector('img[alt="PARÉMI"]') !== null);
 
     expect(errors).toEqual([]);
     expect(successCount >= 1).toBe(true);
@@ -123,7 +132,7 @@ describe("PlacesCarousel OpenUI widget", () => {
         </AuthProvider>,
       );
     });
-    await flush();
+    await waitFor(() => host.querySelector('img[alt="PARÉMI"]') !== null);
 
     expect(errors).toEqual([]);
     const img = host.querySelector('img[alt="PARÉMI"]') as HTMLImageElement;
