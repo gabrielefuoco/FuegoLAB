@@ -1,11 +1,16 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { getDataDir, safeResolveUnder } from "@core/pi/paths";
+import type { PluginSecretReader } from "@core/secrets/service";
 import {
   cleanSubtitleText,
   transcriptToMarkdown,
 } from "./subtitles";
+import { buildYoutubeCookieJar } from "./youtubeCookies";
+import { parseYtmSessionSecret } from "./ytm";
 
 /**
  * Wrapper di `yt-dlp` per il lato **video** del plugin Media (ticket 199).
@@ -64,6 +69,23 @@ export class YtDlpUnavailableError extends YtDlpError {
   }
 }
 
+/**
+ * La sessione Google/YouTube non c'è (`assente`) o i cookie non sono più validi
+ * (`morta`). È lo stesso segreto `session` di YouTube Music: non si ripara da sola.
+ */
+export class YtDlpSessionDeadError extends YtDlpError {
+  readonly state: "morta" | "assente";
+
+  constructor(
+    message = "Sessione YouTube non valida o assente: rinnovala con `bun run ytm-login`.",
+    state: "morta" | "assente" = "morta",
+  ) {
+    super(message);
+    this.name = "YtDlpSessionDeadError";
+    this.state = state;
+  }
+}
+
 /** Il video non ha sottotitoli (né manuali né automatici) in nessuna delle lingue chieste. */
 export class YtDlpNoSubtitlesError extends YtDlpError {
   constructor(message = "Il video non ha sottotitoli in italiano o inglese.") {
@@ -76,8 +98,15 @@ export class YtDlpNoSubtitlesError extends YtDlpError {
 const RATE_LIMIT_RE =
   /(http error 429|429:\s*too many requests|too many requests|sign in to confirm you.?re not a bot|sign in to confirm your age|not a bot|rate.?limit)/i;
 
+/** Testo che YouTube usa quando i cookie non bastano più (playlist privata/login). */
+const AUTH_RE = /(login required|please sign in|cookies are no longer valid|private playlist|this playlist is private)/i;
+
 export function isYtDlpRateLimitText(text: string): boolean {
   return RATE_LIMIT_RE.test(text);
+}
+
+export function isYtDlpAuthText(text: string): boolean {
+  return AUTH_RE.test(text);
 }
 
 function tail(text: string, max = 300): string {
@@ -88,6 +117,7 @@ function tail(text: string, max = 300): string {
 function classifyFailure(result: YtDlpProcessResult): YtDlpError {
   const text = `${result.stderr}\n${result.stdout}`;
   if (isYtDlpRateLimitText(text)) return new YtDlpRateLimitError();
+  if (isYtDlpAuthText(text)) return new YtDlpSessionDeadError();
   const detail = tail(result.stderr) || tail(result.stdout) || "nessun dettaglio";
   return new YtDlpError(
     `yt-dlp ha fallito (codice ${result.exitCode}): ${detail}`,
@@ -151,6 +181,12 @@ export interface YtDlpOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Cartella base dei file temporanei dei sottotitoli (default: tmpdir di sistema). */
   tmpDir?: string;
+  /** Lettore dei segreti d'istanza (stesso segreto `session` di YouTube Music). */
+  getSecret?: PluginSecretReader;
+  /** Cartella dati: lo cookie jar temporaneo vive in `<dataDir>/private/media/<instance>/`. */
+  dataDir?: string;
+  /** Cache breve delle letture account (default 30 s, 0 = nessuna cache). */
+  cacheTtlMs?: number;
 }
 
 export interface ResolvedChannel {
@@ -187,6 +223,18 @@ export interface TranscribeOptions {
   signal?: AbortSignal;
 }
 
+export interface YtDlpAccountItem {
+  videoId: string;
+  title: string;
+  thumbUrl: string | null;
+  channelTitle: string | null;
+}
+
+export interface YtDlpAccountStatus {
+  connected: boolean;
+  state: "viva" | "morta" | "assente";
+}
+
 export interface YtDlpTranscriptService {
   resolveChannel(input: string, signal?: AbortSignal): Promise<ResolvedChannel>;
   listChannelVideos(
@@ -199,6 +247,12 @@ export interface YtDlpTranscriptService {
     videoId: string,
     opts?: TranscribeOptions,
   ): Promise<TranscribedVideo>;
+  accountPlaylist(
+    instanceId: string,
+    list: "WL" | "LL",
+    opts?: { limit?: number; signal?: AbortSignal },
+  ): Promise<YtDlpAccountItem[]>;
+  videoAccountStatus(instanceId: string): Promise<YtDlpAccountStatus>;
 }
 
 const YOUTUBE_CHANNEL_PREFIX = "https://www.youtube.com/channel/";
@@ -340,6 +394,88 @@ export function createYtDlp(options: YtDlpOptions = {}): YtDlpTranscriptService 
     options.sleep ??
     ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const tmpBase = options.tmpDir ?? os.tmpdir();
+  const cacheTtlMs = Math.max(0, Math.trunc(options.cacheTtlMs ?? 30_000));
+  const accountCache = new Map<string, { at: number; value: unknown }>();
+  /** Istanze in cui yt-dlp ha visto cookie non più validi (finché non rinnovati). */
+  const deadInstances = new Set<string>();
+
+  function loadCookieHeader(
+    instanceId: string,
+  ): { ok: true; cookie: string } | { ok: false; state: "morta" | "assente"; message: string } {
+    if (!options.getSecret) {
+      return {
+        ok: false,
+        state: "assente",
+        message:
+          "Sessione YouTube assente: il titolare deve caricarla dal pannello con `bun run ytm-login`.",
+      };
+    }
+    let raw: string;
+    try {
+      raw = options.getSecret(instanceId, "session");
+    } catch {
+      return {
+        ok: false,
+        state: "assente",
+        message:
+          "Sessione YouTube assente: il titolare deve caricarla dal pannello con `bun run ytm-login`.",
+      };
+    }
+    try {
+      const payload = parseYtmSessionSecret(raw);
+      return { ok: true, cookie: payload.cookie };
+    } catch {
+      return {
+        ok: false,
+        state: "morta",
+        message:
+          "Sessione YouTube non valida: rinnovala dal pannello con `bun run ytm-login`.",
+      };
+    }
+  }
+
+  function privateDirFor(instanceId: string): string {
+    return safeResolveUnder(
+      getDataDir(options.dataDir),
+      "private",
+      "media",
+      instanceId,
+    );
+  }
+
+  /** File Netscape 0600 nella cartella privata; restituisce anche il cleanup. */
+  function materializeCookieJar(instanceId: string, cookieHeader: string): {
+    file: string;
+    cleanup: () => void;
+  } {
+    const dir = privateDirFor(instanceId);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try {
+      fs.chmodSync(dir, 0o700);
+    } catch {
+      // Windows: permessi POSIX non applicabili allo stesso modo.
+    }
+    const file = path.join(dir, `yt-dlp-cookies-${randomUUID()}.txt`);
+    fs.writeFileSync(file, buildYoutubeCookieJar(cookieHeader), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+    try {
+      fs.chmodSync(file, 0o600);
+    } catch {
+      // Windows
+    }
+    return {
+      file,
+      cleanup: () => {
+        try {
+          fs.rmSync(file, { force: true });
+        } catch {
+          // best-effort
+        }
+      },
+    };
+  }
 
   // Coda serializzata + delay minimo fra l'inizio di due invocazioni (come `yt_sub.py`).
   let lastStart: number | null = null;
@@ -625,10 +761,110 @@ export function createYtDlp(options: YtDlpOptions = {}): YtDlpTranscriptService 
     }
   }
 
+  function cleanField(raw: string): string | null {
+    const value = raw.trim();
+    if (!value || value === "NA" || value === "None" || value === "null") {
+      return null;
+    }
+    return value;
+  }
+
+  async function accountPlaylist(
+    instanceId: string,
+    list: "WL" | "LL",
+    opts: { limit?: number; signal?: AbortSignal } = {},
+  ): Promise<YtDlpAccountItem[]> {
+    if (deadInstances.has(instanceId)) {
+      throw new YtDlpSessionDeadError();
+    }
+    const loaded = loadCookieHeader(instanceId);
+    if (!loaded.ok) {
+      throw new YtDlpSessionDeadError(loaded.message, loaded.state);
+    }
+    const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 50) || 50, 1), 100);
+    const cacheKey = `${instanceId}:${list}:${limit}`;
+    if (cacheTtlMs > 0) {
+      const hit = accountCache.get(cacheKey);
+      if (hit && now() - hit.at <= cacheTtlMs) {
+        return hit.value as YtDlpAccountItem[];
+      }
+    }
+
+    const jar = materializeCookieJar(instanceId, loaded.cookie);
+    let result: YtDlpProcessResult;
+    try {
+      result = await invoke(
+        [
+          "--cookies",
+          jar.file,
+          "--flat-playlist",
+          "--playlist-end",
+          String(limit),
+          "--print",
+          "%(id)s\t%(title)s\t%(channel)s\t%(thumbnail)s",
+          `https://www.youtube.com/playlist?list=${list}`,
+        ],
+        opts.signal,
+      );
+    } finally {
+      jar.cleanup();
+    }
+
+    if (result.exitCode !== 0) {
+      const text = `${result.stderr}\n${result.stdout}`;
+      if (isYtDlpAuthText(text)) {
+        deadInstances.add(instanceId);
+        throw new YtDlpSessionDeadError();
+      }
+      throw classifyFailure(result);
+    }
+    deadInstances.delete(instanceId);
+
+    const items: YtDlpAccountItem[] = [];
+    const seen = new Set<string>();
+    for (const rawLine of result.stdout.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const parts = line.split("\t");
+      const videoId = (parts[0] ?? "").trim();
+      if (!VIDEO_ID_RE.test(videoId) || seen.has(videoId)) continue;
+      seen.add(videoId);
+      const title = cleanField(parts[1] ?? "") ?? videoId;
+      const channelTitle = cleanField(parts[2] ?? "");
+      const thumb = cleanField(parts[3] ?? "");
+      items.push({
+        videoId,
+        title,
+        channelTitle,
+        thumbUrl: thumb ?? `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+      });
+      if (items.length >= limit) break;
+    }
+    if (cacheTtlMs > 0) {
+      accountCache.set(cacheKey, { at: now(), value: items });
+    }
+    return items;
+  }
+
+  async function videoAccountStatus(
+    instanceId: string,
+  ): Promise<YtDlpAccountStatus> {
+    if (deadInstances.has(instanceId)) {
+      return { connected: false, state: "morta" };
+    }
+    const loaded = loadCookieHeader(instanceId);
+    if (!loaded.ok) {
+      return { connected: false, state: loaded.state };
+    }
+    return { connected: true, state: "viva" };
+  }
+
   return {
     resolveChannel,
     listChannelVideos,
     probeVideo,
     transcribe,
+    accountPlaylist,
+    videoAccountStatus,
   };
 }

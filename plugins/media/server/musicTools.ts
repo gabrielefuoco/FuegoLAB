@@ -21,6 +21,25 @@ import {
   type MediaProposalTrack,
 } from "./hitlHandlers";
 import {
+  normalizeAccountTracks,
+  normalizeLibraryAlbums,
+  normalizeLibraryArtists,
+  normalizeSubscriptions,
+} from "./account";
+import {
+  AccountEmptyParamsSchema,
+  AccountLimitParamsSchema,
+  AccountPlaylistItemsParamsSchema,
+  ProposeAccountLibraryParamsSchema,
+  ProposeAccountPlaylistParamsSchema,
+  accountYtmFailure,
+  clampAccountLimit,
+  executeProposeAccountLibrary,
+  executeProposeAccountPlaylist,
+  readAccountPlaylists,
+  readPlaylistItems,
+} from "./accountTools";
+import {
   mediaService as defaultMediaService,
   type MediaCollection,
   type MediaService,
@@ -58,6 +77,13 @@ export const MUSIC_TOOL_LABELS: Record<string, string> = {
   media_list_music_proposals: "Leggo gli spunti del video...",
   media_propose_collection: "Preparo la proposta di raccolta...",
   media_propose_like: "Preparo la proposta di like...",
+  media_account_playlists: "Leggo le playlist dell'account...",
+  media_account_liked_songs: "Leggo i brani piaciuti...",
+  media_account_history: "Leggo la cronologia dell'account...",
+  media_account_library: "Leggo la libreria dell'account...",
+  media_playlist_items: "Leggo i brani della playlist...",
+  media_propose_account_playlist: "Preparo la proposta per la playlist...",
+  media_propose_library: "Preparo la proposta per la libreria...",
 };
 
 /** Filtri di `ytm search --filter` (insieme chiuso del CLI). */
@@ -107,6 +133,27 @@ const LimitParamsSchema = Type.Object({
       minimum: 1,
       maximum: 100,
       description: "Numero massimo di elementi (default 25)",
+    }),
+  ),
+});
+
+const AccountLibraryParamsSchema = Type.Object({
+  kind: Type.Optional(
+    Type.Union(
+      [
+        Type.Literal("all"),
+        Type.Literal("albums"),
+        Type.Literal("artists"),
+        Type.Literal("subscriptions"),
+      ],
+      { description: "Sezione della libreria account (default all)" },
+    ),
+  ),
+  limit: Type.Optional(
+    Type.Number({
+      minimum: 1,
+      maximum: 100,
+      description: "Numero massimo di elementi per sezione (default 25)",
     }),
   ),
 });
@@ -1188,6 +1235,213 @@ export function createMusicTools(
               ? `Mettere like su ${tracks.length} brani.`
               : `Togliere il like da ${tracks.length} brani.`,
         });
+      },
+    },
+
+    {
+      name: "media_account_playlists",
+      label: MUSIC_TOOL_LABELS.media_account_playlists!,
+      description:
+        "Elenca le playlist dell'account YouTube Music/YouTube (id, titolo, descrizione, privacy, numero brani, copertina, editable). Usa media_playlist_items per il contenuto.",
+      parameters: AccountEmptyParamsSchema,
+      async execute(_toolCallId: string, _params: unknown, signal?: AbortSignal) {
+        const instanceId = requireInstanceId(ctx);
+        return textResult(
+          await readAccountPlaylists(ytmService, instanceId, signal),
+        );
+      },
+    },
+
+    {
+      name: "media_account_liked_songs",
+      label: MUSIC_TOOL_LABELS.media_account_liked_songs!,
+      description:
+        "Legge i brani piaciuti (Liked Songs) dell'account YouTube Music, senza scrivere nel catalogo locale.",
+      parameters: AccountLimitParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof AccountLimitParamsSchema>,
+        signal?: AbortSignal,
+      ) {
+        const instanceId = requireInstanceId(ctx);
+        const limit = clampAccountLimit(params.limit, 50);
+        try {
+          const raw = await ytmService.likedSongs(instanceId, {
+            limit,
+            ...(signal ? { signal } : {}),
+          });
+          const items = normalizeAccountTracks(raw, ["tracks", "songs", "items"]).slice(0, limit);
+          return textResult({ status: "ok", count: items.length, items });
+        } catch (err) {
+          const mapped = accountYtmFailure(err);
+          if (mapped) return textResult(mapped);
+          throw err;
+        }
+      },
+    },
+
+    {
+      name: "media_account_history",
+      label: MUSIC_TOOL_LABELS.media_account_history!,
+      description:
+        "Legge la cronologia ascolti di YouTube Music dell'account, dal più recente, senza scrivere nel catalogo locale.",
+      parameters: AccountLimitParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof AccountLimitParamsSchema>,
+        signal?: AbortSignal,
+      ) {
+        const instanceId = requireInstanceId(ctx);
+        const limit = clampAccountLimit(params.limit, 50);
+        try {
+          const raw = await ytmService.history(instanceId, {
+            limit,
+            ...(signal ? { signal } : {}),
+          });
+          const items = normalizeAccountTracks(raw, ["history", "tracks", "items"]).slice(0, limit);
+          return textResult({ status: "ok", count: items.length, items });
+        } catch (err) {
+          const mapped = accountYtmFailure(err);
+          if (mapped) return textResult(mapped);
+          throw err;
+        }
+      },
+    },
+
+    {
+      name: "media_account_library",
+      label: MUSIC_TOOL_LABELS.media_account_library!,
+      description:
+        "Legge la libreria dell'account YouTube Music: album, artisti e iscrizioni artisti (con eventuale filtro kind).",
+      parameters: AccountLibraryParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof AccountLibraryParamsSchema>,
+        signal?: AbortSignal,
+      ) {
+        const instanceId = requireInstanceId(ctx);
+        const limit = clampAccountLimit(params.limit, 25);
+        const kind = params.kind ?? "all";
+        try {
+          if (kind === "albums") {
+            const raw = await ytmService.libraryAlbums(instanceId, {
+              limit,
+              ...(signal ? { signal } : {}),
+            });
+            const items = normalizeLibraryAlbums(raw).slice(0, limit);
+            return textResult({ status: "ok", kind, count: items.length, items });
+          }
+          if (kind === "artists") {
+            const raw = await ytmService.libraryArtists(instanceId, {
+              limit,
+              ...(signal ? { signal } : {}),
+            });
+            const items = normalizeLibraryArtists(raw).slice(0, limit);
+            return textResult({ status: "ok", kind, count: items.length, items });
+          }
+          if (kind === "subscriptions") {
+            const raw = await ytmService.subscriptions(instanceId, {
+              limit,
+              ...(signal ? { signal } : {}),
+            });
+            const items = normalizeSubscriptions(raw).slice(0, limit);
+            return textResult({ status: "ok", kind, count: items.length, items });
+          }
+          const [albumsRaw, artistsRaw, subscriptionsRaw] = await Promise.all([
+            ytmService.libraryAlbums(instanceId, {
+              limit,
+              ...(signal ? { signal } : {}),
+            }),
+            ytmService.libraryArtists(instanceId, {
+              limit,
+              ...(signal ? { signal } : {}),
+            }),
+            ytmService.subscriptions(instanceId, {
+              limit,
+              ...(signal ? { signal } : {}),
+            }),
+          ]);
+          const albums = normalizeLibraryAlbums(albumsRaw).slice(0, limit);
+          const artists = normalizeLibraryArtists(artistsRaw).slice(0, limit);
+          const subscriptions = normalizeSubscriptions(subscriptionsRaw).slice(0, limit);
+          return textResult({
+            status: "ok",
+            kind,
+            albums,
+            artists,
+            subscriptions,
+          });
+        } catch (err) {
+          const mapped = accountYtmFailure(err);
+          if (mapped) return textResult(mapped);
+          throw err;
+        }
+      },
+    },
+
+    {
+      name: "media_playlist_items",
+      label: MUSIC_TOOL_LABELS.media_playlist_items!,
+      description:
+        "Legge il contenuto di una playlist dell'account YouTube Music (titolo, descrizione, privacy, brani con id, titolo, artisti, album, miniatura).",
+      parameters: AccountPlaylistItemsParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof AccountPlaylistItemsParamsSchema>,
+        signal?: AbortSignal,
+      ) {
+        const instanceId = requireInstanceId(ctx);
+        return textResult(
+          await readPlaylistItems(
+            ytmService,
+            instanceId,
+            params.playlistId,
+            params.limit ?? 100,
+            signal,
+          ),
+        );
+      },
+    },
+
+    {
+      name: "media_propose_account_playlist",
+      label: MUSIC_TOOL_LABELS.media_propose_account_playlist!,
+      description:
+        "Propone una modifica a una playlist dell'account YouTube Music/YouTube (create, update nome/descrizione/privacy, delete, add_items, remove_items). È una card HITL: non scrive nulla senza conferma.",
+      parameters: ProposeAccountPlaylistParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof ProposeAccountPlaylistParamsSchema>,
+        signal?: AbortSignal,
+      ) {
+        return textResult(
+          await executeProposeAccountPlaylist(
+            ctx,
+            params,
+            { ytm: ytmService, service, database },
+            signal,
+          ),
+        );
+      },
+    },
+
+    {
+      name: "media_propose_library",
+      label: MUSIC_TOOL_LABELS.media_propose_library!,
+      description:
+        "Propone di salvare o togliere brani dalla libreria YouTube Music, oppure di iscrivere/disiscrivere artisti. È una card HITL: non scrive nulla senza conferma.",
+      parameters: ProposeAccountLibraryParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof ProposeAccountLibraryParamsSchema>,
+      ) {
+        return textResult(
+          await executeProposeAccountLibrary(ctx, params, {
+            ytm: ytmService,
+            service,
+            database,
+          }),
+        );
       },
     },
   ];

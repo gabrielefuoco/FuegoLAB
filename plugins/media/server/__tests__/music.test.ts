@@ -289,6 +289,13 @@ describe("agente musica: definizione, prompt e manifest", () => {
       "media_list_music_proposals",
       "media_propose_collection",
       "media_propose_like",
+      "media_account_playlists",
+      "media_account_liked_songs",
+      "media_account_history",
+      "media_account_library",
+      "media_playlist_items",
+      "media_propose_account_playlist",
+      "media_propose_library",
     ];
     expect((musica as { toolNames?: string[] }).toolNames).toEqual(expectedTools);
 

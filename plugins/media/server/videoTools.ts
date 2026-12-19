@@ -5,8 +5,12 @@ import type {
   ToolContext,
 } from "@core/registry/types";
 import {
+  MEDIA_LIKE_ACTION_TYPE,
   MEDIA_MUSIC_PROPOSAL_ACTION_TYPE,
+  MAX_PROPOSAL_TRACKS,
+  mediaLikeProposalDedupeKey,
   mediaMusicProposalDedupeKey,
+  type MediaLikeProposalPayload,
   type MediaMusicProposalPayload,
   type MediaMusicTrack,
 } from "./hitlHandlers";
@@ -22,9 +26,22 @@ import {
   YtDlpError,
   YtDlpNoSubtitlesError,
   YtDlpRateLimitError,
+  YtDlpSessionDeadError,
   createYtDlp,
   type YtDlpTranscriptService,
 } from "./ytdlp";
+import { createYtm, type YtmService } from "./ytm";
+import {
+  AccountEmptyParamsSchema,
+  AccountLimitParamsSchema,
+  AccountPlaylistItemsParamsSchema,
+  ProposeAccountPlaylistParamsSchema,
+  clampAccountLimit,
+  executeProposeAccountPlaylist,
+  readAccountPlaylists,
+  readPlaylistItems,
+  resolveAccountProposalTracks,
+} from "./accountTools";
 
 export { TRANSCRIPTS_DIR } from "./transcribe";
 
@@ -45,6 +62,12 @@ export const VIDEO_TOOL_LABELS: Record<string, string> = {
   media_channel_videos: "Leggo i video del canale...",
   media_transcribe: "Scarico i sottotitoli...",
   media_propose_music: "Preparo la proposta al musica...",
+  media_account_playlists: "Leggo le playlist dell'account...",
+  media_playlist_items: "Leggo i brani della playlist...",
+  media_video_liked: "Leggo i video piaciuti...",
+  media_video_watch_later: "Leggo Guarda dopo...",
+  media_propose_account_playlist: "Preparo la proposta per la playlist...",
+  media_propose_like: "Preparo la proposta di like...",
 };
 
 
@@ -136,6 +159,7 @@ type ProposeMusicParams = Static<typeof ProposeMusicParamsSchema>;
 export interface VideoToolsDeps {
   service?: MediaService;
   ytdlp?: YtDlpTranscriptService;
+  ytm?: YtmService;
   /** Database del motore HITL (lo scoped db del plugin). Assente = quello di default. */
   database?: HitlDatabase;
   /** Cartella dati: i workspace stanno in `<dataDir>/workspaces/<instanceId>`. */
@@ -161,6 +185,13 @@ function requireInstanceId(ctx: ToolContext): string {
 
 /** Traduce gli errori di `yt-dlp` in esiti leggibili per l'agente (mai stack trace). */
 function ytdlpFailure(err: unknown): Record<string, unknown> | null {
+  if (err instanceof YtDlpSessionDeadError) {
+    return {
+      status: "session_dead",
+      message: err.message,
+      hint: "Dillo all'utente e fermati: la sessione YouTube si rinnova dalle impostazioni con `bun run ytm-login`.",
+    };
+  }
   if (err instanceof YtDlpRateLimitError) {
     return {
       status: "rate_limited",
@@ -207,6 +238,7 @@ export function createVideoTools(
 ): CustomToolDefinition[] {
   const service = deps.service ?? defaultMediaService;
   const ytdlp = deps.ytdlp ?? createYtDlp();
+  const ytm = deps.ytm ?? createYtm();
   const database = deps.database;
   const dataDir = deps.dataDir;
 
@@ -471,6 +503,197 @@ export function createVideoTools(
           actionId: action.id,
           deduplicated,
           summary: `Proposta al musica in attesa di conferma: ${artists.join(", ")}${tracks.length > 0 ? ` (${tracks.length} brani)` : ""}.`,
+        });
+      },
+    },
+
+    {
+      name: "media_account_playlists",
+      label: VIDEO_TOOL_LABELS.media_account_playlists!,
+      description:
+        "Elenca le playlist dell'account YouTube/YouTube Music (id, titolo, descrizione, privacy, numero brani, copertina, editable).",
+      parameters: AccountEmptyParamsSchema,
+      async execute(_toolCallId: string, _params: unknown, signal?: AbortSignal) {
+        const instanceId = requireInstanceId(ctx);
+        return textResult(await readAccountPlaylists(ytm, instanceId, signal));
+      },
+    },
+
+    {
+      name: "media_playlist_items",
+      label: VIDEO_TOOL_LABELS.media_playlist_items!,
+      description:
+        "Legge il contenuto di una playlist dell'account YouTube (video con id, titolo, artisti, miniatura).",
+      parameters: AccountPlaylistItemsParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof AccountPlaylistItemsParamsSchema>,
+        signal?: AbortSignal,
+      ) {
+        const instanceId = requireInstanceId(ctx);
+        return textResult(
+          await readPlaylistItems(
+            ytm,
+            instanceId,
+            params.playlistId,
+            params.limit ?? 100,
+            signal,
+          ),
+        );
+      },
+    },
+
+    {
+      name: "media_video_liked",
+      label: VIDEO_TOOL_LABELS.media_video_liked!,
+      description:
+        "Legge i video piaciuti (playlist LL) dell'account YouTube, con i cookie della sessione.",
+      parameters: AccountLimitParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof AccountLimitParamsSchema>,
+        signal?: AbortSignal,
+      ) {
+        const instanceId = requireInstanceId(ctx);
+        const limit = clampAccountLimit(params.limit, 50);
+        try {
+          const items = await ytdlp.accountPlaylist(instanceId, "LL", {
+            limit,
+            ...(signal ? { signal } : {}),
+          });
+          return textResult({ status: "ok", count: items.length, items });
+        } catch (err) {
+          const mapped = ytdlpFailure(err);
+          if (mapped) return textResult(mapped);
+          throw err;
+        }
+      },
+    },
+
+    {
+      name: "media_video_watch_later",
+      label: VIDEO_TOOL_LABELS.media_video_watch_later!,
+      description:
+        "Legge Guarda dopo (playlist WL) dell'account YouTube, con i cookie della sessione.",
+      parameters: AccountLimitParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof AccountLimitParamsSchema>,
+        signal?: AbortSignal,
+      ) {
+        const instanceId = requireInstanceId(ctx);
+        const limit = clampAccountLimit(params.limit, 50);
+        try {
+          const items = await ytdlp.accountPlaylist(instanceId, "WL", {
+            limit,
+            ...(signal ? { signal } : {}),
+          });
+          return textResult({ status: "ok", count: items.length, items });
+        } catch (err) {
+          const mapped = ytdlpFailure(err);
+          if (mapped) return textResult(mapped);
+          throw err;
+        }
+      },
+    },
+
+    {
+      name: "media_propose_account_playlist",
+      label: VIDEO_TOOL_LABELS.media_propose_account_playlist!,
+      description:
+        "Propone una modifica a una playlist dell'account YouTube (create, update nome/descrizione/privacy, delete, add_items, remove_items). È una card HITL: non scrive nulla senza conferma.",
+      parameters: ProposeAccountPlaylistParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof ProposeAccountPlaylistParamsSchema>,
+        signal?: AbortSignal,
+      ) {
+        return textResult(
+          await executeProposeAccountPlaylist(
+            ctx,
+            params,
+            { ytm, service, database },
+            signal,
+          ),
+        );
+      },
+    },
+
+    {
+      name: "media_propose_like",
+      label: VIDEO_TOOL_LABELS.media_propose_like!,
+      description:
+        "Propone like o unlike su uno o più video YouTube (card HITL in attesa di conferma). Alla conferma l'handler chiama ytm rate_song. Non scrive nulla senza conferma.",
+      parameters: Type.Object({
+        operation: Type.Union([Type.Literal("like"), Type.Literal("unlike")], {
+          description: "like oppure unlike",
+        }),
+        tracks: Type.Array(
+          Type.Object({
+            videoId: Type.String({ minLength: 1, maxLength: 64 }),
+            title: Type.Optional(
+              Type.String({ minLength: 1, maxLength: 300 }),
+            ),
+            artists: Type.Optional(Type.Array(Type.String({ maxLength: 200 }))),
+          }),
+          { minItems: 1, maxItems: MAX_PROPOSAL_TRACKS },
+        ),
+        note: Type.Optional(
+          Type.String({
+            maxLength: 2000,
+            description: "Perché questi like: una riga di contesto per la card",
+          }),
+        ),
+      }),
+      async execute(
+        _toolCallId: string,
+        params: {
+          operation: "like" | "unlike";
+          tracks: Array<{ videoId: string; title?: string; artists?: string[] }>;
+          note?: string;
+        },
+      ) {
+        const instanceId = requireInstanceId(ctx);
+        const resolved = resolveAccountProposalTracks(
+          instanceId,
+          service,
+          params.tracks,
+        );
+        if ("error" in resolved) {
+          return textResult({ status: "error", message: resolved.error });
+        }
+        const tracks = resolved.tracks;
+        const note = params.note?.trim() || null;
+        const payload: MediaLikeProposalPayload = {
+          operation: params.operation,
+          tracks,
+          ...(note ? { note } : {}),
+        };
+        const { action, deduplicated } = proposePendingAction(
+          {
+            userId: ctx.userId,
+            instanceId: ctx.chatInstanceId ?? null,
+            proposedBy: ctx.authorId ?? ctx.userId,
+            appId: ctx.appId,
+            chatId: ctx.chatId,
+            turnId: ctx.turnId,
+            actionType: MEDIA_LIKE_ACTION_TYPE,
+            payload,
+            dedupeKey: mediaLikeProposalDedupeKey(payload),
+          },
+          { database },
+        );
+        if (!deduplicated) ctx.emitHitlProposed(action);
+        return textResult({
+          status: "pending_user_confirmation",
+          operation: params.operation,
+          actionId: action.id,
+          deduplicated,
+          trackCount: tracks.length,
+          summary:
+            params.operation === "like"
+              ? `Mettere like su ${tracks.length} video.`
+              : `Togliere il like da ${tracks.length} video.`,
         });
       },
     },
