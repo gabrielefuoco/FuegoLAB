@@ -1,7 +1,7 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeftRight, Plus, Sparkles, Trash2, X } from "lucide-react";
-import type { BookStatus } from "@fuegolab/shared/books";
+import type { BookExtraImageKind, BookStatus } from "@fuegolab/shared/books";
 import { t } from "@/core/i18n/strings.it";
 import {
   Button,
@@ -60,7 +60,10 @@ export function BookDetailSheet({
   const [newFlair, setNewFlair] = useState("");
   const [activeImageUrl, setActiveImageUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadingKind, setUploadingKind] = useState<BookExtraImageKind | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadTargetRef = useRef<BookExtraImageKind | null>(null);
 
   useEffect(() => {
     if (!book) return;
@@ -176,6 +179,47 @@ export function BookDetailSheet({
     }
   };
 
+  const handleUploadClick = (kind: BookExtraImageKind) => {
+    uploadTargetRef.current = kind;
+    fileInputRef.current?.click();
+  };
+
+  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    const kind = uploadTargetRef.current;
+    event.target.value = "";
+    if (!book || !file || !kind) return;
+    setUploadingKind(kind);
+    try {
+      const form = new FormData();
+      form.append("kind", kind);
+      form.append("file", file);
+      const res = await fetch(`/api/books/${book.id}/images`, {
+        method: "POST",
+        credentials: "include",
+        body: form,
+      });
+      if (res.status === 401) {
+        navigate("/login", { replace: true });
+        return;
+      }
+      if (!res.ok) {
+        showToast(t("books.galleryUploadError"), "error");
+        return;
+      }
+      const updated = (await res.json()) as BookViewItem;
+      const uploaded = updated.gallery?.find((img) => img.kind === kind);
+      if (uploaded?.url) setActiveImageUrl(uploaded.url);
+      showToast(t("books.galleryUploadedToast"), "success");
+      onUpdated();
+    } catch {
+      showToast(t("books.galleryUploadError"), "error");
+    } finally {
+      setUploadingKind(null);
+      uploadTargetRef.current = null;
+    }
+  };
+
   const gallerySlots = book ? resolveBookGallerySlots(book) : [];
   const synopsisText = book
     ? book.longDescription?.trim() || book.description?.trim() || ""
@@ -240,6 +284,13 @@ export function BookDetailSheet({
     >
       {book && (
         <div className="space-y-3">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            onChange={(event) => void handleFileChange(event)}
+          />
           {/* Testata con copertina grande, galleria laterale e metadati */}
           <div className="flex items-start gap-3">
             <BookCoverThumb
@@ -270,6 +321,18 @@ export function BookDetailSheet({
                       alt={slot.label}
                       className="h-full w-full object-cover"
                     />
+                  </button>
+                ) : slot.kind !== "cover" ? (
+                  <button
+                    key={slot.key}
+                    type="button"
+                    disabled={uploadingKind !== null}
+                    title={slot.label}
+                    aria-label={t("books.galleryUploadAria", { label: slot.label })}
+                    onClick={() => handleUploadClick(slot.kind as BookExtraImageKind)}
+                    className="flex h-[54px] w-[54px] items-center justify-center rounded-control bg-elevated text-muted shadow-soft transition-colors hover:text-primary disabled:opacity-50"
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
                   </button>
                 ) : (
                   <div
