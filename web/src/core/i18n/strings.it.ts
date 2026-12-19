@@ -1309,7 +1309,6 @@ export const STRINGS_IT = {
     accountVideoLikedEmpty: "Nessun video piaciuto.",
     accountWatchLaterTitle: "Guarda dopo",
     accountWatchLaterEmpty: "Nessun video in Guarda dopo.",
-    accountVideoHistoryTitle: "Cronologia di YouTube",
     accountVideoMenuAria: "Azioni per {title}",
     accountVideoAddToPlaylist: "Aggiungi a playlist…",
     accountVideoRemoveWatchLater: "Togli da Guarda dopo",

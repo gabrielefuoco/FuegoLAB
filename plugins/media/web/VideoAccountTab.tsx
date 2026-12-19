@@ -12,7 +12,6 @@ import {
 } from "./AccountShared";
 import {
   fetchAccountStatus,
-  fetchAccountVideoHistory,
   fetchAccountVideoLiked,
   fetchAccountWatchLater,
   isSessionAuthError,
@@ -134,18 +133,10 @@ export function VideoAccountTab({ instanceId }: VideoAccountTabProps) {
     retry: retryUnlessSessionError,
   });
 
-  const historyQuery = useQuery({
-    queryKey: keys.accountVideoHistory,
-    queryFn: () => fetchAccountVideoHistory(instanceId, 20),
-    ...volatileQueryOptions,
-    retry: retryUnlessSessionError,
-  });
-
   const sessionAuthFailure = [
     accountQuery.error,
     likedQuery.error,
     watchLaterQuery.error,
-    historyQuery.error,
   ].find((err) => isSessionAuthError(err));
 
   const videoStateBroken =
@@ -168,7 +159,6 @@ export function VideoAccountTab({ instanceId }: VideoAccountTabProps) {
             void accountQuery.refetch();
             void likedQuery.refetch();
             void watchLaterQuery.refetch();
-            void historyQuery.refetch();
           }}
         />
       ) : null}
@@ -231,38 +221,6 @@ export function VideoAccountTab({ instanceId }: VideoAccountTabProps) {
         />
       </section>
 
-      {/* Sezione opzionale: esposta solo se la rotta /video/history è disponibile sul backend */}
-      {historyQuery.data !== null &&
-      (historyQuery.data !== undefined ||
-        (historyQuery.isError && !isSessionAuthError(historyQuery.error))) ? (
-        <section className="space-y-2">
-          <h3 className="text-meta font-medium text-primary">
-            {t("media.accountVideoHistoryTitle")}
-          </h3>
-          <VideoAccountList
-            items={historyQuery.data ?? []}
-            isLoading={false}
-            isError={historyQuery.isError}
-            error={historyQuery.error}
-            emptyLabel={t("media.accountHistoryEmpty")}
-            onRetry={() => void historyQuery.refetch()}
-            buildMenuItems={(video) => [
-              {
-                label: t("media.accountVideoAddToPlaylist"),
-                onSelect: () =>
-                  openDraft(
-                    t("media.draftAddVideoToPlaylist", { title: video.title }),
-                  ),
-              },
-              {
-                label: t("media.accountVideoLike"),
-                onSelect: () =>
-                  openDraft(t("media.draftLikeVideo", { title: video.title })),
-              },
-            ]}
-          />
-        </section>
-      ) : null}
     </div>
   );
 }

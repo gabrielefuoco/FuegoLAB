@@ -416,24 +416,6 @@ export function fetchAccountWatchLater(
   ).then((body) => (Array.isArray(body.items) ? body.items : []));
 }
 
-/** Opzionale: se il backend non espone la rotta (404/405/501), restituisce null senza errore. */
-export async function fetchAccountVideoHistory(
-  instanceId: string,
-  limit = 20,
-): Promise<MediaAccountVideo[] | null> {
-  const url = `/api/media/account/video/history?${instanceQuery(instanceId, { limit: String(limit) })}`;
-  const res = await fetch(url, { credentials: "include" });
-  if (res.status === 404 || res.status === 405 || res.status === 501) {
-    return null;
-  }
-  if (!res.ok) {
-    const msg = await readErrorMessage(res, "Impossibile leggere la cronologia video");
-    throw new MediaApiError(msg, res.status);
-  }
-  const body = (await res.json()) as { items?: MediaAccountVideo[] };
-  return Array.isArray(body.items) ? body.items : [];
-}
-
 export function mediaKeys(userId: string, instanceId: string) {
   const root = ["media", userId, instanceId] as const;
   return {
@@ -446,7 +428,6 @@ export function mediaKeys(userId: string, instanceId: string) {
     accountSubscriptions: [...root, "account-subscriptions"] as const,
     accountVideoLiked: [...root, "account-video-liked"] as const,
     accountWatchLater: [...root, "account-watch-later"] as const,
-    accountVideoHistory: [...root, "account-video-history"] as const,
     collections: [...root, "collections"] as const,
     collectionItems: (collectionId: string) =>
       [...root, "collection-items", collectionId] as const,
