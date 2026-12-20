@@ -147,8 +147,9 @@ const PLACES_QUOTA_FALLBACK_HINT =
   "Quota Google Places non disponibile: ripiega su web_search (o sulla ricerca delegata) e " +
   "costruisci comunque il PlacesCarousel, con lat=0 e lng=0 se non hai le coordinate, " +
   "mettendo nome e indirizzo completo (con città) in ogni PlaceCard; il link a Google Maps " +
-  "si dà come https://www.google.com/maps/search/?api=1&query=<nome+indirizzo> (URL-encoded) " +
-  "anche senza coordinate. Non scrivere che mancano foto/carosello/mappa.";
+  "si dà come https://www.google.com/maps/search/?api=1&query=<nome+indirizzo> (URL-encoded; " +
+  "aggiungi &query_place_id=<placeId> se lo conosci) anche senza coordinate. " +
+  "Non scrivere che mancano foto/carosello/mappa.";
 
 function clip(value: string | null, max = MAX_DESCRIPTION_CHARS): string | null {
   if (value === null) return null;
@@ -284,6 +285,12 @@ const AddTripStageParamsSchema = Type.Object({
       description: "Indirizzo o nome del posto: è quello che viene geocodificato",
     }),
   ),
+  placeId: Type.Optional(
+    Type.Union([Type.String(), Type.Null()], {
+      description:
+        "place_id Google del posto (quello che dà search_places/find_nearby_places): si salva sulla tappa e finisce nel link Google Maps. Se lo passi non si geocodifica di nuovo.",
+    }),
+  ),
   lat: Type.Optional(Type.Union([Type.Number({ minimum: -90, maximum: 90 }), Type.Null()])),
   lng: Type.Optional(Type.Union([Type.Number({ minimum: -180, maximum: 180 }), Type.Null()])),
   subSteps: Type.Optional(Type.Array(Type.String())),
@@ -297,6 +304,12 @@ const UpdateTripStageParamsSchema = Type.Object({
   timeSlot: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   icon: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   locationAddress: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  placeId: Type.Optional(
+    Type.Union([Type.String(), Type.Null()], {
+      description:
+        "place_id Google del nuovo posto (da search_places): aggiorna quello salvato sulla tappa. Se lo passi non si geocodifica di nuovo.",
+    }),
+  ),
   lat: Type.Optional(Type.Union([Type.Number({ minimum: -90, maximum: 90 }), Type.Null()])),
   lng: Type.Optional(Type.Union([Type.Number({ minimum: -180, maximum: 180 }), Type.Null()])),
   subSteps: Type.Optional(Type.Array(Type.String())),
@@ -341,6 +354,12 @@ const ItineraryDaySchema = Type.Object({
       description: Type.Optional(Type.String()),
       locationAddress: Type.Optional(
         Type.String({ description: "Indirizzo o nome del posto: è quello che viene geocodificato" }),
+      ),
+      placeId: Type.Optional(
+        Type.String({
+          description:
+            "place_id Google del posto (da search_places): si salva sulla tappa e finisce nel link Google Maps. Se lo passi non si geocodifica di nuovo.",
+        }),
       ),
       icon: Type.Optional(Type.String({ description: "Una singola emoji (es. \"🏛️\", \"🍽️\"): NON il nome di un'icona" })),
       lat: Type.Optional(Type.Number({ minimum: -90, maximum: 90 })),
@@ -540,6 +559,7 @@ export function createTripsTools(
                 activityTitle: stage.activityTitle,
                 description: clip(stage.description),
                 locationAddress: stage.locationAddress,
+                placeId: stage.placeId,
                 lat: stage.lat,
                 lng: stage.lng,
                 mapsUrl: stageMapsUrl(stage),
@@ -825,7 +845,7 @@ export function createTripsTools(
       name: "add_trip_stage",
       label: TRIPS_TOOL_LABELS.add_trip_stage!,
       description:
-        "Propone di aggiungere una tappa a un giorno. Geocodifica l'indirizzo o il nome con Places (se non passi le coordinate) e la proposta porta il link a Google Maps. Non scrive: prepara una card da confermare.",
+        "Propone di aggiungere una tappa a un giorno. Se hai già il posto da search_places/find_nearby_places passa placeId (e lat/lng): niente nuova geocodifica. Altrimenti l'indirizzo o il nome viene geocodificato con Places e il place_id che ne esce si salva sulla tappa. La proposta porta il link a Google Maps (nome+indirizzo+place_id). Non scrive: prepara una card da confermare.",
       parameters: AddTripStageParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof AddTripStageParamsSchema>) {
         const instanceId = requireInstanceId(ctx);
@@ -840,7 +860,7 @@ export function createTripsTools(
         let lat = params.lat ?? null;
         let lng = params.lng ?? null;
         let locationAddress = params.locationAddress ?? null;
-        let placeId: string | null = null;
+        let placeId: string | null = params.placeId?.trim() || null;
         let geocoding: { ok: boolean; reason?: string } | null = null;
 
         const hasExplicitCoords =
@@ -852,7 +872,8 @@ export function createTripsTools(
           });
         }
 
-        if (!hasExplicitCoords) {
+        // Con un placeId già noto (da search_places) il posto è risolto: non si geocodifica.
+        if (!hasExplicitCoords && placeId === null) {
           const query = (params.locationAddress ?? params.activityTitle ?? "").trim();
           if (query) {
             const near =
@@ -892,6 +913,7 @@ export function createTripsTools(
           lat,
           lng,
           locationAddress,
+          placeId,
           subSteps: params.subSteps ?? [],
           imageUrl: null,
           mapsUrl,
@@ -909,7 +931,7 @@ export function createTripsTools(
       name: "update_trip_stage",
       label: TRIPS_TOOL_LABELS.update_trip_stage!,
       description:
-        "Propone di aggiornare una tappa esistente (titolo, descrizione, orario, icona, indirizzo, sottopassi, ordine). Se cambi indirizzo o titolo senza passare le coordinate, la nuova posizione viene geocodificata con Places. Non scrive: prepara una card da confermare.",
+        "Propone di aggiornare una tappa esistente (titolo, descrizione, orario, icona, indirizzo, placeId, sottopassi, ordine). Se cambi indirizzo o titolo senza passare le coordinate né un placeId, la nuova posizione viene geocodificata con Places (e il place_id che ne esce si salva sulla tappa). Non scrive: prepara una card da confermare.",
       parameters: UpdateTripStageParamsSchema,
       async execute(
         _toolCallId: string,
@@ -943,12 +965,20 @@ export function createTripsTools(
         let lng: number | null | undefined = hasExplicitCoords ? (params.lng ?? null) : undefined;
         let locationAddress = params.locationAddress;
         let mapsUrl: string | null | undefined;
+        // `undefined` = non toccare il place_id salvato; `null` = azzerarlo.
+        let placeId: string | null | undefined =
+          params.placeId !== undefined ? params.placeId?.trim() || null : undefined;
 
         const addressChanged =
           params.locationAddress !== undefined ||
           (title !== undefined && title !== stage.activityTitle);
+        // L'indirizzo è davvero un altro (la PATCH della UI rimanda spesso lo stesso).
+        const addressValueChanged =
+          params.locationAddress !== undefined &&
+          (params.locationAddress?.trim() || null) !== stage.locationAddress;
 
-        if (!hasExplicitCoords && addressChanged) {
+        // Con un placeId esplicito il posto è già risolto: niente geocodifica.
+        if (!hasExplicitCoords && addressChanged && placeId === undefined) {
           const query = (nextAddress ?? nextTitle).trim();
           if (query) {
             const near =
@@ -960,21 +990,36 @@ export function createTripsTools(
               lat = found.place.location?.lat ?? null;
               lng = found.place.location?.lng ?? null;
               locationAddress = found.place.address ?? nextAddress;
+              placeId = found.place.placeId;
               mapsUrl = stageMapsUrl({
                 lat: lat ?? null,
                 lng: lng ?? null,
-                placeId: found.place.placeId,
+                placeId: placeId ?? null,
                 locationAddress,
                 activityTitle: nextTitle,
               });
+            } else {
+              // L'indirizzo è cambiato e il nuovo posto non si trova: il place_id vecchio
+              // non vale più (manderebbe il link sulla scheda sbagliata).
+              placeId = null;
             }
           }
+        } else if (placeId === undefined && addressValueChanged) {
+          // Indirizzo nuovo ma nessun place_id nuovo (coordinate esplicite): quello salvato
+          // è la scheda del posto vecchio.
+          placeId = null;
+        } else if (!hasExplicitCoords && addressValueChanged && placeId) {
+          // placeId esplicito (da search_places) e indirizzo nuovo, senza coordinate: il
+          // posto è risolto, ma le coordinate del vecchio indirizzo non valgono più.
+          lat = null;
+          lng = null;
         }
 
         if (mapsUrl === undefined) {
           mapsUrl = stageMapsUrl({
             lat: lat !== undefined ? lat : stage.lat,
             lng: lng !== undefined ? lng : stage.lng,
+            placeId: placeId !== undefined ? placeId : stage.placeId,
             locationAddress: locationAddress !== undefined ? locationAddress : stage.locationAddress,
             activityTitle: nextTitle,
           });
@@ -994,6 +1039,7 @@ export function createTripsTools(
           ...(params.timeSlot !== undefined ? { timeSlot: params.timeSlot } : {}),
           ...(params.icon !== undefined ? { icon: params.icon } : {}),
           ...(locationAddress !== undefined ? { locationAddress } : {}),
+          ...(placeId !== undefined ? { placeId } : {}),
           ...(lat !== undefined ? { lat } : {}),
           ...(lng !== undefined ? { lng } : {}),
           ...(params.subSteps !== undefined ? { subSteps: params.subSteps } : {}),
@@ -1008,7 +1054,7 @@ export function createTripsTools(
           return textResult({
             status: "error",
             message:
-              "Nessun campo da aggiornare: passa almeno uno tra activityTitle, description, timeSlot, icon, locationAddress, lat/lng, subSteps, sortOrder.",
+              "Nessun campo da aggiornare: passa almeno uno tra activityTitle, description, timeSlot, icon, locationAddress, placeId, lat/lng, subSteps, sortOrder.",
           });
         }
 
@@ -1223,6 +1269,7 @@ export function createTripsTools(
             lat,
             lng,
             locationAddress: address,
+            placeId: place.placeId,
             mapsUrl: stageMapsUrl({
               lat,
               lng,
@@ -1347,11 +1394,12 @@ export function createTripsTools(
             let lat = stageInput.lat ?? null;
             let lng = stageInput.lng ?? null;
             let locationAddress = stageInput.locationAddress ?? null;
-            let placeId: string | null = null;
+            let placeId: string | null = stageInput.placeId?.trim() || null;
 
             const hasExplicitCoords =
               typeof stageInput.lat === "number" && typeof stageInput.lng === "number";
-            if (!hasExplicitCoords) {
+            // Un placeId già noto (da search_places) risolve il posto: niente geocodifica.
+            if (!hasExplicitCoords && placeId === null) {
               const query = (stageInput.locationAddress ?? stageTitle).trim();
               const found = await geocode(query, near);
               if (found.place) {
@@ -1383,6 +1431,7 @@ export function createTripsTools(
               lat,
               lng,
               locationAddress,
+              placeId,
               subSteps: stageInput.subSteps ?? [],
               imageUrl: null,
               mapsUrl: stageMapsUrl({

@@ -53,6 +53,8 @@ export const tripsStages = sqliteTable(
     lat: real("lat"),
     lng: real("lng"),
     locationAddress: text("location_address"),
+    // `place_id` Google (Places): identifica la scheda esatta del posto nel link Maps.
+    placeId: text("place_id"),
     // Array di stringhe in JSON, come `books.authors_json`: il servizio lo legge e scrive.
     subStepsJson: text("sub_steps_json").notNull().default("[]"),
     imageUrl: text("image_url"),

@@ -169,7 +169,96 @@ describe("migration del plugin Viaggi", () => {
       .all() as Array<{ plugin_id: string; filename: string; baseline: number }>;
     expect(rows).toEqual([
       { plugin_id: "trips", filename: "0000_init_trips.sql", baseline: 0 },
+      { plugin_id: "trips", filename: "0001_stage_place_id.sql", baseline: 0 },
     ]);
+  });
+
+  test("DB nuovo: 0000 + 0001 in ordine, la colonna `place_id` c'è ed è vuota", () => {
+    const harness = createHarness();
+    const columns = (
+      harness.sqlite.query("PRAGMA table_info('trips_stages')").all() as Array<{ name: string }>
+    ).map((column) => column.name);
+    expect(columns).toContain("place_id");
+  });
+
+  test("DB esistente con tappe vecchie: la 0001 aggiunge `place_id` null e non tocca i dati", () => {
+    const sqlite = new Database(":memory:");
+    sqlite.exec("PRAGMA foreign_keys = ON;");
+    cleanups.push(() => {
+      try {
+        sqlite.close(false);
+      } catch {
+        // ignore
+      }
+    });
+    const db = drizzle(sqlite, { schema });
+    migrate(db, { migrationsFolder: MIGRATIONS_DIR });
+
+    // Il viaggio di prima della 0001: solo `0000_init_trips.sql` nella cartella.
+    const oldMigrations = fs.mkdtempSync(path.join(os.tmpdir(), "pos-trips-old-drizzle-"));
+    cleanups.push(() => fs.rmSync(oldMigrations, { recursive: true, force: true }));
+    fs.copyFileSync(
+      path.join(PLUGIN_MIGRATIONS_DIR, "0000_init_trips.sql"),
+      path.join(oldMigrations, "0000_init_trips.sql"),
+    );
+    const source = {
+      id: "trips",
+      tableNames: tripsBackendApp.tableNames,
+      migrationsDir: oldMigrations,
+    };
+    expect(runPluginMigrations(sqlite, [source]).applied.map((entry) => entry.file)).toEqual([
+      "0000_init_trips.sql",
+    ]);
+
+    const now = Date.now();
+    sqlite.exec(
+      `INSERT INTO instances (id, app_id, name, created_at) VALUES ('viaggio-vecchio', 'trips', 'Viaggio vecchio', ${now})`,
+    );
+    sqlite.exec(
+      `INSERT INTO trips_days (id, instance_id, title, sort_order, created_at) VALUES ('giorno-vecchio', 'viaggio-vecchio', 'Giorno 1', 0, ${now})`,
+    );
+    sqlite.exec(
+      `INSERT INTO trips_stages (id, instance_id, day_id, sort_order, activity_title, lat, lng, location_address, sub_steps_json, created_at)
+       VALUES ('tappa-vecchia', 'viaggio-vecchio', 'giorno-vecchio', 0, 'Colosseo', 41.8902, 12.4922, 'Piazza del Colosseo 1, Roma', '["Ingresso"]', ${now})`,
+    );
+
+    // Ora la cartella vera del plugin: la 0001 è l'unico file pendente.
+    const report = runPluginMigrations(sqlite, [
+      { id: "trips", tableNames: tripsBackendApp.tableNames, migrationsDir: PLUGIN_MIGRATIONS_DIR },
+    ]);
+    expect(report.applied).toEqual([{ pluginId: "trips", file: "0001_stage_place_id.sql" }]);
+    expect(report.baselined).toEqual([]);
+
+    const row = sqlite
+      .query(
+        "SELECT id, activity_title, lat, lng, location_address, sub_steps_json, place_id FROM trips_stages WHERE id = 'tappa-vecchia'",
+      )
+      .get() as {
+      id: string;
+      activity_title: string;
+      lat: number;
+      lng: number;
+      location_address: string;
+      sub_steps_json: string;
+      place_id: string | null;
+    };
+    expect(row).toEqual({
+      id: "tappa-vecchia",
+      activity_title: "Colosseo",
+      lat: 41.8902,
+      lng: 12.4922,
+      location_address: "Piazza del Colosseo 1, Roma",
+      sub_steps_json: '["Ingresso"]',
+      place_id: null,
+    });
+
+    // E il servizio la legge senza inciampare: `placeId` è null nel DTO.
+    const service = createTripsService({ db: db as unknown as TripsDatabase });
+    expect(service.listStages("viaggio-vecchio")[0]).toMatchObject({
+      id: "tappa-vecchia",
+      activityTitle: "Colosseo",
+      placeId: null,
+    });
   });
 });
 

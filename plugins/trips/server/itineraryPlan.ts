@@ -46,9 +46,30 @@ function pointOf(entry: { lat?: number | null; lng?: number | null }): MapPoint 
 }
 
 /**
- * Il link a Google Maps di una tappa: la scheda esatta del posto se ci sono le coordinate
- * (`placeLink`), altrimenti una ricerca testuale su indirizzo o titolo. `null` se non c'è
- * nemmeno un testo su cui cercare.
+ * Il testo su cui cercare il posto: titolo + indirizzo, senza duplicarli quando uno dei
+ * due contiene già l'altro (l'indirizzo di Places spesso ripete il nome: «Colosseo,
+ * Piazza del Colosseo 1, Roma» → si tiene il più completo).
+ */
+function placeText(
+  activityTitle: string | null | undefined,
+  locationAddress: string | null | undefined,
+): string {
+  const title = activityTitle?.trim() ?? "";
+  const address = locationAddress?.trim() ?? "";
+  if (!title) return address;
+  if (!address) return title;
+  const titleLower = title.toLowerCase();
+  const addressLower = address.toLowerCase();
+  if (addressLower.includes(titleLower)) return address;
+  if (titleLower.includes(addressLower)) return title;
+  return `${title}, ${address}`;
+}
+
+/**
+ * Il link a Google Maps di una tappa: **nome + indirizzo** (ricerca testuale, con
+ * `query_place_id` quando il posto è noto) — la scheda esatta del posto la apre Google.
+ * Le coordinate sono solo il ripiego: quando non c'è né titolo né indirizzo si usa
+ * `placeLink` sul punto; `null` se non c'è niente su cui cercare.
  */
 export function stageMapsUrl(entry: {
   lat?: number | null;
@@ -57,18 +78,19 @@ export function stageMapsUrl(entry: {
   locationAddress?: string | null;
   activityTitle?: string | null;
 }): string | null {
-  const point = pointOf(entry);
-  if (point) {
+  const placeId = entry.placeId?.trim() || null;
+  const text = placeText(entry.activityTitle, entry.locationAddress);
+  if (text) {
     try {
-      return placeLink({ ...point, placeId: entry.placeId ?? null });
+      return textSearchLink(text, placeId);
     } catch {
-      // coordinate non rappresentabili: si ripiega sul testo
+      // testo non rappresentabile: si prova con le coordinate
     }
   }
-  const text = entry.locationAddress?.trim() || entry.activityTitle?.trim();
-  if (!text) return null;
+  const point = pointOf(entry);
+  if (!point) return null;
   try {
-    return textSearchLink(text, entry.placeId ?? null);
+    return placeLink({ ...point, placeId });
   } catch {
     return null;
   }
@@ -77,12 +99,17 @@ export function stageMapsUrl(entry: {
 /**
  * Il link al **giro del giorno**: `dayRouteLink` con le tappe geocodificate in ordine di
  * `sortOrder` (origine la prima, destinazione l'ultima, il resto waypoint). Serve almeno
- * una tappa geocodificata; con una sola il link è la sua scheda.
+ * una tappa geocodificata; con una sola il link è la sua scheda. Il `place_id` di ogni
+ * tappa viaggia negli accessori ufficiali (`origin_place_id`, `destination_place_id`,
+ * `waypoint_place_ids`).
  */
 export function dayRouteUrl(stages: readonly TripStage[]): string | null {
   const points = stages
     .filter((stage) => pointOf(stage) !== null)
-    .map((stage) => ({ ...(pointOf(stage) as MapPoint), placeId: null }));
+    .map((stage) => ({
+      ...(pointOf(stage) as MapPoint),
+      placeId: stage.placeId ?? null,
+    }));
   if (points.length === 0) return null;
   if (points.length === 1) {
     try {
@@ -251,6 +278,7 @@ export function applyTripsItinerary(
           lat: finiteOrNull(operation.lat) ?? null,
           lng: finiteOrNull(operation.lng) ?? null,
           locationAddress: operation.locationAddress ?? null,
+          placeId: operation.placeId ?? null,
           subSteps: operation.subSteps ?? [],
           imageUrl: operation.imageUrl ?? null,
           ...(operation.sortOrder !== undefined ? { sortOrder: operation.sortOrder } : {}),
@@ -274,6 +302,7 @@ export function applyTripsItinerary(
         if (operation.locationAddress !== undefined) {
           patch.locationAddress = operation.locationAddress;
         }
+        if (operation.placeId !== undefined) patch.placeId = operation.placeId;
         if (operation.subSteps !== undefined) patch.subSteps = operation.subSteps;
         if (operation.imageUrl !== undefined) patch.imageUrl = operation.imageUrl;
 

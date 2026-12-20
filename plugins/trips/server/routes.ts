@@ -79,6 +79,7 @@ const CreateStageBody = Type.Object(
     lat: Type.Optional(NullableLat),
     lng: Type.Optional(NullableLng),
     locationAddress: Type.Optional(NullableText),
+    placeId: Type.Optional(NullableText),
     subSteps: Type.Optional(Type.Array(Type.String())),
     imageUrl: Type.Optional(NullableText),
     sortOrder: Type.Optional(Type.Number({ minimum: 0 })),
@@ -97,6 +98,7 @@ const UpdateStageBody = Type.Object(
     lat: Type.Optional(NullableLat),
     lng: Type.Optional(NullableLng),
     locationAddress: Type.Optional(NullableText),
+    placeId: Type.Optional(NullableText),
     subSteps: Type.Optional(Type.Array(Type.String())),
     imageUrl: Type.Optional(NullableText),
   },
@@ -285,10 +287,14 @@ export function mountTripsRoutes(
       // Senza coordinate esplicite si geocodifica l'indirizzo (se c'è): se Places non
       // risponde, la tappa nasce lo stesso senza coordinate.
       const coords = await service.geocodeStage(instanceId, body);
-      return service.createStage(
-        instanceId,
-        coords ? { ...body, lat: coords.lat, lng: coords.lng } : body,
-      );
+      // Il `place_id` del posto scelto dalla UI vince; se non c'è, si usa quello della
+      // geocodifica (Places lo restituisce insieme alle coordinate).
+      const placeId = body.placeId !== undefined ? body.placeId : (coords?.placeId ?? undefined);
+      return service.createStage(instanceId, {
+        ...body,
+        ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+        ...(placeId !== undefined ? { placeId } : {}),
+      });
     },
   });
 
@@ -300,7 +306,12 @@ export function mountTripsRoutes(
     handler: async ({ c, user, params, body }) => {
       const instanceId = instanceOf(c, user);
       const coords = await service.geocodeStage(instanceId, body, params.id);
-      const patch = coords ? { ...body, lat: coords.lat, lng: coords.lng } : body;
+      const placeId = body.placeId !== undefined ? body.placeId : (coords?.placeId ?? undefined);
+      const patch = {
+        ...body,
+        ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+        ...(placeId !== undefined ? { placeId } : {}),
+      };
       const updated = service.updateStage(instanceId, params.id, patch);
       if (!updated) throw new AppError("NOT_FOUND", "Tappa non trovata", 404);
       return updated;

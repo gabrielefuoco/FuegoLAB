@@ -646,10 +646,13 @@ describe("rotte Viaggi: ricerca posti (proxy Places) e geocodifica della tappa",
       lat: number | null;
       lng: number | null;
       locationAddress: string | null;
+      placeId: string | null;
     };
     expect(stage.lat).toBe(50.0546);
     expect(stage.lng).toBe(19.9354);
     expect(stage.locationAddress).toBe("Wawel 5, Cracovia");
+    // Il place_id della geocodifica si salva sulla tappa.
+    expect(stage.placeId).toBe("place-wawel");
     expect(places.calls).toHaveLength(1);
     expect(places.calls[0]).toMatchObject({
       query: "Wawel 5, Cracovia",
@@ -675,9 +678,10 @@ describe("rotte Viaggi: ricerca posti (proxy Places) e geocodifica della tappa",
       }),
     });
     expect(res.status).toBe(201);
-    const stage = (await res.json()) as { id: string; lat: number | null; lng: number | null };
+    const stage = (await res.json()) as { id: string; lat: number | null; lng: number | null; placeId: string | null };
     expect(stage.lat).toBeNull();
     expect(stage.lng).toBeNull();
+    expect(stage.placeId).toBeNull();
 
     // La tappa c'è davvero: la timeline la mostra come «Senza coordinate».
     const listed = await app.request(`/api/trips/stages?instance=${INSTANCE_A}`, {
@@ -763,6 +767,53 @@ describe("rotte Viaggi: ricerca posti (proxy Places) e geocodifica della tappa",
     expect(stage.lng).toBe(19.9354);
     expect(places.calls).toHaveLength(1);
     expect(places.calls[0]?.query).toBe("Rynek Główny, Cracovia");
+  });
+
+  test("placeId dal form: si salva, la PATCH lo aggiorna e GET /api/trips/stages lo espone", async () => {
+    const places = fakePlaces();
+    const { app } = createApp(places);
+    const dayId = await createDay(app);
+
+    // La UI ha già scelto il posto dal campo Luogo: manda placeId + coordinate.
+    const created = await app.request(`/api/trips/stages?instance=${INSTANCE_A}`, {
+      method: "POST",
+      headers: JSON_A,
+      body: JSON.stringify({
+        dayId,
+        activityTitle: "Wawel",
+        locationAddress: "Wawel 5, 31-001 Cracovia, Polonia",
+        placeId: "place-wawel",
+        lat: 50.0546,
+        lng: 19.9354,
+      }),
+    });
+    expect(created.status).toBe(201);
+    const stage = (await created.json()) as { id: string; placeId: string | null };
+    expect(stage.placeId).toBe("place-wawel");
+    expect(places.calls).toHaveLength(0);
+
+    const listed = await app.request(`/api/trips/stages?instance=${INSTANCE_A}`, { headers: A });
+    expect(((await listed.json()) as Array<{ placeId: string | null }>)[0]?.placeId).toBe(
+      "place-wawel",
+    );
+
+    // La PATCH con un placeId nuovo lo sostituisce.
+    const patched = await app.request(`/api/trips/stages/${stage.id}?instance=${INSTANCE_A}`, {
+      method: "PATCH",
+      headers: JSON_A,
+      body: JSON.stringify({ placeId: "place-sukiennice" }),
+    });
+    expect(patched.status).toBe(200);
+    expect(((await patched.json()) as { placeId: string | null }).placeId).toBe("place-sukiennice");
+
+    // E `placeId: null` lo azzera (torna il link testuale nome+indirizzo).
+    const cleared = await app.request(`/api/trips/stages/${stage.id}?instance=${INSTANCE_A}`, {
+      method: "PATCH",
+      headers: JSON_A,
+      body: JSON.stringify({ placeId: null }),
+    });
+    expect(cleared.status).toBe(200);
+    expect(((await cleared.json()) as { placeId: string | null }).placeId).toBeNull();
   });
 
   test("PATCH: geocodifica fallita sul luogo nuovo → 200, tappa salvata senza coordinate", async () => {

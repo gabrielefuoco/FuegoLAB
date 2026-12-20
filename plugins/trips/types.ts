@@ -40,6 +40,8 @@ export interface TripStage {
   lat: number | null;
   lng: number | null;
   locationAddress: string | null;
+  /** `place_id` Google del posto (Places): `null` per le tappe senza posto risolto. */
+  placeId: string | null;
   /** I sotto-passi della tappa (in Viaggetto: `sub_steps`, json). */
   subSteps: string[];
   imageUrl: string | null;
@@ -100,6 +102,7 @@ export interface CreateTripStageInput {
   lat?: number | null;
   lng?: number | null;
   locationAddress?: string | null;
+  placeId?: string | null;
   subSteps?: string[];
   imageUrl?: string | null;
   /** Assente = in coda alle tappe del giorno. */
@@ -117,6 +120,7 @@ export interface UpdateTripStageInput {
   lat?: number | null;
   lng?: number | null;
   locationAddress?: string | null;
+  placeId?: string | null;
   subSteps?: string[];
   imageUrl?: string | null;
 }
@@ -136,7 +140,8 @@ export interface CreateTripDocumentInput {
 /**
  * Una **tappa proposta**: gli stessi campi della tappa, più il link a Google Maps
  * (ticket 213). Il link viaggia nel payload della proposta — la card lo mostra e lo si
- * può aprire — ma **non** è una colonna: si ricalcola da coordinate e `place_id`.
+ * può aprire — ma **non** è una colonna: si ricalcola da titolo, indirizzo, coordinate e
+ * `place_id` (che invece si salva: colonna `place_id` di `trips_stages`).
  */
 export interface TripsStageDraft {
   activityTitle: string;
@@ -146,6 +151,8 @@ export interface TripsStageDraft {
   lat?: number | null;
   lng?: number | null;
   locationAddress?: string | null;
+  /** `place_id` Google del posto: finisce in `trips_stages.place_id` alla conferma. */
+  placeId?: string | null;
   subSteps?: string[];
   imageUrl?: string | null;
   /** Link a Google Maps (`core/places/links.ts`): `search/?api=1&query=…&query_place_id=…`. */
@@ -215,6 +222,7 @@ export type TripsOperation =
       lat?: number | null;
       lng?: number | null;
       locationAddress?: string | null;
+      placeId?: string | null;
       subSteps?: string[];
       imageUrl?: string | null;
       mapsUrl?: string | null;
