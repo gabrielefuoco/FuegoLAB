@@ -1862,7 +1862,7 @@ export function ChatWorkspace({
           ref={messagesContentRef}
           key={`chat-content-${chatSwitchRef.current.nonce}`}
           className={cn(
-            "space-y-4 md:space-y-6",
+            "space-y-3 md:space-y-4",
             FLUSSO_CHAT,
             // Solo al cambio chat (nonce > 0): 120 ms di dissolvenza, mai al reload.
             chatSwitchRef.current.nonce > 0 && "chat-fade-in",
@@ -2106,7 +2106,7 @@ export function ChatWorkspace({
                           // 571px e la riga a 653px (l'icona 80px a destra — QA UX giro B).
                           <div
                             className={cn(
-                              "tap-actions mt-2 flex items-center justify-end text-body",
+                              "tap-actions mt-1 flex items-center justify-end text-body",
                               bollaWidget
                                 ? "w-full"
                                 : "max-w-[var(--reading-column)]",

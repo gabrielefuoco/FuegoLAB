@@ -235,6 +235,7 @@ describe("NotificationsPopup", () => {
 
     expect(chiamate).toContain("/api/notifications/read-all");
     expect(document.body.textContent).toContain("Tutto letto");
+    expect(document.body.textContent).not.toContain("Segna tutte come lette");
     const pagine = document.body.querySelectorAll('[data-notification-page="true"]');
     expect(pagine[0]!.textContent).toContain("Letta");
     expect(pagine[1]!.textContent).toContain("Letta");

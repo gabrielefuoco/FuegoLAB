@@ -112,6 +112,7 @@ describe("SettingsDialog", () => {
     const dialog = document.body.querySelector('[role="dialog"]')!;
     expect(dialog).not.toBeNull();
     expect(dialog.innerHTML).not.toContain("opacity-60");
+    expect(dialog.textContent).not.toContain("In arrivo");
 
     // La riga «File, skill e artefatti» è un bottone con chevron e richiama onOpenFiles.
     const rowButtons = [...dialog.querySelectorAll("button")].filter((b) =>

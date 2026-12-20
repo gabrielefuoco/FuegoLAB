@@ -99,7 +99,7 @@ export function LauncherPage() {
                 type="button"
                 onClick={() => openCommandPalette()}
                 aria-label={t("command.title")}
-                className="tap-target tap-target-square inline-flex h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-pill bg-elevated text-secondary transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-primary active:scale-[0.98] sm:w-auto sm:bg-surface sm:px-3 sm:shadow-soft sm:ring-1 sm:ring-subtle sm:hover:ring-strong"
+                className="tap-target tap-target-square inline-flex h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-pill bg-surface text-secondary shadow-soft ring-1 ring-subtle transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-primary hover:ring-strong active:scale-[0.98] sm:w-auto sm:px-3"
               >
                 <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="hidden text-meta sm:inline">
@@ -114,7 +114,7 @@ export function LauncherPage() {
             <Tooltip label={t("notifications.title")} side="bottom">
               <IconButton
                 variant="surface"
-                className="relative"
+                className="relative bg-surface shadow-soft ring-1 ring-subtle hover:ring-strong"
                 onClick={() => setShowNotifications(true)}
                 aria-label={unreadAria(badges.total)}
               >
@@ -136,6 +136,7 @@ export function LauncherPage() {
                 <DialogTrigger asChild>
                   <IconButton
                     variant="surface"
+                    className="bg-surface shadow-soft ring-1 ring-subtle hover:ring-strong"
                     aria-label={t("shell.settings")}
                   >
                     <Settings className="h-4 w-4" />
@@ -202,14 +203,16 @@ export function LauncherPage() {
                     </div>
                   </div>
 
-                  <Button
-                    fullWidth
-                    variant="secondary"
-                    onClick={() => void logout()}
-                    leadingIcon={<LogOut className="h-4 w-4" />}
-                  >
-                    {t("launcher.logout")}
-                  </Button>
+                  <div className="border-t border-subtle pt-4">
+                    <Button
+                      fullWidth
+                      variant="secondary"
+                      onClick={() => void logout()}
+                      leadingIcon={<LogOut className="h-4 w-4" />}
+                    >
+                      {t("launcher.logout")}
+                    </Button>
+                  </div>
                 </div>
               </DialogContent>
             </Dialog>

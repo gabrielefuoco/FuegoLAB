@@ -218,7 +218,7 @@ export function SettingsDialog({
             <div
               key="main"
               className={cn(
-                "scroll-slim -mx-5 min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-1",
+                "scroll-slim -mx-5 min-h-0 flex-1 space-y-3 overflow-y-auto px-5 pb-1",
                 vistaAnimated && "motion-rise-fast",
               )}
             >
@@ -227,11 +227,6 @@ export function SettingsDialog({
                   <User className="h-3.5 w-3.5" /> {t("shell.profileGroup")}
                 </h3>
                 <div className="overflow-hidden rounded-card bg-canvas [&>*:last-child]:border-b-0">
-                  <ListRow
-                    leading={<Sparkles className="h-4 w-4 text-muted" />}
-                    title={t("shell.modelTitle")}
-                    subtitle={t("shell.modelHint")}
-                  />
                   <ListRow
                     leading={<Palette className="h-4 w-4 text-muted" />}
                     title={t("shell.appearanceTitle")}
