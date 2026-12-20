@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { ChevronRight, ListMusic, Music } from "lucide-react";
+import { ChevronRight, Music } from "lucide-react";
 import { useCurrentUserId, volatileQueryOptions } from "@/core/data";
 import { t } from "@/core/i18n/strings.it";
 import {
@@ -11,7 +11,6 @@ import {
   QueryRetryState,
   SearchField,
   SegmentedControl,
-  SectionHeader,
   cn,
   useChangedAfterMount,
 } from "@/core/ui";
@@ -137,8 +136,8 @@ export function MusicaPanelView({
     isOwner && (status?.state === "morta" || status?.state === "assente");
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="shrink-0 space-y-2.5 px-4 pt-3">
+    <div className="flex h-full min-h-0 flex-col bg-canvas">
+      <div className="shrink-0 space-y-2.5 border-b border-subtle bg-surface px-4 pb-3 pt-3">
         <div className="min-w-0">
           <h2 className="flex items-center gap-1.5 truncate text-body font-semibold text-primary">
             <Music className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
@@ -267,19 +266,14 @@ function CatalogTab({ instanceId }: { instanceId: string }) {
       </div>
 
       {catalogQuery.isError && items.length === 0 ? (
-        <div className="px-4">
-          <ErrorBanner
-            message={
-              catalogQuery.error instanceof Error
-                ? catalogQuery.error.message
-                : t("media.loadError")
-            }
-          />
-          <QueryRetryState
-            message={t("media.loadError")}
-            onRetry={() => void catalogQuery.refetch()}
-          />
-        </div>
+        <QueryRetryState
+          message={
+            catalogQuery.error instanceof Error
+              ? catalogQuery.error.message
+              : t("media.loadError")
+          }
+          onRetry={() => void catalogQuery.refetch()}
+        />
       ) : catalogQuery.isLoading ? (
         <div
           role="status"
@@ -339,6 +333,7 @@ function CollectionsTab({
   itemsByVideoId,
 }: {
   collectionsQuery: {
+    isLoading: boolean;
     isError: boolean;
     error: unknown;
     isFetching: boolean;
@@ -359,21 +354,33 @@ function CollectionsTab({
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
+  if (collectionsQuery.isLoading) {
+    return (
+      <div
+        role="status"
+        aria-label={t("media.loading")}
+        className="divide-y divide-subtle border-t border-subtle"
+      >
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="space-y-1.5 px-4 py-3">
+            <Skeleton className="h-4 w-1/2" />
+            <Skeleton className="h-3 w-1/3" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   if (collectionsQuery.isError && collections.length === 0) {
     return (
-      <div className="px-4">
-        <ErrorBanner
-          message={
-            collectionsQuery.error instanceof Error
-              ? collectionsQuery.error.message
-              : t("media.loadError")
-          }
-        />
-        <QueryRetryState
-          message={t("media.loadError")}
-          onRetry={() => void collectionsQuery.refetch()}
-        />
-      </div>
+      <QueryRetryState
+        message={
+          collectionsQuery.error instanceof Error
+            ? collectionsQuery.error.message
+            : t("media.loadError")
+        }
+        onRetry={() => void collectionsQuery.refetch()}
+      />
     );
   }
 
@@ -418,7 +425,7 @@ function CollectionsTab({
                   </span>
                   {collection.remotePlaylistId ? (
                     <>
-                      <Chip size="sm" tone="accent">
+                      <Chip size="sm">
                         {t("media.youtubeMusicLinked")}
                       </Chip>
                       <span className="min-w-0 truncate font-mono text-micro text-muted">
@@ -503,19 +510,14 @@ function QueueTab({
 
   if (proposalsQuery.isError && proposals.length === 0) {
     return (
-      <div className="px-3">
-        <ErrorBanner
-          message={
-            proposalsQuery.error instanceof Error
-              ? proposalsQuery.error.message
-              : t("media.loadError")
-          }
-        />
-        <QueryRetryState
-          message={t("media.loadError")}
-          onRetry={() => void proposalsQuery.refetch()}
-        />
-      </div>
+      <QueryRetryState
+        message={
+          proposalsQuery.error instanceof Error
+            ? proposalsQuery.error.message
+            : t("media.loadError")
+        }
+        onRetry={() => void proposalsQuery.refetch()}
+      />
     );
   }
 
@@ -528,12 +530,7 @@ function QueueTab({
   }
 
   return (
-    <>
-      <SectionHeader
-        title={t("media.tabQueue")}
-        icon={<ListMusic className="h-3.5 w-3.5" />}
-      />
-      <ul className="divide-y divide-subtle">
+    <ul className="divide-y divide-subtle border-t border-subtle">
         {proposals.map((proposal) => {
           const header = proposalHeader(proposal.actionType, proposal.payload);
           const summary = proposalSummary(proposal.payload);
@@ -576,6 +573,5 @@ function QueueTab({
           );
         })}
       </ul>
-    </>
   );
 }

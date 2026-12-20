@@ -514,86 +514,73 @@ export function SourcesPanelView({
           </p>
         ) : (
           <>
-            {groups.important.length > 0 ? (
-              <section aria-label={t("briefing.tierImportant")}>
-                <button
-                  type="button"
-                  aria-expanded={!collapsedGroups.important}
-                  onClick={() => toggleGroup("important")}
-                  className="tap-target flex w-full items-center justify-between border-b border-subtle bg-surface/60 px-4 py-2 text-left text-micro font-semibold uppercase tracking-wider text-muted transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated/60 hover:text-primary"
-                >
-                  <span>
-                    {t("briefing.groupImportant", {
-                      count: groups.important.length,
-                    })}
-                  </span>
-                  <ChevronDown
-                    className={cn(
-                      "h-3.5 w-3.5 shrink-0 transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)]",
-                      collapsedGroups.important && "-rotate-90",
-                    )}
-                    aria-hidden="true"
-                  />
-                </button>
-                {!collapsedGroups.important ? (
-                  <div className={toggledGroups.important ? "motion-disclosure-in" : undefined}>
-                    <div className={toggledGroups.important ? "motion-disclosure-inner" : undefined}>
-                      {groups.important.map((source) => (
-                        <SourceRow
-                          key={source.id}
-                          source={source}
-                          busy={busyId === source.id}
-                          confirmingDelete={confirmDeleteId === source.id}
-                          onToggleTier={() => void toggleTier(source)}
-                          onToggleActive={() => void toggleActive(source)}
-                          onDelete={() => void confirmDelete(source)}
-                        />
-                      ))}
+            {(
+              [
+                {
+                  key: "important",
+                  ariaLabel: t("briefing.tierImportant"),
+                  heading: t("briefing.groupImportant", {
+                    count: groups.important.length,
+                  }),
+                  items: groups.important,
+                },
+                {
+                  key: "normal",
+                  ariaLabel: t("briefing.tierNormal"),
+                  heading: t("briefing.groupNormal", {
+                    count: groups.normal.length,
+                  }),
+                  items: groups.normal,
+                },
+              ] as const
+            ).map((group) =>
+              group.items.length > 0 ? (
+                <section key={group.key} aria-label={group.ariaLabel}>
+                  <button
+                    type="button"
+                    aria-expanded={!collapsedGroups[group.key]}
+                    onClick={() => toggleGroup(group.key)}
+                    className="tap-target flex w-full items-center justify-between border-b border-subtle bg-surface/60 px-4 py-2 text-left text-micro font-semibold uppercase tracking-wider text-muted transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated/60 hover:text-primary"
+                  >
+                    <span>{group.heading}</span>
+                    <ChevronDown
+                      className={cn(
+                        "h-3.5 w-3.5 shrink-0 transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)]",
+                        collapsedGroups[group.key] && "-rotate-90",
+                      )}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {!collapsedGroups[group.key] ? (
+                    <div
+                      className={
+                        toggledGroups[group.key] ? "motion-disclosure-in" : undefined
+                      }
+                    >
+                      <div
+                        className={
+                          toggledGroups[group.key]
+                            ? "motion-disclosure-inner"
+                            : undefined
+                        }
+                      >
+                        {group.items.map((source) => (
+                          <SourceRow
+                            key={source.id}
+                            source={source}
+                            busy={busyId === source.id}
+                            confirmingDelete={confirmDeleteId === source.id}
+                            onToggleTier={() => void toggleTier(source)}
+                            onToggleActive={() => void toggleActive(source)}
+                            onDelete={() => void confirmDelete(source)}
+                          />
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                ) : null}
-              </section>
-            ) : null}
-            {groups.normal.length > 0 ? (
-              <section aria-label={t("briefing.tierNormal")}>
-                <button
-                  type="button"
-                  aria-expanded={!collapsedGroups.normal}
-                  onClick={() => toggleGroup("normal")}
-                  className="tap-target flex w-full items-center justify-between border-b border-subtle bg-surface/60 px-4 py-2 text-left text-micro font-semibold uppercase tracking-wider text-muted transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated/60 hover:text-primary"
-                >
-                  <span>
-                    {t("briefing.groupNormal", {
-                      count: groups.normal.length,
-                    })}
-                  </span>
-                  <ChevronDown
-                    className={cn(
-                      "h-3.5 w-3.5 shrink-0 transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)]",
-                      collapsedGroups.normal && "-rotate-90",
-                    )}
-                    aria-hidden="true"
-                  />
-                </button>
-                {!collapsedGroups.normal ? (
-                  <div className={toggledGroups.normal ? "motion-disclosure-in" : undefined}>
-                    <div className={toggledGroups.normal ? "motion-disclosure-inner" : undefined}>
-                      {groups.normal.map((source) => (
-                        <SourceRow
-                          key={source.id}
-                          source={source}
-                          busy={busyId === source.id}
-                          confirmingDelete={confirmDeleteId === source.id}
-                          onToggleTier={() => void toggleTier(source)}
-                          onToggleActive={() => void toggleActive(source)}
-                          onDelete={() => void confirmDelete(source)}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-              </section>
-            ) : null}
+                  ) : null}
+                </section>
+              ) : null,
+            )}
           </>
         )}
       </div>
@@ -640,13 +627,13 @@ function SourceRow({
           <span className="truncate text-body font-medium text-primary">
             {source.name}
           </span>
-          <Chip size="sm" tone="accent">
-            {kindLabel}
-          </Chip>
+          <Chip size="sm">{kindLabel}</Chip>
           {source.category ? <Chip size="sm">{source.category}</Chip> : null}
-          <Chip size="sm" tone={source.active ? "neutral" : "danger"}>
-            {source.active ? t("briefing.active") : t("briefing.paused")}
-          </Chip>
+          {!source.active ? (
+            <Chip size="sm" tone="danger">
+              {t("briefing.paused")}
+            </Chip>
+          ) : null}
         </div>
         <p className="mt-1 text-meta text-secondary">
           {lastFetch

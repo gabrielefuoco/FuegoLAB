@@ -151,11 +151,11 @@ export function VideoDetail({ instanceId, videoId, onBack }: VideoDetailProps) {
       {backButton}
 
       <div className="min-w-0 space-y-1.5 px-4">
-        <h3 className="break-words text-body font-semibold text-primary">
+        <h3 className="break-words text-title font-medium text-primary">
           {video.title}
         </h3>
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-micro text-secondary">
-          <Chip size="sm" tone={video.transcribed ? "accent" : "neutral"}>
+          <Chip size="sm">
             {video.transcribed
               ? t("media.videoTranscribedYes")
               : t("media.videoTranscribedNo")}
@@ -214,19 +214,13 @@ export function VideoDetail({ instanceId, videoId, onBack }: VideoDetailProps) {
               <Skeleton className="h-3.5 w-4/6" />
             </div>
           ) : transcriptQuery.isError ? (
-            <div className="space-y-2">
-              <ErrorBanner
-                size="sm"
-                message={errorMessage(
-                  transcriptQuery.error,
-                  t("media.transcriptError"),
-                )}
-              />
-              <QueryRetryState
-                message={t("media.transcriptError")}
-                onRetry={() => void transcriptQuery.refetch()}
-              />
-            </div>
+            <QueryRetryState
+              message={errorMessage(
+                transcriptQuery.error,
+                t("media.transcriptError"),
+              )}
+              onRetry={() => void transcriptQuery.refetch()}
+            />
           ) : (
             <div className="motion-rise-fast min-w-0">
               <Markdown

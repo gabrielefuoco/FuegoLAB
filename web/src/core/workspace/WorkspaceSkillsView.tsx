@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Plus, RefreshCw, Sparkles } from "lucide-react";
+import { AlertTriangle, Loader2, Plus, RefreshCw, Sparkles } from "lucide-react";
 import type { SkillDto } from "@fuegolab/shared/skills";
 import { SKILL_TEMPLATE } from "@fuegolab/shared/skills";
 import {
   Button,
+  Chip,
   ConfirmDeleteButton,
+  FieldInput,
+  FieldTextarea,
   Tooltip,
   useToast,
 } from "@/core/ui";
@@ -171,9 +174,12 @@ export function WorkspaceSkillsView({
       </div>
 
       {warnings.length > 0 ? (
-        <ul className="rounded-card bg-elevated px-3 py-2 text-micro text-secondary">
+        <ul className="space-y-1 rounded-card bg-elevated px-3 py-2 text-micro text-secondary">
           {warnings.map((warning) => (
-            <li key={warning}>⚠︎ {warning}</li>
+            <li key={warning} className="flex items-start gap-1.5">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+              <span>{warning}</span>
+            </li>
           ))}
         </ul>
       ) : null}
@@ -208,12 +214,10 @@ export function WorkspaceSkillsView({
                   className="tap-target flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-control px-2 py-2 text-left transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated/60 hover:text-accent"
                 >
                   <span className="flex items-center gap-1.5 text-body text-primary">
-                    <Sparkles className="h-3.5 w-3.5 text-accent" />
+                    <Sparkles className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
                     {skill.dirName}
                     {skill.modelInvocation ? null : (
-                      <span className="rounded-pill bg-elevated px-1.5 py-0.5 text-micro text-muted">
-                        {t("skills.manualOnly")}
-                      </span>
+                      <Chip size="sm">{t("skills.manualOnly")}</Chip>
                     )}
                   </span>
                   <span className="line-clamp-2 text-micro text-secondary">
@@ -238,8 +242,9 @@ export function WorkspaceSkillsView({
         <>
           {newName === "" ? (
             <div className="flex items-center gap-2">
-              <input
+              <FieldInput
                 autoFocus
+                surface="surface"
                 value={newName}
                 onChange={(event) => setNewName(event.target.value)}
                 onKeyDown={(event) => {
@@ -247,7 +252,7 @@ export function WorkspaceSkillsView({
                 }}
                 placeholder={t("skills.namePlaceholder")}
                 aria-label={t("skills.nameLabel")}
-                className="min-w-0 flex-1 rounded-pill bg-elevated px-3 py-1.5 text-body text-primary outline-none"
+                className="flex-1"
               />
               <Button size="sm" onClick={() => createNew(newName)}>
                 {t("common.save")}
@@ -259,13 +264,14 @@ export function WorkspaceSkillsView({
             </p>
           )}
 
-          <textarea
+          <FieldTextarea
+            surface="surface"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             rows={14}
             spellCheck={false}
             aria-label={t("skills.editorLabel")}
-            className="min-h-[280px] w-full resize-y rounded-card bg-elevated p-3 font-mono text-meta text-primary outline-none"
+            className="min-h-[280px] resize-y p-3 font-mono"
           />
 
           <div className="flex items-center gap-2">

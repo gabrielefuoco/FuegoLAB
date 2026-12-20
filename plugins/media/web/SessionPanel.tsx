@@ -134,13 +134,13 @@ export function SessionPanelView({
     status?.command ?? `bun run ytm-login -- --instance ${instanceId}`;
 
   return (
-    <div className="flex min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col bg-canvas">
       <SectionHeader
         title="Sessione YouTube Music"
-        icon={<Music className="h-3.5 w-3.5" />}
+        icon={<Music className="h-3.5 w-3.5" aria-hidden="true" />}
       />
       <div className="space-y-4 px-4 py-4">
-        <div className="rounded-card bg-canvas p-4 shadow-soft ring-1 ring-subtle">
+        <div className="rounded-card bg-surface p-4 shadow-soft ring-1 ring-subtle">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-meta text-secondary">Stato</span>
             <Chip size="sm" tone={tone}>
@@ -191,9 +191,9 @@ export function SessionPanelView({
           </div>
         </div>
 
-        <div className="rounded-card bg-canvas p-4 shadow-soft ring-1 ring-subtle">
+        <div className="rounded-card bg-surface p-4 shadow-soft ring-1 ring-subtle">
           <div className="flex items-center gap-1.5 text-meta font-medium text-primary">
-            <KeyRound className="h-3.5 w-3.5 text-muted" />
+            <KeyRound className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
             Rinnova la sessione
           </div>
           <p className="mt-1 text-micro text-secondary">
@@ -201,7 +201,7 @@ export function SessionPanelView({
             cookie YouTube e salva il segreto nell'istanza. Il valore non si mostra mai.
           </p>
           <div className="mt-2 flex items-start gap-1.5 rounded-control bg-elevated p-2">
-            <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" />
+            <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
             <code className="min-w-0 flex-1 break-all font-mono text-micro text-primary">
               {command}
             </code>
@@ -214,7 +214,7 @@ export function SessionPanelView({
           </p>
         </div>
 
-        {query.isError ? (
+        {query.isError && status ? (
           <ErrorBanner
             message={
               query.error instanceof Error
@@ -225,7 +225,11 @@ export function SessionPanelView({
         ) : null}
         {query.isError && !status ? (
           <QueryRetryState
-            message="Stato della sessione non disponibile."
+            message={
+              query.error instanceof Error
+                ? query.error.message
+                : "Stato della sessione non disponibile."
+            }
             onRetry={() => void query.refetch()}
           />
         ) : null}

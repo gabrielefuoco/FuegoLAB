@@ -75,8 +75,8 @@ export function VideoPanelView({
   const detailAnimated = useChangedAfterMount(selectedVideoId);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="shrink-0 space-y-2.5 px-4 pt-3">
+    <div className="flex h-full min-h-0 flex-col bg-canvas">
+      <div className="shrink-0 space-y-2.5 border-b border-subtle bg-surface px-4 pb-3 pt-3">
         <div className="min-w-0">
           <h2 className="flex items-center gap-1.5 truncate text-body font-semibold text-primary">
             <VideoIcon className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
@@ -243,7 +243,23 @@ function ChannelsTab({ instanceId }: { instanceId: string }) {
         </div>
       ) : null}
 
-      {channelsQuery.isError && channels.length === 0 ? (
+      {channelsQuery.isLoading ? (
+        <div
+          role="status"
+          aria-label={t("media.loading")}
+          className="divide-y divide-subtle border-t border-subtle"
+        >
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <Skeleton className="h-4 w-1/2" />
+                <Skeleton className="h-3 w-1/3" />
+              </div>
+              <Skeleton className="h-7 w-16 rounded-pill" />
+            </div>
+          ))}
+        </div>
+      ) : channelsQuery.isError && channels.length === 0 ? (
         <div className="px-4">
           <QueryRetryState
             message={errorMessage(channelsQuery.error)}
@@ -266,10 +282,7 @@ function ChannelsTab({ instanceId }: { instanceId: string }) {
                 title={
                   <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                     <span className="truncate">{channel.name}</span>
-                    <Chip
-                      size="sm"
-                      tone={channel.active ? "accent" : "neutral"}
-                    >
+                    <Chip size="sm">
                       {channel.active
                         ? t("media.channelActive")
                         : t("media.channelInactive")}
@@ -397,7 +410,7 @@ function VideosTab({
               subtitle={subtitle}
               onClick={() => onSelect(video.videoId)}
               trailing={
-                <Chip size="sm" tone={video.transcribed ? "accent" : "neutral"}>
+                <Chip size="sm">
                   {video.transcribed
                     ? t("media.videoTranscribedYes")
                     : t("media.videoTranscribedNo")}

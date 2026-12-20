@@ -27,6 +27,7 @@ import {
   Chip,
   ConfirmDeleteButton,
   ListRow,
+  QueryRetryState,
   ResponsiveSheet,
   SearchField,
   SegmentedControl,
@@ -139,11 +140,15 @@ export function LiveWorkoutView() {
 
   const handleApiError = useApiErrorToast();
 
-  const { data: activeWorkout, isLoading: loadingActive } =
-    useQuery<WorkoutDto | null>({
-      queryKey: keys.activeWorkout,
-      queryFn: fetchActiveWorkout,
-    });
+  const {
+    data: activeWorkout,
+    isLoading: loadingActive,
+    isError: errorActive,
+    refetch: refetchActive,
+  } = useQuery<WorkoutDto | null>({
+    queryKey: keys.activeWorkout,
+    queryFn: fetchActiveWorkout,
+  });
 
   const { data: exercises = [] } = useQuery<ExerciseDto[]>({
     queryKey: keys.exercises,
@@ -536,21 +541,23 @@ export function LiveWorkoutView() {
     );
   }
 
+  if (errorActive) {
+    return (
+      <div className="flex h-full flex-col justify-center bg-canvas">
+        <QueryRetryState
+          message={t("fitnessLive.loadError")}
+          onRetry={() => void refetchActive()}
+        />
+      </div>
+    );
+  }
+
   // ============================================================================
   // QUICK HOME (nessun workout attivo)
   // ============================================================================
   if (!activeWorkout) {
     return (
       <div className="flex h-full min-h-0 flex-col bg-canvas">
-        <header className="shrink-0 border-b border-subtle bg-surface px-4 py-3">
-          <h2 className="text-body font-semibold text-primary">
-            {t("fitnessLive.title")}
-          </h2>
-          <p className="mt-0.5 text-meta text-secondary">
-            {t("fitnessLive.subtitle")}
-          </p>
-        </header>
-
         <div className="scroll-slim min-h-0 flex-1 divide-y divide-subtle overflow-y-auto">
           {/* Avvia nuovo vuoto */}
           <section className="space-y-3 px-4 py-4">
@@ -811,7 +818,7 @@ export function LiveWorkoutView() {
                     setSelectedMuscle(null);
                     setExerciseSearch("");
                   }}
-                  className="inline-flex items-center gap-1 text-meta font-medium text-accent hover:underline"
+                  className="tap-target inline-flex items-center gap-1 text-meta font-medium text-accent hover:underline"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   {getMuscleLabel(selectedMuscle)}
@@ -820,7 +827,7 @@ export function LiveWorkoutView() {
                 <button
                   type="button"
                   onClick={() => setCustomExOpen(true)}
-                  className="text-micro font-medium text-secondary hover:text-primary"
+                  className="tap-target text-micro font-medium text-secondary hover:text-primary"
                 >
                   {t("fitnessLive.newExerciseLink")}
                 </button>
@@ -901,7 +908,7 @@ export function LiveWorkoutView() {
             {t("fitnessLive.emptyExercises")}
           </div>
         ) : (
-          <div className="divide-y divide-subtle">
+          <div className="space-y-3 p-3">
             {activeWorkout.exercises.map((we) => {
               const draft = setDrafts[we.id] ?? {
                 weightKg: 0,
@@ -914,7 +921,10 @@ export function LiveWorkoutView() {
               const isLogging = loggingExId === we.id;
 
               return (
-                <section key={we.id} className="space-y-3 px-4 py-4">
+                <section
+                  key={we.id}
+                  className="space-y-3 rounded-card bg-surface p-3.5 shadow-soft ring-1 ring-subtle"
+                >
                   {/* Intestazione esercizio + variante */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -1170,7 +1180,6 @@ export function LiveWorkoutView() {
             loading={creatingCustomEx}
             disabled={!customExName.trim()}
             onClick={() => void handleCreateCustomExercise()}
-            className="disabled:opacity-100 disabled:hover:opacity-100 disabled:bg-elevated disabled:text-secondary disabled:shadow-none"
           >
             {t("fitnessLive.createAndAdd")}
           </Button>

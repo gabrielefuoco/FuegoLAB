@@ -280,8 +280,13 @@ describe("pannello Fonti (ticket 187)", () => {
     expect(host.textContent).toContain("Mai letto");
     expect(host.textContent).toContain("Ultimo errore");
     expect(host.textContent).toContain("HTTP 503");
-    // La fonte sospesa lo dice.
+    // La fonte sospesa lo dice; quella attiva non ripete «Attiva» né usa accento sui chip passivi.
     expect(host.textContent).toContain("Sospesa");
+    expect(host.textContent).not.toContain("Attiva");
+    const rssChip = [...host.querySelectorAll("span")].find(
+      (s) => s.textContent === "RSS",
+    )!;
+    expect(rssChip.className.split(/\s+/)).not.toContain("bg-accent-soft");
   });
 
   test("la ricerca filtra le fonti", async () => {

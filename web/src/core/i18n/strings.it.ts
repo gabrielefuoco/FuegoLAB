@@ -613,9 +613,7 @@ export const STRINGS_IT = {
   },
   fitnessLive: {
     loadingSession: "Caricamento sessione...",
-    title: "Allenamento Live",
-    subtitle:
-      "Avvia una sessione libera, programmata o ripeti un workout precedente.",
+    loadError: "Impossibile caricare la sessione",
     newTitlePlaceholder: "Titolo (es. Push A)",
     newTitleAria: "Titolo nuova sessione",
     startNew: "Nuovo",
@@ -711,6 +709,7 @@ export const STRINGS_IT = {
     formulaKatch: "Katch-McArdle",
     formulaMifflin: "Mifflin-St Jeor",
     loadingData: "Caricamento dati nutrizionali...",
+    loadError: "Impossibile caricare i dati nutrizionali",
     todayTargets: "Target di oggi",
     createPlanInChat: "Crea piano in chat",
     calories: "Calorie",
@@ -794,8 +793,6 @@ export const STRINGS_IT = {
     createDietPlanPrompt: "Crea un piano alimentare adatto al mio obiettivo.",
   },
   fitnessHistory: {
-    title: "Storico Allenamenti",
-    subtitle: "Sessioni programmate e allenamenti completati pronti da clonare.",
     plannedSection: "Programmati ({count})",
     dateTbd: "Data da definire",
     exercisesCount: "{count} esercizi",
@@ -824,7 +821,6 @@ export const STRINGS_IT = {
     rpeSummary: "RPE {rpe}",
   },
   fitnessMetrics: {
-    title: "Metriche & Progressione",
     subtitle: "e1RM, tabella 1–10 RM, stalli e fatica ACWR",
     windowAria: "Finestra temporale",
     window28: "28 gg",
@@ -1208,7 +1204,6 @@ export const STRINGS_IT = {
     lastFetch: "Ultimo fetch {date}",
     lastError: "Ultimo errore ({date}): {message}",
     lastErrorNoDate: "Ultimo errore: {message}",
-    active: "Attiva",
     paused: "Sospesa",
     kindRss: "RSS",
     kindYoutube: "YouTube",
