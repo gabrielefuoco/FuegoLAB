@@ -158,7 +158,7 @@ export function MusicaPanelView({
           ariaLabel={t("media.panelMusica")}
           size="sm"
           scrollable
-          className="w-full gap-0.5 [&>button]:flex-auto [&>button]:px-2"
+          className="w-full gap-px [&>button]:flex-auto [&>button]:px-1.5"
           value={tab}
           onChange={setTab}
           options={[

@@ -1343,7 +1343,7 @@ export const STRINGS_IT = {
     channelsEmpty: "Nessun canale seguito: aggiungi un URL o un handle @canale.",
     channelAddLabel: "Aggiungi un canale",
     // 259px a 16px mono: entra intero nel campo da 358px del pannello a 390 (prima 403px → tagliato).
-    channelAddPlaceholder: "@canale oppure link YouTube",
+    channelAddPlaceholder: "@canale o link YouTube",
     channelAddAria: "URL o handle del canale",
     channelAddSubmit: "Aggiungi",
     channelActive: "Seguito",
