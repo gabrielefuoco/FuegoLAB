@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ComponentType, PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import { Maximize2, MessageSquare, Minimize2, Pin, X } from "lucide-react";
+import { Maximize2, MessageSquare, Minimize2, PanelLeftOpen, Pin, X } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ChatWorkspace } from "@/core/chat/ChatWorkspace";
 import type { ChatHeaderControls, ChatShellSnapshot, ChatWorkspaceProps } from "@/core/chat/types";
@@ -664,13 +664,30 @@ export function AppWorkspace({
     return () => window.removeEventListener("keydown", onKey);
   }, [panelOpen, fullscreen, settingsOpen, sidebarMobileOpen, isDesktop, setSurface]);
 
+  const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
+  const wasMobileSidebarOpenRef = useRef(false);
+
   useEffect(() => {
-    if (!sidebarMobileOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSidebarMobileOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    if (sidebarMobileOpen) {
+      wasMobileSidebarOpenRef.current = true;
+      const closeBtn = mobileDrawerRef.current?.querySelector<HTMLButtonElement>(
+        `button[aria-label="${t("shell.closeSidebarAria")}"]`,
+      );
+      closeBtn?.focus({ preventScroll: true });
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === "Escape") setSidebarMobileOpen(false);
+      };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    }
+    if (wasMobileSidebarOpenRef.current) {
+      wasMobileSidebarOpenRef.current = false;
+      const triggerBtn = contentRef.current?.querySelector<HTMLButtonElement>(
+        `button[aria-label="${t("shell.expandAria")}"]`,
+      );
+      triggerBtn?.focus({ preventScroll: true });
+    }
+    return undefined;
   }, [sidebarMobileOpen]);
 
   useEffect(() => {
@@ -806,25 +823,23 @@ export function AppWorkspace({
   );
 
   const chat = (
-    <div className="flex h-full min-h-0 flex-col">
-      <ChatWorkspace
-        appId={manifest.id}
-        instanceId={activeInstanceId ?? null}
-        agents={agents}
-        activeAgentId={activeAgentId}
-        routeAgentId={route.agentId}
-        hitlRenderers={renderers}
-        pendingDraft={pendingDraft}
-        onActionsCommitted={onActionsCommitted}
-        headerless
-        surfaceHidden={chatHidden}
-        controlsRef={chatControls}
-        initialChatId={route.chatId}
-        onShellSnapshot={handleSnapshot}
-        onChatActivated={chatAttivata}
-        {...(widgetToolProvider ? { toolProvider: widgetToolProvider } : {})}
-      />
-    </div>
+    <ChatWorkspace
+      appId={manifest.id}
+      instanceId={activeInstanceId ?? null}
+      agents={agents}
+      activeAgentId={activeAgentId}
+      routeAgentId={route.agentId}
+      hitlRenderers={renderers}
+      pendingDraft={pendingDraft}
+      onActionsCommitted={onActionsCommitted}
+      headerless
+      surfaceHidden={chatHidden}
+      controlsRef={chatControls}
+      initialChatId={route.chatId}
+      onShellSnapshot={handleSnapshot}
+      onChatActivated={chatAttivata}
+      {...(widgetToolProvider ? { toolProvider: widgetToolProvider } : {})}
+    />
   );
 
   /*
@@ -846,6 +861,17 @@ export function AppWorkspace({
   // ha il default (Libri, Fitness) il rail resta quello di oggi, solo agenti.
   const railInstances = showInstanceRail ? instances : [];
   const instanceName = showInstanceRail ? activeInstance?.name : undefined;
+  const activeChatTitle =
+    agentChats.find((chat) => chat.id === sidebarActiveChatId)?.title ?? null;
+
+  const chatRowActions = {
+    onRenameChat: (chatId: string, title: string) =>
+      chatControls.current?.renameChat(chatId, title) ?? Promise.resolve(),
+    onToggleArchiveChat: (chatId: string) =>
+      chatControls.current?.toggleArchiveChat(chatId) ?? Promise.resolve(),
+    onDeleteChat: (chatId: string) =>
+      chatControls.current?.deleteChat(chatId) ?? Promise.resolve(),
+  };
 
   const sidebar = (
     <AppSidebar
@@ -853,15 +879,7 @@ export function AppWorkspace({
       activeChatId={sidebarActiveChatId}
       streamingChatId={snapshot.streamingChatId}
       onSelectChat={selectChat}
-      onRenameChat={(chatId, title) =>
-        chatControls.current?.renameChat(chatId, title) ?? Promise.resolve()
-      }
-      onToggleArchiveChat={(chatId) =>
-        chatControls.current?.toggleArchiveChat(chatId) ?? Promise.resolve()
-      }
-      onDeleteChat={(chatId) =>
-        chatControls.current?.deleteChat(chatId) ?? Promise.resolve()
-      }
+      {...chatRowActions}
       onNewChat={newChat}
       onOpenSettings={() => setSettingsOpen(true)}
       title={manifest.name}
@@ -1011,19 +1029,33 @@ export function AppWorkspace({
               >
                 <div className="flex h-12 shrink-0 items-center gap-3 px-3 md:px-4">
                   {/* Telefono: cronologia + nome dell'app. */}
-                  <button
-                    type="button"
+                  <IconButton
+                    size="md"
+                    variant="surface"
                     onClick={() => setSidebarMobileOpen(true)}
                     aria-label={t("shell.expandAria")}
-                    className="tap-target tap-target-square inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-surface text-secondary shadow-soft ring-1 ring-subtle transition-colors hover:text-primary md:hidden"
+                    className="bg-surface text-secondary shadow-soft ring-1 ring-subtle hover:text-primary md:hidden"
                   >
-                    <MessageSquare className="h-4 w-4" />
-                  </button>
+                    <PanelLeftOpen className="h-4 w-4" />
+                  </IconButton>
                   <span className="min-w-0 flex-1 truncate text-title font-semibold text-primary md:hidden">
                     {manifest.name}
+                    {instanceName ? (
+                      <span className="ml-1.5 text-meta font-normal text-muted">
+                        {instanceName}
+                      </span>
+                    ) : null}
                   </span>
+                  {isDesktop &&
+                  surface === "chat" &&
+                  (sidebarCollapsed || !historyVisible) &&
+                  activeChatTitle ? (
+                    <p className="hidden min-w-0 flex-1 truncate text-meta text-muted md:block">
+                      {activeChatTitle}
+                    </p>
+                  ) : null}
                   {isDesktop && !panelOpen ? (
-                    <div className="ml-auto rounded-control shadow-soft ring-1 ring-subtle">
+                    <div className="ml-auto rounded-pill shadow-soft ring-1 ring-subtle">
                       {pillolaSuperfici}
                     </div>
                   ) : null}
@@ -1087,7 +1119,7 @@ export function AppWorkspace({
                       onPointerUp={endDrag}
                       onPointerCancel={endDrag}
                       onKeyDown={onHandleKeyDown}
-                      className="group relative z-[var(--z-floating)] -mx-1.5 hidden w-3 shrink-0 cursor-col-resize touch-none md:block"
+                      className="group relative z-[var(--z-floating)] -mx-1.5 hidden w-3 shrink-0 cursor-col-resize touch-none focus-visible:outline-none md:block"
                     >
                       {/* 12 px di area presa, **0 px visibili a riposo**: la cucitura a riposo è il bordo del
                           pannello. In hover/focus una barra da 2 px su coordinate intere (`left: 5px`),
@@ -1210,7 +1242,7 @@ export function AppWorkspace({
               active={surface === "panel"}
               onClick={() => setSurface("panel")}
               label={panelLabel}
-              icon={<BrandIcon className="h-4 w-4" />}
+              {...(BrandIcon ? { icon: <BrandIcon className="h-4 w-4" /> } : {})}
             />
           ) : null}
           <BottomTab
@@ -1231,6 +1263,7 @@ export function AppWorkspace({
           inert={sidebarMobileOpen ? undefined : true}
         >
           <div
+            ref={mobileDrawerRef}
             className={cn(
               "relative z-10 flex w-[85%] max-w-sm flex-col bg-surface shadow-[var(--panel-shadow)] transition-transform duration-[var(--motion-slow)] ease-[var(--ease-out)]",
               sidebarMobileOpen ? "translate-x-0" : "-translate-x-full",
@@ -1242,6 +1275,7 @@ export function AppWorkspace({
               activeChatId={sidebarActiveChatId}
               streamingChatId={snapshot.streamingChatId}
               onSelectChat={selectChat}
+              {...chatRowActions}
               onNewChat={newChat}
               onOpenSettings={() => {
                 setSidebarMobileOpen(false);
@@ -1578,7 +1612,7 @@ export function PanelHeader({
       {hostPillola ? (
         <>
           {comandi}
-          <div className="ml-auto shrink-0 rounded-control shadow-soft ring-1 ring-subtle">
+          <div className="ml-auto shrink-0 rounded-pill shadow-soft ring-1 ring-subtle">
             {pillola}
           </div>
         </>

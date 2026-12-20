@@ -103,7 +103,8 @@
     var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
 }
 
-[aria-expanded="true"] > .chat-chevron {
+[aria-expanded="true"] > .chat-chevron,
+details[open] > summary > .chat-chevron {
   transform: rotate(90deg);
 }
 

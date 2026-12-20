@@ -138,7 +138,7 @@ export function QueueInspector({
           <ChevronDown
             aria-hidden
             className={cn(
-              "h-3 w-3 shrink-0 text-muted transition-transform",
+              "h-3 w-3 shrink-0 text-muted transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)]",
               open && "rotate-180",
             )}
           />
@@ -155,7 +155,7 @@ export function QueueInspector({
           role="dialog"
           aria-label={t("chat.queueAria")}
           tabIndex={-1}
-          className="absolute bottom-full left-0 right-0 z-[var(--z-floating)] mb-2 flex max-h-[min(24rem,50dvh)] flex-col overflow-hidden rounded-panel bg-surface p-3 text-primary shadow-lift ring-1 ring-subtle outline-none"
+          className="motion-rise-fast absolute bottom-full left-0 right-0 z-[var(--z-floating)] mb-2 flex max-h-[min(24rem,50dvh)] flex-col overflow-hidden rounded-panel bg-surface p-3 text-primary shadow-lift ring-1 ring-subtle outline-none"
         >
           <div className="flex items-center justify-between gap-2 pb-2">
             <span className="min-w-0 truncate text-meta font-medium text-primary">

@@ -118,13 +118,10 @@ export function SettingsDialog({
       <DialogContent
         size="lg"
         aria-label={t("shell.settings")}
-        className={
-          vista === "routines"
-            ? "h-[85dvh] max-w-2xl! overflow-hidden!"
-            : vista === "instance"
-              ? "overflow-hidden!"
-              : undefined
-        }
+        className={cn(
+          "overflow-hidden!",
+          vista === "routines" && "h-[85dvh] max-w-2xl!",
+        )}
       >
         {vista === "routines" ? (
           <>
@@ -218,12 +215,18 @@ export function SettingsDialog({
               </DialogClose>
             </DialogHeader>
 
-            <div key="main" className={cn("space-y-6", vistaAnimated && "motion-rise-fast")}>
+            <div
+              key="main"
+              className={cn(
+                "scroll-slim -mx-5 min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-1",
+                vistaAnimated && "motion-rise-fast",
+              )}
+            >
               <section className="space-y-1">
                 <h3 className="flex items-center gap-1.5 px-1 pb-1 text-micro font-medium uppercase tracking-wider text-muted">
                   <User className="h-3.5 w-3.5" /> {t("shell.profileGroup")}
                 </h3>
-                <div className="overflow-hidden rounded-card bg-canvas">
+                <div className="overflow-hidden rounded-card bg-canvas [&>*:last-child]:border-b-0">
                   <ListRow
                     leading={<Sparkles className="h-4 w-4 text-muted" />}
                     title={t("shell.modelTitle")}
@@ -244,7 +247,7 @@ export function SettingsDialog({
                     ? t("shell.agentGroup", { name: agentName })
                     : t("shell.agentGroupFallback")}
                 </h3>
-                <div className="overflow-hidden rounded-card bg-canvas">
+                <div className="overflow-hidden rounded-card bg-canvas [&>*:last-child]:border-b-0">
                   <ListRow
                     leading={<Clock className="h-4 w-4 text-muted" />}
                     title={t("routines.title")}
@@ -285,7 +288,7 @@ export function SettingsDialog({
                     <Building2 className="h-3.5 w-3.5" />{" "}
                     {t("instanceSettings.groupTitle")}
                   </h3>
-                  <div className="overflow-hidden rounded-card bg-canvas">
+                  <div className="overflow-hidden rounded-card bg-canvas [&>*:last-child]:border-b-0">
                     {instanceSettings ? (
                       <ListRow
                         leading={<Building2 className="h-4 w-4 text-muted" />}
@@ -327,7 +330,7 @@ export function SettingsDialog({
                   <Bell className="h-3.5 w-3.5" />{" "}
                   {t("notifications.preferencesTitle")}
                 </h3>
-                <div className="overflow-hidden rounded-card bg-canvas">
+                <div className="overflow-hidden rounded-card bg-canvas [&>*:last-child]:border-b-0">
                   <NotificationPreferencesPanel />
                 </div>
                 <p className="px-1 pt-1 text-micro text-muted">

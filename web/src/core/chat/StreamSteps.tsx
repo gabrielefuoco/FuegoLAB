@@ -234,10 +234,11 @@ export function StepsBlock({
                   open={!entry.done && isStreaming}
                   className={animateRows ? "chat-enter-fade py-0.5" : "py-0.5"}
                 >
-                  <summary className="cursor-pointer list-none text-micro font-medium text-muted">
-                    {entry.done ? t("chat.thoughtOnce") : t("chat.thinkingNow")}
+                  <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-control text-micro font-medium text-muted transition-colors hover:text-secondary [&::-webkit-details-marker]:hidden">
+                    <ChevronRight className="chat-chevron h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>{entry.done ? t("chat.thoughtOnce") : t("chat.thinkingNow")}</span>
                   </summary>
-                  <p className="mt-1 whitespace-pre-wrap text-micro italic text-muted">
+                  <p className="mt-1 border-l border-subtle pl-2 whitespace-pre-wrap text-micro italic text-muted">
                     {entry.text}
                   </p>
                 </details>
@@ -271,12 +272,7 @@ export function CompactionDivider({ part }: { part: CompactionPart }) {
     ? t("chat.compactionRunning")
     : failed
       ? t("chat.compactionFailed")
-      : part.tokensBefore !== null && part.tokensAfter !== null
-        ? t("chat.compactionDone", {
-            before: part.tokensBefore,
-            after: part.tokensAfter,
-          })
-        : t("chat.compactionDoneUnknown");
+      : t("chat.compactionDone");
 
   const tokensLabel =
     part.tokensBefore !== null && part.tokensAfter !== null
