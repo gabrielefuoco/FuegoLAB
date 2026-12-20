@@ -52,6 +52,7 @@ function makeStage(over: Partial<TripStage> = {}): TripStage {
     lat: null,
     lng: null,
     locationAddress: null,
+    placeId: null,
     subSteps: [],
     imageUrl: null,
     createdAt: "2026-12-01T10:00:00.000Z",
