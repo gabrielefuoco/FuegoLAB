@@ -205,22 +205,23 @@ function ChannelsTab({ instanceId }: { instanceId: string }) {
   return (
     <div className="space-y-3">
       <form onSubmit={onSubmit} className="space-y-2 px-4">
-        <FieldInput
-          label={t("media.channelAddLabel")}
-          density="compact"
-          type="text"
-          value={url}
-          onChange={(event) => setUrl(event.target.value)}
-          placeholder={t("media.channelAddPlaceholder")}
-          aria-label={t("media.channelAddAria")}
-          disabled={addMutation.isPending}
-          className="w-full"
-        />
-        <div className="flex justify-end">
+        <div className="flex items-end gap-2">
+          <FieldInput
+            label={t("media.channelAddLabel")}
+            density="compact"
+            type="text"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            placeholder={t("media.channelAddPlaceholder")}
+            aria-label={t("media.channelAddAria")}
+            disabled={addMutation.isPending}
+            className="min-w-0 flex-1"
+          />
           <Button
             type="submit"
             variant="soft"
             size="sm"
+            className="shrink-0"
             loading={addMutation.isPending}
             disabled={url.trim().length === 0}
             leadingIcon={<Plus className="h-3.5 w-3.5" />}

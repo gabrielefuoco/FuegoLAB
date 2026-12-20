@@ -694,6 +694,15 @@ export function LiveWorkoutView() {
               ))}
             </section>
           )}
+
+          {plannedWorkouts.length === 0 &&
+            templates.length === 0 &&
+            completedWorkouts.length === 0 && (
+              <div className="px-6 py-10 text-center">
+                <p className="text-body text-secondary">{t("fitnessLive.emptyHome")}</p>
+                <p className="mt-1.5 text-meta text-muted">{t("fitnessLive.emptyHomeHint")}</p>
+              </div>
+            )}
         </div>
       </div>
     );

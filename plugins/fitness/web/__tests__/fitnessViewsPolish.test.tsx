@@ -172,6 +172,28 @@ describe("Fitness polish", () => {
     expect(host.querySelector("header")).toBeNull();
   });
 
+  test("LiveWorkoutView senza workout/template mostra guida vuota sotto Nuovo", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("workouts/active")) {
+        return new Response(JSON.stringify(null), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    const host = monta(<LiveWorkoutView />);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(host.textContent).toContain("Nessun allenamento programmato o salvato.");
+  });
+
   test("LiveWorkoutView e DietDashboardView mostrano stato errore con Riprova invece di schermate vuote", async () => {
     globalThis.fetch = (async () =>
       new Response(JSON.stringify({ message: "Errore server" }), {

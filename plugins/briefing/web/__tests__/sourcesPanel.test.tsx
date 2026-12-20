@@ -287,6 +287,11 @@ describe("pannello Fonti (ticket 187)", () => {
       (s) => s.textContent === "RSS",
     )!;
     expect(rssChip.className.split(/\s+/)).not.toContain("bg-accent-soft");
+    // Nessun mare di bottoni rosa su righe attive/importanti: l'accento resta solo sulla stella.
+    const tierBtn = bottone(host, "Tier di Quotidiano AI: Importante")!;
+    expect(tierBtn.className.split(/\s+/)).not.toContain("bg-accent-soft");
+    const activeBtn = bottone(host, "Attiva o sospendi Quotidiano AI")!;
+    expect(activeBtn.className.split(/\s+/)).not.toContain("bg-accent-soft");
   });
 
   test("la ricerca filtra le fonti", async () => {

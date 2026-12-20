@@ -157,7 +157,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
           <div
             role="group"
             aria-label={t("books.flairFilterAria")}
-            className="scroll-slim -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5"
+            className="scroll-slim -mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5"
           >
             {availableFlairs.map((flair) => (
               <Chip

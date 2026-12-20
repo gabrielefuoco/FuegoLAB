@@ -944,4 +944,23 @@ describe("selezione in un artefatto → chiedi all'agente (ticket 203)", () => {
     expect(host.querySelector('[role="toolbar"]')).toBeNull();
     expect(host.querySelector("iframe")!.getAttribute("sandbox")).toBe("");
   });
+
+  test("la data nella card dell'artefatto non si tronca accanto ai tag", async () => {
+    serverArtefatti = [
+      artefatto({
+        id: "a1",
+        title: "TCP e UDP",
+        path: "studio/reti/01-tcp-udp.md",
+        tags: ["reti", "protocolli"],
+        updatedAt: "2026-12-17T10:00:00.000Z",
+      }),
+    ];
+    const host = monta(<Shell />);
+    await attendi(() => host.textContent?.includes("TCP e UDP") ?? false);
+    const dateSpan = [...host.querySelectorAll("span")].find((s) =>
+      s.textContent?.includes("2026"),
+    )!;
+    expect(dateSpan.className.split(/\s+/)).toContain("whitespace-nowrap");
+    expect(dateSpan.className.split(/\s+/)).not.toContain("truncate");
+  });
 });
