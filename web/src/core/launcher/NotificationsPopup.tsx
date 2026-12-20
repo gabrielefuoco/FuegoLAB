@@ -14,7 +14,7 @@ import {
   usePendingHitlQuery,
 } from "@/core/notifications";
 import { resolveNotificationTarget } from "@/core/notifications/target";
-import { Button, Chip, IconButton, cn, useToast } from "@/core/ui";
+import { Button, Chip, IconButton, QueryRetryState, cn, useToast } from "@/core/ui";
 import {
   Dialog,
   DialogClose,
@@ -283,7 +283,7 @@ export function NotificationsPopup({ open, onClose }: NotificationsPopupProps) {
             className="min-h-11 shrink-0"
             disabled={unreadCount === 0 || markAll.isPending}
             loading={markAll.isPending}
-            leadingIcon={!markAll.isPending ? <CheckCheck className="h-4 w-4" /> : undefined}
+            leadingIcon={<CheckCheck className="h-4 w-4" />}
             onClick={handleMarkAll}
           >
             {t("notifications.markAll")}
@@ -302,12 +302,12 @@ export function NotificationsPopup({ open, onClose }: NotificationsPopupProps) {
             <Skeleton className="h-20 w-full" />
           </div>
         ) : failed ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-            <p className="text-body text-secondary">{t("notifications.loadError")}</p>
-            <Button variant="secondary" onClick={() => void notificationsQuery.refetch()}>
-              {t("notifications.retry")}
-            </Button>
-          </div>
+          <QueryRetryState
+            message={t("notifications.loadError")}
+            onRetry={() => void notificationsQuery.refetch()}
+            retryLabel={t("notifications.retry")}
+            className="flex flex-1 flex-col items-center justify-center"
+          />
         ) : pages.length === 0 ? (
           <div className="flex flex-1 items-center justify-center px-6 text-center">
             <p className="text-body text-secondary">{t("notifications.empty")}</p>
