@@ -34,6 +34,8 @@ import {
   DEFAULT_MAX_GEOCODE_LOOKUPS,
   PLANNER_SYSTEM_PROMPT,
   resetSharedPlacesClient,
+  dayRouteUrl,
+  stageMapsUrl,
   TRIPS_ITINERARY_ACTION,
   TRIPS_TOOL_LABELS,
   TRIPS_TOOL_NAMES,
@@ -512,6 +514,101 @@ function payloadOf(h: Harness, actionId: string): TripsItineraryPayload {
   return emitted.payload as TripsItineraryPayload;
 }
 
+describe("stageMapsUrl: il link Google Maps si costruisce su nome + indirizzo (+ place_id)", () => {
+  test("titolo + indirizzo + placeId → query=<titolo+indirizzo> e query_place_id, non le coordinate", () => {
+    const url = stageMapsUrl({
+      activityTitle: "Cena sul mare",
+      locationAddress: "Via Roma 12, Tropea",
+      placeId: "place-trattoria",
+      lat: 38.6752,
+      lng: 15.8992,
+    })!;
+    expect(url.startsWith("https://www.google.com/maps/search/?api=1&query=")).toBe(true);
+    expect(decodeURIComponent(url)).toContain("query=Cena sul mare, Via Roma 12, Tropea");
+    expect(url).toContain("&query_place_id=place-trattoria");
+    // Le coordinate restano il ripiego: qui non compaiono.
+    expect(url).not.toContain("38.6752");
+  });
+
+  test("senza placeId → solo ricerca testuale; con solo coordinate → ripiego sul punto", () => {
+    const textOnly = stageMapsUrl({
+      activityTitle: "Cena sul mare",
+      locationAddress: "Via Roma 12, Tropea",
+      lat: 38.6752,
+      lng: 15.8992,
+    })!;
+    expect(decodeURIComponent(textOnly)).toBe(
+      "https://www.google.com/maps/search/?api=1&query=Cena sul mare, Via Roma 12, Tropea",
+    );
+    expect(textOnly).not.toContain("query_place_id");
+    expect(textOnly).not.toContain("38.6752");
+
+    const coordsOnly = stageMapsUrl({ lat: 41.8925, lng: 12.4853 })!;
+    expect(coordsOnly).toBe(
+      "https://www.google.com/maps/search/?api=1&query=41.8925,12.4853",
+    );
+
+    const coordsWithId = stageMapsUrl({ lat: 41.8925, lng: 12.4853, placeId: "place-x" })!;
+    expect(coordsWithId).toBe(
+      "https://www.google.com/maps/search/?api=1&query=41.8925,12.4853&query_place_id=place-x",
+    );
+  });
+
+  test("indirizzo che contiene già il titolo (o viceversa) non viene duplicato", () => {
+    const addressContainsTitle = stageMapsUrl({
+      activityTitle: "Colosseo",
+      locationAddress: "Piazza del Colosseo 1, Roma",
+    })!;
+    expect(decodeURIComponent(addressContainsTitle)).toBe(
+      "https://www.google.com/maps/search/?api=1&query=Piazza del Colosseo 1, Roma",
+    );
+
+    const titleContainsAddress = stageMapsUrl({
+      activityTitle: "Colosseo — Piazza del Colosseo 1, Roma",
+      locationAddress: "Piazza del Colosseo 1, Roma",
+    })!;
+    expect(decodeURIComponent(titleContainsAddress)).toBe(
+      "https://www.google.com/maps/search/?api=1&query=Colosseo — Piazza del Colosseo 1, Roma",
+    );
+  });
+
+  test("solo titolo → ricerca sul titolo; niente testo e niente coordinate → null", () => {
+    expect(decodeURIComponent(stageMapsUrl({ activityTitle: "Museo Immaginario" })!)).toBe(
+      "https://www.google.com/maps/search/?api=1&query=Museo Immaginario",
+    );
+    expect(stageMapsUrl({})).toBeNull();
+    expect(stageMapsUrl({ activityTitle: "   ", locationAddress: "  " })).toBeNull();
+    // Coordinate fuori intervallo = niente punto: non è un link valido.
+    expect(stageMapsUrl({ lat: 200, lng: 12 })).toBeNull();
+  });
+
+  test("dayRouteUrl: il place_id delle tappe viaggia negli accessori del giro del giorno", () => {
+    const base = {
+      dayId: "d1",
+      sortOrder: 0,
+      timeSlot: null,
+      icon: null,
+      description: null,
+      locationAddress: null,
+      subSteps: [],
+      imageUrl: null,
+      createdAt: "2026-12-01T10:00:00.000Z",
+    };
+    const stages = [
+      { ...base, id: "s1", activityTitle: "A", lat: 38.6752, lng: 15.8992, placeId: "place-a" },
+      { ...base, id: "s2", activityTitle: "B", lat: 38.6763, lng: 15.9001, placeId: "place-b", sortOrder: 1 },
+    ];
+    const url = dayRouteUrl(stages)!;
+    expect(url).toContain("origin=38.6752,15.8992");
+    expect(url).toContain("origin_place_id=place-a");
+    expect(url).toContain("destination=38.6763,15.9001");
+    expect(url).toContain("destination_place_id=place-b");
+    // Senza place_id (tappa vecchia) il giro resta quello di prima, senza accessori.
+    const withoutIds = dayRouteUrl(stages.map((stage) => ({ ...stage, placeId: null })))!;
+    expect(withoutIds).not.toContain("place_id");
+  });
+});
+
 describe("Pianificatore: il plugin espone i tool giusti", () => {
   test("toolNames, etichette, slaveTools e niente routing", () => {
     const planner = tripsBackendApp.agents.planner!;
@@ -629,8 +726,18 @@ describe("Pianificatore: tool di lettura con servizi finti", () => {
     const first = itinerary.days[0];
     expect(first.id).toBe(day.id);
     expect(first.stages[0].activityTitle).toBe("Colosseo");
+    expect(first.stages[0].placeId).toBeNull();
     expect(first.stages[0].mapsUrl).toContain("https://www.google.com/maps/search/?api=1");
-    expect(first.stages[0].mapsUrl).toContain("query=41.8902,12.4922");
+    // Il link è una ricerca per nome+indirizzo (l'indirizzo contiene già il titolo: niente
+    // duplicato), non le coordinate: quelle restano il ripiego.
+    expect(decodeURIComponent(first.stages[0].mapsUrl)).toContain(
+      "query=Piazza del Colosseo 1, Roma",
+    );
+    expect(first.stages[0].mapsUrl).not.toContain("query=41.8902,12.4922");
+    // Senza indirizzo si cerca sul titolo: le coordinate non servono per il link.
+    expect(decodeURIComponent(first.stages[1].mapsUrl)).toBe(
+      "https://www.google.com/maps/search/?api=1&query=Foro Romano",
+    );
     // Il giro del giorno è il link `dir` di Google Maps con i waypoint in ordine.
     expect(first.routeMapsUrl).toContain("https://www.google.com/maps/dir/?api=1");
     expect(first.routeMapsUrl).toContain("origin=41.8902,12.4922");
@@ -826,8 +933,12 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
       locationAddress: "Via Roma 12, Tropea",
     });
     expect(op.mapsUrl).toContain("https://www.google.com/maps/search/?api=1");
-    expect(op.mapsUrl).toContain("query=38.6752,15.8992");
+    // Nome + indirizzo + place_id: la scheda esatta del posto.
+    expect(decodeURIComponent(op.mapsUrl ?? "")).toContain(
+      "query=Cena sul mare, Via Roma 12, Tropea",
+    );
     expect(op.mapsUrl).toContain("query_place_id=place-trattoria");
+    expect(op.placeId).toBe("place-trattoria");
 
     // Un non membro del viaggio non può confermare: 404, non 403 (ticket 174).
     const outsider = await h.confirm(result.createdActionId, "user-c", payload);
@@ -850,12 +961,172 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
       lat: 38.6752,
       lng: 15.8992,
       locationAddress: "Via Roma 12, Tropea",
+      // Il place_id della geocodifica è arrivato fino al DB.
+      placeId: "place-trattoria",
     });
 
     // Confermare di nuovo è un replay idempotente, non una seconda tappa.
     const replay = await h.confirm(result.createdActionId, "user-b", payload);
     expect(replay.status).toBe(200);
     expect(service.listStages(INSTANCE_A, day.id)).toHaveLength(1);
+  });
+
+  test("add_trip_stage con placeId esplicito: nessuna geocodifica, place_id salvato ed esposto dalla rotta", async () => {
+    const h = createHarness();
+    const service = createTripsService({ db: h.db, dataDir: h.dataDir });
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1", zones: "Tropea" });
+
+    // Il posto arriva già risolto da search_places: placeId + coordinate, zero ricerche.
+    const result = await h.call("add_trip_stage", {
+      dayId: day.id,
+      activityTitle: "Trattoria da Nino",
+      locationAddress: "Via Roma 12, Tropea",
+      placeId: "place-trattoria",
+      lat: 38.6752,
+      lng: 15.8992,
+    });
+    expect(result.status).toBe("pending_user_confirmation");
+    expect(h.calls.length).toBe(0);
+    const op = payloadOf(h, result.createdActionId).operations[0]!;
+    if (op.op !== "add_trip_stage") throw new Error("op sbagliata");
+    expect(op.placeId).toBe("place-trattoria");
+    expect(op.mapsUrl).toContain("query_place_id=place-trattoria");
+    expect(decodeURIComponent(op.mapsUrl!)).toContain(
+      "query=Trattoria da Nino, Via Roma 12, Tropea",
+    );
+
+    await proposeAndConfirm(h, result.createdActionId);
+    expect(service.listStages(INSTANCE_A, day.id)[0]).toMatchObject({
+      activityTitle: "Trattoria da Nino",
+      placeId: "place-trattoria",
+      lat: 38.6752,
+      lng: 15.8992,
+    });
+
+    // Il DTO della rotta espone `placeId` (contratto condiviso con la UI).
+    const res = await h.app.request(`/api/trips/stages?instance=${INSTANCE_A}`, {
+      headers: { "x-test-user": "user-a" },
+    });
+    expect(res.status).toBe(200);
+    const stages = (await res.json()) as Array<{ activityTitle: string; placeId: string | null }>;
+    expect(stages).toHaveLength(1);
+    expect(stages[0]).toMatchObject({
+      activityTitle: "Trattoria da Nino",
+      placeId: "place-trattoria",
+    });
+
+    // Senza placeId (né coordinate) si geocodifica: il place_id viene da Places.
+    const geocoded = await h.call("add_trip_stage", {
+      dayId: day.id,
+      activityTitle: "Osteria del Pesce",
+      locationAddress: "Osteria del Pesce",
+    });
+    expect(h.calls.length).toBe(1);
+    const geocodedOp = payloadOf(h, geocoded.createdActionId).operations[0]!;
+    if (geocodedOp.op !== "add_trip_stage") throw new Error("op sbagliata");
+    expect(geocodedOp.placeId).toBe("place-osteria");
+    await proposeAndConfirm(h, geocoded.createdActionId);
+    expect(service.listStages(INSTANCE_A, day.id).find((s) => s.activityTitle === "Osteria del Pesce"))
+      .toMatchObject({ placeId: "place-osteria" });
+
+    // Senza placeId e senza posto trovato: `placeId` resta null.
+    const unknown = await h.call("add_trip_stage", {
+      dayId: day.id,
+      activityTitle: "Museo Immaginario",
+      locationAddress: "Museo Immaginario",
+    });
+    const unknownOp = payloadOf(h, unknown.createdActionId).operations[0]!;
+    if (unknownOp.op !== "add_trip_stage") throw new Error("op sbagliata");
+    expect(unknownOp.placeId).toBeNull();
+    await proposeAndConfirm(h, unknown.createdActionId);
+    expect(
+      service.listStages(INSTANCE_A, day.id).find((s) => s.activityTitle === "Museo Immaginario"),
+    ).toMatchObject({ placeId: null });
+  });
+
+  test("update_trip_stage: indirizzo nuovo → place_id aggiornato; posto introvabile → place_id azzerato", async () => {
+    const h = createHarness();
+    const service = createTripsService({ db: h.db, dataDir: h.dataDir });
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Cena",
+      locationAddress: "Via Roma 12, Tropea",
+      placeId: "place-trattoria",
+      lat: 38.6752,
+      lng: 15.8992,
+    });
+
+    const updated = await h.call("update_trip_stage", {
+      stageId: stage.id,
+      locationAddress: "Osteria del Pesce",
+    });
+    const op = payloadOf(h, updated.createdActionId).operations[0]!;
+    if (op.op !== "update_trip_stage") throw new Error("op sbagliata");
+    expect(op).toMatchObject({ placeId: "place-osteria", lat: 38.6763, lng: 15.9001 });
+    expect(op.mapsUrl).toContain("query_place_id=place-osteria");
+    await proposeAndConfirm(h, updated.createdActionId);
+    expect(service.listStages(INSTANCE_A, day.id)[0]).toMatchObject({ placeId: "place-osteria" });
+
+    // Il nuovo indirizzo non si trova: il place_id vecchio manderebbe sulla scheda sbagliata.
+    const lost = await h.call("update_trip_stage", {
+      stageId: stage.id,
+      locationAddress: "Bottega sconosciuta",
+    });
+    const lostOp = payloadOf(h, lost.createdActionId).operations[0]!;
+    if (lostOp.op !== "update_trip_stage") throw new Error("op sbagliata");
+    expect(lostOp.placeId).toBeNull();
+    await proposeAndConfirm(h, lost.createdActionId);
+    expect(service.listStages(INSTANCE_A, day.id)[0]).toMatchObject({
+      placeId: null,
+      locationAddress: "Bottega sconosciuta",
+    });
+
+    // placeId esplicito (da search_places): si salva quello, senza geocodificare.
+    const callsBefore = h.calls.length;
+    const explicit = await h.call("update_trip_stage", {
+      stageId: stage.id,
+      locationAddress: "Via Roma 12, Tropea",
+      placeId: "place-trattoria",
+    });
+    expect(h.calls.length).toBe(callsBefore);
+    const explicitOp = payloadOf(h, explicit.createdActionId).operations[0]!;
+    if (explicitOp.op !== "update_trip_stage") throw new Error("op sbagliata");
+    expect(explicitOp.placeId).toBe("place-trattoria");
+    await proposeAndConfirm(h, explicit.createdActionId);
+    expect(service.listStages(INSTANCE_A, day.id)[0]).toMatchObject({
+      placeId: "place-trattoria",
+    });
+
+    // Cambiare solo l'orario non tocca il place_id (l'operazione non lo nomina).
+    const timeOnly = await h.call("update_trip_stage", {
+      stageId: stage.id,
+      timeSlot: "21:00",
+    });
+    const timeOnlyOp = payloadOf(h, timeOnly.createdActionId).operations[0]!;
+    if (timeOnlyOp.op !== "update_trip_stage") throw new Error("op sbagliata");
+    expect(timeOnlyOp.placeId).toBeUndefined();
+    await proposeAndConfirm(h, timeOnly.createdActionId);
+    expect(service.listStages(INSTANCE_A, day.id)[0]).toMatchObject({
+      placeId: "place-trattoria",
+      timeSlot: "21:00",
+    });
+
+    // Coordinate esplicite + indirizzo nuovo, senza placeId: quello vecchio non vale più.
+    const movedStage = await h.call("update_trip_stage", {
+      stageId: stage.id,
+      locationAddress: "Via Marina 3, Tropea",
+      lat: 38.6763,
+      lng: 15.9001,
+    });
+    const movedOp = payloadOf(h, movedStage.createdActionId).operations[0]!;
+    if (movedOp.op !== "update_trip_stage") throw new Error("op sbagliata");
+    expect(movedOp.placeId).toBeNull();
+    await proposeAndConfirm(h, movedStage.createdActionId);
+    expect(service.listStages(INSTANCE_A, day.id)[0]).toMatchObject({
+      placeId: null,
+      locationAddress: "Via Marina 3, Tropea",
+    });
   });
 
   test("add_trip_stage con coordinate esplicite non chiama Places; senza risultati propone senza coordinate", async () => {
@@ -1056,6 +1327,7 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     expect(fixOsteria).toMatchObject({ lat: 38.6763, lng: 15.9001 });
     if (fixOsteria && fixOsteria.op === "update_trip_stage") {
       expect(fixOsteria.mapsUrl).toContain("query_place_id=place-osteria");
+      expect(fixOsteria.placeId).toBe("place-osteria");
     }
     // La tappa introvabile resta com'era.
     expect(ops.some((op) => op.op === "update_trip_stage" && op.stageId === lost.id)).toBe(false);
@@ -1063,7 +1335,10 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     await proposeAndConfirm(h, result.createdActionId);
     const stages = service.listStages(INSTANCE_A, day.id);
     expect(stages.find((s) => s.id === wrong.id)).toMatchObject({ lat: 41.8902, lng: 12.4922 });
-    expect(stages.find((s) => s.id === lost.id)).toMatchObject({ lat: null, lng: null });
+    // La correzione porta anche il place_id: la scheda del posto è quella giusta.
+    expect(stages.find((s) => s.id === wrong.id)).toMatchObject({ placeId: "place-colosseo" });
+    expect(stages.find((s) => s.id === osteria.id)).toMatchObject({ placeId: "place-osteria" });
+    expect(stages.find((s) => s.id === lost.id)).toMatchObject({ lat: null, lng: null, placeId: null });
   });
 
   test("generate_full_itinerary: giorni+tappe in una proposta, dayKey risolti al commit, tetto di geocodifica", async () => {
@@ -1178,6 +1453,45 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     expect(budgeted.geocoding.ungeocoded).toHaveLength(2);
     expect(small.calls.filter((c) => c.url.includes("places.googleapis.com"))).toHaveLength(2);
     expect(DEFAULT_MAX_GEOCODE_LOOKUPS).toBe(25);
+  });
+
+  test("generate_full_itinerary: il placeId passato per tappa si salva e non si geocodifica di nuovo", async () => {
+    const h = createHarness();
+    const service = createTripsService({ db: h.db, dataDir: h.dataDir });
+
+    const result = await h.call("generate_full_itinerary", {
+      itinerary: [
+        {
+          title: "Giorno 1",
+          stages: [
+            {
+              activityTitle: "Trattoria da Nino",
+              locationAddress: "Via Roma 12, Tropea",
+              placeId: "place-trattoria",
+              lat: 38.6752,
+              lng: 15.8992,
+            },
+            // placeId senza coordinate: il posto è risolto lo stesso, niente ricerca.
+            { activityTitle: "Osteria del Pesce", placeId: "place-osteria" },
+          ],
+        },
+      ],
+    });
+    expect(result.status).toBe("pending_user_confirmation");
+    expect(h.calls.filter((call) => call.url.includes("places.googleapis.com"))).toHaveLength(0);
+
+    const ops = payloadOf(h, result.createdActionId).operations.filter(
+      (op) => op.op === "add_trip_stage",
+    );
+    expect(ops.map((op) => (op.op === "add_trip_stage" ? op.placeId : null))).toEqual([
+      "place-trattoria",
+      "place-osteria",
+    ]);
+
+    await proposeAndConfirm(h, result.createdActionId);
+    const day = service.listDays(INSTANCE_A).find((d) => d.title === "Giorno 1")!;
+    const stages = service.listStages(INSTANCE_A, day.id);
+    expect(stages.map((s) => s.placeId)).toEqual(["place-trattoria", "place-osteria"]);
   });
 
   test("tetti della proposta: oltre 14 giorni il tool rifiuta con un messaggio azionabile", async () => {

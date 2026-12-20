@@ -33,10 +33,11 @@ import { tripsDays, tripsDocuments, tripsStages } from "./schema";
  */
 export type TripsDatabase = typeof defaultDb;
 
-/** Le coordinate risolte per una tappa. */
+/** Le coordinate risolte per una tappa (e il `place_id` Google, quando Places lo dà). */
 export interface StageCoordinates {
   lat: number;
   lng: number;
+  placeId?: string | null;
 }
 
 /**
@@ -226,6 +227,7 @@ function toStageDto(row: typeof tripsStages.$inferSelect): TripStage {
     lat: row.lat,
     lng: row.lng,
     locationAddress: row.locationAddress,
+    placeId: row.placeId,
     subSteps: parseSubSteps(row.subStepsJson),
     imageUrl: row.imageUrl,
     createdAt: row.createdAt.toISOString(),
@@ -283,7 +285,8 @@ function defaultGeocode(places?: PlacesClient): GeocodeAddress {
       });
       const location = results[0]?.location;
       if (!location) return null;
-      return { lat: location.lat, lng: location.lng };
+      const placeId = nullableText(results[0]?.placeId);
+      return { lat: location.lat, lng: location.lng, ...(placeId ? { placeId } : {}) };
     } catch {
       return null;
     }
@@ -536,7 +539,8 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
       const lng = nullableNumber(resolved.lng);
       if (lat === null || lng === null) return null;
       if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-      return { lat, lng };
+      const placeId = nullableText(resolved.placeId);
+      return { lat, lng, ...(placeId ? { placeId } : {}) };
     },
 
     async geocodeDayAnchor(instanceId, input, dayId) {
@@ -595,6 +599,7 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
           lat: nullableNumber(input.lat),
           lng: nullableNumber(input.lng),
           locationAddress: nullableText(input.locationAddress),
+          placeId: nullableText(input.placeId),
           subStepsJson: JSON.stringify(normalizeSubSteps(input.subSteps)),
           imageUrl: nullableText(input.imageUrl),
           createdAt: now(),
@@ -634,6 +639,7 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
       if (patch.locationAddress !== undefined) {
         updates.locationAddress = nullableText(patch.locationAddress);
       }
+      if (patch.placeId !== undefined) updates.placeId = nullableText(patch.placeId);
       if (patch.subSteps !== undefined) {
         updates.subStepsJson = JSON.stringify(normalizeSubSteps(patch.subSteps));
       }
