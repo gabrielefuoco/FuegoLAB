@@ -585,6 +585,22 @@ describe("Pianificatore: il plugin espone i tool giusti", () => {
     expect(PLANNER_SYSTEM_PROMPT).toContain("voto, prezzo e orari solo se verificati");
     expect(PLANNER_SYSTEM_PROMPT).toContain("/api/places/photo");
   });
+
+  test("il system prompt non fa saltare il carosello: coordinate 0, ripiego web e link Google Maps", () => {
+    // Le coordinate non sono un prerequisito del widget.
+    expect(PLANNER_SYSTEM_PROMPT).toContain("lat=0");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("lng=0");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("Non saltare mai il widget");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("indirizzo completo (con città)");
+    // Se Places è a secco: ricerca web e carosello lo stesso.
+    expect(PLANNER_SYSTEM_PROMPT).toContain("web_search");
+    expect(PLANNER_SYSTEM_PROMPT).toContain(
+      "https://www.google.com/maps/search/?api=1&query=<nome+indirizzo>",
+    );
+    // Le foto arrivano da nome+indirizzo, non da Places.
+    expect(PLANNER_SYSTEM_PROMPT).toContain("nome + indirizzo");
+    expect(PLANNER_SYSTEM_PROMPT).not.toContain("senza quota Places non ho coordinate");
+  });
 });
 
 describe("Pianificatore: tool di lettura con servizi finti", () => {
@@ -667,6 +683,13 @@ describe("Pianificatore: tool di lettura con servizi finti", () => {
     expect(result.status).toBe("error");
     expect(result.code).toBe("MISSING_API_KEY");
     expect(result.message).toContain("GOOGLE_MAPS_API_KEY");
+    // Il messaggio di quota dice all'agente cosa fare: web_search + PlacesCarousel
+    // con coordinate 0 e link Google Maps per nome+indirizzo.
+    expect(result.hint).toContain("web_search");
+    expect(result.hint).toContain("PlacesCarousel");
+    expect(result.hint).toContain("lat=0");
+    expect(result.hint).toContain("lng=0");
+    expect(result.hint).toContain("https://www.google.com/maps/search/?api=1&query=");
     expect(h.calls.length).toBe(0);
 
     // E il freno giornaliero del Core risponde prima di Google.
@@ -675,7 +698,17 @@ describe("Pianificatore: tool di lettura con servizi finti", () => {
     await limited.call("search_places", { query: "Tropea" });
     const capped = await limited.call("search_places", { query: "Porto di Tropea" });
     expect(capped.code).toBe("DAILY_CAP_REACHED");
+    expect(capped.hint).toContain("web_search");
     expect(limited.calls.length).toBe(2);
+
+    // Anche find_nearby_places suggerisce il ripiego.
+    const nearby = await limited.call("find_nearby_places", {
+      lat: 38.6757,
+      lng: 15.8997,
+      includedTypes: ["restaurant"],
+    });
+    expect(nearby.code).toBe("DAILY_CAP_REACHED");
+    expect(nearby.hint).toContain("PlacesCarousel");
   });
 
   test("find_nearby_places: con testo usa searchText sulla zona, con i tipi usa searchNearby", async () => {

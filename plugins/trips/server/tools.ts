@@ -115,15 +115,40 @@ function requireInstanceId(ctx: ToolContext): string {
   return ctx.instanceId;
 }
 
-function errorResult(err: unknown) {
+function errorResult(err: unknown, options: { placesFallback?: boolean } = {}) {
   if (err instanceof PlacesError) {
-    return textResult({ status: "error", code: err.code, message: err.message });
+    const quota = isPlacesQuotaError(err);
+    return textResult({
+      status: "error",
+      code: err.code,
+      message: err.message,
+      ...(options.placesFallback === true && quota
+        ? { hint: PLACES_QUOTA_FALLBACK_HINT }
+        : {}),
+    });
   }
   return textResult({
     status: "error",
     message: err instanceof Error ? err.message : String(err),
   });
 }
+
+/** Quota della Maps Demo Key finita o chiave assente: Places non è utilizzabile adesso. */
+function isPlacesQuotaError(err: PlacesError): boolean {
+  if (err.code === "DAILY_CAP_REACHED" || err.code === "MISSING_API_KEY") return true;
+  return err.code === "HTTP_ERROR" && (err.status === 403 || err.status === 429);
+}
+
+/**
+ * Cosa deve fare l'agente quando Places non risponde per quota: il Pianificatore non
+ * deve saltare il carosello (le foto arrivano da nome+indirizzo, senza Places).
+ */
+const PLACES_QUOTA_FALLBACK_HINT =
+  "Quota Google Places non disponibile: ripiega su web_search (o sulla ricerca delegata) e " +
+  "costruisci comunque il PlacesCarousel, con lat=0 e lng=0 se non hai le coordinate, " +
+  "mettendo nome e indirizzo completo (con città) in ogni PlaceCard; il link a Google Maps " +
+  "si dà come https://www.google.com/maps/search/?api=1&query=<nome+indirizzo> (URL-encoded) " +
+  "anche senza coordinate. Non scrivere che mancano foto/carosello/mappa.";
 
 function clip(value: string | null, max = MAX_DESCRIPTION_CHARS): string | null {
   if (value === null) return null;
@@ -576,7 +601,7 @@ export function createTripsTools(
             quota: client().quota(),
           });
         } catch (err) {
-          return errorResult(err);
+          return errorResult(err, { placesFallback: true });
         }
       },
     },
@@ -631,7 +656,7 @@ export function createTripsTools(
             quota: client().quota(),
           });
         } catch (err) {
-          return errorResult(err);
+          return errorResult(err, { placesFallback: true });
         }
       },
     },

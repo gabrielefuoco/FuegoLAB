@@ -4,6 +4,7 @@ import type { AppEnv } from "../../auth/types";
 import {
   createPlacePhotosService,
   createPlacePhotoRoutes,
+  effectivePhotoQuery,
   extractPhotoUrls,
   photoCacheKey,
   placeDetailsPb,
@@ -61,6 +62,14 @@ function makeHarness(
     previewStatus?: number;
     imageStatus?: number;
     imageType?: string;
+    /** Feature id restituiti da `search?tbm=map` (vuoto = nessun risultato). */
+    searchFeatureIds?: string[];
+    /** Status della ricerca `tbm=map` (default 200). */
+    searchStatus?: number;
+    /** Preview senza foto per alcuni feature id (mappa featureId → foto). */
+    photosByFeatureId?: Record<string, string[]>;
+    /** La variante large (`w1200-h900-k-no`) fallisce (per il fallback alla 480). */
+    largeBroken?: boolean;
     resolvePlaceId?: PlacePhotosOptions["resolvePlaceId"];
     extra?: Partial<PlacePhotosOptions>;
   } = {},
@@ -71,6 +80,9 @@ function makeHarness(
     `${PHOTO_BASE}2=w1920-h1080-k-no`,
     `${PHOTO_BASE}3=w4032-h3024-k-no`,
   ];
+  const searchBody = opts.searchFeatureIds
+    ? `)]}'\n${JSON.stringify({ results: opts.searchFeatureIds })}\n`
+    : "<html><body>nessun risultato</body></html>";
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     calls.push({
@@ -78,6 +90,12 @@ function makeHarness(
       method: init?.method ?? "GET",
       headers: headersObject(init?.headers),
     });
+    if (url.includes("/search?tbm=map")) {
+      return new Response(searchBody, {
+        status: opts.searchStatus ?? 200,
+        headers: { "content-type": "text/html" },
+      });
+    }
     if (url.includes("/maps/place/")) {
       return new Response(
         opts.placeHtml ?? `<html><body>"${FEATURE_ID}"</body></html>`,
@@ -85,18 +103,25 @@ function makeHarness(
       );
     }
     if (url.includes("/maps/preview/place")) {
+      let payloadPhotos = photos;
+      if (opts.photosByFeatureId) {
+        const pb = decodeURIComponent(url.split("pb=")[1] ?? "");
+        const matched = Object.keys(opts.photosByFeatureId).find((fid) => pb.includes(fid));
+        payloadPhotos = matched ? opts.photosByFeatureId[matched]! : [];
+      }
       return new Response(
         opts.previewStatus && opts.previewStatus !== 200
           ? "nope"
-          : previewPayload(photos),
+          : previewPayload(payloadPhotos),
         { status: opts.previewStatus ?? 200 },
       );
     }
     if (url.startsWith("https://lh3.googleusercontent.com/")) {
+      const broken = opts.largeBroken === true && url.endsWith("w1200-h900-k-no");
       return new Response(
         opts.imageStatus && opts.imageStatus !== 200 ? "nope" : JPEG,
         {
-          status: opts.imageStatus ?? 200,
+          status: broken ? 404 : (opts.imageStatus ?? 200),
           headers: { "content-type": opts.imageType ?? "image/jpeg" },
         },
       );
@@ -121,13 +146,21 @@ describe("places photos: funzioni pure", () => {
     expect(sizedPhotoUrl(`${PHOTO_BASE}`)).toBe(`${PHOTO_BASE}=w480-h360-k-no`);
   });
 
-  test("photoCacheKey preferisce placeId, altrimenti nome+coordinate", () => {
+  test("photoCacheKey: placeId, altrimenti la query normalizzata (nome + indirizzo)", () => {
     expect(photoCacheKey({ placeId: " ChIJ-abc ", name: "Bar" })).toBe("p:ChIJ-abc");
     expect(
-      photoCacheKey({ name: " Bar Centrale ", lat: 48.2086, lng: 16.3757 }),
-    ).toBe("n:bar centrale|48.20860,16.37570");
-    expect(photoCacheKey({ name: "", lat: 48.2, lng: 16.3 })).toBeNull();
-    expect(photoCacheKey({ name: "Bar", lat: 200, lng: 16.3 })).toBeNull();
+      photoCacheKey({ name: " Bar  Centrale ", lat: 48.2086, lng: 16.3757 }),
+    ).toBe("q:bar centrale");
+    expect(
+      photoCacheKey({ name: "Café Central", address: "Herrengasse 14, 1010 Wien" }),
+    ).toBe("q:café central, herrengasse 14, 1010 wien");
+    expect(photoCacheKey({ query: "  Bäckerei   Grimm  " })).toBe("q:bäckerei grimm");
+    expect(photoCacheKey({ name: "", address: "", query: "  " })).toBeNull();
+    expect(photoCacheKey({ lat: 48.2, lng: 16.3 })).toBeNull();
+    // La query esplicita ha la precedenza su nome+indirizzo.
+    expect(
+      effectivePhotoQuery({ query: "Posto X", name: "Nome", address: "Via 1" }),
+    ).toBe("posto x");
   });
 
   test("extractPhotoUrls legge doc[6][51][0], scarta avatar e deduplica", () => {
@@ -168,9 +201,65 @@ describe("places photos: servizio scraping + cache", () => {
     expect(h.calls).toHaveLength(2);
   });
 
-  test("senza placeId risolve con resolvePlaceId (una volta) e mette in cache per nome+coordinate", async () => {
+  test("senza placeId: query (nome+indirizzo) → tbm=map → preview, senza mai chiamare Places", async () => {
+    let resolved = 0;
+    const h = makeHarness({
+      searchFeatureIds: [FEATURE_ID, "0x1234567890abcdef:0xabcdef1234567890"],
+      resolvePlaceId: async () => {
+        resolved += 1;
+        return "ChIJ-non-usare";
+      },
+    });
+    const input: PlacePhotoInput = {
+      name: "Caffè Centrale",
+      address: "Herrengasse 14, 1010 Wien",
+      lat: 48.2086,
+      lng: 16.3757,
+    };
+    const photos = await h.service.photos(input, 3);
+    expect(photos).toHaveLength(3);
+    expect(resolved).toBe(0);
+    expect(h.service.stats().used).toBe(1);
+    expect(h.calls.map((c) => c.url)).toHaveLength(2);
+    expect(h.calls[0]!.url).toContain("/search?tbm=map&q=");
+    expect(h.calls[0]!.url).toContain(
+      encodeURIComponent("caffè centrale, herrengasse 14, 1010 wien"),
+    );
+    expect(h.calls[0]!.url).toContain("hl=en&gl=us");
+    expect(h.calls[0]!.headers.cookie).toContain("SOCS=");
+    expect(h.calls[1]!.url).toContain("/maps/preview/place?");
+    expect(h.calls[1]!.url).toContain(encodeURIComponent(FEATURE_ID).slice(0, 20));
+    expect(h.calls.some((c) => c.url.includes("/maps/place/"))).toBe(false);
+
+    // Cache per query: la seconda richiesta non tocca la rete.
+    const again = await h.service.photos(input, 3);
+    expect(again).toEqual(photos);
+    expect(h.calls).toHaveLength(2);
+    expect(resolved).toBe(0);
+
+    // …e la stessa query scritta in modo diverso (ma normalizzata uguale) è la stessa voce.
+    await h.service.photos({ name: "  CAFFÈ   centrale " }, 1);
+    expect(h.calls.filter((c) => c.url.includes("/search?tbm=map"))).toHaveLength(2);
+  });
+
+  test("query come primo nome: se il primo feature id non dà foto si prova il successivo", async () => {
+    const h = makeHarness({
+      searchFeatureIds: ["0xaaa111111111111:0xbbb222222222222", FEATURE_ID],
+      photosByFeatureId: {
+        "0xaaa111111111111:0xbbb222222222222": [],
+        [FEATURE_ID]: [`${PHOTO_BASE}9=w2000-h1500-k-no`],
+      },
+    });
+    const photos = await h.service.photos({ query: "Café Central Vienna" }, 3);
+    expect(photos).toEqual([{ url: `${PHOTO_BASE}9=w480-h360-k-no` }]);
+    expect(h.calls.filter((c) => c.url.includes("/maps/preview/place"))).toHaveLength(2);
+    expect(h.service.stats().used).toBe(1);
+  });
+
+  test("ripiego su Places solo se la query non dà foto (e ci sono coordinate validi)", async () => {
     const seen: Array<{ name: string; lat: number; lng: number }> = [];
     const h = makeHarness({
+      searchStatus: 200,
       resolvePlaceId: async (input) => {
         seen.push(input);
         return "ChIJ-risolto";
@@ -184,10 +273,28 @@ describe("places photos: servizio scraping + cache", () => {
     const photos = await h.service.photos(input, 3);
     expect(photos).toHaveLength(3);
     expect(seen).toEqual([{ name: "Caffè Centrale", lat: 48.2086, lng: 16.3757 }]);
-    expect(h.calls[0]!.url).toContain("place_id:ChIJ-risolto");
+    expect(h.calls[0]!.url).toContain("/search?tbm=map");
+    expect(h.calls.some((c) => c.url.includes("place_id:ChIJ-risolto"))).toBe(true);
     await h.service.photos(input, 3);
     expect(seen).toHaveLength(1);
-    expect(h.calls).toHaveLength(2);
+    expect(h.calls).toHaveLength(3); // search + place + preview
+  });
+
+  test("query senza coordinate che non trova nulla: nessun ripiego Places, lista vuota", async () => {
+    let resolved = 0;
+    const h = makeHarness({
+      resolvePlaceId: async () => {
+        resolved += 1;
+        return "ChIJ-mai";
+      },
+    });
+    expect(await h.service.photos({ name: "Posto Inesistente" }, 3)).toEqual([]);
+    expect(resolved).toBe(0);
+    expect(h.calls.map((c) => c.url)).toHaveLength(1);
+    expect(h.calls[0]!.url).toContain("/search?tbm=map");
+    // cache negativa: non ritenta a raffica
+    expect(await h.service.photos({ name: "Posto Inesistente" }, 3)).toEqual([]);
+    expect(h.calls).toHaveLength(1);
   });
 
   test("fallback pulito: errore HTTP → lista vuota, cache negativa evita di ritentare", async () => {
@@ -214,9 +321,10 @@ describe("places photos: servizio scraping + cache", () => {
     expect(h.service.stats()).toMatchObject({ used: 1, cap: 1 });
   });
 
-  test("input senza placeId né coordinate valide → nessuna chiamata", async () => {
+  test("input senza placeId né nome/query → nessuna chiamata", async () => {
     const h = makeHarness();
-    expect(await h.service.photos({ name: "Solo nome" })).toEqual([]);
+    expect(await h.service.photos({}, 3)).toEqual([]);
+    expect(await h.service.photos({ lat: 200, lng: 16.3 })).toEqual([]);
     expect(h.calls).toHaveLength(0);
   });
 
@@ -242,6 +350,32 @@ describe("places photos: servizio scraping + cache", () => {
     expect(await html.service.photoBytes({ placeId: "ChIJ-h" }, 0)).toBeNull();
     const broken = makeHarness({ imageStatus: 404 });
     expect(await broken.service.photoBytes({ placeId: "ChIJ-b" }, 0)).toBeNull();
+  });
+
+  test("photoBytes con large=1 chiede la misura grande, con cache distinta; fallback alla 480 se rotta", async () => {
+    const h = makeHarness({ searchFeatureIds: [FEATURE_ID] });
+    const input = { name: "Caffè Centrale", address: "Herrengasse 14, 1010 Wien" };
+    const large = await h.service.photoBytes(input, 0, { large: true });
+    expect(large?.contentType).toBe("image/jpeg");
+    const imageCalls = h.calls.filter((c) => c.url.startsWith("https://lh3.googleusercontent.com/"));
+    expect(imageCalls).toHaveLength(1);
+    expect(imageCalls[0]!.url).toBe(`${PHOTO_BASE}1=w1200-h900-k-no`);
+    const callsAfter = h.calls.length;
+    // cache distinta: la variante large non riusa i bytes della 480 (e viceversa)
+    await h.service.photoBytes(input, 0, { large: true });
+    expect(h.calls).toHaveLength(callsAfter);
+    await h.service.photoBytes(input, 0);
+    expect(h.calls).toHaveLength(callsAfter + 1);
+    expect(h.calls.at(-1)!.url).toBe(`${PHOTO_BASE}1=w480-h360-k-no`);
+
+    // Se Google non serve la misura grande, il proxy ripiega sulla 480.
+    const broken = makeHarness({ largeBroken: true });
+    const fallback = await broken.service.photoBytes({ placeId: "ChIJ-l" }, 0, { large: true });
+    expect(fallback?.contentType).toBe("image/jpeg");
+    expect(Array.from(fallback?.bytes ?? [])).toEqual(Array.from(JPEG));
+    const urls = broken.calls.map((c) => c.url);
+    expect(urls.some((u) => u.endsWith("w1200-h900-k-no"))).toBe(true);
+    expect(urls.some((u) => u.endsWith("w480-h360-k-no"))).toBe(true);
   });
 
   test("TTL: scaduta la cache, il posto viene riscaricato", async () => {
@@ -275,14 +409,16 @@ describe("places photos: rotte /api/places/photos e /api/places/photo", () => {
     return app;
   }
 
-  test("GET /places/photos restituisce URL proxy e rispetta limit", async () => {
+  test("GET /places/photos restituisce URL proxy (url + largeUrl) e rispetta limit", async () => {
     const h = makeHarness();
     const app = makeApp(h.service);
     const res = await app.request(
       "/api/places/photos?name=Caff%C3%A8%20Centrale&lat=48.2086&lng=16.3757&placeId=ChIJ-abc&limit=2",
     );
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { photos: Array<{ url: string }> };
+    const body = (await res.json()) as {
+      photos: Array<{ url: string; largeUrl: string }>;
+    };
     expect(body.photos).toHaveLength(2);
     const first = new URL(body.photos[0]!.url, "http://localhost");
     expect(first.pathname).toBe("/api/places/photo");
@@ -291,7 +427,66 @@ describe("places photos: rotte /api/places/photos e /api/places/photo", () => {
     expect(first.searchParams.get("lng")).toBe("16.3757");
     expect(first.searchParams.get("placeId")).toBe("ChIJ-abc");
     expect(first.searchParams.get("i")).toBe("0");
+    expect(first.searchParams.get("large")).toBeNull();
     expect(body.photos[1]!.url).toContain("i=1");
+    // largeUrl è lo stesso proxy con large=1 (visore fullscreen).
+    expect(body.photos[0]!.largeUrl).toBe(`${body.photos[0]!.url}&large=1`);
+  });
+
+  test("GET /places/photos con solo q, o con nome+indirizzo senza coordinate → foto", async () => {
+    const h = makeHarness({ searchFeatureIds: [FEATURE_ID] });
+    const app = makeApp(h.service);
+
+    const byQuery = await app.request("/api/places/photos?q=Caf%C3%A9%20Central%20Vienna&limit=3");
+    expect(byQuery.status).toBe(200);
+    const bodyQuery = (await byQuery.json()) as {
+      photos: Array<{ url: string; largeUrl: string }>;
+    };
+    expect(bodyQuery.photos).toHaveLength(3);
+    const proxy = new URL(bodyQuery.photos[0]!.url, "http://localhost");
+    expect(proxy.searchParams.get("q")).toBe("Café Central Vienna");
+    expect(proxy.searchParams.get("lat")).toBeNull();
+    expect(h.calls[0]!.url).toContain("/search?tbm=map");
+    expect(h.calls[0]!.url).toContain(encodeURIComponent("café central vienna"));
+
+    const byName = await app.request(
+      "/api/places/photos?name=Pastelaria%20Santo%20Ant%C3%B3nio&address=Rua%20do%20Bacalhoeiros%2018%2C%20Lisboa&limit=1",
+    );
+    expect(byName.status).toBe(200);
+    expect(((await byName.json()) as { photos: unknown[] }).photos).toHaveLength(1);
+    const searchUrl = h.calls.find((c) => c.url.includes("pastelaria"))!.url;
+    expect(decodeURIComponent(searchUrl)).toContain(
+      "pastelaria santo antónio, rua do bacalhoeiros 18, lisboa",
+    );
+  });
+
+  test("GET /places/photos: validazioni (lat/lng fuori range, parametri troppo lunghi) → 400", async () => {
+    const h = makeHarness({ searchFeatureIds: [FEATURE_ID] });
+    const app = makeApp(h.service);
+
+    const badLat = await app.request("/api/places/photos?name=Bar&lat=999&lng=16.3");
+    expect(badLat.status).toBe(400);
+    const badLatBody = (await badLat.json()) as { code: string };
+    expect(badLatBody.code).toBe("VALIDATION");
+
+    const tooLong = await app.request(
+      `/api/places/photos?name=${"x".repeat(241)}`,
+    );
+    expect(tooLong.status).toBe(400);
+    const longQuery = await app.request(`/api/places/photos?q=${"y".repeat(301)}`);
+    expect(longQuery.status).toBe(400);
+    const badLimit = await app.request("/api/places/photos?q=Bar&limit=9");
+    expect(badLimit.status).toBe(400);
+    expect(h.calls).toHaveLength(0);
+  });
+
+  test("GET /places/photos senza risultati → { photos: [] } 200 (nessun errore)", async () => {
+    const h = makeHarness();
+    const app = makeApp(h.service);
+    const res = await app.request("/api/places/photos?name=Posto%20Inesistente");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ photos: [] });
+    expect(h.calls.map((c) => c.url)).toHaveLength(1);
   });
 
   test("GET /places/photos senza parametri → { photos: [] }", async () => {
@@ -314,6 +509,31 @@ describe("places photos: rotte /api/places/photos e /api/places/photo", () => {
     expect(res.headers.get("cache-control")).toContain("private");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(JPEG);
+  });
+
+  test("GET /places/photo con large=1 serve la variante grande; con q/name+address funziona senza coordinate", async () => {
+    const h = makeHarness({ searchFeatureIds: [FEATURE_ID] });
+    const app = makeApp(h.service);
+    const res = await app.request(
+      "/api/places/photo?name=Caff%C3%A8%20Centrale&address=Herrengasse%2014%2C%20Wien&i=0&large=1",
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/jpeg");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(JPEG);
+    const imageCall = h.calls.find((c) => c.url.startsWith("https://lh3.googleusercontent.com/"));
+    expect(imageCall?.url).toContain("w1200-h900-k-no");
+
+    const plain = await app.request(
+      placePhotoProxyUrl({ q: "Café Central Vienna" }, 1),
+    );
+    expect(plain.status).toBe(200);
+    const plainImage = h.calls
+      .filter((c) => c.url.startsWith("https://lh3.googleusercontent.com/"))
+      .at(-1)!;
+    expect(plainImage.url).toContain("w480-h360-k-no");
+
+    const badLarge = await app.request("/api/places/photo?q=Bar&i=0&large=7");
+    expect(badLarge.status).toBe(400);
   });
 
   test("GET /places/photo: 404 generico se la foto manca, 400 se i non è valido", async () => {
