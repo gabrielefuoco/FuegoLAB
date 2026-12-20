@@ -355,7 +355,7 @@ export function AppSidebar({
   /* In fondo alla colonna: la **casa** (→ Launcher) e, sotto, le impostazioni. La casa non sta
      in testata: là c'è il marchio, che da chiusa apre la cronologia. */
   const pieDiColonna = (
-    <div className="flex shrink-0 flex-col gap-1 p-3">
+    <div className="flex shrink-0 flex-col gap-1 border-t border-subtle p-3">
       <button
         type="button"
         onClick={() => (onHome ? onHome() : navigate("/"))}

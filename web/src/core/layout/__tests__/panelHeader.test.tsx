@@ -76,6 +76,7 @@ describe("PanelHeader", () => {
     expect(tablist).not.toBeNull();
     const wrapperPillola = tablist.parentElement!;
     expect(wrapperPillola.className).toContain("ml-auto");
+    expect(wrapperPillola.className).toContain("inline-flex");
     expect(wrapperPillola.className).toContain("rounded-pill");
     expect(header.lastElementChild).toBe(wrapperPillola);
 

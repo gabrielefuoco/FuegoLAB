@@ -105,5 +105,7 @@ describe("LoginPage", () => {
     await attendi(15);
 
     expect(host.querySelector("#auth-invite")).not.toBeNull();
+    const inviteInput = host.querySelector<HTMLInputElement>("#auth-invite")!;
+    expect(inviteInput.placeholder.length <= 20).toBe(true);
   });
 });

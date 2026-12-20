@@ -1027,7 +1027,7 @@ export function AppWorkspace({
                   panelOpen && (fullscreen || !isDesktop) && "hidden",
                 )}
               >
-                <div className="flex h-12 shrink-0 items-center gap-3 px-3 md:px-4">
+                <div className="flex h-14 shrink-0 items-center gap-3 bg-surface px-3 shadow-[0_1px_0_0_var(--border-subtle)] md:h-12 md:bg-transparent md:px-4 md:shadow-none">
                   {/* Telefono: cronologia + nome dell'app. */}
                   <IconButton
                     size="md"
@@ -1055,7 +1055,7 @@ export function AppWorkspace({
                     </p>
                   ) : null}
                   {isDesktop && !panelOpen ? (
-                    <div className="ml-auto rounded-pill shadow-soft ring-1 ring-subtle">
+                    <div className="ml-auto inline-flex shrink-0 rounded-pill shadow-soft ring-1 ring-subtle">
                       {pillolaSuperfici}
                     </div>
                   ) : null}
@@ -1612,7 +1612,7 @@ export function PanelHeader({
       {hostPillola ? (
         <>
           {comandi}
-          <div className="ml-auto shrink-0 rounded-pill shadow-soft ring-1 ring-subtle">
+          <div className="ml-auto inline-flex shrink-0 rounded-pill shadow-soft ring-1 ring-subtle">
             {pillola}
           </div>
         </>

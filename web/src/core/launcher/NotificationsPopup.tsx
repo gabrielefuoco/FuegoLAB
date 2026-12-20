@@ -277,17 +277,19 @@ export function NotificationsPopup({ open, onClose }: NotificationsPopupProps) {
                 : t("notifications.allRead")}
             </DialogDescription>
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="min-h-11 shrink-0"
-            disabled={unreadCount === 0 || markAll.isPending}
-            loading={markAll.isPending}
-            leadingIcon={<CheckCheck className="h-4 w-4" />}
-            onClick={handleMarkAll}
-          >
-            {t("notifications.markAll")}
-          </Button>
+          {unreadCount > 0 ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-h-11 shrink-0"
+              disabled={markAll.isPending}
+              loading={markAll.isPending}
+              leadingIcon={<CheckCheck className="h-4 w-4" />}
+              onClick={handleMarkAll}
+            >
+              {t("notifications.markAll")}
+            </Button>
+          ) : null}
           <DialogClose asChild>
             <IconButton size="md" variant="ghost" aria-label={t("common.close")}>
               <X className="h-4 w-4" />

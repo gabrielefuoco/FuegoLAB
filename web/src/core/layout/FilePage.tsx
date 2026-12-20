@@ -28,7 +28,7 @@ export interface FilePageProps {
 export function FilePage({ appId, instanceId, agent, onBack, onClose }: FilePageProps) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
-      <header className="flex h-12 shrink-0 items-center gap-2 px-3 md:px-4">
+      <header className="flex h-14 shrink-0 items-center gap-2 px-3 md:h-12 md:px-4">
         {onBack ? (
           <IconButton
             size="sm"
@@ -66,7 +66,7 @@ export function FilePage({ appId, instanceId, agent, onBack, onClose }: FilePage
               <h2 className="flex items-center gap-1.5 px-1 text-micro font-medium uppercase tracking-wider text-muted">
                 <FolderOpen className="h-3.5 w-3.5" /> {t("shell.workspaceSection")}
               </h2>
-              <div className="rounded-card bg-surface p-3 shadow-soft">
+              <div className="rounded-card bg-surface p-3 shadow-soft ring-1 ring-subtle">
                 <WorkspaceFilesView
                   appId={appId}
                   agentId={agent.id}
@@ -81,7 +81,7 @@ export function FilePage({ appId, instanceId, agent, onBack, onClose }: FilePage
               <h2 className="flex items-center gap-1.5 px-1 text-micro font-medium uppercase tracking-wider text-muted">
                 <Sparkles className="h-3.5 w-3.5" /> {t("shell.skillsSection")}
               </h2>
-              <div className="rounded-card bg-surface p-3 shadow-soft">
+              <div className="rounded-card bg-surface p-3 shadow-soft ring-1 ring-subtle">
                 <WorkspaceSkillsView
                   appId={appId}
                   agentId={agent.id}
