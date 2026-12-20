@@ -7,17 +7,25 @@ import type { FetchLike } from "./client";
  *
  * Il percorso verificato (dal container sul mate, dicembre 2026) è in due chiamate:
  *
- * 1. `GET /maps/place/?q=place_id:<placeId>` → HTML della shell Maps (nessuna foto
- *    dentro). Qui si legge il **feature id** `0x…:0x…` del posto.
- *    Se arriva solo `name + lat/lng`, il `placeId` si risolve prima con il Places API
- *    client del Core (`resolvePlaceId`, iniettato): senza placeId non c'è feature id.
+ * 1. **feature id** del posto, con tre strade possibili (dalla più economica):
+ *    a. `placeId` → `GET /maps/place/?q=place_id:<placeId>` (HTML della shell Maps,
+ *       nessuna foto dentro): qui si legge il feature id `0x…:0x…`;
+ *    b. **query per nome (+ indirizzo)** → `GET /search?tbm=map&q=<query>&hl=en&gl=us`
+ *       (~16-40 KB): nella risposta compaiono i feature id `0x…:0x…` del primo
+ *       risultato (e dei successivi). Nessuna chiamata Places API, nessuna quota
+ *       Demo Key bruciata: è la strada che serve a widget e tappe che hanno solo
+ *       nome + indirizzo;
+ *    c. solo come ripiego, se la query non ha dato foto e ci sono `lat/lng` validi:
+ *       il `placeId` si risolve con il Places API client del Core (`resolvePlaceId`,
+ *       iniettato) e si torna al punto (a).
  * 2. `GET /maps/preview/place?authuser=0&hl=en&gl=us&pb=…` → JSON protobuf-over-JSON
  *    (`)]}'` davanti) che contiene, in `[6][51][0]`, le foto del posto con URL
  *    `https://lh*.googleusercontent.com/…` scaricabili senza login.
  *
  * Gli URL trovati sono firmati per sessione/overflow: si riscrivono sulla misura che
- * serve (480×360) e si mettono in cache con TTL breve (7 giorni). La rotta `/photo`
- * fa da proxy dei bytes così la UI non ha problemi di hotlink/referrer.
+ * serve (480×360 per le card, 1200×900 per il visore a schermo intero) e si mettono
+ * in cache con TTL breve (7 giorni). La rotta `/photo` fa da proxy dei bytes così la
+ * UI non ha problemi di hotlink/referrer.
  *
  * Limiti e difese:
  * - un tentativo di scraping per posto per richiesta, timeout breve (`timeoutMs`, 3 s);
@@ -40,6 +48,10 @@ export const PHOTOS_MAX_PER_PLACE = 6;
 export const PHOTOS_DEFAULT_LIMIT = 3;
 /** Misura richiesta a Google per il proxy: abbastanza per una card, leggera da scaricare. */
 export const PHOTOS_SIZE_SUFFIX = "w480-h360-k-no";
+/** Misura per il visore a schermo intero (`/photo?...&large=1`): verificata 200 image/jpeg. */
+export const PHOTOS_LARGE_SIZE_SUFFIX = "w1200-h900-k-no";
+/** Quanti feature id della ricerca `tbm=map` si provano prima di arrendersi. */
+const QUERY_FEATURE_ID_ATTEMPTS = 3;
 
 const MAPS_BASE_DEFAULT = "https://www.google.com";
 const DESKTOP_UA =
@@ -66,6 +78,10 @@ export function placeDetailsPb(featureId: string): string {
 
 export interface PlacePhotoInput {
   name?: string | null;
+  /** Indirizzo (con città): si aggiunge al nome nella query di ricerca. */
+  address?: string | null;
+  /** Query esplicita: ha la precedenza su nome+indirizzo. */
+  query?: string | null;
   lat?: number | null;
   lng?: number | null;
   placeId?: string | null;
@@ -79,6 +95,11 @@ export interface PlacePhoto {
 export interface PlacePhotoBytes {
   bytes: Uint8Array;
   contentType: string;
+}
+
+export interface PlacePhotoBytesOptions {
+  /** Variante ad alta risoluzione per il visore fullscreen (fallback alla 480). */
+  large?: boolean;
 }
 
 export interface PlacePhotosOptions {
@@ -112,7 +133,11 @@ export interface PlacePhotosStats {
 
 export interface PlacePhotosService {
   photos(input: PlacePhotoInput, limit?: number): Promise<PlacePhoto[]>;
-  photoBytes(input: PlacePhotoInput, index: number): Promise<PlacePhotoBytes | null>;
+  photoBytes(
+    input: PlacePhotoInput,
+    index: number,
+    options?: PlacePhotoBytesOptions,
+  ): Promise<PlacePhotoBytes | null>;
   stats(): PlacePhotosStats;
 }
 
@@ -136,22 +161,26 @@ function validLatLng(lat: unknown, lng: unknown): lat is number {
   );
 }
 
-/** Chiave stabile: `placeId` se c'è, altrimenti nome + coordinate arrotondate. */
+/**
+ * Query efficace per la ricerca `tbm=map`: `query` esplicita se c'è, altrimenti
+ * `nome, indirizzo` (o solo `nome`). Normalizzata: trim, minuscole, spazi compattati.
+ */
+export function effectivePhotoQuery(input: PlacePhotoInput): string | null {
+  const explicit = input.query?.trim();
+  const raw =
+    explicit && explicit.length > 0
+      ? explicit
+      : [input.name?.trim(), input.address?.trim()].filter(Boolean).join(", ");
+  const normalized = raw.trim().toLowerCase().replace(/\s+/g, " ");
+  return normalized.length > 0 ? normalized : null;
+}
+
+/** Chiave stabile: `p:<placeId>` se c'è, altrimenti `q:<query normalizzata>`. */
 export function photoCacheKey(input: PlacePhotoInput): string | null {
   const placeId = input.placeId?.trim();
   if (placeId) return `p:${placeId}`;
-  const name = input.name?.trim().toLowerCase();
-  const lat = input.lat;
-  const lng = input.lng;
-  if (
-    !name ||
-    typeof lat !== "number" ||
-    typeof lng !== "number" ||
-    !validLatLng(lat, lng)
-  ) {
-    return null;
-  }
-  return `n:${name}|${lat.toFixed(5)},${lng.toFixed(5)}`;
+  const query = effectivePhotoQuery(input);
+  return query ? `q:${query}` : null;
 }
 
 /** Gli URL `googleusercontent` sono `…/ID=w2000-h1500-k-no`: si sostituisce la coda. */
@@ -309,29 +338,8 @@ export function createPlacePhotosService(
     return await res.text();
   }
 
-  async function resolveFeatureId(input: PlacePhotoInput): Promise<string | null> {
-    let placeId = input.placeId?.trim() || null;
-    if (!placeId) {
-      const name = input.name?.trim();
-      const lat = input.lat;
-      const lng = input.lng;
-      if (
-        !name ||
-        !resolvePlaceId ||
-        typeof lat !== "number" ||
-        typeof lng !== "number" ||
-        !validLatLng(lat, lng)
-      ) {
-        return null;
-      }
-      try {
-        placeId = await resolvePlaceId({ name, lat, lng });
-      } catch {
-        return null;
-      }
-      placeId = placeId?.trim() || null;
-      if (!placeId) return null;
-    }
+  /** Percorso classico: `place_id` → HTML di Maps → feature id. */
+  async function featureIdFromPlaceId(placeId: string): Promise<string | null> {
     const url =
       `${mapsBase}/maps/place/?q=place_id:${encodeURIComponent(placeId)}&hl=en&gl=us`;
     const html = await getText(url);
@@ -340,15 +348,65 @@ export function createPlacePhotosService(
     return match ? match[0] : null;
   }
 
-  async function scrapePhotoUrls(input: PlacePhotoInput): Promise<string[]> {
-    const featureId = await resolveFeatureId(input);
-    if (!featureId) return [];
+  /** Senza Places: `search?tbm=map` restituisce i feature id dei primi risultati. */
+  async function featureIdsFromQuery(query: string): Promise<string[]> {
+    const url = `${mapsBase}/search?tbm=map&q=${encodeURIComponent(query)}&hl=en&gl=us`;
+    const text = await getText(url);
+    if (!text) return [];
+    const matches = text.match(/0x[0-9a-f]{6,}:0x[0-9a-f]{6,}/gi) ?? [];
+    return [...new Set(matches)].slice(0, QUERY_FEATURE_ID_ATTEMPTS);
+  }
+
+  async function previewPhotos(featureId: string): Promise<string[]> {
     const url =
       `${mapsBase}/maps/preview/place?authuser=0&hl=en&gl=us&pb=` +
       encodeURIComponent(placeDetailsPb(featureId));
     const text = await getText(url, { referer: "https://www.google.com/maps/" });
     if (!text) return [];
     return extractPhotoUrls(text).slice(0, PHOTOS_MAX_PER_PLACE);
+  }
+
+  /** Ripiego con Places: nome+coordinate → placeId → feature id → preview foto. */
+  async function photosViaPlaces(input: PlacePhotoInput): Promise<string[]> {
+    const lat = input.lat;
+    const lng = input.lng;
+    const name = (input.name?.trim() || effectivePhotoQuery(input) || "").trim();
+    if (!name || !resolvePlaceId) return [];
+    if (
+      typeof lat !== "number" ||
+      typeof lng !== "number" ||
+      !validLatLng(lat, lng)
+    ) {
+      return [];
+    }
+    let placeId: string | null = null;
+    try {
+      placeId = (await resolvePlaceId({ name, lat, lng }))?.trim() || null;
+    } catch {
+      return [];
+    }
+    if (!placeId) return [];
+    const featureId = await featureIdFromPlaceId(placeId);
+    if (!featureId) return [];
+    return previewPhotos(featureId);
+  }
+
+  async function scrapePhotoUrls(input: PlacePhotoInput): Promise<string[]> {
+    const placeId = input.placeId?.trim();
+    if (placeId) {
+      const featureId = await featureIdFromPlaceId(placeId);
+      return featureId ? previewPhotos(featureId) : [];
+    }
+    const query = effectivePhotoQuery(input);
+    if (!query) return [];
+    // Percorso senza Places API: la query trova i feature id, il preview le foto.
+    const featureIds = await featureIdsFromQuery(query);
+    for (const featureId of featureIds) {
+      const photos = await previewPhotos(featureId);
+      if (photos.length > 0) return photos;
+    }
+    // Solo se la query non ha dato nulla: ripiego su Places (se ho coordinate).
+    return photosViaPlaces(input);
   }
 
   async function photos(
@@ -405,31 +463,9 @@ export function createPlacePhotosService(
     }
   }
 
-  async function photoBytes(
-    input: PlacePhotoInput,
-    index: number,
-  ): Promise<PlacePhotoBytes | null> {
-    if (!Number.isInteger(index) || index < 0 || index >= PHOTOS_MAX_PER_PLACE) {
-      return null;
-    }
-    const key = photoCacheKey(input);
-    if (!key) return null;
-    const bytesKey = `${key}#${index}`;
-    const current = now();
-    const cached = bytesCache.get(bytesKey);
-    if (cached) {
-      if (cached.expiresAt > current) {
-        return { bytes: cached.bytes, contentType: cached.contentType };
-      }
-      bytesTotal -= cached.bytes.byteLength;
-      bytesCache.delete(bytesKey);
-    }
-
-    const list = await photos(input, PHOTOS_MAX_PER_PLACE);
-    const photo = list[index];
-    if (!photo) return null;
+  async function fetchImage(url: string): Promise<PlacePhotoBytes | null> {
     try {
-      const res = await fetchImpl(photo.url, {
+      const res = await fetchImpl(url, {
         headers: { "user-agent": DESKTOP_UA },
         redirect: "follow",
         signal: AbortSignal.timeout(timeoutMs),
@@ -445,29 +481,62 @@ export function createPlacePhotosService(
       }
       const buffer = await res.arrayBuffer();
       if (buffer.byteLength === 0 || buffer.byteLength > 8_000_000) return null;
-      const bytes = new Uint8Array(buffer);
-      const ttl = cacheTtlMs > 0 ? cacheTtlMs : 0;
-      if (ttl > 0) {
-        pruneBytes(current);
-        if (
-          bytesCache.size < bytesMaxEntries &&
-          bytes.byteLength <= bytesMaxBytes
-        ) {
-          bytesCache.set(bytesKey, {
-            bytes,
-            contentType: contentType.split(";")[0]?.trim() || "image/jpeg",
-            expiresAt: current + ttl,
-          });
-          bytesTotal += bytes.byteLength;
-        }
-      }
       return {
-        bytes,
+        bytes: new Uint8Array(buffer),
         contentType: contentType.split(";")[0]?.trim() || "image/jpeg",
       };
     } catch {
       return null;
     }
+  }
+
+  async function photoBytes(
+    input: PlacePhotoInput,
+    index: number,
+    options: PlacePhotoBytesOptions = {},
+  ): Promise<PlacePhotoBytes | null> {
+    if (!Number.isInteger(index) || index < 0 || index >= PHOTOS_MAX_PER_PLACE) {
+      return null;
+    }
+    const key = photoCacheKey(input);
+    if (!key) return null;
+    const large = options.large === true;
+    const bytesKey = `${key}#${index}${large ? "#l" : ""}`;
+    const current = now();
+    const cached = bytesCache.get(bytesKey);
+    if (cached) {
+      if (cached.expiresAt > current) {
+        return { bytes: cached.bytes, contentType: cached.contentType };
+      }
+      bytesTotal -= cached.bytes.byteLength;
+      bytesCache.delete(bytesKey);
+    }
+
+    const list = await photos(input, PHOTOS_MAX_PER_PLACE);
+    const photo = list[index];
+    if (!photo) return null;
+    // Variante large: se Google non la serve, si ripiega sulla misura della card.
+    const found = large
+      ? ((await fetchImage(sizedPhotoUrl(photo.url, PHOTOS_LARGE_SIZE_SUFFIX))) ??
+        (await fetchImage(photo.url)))
+      : await fetchImage(photo.url);
+    if (!found) return null;
+    const ttl = cacheTtlMs > 0 ? cacheTtlMs : 0;
+    if (ttl > 0) {
+      pruneBytes(current);
+      if (
+        bytesCache.size < bytesMaxEntries &&
+        found.bytes.byteLength <= bytesMaxBytes
+      ) {
+        bytesCache.set(bytesKey, {
+          bytes: found.bytes,
+          contentType: found.contentType,
+          expiresAt: current + ttl,
+        });
+        bytesTotal += found.bytes.byteLength;
+      }
+    }
+    return found;
   }
 
   return {
