@@ -78,6 +78,12 @@ function clicca(el: Element) {
   });
 }
 
+function premiTasto(target: EventTarget, key: string) {
+  act(() => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+}
+
 async function attendi(condizione: () => boolean, timeoutMs = 3000): Promise<void> {
   const scadenza = Date.now() + timeoutMs;
   while (Date.now() < scadenza) {
@@ -247,7 +253,27 @@ describe("TripsPanel — timeline in sola lettura", () => {
     }
   });
 
-  test("foto con fallback su errore/assenza coordinate, espansione, documenti in lettura e link agente", () => {
+  test("foto da /api/places/photos, fallback su errore/assenza coordinate, espansione, documenti in lettura e link agente", async () => {
+    const requestedUrls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.startsWith("/api/places/photos?")) {
+        return new Response(
+          JSON.stringify({
+            photos: [
+              {
+                url: "/api/places/photo?name=Wawel&i=0",
+                largeUrl: "/api/places/photo?name=Wawel&i=0&large=1",
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+
     const openedDocs: string[] = [];
     const asked: string[] = [];
     const host = pannello({
@@ -255,24 +281,36 @@ describe("TripsPanel — timeline in sola lettura", () => {
       onAskModification: (stage, day) => asked.push(`${day.id}:${stage.id}`),
     });
 
+    await attendi(() => host.querySelector("li img") !== null);
+
+    // s1 ha coordinate+indirizzo → chiamata a /api/places/photos; s2 senza coordinate né indirizzo → nessuna chiamata
+    expect(requestedUrls).toEqual([
+      "/api/places/photos?name=Wawel&address=Wawel%205%2C%20Cracovia&lat=50.0546&lng=19.9354&limit=6",
+    ]);
+
+    const items = [...host.querySelectorAll("li")];
     const cards = [...host.querySelectorAll("button[aria-expanded]")];
     expect(cards).toHaveLength(2);
-    // s1 ha coordinate → thumb img con /api/places/photo; s2 no → tile fallback con icona
-    const thumbImg = cards[0]!.querySelector("img") as HTMLImageElement;
+    expect(host.querySelectorAll("button button")).toHaveLength(0);
+
+    const thumbImg = items[0]!.querySelector("img") as HTMLImageElement;
     expect(thumbImg).not.toBeNull();
-    expect(thumbImg.getAttribute("src")).toContain("/api/places/photo?name=Wawel");
-    expect(cards[1]!.querySelector("img")).toBeNull();
+    expect(thumbImg.getAttribute("src")).toBe("/api/places/photo?name=Wawel&i=0");
+    expect(thumbImg.getAttribute("alt")).toBe("Foto di Wawel (1)");
+    expect(items[1]!.querySelector("img")).toBeNull();
     expect(cards[1]!.textContent).toContain("🏛️");
 
-    // Se la foto thumb va in errore (404), sparisce l'<img> e resta il fallback
+    // Se l'unica foto va in errore (404), sparisce l'<img> e resta il fallback
     act(() => {
       thumbImg.dispatchEvent(new Event("error"));
     });
-    expect(cards[0]!.querySelector("img")).toBeNull();
+    expect(items[0]!.querySelector("img")).toBeNull();
+    expect(items[0]!.querySelector('[data-stage-photo-fallback="true"]')).not.toBeNull();
 
-    // Espansione della prima tappa: descrizione, sotto-passi, galleria, documenti, Maps e bozza
-    clicca(cards[0]!);
-    expect(cards[0]!.getAttribute("aria-expanded")).toBe("true");
+    // Espansione della prima tappa: descrizione, sotto-passi, documenti, Maps e bozza
+    const expandFirst = host.querySelectorAll("button[aria-expanded]")[0]!;
+    clicca(expandFirst);
+    expect(expandFirst.getAttribute("aria-expanded")).toBe("true");
     expect(host.textContent).toContain("Comprare i biglietti");
     expect(host.textContent).toContain("Visitare la cappella");
     expect(host.textContent).toContain("Wawel 5, Cracovia");
@@ -291,6 +329,156 @@ describe("TripsPanel — timeline in sola lettura", () => {
     // Con coordinate valide il link apre il punto esatto (QA1 BUG-3), non l'indirizzo.
     expect(mapsAnchor?.getAttribute("href")).toBe(
       "https://www.google.com/maps/search/?api=1&query=50.0546%2C19.9354",
+    );
+  });
+
+  test("galleria fino a 6 foto apribile da miniatura e da thumbnail, navigazione nel visore, Esc e nessuna chiamata con coordinate 0", async () => {
+    const requestedUrls: string[] = [];
+    const sixPhotos = Array.from({ length: 6 }, (_, i) => ({
+      url: `/api/places/photo?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010&i=${i}`,
+      largeUrl: `/api/places/photo?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010&i=${i}&large=1`,
+    }));
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.startsWith("/api/places/photos?")) {
+        return new Response(JSON.stringify({ photos: sixPhotos }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+
+    const zeroCoordWithAddress = makeStage({
+      id: "s-addr",
+      dayId: "d1",
+      sortOrder: 0,
+      activityTitle: "PARÉMI",
+      locationAddress: "Bäckerstraße 10",
+      lat: 0,
+      lng: 0,
+    });
+    const zeroCoordNoAddress = makeStage({
+      id: "s-empty",
+      dayId: "d1",
+      sortOrder: 1,
+      activityTitle: "Posto sconosciuto",
+      lat: 0,
+      lng: 0,
+      locationAddress: null,
+    });
+
+    const host = pannello({
+      days: [makeDay({ id: "d1", title: "Giorno 1" })],
+      stagesByDay: { d1: [zeroCoordWithAddress, zeroCoordNoAddress] },
+      documentsByStage: {},
+    });
+
+    await attendi(() => host.querySelector('button[aria-label="Apri le foto di PARÉMI"]') !== null);
+
+    // Coordinate (0,0) omesse: solo s-addr fa chiamata con nome+indirizzo; s-empty nessuna chiamata
+    expect(requestedUrls).toEqual([
+      "/api/places/photos?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010&limit=6",
+    ]);
+    expect(requestedUrls.some((u) => u.includes("lat=0") || u.includes("lng=0"))).toBe(false);
+
+    // Click su miniatura copertina -> apre visore a 1 / 6 con largeUrl
+    const thumbBtn = host.querySelector('button[aria-label="Apri le foto di PARÉMI"]')!;
+    clicca(thumbBtn);
+
+    let dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.querySelector('[data-photoviewer-counter="true"]')!.textContent).toBe("1 / 6");
+    expect((dialog.querySelector("img") as HTMLImageElement).getAttribute("src")).toBe(
+      sixPhotos[0]!.largeUrl,
+    );
+
+    // Next / Prev dentro il visore
+    clicca(dialog.querySelector('button[aria-label="Foto successiva"]')!);
+    expect(dialog.querySelector('[data-photoviewer-counter="true"]')!.textContent).toBe("2 / 6");
+    clicca(dialog.querySelector('button[aria-label="Foto precedente"]')!);
+    expect(dialog.querySelector('[data-photoviewer-counter="true"]')!.textContent).toBe("1 / 6");
+
+    // Chiudi con Esc
+    premiTasto(dialog, "Escape");
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+
+    // Espandi la card -> mostra tutte e 6 le foto nella galleria (e l'avviso assenza coordinate mappa)
+    const expandBtn = host.querySelectorAll("button[aria-expanded]")[0]!;
+    clicca(expandBtn);
+    expect(host.textContent).toContain("Senza coordinate: non compare sulla mappa");
+    const galleryBtns = [
+      ...host.querySelectorAll('button[aria-label^="Apri foto "]'),
+    ];
+    expect(galleryBtns).toHaveLength(6);
+    expect(host.querySelectorAll("button button")).toHaveLength(0);
+
+    // Click sulla 4ª foto della galleria -> apre visore a 4 / 6
+    clicca(galleryBtns[3]!);
+    dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.querySelector('[data-photoviewer-counter="true"]')!.textContent).toBe("4 / 6");
+    expect((dialog.querySelector("img") as HTMLImageElement).getAttribute("src")).toBe(
+      sixPhotos[3]!.largeUrl,
+    );
+
+    // Navigazione tastiera ArrowRight -> 5 / 6, poi pulsante Chiudi
+    premiTasto(dialog, "ArrowRight");
+    expect(dialog.querySelector('[data-photoviewer-counter="true"]')!.textContent).toBe("5 / 6");
+    clicca(dialog.querySelector('button[aria-label="Chiudi"]')!);
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  test("lista foto vuota mostra fallback tile; errore di rete su /api/places/photos ripiega su stagePhotoUrl per la miniatura", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("Wawel")) {
+        return new Response(JSON.stringify({ photos: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error("rete offline");
+    }) as typeof fetch;
+
+    const stageVuoto = makeStage({
+      id: "s-vuoto",
+      dayId: "d1",
+      sortOrder: 0,
+      activityTitle: "Wawel",
+      locationAddress: "Wawel 5",
+      lat: 50.0546,
+      lng: 19.9354,
+      icon: "🏰",
+    });
+    const stageOffline = makeStage({
+      id: "s-offline",
+      dayId: "d1",
+      sortOrder: 1,
+      activityTitle: "Stephansdom",
+      locationAddress: "Stephansplatz 3",
+      lat: 48.2085,
+      lng: 16.3731,
+    });
+
+    const host = pannello({
+      days: [makeDay({ id: "d1", title: "Giorno 1" })],
+      stagesByDay: { d1: [stageVuoto, stageOffline] },
+      documentsByStage: {},
+    });
+
+    // s-offline fa fallback su stagePhotoUrl(stage, 0) per la sola miniatura; s-vuoto resta su tile fallback
+    await attendi(() => host.querySelector("li img") !== null);
+    const items = [...host.querySelectorAll("li")];
+    expect(items[0]!.querySelector("img")).toBeNull();
+    expect(items[0]!.querySelector('[data-stage-photo-fallback="true"]')?.textContent).toContain("🏰");
+
+    const offlineThumb = items[1]!.querySelector("img") as HTMLImageElement;
+    expect(offlineThumb).not.toBeNull();
+    expect(offlineThumb.getAttribute("src")).toBe(
+      "/api/places/photo?name=Stephansdom&address=Stephansplatz%203&lat=48.2085&lng=16.3731&i=0",
     );
   });
 

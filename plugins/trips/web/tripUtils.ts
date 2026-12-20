@@ -163,24 +163,76 @@ export function mapsUrl(
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
 
-/**
- * URL della foto del luogo via proxy (`/api/places/photo`).
- * Senza coordinate valide restituisce `null` e la card mostra solo il tile di fallback.
- */
-export function stagePhotoUrl(
-  stage: Pick<TripStage, "activityTitle" | "lat" | "lng">,
-  index = 0,
-): string | null {
-  if (
-    typeof stage.lat !== "number" ||
-    !Number.isFinite(stage.lat) ||
-    typeof stage.lng !== "number" ||
-    !Number.isFinite(stage.lng)
-  ) {
+export interface StagePhotoEntry {
+  url: string;
+  largeUrl: string;
+}
+
+export function hasValidStagePhotoCoordinates(
+  stage: Pick<TripStage, "lat" | "lng">,
+): stage is Pick<TripStage, "lat" | "lng"> & { lat: number; lng: number } {
+  return (
+    typeof stage.lat === "number" &&
+    Number.isFinite(stage.lat) &&
+    typeof stage.lng === "number" &&
+    Number.isFinite(stage.lng) &&
+    !(stage.lat === 0 && stage.lng === 0)
+  );
+}
+
+function buildStagePhotoParams(
+  stage: Pick<TripStage, "activityTitle" | "lat" | "lng"> & {
+    locationAddress?: string | null;
+  },
+): string[] | null {
+  const hasCoords = hasValidStagePhotoCoordinates(stage);
+  const address = stage.locationAddress?.trim() ?? "";
+  if (!hasCoords && address.length === 0) {
     return null;
   }
-  const name = encodeURIComponent(stage.activityTitle.trim());
-  return `/api/places/photo?name=${name}&lat=${stage.lat}&lng=${stage.lng}&i=${index}`;
+  const params: string[] = [];
+  const title = stage.activityTitle.trim();
+  if (title.length > 0) {
+    params.push(`name=${encodeURIComponent(title)}`);
+  }
+  if (address.length > 0) {
+    params.push(`address=${encodeURIComponent(address)}`);
+  }
+  if (hasCoords) {
+    params.push(`lat=${stage.lat}`);
+    params.push(`lng=${stage.lng}`);
+  }
+  return params.length > 0 ? params : null;
+}
+
+/**
+ * URL della foto del luogo via proxy (`/api/places/photo`).
+ * Richiede almeno coordinate valide (non entrambe 0) o un indirizzo valorizzato.
+ */
+export function stagePhotoUrl(
+  stage: Pick<TripStage, "activityTitle" | "lat" | "lng"> & {
+    locationAddress?: string | null;
+  },
+  index = 0,
+): string | null {
+  const params = buildStagePhotoParams(stage);
+  if (!params) return null;
+  return `/api/places/photo?${params.join("&")}&i=${index}`;
+}
+
+/**
+ * URL della rotta JSON `/api/places/photos` per ottenere l'elenco reale di foto (fino a 6).
+ * Omette coordinate assenti o `0,0`; restituisce `null` se mancano sia coordinate sia indirizzo.
+ */
+export function stagePhotosListUrl(
+  stage: Pick<TripStage, "activityTitle" | "lat" | "lng"> & {
+    locationAddress?: string | null;
+  },
+  limit = 6,
+): string | null {
+  const params = buildStagePhotoParams(stage);
+  if (!params) return null;
+  return `/api/places/photos?${params.join("&")}&limit=${limit}`;
 }
 
 /** Bozza precompilata per chiedere al Pianificatore di modificare la tappa in chat. */

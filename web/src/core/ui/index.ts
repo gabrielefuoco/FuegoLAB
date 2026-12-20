@@ -14,6 +14,11 @@ export {
   type IconButtonVariant,
 } from "./IconButton";
 export { ListRow, type ListRowProps } from "./ListRow";
+export {
+  PhotoViewer,
+  type PhotoViewerItem,
+  type PhotoViewerProps,
+} from "./PhotoViewer";
 export { ResponsiveSheet, type ResponsiveSheetProps } from "./ResponsiveSheet";
 export {
   SearchField,

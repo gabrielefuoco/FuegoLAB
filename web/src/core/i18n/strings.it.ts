@@ -987,6 +987,9 @@ export const STRINGS_IT = {
     mapWithoutCoordsOne: "1 tappa senza coordinate: resta nella timeline, da sistemare",
     mapAttribution: "Dati cartografici © Google",
     stageNoCoordinates: "Senza coordinate: non compare sulla mappa",
+    stagePhotoAlt: "Foto di {title} ({index})",
+    openStagePhotosAria: "Apri le foto di {title}",
+    openStagePhotoIndexAria: "Apri foto {index} di {title}",
 
     // ── card HITL dell'itinerario (ticket 178) ──────────────────────────────
     hitlTitle: "Itinerario",
@@ -1449,6 +1452,13 @@ export const STRINGS_IT = {
     addStagePrompt: "Aggiungi «{name}» ({address}, ore {hours}) come tappa al {day}",
     footerHint:
       "Tocca un giorno per aggiungere il locale come tappa; l'agente prepara la proposta da confermare.",
+  },
+  photoViewer: {
+    titleFallback: "Foto",
+    counter: "{index} / {total}",
+    prevAria: "Foto precedente",
+    nextAria: "Foto successiva",
+    unavailable: "Foto non disponibile",
   },
 } as const satisfies Record<string, Record<string, string>>;
 
