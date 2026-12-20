@@ -940,7 +940,6 @@ export const STRINGS_IT = {
     starter3: "Cosa vediamo il primo giorno?",
 
     // ── vista Viaggio (sola lettura) ────────────────────────────────────────
-    kicker: "Viaggio",
     panelLabel: "Itinerario",
     networkError: "Rete non raggiungibile",
     loadError: "Impossibile caricare il viaggio",
@@ -961,9 +960,8 @@ export const STRINGS_IT = {
     openInMaps: "Apri in Google Maps",
     stageDocsTitle: "Documenti",
     stageDocOpen: "Apri",
-    askModification: "Chiedi una modifica all'agente",
-    readOnlyHintPrefix: "Per aggiungere o cambiare tappe",
-    readOnlyHintAction: "chiedilo in chat al Pianificatore",
+    readOnlyHintPrefix: "Per modificare il viaggio,",
+    readOnlyHintAction: "scrivilo in chat al Pianificatore",
     mapTitle: "Mappa del giorno",
 
     // ── mappa del viaggio (ticket 214): Google Maps JS ─────────────────────
@@ -1446,6 +1444,8 @@ export const STRINGS_IT = {
     scrollHint: "scorri →",
     empty: "Nessun locale da mostrare.",
     ratingAria: "Valutazione {rating}",
+    openPhotosAria: "Apri le foto di {name}",
+    photoAlt: "{name}, foto {index}",
     daysAria: "Scegli un giorno per {name}",
     addBarText: "Aggiungi {name} come tappa al {day}",
     askAgent: "Chiedi all'agente",

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, List, Map as MapIcon, MapPin } from "lucide-react";
+import { CalendarDays, List, Map as MapIcon } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import {
   Chip,
@@ -11,10 +11,12 @@ import {
 import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import type { TripDay, TripDocument, TripStage } from "../../types";
 import {
-  dayMetaLine,
+  compactDayDate,
   dayTabLabel,
   findTimeCollisions,
+  isGenericDayTitle,
   resolveSelectedDayId,
+  tripDateRange,
 } from "../tripUtils";
 import { StageCard } from "./StageCard";
 import { TripMap } from "./TripMap";
@@ -83,7 +85,6 @@ function DayTabs({
           role="tab"
           aria-selected={day.id === activeDayId}
           active={day.id === activeDayId}
-          tone="accent"
           onClick={() => onSelect(day.id)}
         >
           {dayTabLabel(day, index)}
@@ -103,13 +104,12 @@ export interface TripsPanelProps {
   failed: boolean;
   onRetry: () => void;
   onOpenDocument: (doc: TripDocument) => void;
-  onAskModification?: (stage: TripStage, day: TripDay) => void;
 }
 
 /**
- * Il contenuto del pannello **Viaggio** in sola lettura:
- * intestazione viaggio, selettore Timeline/Mappa, linguette dei giorni con sfumatura,
- * header del giorno, card tappe ricche e suggerimento testuale per modificare via chat.
+ * Il contenuto del pannello **Viaggio** in sola lettura (Itinerario v2):
+ * testata compatta (titolo + Timeline/Mappa + giorni/intervallo date), chip giorni con
+ * accento solo sull'attivo, riga meta del giorno, card tappe e hint unico in fondo.
  */
 export function TripsPanel({
   tripName,
@@ -120,7 +120,6 @@ export function TripsPanel({
   failed,
   onRetry,
   onOpenDocument,
-  onAskModification,
 }: TripsPanelProps) {
   const [view, setView] = useState<TripsView>("timeline");
   const [selectedDayId, setSelectedDayId] = useState<string | null>(null);
@@ -129,8 +128,23 @@ export function TripsPanel({
   const activeDay = days.find((day) => day.id === activeDayId) ?? null;
   const activeStages = activeDayId ? (stagesByDay[activeDayId] ?? []) : [];
   const collisions = useMemo(() => findTimeCollisions(activeStages), [activeStages]);
+  const dateRange = useMemo(() => tripDateRange(days), [days]);
   const viewAnimated = useChangedAfterMount(view);
   const dayAnimated = useChangedAfterMount(activeDayId);
+
+  const daysCountLabel =
+    days.length === 1
+      ? t("trips.daysCountOne")
+      : t("trips.daysCount", { count: days.length });
+  const tripMeta = dateRange ? `${daysCountLabel} · ${dateRange}` : daysCountLabel;
+
+  const stageCountLabel =
+    activeStages.length === 1
+      ? t("trips.dayStageCountOne")
+      : t("trips.dayStageCount", { count: activeStages.length });
+  const dayDate = activeDay ? compactDayDate(activeDay) : null;
+  const dayMeta = dayDate ? `${dayDate} · ${stageCountLabel}` : stageCountLabel;
+  const showDayTitle = activeDay ? !isGenericDayTitle(activeDay.title) : false;
 
   if (loading) {
     return (
@@ -149,31 +163,24 @@ export function TripsPanel({
 
   return (
     <div className="scroll-slim flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-      {/* Testata: titolo viaggio e vista Timeline/Mappa */}
-      <header className="flex shrink-0 flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-micro font-medium uppercase tracking-wider text-muted">
-            {t("trips.kicker")}
-          </p>
-          <h2 className="truncate text-display font-medium text-primary">
+      {/* Testata: titolo viaggio, vista Timeline/Mappa e meta su una riga */}
+      <header className="flex shrink-0 flex-col gap-1">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="min-w-0 truncate text-display font-medium text-primary">
             {tripName ?? t("trips.appName")}
           </h2>
-          <p className="mt-0.5 text-meta text-muted">
-            {days.length === 1
-              ? t("trips.daysCountOne")
-              : t("trips.daysCount", { count: days.length })}
-          </p>
+          <SegmentedControl<TripsView>
+            ariaLabel={t("trips.panelLabel")}
+            size="sm"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "timeline", label: t("trips.tabTimeline"), icon: List },
+              { value: "map", label: t("trips.tabMap"), icon: MapIcon },
+            ]}
+          />
         </div>
-        <SegmentedControl<TripsView>
-          ariaLabel={t("trips.panelLabel")}
-          size="sm"
-          value={view}
-          onChange={setView}
-          options={[
-            { value: "timeline", label: t("trips.tabTimeline"), icon: List },
-            { value: "map", label: t("trips.tabMap"), icon: MapIcon },
-          ]}
-        />
+        <p className="truncate text-meta text-muted">{tripMeta}</p>
       </header>
 
       {days.length === 0 ? (
@@ -206,31 +213,13 @@ export function TripsPanel({
               )}
               aria-label={activeDay.title}
             >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
+              <div className="flex flex-col gap-0.5">
+                {showDayTitle && (
                   <h3 className="break-words text-title font-medium text-primary">
                     {activeDay.title}
                   </h3>
-                  {activeDay.subtitle && (
-                    <p className="mt-0.5 text-meta text-secondary">{activeDay.subtitle}</p>
-                  )}
-                  {(dayMetaLine(activeDay) || activeDay.anchorAddress) && (
-                    <div className="mt-1 flex flex-col gap-0.5 text-meta text-secondary">
-                      {dayMetaLine(activeDay) && <span>{dayMetaLine(activeDay)}</span>}
-                      {activeDay.anchorAddress && (
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin className="h-3 w-3 shrink-0 text-accent" aria-hidden="true" />
-                          <span className="min-w-0 break-words">{activeDay.anchorAddress}</span>
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <p className="shrink-0 text-right text-meta tabular-nums text-muted">
-                  {activeStages.length === 1
-                    ? t("trips.dayStageCountOne")
-                    : t("trips.dayStageCount", { count: activeStages.length })}
-                </p>
+                )}
+                <p className="truncate text-meta tabular-nums text-muted">{dayMeta}</p>
               </div>
 
               {activeStages.length === 0 ? (
@@ -241,7 +230,7 @@ export function TripsPanel({
                   </p>
                 </div>
               ) : (
-                <ul className="flex flex-col gap-2.5">
+                <ul className="flex flex-col gap-3">
                   {activeStages.map((stage) => (
                     <StageCard
                       key={stage.id}
@@ -249,9 +238,6 @@ export function TripsPanel({
                       documents={documentsByStage[stage.id] ?? []}
                       colliding={collisions.has(stage.id)}
                       onOpenDocument={onOpenDocument}
-                      {...(onAskModification
-                        ? { onAskModification: () => onAskModification(stage, activeDay) }
-                        : {})}
                     />
                   ))}
                 </ul>

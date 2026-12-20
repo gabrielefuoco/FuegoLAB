@@ -5,11 +5,10 @@ import {
   ExternalLink,
   MapPin,
   Paperclip,
-  Pencil,
 } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { Markdown } from "@/core/markdown/Markdown";
-import { PhotoViewer, cn, type PhotoViewerItem } from "@/core/ui";
+import { PhotoViewer, type PhotoViewerItem } from "@/core/ui";
 import type { TripDocument, TripStage } from "../../types";
 import { stageIcon } from "../stageIcon";
 import {
@@ -20,6 +19,7 @@ import {
   stagePhotosListUrl,
   type StagePhotoEntry,
 } from "../tripUtils";
+import "./stage-motion.css";
 
 export interface StageCardProps {
   stage: TripStage;
@@ -27,7 +27,6 @@ export interface StageCardProps {
   /** L'orario si sovrappone a un'altra tappa del giorno. */
   colliding: boolean;
   onOpenDocument: (doc: TripDocument) => void;
-  onAskModification?: () => void;
 }
 
 const MAX_STAGE_PHOTOS = 6;
@@ -63,17 +62,17 @@ function appendLargeParam(url: string): string {
 }
 
 /**
- * Card ricca in sola lettura di una tappa: miniatura foto cliccabile (o tile colorata di
- * ripiego), pillola orario, titolo, indirizzo, anteprima a due righe ed espansione fluida
- * con descrizione completa, galleria fino a 6 foto apribili nel visore, documenti allegati
- * (sola lettura), Maps e bozza in chat.
+ * Card ricca in sola lettura di una tappa (Itinerario v2): miniatura foto 112×96
+ * cliccabile (o tile neutra di ripiego), orario neutro, titolo, indirizzo, anteprima a
+ * due righe che si ritira all'apertura (`1fr → 0fr`), espansione fluida (`0fr → 1fr`) con
+ * descrizione completa, sotto-passi muted, galleria fino a 6 foto apribili nel visore,
+ * documenti allegati (sola lettura) e link a Google Maps.
  */
 export function StageCard({
   stage,
   documents,
   colliding,
   onOpenDocument,
-  onAskModification,
 }: StageCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [failedIndices, setFailedIndices] = useState<Record<number, boolean>>({});
@@ -194,25 +193,27 @@ export function StageCard({
   const headerBody = (
     <span className="min-w-0 flex-1">
       {stage.timeSlot && (
-        <span className="mb-1 inline-block rounded-pill bg-accent-soft px-2 py-0.5 text-micro font-medium text-accent">
+        <span className="block text-meta tabular-nums text-muted">
           {stage.timeSlot}
         </span>
       )}
-      <span className="block break-words text-title font-medium leading-snug text-primary">
+      <span className="mt-0.5 block break-words text-body font-medium leading-snug text-primary">
         {stage.activityTitle}
       </span>
       {stage.locationAddress && (
-        <span className="mt-0.5 flex items-start gap-1 text-meta text-secondary">
+        <span className="mt-1 flex items-start gap-1 text-meta text-secondary">
           <MapPin
-            className="mt-0.5 h-3 w-3 shrink-0 text-accent"
+            className="mt-0.5 h-3 w-3 shrink-0 text-muted"
             aria-hidden="true"
           />
           <span className="min-w-0 break-words">{stage.locationAddress}</span>
         </span>
       )}
       {preview.length > 0 && (
-        <span className="mt-1 line-clamp-2 text-meta text-muted">
-          {preview}
+        <span className="stage-desc-wrap mt-1">
+          <span className="line-clamp-2 min-h-0 overflow-hidden text-meta text-muted">
+            {preview}
+          </span>
         </span>
       )}
     </span>
@@ -220,23 +221,23 @@ export function StageCard({
 
   const chevron = (
     <ChevronRight
-      className={cn(
-        "h-4 w-4 shrink-0 text-muted transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)]",
-        expanded && "rotate-90",
-      )}
+      className="stage-chevron h-4 w-4 shrink-0 text-muted"
       aria-hidden="true"
     />
   );
 
   return (
-    <li className="motion-card-lift overflow-hidden rounded-card bg-surface shadow-soft">
+    <li
+      data-open={expanded ? "true" : "false"}
+      className="stage-card motion-card-lift overflow-hidden rounded-card bg-surface shadow-soft ring-1 ring-subtle"
+    >
       {thumbEntry ? (
         <div className="flex w-full items-center gap-3 p-3">
           <button
             type="button"
             onClick={() => setViewerIndex(0)}
             aria-label={t("trips.openStagePhotosAria", { title: stage.activityTitle })}
-            className="tap-target flex h-[74px] w-[74px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-card bg-accent-soft text-display text-accent ring-1 ring-subtle transition-opacity duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:opacity-90"
+            className="tap-target flex h-24 w-28 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-card bg-elevated text-display text-secondary ring-1 ring-subtle transition-opacity duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:opacity-90"
           >
             <img
               src={thumbEntry.url}
@@ -277,7 +278,7 @@ export function StageCard({
         >
           <span
             data-stage-photo-fallback="true"
-            className="flex h-[74px] w-[74px] shrink-0 items-center justify-center overflow-hidden rounded-card bg-accent-soft text-display text-accent ring-1 ring-subtle"
+            className="flex h-24 w-28 shrink-0 items-center justify-center overflow-hidden rounded-card bg-elevated text-display text-secondary ring-1 ring-subtle"
           >
             {fallbackTileContent}
           </span>
@@ -286,10 +287,15 @@ export function StageCard({
         </button>
       )}
 
-      {expanded && (
-        <div className="motion-disclosure-in">
-          <div className="motion-disclosure-inner">
-            <div className="flex flex-col gap-3 border-t border-subtle px-3 pb-3 pt-3">
+      <div
+        className="stage-body-wrap"
+        data-stage-body="true"
+        inert={!expanded}
+        aria-hidden={!expanded ? true : undefined}
+      >
+        <div className="stage-body-clip">
+          <div className="stage-body px-3 pb-3">
+            <div className="stage-body-inner flex flex-col gap-3 pt-3">
               {colliding && (
                 <p className="flex items-start gap-1.5 rounded-control bg-danger-soft px-2 py-1.5 text-micro text-danger">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -317,7 +323,7 @@ export function StageCard({
                     >
                       <span
                         aria-hidden="true"
-                        className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-pill bg-accent"
+                        className="mt-2 h-1 w-1 shrink-0 rounded-full bg-muted/60"
                       />
                       <span className="min-w-0 break-words">{step}</span>
                     </li>
@@ -326,7 +332,7 @@ export function StageCard({
               )}
 
               {galleryEntries.length > 0 && (
-                <div className="scroll-slim flex gap-2 overflow-x-auto pb-0.5">
+                <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5">
                   {galleryEntries.map(({ entry, originalIndex }, visibleIdx) => (
                     <button
                       key={`${originalIndex}:${entry.url}`}
@@ -388,35 +394,26 @@ export function StageCard({
                 </div>
               )}
 
-              {(link || onAskModification) && (
-                <div className="flex flex-wrap items-center gap-4 pt-1">
-                  {link && (
-                    <a
-                      href={link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="tap-target inline-flex items-center gap-1.5 text-meta font-medium text-accent hover:underline"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                      {t("trips.openInMaps")}
-                    </a>
-                  )}
-                  {onAskModification && (
-                    <button
-                      type="button"
-                      onClick={onAskModification}
-                      className="tap-target inline-flex items-center gap-1.5 text-meta text-muted transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-primary"
-                    >
-                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                      {t("trips.askModification")}
-                    </button>
-                  )}
+              {link && (
+                <div className="flex items-center pt-1">
+                  <a
+                    href={link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="tap-target group/maps inline-flex items-center gap-1.5 text-meta font-medium text-secondary transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-accent"
+                  >
+                    <ExternalLink
+                      className="h-3.5 w-3.5 text-muted transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] group-hover/maps:text-accent"
+                      aria-hidden="true"
+                    />
+                    {t("trips.openInMaps")}
+                  </a>
                 </div>
               )}
             </div>
           </div>
         </div>
-      )}
+      </div>
 
       <PhotoViewer
         open={viewerIndex !== null && viewerPhotos.length > 0}

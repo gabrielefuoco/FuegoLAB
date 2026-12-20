@@ -16,6 +16,7 @@ const { ThemeProvider } = await import("@/core/theme/ThemeProvider");
 const { default: OpenUIRenderer } = await import("../OpenUIRenderer");
 
 let root: Root | null = null;
+const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
   resetDomUrl();
@@ -25,6 +26,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   document.body.innerHTML = "";
+  globalThis.fetch = originalFetch;
 });
 
 async function flush(ms = 40) {
@@ -233,5 +235,185 @@ describe("PlacesCarousel OpenUI widget", () => {
     await flush(10);
     expect(host.querySelector('img[alt="PARÉMI"]')).toBeNull();
     expect(host.querySelector('[data-place-photo-fallback="true"]')).not.toBeNull();
+  });
+
+  test("griglia container query 2/3/4 colonne con @container sull'antenato, mai sulla griglia stessa", async () => {
+    const errors: string[] = [];
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+
+    act(() => {
+      root!.render(
+        <AuthProvider>
+          <ThemeProvider>
+            <OpenUIRenderer response={SPEC} onParseError={(msg) => errors.push(msg)} />
+          </ThemeProvider>
+        </AuthProvider>,
+      );
+    });
+    await waitFor(() => host.querySelector('[data-places-grid="true"]') !== null);
+
+    expect(errors).toEqual([]);
+    expect(host.querySelectorAll("button button")).toHaveLength(0);
+
+    const container = host.querySelector('[data-places-carousel-container="true"]')!;
+    const grid = host.querySelector('[data-places-grid="true"]')!;
+    expect(container.className.split(/\s+/)).toContain("@container");
+    expect(grid.className.split(/\s+/)).not.toContain("@container");
+
+    const gridClasses = grid.className.split(/\s+/);
+    expect(gridClasses).toContain("@[560px]:grid");
+    expect(gridClasses).toContain("@[560px]:grid-cols-2");
+    expect(gridClasses).toContain("@[760px]:grid-cols-3");
+    expect(gridClasses).toContain("@[1200px]:grid-cols-4");
+    expect(gridClasses).toContain("@[560px]:overflow-visible");
+    expect(gridClasses).toContain("@[560px]:pb-0");
+
+    const scrollHint = [...host.querySelectorAll("span")].find((s) =>
+      s.textContent?.includes("scorri"),
+    )!;
+    expect(scrollHint.className.split(/\s+/)).toContain("@[560px]:hidden");
+  });
+
+  test("click su foto apre PhotoViewer con più foto da /api/places/photos, navigazione e ripristino focus alla chiusura", async () => {
+    const calls: Array<{ url: string; credentials?: RequestCredentials }> = [];
+    const photosPayload = [
+      {
+        url: "/api/places/photo?name=PAR%C3%89MI&i=0",
+        largeUrl: "/api/places/photo?name=PAR%C3%89MI&i=0&large=1",
+      },
+      {
+        url: "/api/places/photo?name=PAR%C3%89MI&i=1",
+        largeUrl: "/api/places/photo?name=PAR%C3%89MI&i=1&large=1",
+      },
+      {
+        url: "/api/places/photo?name=PAR%C3%89MI&i=2",
+        largeUrl: "/api/places/photo?name=PAR%C3%89MI&i=2&large=1",
+      },
+    ];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), credentials: init?.credentials });
+      return new Response(JSON.stringify({ photos: photosPayload }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+
+    act(() => {
+      root!.render(
+        <AuthProvider>
+          <ThemeProvider>
+            <OpenUIRenderer response={SPEC} />
+          </ThemeProvider>
+        </AuthProvider>,
+      );
+    });
+    await waitFor(() => host.querySelector('img[alt="PARÉMI"]') !== null);
+
+    const photoTrigger = host.querySelector(
+      'button[aria-label="Apri le foto di PARÉMI"]',
+    ) as HTMLButtonElement;
+    photoTrigger.focus();
+    act(() => {
+      photoTrigger.click();
+    });
+
+    await waitFor(() => document.body.querySelector('[role="dialog"]') !== null);
+    expect(calls).toEqual([
+      {
+        url: "/api/places/photos?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010&lat=48.2086&lng=16.3757&limit=6",
+        credentials: "include",
+      },
+    ]);
+
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector('[data-photoviewer-counter="true"]')!.textContent).toBe("1 / 3");
+    expect((dialog.querySelector("img") as HTMLImageElement).getAttribute("src")).toBe(
+      photosPayload[0]!.largeUrl,
+    );
+    expect((dialog.querySelector("img") as HTMLImageElement).getAttribute("alt")).toBe(
+      "PARÉMI, foto 1",
+    );
+
+    const nextBtn = dialog.querySelector('button[aria-label="Foto successiva"]') as HTMLButtonElement;
+    act(() => nextBtn.click());
+    expect(dialog.querySelector('[data-photoviewer-counter="true"]')!.textContent).toBe("2 / 3");
+
+    const closeBtn = dialog.querySelector('button[aria-label="Chiudi"]') as HTMLButtonElement;
+    act(() => closeBtn.click());
+    await waitFor(() => document.body.querySelector('[role="dialog"]') === null);
+    await flush(10);
+    expect(document.activeElement).toBe(photoTrigger);
+  });
+
+  test("click su titolo omette (0,0) e apre PhotoViewer; fallback su lista vuota o errore fetch", async () => {
+    const requestedUrls: string[] = [];
+    let mode: "empty" | "error" = "empty";
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requestedUrls.push(String(input));
+      if (mode === "empty") {
+        return new Response(JSON.stringify({ photos: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error("rete non raggiungibile");
+    }) as typeof fetch;
+
+    const specZeroCoords = [
+      'root = PlacesCarousel("Vienna", "Centro", "Giorno 1|Giorno 2", [PlaceCard("PARÉMI", 4.6, "8 €", "8–18", "Bäckerstraße 10, 1010 Wien", "Boulangerie", 0, 0)])',
+    ].join("\n");
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+
+    act(() => {
+      root!.render(
+        <AuthProvider>
+          <ThemeProvider>
+            <OpenUIRenderer response={specZeroCoords} />
+          </ThemeProvider>
+        </AuthProvider>,
+      );
+    });
+    await waitFor(() => host.querySelector('img[alt="PARÉMI"]') !== null);
+
+    // Click sul titolo con lista vuota -> URL senza lat=0,lng=0 + fallback a buildPlacePhotoUrl
+    const titleBtn = [...host.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "PARÉMI",
+    ) as HTMLButtonElement;
+    titleBtn.focus();
+    act(() => titleBtn.click());
+
+    await waitFor(() => document.body.querySelector('[role="dialog"]') !== null);
+    expect(requestedUrls).toEqual([
+      "/api/places/photos?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010%2C%201010%20Wien&limit=6",
+    ]);
+    let dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector('[data-photoviewer-counter="true"]')!.textContent).toBe("1 / 1");
+    expect((dialog.querySelector("img") as HTMLImageElement).getAttribute("src")).toBe(
+      "/api/places/photo?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010%2C%201010%20Wien&i=0",
+    );
+
+    act(() => {
+      (dialog.querySelector('button[aria-label="Chiudi"]') as HTMLButtonElement).click();
+    });
+    await waitFor(() => document.body.querySelector('[role="dialog"]') === null);
+
+    // Errore di rete -> apre comunque PhotoViewer con 1 foto di fallback
+    mode = "error";
+    act(() => titleBtn.click());
+    await waitFor(() => document.body.querySelector('[role="dialog"]') !== null);
+    dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector('[data-photoviewer-counter="true"]')!.textContent).toBe("1 / 1");
+    expect((dialog.querySelector("img") as HTMLImageElement).getAttribute("src")).toBe(
+      "/api/places/photo?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010%2C%201010%20Wien&i=0",
+    );
   });
 });

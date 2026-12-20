@@ -120,7 +120,9 @@ function makeDay(over: Partial<TripDay> = {}): TripDay {
   };
 }
 
-function makeStage(over: Partial<TripStage> = {}): TripStage {
+function makeStage(
+  over: Partial<TripStage & { placeId?: string | null }> = {},
+): TripStage & { placeId?: string | null } {
   return {
     id: "s1",
     dayId: "d1",
@@ -132,11 +134,12 @@ function makeStage(over: Partial<TripStage> = {}): TripStage {
     lat: null,
     lng: null,
     locationAddress: null,
+    placeId: null,
     subSteps: [],
     imageUrl: null,
     createdAt: "2026-12-01T10:00:00.000Z",
     ...over,
-  };
+  } as TripStage & { placeId?: string | null };
 }
 
 function makeDocument(over: Partial<TripDocument> = {}): TripDocument {
@@ -152,10 +155,10 @@ function makeDocument(over: Partial<TripDocument> = {}): TripDocument {
 }
 
 const giorni = [
-  makeDay({ id: "d1", title: "Giorno 1", dayName: "Sabato", dateStr: "12 luglio", zones: "Kazimierz" }),
+  makeDay({ id: "d1", title: "Giorno 1 — Cracovia", dayName: "Sabato", dateStr: "12 luglio", zones: "Kazimierz", anchorAddress: "Centro" }),
   makeDay({ id: "d2", title: "Giorno 2", sortOrder: 1 }),
 ];
-const tappe: TripStage[] = [
+const tappe: Array<TripStage & { placeId?: string | null }> = [
   makeStage({
     id: "s1",
     dayId: "d1",
@@ -164,6 +167,7 @@ const tappe: TripStage[] = [
     timeSlot: "10:00 - 12:00",
     description: "**Castello** sulla collina",
     locationAddress: "Wawel 5, Cracovia",
+    placeId: "ChIJ-wawel",
     subSteps: ["Comprare i biglietti", "Visitare la cappella"],
     lat: 50.0546,
     lng: 19.9354,
@@ -189,33 +193,64 @@ function pannello(over: Partial<React.ComponentProps<typeof TripsPanel>> = {}) {
     failed: false,
     onRetry: () => {},
     onOpenDocument: () => {},
-    onAskModification: () => {},
     ...over,
   };
   return monta(<TripsPanel {...props} />);
 }
 
 describe("TripsPanel — timeline in sola lettura", () => {
-  test("mostra il viaggio, i giorni, le tappe del giorno scelto e nessuna azione di modifica/CSV", () => {
-    const host = pannello();
-    expect(host.textContent).toContain("Cracovia con Marco");
-    expect(host.textContent).toContain("2 giorni");
-    expect(host.textContent).toContain("Sabato · 12 luglio · Kazimierz");
+  test("mostra testata v2 senza kicker, chip neutri con accento solo sull'attivo, header giorno compatto e sola lettura", () => {
+    const viennaDays = [
+      makeDay({ id: "d1", title: "Giorno 1 — Vienna", dateStr: "2027-01-14", zones: "Vienna, Austria", anchorAddress: "Stephansplatz" }),
+      makeDay({ id: "d2", title: "Giorno 2 — Schönbrunn", dateStr: "2027-01-15", sortOrder: 1 }),
+      makeDay({ id: "d3", title: "Arrivo tardivo", dateStr: "2027-01-16", sortOrder: 2 }),
+      makeDay({ id: "d4", title: "Giorno 4", dateStr: "2027-01-17", sortOrder: 3 }),
+    ];
+    const host = pannello({
+      tripName: "Vienna",
+      days: viennaDays,
+      stagesByDay: { d1: tappe.slice(0, 2), d2: [], d3: tappe.slice(2), d4: [] },
+    });
+
+    const header = host.querySelector("header")!;
+    expect(header.textContent).toContain("Vienna");
+    expect(header.textContent).toContain("4 giorni · 14–17 gennaio 2027");
+    expect(header.textContent).not.toContain("Viaggio");
+
+    // Header giorno compatto senza ripetizione titolo generico né zones/anchorAddress
+    expect(host.textContent).toContain("gio 14 gen · 2 tappe");
+    expect(host.textContent).not.toContain("Vienna, Austria");
+    expect(host.textContent).not.toContain("Stephansplatz");
     expect(host.textContent).toContain("Wawel");
     expect(host.textContent).toContain("Rynek");
-    expect(host.textContent).not.toContain("Kazimierz e dintorni");
-    // Solo lettura: nessun pulsante di creazione/modifica/importazione
+
+    // Solo lettura: nessun pulsante di creazione/modifica/importazione né "Chiedi una modifica all'agente"
     expect(host.textContent).not.toContain("Nuovo giorno");
     expect(host.textContent).not.toContain("Nuova tappa");
     expect(host.textContent).not.toContain("Importa CSV");
+    expect(host.textContent).not.toContain("Chiedi una modifica all'agente");
     expect(host.querySelector('button[aria-label="Modifica giorno"]')).toBeNull();
-    expect(host.textContent).toContain("chiedilo in chat al Pianificatore");
+    expect(host.textContent).toContain("Per modificare il viaggio, scrivilo in chat al Pianificatore.");
 
     const linguette = [
       ...host.querySelectorAll('[role="tablist"][aria-label="Giorni del viaggio"] [role="tab"]'),
     ];
-    expect(linguette.map((tab) => tab.textContent)).toEqual(["Giorno 1", "Giorno 2"]);
+    expect(linguette.map((tab) => tab.textContent)).toEqual([
+      "Giorno 1",
+      "Giorno 2",
+      "Arrivo tardivo",
+      "Giorno 4",
+    ]);
     expect(linguette[0]!.getAttribute("aria-selected")).toBe("true");
+    // Accento solo sul chip attivo; gli inattivi sono neutri (bg-elevated, niente bg-accent-soft)
+    expect(linguette[0]!.className).toContain("bg-accent");
+    expect(linguette[1]!.className).toContain("bg-elevated");
+    expect(linguette[1]!.className).not.toContain("bg-accent-soft");
+
+    // Selezionando un giorno con titolo personalizzato lo mostra una volta
+    clicca(linguette[2]!);
+    expect(host.textContent).toContain("Arrivo tardivo");
+    expect(host.textContent).toContain("sab 16 gen · 1 tappa");
   });
 
   test("cambia giorno dalle linguette e passa il giorno selezionato alla mappa", () => {
@@ -253,7 +288,7 @@ describe("TripsPanel — timeline in sola lettura", () => {
     }
   });
 
-  test("foto da /api/places/photos, fallback su errore/assenza coordinate, espansione, documenti in lettura e link agente", async () => {
+  test("foto da /api/places/photos, fallback su errore/assenza coordinate, espansione animata con inert, documenti in lettura e Maps con query_place_id", async () => {
     const requestedUrls: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -275,10 +310,8 @@ describe("TripsPanel — timeline in sola lettura", () => {
     }) as typeof fetch;
 
     const openedDocs: string[] = [];
-    const asked: string[] = [];
     const host = pannello({
       onOpenDocument: (doc) => openedDocs.push(doc.id),
-      onAskModification: (stage, day) => asked.push(`${day.id}:${stage.id}`),
     });
 
     await attendi(() => host.querySelector("li img") !== null);
@@ -288,10 +321,16 @@ describe("TripsPanel — timeline in sola lettura", () => {
       "/api/places/photos?name=Wawel&address=Wawel%205%2C%20Cracovia&lat=50.0546&lng=19.9354&limit=6",
     ]);
 
-    const items = [...host.querySelectorAll("li")];
+    const items = [...host.querySelectorAll("ul > li.stage-card")];
     const cards = [...host.querySelectorAll("button[aria-expanded]")];
     expect(cards).toHaveLength(2);
     expect(host.querySelectorAll("button button")).toHaveLength(0);
+
+    // Da chiusa la body wrapper ha inert + aria-hidden e data-open="false"
+    const firstBodyWrap = items[0]!.querySelector('[data-stage-body="true"]')!;
+    expect(items[0]!.getAttribute("data-open")).toBe("false");
+    expect(firstBodyWrap.hasAttribute("inert")).toBe(true);
+    expect(firstBodyWrap.getAttribute("aria-hidden")).toBe("true");
 
     const thumbImg = items[0]!.querySelector("img") as HTMLImageElement;
     expect(thumbImg).not.toBeNull();
@@ -299,6 +338,10 @@ describe("TripsPanel — timeline in sola lettura", () => {
     expect(thumbImg.getAttribute("alt")).toBe("Foto di Wawel (1)");
     expect(items[1]!.querySelector("img")).toBeNull();
     expect(cards[1]!.textContent).toContain("🏛️");
+    // Fallback neutro (bg-elevated, niente bg-accent-soft)
+    expect(
+      items[1]!.querySelector('[data-stage-photo-fallback="true"]')!.className,
+    ).toContain("bg-elevated");
 
     // Se l'unica foto va in errore (404), sparisce l'<img> e resta il fallback
     act(() => {
@@ -307,28 +350,29 @@ describe("TripsPanel — timeline in sola lettura", () => {
     expect(items[0]!.querySelector("img")).toBeNull();
     expect(items[0]!.querySelector('[data-stage-photo-fallback="true"]')).not.toBeNull();
 
-    // Espansione della prima tappa: descrizione, sotto-passi, documenti, Maps e bozza
+    // Espansione della prima tappa: rimuove inert/aria-hidden, mostra descrizione, sotto-passi, documenti e Maps
     const expandFirst = host.querySelectorAll("button[aria-expanded]")[0]!;
     clicca(expandFirst);
     expect(expandFirst.getAttribute("aria-expanded")).toBe("true");
+    expect(items[0]!.getAttribute("data-open")).toBe("true");
+    expect(firstBodyWrap.hasAttribute("inert")).toBe(false);
+    expect(firstBodyWrap.getAttribute("aria-hidden")).toBeNull();
     expect(host.textContent).toContain("Comprare i biglietti");
     expect(host.textContent).toContain("Visitare la cappella");
     expect(host.textContent).toContain("Wawel 5, Cracovia");
     expect(host.textContent).toContain("Orario sovrapposto a un'altra tappa");
     expect(host.textContent).toContain("biglietto.pdf");
     expect(host.textContent).not.toContain("Modifica tappa");
+    expect(host.textContent).not.toContain("Chiedi una modifica all'agente");
     expect(host.querySelector('button[aria-label="Sposta su"]')).toBeNull();
 
     clicca(bottoneConTesto(host, "biglietto.pdf"));
     expect(openedDocs).toEqual(["doc1"]);
 
-    clicca(bottoneConTesto(host, "Chiedi una modifica all'agente"));
-    expect(asked).toEqual(["d1:s1"]);
-
     const mapsAnchor = host.querySelector('a[href^="https://www.google.com/maps/search/"]');
-    // Con coordinate valide il link apre il punto esatto (QA1 BUG-3), non l'indirizzo.
+    // Link Maps: nome+indirizzo senza duplicazione + query_place_id
     expect(mapsAnchor?.getAttribute("href")).toBe(
-      "https://www.google.com/maps/search/?api=1&query=50.0546%2C19.9354",
+      "https://www.google.com/maps/search/?api=1&query=Wawel%205%2C%20Cracovia&query_place_id=ChIJ-wawel",
     );
   });
 
