@@ -84,8 +84,27 @@ const placesCarouselSchema = emptyObj.extend({
   places: (PlaceCard.ref as unknown as { array: () => unknown }).array(),
 });
 
-export function buildPlacePhotoUrl(place: Pick<PlaceCardData, "name" | "lat" | "lng">): string {
-  return `/api/places/photo?name=${encodeURIComponent(place.name)}&lat=${encodeURIComponent(String(place.lat))}&lng=${encodeURIComponent(String(place.lng))}&i=0`;
+export function buildPlacePhotoUrl(
+  place: Pick<PlaceCardData, "name"> &
+    Partial<Pick<PlaceCardData, "address" | "lat" | "lng">>,
+): string {
+  const params = [`name=${encodeURIComponent(place.name.trim())}`];
+  const address = place.address?.trim();
+  if (address) {
+    params.push(`address=${encodeURIComponent(address)}`);
+  }
+  if (
+    typeof place.lat === "number" &&
+    Number.isFinite(place.lat) &&
+    typeof place.lng === "number" &&
+    Number.isFinite(place.lng) &&
+    !(place.lat === 0 && place.lng === 0)
+  ) {
+    params.push(`lat=${encodeURIComponent(String(place.lat))}`);
+    params.push(`lng=${encodeURIComponent(String(place.lng))}`);
+  }
+  params.push("i=0");
+  return `/api/places/photo?${params.join("&")}`;
 }
 
 function readPlace(node: PlaceCardNode | undefined): PlaceCardData {

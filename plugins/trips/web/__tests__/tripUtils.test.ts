@@ -8,12 +8,14 @@ import {
   findTimeCollisions,
   groupDocumentsByStage,
   groupStagesByDay,
+  hasValidStagePhotoCoordinates,
   mapsUrl,
   parseTimeSlot,
   resolveSelectedDayId,
   sortDays,
   sortStages,
   stagePhotoUrl,
+  stagePhotosListUrl,
 } from "../tripUtils";
 
 function makeDay(over: Partial<TripDay> = {}): TripDay {
@@ -194,8 +196,17 @@ describe("luoghi, foto e bozze chat", () => {
     expect(mapsUrl(makeStage())).toBeNull();
   });
 
-  test("stagePhotoUrl costruisce /api/places/photo solo con coordinate valide", () => {
+  test("stagePhotoUrl e stagePhotosListUrl supportano coordinate valide o nome+indirizzo e omettono (0,0)", () => {
     expect(stagePhotoUrl(makeStage({ activityTitle: "Cattedrale" }))).toBeNull();
+    expect(stagePhotosListUrl(makeStage({ activityTitle: "Cattedrale" }))).toBeNull();
+    expect(
+      stagePhotoUrl(makeStage({ activityTitle: "Cattedrale", lat: 0, lng: 0 })),
+    ).toBeNull();
+    expect(
+      stagePhotosListUrl(makeStage({ activityTitle: "Cattedrale", lat: 0, lng: 0 })),
+    ).toBeNull();
+    expect(hasValidStagePhotoCoordinates(makeStage({ lat: 0, lng: 0 }))).toBe(false);
+
     expect(
       stagePhotoUrl(
         makeStage({ activityTitle: "Cattedrale di Santo Stefano", lat: 48.2085, lng: 16.3731 }),
@@ -203,6 +214,44 @@ describe("luoghi, foto e bozze chat", () => {
       ),
     ).toBe(
       "/api/places/photo?name=Cattedrale%20di%20Santo%20Stefano&lat=48.2085&lng=16.3731&i=2",
+    );
+
+    // Coordinate (0,0) ma indirizzo presente: usa nome+indirizzo senza lat=0,lng=0
+    expect(
+      stagePhotoUrl(
+        makeStage({
+          activityTitle: "PARÉMI",
+          locationAddress: "Bäckerstraße 10, 1010 Wien",
+          lat: 0,
+          lng: 0,
+        }),
+      ),
+    ).toBe(
+      "/api/places/photo?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010%2C%201010%20Wien&i=0",
+    );
+    expect(
+      stagePhotosListUrl(
+        makeStage({
+          activityTitle: "PARÉMI",
+          locationAddress: "Bäckerstraße 10, 1010 Wien",
+          lat: 0,
+          lng: 0,
+        }),
+      ),
+    ).toBe(
+      "/api/places/photos?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010%2C%201010%20Wien&limit=6",
+    );
+    expect(
+      stagePhotosListUrl(
+        makeStage({
+          activityTitle: "Wawel",
+          locationAddress: "Wawel 5, Cracovia",
+          lat: 50.0546,
+          lng: 19.9354,
+        }),
+      ),
+    ).toBe(
+      "/api/places/photos?name=Wawel&address=Wawel%205%2C%20Cracovia&lat=50.0546&lng=19.9354&limit=6",
     );
   });
 

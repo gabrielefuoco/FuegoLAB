@@ -1,14 +1,25 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import "@/core/ui/__tests__/dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { AuthProvider } from "@/core/auth/AuthContext";
-import { ThemeProvider } from "@/core/theme/ThemeProvider";
 import type { WidgetAction } from "../types";
 
+function resetDomUrl() {
+  (window as unknown as { happyDOM?: { setURL: (url: string) => void } }).happyDOM?.setURL(
+    "http://localhost:3000/",
+  );
+}
+resetDomUrl();
+
+const { AuthProvider } = await import("@/core/auth/AuthContext");
+const { ThemeProvider } = await import("@/core/theme/ThemeProvider");
 const { default: OpenUIRenderer } = await import("../OpenUIRenderer");
 
 let root: Root | null = null;
+
+beforeEach(() => {
+  resetDomUrl();
+});
 
 afterEach(() => {
   act(() => root?.unmount());
@@ -76,11 +87,11 @@ describe("PlacesCarousel OpenUI widget", () => {
     // rating === 0 non mostra il badge stella sulla seconda card
     expect(host.textContent).not.toContain("★ 0.0");
 
-    // URL foto richiesto
+    // URL foto richiesto (include name, address e coordinate valide)
     const paremiImg = host.querySelector('img[alt="PARÉMI"]') as HTMLImageElement;
     expect(paremiImg).not.toBeNull();
     expect(paremiImg.getAttribute("src")).toBe(
-      "/api/places/photo?name=PAR%C3%89MI&lat=48.2086&lng=16.3757&i=0",
+      "/api/places/photo?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010&lat=48.2086&lng=16.3757&i=0",
     );
 
     // Click su Giorno 2 della prima card -> mostra barra azione in fondo
@@ -178,5 +189,49 @@ describe("PlacesCarousel OpenUI widget", () => {
     expect(host.textContent).not.toContain("2 posti · 2 posti");
     // BUG-5: nessun footer hint quando days è vuoto
     expect(host.textContent).not.toContain("Tocca un giorno");
+  });
+
+  test("lat=0,lng=0 omette le coordinate e usa name+address oppure solo name; onError mantiene il fallback", async () => {
+    const errors: string[] = [];
+    const noCoordsSpec = [
+      'root = PlacesCarousel("Vienna", "Senza coordinate", "", [PlaceCard("PARÉMI", 4.6, "8 €", "8–18", "Bäckerstraße 10, 1010 Wien", "Boulangerie", 0, 0), PlaceCard("Kaffeeküche", 0, "", "", "", "Caffè", 0, 0)])',
+    ].join("\n");
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+
+    act(() => {
+      root!.render(
+        <AuthProvider>
+          <ThemeProvider>
+            <OpenUIRenderer
+              response={noCoordsSpec}
+              onParseError={(msg) => errors.push(msg)}
+            />
+          </ThemeProvider>
+        </AuthProvider>,
+      );
+    });
+    await waitFor(() => host.querySelector('img[alt="PARÉMI"]') !== null);
+
+    expect(errors).toEqual([]);
+    const withAddress = host.querySelector('img[alt="PARÉMI"]') as HTMLImageElement;
+    expect(withAddress.getAttribute("src")).toBe(
+      "/api/places/photo?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010%2C%201010%20Wien&i=0",
+    );
+
+    const nameOnly = host.querySelector('img[alt="Kaffeeküche"]') as HTMLImageElement;
+    expect(nameOnly.getAttribute("src")).toBe(
+      "/api/places/photo?name=Kaffeek%C3%BCche&i=0",
+    );
+
+    // Fallback onError continua a funzionare anche con URL senza coordinate
+    act(() => {
+      withAddress.dispatchEvent(new Event("error"));
+    });
+    await flush(10);
+    expect(host.querySelector('img[alt="PARÉMI"]')).toBeNull();
+    expect(host.querySelector('[data-place-photo-fallback="true"]')).not.toBeNull();
   });
 });
