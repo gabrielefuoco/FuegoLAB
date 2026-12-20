@@ -91,7 +91,6 @@ export const STRINGS_IT = {
     collapseAria: "Richiudi la barra",
     expandAria: "Apri le conversazioni",
     closeSidebarAria: "Chiudi le conversazioni",
-    sidebarTitle: "Conversazioni",
     newChat: "Nuova chat",
     /** La pillola della cronologia: recenti / archiviate / cerca. */
     recentChats: "Recenti",
@@ -227,8 +226,6 @@ export const STRINGS_IT = {
       "Anteprima troncata: il file è troppo lungo da mostrare per intero.",
     attachmentDownloadAction: "Scarica",
     attachmentUploading: "Carico {n} file...",
-    voiceAria: "Messaggio vocale (non ancora disponibile)",
-    voiceSoon: "Messaggi vocali: presto disponibile",
     stepDone: "passo completato",
     stepFailed: "passo fallito",
     thoughtOnce: "Ha pensato",
@@ -309,7 +306,6 @@ export const STRINGS_IT = {
     ctxKilo: "{value}k ctx",
     compactionRunning: "Sto riassumendo la conversazione…",
     compactionDone: "Conversazione riassunta",
-    compactionDoneUnknown: "Conversazione riassunta",
     compactionFailed: "Non sono riuscito a riassumere",
     /* Il dettaglio tecnico (token prima/dopo) resta nel tooltip, non nel flusso della chat. */
     compactionTokens: "Contesto: {before} → {after} token",

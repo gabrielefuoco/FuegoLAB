@@ -76,7 +76,7 @@ describe("PanelHeader", () => {
     expect(tablist).not.toBeNull();
     const wrapperPillola = tablist.parentElement!;
     expect(wrapperPillola.className).toContain("ml-auto");
-    expect(wrapperPillola.className).toContain("rounded-control");
+    expect(wrapperPillola.className).toContain("rounded-pill");
     expect(header.lastElementChild).toBe(wrapperPillola);
 
     // I comandi (tutto schermo, chiudi) precedono la pillola nell'ordine DOM.

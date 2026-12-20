@@ -321,5 +321,29 @@ describe("AppSidebar su telefono", () => {
   test("con una sola istanza nessuna riga di istanze: gli agenti restano come oggi", () => {
     const host = monta(<AppSidebar {...base} variant="mobile" />);
     expect(host.querySelector('button[aria-label="Nuova istanza"]')).toBeNull();
+    expect(host.querySelector('button[aria-label="Chiudi le conversazioni"]')).not.toBeNull();
+  });
+
+  test("su telefono mostra l'icona dell'agente se dichiarata e usa onHome nel footer", () => {
+    let homeCalls = 0;
+    const IconaAgente = ({ className }: { className?: string }) => (
+      <svg data-testid="mobile-agent-icon" className={className} />
+    );
+    const host = monta(
+      <AppSidebar
+        {...base}
+        variant="mobile"
+        onHome={() => (homeCalls += 1)}
+        agents={[
+          { id: "a1", name: "Coach", icon: IconaAgente },
+          { id: "a2", name: "Dieta" },
+        ]}
+        activeAgentId="a1"
+        onSelectAgent={() => {}}
+      />,
+    );
+    expect(host.querySelector('[data-testid="mobile-agent-icon"]')).not.toBeNull();
+    clicca(host.querySelector('button[aria-label="Torna al Launcher"]')!);
+    expect(homeCalls).toBe(1);
   });
 });

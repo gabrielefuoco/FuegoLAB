@@ -122,11 +122,16 @@ describe("SettingsDialog", () => {
     expect(navButton.querySelector("svg.lucide-chevron-right")).not.toBeNull();
 
     // Le righe informative sono div senza chevron (profilo, cronologia e i quattro
-    // interruttori delle notifiche).
+    // interruttori delle notifiche), e ogni scheda sopprime il bordo sull'ultima riga.
     const infoRows = [...dialog.querySelectorAll("div.border-b")];
     expect(infoRows.length >= 3).toBe(true);
     for (const row of infoRows) {
       expect(row.querySelector("svg.lucide-chevron-right")).toBeNull();
+    }
+    const cards = [...dialog.querySelectorAll("div.rounded-card.bg-canvas")];
+    expect(cards.length >= 3).toBe(true);
+    for (const card of cards) {
+      expect(card.className).toContain("[&>*:last-child]:border-b-0");
     }
 
     act(() => {

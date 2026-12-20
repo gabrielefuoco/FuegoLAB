@@ -288,7 +288,7 @@ export function HitlCarousel({
    * La card è quella condivisa (`HitlCard`): stesso corpo del plugin, stessi pulsanti, stessa
    * presentazione. Qui resta solo il montaggio nel carosello dello scorrimento orizzontale.
    */
-  const renderCard = (action: PendingAction) => {
+  const renderCard = (action: PendingAction, variant: "chat" | "full" = "chat") => {
     const draft = getDraft(action);
     const isBusy = Boolean(busyIds[action.id]) || batchBusy;
     return (
@@ -301,6 +301,7 @@ export function HitlCarousel({
         busy={isBusy}
         confirming={Boolean(busyIds[action.id])}
         error={itemErrors[action.id]}
+        variant={variant}
         onConfirm={() => void handleConfirm(action)}
         onReject={() => void handleReject(action)}
       />
@@ -325,10 +326,8 @@ export function HitlCarousel({
       )}
 
       {expiredActions.length > 0 && (
-        <div className="flex flex-col gap-2 [&>div]:w-full [&>div]:sm:w-full">
-          {expiredActions.map((action) =>
-            renderCard(action),
-          )}
+        <div className="flex flex-col gap-2">
+          {expiredActions.map((action) => renderCard(action, "full"))}
         </div>
       )}
 
@@ -336,8 +335,8 @@ export function HitlCarousel({
         <div
           className={cn(
             "space-y-2",
-            // Una card sola sta stretta (440px): è una scheda dati.
-            pendingActions.length === 1 && "mx-auto max-w-[440px]",
+            // Una card sola sta stretta (440px) sul medesimo asse sinistro della bolla.
+            pendingActions.length === 1 && "max-w-[440px]",
           )}
         >
           {pendingActions.length > 0 && (

@@ -16,15 +16,12 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
-  AlertCircle,
   Check,
   Loader2,
-  Mic,
   Paperclip,
   Plus,
   Send,
   Square,
-  Wrench,
 } from "lucide-react";
 import type {
   AttachmentDto,
@@ -61,6 +58,8 @@ import {
   IconButton,
   useToast,
 } from "@/core/ui";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
+import { Trace } from "@/core/ui/shadcn/trace";
 import {
   formatContextTokens,
   hasActiveStreamPart,
@@ -84,7 +83,12 @@ import { useChatStream } from "./useChatStream";
 import { QueueInspector } from "./QueueInspector";
 import { ChatAvatar } from "./ChatAvatar";
 import { MentionText } from "./MentionText";
-import { buildGroups, CompactionDivider, StepsBlock } from "./StreamSteps";
+import {
+  buildGroups,
+  CompactionDivider,
+  StepsBlock,
+  ToolStepTraceLine,
+} from "./StreamSteps";
 // Movimento della chat (entrate, disclosure dei passi, morph del composer): vocabolario
 // chiuso in un foglio suo, che rispetta `prefers-reduced-motion`. Vedi chat-motion.css.
 import "./chat-motion.css";
@@ -115,28 +119,6 @@ const TURN_POLL_MS = 3000;
 const PENDING_POLL_MS = 4000;
 /** Massimo di auto-riparazioni consecutive per widget rotti nella stessa chat. */
 const MAX_WIDGET_AUTO_REPAIRS = 2;
-
-function ToolStepRow({
-  label,
-  status,
-}: {
-  label: string;
-  status: "running" | "done" | "error";
-}) {
-  return (
-    <div className="flex items-center gap-2 rounded-control border border-subtle bg-elevated/60 px-3 py-2 text-meta text-secondary">
-      <Wrench className="h-3.5 w-3.5 shrink-0 text-muted" />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-      {status === "running" ? (
-        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
-      ) : status === "done" ? (
-        <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
-      ) : (
-        <AlertCircle className="h-3.5 w-3.5 shrink-0 text-danger" />
-      )}
-    </div>
-  );
-}
 
 /** Unisce gli allegati salvati a quelli annunciati durante il turno, senza duplicati. */
 function mergeAttachments(
@@ -205,7 +187,7 @@ function AssistantTurnContent({
             ? "px-0 py-1 md:px-2 md:py-2"
             : // La **bolla** si ferma alla misura di lettura, non solo il testo dentro: una card
               // larga 832 px con dentro 575 px di prosa lascia una fascia bianca vuota a destra.
-              "max-w-[var(--reading-column)] rounded-card bg-surface px-3.5 py-2.5 shadow-soft md:px-4 md:py-3",
+              "max-w-[var(--reading-column)] rounded-card bg-surface px-4 py-3 shadow-soft ring-1 ring-subtle",
         )}
       >
       {hasParts ? (
@@ -234,15 +216,15 @@ function AssistantTurnContent({
       ) : (
         <>
           {toolSummary && toolSummary.length > 0 && (
-            <div className="space-y-1.5">
+            <Trace>
               {toolSummary.map((tool, i) => (
-                <ToolStepRow
+                <ToolStepTraceLine
                   key={`${idPrefix}-legacy-tool-${i}`}
                   label={tool.toolName}
                   status={tool.ok ? "done" : "error"}
                 />
               ))}
-            </div>
+            </Trace>
           )}
           {content && (
             <AssistantBody
@@ -304,15 +286,13 @@ function TurnActions({
 }) {
   if (!actions || actions.length === 0) return null;
   return (
-    <div className="mt-2.5">
-      <HitlCarousel
-        actions={actions}
-        renderers={hitlRenderers}
-        onActionResolved={onActionResolved}
-        onActionsCommitted={onActionsCommitted}
-        onUnauthorized={onUnauthorized}
-      />
-    </div>
+    <HitlCarousel
+      actions={actions}
+      renderers={hitlRenderers}
+      onActionResolved={onActionResolved}
+      onActionsCommitted={onActionsCommitted}
+      onUnauthorized={onUnauthorized}
+    />
   );
 }
 
@@ -326,7 +306,7 @@ function TurnActions({
  * `cqw` misura il **contenitore** (la colonna della chat), non la finestra: è la stessa regola
  * della responsività dei widget.
  */
-export const FLUSSO_CHAT = "mx-auto w-full max-w-[72rem] px-2.5 md:px-[clamp(1rem,2.5cqw,2.5rem)]";
+export const FLUSSO_CHAT = "mx-auto w-full max-w-[72rem] px-3 md:px-[clamp(1rem,2.5cqw,2.5rem)]";
 
 /** `/human ciao` → «ciao»: il comando non si legge nella bolla (QA giro 3, D10). */
 function testoMostrato(raw: string): string {
@@ -463,6 +443,7 @@ export function ChatWorkspace({
 
   const [input, setInput] = useState("");
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const messagesRef = useRef<HTMLDivElement | null>(null);
@@ -1171,6 +1152,12 @@ export function ChatWorkspace({
     isStreamingRef.current = isStreaming;
   }, [isStreaming]);
   const turnActive = isStreaming || Boolean(activeTurnId);
+  const messaggiInCaricamento =
+    Boolean(activeChatId) &&
+    latestQuery.isLoading &&
+    serverMessages === null &&
+    visibleMessages.length === 0 &&
+    !isStreaming;
 
   const handleAbort = useCallback(async () => {
     const wasStreaming = isStreamingRef.current;
@@ -1916,35 +1903,66 @@ export function ChatWorkspace({
             </Button>
           </div>
         )}
-        {visibleMessages.length === 0 && !isStreaming && !messaggiNonCaricati && (
-          <div className="flex flex-col items-start gap-3 py-8">
-            <div className="min-w-0">
-              <p className="text-title font-semibold text-primary">
-                {agenteCorrente?.name ?? t("chat.emptyStateTitle")}
-              </p>
-              {agenteCorrente?.description ? (
-                <p className="mt-0.5 text-meta text-muted">{agenteCorrente.description}</p>
-              ) : null}
+        {messaggiInCaricamento && (
+          <div
+            role="status"
+            aria-label={t("common.loading")}
+            className="space-y-4 py-4"
+          >
+            <div className="flex justify-end">
+              <Skeleton className="h-10 w-48 rounded-card" />
             </div>
-            {(agenteCorrente?.starters?.length ?? 0) > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {agenteCorrente!.starters!.map((testo) => (
-                  <button
-                    key={testo}
-                    type="button"
-                    onClick={() => {
-                      setInput(testo);
-                      textareaRef.current?.focus();
-                    }}
-                    className="tap-target rounded-pill bg-surface px-3 py-1.5 text-left text-meta text-secondary shadow-soft ring-1 ring-subtle transition-colors hover:bg-elevated hover:text-primary"
-                  >
-                    {testo}
-                  </button>
-                ))}
+            <div className="flex items-start gap-2">
+              <Skeleton className="size-6 shrink-0 rounded-pill md:size-8" />
+              <div className="max-w-[var(--reading-column)] flex-1 space-y-2 rounded-card bg-surface p-4 shadow-soft ring-1 ring-subtle">
+                <Skeleton className="h-3.5 w-3/4" />
+                <Skeleton className="h-3.5 w-1/2" />
               </div>
-            ) : null}
+            </div>
           </div>
         )}
+        {visibleMessages.length === 0 &&
+          !isStreaming &&
+          !messaggiNonCaricati &&
+          !messaggiInCaricamento && (
+            <div className="flex max-w-[var(--reading-column)] flex-col items-start gap-4 py-8 md:py-12">
+              <div className="flex items-start gap-3">
+                <ChatAvatar
+                  name={agenteCorrente?.name ?? "?"}
+                  icon={agenteCorrente?.icon}
+                  tone="agent"
+                  size="md"
+                />
+                <div className="min-w-0">
+                  <p className="text-title font-semibold text-primary">
+                    {agenteCorrente?.name ?? t("chat.emptyStateTitle")}
+                  </p>
+                  {agenteCorrente?.description ? (
+                    <p className="mt-1 text-meta text-muted">
+                      {agenteCorrente.description}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              {(agenteCorrente?.starters?.length ?? 0) > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {agenteCorrente!.starters!.map((testo) => (
+                    <button
+                      key={testo}
+                      type="button"
+                      onClick={() => {
+                        setInput(testo);
+                        textareaRef.current?.focus();
+                      }}
+                      className="tap-target rounded-pill bg-surface px-3 py-2 text-left text-meta text-secondary shadow-soft ring-1 ring-subtle transition-[background-color,color,box-shadow,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated hover:text-primary hover:ring-strong active:scale-[0.98]"
+                    >
+                      {testo}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          )}
 
         {visibleMessages.map((msg) => {
           const delivered = mergeAttachments(
@@ -1973,7 +1991,7 @@ export function ChatWorkspace({
               role="article"
               className={cn(
                 "group",
-                isOwn && "flex flex-col items-end gap-0.5",
+                isOwn && "flex flex-col items-end gap-1",
                 // Solo le bolle comparse dopo il caricamento della chat: la cronologia
                 // letta dal server non si anima (sarebbe una cascata a ogni apertura).
                 freshEntryIdsRef.current.has(msg.id) && "chat-enter",
@@ -1988,7 +2006,7 @@ export function ChatWorkspace({
                       <MentionText text={testoMostrato(msg.content)} />
                     </div>
                     {msg.attachments && msg.attachments.length > 0 && (
-                      <div className="flex flex-wrap justify-end gap-1.5 px-1">
+                      <div className="flex flex-wrap justify-end gap-2 px-1">
                         {msg.attachments.map((file) => (
                           <AttachmentPill key={file.id} attachment={file} />
                         ))}
@@ -2009,7 +2027,7 @@ export function ChatWorkspace({
                     </div>
                   </>
                 ) : (
-                  <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-1 md:gap-x-2 md:gap-y-0.5">
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
                     <ChatAvatar
                       name={author?.name ?? "?"}
                       image={author?.image ?? null}
@@ -2018,12 +2036,12 @@ export function ChatWorkspace({
                     <span className="min-w-0 truncate text-micro font-medium text-secondary">
                       {author?.name ?? "?"}
                     </span>
-                    <div className="col-span-2 flex min-w-0 flex-col items-start gap-0.5 md:col-span-1 md:col-start-2">
+                    <div className="col-span-2 flex min-w-0 flex-col items-start gap-1 md:col-span-1 md:col-start-2">
                       <div className="max-w-[min(92%,var(--reading-column))] whitespace-pre-wrap rounded-card rounded-bl-control bg-elevated px-3 py-2 text-body text-primary md:max-w-[min(85%,var(--reading-column))] md:px-4">
                         <MentionText text={testoMostrato(msg.content)} />
                       </div>
                       {msg.attachments && msg.attachments.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex flex-wrap gap-2">
                           {msg.attachments.map((file) => (
                             <AttachmentPill key={file.id} attachment={file} />
                           ))}
@@ -2189,15 +2207,19 @@ export function ChatWorkspace({
         )}
 
         {error && (
-          <div className="chat-enter-fast flex items-center justify-between gap-2 rounded-control border border-danger bg-danger-soft px-3 py-2 text-meta text-danger">
+          <div
+            role="alert"
+            className="chat-enter-fast flex items-center justify-between gap-2 rounded-control border border-danger bg-danger-soft px-3 py-2 text-meta text-danger"
+          >
             <span>{error}</span>
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="ghost"
               onClick={clearError}
-              className="shrink-0 underline hover:opacity-80"
+              className="shrink-0 text-danger hover:bg-danger/10 hover:text-danger"
             >
               {t("chat.closeError")}
-            </button>
+            </Button>
           </div>
         )}
         <div ref={bottomRef} />
@@ -2208,14 +2230,23 @@ export function ChatWorkspace({
       <form
         onSubmit={(e) => void handleSubmit(e)}
         onDragOver={(e) => {
-          if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+          if (e.dataTransfer.types.includes("Files")) {
+            e.preventDefault();
+            setIsDraggingFiles(true);
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setIsDraggingFiles(false);
+          }
         }}
         onDrop={(e) => {
+          setIsDraggingFiles(false);
           if (!e.dataTransfer.files?.length) return;
           e.preventDefault();
           void handleFilesPicked(e.dataTransfer.files);
         }}
-        className="shrink-0 bg-canvas pb-2 pt-1.5 md:pb-[max(0.75rem,var(--kb-inset,env(safe-area-inset-bottom)))] md:pt-2"
+        className="shrink-0 bg-canvas pb-2 pt-2 md:pb-[max(0.75rem,var(--kb-inset,env(safe-area-inset-bottom)))]"
       >
         {/* Lo stesso flusso dei messaggi: il campo di scrittura e le bolle condividono i bordi. */}
         <div className={FLUSSO_CHAT}>
@@ -2232,7 +2263,7 @@ export function ChatWorkspace({
           />
         )}
         {(pendingFiles.length > 0 || uploadingFiles > 0) && (
-          <div className="chat-enter-fast mb-2 flex flex-wrap items-center gap-1.5">
+          <div className="chat-enter-fast mb-2 flex flex-wrap items-center gap-2">
             {pendingFiles.map((file) => (
               <AttachmentPill
                 key={file.id}
@@ -2260,13 +2291,17 @@ export function ChatWorkspace({
             e.target.value = "";
           }}
         />
-        <div className="flex w-full items-end gap-1.5 rounded-composer bg-surface py-1.5 pl-3 pr-1.5 shadow-soft ring-1 ring-subtle transition-shadow focus-within:shadow-lift focus-within:ring-1 focus-within:ring-[var(--composer-focus-ring)] md:gap-2 md:py-2 md:pl-4 md:pr-2">
+        <div
+          className={cn(
+            "flex w-full items-end gap-2 rounded-composer bg-surface py-2 pl-3 pr-2 shadow-soft ring-1 ring-subtle transition-[box-shadow,background-color] duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-within:shadow-[0_0_0_4px_var(--composer-focus-glow),var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)] md:pl-4",
+            isDraggingFiles && "bg-accent-soft/25 ring-2 ring-accent",
+          )}
+        >
           <IconButton
             variant="ghost"
             onClick={() => fileInputRef.current?.click()}
             aria-label={t("chat.attachmentAttach")}
             title={t("chat.attachmentAttach")}
-            className="mb-0.5"
           >
             <Paperclip className="h-4 w-4" />
           </IconButton>
@@ -2291,23 +2326,10 @@ export function ChatWorkspace({
                 : t("chat.placeholder")
             }
             className={cn(
-              "max-h-32 min-w-0 flex-1 resize-none bg-transparent py-1 text-field text-primary outline-none placeholder:text-muted focus:outline-none focus-visible:outline-none",
+              "max-h-32 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-field text-primary outline-none placeholder:text-muted focus:outline-none focus-visible:outline-none",
               !input && "overflow-hidden whitespace-nowrap placeholder:truncate",
             )}
           />
-
-          {/* Messaggi vocali: posto riservato, funzione non ancora attiva.
-              Non invia il form e non apre nulla: `type="button"` + disabled. */}
-          <IconButton
-            variant="surface"
-            disabled
-            aria-disabled="true"
-            aria-label={t("chat.voiceAria")}
-            title={t("chat.voiceSoon")}
-            className="mb-0.5 opacity-60"
-          >
-            <Mic className="h-4 w-4" />
-          </IconButton>
 
           {/* Interrompi entra con `chat-pop` (opacity + scala, 140 ms) invece di comparire
               a scatto accanto a Invia. */}
@@ -2318,7 +2340,7 @@ export function ChatWorkspace({
               onClick={() => void handleAbort()}
               aria-label={t("chat.abortAria")}
               title={t("chat.abortAria")}
-              className="chat-pop mb-0.5 h-9 w-9"
+              className="chat-pop h-9 w-9"
             >
               <Square className="h-3.5 w-3.5 fill-current" />
             </IconButton>
@@ -2338,7 +2360,7 @@ export function ChatWorkspace({
             disabled={(!input.trim() && pendingFiles.length === 0) || uploadingFiles > 0}
             aria-label={t("chat.sendAria")}
             title={turnActive ? t("chat.sendSteerTitle") : t("chat.sendAria")}
-            className="chat-morph mb-0.5"
+            className="chat-morph"
           >
             <Send className="h-4 w-4" />
           </IconButton>
