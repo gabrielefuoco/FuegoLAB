@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AttachmentDto } from "@fuegolab/shared/apps";
 import { AttachmentPreviewDialog } from "@/core/attachments/AttachmentPreviewDialog";
@@ -9,8 +9,7 @@ import {
   volatileQueryOptions,
 } from "@/core/data";
 import { t } from "@/core/i18n/strings.it";
-import { AppWorkspace, type WorkspacePanelState } from "@/core/layout/AppWorkspace";
-import type { TripDay, TripStage } from "../types";
+import { AppWorkspace } from "@/core/layout/AppWorkspace";
 import { TripsPanel } from "./components/TripsPanel";
 import { tripsHitlRenderers } from "./hitl/tripsHitlRenderers";
 import { tripsManifest } from "./manifest";
@@ -22,7 +21,6 @@ import {
   tripsKeys,
 } from "./tripsApi";
 import {
-  buildStageModificationPrompt,
   groupDocumentsByStage,
   groupStagesByDay,
   sortDays,
@@ -39,8 +37,6 @@ export default function TripsApp() {
   const queryClient = useQueryClient();
   const userId = useCurrentUserId();
   const { instanceId, name } = useActiveTripsInstance();
-  const panelState = useRef<WorkspacePanelState | null>(null);
-  const [draft, setDraft] = useState<{ text: string; nonce: number } | null>(null);
   const [previewDocId, setPreviewDocId] = useState<string | null>(null);
 
   const keys = useMemo(
@@ -90,18 +86,6 @@ export default function TripsApp() {
     }
   }, [queryClient, userId, instanceId]);
 
-  const handleAskModification = useCallback((stage: TripStage, day: TripDay) => {
-    setDraft({
-      text: buildStageModificationPrompt(stage, day.title),
-      nonce: Date.now(),
-    });
-    if (typeof window !== "undefined" && window.innerWidth < 768) {
-      panelState.current?.close();
-    } else if (panelState.current?.fullscreen) {
-      panelState.current.setFullscreen(false);
-    }
-  }, []);
-
   const previewAttachment: AttachmentDto | null =
     previewDoc && instanceId
       ? {
@@ -127,7 +111,6 @@ export default function TripsApp() {
         void documentsQuery.refetch();
       }}
       onOpenDocument={(doc) => setPreviewDocId(doc.id)}
-      onAskModification={handleAskModification}
     />
   ) : (
     <div className="flex h-full flex-col items-center justify-center gap-1 px-4 text-center">
@@ -139,9 +122,7 @@ export default function TripsApp() {
   return (
     <AppWorkspace
       manifest={tripsManifest}
-      panelStateRef={panelState}
       hitlRenderers={tripsHitlRenderers}
-      pendingDraft={draft ?? undefined}
       onActionsCommitted={handleActionsCommitted}
       panel={{ label: t("trips.panelLabel"), content: panelContent }}
       overlay={

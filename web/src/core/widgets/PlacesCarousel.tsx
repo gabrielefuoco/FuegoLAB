@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   defineComponent,
   useIsStreaming,
@@ -8,7 +8,7 @@ import {
 import { openuiChatLibrary } from "@openuidev/react-ui/genui-lib";
 import { Clock, Coffee, MapPin, Utensils } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
-import { Button, Chip, cn } from "@/core/ui";
+import { Button, Chip, PhotoViewer, cn, type PhotoViewerItem } from "@/core/ui";
 
 export interface PlaceCardData {
   name: string;
@@ -84,10 +84,12 @@ const placesCarouselSchema = emptyObj.extend({
   places: (PlaceCard.ref as unknown as { array: () => unknown }).array(),
 });
 
-export function buildPlacePhotoUrl(
+const MAX_PLACE_PHOTOS = 6;
+
+function buildPlacePhotoParams(
   place: Pick<PlaceCardData, "name"> &
     Partial<Pick<PlaceCardData, "address" | "lat" | "lng">>,
-): string {
+): string[] {
   const params = [`name=${encodeURIComponent(place.name.trim())}`];
   const address = place.address?.trim();
   if (address) {
@@ -103,8 +105,46 @@ export function buildPlacePhotoUrl(
     params.push(`lat=${encodeURIComponent(String(place.lat))}`);
     params.push(`lng=${encodeURIComponent(String(place.lng))}`);
   }
-  params.push("i=0");
-  return `/api/places/photo?${params.join("&")}`;
+  return params;
+}
+
+export function buildPlacePhotoUrl(
+  place: Pick<PlaceCardData, "name"> &
+    Partial<Pick<PlaceCardData, "address" | "lat" | "lng">>,
+): string {
+  return `/api/places/photo?${buildPlacePhotoParams(place).join("&")}&i=0`;
+}
+
+export function buildPlacePhotosListUrl(
+  place: Pick<PlaceCardData, "name"> &
+    Partial<Pick<PlaceCardData, "address" | "lat" | "lng">>,
+  limit = MAX_PLACE_PHOTOS,
+): string {
+  return `/api/places/photos?${buildPlacePhotoParams(place).join("&")}&limit=${limit}`;
+}
+
+function parsePlacePhotos(payload: unknown, placeName: string): PhotoViewerItem[] {
+  if (!payload || typeof payload !== "object") return [];
+  const rawList = (payload as { photos?: unknown }).photos;
+  if (!Array.isArray(rawList)) return [];
+  const items: PhotoViewerItem[] = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== "object") continue;
+    const rawUrl = (item as { url?: unknown }).url;
+    if (typeof rawUrl !== "string" || rawUrl.trim().length === 0) continue;
+    const rawLarge = (item as { largeUrl?: unknown }).largeUrl;
+    const largeUrl =
+      typeof rawLarge === "string" && rawLarge.trim().length > 0
+        ? rawLarge
+        : rawUrl;
+    items.push({
+      url: rawUrl,
+      largeUrl,
+      alt: t("places.photoAlt", { name: placeName, index: items.length + 1 }),
+    });
+    if (items.length >= MAX_PLACE_PHOTOS) break;
+  }
+  return items;
 }
 
 function readPlace(node: PlaceCardNode | undefined): PlaceCardData {
@@ -155,6 +195,20 @@ export function PlacesCarouselRenderer({
     null,
   );
   const [failedPhotos, setFailedPhotos] = useState<Set<string>>(() => new Set());
+  const [loadingPlaceIndex, setLoadingPlaceIndex] = useState<number | null>(null);
+  const [viewer, setViewer] = useState<{
+    title: string;
+    photos: PhotoViewerItem[];
+  } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const lastTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
 
   const places = useMemo(
     () => (props.places ?? []).map(readPlace).filter((p) => p.name.trim().length > 0),
@@ -191,8 +245,75 @@ export function PlacesCarouselRenderer({
     triggerAction(message);
   };
 
+  const handleOpenPhotos = async (
+    placeIndex: number,
+    place: PlaceCardData,
+    trigger: HTMLButtonElement,
+  ) => {
+    if (loadingPlaceIndex !== null) return;
+    lastTriggerRef.current = trigger;
+    setLoadingPlaceIndex(placeIndex);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const listUrl = buildPlacePhotosListUrl(place, MAX_PLACE_PHOTOS);
+    const fallbackUrl = buildPlacePhotoUrl(place);
+    const fallbackItems: PhotoViewerItem[] = [
+      {
+        url: fallbackUrl,
+        alt: t("places.photoAlt", { name: place.name, index: 1 }),
+      },
+    ];
+
+    try {
+      const res = await fetch(listUrl, {
+        method: "GET",
+        credentials: "include",
+        headers: { accept: "application/json" },
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      let items: PhotoViewerItem[] = [];
+      if (res.ok) {
+        const payload = await res.json();
+        if (controller.signal.aborted) return;
+        items = parsePlacePhotos(payload, place.name);
+      }
+      setViewer({
+        title: place.name,
+        photos: items.length > 0 ? items : fallbackItems,
+      });
+    } catch {
+      if (controller.signal.aborted) return;
+      setViewer({
+        title: place.name,
+        photos: fallbackItems,
+      });
+    } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
+      setLoadingPlaceIndex(null);
+    }
+  };
+
+  const handleCloseViewer = () => {
+    setViewer(null);
+    const trigger = lastTriggerRef.current;
+    if (trigger) {
+      queueMicrotask(() => {
+        if (trigger.isConnected) {
+          trigger.focus();
+        }
+      });
+    }
+  };
+
   return (
-    <div className="min-w-0 w-full space-y-3">
+    <div
+      data-places-carousel-container="true"
+      className="@container min-w-0 w-full space-y-3"
+    >
       {/* Header */}
       <div className="space-y-1">
         {props.title ? (
@@ -201,67 +322,84 @@ export function PlacesCarouselRenderer({
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="text-meta text-secondary">{subtitleLine}</p>
           {places.length > 1 ? (
-            <span className="text-micro text-muted min-[900px]:hidden">
+            <span className="text-micro text-muted @[560px]:hidden">
               {t("places.scrollHint")}
             </span>
           ) : null}
         </div>
       </div>
 
-      {/* Carousel mobile / griglia 2 colonne desktop */}
+      {/* Carousel <560px / griglia 2-3-4 colonne su container query */}
       {places.length === 0 ? (
         <p className="py-4 text-center text-meta text-muted">{t("places.empty")}</p>
       ) : (
-        <div className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto pb-2 no-scrollbar min-[900px]:grid min-[900px]:grid-cols-2 min-[900px]:overflow-visible min-[900px]:pb-0">
+        <div
+          data-places-grid="true"
+          className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto pb-2 no-scrollbar @[560px]:grid @[560px]:grid-cols-2 @[560px]:overflow-visible @[560px]:pb-0 @[760px]:grid-cols-3 @[1200px]:grid-cols-4"
+        >
           {places.map((place, index) => {
             const photoUrl = buildPlacePhotoUrl(place);
             const photoKey = `${index}:${photoUrl}`;
             const photoFailed = failedPhotos.has(photoKey);
             const hasRating = place.rating > 0;
             const hasPrice = place.price.trim().length > 0;
+            const isLoadingPhotos = loadingPlaceIndex === index;
 
             return (
               <article
                 key={`${place.name}-${index}`}
-                className="motion-card-lift flex w-[240px] shrink-0 snap-center flex-col overflow-hidden rounded-card bg-canvas shadow-soft ring-1 ring-subtle min-[900px]:w-auto"
+                className="motion-card-lift flex w-[240px] shrink-0 snap-center flex-col overflow-hidden rounded-card bg-canvas shadow-soft ring-1 ring-subtle @[560px]:w-auto"
               >
-                {/* Foto 4:3 con fallback e badge voto/prezzo */}
+                {/* Foto 4:3 cliccabile con fallback e badge voto/prezzo */}
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-elevated">
-                  {photoFailed ? (
-                    <div
-                      data-place-photo-fallback="true"
-                      className="flex h-full w-full items-center justify-center bg-elevated text-muted"
-                      aria-hidden="true"
-                    >
-                      <PlaceFallbackIcon place={place} />
-                    </div>
-                  ) : (
-                    <img
-                      src={photoUrl}
-                      alt={place.name}
-                      loading="lazy"
-                      onError={() =>
-                        setFailedPhotos((prev) => {
-                          const next = new Set(prev);
-                          next.add(photoKey);
-                          return next;
-                        })
-                      }
-                      className="h-full w-full object-cover"
-                    />
-                  )}
+                  <button
+                    type="button"
+                    onClick={(event) =>
+                      void handleOpenPhotos(index, place, event.currentTarget)
+                    }
+                    aria-label={t("places.openPhotosAria", { name: place.name })}
+                    aria-busy={isLoadingPhotos || undefined}
+                    className={cn(
+                      "tap-target block h-full w-full cursor-pointer overflow-hidden transition-opacity duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:opacity-95",
+                      isLoadingPhotos && "cursor-wait opacity-75",
+                    )}
+                  >
+                    {photoFailed ? (
+                      <div
+                        data-place-photo-fallback="true"
+                        className="flex h-full w-full items-center justify-center bg-elevated text-muted"
+                        aria-hidden="true"
+                      >
+                        <PlaceFallbackIcon place={place} />
+                      </div>
+                    ) : (
+                      <img
+                        src={photoUrl}
+                        alt={place.name}
+                        loading="lazy"
+                        onError={() =>
+                          setFailedPhotos((prev) => {
+                            const next = new Set(prev);
+                            next.add(photoKey);
+                            return next;
+                          })
+                        }
+                        className="h-full w-full object-cover"
+                      />
+                    )}
+                  </button>
                   {hasRating ? (
                     <span
                       aria-label={t("places.ratingAria", {
                         rating: place.rating.toFixed(1),
                       })}
-                      className="absolute right-2 top-2 rounded-pill bg-surface/95 px-2 py-0.5 text-micro font-medium tabular-nums text-primary shadow-soft"
+                      className="pointer-events-none absolute right-2 top-2 rounded-pill bg-surface/95 px-2 py-0.5 text-micro font-medium tabular-nums text-primary shadow-soft"
                     >
                       ★ {place.rating.toFixed(1)}
                     </span>
                   ) : null}
                   {hasPrice ? (
-                    <span className="absolute bottom-2 left-2 rounded-pill bg-tooltip/85 px-2 py-0.5 text-micro font-medium text-tooltip-fg">
+                    <span className="pointer-events-none absolute bottom-2 left-2 rounded-pill bg-tooltip/85 px-2 py-0.5 text-micro font-medium text-tooltip-fg">
                       {place.price}
                     </span>
                   ) : null}
@@ -269,22 +407,33 @@ export function PlacesCarouselRenderer({
 
                 {/* Corpo card */}
                 <div className="flex flex-1 flex-col gap-1 p-3">
-                  <div className="text-body font-medium leading-snug text-primary">
+                  <button
+                    type="button"
+                    onClick={(event) =>
+                      void handleOpenPhotos(index, place, event.currentTarget)
+                    }
+                    aria-label={t("places.openPhotosAria", { name: place.name })}
+                    aria-busy={isLoadingPhotos || undefined}
+                    className={cn(
+                      "tap-target cursor-pointer break-words rounded-control text-left text-body font-medium leading-snug text-primary transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-accent",
+                      isLoadingPhotos && "cursor-wait opacity-75",
+                    )}
+                  >
                     {place.name}
-                  </div>
+                  </button>
                   {place.note ? (
-                    <div className="text-meta text-secondary">{place.note}</div>
+                    <div className="break-words text-meta text-secondary">{place.note}</div>
                   ) : null}
                   {place.address ? (
                     <div className="mt-1 flex items-start gap-1 text-micro text-muted">
                       <MapPin className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
-                      <span className="min-w-0">{place.address}</span>
+                      <span className="min-w-0 break-words">{place.address}</span>
                     </div>
                   ) : null}
                   {place.hours ? (
                     <div className="flex items-start gap-1 text-micro text-muted">
                       <Clock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
-                      <span className="min-w-0">{place.hours}</span>
+                      <span className="min-w-0 break-words">{place.hours}</span>
                     </div>
                   ) : null}
 
@@ -347,6 +496,14 @@ export function PlacesCarouselRenderer({
       {days.length > 0 && places.length > 0 ? (
         <p className="text-micro text-muted">{t("places.footerHint")}</p>
       ) : null}
+
+      <PhotoViewer
+        open={viewer !== null && viewer.photos.length > 0}
+        onClose={handleCloseViewer}
+        photos={viewer?.photos ?? []}
+        initialIndex={0}
+        title={viewer?.title}
+      />
     </div>
   );
 }
@@ -355,6 +512,6 @@ export const PlacesCarousel = defineComponent({
   name: "PlacesCarousel",
   props: placesCarouselSchema as never,
   description:
-    "Horizontal snap carousel (mobile) / 2-column grid (desktop) of places: PlacesCarousel(title, subtitle, days, places)",
+    "Horizontal snap carousel (<560px) / responsive 2-3-4 column grid of places: PlacesCarousel(title, subtitle, days, places)",
   component: PlacesCarouselRenderer as never,
 });

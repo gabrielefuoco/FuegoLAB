@@ -1,0 +1,89 @@
+/*
+ * Movimento delle card tappa (Itinerario v2):
+ * - anteprima: `1fr → 0fr` + opacity (140 ms), così il testo non si duplica all'apertura;
+ * - corpo: `0fr → 1fr` (240 ms, `--motion-slow` / `--ease-out`), contenuto con rise `-4px → 0`
+ *   e leggero delay in apertura (20–30 ms), chiusura rapida (140 ms), bordo superiore con
+ *   transizione;
+ * - `prefers-reduced-motion: reduce` disabilita ogni transizione.
+ */
+
+.stage-desc-wrap {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows var(--motion-base, 200ms)
+      var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    opacity var(--motion-fast, 140ms)
+      var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.stage-desc-wrap > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.stage-card[data-open="true"] .stage-desc-wrap {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.stage-body-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion-slow, 240ms)
+    var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.stage-card[data-open="true"] .stage-body-wrap {
+  grid-template-rows: 1fr;
+}
+
+.stage-body-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.stage-body {
+  border-top: 1px solid transparent;
+  transition: border-color var(--motion-base, 200ms)
+    var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.stage-card[data-open="true"] .stage-body {
+  border-top-color: var(--border-subtle);
+}
+
+.stage-body-inner {
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    opacity var(--motion-fast, 140ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    transform var(--motion-fast, 140ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.stage-card[data-open="true"] .stage-body-inner {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 180ms var(--ease-out, cubic-bezier(0.2, 0, 0, 1)) 30ms,
+    transform var(--motion-slow, 240ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)) 20ms;
+}
+
+.stage-chevron {
+  transition: transform var(--motion-fast, 140ms)
+    var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.stage-card[data-open="true"] .stage-chevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-desc-wrap,
+  .stage-body-wrap,
+  .stage-body,
+  .stage-body-inner,
+  .stage-chevron {
+    transition: none !important;
+  }
+}

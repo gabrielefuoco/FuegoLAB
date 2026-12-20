@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { TripDay, TripDocument, TripStage } from "../../types";
 import {
-  buildStageModificationPrompt,
-  dayMetaLine,
+  compactDayDate,
   dayTabLabel,
   descriptionPreview,
   findTimeCollisions,
   groupDocumentsByStage,
   groupStagesByDay,
   hasValidStagePhotoCoordinates,
+  isGenericDayTitle,
   mapsUrl,
   parseTimeSlot,
   resolveSelectedDayId,
@@ -16,6 +16,7 @@ import {
   sortStages,
   stagePhotoUrl,
   stagePhotosListUrl,
+  tripDateRange,
 } from "../tripUtils";
 
 function makeDay(over: Partial<TripDay> = {}): TripDay {
@@ -35,7 +36,9 @@ function makeDay(over: Partial<TripDay> = {}): TripDay {
   };
 }
 
-function makeStage(over: Partial<TripStage> = {}): TripStage {
+function makeStage(
+  over: Partial<TripStage & { placeId?: string | null }> = {},
+): TripStage & { placeId?: string | null } {
   return {
     id: "s1",
     dayId: "d1",
@@ -47,11 +50,12 @@ function makeStage(over: Partial<TripStage> = {}): TripStage {
     lat: null,
     lng: null,
     locationAddress: null,
+    placeId: null,
     subSteps: [],
     imageUrl: null,
     createdAt: "2026-12-01T10:00:00.000Z",
     ...over,
-  };
+  } as TripStage & { placeId?: string | null };
 }
 
 function makeDocument(over: Partial<TripDocument> = {}): TripDocument {
@@ -109,16 +113,43 @@ describe("ordine e raggruppamento", () => {
     expect(resolveSelectedDayId([], "d1")).toBeNull();
   });
 
-  test("dayTabLabel e dayMetaLine compongono le etichette del giorno", () => {
-    expect(dayTabLabel(makeDay({ title: "  Cracovia  " }), 0)).toBe("Cracovia");
+  test("dayTabLabel mostra solo Giorno N per titoli generici e il titolo se personalizzato", () => {
+    expect(dayTabLabel(makeDay({ title: "Giorno 1 — Vienna" }), 0)).toBe("Giorno 1");
+    expect(dayTabLabel(makeDay({ title: "Giorno 2 – Centro" }), 1)).toBe("Giorno 2");
+    expect(dayTabLabel(makeDay({ title: "Giorno 3 Vienna" }), 2)).toBe("Giorno 3");
+    expect(dayTabLabel(makeDay({ title: "  Arrivo a Vienna  " }), 0)).toBe("Arrivo a Vienna");
     expect(dayTabLabel(makeDay({ title: "   " }), 2)).toBe("Giorno 3");
+
+    expect(isGenericDayTitle("Giorno 1 — Vienna")).toBe(true);
+    expect(isGenericDayTitle("Giorno 1")).toBe(true);
+    expect(isGenericDayTitle("Arrivo a Vienna")).toBe(false);
+  });
+
+  test("tripDateRange e compactDayDate formattano intervalli e date compatte", () => {
+    const viennaDays = [
+      makeDay({ id: "d1", dateStr: "2027-01-14" }),
+      makeDay({ id: "d2", dateStr: "2027-01-15" }),
+      makeDay({ id: "d3", dateStr: "2027-01-16" }),
+      makeDay({ id: "d4", dateStr: "2027-01-17" }),
+    ];
+    expect(tripDateRange(viennaDays)).toBe("14–17 gennaio 2027");
     expect(
-      dayMetaLine(
-        makeDay({ dayName: "Sabato", dateStr: "12 luglio", zones: "Kazimierz" }),
-      ),
-    ).toBe("Sabato · 12 luglio · Kazimierz");
-    expect(dayMetaLine(makeDay({ dayName: "Sabato", zones: "  " }))).toBe("Sabato");
-    expect(dayMetaLine(makeDay())).toBe("");
+      tripDateRange([
+        makeDay({ id: "d1", dateStr: "2027-01-30" }),
+        makeDay({ id: "d2", dateStr: "2027-02-02" }),
+      ]),
+    ).toBe("30 gen – 2 feb 2027");
+    expect(tripDateRange([makeDay({ id: "d1", dateStr: "2027-01-14" })])).toBe(
+      "14 gennaio 2027",
+    );
+    expect(tripDateRange([makeDay()])).toBeNull();
+
+    expect(compactDayDate(makeDay({ dateStr: "2027-01-14" }))).toBe("gio 14 gen");
+    expect(
+      compactDayDate(makeDay({ dayName: "Sabato", dateStr: "12 luglio", zones: "Kazimierz" })),
+    ).toBe("sab 12 lug");
+    expect(compactDayDate(makeDay({ dayName: "Sabato" }))).toBe("Sabato");
+    expect(compactDayDate(makeDay())).toBeNull();
   });
 });
 
@@ -159,41 +190,72 @@ describe("luoghi, foto e bozze chat", () => {
     expect(descriptionPreview("a".repeat(30), 10)).toBe(`${"a".repeat(9)}…`);
   });
 
-  test("mapsUrl preferisce le coordinate, ripiega sull'indirizzo, niente senza luogo", () => {
-    // Con coordinate valide il link punta al punto esatto, anche se l'indirizzo è parziale
-    // (QA1 BUG-3: «1100-148 Lisbona, Portogallo» non identifica la Praça do Comércio).
+  test("mapsUrl costruisce nome+indirizzo senza duplicazioni, aggiunge query_place_id e ripiega su coordinate", () => {
     expect(
       mapsUrl(
         makeStage({
-          activityTitle: "Praça do Comércio",
-          locationAddress: "1100-148 Lisbona, Portogallo",
-          lat: 38.7072828,
-          lng: -9.1363613,
+          activityTitle: "Cattedrale di Santo Stefano",
+          locationAddress: "Stephansplatz 3, 1010 Wien",
+          lat: 48.2085,
+          lng: 16.3731,
+          placeId: "ChIJ-stephansdom",
         }),
       ),
     ).toBe(
-      "https://www.google.com/maps/search/?api=1&query=38.7072828%2C-9.1363613",
+      "https://www.google.com/maps/search/?api=1&query=Cattedrale%20di%20Santo%20Stefano%2C%20Stephansplatz%203%2C%201010%20Wien&query_place_id=ChIJ-stephansdom",
     );
-    // Vienna: indirizzo completo ma le coordinate restano la sorgente più precisa.
+
+    // Se l'indirizzo contiene già il titolo (case-insensitive), nessuna duplicazione
     expect(
       mapsUrl(
         makeStage({
-          activityTitle: "Stephansdom",
-          locationAddress: "Stephansplatz 3, 1010 Wien, Austria",
-          lat: 48.2085,
-          lng: 16.3731,
+          activityTitle: "Wawel",
+          locationAddress: "Wawel 5, Cracovia",
         }),
       ),
-    ).toBe("https://www.google.com/maps/search/?api=1&query=48.2085%2C16.3731");
-    // Senza coordinate si usa l'indirizzo (comportamento di prima).
-    expect(mapsUrl(makeStage({ locationAddress: "Wawel 5, Cracovia" }))).toBe(
-      "https://www.google.com/maps/search/?api=1&query=Wawel%205%2C%20Cracovia",
-    );
-    // Coordinate non finite = come se non ci fossero.
-    expect(
-      mapsUrl(makeStage({ locationAddress: "Wawel 5, Cracovia", lat: Number.NaN, lng: 19.93 })),
     ).toBe("https://www.google.com/maps/search/?api=1&query=Wawel%205%2C%20Cracovia");
-    expect(mapsUrl(makeStage())).toBeNull();
+
+    // Se il titolo contiene già l'indirizzo, usa il titolo
+    expect(
+      mapsUrl(
+        makeStage({
+          activityTitle: "Caffè in Piazza Navona, Roma",
+          locationAddress: "piazza navona, roma",
+        }),
+      ),
+    ).toBe(
+      "https://www.google.com/maps/search/?api=1&query=Caff%C3%A8%20in%20Piazza%20Navona%2C%20Roma",
+    );
+
+    // Solo titolo o solo indirizzo
+    expect(
+      mapsUrl(makeStage({ activityTitle: "Hofburg", locationAddress: null })),
+    ).toBe("https://www.google.com/maps/search/?api=1&query=Hofburg");
+    expect(
+      mapsUrl(makeStage({ activityTitle: "  ", locationAddress: "Herrengasse 14" })),
+    ).toBe("https://www.google.com/maps/search/?api=1&query=Herrengasse%2014");
+
+    // Senza titolo né indirizzo: ripiega sulle coordinate valide (+ placeId se presente)
+    expect(
+      mapsUrl(
+        makeStage({
+          activityTitle: "",
+          locationAddress: null,
+          lat: 38.7072828,
+          lng: -9.1363613,
+          placeId: "ChIJ-praca",
+        }),
+      ),
+    ).toBe(
+      "https://www.google.com/maps/search/?api=1&query=38.7072828%2C-9.1363613&query_place_id=ChIJ-praca",
+    );
+
+    // Coordinate non finite o (0,0) senza testo -> null
+    expect(
+      mapsUrl(makeStage({ activityTitle: "", lat: Number.NaN, lng: 19.93 })),
+    ).toBeNull();
+    expect(mapsUrl(makeStage({ activityTitle: "", lat: 0, lng: 0 }))).toBeNull();
+    expect(mapsUrl(makeStage({ activityTitle: "" }))).toBeNull();
   });
 
   test("stagePhotoUrl e stagePhotosListUrl supportano coordinate valide o nome+indirizzo e omettono (0,0)", () => {
@@ -252,15 +314,6 @@ describe("luoghi, foto e bozze chat", () => {
       ),
     ).toBe(
       "/api/places/photos?name=Wawel&address=Wawel%205%2C%20Cracovia&lat=50.0546&lng=19.9354&limit=6",
-    );
-  });
-
-  test("buildStageModificationPrompt formatta la bozza con titolo e giorno", () => {
-    expect(buildStageModificationPrompt({ activityTitle: "Hofburg" }, "Giorno 1")).toBe(
-      'Vorrei modificare la tappa "Hofburg" (Giorno 1): ',
-    );
-    expect(buildStageModificationPrompt({ activityTitle: "Hofburg" })).toBe(
-      'Vorrei modificare la tappa "Hofburg": ',
     );
   });
 });

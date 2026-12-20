@@ -64,18 +64,190 @@ export function resolveSelectedDayId(
   return days[0]!.id;
 }
 
-/** L'etichetta della linguetta del giorno: il titolo, o «Giorno N» se il titolo è vuoto. */
-export function dayTabLabel(day: TripDay, index: number): string {
-  const title = day.title.trim();
-  return title.length > 0 ? title : `Giorno ${index + 1}`;
+const GENERIC_DAY_TITLE_RE = /^giorno\s+(\d+)(?:$|\s|[—–\-:·])/i;
+
+/** Vero se il titolo del giorno è generico («Giorno 1», «Giorno 1 — Vienna», «Giorno 1 …»). */
+export function isGenericDayTitle(title: string | null | undefined): boolean {
+  const trimmed = (title ?? "").trim();
+  return trimmed.length === 0 || GENERIC_DAY_TITLE_RE.test(trimmed);
 }
 
-/** La riga sotto il titolo del giorno: «Sabato · 12 luglio · Centro storico». */
-export function dayMetaLine(day: TripDay): string {
-  return [day.dayName, day.dateStr, day.zones]
-    .map((part) => (part ?? "").trim())
-    .filter((part) => part.length > 0)
-    .join(" · ");
+/**
+ * L'etichetta del chip del giorno: solo «Giorno N» se il titolo è vuoto o generico
+ * («Giorno 1 — Vienna», «Giorno 1 – …», «Giorno 1 …»), altrimenti il titolo personalizzato.
+ */
+export function dayTabLabel(day: TripDay, index: number): string {
+  const title = day.title.trim();
+  if (title.length === 0) return `Giorno ${index + 1}`;
+  const match = title.match(GENERIC_DAY_TITLE_RE);
+  return match ? `Giorno ${match[1]}` : title;
+}
+
+const MONTHS_FULL = [
+  "gennaio",
+  "febbraio",
+  "marzo",
+  "aprile",
+  "maggio",
+  "giugno",
+  "luglio",
+  "agosto",
+  "settembre",
+  "ottobre",
+  "novembre",
+  "dicembre",
+] as const;
+
+const MONTHS_SHORT = [
+  "gen",
+  "feb",
+  "mar",
+  "apr",
+  "mag",
+  "giu",
+  "lug",
+  "ago",
+  "set",
+  "ott",
+  "nov",
+  "dic",
+] as const;
+
+const WEEKDAYS_SHORT = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"] as const;
+
+interface ParsedTripDate {
+  day: number;
+  month: number;
+  year: number | null;
+  weekdayIndex: number | null;
+}
+
+function parseTripDate(dateStr: string | null | undefined): ParsedTripDate | null {
+  const trimmed = dateStr?.trim() ?? "";
+  if (trimmed.length === 0) return null;
+
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    const year = Number.parseInt(isoMatch[1]!, 10);
+    const month = Number.parseInt(isoMatch[2]!, 10);
+    const day = Number.parseInt(isoMatch[3]!, 10);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const utc = new Date(Date.UTC(year, month - 1, day));
+    if (
+      utc.getUTCFullYear() !== year ||
+      utc.getUTCMonth() !== month - 1 ||
+      utc.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return { day, month: month - 1, year, weekdayIndex: utc.getUTCDay() };
+  }
+
+  const itMatch = trimmed.match(/^(\d{1,2})\s+([a-zà]+)(?:\s+(\d{4}))?$/i);
+  if (itMatch) {
+    const day = Number.parseInt(itMatch[1]!, 10);
+    const monthWord = itMatch[2]!.toLowerCase();
+    const monthIdx = MONTHS_FULL.findIndex(
+      (full, i) => full === monthWord || MONTHS_SHORT[i] === monthWord,
+    );
+    if (monthIdx < 0 || day < 1 || day > 31) return null;
+    if (itMatch[3]) {
+      const year = Number.parseInt(itMatch[3], 10);
+      const utc = new Date(Date.UTC(year, monthIdx, day));
+      if (
+        utc.getUTCFullYear() !== year ||
+        utc.getUTCMonth() !== monthIdx ||
+        utc.getUTCDate() !== day
+      ) {
+        return null;
+      }
+      return { day, month: monthIdx, year, weekdayIndex: utc.getUTCDay() };
+    }
+    return { day, month: monthIdx, year: null, weekdayIndex: null };
+  }
+
+  return null;
+}
+
+/**
+ * Intervallo date compatto del viaggio derivato dai `dateStr` dei giorni:
+ * es. `2027-01-14`..`2027-01-17` → `14–17 gennaio 2027`. `null` se nessuna data è leggibile.
+ */
+export function tripDateRange(days: readonly TripDay[]): string | null {
+  const parsed = days
+    .map((day) => parseTripDate(day.dateStr))
+    .filter((entry): entry is ParsedTripDate => entry !== null);
+  if (parsed.length === 0) return null;
+
+  const allHaveYears = parsed.every((entry) => entry.year !== null);
+  const noneHaveYears = parsed.every((entry) => entry.year === null);
+
+  let start = parsed[0]!;
+  let end = parsed[parsed.length - 1]!;
+  if (allHaveYears) {
+    const sorted = [...parsed].sort(
+      (a, b) =>
+        Date.UTC(a.year!, a.month, a.day) - Date.UTC(b.year!, b.month, b.day),
+    );
+    start = sorted[0]!;
+    end = sorted[sorted.length - 1]!;
+  } else if (noneHaveYears) {
+    const sorted = [...parsed].sort(
+      (a, b) => a.month * 31 + a.day - (b.month * 31 + b.day),
+    );
+    start = sorted[0]!;
+    end = sorted[sorted.length - 1]!;
+  }
+
+  if (
+    start.day === end.day &&
+    start.month === end.month &&
+    start.year === end.year
+  ) {
+    return `${start.day} ${MONTHS_FULL[start.month]}${start.year !== null ? ` ${start.year}` : ""}`;
+  }
+
+  if (start.year !== null && end.year !== null) {
+    if (start.year === end.year && start.month === end.month) {
+      return `${start.day}–${end.day} ${MONTHS_FULL[start.month]} ${start.year}`;
+    }
+    if (start.year === end.year) {
+      return `${start.day} ${MONTHS_SHORT[start.month]} – ${end.day} ${MONTHS_SHORT[end.month]} ${start.year}`;
+    }
+    return `${start.day} ${MONTHS_SHORT[start.month]} ${start.year} – ${end.day} ${MONTHS_SHORT[end.month]} ${end.year}`;
+  }
+
+  if (start.month === end.month) {
+    return `${start.day}–${end.day} ${MONTHS_FULL[start.month]}`;
+  }
+  return `${start.day} ${MONTHS_SHORT[start.month]} – ${end.day} ${MONTHS_SHORT[end.month]}`;
+}
+
+/**
+ * Data compatta per la riga meta del giorno: es. `gio 14 gen` da `dateStr` ISO
+ * (o da `dayName` + mese abbreviato italiano). `null` se mancano entrambi.
+ */
+export function compactDayDate(day: TripDay): string | null {
+  const parsed = parseTripDate(day.dateStr);
+  const rawDayName = day.dayName?.trim() ?? "";
+  const dayAbbrev =
+    rawDayName.length >= 2
+      ? rawDayName.slice(0, 3).toLowerCase()
+      : parsed?.weekdayIndex !== null && parsed?.weekdayIndex !== undefined
+        ? WEEKDAYS_SHORT[parsed.weekdayIndex]!
+        : null;
+
+  if (parsed) {
+    const datePart = `${parsed.day} ${MONTHS_SHORT[parsed.month]}`;
+    return dayAbbrev ? `${dayAbbrev} ${datePart}` : datePart;
+  }
+
+  const rawDate = day.dateStr?.trim() ?? "";
+  if (rawDate.length > 0) {
+    return dayAbbrev ? `${dayAbbrev} ${rawDate}` : rawDate;
+  }
+
+  return rawDayName.length > 0 ? rawDayName : null;
 }
 
 // ── orari ──────────────────────────────────────────────────────────────────────
@@ -140,27 +312,47 @@ export function descriptionPreview(source: string, maxChars = 160): string {
 }
 
 /**
- * «Apri in Maps»: le coordinate se ci sono (sono il punto esatto), altrimenti l'indirizzo.
- * L'indirizzo testuale da solo è ambiguo quando il geocoding salva solo CAP e località
- * (es. «1100-148 Lisbona, Portogallo»): con `lat`/`lng` validi il link apre il posto. `null`
- * = nessun luogo.
+ * «Apri in Google Maps»: costruisce `titolo + indirizzo` senza duplicazioni (se uno
+ * contiene già l'altro usa il più completo, altrimenti `${titolo}, ${indirizzo}`) e
+ * aggiunge `&query_place_id=<id>` se `stage.placeId` è valorizzato. Ripiega sulle sole
+ * coordinate valide se mancano sia titolo sia indirizzo; `null` se non c'è alcun luogo.
  */
 export function mapsUrl(
-  stage: Pick<TripStage, "locationAddress" | "lat" | "lng">,
+  stage: Pick<TripStage, "activityTitle" | "locationAddress" | "lat" | "lng"> & {
+    placeId?: string | null;
+  },
 ): string | null {
-  const hasCoordinates =
-    typeof stage.lat === "number" &&
-    Number.isFinite(stage.lat) &&
-    typeof stage.lng === "number" &&
-    Number.isFinite(stage.lng);
+  const title = stage.activityTitle.trim();
   const address = stage.locationAddress?.trim() ?? "";
-  const query = hasCoordinates
-    ? `${stage.lat},${stage.lng}`
-    : address.length > 0
-      ? address
-      : "";
-  if (query.length === 0) return null;
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+
+  let textQuery = "";
+  if (title.length > 0 && address.length > 0) {
+    const titleLower = title.toLowerCase();
+    const addressLower = address.toLowerCase();
+    if (addressLower.includes(titleLower)) {
+      textQuery = address;
+    } else if (titleLower.includes(addressLower)) {
+      textQuery = title;
+    } else {
+      textQuery = `${title}, ${address}`;
+    }
+  } else {
+    textQuery = title || address;
+  }
+
+  const placeId = stage.placeId?.trim() ?? "";
+  const placeIdParam =
+    placeId.length > 0 ? `&query_place_id=${encodeURIComponent(placeId)}` : "";
+
+  if (textQuery.length > 0) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(textQuery)}${placeIdParam}`;
+  }
+
+  if (hasValidStagePhotoCoordinates(stage)) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${stage.lat},${stage.lng}`)}${placeIdParam}`;
+  }
+
+  return null;
 }
 
 export interface StagePhotoEntry {
@@ -233,16 +425,4 @@ export function stagePhotosListUrl(
   const params = buildStagePhotoParams(stage);
   if (!params) return null;
   return `/api/places/photos?${params.join("&")}&limit=${limit}`;
-}
-
-/** Bozza precompilata per chiedere al Pianificatore di modificare la tappa in chat. */
-export function buildStageModificationPrompt(
-  stage: Pick<TripStage, "activityTitle">,
-  dayTitle?: string | null,
-): string {
-  const title = stage.activityTitle.trim();
-  const day = dayTitle?.trim();
-  return day
-    ? `Vorrei modificare la tappa "${title}" (${day}): `
-    : `Vorrei modificare la tappa "${title}": `;
 }
