@@ -16,7 +16,7 @@ export function UnreadBadge({
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-pill bg-accent px-1 text-[10px] font-semibold leading-none tabular-nums text-accent-fg ring-2 ring-surface",
+        "inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-pill bg-accent px-1 text-micro font-medium leading-none tabular-nums text-accent-fg ring-2 ring-surface",
         className,
       )}
     >

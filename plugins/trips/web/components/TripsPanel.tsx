@@ -148,7 +148,7 @@ export function TripsPanel({
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-2 p-3" aria-busy="true">
+      <div className="flex flex-1 flex-col gap-2 bg-canvas p-3" aria-busy="true">
         <Skeleton className="h-9 w-2/3" />
         <Skeleton className="h-8 w-1/2" />
         <Skeleton className="h-24 w-full" />
@@ -158,11 +158,15 @@ export function TripsPanel({
   }
 
   if (failed) {
-    return <QueryRetryState message={t("trips.loadError")} onRetry={onRetry} />;
+    return (
+      <div className="flex flex-1 flex-col justify-center bg-canvas">
+        <QueryRetryState message={t("trips.loadError")} onRetry={onRetry} />
+      </div>
+    );
   }
 
   return (
-    <div className="scroll-slim flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+    <div className="scroll-slim flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-canvas p-3">
       {/* Testata: titolo viaggio, vista Timeline/Mappa e meta su una riga */}
       <header className="flex shrink-0 flex-col gap-1">
         <div className="flex flex-wrap items-center justify-between gap-3">

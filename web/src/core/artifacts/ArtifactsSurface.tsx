@@ -6,7 +6,6 @@ import {
   Download,
   FileText,
   MessageSquare,
-  Search,
   MoreHorizontal,
   Pencil,
   RefreshCw,
@@ -18,7 +17,16 @@ import {
   type ArtifactStatus,
 } from "@fuegolab/shared/artifacts";
 import { t } from "@/core/i18n/strings.it";
-import { Button, Chip, IconButton, cn, useChangedAfterMount, useToast } from "@/core/ui";
+import {
+  Button,
+  Chip,
+  IconButton,
+  QueryRetryState,
+  SearchField,
+  cn,
+  useChangedAfterMount,
+  useToast,
+} from "@/core/ui";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,6 +35,7 @@ import {
   DropdownMenuTrigger,
 } from "@/core/ui/shadcn/dropdown-menu";
 import { Input } from "@/core/ui/shadcn/input";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import { AssistantBody } from "@/core/widgets/AssistantBody";
 import type { WidgetToolProvider } from "@/core/widgets/toolProvider";
 import { useDataVersion } from "@/core/data";
@@ -172,7 +181,7 @@ function ArtifactPropertiesCard({ artifact }: { artifact: ArtifactDto }) {
   return (
     <section
       aria-label={t("artifactsLibrary.propertiesTitle")}
-      className="rounded-card bg-canvas p-3 shadow-soft"
+      className="rounded-card bg-canvas p-3 shadow-soft ring-1 ring-subtle"
     >
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-meta">
         <dt className="text-muted">{t("artifactsLibrary.propDate")}</dt>
@@ -249,16 +258,21 @@ function ArtifactDocument({
   const contentQuery = useArtifactContentQuery(artifact.id);
 
   if (contentQuery.isPending) {
-    return <p className="text-meta text-muted">{t("artifacts.loading")}</p>;
+    return (
+      <div role="status" aria-label={t("artifacts.loading")} className="space-y-2.5 py-2">
+        <Skeleton className="h-4 w-1/3" />
+        <Skeleton className="h-3.5 w-full" />
+        <Skeleton className="h-3.5 w-5/6" />
+        <Skeleton className="h-3.5 w-2/3" />
+      </div>
+    );
   }
   if (contentQuery.isError) {
     return (
-      <div className="space-y-2">
-        <p className="text-meta text-danger">{t("artifacts.loadError")}</p>
-        <Button size="sm" variant="secondary" onClick={() => void contentQuery.refetch()}>
-          {t("common.retry")}
-        </Button>
-      </div>
+      <QueryRetryState
+        message={t("artifacts.loadError")}
+        onRetry={() => void contentQuery.refetch()}
+      />
     );
   }
   const { kind, content } = contentQuery.data;
@@ -542,7 +556,7 @@ export function ArtifactsSurface({
               onCancel={() => setRenamingId(null)}
             />
           ) : null}
-          <h1 className="min-w-0 truncate text-title font-semibold text-primary">
+          <h1 className="min-w-0 break-words text-title font-medium text-primary">
             {aperto.title}
           </h1>
           <ArtifactPropertiesCard artifact={aperto} />
@@ -560,12 +574,10 @@ export function ArtifactsSurface({
     <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-5xl p-4 md:p-6">
         {error ? (
-          <div className="space-y-2">
-            <p className="text-meta text-danger">{t("artifactsSurface.listLoadError")}</p>
-            <Button size="sm" variant="secondary" onClick={onChanged}>
-              {t("common.retry")}
-            </Button>
-          </div>
+          <QueryRetryState
+            message={t("artifactsSurface.listLoadError")}
+            onRetry={onChanged}
+          />
         ) : artifacts.length === 0 ? (
           <p className="text-meta text-muted">{t("artifacts.empty")}</p>
         ) : (
@@ -576,19 +588,15 @@ export function ArtifactsSurface({
               aria-label={t("artifactsLibrary.filtersAria")}
               className="flex flex-wrap items-center gap-x-4 gap-y-2"
             >
-              <div className="relative min-w-0 flex-1 basis-56">
-                <Input
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder={t("artifactsLibrary.searchPlaceholder")}
-                  aria-label={t("artifactsLibrary.searchAria")}
-                  className="tap-target w-full pl-8"
-                />
-                <Search
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
-                />
-              </div>
+              <SearchField
+                variant="pill"
+                value={query}
+                onChange={setQuery}
+                placeholder={t("artifactsLibrary.searchPlaceholder")}
+                ariaLabel={t("artifactsLibrary.searchAria")}
+                clearAriaLabel={t("common.clearSearch")}
+                className="min-w-0 flex-1 basis-56"
+              />
               <div
                 role="group"
                 aria-label={t("artifactsLibrary.statusFilterAria")}
@@ -710,7 +718,7 @@ export function ArtifactsSurface({
                               {gruppo.artifacts.map((artifact) => (
                                 <div
                                   key={artifact.id}
-                                  className="motion-card-lift group/card flex min-w-0 flex-col rounded-card bg-canvas p-4 shadow-soft"
+                                  className="motion-card-lift group/card flex min-w-0 flex-col rounded-card bg-canvas p-4 shadow-soft ring-1 ring-subtle"
                                 >
                                   <div className="flex items-start justify-between gap-2">
                                     {renamingId === artifact.id ? (
@@ -753,7 +761,10 @@ export function ArtifactsSurface({
                                         : t("artifacts.kindMd")}
                                     </Chip>
                                     {artifact.status ? (
-                                      <Chip size="sm" tone="accent">
+                                      <Chip
+                                        size="sm"
+                                        tone={artifact.status === "bozza" ? "accent" : "neutral"}
+                                      >
                                         {statusLabel(artifact.status)}
                                       </Chip>
                                     ) : null}

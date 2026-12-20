@@ -99,26 +99,8 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
-      {/* Testata con conteggi, ricerca, filtri voto/flair e ordinamento */}
+      {/* Testata compatta: stato, ordinamento, ricerca e filtri */}
       <header className="relative z-10 shrink-0 space-y-2.5 bg-canvas px-4 pb-3 pt-2 shadow-[var(--ui-bar-shadow)]">
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 className="text-title font-medium text-primary">
-            {statusTab === "read" ? t("books.tabRead") : t("books.tabToRead")}
-          </h2>
-          <p className="text-meta tabular-nums text-muted">
-            {t("books.countsSummary", { read: counts.read, toRead: counts.toRead })}
-          </p>
-        </div>
-
-        <SearchField
-          variant="pill"
-          value={search}
-          onChange={setSearch}
-          placeholder={t("books.searchPlaceholder")}
-          ariaLabel={t("books.searchAria")}
-          clearAriaLabel={t("books.clearSearchAria")}
-        />
-
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedControl
             size="sm"
@@ -141,11 +123,20 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
               aria-label={t("books.sortAria", { mode: activeSortText })}
               className="tap-target ml-auto inline-flex shrink-0 items-center gap-1 rounded-pill bg-surface px-3 py-1 text-micro font-medium text-secondary shadow-soft ring-1 ring-subtle transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-primary active:scale-[0.98]"
             >
-              <ArrowDownWideNarrow className="h-3 w-3 text-accent" aria-hidden="true" />
+              <ArrowDownWideNarrow className="h-3 w-3 text-muted" aria-hidden="true" />
               {t("books.sortPill", { mode: activeSortText })}
             </button>
           </Tooltip>
         </div>
+
+        <SearchField
+          variant="pill"
+          value={search}
+          onChange={setSearch}
+          placeholder={t("books.searchPlaceholder")}
+          ariaLabel={t("books.searchAria")}
+          clearAriaLabel={t("books.clearSearchAria")}
+        />
 
         {statusTab === "read" && (
           <div className="flex flex-wrap gap-1.5">
@@ -172,7 +163,6 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
               <Chip
                 key={flair}
                 size="sm"
-                tone="accent"
                 active={effectiveFlair === flair}
                 onClick={() =>
                   setFlairFilter((prev) => (prev === flair ? null : flair))
@@ -230,7 +220,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
                     setRatingFilter("all");
                     setFlairFilter(null);
                   }}
-                  className="font-medium text-accent hover:underline"
+                  className="tap-target font-medium text-accent hover:underline"
                 >
                   {t("books.resetFilters")}
                 </button>
@@ -242,78 +232,83 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
             </p>
           </div>
         ) : (
-          <div
-            key={statusTab}
-            className={cn(
-              "grid grid-cols-1 gap-3 @[34rem]:grid-cols-2",
-              tabAnimated && "motion-rise-fast",
-            )}
-          >
-            {filteredBooks.map((book) => {
-              const flairs = getBookFlair(book);
-              const synopsis =
-                book.longDescription?.trim() || book.description?.trim() || "";
-              const authorLine = [
-                book.authors.join(", ") || t("books.unknownAuthor"),
-                book.publishedYear ? String(book.publishedYear) : null,
-              ]
-                .filter(Boolean)
-                .join(" · ");
+          <>
+            <p className="mb-3 text-meta tabular-nums text-muted">
+              {t("books.countsSummary", { read: counts.read, toRead: counts.toRead })}
+            </p>
+            <div
+              key={statusTab}
+              className={cn(
+                "grid grid-cols-1 gap-3 @[34rem]:grid-cols-2",
+                tabAnimated && "motion-rise-fast",
+              )}
+            >
+              {filteredBooks.map((book) => {
+                const flairs = getBookFlair(book);
+                const synopsis =
+                  book.longDescription?.trim() || book.description?.trim() || "";
+                const authorLine = [
+                  book.authors.join(", ") || t("books.unknownAuthor"),
+                  book.publishedYear ? String(book.publishedYear) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
 
-              return (
-                <button
-                  key={book.id}
-                  type="button"
-                  onClick={() => onSelectBook(book)}
-                  className="motion-card-lift flex w-full gap-3 rounded-card bg-surface p-3 text-left shadow-soft ring-1 ring-subtle"
-                >
-                  <BookCoverThumb
-                    src={book.coverUrl}
-                    title={book.title}
-                    sizeClass="h-[92px] w-[60px]"
-                    iconClass="h-5 w-5"
-                  />
+                return (
+                  <button
+                    key={book.id}
+                    type="button"
+                    onClick={() => onSelectBook(book)}
+                    className="motion-card-lift flex w-full gap-3 rounded-card bg-surface p-3 text-left shadow-soft ring-1 ring-subtle"
+                  >
+                    <BookCoverThumb
+                      src={book.coverUrl}
+                      title={book.title}
+                      sizeClass="h-[104px] w-[68px]"
+                      iconClass="h-5 w-5"
+                    />
 
-                  <div className="min-w-0 flex-1">
-                    <div className="line-clamp-2 text-body font-medium leading-snug text-primary">
-                      {book.title}
-                    </div>
-                    <div className="mt-0.5 truncate text-meta text-secondary">
-                      {authorLine}
-                    </div>
-
-                    {book.status === "read" && (
-                      <div className="mt-1.5">
-                        {book.rating !== null ? (
-                          <StarRating rating={book.rating} size="sm" showNumber />
-                        ) : (
-                          <span className="text-micro text-muted">
-                            {t("books.ratingUnrated")}
-                          </span>
-                        )}
+                    <div className="min-w-0 flex-1">
+                      <div className="line-clamp-2 text-body font-medium leading-snug text-primary">
+                        {book.title}
                       </div>
-                    )}
-
-                    {synopsis.length > 0 && (
-                      <p className="mt-1.5 line-clamp-2 text-meta text-muted">
-                        {synopsis}
-                      </p>
-                    )}
-
-                    {flairs.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {flairs.slice(0, 4).map((flair) => (
-                          <Chip key={flair} size="sm">
-                            {flair}
-                          </Chip>
-                        ))}
+                      <div className="mt-0.5 truncate text-meta text-secondary">
+                        {authorLine}
                       </div>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+
+                      {book.status === "read" && (
+                        <div className="mt-1.5">
+                          {book.rating !== null ? (
+                            <StarRating rating={book.rating} size="sm" showNumber />
+                          ) : (
+                            <span className="text-micro text-muted">
+                              {t("books.ratingUnrated")}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {synopsis.length > 0 && (
+                        <p className="mt-1.5 line-clamp-2 text-meta text-muted">
+                          {synopsis}
+                        </p>
+                      )}
+
+                      {flairs.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {flairs.slice(0, 3).map((flair) => (
+                            <Chip key={flair} size="sm">
+                              {flair}
+                            </Chip>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </>
         )}
       </div>
     </div>

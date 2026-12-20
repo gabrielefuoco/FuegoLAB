@@ -283,7 +283,7 @@ export function BookDetailSheet({
       footer={footer}
     >
       {book && (
-        <div className="space-y-3">
+        <div className="space-y-4">
           <input
             ref={fileInputRef}
             type="file"
@@ -291,7 +291,7 @@ export function BookDetailSheet({
             className="hidden"
             onChange={(event) => void handleFileChange(event)}
           />
-          {/* Testata con copertina grande, galleria laterale e metadati */}
+          {/* Testata con copertina grande, galleria laterale e metadati editoriali */}
           <div className="flex items-start gap-3">
             <BookCoverThumb
               src={activeImageUrl}
@@ -347,29 +347,27 @@ export function BookDetailSheet({
               )}
             </div>
 
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 space-y-1.5">
               <p className="text-micro font-medium uppercase tracking-wider text-muted">
                 {status === "read" ? t("books.statusRead") : t("books.statusToRead")}
                 {status === "read" && rating !== null ? ` · ${formatRating(rating)}/10` : ""}
               </p>
-              <h3 className="mt-1 break-words text-title font-medium leading-snug text-primary">
-                {book.title}
-              </h3>
-              <p className="mt-1 text-meta text-secondary">
-                {book.authors.join(", ") || t("books.unknownAuthor")}
-                {book.publishedYear ? ` · ${book.publishedYear}` : ""}
-              </p>
+              {book.publishedYear ? (
+                <p className="text-meta tabular-nums text-secondary">
+                  {book.publishedYear}
+                </p>
+              ) : null}
               {metaParts.length > 0 && (
-                <p className="mt-1 break-words text-meta text-muted">
+                <p className="break-words text-meta text-muted">
                   {metaParts.join(" · ")}
                 </p>
               )}
             </div>
           </div>
 
-          {/* Box Voto (passi 0,5 + mezze stelle) */}
+          {/* Voto (passi 0,5 + mezze stelle) */}
           {status === "read" && (
-            <div className="space-y-2 rounded-card bg-surface p-3 shadow-soft ring-1 ring-subtle">
+            <div className="space-y-2 border-t border-subtle pt-3">
               <p className="text-micro font-medium uppercase tracking-wider text-muted">
                 {t("books.ratingLabel")}
               </p>
@@ -389,16 +387,13 @@ export function BookDetailSheet({
                   ariaLabel={t("books.ratingLabel")}
                 />
                 <StarRating rating={rating} size="lg" />
-                <span className="text-title font-medium tabular-nums text-accent">
-                  {formatRating(rating)}
-                </span>
               </div>
               <p className="text-micro text-muted">{t("books.ratingStepHint")}</p>
             </div>
           )}
 
-          {/* Box Stato, Data lettura e Lingua */}
-          <div className="space-y-3 rounded-card bg-surface p-3 shadow-soft ring-1 ring-subtle">
+          {/* Stato, Data lettura e Lingua */}
+          <div className="space-y-3 border-t border-subtle pt-3">
             <SegmentedControl
               fullWidth
               size="sm"
@@ -439,8 +434,8 @@ export function BookDetailSheet({
             </div>
           </div>
 
-          {/* Box Flair editabili */}
-          <div className="space-y-2 rounded-card bg-surface p-3 shadow-soft ring-1 ring-subtle">
+          {/* Flair editabili */}
+          <div className="space-y-2 border-t border-subtle pt-3">
             <label
               htmlFor={flairInputId}
               className="block text-micro font-medium uppercase tracking-wider text-muted"
@@ -460,7 +455,7 @@ export function BookDetailSheet({
                       disabled={saving}
                       aria-label={t("books.removeFlairAria", { flair: tag })}
                       onClick={() => handleRemoveFlair(tag)}
-                      className="inline-flex h-5 w-5 items-center justify-center rounded-pill text-muted transition-colors hover:bg-surface hover:text-primary disabled:opacity-40"
+                      className="tap-target tap-target-square inline-flex h-5 w-5 items-center justify-center rounded-pill text-muted transition-colors hover:bg-surface hover:text-primary disabled:opacity-40"
                     >
                       <X className="h-3 w-3" aria-hidden="true" />
                     </button>
@@ -496,9 +491,9 @@ export function BookDetailSheet({
             </div>
           </div>
 
-          {/* Box Trama */}
+          {/* Trama */}
           {synopsisText.length > 0 && (
-            <div className="space-y-1.5 rounded-card bg-surface p-3 shadow-soft ring-1 ring-subtle">
+            <div className="space-y-1.5 border-t border-subtle pt-3">
               <p className="text-micro font-medium uppercase tracking-wider text-muted">
                 {t("books.synopsisLabel")}
               </p>
@@ -508,8 +503,8 @@ export function BookDetailSheet({
             </div>
           )}
 
-          {/* Box Note personali */}
-          <div className="space-y-1.5 rounded-card bg-surface p-3 shadow-soft ring-1 ring-subtle">
+          {/* Note personali */}
+          <div className="space-y-1.5 border-t border-subtle pt-3">
             <label
               htmlFor={notesInputId}
               className="block text-micro font-medium uppercase tracking-wider text-muted"

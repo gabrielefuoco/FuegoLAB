@@ -578,3 +578,34 @@ describe("pannello Sessione", () => {
     expect(statusCalls).toBe(2);
   });
 });
+
+describe("stati di caricamento senza flash vuoto", () => {
+  test("Canali e Raccolte mostrano lo skeleton mentre caricano", async () => {
+    globalThis.fetch = (() => new Promise<Response>(() => {})) as unknown as typeof fetch;
+
+    const videoHost = monta(
+      <VideoPanelView instanceId="inst-media-a" instanceName="I miei media" />,
+    );
+    await flush(10);
+    expect(videoHost.querySelector('[role="status"]')).not.toBeNull();
+    expect(videoHost.textContent).not.toContain("Nessun canale");
+
+    act(() => radice?.unmount());
+    radice = null;
+
+    const musicHost = monta(
+      <MusicaPanelView
+        instanceId="inst-media-a"
+        instanceName="I miei media"
+        role="owner"
+      />,
+    );
+    const collectionsTab = [
+      ...musicHost.querySelectorAll('button[role="tab"]'),
+    ].find((b) => b.textContent?.includes("Raccolte")) as HTMLButtonElement;
+    act(() => collectionsTab.click());
+    await flush(10);
+    expect(musicHost.querySelector('[role="status"]')).not.toBeNull();
+    expect(musicHost.textContent).not.toContain("Nessuna raccolta");
+  });
+});

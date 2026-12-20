@@ -24,6 +24,7 @@ import {
   Chip,
   ConfirmDeleteButton,
   ListRow,
+  QueryRetryState,
   ResponsiveSheet,
   SearchField,
   SegmentedControl,
@@ -215,11 +216,15 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
     queryFn: fetchProfileCompleteness,
   });
 
-  const { data: nutritionState, isLoading: loadingNutrition } =
-    useQuery<NutritionStateDto>({
-      queryKey: keys.nutritionState,
-      queryFn: fetchNutritionState,
-    });
+  const {
+    data: nutritionState,
+    isLoading: loadingNutrition,
+    isError: errorNutrition,
+    refetch: refetchNutrition,
+  } = useQuery<NutritionStateDto>({
+    queryKey: keys.nutritionState,
+    queryFn: fetchNutritionState,
+  });
 
   const { data: activePlan } = useQuery<NutritionPlanDto | null>({
     queryKey: keys.activePlan,
@@ -523,6 +528,11 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               </div>
             ))}
           </div>
+        ) : errorNutrition && subTab === "today" ? (
+          <QueryRetryState
+            message={t("fitnessDiet.loadError")}
+            onRetry={() => void refetchNutrition()}
+          />
         ) : subTab === "today" ? (
           <div
             key="today"
@@ -532,7 +542,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             <section className="space-y-3 px-4 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-meta">
                 <div className="flex items-center gap-2">
-                  <span className="font-semibold uppercase tracking-wider text-muted">
+                  <span className="text-micro font-semibold uppercase tracking-wider text-muted">
                     {t("fitnessDiet.todayTargets")}
                   </span>
                   {nutritionState && (
@@ -1153,7 +1163,6 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             loading={savingMeal}
             disabled={!mealDesc.trim()}
             onClick={() => void handleSaveManualMeal()}
-            className="disabled:opacity-100 disabled:hover:opacity-100 disabled:bg-elevated disabled:text-secondary disabled:shadow-none"
           >
             {t("fitnessDiet.saveMealBtn")}
           </Button>
@@ -1184,6 +1193,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
             value={mealDesc}
             onChange={(e) => setMealDesc(e.target.value)}
             placeholder={t("fitnessDiet.mealDescPlaceholder")}
+            aria-label={t("fitnessDiet.mealDescPlaceholder")}
             className="w-full"
           />
 

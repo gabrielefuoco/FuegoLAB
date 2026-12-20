@@ -3,6 +3,7 @@ import type { NotificationPreferenceDto, NotificationType } from "@fuegolab/shar
 import { t, type StringKey } from "@/core/i18n/strings.it";
 import { useToast } from "@/core/ui";
 import { Label } from "@/core/ui/shadcn/label";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import { Switch } from "@/core/ui/shadcn/switch";
 import {
   fetchNotificationPreferences,
@@ -81,8 +82,8 @@ export function NotificationPreferencesPanel() {
   if (prefs === null) {
     return (
       <div aria-busy="true" className="space-y-2 px-4 py-3">
-        <div className="h-4 w-32 rounded-control bg-elevated" />
-        <div className="h-4 w-48 rounded-control bg-elevated" />
+        <Skeleton className="h-4 w-32" />
+        <Skeleton className="h-4 w-48" />
       </div>
     );
   }

@@ -158,15 +158,6 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
-      <header className="shrink-0 border-b border-subtle bg-surface px-4 py-3">
-        <h2 className="text-body font-semibold text-primary">
-          {t("fitnessHistory.title")}
-        </h2>
-        <p className="mt-0.5 text-meta text-secondary">
-          {t("fitnessHistory.subtitle")}
-        </p>
-      </header>
-
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
         {planned.length > 0 && (
           <section>
@@ -178,12 +169,12 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
             {planned.map((w) => (
               <div
                 key={w.id}
-                className="flex w-full items-center gap-3 border-b border-subtle px-4 py-3 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated"
+                className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 border-b border-subtle px-4 py-3 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated"
               >
                 <button
                   type="button"
                   onClick={() => setSelectedWorkoutId(w.id)}
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  className="tap-target flex min-w-0 flex-1 basis-52 items-center gap-3 text-left"
                 >
                   <Calendar className="h-4 w-4 shrink-0 text-accent" />
                   <div className="min-w-0 flex-1">
@@ -203,7 +194,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                     </div>
                   </div>
                 </button>
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="ml-auto flex shrink-0 items-center gap-1">
                   <Button
                     variant="soft"
                     size="sm"
@@ -267,12 +258,12 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
             completed.map((w) => (
               <div
                 key={w.id}
-                className="flex w-full items-center gap-3 border-b border-subtle px-4 py-3 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated"
+                className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 border-b border-subtle px-4 py-3 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated"
               >
                 <button
                   type="button"
                   onClick={() => setSelectedWorkoutId(w.id)}
-                  className="min-w-0 flex-1 text-left"
+                  className="tap-target min-w-0 flex-1 basis-52 text-left"
                 >
                   <div className="truncate text-body font-medium text-primary">
                     {w.title}
@@ -294,7 +285,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                     </div>
                   )}
                 </button>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="ml-auto flex shrink-0 items-center gap-2">
                   {w.sessionRpe !== null && (
                     <span className="text-micro tabular-nums text-muted">
                       {t("fitnessHistory.rpeSummary", { rpe: w.sessionRpe })}

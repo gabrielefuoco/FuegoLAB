@@ -168,5 +168,36 @@ describe("Fitness polish", () => {
     );
     expect(redButtons).toHaveLength(1);
     expect(redButtons[0]!.textContent).toContain("Nuovo");
+    // Nessuna testata ridondante che ripeta il nome della tab sopra la home.
+    expect(host.querySelector("header")).toBeNull();
+  });
+
+  test("LiveWorkoutView e DietDashboardView mostrano stato errore con Riprova invece di schermate vuote", async () => {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ message: "Errore server" }), {
+        status: 500,
+        headers: { "content-type": "application/json" },
+      })) as unknown as typeof fetch;
+
+    const liveHost = monta(<LiveWorkoutView />);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    expect(liveHost.querySelector('[role="alert"]')?.textContent).toContain(
+      "Impossibile caricare la sessione",
+    );
+    expect(liveHost.textContent).toContain("Riprova");
+
+    act(() => radice?.unmount());
+    radice = null;
+
+    const dietHost = monta(<DietDashboardView onOpenChatDraft={() => {}} />);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    expect(dietHost.querySelector('[role="alert"]')?.textContent).toContain(
+      "Impossibile caricare i dati nutrizionali",
+    );
+    expect(dietHost.textContent).toContain("Riprova");
   });
 });

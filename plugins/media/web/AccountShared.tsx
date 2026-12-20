@@ -204,7 +204,7 @@ export function playlistPrivacyMeta(privacy: string | null | undefined): {
   const normalized = privacy?.trim().toUpperCase();
   if (!normalized) return null;
   if (normalized === "PUBLIC") {
-    return { label: t("media.privacyPublic"), tone: "accent" };
+    return { label: t("media.privacyPublic"), tone: "neutral" };
   }
   if (normalized === "PRIVATE") {
     return { label: t("media.privacyPrivate"), tone: "neutral" };

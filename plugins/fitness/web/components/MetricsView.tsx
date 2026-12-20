@@ -67,19 +67,11 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
-      <header className="shrink-0 space-y-3 border-b border-subtle bg-surface px-4 py-3">
-        {/* a 390 il titolo e la finestra 28/42/90 gg non stanno affiancati: il titolo
-            andrebbe a capo in una colonna da 150px spezzando «1–10 RM». Quando non c'è
-            posto la finestra va sotto, e il titolo usa tutta la riga. */}
-        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-          <div className="min-w-0 flex-1 basis-52">
-            <h2 className="text-body font-semibold text-primary">
-              {t("fitnessMetrics.title")}
-            </h2>
-            <p className="text-meta text-secondary">
-              {t("fitnessMetrics.subtitle")}
-            </p>
-          </div>
+      <div className="shrink-0 border-b border-subtle bg-surface px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <p className="min-w-0 flex-1 basis-48 text-meta text-secondary">
+            {t("fitnessMetrics.subtitle")}
+          </p>
           <SegmentedControl
             size="sm"
             className="bg-canvas"
@@ -89,7 +81,7 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
             options={WINDOW_OPTIONS}
           />
         </div>
-      </header>
+      </div>
 
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
         {isLoading ? (
