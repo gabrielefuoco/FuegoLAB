@@ -236,18 +236,18 @@ export function BookDetailSheet({
     : [];
 
   const footer = book ? (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button
-        variant="danger"
-        size="md"
-        disabled={saving}
-        leadingIcon={<Trash2 className="h-3.5 w-3.5" />}
-        onClick={() => void handleDelete()}
-      >
-        {confirmDelete ? t("books.confirmDelete") : t("common.delete")}
-      </Button>
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <div className="flex items-center justify-between gap-2 sm:flex-1">
+        <Button
+          variant="danger"
+          size="md"
+          disabled={saving}
+          leadingIcon={<Trash2 className="h-3.5 w-3.5" />}
+          onClick={() => void handleDelete()}
+        >
+          {confirmDelete ? t("books.confirmDelete") : t("common.delete")}
+        </Button>
 
-      <div className="ml-auto flex flex-wrap items-center gap-2">
         <Button
           variant="soft"
           size="md"
@@ -260,17 +260,18 @@ export function BookDetailSheet({
         >
           {t("books.askSimilar")}
         </Button>
-
-        <Button
-          variant="primary"
-          size="md"
-          loading={saving}
-          disabled={!isDirty || saving}
-          onClick={() => void handleSave()}
-        >
-          {saving ? t("common.saving") : t("books.saveChanges")}
-        </Button>
       </div>
+
+      <Button
+        variant="primary"
+        size="md"
+        className="w-full sm:w-auto"
+        loading={saving}
+        disabled={!isDirty || saving}
+        onClick={() => void handleSave()}
+      >
+        {saving ? t("common.saving") : t("books.saveChanges")}
+      </Button>
     </div>
   ) : undefined;
 
@@ -423,14 +424,16 @@ export function BookDetailSheet({
                 </div>
               )}
 
-              <div className="space-y-1">
-                <p className="text-micro font-medium uppercase tracking-wider text-muted">
-                  {t("books.languageLabel")}
-                </p>
-                <p className="py-1.5 text-body text-primary">
-                  {book.language?.trim() || "—"}
-                </p>
-              </div>
+              {book.language?.trim() ? (
+                <div className="space-y-1">
+                  <p className="text-micro font-medium uppercase tracking-wider text-muted">
+                    {t("books.languageLabel")}
+                  </p>
+                  <p className="py-1.5 text-body text-primary">
+                    {book.language.trim()}
+                  </p>
+                </div>
+              ) : null}
             </div>
           </div>
 

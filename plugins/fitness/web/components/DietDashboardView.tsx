@@ -105,10 +105,10 @@ function MacroBar({
       ? Math.min(100, Math.round((consumed / target) * 100))
       : 0;
   return (
-    <div className="space-y-1">
+    <div className="flex h-full flex-col justify-between gap-1.5">
       {/* `flex-wrap` + `whitespace-nowrap`: nelle tre colonne da 111px i macro si
           toccavano («Proteine0 / 175») e il valore si spezzava a metà («Carboidrati» +
-          «0 / 195 g» su tre righe). Cosà il valore va a capo intero. */}
+          «0 / 195 g» su tre righe). `justify-between` allinea le barre alla base. */}
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-meta tabular-nums">
         <span className="text-secondary">{label}</span>
         <span className="whitespace-nowrap">
@@ -819,7 +819,7 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
           </div>
         ) : subTab === "recipes" ? (
           <div key="recipes" className={cn(subTabAnimated && "motion-rise-fast")}>
-            <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-b border-subtle px-4 py-3">
+            <div className="flex flex-wrap gap-1.5 border-b border-subtle px-4 py-3">
               <Chip
                 size="sm"
                 tone={recipeSlotFilter === "all" ? "accent" : "neutral"}

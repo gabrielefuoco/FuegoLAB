@@ -145,6 +145,12 @@ export function WorkspaceSkillsView({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
+        <span className="px-1 text-micro tabular-nums text-muted">
+          skills/ ·{" "}
+          {skills.length === 1
+            ? t("skills.countLabelOne")
+            : t("skills.countLabel", { count: skills.length })}
+        </span>
         {/* Aggiorna accanto a «Nuova»: la stessa riga di comandi, non un'icona sciolta a
             sinistra. Il bottone con testo cresce a 44px col dito (`tap-target`). */}
         <div className="ml-auto flex items-center gap-1.5">

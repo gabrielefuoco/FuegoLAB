@@ -647,7 +647,7 @@ export function ArtifactsSurface({
               <div
                 role="group"
                 aria-label={t("artifactsLibrary.sortAria")}
-                className="ml-auto flex min-w-0 flex-wrap items-center gap-1.5"
+                className="flex min-w-0 flex-wrap items-center gap-1.5 sm:ml-auto"
               >
                 <span className="text-micro uppercase tracking-wider text-muted">
                   {t("artifactsLibrary.sortLabel")}
@@ -773,7 +773,7 @@ export function ArtifactsSurface({
                                         {tag}
                                       </Chip>
                                     ))}
-                                    <span className="min-w-0 flex-1 truncate text-right text-micro text-muted">
+                                    <span className="ml-auto shrink-0 whitespace-nowrap text-micro text-muted">
                                       {formatArtifactDate(artifact)}
                                     </span>
                                   </div>

@@ -600,6 +600,8 @@ describe("stati di caricamento senza flash vuoto", () => {
         role="owner"
       />,
     );
+    const tablist = musicHost.querySelector('[role="tablist"]')!;
+    expect(tablist.className).toContain("[&>button]:flex-auto");
     const collectionsTab = [
       ...musicHost.querySelectorAll('button[role="tab"]'),
     ].find((b) => b.textContent?.includes("Raccolte")) as HTMLButtonElement;

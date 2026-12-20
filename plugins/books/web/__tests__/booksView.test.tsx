@@ -248,4 +248,17 @@ describe("BookDetailSheet — voto 0,5, flair editabili e salvataggio", () => {
     });
     expect(updated).toBe(1);
   });
+
+  test("nasconde la riga Lingua quando la lingua del libro è assente", () => {
+    monta(
+      <BookDetailSheet
+        book={LIBRI[1]!}
+        onClose={() => {}}
+        onUpdated={() => {}}
+        onAskSimilar={() => {}}
+      />,
+    );
+    expect(document.body.textContent).not.toContain("Lingua");
+    expect(document.body.textContent).not.toContain("—");
+  });
 });

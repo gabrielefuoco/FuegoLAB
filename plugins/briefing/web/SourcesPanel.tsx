@@ -22,6 +22,7 @@ import {
   QueryRetryState,
   SearchField,
   SegmentedControl,
+  Tooltip,
   cn,
   useToast,
 } from "@/core/ui";
@@ -334,16 +335,6 @@ export function SourcesPanelView({
           <Button
             variant="secondary"
             size="sm"
-            leadingIcon={<RefreshCw className="h-3.5 w-3.5" />}
-            loading={refreshing}
-            disabled={refreshing || sources.length === 0}
-            onClick={() => void refreshNow()}
-          >
-            {refreshing ? t("briefing.refreshing") : t("briefing.refreshNow")}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
             leadingIcon={<Plus className="h-3.5 w-3.5" />}
             aria-expanded={addOpen}
             onClick={() => {
@@ -353,6 +344,18 @@ export function SourcesPanelView({
           >
             {t("briefing.addSource")}
           </Button>
+          <Tooltip label={refreshing ? t("briefing.refreshing") : t("briefing.refreshNow")} side="bottom">
+            <IconButton
+              size="sm"
+              variant="ghost"
+              className="tap-target-square ml-auto shrink-0"
+              aria-label={refreshing ? t("briefing.refreshing") : t("briefing.refreshNow")}
+              disabled={refreshing || sources.length === 0}
+              onClick={() => void refreshNow()}
+            >
+              <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} aria-hidden="true" />
+            </IconButton>
+          </Tooltip>
         </div>
 
         {addOpen ? (
@@ -663,19 +666,22 @@ function SourceRow({
           className={cn(
             "tap-target inline-flex h-8 items-center gap-1 rounded-pill px-3 text-micro font-medium transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] active:scale-[0.98]",
             important
-              ? "bg-accent-soft text-accent hover:bg-accent hover:text-accent-fg"
-              : "bg-elevated text-secondary hover:text-primary",
+              ? "bg-elevated text-primary hover:bg-surface"
+              : "bg-elevated/60 text-secondary hover:bg-elevated hover:text-primary",
           )}
         >
           <Star
-            className={important ? "h-3.5 w-3.5 fill-current" : "h-3.5 w-3.5"}
+            className={cn(
+              "h-3.5 w-3.5",
+              important ? "fill-current text-accent" : "text-muted",
+            )}
             aria-hidden
           />
           {tierLabel}
         </button>
         <IconButton
           size="sm"
-          variant={source.active ? "soft" : "ghost"}
+          variant={source.active ? "ghost" : "soft"}
           className="tap-target-square"
           aria-pressed={source.active}
           aria-label={t("briefing.toggleActiveAria", { name: source.name })}

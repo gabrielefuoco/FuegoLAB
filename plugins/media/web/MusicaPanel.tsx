@@ -157,8 +157,8 @@ export function MusicaPanelView({
         <SegmentedControl<MusicaTab>
           ariaLabel={t("media.panelMusica")}
           size="sm"
-          fullWidth
           scrollable
+          className="w-full gap-0.5 [&>button]:flex-auto [&>button]:px-2"
           value={tab}
           onChange={setTab}
           options={[
