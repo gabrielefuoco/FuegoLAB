@@ -18,4 +18,10 @@ declare module "bun:test" {
     toBeNull(): void;
   }
   export function expect(actual: unknown): ExpectMatcher & { not: ExpectMatcher };
+  /** Timer finti (usati da `core/ui/__tests__/useAutosave.test.tsx`). */
+  export const jest: {
+    useFakeTimers(): void;
+    useRealTimers(): void;
+    advanceTimersByTime(ms: number): void;
+  };
 }
