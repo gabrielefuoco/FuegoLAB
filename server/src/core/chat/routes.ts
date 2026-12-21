@@ -98,6 +98,9 @@ import type { PluginCapabilities } from "@fuegolab/shared/plugin";
 
 const DEFAULT_PAGE_LIMIT = 50;
 const MAX_PAGE_LIMIT = 200;
+/** `GET /api/chats/recent` (D11 / T09): quante chat recenti di default e il tetto. */
+const DEFAULT_RECENT_CHATS_LIMIT = 10;
+const MAX_RECENT_CHATS_LIMIT = 50;
 const DEFAULT_HEARTBEAT_MS = 15_000;
 /** Lunghezza massima di `clientMessageId` (ticket 124): è una chiave, non un payload. */
 export const MAX_CLIENT_MESSAGE_ID_CHARS = 80;
@@ -581,6 +584,49 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
       202,
     );
   };
+
+  // GET /api/chats/recent?limit=10 (D11 / T09)
+  // Le chat **non archiviate** delle istanze di cui l'utente è membro (più le storiche
+  // di cui è autore: `accessibleChatWhere` è la stessa regola dell'elenco per app),
+  // dalla più recente. Stessa serializzazione di `/apps/:appId/chats` + `instanceId`:
+  // la Home sa dove aprire la chat (app + istanza). Cap a 50.
+  router.get("/chats/recent", (c) => {
+    const user = c.get("user");
+    const limitRaw = c.req.query("limit");
+    let limit = DEFAULT_RECENT_CHATS_LIMIT;
+    if (limitRaw !== undefined && limitRaw.trim() !== "") {
+      const parsed = Number(limitRaw);
+      if (!Number.isInteger(parsed) || parsed <= 0) {
+        return jsonError(c, "VALIDATION", "Parametro limit non valido", 400);
+      }
+      limit = Math.min(parsed, MAX_RECENT_CHATS_LIMIT);
+    }
+
+    const rows = db
+      .select({
+        chat: chatSessions,
+        pendingCount: sql<number>`count(case when ${pendingActions.status} = 'pending' then 1 end)`,
+      })
+      .from(chatSessions)
+      .leftJoin(pendingActions, eq(pendingActions.chatId, chatSessions.id))
+      .where(
+        and(
+          eq(chatSessions.archived, false),
+          accessibleChatWhere(db, user.id),
+        ),
+      )
+      .groupBy(chatSessions.id)
+      .orderBy(desc(chatSessions.updatedAt), desc(chatSessions.id))
+      .limit(limit)
+      .all();
+
+    return c.json(
+      rows.map(({ chat, pendingCount }) => ({
+        ...serializeChatSummary(chat, Number(pendingCount ?? 0)),
+        instanceId: chat.instanceId ?? null,
+      })),
+    );
+  });
 
   // GET /api/apps/:appId/chats
   router.get("/apps/:appId/chats", async (c) => {
