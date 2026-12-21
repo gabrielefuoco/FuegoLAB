@@ -173,27 +173,46 @@ describe("AppSidebar aperta", () => {
     expect(host.textContent).toContain("Libri");
   });
 
-  test("la cronologia è una pillola di tre viste, e le archiviate non stanno in fondo", () => {
+  test("la cronologia ha due soli UnderlineTabs (Recenti | Archivio), senza il terzo segmento «Cerca»", () => {
     const host = monta(<AppSidebar {...base} onCollapse={() => {}} onExpand={() => {}} />);
     const tab = [...host.querySelectorAll('[role="tab"]')].map((el) => el.getAttribute("aria-label") ?? el.textContent);
-    expect(tab).toEqual(["Recenti", "Archiviate", "Cerca"]);
+    expect(tab).toEqual(["Recenti", "Archivio"]);
     // Il vecchio comando in fondo alla lista non esiste più: era in una posizione che dipendeva
     // da quante chat avevi.
-    expect(host.textContent).not.toContain("Archiviate0");
+    expect(host.textContent).not.toContain("Archivio0");
     expect(host.querySelectorAll('[role="tablist"]')).toHaveLength(1);
   });
 
-  test("«Cerca» è una vista: il campo compare solo lì", () => {
+  test("il campo di ricerca è sempre visibile sopra i tab", () => {
     const host = monta(<AppSidebar {...base} onCollapse={() => {}} onExpand={() => {}} />);
-    expect(host.querySelector('input[type="search"]')).toBeNull();
-    const cerca = [...host.querySelectorAll('[role="tab"]')].find(
-      (el) => (el.getAttribute("aria-label") ?? el.textContent) === "Cerca",
-    )!;
-    clicca(cerca);
-    expect(host.querySelector('input[type="search"]')).not.toBeNull();
+    const search = host.querySelector('input[type="search"]');
+    const tablist = host.querySelector('[role="tablist"]');
+    expect(search).not.toBeNull();
+    expect(tablist).not.toBeNull();
+    // SearchField viene prima del tablist nell'ordine del DOM.
+    expect(Boolean(search!.compareDocumentPosition(tablist!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
-  test("«Cerca» trova anche le chat archiviate e con zero risultati mostra «Nessun risultato per …»", () => {
+  test("la riga chat non ripete l'icona fumetto e mostra l'ora in text-data", () => {
+    const chat = {
+      id: "c1",
+      appId: "books",
+      agentId: "librarian",
+      title: "Primo in coda",
+      updatedAt: new Date().toISOString(),
+      archived: false,
+      pendingCount: 0,
+      lastContextTokens: null,
+    };
+    const host = monta(
+      <AppSidebar {...base} chats={[chat]} onCollapse={() => {}} onExpand={() => {}} />,
+    );
+    const openButton = host.querySelector('button[aria-label="Apri «Primo in coda»"]')!;
+    expect(openButton.querySelector("svg")).toBeNull();
+    expect(openButton.querySelector(".text-data")).not.toBeNull();
+  });
+
+  test("la ricerca trova anche le chat archiviate e con zero risultati mostra «Nessun risultato per …»", () => {
     const now = new Date().toISOString();
     const chats = [
       {
@@ -220,10 +239,6 @@ describe("AppSidebar aperta", () => {
     const host = monta(
       <AppSidebar {...base} chats={chats} onCollapse={() => {}} onExpand={() => {}} />,
     );
-    const cerca = [...host.querySelectorAll('[role="tab"]')].find(
-      (el) => (el.getAttribute("aria-label") ?? el.textContent) === "Cerca",
-    )!;
-    clicca(cerca);
 
     const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
     const reactProps = Object.entries(input).find(([k]) => k.startsWith("__reactProps"))?.[1] as

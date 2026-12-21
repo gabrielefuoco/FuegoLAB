@@ -140,7 +140,7 @@ export function ToolStepTraceLine({
       </TraceIcon>
       <TraceTitle>{label}</TraceTitle>
       {count > 1 ? (
-        <span className="shrink-0 rounded-pill bg-elevated px-2 text-micro tabular-nums text-muted">
+        <span className="shrink-0 rounded-control bg-elevated px-2 text-micro tabular-nums text-muted">
           ×{count}
         </span>
       ) : null}

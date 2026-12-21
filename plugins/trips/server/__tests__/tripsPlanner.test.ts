@@ -677,10 +677,29 @@ describe("Pianificatore: il plugin espone i tool giusti", () => {
   test("il system prompt usa PlacesCarousel/PlaceCard per gli elenchi di posti", () => {
     expect(PLANNER_SYSTEM_PROMPT).toContain("PlacesCarousel");
     expect(PLANNER_SYSTEM_PROMPT).toContain("PlaceCard(");
-    expect(PLANNER_SYSTEM_PROMPT).toContain("Giorno 1|Giorno 2");
     expect(PLANNER_SYSTEM_PROMPT).toContain("nome, voto (numero");
     expect(PLANNER_SYSTEM_PROMPT).toContain("voto, prezzo e orari solo se verificati");
     expect(PLANNER_SYSTEM_PROMPT).toContain("/api/places/photo");
+    // D16: il carosello non ha più i giorni del viaggio come terzo argomento.
+    expect(PLANNER_SYSTEM_PROMPT).not.toContain("Giorno 1|Giorno 2");
+    expect(PLANNER_SYSTEM_PROMPT).not.toContain("etichette dei giorni");
+    expect(PLANNER_SYSTEM_PROMPT).toMatch(/PlacesCarousel\("Titolo", "Sottotitolo", "", \[PlaceCard\(/);
+  });
+
+  test("T15/D16: aggiungere una tappa chiesta in chat → proposta HITL, e chiarimento se manca giorno o ora", () => {
+    // Il flusso «Menziona in chat» porta in chat «Aggiungi <nome>, <indirizzo> al giorno __ alle __»:
+    // il Pianificatore risponde con una proposta HITL, mai con una scrittura diretta.
+    expect(PLANNER_SYSTEM_PROMPT).toContain("Aggiungi <nome>, <indirizzo> al giorno __ alle __");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("Menziona in chat");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("proposta HITL");
+    // Giorno e ora: se mancano, una domanda di chiarimento in una riga.
+    expect(PLANNER_SYSTEM_PROMPT).toContain("Se manca il giorno o l'ora, chiedilo in **una riga sola**");
+    // Giorno inesistente: si offrono i giorni disponibili, non si inventa un giorno.
+    expect(PLANNER_SYSTEM_PROMPT).toContain("non esiste nel viaggio");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("giorni disponibili");
+    // Il giorno è dayId, l'ora è timeSlot.
+    expect(PLANNER_SYSTEM_PROMPT).toContain("dayId");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("timeSlot");
   });
 
   test("il system prompt non fa saltare il carosello: coordinate 0, ripiego web e link Google Maps", () => {
@@ -969,6 +988,49 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     const replay = await h.confirm(result.createdActionId, "user-b", payload);
     expect(replay.status).toBe(200);
     expect(service.listStages(INSTANCE_A, day.id)).toHaveLength(1);
+  });
+
+  test("T15: add_trip_stage accetta giorno e ora; senza ora la tappa va in coda al giorno", async () => {
+    const h = createHarness();
+    const service = createTripsService({ db: h.db, dataDir: h.dataDir });
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+
+    // Giorno + ora: dayId e timeSlot finiscono nella proposta (e nella label della card).
+    const withTime = await h.call("add_trip_stage", {
+      dayId: day.id,
+      activityTitle: "Aperitivo",
+      locationAddress: "Colosseo, Roma",
+      timeSlot: "18:30",
+    });
+    expect(withTime.status).toBe("pending_user_confirmation");
+    const withTimePayload = payloadOf(h, withTime.createdActionId);
+    const withTimeOp = withTimePayload.operations[0]!;
+    if (withTimeOp.op !== "add_trip_stage") throw new Error("op sbagliata");
+    expect(withTimeOp.dayId).toBe(day.id);
+    expect(withTimeOp.timeSlot).toBe("18:30");
+    expect(withTimeOp.label).toContain("18:30");
+
+    // Senza ora è lo stesso una proposta valida: il tool gestisce l'ordine con sortOrder
+    // (assente = in coda al giorno), quindi l'ora resta facoltativa.
+    h.turn("turn-senza-ora");
+    const noTime = await h.call("add_trip_stage", {
+      dayId: day.id,
+      activityTitle: "Passeggiata",
+      locationAddress: "Colosseo, Roma",
+    });
+    expect(noTime.status).toBe("pending_user_confirmation");
+    const noTimePayload = payloadOf(h, noTime.createdActionId);
+    const noTimeOp = noTimePayload.operations[0]!;
+    if (noTimeOp.op !== "add_trip_stage") throw new Error("op sbagliata");
+    expect(noTimeOp.dayId).toBe(day.id);
+    expect(noTimeOp.timeSlot).toBeNull();
+
+    // Alla conferma la tappa senza orario entra lo stesso, in coda a quella con l'ora.
+    expect((await h.confirm(withTime.createdActionId, "user-b", withTimePayload)).status).toBe(200);
+    expect((await h.confirm(noTime.createdActionId, "user-b", noTimePayload)).status).toBe(200);
+    const stages = service.listStages(INSTANCE_A, day.id);
+    expect(stages.map((stage) => stage.activityTitle)).toEqual(["Aperitivo", "Passeggiata"]);
+    expect(stages[1]!.timeSlot).toBeNull();
   });
 
   test("add_trip_stage con placeId esplicito: nessuna geocodifica, place_id salvato ed esposto dalla rotta", async () => {

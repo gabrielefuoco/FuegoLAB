@@ -42,10 +42,10 @@ export function ChatAvatar({
     <span
       aria-hidden="true"
       className={cn(
-        "grid shrink-0 place-items-center overflow-hidden rounded-pill font-semibold",
+        "grid shrink-0 place-items-center overflow-hidden rounded-control font-semibold",
         dims,
         tone === "agent"
-          ? "bg-accent text-accent-fg"
+          ? "bg-accent text-accent-on"
           : "bg-elevated text-secondary ring-1 ring-subtle",
         className,
       )}
