@@ -6,5 +6,5 @@
  */
 export * from "./appearance";
 export * from "./themeMode";
-export { ThemeProvider, useAppearance, useTheme } from "./ThemeProvider";
+export { ThemeProvider, useAppearance } from "./ThemeProvider";
 export type { AppearanceContextValue } from "./ThemeProvider";

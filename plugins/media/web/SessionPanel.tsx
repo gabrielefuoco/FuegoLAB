@@ -145,7 +145,7 @@ export function SessionPanelView({
             <span className="text-meta text-secondary">Stato</span>
             <Chip size="sm" tone={tone}>
               {status?.state === "viva" ? (
-                <span className="h-1.5 w-1.5 shrink-0 rounded-pill bg-current" aria-hidden="true" />
+                <span className="h-1.5 w-1.5 shrink-0 rounded-badge bg-current" aria-hidden="true" />
               ) : null}
               {stateLabel}
             </Chip>

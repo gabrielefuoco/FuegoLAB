@@ -1,6 +1,6 @@
 # Ticket T03 · Motore colore: 10 sfondi, accento a tinta, raggi 2/4/5/8
 
-**Fase**: 1 · **Stato**: aperto · **Chi**: pi
+**Fase**: 1 · **Stato**: fatto — `444a061` · **Chi**: pi
 **Dipende da**: T01 · **Decisioni**: D3, D4, D6, D8
 
 ## Obiettivo

@@ -1,6 +1,6 @@
 # Ticket T04 · Aspetto: stato, persistenza, `useAppearance()`, via l'enum degli accenti
 
-**Fase**: 1 · **Stato**: aperto · **Chi**: pi
+**Fase**: 1 · **Stato**: fatto — `d8220e7` · **Chi**: pi
 **Dipende da**: T03 · **Decisioni**: D4, D9
 
 ## Obiettivo

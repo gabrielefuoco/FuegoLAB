@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useTheme } from "@/core/theme/ThemeProvider";
+import { useAppearance } from "@/core/theme/ThemeProvider";
 import { Button, ErrorBanner, SegmentedControl } from "@/core/ui";
 import {
   Select,
@@ -22,13 +22,20 @@ import { SAMPLE_WIDGETS } from "./sampleWidgets";
  * incollare una spec generata per capire perché non parsa.
  */
 export function WidgetDevPage() {
-  const { resolvedTheme, setThemeMode } = useTheme();
+  const { stop, setSystemOn, setBgStop } = useAppearance();
+  const dark = stop.isDark;
+  /** Polarità esplicita: spegne «Segui il sistema» e sceglie lo stop del lato (0 chiaro, 5 scuro). */
+  const setPolarity = (wanted: "light" | "dark") => {
+    setSystemOn(false);
+    setBgStop(wanted === "dark" ? 5 : 0);
+  };
 
   // ?theme=light|dark forza il tema: serve agli screen e a verificare il ponte in entrambi.
   useEffect(() => {
     const wanted = new URLSearchParams(window.location.search).get("theme");
-    if (wanted === "light" || wanted === "dark") setThemeMode(wanted);
-  }, [setThemeMode]);
+    if (wanted === "light" || wanted === "dark") setPolarity(wanted);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // ?sample=<id> permette di fotografare un widget preciso (utile per gli screen).
   // `#chat` oppure `?sample=chat`: la hash evita la "&" negli URL passati alla shell.
   const daHash = window.location.hash.replace(/^#/, "");
@@ -59,9 +66,9 @@ export function WidgetDevPage() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => setThemeMode(resolvedTheme === "dark" ? "light" : "dark")}
+            onClick={() => setPolarity(dark ? "light" : "dark")}
           >
-            Tema {resolvedTheme === "dark" ? "chiaro" : "scuro"}
+            Tema {dark ? "chiaro" : "scuro"}
           </Button>
         </header>
 

@@ -81,6 +81,22 @@ type DiagramState =
   | { status: "ready"; code: string; svg: string }
   | { status: "error"; code: string };
 
+function documentIsDark(): boolean {
+  if (typeof document === "undefined") return false;
+  const root = document.documentElement;
+  // L'aspetto v2 scrive `color-scheme` inline sul documento (D9); il CSS di primo paint
+  // lo porta comunque, quindi qui non serve nessun attributo `data-theme` (sparito con D3).
+  const inline = root.style.getPropertyValue("color-scheme").trim();
+  if (inline) return inline.includes("dark");
+  const computed = getComputedStyle(root).colorScheme ?? "";
+  if (computed) return computed.includes("dark");
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: dark)").matches
+  );
+}
+
 /**
  * Un diagramma mermaid reso nel browser. Allo stato iniziale (e in SSR) mostra il
  * sorgente; dopo il caricamento lazy sostituisce il sorgente con l'SVG. Se qualcosa
@@ -99,9 +115,7 @@ export function MermaidDiagram({ code, className }: MermaidDiagramProps) {
     (async () => {
       const mermaid = await loadMermaid();
       if (cancelled) return;
-      const dark =
-        typeof document !== "undefined" &&
-        document.documentElement.getAttribute("data-theme") === "dark";
+      const dark = documentIsDark();
       mermaid.initialize({ ...MERMAID_CONFIG, theme: dark ? "dark" : "base" });
 
       const id = `md-mermaid-${Date.now().toString(36)}-${renderSeq++}`;

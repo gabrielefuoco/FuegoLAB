@@ -1,6 +1,6 @@
 # Ticket T02 · Tipografia — tre famiglie e 9 ruoli
 
-**Fase**: 1 · **Stato**: aperto · **Chi**: pi
+**Fase**: 1 · **Stato**: fatto — `444a061` · **Chi**: pi
 **Dipende da**: T01 (DESIGN.md) · **Decisioni**: D1, D2
 
 ## Obiettivo

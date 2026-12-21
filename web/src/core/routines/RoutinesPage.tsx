@@ -682,7 +682,7 @@ export function RoutinesPage({
               </h3>
               <span
                 className={cn(
-                  "rounded-pill px-2 py-0.5 text-micro",
+                  "rounded-badge px-2 py-0.5 text-micro",
                   routine.paused
                     ? "bg-elevated text-muted"
                     : "bg-accent-soft text-accent",

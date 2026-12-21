@@ -201,7 +201,7 @@ export function ArtifactSelectionAction({
           <div
             role="toolbar"
             aria-label={t("artifactAsk.actionAria")}
-            className="motion-pop-in flex items-center gap-1 rounded-pill bg-surface p-1 shadow-panel ring-1 ring-subtle"
+            className="motion-pop-in flex items-center gap-1 rounded-control bg-surface p-1 shadow-panel ring-1 ring-subtle"
           >
             <Button size="sm" variant="soft" onClick={() => scegli("explain")}>
               {t("artifactAsk.explain")}

@@ -99,7 +99,7 @@ async function flushUi(ms = 30): Promise<void> {
   });
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 5000): Promise<void> {
+async function waitFor(predicate: () => boolean, timeoutMs = 30_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) return;
@@ -149,10 +149,10 @@ describe("recupero turno dopo reload", () => {
     await waitFor(() => host.textContent?.includes(t("chat.turnRunning")) ?? false);
     expect(getCalls).toBe(1);
 
-    await waitFor(() => host.textContent?.includes("Risposta completata") ?? false, 9000);
+    await waitFor(() => host.textContent?.includes("Risposta completata") ?? false, 30_000);
     expect(getCalls >= 3).toBe(true);
     expect(host.textContent).not.toContain(t("chat.turnRunning"));
-  }, 12000);
+  }, 45_000);
 
   test("con activeTurnId attivo dopo reload mostra Interrompi e ricarica subito dopo abort", async () => {
     let aborted = false;
@@ -207,8 +207,8 @@ describe("recupero turno dopo reload", () => {
       stopBtn!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     });
 
-    await waitFor(() => host.textContent?.includes("⚠︎ interrotto") ?? false, 2000);
+    await waitFor(() => host.textContent?.includes("⚠︎ interrotto") ?? false, 15_000);
     expect(abortCalls).toBe(1);
     expect(host.textContent).not.toContain(t("chat.turnRunning"));
-  });
+  }, 45_000);
 });

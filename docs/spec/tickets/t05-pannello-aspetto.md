@@ -1,6 +1,6 @@
 # Ticket T05 · Pannello Aspetto (UI)
 
-**Fase**: 1 · **Stato**: aperto · **Chi**: ui (gemini-helium medium)
+**Fase**: 1 · **Stato**: fatto — `49e6585` · **Chi**: ui (gemini-helium medium)
 **Dipende da**: T03 (motore), T04 (`useAppearance`) · **Decisioni**: D3, D4, D9
 
 ## Obiettivo

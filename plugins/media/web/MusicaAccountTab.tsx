@@ -349,7 +349,7 @@ export function MusicaAccountTab({
           aria-label={t("media.accountLoading")}
           className="flex items-center gap-3 rounded-card bg-surface p-3 shadow-soft ring-1 ring-subtle"
         >
-          <Skeleton className="h-10 w-10 rounded-pill shrink-0" />
+          <Skeleton className="h-10 w-10 rounded-control shrink-0" />
           <div className="min-w-0 flex-1 space-y-1.5">
             <Skeleton className="h-4 w-1/3" />
             <Skeleton className="h-3 w-2/3" />
@@ -364,7 +364,7 @@ export function MusicaAccountTab({
         <div className="flex items-center gap-3 rounded-card bg-surface p-3 shadow-soft ring-1 ring-subtle">
           <div
             aria-hidden="true"
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-pill bg-accent text-title font-medium text-accent-fg"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-control bg-accent text-title font-medium text-accent-on"
           >
             {initial}
           </div>
@@ -375,7 +375,7 @@ export function MusicaAccountTab({
             <div className="mt-0.5 flex items-start gap-1.5 text-micro leading-snug text-secondary">
               <span
                 className={cn(
-                  "mt-1 inline-block h-2 w-2 shrink-0 rounded-pill",
+                  "mt-1 inline-block h-2 w-2 shrink-0 rounded-badge",
                   statusDotClass(account.music.state),
                 )}
                 aria-hidden="true"
@@ -578,7 +578,7 @@ export function MusicaAccountTab({
           <div className="flex gap-3 overflow-hidden">
             {[0, 1, 2, 3].map((i) => (
               <div key={i} className="flex w-16 shrink-0 flex-col items-center gap-1.5">
-                <Skeleton className="h-12 w-12 rounded-pill" />
+                <Skeleton className="h-12 w-12 rounded-control" />
                 <Skeleton className="h-2.5 w-12" />
               </div>
             ))}
@@ -605,7 +605,7 @@ export function MusicaAccountTab({
                   src={sub.thumbUrl}
                   alt={sub.name}
                   fallback={<Users className="h-5 w-5" aria-hidden />}
-                  className="h-12 w-12 rounded-pill shadow-soft"
+                  className="h-12 w-12 rounded-control shadow-soft"
                 />
                 <span className="line-clamp-2 text-center text-micro leading-tight text-secondary">
                   {sub.name}

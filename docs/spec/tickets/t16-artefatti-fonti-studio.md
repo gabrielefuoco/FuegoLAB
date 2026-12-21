@@ -1,6 +1,6 @@
 # Ticket T16 · Artefatti (core), Fonti (Briefing), Studio
 
-**Fase**: 4 · **Stato**: aperto · **Chi**: ui (gemini-helium medium)
+**Fase**: 4 · **Stato**: fatto — `b1053a7` · **Chi**: ui (gemini-helium medium)
 **Dipende da**: T07, T08 (`CollectionView`/`FilterSheet`) · **Decisioni**: D5, D14, D17, D18
 
 ## Obiettivo

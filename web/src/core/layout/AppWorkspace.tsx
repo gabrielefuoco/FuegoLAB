@@ -1055,7 +1055,7 @@ export function AppWorkspace({
                     </p>
                   ) : null}
                   {isDesktop && !panelOpen ? (
-                    <div className="ml-auto inline-flex shrink-0 rounded-pill shadow-soft ring-1 ring-subtle">
+                    <div className="ml-auto inline-flex shrink-0 rounded-control shadow-soft ring-1 ring-subtle">
                       {pillolaSuperfici}
                     </div>
                   ) : null}
@@ -1612,7 +1612,7 @@ export function PanelHeader({
       {hostPillola ? (
         <>
           {comandi}
-          <div className="ml-auto inline-flex shrink-0 rounded-pill shadow-soft ring-1 ring-subtle">
+          <div className="ml-auto inline-flex shrink-0 rounded-control shadow-soft ring-1 ring-subtle">
             {pillola}
           </div>
         </>

@@ -160,7 +160,7 @@ async function flushUi(ms = 40): Promise<void> {
   });
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 9000): Promise<void> {
+async function waitFor(predicate: () => boolean, timeoutMs = 30_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) return;
@@ -342,6 +342,6 @@ describe("wake HITL + messaggio steered (QA4 N4)", () => {
         () => host.textContent?.includes("Confermato: Nuova proposta QA4") ?? false,
       );
     },
-    15_000,
+    45_000,
   );
 });

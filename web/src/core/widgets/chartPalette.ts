@@ -11,25 +11,35 @@
  *    serie restino leggibili anche con deuteranopia. Il colore non è mai l'unico
  *    portatore d'informazione: ogni serie ha etichetta o legenda.
  *
- * L'accento è letto dal CSS a runtime (`--accent`), quindi segue l'app: libri gialli,
- * palestra rossa, file blu — senza duplicare i valori qui.
+ * Niente colori letterali: le sei tinte sono **derivate dal motore** `accentTokens` con lo
+ * sfondo attivo. L'accento dell'utente sta in posizione centrale; le altre quattro sono le
+ * stesse famiglie di prima (blu, viola, giallo, verde) passate per lo stesso motore, così
+ * seguono polarità, temperatura e Mono; la sesta è il testo secondario del tema.
  */
+import { accentTokens, surfaceTokens } from "@/core/theme/appearance";
 
-type Mode = "light" | "dark";
-
-/** Quattro tinte neutre rispetto all'accento + un neutro caldo di chiusura. */
-const HUES: Record<Mode, { a: string; b: string; c: string; d: string; neutral: string }> = {
-  dark: { a: "#7aaee8", b: "#ba96e6", c: "#deb354", d: "#5cc48b", neutral: "#998f82" },
-  light: { a: "#2d5c96", b: "#6b4296", c: "#8e6112", d: "#197449", neutral: "#6f6457" },
-};
+/** Tinte delle quattro serie neutre rispetto all'accento (la quinta è l'accento utente). */
+const ANCHOR_HUES = { blue: 215, purple: 272, yellow: 45, green: 150 } as const;
 
 /**
  * Sei tinte: `[blu, viola, giallo, ACCENTO, verde, neutro]`.
  * L'indice 3 è il centro letto da `getDistributedColors` per una serie sola.
  */
-export function chartPalette(accent: string | null, mode: Mode): string[] {
-  const h = HUES[mode];
-  return [h.a, h.b, h.c, accent ?? h.d, h.d, h.neutral];
+export function chartPalette(
+  hue: number,
+  stopIndex: number,
+  mono = false,
+): string[] {
+  const surf = surfaceTokens(stopIndex);
+  const tint = (anchor: number) => accentTokens(anchor, surf, false).accent;
+  return [
+    tint(ANCHOR_HUES.blue),
+    tint(ANCHOR_HUES.purple),
+    tint(ANCHOR_HUES.yellow),
+    accentTokens(hue, surf, mono).accent,
+    tint(ANCHOR_HUES.green),
+    surf.textSecondary,
+  ];
 }
 
 /** Le otto chiavi che `@openuidev/react-components` conosce, tutte sulla stessa scala. */

@@ -256,7 +256,7 @@ function ChannelsTab({ instanceId }: { instanceId: string }) {
                 <Skeleton className="h-4 w-1/2" />
                 <Skeleton className="h-3 w-1/3" />
               </div>
-              <Skeleton className="h-7 w-16 rounded-pill" />
+              <Skeleton className="h-7 w-16 rounded-control" />
             </div>
           ))}
         </div>
@@ -371,7 +371,7 @@ function VideosTab({
               <Skeleton className="h-4 w-2/3" />
               <Skeleton className="h-3 w-1/2" />
             </div>
-            <Skeleton className="h-5 w-16 rounded-pill" />
+            <Skeleton className="h-5 w-16 rounded-control" />
           </div>
         ))}
       </div>

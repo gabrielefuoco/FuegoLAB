@@ -1,6 +1,6 @@
 # Ticket T08 · `CollectionView`: elenchi con tab, ricerca, Filtri e lista/griglia
 
-**Fase**: 2 · **Stato**: aperto · **Chi**: ui (gemini-helium medium)
+**Fase**: 2 · **Stato**: fatto — `94644a4` · **Chi**: ui (gemini-helium medium)
 **Dipende da**: T07 (`UnderlineTabs`) · **Decisioni**: D7, D15
 
 ## Obiettivo

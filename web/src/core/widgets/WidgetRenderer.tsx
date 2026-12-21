@@ -62,7 +62,7 @@ export function WidgetSkeleton({
           className,
         )}
       >
-        <Skeleton className="h-3 w-24 rounded-pill" />
+        <Skeleton className="h-3 w-24 rounded-control" />
         <Skeleton className="h-16 w-full" />
         {label ? <p className="text-micro text-muted">{label}</p> : null}
       </div>
@@ -71,7 +71,7 @@ export function WidgetSkeleton({
 
   return (
     <div className={cn("space-y-2", className)} aria-hidden="true">
-      <Skeleton className="h-4 w-1/3 rounded-pill" />
+      <Skeleton className="h-4 w-1/3 rounded-control" />
       <Skeleton className="h-24 w-full rounded-card" />
     </div>
   );

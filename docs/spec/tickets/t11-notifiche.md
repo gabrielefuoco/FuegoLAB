@@ -1,6 +1,6 @@
 # Ticket T11 · Notifiche: lista piatta, HITL in cima, via il pager
 
-**Fase**: 3 · **Stato**: aperto · **Chi**: ui (gemini-helium medium)
+**Fase**: 3 · **Stato**: fatto — `f1b4ea8` · **Chi**: ui (gemini-helium medium)
 **Dipende da**: T07 (`ActionCard`) · **Decisioni**: D5, D12
 
 ## Obiettivo

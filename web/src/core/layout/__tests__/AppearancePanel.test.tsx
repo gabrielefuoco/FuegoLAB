@@ -79,7 +79,11 @@ async function attendi(ms = 25) {
 beforeEach(() => {
   try { localStorage.clear(); } catch {}
   document.documentElement.removeAttribute("style");
-  document.documentElement.removeAttribute("data-theme");
+  document.documentElement.style.cssText = "";
+  document.body.innerHTML = "";
+  document.body.removeAttribute("style");
+  document.body.removeAttribute("data-appearance-dragging");
+  document.body.removeAttribute("data-scroll-locked");
 });
 
 afterEach(() => {
@@ -129,7 +133,9 @@ describe("AppearancePanel", () => {
     const { getAppearance } = mountPanel(true);
     await attendi(20);
 
-    const bgSlider = document.body.querySelector<HTMLInputElement>("#appearance-bg-slider")!;
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog).not.toBeNull();
+    const bgSlider = dialog.querySelector<HTMLInputElement>("#appearance-bg-slider")!;
     expect(bgSlider).not.toBeNull();
 
     // Stato iniziale: systemOn = true (lato chiaro → lightStop)
@@ -138,7 +144,7 @@ describe("AppearancePanel", () => {
     expect(getAppearance().appearance.lightStop).toBe(3);
 
     // Spegni «Segui il sistema» e scegli Grafite (5)
-    const systemSwitch = document.body.querySelector<HTMLButtonElement>(
+    const systemSwitch = dialog.querySelector<HTMLButtonElement>(
       'button[role="switch"][aria-label="Segui il sistema"]',
     )!;
     act(() => {
@@ -158,21 +164,23 @@ describe("AppearancePanel", () => {
     const { getAppearance } = mountPanel(true);
     await attendi(20);
 
-    const hueSlider = document.body.querySelector<HTMLInputElement>("#appearance-hue-slider")!;
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog).not.toBeNull();
+    const hueSlider = dialog.querySelector<HTMLInputElement>("#appearance-hue-slider")!;
     setRangeValue(hueSlider, 210);
     expect(getAppearance().appearance.hue).toBe(210);
 
-    const monoSwitch = document.body.querySelector<HTMLButtonElement>(
+    const monoSwitch = dialog.querySelector<HTMLButtonElement>(
       'button[role="switch"][aria-label="Mono (inchiostro)"]',
     )!;
     act(() => {
       monoSwitch.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(getAppearance().appearance.mono).toBe(true);
-    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("Inchiostro");
+    expect(dialog.textContent).toContain("Inchiostro");
 
     // Ripristina
-    const resetBtn = document.body.querySelector<HTMLButtonElement>(
+    const resetBtn = dialog.querySelector<HTMLButtonElement>(
       'button[aria-label="Ripristina l\'aspetto predefinito"]',
     )!;
     act(() => {
@@ -193,7 +201,8 @@ describe("AppearancePanel", () => {
     mountPanel(true);
     await attendi(20);
 
-    const bgSlider = document.body.querySelector<HTMLInputElement>("#appearance-bg-slider")!;
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+    const bgSlider = dialog.querySelector<HTMLInputElement>("#appearance-bg-slider")!;
     act(() => {
       bgSlider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     });

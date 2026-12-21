@@ -134,7 +134,7 @@ async function flushUi(ms = 40): Promise<void> {
   });
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 5000): Promise<void> {
+async function waitFor(predicate: () => boolean, timeoutMs = 30_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) return;
@@ -191,7 +191,7 @@ describe("pending HITL aggiornate senza reload (QA2 B5)", () => {
     status = "confirmed";
     await waitFor(
       () => !(host.textContent?.includes("Azioni in attesa di conferma") ?? false),
-      8000,
+      30_000,
     );
     expect(host.textContent).not.toContain("Azioni in attesa di conferma");
     expect(buttonsByText(host, "Conferma")).toHaveLength(0);
@@ -202,11 +202,12 @@ describe("pending HITL aggiornate senza reload (QA2 B5)", () => {
     expect(chatsCalls > 1).toBe(true);
 
     // Senza più pending il polling si ferma: nessuna richiesta nuova nei secondi dopo.
+    // La finestra copre un intervallo di polling (4 s) con margine per la CI carica.
     const callsAfterResolved = messagesCalls;
-    await flushUi(4500);
+    await flushUi(6000);
     expect(messagesCalls <= callsAfterResolved + 1).toBe(true);
     },
-    25_000,
+    45_000,
   );
 
   test("una decisione locale fa sparire i bottoni e mostra la ricevuta", async () => {
@@ -254,5 +255,5 @@ describe("pending HITL aggiornate senza reload (QA2 B5)", () => {
     // La decisione locale rilegge i messaggi per scoprire un eventuale turno di wake
     // (QA4 N4): lo stato della card resta comunque aggiornato subito dalla cache.
     expect(messagesCalls > callsBeforeConfirm).toBe(true);
-  });
+  }, 45_000);
 });

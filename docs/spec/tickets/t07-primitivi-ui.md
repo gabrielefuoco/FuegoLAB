@@ -1,6 +1,6 @@
 # Ticket T07 · Primitivi UI: `UnderlineTabs`, icona nuda, `ActionCard`, tile/riga app
 
-**Fase**: 2 · **Stato**: aperto · **Chi**: ui (gemini-helium medium)
+**Fase**: 2 · **Stato**: fatto — `94644a4` · **Chi**: ui (gemini-helium medium)
 **Dipende da**: T02 (ruoli), T03 (token e raggi) · **Decisioni**: D5, D6, D7, D8
 
 ## Obiettivo

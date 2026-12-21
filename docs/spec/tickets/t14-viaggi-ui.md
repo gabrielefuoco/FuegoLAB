@@ -1,6 +1,6 @@
 # Ticket T14 · Viaggi (UI): timeline dell'itinerario e nuovo `PlacesCarousel`
 
-**Fase**: 4 · **Stato**: aperto · **Chi**: ui (gemini-helium medium)
+**Fase**: 4 · **Stato**: fatto — `fd8f3ac` · **Chi**: ui (gemini-helium medium)
 **Dipende da**: T07 · **Decisioni**: D5, D16
 **Nota**: il lato prompt dell'agente (via chip-giorno, flusso «Menziona in chat») è **T15** (pi):
 tu non tocchi `plugins/trips/server/**`.
