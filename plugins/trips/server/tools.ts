@@ -277,7 +277,10 @@ const AddTripStageParamsSchema = Type.Object({
   activityTitle: Type.String({ minLength: 1, description: "Titolo della tappa" }),
   description: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   timeSlot: Type.Optional(
-    Type.Union([Type.String(), Type.Null()], { description: 'Orario, es. "14:00 - 16:00"' }),
+    Type.Union([Type.String(), Type.Null()], {
+      description:
+        'Orario della tappa, es. "21:00" o "14:00 - 16:00". Facoltativo: senza orario la tappa va in coda al giorno (vedi sortOrder) e l\'ordine lo propone l\'agente in chat.',
+    }),
   ),
   icon: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   locationAddress: Type.Optional(
@@ -845,7 +848,7 @@ export function createTripsTools(
       name: "add_trip_stage",
       label: TRIPS_TOOL_LABELS.add_trip_stage!,
       description:
-        "Propone di aggiungere una tappa a un giorno. Se hai già il posto da search_places/find_nearby_places passa placeId (e lat/lng): niente nuova geocodifica. Altrimenti l'indirizzo o il nome viene geocodificato con Places e il place_id che ne esce si salva sulla tappa. La proposta porta il link a Google Maps (nome+indirizzo+place_id). Non scrive: prepara una card da confermare.",
+        "Propone di aggiungere una tappa a un giorno (dayId da get_itinerary) e, se indicato, a un orario (timeSlot). Se hai già il posto da search_places/find_nearby_places passa placeId (e lat/lng): niente nuova geocodifica. Altrimenti l'indirizzo o il nome viene geocodificato con Places e il place_id che ne esce si salva sulla tappa. La proposta porta il link a Google Maps (nome+indirizzo+place_id). Non scrive: prepara una card da confermare.",
       parameters: AddTripStageParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof AddTripStageParamsSchema>) {
         const instanceId = requireInstanceId(ctx);
