@@ -14,7 +14,7 @@ export const journalManifest: FrontendAppManifest = definePlugin({
   tagline: "Le voci del diario, condivise",
   basePath: "/journal",
   icon: BookOpen,
-  accent: "red",
+  category: "vita",
   layout: "focus",
   hasPanel: false,
   frame: "core",

@@ -1,3 +1,5 @@
+> **Superato da** `docs/spec/13-identita-editoriale-v2.md` (decisioni D1–D20) e `DESIGN.md` (identità editoriale v2). Resta come storia.
+
 # 07 · Design definitivo A2.2
 
 Nato dai prototipi (`.scratch/wayfinder/map-2-design.md`). Questa è la specifica da implementare: quando un

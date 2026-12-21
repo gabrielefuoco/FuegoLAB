@@ -12,7 +12,7 @@ export const booksManifest: FrontendAppManifest = definePlugin({
   tagline: t("books.appTagline"),
   basePath: "/books",
   icon: BookOpen,
-  accent: "yellow",
+  category: "conoscenza",
   layout: "focus",
   hasPanel: true,
   frame: "core",

@@ -7,8 +7,13 @@ import {
 } from "react";
 import { inferAdditionalFields } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
-import { ACCENT_COLORS, type AccentColor } from "@fuegolab/shared/apps";
 import { t } from "@/core/i18n/strings.it";
+import { DEFAULT_APPEARANCE, type Appearance } from "@/core/theme/appearance";
+import {
+  hueFromLegacyAccent,
+  parseAppearance,
+  serializeAppearance,
+} from "@/core/theme/themeMode";
 
 export const authClient = createAuthClient({
   baseURL:
@@ -18,7 +23,13 @@ export const authClient = createAuthClient({
   plugins: [
     inferAdditionalFields({
       user: {
+        // Legacy in sola lettura: la migrazione a `appearance` è in `themeMode.ts` (D4/D9).
         accentColor: {
+          type: "string",
+          required: false,
+        },
+        // L'aspetto (D9): JSON di `Appearance`; `null` = mai scelto, vale il default.
+        appearance: {
           type: "string",
           required: false,
         },
@@ -31,7 +42,10 @@ export interface AppUser {
   id: string;
   name: string;
   email: string;
-  accentColor: AccentColor;
+  /** Legacy: id di uno dei 6 accenti storici. Serve solo se `appearance` è null. */
+  accentColor: string | null;
+  /** L'aspetto dell'utente (D9); `null` = mai scelto. */
+  appearance: Appearance | null;
 }
 
 interface AuthContextValue {
@@ -45,16 +59,26 @@ interface AuthContextValue {
     inviteCode?: string;
   }) => Promise<{ error?: string }>;
   logout: () => Promise<void>;
-  updateAccentPreference: (accent: AccentColor) => Promise<void>;
+  /** Salva l'aspetto sul server (`user.appearance`): il server è la fonte (D9). */
+  updateAppearancePreference: (appearance: Appearance) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function normalizeAccent(value: string | null | undefined): AccentColor {
-  if (value && (ACCENT_COLORS as readonly string[]).includes(value)) {
-    return value as AccentColor;
+/**
+ * L'aspetto dell'utente dal DTO: `appearance` se c'è, altrimenti (utente storico) la sola
+ * tinta dedotta da `accentColor`; `null` se non ha nulla (vale il default).
+ */
+function normalizeAppearance(
+  rawAppearance: unknown,
+  rawAccentColor: unknown,
+): Appearance | null {
+  const parsed = parseAppearance(rawAppearance);
+  if (parsed) return parsed;
+  if (typeof rawAccentColor === "string" && rawAccentColor.length > 0) {
+    return { ...DEFAULT_APPEARANCE, hue: hueFromLegacyAccent(rawAccentColor) };
   }
-  return "fuego";
+  return null;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -67,7 +91,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       id: raw.id,
       name: raw.name,
       email: raw.email,
-      accentColor: normalizeAccent(raw.accentColor),
+      accentColor:
+        typeof raw.accentColor === "string" ? raw.accentColor : null,
+      appearance: normalizeAppearance(raw.appearance, raw.accentColor),
     };
   }, [sessionData]);
 
@@ -116,13 +142,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await refetch();
   }, [refetch]);
 
-  const updateAccentPreference = useCallback(
-    async (accentColor: AccentColor) => {
+  const updateAppearancePreference = useCallback(
+    async (appearance: Appearance) => {
       try {
-        await authClient.updateUser({ accentColor });
+        await authClient.updateUser({
+          appearance: serializeAppearance(appearance),
+        });
         await refetch();
       } catch {
-        // Ignora errori transitori: localStorage mantiene comunque la preferenza locale
+        // Ignora errori transitori: localStorage mantiene comunque l'aspetto locale
       }
     },
     [refetch],
@@ -135,9 +163,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       signup,
       logout,
-      updateAccentPreference,
+      updateAppearancePreference,
     }),
-    [user, isPending, login, signup, logout, updateAccentPreference],
+    [user, isPending, login, signup, logout, updateAppearancePreference],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

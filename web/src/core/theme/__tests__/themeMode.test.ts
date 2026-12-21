@@ -1,93 +1,156 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_APPEARANCE, type Appearance } from "../appearance";
 import {
-  ACCENT_STORAGE_KEY,
-  isValidAccent,
-  isValidThemeMode,
+  APPEARANCE_STORAGE_KEY,
+  APPEARANCE_TOKENS_STORAGE_KEY,
   LEGACY_ACCENT_STORAGE_KEY,
+  LEGACY_BRAND_ACCENT_STORAGE_KEY,
+  LEGACY_BRAND_THEME_MODE_STORAGE_KEY,
   LEGACY_THEME_MODE_STORAGE_KEY,
-  readStoredAccent,
-  readStoredThemeMode,
-  resolveThemeMode,
-  THEME_MODE_STORAGE_KEY,
+  hueFromLegacyAccent,
+  isValidAppearance,
+  legacyAccentOf,
+  parseAppearance,
+  readStoredAppearance,
+  serializeAppearance,
+  themeModeOf,
+  writeStoredAppearance,
 } from "../themeMode";
 
-describe("themeMode (pure)", () => {
-  test("resolveThemeMode risolve system usando prefersDark e rispetta light/dark espliciti", () => {
-    expect(resolveThemeMode("system", true)).toBe("dark");
-    expect(resolveThemeMode("system", false)).toBe("light");
-    expect(resolveThemeMode("light", true)).toBe("light");
-    expect(resolveThemeMode("light", false)).toBe("light");
-    expect(resolveThemeMode("dark", true)).toBe("dark");
-    expect(resolveThemeMode("dark", false)).toBe("dark");
+function memoryStorage(initial: Record<string, string> = {}) {
+  const data = new Map<string, string>(Object.entries(initial));
+  return {
+    data,
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+  };
+}
+
+describe("Appearance: forma e validazione", () => {
+  test("il default è Alabastro, tinta 355, segui il sistema (0 chiaro / 5 scuro)", () => {
+    expect(DEFAULT_APPEARANCE).toEqual({
+      bgStop: 0,
+      hue: 355,
+      mono: false,
+      systemOn: true,
+      lightStop: 0,
+      darkStop: 5,
+    });
+    expect(isValidAppearance(DEFAULT_APPEARANCE)).toBe(true);
   });
 
-  test("isValidThemeMode e isValidAccent validano i valori ammessi", () => {
-    expect(isValidThemeMode("system")).toBe(true);
-    expect(isValidThemeMode("light")).toBe(true);
-    expect(isValidThemeMode("dark")).toBe(true);
-    expect(isValidThemeMode("auto")).toBe(false);
-    expect(isValidThemeMode(null)).toBe(false);
-
-    expect(isValidAccent("fuego")).toBe(true);
-    expect(isValidAccent("green")).toBe(true);
-    expect(isValidAccent("blue")).toBe(true);
-    expect(isValidAccent("orange")).toBe(false);
+  test("valori fuori range o incompleti vengono rifiutati", () => {
+    expect(isValidAppearance(null)).toBe(false);
+    expect(isValidAppearance({})).toBe(false);
+    expect(isValidAppearance({ ...DEFAULT_APPEARANCE, bgStop: 10 })).toBe(false);
+    expect(isValidAppearance({ ...DEFAULT_APPEARANCE, bgStop: 1.5 })).toBe(false);
+    expect(isValidAppearance({ ...DEFAULT_APPEARANCE, hue: 360 })).toBe(false);
+    expect(isValidAppearance({ ...DEFAULT_APPEARANCE, mono: "no" })).toBe(false);
   });
 
-  test("readStoredThemeMode e readStoredAccent fanno fallback sicuro su valori mancanti o invalidi", () => {
-    const emptyStorage = { getItem: () => null };
-    expect(readStoredThemeMode(emptyStorage)).toBe("system");
-    expect(readStoredAccent(emptyStorage)).toBe("fuego");
+  test("parseAppearance accetta oggetto o stringa JSON e normalizza", () => {
+    const app: Appearance = { bgStop: 3, hue: 42, mono: true, systemOn: false, lightStop: 4, darkStop: 8 };
+    expect(parseAppearance(app)).toEqual(app);
+    expect(parseAppearance(serializeAppearance(app))).toEqual(app);
+    expect(parseAppearance("{non json")).toBeNull();
+    expect(parseAppearance("null")).toBeNull();
+  });
+});
 
-    const invalidStorage = { getItem: () => "invalid-value" };
-    expect(readStoredThemeMode(invalidStorage)).toBe("system");
-    expect(readStoredAccent(invalidStorage)).toBe("fuego");
+describe("migrazione dalle chiavi storiche (D3, D4)", () => {
+  test("gli id storici degli accenti diventano tinte", () => {
+    expect(hueFromLegacyAccent("fuego")).toBe(355);
+    expect(hueFromLegacyAccent("green")).toBe(150);
+    expect(hueFromLegacyAccent("yellow")).toBe(45);
+    expect(hueFromLegacyAccent("blue")).toBe(215);
+    expect(hueFromLegacyAccent("purple")).toBe(272);
+    expect(hueFromLegacyAccent("red")).toBe(355);
+    expect(hueFromLegacyAccent("sconosciuto")).toBe(355);
+  });
 
-    const throwingStorage = {
+  test("theme-mode light → Alabastro, dark → Grafite, system → segui il sistema", () => {
+    const light = readStoredAppearance(
+      memoryStorage({ [LEGACY_THEME_MODE_STORAGE_KEY]: "light", [LEGACY_ACCENT_STORAGE_KEY]: "blue" }),
+    );
+    expect(light).toEqual({ ...DEFAULT_APPEARANCE, hue: 215, bgStop: 0, systemOn: false });
+
+    const dark = readStoredAppearance(
+      memoryStorage({ [LEGACY_THEME_MODE_STORAGE_KEY]: "dark", [LEGACY_ACCENT_STORAGE_KEY]: "green" }),
+    );
+    expect(dark).toEqual({ ...DEFAULT_APPEARANCE, hue: 150, bgStop: 5, systemOn: false });
+
+    const system = readStoredAppearance(
+      memoryStorage({ [LEGACY_THEME_MODE_STORAGE_KEY]: "system" }),
+    );
+    expect(system).toEqual(DEFAULT_APPEARANCE);
+  });
+
+  test("le chiavi del brand precedente (personal-os:*) restano leggibili", () => {
+    const app = readStoredAppearance(
+      memoryStorage({
+        [LEGACY_BRAND_THEME_MODE_STORAGE_KEY]: "dark",
+        [LEGACY_BRAND_ACCENT_STORAGE_KEY]: "purple",
+      }),
+    );
+    expect(app.hue).toBe(272);
+    expect(app.bgStop).toBe(5);
+    expect(app.systemOn).toBe(false);
+  });
+
+  test("la chiave nuova vince sulle storiche e viene riscritta in formato nuovo", () => {
+    const app: Appearance = { ...DEFAULT_APPEARANCE, hue: 12, mono: true };
+    const storage = memoryStorage({
+      [APPEARANCE_STORAGE_KEY]: serializeAppearance(app),
+      [LEGACY_THEME_MODE_STORAGE_KEY]: "dark",
+      [LEGACY_ACCENT_STORAGE_KEY]: "green",
+    });
+    expect(readStoredAppearance(storage)).toEqual(app);
+
+    const legacyOnly = memoryStorage({ [LEGACY_THEME_MODE_STORAGE_KEY]: "dark" });
+    readStoredAppearance(legacyOnly);
+    expect(legacyOnly.data.has(APPEARANCE_STORAGE_KEY)).toBe(true);
+  });
+
+  test("storage vuoto, corrotto o bloccato → default", () => {
+    expect(readStoredAppearance(memoryStorage())).toEqual(DEFAULT_APPEARANCE);
+    expect(readStoredAppearance(memoryStorage({ [APPEARANCE_STORAGE_KEY]: "{rotto" }))).toEqual(
+      DEFAULT_APPEARANCE,
+    );
+    const throwing = {
       getItem: () => {
         throw new Error("storage blocked");
       },
+      setItem: () => {
+        throw new Error("storage blocked");
+      },
     };
-    expect(readStoredThemeMode(throwingStorage)).toBe("system");
-    expect(readStoredAccent(throwingStorage)).toBe("fuego");
-
-    const validStorage = {
-      getItem: (key: string) =>
-        key === ACCENT_STORAGE_KEY
-          ? "purple"
-          : key === THEME_MODE_STORAGE_KEY
-            ? "light"
-            : null,
-    };
-    expect(readStoredThemeMode(validStorage)).toBe("light");
-    expect(readStoredAccent(validStorage)).toBe("purple");
+    expect(readStoredAppearance(throwing)).toEqual(DEFAULT_APPEARANCE);
   });
+});
 
-  test("le chiavi nuove vincono e le vecchie personal-os:* restano leggibili come migrazione", () => {
-    const legacyOnly = {
-      getItem: (key: string) =>
-        key === LEGACY_THEME_MODE_STORAGE_KEY
-          ? "dark"
-          : key === LEGACY_ACCENT_STORAGE_KEY
-            ? "red"
-            : null,
-    };
-    expect(readStoredThemeMode(legacyOnly)).toBe("dark");
-    expect(readStoredAccent(legacyOnly)).toBe("red");
+describe("specchio locale", () => {
+  test("writeStoredAppearance scrive aspetto e variabili già risolte", () => {
+    const storage = memoryStorage();
+    const app: Appearance = { ...DEFAULT_APPEARANCE, bgStop: 5, systemOn: false };
+    writeStoredAppearance(app, { light: { "--bg-canvas": "#x" }, dark: { "--bg-canvas": "#y" } }, storage);
+    expect(storage.data.get(APPEARANCE_STORAGE_KEY)).toBe(serializeAppearance(app));
+    expect(JSON.parse(storage.data.get(APPEARANCE_TOKENS_STORAGE_KEY)!)).toEqual({
+      light: { "--bg-canvas": "#x" },
+      dark: { "--bg-canvas": "#y" },
+    });
+  });
+});
 
-    const both = {
-      getItem: (key: string) =>
-        key === ACCENT_STORAGE_KEY
-          ? "blue"
-          : key === THEME_MODE_STORAGE_KEY
-            ? "light"
-            : key === LEGACY_THEME_MODE_STORAGE_KEY
-              ? "dark"
-              : key === LEGACY_ACCENT_STORAGE_KEY
-                ? "red"
-                : null,
-    };
-    expect(readStoredThemeMode(both)).toBe("light");
-    expect(readStoredAccent(both)).toBe("blue");
+describe("proiezione legacy per il Launcher (T10 la rimuove)", () => {
+  test("themeModeOf e legacyAccentOf derivano dai tre modi e dai 6 id", () => {
+    expect(themeModeOf({ ...DEFAULT_APPEARANCE, systemOn: true })).toBe("system");
+    expect(themeModeOf({ ...DEFAULT_APPEARANCE, systemOn: false, bgStop: 2 })).toBe("light");
+    expect(themeModeOf({ ...DEFAULT_APPEARANCE, systemOn: false, bgStop: 7 })).toBe("dark");
+
+    expect(legacyAccentOf({ ...DEFAULT_APPEARANCE, hue: 355 })).toBe("fuego");
+    expect(legacyAccentOf({ ...DEFAULT_APPEARANCE, hue: 150 })).toBe("green");
+    expect(legacyAccentOf({ ...DEFAULT_APPEARANCE, hue: 0 })).toBe("fuego");
+    expect(legacyAccentOf({ ...DEFAULT_APPEARANCE, hue: 180 })).toBe("green");
+    expect(legacyAccentOf({ ...DEFAULT_APPEARANCE, hue: 230 })).toBe("blue");
   });
 });

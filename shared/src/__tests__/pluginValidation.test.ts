@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ACCENT_COLORS } from "../apps";
-import type { PluginMeta } from "../plugin";
+import { APP_CATEGORIES, type PluginMeta } from "../plugin";
 import { resolveUi } from "../plugin";
 import { definePlugin, validatePlugin, validatePluginSet } from "../pluginValidation";
 
@@ -9,7 +8,7 @@ const good: PluginMeta = {
   name: "Note",
   tagline: "Appunti e idee",
   basePath: "/note",
-  accent: "blue",
+  category: "strumenti",
   hasPanel: true,
   layout: "focus",
   frame: "core",
@@ -23,17 +22,22 @@ describe("contratto plugin", () => {
     expect(definePlugin(good)).toBe(good);
   });
 
-  test("ogni accento ammesso è valido", () => {
-    for (const accent of ACCENT_COLORS) {
-      expect(validatePlugin({ ...good, accent })).toEqual([]);
+  test("ogni categoria ammessa è valida", () => {
+    for (const category of APP_CATEGORIES) {
+      expect(validatePlugin({ ...good, category })).toEqual([]);
     }
   });
 
-  test("accento inesistente viene rifiutato con l'elenco di quelli validi", () => {
-    const problems = validatePlugin({ ...good, accent: "fucsia" });
+  test("categoria inesistente viene rifiutata con l'elenco di quelle valide", () => {
+    const problems = validatePlugin({ ...good, category: "fucsia" as never });
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain("fucsia");
-    expect(problems[0]).toContain("green");
+    expect(problems[0]).toContain("conoscenza");
+  });
+
+  test("una categoria mancante è un problema (D11: ogni app ne dichiara una)", () => {
+    const { category: _category, ...senzaCategoria } = good;
+    expect(validatePlugin(senzaCategoria)).not.toEqual([]);
   });
 
   test("id, basePath e slug degli agenti sono vincolati", () => {
@@ -82,11 +86,11 @@ describe("contratto plugin", () => {
 
   test("definePlugin elenca tutti i problemi insieme, non solo il primo", () => {
     expect(() =>
-      definePlugin({ ...good, name: "", accent: "fucsia" }),
+      definePlugin({ ...good, name: "", category: "fucsia" as never }),
     ).toThrow(/manchente|mancante/);
     let message = "";
     try {
-      definePlugin({ ...good, name: "", accent: "fucsia" });
+      definePlugin({ ...good, name: "", category: "fucsia" as never });
     } catch (error) {
       message = String(error);
     }
@@ -178,7 +182,7 @@ describe("la superficie generata è di default", () => {
     name: "Studio",
     tagline: "Appunti",
     basePath: "/studio",
-    accent: "blue" as const,
+    category: "conoscenza" as const,
     hasPanel: true,
     layout: "focus" as const,
     frame: "core" as const,

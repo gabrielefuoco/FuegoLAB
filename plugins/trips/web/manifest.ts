@@ -23,7 +23,7 @@ export const tripsManifest: FrontendAppManifest = definePlugin({
   tagline: t("trips.appTagline"),
   basePath: "/trips",
   icon: MapPin,
-  accent: "purple",
+  category: "vita",
   layout: "focus",
   hasPanel: true,
   frame: "core",

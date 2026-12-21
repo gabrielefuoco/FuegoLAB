@@ -16,6 +16,10 @@
  */
 import { chromium } from "playwright";
 import type { Browser, Page } from "playwright";
+import {
+  appearanceMirror,
+  DEFAULT_APPEARANCE,
+} from "../web/src/core/theme/appearance";
 
 const AT = process.env.UI_BASE_URL ?? "http://localhost:5173";
 const EMAIL = process.env.UI_EMAIL ?? "drill@fuegolab.local";
@@ -55,7 +59,14 @@ async function login(page: Page): Promise<void> {
   await page.waitForTimeout(2600);
 }
 
-/** Apre una pagina con un tema e una vista, con i server già accesi. */
+/**
+ * Apre una pagina con una polarità e una vista, con i server già accesi.
+ *
+ * La polarità si chiede al browser (`colorScheme`), non a una chiave locale: l'aspetto vive sul
+ * server (`user.appearance`) e con «Segui il sistema» acceso è l'OS a scegliere lo stop (D3, D9).
+ * Lo specchio locale si scrive comunque, così il primo paint (script inline di `index.html`) è
+ * già sul lato giusto e non si misura un flash intermedio.
+ */
 export async function apri(
   browser: Browser,
   vista: Vista,
@@ -66,11 +77,17 @@ export async function apri(
     viewport: { width: vista.width, height: vista.height },
     isMobile: vista.touch,
     hasTouch: vista.touch,
+    colorScheme: tema,
   });
   const page = await context.newPage();
-  await page.addInitScript((mode) => {
-    window.localStorage.setItem("fuegolab:theme-mode", mode);
-  }, tema);
+  const mirror = appearanceMirror(DEFAULT_APPEARANCE);
+  await page.addInitScript(
+    ({ appearance, tokens }) => {
+      window.localStorage.setItem("fuegolab:appearance", appearance);
+      window.localStorage.setItem("fuegolab:appearance-tokens", tokens);
+    },
+    { appearance: JSON.stringify(DEFAULT_APPEARANCE), tokens: JSON.stringify(mirror) },
+  );
   await login(page);
   await page.goto(`${AT}${percorso}`, { waitUntil: "networkidle" });
   await page.waitForTimeout(1500);
@@ -80,41 +97,91 @@ export async function apri(
 // ── i controlli ───────────────────────────────────────────────────────────────
 
 /**
- * **Una famiglia sola.** JetBrains Mono è la famiglia del prodotto (DESIGN.md). Per due giri la
- * cornice è stata in Segoe UI perché una regola `body` **fuori da ogni layer** batteva il
- * preflight e la dichiarazione di `@theme`: 84 nodi di testo in sans accanto a 64 in mono, nella
- * stessa risposta. Ora la regola è in `@layer base` e legge il token; questo controllo la difende.
+ * **Famiglie per ruolo** (D1, D2, D10; era «una sola famiglia»).
+ *
+ * Tre famiglie ammesse, ciascuna nel suo ruolo:
+ * - `text-display|title|subtitle|reading` → Newsreader Variable (serif);
+ * - `text-body|meta|micro|field` → Inter Variable (sans);
+ * - `text-data` → JetBrains Mono Variable (mono);
+ * - nessun ruolo (eredita dal `body`) → Inter Variable.
+ *
+ * Nessun fallback di sistema visibile: `Arial`, `Segoe UI`, `ui-sans-serif` sono una violazione,
+ * perché vogliono dire che un foglio è arrivato fuori dai layer o senza il token. I widget OpenUI
+ * (`[data-widget-shell]`, `[data-openui-theme]`) hanno ruoli propri: per loro vale solo la regola
+ * delle tre famiglie ammesse.
  */
-export const unaSolaFamiglia: Controllo = async (page, vista, tema) => {
-  const famiglie = await page.evaluate(() => {
-    const trovate = new Set<string>();
+export const famigliePerRuolo: Controllo = async (page, vista, tema) => {
+  const problemi = await page.evaluate(() => {
+    const AMMESSE = ["Newsreader Variable", "Inter Variable", "JetBrains Mono Variable"];
+    const SERIF = "Newsreader Variable";
+    const SANS = "Inter Variable";
+    const MONO = "JetBrains Mono Variable";
+    const RUOLI: Record<string, string> = {
+      "text-display": SERIF,
+      "text-title": SERIF,
+      "text-subtitle": SERIF,
+      "text-reading": SERIF,
+      "text-body": SANS,
+      "text-meta": SANS,
+      "text-micro": SANS,
+      "text-field": SANS,
+      "text-data": MONO,
+    };
+    const trovati: string[] = [];
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let nodo: Node | null;
     while ((nodo = w.nextNode())) {
-      if (!nodo.textContent?.trim()) continue;
+      const testo = nodo.textContent?.trim();
+      if (!testo) continue;
       const el = nodo.parentElement;
       if (!el) continue;
       // L'overlay di sviluppo di OpenUI (root nota: `data-openui-devtools-root`) ha una
-      // famiglia sua e non è prodotto. Compariva anche sulle pagine di prodotto a 390 px, dove
-      // il suo pannello si apre da solo: da qui il filtro per antenato.
+      // famiglia sua e non è prodotto.
       if (el.closest("[data-openui-devtools-root]")) continue;
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) continue;
       const cs = getComputedStyle(el);
-      trovate.add(cs.fontFamily.split(",")[0]!.replace(/['"]/g, "").trim());
+      const famiglia = cs.fontFamily.split(",")[0]!.replace(/['"]/g, "").trim();
+
+      if (el.closest("[data-widget-shell], [data-openui-theme]")) {
+        if (!AMMESSE.includes(famiglia)) {
+          trovati.push(`widget in famiglia non ammessa «${famiglia}» — «${testo.slice(0, 40)}»`);
+        }
+        continue;
+      }
+
+      // Il ruolo è la classe di ruolo più vicina fra gli antenati (un <span> dentro un
+      // <h2 class="text-title"> eredita il serif del titolo, non è «senza ruolo»).
+      let ruolo: string | null = null;
+      let cur: HTMLElement | null = el;
+      while (cur && !ruolo) {
+        for (const cls of Array.from(cur.classList)) {
+          if (RUOLI[cls]) {
+            ruolo = cls;
+            break;
+          }
+        }
+        cur = cur.parentElement;
+      }
+      const attesa = ruolo ? RUOLI[ruolo]! : SANS;
+      if (!AMMESSE.includes(famiglia)) {
+        trovati.push(
+          `${ruolo ?? "(ereditato)"} in famiglia di sistema «${famiglia}» (atteso ${attesa}) — «${testo.slice(0, 40)}»`,
+        );
+      } else if (famiglia !== attesa) {
+        trovati.push(
+          `${ruolo ?? "(nessun ruolo)"}: ${famiglia} invece di ${attesa} — «${testo.slice(0, 40)}»`,
+        );
+      }
     }
-    return [...trovate];
+    return [...new Set(trovati)];
   });
-  return famiglie.length <= 1
-    ? []
-    : [
-        {
-          vista: vista.nome,
-          tema,
-          regola: "famiglia",
-          dettaglio: `${famiglie.length} famiglie nella stessa schermata: ${famiglie.join(" | ")}`,
-        },
-      ];
+  return problemi.map((dettaglio) => ({
+    vista: vista.nome,
+    tema,
+    regola: "famiglia",
+    dettaglio,
+  }));
 };
 
 /**
@@ -294,14 +361,14 @@ export async function esegui(solo?: string): Promise<Problema[]> {
     if (!solo || solo === "geometria") {
       const controlli: Array<[string, Controllo]> = [
         ["bottoni", nienteBottoniAnnidati],
-        ["famiglia", unaSolaFamiglia],
+        ["famiglia", famigliePerRuolo],
         ["unita", nienteUnitaInterne],
         ["shell", shellContenitrice],
         ["contenimento", nessunoSbordo],
       ];
       for (const percorso of PAGINE) {
         // Il banco di prova è uno strumento di sviluppo: mostra lo spec grezzo e l'overlay dei
-        // widget, che hanno famiglie loro. Le regole di **prodotto** (una famiglia, niente unità
+        // widget, che hanno famiglie loro. Le regole di **prodotto** (famiglie per ruolo, niente unità
         // interne) si verificano dove l'utente guarda.
         const sviluppo = percorso.startsWith("/__dev");
         for (const vista of VISTE) {

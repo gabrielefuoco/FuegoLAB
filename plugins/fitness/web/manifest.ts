@@ -12,7 +12,7 @@ export const fitnessManifest: FrontendAppManifest = definePlugin({
   tagline: t("fitness.appTagline"),
   basePath: "/fitness",
   icon: Dumbbell,
-  accent: "green",
+  category: "vita",
   layout: "focus",
   hasPanel: true,
   frame: "core",

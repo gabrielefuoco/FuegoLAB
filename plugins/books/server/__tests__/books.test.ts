@@ -1885,9 +1885,13 @@ describe("Libri: voto 0,5, metadati ricchi, flair e galleria immagini", () => {
     migrate(db, { migrationsFolder: oldDir });
 
     const now = new Date();
-    db.insert(coreSchema.user)
-      .values({ id: "user-a", name: "Alice", email: "alice@example.com", emailVerified: true, createdAt: now, updatedAt: now })
-      .run();
+    // SQL crudo: il DB è fermo alla 0024, e lo schema Drizzle di oggi conosce già `appearance`
+    // (0026, D9), che lì non esiste ancora.
+    sqlite
+      .query(
+        "INSERT INTO user (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run("user-a", "Alice", "alice@example.com", 1, now.getTime(), now.getTime());
     db.insert(coreSchema.instances)
       .values({ id: "inst-a", appId: "books", name: "Libreria", createdAt: now })
       .run();

@@ -1,14 +1,11 @@
 import type { StreamPart } from "./sse";
 
-export const ACCENT_COLORS = [
-  "fuego",
-  "green",
-  "purple",
-  "red",
-  "yellow",
-  "blue",
-] as const;
-export type AccentColor = (typeof ACCENT_COLORS)[number];
+/**
+ * @deprecated Gli id dei 6 accenti storici (D4): sopravvive solo come tipo per il selettore
+ * legacy del Launcher (`web/src/core/launcher`, fuori perimetro qui). La mappa id → tinta vive
+ * in `web/src/core/theme/themeMode.ts` (`LEGACY_ACCENT_HUE`). Da rimuovere con T10.
+ */
+export type AccentColor = "fuego" | "green" | "purple" | "red" | "yellow" | "blue";
 
 export type AppId = string;
 
