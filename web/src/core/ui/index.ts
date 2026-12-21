@@ -1,12 +1,34 @@
+export {
+  ActionCard,
+  type ActionCardProps,
+  type ActionCardTone,
+} from "./ActionCard";
+export { AppRow, type AppRowProps } from "./AppRow";
+export { AppTile, type AppTileProps } from "./AppTile";
 export { BottomTab, type BottomTabProps } from "./BottomTab";
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from "./Button";
 export { Chip, type ChipProps, type ChipTone } from "./Chip";
 export { cn, type ClassValue } from "./cn";
 export {
+  CollectionView,
+  type CollectionViewMode,
+  type CollectionViewProps,
+} from "./CollectionView";
+export {
   ConfirmDeleteButton,
   type ConfirmDeleteButtonProps,
 } from "./ConfirmDeleteButton";
 export { CopyButton, type CopyButtonProps } from "./CopyButton";
+export {
+  FilterSheet,
+  countActiveFilters,
+  type FilterGroup,
+  type FilterOption,
+  type FilterSheetProps,
+  type FilterValue,
+  type FilterValues,
+} from "./FilterSheet";
+export { Icon, type IconProps } from "./Icon";
 export {
   IconButton,
   type IconButtonProps,
@@ -61,6 +83,11 @@ export {
 } from "./Field";
 export { SectionHeader, type SectionHeaderProps } from "./SectionHeader";
 export { useChangedAfterMount } from "./motion";
+export {
+  UnderlineTabs,
+  type UnderlineTabItem,
+  type UnderlineTabsProps,
+} from "./UnderlineTabs";
 export {
   useAutosave,
   type AutosaveState,

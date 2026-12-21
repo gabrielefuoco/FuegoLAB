@@ -11,8 +11,8 @@ export interface ChipProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 /**
- * A2.2: pillola senza bordo. Inattivo = tinta (`elevated` / `accent-soft` / `danger-soft`),
- * attivo = pieno (`accent` + `accent-fg`), così l'accento si legge sempre.
+ * D6: chip senza bordo (`rounded-control`). Inattivo = tinta (`elevated` / `accent-soft` / `danger-soft`),
+ * attivo = pieno (`accent` + `accent-on`), così l'accento si legge sempre.
  * Senza `onClick` diventa un badge (`<span>`).
  */
 export function Chip({
@@ -28,15 +28,15 @@ export function Chip({
   const toneClass = active
     ? tone === "danger"
       ? "bg-danger text-canvas"
-      : "bg-accent text-accent-fg shadow-soft"
+      : "bg-accent text-accent-on shadow-soft"
     : tone === "danger"
       ? "bg-danger-soft text-danger"
       : tone === "accent"
-        ? "bg-accent-soft text-accent"
+        ? "bg-accent-soft text-accent-ink"
         : "bg-elevated text-secondary hover:text-primary";
 
   const sharedClass = cn(
-    "inline-flex shrink-0 items-center gap-1.5 rounded-pill font-medium transition-[color,background-color,box-shadow,opacity,transform] duration-[var(--motion-base)] ease-[var(--ease-out)] whitespace-nowrap",
+    "inline-flex shrink-0 items-center gap-1.5 rounded-control font-medium transition-[color,background-color,box-shadow,opacity,transform] duration-[var(--motion-base)] ease-[var(--ease-out)] whitespace-nowrap",
     size === "sm" ? "px-3 py-0.5 text-micro" : "px-3.5 py-1 text-meta",
     toneClass,
     className,

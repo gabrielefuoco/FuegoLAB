@@ -116,7 +116,7 @@ export function SegmentedControl<T extends string>({
       role={isTabs ? "tablist" : "group"}
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex max-w-full items-center gap-1 rounded-pill bg-elevated p-1",
+        "inline-flex max-w-full items-center gap-1 rounded-control bg-elevated p-1",
         scrollable && "scroll-slim overflow-x-auto",
         fullWidth && "flex w-full",
         disabled && "opacity-50",
@@ -153,7 +153,7 @@ export function SegmentedControl<T extends string>({
               if (!disabled && opt.value !== value) onChange(opt.value);
             }}
             className={cn(
-              "inline-flex shrink-0 items-center justify-center gap-1 rounded-pill font-medium whitespace-nowrap transition-[color,background-color,box-shadow,transform] duration-[var(--motion-base)] ease-[var(--ease-out)] active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100",
+              "inline-flex shrink-0 items-center justify-center gap-1 rounded-control font-medium whitespace-nowrap transition-[color,background-color,box-shadow,transform] duration-[var(--motion-base)] ease-[var(--ease-out)] active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100",
               fullWidth && (collapseInactive ? "flex-auto" : "flex-1"),
               fullWidth && collapseInactive && !soloIcona && "min-w-0 overflow-hidden",
               /*

@@ -315,7 +315,8 @@ describe("Switch", () => {
     const host = monta(<Esempio />);
     const interruttore = host.querySelector('[role="switch"]') as HTMLButtonElement;
     expect(interruttore.getAttribute("aria-checked")).toBe("false");
-    expect(interruttore.className).toContain("rounded-pill");
+    expect(interruttore.className).toContain("rounded-control");
+    expect(interruttore.className).not.toContain("rounded-pill");
     expect(interruttore.className).not.toContain("rounded-full");
 
     clicca(interruttore);

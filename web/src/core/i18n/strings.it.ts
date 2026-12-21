@@ -1459,6 +1459,20 @@ export const STRINGS_IT = {
     nextAria: "Foto successiva",
     unavailable: "Foto non disponibile",
   },
+  ui: {
+    filters: "Filtri",
+    filtersActive: "Filtri ({count} attivi)",
+    filtersTitle: "Filtra",
+    filtersApply: "Applica",
+    filtersReset: "Azzera",
+    viewGrid: "Vista a griglia",
+    viewList: "Vista a lista",
+    switchToGrid: "Passa alla vista a griglia",
+    switchToList: "Passa alla vista a lista",
+    pinApp: "Fissa {name}",
+    unpinApp: "Togli {name} dai fissati",
+    collectionTabsAria: "Sezioni dell'elenco",
+  },
 } as const satisfies Record<string, Record<string, string>>;
 
 export type StringsCatalog = typeof STRINGS_IT;
