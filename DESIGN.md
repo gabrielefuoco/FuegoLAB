@@ -121,8 +121,9 @@ livelli ambientali **senza `inset`** (D8):
   `.13` / `.16`.
 
 I token del grafico e dei widget leggono gli stessi: la palette categorica dei grafici ha sei
-tinte in ordine fisso con l'accento attivo in posizione centrale (letto da `--accent` a runtime),
-e il colore non è mai l'unico portatore d'informazione (etichetta o legenda accanto alla serie).
+tinte in ordine fisso, derivate dal motore `accentTokens` con lo sfondo attivo e l'accento
+utente in posizione centrale; il colore non è mai l'unico portatore d'informazione (etichetta o
+legenda accanto alla serie).
 
 ## Tipografia (D1, D2)
 
@@ -137,8 +138,9 @@ variabile — tre woff2 in `dist/assets`, uno per famiglia).
 | **JetBrains Mono Variable** (mono) | **solo dati strutturati** | date, orari, contatori, voti, ISBN, codici |
 
 Il costo è nel bundle (tre famiglie variabili invece di una); il beneficio è che la prosa si legge
-come prosa e i numeri restano allineati. Il tracking dei ruoli serif e micro è 0; i pesi si
-fermano a 500 (più `font-medium` dove serve enfasi), niente `font-extralight`.
+come prosa e i numeri restano allineati. Il tracking dei ruoli serif e micro è 0; i pesi stanno
+fra 400 e 600 (`font-semibold` solo per enfasi: bottoni primari, titoli di foglio, titoli dei
+widget), niente `font-extralight` né 700/800.
 
 ### La scala chiusa dei 9 ruoli
 
@@ -200,9 +202,9 @@ proprio raggio:
 | `rounded-sheet` | 8px | sheet, drawer |
 
 Spariscono `rounded-pill` (6) e `rounded-composer` (12): `rounded-pill` → `rounded-control`,
-`rounded-composer` → `rounded-card`. In questa fase i due nomi restano in `tokens.css` come
-**alias deprecati** (`--radius-pill: 4px`, `--radius-composer: 5px`) per non rompere i componenti
-che non sono ancora migrati (T07/T08); nessun componente nuovo li usa. **Nessun raggio inventato**
+`rounded-composer` → `rounded-card`. **Nessun componente li usa più** (migrazione chiusa in
+T17): restano in `tokens.css` solo come alias deprecati dichiarati (`--radius-pill: 4px`,
+`--radius-composer: 5px`), con il commento che manda ai ruoli nuovi. **Nessun raggio inventato**
 (`rounded-[22px]` è un bug); restano legittimi i raggi direzionali (`rounded-t-[…]`).
 
 Bordi e ombre come in §Colori.
@@ -314,8 +316,8 @@ successo e cosa fare. **Niente unità interne all'utente**: i token del contesto
   (`authClient.updateUser({ appearance })`) e subito nello specchio locale. Con `systemOn` segue
   `matchMedia('(prefers-color-scheme: dark)')` e reagisce al cambio.
 - **`useAppearance()`**: `{ appearance, stop, setBgStop, setHue, setMono, setSystemOn,
-  setLightStop, setDarkStop, reset }`. `useTheme()` sopravvive solo come proiezione legacy per
-  Launcher e widget fino a T10/T05.
+  setLightStop, setDarkStop, reset }`. È l'unica sorgente: il vecchio `useTheme()` legacy è stato
+  rimosso in T17 (OpenUI e banco widget leggono `useAppearance()`).
 - **Ingresso**: il pannello Aspetto si apre **solo da Impostazioni** (riga «Aspetto» del
   `SettingsDialog` e ingranaggio della Home → Impostazioni). **Niente icona nell'header della
   Home.** Il pannello: cursore sfondo (10 posizioni nominate), cursore tinta, toggle
@@ -393,9 +395,9 @@ Due trappole: la larghezza salvata si **clampa** al mount e al resize; la chiave
 ### Grafici
 
 Palette categorica di sei tinte in ordine fisso che alterna le famiglie (nessun rosso accanto a
-un verde), con l'accento attivo in posizione centrale (letto da `--accent` a runtime, non
-duplicato in JS): una serie sola è del colore del prodotto. Il colore non è mai l'unico portatore
-d'informazione.
+un verde), derivata dal motore `accentTokens(hue, sfondo)` con l'accento dell'utente in posizione
+centrale (e il neutro dal testo secondario): nessun colore letterale in JS, e una serie sola è del
+colore del prodotto. Il colore non è mai l'unico portatore d'informazione.
 
 ### Voce
 
@@ -469,9 +471,9 @@ Il sistema visivo dei widget non è un secondo design system: è **lo stesso**, 
   `:root [data-openui-theme]` (0,2,0): vince sia sul CSS statico del pacchetto sia sullo `<style>`
   iniettato dal loro ThemeProvider.
 - `web/src/core/theme/openui-bridge.css` → **generato** da `bun run scripts/gen-openui-theme.ts`:
-  riscrive le 37 shorthand `--openui-text-*` con `var(--font-sans)` / `var(--font-mono)` e
-  normalizza il peso 560 → 500. Con i ruoli nuovi si **rigenera** in T17 (D20); qui non si tocca a
-  mano.
+  riscrive le 37 shorthand `--openui-text-*` con `var(--font-serif)` (heading), `var(--font-sans)`
+  (body/label), `var(--font-mono)` (code/numbers) e normalizza il peso 560 → 500. Rigenerato in
+  T17; qui non si tocca a mano.
 - Ordine dei layer in testa a `tokens.css`: `theme, base, openui, components, utilities`. I
   componenti OpenUI stanno in `openui`, sotto le utility: le classi dell'app possono correggerli.
 - Il foglio di stile di OpenUI è importato **dal modulo lazy** (`core/widgets/OpenUIRenderer`),

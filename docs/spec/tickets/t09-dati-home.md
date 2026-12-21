@@ -1,6 +1,6 @@
 # Ticket T09 · Dati per la Home: pin, categorie, chat recenti, `useAutosave`, `status`
 
-**Fase**: 2 · **Stato**: aperto · **Chi**: pi
+**Fase**: 2 · **Stato**: fatto — `28a6526, 2b807dd, c3f9cb0, e82db55, 564c513, d8220e7` · **Chi**: pi
 **Dipende da**: niente (indipendente da T02–T08, tocca file diversi) · **Decisioni**: D11, D15
 
 ## Obiettivo

@@ -330,7 +330,7 @@ export function TripMap({
         data-map-unavailable={missing}
         className="flex min-h-64 flex-1 flex-col items-center justify-center gap-2 rounded-panel border border-dashed border-subtle bg-surface px-4 py-8 text-center"
       >
-        <span className="flex h-11 w-11 items-center justify-center rounded-pill bg-elevated text-muted">
+        <span className="flex h-11 w-11 items-center justify-center rounded-control bg-elevated text-muted">
           <MapPin className="h-5 w-5" aria-hidden="true" />
         </span>
         <p className="text-body font-medium text-primary">
@@ -453,7 +453,7 @@ export function TripMap({
                 }}
                 className={cn(
                   // `tap-target`: a riposo il bottone è alto 22px, col dito ne servono 44.
-                  "tap-target inline-flex items-center gap-1.5 rounded-pill px-2 py-1 text-micro transition-colors",
+                  "tap-target inline-flex items-center gap-1.5 rounded-control px-2 py-1 text-micro transition-colors",
                   active
                     ? "bg-elevated text-primary shadow-soft"
                     : "text-secondary hover:bg-elevated hover:text-primary",

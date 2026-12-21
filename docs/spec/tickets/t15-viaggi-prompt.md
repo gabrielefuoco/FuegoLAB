@@ -1,6 +1,6 @@
 # Ticket T15 · Viaggi: prompt e tool del Pianificatore per il nuovo flusso
 
-**Fase**: 4 · **Stato**: aperto · **Chi**: pi
+**Fase**: 4 · **Stato**: fatto — `05e29cf` · **Chi**: pi
 **Dipende da**: T14 (UI del carosello; ma puoi partire prima concordando la forma del messaggio) · **Decisioni**: D16
 
 ## Obiettivo

@@ -1,6 +1,6 @@
 # Ticket T12 · Chat e drawer: agente nudo, membri in bolla, cronologia ripulita
 
-**Fase**: 3 · **Stato**: aperto · **Chi**: ui (gemini-helium medium)
+**Fase**: 3 · **Stato**: fatto — `4d57bd6` · **Chi**: ui (gemini-helium medium)
 **Dipende da**: T07 (`UnderlineTabs`, `ActionCard`) · **Decisioni**: D5, D7, D13
 
 ## Obiettivo

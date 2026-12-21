@@ -1,3 +1,7 @@
+// I manifest web importano React/Radix: senza un `document` già registrato, React DOM
+// resta inizializzato senza DOM e gli effetti (e il polling) delle suite successive non
+// partono più. Stesso rimedio di `commandPalette.test.tsx`.
+import "../../web/src/core/ui/__tests__/dom";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, test } from "bun:test";

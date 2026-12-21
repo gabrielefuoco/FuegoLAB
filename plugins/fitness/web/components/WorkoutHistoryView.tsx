@@ -241,7 +241,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                     <Skeleton className="h-4 w-2/3" />
                     <Skeleton className="h-3 w-1/2" />
                   </div>
-                  <Skeleton className="h-8 w-16 rounded-pill" />
+                  <Skeleton className="h-8 w-16 rounded-control" />
                 </div>
               ))}
             </div>

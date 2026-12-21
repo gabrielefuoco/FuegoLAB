@@ -38,8 +38,25 @@ import {
   type UnregisterPushSubscriptionDto,
 } from "../routes";
 import type { PushSender, PushSendResult, PushSubscriptionRecord } from "../sender";
-import { encodeBase64Url, generateVapidKeys } from "../vapid";
+import { encodeBase64Url } from "../vapid";
 import type { PushPayload } from "../webPush";
+
+/**
+ * Coppie VAPID **fisse** per i test: `generateVapidKeys()` passa da `crypto.createECDH`,
+ * che su Node può restituire la privata su 31 byte quando ha uno zero iniziale (≈0,5% delle
+ * volte), facendo fallire a intermittenza il parsing di `parseEnv` (che pretende 32 byte).
+ * Qui i test non devono dipendere dalla fortuna della generazione.
+ */
+const VAPID_A = {
+  publicKey:
+    "BE7kM9ffeBumkFPRMk06TJfcd6xNZpUj-2x7KeYyEzZiZndeP7EHEcPbMX3oFzkn8ca9RtuSdQG_4Bv1HSXwX7M",
+  privateKey: "kz6gfnhbc-u9ggC7DfWMGk_ZSTzdysBAH7N7zrthyxw",
+};
+const VAPID_B = {
+  publicKey:
+    "BEIohn_mCrwkEAnEalU99_ijHw2ptNtySp4qgVMQCklA4tj1KVGSYIDz8iUx4LwNvnweBsotKQXLD3vEBKBLkMQ",
+  privateKey: "IIp-P0f3hgf-6V9Wt-EXrTUsU4DDZxWYUXy1FkWBc_w",
+};
 
 const cleanups: Array<() => void> = [];
 
@@ -172,7 +189,7 @@ async function subscribeDevice(
 
 describe("rotte: /api/push", () => {
   test("public-key: con VAPID è la chiave pubblica, senza è enabled:false", async () => {
-    const vapid = { ...generateVapidKeys(), subject: "mailto:tu@esempio.it" };
+    const vapid = { ...VAPID_A, subject: "mailto:tu@esempio.it" };
     const acceso = createHarness({ vapid });
     const res = await acceso.get("user-a", "/api/push/public-key");
     expect(res.status).toBe(200);
@@ -524,7 +541,7 @@ describe("env: VAPID in parseEnv", () => {
   });
 
   test("con VAPID valide `env.push` porta le tre cose", () => {
-    const pair = generateVapidKeys();
+    const pair = VAPID_A;
     const parsed = parseEnv({
       ...base,
       VAPID_PUBLIC_KEY: pair.publicKey,
@@ -542,8 +559,8 @@ describe("env: VAPID in parseEnv", () => {
   });
 
   test("VAPID storte fermano l'avvio con un errore che non stampa le chiavi", () => {
-    const pair = generateVapidKeys();
-    const other = generateVapidKeys();
+    const pair = VAPID_A;
+    const other = VAPID_B;
     const parsed = parseEnv({
       ...base,
       VAPID_PUBLIC_KEY: pair.publicKey,

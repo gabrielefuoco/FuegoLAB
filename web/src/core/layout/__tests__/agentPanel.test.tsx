@@ -1,15 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import "@/core/ui/__tests__/dom";
 import { act, lazy, type ReactNode } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { FlaskConical } from "lucide-react";
 import { AuthProvider } from "@/core/auth/AuthContext";
 import { ThemeProvider } from "@/core/theme/ThemeProvider";
 import { ToastProvider, TooltipProvider } from "@/core/ui";
-import { AppWorkspace } from "../AppWorkspace";
 import type { FrontendAppManifest } from "@/core/registry/types";
+
+// Dinamici **dopo** `dom.ts`: un import statico di `react-dom/client` può catturare i
+// globali prima che `document` esista, e allora gli eventi `input` non arrivano a
+// `onChange` negli altri file di test caricati nello stesso processo (verificato).
+const { createRoot } = await import("react-dom/client");
+const { AppWorkspace } = await import("../AppWorkspace");
 
 /**
  * Il pannello per agente (ticket 195): cambiando agente nel rail, il pannello mostra quello

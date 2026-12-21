@@ -1,6 +1,6 @@
 # Ticket T10 · Home (Launcher) v2
 
-**Fase**: 3 · **Stato**: aperto · **Chi**: ui (gemini-helium medium)
+**Fase**: 3 · **Stato**: fatto — `2df6978` · **Chi**: ui (gemini-helium medium)
 **Dipende da**: T04 (`useAppearance`), T07 (primitivi), T09 (pin, categorie, chat recenti, status) · **Decisioni**: D5, D9, D11, D20
 
 ## Obiettivo

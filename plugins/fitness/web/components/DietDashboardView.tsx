@@ -125,7 +125,7 @@ function MacroBar({
         </span>
       </div>
       {target !== null && (
-        <div className="h-1.5 w-full overflow-hidden rounded-pill bg-elevated">
+        <div className="h-1.5 w-full overflow-hidden rounded-control bg-elevated">
           <div
             className="h-full w-full origin-left bg-accent transition-transform duration-[var(--motion-base)] ease-[var(--ease-out)]"
             style={{ transform: `scaleX(${pct / 100})` }}

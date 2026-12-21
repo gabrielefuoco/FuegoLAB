@@ -1,6 +1,6 @@
 # Ticket T01 · DESIGN.md v2 — identità editoriale
 
-**Fase**: 1 · **Stato**: aperto · **Chi**: pi
+**Fase**: 1 · **Stato**: fatto — `76b5463` · **Chi**: pi
 **Dipende da**: niente · **Decisioni**: D1–D20 (`docs/spec/13-identita-editoriale-v2.md`)
 
 ## Obiettivo

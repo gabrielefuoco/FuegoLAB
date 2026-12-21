@@ -9,11 +9,10 @@
  * Non importare questo file direttamente da un componente della shell: usa
  * `<WidgetRenderer>`.
  */
-import { useEffect, useState } from "react";
 import "@openuidev/react-ui/layered/styles/index.css";
 import { Renderer, type ActionEvent } from "@openuidev/react-lang";
 import { ThemeProvider } from "@openuidev/react-ui";
-import { useTheme } from "@/core/theme/ThemeProvider";
+import { useAppearance } from "@/core/theme/ThemeProvider";
 import { chartColors, chartPalette } from "./chartPalette";
 import { chatLibrary } from "./libraryOverrides";
 import { normalizeOpenUiSpec } from "./normalizeSpec";
@@ -29,24 +28,6 @@ export interface OpenUIRendererProps {
   toolProvider?: WidgetToolProvider;
 }
 
-/** L'accento attivo vive nel CSS (`[data-accent]`): lo leggo invece di duplicarlo in JS. */
-function useAccentColor(dep: string): string | null {
-  const [accent, setAccent] = useState<string | null>(null);
-
-  useEffect(() => {
-    const read = () => {
-      for (const el of [document.documentElement, document.body]) {
-        const value = getComputedStyle(el).getPropertyValue("--accent").trim();
-        if (value) return value;
-      }
-      return null;
-    };
-    setAccent(read());
-  }, [dep]);
-
-  return accent;
-}
-
 export default function OpenUIRenderer({
   response,
   isStreaming = false,
@@ -55,17 +36,18 @@ export default function OpenUIRenderer({
   onParseSuccess,
   toolProvider,
 }: OpenUIRendererProps) {
-  const { resolvedTheme } = useTheme();
-  const mode = resolvedTheme === "dark" ? "dark" : "light";
-  const accent = useAccentColor(mode);
+  const { appearance, stop } = useAppearance();
+  const mode = stop.isDark ? "dark" : "light";
 
-  const palette = chartColors(chartPalette(accent, mode));
+  const palette = chartColors(
+    chartPalette(appearance.hue, stop.index, appearance.mono),
+  );
 
   return (
     <ThemeProvider
       mode={mode}
-      lightTheme={chartColors(chartPalette(accent, "light"))}
-      darkTheme={chartColors(chartPalette(accent, "dark"))}
+      lightTheme={chartColors(chartPalette(appearance.hue, 0, appearance.mono))}
+      darkTheme={chartColors(chartPalette(appearance.hue, 5, appearance.mono))}
       {...{ "data-openui-theme": mode }}
     >
       <div data-openui-theme={mode} className="min-w-0" data-palette={palette.barChartPalette?.join(",")}>

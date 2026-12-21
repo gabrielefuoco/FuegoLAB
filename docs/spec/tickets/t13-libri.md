@@ -1,6 +1,6 @@
 # Ticket T13 · Libri: `CollectionView`, autosave, scheda libro
 
-**Fase**: 4 · **Stato**: aperto · **Chi**: ui (gemini-helium medium)
+**Fase**: 4 · **Stato**: fatto — `b24eaa1` · **Chi**: ui (gemini-helium medium)
 **Dipende da**: T07, T08 (`CollectionView`), T09 (`useAutosave`, `status`) · **Decisioni**: D15, D5, D11
 
 ## Obiettivo

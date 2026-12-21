@@ -296,15 +296,13 @@ function TurnActions({
 
 /**
  * Il **flusso** della chat: un margine che cresce con la larghezza della colonna e si stringe
- * quando il pannello si allarga (2,5cqw, fra 16 e 40 px). Prima era zero — le bolle toccavano i
- * bordi; prima ancora era una colonna fissa da 832 px — e su uno schermo largo restavano 500 px
- * di vuoto per lato. Il tetto a 72rem entra solo su schermi molto larghi, e a quel punto è il
- * flusso a essere centrato, non il contenitore che scorre (la barra resta a fondo pagina).
+ * quando il pannello si allarga (2,5cqw, fra 16 e 40 px). Il tetto è **52rem** (832 px, D20):
+ * oltre, il flusso resta centrato e la prosa si ferma a 68ch (D2).
  *
  * `cqw` misura il **contenitore** (la colonna della chat), non la finestra: è la stessa regola
  * della responsività dei widget.
  */
-export const FLUSSO_CHAT = "mx-auto w-full max-w-[72rem] px-3 md:px-[clamp(1rem,2.5cqw,2.5rem)]";
+export const FLUSSO_CHAT = "mx-auto w-full max-w-[52rem] px-3 md:px-[clamp(1rem,2.5cqw,2.5rem)]";
 
 /** `/human ciao` → «ciao»: il comando non si legge nella bolla (QA giro 3, D10). */
 function testoMostrato(raw: string): string {

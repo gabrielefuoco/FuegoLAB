@@ -1,6 +1,6 @@
 # Ticket T06 · Guardie: famiglia per ruolo, contrasto, valori arbitrari
 
-**Fase**: 1 · **Stato**: aperto · **Chi**: pi
+**Fase**: 1 · **Stato**: fatto — `048b894` · **Chi**: pi
 **Dipende da**: T02, T03 · **Decisioni**: D1, D2, D10
 
 ## Obiettivo

@@ -9,9 +9,10 @@
  * il resto dell'app usa lo stack di sistema.
  *
  * Questo script legge il CSS del pacchetto installato e riscrive ogni shorthand con
- * `var(--font-sans)` (o `var(--font-mono)` per il codice), normalizzando il peso
- * medio 560 → 500 (la scala di DESIGN.md usa 400 e 500; il 560 esiste come valore
- * di un variable font che qui non abbiamo).
+ * la famiglia del ruolo — `var(--font-serif)` per heading, `var(--font-sans)` per body e
+ * label, `var(--font-mono)` per code e numbers — normalizzando il peso medio 560 → 500
+ * (la scala di DESIGN.md usa 400/500/600; il 560 esiste come valore di un variable font
+ * che qui non abbiamo).
  *
  * Output: `web/src/core/theme/openui-bridge.css`, committato. Rigenerare dopo ogni
  * aggiornamento di `@openuidev/react-ui`:
@@ -113,17 +114,37 @@ const WEIGHT_MAP: Record<string, string> = {
   "800": "600",
 };
 
+/**
+ * Famiglia per ruolo (D1, D2): heading → serif (titolo), body e label → sans (UI/meta),
+ * code e numbers → mono (solo dati strutturati). Il pacchetto non ha un gruppo `caption`:
+ * i caption sono `label` (sans/meta) e i numeri `numbers` (mono/data).
+ */
+const HEADING_ROLE: Record<string, { size: string; lh: string }> = {
+  xl: { size: "19", lh: "1.3" },
+  lg: { size: "19", lh: "1.3" },
+  md: { size: "17", lh: "1.25" },
+  sm: { size: "17", lh: "1.25" },
+  xs: { size: "17", lh: "1.25" },
+};
+
+function familyFor(name: string): string {
+  if (name.includes("-code-") || name.includes("-numbers-")) return "var(--font-mono)";
+  if (name.includes("-heading-")) return "var(--font-serif)";
+  return "var(--font-sans)";
+}
+
 function normalize(name: string, value: string): string {
-  const isCode = name.includes("code");
-  const family = isCode ? "var(--font-mono)" : "var(--font-sans)";
+  const family = familyFor(name);
+  const headingKey = /-heading-(xl|lg|md|sm|xs)$/.exec(name)?.[1];
+  const heading = headingKey ? HEADING_ROLE[headingKey] : undefined;
   return value
     .replace(/\s*"?Inter"?\s*,\s*sans-serif\s*$/, ` ${family}`)
     .replace(/\s*"SFMono-Regular"\s*,\s*Menlo\s*,\s*monospace\s*$/, ` ${family}`)
     .replace(/^(\d{3})\s/, (_m, w) => `${WEIGHT_MAP[w] ?? w} `)
-    // `400 24px/1.1 …` → `400 16px/1.35 …`: taglia **e** interlinea del ruolo
+    // `400 24px/1.1 …` → taglia **e** interlinea del ruolo
     .replace(/(\s)(\d+)px\/[0-9.]+/, (_m, sp, size) => {
-      const finale = SIZE_MAP[size] ?? size;
-      const lh = LH_MAP[finale] ?? "1.5";
+      const finale = heading?.size ?? SIZE_MAP[size] ?? size;
+      const lh = heading?.lh ?? LH_MAP[finale] ?? "1.5";
       return `${sp}${finale}px/${lh}`;
     });
 }
@@ -141,7 +162,8 @@ const header = `/*
  *
  * Ponte tipografico fra \`@openuidev/react-ui\` e il sistema di FuegoLAB:
  * sostituisce la famiglia incorporata nelle shorthand \`--openui-text-*\`
- * con \`var(--font-sans)\` / \`var(--font-mono)\` e normalizza il peso 560 → 500.
+ * con \`var(--font-serif)\` (heading), \`var(--font-sans)\` (body/label),
+ * \`var(--font-mono)\` (code/numbers) e normalizza il peso 560 → 500.
  *
  * Sorgente: ${path.relative(REPO_ROOT, cssPath).replace(/\\\\/g, "/")}
  * Rigenera con: bun run scripts/gen-openui-theme.ts

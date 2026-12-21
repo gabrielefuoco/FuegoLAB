@@ -44,7 +44,7 @@ export function UpdateBanner({ className }: { className?: string }) {
       <button
         type="button"
         onClick={applyUpdate}
-        className="shrink-0 rounded-pill bg-accent px-3 py-1 text-micro font-semibold text-accent-fg transition-opacity hover:opacity-90"
+        className="shrink-0 rounded-control bg-accent px-3 py-1 text-micro font-semibold text-accent-on transition-opacity hover:opacity-90"
       >
         {t("pwa.reload")}
       </button>

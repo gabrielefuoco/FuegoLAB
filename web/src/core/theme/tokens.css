@@ -249,7 +249,7 @@
   /*
    * Due misure, **un asse**: la colonna della chat è 52rem (832 px) e contiene messaggi e
    * composer, così il bordo sinistro è lo stesso per prosa, widget e campo di scrittura. Dentro
-   * la colonna, la prosa si ferma a 68ch (~575 px in mono a 14 px) e il widget usa tutta la
+   * la colonna, la prosa si ferma a 68ch (body sans 14px) e il widget usa tutta la
    * larghezza.
    *
    * Prima `--reading-column` era 96ch e **non la usava nessun file**: la prosa arrivava a 126
@@ -932,11 +932,11 @@ body,
   --openui-shadow-xl: var(--shadow-lift);
   --openui-shadow-2xl: var(--shadow-lift);
 
-  /* Famiglie: il corpo dei widget è sans (Inter), i numeri in mono; le shorthand composite sono
-     nel file generato accanto (da rigenerare con i ruoli nuovi in T17). */
+  /* Famiglie: heading in serif (titoli), body/label in sans (UI e meta), code/numbers in
+     mono (solo dati strutturati). Le shorthand composite sono nel file generato accanto. */
   --openui-font-body: var(--font-sans);
-  --openui-font-heading: var(--font-sans);
+  --openui-font-heading: var(--font-serif);
   --openui-font-label: var(--font-sans);
-  --openui-font-numbers: var(--font-sans);
+  --openui-font-numbers: var(--font-mono);
   --openui-font-code: var(--font-mono);
 }

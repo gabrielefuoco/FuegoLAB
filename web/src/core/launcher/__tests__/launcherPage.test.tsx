@@ -57,6 +57,16 @@ async function attendi(ms = 35) {
   });
 }
 
+/** Attende una condizione della UI invece di scommettere su un ritardo fisso. */
+async function attendiFinche(condizione: () => boolean, timeoutMs = 3000) {
+  const fine = Date.now() + timeoutMs;
+  while (Date.now() < fine) {
+    if (condizione()) return;
+    await attendi(20);
+  }
+  throw new Error("Timeout in attesa della condizione UI");
+}
+
 function mountLauncher(notifications: NotificationDto[] = []) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -246,7 +256,7 @@ describe("LauncherPage", () => {
   test("mostra brand FuegoLAB, saluto utente, stato vuoto Fissati e naviga dalla directory", async () => {
     mockSessionFetch();
     const { host } = mountLauncher();
-    await attendi(45);
+    await attendiFinche(() => host.textContent?.includes("Ciao, Gabriele") ?? false);
 
     expect(host.textContent).toContain("FuegoLAB");
     expect(host.textContent).toContain("Ciao, Gabriele");
