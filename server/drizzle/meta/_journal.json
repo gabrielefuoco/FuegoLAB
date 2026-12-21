@@ -183,6 +183,13 @@
       "when": 1798771600000,
       "tag": "0025_books_metadata",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1798858000000,
+      "tag": "0026_app_pins",
+      "breakpoints": true
     }
   ]
 }

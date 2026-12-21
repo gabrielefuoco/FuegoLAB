@@ -29,6 +29,7 @@ import { setEnv, type Env } from "./env";
 import { createHitlRoutes } from "./hitl/routes";
 import { createInboxRoutes } from "./inbox/routes";
 import { createNotificationRoutes } from "./notifications/routes";
+import { createPinRoutes } from "./pins/routes";
 import { getPresenceCheck, setPresenceCheck } from "./notifications/notify";
 import { PresenceStore, createPresenceRoutes } from "./presence";
 import {
@@ -471,6 +472,8 @@ export function createCore(config: CoreConfig): Core {
   api.route("/", createPresenceRoutes({ presence }));
   // Istanze e membri (ticket 172): le rotte browser delle istanze, sotto `/api/v1`.
   api.route("/", createInstanceRoutes({ db: database.db, dataDir: env.dataDir, getApp }));
+  // App fissate in Home (D11 / T09): pin per utente, `GET/PUT/DELETE /api/me/pins`.
+  api.route("/", createPinRoutes({ db: database.db, getApp, now }));
   // Segreti delle istanze (ticket 208): elenco dichiarati, scrittura, azzeramento — solo
   // il titolare. Il valore non torna mai al client: solo `set` e la data.
   api.route("/", createSecretRoutes({ db: database.db, secrets: secretsService, getApp }));

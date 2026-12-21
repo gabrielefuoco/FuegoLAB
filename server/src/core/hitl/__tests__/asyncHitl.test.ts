@@ -805,8 +805,10 @@ describe("migration 0024 hitl_waits", () => {
     const applied = applyGuardedMigrations({ sqlite, db }, { dbPath, migrationsFolder });
     expect(applied.pending.map((e) => e.tag)).toEqual([
       "0024_hitl_waits",
-      // La coda del journal viene ripristinata in blocco: dopo la 0024 c'è la 0025 dei Libri.
+      // La coda del journal viene ripristinata in blocco: dopo la 0024 ci sono la 0025
+      // dei Libri e la 0026 dei pin app.
       "0025_books_metadata",
+      "0026_app_pins",
     ]);
     expect(
       sqlite

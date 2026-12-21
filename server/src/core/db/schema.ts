@@ -796,3 +796,27 @@ export const pushSubscriptions = sqliteTable(
     index("idx_push_subscriptions_user").on(t.userId),
   ],
 );
+
+/**
+ * **App fissate in Home** (D11 / T09): il pin è **per utente**, non per dispositivo — la
+ * stessa griglia di app fissate si ritrova su telefono e desktop. `(user_id, app_id)` è
+ * unico: mettere due volte la stessa app è la stessa riga (idempotente). L'ordine della
+ * griglia è `created_at` crescente, cioè quello in cui l'utente le ha fissate.
+ *
+ * `app_id` è l'id di un plugin registrato: la validazione sta nella rotta (`GET/PUT/DELETE
+ * /api/me/pins`), non in una FK — i plugin non hanno una tabella nel core.
+ */
+export const appPins = sqliteTable(
+  "app_pins",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    appId: text("app_id").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("uq_app_pins_user_app").on(t.userId, t.appId),
+    index("idx_app_pins_user").on(t.userId, t.createdAt),
+  ],
+);
