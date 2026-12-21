@@ -1432,12 +1432,10 @@ export const STRINGS_IT = {
     ratingAria: "Valutazione {rating}",
     openPhotosAria: "Apri le foto di {name}",
     photoAlt: "{name}, foto {index}",
-    daysAria: "Scegli un giorno per {name}",
-    addBarText: "Aggiungi {name} come tappa al {day}",
-    askAgent: "Chiedi all'agente",
-    addStagePrompt: "Aggiungi «{name}» ({address}, ore {hours}) come tappa al {day}",
-    footerHint:
-      "Tocca un giorno per aggiungere il locale come tappa; l'agente prepara la proposta da confermare.",
+    openMaps: "Maps",
+    mentionInChat: "Menziona in chat",
+    mentionPrompt: "Aggiungi {name}, {address} al giorno __ alle __",
+    mentionPromptNoAddress: "Aggiungi {name} al giorno __ alle __",
   },
   photoViewer: {
     titleFallback: "Foto",

@@ -242,8 +242,10 @@ describe("TripsPanel — timeline in sola lettura", () => {
       "Giorno 4",
     ]);
     expect(linguette[0]!.getAttribute("aria-selected")).toBe("true");
-    // Accento solo sul chip attivo; gli inattivi sono neutri (bg-elevated, niente bg-accent-soft)
-    expect(linguette[0]!.className).toContain("bg-accent");
+    // Accento soft sul chip attivo (D4, D16: niente pieno); gli inattivi sono neutri (bg-elevated)
+    expect(linguette[0]!.className).toContain("bg-accent-soft");
+    expect(linguette[0]!.className).toContain("text-accent-ink");
+    expect(linguette[0]!.className.split(/\s+/)).not.toContain("bg-accent");
     expect(linguette[1]!.className).toContain("bg-elevated");
     expect(linguette[1]!.className).not.toContain("bg-accent-soft");
 
@@ -449,18 +451,23 @@ describe("TripsPanel — timeline in sola lettura", () => {
     premiTasto(dialog, "Escape");
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
 
-    // Espandi la card -> mostra tutte e 6 le foto nella galleria (e l'avviso assenza coordinate mappa)
+    // Espandi la card -> galleria fino a 6 foto ESCLUDENDO la miniatura (dedup per URL → 5 foto)
     const expandBtn = host.querySelectorAll("button[aria-expanded]")[0]!;
     clicca(expandBtn);
     expect(host.textContent).toContain("Senza coordinate: non compare sulla mappa");
     const galleryBtns = [
-      ...host.querySelectorAll('button[aria-label^="Apri foto "]'),
+      ...host.querySelectorAll('[data-stage-gallery="true"] button[aria-label^="Apri foto "]'),
     ];
-    expect(galleryBtns).toHaveLength(6);
+    expect(galleryBtns).toHaveLength(5);
+    const gallerySrcs = galleryBtns.map((btn) =>
+      (btn.querySelector("img") as HTMLImageElement).getAttribute("src"),
+    );
+    expect(gallerySrcs).not.toContain(sixPhotos[0]!.url);
+    expect(gallerySrcs).toEqual(sixPhotos.slice(1).map((p) => p.url));
     expect(host.querySelectorAll("button button")).toHaveLength(0);
 
-    // Click sulla 4ª foto della galleria -> apre visore a 4 / 6
-    clicca(galleryBtns[3]!);
+    // Click sulla 3ª foto della galleria (foto #4 complessiva) -> apre visore a 4 / 6
+    clicca(galleryBtns[2]!);
     dialog = document.body.querySelector('[role="dialog"]')!;
     expect(dialog).not.toBeNull();
     expect(dialog.querySelector('[data-photoviewer-counter="true"]')!.textContent).toBe("4 / 6");
@@ -524,6 +531,51 @@ describe("TripsPanel — timeline in sola lettura", () => {
     expect(offlineThumb.getAttribute("src")).toBe(
       "/api/places/photo?name=Stephansdom&address=Stephansplatz%203&lat=48.2085&lng=16.3731&i=0",
     );
+  });
+
+  test("timeline verticale: orari text-data nel rail, linea hairline solo fra tappe e nota transit opzionale", () => {
+    const withTransit = [
+      makeStage({
+        id: "t1",
+        dayId: "d1",
+        sortOrder: 0,
+        activityTitle: "Stephansdom",
+        timeSlot: "09:30 - 10:30",
+        transit: "12 min a piedi",
+      } as Partial<TripStage>),
+      makeStage({
+        id: "t2",
+        dayId: "d1",
+        sortOrder: 1,
+        activityTitle: "Hofburg",
+        timeSlot: "10:45",
+      }),
+    ];
+    const host = pannello({
+      days: [makeDay({ id: "d1", title: "Giorno 1" })],
+      stagesByDay: { d1: withTransit },
+      documentsByStage: {},
+    });
+
+    expect(host.querySelector('[data-trip-timeline="true"]')).not.toBeNull();
+    const items = [...host.querySelectorAll("ul > li.stage-card")];
+    expect(items).toHaveLength(2);
+
+    // Orari mono nel rail
+    const times = items.map((li) => li.querySelector('[data-stage-time="true"]')?.textContent);
+    expect(times).toEqual(["09:3010:30", "10:45"]);
+    expect(items[0]!.querySelector('[data-stage-time="true"] span')?.className).toContain("text-data");
+
+    // Linea verticale presente solo sulla prima tappa (non sull'ultima)
+    expect(items[0]!.querySelector('[data-stage-rail-line="true"]')).not.toBeNull();
+    expect(items[1]!.querySelector('[data-stage-rail-line="true"]')).toBeNull();
+
+    // Nota di trasferimento solo quando presente
+    const transit = items[0]!.querySelector('[data-stage-transit="true"]');
+    expect(transit?.textContent).toBe("12 min a piedi");
+    expect(transit?.className).toContain("text-data");
+    expect(transit?.className).toContain("text-muted");
+    expect(items[1]!.querySelector('[data-stage-transit="true"]')).toBeNull();
   });
 
   test("viaggio senza giorni e giorno senza tappe: stati vuoti solo lettura", () => {

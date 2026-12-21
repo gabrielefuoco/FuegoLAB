@@ -79,17 +79,20 @@ function DayTabs({
       className="scroll-slim -mx-1 flex shrink-0 gap-2 overflow-x-auto px-1 pb-1"
       style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
     >
-      {days.map((day, index) => (
-        <Chip
-          key={day.id}
-          role="tab"
-          aria-selected={day.id === activeDayId}
-          active={day.id === activeDayId}
-          onClick={() => onSelect(day.id)}
-        >
-          {dayTabLabel(day, index)}
-        </Chip>
-      ))}
+      {days.map((day, index) => {
+        const isActive = day.id === activeDayId;
+        return (
+          <Chip
+            key={day.id}
+            role="tab"
+            aria-selected={isActive}
+            tone={isActive ? "accent" : "neutral"}
+            onClick={() => onSelect(day.id)}
+          >
+            {dayTabLabel(day, index)}
+          </Chip>
+        );
+      })}
     </div>
   );
 }
@@ -234,13 +237,14 @@ export function TripsPanel({
                   </p>
                 </div>
               ) : (
-                <ul className="flex flex-col gap-3">
-                  {activeStages.map((stage) => (
+                <ul className="flex flex-col" data-trip-timeline="true">
+                  {activeStages.map((stage, index) => (
                     <StageCard
                       key={stage.id}
                       stage={stage}
                       documents={documentsByStage[stage.id] ?? []}
                       colliding={collisions.has(stage.id)}
+                      isLast={index === activeStages.length - 1}
                       onOpenDocument={onOpenDocument}
                     />
                   ))}

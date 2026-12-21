@@ -1,14 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  defineComponent,
-  useIsStreaming,
-  useTriggerAction,
-  type ComponentRenderProps,
-} from "@openuidev/react-lang";
+import { defineComponent, type ComponentRenderProps } from "@openuidev/react-lang";
 import { openuiChatLibrary } from "@openuidev/react-ui/genui-lib";
-import { Clock, Coffee, MapPin, Utensils } from "lucide-react";
+import { Clock, Coffee, ExternalLink, MapPin, MessageSquarePlus, Utensils } from "lucide-react";
+import { requestArtifactDraft } from "@/core/artifacts/chatDraft";
 import { t } from "@/core/i18n/strings.it";
-import { Button, Chip, PhotoViewer, cn, type PhotoViewerItem } from "@/core/ui";
+import { PhotoViewer, cn, type PhotoViewerItem } from "@/core/ui";
 
 export interface PlaceCardData {
   name: string;
@@ -28,6 +24,7 @@ interface PlaceCardNode {
 export interface PlacesCarouselProps {
   title?: string;
   subtitle?: string;
+  /** Terzo argomento posizionale storico (oggi stringa vuota da T15): mantenuto nello schema Zod e ignorato in UI. */
   days?: string;
   places?: PlaceCardNode[];
 }
@@ -37,7 +34,7 @@ export interface PlacesCarouselProps {
  * (così `web` non deve dichiarare `zod` come dipendenza diretta). L'ordine dei campi
  * definisce la firma posizionale in OpenUI Lang:
  * - `PlaceCard(name, rating, price, hours, address, note, lat, lng)`
- * - `PlacesCarousel(title, subtitle, days, places)`
+ * - `PlacesCarousel(title, subtitle, days, places)` — `days` resta stringa (vuota) per compatibilità con T15 e messaggi salvati.
  */
 function buildPlaceSchemas() {
   const inputProps = openuiChatLibrary.components.Input!.props as unknown as {
@@ -123,6 +120,39 @@ export function buildPlacePhotosListUrl(
   return `/api/places/photos?${buildPlacePhotoParams(place).join("&")}&limit=${limit}`;
 }
 
+export function buildPlaceMapsUrl(
+  place: Pick<PlaceCardData, "name" | "address">,
+): string {
+  const name = place.name.trim();
+  const address = place.address.trim();
+  let query = name;
+  if (name && address) {
+    const nameLower = name.toLowerCase();
+    const addressLower = address.toLowerCase();
+    if (addressLower.includes(nameLower)) {
+      query = address;
+    } else if (nameLower.includes(addressLower)) {
+      query = name;
+    } else {
+      query = `${name}, ${address}`;
+    }
+  } else if (address) {
+    query = address;
+  }
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+export function buildPlaceMentionPrompt(
+  place: Pick<PlaceCardData, "name" | "address">,
+): string {
+  const name = place.name.trim();
+  const address = place.address.trim();
+  if (address) {
+    return t("places.mentionPrompt", { name, address });
+  }
+  return t("places.mentionPromptNoAddress", { name });
+}
+
 function parsePlacePhotos(payload: unknown, placeName: string): PhotoViewerItem[] {
   if (!payload || typeof payload !== "object") return [];
   const rawList = (payload as { photos?: unknown }).photos;
@@ -189,11 +219,6 @@ function PlaceFallbackIcon({ place }: { place: PlaceCardData }) {
 export function PlacesCarouselRenderer({
   props,
 }: ComponentRenderProps<PlacesCarouselProps>) {
-  const triggerAction = useTriggerAction();
-  const isStreaming = useIsStreaming();
-  const [selected, setSelected] = useState<{ placeIndex: number; day: string } | null>(
-    null,
-  );
   const [failedPhotos, setFailedPhotos] = useState<Set<string>>(() => new Set());
   const [loadingPlaceIndex, setLoadingPlaceIndex] = useState<number | null>(null);
   const [viewer, setViewer] = useState<{
@@ -214,36 +239,12 @@ export function PlacesCarouselRenderer({
     () => (props.places ?? []).map(readPlace).filter((p) => p.name.trim().length > 0),
     [props.places],
   );
-  const days = useMemo(
-    () =>
-      (props.days ?? "")
-        .split("|")
-        .map((d) => d.trim())
-        .filter(Boolean),
-    [props.days],
-  );
 
   const countLabel =
     places.length === 1
       ? t("places.countOne")
       : t("places.countMany", { count: places.length });
   const subtitleLine = formatPlacesSubtitle(props.subtitle, countLabel);
-
-  const selectedPlace =
-    selected && selected.placeIndex >= 0 && selected.placeIndex < places.length
-      ? places[selected.placeIndex]!
-      : null;
-
-  const handleAskAgent = () => {
-    if (!selectedPlace || !selected || isStreaming) return;
-    const message = t("places.addStagePrompt", {
-      name: selectedPlace.name,
-      address: selectedPlace.address,
-      hours: selectedPlace.hours,
-      day: selected.day,
-    });
-    triggerAction(message);
-  };
 
   const handleOpenPhotos = async (
     placeIndex: number,
@@ -309,6 +310,10 @@ export function PlacesCarouselRenderer({
     }
   };
 
+  const handleMentionInChat = (place: PlaceCardData) => {
+    requestArtifactDraft(buildPlaceMentionPrompt(place));
+  };
+
   return (
     <div
       data-places-carousel-container="true"
@@ -344,11 +349,12 @@ export function PlacesCarouselRenderer({
             const hasRating = place.rating > 0;
             const hasPrice = place.price.trim().length > 0;
             const isLoadingPhotos = loadingPlaceIndex === index;
+            const mapsHref = buildPlaceMapsUrl(place);
 
             return (
               <article
                 key={`${place.name}-${index}`}
-                className="motion-card-lift flex w-[240px] shrink-0 snap-center flex-col overflow-hidden rounded-card bg-canvas shadow-soft ring-1 ring-subtle @[560px]:w-auto"
+                className="motion-card-lift flex w-[240px] shrink-0 snap-center flex-col overflow-hidden rounded-card bg-surface shadow-soft ring-1 ring-subtle @[560px]:w-auto"
               >
                 {/* Foto 4:3 cliccabile con fallback e badge voto/prezzo */}
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-elevated">
@@ -393,13 +399,13 @@ export function PlacesCarouselRenderer({
                       aria-label={t("places.ratingAria", {
                         rating: place.rating.toFixed(1),
                       })}
-                      className="pointer-events-none absolute right-2 top-2 rounded-pill bg-surface/95 px-2 py-0.5 text-micro font-medium tabular-nums text-primary shadow-soft"
+                      className="pointer-events-none absolute right-2 top-2 rounded-badge bg-surface/95 px-2 py-0.5 text-data font-medium tabular-nums text-primary shadow-soft"
                     >
                       ★ {place.rating.toFixed(1)}
                     </span>
                   ) : null}
                   {hasPrice ? (
-                    <span className="pointer-events-none absolute bottom-2 left-2 rounded-pill bg-tooltip/85 px-2 py-0.5 text-micro font-medium text-tooltip-fg">
+                    <span className="pointer-events-none absolute bottom-2 left-2 rounded-badge bg-tooltip/85 px-2 py-0.5 text-data font-medium text-tooltip-fg">
                       {place.price}
                     </span>
                   ) : null}
@@ -415,7 +421,7 @@ export function PlacesCarouselRenderer({
                     aria-label={t("places.openPhotosAria", { name: place.name })}
                     aria-busy={isLoadingPhotos || undefined}
                     className={cn(
-                      "tap-target cursor-pointer break-words rounded-control text-left text-body font-medium leading-snug text-primary transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-accent",
+                      "tap-target cursor-pointer break-words rounded-control text-left text-title font-medium text-primary transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-accent-ink",
                       isLoadingPhotos && "cursor-wait opacity-75",
                     )}
                   >
@@ -437,65 +443,35 @@ export function PlacesCarouselRenderer({
                     </div>
                   ) : null}
 
-                  {days.length > 0 ? (
-                    <div
-                      role="group"
-                      aria-label={t("places.daysAria", { name: place.name })}
-                      className="mt-2 flex flex-wrap gap-1.5 pt-1"
+                  {/* Azioni card: Maps ↗ e Menziona in chat (senza invio automatico) */}
+                  <div className="mt-auto flex items-center justify-between gap-2 border-t border-subtle pt-2">
+                    <a
+                      href={mapsHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="tap-target group/maps inline-flex items-center gap-1 rounded-control text-micro font-medium text-secondary transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-accent-ink"
                     >
-                      {days.map((day) => {
-                        const isActive =
-                          selected?.placeIndex === index && selected.day === day;
-                        return (
-                          <Chip
-                            key={day}
-                            size="sm"
-                            active={isActive}
-                            aria-pressed={isActive}
-                            onClick={() => setSelected({ placeIndex: index, day })}
-                          >
-                            {day}
-                          </Chip>
-                        );
-                      })}
-                    </div>
-                  ) : null}
+                      <span>{t("places.openMaps")}</span>
+                      <ExternalLink
+                        className="h-3 w-3 text-muted transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] group-hover/maps:text-accent-ink"
+                        aria-hidden="true"
+                      />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => handleMentionInChat(place)}
+                      className="tap-target inline-flex cursor-pointer items-center gap-1 rounded-control text-micro font-medium text-secondary transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-accent-ink"
+                    >
+                      <MessageSquarePlus className="h-3 w-3 text-muted" aria-hidden="true" />
+                      <span>{t("places.mentionInChat")}</span>
+                    </button>
+                  </div>
                 </div>
               </article>
             );
           })}
         </div>
       )}
-
-      {/* Barra azione in fondo al widget */}
-      {selectedPlace && selected ? (
-        <div
-          role="region"
-          aria-live="polite"
-          className={cn(
-            "motion-rise-fast flex flex-wrap items-center justify-between gap-2 rounded-control bg-tooltip px-3 py-2.5 text-tooltip-fg shadow-lift",
-          )}
-        >
-          <span className="min-w-0 flex-1 text-meta">
-            {t("places.addBarText", {
-              name: selectedPlace.name,
-              day: selected.day,
-            })}
-          </span>
-          <Button
-            size="sm"
-            variant="primary"
-            disabled={isStreaming}
-            onClick={handleAskAgent}
-          >
-            {t("places.askAgent")}
-          </Button>
-        </div>
-      ) : null}
-
-      {days.length > 0 && places.length > 0 ? (
-        <p className="text-micro text-muted">{t("places.footerHint")}</p>
-      ) : null}
 
       <PhotoViewer
         open={viewer !== null && viewer.photos.length > 0}
