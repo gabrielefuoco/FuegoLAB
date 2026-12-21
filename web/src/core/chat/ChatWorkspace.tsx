@@ -180,14 +180,12 @@ function AssistantTurnContent({
       <div
         className={cn(
           "relative min-w-0 space-y-3 text-body text-primary",
-        // Il widget è già una card: se lo avvolgessimo in un altra cornice sarebbero
-        // card dentro card. Con un widget la bolla si ritira e il widget prende la superficie.
-        // Il padding resta anche senza cornice: il testo non deve toccare il bordo.
+          // D5: il messaggio dell'agente è **nudo sul canvas**, senza superficie né ombra.
+          // Con un widget il padding orizzontale su desktop lascia respiro attorno alla card;
+          // la prosa resta dentro la misura di lettura.
           containsWidget
             ? "px-0 py-1 md:px-2 md:py-2"
-            : // La **bolla** si ferma alla misura di lettura, non solo il testo dentro: una card
-              // larga 832 px con dentro 575 px di prosa lascia una fascia bianca vuota a destra.
-              "max-w-[var(--reading-column)] rounded-card bg-surface px-4 py-3 shadow-soft ring-1 ring-subtle",
+            : "max-w-[var(--reading-column)]",
         )}
       >
       {hasParts ? (
@@ -248,7 +246,7 @@ function AssistantTurnContent({
       )}
 
       {steerNotice && (
-        <div className="chat-enter-fast inline-flex items-center gap-2 rounded-pill border border-subtle bg-surface px-2 py-1 text-micro text-accent">
+        <div className="chat-enter-fast inline-flex items-center gap-2 rounded-control border border-subtle bg-surface px-2 py-1 text-micro text-accent-ink">
           <Check className="h-3 w-3" />
           {steerNotice}
         </div>
@@ -316,6 +314,55 @@ function testoMostrato(raw: string): string {
     return trimmed.slice(6).trim();
   }
   return raw;
+}
+
+/** Ora del messaggio (`HH:MM`) in formato mono (`text-data`) nell'intestazione editoriale. */
+function messageTimeLabel(iso?: string | null): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+/**
+ * Intestazione editoriale del messaggio dell'agente (D5, T12):
+ * `[icona agente 16] Nome · HH:MM` con nome `text-meta font-medium` e ora `text-data`.
+ */
+function AgentMessageHeader({
+  name,
+  icon: Icon,
+  createdAt,
+}: {
+  name: string;
+  icon?: ChatWorkspaceProps["agents"][number]["icon"];
+  createdAt?: string | null;
+}) {
+  const time = messageTimeLabel(createdAt);
+  return (
+    <div className="flex items-center gap-1.5">
+      {Icon ? (
+        <Icon className="h-4 w-4 shrink-0 text-accent-ink" />
+      ) : (
+        <ChatAvatar name={name} tone="agent" size="sm" className="size-4 text-micro" />
+      )}
+      <span className="min-w-0 truncate text-meta font-medium text-secondary">
+        {name}
+      </span>
+      {time ? (
+        <>
+          <span aria-hidden="true" className="text-micro text-muted">
+            ·
+          </span>
+          <time
+            dateTime={createdAt ?? undefined}
+            className="shrink-0 text-data tabular-nums text-muted"
+          >
+            {time}
+          </time>
+        </>
+      ) : null}
+    </div>
+  );
 }
 
 /** Soglia (px) sotto cui lo scroller è considerato «in fondo». */
@@ -1910,13 +1957,16 @@ export function ChatWorkspace({
             className="space-y-4 py-4"
           >
             <div className="flex justify-end">
-              <Skeleton className="h-10 w-48 rounded-card" />
+              <Skeleton className="h-10 w-48 rounded-control" />
             </div>
-            <div className="flex items-start gap-2">
-              <Skeleton className="size-6 shrink-0 rounded-pill md:size-8" />
-              <div className="max-w-[var(--reading-column)] flex-1 space-y-2 rounded-card bg-surface p-4 shadow-soft ring-1 ring-subtle">
-                <Skeleton className="h-3.5 w-3/4" />
-                <Skeleton className="h-3.5 w-1/2" />
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5">
+                <Skeleton className="size-4 shrink-0 rounded-control" />
+                <Skeleton className="h-3.5 w-24 rounded-control" />
+              </div>
+              <div className="max-w-[var(--reading-column)] space-y-2">
+                <Skeleton className="h-3.5 w-3/4 rounded-control" />
+                <Skeleton className="h-3.5 w-1/2 rounded-control" />
               </div>
             </div>
           </div>
@@ -1954,7 +2004,7 @@ export function ChatWorkspace({
                         setInput(testo);
                         textareaRef.current?.focus();
                       }}
-                      className="tap-target rounded-pill bg-surface px-3 py-2 text-left text-meta text-secondary shadow-soft ring-1 ring-subtle transition-[background-color,color,box-shadow,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated hover:text-primary hover:ring-strong active:scale-[0.98]"
+                      className="tap-target rounded-control bg-surface px-3 py-2 text-left text-meta text-secondary shadow-soft ring-1 ring-subtle transition-[background-color,color,box-shadow,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated hover:text-primary hover:ring-strong active:scale-[0.98]"
                     >
                       {testo}
                     </button>
@@ -2000,9 +2050,8 @@ export function ChatWorkspace({
               {msg.role === "user" ? (
                 isOwn ? (
                   <>
-                    {/* La stessa misura della prosa: una bolla utente larga quanto mezza finestra
-                        non si legge meglio di una riga da 68 caratteri. */}
-                    <div className="max-w-[min(92%,var(--reading-column))] whitespace-pre-wrap rounded-card rounded-br-control bg-accent-soft px-3 py-2 text-body text-primary md:max-w-[min(85%,var(--reading-column))] md:px-4">
+                    {/* D5: la propria bolla è neutra (`bg-elevated`), `rounded-control`, a destra. */}
+                    <div className="max-w-[min(92%,var(--reading-column))] whitespace-pre-wrap rounded-control bg-elevated px-3 py-2 text-body text-primary md:max-w-[min(85%,var(--reading-column))] md:px-4">
                       <MentionText text={testoMostrato(msg.content)} />
                     </div>
                     {msg.attachments && msg.attachments.length > 0 && (
@@ -2014,7 +2063,7 @@ export function ChatWorkspace({
                     )}
                     <div className="tap-actions flex items-center gap-1 pr-1">
                       {msg.steerNote && (
-                        <span className="text-micro text-accent">
+                        <span className="text-micro text-accent-ink">
                           {msg.steerNote}
                         </span>
                       )}
@@ -2022,6 +2071,7 @@ export function ChatWorkspace({
                         <CopyButton
                           text={msg.content}
                           label={t("common.copyMessage")}
+                          className="text-muted hover:bg-elevated hover:text-primary"
                         />
                       )}
                     </div>
@@ -2033,11 +2083,26 @@ export function ChatWorkspace({
                       image={author?.image ?? null}
                       className="size-6 md:row-span-2 md:size-8 md:self-start"
                     />
-                    <span className="min-w-0 truncate text-micro font-medium text-secondary">
-                      {author?.name ?? "?"}
-                    </span>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="min-w-0 truncate text-meta font-medium text-secondary">
+                        {author?.name ?? "?"}
+                      </span>
+                      {messageTimeLabel(msg.createdAt) ? (
+                        <>
+                          <span aria-hidden="true" className="text-micro text-muted">
+                            ·
+                          </span>
+                          <time
+                            dateTime={msg.createdAt}
+                            className="shrink-0 text-data tabular-nums text-muted"
+                          >
+                            {messageTimeLabel(msg.createdAt)}
+                          </time>
+                        </>
+                      ) : null}
+                    </div>
                     <div className="col-span-2 flex min-w-0 flex-col items-start gap-1 md:col-span-1 md:col-start-2">
-                      <div className="max-w-[min(92%,var(--reading-column))] whitespace-pre-wrap rounded-card rounded-bl-control bg-elevated px-3 py-2 text-body text-primary md:max-w-[min(85%,var(--reading-column))] md:px-4">
+                      <div className="max-w-[min(92%,var(--reading-column))] whitespace-pre-wrap rounded-card bg-elevated px-3 py-2 text-body text-primary md:max-w-[min(85%,var(--reading-column))] md:px-4">
                         <MentionText text={testoMostrato(msg.content)} />
                       </div>
                       {msg.attachments && msg.attachments.length > 0 && (
@@ -2052,6 +2117,7 @@ export function ChatWorkspace({
                           <CopyButton
                             text={msg.content}
                             label={t("common.copyMessage")}
+                            className="text-muted hover:bg-elevated hover:text-primary"
                           />
                         )}
                       </div>
@@ -2059,19 +2125,13 @@ export function ChatWorkspace({
                   </div>
                 )
               ) : (
-                <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-1 md:gap-x-2 md:gap-y-0.5">
-                  <ChatAvatar
+                <div className="space-y-1.5">
+                  <AgentMessageHeader
                     name={agenteBolla?.name ?? "?"}
                     icon={agenteBolla?.icon}
-                    tone="agent"
-                    className="size-6 md:row-span-2 md:size-8 md:self-start"
+                    createdAt={msg.createdAt}
                   />
-                  {/* Il nome dell'agente accanto alla bolla: l'avatar è decorativo e da
-                      solo non dice chi parla (QA UI 2026-12-18). */}
-                  <span className="min-w-0 truncate text-micro font-medium text-secondary">
-                    {agenteBolla?.name ?? "?"}
-                  </span>
-                  <div className="col-span-2 min-w-0 md:col-span-1 md:col-start-2">
+                  <div className="min-w-0">
                     <AssistantTurnContent
                       idPrefix={msg.id}
                       parts={msg.parts}
@@ -2099,11 +2159,9 @@ export function ChatWorkspace({
                       }
                       actionsSlot={
                         msg.content.trim().length > 0 ? (
-                          // La riga delle azioni sta **sotto la bolla**, alla sua stessa misura:
-                          // senza il tetto, `justify-end` la spingeva a 470 px dalla bolla.
-                          // Il tetto è `--reading-column` in `ch`, quindi vale il **corpo del
-                          // testo** della bolla (`text-body`): senza, a 1440 la bolla finiva a
-                          // 571px e la riga a 653px (l'icona 80px a destra — QA UX giro B).
+                          // La riga delle azioni sta **sotto il testo**, alla sua stessa misura:
+                          // il tetto è `--reading-column` in `ch`, quindi vale il **corpo del
+                          // testo** (`text-body`).
                           <div
                             className={cn(
                               "tap-actions mt-1 flex items-center justify-end text-body",
@@ -2115,6 +2173,7 @@ export function ChatWorkspace({
                             <CopyButton
                               text={msg.content}
                               label={t("common.copyMessage")}
+                              className="text-muted hover:bg-elevated hover:text-primary"
                             />
                           </div>
                         ) : undefined
@@ -2152,17 +2211,12 @@ export function ChatWorkspace({
             isWaiting ||
             steerNotice ||
             Boolean(currentTurnId && actionsByTurn[currentTurnId]?.length)) && (
-            <div className="chat-enter grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-1 md:gap-x-2 md:gap-y-0.5">
-            <ChatAvatar
+            <div className="chat-enter space-y-1.5">
+            <AgentMessageHeader
               name={agenteBolla?.name ?? "?"}
               icon={agenteBolla?.icon}
-              tone="agent"
-              className="size-6 md:row-span-2 md:size-8 md:self-start"
             />
-            <span className="min-w-0 truncate text-micro font-medium text-secondary">
-              {agenteBolla?.name ?? "?"}
-            </span>
-            <div className="group col-span-2 min-w-0 md:col-span-1 md:col-start-2">
+            <div className="group min-w-0">
             <AssistantTurnContent
               idPrefix={currentTurnId ?? "streaming"}
               parts={parts}
@@ -2293,7 +2347,7 @@ export function ChatWorkspace({
         />
         <div
           className={cn(
-            "flex w-full items-end gap-2 rounded-composer bg-surface py-2 pl-3 pr-2 shadow-soft ring-1 ring-subtle transition-[box-shadow,background-color] duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-within:shadow-[0_0_0_4px_var(--composer-focus-glow),var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)] md:pl-4",
+            "flex w-full items-end gap-2 rounded-card bg-surface py-2 pl-3 pr-2 shadow-soft ring-1 ring-subtle transition-[box-shadow,background-color] duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-within:shadow-[0_0_0_4px_var(--composer-focus-glow),var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)] md:pl-4",
             isDraggingFiles && "bg-accent-soft/25 ring-2 ring-accent",
           )}
         >

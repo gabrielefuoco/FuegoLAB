@@ -32,7 +32,7 @@ const INTERACTIVE: HitlCardPresentation = {
   editable: true,
   showButtons: true,
   showExpiredBadge: false,
-  surfaceClassName: "border-strong bg-surface",
+  surfaceClassName: "border-accent-border bg-surface",
 };
 
 const EXPIRED: HitlCardPresentation = {
