@@ -22,6 +22,7 @@ import {
 import { NotificationPreferencesPanel } from "@/core/notifications";
 import { RoutinesPage } from "@/core/routines/RoutinesPage";
 import { IconButton, ListRow, cn, useChangedAfterMount } from "@/core/ui";
+import { AppearancePanel } from "./AppearancePanel";
 import {
   Dialog,
   DialogClose,
@@ -97,9 +98,13 @@ export function SettingsDialog({
   onNewInstance,
 }: SettingsDialogProps) {
   const [view, setView] = useState<SettingsView>("main");
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
 
   useEffect(() => {
-    if (!open) setView("main");
+    if (!open) {
+      setView("main");
+      setAppearanceOpen(false);
+    }
   }, [open]);
 
   // Se l'istanza sparisce mentre il pannello è aperto (cancellata, o cambio app), si torna
@@ -109,6 +114,7 @@ export function SettingsDialog({
   const vistaAnimated = useChangedAfterMount(vista);
 
   return (
+    <>
     <Dialog
       open={open}
       onOpenChange={(next) => {
@@ -231,6 +237,13 @@ export function SettingsDialog({
                     leading={<Palette className="h-4 w-4 text-muted" />}
                     title={t("shell.appearanceTitle")}
                     subtitle={t("shell.appearanceHint")}
+                    trailing={
+                      <ChevronRight
+                        className="h-4 w-4 text-muted transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)] group-hover/row:translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                    }
+                    onClick={() => setAppearanceOpen(true)}
                   />
                 </div>
               </section>
@@ -337,5 +350,9 @@ export function SettingsDialog({
         )}
       </DialogContent>
     </Dialog>
+    {appearanceOpen ? (
+      <AppearancePanel open onClose={() => setAppearanceOpen(false)} />
+    ) : null}
+    </>
   );
 }

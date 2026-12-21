@@ -1,0 +1,198 @@
+import * as bunTest from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import "@/core/ui/__tests__/dom";
+import { act, useLayoutEffect } from "react";
+import type { Root } from "react-dom/client";
+
+const reqDialog = createRequire(import.meta.resolve("@radix-ui/react-dialog"));
+const uleDir = fs.realpathSync(
+  path.dirname(reqDialog.resolve("@radix-ui/react-use-layout-effect/package.json")),
+);
+const mockModule = (
+  bunTest as unknown as {
+    mock?: { module: (id: string, factory: () => unknown) => void };
+  }
+).mock?.module;
+mockModule?.(path.join(uleDir, "dist", "index.mjs"), () => ({ useLayoutEffect }));
+mockModule?.(path.join(uleDir, "dist", "index.js"), () => ({ useLayoutEffect }));
+
+const { createRoot } = await import("react-dom/client");
+const { AuthProvider } = await import("@/core/auth/AuthContext");
+const { ThemeProvider, useAppearance } = await import("@/core/theme");
+const { ToastProvider } = await import("@/core/ui");
+const { AppearancePanel } = await import("../AppearancePanel");
+
+let radice: Root | null = null;
+const originalFetch = globalThis.fetch;
+
+function mountPanel(open = true, onClose = () => {}) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  let latest: ReturnType<typeof useAppearance> | null = null;
+
+  function Probe() {
+    latest = useAppearance();
+    return null;
+  }
+
+  radice = createRoot(host);
+  act(() => {
+    radice!.render(
+      <AuthProvider>
+        <ThemeProvider>
+          <ToastProvider>
+            <Probe />
+            <AppearancePanel open={open} onClose={onClose} />
+          </ToastProvider>
+        </ThemeProvider>
+      </AuthProvider>,
+    );
+  });
+
+  return { host, getAppearance: () => latest! };
+}
+
+function setRangeValue(input: HTMLInputElement, value: number) {
+  const setter = Object.getOwnPropertyDescriptor(
+    window.HTMLInputElement.prototype,
+    "value",
+  )?.set;
+  act(() => {
+    setter?.call(input, String(value));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+async function attendi(ms = 25) {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+}
+
+afterEach(() => {
+  act(() => radice?.unmount());
+  radice = null;
+  document.body.innerHTML = "";
+  document.body.removeAttribute("data-appearance-dragging");
+  window.localStorage.clear();
+  globalThis.fetch = originalFetch;
+});
+
+describe("AppearancePanel", () => {
+  test("mostra i 10 stop, la striscia dei 5 toni, l'anteprima e nessun nome/modo legacy", async () => {
+    globalThis.fetch = (async () =>
+      new Response("{}", { status: 404 })) as unknown as typeof fetch;
+
+    const { getAppearance } = mountPanel(true);
+    await attendi(20);
+
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    const text = dialog!.textContent ?? "";
+
+    expect(text).toContain("Aspetto");
+    expect(text).toContain("Sfondo");
+    expect(text).toContain("Accento");
+    expect(text).toContain("Segui il sistema");
+    expect(text).toContain("Mono (inchiostro)");
+    expect(text).toContain("Scala dei toni");
+    expect(text).toContain("Anteprima");
+    expect(text).toContain(getAppearance().stop.label);
+
+    // 10 bottoni-tacca per gli stop
+    const stopButtons = dialog!.querySelectorAll('button[aria-label^="Imposta sfondo "]');
+    expect(stopButtons).toHaveLength(10);
+
+    // Nomi legacy assenti
+    for (const legacy of ["Fuego", "Verde", "Viola", "Giallo", "Blu", "Sistema"]) {
+      expect(text).not.toContain(legacy);
+    }
+  });
+
+  test("cambio sfondo: con systemOn aggiorna la metà corrente, spento aggiorna bgStop", async () => {
+    globalThis.fetch = (async () =>
+      new Response("{}", { status: 404 })) as unknown as typeof fetch;
+
+    const { getAppearance } = mountPanel(true);
+    await attendi(20);
+
+    const bgSlider = document.body.querySelector<HTMLInputElement>("#appearance-bg-slider")!;
+    expect(bgSlider).not.toBeNull();
+
+    // Stato iniziale: systemOn = true (lato chiaro → lightStop)
+    expect(getAppearance().appearance.systemOn).toBe(true);
+    setRangeValue(bgSlider, 3);
+    expect(getAppearance().appearance.lightStop).toBe(3);
+
+    // Spegni «Segui il sistema» e scegli Grafite (5)
+    const systemSwitch = document.body.querySelector<HTMLButtonElement>(
+      'button[role="switch"][aria-label="Segui il sistema"]',
+    )!;
+    act(() => {
+      systemSwitch.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(getAppearance().appearance.systemOn).toBe(false);
+
+    setRangeValue(bgSlider, 5);
+    expect(getAppearance().appearance.bgStop).toBe(5);
+    expect(getAppearance().stop.label).toBe("Grafite");
+  });
+
+  test("cambio tinta, toggle Mono e reset con toast", async () => {
+    globalThis.fetch = (async () =>
+      new Response("{}", { status: 404 })) as unknown as typeof fetch;
+
+    const { getAppearance } = mountPanel(true);
+    await attendi(20);
+
+    const hueSlider = document.body.querySelector<HTMLInputElement>("#appearance-hue-slider")!;
+    setRangeValue(hueSlider, 210);
+    expect(getAppearance().appearance.hue).toBe(210);
+
+    const monoSwitch = document.body.querySelector<HTMLButtonElement>(
+      'button[role="switch"][aria-label="Mono (inchiostro)"]',
+    )!;
+    act(() => {
+      monoSwitch.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(getAppearance().appearance.mono).toBe(true);
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("Inchiostro");
+
+    // Ripristina
+    const resetBtn = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Ripristina l\'aspetto predefinito"]',
+    )!;
+    act(() => {
+      resetBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await attendi(20);
+
+    expect(getAppearance().appearance.hue).toBe(355);
+    expect(getAppearance().appearance.mono).toBe(false);
+    expect(getAppearance().appearance.systemOn).toBe(true);
+    expect(document.body.textContent).toContain("Aspetto ripristinato ai valori predefiniti");
+  });
+
+  test("durante il drag dei cursori imposta data-appearance-dragging sul body", async () => {
+    globalThis.fetch = (async () =>
+      new Response("{}", { status: 404 })) as unknown as typeof fetch;
+
+    mountPanel(true);
+    await attendi(20);
+
+    const bgSlider = document.body.querySelector<HTMLInputElement>("#appearance-bg-slider")!;
+    act(() => {
+      bgSlider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    expect(document.body.getAttribute("data-appearance-dragging")).toBe("true");
+
+    act(() => {
+      window.dispatchEvent(new Event("pointerup"));
+    });
+    expect(document.body.getAttribute("data-appearance-dragging")).toBeNull();
+  });
+});

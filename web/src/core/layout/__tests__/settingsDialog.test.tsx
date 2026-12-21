@@ -20,6 +20,8 @@ mockModule?.(path.join(uleDir, "dist", "index.mjs"), () => ({ useLayoutEffect })
 mockModule?.(path.join(uleDir, "dist", "index.js"), () => ({ useLayoutEffect }));
 
 const { SettingsDialog } = await import("../SettingsDialog");
+const { AuthProvider } = await import("@/core/auth/AuthContext");
+const { ThemeProvider } = await import("@/core/theme");
 const { ToastProvider } = await import("@/core/ui");
 const { MemoryRouter } = await import("react-router-dom");
 const { createRoot } = await import("react-dom/client");
@@ -52,7 +54,11 @@ function monta(
     radice!.render(
       <MemoryRouter>
         <QueryClientProvider client={queryClient}>
-          <ToastProvider>{nodo}</ToastProvider>
+          <AuthProvider>
+            <ThemeProvider>
+              <ToastProvider>{nodo}</ToastProvider>
+            </ThemeProvider>
+          </AuthProvider>
         </QueryClientProvider>
       </MemoryRouter>,
     ),
@@ -122,7 +128,7 @@ describe("SettingsDialog", () => {
     const navButton = rowButtons[0]!;
     expect(navButton.querySelector("svg.lucide-chevron-right")).not.toBeNull();
 
-    // Le righe informative sono div senza chevron (profilo, cronologia e i quattro
+    // Le righe informative sono div senza chevron (cronologia e i quattro
     // interruttori delle notifiche), e ogni scheda sopprime il bordo sull'ultima riga.
     const infoRows = [...dialog.querySelectorAll("div.border-b")];
     expect(infoRows.length >= 3).toBe(true);
@@ -134,6 +140,13 @@ describe("SettingsDialog", () => {
     for (const card of cards) {
       expect(card.className).toContain("[&>*:last-child]:border-b-0");
     }
+
+    // La riga «Aspetto» è navigabile e apre il pannello Aspetto.
+    const appearanceBtn = [...dialog.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Aspetto"),
+    );
+    expect(appearanceBtn).toBeDefined();
+    expect(appearanceBtn!.querySelector("svg.lucide-chevron-right")).not.toBeNull();
 
     act(() => {
       navButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
