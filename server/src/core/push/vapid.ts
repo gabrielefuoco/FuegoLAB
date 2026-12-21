@@ -54,6 +54,18 @@ export function encodeBase64Url(value: Buffer): string {
 }
 
 /**
+ * Lo scalare privato di una chiave P-256 è **sempre** di 32 byte: `getPrivateKey()` di
+ * Node restituisce talvolta 31 byte (quando il byte più alto è zero, ~0,4% dei casi), e
+ * una chiave così corta verrebbe rifiutata da `parseVapidEnv` e dalla firma JWT. Qui si
+ * riporta a 32 con zeri in testa.
+ */
+export function padPrivateScalar(raw: Buffer): Buffer {
+  if (raw.length === 32) return raw;
+  if (raw.length > 32) return raw.subarray(raw.length - 32);
+  return Buffer.concat([Buffer.alloc(32 - raw.length), raw]);
+}
+
+/**
  * Genera una coppia VAPID nuova. **Una volta sola** per installazione: cambiarla invalida
  * tutti gli abbonamenti già registrati (i browser li hanno legati alla chiave pubblica).
  */
@@ -62,7 +74,7 @@ export function generateVapidKeys(): VapidKeyPair {
   ecdh.generateKeys();
   return {
     publicKey: ecdh.getPublicKey().toString("base64url"),
-    privateKey: ecdh.getPrivateKey().toString("base64url"),
+    privateKey: padPrivateScalar(ecdh.getPrivateKey()).toString("base64url"),
   };
 }
 

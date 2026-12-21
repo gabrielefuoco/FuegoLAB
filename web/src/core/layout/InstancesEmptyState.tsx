@@ -39,13 +39,12 @@ export function InstancesEmptyState({
         <House className="h-4 w-4" />
       </IconButton>
       <div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-card bg-surface p-6 text-center shadow-soft ring-1 ring-subtle">
-        <span className="flex h-12 w-12 items-center justify-center rounded-card bg-accent-soft text-accent">
-          {Icon ? (
-            <Icon className="h-6 w-6" />
-          ) : (
-            <BrandMark className="h-9 w-9" />
-          )}
-        </span>
+        {/* Icona nuda (D8): niente riquadro colorato dietro l'icona. */}
+        {Icon ? (
+          <Icon className="h-6 w-6 text-secondary" />
+        ) : (
+          <BrandMark className="h-9 w-9" />
+        )}
         <div className="space-y-1">
           {/* Il titolo è il **nome dell'app** (si sa in che app si è); il messaggio dice che
               è vuota, non il contrario. */}

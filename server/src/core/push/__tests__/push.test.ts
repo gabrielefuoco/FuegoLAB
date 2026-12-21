@@ -38,7 +38,7 @@ import {
   type UnregisterPushSubscriptionDto,
 } from "../routes";
 import type { PushSender, PushSendResult, PushSubscriptionRecord } from "../sender";
-import { encodeBase64Url } from "../vapid";
+import { encodeBase64Url, generateVapidKeys, padPrivateScalar } from "../vapid";
 import type { PushPayload } from "../webPush";
 
 /**
@@ -520,6 +520,25 @@ describe("dispatch: abbonamenti scaduti e falliti", () => {
       removed: 0,
     });
     expect(getPushHub()).toBeNull();
+  });
+});
+
+describe("generateVapidKeys: lo scalare privato è sempre di 32 byte", () => {
+  test("uno scalare di 31 byte (zero iniziale perso) si riporta a 32 con zeri in testa", () => {
+    const short = Buffer.from([0x01, 0x02, 0x03]);
+    const padded = padPrivateScalar(short);
+    expect(padded.length).toBe(32);
+    expect(padded.subarray(29).toString("hex")).toBe("010203");
+    expect(padded.subarray(0, 29).every((b) => b === 0)).toBe(true);
+    expect(padPrivateScalar(padded)).toBe(padded);
+  });
+
+  test("una coppia generata si rilegge come chiave valida (32 byte, curve P-256)", () => {
+    for (let i = 0; i < 50; i++) {
+      const pair = generateVapidKeys();
+      expect(Buffer.from(pair.privateKey, "base64url").length).toBe(32);
+      expect(Buffer.from(pair.publicKey, "base64url").length).toBe(65);
+    }
   });
 });
 
