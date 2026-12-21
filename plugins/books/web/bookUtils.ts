@@ -95,12 +95,28 @@ export function formatRating(rating: number | null): string {
     : String(rounded).replace(".", ",");
 }
 
-/** Flair effettivi del libro: usa `flair` se presente e non vuoto, altrimenti ripiega su `categories`. */
+/**
+ * Normalizza un genere/categoria in lettura (D15):
+ * prende solo la prima voce prima di `/`, elimina spazi e converte in minuscolo.
+ */
+export function normalizeGenre(raw: string): string {
+  const first = raw.split("/")[0] ?? "";
+  return first.trim().toLowerCase();
+}
+
+/** Generi effettivi del libro normalizzati (usa `flair` se presente, altrimenti `categories`). */
 export function getBookFlair(book: Pick<BookViewItem, "flair" | "categories">): string[] {
   const source = Array.isArray(book.flair) && book.flair.length > 0 ? book.flair : book.categories;
-  return source
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of source) {
+    const normalized = normalizeGenre(item);
+    if (normalized.length > 0 && !seen.has(normalized)) {
+      seen.add(normalized);
+      out.push(normalized);
+    }
+  }
+  return out;
 }
 
 /** Raccoglie i flair distinti per lo stato attivo, ordinati per frequenza e poi alfabetico. */
@@ -223,7 +239,7 @@ export function filterAndSortBooks(
   },
 ): BookViewItem[] {
   const q = options.search.trim().toLowerCase();
-  const flairFilter = options.flairFilter?.trim() || null;
+  const flairFilter = options.flairFilter ? normalizeGenre(options.flairFilter) || null : null;
 
   const filtered = books.filter((book) => {
     if (book.status !== options.status) return false;
@@ -279,12 +295,4 @@ export function parseBookUpsertResult(result: unknown): BookUpsertResult | null 
     status: record.status,
     rating,
   };
-}
-
-export function buildSimilarBooksPrompt(
-  book: Pick<BookItem, "title" | "authors">,
-): string {
-  const authorText =
-    book.authors.length > 0 ? ` di ${book.authors.join(", ")}` : "";
-  return `Consigliami 3 libri simili a "${book.title}"${authorText}.`;
 }

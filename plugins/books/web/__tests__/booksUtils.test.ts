@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import type { BookUpsertPayload } from "@fuegolab/shared/books";
 import {
   applyEditionToDraft,
-  buildSimilarBooksPrompt,
   collectLibraryFlairs,
   computeLibraryCounts,
   computeStars,
@@ -10,6 +9,7 @@ import {
   formatRating,
   formatReadDate,
   getBookFlair,
+  normalizeGenre,
   parseBookUpsertResult,
   resolveBookGallerySlots,
   type BookViewItem,
@@ -109,7 +109,7 @@ describe("books pure utils", () => {
     ).toEqual(["r5", "r2", "r4", "r1", "r3"]);
 
     expect(
-      filterAndSortBooks(books, { status: "read", search: "", ratingFilter: "all", sortMode: "recent", flairFilter: "Narrativa" }).map((b) => b.id),
+      filterAndSortBooks(books, { status: "read", search: "", ratingFilter: "all", sortMode: "recent", flairFilter: "narrativa" }).map((b) => b.id),
     ).toEqual(["r2", "r3"]);
 
     expect(
@@ -117,12 +117,16 @@ describe("books pure utils", () => {
     ).toEqual(["t1"]);
   });
 
-  test("getBookFlair, collectLibraryFlairs e resolveBookGallerySlots usano fallback puliti", () => {
-    const b1 = makeBook({ id: "1", flair: ["Narrativa", "Sudcoreana"], categories: ["Altro"] });
-    const b2 = makeBook({ id: "2", categories: ["Narrativa"] });
-    expect(getBookFlair(b1)).toEqual(["Narrativa", "Sudcoreana"]);
-    expect(getBookFlair(b2)).toEqual(["Narrativa"]);
-    expect(collectLibraryFlairs([b1, b2], "read")).toEqual(["Narrativa", "Sudcoreana"]);
+  test("normalizeGenre, getBookFlair, collectLibraryFlairs e resolveBookGallerySlots normalizzano in lettura", () => {
+    expect(normalizeGenre("Fiction / Science Fiction")).toBe("fiction");
+    expect(normalizeGenre("  Classici  ")).toBe("classici");
+    expect(normalizeGenre("/")).toBe("");
+
+    const b1 = makeBook({ id: "1", flair: ["Narrativa / Romanzo", "Sudcoreana"], categories: ["Altro"] });
+    const b2 = makeBook({ id: "2", categories: ["Narrativa / Saggi", "narrativa"] });
+    expect(getBookFlair(b1)).toEqual(["narrativa", "sudcoreana"]);
+    expect(getBookFlair(b2)).toEqual(["narrativa"]);
+    expect(collectLibraryFlairs([b1, b2], "read")).toEqual(["narrativa", "sudcoreana"]);
 
     const slots = resolveBookGallerySlots(
       makeBook({
@@ -193,15 +197,11 @@ describe("books pure utils", () => {
     ]);
   });
 
-  test("parseBookUpsertResult valida il risultato senza as any e buildSimilarBooksPrompt formatta il prompt", () => {
+  test("parseBookUpsertResult valida il risultato senza as any", () => {
     expect(parseBookUpsertResult(null)).toBeNull();
     expect(parseBookUpsertResult({ bookId: "b1", title: "Solaris", status: "invalid" })).toBeNull();
     expect(
       parseBookUpsertResult({ bookId: "b1", title: "Solaris", status: "read", rating: 9 }),
     ).toEqual({ bookId: "b1", title: "Solaris", status: "read", rating: 9 });
-
-    expect(buildSimilarBooksPrompt({ title: "Solaris", authors: ["Stanislaw Lem"] })).toBe(
-      'Consigliami 3 libri simili a "Solaris" di Stanislaw Lem.',
-    );
   });
 });

@@ -47,6 +47,11 @@ afterEach(() => {
   radice = null;
   document.body.innerHTML = "";
   globalThis.fetch = fetchOriginale;
+  try {
+    window.localStorage.clear();
+  } catch {
+    // ignore
+  }
 });
 
 function monta(nodo: React.ReactNode): HTMLElement {
@@ -78,7 +83,7 @@ async function attendi(condizione: () => boolean, timeoutMs = 3000): Promise<voi
   while (Date.now() < scadenza) {
     if (condizione()) return;
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => setTimeout(resolve, 15));
     });
   }
   throw new Error("Condizione non raggiunta");
@@ -100,8 +105,8 @@ const LIBRI: BookViewItem[] = [
     title: "La vegetariana",
     authors: ["Han Kang"],
     publishedYear: 2016,
-    categories: ["Narrativa"],
-    flair: ["Narrativa", "Sudcoreana"],
+    categories: ["Narrativa / Romanzo"],
+    flair: ["Narrativa / Romanzo", "Sudcoreana"],
     description: "Breve descrizione",
     longDescription: "Trama lunga di Yeong-hye.",
     pages: 176,
@@ -144,8 +149,8 @@ const LIBRI: BookViewItem[] = [
   },
 ];
 
-describe("LibraryView — card, filtri flair e ordinamento", () => {
-  test("mostra voto con mezze stelle, filtra per flair e cicla ordinamento con Titolo", async () => {
+describe("LibraryView — CollectionView, griglia/lista e filtri in sheet", () => {
+  test("parte in griglia, passa a lista piatta con generi normalizzati come testo e filtra da FilterSheet", async () => {
     globalThis.fetch = (async () =>
       new Response(JSON.stringify(LIBRI), {
         status: 200,
@@ -156,40 +161,50 @@ describe("LibraryView — card, filtri flair e ordinamento", () => {
     const host = monta(<LibraryView onSelectBook={(b) => selected.push(b.id)} />);
 
     await attendi(() => (host.textContent ?? "").includes("La vegetariana"));
-    expect(host.textContent).toContain("Letti 2 · Da leggere 0");
+
+    // Tab con conteggi in UnderlineTabs
+    const tabs = host.querySelectorAll('[role="tab"]');
+    expect(tabs.length).toBe(2);
+    expect(tabs[0]!.textContent).toContain("Letti");
+    expect(tabs[0]!.textContent).toContain("2");
+    expect(tabs[1]!.textContent).toContain("Da leggere");
+    expect(tabs[1]!.textContent).toContain("0");
+
+    // Default: griglia
+    expect(host.querySelector('[data-view-mode="grid"]')).not.toBeNull();
+    expect(host.querySelector('[data-view-mode="list"]')).toBeNull();
+
+    // Scambio a lista piatta
+    const toggleBtn = host.querySelector('button[aria-label="Passa alla vista a lista"]') as HTMLButtonElement;
+    expect(toggleBtn).not.toBeNull();
+    clicca(toggleBtn);
+    const list = host.querySelector('[data-view-mode="list"]') as HTMLElement | null;
+    expect(list).not.toBeNull();
+    expect(list!.className).toContain("divide-y");
     expect(host.textContent).toContain("Han Kang · 2016");
     expect(host.textContent).toContain("8,5");
     expect(host.textContent).toContain("Trama lunga di Yeong-hye.");
+    // Generi normalizzati in testo mono minuscolo (senza "/" né Chip)
+    expect(host.textContent).toContain("narrativa · sudcoreana");
+    expect(host.textContent).not.toContain("Narrativa / Romanzo");
 
-    // Filtro per flair
-    clicca(bottoneConTesto(host, "Sudcoreana"));
+    // Apri FilterSheet e filtra per genere "sudcoreana"
+    clicca(bottoneConTesto(host, "Filtri"));
+    await attendi(() => document.body.querySelector('[role="dialog"]') !== null);
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    clicca(bottoneConTesto(dialog, "sudcoreana"));
+    clicca(bottoneConTesto(dialog, "Applica"));
+    await attendi(() => !host.textContent?.includes("1984"));
     expect(host.textContent).toContain("La vegetariana");
     expect(host.textContent).not.toContain("1984");
-    clicca(bottoneConTesto(host, "Sudcoreana"));
-    expect(host.textContent).toContain("1984");
-
-    // Ordinamento: Recenti -> Voto -> Titolo
-    clicca(bottoneConTesto(host, "Ordina: Recenti"));
-    expect(host.textContent).toContain("Ordina: Voto");
-    clicca(bottoneConTesto(host, "Ordina: Voto"));
-    expect(host.textContent).toContain("Ordina: Titolo");
 
     clicca(bottoneConTesto(host, "La vegetariana"));
     expect(selected).toEqual(["b1"]);
-
-    // BUG-1: `@container` deve stare su un antenato della griglia `@[34rem]:grid-cols-2`, non sulla griglia stessa
-    const grid = host.querySelector(".grid") as HTMLElement | null;
-    expect(grid).not.toBeNull();
-    expect(grid!.className).toContain("@[34rem]:grid-cols-2");
-    expect(grid!.className.split(/\s+/)).not.toContain("@container");
-    const containerAncestor = grid!.parentElement;
-    expect(containerAncestor).not.toBeNull();
-    expect(containerAncestor!.className.split(/\s+/)).toContain("@container");
   });
 });
 
-describe("BookDetailSheet — voto 0,5, flair editabili e salvataggio", () => {
-  test("stepper a passi 0,5, flair e salvataggio inviano il payload aggiornato", async () => {
+describe("BookDetailSheet — autosave, indicatore e azioni essenziali", () => {
+  test("niente Salva modifiche né Chiedi simili; autosave con debounce 400 ms e indicatore Salvato", async () => {
     const patches: unknown[] = [];
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === "PATCH") {
@@ -209,56 +224,68 @@ describe("BookDetailSheet — voto 0,5, flair editabili e salvataggio", () => {
         onUpdated={() => {
           updated += 1;
         }}
-        onAskSimilar={() => {}}
       />,
     );
 
-    expect(document.body.textContent).toContain("Adelphi · 176 pp. · ISBN 9788845978432");
-    expect(document.body.textContent).toContain("Coreano");
-    expect(document.body.textContent).toContain("8,5");
-    expect(document.body.textContent).not.toContain("8.5");
+    expect(document.body.textContent).toContain("LETTO · 2016 · Adelphi · 176 pp. · ISBN 9788845978432");
+    expect(document.body.textContent).not.toContain("Salva modifiche");
+    expect(document.body.textContent).not.toContain("Chiedi simili in chat");
+    expect(document.body.textContent).toContain("Rimuovi dalla libreria");
+    expect(document.body.querySelector('button[aria-label="Aggiorna copertina"]')).not.toBeNull();
 
-    // Incrementa di 0,5 -> 9, poi decrementa -> 8,5
+    // Incrementa di 0,5 -> 9
     const plus = document.body.querySelector('button[aria-label="Aumenta Voto"]') as HTMLButtonElement;
-    const minus = document.body.querySelector('button[aria-label="Diminuisci Voto"]') as HTMLButtonElement;
     clicca(plus);
     expect(document.body.textContent).toContain("9/10");
-    clicca(minus);
-    expect(document.body.textContent).toContain("8,5/10");
-    expect(document.body.textContent).not.toContain("8.5");
 
-    // Aggiungi un flair e salva
-    const flairInput = document.body.querySelector('input[placeholder="Aggiungi genere o etichetta..."]') as HTMLInputElement;
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    act(() => {
-      setter.call(flairInput, "Premio Booker");
-      flairInput.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    clicca(bottoneConTesto(document.body, "Aggiungi"));
-    expect(document.body.textContent).toContain("Premio Booker");
-
-    clicca(bottoneConTesto(document.body, "Salva modifiche"));
-    await attendi(() => patches.length === 1);
+    // Attendi debounce autosave (400 ms)
+    await attendi(() => patches.length === 1, 1500);
     expect(patches[0]).toEqual({
       status: "read",
-      rating: 8.5,
+      rating: 9,
       readAt: "2026-12-14",
+      language: "Coreano",
       notes: "Molto bello",
-      flair: ["Narrativa", "Sudcoreana", "Premio Booker"],
+      flair: ["narrativa", "sudcoreana"],
     });
     expect(updated).toBe(1);
+    await attendi(() => document.body.textContent?.includes("✓ Salvato") ?? false);
   });
 
-  test("nasconde la riga Lingua quando la lingua del libro è assente", () => {
+  test("errore autosave non chiude la scheda e mostra Non salvato · Riprova", async () => {
+    let attempts = 0;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "PATCH") {
+        attempts += 1;
+        if (attempts === 1) {
+          return new Response(JSON.stringify({ error: "boom" }), { status: 500 });
+        }
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+
+    let closed = 0;
     monta(
       <BookDetailSheet
-        book={LIBRI[1]!}
-        onClose={() => {}}
+        book={LIBRI[0]!}
+        onClose={() => {
+          closed += 1;
+        }}
         onUpdated={() => {}}
-        onAskSimilar={() => {}}
       />,
     );
-    expect(document.body.textContent).not.toContain("Lingua");
-    expect(document.body.textContent).not.toContain("—");
+
+    const plus = document.body.querySelector('button[aria-label="Aumenta Voto"]') as HTMLButtonElement;
+    clicca(plus);
+
+    await attendi(() => document.body.textContent?.includes("Non salvato") ?? false, 1500);
+    expect(closed).toBe(0);
+
+    clicca(bottoneConTesto(document.body, "Riprova"));
+    await attendi(() => document.body.textContent?.includes("✓ Salvato") ?? false, 1500);
+    expect(attempts).toBe(2);
   });
 });
