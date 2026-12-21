@@ -24,6 +24,7 @@ import {
   type BookViewItem,
   type RatingFilter,
   type SortMode,
+  formatRating,
 } from "../bookUtils";
 import { BookCoverThumb } from "../hitl/bookHitlRenderers";
 import { booksLibraryKey, fetchBooksLibrary } from "../booksApi";
@@ -355,7 +356,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
                   </span>
                   {book.status === "read" && book.rating !== null && (
                     <span className="mt-0.5 text-data tabular-nums text-muted">
-                      {String(book.rating).replace(".", ",")}
+                      {"★ " + formatRating(book.rating)}
                     </span>
                   )}
                 </button>

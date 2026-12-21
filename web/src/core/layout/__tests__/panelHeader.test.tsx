@@ -119,7 +119,7 @@ describe("PanelHeader", () => {
     expect(host.querySelector('button[aria-label="Chiudi Libreria"]')).not.toBeNull();
   });
 
-  test("telefono: icona e titolo, solo chiudi, niente pillola", () => {
+  test("telefono: icona e titolo, nessun comando (il pannello è un tab della barra), niente pillola", () => {
     const host = monta(
       <PanelHeader
         label="Libreria"
@@ -136,6 +136,8 @@ describe("PanelHeader", () => {
     expect(host.querySelector('[data-testid="brand-icon"]')).not.toBeNull();
     expect(host.querySelector('[role="tablist"][aria-label="Superficie"]')).toBeNull();
     expect(host.querySelector('button[aria-label="Tutto schermo"]')).toBeNull();
-    expect(host.querySelector('button[aria-label="Chiudi Libreria"]')).not.toBeNull();
+    // Su telefono il pannello si lascia dal tab «Chat» della barra in basso: nessuna X.
+    expect(host.querySelector('button[aria-label="Chiudi Libreria"]')).toBeNull();
+    expect(host.querySelectorAll("button")).toHaveLength(0);
   });
 });

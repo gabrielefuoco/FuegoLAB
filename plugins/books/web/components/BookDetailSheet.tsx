@@ -231,7 +231,7 @@ function BookDetailContent({
           {autosave.state === "saving" && (
             <span className="text-muted">{t("books.autosaveSaving")}</span>
           )}
-          {autosave.state === "saved" && (
+          {(autosave.state === "saved" || autosave.state === "idle") && (
             <span className="text-success">{t("books.autosaveSaved")}</span>
           )}
           {autosave.state === "error" && (

@@ -1589,16 +1589,19 @@ export function PanelHeader({
           </IconButton>
         </Tooltip>
       ) : null}
-      <Tooltip label={t("common.close")} side="bottom">
-        <IconButton
-          size="sm"
-          variant="ghost"
-          onClick={onClose}
-          aria-label={t("shell.closePanel", { label })}
-        >
-          <X className="h-4 w-4" />
-        </IconButton>
-      </Tooltip>
+      {/* Su telefono il pannello è un tab della barra in basso: niente X (D3, handoff). */}
+      {isDesktop ? (
+        <Tooltip label={t("common.close")} side="bottom">
+          <IconButton
+            size="sm"
+            variant="ghost"
+            onClick={onClose}
+            aria-label={t("shell.closePanel", { label })}
+          >
+            <X className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
+      ) : null}
     </div>
   );
 
