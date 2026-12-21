@@ -364,7 +364,7 @@ describe("PlacesCarousel OpenUI widget (D16 / T14)", () => {
     await waitFor(() => document.body.querySelector('[role="dialog"]') !== null);
     expect(calls).toEqual([
       {
-        url: "/api/places/photos?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010&lat=48.2086&lng=16.3757&limit=6",
+        url: "/api/places/photos?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010&lat=48.2086&lng=16.3757&limit=10",
         credentials: "include",
       },
     ]);
@@ -430,7 +430,7 @@ describe("PlacesCarousel OpenUI widget (D16 / T14)", () => {
 
     await waitFor(() => document.body.querySelector('[role="dialog"]') !== null);
     expect(requestedUrls).toEqual([
-      "/api/places/photos?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010%2C%201010%20Wien&limit=6",
+      "/api/places/photos?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010%2C%201010%20Wien&limit=10",
     ]);
     let dialog = document.body.querySelector('[role="dialog"]')!;
     expect(dialog.querySelector('[data-photoviewer-counter="true"]')!.textContent).toBe("1 / 1");

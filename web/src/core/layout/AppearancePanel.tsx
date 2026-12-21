@@ -1,13 +1,21 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, type CSSProperties } from "react";
+import { X } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import {
   accentTokens,
   BG_STOPS,
-  bgStop,
   surfaceTokens,
   useAppearance,
 } from "@/core/theme";
-import { Button, cn, ResponsiveSheet, useToast } from "@/core/ui";
+import { Button, cn, IconButton, useToast } from "@/core/ui";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/core/ui/shadcn/dialog";
 import { Switch } from "@/core/ui/shadcn/switch";
 
 export interface AppearancePanelProps {
@@ -20,18 +28,18 @@ const DRAG_ATTR = "data-appearance-dragging";
 /**
  * Pannello Aspetto (D3, D4, D9, T05).
  *
- * Vive in `ResponsiveSheet` (bottom sheet su telefono, pannello destro su desktop) e si apre
- * **solo da Impostazioni** (`SettingsDialog` e dialog ingranaggio della Home).
+ * È un **popup** (Dialog) come le Impostazioni da cui si apre: niente pannello laterale su
+ * desktop, così si resta dentro la stessa forma. Si apre solo da Impostazioni.
  *
  * - Sfondo: cursore 0–9 con tacche nominate e salto di polarità visibile fra 4 e 5.
  * - Accento: cursore tinta 0–360 su gradiente derivato dal motore + toggle Mono/Inchiostro.
- * - Segui il sistema: interruttore che ricorda due posizioni (chiara e scura).
  * - Striscia dei 5 toni (`softer`, `soft`, `border`, `accent`, `ink`) + anteprima live.
  * - Reset nella testata interna con toast di conferma.
  * - Durante il drag dei cursori il backdrop del foglio diventa quasi trasparente per far
  *   vedere l'app aggiornarsi live sotto.
  */
 export function AppearancePanel({ open, onClose }: AppearancePanelProps) {
+  const titleId = useId();
   const {
     appearance,
     stop,
@@ -39,8 +47,6 @@ export function AppearancePanel({ open, onClose }: AppearancePanelProps) {
     setHue,
     setMono,
     setSystemOn,
-    setLightStop,
-    setDarkStop,
     reset,
   } = useAppearance();
   const { showToast } = useToast();
@@ -110,17 +116,12 @@ export function AppearancePanel({ open, onClose }: AppearancePanelProps) {
   const handleStopChange = useCallback(
     (raw: number) => {
       const clamped = Math.max(0, Math.min(BG_STOPS.length - 1, Math.round(raw)));
-      if (appearance.systemOn) {
-        if (stop.isDark) {
-          setDarkStop(Math.max(5, Math.min(9, clamped)));
-        } else {
-          setLightStop(Math.max(0, Math.min(4, clamped)));
-        }
-        return;
-      }
+      // La scelta manuale esce da «segui il sistema»: lo sfondo è quello scelto, su
+      // qualunque lato dell'asse (chiaro 0–4, scuro 5–9).
+      if (appearance.systemOn) setSystemOn(false);
       setBgStop(clamped);
     },
-    [appearance.systemOn, stop.isDark, setBgStop, setLightStop, setDarkStop],
+    [appearance.systemOn, setSystemOn, setBgStop],
   );
 
   const handleHueChange = useCallback(
@@ -136,9 +137,6 @@ export function AppearancePanel({ open, onClose }: AppearancePanelProps) {
     showToast(t("appearance.resetToast"));
   }, [reset, showToast]);
 
-  const lightLabel = bgStop(appearance.lightStop).label;
-  const darkLabel = bgStop(appearance.darkStop).label;
-
   const toneSwatches = [
     { key: "softer", label: t("appearance.toneSofter"), color: acc.softer },
     { key: "soft", label: t("appearance.toneSoft"), color: acc.soft },
@@ -148,15 +146,36 @@ export function AppearancePanel({ open, onClose }: AppearancePanelProps) {
   ] as const;
 
   return (
-    <ResponsiveSheet
+    <Dialog
       open={open}
-      onClose={onClose}
-      title={t("appearance.title")}
-      subtitle={t("appearance.subtitle")}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
     >
-      <style>{APPEARANCE_SLIDER_CSS}</style>
+      <DialogContent
+        size="lg"
+        aria-label={t("appearance.title")}
+        aria-labelledby={titleId}
+        className="max-h-[90dvh]! max-w-xl!"
+      >
+        <DialogHeader className="mb-2 shrink-0">
+          <div className="min-w-0 flex-1">
+            <DialogTitle id={titleId} className="truncate text-title text-primary">
+              {t("appearance.title")}
+            </DialogTitle>
+            <DialogDescription className="truncate text-meta text-muted">
+              {t("appearance.subtitle")}
+            </DialogDescription>
+          </div>
+          <DialogClose asChild>
+            <IconButton size="md" variant="ghost" aria-label={t("common.close")}>
+              <X className="h-4 w-4" strokeWidth={1.5} />
+            </IconButton>
+          </DialogClose>
+        </DialogHeader>
+        <style>{APPEARANCE_SLIDER_CSS}</style>
 
-      <div className="space-y-6 pb-2">
+        <div className="space-y-6 pb-2">
         {/* Testata interna: azione di testo Reset */}
         <div className="flex items-center justify-between gap-2 border-b border-subtle pb-3">
           <div className="flex items-center gap-2 text-meta text-secondary">
@@ -216,12 +235,10 @@ export function AppearancePanel({ open, onClose }: AppearancePanelProps) {
           <div className="grid grid-cols-10 gap-0.5" role="group" aria-label={t("appearance.bgLabel")}>
             {BG_STOPS.map((s) => {
               const active = s.index === stop.index;
-              const inactiveSide = appearance.systemOn && s.isDark !== stop.isDark;
               return (
                 <button
                   key={s.index}
                   type="button"
-                  disabled={inactiveSide}
                   aria-label={t("appearance.bgStopAria", { label: s.label })}
                   aria-pressed={active}
                   title={s.label}
@@ -231,33 +248,12 @@ export function AppearancePanel({ open, onClose }: AppearancePanelProps) {
                     active
                       ? "bg-accent-soft text-accent-ink font-medium"
                       : "text-muted hover:bg-elevated hover:text-primary",
-                    inactiveSide && "cursor-not-allowed opacity-35 hover:bg-transparent hover:text-muted",
                   )}
                 >
                   <span className="text-data leading-none">{s.index}</span>
                 </button>
               );
             })}
-          </div>
-
-          {/* Segui il sistema */}
-          <div className="flex items-center justify-between gap-3 border-t border-subtle pt-3">
-            <div className="min-w-0">
-              <div className="text-body text-primary">{t("appearance.followSystem")}</div>
-              <p className="text-meta text-secondary">
-                {appearance.systemOn
-                  ? t("appearance.followSystemOnHint", {
-                      light: lightLabel,
-                      dark: darkLabel,
-                    })
-                  : t("appearance.followSystemOffHint")}
-              </p>
-            </div>
-            <Switch
-              checked={appearance.systemOn}
-              onCheckedChange={setSystemOn}
-              aria-label={t("appearance.followSystem")}
-            />
           </div>
         </section>
 
@@ -348,7 +344,8 @@ export function AppearancePanel({ open, onClose }: AppearancePanelProps) {
           </div>
         </section>
       </div>
-    </ResponsiveSheet>
+      </DialogContent>
+    </Dialog>
   );
 }
 

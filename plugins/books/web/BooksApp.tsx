@@ -107,18 +107,21 @@ export default function BooksApp() {
         panel={{
           label: t("books.tabLibrary"),
           count: books.length,
-          content: <LibraryView onSelectBook={handleSelectBook} />,
+          // La scheda libro vive nella stessa vista del pannello (con «indietro» in testa),
+          // non in un foglio sopra: niente sidebar sopra sidebar.
+          content: selectedBook ? (
+            <BookDetailSheet
+              book={selectedBook}
+              onClose={() => {
+                setSelectedBookId(null);
+                setFallbackBook(null);
+              }}
+              onUpdated={handleBookUpdated}
+            />
+          ) : (
+            <LibraryView onSelectBook={handleSelectBook} />
+          ),
         }}
-        overlay={
-          <BookDetailSheet
-            book={selectedBook}
-            onClose={() => {
-              setSelectedBookId(null);
-              setFallbackBook(null);
-            }}
-            onUpdated={handleBookUpdated}
-          />
-        }
       />
     </BooksDetailContext.Provider>
   );

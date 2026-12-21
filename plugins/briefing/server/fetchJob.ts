@@ -38,12 +38,27 @@ export interface FetchJobOptions {
   lookbackHours?: number;
   /** Tetto massimo della finestra (default 48h). */
   maxWindowHours?: number;
+  /**
+   * Attese prima dei tentativi successivi quando il server risponde 429/5xx o la rete cade
+   * (default 800 ms, 1800 ms). Un 503 transitorio di YouTube non deve lasciare la fonte in
+   * errore per tutta la giornata.
+   */
+  retryDelaysMs?: readonly number[];
+  /** Pausa fra due richieste a YouTube nella stessa passata (default 350 ms). */
+  youtubePaceMs?: number;
+  /** Attesa iniettabile (test deterministici). */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 const HOUR_MS = 3_600_000;
 const DEFAULT_LOOKBACK_HOURS = 24;
 const DEFAULT_MAX_WINDOW_HOURS = 48;
 const FETCH_TIMEOUT_MS = 15_000;
+const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [800, 1800];
+const DEFAULT_YOUTUBE_PACE_MS = 350;
+
+const defaultSleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
 const REQUEST_HEADERS: Record<string, string> = {
   "User-Agent": "FuegoLAB-Briefing/0.1 (+https://fuegolab.local)",
@@ -92,6 +107,9 @@ export async function runFetchJob(
   const now = options.now ?? new Date();
   const lookbackHours = options.lookbackHours ?? DEFAULT_LOOKBACK_HOURS;
   const maxWindowHours = options.maxWindowHours ?? DEFAULT_MAX_WINDOW_HOURS;
+  const retryDelays = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+  const youtubePaceMs = options.youtubePaceMs ?? DEFAULT_YOUTUBE_PACE_MS;
+  const sleep = options.sleep ?? defaultSleep;
   const capStart = now.getTime() - maxWindowHours * HOUR_MS;
 
   const sources = database
@@ -107,6 +125,7 @@ export async function runFetchJob(
     .all();
 
   const sourceReports: SourceFetchReport[] = [];
+  let youtubeRequests = 0;
 
   for (const source of sources) {
     const windowStart = source.lastFetchAt
@@ -133,12 +152,40 @@ export async function runFetchJob(
     }
 
     try {
-      const res = await fetchImpl(source.url, {
-        method: "GET",
-        headers,
-        redirect: "follow",
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      });
+      // YouTube risponde 503 se lo interroghi a raffica dalla stessa uscita: si va a passo.
+      if (source.kind === "youtube" && youtubePaceMs > 0) {
+        if (youtubeRequests > 0) await sleep(youtubePaceMs);
+        youtubeRequests += 1;
+      }
+
+      // 429/5xx e cadute di rete si riprovano (con attesa); un 4xx no.
+      let res: Response | null = null;
+      let lastError: unknown = null;
+      for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+        try {
+          const candidate = await fetchImpl(source.url, {
+            method: "GET",
+            headers,
+            redirect: "follow",
+            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+          });
+          if (
+            (candidate.status === 429 || candidate.status >= 500) &&
+            attempt < retryDelays.length
+          ) {
+            await candidate.body?.cancel().catch(() => {});
+            await sleep(retryDelays[attempt]!);
+            continue;
+          }
+          res = candidate;
+          break;
+        } catch (error) {
+          lastError = error;
+          if (attempt >= retryDelays.length) break;
+          await sleep(retryDelays[attempt]!);
+        }
+      }
+      if (!res) throw lastError ?? new Error("fetch fallito");
 
       if (res.status === 304) {
         await res.body?.cancel().catch(() => {});

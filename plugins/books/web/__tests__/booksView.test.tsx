@@ -231,7 +231,13 @@ describe("BookDetailSheet — autosave, indicatore e azioni essenziali", () => {
     expect(document.body.textContent).not.toContain("Salva modifiche");
     expect(document.body.textContent).not.toContain("Chiedi simili in chat");
     expect(document.body.textContent).toContain("Rimuovi dalla libreria");
-    expect(document.body.querySelector('button[aria-label="Aggiorna copertina"]')).not.toBeNull();
+    expect(document.body.querySelector('button[aria-label="Aggiorna copertina"]')).toBeNull();
+    // Si apre in Google Books (per ISBN): link esterno accanto a «Rimuovi dalla libreria».
+    const gbooks = document.body.querySelector('a[href^="https://books.google.com/books?vid=ISBN"]');
+    expect(gbooks?.getAttribute("href")).toBe("https://books.google.com/books?vid=ISBN9788845978432");
+    expect(gbooks?.getAttribute("target")).toBe("_blank");
+    // Niente campo lingua.
+    expect(document.body.textContent).not.toContain("Lingua");
 
     // Incrementa di 0,5 -> 9
     const plus = document.body.querySelector('button[aria-label="Aumenta Voto"]') as HTMLButtonElement;
@@ -244,7 +250,6 @@ describe("BookDetailSheet — autosave, indicatore e azioni essenziali", () => {
       status: "read",
       rating: 9,
       readAt: "2026-12-14",
-      language: "Coreano",
       notes: "Molto bello",
       flair: ["narrativa", "sudcoreana"],
     });

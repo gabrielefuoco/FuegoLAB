@@ -30,12 +30,12 @@ const photoFields = {
 
 const PlacePhotosQuery = Type.Object({
   ...photoFields,
-  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 6, default: 3 })),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 10, default: 3 })),
 });
 
 const PlacePhotoBytesQuery = Type.Object({
   ...photoFields,
-  i: Type.Optional(Type.Integer({ minimum: 0, maximum: 5, default: 0 })),
+  i: Type.Optional(Type.Integer({ minimum: 0, maximum: 9, default: 0 })),
   large: Type.Optional(
     Type.Union([Type.Integer({ minimum: 0, maximum: 1 }), Type.Boolean()]),
   ),
@@ -85,7 +85,7 @@ export function placePhotoProxyUrl(
  * - `GET /api/places/photos?name=&address=&q=&lat=&lng=&placeId=&limit=3` →
  *   `{ photos: [{ url, largeUrl }] }`: `url` è il proxy `/api/places/photo?...&i=<n>`
  *   (480×360), `largeUrl` lo stesso proxy con `&large=1` (1200×900, per il visore
- *   fullscreen). `limit` default 3, massimo 6. Se non ci sono foto: `{ photos: [] }`
+ *   fullscreen). `limit` default 3, massimo 10. Se non ci sono foto: `{ photos: [] }`
  *   (mai errore per lo scraping fallito).
  * - `GET /api/places/photo?name=&address=&q=&lat=&lng=&placeId=&i=0&large=1` → bytes
  *   `image/jpeg` (o il content-type dell'immagine) con `Cache-Control: private`; `404`

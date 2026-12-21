@@ -181,7 +181,7 @@ export function NotificationsPopup({ open, onClose }: NotificationsPopupProps) {
         size="lg"
         aria-label={t("notifications.title")}
         aria-labelledby={titleId}
-        className="inset-0! left-0! top-0! flex h-[100dvh]! max-h-none! w-screen! max-w-none! translate-x-0! translate-y-0! flex-col overflow-hidden! rounded-none! p-0! ring-0!"
+        className="w-[calc(100%-1.5rem)]! max-w-2xl! max-h-[85dvh]! gap-0 overflow-hidden! p-0!"
       >
         <DialogHeader className="mb-0! flex shrink-0 items-center! gap-2 border-b border-subtle px-4 py-3 sm:px-6">
           <div className="min-w-0 flex-1">

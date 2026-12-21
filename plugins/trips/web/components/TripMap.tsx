@@ -23,7 +23,6 @@ import {
   stagesWithoutCoordinates,
   visibleMarkers,
   type MapMarker,
-  type MapScope,
 } from "../mapUtils";
 import { dayTabLabel, descriptionPreview } from "../tripUtils";
 
@@ -155,7 +154,6 @@ export function TripMap({
   const loaderRef = useRef(loader);
   loaderRef.current = loader;
 
-  const [scope, setScope] = useState<MapScope>("day");
   const [attempt, setAttempt] = useState(0);
   const [api, setApi] = useState<GoogleMapsApi | null>(null);
   const [failed, setFailed] = useState(false);
@@ -177,32 +175,35 @@ export function TripMap({
     () =>
       missing
         ? []
-        : visibleMarkers(scope, days, stagesByDay, selectedDayId),
-    [missing, scope, days, stagesByDay, selectedDayId],
+        : visibleMarkers("day", days, stagesByDay, selectedDayId),
+    [missing, days, stagesByDay, selectedDayId],
   );
   const lines = useMemo(
-    () => (missing ? [] : routeLines(scope, days, stagesByDay, selectedDayId)),
-    [missing, scope, days, stagesByDay, selectedDayId],
+    () => (missing ? [] : routeLines("day", days, stagesByDay, selectedDayId)),
+    [missing, days, stagesByDay, selectedDayId],
   );
   const fit = useMemo(
-    () => (missing ? [] : fitPoints(scope, days, stagesByDay, selectedDayId)),
-    [missing, scope, days, stagesByDay, selectedDayId],
+    () => (missing ? [] : fitPoints("day", days, stagesByDay, selectedDayId)),
+    [missing, days, stagesByDay, selectedDayId],
   );
   const withoutCoords = useMemo(() => {
-    if (missing) return 0;
-    const relevantDays =
-      scope === "trip" ? days : selectedDay ? [selectedDay] : [];
-    return relevantDays.reduce(
-      (total, day) =>
-        total + stagesWithoutCoordinates(stagesByDay[day.id] ?? []).length,
+    if (missing || !selectedDay) return 0;
+    return stagesWithoutCoordinates(stagesByDay[selectedDay.id] ?? []).length;
+  }, [missing, selectedDay, stagesByDay]);
+
+  // Recap del viaggio intero: i numeri, senza una seconda mappa.
+  const tripRecap = useMemo(() => {
+    const stageCount = days.reduce(
+      (total, day) => total + (stagesByDay[day.id] ?? []).length,
       0,
     );
-  }, [missing, scope, days, selectedDay, stagesByDay]);
+    return {
+      days: days.length,
+      stages: stageCount,
+    };
+  }, [days, stagesByDay]);
 
-  const routeHref =
-    scope === "day" && selectedDay
-      ? dayRouteLinkForStages(dayStages)
-      : null;
+  const routeHref = selectedDay ? dayRouteLinkForStages(dayStages) : null;
 
   // 1) Caricamento **lazy** dello script: parte quando la vista Mappa si monta, mai prima.
   useEffect(() => {
@@ -355,35 +356,22 @@ export function TripMap({
     <section
       aria-label={t("trips.mapTitle")}
       data-map-slot="trips"
-      data-map-scope={scope}
+      data-map-scope="day"
       data-selected-day={selectedDayId ?? ""}
       className="flex min-h-64 flex-1 flex-col gap-2 rounded-panel border border-subtle bg-surface p-2"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <SegmentedControl<MapScope>
-          ariaLabel={t("trips.mapScopeAria")}
-          size="sm"
-          semantics="toggle"
-          value={scope}
-          onChange={setScope}
-          options={[
-            { value: "day", label: t("trips.mapScopeDay") },
-            { value: "trip", label: t("trips.mapScopeTrip") },
-          ]}
-        />
-        {routeHref && (
-          <a
-            href={routeHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-map-day-route="true"
-            className="tap-target ml-auto inline-flex items-center gap-1.5 text-meta text-accent hover:underline"
-          >
-            <Route className="h-3.5 w-3.5" aria-hidden="true" />
-            {t("trips.mapDayRoute")}
-          </a>
-        )}
-      </div>
+      {routeHref && (
+        <a
+          href={routeHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-map-day-route="true"
+          className="tap-target ml-auto inline-flex items-center gap-1.5 text-meta text-accent hover:underline"
+        >
+          <Route className="h-3.5 w-3.5" aria-hidden="true" />
+          {t("trips.mapDayRoute")}
+        </a>
+      )}
 
       <div className="relative min-h-64 flex-1 overflow-hidden rounded-panel border border-subtle bg-elevated">
         <div
@@ -433,42 +421,19 @@ export function TripMap({
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <div
-          role="group"
-          aria-label={t("trips.mapLegendAria")}
-          className="flex flex-wrap items-center gap-1"
-        >
-          {days.map((day, index) => {
-            const active = scope === "day" && selectedDayId === day.id;
-            return (
-              <button
-                key={day.id}
-                type="button"
-                aria-pressed={active}
-                data-day-legend={day.id}
-                onClick={() => {
-                  onSelectDay?.(day.id);
-                  setScope("day");
-                }}
-                className={cn(
-                  // `tap-target`: a riposo il bottone è alto 22px, col dito ne servono 44.
-                  "tap-target inline-flex items-center gap-1.5 rounded-control px-2 py-1 text-micro transition-colors",
-                  active
-                    ? "bg-elevated text-primary shadow-soft"
-                    : "text-secondary hover:bg-elevated hover:text-primary",
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-2.5 w-2.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: dayColor(index) }}
-                />
-                {dayTabLabel(day, index)}
-              </button>
-            );
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p className="text-data text-muted" data-trip-recap="true">
+          {t("trips.mapRecap", {
+            days:
+              tripRecap.days === 1
+                ? t("trips.daysCountOne")
+                : t("trips.daysCount", { count: tripRecap.days }),
+            stages:
+              tripRecap.stages === 1
+                ? t("trips.dayStageCountOne")
+                : t("trips.dayStageCount", { count: tripRecap.stages }),
           })}
-        </div>
+        </p>
         <p className="ml-auto text-micro text-muted">
           <a
             href="https://www.google.com/maps"

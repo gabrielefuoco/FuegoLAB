@@ -33,7 +33,7 @@ export interface StageCardProps {
   onOpenDocument: (doc: TripDocument) => void;
 }
 
-const MAX_STAGE_PHOTOS = 6;
+const MAX_STAGE_PHOTOS = 10;
 
 type PhotosState =
   | { status: "idle" }
@@ -99,7 +99,7 @@ function splitTimeSlot(timeSlot: string | null | undefined): {
  * - nota di trasferimento `text-data text-muted` fra le tappe quando il dato esiste;
  * - titolo `text-title`, indirizzo `text-meta`, descrizione 2 righe chiuse (`1fr → 0fr`),
  *   chevron `▾` rotante ed espansione fluida (`0fr → 1fr`, `inert` da chiuso);
- * - galleria espansa fino a 6 foto escludendo la URL usata come miniatura (dedup),
+ * - galleria espansa fino a 10 foto escludendo la URL usata come miniatura (dedup),
  *   documenti allegati in sola lettura e link Maps neutro.
  */
 export function StageCard({
@@ -196,7 +196,7 @@ export function StageCard({
     return null;
   }, [photosState, galleryEntries, fallbackFailed]);
 
-  // Galleria espansa: fino a 6 foto escludendo quella usata come miniatura (dedup per URL).
+  // Galleria espansa: fino a 10 foto escludendo quella usata come miniatura (dedup per URL).
   const expandedGalleryEntries = useMemo(() => {
     if (photosState.status !== "loaded") return [];
     const thumbUrl = thumbEntry?.url ?? null;

@@ -565,6 +565,53 @@ describe("slave in background: il nucleo (ticket 216)", () => {
     expect(h.masterPrompts[0]).toContain('Il tuo slave "bg"');
   });
 
+  test("messaggio letto nel turno (slave_check) ritira il risveglio accodato: nessun turno in più", async () => {
+    const h = createHarness();
+    const started = startDurableTurn(h.tdb.db, {
+      turnId: "turn-live",
+      chatId: CHAT_ID,
+      userId: "u1",
+      messageId: "m-live",
+      content: "lavoro del master in corso",
+    });
+    expect(started.ok).toBe(true);
+
+    await h.callMaster("slave_spawn", { name: "bg", brief: "Lavoro lungo." });
+    await waitFor(() => h.slaveSessions.length === 1);
+    const slave = h.slaveSessions[0]!;
+    await execTool(workerTool(slave.input, "slave_done"), {
+      outcome: "succeeded",
+      body: "fatto in background",
+    });
+
+    // Chat occupata: il risveglio è in coda.
+    await Bun.sleep(30);
+    const queued = h.tdb.db
+      .select()
+      .from(chatQueue)
+      .where(eq(chatQueue.chatId, CHAT_ID))
+      .all();
+    expect(queued.some((q) => q.status === "queued")).toBe(true);
+
+    // Il master, ancora nel suo turno, drena la mailbox: il messaggio è consegnato.
+    const esito = await h.callMaster("slave_check", {});
+    expect(esito).toContain("fatto in background");
+
+    // Il risveglio accodato è stato ritirato: a turno finito non parte nessun turno nuovo.
+    finishDurableTurn(h.tdb.db, { turnId: "turn-live", status: "completed" });
+    await drainChatQueue(
+      {
+        db: h.tdb.db,
+        sessionHost: h.sessionHost,
+        getApp: (id) => (id === APP_ID ? h.app : undefined),
+        dataDir: h.dataDir,
+      },
+      CHAT_ID,
+    );
+    await Bun.sleep(30);
+    expect(h.masterPrompts).toHaveLength(0);
+  });
+
   test("slave_ask → il master viene risvegliato con la domanda → slave_answer riprende lo slave → done", async () => {
     const h = createHarness({
       slaveScript: async ({ text, callTool }) => {

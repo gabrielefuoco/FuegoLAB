@@ -413,14 +413,14 @@ export function stagePhotoUrl(
 }
 
 /**
- * URL della rotta JSON `/api/places/photos` per ottenere l'elenco reale di foto (fino a 6).
+ * URL della rotta JSON `/api/places/photos` per ottenere l'elenco reale di foto (fino a 10).
  * Omette coordinate assenti o `0,0`; restituisce `null` se mancano sia coordinate sia indirizzo.
  */
 export function stagePhotosListUrl(
   stage: Pick<TripStage, "activityTitle" | "lat" | "lng"> & {
     locationAddress?: string | null;
   },
-  limit = 6,
+  limit = 10,
 ): string | null {
   const params = buildStagePhotoParams(stage);
   if (!params) return null;

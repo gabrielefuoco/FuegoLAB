@@ -81,7 +81,7 @@ const placesCarouselSchema = emptyObj.extend({
   places: (PlaceCard.ref as unknown as { array: () => unknown }).array(),
 });
 
-const MAX_PLACE_PHOTOS = 6;
+const MAX_PLACE_PHOTOS = 10;
 
 function buildPlacePhotoParams(
   place: Pick<PlaceCardData, "name"> &

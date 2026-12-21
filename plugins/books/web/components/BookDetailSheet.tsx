@@ -1,11 +1,10 @@
-import { useCallback, useId, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Camera, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, ExternalLink, Plus, Trash2, X } from "lucide-react";
 import type { BookStatus } from "@fuegolab/shared/books";
 import { t } from "@/core/i18n/strings.it";
 import {
   Button,
-  ResponsiveSheet,
   SegmentedControl,
   Stepper,
   cn,
@@ -50,14 +49,12 @@ function BookDetailContent({
   const navigate = useNavigate();
   const { showToast } = useToast();
   const dateInputId = useId();
-  const languageInputId = useId();
   const notesInputId = useId();
   const flairInputId = useId();
 
   const [status, setStatus] = useState<BookStatus>(book.status);
   const [rating, setRating] = useState<number | null>(book.rating);
   const [readAt, setReadAt] = useState<string>(book.readAt ?? todayIso());
-  const [language, setLanguage] = useState<string>(book.language ?? "");
   const [notes, setNotes] = useState<string>(book.notes ?? "");
   const [flair, setFlair] = useState<string[]>(() => getBookFlair(book));
   const [newFlair, setNewFlair] = useState("");
@@ -65,21 +62,18 @@ function BookDetailContent({
     const slots = resolveBookGallerySlots(book);
     return slots.find((s) => s.url)?.url ?? book.coverUrl ?? null;
   });
-  const [uploadingCover, setUploadingCover] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const payload = useMemo<BookViewPatchRequest>(
     () => ({
       status,
       rating: status === "read" ? rating : null,
       readAt: status === "read" ? readAt || todayIso() : null,
-      language: language.trim() || null,
       notes: notes.trim() || null,
       flair,
     }),
-    [status, rating, readAt, language, notes, flair],
+    [status, rating, readAt, notes, flair],
   );
 
   const serializedPayload = useMemo(() => JSON.stringify(payload), [payload]);
@@ -163,47 +157,16 @@ function BookDetailContent({
     }
   }, [book.id, confirmDelete, navigate, onClose, onUpdated, showToast]);
 
-  const handleCoverUploadClick = () => {
-    fileInputRef.current?.click();
-  };
-
-  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    setUploadingCover(true);
-    try {
-      const form = new FormData();
-      form.append("kind", "cover");
-      form.append("file", file);
-      const res = await fetch(`/api/books/${book.id}/images`, {
-        method: "POST",
-        credentials: "include",
-        body: form,
-      });
-      if (res.status === 401) {
-        navigate("/login", { replace: true });
-        return;
-      }
-      if (!res.ok) {
-        showToast(t("books.galleryUploadError"), "error");
-        return;
-      }
-      const updated = (await res.json()) as BookViewItem;
-      const uploaded = updated.gallery?.find((img) => img.kind === "cover");
-      if (uploaded?.url) setActiveImageUrl(uploaded.url);
-      showToast(t("books.galleryUploadedToast"), "success");
-      onUpdated();
-    } catch {
-      showToast(t("books.galleryUploadError"), "error");
-    } finally {
-      setUploadingCover(false);
-    }
-  };
-
   const galleryImages = resolveBookGallerySlots(book).filter((slot) => slot.url);
   const synopsisText =
     book.longDescription?.trim() || book.description?.trim() || "";
+
+  // «Apri in Google Books»: per ISBN si va alla scheda esatta, altrimenti si cerca titolo+autori.
+  const googleBooksUrl = book.isbn13?.trim()
+    ? `https://books.google.com/books?vid=ISBN${encodeURIComponent(book.isbn13.trim())}`
+    : `https://www.google.com/search?tbm=bks&q=${encodeURIComponent(
+        [book.title, ...book.authors].join(" "),
+      )}`;
 
   const metaParts = [
     status === "read" ? t("books.statusRead").toUpperCase() : t("books.statusToRead").toUpperCase(),
@@ -217,17 +180,17 @@ function BookDetailContent({
 
   return (
     <div className="space-y-4">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        className="hidden"
-        onChange={(event) => void handleFileChange(event)}
-      />
-
-      {/* Indicatore stato autosave in testata (text-data) */}
-      <div className="flex min-h-5 items-center justify-between" aria-live="polite">
-        <div className="text-data">
+      {/* Testata: indietro alla libreria a sinistra, stato autosave a destra */}
+      <div className="flex min-h-9 items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={onClose}
+          className="tap-target -ml-1 inline-flex items-center gap-1.5 rounded-control px-2 py-1 text-meta font-medium text-secondary transition-colors hover:bg-elevated hover:text-primary"
+        >
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+          {t("books.tabLibrary")}
+        </button>
+        <div className="text-data" aria-live="polite">
           {autosave.state === "saving" && (
             <span className="text-muted">{t("books.autosaveSaving")}</span>
           )}
@@ -250,25 +213,15 @@ function BookDetailContent({
         </div>
       </div>
 
-      {/* Testata editoriale con copertina, camera discreta e metadati mono */}
+      {/* Testata editoriale con copertina e metadati mono */}
       <div className="flex items-start gap-4">
-        <div className="relative shrink-0">
+        <div className="shrink-0">
           <BookCoverThumb
             src={activeImageUrl}
             title={book.title}
             sizeClass="h-[186px] w-[118px] shadow-lift"
             iconClass="h-8 w-8"
           />
-          <button
-            type="button"
-            disabled={uploadingCover}
-            aria-label={t("books.uploadCoverAria")}
-            title={t("books.uploadCoverAria")}
-            onClick={handleCoverUploadClick}
-            className="tap-target tap-target-square absolute bottom-1.5 right-1.5 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-control border border-subtle bg-surface/90 text-secondary shadow-soft transition-colors hover:text-primary disabled:opacity-50"
-          >
-            <Camera className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
-          </button>
         </div>
 
         <div className="min-w-0 flex-1 space-y-2">
@@ -335,7 +288,7 @@ function BookDetailContent({
         </div>
       )}
 
-      {/* Stato, Data lettura e Lingua */}
+      {/* Stato e Data lettura */}
       <div className="space-y-3 border-t border-subtle pt-3">
         <SegmentedControl
           fullWidth
@@ -347,42 +300,23 @@ function BookDetailContent({
           options={STATUS_OPTIONS}
         />
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {status === "read" && (
-            <div className="space-y-1">
-              <label
-                htmlFor={dateInputId}
-                className="block text-micro font-medium uppercase tracking-wider text-muted"
-              >
-                {t("books.readDateLabel")}
-              </label>
-              <FieldInput
-                id={dateInputId}
-                type="date"
-                disabled={deleting}
-                value={readAt}
-                onChange={(e) => setReadAt(e.target.value)}
-              />
-            </div>
-          )}
-
-          <div className="space-y-1">
+        {status === "read" && (
+          <div className="max-w-xs space-y-1">
             <label
-              htmlFor={languageInputId}
+              htmlFor={dateInputId}
               className="block text-micro font-medium uppercase tracking-wider text-muted"
             >
-              {t("books.languageLabel")}
+              {t("books.readDateLabel")}
             </label>
             <FieldInput
-              id={languageInputId}
-              type="text"
+              id={dateInputId}
+              type="date"
               disabled={deleting}
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
-              placeholder={t("books.languageLabel")}
+              value={readAt}
+              onChange={(e) => setReadAt(e.target.value)}
             />
           </div>
-        </div>
+        )}
       </div>
 
       {/* Trama */}
@@ -471,12 +405,21 @@ function BookDetailContent({
         />
       </div>
 
-      {/* Azione distruttiva (unica azione esplicita, con conferma) */}
-      <div className="border-t border-subtle pt-3">
+      {/* Azioni in fondo: scheda su Google Books e rimozione (con conferma) */}
+      <div className="flex flex-col gap-2 border-t border-subtle pt-3 sm:flex-row">
+        <a
+          href={googleBooksUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="tap-target inline-flex h-9 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-control bg-elevated px-4 text-body font-medium text-primary transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-accent-soft hover:text-accent-ink"
+        >
+          <ExternalLink className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+          {t("books.openInGoogleBooks")}
+        </a>
         <Button
           variant="danger"
           size="md"
-          fullWidth
+          className="flex-1"
           disabled={deleting}
           leadingIcon={<Trash2 className="h-4 w-4" strokeWidth={1.5} />}
           onClick={() => void handleDelete()}
@@ -493,21 +436,19 @@ export function BookDetailSheet({
   onClose,
   onUpdated,
 }: BookDetailSheetProps) {
+  if (!book) return null;
+  // Non è più un foglio sopra il pannello: è la vista del pannello, con «indietro» in testa.
   return (
-    <ResponsiveSheet
-      open={book !== null}
-      onClose={onClose}
-      title={book?.title ?? t("books.detailTitle")}
-      subtitle={book ? book.authors.join(", ") || t("books.unknownAuthor") : undefined}
+    <div
+      className="scroll-slim flex min-h-0 flex-1 flex-col overflow-y-auto p-4"
+      data-book-detail="true"
     >
-      {book && (
-        <BookDetailContent
-          key={book.id}
-          book={book}
-          onClose={onClose}
-          onUpdated={onUpdated}
-        />
-      )}
-    </ResponsiveSheet>
+      <BookDetailContent
+        key={book.id}
+        book={book}
+        onClose={onClose}
+        onUpdated={onUpdated}
+      />
+    </div>
   );
 }

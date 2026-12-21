@@ -382,6 +382,35 @@ export function deleteQueueItem(
   );
 }
 
+/**
+ * Cancella il messaggio in attesa (non ancora partito) che porta questo `clientMessageId`.
+ * Serve a ritirare un risveglio quando il suo contenuto è già arrivato all'agente nel turno
+ * in corso (es. letto dalla mailbox): accodarlo produrrebbe un turno in più a vuoto.
+ * `false` = niente da cancellare (o è già partito).
+ */
+export function deleteQueuedByClientMessageId(
+  db: ChatDb,
+  params: { chatId: string; clientMessageId: string; now?: Date },
+): boolean {
+  const row = db
+    .select({ id: chatQueue.id })
+    .from(chatQueue)
+    .where(
+      and(
+        eq(chatQueue.chatId, params.chatId),
+        eq(chatQueue.clientMessageId, params.clientMessageId),
+        inArray(chatQueue.status, [...CHAT_QUEUE_WAITING_STATUSES]),
+      ),
+    )
+    .get();
+  if (!row) return false;
+  return deleteQueueItem(db, {
+    chatId: params.chatId,
+    itemId: row.id,
+    ...(params.now ? { now: params.now } : {}),
+  });
+}
+
 /** Pausa/ripresa della coda: il motivo `paused` si scrive qui, in un colpo solo. */
 export function setQueuePaused(
   db: ChatDb,

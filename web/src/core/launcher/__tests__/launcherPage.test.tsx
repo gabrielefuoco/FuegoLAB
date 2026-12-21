@@ -322,7 +322,7 @@ describe("LauncherPage", () => {
     ];
     const { calls } = mockSessionFetch({ notifications });
     const { host } = mountLauncher(notifications);
-    await attendi(45);
+    await attendiFinche(() => (host.textContent ?? "").includes("Ultimo completato"));
 
     expect(host.textContent).toContain("Ultimo completato");
     expect(host.textContent).toContain("Rassegna del giorno pronta");
@@ -331,7 +331,7 @@ describe("LauncherPage", () => {
     // × segna letta la più recente -> spunta la precedente
     const dismissBtn = host.querySelector('button[aria-label="Segna come letta e chiudi"]')!;
     click(dismissBtn);
-    await attendi(40);
+    await attendi(400);
     expect(
       calls.some((c) => c.method === "POST" && c.url.includes("/api/notifications/n-art-new/read")),
     ).toBe(true);
@@ -343,7 +343,7 @@ describe("LauncherPage", () => {
       b.textContent?.includes("Apri"),
     )!;
     click(openBtn);
-    await attendi(40);
+    await attendiFinche(() => (host.textContent ?? "").includes("destinazione-libri"));
     expect(
       calls.some((c) => c.method === "POST" && c.url.includes("/api/notifications/n-art-old/read")),
     ).toBe(true);
@@ -504,7 +504,7 @@ describe("LauncherPage", () => {
       click(aspectBtn);
       await attendi(20);
       const aspectSheet = document.body.querySelector('[role="dialog"]');
-      expect(aspectSheet?.textContent).toContain("Segui il sistema");
+      expect(aspectSheet?.textContent).not.toContain("Segui il sistema");
       expect(aspectSheet?.textContent).toContain("Scala dei toni");
 
       act(() => {

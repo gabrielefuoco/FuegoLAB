@@ -301,7 +301,7 @@ describe("luoghi, foto e bozze chat", () => {
         }),
       ),
     ).toBe(
-      "/api/places/photos?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010%2C%201010%20Wien&limit=6",
+      "/api/places/photos?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010%2C%201010%20Wien&limit=10",
     );
     expect(
       stagePhotosListUrl(
@@ -313,7 +313,7 @@ describe("luoghi, foto e bozze chat", () => {
         }),
       ),
     ).toBe(
-      "/api/places/photos?name=Wawel&address=Wawel%205%2C%20Cracovia&lat=50.0546&lng=19.9354&limit=6",
+      "/api/places/photos?name=Wawel&address=Wawel%205%2C%20Cracovia&lat=50.0546&lng=19.9354&limit=10",
     );
   });
 });

@@ -110,11 +110,13 @@ describe("AppearancePanel", () => {
     expect(text).toContain("Aspetto");
     expect(text).toContain("Sfondo");
     expect(text).toContain("Accento");
-    expect(text).toContain("Segui il sistema");
     expect(text).toContain("Mono (inchiostro)");
     expect(text).toContain("Scala dei toni");
     expect(text).toContain("Anteprima");
     expect(text).toContain(getAppearance().stop.label);
+    // La sezione «Segui il sistema» è stata tolta: si sceglie direttamente lo sfondo.
+    expect(text).not.toContain("Segui il sistema");
+    expect(dialog!.querySelector('button[role="switch"][aria-label="Segui il sistema"]')).toBeNull();
 
     // 10 bottoni-tacca per gli stop
     const stopButtons = dialog!.querySelectorAll('button[aria-label^="Imposta sfondo "]');
@@ -126,7 +128,7 @@ describe("AppearancePanel", () => {
     }
   });
 
-  test("cambio sfondo: con systemOn aggiorna la metà corrente, spento aggiorna bgStop", async () => {
+  test("cambio sfondo: sceglie lo stop e esce da «segui il sistema»", async () => {
     globalThis.fetch = (async () =>
       new Response("{}", { status: 404 })) as unknown as typeof fetch;
 
@@ -138,23 +140,17 @@ describe("AppearancePanel", () => {
     const bgSlider = dialog.querySelector<HTMLInputElement>("#appearance-bg-slider")!;
     expect(bgSlider).not.toBeNull();
 
-    // Stato iniziale: systemOn = true (lato chiaro → lightStop)
+    // Stato iniziale: systemOn = true; il primo movimento manuale lo spegne e sceglie lo stop.
     expect(getAppearance().appearance.systemOn).toBe(true);
-    setRangeValue(bgSlider, 3);
-    expect(getAppearance().appearance.lightStop).toBe(3);
-
-    // Spegni «Segui il sistema» e scegli Grafite (5)
-    const systemSwitch = dialog.querySelector<HTMLButtonElement>(
-      'button[role="switch"][aria-label="Segui il sistema"]',
-    )!;
-    act(() => {
-      systemSwitch.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-    expect(getAppearance().appearance.systemOn).toBe(false);
-
     setRangeValue(bgSlider, 5);
+    expect(getAppearance().appearance.systemOn).toBe(false);
     expect(getAppearance().appearance.bgStop).toBe(5);
     expect(getAppearance().stop.label).toBe("Grafite");
+
+    // Un secondo stop, l'altro lato dell'asse: nessun vincolo di metà.
+    setRangeValue(bgSlider, 3);
+    expect(getAppearance().appearance.bgStop).toBe(3);
+    expect(getAppearance().stop.label).toBe("Pietra");
   });
 
   test("cambio tinta, toggle Mono e reset con toast", async () => {

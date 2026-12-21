@@ -44,7 +44,7 @@ export const PHOTOS_DEFAULT_DAILY_CAP = 100;
 export const PHOTOS_DEFAULT_MAX_CACHE_ENTRIES = 200;
 export const PHOTOS_DEFAULT_MAX_BYTES_ENTRIES = 240;
 export const PHOTOS_DEFAULT_MAX_BYTES = 24 * 1024 * 1024;
-export const PHOTOS_MAX_PER_PLACE = 6;
+export const PHOTOS_MAX_PER_PLACE = 10;
 export const PHOTOS_DEFAULT_LIMIT = 3;
 /** Misura richiesta a Google per il proxy: abbastanza per una card, leggera da scaricare. */
 export const PHOTOS_SIZE_SUFFIX = "w480-h360-k-no";

@@ -107,12 +107,21 @@ export interface BriefingServiceDeps {
   db?: BriefingDatabase;
   fetchImpl?: FetchLike;
   now?: () => Date;
+  /** Passati a `runFetchJob`: attese di retry su 429/5xx e pausa fra le fonti YouTube. */
+  retryDelaysMs?: readonly number[];
+  youtubePaceMs?: number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export function createBriefingService(deps: BriefingServiceDeps = {}) {
   const database = deps.db ?? defaultDb;
   const fetchImpl = deps.fetchImpl;
   const now = deps.now ?? (() => new Date());
+  const retry = {
+    ...(deps.retryDelaysMs !== undefined ? { retryDelaysMs: deps.retryDelaysMs } : {}),
+    ...(deps.youtubePaceMs !== undefined ? { youtubePaceMs: deps.youtubePaceMs } : {}),
+    ...(deps.sleep ? { sleep: deps.sleep } : {}),
+  };
 
   function findSourceRow(
     instanceId: string,
@@ -356,6 +365,7 @@ export function createBriefingService(deps: BriefingServiceDeps = {}) {
         instanceId,
         ...(fetchImpl ? { fetchImpl } : {}),
         now: now(),
+        ...retry,
         ...(options.lookbackHours !== undefined
           ? { lookbackHours: options.lookbackHours }
           : {}),

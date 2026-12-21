@@ -475,7 +475,7 @@ describe("places photos: rotte /api/places/photos e /api/places/photo", () => {
     expect(tooLong.status).toBe(400);
     const longQuery = await app.request(`/api/places/photos?q=${"y".repeat(301)}`);
     expect(longQuery.status).toBe(400);
-    const badLimit = await app.request("/api/places/photos?q=Bar&limit=9");
+    const badLimit = await app.request("/api/places/photos?q=Bar&limit=11");
     expect(badLimit.status).toBe(400);
     expect(h.calls).toHaveLength(0);
   });

@@ -494,6 +494,7 @@ describe("job di fetch (ETag, finestra 24–48h, dedupe)", () => {
       db: h.scopedDb,
       fetchImpl,
       now: () => NOW,
+      retryDelaysMs: [],
     });
     service.createSource(h.instA, {
       name: "Ok",
@@ -1064,5 +1065,106 @@ describe("seed delle fonti dalla skill rss-feed", () => {
     const service = createBriefingService({ db: h.db });
     expect(service.listSources("inst-briefing-user-a")).toHaveLength(4);
     expect(service.listSources("inst-briefing-user-b")).toHaveLength(4);
+  });
+});
+
+describe("fetch job: 429/5xx si riprovano, YouTube va a passo", () => {
+  test("un 503 seguito da 200 riesce e non lascia errore sulla fonte", async () => {
+    const h = harness();
+    const feed = rssFeedWith([
+      {
+        title: "Dopo il 503",
+        link: "https://retry.test/a",
+        guid: "r1",
+        pubDate: hoursAgo(1),
+      },
+    ]);
+    let calls = 0;
+    const sleeps: number[] = [];
+    const service = createBriefingService({
+      db: h.scopedDb,
+      now: () => NOW,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      fetchImpl: async () => {
+        calls += 1;
+        if (calls === 1) return new Response("unavailable", { status: 503 });
+        return new Response(feed, { status: 200 });
+      },
+    });
+    const source = service.createSource(h.instA, {
+      name: "Retry",
+      url: "https://retry.test/feed.xml",
+      kind: "rss",
+    });
+
+    const report = await service.fetch(h.instA);
+    expect(calls).toBe(2);
+    expect(sleeps).toEqual([800]);
+    expect(report.errors).toBe(0);
+    expect(report.totalInserted).toBe(1);
+    expect(
+      service.listSources(h.instA).find((s) => s.id === source.id)?.lastError,
+    ).toBeNull();
+  });
+
+  test("un 503 che resta tale dopo i tentativi chiude la fonte in errore HTTP 503", async () => {
+    const h = harness();
+    let calls = 0;
+    const sleeps: number[] = [];
+    const service = createBriefingService({
+      db: h.scopedDb,
+      now: () => NOW,
+      retryDelaysMs: [5, 6],
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      fetchImpl: async () => {
+        calls += 1;
+        return new Response("unavailable", { status: 503 });
+      },
+    });
+    const source = service.createSource(h.instA, {
+      name: "Sempre giù",
+      url: "https://down.test/feed.xml",
+      kind: "rss",
+    });
+
+    const report = await service.fetch(h.instA);
+    expect(calls).toBe(3);
+    expect(sleeps).toEqual([5, 6]);
+    expect(report.sources.find((s) => s.sourceId === source.id)).toMatchObject({
+      status: "error",
+      httpStatus: 503,
+      error: "HTTP 503",
+    });
+  });
+
+  test("due fonti YouTube nella stessa passata sono separate da una pausa", async () => {
+    const h = harness();
+    const feed = rssFeedWith([]);
+    const sleeps: number[] = [];
+    const service = createBriefingService({
+      db: h.scopedDb,
+      now: () => NOW,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      fetchImpl: async () => new Response(feed, { status: 200 }),
+    });
+    service.createSource(h.instA, {
+      name: "YT 1",
+      url: "https://www.youtube.com/feeds/videos.xml?channel_id=UC11111111",
+      kind: "youtube",
+    });
+    service.createSource(h.instA, {
+      name: "YT 2",
+      url: "https://www.youtube.com/feeds/videos.xml?channel_id=UC22222222",
+      kind: "youtube",
+    });
+
+    await service.fetch(h.instA);
+    expect(sleeps).toEqual([350]);
   });
 });

@@ -15,6 +15,7 @@ import type {
 } from "../registry/types";
 import { chatSessions } from "../db/schema";
 import { closeWait, openWait } from "../waits/store";
+import { deleteQueuedByClientMessageId } from "../chat/queue";
 import { wakeWaitWithMessage } from "../waits/wake";
 import {
   SLAVES_SUBDIR,
@@ -105,6 +106,12 @@ export interface SlaveMailboxMessage {
   outcome?: SlaveOutcome;
   options?: string[];
   at: number;
+  /**
+   * Il risveglio accodato in chat per questo messaggio. Se il messaggio viene **consegnato
+   * nel turno in corso** (slave_check / slave_wait), il risveglio in coda si ritira: il
+   * master l'ha già letto, e un turno in più dopo la sua risposta sarebbe un doppione.
+   */
+  wake?: { chatId: string; clientMessageId: string };
 }
 
 export interface MasterRef {
@@ -861,6 +868,7 @@ export class SlaveService {
   check(master: MasterRef): string {
     const state = this.stateFor(master);
     const messages = state.mailbox.splice(0, state.mailbox.length);
+    for (const message of messages) this.retireWake(message);
     if (messages.length === 0) {
       const active = this.activeRuns(state);
       return active.length > 0
@@ -888,6 +896,7 @@ export class SlaveService {
     // C'è già un messaggio non letto per il target: non si blocca per un evento passato.
     const pending = state.mailbox.find(matches);
     if (pending) {
+      this.retireWake(pending);
       return `${mailboxLine(pending)}\n(messaggio in mailbox: slave_check per drenarla)`;
     }
 
@@ -914,8 +923,10 @@ export class SlaveService {
       let timer: ReturnType<typeof setTimeout> | null = null;
       const waiter: SlaveWaiter = {
         names: all ? null : new Set([name!]),
-        resolve: (message) =>
-          finish(`${mailboxLine(message)}\n(messaggio in mailbox: slave_check per drenarla)`),
+        resolve: (message) => {
+          this.retireWake(message);
+          finish(`${mailboxLine(message)}\n(messaggio in mailbox: slave_check per drenarla)`);
+        },
       };
       const finish = (text: string): void => {
         if (settled) return;
@@ -1078,7 +1089,7 @@ export class SlaveService {
       at: this.now().getTime(),
     };
     this.pushMailbox(run.masterKey, message);
-    this.wakeMaster(run, "ask", renderAskWake(run, clean, cleanOptions), message.id);
+    this.wakeMaster(run, "ask", renderAskWake(run, clean, cleanOptions), message);
     return [
       "Domanda inviata al master (è stato risvegliato).",
       "Fermati e chiudi il turno: quando risponde ti riprenderò con la sua risposta.",
@@ -1283,7 +1294,7 @@ export class SlaveService {
       at: run.finishedAt,
     };
     this.pushMailbox(run.masterKey, message);
-    this.wakeMaster(run, "done", renderDoneWake(run), message.id);
+    this.wakeMaster(run, "done", renderDoneWake(run), message);
     // Slave one-shot: dopo il `done` la sessione non serve più (abort + dispose).
     void this.closeSession(run, true);
   }
@@ -1302,8 +1313,9 @@ export class SlaveService {
     run: SlaveRun,
     kind: "done" | "ask",
     text: string,
-    messageId: string,
+    message: SlaveMailboxMessage,
   ): void {
+    const clientMessageId = `slave:${run.runId}:${kind}:${message.id}`;
     const result = wakeWaitWithMessage(
       {
         db: this.db,
@@ -1319,11 +1331,33 @@ export class SlaveService {
         agentId: run.master.agentId,
         chatId: run.master.chatId,
         text,
-        clientMessageId: `slave:${run.runId}:${kind}:${messageId}`,
+        clientMessageId,
       },
     );
+    if (result.ok) {
+      message.wake = { chatId: run.master.chatId, clientMessageId };
+    }
     run.waitId = null;
     run.lastWakeError = result.ok ? null : result.reason;
+  }
+
+  /**
+   * Un messaggio consegnato **dentro** il turno del master (slave_check / slave_wait) non
+   * deve poi far partire il turno di risveglio che era stato accodato: si ritira dalla coda
+   * se è ancora in attesa (se è già partito, il turno esiste e resta).
+   */
+  private retireWake(message: SlaveMailboxMessage): void {
+    const wake = message.wake;
+    if (!wake) return;
+    message.wake = undefined;
+    try {
+      deleteQueuedByClientMessageId(this.db, {
+        chatId: wake.chatId,
+        clientMessageId: wake.clientMessageId,
+      });
+    } catch {
+      // Coda o DB in chiusura: il risveglio resta, non è un errore del protocollo.
+    }
   }
 
   private pushMailbox(masterKey: string, message: SlaveMailboxMessage): void {

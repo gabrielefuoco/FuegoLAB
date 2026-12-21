@@ -291,7 +291,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
             <div
               role="status"
               aria-label={t("books.loadingLibrary")}
-              className="grid grid-cols-3 gap-3 pt-1 @[30rem]:grid-cols-4 @[44rem]:grid-cols-5"
+              className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-x-3 gap-y-4 pt-1"
             >
               {[0, 1, 2, 3, 4, 5].map((i) => (
                 <div key={i} className="space-y-1.5">
@@ -329,7 +329,7 @@ export function LibraryView({ onSelectBook }: LibraryViewProps) {
             key={`${statusTab}-grid`}
             data-view-mode="grid"
             className={cn(
-              "grid grid-cols-3 gap-x-3 gap-y-4 pt-1 @[30rem]:grid-cols-4 @[44rem]:grid-cols-5",
+              "grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-x-3 gap-y-4 pt-1",
               tabAnimated && "motion-rise-fast",
             )}
           >

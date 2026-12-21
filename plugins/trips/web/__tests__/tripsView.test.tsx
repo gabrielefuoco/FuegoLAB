@@ -320,7 +320,7 @@ describe("TripsPanel — timeline in sola lettura", () => {
 
     // s1 ha coordinate+indirizzo → chiamata a /api/places/photos; s2 senza coordinate né indirizzo → nessuna chiamata
     expect(requestedUrls).toEqual([
-      "/api/places/photos?name=Wawel&address=Wawel%205%2C%20Cracovia&lat=50.0546&lng=19.9354&limit=6",
+      "/api/places/photos?name=Wawel&address=Wawel%205%2C%20Cracovia&lat=50.0546&lng=19.9354&limit=10",
     ]);
 
     const items = [...host.querySelectorAll("ul > li.stage-card")];
@@ -426,7 +426,7 @@ describe("TripsPanel — timeline in sola lettura", () => {
 
     // Coordinate (0,0) omesse: solo s-addr fa chiamata con nome+indirizzo; s-empty nessuna chiamata
     expect(requestedUrls).toEqual([
-      "/api/places/photos?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010&limit=6",
+      "/api/places/photos?name=PAR%C3%89MI&address=B%C3%A4ckerstra%C3%9Fe%2010&limit=10",
     ]);
     expect(requestedUrls.some((u) => u.includes("lat=0") || u.includes("lng=0"))).toBe(false);
 
@@ -858,55 +858,39 @@ describe("TripMap — Google Maps JS (ticket 214)", () => {
     );
     expect(linkMaps.getAttribute("target")).toBe("_blank");
 
-    // Legenda: un voce per giorno, col pallino del colore; il click sceglie il giorno.
-    const legenda = [...host.querySelectorAll<HTMLButtonElement>("[data-day-legend]")];
-    expect(legenda.map((voce) => voce.textContent)).toEqual(["Giorno 1", "Giorno 2"]);
-    expect(legenda[0]!.getAttribute("aria-pressed")).toBe("true");
-
-    // «Tutto il viaggio»: tutti i marker, colori per giorno, numerazione che riparte.
-    clicca(bottoneConTesto(host, "Tutto il viaggio"));
-    await attendi(() => markersAttivi(log).length === 4);
-    const tutti = markersAttivi(log);
-    expect(tutti.map((entry) => entry.title)).toEqual([
-      "Wawel",
-      "Rynek",
-      "Kazimierz",
-      "Schindler",
-    ]);
-    expect(tutti.map((entry) => (entry.content as HTMLElement).textContent)).toEqual([
-      "1",
-      "3",
-      "1",
-      "2",
-    ]);
-    expect(lineeAttive(log)).toHaveLength(2);
-    expect(log.fitBounds[log.fitBounds.length - 1]!.points).toHaveLength(4);
+    // Niente legenda sotto la mappa: i giorni si scelgono dalle linguette in cima al pannello.
+    expect(host.querySelectorAll("[data-day-legend]")).toHaveLength(0);
+    // Il viaggio intero resta come riga di recap, senza una seconda mappa.
+    const recap = host.querySelector('[data-trip-recap="true"]');
+    expect(recap?.textContent).toBe("Tutto il viaggio: 2 giorni · 5 tappe");
     // La tappa senza coordinate resta fuori dalla mappa e si segnala.
     expect(host.textContent).toContain("1 tappa senza coordinate");
   });
 
-  test("la legenda sceglie il giorno e riporta all'ambito «giorno»", async () => {
+  test("la mappa segue il giorno selezionato dalle linguette (solo ambito giorno)", async () => {
     const { api, log } = fakeGoogleMaps();
-    const scelti: string[] = [];
     const host = monta(
       <TripMap
         days={mapDays}
         stagesByDay={mapStages}
-        selectedDay={mapDays[0]!}
-        onSelectDay={(dayId) => scelti.push(dayId)}
+        selectedDay={mapDays[1]!}
         mapsEnv={{ key: "chiave-demo", mapId: "mappa-1" }}
         loadMaps={() => Promise.resolve(api)}
       />,
     );
     await attendi(() => markersAttivi(log).length === 2);
-    clicca(bottoneConTesto(host, "Tutto il viaggio"));
-    await attendi(() => markersAttivi(log).length === 4);
-
-    const legenda = [...host.querySelectorAll<HTMLButtonElement>("[data-day-legend]")];
-    clicca(legenda[1]!);
-    expect(scelti).toEqual(["d2"]);
-    expect(host.querySelector('[data-map-slot="trips"]')!.getAttribute("data-map-scope")).toBe("day");
-    await attendi(() => markersAttivi(log).length === 2);
+    expect(
+      markersAttivi(log).map((entry) => entry.title),
+    ).toEqual(["Kazimierz", "Schindler"]);
+    expect(
+      host.querySelector('[data-map-slot="trips"]')!.getAttribute("data-map-scope"),
+    ).toBe("day");
+    // Nessun controllo di ambito nella mappa: nessun bottone «Tutto il viaggio».
+    expect(
+      [...host.querySelectorAll("button")].some((b) =>
+        (b.textContent ?? "").includes("Tutto il viaggio"),
+      ),
+    ).toBe(false);
   });
 
   test("errore di caricamento: messaggio e «Riprova» ricarica", async () => {
