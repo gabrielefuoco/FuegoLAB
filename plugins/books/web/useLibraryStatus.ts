@@ -18,7 +18,9 @@ export function useLibraryStatus(): string | null {
     ...volatileQueryOptions,
   });
 
-  if (isLoading || isError || !data) return null;
+  // Mai lanciare da uno status: la Home rende questo hook per ogni app, anche con dati
+  // inattesi (es. un mock che risponde {} invece di un array).
+  if (isLoading || isError || !Array.isArray(data)) return null;
   const { read, toRead } = computeLibraryCounts(data);
   if (read === 0 && toRead === 0) return null;
   return t("books.countsSummary", { read, toRead });
