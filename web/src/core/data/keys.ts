@@ -44,6 +44,8 @@ export const chatKeys = {
   /** Elenco chat dell'app, per istanza (finestra di storico): `instanceId` null = tutte. */
   chats: (userId: string, appId: string, instanceId: string | null = null) =>
     ["chat", userId, "chats", appId, instanceId] as const,
+  /** Le chat recenti della Home (D11 / T09): tutte le app, dalla più recente. */
+  recent: (userId: string) => ["chat", userId, "recent"] as const,
   /** Messaggi di una chat: la chiave che l'SSE e le conferme HITL invalidano. */
   messages: (userId: string, chatId: string) =>
     ["chat", userId, "messages", chatId] as const,
@@ -61,6 +63,15 @@ export const chatKeys = {
  * solo. `members` è la lista dei membri di una singola istanza; `users` gli utenti
  * registrati sul server, da cui si sceglie chi aggiungere.
  */
+/**
+ * Le **app fissate in Home** (D11 / T09): per utente, come il resto. `list` è la lista
+ * ordinata degli id (`created_at` crescente), la stessa forma che risponde il server.
+ */
+export const pinsKeys = {
+  root: (userId: string) => ["pins", userId] as const,
+  list: (userId: string) => ["pins", userId, "list"] as const,
+};
+
 export const instancesKeys = {
   root: (userId: string) => ["instances", userId] as const,
   byApp: (userId: string, appId: string) =>
