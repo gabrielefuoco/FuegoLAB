@@ -998,7 +998,7 @@ export const STRINGS_IT = {
     unreadCount: "{count} non lette",
     unreadCountOne: "1 non letta",
     allRead: "Tutto letto",
-    markAll: "Segna tutte come lette",
+    markAll: "Segna lette",
     markAllDone: "Notifiche segnate come lette",
     empty: "Nessuna notifica oggi.",
     loadError: "Impossibile leggere le notifiche.",
@@ -1012,9 +1012,6 @@ export const STRINGS_IT = {
     open: "Apri",
     openNotification: "Apri: {title}",
     targetGone: "Questo collegamento non c'è più",
-    prevAria: "Notifica precedente",
-    nextAria: "Notifica successiva",
-    pageOf: "{index} di {total}",
     actionGoneHint: "La proposta è già stata gestita o è scaduta.",
     badgeAria: "{count} non lette",
     preferencesTitle: "Notifiche",
@@ -1050,6 +1047,8 @@ export const STRINGS_IT = {
       "Su iPhone e iPad le notifiche push funzionano solo se aggiungi FuegoLAB alla schermata Home.",
     pushEnableError: "Non è stato possibile attivare le notifiche push.",
     pushDisableError: "Non è stato possibile disattivare le notifiche push.",
+    sectionPending: "In attesa di te",
+    sectionToday: "Oggi",
   },
   /**
    * Le impostazioni dell'istanza (ticket 176): rinomina, agenti dentro, membri da

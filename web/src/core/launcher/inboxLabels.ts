@@ -69,3 +69,14 @@ export function formatInboxWhen(iso: string | null): string {
     minute: "2-digit",
   });
 }
+
+/** Solo ora (`HH:mm`) per le righe piatte della sezione «Oggi». */
+export function formatInboxTime(iso: string | null): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleTimeString("it-IT", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}

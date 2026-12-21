@@ -13,8 +13,10 @@ import type { HitlRendererEntry } from "@/core/hitl/types";
 const { createRoot } = await import("react-dom/client");
 const { HitlNotificationCard } = await import("../HitlNotificationCard");
 const { launcherHitlRenderers } = await import("../hitlRenderers");
-const { buildNotificationPages } = await import("../notificationPages");
-const { appAgentLabel, chatPathFor, routineReason } = await import("../inboxLabels");
+const { buildInbox, findMatchingHitlNotification } = await import("../buildInbox");
+const { appAgentLabel, chatPathFor, formatInboxTime, routineReason } = await import(
+  "../inboxLabels"
+);
 
 /**
  * La card HITL del **popup delle notifiche** (ticket 192/211, ex inbox del launcher): la
@@ -245,7 +247,7 @@ describe("HitlNotificationCard", () => {
   });
 });
 
-describe("pagine delle notifiche", () => {
+describe("buildInbox e label", () => {
   const notifica = (over: Partial<NotificationDto> = {}): NotificationDto => ({
     id: "n-1",
     instanceId: "inst-1",
@@ -259,61 +261,60 @@ describe("pagine delle notifiche", () => {
     ...over,
   });
 
-  test("una notifica hitl si prende l'azione della stessa chat, la più vicina nel tempo", () => {
-    const azioneLontana: InboxHitlItem = {
-      ...ITEM,
-      id: "act-lontana",
+  test("separa pending e today, ordinando entrambe per più recenti in cima", () => {
+    const vecchia: NotificationDto = notifica({
+      id: "n-old",
       createdAt: "2026-12-16T08:00:00.000Z",
-    };
-    const azioneVicina: InboxHitlItem = {
+    });
+    const nuova: NotificationDto = notifica({
+      id: "n-new",
+      type: "mention",
+      createdAt: "2026-12-16T11:00:00.000Z",
+    });
+    const azioneVecchia: InboxHitlItem = {
       ...ITEM,
-      id: "act-vicina",
+      id: "act-old",
+      createdAt: "2026-12-15T09:00:00.000Z",
+    };
+    const azioneNuova: InboxHitlItem = {
+      ...ITEM,
+      id: "act-new",
+      createdAt: "2026-12-16T12:00:00.000Z",
+    };
+
+    const inbox = buildInbox([vecchia, nuova], [azioneVecchia, azioneNuova]);
+    expect(inbox.pending.map((a) => a.id)).toEqual(["act-new", "act-old"]);
+    expect(inbox.today.map((n) => n.id)).toEqual(["n-new", "n-old"]);
+  });
+
+  test("findMatchingHitlNotification trova la notifica della stessa chat più vicina nel tempo", () => {
+    const lontana = notifica({
+      id: "n-far",
+      createdAt: "2026-12-16T08:00:00.000Z",
+    });
+    const vicina = notifica({
+      id: "n-near",
       createdAt: "2026-12-16T10:00:02.000Z",
-    };
-    const pagine = buildNotificationPages([notifica()], [azioneLontana, azioneVicina]);
-    expect(pagine).toHaveLength(1);
-    expect(pagine[0]!.action?.id).toBe("act-vicina");
-  });
+    });
+    const menzione = notifica({
+      id: "n-mention",
+      type: "mention",
+      createdAt: "2026-12-16T10:00:00.000Z",
+    });
 
-  test("due notifiche nella stessa chat non si contendono la stessa azione", () => {
-    const seconda: InboxHitlItem = {
-      ...ITEM,
-      id: "act-2",
-      createdAt: "2026-12-16T11:00:01.000Z",
-    };
-    const pagine = buildNotificationPages(
-      [
-        notifica({ id: "n-1" }),
-        notifica({
-          id: "n-2",
-          createdAt: "2026-12-16T11:00:02.000Z",
-        }),
-      ],
-      [ITEM, seconda],
+    expect(findMatchingHitlNotification(ITEM, [lontana, vicina, menzione])?.id).toBe(
+      "n-near",
     );
-    expect(pagine.map((p) => p.action?.id)).toEqual(["act-1", "act-2"]);
+    expect(findMatchingHitlNotification(ITEM, [menzione])).toBeNull();
   });
 
-  test("una notifica senza azione in attesa resta una riga semplice", () => {
-    const pagine = buildNotificationPages([notifica()], []);
-    expect(pagine[0]!.action).toBeNull();
-    const menzione = buildNotificationPages(
-      [
-        notifica({
-          id: "n-3",
-          type: "mention",
-          link: { kind: "chat", appId: "books", chatId: "chat-1" },
-        }),
-      ],
-      [ITEM],
-    );
-    expect(menzione[0]!.action).toBeNull();
-  });
-
-  test("etichette: app · agente, rotta della chat e motivo del run", () => {
+  test("etichette: app · agente, rotta della chat, ora e motivo del run", () => {
     expect(appAgentLabel("books", "librarian")).toContain("·");
     expect(chatPathFor("books", "chat-1")).toBe("/books/chat/chat-1");
     expect(chatPathFor("sconosciuta", "chat-1")).toBe("/sconosciuta/chat/chat-1");
+    expect(formatInboxTime(null)).toBe("—");
+    expect(formatInboxTime("non-una-data")).toBe("—");
+    expect(/^\d{2}:\d{2}$/.test(formatInboxTime("2026-12-16T10:05:00.000Z"))).toBe(true);
     expect(routineReason({ errorCode: "PROCESS_RESTART", errorMessage: null })).toBe(
       "PROCESS_RESTART",
     );

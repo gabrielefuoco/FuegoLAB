@@ -76,8 +76,6 @@ const AZIONE: InboxHitlItem = {
   agentId: "librarian",
   chatId: "chat-1",
   turnId: "turn-1",
-  // `book.delete` è un renderer vero del plugin Libri: serve un payload con la forma
-  // giusta (titolo e autori), così la card si disegna come in produzione.
   actionType: "book.delete",
   status: "pending",
   payload: { title: "Solaris", authors: [], coverUrl: null, reason: null },
@@ -151,40 +149,53 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-describe("NotificationsPopup", () => {
-  test("una pagina per notifica, le non lette si distinguono, contatore e pagine", async () => {
+describe("NotificationsPopup (T11 lista piatta)", () => {
+  test("HITL sopra in «In attesa di te», notifiche piatte sotto in «Oggi», nessun pager «di N»", async () => {
     montaPopup({
       notifiche: [
-        notifica({ id: "n-1", title: "Marco ti ha menzionato", readAt: null }),
         notifica({
-          id: "n-2",
-          title: "Nuovo artefatto: Il briefing",
+          id: "n-old",
+          title: "Notifica precedente",
           type: "artifact",
-          link: { kind: "app", appId: "books" },
-          readAt: "2026-12-16T10:05:00.000Z",
+          createdAt: "2026-12-16T08:00:00.000Z",
+          readAt: "2026-12-16T08:05:00.000Z",
+        }),
+        notifica({
+          id: "n-new",
+          title: "Marco ti ha menzionato",
+          createdAt: "2026-12-16T10:00:00.000Z",
+          readAt: null,
         }),
       ],
+      azioni: [AZIONE],
     });
     await attendi();
 
-    const pagine = document.body.querySelectorAll('[data-notification-page="true"]');
-    expect(pagine).toHaveLength(2);
-    expect(document.body.textContent).toContain("1 non letta");
-    expect(pagine[0]!.textContent).toContain("Marco ti ha menzionato");
-    expect(pagine[0]!.textContent).toContain("Non letta");
-    expect(pagine[1]!.textContent).toContain("Nuovo artefatto: Il briefing");
-    expect(pagine[1]!.textContent).toContain("Letta");
-    expect(document.body.textContent).toContain("1 di 2");
-
-    // Frecce del desktop: avanti e indietro cambiano pagina.
-    click(
-      document.body.querySelector('button[aria-label="Notifica successiva"]')!,
+    const sections = [...document.body.querySelectorAll("[data-inbox-section]")].map((el) =>
+      el.getAttribute("data-inbox-section"),
     );
-    await attendi(5);
-    expect(document.body.textContent).toContain("2 di 2");
+    expect(sections).toEqual(["pending", "today"]);
+
+    expect(document.body.textContent).toContain("In attesa di te");
+    expect(document.body.textContent).toContain("Oggi");
+    expect(document.body.textContent).toContain("1 non letta");
+    expect(/\b\d+\s+di\s+\d+\b/.test(document.body.textContent ?? "")).toBe(false);
+
+    const righe = [...document.body.querySelectorAll('[data-inbox-section="today"] button')];
+    expect(righe).toHaveLength(2);
+    // Più recente in cima
+    expect(righe[0]!.textContent).toContain("Marco ti ha menzionato");
+    expect(righe[0]!.getAttribute("data-unread")).toBe("true");
+    expect(righe[1]!.textContent).toContain("Notifica precedente");
+    expect(righe[1]!.getAttribute("data-unread")).toBe("false");
+
+    const dots = righe.map((r) =>
+      r.querySelector("[data-unread-dot]")?.getAttribute("data-unread-dot"),
+    );
+    expect(dots).toEqual(["true", "false"]);
   });
 
-  test("click su una notifica: apre il collegamento e segna letta", async () => {
+  test("click su una riga: naviga al deep-link e segna letta", async () => {
     const chiamate: Array<{ url: string; method: string }> = [];
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -211,7 +222,7 @@ describe("NotificationsPopup", () => {
     expect(document.body.textContent).toContain("pagina-libri");
   });
 
-  test("«segna tutte come lette»: POST read-all e il contatore va a zero", async () => {
+  test("«Segna lette»: azzera contatore e pallini unread", async () => {
     const chiamate: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -230,18 +241,19 @@ describe("NotificationsPopup", () => {
     });
     await attendi();
 
-    click(bottonePerTesto("Segna tutte come lette"));
+    click(bottonePerTesto("Segna lette"));
     await attendi(40);
 
     expect(chiamate).toContain("/api/notifications/read-all");
     expect(document.body.textContent).toContain("Tutto letto");
-    expect(document.body.textContent).not.toContain("Segna tutte come lette");
-    const pagine = document.body.querySelectorAll('[data-notification-page="true"]');
-    expect(pagine[0]!.textContent).toContain("Letta");
-    expect(pagine[1]!.textContent).toContain("Letta");
+    expect(document.body.textContent).not.toContain("Segna lette");
+    const dots = [...document.body.querySelectorAll("[data-unread-dot]")].map((d) =>
+      d.getAttribute("data-unread-dot"),
+    );
+    expect(dots).toEqual(["false", "false"]);
   });
 
-  test("bersaglio sparito: dice «non c'è più» e non naviga", async () => {
+  test("bersaglio sparito: mostra toast d'errore e non naviga", async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.startsWith("/api/v1/instances")) {
@@ -283,7 +295,7 @@ describe("NotificationsPopup", () => {
     expect(document.body.textContent).not.toContain("pagina-artefatti");
   });
 
-  test("HITL: la card si conferma in loco e la notifica si segna letta", async () => {
+  test("HITL: la card si conferma in loco, esce da «In attesa di te» e segna letta la notifica collegata", async () => {
     const chiamate: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -321,7 +333,7 @@ describe("NotificationsPopup", () => {
     });
     await attendi();
 
-    expect(document.body.textContent).toContain("Apri la chat");
+    expect(document.body.querySelector('[data-inbox-section="pending"]')).not.toBeNull();
     click(bottonePerTesto("Conferma"));
     await attendi(50);
 
@@ -329,64 +341,21 @@ describe("NotificationsPopup", () => {
     expect(chiamate.some((url) => url === "/api/notifications/n-1/read")).toBe(true);
     const toast = document.body.querySelector('[role="status"]');
     expect(toast?.textContent).toContain("Azione confermata");
-    // La card esce: l'azione non è più in attesa e la pagina lo dice.
-    expect(document.body.textContent).toContain(
-      "La proposta è già stata gestita o è scaduta.",
-    );
+    expect(document.body.querySelector('[data-inbox-section="pending"]')).toBeNull();
   });
 
-  test("proposta HITL già gestita: niente «Apri», resta la spiegazione", async () => {
-    montaPopup({
-      notifiche: [
-        notifica({
-          id: "n-9",
-          type: "hitl",
-          title: "Il Musica propone: media.collection",
-          link: { kind: "chat", appId: "media", chatId: "chat-1" },
-        }),
-      ],
-      azioni: [],
-    });
+  test("stato vuoto senza HITL né notifiche", async () => {
+    montaPopup({ notifiche: [], azioni: [] });
     await attendi();
-
-    expect(document.body.textContent).toContain(
-      "La proposta è già stata gestita o è scaduta.",
-    );
-    // Niente finta affordance: l'apertura portava a un collegamento morto.
-    const apri = [...document.body.querySelectorAll("button")].filter((b) =>
-      /^Apri/.test(b.getAttribute("aria-label") ?? ""),
-    );
-    expect(apri).toHaveLength(0);
-    expect(document.body.textContent).not.toContain("Apri\n");
+    expect(document.body.textContent).toContain("Nessuna notifica oggi.");
+    expect(document.body.querySelector('[data-inbox-section="pending"]')).toBeNull();
   });
 
-  test("a schermo intero il pager dichiara l'ingombro al layer dei toast (e lo toglie)", async () => {
-    // Il toast di sistema sta a fondo centro: senza clearance coprirebbe «1 di 25».
-    const rectOriginale = HTMLElement.prototype.getBoundingClientRect;
-    HTMLElement.prototype.getBoundingClientRect = function () {
-      return {
-        height: 48,
-        width: 0,
-        top: 0,
-        left: 0,
-        bottom: 48,
-        right: 0,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-      } as DOMRect;
-    };
-    try {
-      montaPopup({ notifiche: [notifica()] });
-      await attendi();
-      expect(document.documentElement.style.getPropertyValue("--toast-clearance")).toBe("60px");
-
-      act(() => radice?.unmount());
-      radice = null;
-      expect(document.documentElement.style.getPropertyValue("--toast-clearance")).toBe("");
-    } finally {
-      HTMLElement.prototype.getBoundingClientRect = rectOriginale;
-    }
+  test("stato vuoto di «Oggi» con HITL in attesa mostra la sezione pending", async () => {
+    montaPopup({ notifiche: [], azioni: [AZIONE] });
+    await attendi();
+    expect(document.body.querySelector('[data-inbox-section="pending"]')).not.toBeNull();
+    expect(document.body.textContent).toContain("Nessuna notifica oggi.");
   });
 
   test("Esc chiude il popup", async () => {
