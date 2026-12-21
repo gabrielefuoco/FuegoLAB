@@ -1595,6 +1595,8 @@ export function ChatWorkspace({
           ...(createdChatId ? { chatId: createdChatId } : {}),
           agentId: draft.agentId ?? currentAgentId ?? agents[0]?.id ?? null,
         });
+      } else {
+        textareaRef.current?.focus({ preventScroll: true });
       }
     },
     [agents, createChat, currentAgentId, submitText],
