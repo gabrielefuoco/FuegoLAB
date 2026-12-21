@@ -1,5 +1,5 @@
 import * as bunTest from "bun:test";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -29,6 +29,9 @@ let radice: Root | null = null;
 const originalFetch = globalThis.fetch;
 
 function mountPanel(open = true, onClose = () => {}) {
+  // Un altro file di test può lasciare DOM in document.body (es. un pannello Aspetto dentro
+  // il SettingsDialog): gli slider si cercano su document.body, quindi qui si riparte puliti.
+  document.body.innerHTML = "";
   const host = document.createElement("div");
   document.body.appendChild(host);
   let latest: ReturnType<typeof useAppearance> | null = null;
@@ -72,6 +75,12 @@ async function attendi(ms = 25) {
     await new Promise((resolve) => setTimeout(resolve, ms));
   });
 }
+
+beforeEach(() => {
+  try { localStorage.clear(); } catch {}
+  document.documentElement.removeAttribute("style");
+  document.documentElement.removeAttribute("data-theme");
+});
 
 afterEach(() => {
   act(() => radice?.unmount());
