@@ -94,9 +94,8 @@ export const STRINGS_IT = {
     expandAria: "Apri le conversazioni",
     closeSidebarAria: "Chiudi le conversazioni",
     newChat: "Nuova chat",
-    /** La pillola della cronologia: recenti / archiviate / cerca. */
+    /** I tab della cronologia: recenti / archivio. */
     recentChats: "Recenti",
-    search: "Cerca",
     searchPlaceholder: "Cerca nelle conversazioni",
     searchAria: "Cerca nelle conversazioni",
     noChats: "Nessuna conversazione.",
@@ -107,7 +106,7 @@ export const STRINGS_IT = {
     groupYesterday: "Ieri",
     groupWeek: "Ultimi 7 giorni",
     groupOlder: "Più vecchie",
-    archived: "Archiviate",
+    archived: "Archivio",
     archivedItem: "Archiviata",
     pendingProposal: "Una proposta da confermare",
     responding: "Sta rispondendo",

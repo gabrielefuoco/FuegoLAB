@@ -116,7 +116,7 @@ export function QueueInspector({
 
   return (
     <div ref={wrapRef} className="relative mb-2">
-      <div className="flex items-center justify-between gap-2 rounded-pill bg-surface px-3 py-1.5 ring-1 ring-subtle">
+      <div className="flex items-center justify-between gap-2 rounded-control bg-surface px-3 py-1.5 ring-1 ring-subtle">
         <button
           ref={triggerRef}
           type="button"

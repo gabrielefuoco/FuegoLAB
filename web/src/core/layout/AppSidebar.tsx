@@ -5,12 +5,10 @@ import {
   Check,
   House,
   Loader2,
-  MessageSquare,
   MoreHorizontal,
   PanelLeftClose,
   Pencil,
   Plus,
-  Search,
   Settings,
   Trash2,
   X,
@@ -25,8 +23,8 @@ import {
   Button,
   IconButton,
   SearchField,
-  SegmentedControl,
   Tooltip,
+  UnderlineTabs,
   cn,
   useChangedAfterMount,
 } from "@/core/ui";
@@ -49,8 +47,8 @@ import {
 } from "./shell";
 import type { AgentLike, ChatGroupKey, InstanceLike } from "./shell";
 
-/** Le tre cose che la colonna può mostrare: è la pillola, non tre comandi sparsi. */
-type Vista = "recenti" | "archiviate" | "cerca";
+/** Le due viste della cronologia: Recenti e Archivio (D7, D13). */
+type Vista = "recenti" | "archiviate";
 
 const ETICHETTE_GRUPPO: Record<ChatGroupKey, StringKey> = {
   today: "shell.groupToday",
@@ -175,17 +173,14 @@ export function AppSidebar({
   const attive = useMemo(() => chats.filter((c) => !c.archived), [chats]);
   const archiviate = useMemo(() => chats.filter((c) => c.archived), [chats]);
 
-  /* Cercare è una **vista**, non un campo sempre aperto: prima il campo stava sopra la lista e
-     «Archiviate» in fondo, fuori dallo sguardo e in una posizione che dipendeva da quante chat
-     avevi — più chat, più in basso il comando. Ora sono un comando solo, fermo in cima, e la
-     lista mostra la scelta. */
-  const elenco =
-    vista === "archiviate"
-      ? archiviate
-      : vista === "cerca"
-        ? chats
-        : attive;
+  /* D13: ricerca come campo dedicato sopra i tab `Recenti | Archivio` (via il terzo
+     segmento «Cerca»). Con una query si cercano sia recenti sia archiviate. */
   const queryRicerca = ricerca.trim();
+  const elenco = queryRicerca
+    ? chats
+    : vista === "archiviate"
+      ? archiviate
+      : attive;
 
   const filtrate = useMemo(() => {
     const query = queryRicerca.toLowerCase();
@@ -193,60 +188,44 @@ export function AppSidebar({
     return elenco.filter((chat) => chat.title.toLowerCase().includes(query));
   }, [elenco, queryRicerca]);
 
-  const cambiaVista = (next: Vista) => {
-    setVista(next);
-    // Il testo di ricerca appartiene alla vista «cerca»: portarlo altrove filtra di nascosto.
-    if (next !== "cerca") setRicerca("");
-  };
-
   const gruppi = useMemo(() => groupChats(filtrate), [filtrate]);
 
-  const pillola = (
+  const campoRicerca = (
+    <div className="shrink-0 px-3 pb-1">
+      <SearchField
+        variant="inset"
+        value={ricerca}
+        onChange={setRicerca}
+        placeholder={t("shell.searchPlaceholder")}
+        ariaLabel={t("shell.searchAria")}
+        clearAriaLabel={t("common.clearSearch")}
+      />
+    </div>
+  );
+
+  const tabs = (
     <div className="shrink-0 px-3 pb-2">
-      <SegmentedControl
+      <UnderlineTabs
         ariaLabel={t("chat.historyAria")}
-        semantics="tabs"
-        size="sm"
-        fullWidth
-        className="bg-elevated"
-        collapseInactive
         value={vista}
-        onChange={cambiaVista}
-        options={[
-          { value: "recenti", label: t("shell.recentChats"), icon: MessageSquare },
+        onChange={setVista}
+        items={[
+          { id: "recenti", label: t("shell.recentChats") },
           {
-            value: "archiviate",
+            id: "archiviate",
             label: t("shell.archived"),
-            icon: Archive,
-            // Zero non è un dato: è il segno che la vista esiste ed è vuota, e lo dice la
-            // lista quando la apri.
+            // Zero non è un dato: il tab resta pulito quando l'archivio è vuoto.
             ...(archiviate.length > 0 ? { count: archiviate.length } : {}),
           },
-          { value: "cerca", label: t("shell.search"), icon: Search },
         ]}
       />
     </div>
   );
 
-  const campoRicerca =
-    vista === "cerca" ? (
-      <div className="motion-rise-fast shrink-0 px-3 pb-2">
-        <SearchField
-          variant="inset"
-          autoFocus
-          value={ricerca}
-          onChange={setRicerca}
-          placeholder={t("shell.searchPlaceholder")}
-          ariaLabel={t("shell.searchAria")}
-          clearAriaLabel={t("common.clearSearch")}
-        />
-      </div>
-    ) : null;
-
   const lista = (
     <>
-      {pillola}
       {campoRicerca}
+      {tabs}
 
       <div
         key={vista}
@@ -266,7 +245,7 @@ export function AppSidebar({
                 chat={chat}
                 active={chat.id === activeChatId}
                 streaming={chat.id === streamingChatId}
-                showArchivedHint={vista === "cerca"}
+                showArchivedHint={queryRicerca.length > 0}
                 onSelect={() => onSelectChat(chat.id)}
                 {...(onRenameChat ? { onRename: onRenameChat } : {})}
                 {...(onToggleArchiveChat ? { onToggleArchive: onToggleArchiveChat } : {})}
@@ -276,7 +255,7 @@ export function AppSidebar({
           </div>
         ))}
 
-        {vista === "cerca" && queryRicerca.length > 0 && filtrate.length === 0 ? (
+        {queryRicerca.length > 0 && filtrate.length === 0 ? (
           <div className="px-2 py-6 text-center text-meta text-muted">
             <p>{t("shell.noResults", { query: queryRicerca })}</p>
             <p className="pt-1">{t("shell.noResultsHint")}</p>
@@ -635,12 +614,11 @@ function ChatRow({
               ? `${t("shell.openChat", { title: chat.title })}, ${t("notifications.badgeAria", { count: nonLette })}`
               : t("shell.openChat", { title: chat.title })
           }
-          className="tap-target flex min-w-0 flex-1 items-center gap-3 py-2 pl-2 pr-1 text-left text-meta"
+          className="tap-target flex min-w-0 flex-1 items-center gap-2 py-2 pl-2 pr-1 text-left text-meta"
         >
-          <MessageSquare className="h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0 flex-1">
             <span className="block truncate">{chat.title}</span>
-            <span className="block truncate text-micro text-muted">
+            <span className="block truncate text-data tabular-nums text-muted">
               {showArchivedHint && chat.archived
                 ? `${chatTimeLabel(chat.updatedAt)} · ${t("shell.archivedItem")}`
                 : chatTimeLabel(chat.updatedAt)}
@@ -653,7 +631,7 @@ function ChatRow({
             <UnreadBadge count={nonLette} />
           ) : chat.pendingCount > 0 ? (
             <span
-              className="h-1.5 w-1.5 shrink-0 rounded-pill bg-accent"
+              className="h-1.5 w-1.5 shrink-0 rounded-badge bg-accent"
               aria-label={t("shell.pendingProposal")}
             />
           ) : null}
