@@ -17,7 +17,7 @@ export interface SearchFieldProps {
 }
 
 const VARIANT_CLASSES: Record<SearchFieldVariant, string> = {
-  pill: "rounded-pill bg-surface px-3.5 py-2 shadow-[var(--shadow-soft)] ring-1 ring-[var(--border-subtle)] transition-[box-shadow,ring-color] duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-within:shadow-[0_0_0_4px_var(--composer-focus-glow),var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)] pointer-coarse:py-0",
+  pill: "rounded-control bg-surface px-3.5 py-2 shadow-[var(--shadow-soft)] ring-1 ring-[var(--border-subtle)] transition-[box-shadow,ring-color] duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-within:shadow-[0_0_0_4px_var(--composer-focus-glow),var(--shadow-lift)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)] pointer-coarse:py-0",
   bar: "border-b border-subtle px-3 py-2 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-within:border-strong pointer-coarse:py-0",
   inset:
     "rounded-control bg-elevated px-3 py-1.5 transition-shadow duration-[var(--motion-fast)] ease-[var(--ease-out)] focus-within:ring-2 focus-within:ring-[var(--composer-focus-ring)] pointer-coarse:py-0",

@@ -42,9 +42,9 @@ import { Tooltip } from "../Tooltip";
 const render = (node: React.ReactElement) => renderToStaticMarkup(node);
 
 describe("Button", () => {
-  test("porta i token: pillola, tap-target, altezza della taglia", () => {
+  test("porta i token: control, tap-target, altezza della taglia", () => {
     const html = render(<Button>Salva</Button>);
-    expect(html).toContain("rounded-pill");
+    expect(html).toContain("rounded-control");
     expect(html).toContain("tap-target");
     expect(html).toContain("text-body");
     expect(html).toContain("Salva");
