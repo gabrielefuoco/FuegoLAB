@@ -6,14 +6,12 @@ import {
   EyeOff,
   Plus,
   RefreshCw,
-  Sparkles,
   Star,
 } from "lucide-react";
 import { useCurrentUserId, volatileQueryOptions } from "@/core/data";
 import { t } from "@/core/i18n/strings.it";
 import {
   Button,
-  Chip,
   ConfirmDeleteButton,
   ErrorBanner,
   FieldInput,
@@ -327,7 +325,6 @@ export function SourcesPanelView({
           <Button
             variant="soft"
             size="sm"
-            leadingIcon={<Sparkles className="h-3.5 w-3.5" />}
             onClick={onGenerateNow}
           >
             {t("briefing.generateNow")}
@@ -498,7 +495,7 @@ export function SourcesPanelView({
                   <Skeleton className="h-4 w-1/2" />
                   <Skeleton className="h-3 w-1/3" />
                 </div>
-                <Skeleton className="h-7 w-20 rounded-pill" />
+                <Skeleton className="h-7 w-20 rounded-control" />
               </div>
             ))}
           </div>
@@ -522,7 +519,7 @@ export function SourcesPanelView({
                 {
                   key: "important",
                   ariaLabel: t("briefing.tierImportant"),
-                  heading: t("briefing.groupImportant", {
+                  heading: t("artifactsReader.sourcesGroupImportant", {
                     count: groups.important.length,
                   }),
                   items: groups.important,
@@ -530,7 +527,7 @@ export function SourcesPanelView({
                 {
                   key: "normal",
                   ariaLabel: t("briefing.tierNormal"),
-                  heading: t("briefing.groupNormal", {
+                  heading: t("artifactsReader.sourcesGroupNormal", {
                     count: groups.normal.length,
                   }),
                   items: groups.normal,
@@ -614,34 +611,30 @@ function SourceRow({
   const tierLabel = important
     ? t("briefing.tierImportant")
     : t("briefing.tierNormal");
+  const metaParts = [kindLabel];
+  if (source.category) metaParts.push(source.category);
+  metaParts.push(lastFetch ?? t("briefing.neverFetched"));
 
   return (
     <ListRow
       className={cn(
-        // `flex-wrap` + `basis-56`: a 390px i tre comandi a destra (tier, occhio, cestino)
-        // prendevano 190px e il nome della fonte restava con 150px — «Simon Willison's …».
-        // Con la base di 224px i comandi vanno a capo e il nome ha tutta la riga.
-        "flex-wrap transition-[opacity,background-color] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated/50",
+        "transition-[opacity,background-color] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated/50",
         busy && "opacity-60",
       )}
     >
-      <div className="min-w-0 flex-1 basis-56">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="truncate text-body font-medium text-primary">
             {source.name}
           </span>
-          <Chip size="sm">{kindLabel}</Chip>
-          {source.category ? <Chip size="sm">{source.category}</Chip> : null}
           {!source.active ? (
-            <Chip size="sm" tone="danger">
+            <span className="shrink-0 text-micro font-medium text-accent-ink">
               {t("briefing.paused")}
-            </Chip>
+            </span>
           ) : null}
         </div>
-        <p className="mt-1 text-meta text-secondary">
-          {lastFetch
-            ? t("briefing.lastFetch", { date: lastFetch })
-            : t("briefing.neverFetched")}
+        <p className="mt-0.5 truncate text-data text-muted">
+          {metaParts.join(" · ")}
         </p>
         {source.lastError ? (
           <p role="status" className="mt-1 break-words text-meta text-danger">
@@ -654,43 +647,37 @@ function SourceRow({
           </p>
         ) : null}
       </div>
-      <div className="ml-auto flex shrink-0 items-center gap-1">
-        <button
-          type="button"
-          onClick={onToggleTier}
-          aria-pressed={important}
-          aria-label={t("briefing.tierAria", {
-            name: source.name,
-            tier: tierLabel,
-          })}
-          className={cn(
-            "tap-target inline-flex h-8 items-center gap-1 rounded-pill px-3 text-micro font-medium transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] active:scale-[0.98]",
-            important
-              ? "bg-elevated text-primary hover:bg-surface"
-              : "bg-elevated/60 text-secondary hover:bg-elevated hover:text-primary",
-          )}
-        >
-          <Star
-            className={cn(
-              "h-3.5 w-3.5",
-              important ? "fill-current text-accent" : "text-muted",
-            )}
-            aria-hidden
-          />
-          {tierLabel}
-        </button>
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        <Tooltip label={tierLabel} side="top">
+          <IconButton
+            variant="bare"
+            aria-pressed={important}
+            aria-label={t("briefing.tierAria", {
+              name: source.name,
+              tier: tierLabel,
+            })}
+            onClick={onToggleTier}
+          >
+            <Star
+              className={cn(
+                "h-4 w-4",
+                important ? "fill-current text-accent-ink" : "text-muted",
+              )}
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </IconButton>
+        </Tooltip>
         <IconButton
-          size="sm"
-          variant={source.active ? "ghost" : "soft"}
-          className="tap-target-square"
+          variant="bare"
           aria-pressed={source.active}
           aria-label={t("briefing.toggleActiveAria", { name: source.name })}
           onClick={onToggleActive}
         >
           {source.active ? (
-            <Eye className="h-3.5 w-3.5" aria-hidden />
+            <Eye className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
           ) : (
-            <EyeOff className="h-3.5 w-3.5" aria-hidden />
+            <EyeOff className="h-4 w-4 text-muted" strokeWidth={1.5} aria-hidden="true" />
           )}
         </IconButton>
         <ConfirmDeleteButton

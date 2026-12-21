@@ -90,8 +90,8 @@ describe("Studio nella superficie Artefatti: raggruppamento per cartella", () =>
       "studio/reti",
     ]);
     expect(gruppi.map((gruppo) => gruppo.label)).toEqual([
-      "studio/00-python-base",
-      "studio/reti",
+      "Python base",
+      "Reti",
     ]);
     expect(gruppi[0]!.artifacts.map((a) => a.path)).toEqual([
       "studio/00-python-base/01-nomi.md",
