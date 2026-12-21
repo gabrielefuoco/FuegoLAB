@@ -1,6 +1,6 @@
 # Ticket T17 · Web, widget e rifinitura: derivazione desktop, ponte OpenUI, verifica finale
 
-**Fase**: 5 · **Stato**: fatto — `questo commit (T17)` · **Chi**: pi
+**Fase**: 5 · **Stato**: fatto — `db0c138` · **Chi**: pi
 **Dipende da**: T10–T16 · **Decisioni**: D1, D2, D8, D19, D20
 
 ## Obiettivo
