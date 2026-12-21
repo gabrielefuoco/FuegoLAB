@@ -162,13 +162,13 @@ export function PhotoViewer({
           <div className="pointer-events-none relative z-10 flex shrink-0 items-center justify-between gap-3">
             <div className="pointer-events-auto flex min-w-0 items-center gap-2">
               {title?.trim() && (
-                <span className="truncate rounded-pill bg-surface/90 px-3 py-1.5 text-meta font-medium text-primary shadow-lift ring-1 ring-subtle">
+                <span className="truncate rounded-control bg-surface/90 px-3 py-1.5 text-meta font-medium text-primary shadow-lift ring-1 ring-subtle">
                   {title.trim()}
                 </span>
               )}
               <span
                 data-photoviewer-counter="true"
-                className="shrink-0 rounded-pill bg-surface/90 px-3 py-1.5 text-meta font-medium tabular-nums text-primary shadow-lift ring-1 ring-subtle"
+                className="shrink-0 rounded-control bg-surface/90 px-3 py-1.5 text-meta font-medium tabular-nums text-primary shadow-lift ring-1 ring-subtle"
               >
                 {counterLabel}
               </span>

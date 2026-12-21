@@ -16,12 +16,12 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 /** A2.2: pillole. Separazione per colore, niente bordi; il primario porta l'accento. */
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-accent text-accent-fg font-semibold shadow-soft hover:opacity-90 disabled:opacity-45",
+    "bg-accent text-accent-on font-semibold shadow-soft hover:opacity-90 disabled:opacity-45",
   /* Tonale: il gradino sotto il primario. Dentro una colonna che deve respirare, un bottone
      pieno d'accento a tutta larghezza urla; questo resta il primo comando che vedi. */
-  soft: "bg-accent-soft text-accent font-medium hover:bg-accent hover:text-accent-fg disabled:opacity-45",
+  soft: "bg-accent-soft text-accent-ink font-medium hover:bg-accent hover:text-accent-on disabled:opacity-45",
   secondary:
-    "bg-elevated text-primary font-medium hover:bg-accent-soft hover:text-accent disabled:opacity-45",
+    "bg-elevated text-primary font-medium hover:bg-accent-soft hover:text-accent-ink disabled:opacity-45",
   ghost:
     "bg-transparent text-secondary font-medium hover:bg-elevated hover:text-primary disabled:opacity-45",
   danger:
@@ -51,7 +51,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       className={cn(
-        "tap-target relative inline-flex items-center justify-center rounded-pill whitespace-nowrap transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100",
+        "tap-target relative inline-flex items-center justify-center rounded-control whitespace-nowrap transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         fullWidth && "w-full",

@@ -43,7 +43,7 @@ export function AppearancePanel({ open, onClose }: AppearancePanelProps) {
     setDarkStop,
     reset,
   } = useAppearance();
-  const { toast } = useToast();
+  const { showToast } = useToast();
   const [dragging, setDragging] = useState(false);
 
   const stopDragging = useCallback(() => {
@@ -133,8 +133,8 @@ export function AppearancePanel({ open, onClose }: AppearancePanelProps) {
 
   const handleReset = useCallback(() => {
     reset();
-    toast(t("appearance.resetToast"));
-  }, [reset, toast]);
+    showToast(t("appearance.resetToast"));
+  }, [reset, showToast]);
 
   const lightLabel = bgStop(appearance.lightStop).label;
   const darkLabel = bgStop(appearance.darkStop).label;
