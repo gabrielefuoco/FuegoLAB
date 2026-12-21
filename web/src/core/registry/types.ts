@@ -1,5 +1,4 @@
 import type { ComponentType, LazyExoticComponent } from "react";
-import type { AccentColor } from "@fuegolab/shared/apps";
 import type { PluginAgentMeta, PluginMeta } from "@fuegolab/shared/plugin";
 import type { HitlRendererEntry } from "@/core/hitl/types";
 
@@ -42,7 +41,17 @@ export interface FrontendAgentMeta extends PluginAgentMeta {
 export interface FrontendAppManifest extends Omit<PluginMeta, "agents"> {
   agents: FrontendAgentMeta[];
   icon: ComponentType<{ className?: string }>;
-  accent: AccentColor;
+  /**
+   * La **riga di stato viva** dell'app in Home (D11, ticket T09 punto 5): un hook React, non un
+   * componente. Restituisce il testo da mostrare sotto il nome (es. «12 da leggere», «3 giorni
+   * fa») oppure `null` se non c'è niente da dire — e in quel caso la Home ricade sul conteggio
+   * dei non letti, o non mostra alcuna riga.
+   *
+   * Convenzione: l'hook fa una query **leggera** (una sola rotta, già in cache React Query) e
+   * non lancia mai: in errore o in caricamento torna `null`. Lo implementano i plugin in T16
+   * (Libri, Viaggi, Briefing, Studio); il core lo legge con `useAppStatus(app)`.
+   */
+  status?: () => string | null;
   RootComponent: LazyExoticComponent<ComponentType>;
   /**
    * Le card HITL del plugin (ticket 168): il plugin le **dichiara** qui perché non servono
@@ -52,5 +61,3 @@ export interface FrontendAppManifest extends Omit<PluginMeta, "agents"> {
    */
   hitlRenderers?: Record<string, HitlRendererEntry<any>>;
 }
-
-export type { AccentColor };
