@@ -1,5 +1,5 @@
-import { ACCENT_COLORS } from "./apps";
 import {
+  APP_CATEGORIES,
   resolveUi,
   toPrefixList,
   withDefaultUi,
@@ -133,7 +133,7 @@ export function validateCapabilities(
 
 /**
  * Verifica che un plugin si conformi al resto dell'app. Meglio un errore all'avvio
- * che un'app con un accento inesistente, un id duplicato o un percorso rotto.
+ * che un'app con una categoria inesistente, un id duplicato o un percorso rotto.
  *
  * Restituisce l'elenco dei problemi: vuoto = conforme.
  */
@@ -167,9 +167,12 @@ export function validatePlugin(plugin: Partial<PluginMeta>): string[] {
     }
   }
   problems.push(...validateCapabilities(plugin.capabilities, who, plugin.id));
-  if (!plugin.accent || !ACCENT_COLORS.includes(plugin.accent as never)) {
+  if (
+    !plugin.category ||
+    !(APP_CATEGORIES as readonly string[]).includes(plugin.category)
+  ) {
     problems.push(
-      `accent ${who}: "${plugin.accent}" non esiste; usa uno fra ${ACCENT_COLORS.join(", ")}`,
+      `category ${who}: "${plugin.category}" non valida; usa una fra ${APP_CATEGORIES.join(", ")}`,
     );
   }
   if (!plugin.layout || !LAYOUTS.includes(plugin.layout)) {

@@ -178,12 +178,17 @@ export function matchesPrefix(
   return prefixes.some((prefix) => name.startsWith(prefix));
 }
 
+/** Le quattro categorie della Home (D11): raggruppano le app, non i dati. */
+export const APP_CATEGORIES = ["quotidiano", "conoscenza", "vita", "strumenti"] as const;
+export type AppCategory = (typeof APP_CATEGORIES)[number];
+
 export interface PluginMeta {
   id: string;
   name: string;
   tagline: string;
   basePath: string;
-  accent: string;
+  /** La categoria della Home (D11): una delle quattro, validata come lo era `accent`. */
+  category: AppCategory;
   /**
    * Nome della **istanza di default** dell'app (Libri → «La mia libreria», Fitness →
    * «Palestra»). Assente = l'app non ne dichiara una: il rail parte vuoto e l'istanza

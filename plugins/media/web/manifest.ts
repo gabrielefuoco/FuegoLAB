@@ -19,7 +19,7 @@ export const mediaManifest: FrontendAppManifest = definePlugin({
   tagline: "Musica, video, raccolte e canali in un unico posto",
   basePath: "/media",
   icon: Music,
-  accent: "purple",
+  category: "vita",
   layout: "focus",
   hasPanel: true,
   frame: "core",

@@ -18,7 +18,7 @@ export const briefingManifest: FrontendAppManifest = definePlugin({
   tagline: t("briefing.appTagline"),
   basePath: "/briefing",
   icon: Newspaper,
-  accent: "purple",
+  category: "quotidiano",
   layout: "focus",
   hasPanel: true,
   frame: "core",

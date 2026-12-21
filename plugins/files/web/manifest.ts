@@ -16,7 +16,7 @@ export const filesManifest: FrontendAppManifest = definePlugin({
   tagline: t("files.appTagline"),
   basePath: "/files",
   icon: FilePen,
-  accent: "blue",
+  category: "strumenti",
   layout: "focus",
   hasPanel: true,
   frame: "core",

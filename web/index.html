@@ -1,55 +1,51 @@
 <!doctype html>
-<html lang="it" data-theme="dark" data-accent="fuego">
+<html lang="it">
   <head>
     <meta charset="UTF-8" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)" />
+    <!-- Barra PWA: il colore lo scrive il motore dell'aspetto (lato dello spettro in cui si sta).
+         Qui resta il default (Alabastro) per il primissimo paint senza JS. -->
+    <meta name="theme-color" content="#FAFAFB" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <title>FuegoLAB</title>
-    <!-- Splash critico: lo sfondo del canvas A2.2 è dipinto prima di CSS e JS, quindi niente
-         flash bianco/nero. I valori sono quelli di --bg-canvas in core/theme/tokens.css. -->
+    <!-- Splash critico: il fondo esterno del default (Alabastro, --bg-outer #EEEFF0) è dipinto
+         prima di CSS e JS, quindi niente flash bianco/nero. Stessi valori di tokens.css. -->
     <style>
-      html { background-color: #141210; color-scheme: dark; }
-      html[data-theme="light"] { background-color: #f6f3ec; color-scheme: light; }
+      html { background-color: #EEEFF0; color-scheme: light; }
+      @media (prefers-color-scheme: dark) { html { background-color: #121315; color-scheme: dark; } }
     </style>
+    <!--
+      Primo paint senza flash (D9): lo specchio `fuegolab:appearance` + `fuegolab:appearance-tokens`
+      (le variabili già risolte dal motore, per entrambe le polarità) vengono riapplicati su <html>
+      prima del bundle. Qui non c'è nessuna aritmetica di colore: solo copia di valori.
+    -->
     <script>
       (function () {
         try {
-          var accents = ["fuego", "green", "purple", "red", "yellow", "blue"];
-          var accent =
-            localStorage.getItem("fuegolab:accent") ||
-            localStorage.getItem("personal-os:accent");
-          if (accents.indexOf(accent) === -1) accent = "fuego";
-          var mode =
-            localStorage.getItem("fuegolab:theme-mode") ||
-            localStorage.getItem("personal-os:theme-mode");
-          var resolved =
-            mode === "light" || mode === "dark"
-              ? mode
-              : window.matchMedia &&
-                  window.matchMedia("(prefers-color-scheme: dark)").matches
-                ? "dark"
-                : "light";
+          var stored = localStorage.getItem("fuegolab:appearance");
+          var mirror = JSON.parse(localStorage.getItem("fuegolab:appearance-tokens") || "null");
+          if (!stored || !mirror) return;
+          var dark = !!(
+            window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+          );
+          var tokens = dark ? mirror.dark : mirror.light;
+          if (!tokens) return;
           var root = document.documentElement;
-          root.setAttribute("data-theme", resolved);
-          root.setAttribute("data-accent", accent);
-          // Una sola meta theme-color, coerente con il tema scelto (anche se diverso dal sistema)
-          var metas = document.querySelectorAll('meta[name="theme-color"]');
-          for (var i = 0; i < metas.length; i++) {
-            if (i === 0) {
-              metas[i].removeAttribute("media");
-              metas[i].setAttribute("content", resolved === "light" ? "#f6f3ec" : "#141210");
-            } else {
-              metas[i].parentNode.removeChild(metas[i]);
+          for (var key in tokens) {
+            if (Object.prototype.hasOwnProperty.call(tokens, key)) {
+              root.style.setProperty(key, tokens[key]);
             }
+          }
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta && tokens["--bg-canvas"]) {
+            meta.setAttribute("content", tokens["--bg-canvas"]);
           }
         } catch (e) {}
       })();

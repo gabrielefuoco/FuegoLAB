@@ -11,7 +11,7 @@ export const notesManifest: FrontendAppManifest = definePlugin({
   tagline: "Appunti rapidi e bozze",
   basePath: "/notes",
   icon: StickyNote,
-  accent: "blue",
+  category: "strumenti",
   layout: "focus",
   hasPanel: false,
   frame: "core",

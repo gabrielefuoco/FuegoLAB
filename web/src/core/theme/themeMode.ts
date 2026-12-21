@@ -1,104 +1,214 @@
-import { ACCENT_COLORS, type AccentColor } from "@fuegolab/shared/apps";
+/**
+ * Persistenza e migrazione dell'aspetto (D9).
+ *
+ * Lo stato è uno solo: `Appearance` (vedi `appearance.ts`). Vive **sul server**
+ * (`user.appearance`, JSON) ed è specchiato in `localStorage` alla chiave `fuegolab:appearance`
+ * — lo specchio lo legge anche lo script inline di `index.html`, prima del bundle, così non
+ * c'è flash fra il primo paint e il tema dell'utente.
+ *
+ * Le chiavi storiche (`fuegolab:theme-mode`, `fuegolab:accent`, `personal-os:*`) si leggono
+ * **una volta** per migrare; da qui in poi non si scrivono più. Il file tiene il nome
+ * `themeMode.ts` perché è il modulo di stato del tema: i *tre modi* non esistono più (D3).
+ */
+import {
+  DEFAULT_APPEARANCE,
+  normalizeStop,
+  type Appearance,
+  type AppearanceMirror,
+} from "./appearance";
 
-export const THEME_MODES = ["system", "light", "dark"] as const;
-export type ThemeMode = (typeof THEME_MODES)[number];
-export type ResolvedTheme = "light" | "dark";
+/** Specchio locale dell'aspetto + lo stesso specchio già risolto in variabili CSS. */
+export const APPEARANCE_STORAGE_KEY = "fuegolab:appearance";
+export const APPEARANCE_TOKENS_STORAGE_KEY = "fuegolab:appearance-tokens";
+/** Chiavi storiche: si leggono solo per migrare (D3, D4). */
+export const LEGACY_THEME_MODE_STORAGE_KEY = "fuegolab:theme-mode";
+export const LEGACY_ACCENT_STORAGE_KEY = "fuegolab:accent";
+/** Chiavi del brand precedente: stesso ruolo, ancora più vecchie. */
+export const LEGACY_BRAND_THEME_MODE_STORAGE_KEY = "personal-os:theme-mode";
+export const LEGACY_BRAND_ACCENT_STORAGE_KEY = "personal-os:accent";
 
-export const ACCENT_STORAGE_KEY = "fuegolab:accent";
-export const THEME_MODE_STORAGE_KEY = "fuegolab:theme-mode";
-/** Chiavi del brand precedente: si leggono solo come fallback, non si scrivono più. */
-export const LEGACY_ACCENT_STORAGE_KEY = "personal-os:accent";
-export const LEGACY_THEME_MODE_STORAGE_KEY = "personal-os:theme-mode";
-
-/** Accento di default per chi non ha mai scelto (allineato a `accentColor` in createAuth.ts). */
-export const DEFAULT_ACCENT: AccentColor = "fuego";
-
-/** Colore della barra di sistema = `--bg-canvas` del tema (tokens.css, index.html). */
-export const THEME_COLOR_BY_RESOLVED: Record<ResolvedTheme, string> = {
-  dark: "#141210",
-  light: "#f6f3ec",
+/**
+ * Gli id dei 6 accenti storici → tinta in gradi (D4): è la **migrazione una tantum**, non
+ * un'enumerazione viva. `fuego` e `red` erano due rossi dello stesso marchio: stessa tinta.
+ */
+export const LEGACY_ACCENT_HUE: Readonly<Record<string, number>> = {
+  fuego: 355,
+  red: 355,
+  green: 150,
+  yellow: 45,
+  blue: 215,
+  purple: 272,
 };
 
-export function isValidAccent(val: unknown): val is AccentColor {
+/** I sei id storici con la loro tinta, per il selettore legacy del Launcher (T10 lo rimuove). */
+export const LEGACY_ACCENTS: ReadonlyArray<{ id: string; hue: number }> = [
+  { id: "fuego", hue: 355 },
+  { id: "red", hue: 355 },
+  { id: "yellow", hue: 45 },
+  { id: "green", hue: 150 },
+  { id: "blue", hue: 215 },
+  { id: "purple", hue: 272 },
+];
+
+export type ResolvedTheme = "light" | "dark";
+/** I tre modi non esistono più: vive solo come derivazione per il selettore legacy. */
+export type ThemeMode = "system" | "light" | "dark";
+
+/** `true` se il valore è un aspetto ben formato (tutti i campi presenti e nei range). */
+export function isValidAppearance(value: unknown): value is Appearance {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  const stop = (n: unknown) =>
+    typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 9;
   return (
-    typeof val === "string" &&
-    (ACCENT_COLORS as readonly string[]).includes(val)
+    stop(v.bgStop) &&
+    stop(v.lightStop) &&
+    stop(v.darkStop) &&
+    typeof v.hue === "number" &&
+    Number.isFinite(v.hue) &&
+    v.hue >= 0 &&
+    v.hue < 360 &&
+    typeof v.mono === "boolean" &&
+    typeof v.systemOn === "boolean"
   );
 }
 
-export function isValidThemeMode(val: unknown): val is ThemeMode {
-  return (
-    typeof val === "string" &&
-    (THEME_MODES as readonly string[]).includes(val)
-  );
-}
-
-export function resolveThemeMode(
-  mode: ThemeMode,
-  prefersDark: boolean,
-): ResolvedTheme {
-  if (mode === "light") return "light";
-  if (mode === "dark") return "dark";
-  return prefersDark ? "dark" : "light";
-}
-
-export function getSystemPrefersDark(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-    return true;
+/** Normalizza un oggetto qualunque in un `Appearance` valido, o `null` se non lo è. */
+export function parseAppearance(raw: unknown): Appearance | null {
+  let value: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      return null;
+    }
   }
-  return window.matchMedia("(prefers-color-scheme: dark)").matches;
+  if (!isValidAppearance(value)) return null;
+  return {
+    bgStop: normalizeStop(value.bgStop, DEFAULT_APPEARANCE.bgStop),
+    hue: Math.round(value.hue) % 360,
+    mono: value.mono,
+    systemOn: value.systemOn,
+    lightStop: normalizeStop(value.lightStop, DEFAULT_APPEARANCE.lightStop),
+    darkStop: normalizeStop(value.darkStop, DEFAULT_APPEARANCE.darkStop),
+  };
 }
 
-export function readStoredAccent(
-  storage?: Pick<Storage, "getItem"> | null,
-): AccentColor {
+export function serializeAppearance(appearance: Appearance): string {
+  return JSON.stringify(appearance);
+}
+
+/** Tinta di un id storico d'accento (`fuego` → 355); default 355 se sconosciuto. */
+export function hueFromLegacyAccent(accent: unknown): number {
+  if (typeof accent !== "string") return DEFAULT_APPEARANCE.hue;
+  return LEGACY_ACCENT_HUE[accent] ?? DEFAULT_APPEARANCE.hue;
+}
+
+/**
+ * L'aspetto ricostruito dalle chiavi storiche (D3/D4): `theme-mode` diceva chiaro/scuro/sistema,
+ * `accent` diceva l'id di uno dei 6 accenti. `light` → Alabastro (0), `dark` → Grafite (5),
+ * `system` → «Segui il sistema» acceso.
+ */
+export function appearanceFromLegacy(
+  mode: unknown,
+  accent: unknown,
+): Appearance {
+  const hue = hueFromLegacyAccent(accent);
+  if (mode === "light") {
+    return { ...DEFAULT_APPEARANCE, hue, bgStop: 0, systemOn: false, lightStop: 0 };
+  }
+  if (mode === "dark") {
+    return { ...DEFAULT_APPEARANCE, hue, bgStop: 5, systemOn: false, darkStop: 5 };
+  }
+  return { ...DEFAULT_APPEARANCE, hue, systemOn: true };
+}
+
+function getItem(store: Pick<Storage, "getItem"> | null, key: string): string | null {
   try {
-    const store =
-      storage !== undefined
-        ? storage
-        : typeof localStorage !== "undefined"
-          ? localStorage
-          : null;
-    const saved = store?.getItem(ACCENT_STORAGE_KEY);
-    if (isValidAccent(saved)) return saved;
-    const legacy = store?.getItem(LEGACY_ACCENT_STORAGE_KEY);
-    if (isValidAccent(legacy)) return legacy;
+    return store?.getItem(key) ?? null;
   } catch {
-    // ignore storage errors
+    return null;
   }
-  return DEFAULT_ACCENT;
 }
 
-export function readStoredThemeMode(
-  storage?: Pick<Storage, "getItem"> | null,
-): ThemeMode {
-  try {
-    const store =
-      storage !== undefined
-        ? storage
-        : typeof localStorage !== "undefined"
-          ? localStorage
-          : null;
-    const saved = store?.getItem(THEME_MODE_STORAGE_KEY);
-    if (isValidThemeMode(saved)) return saved;
-    const legacy = store?.getItem(LEGACY_THEME_MODE_STORAGE_KEY);
-    if (isValidThemeMode(legacy)) return legacy;
-  } catch {
-    // ignore storage errors
+/**
+ * Legge lo specchio locale; se manca (o è corrotto) prova le chiavi storiche e **riscrive** lo
+ * specchio nel formato nuovo. Non lancia mai: storage bloccato = default.
+ */
+export function readStoredAppearance(
+  storage?: Pick<Storage, "getItem" | "setItem"> | null,
+): Appearance {
+  const store =
+    storage !== undefined
+      ? storage
+      : typeof localStorage !== "undefined"
+        ? localStorage
+        : null;
+
+  const direct = parseAppearance(getItem(store, APPEARANCE_STORAGE_KEY));
+  if (direct) return direct;
+
+  const mode =
+    getItem(store, LEGACY_THEME_MODE_STORAGE_KEY) ??
+    getItem(store, LEGACY_BRAND_THEME_MODE_STORAGE_KEY);
+  const accent =
+    getItem(store, LEGACY_ACCENT_STORAGE_KEY) ??
+    getItem(store, LEGACY_BRAND_ACCENT_STORAGE_KEY);
+  if (mode !== null || accent !== null) {
+    const migrated = appearanceFromLegacy(mode, accent);
+    try {
+      store?.setItem(APPEARANCE_STORAGE_KEY, serializeAppearance(migrated));
+    } catch {
+      // storage bloccato: la migrazione resta in memoria
+    }
+    return migrated;
   }
-  return "system";
+  return DEFAULT_APPEARANCE;
 }
 
-export function applyDocumentTheme(
-  resolved: ResolvedTheme,
-  accent: AccentColor,
+/**
+ * Scrive lo specchio locale: l'aspetto **e** le variabili CSS già risolte (per entrambe le
+ * polarità). Lo script inline di `index.html` riapplica quelle variabili prima del bundle,
+ * senza duplicare il motore.
+ */
+export function writeStoredAppearance(
+  appearance: Appearance,
+  mirror?: AppearanceMirror,
+  storage?: Pick<Storage, "setItem"> | null,
 ): void {
-  if (typeof document === "undefined") return;
-  const root = document.documentElement;
-  root.setAttribute("data-theme", resolved);
-  root.setAttribute("data-accent", accent);
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) {
-    meta.setAttribute("content", THEME_COLOR_BY_RESOLVED[resolved]);
+  const store =
+    storage !== undefined
+      ? storage
+      : typeof localStorage !== "undefined"
+        ? localStorage
+        : null;
+  try {
+    store?.setItem(APPEARANCE_STORAGE_KEY, serializeAppearance(appearance));
+    if (mirror) {
+      store?.setItem(APPEARANCE_TOKENS_STORAGE_KEY, JSON.stringify(mirror));
+    }
+  } catch {
+    // storage pieno/bloccato: lo stato in memoria resta valido
   }
+}
+
+/** Il contrario di `resolveStop` — solo per il selettore legacy del Launcher (T10). */
+export function themeModeOf(appearance: Appearance): ThemeMode {
+  if (appearance.systemOn) return "system";
+  return appearance.bgStop >= 5 ? "dark" : "light";
+}
+
+/** L'id storico con la tinta più vicina (usato solo dal selettore legacy del Launcher). */
+export function legacyAccentOf(appearance: Appearance): string {
+  let best = LEGACY_ACCENTS[0]!;
+  let bestDistance = Infinity;
+  for (const candidate of LEGACY_ACCENTS) {
+    const raw = Math.abs(candidate.hue - appearance.hue);
+    const distance = Math.min(raw, 360 - raw);
+    if (distance < bestDistance) {
+      best = candidate;
+      bestDistance = distance;
+    }
+  }
+  return best.id;
 }

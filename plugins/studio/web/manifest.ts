@@ -19,7 +19,7 @@ export const studioManifest: FrontendAppManifest = definePlugin({
   tagline: t("studio.appTagline"),
   basePath: "/studio",
   icon: GraduationCap,
-  accent: "red",
+  category: "conoscenza",
   layout: "focus",
   hasPanel: false,
   frame: "core",

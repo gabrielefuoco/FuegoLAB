@@ -10,7 +10,13 @@ export const user = sqliteTable("user", {
   image: text("image"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).$onUpdate(() => new Date()).notNull(),
+  /** Legacy (D4): id di uno dei 6 accenti storici. Resta in lettura per la migrazione. */
   accentColor: text("accent_color").default("green"),
+  /**
+   * L'aspetto dell'identità editoriale v2 (D9): JSON di
+   * `{ bgStop, hue, mono, systemOn, lightStop, darkStop }`. `null` = mai scelto (vale il default).
+   */
+  appearance: text("appearance"),
 });
 
 export const session = sqliteTable(

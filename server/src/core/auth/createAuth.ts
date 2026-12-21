@@ -56,10 +56,17 @@ export function createAuth(options: CreateAuthOptions) {
     },
     user: {
       additionalFields: {
+        // Legacy (D4): resta in lettura per la migrazione una tantum verso `appearance`.
         accentColor: {
           type: "string",
           required: false,
           defaultValue: "fuego",
+        },
+        // L'aspetto (D9): stringa JSON di `{ bgStop, hue, mono, systemOn, lightStop, darkStop }`.
+        // Il client la parsa nel DTO (`AppUser.appearance`); `null` = mai scelto.
+        appearance: {
+          type: "string",
+          required: false,
         },
       },
     },
