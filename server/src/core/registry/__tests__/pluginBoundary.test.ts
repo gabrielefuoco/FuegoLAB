@@ -423,7 +423,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la catena del core è quella attesa (0000–0026, istanze, scope per istanza, notifiche, artefatti documenti, segreti, push, proprietà degli artefatti, libri, aspetto)", () => {
+  test("la catena del core è quella attesa (0000–0027, istanze, scope per istanza, notifiche, artefatti documenti, segreti, push, proprietà degli artefatti, libri, pin app, aspetto)", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -493,9 +493,12 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       // colonna `rating` (backfill `2n`). Vive nella catena del Core perché `books` è un
       // plugin storico: la baseline di `__pos_plugin_migrations` salterebbe i suoi file.
       "0025_books_metadata.sql",
-      // 0026: aspetto dell'utente (identità editoriale v2, D9): colonna `appearance` (JSON) su
+      // 0026: app fissate in Home (D11 / T09): `app_pins`, un pin per (utente, app). Stato
+      // del core: il pin è per utente e lo leggono le rotte `/api/me/pins`.
+      "0026_app_pins.sql",
+      // 0027: aspetto dell'utente (identità editoriale v2, D9): colonna `appearance` (JSON) su
       // `user`, additiva, con backfill una tantum dall'accento storico.
-      "0026_appearance.sql",
+      "0027_appearance.sql",
     ]);
   });
 });

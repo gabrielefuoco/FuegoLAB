@@ -29,6 +29,26 @@ export interface ChatPatch {
   updatedAt: string;
 }
 
+/**
+ * Una chat **recente** per la Home (D11 / T09): il `ChatSummary` di sempre più l'istanza
+ * (`null` per le chat storiche senza istanza), così il click sa dove aprirla.
+ */
+export interface RecentChatSummary extends ChatSummary {
+  instanceId: string | null;
+}
+
+/**
+ * `GET /api/chats/recent?limit=10` — le chat non archiviate delle istanze di cui l'utente
+ * è membro, dalla più recente. Il server taglia a 50.
+ */
+export async function fetchRecentChats(limit = 10): Promise<RecentChatSummary[]> {
+  const res = await fetch(`/api/chats/recent?limit=${encodeURIComponent(String(limit))}`, {
+    credentials: "include",
+  });
+  if (!res.ok) throw await erroreDa(res, `Errore ${res.status}`);
+  return (await res.json()) as RecentChatSummary[];
+}
+
 /** `GET /api/apps/:app/chats` — l'elenco chat dell'app (per istanza, se indicata). */
 export async function fetchChatList(
   appId: string,

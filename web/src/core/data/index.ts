@@ -10,6 +10,7 @@ export {
   fitnessKeys,
   instancesKeys,
   notificationsKeys,
+  pinsKeys,
   ANON_USER,
   keyHasUser,
   surfaceRoots,
