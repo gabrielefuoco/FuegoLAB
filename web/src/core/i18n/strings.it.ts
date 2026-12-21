@@ -311,7 +311,7 @@ export const STRINGS_IT = {
     batchConfirmFailed: "Conferma multipla fallita",
     batchConfirmNetworkError: "Errore di rete durante la conferma multipla",
     pendingHeader: "Azioni in attesa di conferma",
-    unsupportedAction: "Azione non supportata: {actionType}",
+    unsupportedAction: "Proposta non più disponibile",
     reject: "Scarta",
     confirm: "Conferma",
     saving: "Salvo...",

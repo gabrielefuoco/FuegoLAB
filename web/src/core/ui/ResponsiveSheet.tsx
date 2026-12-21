@@ -60,7 +60,7 @@ export function ResponsiveSheet({
           <div className="relative z-10 flex shrink-0 items-center justify-between px-4 py-3 shadow-[var(--ui-bar-shadow)]">
             <div className="min-w-0 pr-3">
               {title && (
-                <SheetTitle className="truncate text-body font-semibold text-primary">
+                <SheetTitle className="truncate text-title text-primary">
                   {title}
                 </SheetTitle>
               )}

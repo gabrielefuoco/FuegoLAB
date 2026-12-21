@@ -323,7 +323,7 @@ export function SourcesPanelView({
       <header className="relative z-10 shrink-0 space-y-3 bg-surface px-4 pb-3 pt-1 shadow-[var(--ui-bar-shadow)]">
         <div className="flex flex-wrap items-center gap-2">
           <Button
-            variant="soft"
+            variant="primary"
             size="sm"
             onClick={onGenerateNow}
           >

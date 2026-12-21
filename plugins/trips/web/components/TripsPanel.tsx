@@ -187,7 +187,7 @@ export function TripsPanel({
             ]}
           />
         </div>
-        <p className="truncate text-meta text-muted">{tripMeta}</p>
+        <p className="truncate text-data text-muted">{tripMeta}</p>
       </header>
 
       {days.length === 0 ? (
@@ -226,7 +226,7 @@ export function TripsPanel({
                     {activeDay.title}
                   </h3>
                 )}
-                <p className="truncate text-meta tabular-nums text-muted">{dayMeta}</p>
+                <p className="truncate text-data text-muted">{dayMeta}</p>
               </div>
 
               {activeStages.length === 0 ? (
