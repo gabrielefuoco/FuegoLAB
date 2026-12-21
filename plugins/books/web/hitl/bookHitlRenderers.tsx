@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { BookOpen, ChevronDown, RefreshCw } from "lucide-react";
 import type {
@@ -38,9 +38,16 @@ export function BookCoverThumb({
 }) {
   const [failed, setFailed] = useState(false);
 
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
   return (
     <div
-      className={`${sizeClass} shrink-0 overflow-hidden rounded-control border border-subtle bg-canvas`}
+      className={cn(
+        sizeClass,
+        "shrink-0 overflow-hidden rounded-card border border-subtle bg-elevated",
+      )}
     >
       {src && !failed ? (
         <img
@@ -52,7 +59,7 @@ export function BookCoverThumb({
         />
       ) : (
         <div className="flex h-full w-full items-center justify-center text-muted">
-          <BookOpen className={iconClass} />
+          <BookOpen className={iconClass} strokeWidth={1.5} aria-hidden="true" />
         </div>
       )}
     </div>
@@ -165,7 +172,7 @@ function BookUpsertBody({
           disabled={disabled}
           aria-expanded={detailsOpen}
           onClick={() => setDetailsOpen((v) => !v)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-pill px-2 py-1 text-micro font-medium text-accent transition-colors hover:bg-accent-soft disabled:opacity-45"
+          className="tap-target inline-flex shrink-0 items-center gap-1 rounded-control px-2 py-1 text-micro font-medium text-accent-ink transition-colors hover:bg-accent-soft disabled:opacity-45"
         >
           {detailsOpen ? t("books.closeDetails") : t("books.editDetails")}
           <ChevronDown

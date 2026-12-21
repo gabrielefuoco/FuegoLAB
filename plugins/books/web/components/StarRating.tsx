@@ -43,7 +43,7 @@ export function StarRating({
           : t("books.ratingUnrated")
       }
     >
-      <span className="inline-flex items-center gap-0.5 text-accent" aria-hidden="true">
+      <span className="inline-flex items-center gap-0.5 text-accent-ink" aria-hidden="true">
         {items.map((kind, index) => (
           <svg
             key={index}
@@ -76,7 +76,7 @@ export function StarRating({
         ))}
       </span>
       {showNumber && rating !== null && (
-        <span className="text-micro font-medium tabular-nums text-muted">
+        <span className="text-data tabular-nums text-muted">
           {formatted}
         </span>
       )}

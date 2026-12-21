@@ -12,7 +12,7 @@ import { AppWorkspace } from "@/core/layout/AppWorkspace";
 import type { WorkspacePanelState } from "@/core/layout";
 import { booksLibraryKey, fetchBooksLibrary } from "./booksApi";
 import { BooksDetailContext } from "./booksContext";
-import { buildSimilarBooksPrompt } from "./bookUtils";
+import type { BookViewPatchRequest } from "./bookUtils";
 import { BookDetailSheet } from "./components/BookDetailSheet";
 import { LibraryView } from "./components/LibraryView";
 import { bookHitlRenderers } from "./hitl/bookHitlRenderers";
@@ -24,9 +24,6 @@ export default function BooksApp() {
   const libraryKey = booksLibraryKey(userId);
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null);
   const [fallbackBook, setFallbackBook] = useState<BookItem | null>(null);
-  const [draft, setDraft] = useState<{ text: string; nonce: number } | null>(
-    null,
-  );
   const panelState = useRef<WorkspacePanelState | null>(null);
 
   const { data: books = [] } = useQuery<BookItem[]>({
@@ -71,10 +68,29 @@ export default function BooksApp() {
     [queryClient, libraryKey],
   );
 
-  const handleAskSimilar = useCallback((book: BookItem) => {
-    setDraft({ text: buildSimilarBooksPrompt(book), nonce: Date.now() });
-    panelState.current?.close();
-  }, []);
+  const handleBookUpdated = useCallback(
+    (patch?: { id: string } & BookViewPatchRequest) => {
+      if (patch) {
+        queryClient.setQueryData<BookItem[]>(libraryKey, (prev) =>
+          prev?.map((item) =>
+            item.id === patch.id
+              ? {
+                  ...item,
+                  ...(patch.status !== undefined ? { status: patch.status } : {}),
+                  ...(patch.rating !== undefined ? { rating: patch.rating } : {}),
+                  ...(patch.readAt !== undefined ? { readAt: patch.readAt } : {}),
+                  ...(patch.language !== undefined ? { language: patch.language } : {}),
+                  ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
+                  ...(patch.flair !== undefined ? { flair: patch.flair } : {}),
+                }
+              : item,
+          ),
+        );
+      }
+      void invalidateDomain(queryClient, libraryKey);
+    },
+    [queryClient, libraryKey],
+  );
 
   const detailContextValue = useMemo(
     () => ({ openBookById }),
@@ -87,9 +103,6 @@ export default function BooksApp() {
         manifest={booksManifest}
         panelStateRef={panelState}
         hitlRenderers={bookHitlRenderers}
-        pendingDraft={
-          draft ? { ...draft, forceNewChat: true } : undefined
-        }
         onActionsCommitted={handleActionsCommitted}
         panel={{
           label: t("books.tabLibrary"),
@@ -103,10 +116,7 @@ export default function BooksApp() {
               setSelectedBookId(null);
               setFallbackBook(null);
             }}
-            onUpdated={() => {
-              void invalidateDomain(queryClient, libraryKey);
-            }}
-            onAskSimilar={handleAskSimilar}
+            onUpdated={handleBookUpdated}
           />
         }
       />

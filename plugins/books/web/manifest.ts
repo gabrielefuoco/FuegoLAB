@@ -5,6 +5,7 @@ import { definePlugin } from "@fuegolab/shared/plugin-validation";
 import type { FrontendAppManifest } from "@/core/registry/types";
 import { booksCapabilities } from "../capabilities";
 import { bookHitlRenderers } from "./hitl/bookHitlRenderers";
+import { useLibraryStatus } from "./useLibraryStatus";
 
 export const booksManifest: FrontendAppManifest = definePlugin({
   id: "books",
@@ -32,6 +33,7 @@ export const booksManifest: FrontendAppManifest = definePlugin({
     },
   ],
   capabilities: booksCapabilities,
+  status: useLibraryStatus,
   // Dichiarati qui (ticket 168) perché servono anche al launcher, non solo alla chat.
   hitlRenderers: bookHitlRenderers,
   RootComponent: lazy(() => import("./BooksApp")),
