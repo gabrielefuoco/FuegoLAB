@@ -7,8 +7,52 @@
 
 @import "tailwindcss";
 
-/* JetBrains Mono, self-hosted (nessuna CDN: il font è un asset del prodotto). */
-@import "@fontsource-variable/jetbrains-mono";
+/*
+ * D1 — tre famiglie, **self-hosted** (nessuna CDN: il font è un asset del prodotto) e **solo il
+ * subset latin** in peso variabile: tre woff2 in `dist/assets`, uno per famiglia.
+ *
+ * - Newsreader Variable: titoli di vista, titoli di elemento, lettura editoriale (serif).
+ * - Inter Variable: UI, chat, descrizioni (sans).
+ * - JetBrains Mono Variable: **solo dati strutturati** — date, orari, contatori, voti, codici.
+ *
+ * I blocchi sono copiati da `@fontsource-variable/*` (subset `latin`, `wght`), uno per famiglia:
+ * importare l'`index.css` del pacchetto tirerebbe dentro anche cirillico/greco/vietnamita.
+ */
+
+/* inter-latin-wght-normal */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* newsreader-latin-wght-normal */
+@font-face {
+  font-family: "Newsreader Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("@fontsource-variable/newsreader/files/newsreader-latin-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* jetbrains-mono-latin-wght-normal */
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 /* Componenti e token di OpenUI: il foglio è importato dal modulo lazy `core/widgets/OpenUIRenderer`,
    così i suoi ~48 kB gz non stanno nel CSS d'ingresso. Qui resta solo l'ordine dei layer. */
@@ -25,77 +69,122 @@
 @source "../../../../plugins";
 
 /*
- * Token del design A2.2 (docs/spec/07-design-a22.md).
- * - Palette A2 «carta morbida»: canvas crema, superfici quasi bianche, elevate più calde;
- *   in scuro tinte calde, mai neri piatti.
- * - Forme A3: pillole, capsule, card morbide (raggi qui sotto).
- * - Ombre corte e diffuse, tinte con il colore del canvas (mai nere in chiaro).
- * Contrasti AA misurati: docs/research/core-a22-report.md.
+ * Token dell'identità editoriale v2 (docs/spec/13-identita-editoriale-v2.md, DESIGN.md §Colori).
+ *
+ * Tre famiglie (D1), scala chiusa di 9 ruoli (D2), raggi 2/4/5/8 (D6), ombre ambientali (D8).
+ * I **valori dei colori** non stanno qui: li calcola il motore puro `appearance.ts` (10 sfondi ×
+ * tinta 0–360 × Mono) e `ThemeProvider` li scrive inline su `<html>`. Il blocco `:root` qui sotto
+ * è lo **stesso risultato del motore per l'aspetto di default** (Alabastro, tinta 355): serve al
+ * primo paint senza JS, e un test verifica che i due non divergano.
  */
 
-/* Raggi e misure del pannello: uguali nei due temi. Registrati in @theme, quindi
-   esistono sia come variabili CSS sia come utility (`rounded-card`, `rounded-pill`...). */
+/* Famiglie e raggi: registrati in @theme, quindi esistono come variabili CSS e come utility
+   (`font-serif`, `rounded-card`...). */
 @theme {
   /*
-   * Una sola famiglia: JetBrains Mono. È una scelta di mondo, non un vezzo: FuegoLAB è
-   * uno strumento tecnico (agenti, file, shell) e il monospazio dà allineamento verticale
-   * gratis e un tono da strumento. Costo: la prosa lunga si legge meno velocemente di un
-   * sans, quindi la misura di lettura resta stretta (72ch) e i pesi si fermano a 500.
+   * D1 — tre famiglie, ciascuna nel suo ruolo: serif per i titoli e la lettura, sans per la UI,
+   * mono **solo** per i dati strutturati. Il costo è nel bundle (tre woff2 variabili, subset
+   * latin); il beneficio è che la prosa si legge come prosa e i numeri restano allineati.
    */
-  --font-sans: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-serif: "Newsreader Variable", Georgia, serif;
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
 
   /*
-   * Raggi: **spigoli quasi vivi**, una scala sola (14/12/2026). Il prodotto aveva due mondi — le
-   * card dritte e tutto il resto a pillola (bottone, selettore, campo, tooltip, chip) — e i due
-   * mondi si vedevano nella stessa schermata. Ora la scala è una: 4 per i controlli, 6 per le
-   * pillole e i selettori, 8 per le superfici, 12 per il composer (l'unico oggetto che sta
-   * «sotto» al testo). È il token a decidere: un componente non sceglie il proprio raggio.
+   * D6 — raggi 2 / 4 / 5 / 8. Angoli netti: badge 2, controlli 4, card e bolla 5, pannello e
+   * foglio 8. Spariscono `rounded-pill` (6) e `rounded-composer` (12); i due alias restano
+   * **deprecati** finché i componenti non sono migrati (T07/T08), con il valore del ruolo che
+   * li sostituisce.
    */
+  --radius-badge: 2px;
   --radius-control: 4px;
-  --radius-pill: 6px;
-  --radius-card: 8px;
+  --radius-card: 5px;
   --radius-panel: 8px;
   --radius-sheet: 8px;
-  --radius-composer: 12px;
-
-  /*
-   * Scala tipografica per **ruoli**, non per taglie. Cinque ruoli e due pesi (400, più
-   * `font-medium` dove serve enfasi): la gerarchia la porta la scala, non il contrasto di
-   * peso. Prima di questa scala convivevano sei taglie scelte per punto (24/16/15/14/12/11)
-   * e `font-extralight` su un titolo operativo, che è una scelta da display.
-   *
-   * Registrate in @theme: esistono come variabili CSS e come utility (`text-display`…).
-   */
-
-  /* Titolo di workspace (header). Un solo display per schermata. */
-  --text-display: 1.25rem;
-  --text-display--line-height: 1.25;
-  --text-display--letter-spacing: 0;
-
-  /* Titolo di blocco o di card. */
-  --text-title: 1rem;
-  --text-title--line-height: 1.35;
-  --text-title--letter-spacing: 0;
-
-  /* Testo corrente: messaggi, prosa, etichette di campo. */
-  --text-body: 0.875rem;
-  --text-body--line-height: 1.6;
-
-  /* Metadati: sottotitoli, stati, conteggi secondari. */
-  --text-meta: 0.75rem;
-  --text-meta--line-height: 1.45;
-
-  /* Micro: badge, pillole, divisori. Mai per testo da leggere. */
-  --text-micro: 0.6875rem;
-  --text-micro--line-height: 1.3;
-  --text-micro--letter-spacing: 0;
-
-  /* Campi di input: 16px non è una taglia, è un requisito — sotto i 16px iOS
-     ingrandisce la pagina al focus e l'utente perde il contesto. */
-  --text-field: 1rem;
-  --text-field--line-height: 1.5;
+  /* @deprecated → `rounded-control` (D6); migrazione dei componenti: T07/T08. */
+  --radius-pill: 4px;
+  /* @deprecated → `rounded-card` (D6); migrazione dei componenti: T07/T08. */
+  --radius-composer: 5px;
 }
+
+/*
+ * D2 — la scala chiusa dei 9 ruoli: **famiglia × misura × interlinea** in una classe sola.
+ *
+ * Tailwind 4.3 non legge `--text-<ruolo>--font-family` (verificato nel bundle: risolve solo
+ * `--line-height`, `--letter-spacing`, `--font-weight`). Quindi i ruoli non stanno in `@theme`
+ * come `--text-*`: sono `@utility` dichiarate qui, una via sola, e ognuna porta con sé la
+ * famiglia. `font-serif`/`font-sans`/`font-mono` restano per i casi fuori ruolo (es. i widget).
+ *
+ * Se una taglia non è in questa tabella, non esiste: niente `text-[15px]`.
+ */
+@utility text-display {
+  /* titolo di vista (header workspace, lettore); uno per schermata */
+  font-family: var(--font-serif);
+  font-size: 1.5rem; /* 24 */
+  line-height: 1.15;
+  letter-spacing: 0;
+}
+
+@utility text-title {
+  /* titolo di elemento in lista e di blocco */
+  font-family: var(--font-serif);
+  font-size: 1.0625rem; /* 17 */
+  line-height: 1.25;
+  letter-spacing: 0;
+}
+
+@utility text-subtitle {
+  /* h2 del lettore (sezioni lunghe) */
+  font-family: var(--font-serif);
+  font-size: 1.1875rem; /* 19 */
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+
+@utility text-reading {
+  /* prosa lunga: lettore artefatti, trama */
+  font-family: var(--font-serif);
+  font-size: 1.03125rem; /* 16.5 */
+  line-height: 1.6;
+}
+
+@utility text-body {
+  /* chat, descrizioni, etichette */
+  font-family: var(--font-sans);
+  font-size: 0.875rem; /* 14 */
+  line-height: 1.6;
+}
+
+@utility text-meta {
+  /* sottotitoli, stati */
+  font-family: var(--font-sans);
+  font-size: 0.75rem; /* 12 */
+  line-height: 1.45;
+}
+
+@utility text-micro {
+  /* badge, pillole, etichette brevi */
+  font-family: var(--font-sans);
+  font-size: 0.6875rem; /* 11 */
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+
+@utility text-data {
+  /* date, orari, contatori, voti, codici */
+  font-family: var(--font-mono);
+  font-size: 0.6875rem; /* 11 */
+  line-height: 1.4;
+}
+
+@utility text-field {
+  /* solo input: sotto i 16px iOS ingrandisce la pagina al focus */
+  font-family: var(--font-sans);
+  font-size: 1rem; /* 16 */
+  line-height: 1.5;
+}
+
+/* Ruolo `text-reading` dentro la prosa: la misura di lettura resta 68ch (D2, DESIGN.md). */
 
 /*
  * Spaziatura: un solo passo (4px), e si usano solo i multipli che stanno sulla griglia
@@ -105,7 +194,54 @@
  */
 
 :root {
-  color-scheme: dark;
+  /*
+   * Default = risultato del motore per l'aspetto di default (alabastro #FAFAFB, tinta 355,
+   * segui il sistema → lato chiaro). `ThemeProvider` riscrive queste variabili inline su
+   * `<html>` appena il bundle parte; lo script inline di `index.html` le anticipa prima del
+   * primo paint. Un test confronta questo blocco con `appearanceCssVars(0, 355, false)`.
+   */
+  color-scheme: light;
+
+  --bg-outer: #EEEFF0;
+  --bg-canvas: #FAFAFB;
+  --bg-surface: #FEFEFE;
+  --bg-elevated: #F0F0F1;
+  --bg-backdrop: rgba(18,20,26,0.32);
+  --bg-sidebar: #FEFEFE;
+  --border: rgba(18,20,26,0.075);
+  --border-subtle: rgba(18,20,26,0.045);
+  --border-strong: rgba(18,20,26,0.13);
+  --text-primary: #22242A;
+  --text-secondary: #707175;
+  --text-muted: #8F9093;
+  --bg-tooltip: #22242A;
+  --text-tooltip: #FAFAFB;
+
+  --success: #197449;
+  --success-soft: #DBE7E2;
+  --danger: #B5383E;
+  --danger-soft: #F0DFE1;
+  --warning: #8E6112;
+  --warning-soft: #EBE5DA;
+  --info: #2D5C96;
+  --info-soft: #DDE4ED;
+
+  --accent-softer: #F6F0F1;
+  --accent-soft: #F3E6E8;
+  --accent-border: #E7C5C9;
+  --accent: #B12F3A;
+  --accent-ink: #B12F3A;
+  --accent-on: #FFFFFF;
+
+  --shadow-soft: 0 1px 2px rgba(15,17,22,.03), 0 10px 28px -14px rgba(15,17,22,.10);
+  --shadow-lift: 0 2px 4px rgba(15,17,22,.04), 0 14px 32px -12px rgba(15,17,22,.14);
+  --shadow-sheet: 0 -10px 32px -8px rgba(15,17,22,.14);
+  --shadow-sidebar: 0 0 0 1px rgba(18,20,26,0.045), 16px 0 34px -22px rgba(15,17,22,.18);
+  --shadow-panel: 0 0 0 1px rgba(18,20,26,0.045), -16px 0 34px -22px rgba(15,17,22,.18);
+  --panel-shadow: 0 -10px 32px -8px rgba(15,17,22,.14);
+  --panel-ring: rgba(18,20,26,0.045);
+  --ui-bar-shadow: 0 1px 2px rgba(15,17,22,.03), 0 10px 28px -14px rgba(15,17,22,.10);
+  --ui-bottom-shadow: 0 -10px 32px -8px rgba(15,17,22,.14);
 
   /* Il pannello affiancato non ha token qui: i suoi numeri (300–720 px, 420 di partenza)
      stanno in `core/layout/shell.ts`, dove c'è il test che li difende. Due posti con lo
@@ -134,62 +270,19 @@
   --z-overlay: 40; /* sopra tutto: cassetti, dialoghi, pannello in overlay */
   --z-toast: 50; /* l'ultima parola: toast, popup, avvisi */
 
-  --bg-canvas: #141210;
-  --bg-surface: #1d1a17;
-  --bg-elevated: #26221e;
-  --bg-backdrop: rgb(6 4 2 / 0.72);
-  /* Le colonne (cronologia, rail, pannello) non sono la chat: una tinta propria, un filo e
-     un'ombra. **Non inventano un colore**: sono la superficie, e quello che le stacca è il filo
-     più l'ombra. Tingerle è stato il primo tentativo, ed erano o un buco (più scure del fondo) o
-     un blocco (più chiare dei controlli che ci stanno sopra). */
-  --bg-sidebar: var(--bg-surface);
-  --shadow-sidebar: 0 0 0 1px rgb(235 220 195 / 0.055), 14px 0 30px -22px rgb(0 0 0 / 0.95);
-  --shadow-panel: 0 0 0 1px rgb(235 220 195 / 0.055), -14px 0 30px -22px rgb(0 0 0 / 0.95);
-  --border-subtle: rgb(235 220 195 / 0.11);
-  --border-strong: rgb(235 220 195 / 0.22);
+  /*
+   * Da qui in giù: solo ciò che NON dipende dall'aspetto. I colori (canvas, superfici, bordi,
+   * testi, semantici, accento, ombre) li scrive il motore inline su `<html>` (vedi il blocco
+   * `:root` in testa e `appearance.ts`); qui restano piani di impilamento, alone di focus
+   * derivato dall'accento, scrollbar, movimento e safe-area.
+   */
 
-  --text-primary: #f2ede4;
-  --text-secondary: #b7ada0;
-  --text-muted: #998f82;
-
-  /* Tooltip: testo invertito, derivato — non un colore nuovo. */
-  --bg-tooltip: var(--text-primary);
-  --text-tooltip: var(--bg-surface);
-
-  --danger: #e88282;
-  --danger-soft: #331d1d;
-
-  /* Semantici di stato: tre colori mancavano, e i componenti di OpenUI li chiedono
-     (Callout, Toast, form). Tinte prese dagli accenti esistenti, non inventate. */
-  --success: #5cc48b;
-  --success-soft: #1b3023;
-  --warning: #deb354;
-  --warning-soft: #2e2412;
-  --info: #7aaee8;
-  --info-soft: #182536;
-
-  --accent: #5cc48b;
-  --accent-soft: #1b3023;
-  --accent-fg: #0b2417;
-
-  --shadow-soft: 0 1px 2px rgb(6 4 2 / 0.34), 0 4px 14px -6px rgb(6 4 2 / 0.46),
-    inset 0 1px 0 rgb(255 245 230 / 0.03);
-  --shadow-lift: 0 3px 8px rgb(6 4 2 / 0.46), 0 14px 32px -10px rgb(6 4 2 / 0.68),
-    inset 0 1px 0 rgb(255 245 230 / 0.05);
-
-  /* Alone di focus del composer: deriva dall'accento attivo, quindi vale per tutti e cinque
-     gli accenti. `ring` + `glow` insieme danno un alone soffice invece di una linea netta. */
+  /* Alone di focus del composer: deriva dall'accento attivo (in tinta continua), quindi vale
+     per qualunque tinta. `ring` + `glow` insieme danno un alone soffice invece di una linea. */
   --composer-focus-ring: color-mix(in oklab, var(--accent) 36%, transparent);
   --composer-focus-glow: color-mix(in oklab, var(--accent) 15%, transparent);
 
-  /* Cornice del pannello secondario: in scuro l'ombra da sola sparisce, quindi serve un'ombra
-     più fonda e un anello un filo più marcato del border-subtle. */
-  --panel-shadow: 0 12px 34px -18px rgb(0 0 0 / 0.9), 0 2px 6px -2px rgb(0 0 0 / 0.5);
-  --panel-ring: rgb(235 220 195 / 0.16);
-
-  /* Token UI additivi (coerenza barre, colonne di lettura e scrollbar) */
-  --ui-bar-shadow: 0 2px 6px rgb(6 4 2 / 0.36), 0 8px 20px -10px rgb(6 4 2 / 0.56);
-  --ui-bottom-shadow: 0 -2px 6px rgb(6 4 2 / 0.32), 0 -8px 20px -10px rgb(6 4 2 / 0.52);
+  /* Scrollbar: tinta derivata dal testo, non un colore nuovo. */
   --ui-scroll-thumb: color-mix(in oklab, var(--text-primary) 24%, transparent);
   --ui-scroll-thumb-hover: color-mix(in oklab, var(--text-primary) 40%, transparent);
 
@@ -204,145 +297,66 @@
   --kb-inset: env(safe-area-inset-bottom, 0px);
 }
 
+/*
+ * Primo avvio su un sistema in modalità scura, **senza** specchio in `localStorage`: valgono i
+ * default scuri (Grafite #1C1D21, tinta 355). Sono gli stessi valori di
+ * `appearanceCssVars(5, 355, false)`; appena il bundle parte, `ThemeProvider` scrive inline e
+ * questo blocco resta solo come rete. Stessa specificità di `:root`: vince chi arriva dopo.
+ */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --bg-outer: #121315;
+    --bg-canvas: #1C1D21;
+    --bg-surface: #28292D;
+    --bg-elevated: #333437;
+    --bg-backdrop: rgba(6,8,12,0.62);
+    --bg-sidebar: #28292D;
+    --border: rgba(255,255,255,0.08);
+    --border-subtle: rgba(255,255,255,0.045);
+    --border-strong: rgba(255,255,255,0.16);
+    --text-primary: #EDEDED;
+    --text-secondary: #A2A2A4;
+    --text-muted: #7A7B7D;
+    --bg-tooltip: #EDEDED;
+    --text-tooltip: #1C1D21;
+
+    --success: #5CC48B;
+    --success-soft: #253430;
+    --danger: #E88282;
+    --danger-soft: #392B2F;
+    --warning: #DEB354;
+    --warning-soft: #373228;
+    --info: #7AAEE8;
+    --info-soft: #29313D;
+
+    --accent-softer: #252125;
+    --accent-soft: #2F2429;
+    --accent-border: #4C3036;
+    --accent: #D66673;
+    --accent-ink: #D66673;
+    --accent-on: #000000;
+
+    --shadow-soft: 0 1px 2px rgba(0,0,0,.20), 0 10px 28px -14px rgba(0,0,0,.45);
+    --shadow-lift: 0 2px 4px rgba(0,0,0,.25), 0 14px 32px -12px rgba(0,0,0,.55);
+    --shadow-sheet: 0 -10px 32px -8px rgba(0,0,0,.55);
+    --shadow-sidebar: 0 0 0 1px rgba(255,255,255,0.045), 16px 0 34px -22px rgba(0,0,0,.75);
+    --shadow-panel: 0 0 0 1px rgba(255,255,255,0.045), -16px 0 34px -22px rgba(0,0,0,.75);
+    --panel-shadow: 0 -10px 32px -8px rgba(0,0,0,.55);
+    --panel-ring: rgba(255,255,255,0.045);
+    --ui-bar-shadow: 0 1px 2px rgba(0,0,0,.20), 0 10px 28px -14px rgba(0,0,0,.45);
+    --ui-bottom-shadow: 0 -10px 32px -8px rgba(0,0,0,.55);
+  }
+}
+
 [data-kb-open="true"] {
   --kb-inset: 0px;
 }
 
-[data-theme="light"] {
-  color-scheme: light;
-
-  --bg-canvas: #f6f3ec;
-  --bg-surface: #fffefb;
-  --bg-elevated: #efeae0;
-  --bg-backdrop: rgb(34 29 24 / 0.28);
-  --bg-sidebar: var(--bg-surface);
-  --shadow-sidebar: 0 0 0 1px rgb(120 100 70 / 0.085), 16px 0 34px -22px rgb(120 100 70 / 0.5);
-  --shadow-panel: 0 0 0 1px rgb(120 100 70 / 0.085), -16px 0 34px -22px rgb(120 100 70 / 0.5);
-  --border-subtle: rgb(120 100 70 / 0.14);
-  --border-strong: rgb(120 100 70 / 0.26);
-
-  --text-primary: #221d18;
-  --text-secondary: #5c5246;
-  --text-muted: #6f6457;
-
-  /* Tooltip: testo invertito, derivato — non un colore nuovo. */
-  --bg-tooltip: var(--text-primary);
-  --text-tooltip: var(--bg-surface);
-
-  --danger: #b5383e;
-  --danger-soft: #f5e1e1;
-
-  --success: #197449;
-  --success-soft: #dcece2;
-  --warning: #8e6112;
-  --warning-soft: #f3ead6;
-  --info: #2d5c96;
-  --info-soft: #e0eaf5;
-
-  --accent: #197449;
-  --accent-soft: #dcece2;
-  --accent-fg: #fffefb;
-
-  /* tinta del canvas: rgb(120 100 70) */
-  --shadow-soft: 0 1px 2px rgb(120 100 70 / 0.06), 0 4px 12px -6px rgb(120 100 70 / 0.12);
-  --shadow-lift: 0 1px 2px rgb(120 100 70 / 0.06), 0 8px 24px -12px rgb(120 100 70 / 0.18);
-
-  --composer-focus-ring: color-mix(in oklab, var(--accent) 26%, transparent);
-  --composer-focus-glow: color-mix(in oklab, var(--accent) 11%, transparent);
-
-  --panel-shadow: 0 12px 30px -18px rgb(120 100 70 / 0.34), 0 2px 6px -2px rgb(120 100 70 / 0.10);
-  --panel-ring: var(--border-subtle);
-
-  --ui-bar-shadow: 0 1px 2px rgb(120 100 70 / 0.05), 0 6px 16px -8px rgb(120 100 70 / 0.14);
-  --ui-bottom-shadow: 0 -1px 2px rgb(120 100 70 / 0.05), 0 -6px 16px -8px rgb(120 100 70 / 0.12);
-  --ui-scroll-thumb: color-mix(in oklab, var(--text-primary) 20%, transparent);
-  --ui-scroll-thumb-hover: color-mix(in oklab, var(--text-primary) 34%, transparent);
-}
-
-/* Accenti scuri (default di :root) */
-[data-accent="fuego"] {
-  /* Rosso del logo FuegoLAB: #f02030 (contrasto 4.4:1 sul canvas scuro: AA large/UI, non AA
-     per testo piccolo; se serve testo piccolo usare --accent-soft o il tema chiaro) */
-  --accent: #f02030;
-  --accent-soft: #3a1518;
-  --accent-fg: #1b0507;
-}
-
-[data-accent="green"] {
-  --accent: #5cc48b;
-  --accent-soft: #1b3023;
-  --accent-fg: #0b2417;
-}
-
-[data-accent="purple"] {
-  --accent: #ba96e6;
-  --accent-soft: #261e33;
-  --accent-fg: #1b1229;
-}
-
-[data-accent="red"] {
-  --accent: #e88282;
-  --accent-soft: #331d1d;
-  --accent-fg: #291010;
-}
-
-[data-accent="yellow"] {
-  --accent: #deb354;
-  --accent-soft: #2e2412;
-  --accent-fg: #241a08;
-}
-
-[data-accent="blue"] {
-  --accent: #7aaee8;
-  --accent-soft: #182536;
-  --accent-fg: #0e1b2b;
-}
-
-/* Accenti chiari: AA su canvas, superfici, elevate e su --accent-fg */
-[data-theme="light"][data-accent="fuego"],
-[data-theme="light"] [data-accent="fuego"] {
-  /* Stesso rosso del logo, scurito quanto basta: 5.3:1 sul canvas crema, 5.8:1 con --accent-fg */
-  --accent: #c81524;
-  --accent-soft: #f7e0e2;
-  --accent-fg: #fffefb;
-}
-
-[data-theme="light"][data-accent="green"],
-[data-theme="light"] [data-accent="green"] {
-  --accent: #197449;
-  --accent-soft: #dcece2;
-  --accent-fg: #fffefb;
-}
-
-[data-theme="light"][data-accent="purple"],
-[data-theme="light"] [data-accent="purple"] {
-  --accent: #6b4296;
-  --accent-soft: #e9e2f3;
-  --accent-fg: #fffefb;
-}
-
-[data-theme="light"][data-accent="red"],
-[data-theme="light"] [data-accent="red"] {
-  --accent: #b5383e;
-  --accent-soft: #f5e1e1;
-  --accent-fg: #fffefb;
-}
-
-[data-theme="light"][data-accent="yellow"],
-[data-theme="light"] [data-accent="yellow"] {
-  --accent: #8e6112;
-  --accent-soft: #f3ead6;
-  --accent-fg: #fffefb;
-}
-
-[data-theme="light"][data-accent="blue"],
-[data-theme="light"] [data-accent="blue"] {
-  --accent: #2d5c96;
-  --accent-soft: #e0eaf5;
-  --accent-fg: #fffefb;
-}
 
 @theme inline {
+  --color-outer: var(--bg-outer);
   --color-canvas: var(--bg-canvas);
   --color-surface: var(--bg-surface);
   --color-elevated: var(--bg-elevated);
@@ -352,6 +366,7 @@
   --shadow-panel: var(--shadow-panel);
   --color-tooltip: var(--bg-tooltip);
   --color-tooltip-fg: var(--text-tooltip);
+  --color-border: var(--border);
   --color-subtle: var(--border-subtle);
   --color-strong: var(--border-strong);
 
@@ -359,9 +374,17 @@
   --color-secondary: var(--text-secondary);
   --color-muted: var(--text-muted);
 
+  /* D4 — la scala dell'accento: softer/soft/border per gli stati secondari, `accent` pieno
+     (uno per schermata), `accent-ink` per l'accento **come testo**, `accent-on` per ciò che
+     sta sopra un riempimento. `accent-fg` resta come alias deprecato di `accent-on`. */
   --color-accent: var(--accent);
+  --color-accent-softer: var(--accent-softer);
   --color-accent-soft: var(--accent-soft);
-  --color-accent-fg: var(--accent-fg);
+  --color-accent-border: var(--accent-border);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-on: var(--accent-on);
+  /* @deprecated → `accent-on` (D4/D20); migrazione dei componenti in fase 3–4. */
+  --color-accent-fg: var(--accent-on);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-success: var(--success);
@@ -372,7 +395,8 @@
   --color-info-soft: var(--info-soft);
 }
 
-/* Ombre come utility (`shadow-soft`, `shadow-lift`): leggono il token del tema attivo. */
+/* Ombre come utility (`shadow-soft`, `shadow-lift`, `shadow-sheet`): leggono il token del tema
+   attivo (D8). */
 @utility shadow-soft {
   box-shadow: var(--shadow-soft);
 }
@@ -381,24 +405,31 @@
   box-shadow: var(--shadow-lift);
 }
 
-html,
+@utility shadow-sheet {
+  box-shadow: var(--shadow-sheet);
+}
+
+html {
+  height: 100%;
+  /* Il fondo esterno (fuori dalla shell, overscroll) è un filo più profondo del canvas. */
+  background-color: var(--bg-outer);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
 body,
 #root {
   height: 100%;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: none;
 }
 
 /*
- * La famiglia del prodotto è **una**: `--font-sans` è JetBrains Mono (D2). Questa regola stava
- * fuori da ogni layer e con lo stack di sistema: batteva il preflight e la dichiarazione di
- * `@theme`, quindi la cornice era in Segoe UI e i widget in mono — due caratteri nella stessa
- * risposta, misurati 84 nodi contro 64.
+ * Il foglio base (D1): il corpo è in **sans** (Inter), non più in mono. La famiglia si dichiara
+ * qui una volta e legge il token; ogni ruolo (`text-display`… `text-data`) porta la sua.
  *
- * Ora è in `@layer base` (così una utility può ancora sovrascriverla, quando serve) e legge il
- * token: cambiare famiglia è una riga sola, e non c'è un secondo posto dove dimenticarsene.
+ * Sta in `@layer base`, non fuori: una regola unlayered vince su *qualsiasi* layer e battere il
+ * preflight è stato per due giri il motivo per cui la cornice era in Segoe UI.
  */
 @layer base {
   body {
@@ -849,7 +880,7 @@ body,
   --openui-text-neutral-tertiary: var(--text-muted);
   --openui-text-neutral-link: var(--accent);
   --openui-text-brand: var(--accent);
-  --openui-text-accent-primary: var(--accent-fg);
+  --openui-text-accent-primary: var(--accent-on);
   --openui-text-danger-primary: var(--danger);
   --openui-text-success-primary: var(--success);
   --openui-text-alert-primary: var(--warning);
@@ -892,7 +923,7 @@ body,
   --openui-radius-2xl: var(--radius-control);
   --openui-radius-5xl: var(--radius-card);
   --openui-radius-6xl: var(--radius-sheet);
-  --openui-radius-full: var(--radius-pill);
+  --openui-radius-full: var(--radius-control);
 
   /* Ombre: le loro sono molto più leggere; le aggancio alle nostre due. */
   --openui-shadow-s: var(--shadow-soft);
@@ -901,7 +932,8 @@ body,
   --openui-shadow-xl: var(--shadow-lift);
   --openui-shadow-2xl: var(--shadow-lift);
 
-  /* Famiglie: le shorthand composite sono nel file generato accanto. */
+  /* Famiglie: il corpo dei widget è sans (Inter), i numeri in mono; le shorthand composite sono
+     nel file generato accanto (da rigenerare con i ruoli nuovi in T17). */
   --openui-font-body: var(--font-sans);
   --openui-font-heading: var(--font-sans);
   --openui-font-label: var(--font-sans);
