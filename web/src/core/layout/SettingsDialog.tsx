@@ -350,10 +350,9 @@ export function SettingsDialog({
         )}
       </DialogContent>
     </Dialog>
-    <AppearancePanel
-      open={appearanceOpen}
-      onClose={() => setAppearanceOpen(false)}
-    />
+    {appearanceOpen ? (
+      <AppearancePanel open onClose={() => setAppearanceOpen(false)} />
+    ) : null}
     </>
   );
 }
