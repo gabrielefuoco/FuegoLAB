@@ -13,10 +13,12 @@ import { Button, useToast } from "@/core/ui";
 import { appAgentLabel } from "./inboxLabels";
 
 /**
- * La card HITL **dentro il popup delle notifiche** (ticket 192/211): stessa card del
- * plugin (`HitlCard`, lo stesso renderer della chat) e stesse rotte di conferma/scarto che
- * usava l'inbox del launcher. Quando l'azione si risolve esce dal popup; il turno riprende
- * come sempre, non c'è un secondo stato da riconciliare.
+ * La card HITL **dentro il popup delle notifiche** (D5, D12, T11): stessa card del plugin
+ * (`HitlCard`, lo stesso renderer della chat) e stesse rotte di conferma/scarto. È l'unica
+ * eccezione alla regola «niente card» nell'inbox (D5).
+ *
+ * Non si avvolge `HitlCard` dentro `ActionCard` perché `ActionCard` è un `<button>` e
+ * annidare i bottoni Conferma/Scarta al suo interno produrrebbe HTML invalido.
  *
  * Un `409` qui è normale più che in chat: nel frattempo l'azione può essere stata risolta
  * da un altro dispositivo. Si mostra il motivo nel toast e la notifica si rilegge.
