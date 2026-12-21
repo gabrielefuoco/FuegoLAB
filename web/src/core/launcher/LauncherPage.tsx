@@ -1,16 +1,13 @@
-import { Bell, ChevronRight, LogOut, Search, Settings, X } from "lucide-react";
+import { Bell, ChevronRight, LogOut, Palette, Search, Settings, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import type { AccentColor } from "@fuegolab/shared/apps";
 import { frontendApps } from "@/apps/registry";
 import { openCommandPalette } from "@/core/command/bus";
 import { useAuth } from "@/core/auth/AuthContext";
 import { t } from "@/core/i18n/strings.it";
-import { BrandMark } from "@/core/layout";
+import { AppearancePanel, BrandMark } from "@/core/layout";
 import { UnreadBadge, useUnreadBadges } from "@/core/notifications";
-import { useTheme } from "@/core/theme/ThemeProvider";
-import type { ThemeMode } from "@/core/theme/themeMode";
-import { Button, cn, IconButton, SegmentedControl, Tooltip } from "@/core/ui";
+import { Button, cn, IconButton, ListRow, Tooltip } from "@/core/ui";
 import { NotificationsPopup } from "./NotificationsPopup";
 import {
   Dialog,
@@ -21,21 +18,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/core/ui/shadcn/dialog";
-
-const ACCENT_OPTIONS: { id: AccentColor; label: string }[] = [
-  { id: "fuego", label: t("launcher.accentFuego") },
-  { id: "green", label: t("launcher.accentGreen") },
-  { id: "purple", label: t("launcher.accentPurple") },
-  { id: "red", label: t("launcher.accentRed") },
-  { id: "yellow", label: t("launcher.accentYellow") },
-  { id: "blue", label: t("launcher.accentBlue") },
-];
-
-const THEME_OPTIONS: readonly { value: ThemeMode; label: string }[] = [
-  { value: "system", label: t("launcher.themeSystem") },
-  { value: "light", label: t("launcher.themeLight") },
-  { value: "dark", label: t("launcher.themeDark") },
-];
 
 const IS_MAC =
   typeof navigator !== "undefined" &&
@@ -62,8 +44,8 @@ function unreadCountText(count: number): string {
 export function LauncherPage() {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
-  const { accent, setAccent, themeMode, setThemeMode } = useTheme();
-  const [showAppearance, setShowAppearance] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showAppearancePanel, setShowAppearancePanel] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const badges = useUnreadBadges();
 
@@ -131,7 +113,7 @@ export function LauncherPage() {
               </IconButton>
             </Tooltip>
 
-            <Dialog open={showAppearance} onOpenChange={setShowAppearance}>
+            <Dialog open={showSettings} onOpenChange={setShowSettings}>
               <Tooltip label={t("shell.settings")} side="bottom">
                 <DialogTrigger asChild>
                   <IconButton
@@ -165,42 +147,22 @@ export function LauncherPage() {
                 </DialogHeader>
 
                 <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-meta text-secondary">
-                      {t("launcher.themeLabel")}
-                    </span>
-                    <SegmentedControl
-                      size="sm"
-                      className="bg-canvas"
-                      ariaLabel={t("launcher.themeLabel")}
-                      value={themeMode}
-                      onChange={setThemeMode}
-                      options={THEME_OPTIONS}
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-meta text-secondary">
-                      {t("launcher.accentLabel")}
-                    </span>
-                    <div className="flex items-center gap-3">
-                      {ACCENT_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          data-accent={opt.id}
-                          aria-label={opt.label}
-                          aria-pressed={accent === opt.id}
-                          onClick={() => setAccent(opt.id)}
-                          className={cn(
-                            "tap-target-square tap-target-block relative h-6 w-6 rounded-control transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)]",
-                            accent === opt.id &&
-                              "scale-110 ring-2 ring-primary ring-offset-2 ring-offset-surface",
-                          )}
-                          style={{ backgroundColor: "var(--accent)" }}
+                  <div className="overflow-hidden rounded-card bg-canvas [&>*:last-child]:border-b-0">
+                    <ListRow
+                      leading={<Palette className="h-4 w-4 text-muted" />}
+                      title={t("shell.appearanceTitle")}
+                      subtitle={t("shell.appearanceHint")}
+                      trailing={
+                        <ChevronRight
+                          className="h-4 w-4 text-muted transition-transform duration-[var(--motion-fast)] ease-[var(--ease-out)] group-hover/row:translate-x-0.5"
+                          aria-hidden="true"
                         />
-                      ))}
-                    </div>
+                      }
+                      onClick={() => {
+                        setShowSettings(false);
+                        setShowAppearancePanel(true);
+                      }}
+                    />
                   </div>
 
                   <div className="border-t border-subtle pt-4">
@@ -307,6 +269,11 @@ export function LauncherPage() {
       <NotificationsPopup
         open={showNotifications}
         onClose={() => setShowNotifications(false)}
+      />
+
+      <AppearancePanel
+        open={showAppearancePanel}
+        onClose={() => setShowAppearancePanel(false)}
       />
     </div>
   );

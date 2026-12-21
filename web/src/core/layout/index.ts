@@ -1,4 +1,8 @@
 export {
+  AppearancePanel,
+  type AppearancePanelProps,
+} from "./AppearancePanel";
+export {
   AppWorkspace,
   type AppWorkspacePanel,
   type AppWorkspaceProps,

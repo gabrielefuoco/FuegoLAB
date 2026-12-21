@@ -227,16 +227,30 @@ describe("LauncherPage", () => {
       click(paletteBtn);
       expect(paletteCalls).toBe(1);
 
-      // Dialogo impostazioni
+      // Dialogo impostazioni: voce «Aspetto» senza i 3 modi né i 6 swatch
       const settingsBtn = host.querySelector('button[aria-label="Impostazioni"]')!;
       click(settingsBtn);
       await attendi(20);
       const settingsDialog = document.body.querySelector('[role="dialog"]');
       expect(settingsDialog?.textContent).toContain("Gabriele Fuoco · gabriele@fuegolab.local");
-      expect(settingsDialog?.textContent).toContain("Tema");
-      expect(settingsDialog?.textContent).toContain("Accento");
+      expect(settingsDialog?.textContent).toContain("Aspetto");
+      expect(settingsDialog?.textContent).not.toContain("Tema");
+      expect(settingsDialog?.textContent).not.toContain("Fuego");
+      expect(settingsDialog?.textContent).not.toContain("Verde");
+      expect(settingsDialog?.textContent).not.toContain("Sistema");
+      expect(settingsDialog?.querySelector('[data-accent]')).toBeNull();
 
-      // Chiudi impostazioni con Esc, poi apri notifiche
+      // Cliccando «Aspetto» si apre il pannello Aspetto
+      const aspectBtn = [...settingsDialog!.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("Aspetto"),
+      )!;
+      click(aspectBtn);
+      await attendi(20);
+      const aspectSheet = document.body.querySelector('[role="dialog"]');
+      expect(aspectSheet?.textContent).toContain("Segui il sistema");
+      expect(aspectSheet?.textContent).toContain("Scala dei toni");
+
+      // Chiudi pannello Aspetto con Esc, poi apri notifiche
       act(() => {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       });
