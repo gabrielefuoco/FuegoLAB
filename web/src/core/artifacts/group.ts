@@ -124,9 +124,71 @@ export function folderOf(artifact: Pick<ArtifactDto, "path">): string {
   return artifactFolder(artifact.path);
 }
 
-/** L'etichetta di una cartella: il path, o «Senza cartella» per la radice. */
+/** L'etichetta leggibile di una cartella (mai il path completo): `studio/00-python-base` → «Python base». */
 export function folderLabel(folder: string): string {
-  return folder === "" ? t("artifactsLibrary.folderRoot") : folder;
+  const trimmed = folder.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+  if (trimmed === "") return t("artifactsLibrary.folderRoot");
+  const segments = trimmed.split("/").filter(Boolean);
+  const last = segments[segments.length - 1] ?? trimmed;
+  const withoutPrefix = last.replace(/^\d+[\s._-]+/, "");
+  const raw = (withoutPrefix || last).replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!raw) return t("artifactsLibrary.folderRoot");
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+/** Tutte le cartelle presenti fra gli artefatti, ordinate per etichetta leggibile. */
+export function artifactFolderOptions(
+  artifacts: readonly ArtifactDto[],
+): Array<{ key: string; label: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const artifact of artifacts) {
+    const key = folderOf(artifact);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort(([a], [b]) => {
+      if (a === b) return 0;
+      if (a === "") return 1;
+      if (b === "") return -1;
+      return folderLabel(a).localeCompare(folderLabel(b), "it");
+    })
+    .map(([key, count]) => ({ key, label: folderLabel(key), count }));
+}
+
+const READING_TIME_KEYS = [
+  "readingTime",
+  "reading_time",
+  "readTime",
+  "read_time",
+  "readingMinutes",
+  "reading_minutes",
+  "durata",
+  "duration",
+  "tempo_lettura",
+] as const;
+
+/** Durata di lettura se presente nel frontmatter (es. `5 min`), altrimenti `null`. */
+export function artifactReadingTime(
+  artifact: Pick<ArtifactDto, "frontmatter">,
+): string | null {
+  const fm = artifact.frontmatter;
+  if (!fm || typeof fm !== "object") return null;
+  for (const key of READING_TIME_KEYS) {
+    const value = fm[key];
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+      return t("artifactsReader.readingMinutes", { minutes: Math.round(value) });
+    }
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!trimmed) continue;
+      const numeric = Number(trimmed);
+      if (Number.isFinite(numeric) && numeric > 0) {
+        return t("artifactsReader.readingMinutes", { minutes: Math.round(numeric) });
+      }
+      return trimmed;
+    }
+  }
+  return null;
 }
 
 /**

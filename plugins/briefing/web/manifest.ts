@@ -1,9 +1,37 @@
 import { lazy } from "react";
 import { Newspaper } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
+import { useNotificationsQuery } from "@/core/notifications/queries";
 import { definePlugin } from "@fuegolab/shared/plugin-validation";
 import type { FrontendAppManifest } from "@/core/registry/types";
 import { briefingCapabilities } from "../capabilities";
+
+function isToday(iso: string): boolean {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return false;
+  const now = new Date();
+  return (
+    parsed.getFullYear() === now.getFullYear() &&
+    parsed.getMonth() === now.getMonth() &&
+    parsed.getDate() === now.getDate()
+  );
+}
+
+/**
+ * Riga di stato in Home (D11, T16): legge le notifiche già in cache.
+ * Caricamento, errore o nessun briefing oggi → `null`.
+ */
+function useBriefingStatus(): string | null {
+  const notificationsQuery = useNotificationsQuery();
+  if (notificationsQuery.isLoading || notificationsQuery.isError) return null;
+  const hasToday = (notificationsQuery.data?.notifications ?? []).some(
+    (notification) =>
+      notification.link.appId === "briefing" &&
+      notification.type === "artifact" &&
+      isToday(notification.createdAt),
+  );
+  return hasToday ? t("artifactsReader.briefingStatusNewToday") : null;
+}
 
 /**
  * Manifest web del plugin Briefing (ticket 184, pannello dal 187).
@@ -19,6 +47,7 @@ export const briefingManifest: FrontendAppManifest = definePlugin({
   basePath: "/briefing",
   icon: Newspaper,
   category: "quotidiano",
+  status: useBriefingStatus,
   layout: "focus",
   hasPanel: true,
   frame: "core",

@@ -350,7 +350,7 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .md-prose .md-callout-note::before {
@@ -403,4 +403,63 @@
 
 .md-prose .md-callout > :last-child {
   margin-bottom: 0;
+}
+
+/* ── Lettore editoriale degli artefatti (D14, D20, T16) ──────────────────── */
+
+.md-editorial {
+  max-width: var(--reading-column, 68ch);
+}
+
+.md-editorial .md-prose p {
+  font-family: var(--font-serif);
+  font-size: 1.03125rem;
+  line-height: 1.6;
+}
+
+.md-editorial .md-prose h1,
+.md-editorial .md-prose h2 {
+  font-family: var(--font-serif);
+  font-size: 1.1875rem;
+  line-height: 1.3;
+  font-weight: 500;
+}
+
+.md-editorial .md-prose h3,
+.md-editorial .md-prose h4 {
+  font-family: var(--font-serif);
+  font-size: 1.0625rem;
+  line-height: 1.25;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.md-editorial .md-prose ul,
+.md-editorial .md-prose ol,
+.md-editorial .md-prose li {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.md-editorial .md-prose table {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+}
+
+.md-editorial .md-prose blockquote {
+  margin: 0.75rem 0;
+  border-left: 2px solid var(--accent);
+  padding-left: 0.875rem;
+  font-family: var(--font-serif);
+  font-size: 1.03125rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.md-editorial .md-prose .md-callout {
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: var(--radius-control);
 }

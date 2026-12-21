@@ -361,16 +361,17 @@ describe("la lista degli artefatti dell'istanza, per cartella", () => {
         (c) => c.method === "GET" && c.url === `/api/apps/books/artifacts?instance=${ISTANZA}`,
       ),
     ).toBe(true);
-    // I gruppi per cartella, in ordine alfabetico.
+    // I gruppi per cartella, con nome leggibile in ordine alfabetico.
     const sezioni = [...host.querySelectorAll("section[aria-label]")].map((s) =>
       s.getAttribute("aria-label"),
     );
-    expect(sezioni).toEqual(["archivio", "briefings", "report"]);
-    expect(host.querySelector('section[aria-label="briefings"]')?.textContent).toContain("briefings/2026-12-16.md");
-    expect(host.querySelector('section[aria-label="report"]')?.textContent).toContain("Report mensile");
-    expect(host.querySelector('section[aria-label="report"]')?.textContent).toContain("Pagina HTML");
-    expect(host.querySelector('section[aria-label="briefings"]')?.textContent).toContain("Markdown");
-    expect(host.querySelector('section[aria-label="archivio"]')?.textContent).toContain("Archivio");
+    expect(sezioni).toEqual(["Archivio", "Briefings", "Report"]);
+    expect(host.querySelector('section[aria-label="Briefings"]')?.textContent).toContain("Il briefing di oggi");
+    expect(host.querySelector('section[aria-label="Briefings"]')?.textContent).not.toContain(".md");
+    expect(host.querySelector('section[aria-label="Briefings"]')?.textContent).not.toContain("Markdown");
+    expect(host.querySelector('section[aria-label="Report"]')?.textContent).toContain("Report mensile");
+    expect(host.querySelector('section[aria-label="Report"]')?.textContent).not.toContain("Pagina HTML");
+    expect(host.querySelector('section[aria-label="Archivio"]')?.textContent).toContain("Archivio");
   });
 
   test("una cartella si chiude e si riapre dal suo titolo", async () => {
@@ -382,22 +383,22 @@ describe("la lista degli artefatti dell'istanza, per cartella", () => {
     await attendi(() => host.textContent?.includes("Report mensile") ?? false);
 
     const bottone = host.querySelector(
-      'button[aria-label="Apri o chiudi la cartella report"]',
+      'button[aria-label="Apri o chiudi la cartella Report"]',
     ) as HTMLButtonElement;
     expect(bottone.getAttribute("aria-expanded")).toBe("true");
     // L'intestazione della cartella è un bersaglio comodo, non una riga alta 14px.
     expect(bottone.className).toContain("tap-target");
     clicca(bottone);
-    expect(host.querySelector('section[aria-label="report"]')?.textContent).not.toContain(
+    expect(host.querySelector('section[aria-label="Report"]')?.textContent).not.toContain(
       "Report mensile",
     );
     expect(
       host
-        .querySelector('button[aria-label="Apri o chiudi la cartella report"]')
+        .querySelector('button[aria-label="Apri o chiudi la cartella Report"]')
         ?.getAttribute("aria-expanded"),
     ).toBe("false");
-    clicca(host.querySelector('button[aria-label="Apri o chiudi la cartella report"]')!);
-    expect(host.querySelector('section[aria-label="report"]')?.textContent).toContain(
+    clicca(host.querySelector('button[aria-label="Apri o chiudi la cartella Report"]')!);
+    expect(host.querySelector('section[aria-label="Report"]')?.textContent).toContain(
       "Report mensile",
     );
   });
@@ -464,11 +465,17 @@ describe("la lista degli artefatti dell'istanza, per cartella", () => {
     }) as typeof URL.createObjectURL;
     URL.revokeObjectURL = (() => {}) as typeof URL.revokeObjectURL;
     try {
-      const scarica = host.querySelector(
-        'button[aria-label="Scarica Il briefing di oggi"]',
-      ) as HTMLButtonElement;
-      expect(scarica).not.toBeNull();
-      clicca(scarica);
+      const trigger = host.querySelector(
+        'button[aria-label="Altre azioni"]',
+      ) as HTMLElement;
+      expect(trigger).not.toBeNull();
+      apriMenu(trigger);
+      await attendi(() => document.body.querySelector('[role="menu"]') !== null);
+      const scarica = [...document.body.querySelectorAll('[role="menuitem"]')].find((el) =>
+        el.textContent?.includes("Scarica"),
+      );
+      expect(scarica).toBeDefined();
+      clicca(scarica!);
       expect(linkCliccati).toHaveLength(1);
       expect(linkCliccati[0]!.getAttribute("download")).toBe("2026-12-16.md");
       expect(linkCliccati[0]!.getAttribute("href")).toContain("blob:artefatto");
@@ -522,44 +529,70 @@ describe("la libreria: filtri per proprietà, ordinamento, scheda", () => {
     ];
   }
 
-  const chip = (host: HTMLElement, testo: string): HTMLButtonElement =>
-    [...host.querySelectorAll("button")].find(
+  const tabDi = (host: HTMLElement, label: string): HTMLButtonElement =>
+    [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) =>
+      tab.textContent?.startsWith(label),
+    ) as HTMLButtonElement;
+
+  const bottoneTesto = (root: ParentNode, testo: string): HTMLButtonElement =>
+    [...root.querySelectorAll<HTMLButtonElement>("button")].find(
       (b) => b.textContent?.trim() === testo,
     ) as HTMLButtonElement;
 
-  test("filtra per status: solo le bozze, e «Tutti» rimette tutto", async () => {
+  const bottoneFiltri = (host: HTMLElement): HTMLButtonElement =>
+    [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.getAttribute("aria-haspopup") === "dialog" && b.textContent?.includes("Filtri"),
+    ) as HTMLButtonElement;
+
+  const opzioneFiltro = (legendLabel: string, optionLabel: string): HTMLButtonElement => {
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    const fieldset = [...dialog.querySelectorAll("fieldset")].find(
+      (fs) => fs.querySelector("legend")?.textContent?.trim() === legendLabel,
+    )!;
+    return [...fieldset.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.querySelector("span")?.textContent?.trim() === optionLabel,
+    ) as HTMLButtonElement;
+  };
+
+  test("filtra per status: solo le bozze, e «Tutte» rimette tutto", async () => {
     treArtefatti();
     const host = monta(<SuperficieConQuery />);
     await attendi(() => host.textContent?.includes("Prima lezione") ?? false);
 
-    clicca(chip(host, "Bozza"));
+    const bozzeTab = tabDi(host, "Bozze");
+    clicca(bozzeTab);
     expect(host.textContent).toContain("Prima lezione");
     expect(host.textContent).toContain("Terza lezione");
     expect(host.textContent).not.toContain("Seconda lezione");
     expect(host.textContent).not.toContain("Briefing");
-    expect(chip(host, "Bozza").getAttribute("aria-pressed")).toBe("true");
+    expect(bozzeTab.getAttribute("aria-selected")).toBe("true");
 
-    clicca(chip(host, "Tutti"));
+    clicca(tabDi(host, "Tutte"));
     expect(host.textContent).toContain("Seconda lezione");
     expect(host.textContent).toContain("Briefing");
   });
 
-  test("filtra per tag: più tag = il documento deve averli tutti", async () => {
+  test("filtra per tag nello sheet Filtri: più tag = il documento deve averli tutti", async () => {
     treArtefatti();
     const host = monta(<SuperficieConQuery />);
     await attendi(() => host.textContent?.includes("Prima lezione") ?? false);
 
-    const studio = host.querySelector('button[aria-label="Filtra per tag studio"]') as HTMLButtonElement;
-    expect(studio).not.toBeNull();
-    clicca(studio);
+    clicca(bottoneFiltri(host));
+    await attendi(() => document.body.querySelector('[role="dialog"]') !== null);
+    clicca(opzioneFiltro("Tag", "studio"));
+    clicca(bottoneTesto(document.body.querySelector('[role="dialog"]')!, "Applica"));
+    await attendi(() => !host.textContent?.includes("Briefing"));
     expect(host.textContent).toContain("Prima lezione");
     expect(host.textContent).toContain("Seconda lezione");
-    expect(host.textContent).not.toContain("Briefing");
     expect(host.textContent).not.toContain("Terza lezione");
 
-    clicca(host.querySelector('button[aria-label="Filtra per tag ia"]')!);
+    clicca(bottoneFiltri(host));
+    await attendi(() => document.body.querySelector('[role="dialog"]') !== null);
+    clicca(opzioneFiltro("Tag", "ia"));
+    clicca(bottoneTesto(document.body.querySelector('[role="dialog"]')!, "Applica"));
+    await attendi(() => !host.textContent?.includes("Seconda lezione"));
     expect(host.textContent).toContain("Prima lezione");
-    expect(host.textContent).not.toContain("Seconda lezione");
+    expect(bottoneFiltri(host).textContent).toContain("2");
   });
 
   test("nessun risultato: lo dice e «Azzera i filtri» riporta la libreria intera", async () => {
@@ -568,42 +601,43 @@ describe("la libreria: filtri per proprietà, ordinamento, scheda", () => {
     await attendi(() => host.textContent?.includes("Prima lezione") ?? false);
 
     // Pubblicata + studio + ia: nessun artefatto ha tutte e tre le cose.
-    clicca(chip(host, "Pubblicata"));
-    clicca(host.querySelector('button[aria-label="Filtra per tag studio"]')!);
-    clicca(host.querySelector('button[aria-label="Filtra per tag ia"]')!);
-    expect(host.textContent).toContain("Nessun artefatto corrisponde ai filtri");
+    clicca(tabDi(host, "Pubblicate"));
+    clicca(bottoneFiltri(host));
+    await attendi(() => document.body.querySelector('[role="dialog"]') !== null);
+    clicca(opzioneFiltro("Tag", "studio"));
+    clicca(opzioneFiltro("Tag", "ia"));
+    clicca(bottoneTesto(document.body.querySelector('[role="dialog"]')!, "Applica"));
+    await attendi(() => host.textContent?.includes("Nessun artefatto corrisponde ai filtri") ?? false);
     expect(host.querySelector("section[aria-label]")).toBeNull();
 
-    clicca(chip(host, "Azzera i filtri"));
+    clicca(bottoneTesto(host, "Azzera i filtri"));
     expect(host.textContent).toContain("Prima lezione");
     expect(host.textContent).toContain("Briefing");
   });
 
-  test("ordina per data (default) o per order (le serie)", async () => {
+  test("ordina per data (default) o per order nello sheet Filtri", async () => {
     treArtefatti();
     const host = monta(<SuperficieConQuery />);
     await attendi(() => host.textContent?.includes("Prima lezione") ?? false);
 
     const titoliLezioni = () =>
-      [...host.querySelectorAll('section[aria-label="lezioni"] h3')].map((h) => h.textContent);
+      [...host.querySelectorAll('section[aria-label="Lezioni"] button[aria-label^="Apri"] span.text-title')].map(
+        (el) => el.textContent,
+      );
     // Per data: il più recente prima.
     expect(titoliLezioni()).toEqual(["Terza lezione", "Seconda lezione", "Prima lezione"]);
-    // Il titolo lungo va a capo su due righe, non troncato a una.
-    const titolo = host.querySelector('button[aria-label^="Apri"] h3');
-    expect(titolo?.className).toContain("line-clamp-2");
-    expect(titolo?.className).not.toContain("truncate");
-    // I chip dell'ordinamento dicono per cosa si ordina, anche a voce.
-    expect(chip(host, "Data").getAttribute("aria-label")).toBe("Ordina per data dell'artefatto");
 
-    clicca(chip(host, "Ordine nel documento"));
-    expect(titoliLezioni()).toEqual(["Prima lezione", "Seconda lezione", "Terza lezione"]);
-    expect(chip(host, "Ordine nel documento").getAttribute("aria-pressed")).toBe("true");
-    expect(chip(host, "Ordine nel documento").getAttribute("aria-label")).toBe(
-      "Ordina per ordine nel documento",
+    clicca(bottoneFiltri(host));
+    await attendi(() => document.body.querySelector('[role="dialog"]') !== null);
+    clicca(opzioneFiltro("Ordina per", "Ordine"));
+    clicca(bottoneTesto(document.body.querySelector('[role="dialog"]')!, "Applica"));
+    await attendi(
+      () => JSON.stringify(titoliLezioni()) === JSON.stringify(["Prima lezione", "Seconda lezione", "Terza lezione"]),
     );
+    expect(titoliLezioni()).toEqual(["Prima lezione", "Seconda lezione", "Terza lezione"]);
   });
 
-  test("nella scheda si vedono le proprietà del frontmatter (standard e dell'app)", async () => {
+  test("nello sheet Dettagli si vedono file e proprietà del frontmatter (standard e dell'app)", async () => {
     serverArtefatti = [
       artefatto({
         id: "l1",
@@ -635,19 +669,29 @@ describe("la libreria: filtri per proprietà, ordinamento, scheda", () => {
     clicca(host.querySelector('button[aria-label="Apri Prima lezione"]')!);
     await attendi(() => host.textContent?.includes("Testo con una notizia") ?? false);
 
-    const scheda = host.querySelector('section[aria-label="Proprietà"]');
-    expect(scheda).not.toBeNull();
-    const testo = scheda!.textContent ?? "";
+    // Il frontmatter non si legge come prosa e il box proprietà non sta in pagina.
+    expect(host.querySelector('section[aria-label="Proprietà"]')).toBeNull();
+    expect(host.textContent ?? "").not.toContain("tags: [studio, ia]");
+    expect(host.textContent ?? "").not.toContain("---");
+
+    // Le proprietà e il file stanno nel menu ⋯ → Dettagli.
+    const trigger = host.querySelector('button[aria-label="Altre azioni"]') as HTMLElement;
+    apriMenu(trigger);
+    await attendi(() => document.body.querySelector('[role="menu"]') !== null);
+    const dettagli = [...document.body.querySelectorAll('[role="menuitem"]')].find((el) =>
+      el.textContent?.includes("Dettagli"),
+    )!;
+    clicca(dettagli);
+    await attendi(() => document.body.querySelector('[role="dialog"]') !== null);
+
+    const testo = document.body.querySelector('[role="dialog"]')!.textContent ?? "";
+    expect(testo).toContain("lezioni/01-intro.md");
     expect(testo).toContain("1 dicembre 2026");
     expect(testo).toContain("Bozza");
     expect(testo).toContain("studio");
     expect(testo).toContain("ia");
     expect(testo).toContain("corso");
     expect(testo).toContain("diritto");
-    // Il frontmatter non si legge come prosa: resta solo nella scheda.
-    const documento = host.textContent ?? "";
-    expect(documento).not.toContain("tags: [studio, ia]");
-    expect(documento).not.toContain("---");
   });
 });
 
@@ -945,7 +989,7 @@ describe("selezione in un artefatto → chiedi all'agente (ticket 203)", () => {
     expect(host.querySelector("iframe")!.getAttribute("sandbox")).toBe("");
   });
 
-  test("la data nella card dell'artefatto non si tronca accanto ai tag", async () => {
+  test("la data nella riga piatta dell'artefatto sta in text-data sotto il titolo", async () => {
     serverArtefatti = [
       artefatto({
         id: "a1",
@@ -957,10 +1001,10 @@ describe("selezione in un artefatto → chiedi all'agente (ticket 203)", () => {
     ];
     const host = monta(<Shell />);
     await attendi(() => host.textContent?.includes("TCP e UDP") ?? false);
-    const dateSpan = [...host.querySelectorAll("span")].find((s) =>
-      s.textContent?.includes("2026"),
+    const dateLine = [...host.querySelectorAll("p")].find((p) =>
+      p.textContent?.includes("2026"),
     )!;
-    expect(dateSpan.className.split(/\s+/)).toContain("whitespace-nowrap");
-    expect(dateSpan.className.split(/\s+/)).not.toContain("truncate");
+    expect(dateLine.className.split(/\s+/)).toContain("text-data");
+    expect(dateLine.textContent?.trim()).toBe("16 dicembre 2026");
   });
 });

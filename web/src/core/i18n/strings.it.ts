@@ -1514,6 +1514,25 @@ export const STRINGS_IT = {
     categoryStrumenti: "Strumenti",
     categoryEmpty: "Nessuna app in questa categoria.",
   },
+  artifactsReader: {
+    statusAll: "Tutte",
+    statusDrafts: "Bozze",
+    statusPublished: "Pubblicate",
+    filterFolder: "Cartella",
+    filterSort: "Ordina per",
+    sortDate: "Data",
+    sortOrder: "Ordine",
+    details: "Dettagli",
+    detailsTitle: "Dettagli",
+    propFile: "File",
+    readingMinutes: "{minutes} min",
+    readerActionsAria: "Altre azioni",
+    briefingStatusNewToday: "Nuovo oggi",
+    studioStatusSubjects: "{count} materie",
+    studioStatusSubjectOne: "1 materia",
+    sourcesGroupImportant: "Importanti · {count}",
+    sourcesGroupNormal: "Normali · {count}",
+  },
 } as const satisfies Record<string, Record<string, string>>;
 
 export type StringsCatalog = typeof STRINGS_IT;

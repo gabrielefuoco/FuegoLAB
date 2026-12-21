@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 import type { ArtifactDto } from "@fuegolab/shared/artifacts";
 import { artifactFileName } from "../download";
 import {
+  artifactFolderOptions,
+  artifactReadingTime,
   artifactTagOptions,
   filterArtifacts,
+  folderLabel,
   folderOf,
   formatArtifactDate,
   formatArtifactDay,
@@ -65,12 +68,44 @@ describe("groupArtifactsByFolder", () => {
     ]);
     expect(gruppi.map((g) => g.key)).toEqual(["briefings", "lezioni", "lezioni/extra", ""]);
     expect(gruppi.map((g) => g.label)).toEqual([
-      "briefings",
-      "lezioni",
-      "lezioni/extra",
+      "Briefings",
+      "Lezioni",
+      "Extra",
       "Senza cartella",
     ]);
     expect(gruppi[1]!.artifacts.map((a) => a.title).sort()).toEqual(["Prima", "Seconda"]);
+  });
+
+  test("folderLabel rende leggibile il nome della cartella", () => {
+    expect(folderLabel("")).toBe("Senza cartella");
+    expect(folderLabel("studio/reti")).toBe("Reti");
+    expect(folderLabel("studio/00-python-base")).toBe("Python base");
+    expect(folderLabel("briefings/")).toBe("Briefings");
+    expect(folderLabel("note_di_viaggio")).toBe("Note di viaggio");
+  });
+
+  test("artifactFolderOptions restituisce cartelle uniche ordinate con conteggio", () => {
+    const opts = artifactFolderOptions([
+      artefatto("r", { path: "note.md" }),
+      artefatto("a", { path: "studio/reti/01.md" }),
+      artefatto("b", { path: "studio/reti/02.md" }),
+      artefatto("c", { path: "studio/00-python-base/01.md" }),
+    ]);
+    expect(opts).toEqual([
+      { key: "studio/00-python-base", label: "Python base", count: 1 },
+      { key: "studio/reti", label: "Reti", count: 2 },
+      { key: "", label: "Senza cartella", count: 1 },
+    ]);
+  });
+
+  test("artifactReadingTime legge la durata dal frontmatter quando presente", () => {
+    expect(artifactReadingTime(artefatto("a", { frontmatter: { readingTime: 5 } }))).toBe(
+      "5 min",
+    );
+    expect(artifactReadingTime(artefatto("b", { frontmatter: { durata: "8 min" } }))).toBe(
+      "8 min",
+    );
+    expect(artifactReadingTime(artefatto("c", { frontmatter: {} }))).toBeNull();
   });
 
   test("i gruppi vuoti non nascono e una lista vuota dà una lista vuota", () => {
