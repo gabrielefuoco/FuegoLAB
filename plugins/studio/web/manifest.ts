@@ -1,9 +1,24 @@
 import { lazy } from "react";
 import { GraduationCap } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
+import { useInstancesQuery } from "@/core/instances/queries";
 import { definePlugin } from "@fuegolab/shared/plugin-validation";
 import type { FrontendAppManifest } from "@/core/registry/types";
 import { studioCapabilities } from "../capabilities";
+
+/**
+ * Riga di stato in Home (D11, T16): numero di materie (istanze Studio) in cache.
+ * Caricamento, errore o zero materie → `null`.
+ */
+function useStudioStatus(): string | null {
+  const instancesQuery = useInstancesQuery("studio");
+  if (instancesQuery.isLoading || instancesQuery.isError) return null;
+  const count = instancesQuery.data?.length ?? 0;
+  if (count === 0) return null;
+  return count === 1
+    ? t("artifactsReader.studioStatusSubjectOne")
+    : t("artifactsReader.studioStatusSubjects", { count });
+}
 
 /**
  * Manifest web del plugin Studio (ticket 205).
@@ -20,6 +35,7 @@ export const studioManifest: FrontendAppManifest = definePlugin({
   basePath: "/studio",
   icon: GraduationCap,
   category: "conoscenza",
+  status: useStudioStatus,
   layout: "focus",
   hasPanel: false,
   frame: "core",

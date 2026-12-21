@@ -270,28 +270,29 @@ describe("pannello Fonti (ticket 187)", () => {
     const host = monta(pannello());
     await waitFor(() => host.textContent?.includes("Quotidiano AI") ?? false);
 
-    expect(host.textContent).toContain("Importanti (1)");
-    expect(host.textContent).toContain("Normali (1)");
-    expect(host.textContent).toContain("RSS");
-    expect(host.textContent).toContain("YouTube");
-    expect(host.textContent).toContain("AI");
-    // Ultimo fetch riuscito e stato dell'ultimo errore.
-    expect(host.textContent).toContain("Ultimo fetch");
-    expect(host.textContent).toContain("Mai letto");
+    expect(host.textContent).toContain("Importanti · 1");
+    expect(host.textContent).toContain("Normali · 1");
+    expect(host.textContent).toContain("RSS · AI ·");
+    expect(host.textContent).toContain("YouTube · Mai letto");
     expect(host.textContent).toContain("Ultimo errore");
     expect(host.textContent).toContain("HTTP 503");
-    // La fonte sospesa lo dice; quella attiva non ripete «Attiva» né usa accento sui chip passivi.
-    expect(host.textContent).toContain("Sospesa");
-    expect(host.textContent).not.toContain("Attiva");
-    const rssChip = [...host.querySelectorAll("span")].find(
-      (s) => s.textContent === "RSS",
+    // La fonte sospesa è un'etichetta di testo `text-micro text-accent-ink`, non una pillola.
+    const pausedEl = [...host.querySelectorAll("span")].find(
+      (s) => s.textContent === "Sospesa",
     )!;
-    expect(rssChip.className.split(/\s+/)).not.toContain("bg-accent-soft");
-    // Nessun mare di bottoni rosa su righe attive/importanti: l'accento resta solo sulla stella.
+    expect(pausedEl.className).toContain("text-micro");
+    expect(pausedEl.className).toContain("text-accent-ink");
+    expect(host.textContent).not.toContain("Attiva");
+    // La stella del tier è un'IconButton bare con aria-pressed.
     const tierBtn = bottone(host, "Tier di Quotidiano AI: Importante")!;
+    expect(tierBtn.getAttribute("aria-pressed")).toBe("true");
     expect(tierBtn.className.split(/\s+/)).not.toContain("bg-accent-soft");
+    expect(tierBtn.textContent?.trim()).toBe("");
     const activeBtn = bottone(host, "Attiva o sospendi Quotidiano AI")!;
     expect(activeBtn.className.split(/\s+/)).not.toContain("bg-accent-soft");
+    // «Genera adesso» non ha icone decorative (emoji/sparkles).
+    const generateBtn = bottone(host, "Genera adesso")!;
+    expect(generateBtn.querySelector("svg")).toBeNull();
   });
 
   test("la ricerca filtra le fonti", async () => {
@@ -328,7 +329,7 @@ describe("pannello Fonti (ticket 187)", () => {
     );
     // La fonte è passata fra i normali: adesso il suo bottone dice «Normale».
     await waitFor(() => bottone(host, "Tier di Quotidiano AI: Normale") !== null);
-    expect(host.textContent).toContain("Normali (2)");
+    expect(host.textContent).toContain("Normali · 2");
 
     // Attiva/spegni.
     const activeButton = bottone(host, "Attiva o sospendi Quotidiano AI");
