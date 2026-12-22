@@ -33,6 +33,21 @@ sostituisce l'identità A2.2 «carta morbida» (`docs/spec/07-design-a22.md`, su
 | D19 | Cinque fasi, ognuna verde (test + `ui:check`) e spedibile | §Verifica |
 | D20 | Residui decisi: cap Fissati, icone nude, lettore (prosa serif / liste sans / tabelle mono), `--accent-on`, copy in `strings.it.ts`, `DESIGN.md` prima del codice | §Lettura, §Copy |
 
+### Rifiniture dopo T17 (22 dicembre 2026)
+
+Regole nate guardando le schermate in produzione, non nuove decisioni di identità:
+
+| # | Regola | Dove |
+| --- | --- | --- |
+| R1 | I dialoghi della cornice (Impostazioni, Aspetto, Notifiche) sono **popup centrati** con scroll interno, non pannelli laterali né schermate intere | §Contenitori |
+| R2 | Titoli di dialoghi e fogli in `text-title` (serif 17); su telefono il pannello-tab non ha la X | §Contenitori, §Componenti |
+| R3 | Aspetto: **niente interruttore «Segui il sistema»** in UI; il cursore sceglie direttamente uno dei 10 stop (la prima scelta manuale spegne `systemOn`) | §Aspetto e persistenza |
+| R4 | **Scheda libro dentro il pannello** (vista con «← Libreria»), non un foglio sopra il pannello: via lingua e camera, «Apri in Google Books» accanto a «Rimuovi dalla libreria» | §Componenti |
+| R5 | Libreria: griglia **auto-fill** (`minmax(7rem, 1fr)`), il voto in griglia è `★ n` in `text-data` | §Componenti |
+| R6 | Viaggi: la mappa mostra **solo il giorno corrente** (niente «tutto il viaggio», niente legenda di giorni sotto — i giorni si scelgono dalle linguette in cima), con una riga di recap del viaggio | §Componenti |
+| R7 | Home: shell `h-dvh` + `main` unico scroller (`min-h-0`), documento mai scrollabile e scrollbar di finestra nascosta; contenitore `max-w-5xl → lg:6xl → xl:7xl`; Fissati auto-fit; colonne in basso in altezza residua | §Componenti |
+| R8 | Chat: colonna 60rem, prosa 76ch | §Tipografia |
+
 ## Modalità
 
 **Operate.** La persona sta completando un compito, ripetutamente, spesso su telefono. Quindi:
@@ -139,8 +154,9 @@ variabile — tre woff2 in `dist/assets`, uno per famiglia).
 
 Il costo è nel bundle (tre famiglie variabili invece di una); il beneficio è che la prosa si legge
 come prosa e i numeri restano allineati. Il tracking dei ruoli serif e micro è 0; i pesi stanno
-fra 400 e 600 (`font-semibold` solo per enfasi: bottoni primari, titoli di foglio, titoli dei
-widget), niente `font-extralight` né 700/800.
+fra 400 e 600: `font-medium` per i titoli (di vista, di elemento, dei fogli: sono `text-title` in
+serif), `font-semibold` solo per il bottone primario e i titoli dei widget. Niente
+`font-extralight` né 700/800.
 
 ### La scala chiusa dei 9 ruoli
 
@@ -234,6 +250,21 @@ L'azione «Copia» sta in una riga discreta nel footer del messaggio (`.tap-acti
 hover/focus, sempre visibile su touch), non flottante sopra il testo. Le azioni HITL stanno
 **fuori** dalla bolla: la bolla è la risposta, la card è un oggetto su cui agire.
 
+**Dialoghi: popup centrati, non pannelli.** I dialoghi della cornice — **Impostazioni, Aspetto,
+Notifiche** — sono popup centrati (`DialogContent`: `max-w-xl`/`max-w-2xl`, `max-h-[85–90dvh]`,
+corpo `min-h-0 flex-1 overflow-y-auto`), uguali su telefono e desktop: non pannelli laterali
+(`ResponsiveSheet`), non schermate intere. Il `ResponsiveSheet` (bottom sheet su telefono,
+pannello destro su desktop) resta per i fogli **contestuali a un pannello** (Filtri, Dettagli) e
+per i flussi che devono affiancare il contenuto. La **scheda libro** non è un foglio: è una vista
+del pannello (§Componenti).
+
+**Titoli di dialoghi e fogli**: `DialogTitle`/`SheetTitle` in `text-title` (serif 17), sottotitolo
+in `text-meta`. Un titolo di foglio in sans 14 è una regressione.
+
+**Su telefono il pannello-tab non ha la X.** Le viste raggiunte dalla bottom bar (Libreria,
+Itinerario, Fonti, Artefatti…) non ripetono la chiusura nell'intestazione: si torna dal tab
+«Chat». La X resta solo su desktop, dove il pannello è una colonna affiancata.
+
 ## Componenti (D7, D8, D15, D17, D18)
 
 - **`UnderlineTabs`** (in `core/ui`): tab testuali sottolineati, sottolineatura d'accento 2px
@@ -258,6 +289,27 @@ hover/focus, sempre visibile su touch), non flottante sopra il testo. Le azioni 
 - **Bottom bar Studio** (D18): 2 tab (Chat / Artefatti), nessun cambio strutturale.
 - **Sheet**: si dichiara `aria-modal` e lo è (focus dentro all'apertura, `Tab` che non esce, focus
   restituito a chi l'ha aperta — `ResponsiveSheet` + `useFocusTrap`).
+- **Home (R7)**: shell `flex h-dvh flex-col overflow-hidden`; l'unico scroller è `main`
+  (`min-h-0 flex-1 overflow-y-auto`): il documento non è mai scrollabile e la scrollbar di
+  finestra non compare (`html { scrollbar-width: none }` + `::-webkit-scrollbar`). Contenitore
+  header+main: `max-w-5xl → lg:max-w-6xl → xl:max-w-7xl`. Fissati:
+  `grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]` (3 pin riempiono la riga, niente quarta cella
+  vuota). Le due colonne in basso (Chat recenti / App) prendono l'altezza residua
+  (`lg:min-h-0 lg:flex-1`) e ognuna scorre in sé (`lg:overflow-y-auto`, `.scroll-slim`).
+- **Libreria (R5)**: griglia di copertine `grid-cols-[repeat(auto-fill,minmax(7rem,1fr))]` — le
+  copertine restano ~120–190 px e la griglia aggiunge colonne quando lo spazio cresce (mai
+  copertine giganti a schermo intero); voto in griglia `★ 7` in `text-data`.
+- **Scheda libro (R4)**: è una **vista del pannello Libreria** (sostituisce la lista quando un
+  libro è selezionato), non un foglio sopra il pannello: in testa «← Libreria» a sinistra e
+  l'indicatore autosave a destra; copertina + titolo `text-subtitle` + metadati `text-data`,
+  voto (stepper 0,5 + stelle), Letto/Da leggere, data lettura, trama `text-reading`, flair,
+  note. **Niente campo Lingua, niente caricamento foto.** In fondo due azioni affiancate: «Apri in
+  Google Books» (link esterno: `books.google.com/books?vid=ISBN<isbn>` o ricerca titolo+autori)
+  e «Rimuovi dalla libreria» (conferma a due tempi).
+- **Viaggi — mappa (R6)**: la vista Mappa mostra **solo il giorno corrente** (segue le linguette
+  «Giorno N» in cima al pannello); niente selettore «Tutto il viaggio» e niente legenda-bottoni
+  dei giorni sotto la mappa. Sotto la mappa una riga di recap del viaggio intero
+  (`Tutto il viaggio: 2 giorni · 5 tappe`, `text-data`) con l'attribuzione.
 
 ## Stati
 
@@ -305,9 +357,10 @@ successo e cosa fare. **Niente unità interne all'utente**: i token del contesto
   polarità). Lo script inline di `web/index.html` riapplica quelle variabili su `<html>` **prima
   del bundle**: nessun flash fra primo paint e tema dell'utente. Lo script non fa aritmetica di
   colore: copia valori che il motore ha già calcolato.
-- **Default**: Alabastro, tinta 355, «Segui il sistema» acceso (chiaro 0 / scuro 5). `tokens.css`
-  porta gli stessi valori in `:root` (più un blocco `@media (prefers-color-scheme: dark)` per il
-  primo avvio su sistema scuro) e un test verifica che non divergano dal motore.
+- **Default**: Alabastro, tinta 355 (`systemOn: true` nello stato: chi non ha mai scelto segue
+  l'OS, chiaro 0 / scuro 5). `tokens.css` porta gli stessi valori in `:root` (più un blocco
+  `@media (prefers-color-scheme: dark)` per il primo avvio su sistema scuro) e un test verifica
+  che non divergano dal motore.
 - **Migrazione locale**: `fuegolab:theme-mode` / `fuegolab:accent` (e le chiavi `personal-os:*`)
   si leggono una volta sola → `appearance`; poi si smettono di scrivere.
 - **Dove si applica**: `ThemeProvider` scrive i token dal motore (`appearance.ts`) inline su
@@ -320,9 +373,13 @@ successo e cosa fare. **Niente unità interne all'utente**: i token del contesto
   rimosso in T17 (OpenUI e banco widget leggono `useAppearance()`).
 - **Ingresso**: il pannello Aspetto si apre **solo da Impostazioni** (riga «Aspetto» del
   `SettingsDialog` e ingranaggio della Home → Impostazioni). **Niente icona nell'header della
-  Home.** Il pannello: cursore sfondo (10 posizioni nominate), cursore tinta, toggle
-  Mono/Inchiostro, striscia dei 5 toni, anteprima live (durante il drag il backdrop si schiarisce),
-  Reset.
+  Home.** Il pannello è un **popup** (`Dialog`, ~`max-w-xl`, scroll interno; R1): cursore sfondo
+  (10 posizioni nominate, salto di polarità visibile a metà corsa), cursore tinta, toggle
+  Mono/Inchiostro, striscia dei 5 toni, anteprima live (durante il drag il backdrop si
+  schiarisce), Reset.
+- **Niente interruttore «Segui il sistema» (R3)**: lo stato conserva `systemOn` (per chi seguiva
+  l'OS), ma in UI non c'è più lo switch né i due hint: il cursore sceglie direttamente uno stop da
+  0 a 9 e la **prima scelta manuale spegne `systemOn`** (`setSystemOn(false)` + `setBgStop(n)`).
 
 ## Verifica (D10, D19)
 

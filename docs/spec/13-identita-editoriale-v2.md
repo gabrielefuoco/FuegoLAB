@@ -249,3 +249,35 @@ Cinque fasi, ognuna **verde** (test + `ui:check`) e spedibile:
 - `DESIGN.md` aggiornato **prima** del codice, a ogni fase.
 - Derivazione desktop: rail + pannello invariati; colonna chat 52rem, prosa 68ch; Home in `max-w-5xl`
   con Fissati a 4 colonne e directory/chat recenti affiancate; niente bottom bar (già così).
+
+## Addendum — rifiniture del 22 dicembre 2026 (dopo T17, in produzione)
+
+Regole nate guardando le schermate vere in produzione; `DESIGN.md` è già aggiornato con ognuna
+(§Rifiniture dopo T17, R1–R8). Restano scritto qui perché questo file è la storia delle decisioni.
+
+- **R1 — Dialoghi = popup centrati.** Impostazioni, Aspetto e Notifiche sono `Dialog` centrati con
+  scroll interno (`max-w-xl/2xl`, `max-h-[85–90dvh]`), non pannelli laterali né schermate intere.
+  Il `ResponsiveSheet` resta per i fogli contestuali a un pannello (Filtri, Dettagli).
+  (Notifiche prima era full-screen e non scorrevole; Aspetto apriva un pannello destro dentro un
+  popup.)
+- **R2 — Titoli e X.** `DialogTitle`/`SheetTitle` in `text-title` (serif 17). Su telefono il
+  pannello-tab non mostra la X (si torna dal tab «Chat»): resta solo su desktop.
+- **R3 — Aspetto senza «Segui il sistema».** Rimosso lo switch e gli hint; il cursore sfondo sceglie
+  uno stop 0–9 e la prima scelta manuale spegne `systemOn` (il campo resta nello stato per i
+  default storici).
+- **R4 — Scheda libro in-vista.** La scheda libro sostituisce la lista dentro il pannello Libreria
+  (con «← Libreria» e indicatore autosave in testa); tolti campo Lingua e caricamento foto;
+  «Apri in Google Books» (per ISBN o ricerca titolo+autori) accanto a «Rimuovi dalla libreria».
+- **R5 — Libreria.** Griglia auto-fill `minmax(7rem, 1fr)` (mai copertine giganti a schermo
+  intero); voto in griglia `★ n` in `text-data`.
+- **R6 — Viaggi, mappa.** Solo il giorno corrente (segue le linguette sopra); via il selettore
+  «Tutto il viaggio» e la legenda-bottoni sotto la mappa; riga di recap `Tutto il viaggio: …`.
+- **R7 — Home.** Shell `h-dvh` + `main` unico scroller (`min-h-0`), documento mai scrollabile,
+  scrollbar di finestra nascosta (`html`); contenitore `max-w-5xl → lg:6xl → xl:7xl`; Fissati
+  auto-fit `minmax(9rem, 1fr)`; colonne in basso in altezza residua (`lg:flex-1 lg:min-h-0`) con
+  scroll proprio.
+- **R8 — Chat.** Colonna `52rem → 60rem`, prosa `--reading-column 68ch → 76ch`.
+- **Fuori dal design (comportamento, stessa giornata):** fetch Briefing con retry su 429/5xx e
+  pacing fra le fonti YouTube; foto Places fino a 10 (anche `/api/places/photo` `i` max 9);
+  risveglio degli slave ritirato quando il messaggio è già stato letto nel turno del master
+  (`deleteQueuedByClientMessageId` + `retireWake`).
