@@ -4,6 +4,7 @@ import type { WidgetAction } from "./types";
 import type { WidgetToolProvider } from "./toolProvider";
 import { cn } from "@/core/ui/cn";
 import { Skeleton } from "@/core/ui/shadcn/skeleton";
+import { t } from "@/core/i18n/strings.it";
 
 /**
  * Confine con OpenUI: **questo è l'unico file che la shell deve conoscere**.
@@ -69,6 +70,19 @@ export function WidgetSkeleton({
     );
   }
 
+  // Senza etichetta resta un segnaposto muto (riempitivo); con la label è uno stato
+  // annunciato: è quello che il fallback del `lazy` in `WidgetRenderer` usa (ticket 225),
+  // così il primo widget di una sessione dice «preparazione» anche mentre arriva il chunk.
+  if (label) {
+    return (
+      <div role="status" aria-live="polite" className={cn("space-y-2", className)}>
+        <Skeleton className="h-4 w-1/3 rounded-control" />
+        <Skeleton className="h-24 w-full rounded-card" />
+        <p className="text-micro text-muted">{label}</p>
+      </div>
+    );
+  }
+
   return (
     <div className={cn("space-y-2", className)} aria-hidden="true">
       <Skeleton className="h-4 w-1/3 rounded-control" />
@@ -95,7 +109,7 @@ export function WidgetRenderer({
 
   return (
     <div className={cn("min-w-0", className)}>
-      <Suspense fallback={<WidgetSkeleton />}>
+      <Suspense fallback={<WidgetSkeleton label={t("widget.preparing")} />}>
         <OpenUIRenderer
           response={response}
           isStreaming={isStreaming}

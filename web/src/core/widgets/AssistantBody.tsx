@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { Pin } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { Button, Tooltip } from "@/core/ui";
+import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import { WidgetRenderer, WidgetSkeleton } from "./WidgetRenderer";
 import { WidgetShell } from "./WidgetShell";
 import { splitFences } from "./splitFences";
@@ -37,10 +38,39 @@ export interface AssistantBodyProps {
   toolProvider?: WidgetToolProvider;
 }
 
+/**
+ * Fallback del chunk markdown: **mai il testo grezzo**.
+ *
+ * Prima qui c'era `<div className="whitespace-pre-wrap">{value}</div>`: alla prima risposta
+ * di una sessione si vedeva il markdown non renderizzato (con i `#`, gli asterischi, le
+ * fence) per il tempo del download del chunk. Ora lo spazio del testo è tenuto da righe
+ * skeleton della stessa misura della colonna di lettura, così non c'è salto di layout
+ * quando il markdown arriva. La scelta vale per **tutto** il testo, blocchi di codice
+ * compresi: nessun contenuto mostra il grezzo mentre il modulo carica (ticket 225).
+ */
+export function MarkdownFallback({ text }: { text: string }) {
+  // 2–6 righe in base a quanto è lungo il testo: la forma ricorda quella che arriverà.
+  // `text` serve **solo** a dimensionare le righe: non viene mai stampato.
+  const rows = Math.min(6, Math.max(2, Math.ceil(text.length / 90)));
+  return (
+    <div role="status" aria-label={t("common.loading")}>
+      <div className="space-y-2" aria-hidden="true">
+        <Skeleton className="h-4 w-1/2 rounded-control" />
+        {Array.from({ length: rows }, (_, index) => (
+          <Skeleton
+            key={index}
+            className={`h-3.5 rounded-control ${index === rows - 1 ? "w-2/3" : "w-full"}`}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function MarkdownPart({ value }: { value: string }) {
   return (
     <div>
-      <Suspense fallback={<div className="whitespace-pre-wrap">{value}</div>}>
+      <Suspense fallback={<MarkdownFallback text={value} />}>
         <Markdown source={value} />
       </Suspense>
     </div>
