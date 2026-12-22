@@ -131,7 +131,12 @@ async function ensureRegistration(): Promise<ServiceWorkerRegistration | null> {
   try {
     const existing = await navigator.serviceWorker.getRegistration("/");
     if (existing) return existing;
-    return await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+    // `updateViaCache: "none"` come in `useAppUpdate` (ticket 224): il worker non si legge
+    // dalla cache HTTP, o su mobile resta quello vecchio dopo un deploy.
+    return await navigator.serviceWorker.register("/sw.js", {
+      scope: "/",
+      updateViaCache: "none",
+    });
   } catch {
     return null;
   }
