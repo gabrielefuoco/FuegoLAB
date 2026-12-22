@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SW_REGISTER_OPTIONS, SW_URL } from "./swRegistration";
 
 /**
  * La PWA che si accorge di essere vecchia (ticket 157).
@@ -31,8 +32,6 @@ export interface AppUpdateState {
   dismiss: () => void;
 }
 
-const SW_URL = "/sw.js";
-
 /** Ogni quanto, con la pagina in primo piano, si chiede al browser se il worker è cambiato. */
 const UPDATE_POLL_MS = 5 * 60_000;
 
@@ -48,6 +47,9 @@ export function useAppUpdate(): AppUpdateState {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
 
     let disposed = false;
+    /** I worker già agganciati: `installing` e `updatefound` possono nominare lo stesso. */
+    const watchedWorkers = new WeakSet<ServiceWorker>();
+    let detachUpdateFound: (() => void) | null = null;
 
     const flagWaiting = () => {
       // `controller` assente = prima installazione, non un aggiornamento: non c'è niente
@@ -64,7 +66,8 @@ export function useAppUpdate(): AppUpdateState {
      * che la promise risolvesse: senza questo controllo il banner si perde per la sessione).
      */
     const watchWorker = (worker: ServiceWorker | null) => {
-      if (!worker) return;
+      if (!worker || watchedWorkers.has(worker)) return;
+      watchedWorkers.add(worker);
       if (worker.state === "installed") {
         flagWaiting();
         return;
@@ -75,9 +78,7 @@ export function useAppUpdate(): AppUpdateState {
     };
 
     navigator.serviceWorker
-      // `updateViaCache: "none"`: `/sw.js` non si legge dalla cache HTTP (su WebKit la
-      // registrazione la userebbe anche con `Cache-Control: no-cache`).
-      .register(SW_URL, { scope: "/", updateViaCache: "none" })
+      .register(SW_URL, SW_REGISTER_OPTIONS)
       .then((registration) => {
         if (disposed) return;
         registrationRef.current = registration;
@@ -85,7 +86,9 @@ export function useAppUpdate(): AppUpdateState {
         watchWorker(registration.waiting);
         // Uno ancora in `installing` (nato mentre `register()` risolveva): si aspetta lui.
         watchWorker(registration.installing);
-        registration.addEventListener("updatefound", () => watchWorker(registration.installing));
+        const onUpdateFound = () => watchWorker(registration.installing);
+        registration.addEventListener("updatefound", onUpdateFound);
+        detachUpdateFound = () => registration.removeEventListener("updatefound", onUpdateFound);
       })
       .catch(() => {
         // Niente service worker (Safari in navigazione privata, `/sw.js` assente): l'app
@@ -117,26 +120,30 @@ export function useAppUpdate(): AppUpdateState {
       pollTimer = null;
     };
 
+    /** La pagina è di nuovo davanti all'utente: si guarda subito e si riparte col timer. */
+    const wake = () => {
+      if (document.visibilityState !== "visible") return;
+      requestUpdate();
+      startPolling();
+    };
+
     const onVisible = () => {
-      if (document.visibilityState === "visible") {
-        requestUpdate();
-        startPolling();
-      } else {
-        // In background il timer non serve: il ritorno in primo piano chiede già l'update.
-        stopPolling();
-      }
+      if (document.visibilityState === "visible") wake();
+      // In background il timer non serve: il ritorno in primo piano chiede già l'update.
+      else stopPolling();
     };
     document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", requestUpdate);
-    window.addEventListener("pageshow", requestUpdate);
+    window.addEventListener("focus", wake);
+    window.addEventListener("pageshow", wake);
     if (document.visibilityState === "visible") startPolling();
 
     return () => {
       disposed = true;
+      detachUpdateFound?.();
       stopPolling();
       document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", requestUpdate);
-      window.removeEventListener("pageshow", requestUpdate);
+      window.removeEventListener("focus", wake);
+      window.removeEventListener("pageshow", wake);
       navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
     };
   }, []);

@@ -218,6 +218,44 @@ describe("useAppUpdate: registrazione e aggiornamento (ticket 224)", () => {
     expect(registration.updateCalls).toBe(3);
   });
 
+  test("timer leggero mentre la pagina è visibile: chiede update() e si ferma all'unmount", async () => {
+    const container = new FakeContainer();
+    installaServiceWorkerFinto(container);
+    const setIntervalOriginale = globalThis.setInterval;
+    const clearIntervalOriginale = globalThis.clearInterval;
+    const intervalli: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
+    globalThis.setInterval = ((fn: () => void, ms?: number) => {
+      const record = { fn, ms: ms ?? 0, cleared: false };
+      intervalli.push(record);
+      return { id: intervalli.length } as unknown as ReturnType<typeof setInterval>;
+    }) as typeof setInterval;
+    globalThis.clearInterval = ((handle: { id?: number }) => {
+      const record = handle?.id ? intervalli[handle.id - 1] : undefined;
+      if (record) record.cleared = true;
+    }) as typeof clearInterval;
+
+    try {
+      monta();
+      const registration = new FakeRegistration();
+      await risolviRegister(container, registration);
+
+      // Solo il timer del guscio (5 minuti): il resto del DOM non ne crea di suoi.
+      const polling = intervalli.filter((record) => record.ms === 5 * 60_000);
+      expect(polling).toHaveLength(1);
+      expect(polling[0]!.cleared).toBe(false);
+
+      act(() => polling[0]!.fn());
+      expect(registration.updateCalls).toBe(1);
+
+      act(() => radice?.unmount());
+      radice = null;
+      expect(polling[0]!.cleared).toBe(true);
+    } finally {
+      globalThis.setInterval = setIntervalOriginale;
+      globalThis.clearInterval = clearIntervalOriginale;
+    }
+  });
+
   test("«Ricarica» manda SKIP_WAITING al worker in attesa", async () => {
     const container = new FakeContainer();
     container.controller = new FakeWorker("activated");

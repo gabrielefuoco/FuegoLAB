@@ -1,4 +1,5 @@
 import { readErrorMessage } from "@/core/http/errorMessage";
+import { SW_REGISTER_OPTIONS, SW_URL } from "@/core/pwa/swRegistration";
 
 /**
  * Il **Web Push** dal lato del browser (ticket 193): iscrizione e disiscrizione del
@@ -131,12 +132,7 @@ async function ensureRegistration(): Promise<ServiceWorkerRegistration | null> {
   try {
     const existing = await navigator.serviceWorker.getRegistration("/");
     if (existing) return existing;
-    // `updateViaCache: "none"` come in `useAppUpdate` (ticket 224): il worker non si legge
-    // dalla cache HTTP, o su mobile resta quello vecchio dopo un deploy.
-    return await navigator.serviceWorker.register("/sw.js", {
-      scope: "/",
-      updateViaCache: "none",
-    });
+    return await navigator.serviceWorker.register(SW_URL, SW_REGISTER_OPTIONS);
   } catch {
     return null;
   }
