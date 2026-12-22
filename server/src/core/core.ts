@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { serveStatic } from "hono/serve-static";
 import { createArtifactRoutes } from "./artifacts/routes";
 import { createAttachmentRoutes } from "./attachments/routes";
@@ -162,33 +162,78 @@ function resolvePublicDir(config: CoreConfig): string {
  * Cache-Control del guscio web (ticket 224).
  *
  * Senza header il browser applica la cache euristica a `index.html` e `sw.js`: su mobile la
- * PWA installata riscarica il worker dalla cache HTTP e resta sulla versione vecchia finché
- * non si cancellano i dati. `no-cache` (non `no-store`) obbliga a rivalidare con ETag/304,
- * così il 304 resta economico; `/assets/*` ha nomi content-hash e può restare `immutable`.
+ * PWA installata rilegge il worker dalla cache HTTP e resta sulla versione vecchia finché non
+ * si cancellano i dati. I file del guscio vanno `no-cache` (non `no-store`: ETag e 304
+ * restano, quindi la rivalidazione costa una testa di risposta, non il file); `/assets/*` ha
+ * nomi content-hash e può stare `immutable` un anno.
  */
-const REVALIDATE_PATHS = new Set([
-  "/",
-  "/index.html",
+const ASSETS_PREFIX = "/assets/";
+const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
+const REVALIDATE_CACHE_CONTROL = "no-cache";
+
+/** I file del guscio che cambiano a ogni deploy e vanno sempre rivalidati. */
+const SHELL_REVALIDATE_FILES = [
   "/sw.js",
   "/manifest.webmanifest",
   "/push-sw.js",
-]);
-const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
+] as const;
 
-function shellCacheControl(pathname: string): string | undefined {
-  if (pathname.startsWith("/assets/")) return IMMUTABLE_CACHE_CONTROL;
-  if (REVALIDATE_PATHS.has(pathname)) return "no-cache";
-  return undefined;
+/** Estensioni dei file statici: se il file manca, il fallback SPA non risponde l'HTML. */
+const STATIC_FILE_EXTENSIONS = new Set([
+  ".js",
+  ".mjs",
+  ".css",
+  ".json",
+  ".webmanifest",
+  ".map",
+  ".html",
+  ".txt",
+  ".wasm",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".svg",
+  ".ico",
+  ".woff",
+  ".woff2",
+  ".ttf",
+]);
+
+/**
+ * Vero per una richiesta che nomina un file statico o un asset con hash: se il file non c'è,
+ * il fallback SPA non deve rispondere l'HTML di `index.html` (un `/sw.js` servito come HTML
+ * fa fallire la registrazione del service worker). Un deep-link del client resta HTML.
+ */
+function isStaticFileRequest(pathname: string): boolean {
+  if (pathname.startsWith(ASSETS_PREFIX)) return true;
+  return STATIC_FILE_EXTENSIONS.has(path.posix.extname(pathname).toLowerCase());
 }
 
 /**
- * Vero per una richiesta che nomina un file (estensione nell'ultimo segmento) o un asset
- * con hash: se il file non c'è, il fallback SPA non deve rispondere l'HTML di `index.html`
- * (un `/sw.js` servito come HTML fa fallire la registrazione del service worker).
+ * Un file del guscio da rivalidare sempre: `no-cache` + ETag debole (dimensione e mtime),
+ * `304` se il client dichiara già quell'ETag. `null` se il file non c'è.
  */
-function isFileRequest(pathname: string): boolean {
-  if (pathname.startsWith("/assets/")) return true;
-  return path.posix.extname(pathname) !== "";
+function serveRevalidatedFile(c: Context<AppEnv>, targetPath: string): Response | null {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(targetPath);
+  } catch {
+    return null;
+  }
+  if (!stat.isFile()) return null;
+  const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+  const headers = { "Cache-Control": REVALIDATE_CACHE_CONTROL, ETag: etag };
+  const ifNoneMatch = c.req.header("if-none-match");
+  if (ifNoneMatch && ifNoneMatch.split(",").some((value) => value.trim() === etag)) {
+    return new Response(null, { status: 304, headers });
+  }
+  const file = Bun.file(targetPath);
+  return new Response(file, {
+    status: 200,
+    headers: { ...headers, "Content-Type": file.type || "application/octet-stream" },
+  });
 }
 
 /** Monta i file statici della SPA senza mai intercettare `/api/*`. */
@@ -200,6 +245,18 @@ function mountStatic(app: Hono<AppEnv>, publicDir: string): void {
     isDirectory = false;
   }
   if (!isDirectory) return;
+
+  const indexHtmlPath = path.join(publicDir, "index.html");
+
+  // `/` e i file del guscio hanno una rotta propria, prima di `serveStatic` e del fallback:
+  // così `/sw.js` è sempre il file (o 404), mai `index.html`.
+  app.get("/", (c, next) => serveRevalidatedFile(c, indexHtmlPath) ?? next());
+  app.get("/index.html", (c, next) => serveRevalidatedFile(c, indexHtmlPath) ?? next());
+  for (const route of SHELL_REVALIDATE_FILES) {
+    app.get(route, (c, next) =>
+      serveRevalidatedFile(c, path.join(publicDir, route.slice(1))) ?? next(),
+    );
+  }
 
   app.use(
     "/*",
@@ -229,27 +286,23 @@ function mountStatic(app: Hono<AppEnv>, publicDir: string): void {
         return Bun.file(resolved);
       },
       onFound: (_targetPath, c) => {
-        const cacheControl = shellCacheControl(c.req.path);
-        if (cacheControl) c.header("Cache-Control", cacheControl);
+        if (c.req.path.startsWith(ASSETS_PREFIX)) {
+          c.header("Cache-Control", IMMUTABLE_CACHE_CONTROL);
+        }
       },
     }),
   );
 
-  const indexHtmlPath = path.join(publicDir, "index.html");
   app.get("*", async (c, next) => {
     const pathname = c.req.path;
     if (pathname === "/api" || pathname.startsWith("/api/")) {
       return next();
     }
-    if (isFileRequest(pathname)) {
+    if (isStaticFileRequest(pathname)) {
       return next();
     }
-    if (!fs.existsSync(indexHtmlPath)) {
-      return next();
-    }
-    const html = await Bun.file(indexHtmlPath).text();
-    c.header("Cache-Control", "no-cache");
-    return c.html(html);
+    // Fallback SPA: stessa `index.html` rivalidata con ETag, mai `no-store`.
+    return serveRevalidatedFile(c, indexHtmlPath) ?? next();
   });
 }
 

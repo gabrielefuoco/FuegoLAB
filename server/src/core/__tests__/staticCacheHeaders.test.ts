@@ -117,6 +117,25 @@ describe("guscio statico: Cache-Control espliciti (ticket 224)", () => {
     expect(asset.headers.get("cache-control")).toBe(IMMUTABLE);
   });
 
+  test("ETag e 304: il guscio si rivalida senza riscaricare il file", async () => {
+    const dataDir = tempDir("pos-static-etag-");
+    fakePublicDir(dataDir, SHELL_FILES);
+    const core = buildCore(dataDir);
+
+    for (const url of ["/", "/sw.js", "/push-sw.js", "/manifest.webmanifest"]) {
+      const first = await core.app.request(url);
+      const etag = first.headers.get("etag");
+      expect(etag).toBeTruthy();
+
+      const revalidated = await core.app.request(url, {
+        headers: { "If-None-Match": etag! },
+      });
+      expect(revalidated.status).toBe(304);
+      expect(revalidated.headers.get("cache-control")).toBe("no-cache");
+      expect(await revalidated.text()).toBe("");
+    }
+  });
+
   test("la rotta SPA sconosciuta risponde l'HTML del fallback, con no-cache", async () => {
     const dataDir = tempDir("pos-static-fallback-");
     fakePublicDir(dataDir, SHELL_FILES);
@@ -126,6 +145,11 @@ describe("guscio statico: Cache-Control espliciti (ticket 224)", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
     expect(res.headers.get("cache-control")).toBe("no-cache");
+
+    // Un deep-link con un punto che non è un file statico resta una rotta del client.
+    const deepLink = await core.app.request("/libri/chat/v1.2");
+    expect(deepLink.status).toBe(200);
+    expect(deepLink.headers.get("content-type")).toContain("text/html");
   });
 
   test("/api/* non viene toccato dal guscio statico", async () => {
