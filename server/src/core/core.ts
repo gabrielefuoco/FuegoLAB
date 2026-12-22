@@ -158,6 +158,39 @@ function resolvePublicDir(config: CoreConfig): string {
   return path.resolve(import.meta.dir, "..", "..", "..", "public");
 }
 
+/**
+ * Cache-Control del guscio web (ticket 224).
+ *
+ * Senza header il browser applica la cache euristica a `index.html` e `sw.js`: su mobile la
+ * PWA installata riscarica il worker dalla cache HTTP e resta sulla versione vecchia finché
+ * non si cancellano i dati. `no-cache` (non `no-store`) obbliga a rivalidare con ETag/304,
+ * così il 304 resta economico; `/assets/*` ha nomi content-hash e può restare `immutable`.
+ */
+const REVALIDATE_PATHS = new Set([
+  "/",
+  "/index.html",
+  "/sw.js",
+  "/manifest.webmanifest",
+  "/push-sw.js",
+]);
+const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
+
+function shellCacheControl(pathname: string): string | undefined {
+  if (pathname.startsWith("/assets/")) return IMMUTABLE_CACHE_CONTROL;
+  if (REVALIDATE_PATHS.has(pathname)) return "no-cache";
+  return undefined;
+}
+
+/**
+ * Vero per una richiesta che nomina un file (estensione nell'ultimo segmento) o un asset
+ * con hash: se il file non c'è, il fallback SPA non deve rispondere l'HTML di `index.html`
+ * (un `/sw.js` servito come HTML fa fallire la registrazione del service worker).
+ */
+function isFileRequest(pathname: string): boolean {
+  if (pathname.startsWith("/assets/")) return true;
+  return path.posix.extname(pathname) !== "";
+}
+
 /** Monta i file statici della SPA senza mai intercettare `/api/*`. */
 function mountStatic(app: Hono<AppEnv>, publicDir: string): void {
   let isDirectory = false;
@@ -195,18 +228,27 @@ function mountStatic(app: Hono<AppEnv>, publicDir: string): void {
         }
         return Bun.file(resolved);
       },
+      onFound: (_targetPath, c) => {
+        const cacheControl = shellCacheControl(c.req.path);
+        if (cacheControl) c.header("Cache-Control", cacheControl);
+      },
     }),
   );
 
   const indexHtmlPath = path.join(publicDir, "index.html");
   app.get("*", async (c, next) => {
-    if (c.req.path === "/api" || c.req.path.startsWith("/api/")) {
+    const pathname = c.req.path;
+    if (pathname === "/api" || pathname.startsWith("/api/")) {
+      return next();
+    }
+    if (isFileRequest(pathname)) {
       return next();
     }
     if (!fs.existsSync(indexHtmlPath)) {
       return next();
     }
     const html = await Bun.file(indexHtmlPath).text();
+    c.header("Cache-Control", "no-cache");
     return c.html(html);
   });
 }
