@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SW_REGISTER_OPTIONS, SW_URL } from "./swRegistration";
 
 /**
  * La PWA che si accorge di essere vecchia (ticket 157).
@@ -14,9 +15,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * scorre, la risposta sparisce a metà. Qui il worker nuovo resta `waiting` finché non premi
  * «Ricarica» (o finché non c'è più nessuno stream: vedi `UpdateBanner`).
  *
- * Il caso vero che il ticket descrive è **la cache**, non l'installazione: una PWA aperta da
- * giorni non richiede mai un aggiornamento da sola. Per questo, quando la pagina torna in
- * primo piano, si chiede `registration.update()`.
+ * Il caso vero che il ticket descrive è **la cache**, non l'installazione (ticket 224): senza
+ * `updateViaCache: "none"` il browser rilegge `/sw.js` dalla cache HTTP e il worker nuovo non
+ * arriva mai; e un PWA aperta da giorni non chiede un aggiornamento da sola. Per questo il
+ * worker si registra con `updateViaCache: "none"`, si chiede `registration.update()` quando
+ * la pagina torna in primo piano (`visibilitychange`, `pageshow`, `focus`) e, mentre è
+ * visibile, con un timer leggero. Il banner non si perde se il worker è ancora in
+ * `installing` quando `register()` risolve: si guarda anche `registration.installing`.
  */
 export interface AppUpdateState {
   /** `true` quando c'è un service worker nuovo in attesa di prendere il controllo. */
@@ -27,7 +32,8 @@ export interface AppUpdateState {
   dismiss: () => void;
 }
 
-const SW_URL = "/sw.js";
+/** Ogni quanto, con la pagina in primo piano, si chiede al browser se il worker è cambiato. */
+const UPDATE_POLL_MS = 5 * 60_000;
 
 export function useAppUpdate(): AppUpdateState {
   const [needRefresh, setNeedRefresh] = useState(false);
@@ -41,32 +47,48 @@ export function useAppUpdate(): AppUpdateState {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
 
     let disposed = false;
+    /** I worker già agganciati: `installing` e `updatefound` possono nominare lo stesso. */
+    const watchedWorkers = new WeakSet<ServiceWorker>();
+    let detachUpdateFound: (() => void) | null = null;
 
-    const flagWaiting = (registration: ServiceWorkerRegistration) => {
+    const flagWaiting = () => {
       // `controller` assente = prima installazione, non un aggiornamento: non c'è niente
       // da segnalare, la pagina è già quella nuova.
       if (disposed || !navigator.serviceWorker.controller) return;
-      if (!registration.waiting && !registration.installing) return;
       setNeedRefresh(true);
       setDismissed(false);
     };
 
-    const watchInstalling = (registration: ServiceWorkerRegistration) => {
-      const installing = registration.installing;
-      if (!installing) return;
-      installing.addEventListener("statechange", () => {
-        if (installing.state === "installed") flagWaiting(registration);
+    /**
+     * Aggancia un worker: se è già `installed` (in attesa) lo segnala subito, altrimenti
+     * aspetta il `statechange` che lo porta lì. Serve sia per `updatefound` sia per il
+     * worker che `register()` trova già in `installing` (l'evento può essere arrivato prima
+     * che la promise risolvesse: senza questo controllo il banner si perde per la sessione).
+     */
+    const watchWorker = (worker: ServiceWorker | null) => {
+      if (!worker || watchedWorkers.has(worker)) return;
+      watchedWorkers.add(worker);
+      if (worker.state === "installed") {
+        flagWaiting();
+        return;
+      }
+      worker.addEventListener("statechange", () => {
+        if (worker.state === "installed") flagWaiting();
       });
     };
 
     navigator.serviceWorker
-      .register(SW_URL, { scope: "/" })
+      .register(SW_URL, SW_REGISTER_OPTIONS)
       .then((registration) => {
         if (disposed) return;
         registrationRef.current = registration;
         // Un worker rimasto in `waiting` da una visita precedente: l'avviso c'è già.
-        if (registration.waiting) flagWaiting(registration);
-        registration.addEventListener("updatefound", () => watchInstalling(registration));
+        watchWorker(registration.waiting);
+        // Uno ancora in `installing` (nato mentre `register()` risolveva): si aspetta lui.
+        watchWorker(registration.installing);
+        const onUpdateFound = () => watchWorker(registration.installing);
+        registration.addEventListener("updatefound", onUpdateFound);
+        detachUpdateFound = () => registration.removeEventListener("updatefound", onUpdateFound);
       })
       .catch(() => {
         // Niente service worker (Safari in navigazione privata, `/sw.js` assente): l'app
@@ -81,18 +103,47 @@ export function useAppUpdate(): AppUpdateState {
     };
     navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
 
-    // Una PWA aperta per giorni non si aggiorna da sola: quando torna in primo piano si
-    // chiede esplicitamente se c'è qualcosa di nuovo.
+    // Una PWA aperta per giorni non si aggiorna da sola: quando torna in primo piano (o
+    // riprende il focus) si chiede esplicitamente se c'è qualcosa di nuovo.
+    const requestUpdate = () => {
+      void registrationRef.current?.update().catch(() => {});
+    };
+
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    const startPolling = () => {
+      if (pollTimer !== null) return;
+      pollTimer = setInterval(requestUpdate, UPDATE_POLL_MS);
+    };
+    const stopPolling = () => {
+      if (pollTimer === null) return;
+      clearInterval(pollTimer);
+      pollTimer = null;
+    };
+
+    /** La pagina è di nuovo davanti all'utente: si guarda subito e si riparte col timer. */
+    const wake = () => {
+      if (document.visibilityState !== "visible") return;
+      requestUpdate();
+      startPolling();
+    };
+
     const onVisible = () => {
-      if (document.visibilityState === "visible") {
-        void registrationRef.current?.update().catch(() => {});
-      }
+      if (document.visibilityState === "visible") wake();
+      // In background il timer non serve: il ritorno in primo piano chiede già l'update.
+      else stopPolling();
     };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", wake);
+    window.addEventListener("pageshow", wake);
+    if (document.visibilityState === "visible") startPolling();
 
     return () => {
       disposed = true;
+      detachUpdateFound?.();
+      stopPolling();
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", wake);
+      window.removeEventListener("pageshow", wake);
       navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
     };
   }, []);
