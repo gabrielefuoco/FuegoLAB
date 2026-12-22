@@ -325,6 +325,79 @@ successo e cosa fare. **Niente unità interne all'utente**: i token del contesto
 (`chat.compactionTokens`), nel flusso si legge «Conversazione riassunta». Le stringhe stanno in
 `web/src/core/i18n/strings.it.ts` (D20); nessuna stringa italiana scritta a mano nei JSX.
 
+## Igiene dei dati in UI (regole implicite)
+
+Le regole che non si vedono in un token ma fanno la differenza fra «editoriale» e «webview
+generata»: riguardano **cosa** si mostra, non come. Nessuna di queste è un gusto — sono i difetti
+che l'handoff aveva trovato negli screenshot di partenza, e che tornano da soli se non sono scritti.
+
+**1. Un dato si dice una volta, e dove serve.** La data di un artefatto sta in un punto solo (sotto
+il titolo), non ripetuta nella riga, nel badge e nel box metadati. Il conteggio sta nel tab
+(`Letti 17`) e non anche in una riga sotto («17 libri»). Lo stato è un badge (`Bozza`) **oppure**
+una sezione (`Bozze 5`), non tutti e due + un'etichetta «stato: bozza».
+
+**2. Niente oggetti interni in faccia a chi legge.**
+
+| Non si mostra | Si mostra |
+| --- | --- |
+| path e file (`studio/reti/01-tcp-udp.md`, `briefings/2026-12-16.md`) | il **nome leggibile** della cartella (`Reti`, `Briefings`); il percorso vive solo nel menu ⋯ → **Dettagli** |
+| formato/estensione come pillola (`Markdown`, `Pagina HTML`) | niente: il lettore decide da sé come rendere |
+| codici e identificatori (`pin_page`, `actionType`, `ctx`, `tok`) | una frase di dominio: «Proposta non più disponibile», «Conversazione riassunta» (i numeri nel tooltip) |
+| chiavi grezze del frontmatter (`status: bozza`, `important`) | l'etichetta italiana (`Bozza`, `Importante`); il valore grezzo solo in Dettagli |
+
+**3. Testi normalizzati alla fonte.** La normalizzazione è **una funzione testata**, non una
+cura a occhio in ogni schermata.
+
+- **Generi, tag, etichette**: una sola forma canonica — minuscolo, prima voce prima della `/`,
+  senza spazi ai bordi (`Fiction / Fantasy` → `fiction`, `Biography & Autobiography` →
+  `biography & autobiography`); niente doppioni per caso (`classico` e `classici` sono due
+  generi solo se lo sono davvero). La stessa forma vale in lista, nei filtri e nella scheda
+  (`normalizeGenre` in `bookUtils`).
+- **Nomi di cartella leggibili**: ultimo segmento del path, senza prefissi numerici (`00-`,
+  `01_`), `-`/`_` diventano spazi, iniziale maiuscola (`studio/00-python-base` → `Python base`).
+- **Stati**: una parola di dominio in italiano, la stessa ovunque (`Bozza`, `Pubblicata`,
+  `Sospesa`, `In pausa`). Niente misto italiano/inglese: se il fornitore manda un'etichetta in
+  inglese si mostra la nostra o niente.
+- **Nomi delle cose**: i sostantivi di `CONTEXT.md` (Istanza, Agente, Chat dell'istanza,
+  Artefatto, Proprietà, Fonte, App). Non «spazio», «clone», «scheda», «tab», «file», «spec».
+
+**4. Date, ore, numeri.** Sempre `text-data` (mono), mai in un corpo narrativo.
+
+- date: estese nel lettore (`21 dicembre 2026`), brevi nelle liste (`16 dic`, `21 dic 2026`),
+  in testa alla giornata (`gio 14 gen · 2 tappe`); `ieri` solo dove è più chiaro della data
+  (chat recenti);
+- ore: 24h `HH:MM`, zero davanti (`06:03`, non `6:03`);
+- numeri: virgola decimale (`7,5`), voto `★ 7` in mono, plurali corretti (`1 tappa` / `5 tappe`,
+  `1 giorno` / `2 giorni`, `1 non letta` / `3 non lette`).
+
+**5. Un fallback solo per ruolo.** Copertina mancante → lo stesso segnaposto (icona `BookOpen`)
+nel thumb e nella scheda; avatar mancante → l'iniziale; foto mancante → lo stesso tile grigio.
+Tre fallback diversi per la stessa cosa sono tre bug.
+
+**6. Niente decorazione nei controlli.** Niente `✨` sui bottoni AI, niente emoji nei titoli
+editoriali, niente stelline decorative. Niente paginazione vuota: sotto N elementi si mostra la
+lista, non `< 1 di 1 >`. Niente icona ripetuta su ogni riga quando il tipo è già nel titolo
+(l'icona del fumetto nella cronologia). Niente X su una vista che è già un tab della bottom bar.
+
+**7. Un filtro, non due.** Due filtri attivi contemporaneamente che esprimono la stessa cosa
+(`Tutti` + `Data`) vanno ridotti a uno. Un'opzione di ordinamento che non ha senso in quel
+contesto (`Ordine nel documento` su una lista di briefing) non si mostra.
+
+**8. Deduplicazione.** La foto usata come miniatura di una tappa **non** ricompare nella galleria
+espansa (dedup per URL). Lo stesso campo in due punti della schermata: si tiene quello più
+informativo. Un elemento già presente altrove (ìIl conteggio del tab, il titolo della vista) non si
+ripete in una riga in più.
+
+**9. Stati vuoti ed errori che dicono cosa fare.** «Nessuna fonte: aggiungine una incollando l'URL
+di un sito o di un canale YouTube»; «Nessuna app fissata: usa il pin nella lista qui sotto». Mai un
+rettangolo vuoto, mai un codice tecnico («Errore 400», «Azione non supportata: pin_page»). Gli
+errori di rete dicono cosa è successo e offrono **Riprova**.
+
+**10. Dove si controlla.** `ui:check` misura `unita` (niente `ctx`/`tok` visibili); il resto è
+revisione visiva con la skill `test-frontend` (checklist: ruoli tipografici, contenitori, icone
+nude, accento primario, niente X su telefono, dati ambigui, copy) e il test che accompagna ogni
+normalizzazione.
+
 ## Anti-pattern (regressioni note)
 
 1. Valori arbitrari per token registrati: `text-[var(--text-primary)]`, `bg-[var(--bg-surface)]`,
