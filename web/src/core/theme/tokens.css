@@ -247,16 +247,16 @@
      stanno in `core/layout/shell.ts`, dove c'è il test che li difende. Due posti con lo
      stesso numero sono due cornici che divergono. */
   /*
-   * Due misure, **un asse**: la colonna della chat è 52rem (832 px) e contiene messaggi e
+   * Due misure, **un asse**: la colonna della chat è 60rem (960 px) e contiene messaggi e
    * composer, così il bordo sinistro è lo stesso per prosa, widget e campo di scrittura. Dentro
-   * la colonna, la prosa si ferma a 68ch (body sans 14px) e il widget usa tutta la
+   * la colonna, la prosa si ferma a 76ch (body sans 14px) e il widget usa tutta la
    * larghezza.
    *
    * Prima `--reading-column` era 96ch e **non la usava nessun file**: la prosa arrivava a 126
    * caratteri per riga a 1360 e a 176 nelle righe lunghe. Un token dichiarato e mai applicato è
    * un bug come un raggio inventato.
    */
-  --reading-column: 68ch;
+  --reading-column: 76ch;
 
   /*
    * Piani di impilamento, uno per famiglia. Prima erano un accidente: due `z-30` che non significavano

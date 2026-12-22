@@ -171,8 +171,8 @@ una grammatica propria).
 sta in `@layer base` — una regola *unlayered* vince su qualsiasi layer e per due giri ha battuto
 il preflight (cornice in Segoe UI, widget in mono). Il corpo è **sans** (Inter): non più mono.
 
-**Due misure, un asse.** La colonna della chat è **52rem (832 px)** e contiene messaggi e
-composer; dentro la colonna la **prosa** si ferma a **68ch** (`--reading-column`) e il **widget**
+**Due misure, un asse.** La colonna della chat è **60rem (960 px)** e contiene messaggi e
+composer; dentro la colonna la **prosa** si ferma a **76ch** (`--reading-column`) e il **widget**
 usa tutta la colonna. Nel lettore: prosa lunga in `text-reading`, liste in `text-body`, tabelle
 dati in mono (D20).
 
@@ -366,7 +366,7 @@ Mai card dentro card: è l'errore che rende riconoscibile a colpo d'occhio l'UI 
 
 ### Larghezza
 
-La colonna chat è 52rem; la prosa si ferma a 68ch; il widget usa tutta la colonna. Con il pannello
+La colonna chat è 60rem; la prosa si ferma a 76ch; il widget usa tutta la colonna. Con il pannello
 aperto la colonna è già stretta; nessun cap ulteriore che spezzi le righe a metà frase.
 
 ### Navigazione
