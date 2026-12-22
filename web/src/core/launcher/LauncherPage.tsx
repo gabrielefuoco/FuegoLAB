@@ -89,9 +89,9 @@ export function LauncherPage() {
   };
 
   return (
-    <div className="flex h-full min-h-[100svh] flex-col overflow-hidden bg-canvas text-primary">
+    <div className="flex h-dvh flex-col overflow-hidden bg-canvas text-primary">
       <header className="shrink-0">
-        <div className="mx-auto flex h-13 w-full max-w-5xl items-center justify-between gap-2 px-4 sm:px-6">
+        <div className="mx-auto flex h-13 w-full max-w-5xl items-center justify-between gap-2 px-4 sm:px-6 lg:max-w-6xl xl:max-w-7xl">
           <div className="flex min-w-0 items-center gap-2.5">
             <BrandMark className="h-8 w-8 shrink-0" />
             <span className="truncate text-title font-medium text-primary">
@@ -211,8 +211,14 @@ export function LauncherPage() {
         </div>
       </header>
 
-      <main className="scroll-slim mx-auto w-full max-w-5xl flex-1 overflow-y-auto px-4 pb-10 pt-3 sm:px-6 sm:pb-12 sm:pt-5">
-        <div className="space-y-7">
+      {/*
+       * L'unico scroller della Home è questo `main` (la shell è `h-dvh overflow-hidden`): con
+       * `min-h-0` non cresce oltre il viewport, quindi il documento non scorre mai e non compare
+       * la scrollbar di finestra. Su desktop l'altezza residua va alle due colonne in fondo,
+       * che scorrono ognuna in sé.
+       */}
+      <main className="scroll-slim mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col overflow-y-auto px-4 pb-10 pt-3 sm:px-6 sm:pb-12 sm:pt-5 lg:max-w-6xl lg:overflow-hidden lg:pb-6 xl:max-w-7xl">
+        <div className="flex flex-col gap-7 lg:min-h-0 lg:flex-1">
           <div>
             <p className="text-data uppercase tracking-wider text-muted">
               {formatTodayKicker()}
@@ -229,12 +235,16 @@ export function LauncherPage() {
             onTogglePin={handleTogglePin}
           />
 
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:gap-10">
-            <RecentChats />
-            <AppsDirectory
-              pinnedIds={pinnedIds}
-              onTogglePin={handleTogglePin}
-            />
+          <div className="grid grid-cols-1 gap-8 lg:min-h-0 lg:flex-1 lg:grid-cols-2 lg:gap-x-10">
+            <div className="scroll-slim lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+              <RecentChats />
+            </div>
+            <div className="scroll-slim lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+              <AppsDirectory
+                pinnedIds={pinnedIds}
+                onTogglePin={handleTogglePin}
+              />
+            </div>
           </div>
         </div>
       </main>

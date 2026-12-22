@@ -100,7 +100,7 @@ export function PinnedAppsGrid({ pinnedIds, onTogglePin }: PinnedAppsGridProps) 
           {t("home.pinnedEmpty")}
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
           {pinnedApps.map((app, index) => (
             <PinnedAppTileItem
               key={app.id}

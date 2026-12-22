@@ -415,6 +415,14 @@ html {
   background-color: var(--bg-outer);
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
+  /* La finestra non mostra mai la sua scrollbar: gli scroller sono le aree della shell
+     (`.scroll-slim` / `.no-scrollbar`). Un overflow di pochi pixel del documento non deve
+     disegnare la barra nativa accanto all'app. */
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
 }
 
 body,
