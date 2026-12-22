@@ -13,6 +13,7 @@ import { onShellCommand } from "@/core/command/bus";
 import { buildPresenceBeat, usePresenceHeartbeat } from "@/core/presence";
 import { useSurfaceRefresh } from "@/core/data";
 import { buildToolProvider } from "@/core/widgets/toolProvider";
+import { preloadWidgetsQuietly, shouldPreloadWidgets } from "@/core/widgets/preload";
 import { WidgetSourcesProvider } from "@/core/widgets/SourcesContext";
 import { resolveUi } from "@fuegolab/shared/plugin";
 import { AppSidebar } from "./AppSidebar";
@@ -144,26 +145,6 @@ export function AppWorkspace({
   );
   const [fullscreen, setFullscreen] = useState(false);
 
-  /*
-   * Il chunk dei widget (OpenUI + 84 componenti) pesa: caricato solo quando serve, la prima
-   * scheda con un widget mostra lo scheletro per **2–4 secondi** (misurato). Qui si scarica
-   * nell'idle, dopo che la cornice è dipinta: non toglie niente al primo render e toglie
-   * l'attesa a chi apre un widget. Si importa il **nostro** modulo, non `@openuidev/*` — il
-   * confine del gate resta dov'è.
-   */
-  useEffect(() => {
-    const carica = () => void import("@/core/widgets/OpenUIRenderer");
-    const w = window as unknown as {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof w.requestIdleCallback === "function") {
-      const id = w.requestIdleCallback(carica, { timeout: 2500 });
-      return () => w.cancelIdleCallback?.(id);
-    }
-    const timer = setTimeout(carica, 1500);
-    return () => clearTimeout(timer);
-  }, []);
   // Il titolo della scheda dice in che app si è (QA UI 2026-12-18).
   const appTitleEffect = manifest.name;
   useEffect(() => {
@@ -743,13 +724,25 @@ export function AppWorkspace({
   usePresenceHeartbeat(presenceBeat);
 
   // Sorgenti dati dei widget: **un solo costruttore** per chat e artefatti.
+  const uiCapability = resolveUi(manifest.capabilities);
   const widgetToolProvider = useMemo(
     () =>
-      buildToolProvider(resolveUi(manifest.capabilities)?.queries, {
+      buildToolProvider(uiCapability?.queries, {
         routePrefix: manifest.capabilities.routePrefix,
       }),
-    [manifest.capabilities],
+    [uiCapability, manifest.capabilities],
   );
+
+  // Preload del chunk widget (~2,5 MB, fuori dal precache PWA di proposito) alla prima
+  // chat aperta, **solo** se l'app dichiara la capability `ui` (ticket 225): prima si
+  // importava nell'idle a ogni apertura di app, anche per chi non avrebbe mai visto un
+  // widget e per le app con `ui: false`. Si importa il **nostro** modulo, non
+  // `@openuidev/*`: il confine del gate resta dov'è.
+  const chatAperta = snapshot.activeChatId !== null;
+  useEffect(() => {
+    if (!shouldPreloadWidgets(manifest.capabilities) || !chatAperta) return;
+    preloadWidgetsQuietly();
+  }, [manifest.capabilities, chatAperta]);
 
   // I renderer HITL sono quelli dichiarati dai plugin: il core non ne aggiunge più
   // (la proposta di pagina `pin_page` è stata sostituita dagli artefatti documento, 182).
