@@ -20,15 +20,25 @@ risposta di una sessione **non mostra mai testo grezzo** né fa aspettare la ret
 - Regola già in vigore: l'aggiornamento resta `prompt` + `streamGate` (mai `autoUpdate`, mai reload
   mentre si streamma: `web/src/core/pwa/streamGate.ts`).
 - Ancore nel codice: `server/src/core/core.ts` (`mountStatic`, fallback `app.get("*")`),
-  `web/vite.config.ts` (`VitePWA`, `globIgnores`), `web/src/core/pwa/useAppUpdate.ts`,
-  `web/src/core/widgets/AssistantBody.tsx` (`lazy` di `Markdown`, fallback `whitespace-pre-wrap`),
+  `web/vite.config.ts` (`VitePWA`, `globIgnores`), `web/src/core/pwa/useAppUpdate.ts` e
+  `swRegistration.ts`, `web/src/core/markdown/preload.ts`, `web/src/core/widgets/preload.ts`,
   `web/src/core/widgets/WidgetRenderer.tsx` (`lazy` di `OpenUIRenderer`).
 - Skill da consultare: `diagnosing-bugs` (per il primo), `ponytail` (preload minimo, niente
   infrastruttura nuova).
 
 ## Decisions so far
 
-<!-- i due ticket sono task: nessuna decisione di prodotto aperta -->
+- [Aggiornamento PWA su mobile](tickets/224-aggiornamento-pwa-mobile.md) — **chiuso il 2026-12-22**
+  (`24c9466`…`772de8d`): `Cache-Control` espliciti nel server statico (`no-cache` + ETag/304 sul
+  guscio, `immutable` su `/assets/*`), `updateViaCache: "none"` condiviso fra `useAppUpdate` e
+  `push`, `installing` seguito fino a `installed` (niente race su `updatefound`), `update()` anche
+  su `focus`/`pageshow` + timer leggero. Resta `prompt` + `streamGate`. Da provare su telefono
+  reale dopo il deploy.
+- [Caricamenti del client](tickets/225-caricamenti-client-markdown-widget.md) — **chiuso il
+  2026-12-22** (`f9a5512`): preload del chunk Markdown in idle dopo il primo paint (CSS/KaTeX
+  inclusi), fallback di `Suspense` con `Skeleton` al posto del testo grezzo, preload di
+  `OpenUIRenderer` solo con capability `ui` e chat aperta (resta fuori dal precache), fallback del
+  `lazy` con label «preparazione». Da provare a schermo (390×844 e desktop).
 
 ## Not yet specified
 
