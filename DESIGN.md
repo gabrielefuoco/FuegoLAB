@@ -385,7 +385,7 @@ contesto (`Ordine nel documento` su una lista di briefing) non si mostra.
 
 **8. Deduplicazione.** La foto usata come miniatura di una tappa **non** ricompare nella galleria
 espansa (dedup per URL). Lo stesso campo in due punti della schermata: si tiene quello più
-informativo. Un elemento già presente altrove (ìIl conteggio del tab, il titolo della vista) non si
+informativo. Un elemento già presente altrove (Il conteggio del tab, il titolo della vista) non si
 ripete in una riga in più.
 
 **9. Stati vuoti ed errori che dicono cosa fare.** «Nessuna fonte: aggiungine una incollando l'URL
