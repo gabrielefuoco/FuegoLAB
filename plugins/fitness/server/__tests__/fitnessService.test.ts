@@ -441,6 +441,58 @@ describe("Fitness G-37 & G-38: Isolamento Multi-Utente (NOT_FOUND)", () => {
   });
 });
 
+describe("Fitness fine sessione (ticket 234)", () => {
+  test("sessionRpe a passi di 0,5 fra 1 e 10 e nota; fuori passo rifiutato", () => {
+    const h = createHarness();
+    const gym = createGymService({ db: h.db });
+
+    const ex = gym.createExercise("user-a", {
+      name: "Squat fine sessione",
+      primaryMuscle: "quads",
+    });
+    const { template } = gym.upsertTemplateSync("user-a", {
+      mode: "create",
+      name: "Scheda fine sessione",
+      items: [
+        {
+          exerciseId: ex.id,
+          variantId: ex.variants[0]!.id,
+          repMin: 5,
+          repMax: 8,
+          repTarget: 6,
+          targetRpe: 8,
+        },
+      ],
+    });
+
+    const w = gym.startOrCreateWorkout("user-a", {
+      templateId: template.id,
+      status: "active",
+    });
+    const done = gym.completeWorkout("user-a", w.id, {
+      sessionRpe: 8.5,
+      notes: "Squat pesante",
+    });
+    expect(done.status).toBe("completed");
+    expect(done.sessionRpe).toBe(8.5);
+    expect(done.notes).toBe("Squat pesante");
+    expect(done.endedAt).not.toBeNull();
+
+    // Fuori dai passi di 0,5 o fuori scala: VALIDATION (e la sessione resta attiva).
+    const w2 = gym.startOrCreateWorkout("user-a", {
+      templateId: template.id,
+      status: "active",
+    });
+    expect(() =>
+      gym.completeWorkout("user-a", w2.id, { sessionRpe: 8.3 }),
+    ).toThrow(/0,5/);
+    expect(() =>
+      gym.completeWorkout("user-a", w2.id, { sessionRpe: 11 }),
+    ).toThrow();
+    expect(gym.getWorkout("user-a", w2.id).status).toBe("active");
+  });
+});
+
 describe("Fitness recupero tra le serie (ticket 233)", () => {
   test("restSeconds: default 90, override con clamp 15–900, copiato nella sessione", () => {
     const h = createHarness();

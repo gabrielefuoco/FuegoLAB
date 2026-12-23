@@ -336,7 +336,7 @@ describe("Allenamento: banco di lavoro (ticket 232)", () => {
 
     // La barra del recupero compare con il tempo dell'esercizio (2 s → 0:02) e «Salta».
     expect(host.textContent).toContain("Recupero");
-    expect(host.textContent).toMatch(/0:0[12]/);
+    expect(/0:0[12]/.test(host.textContent ?? "")).toBe(true);
     clicca(bottone(host, "Salta")!);
     await flush();
     expect(host.textContent).not.toContain("Recupero");
@@ -349,6 +349,124 @@ describe("Allenamento: banco di lavoro (ticket 232)", () => {
       await new Promise((r) => setTimeout(r, 2300));
     });
     expect(host.textContent).not.toContain("Recupero");
+  });
+
+  test("«Completa sessione» apre il foglio col riepilogo e salva RPE e nota", async () => {
+    const calls = mockApi({
+      "workouts/active": () =>
+        activeWorkout([
+          {
+            ...EX_1,
+            sets: [
+              {
+                id: "s-1",
+                workoutExerciseId: "we-1",
+                setNumber: 1,
+                setType: "working",
+                weightKg: 90,
+                reps: 8,
+                rpe: 8,
+                e1rmKg: 114,
+                createdAt: "2026-12-23T18:05:00.000Z",
+              },
+            ],
+          },
+        ]),
+      "fitness/suggest-load": () => ({
+        suggestedWeightKg: 90,
+        lastWeightKg: 90,
+        deltaKg: 0,
+        reasons: [],
+      }),
+      "api/fitness/workouts/w-1/complete": () => activeWorkout([EX_1]),
+    });
+    const host = monta(<LiveWorkoutView />);
+    await flush();
+
+    clicca(bottone(host, "Completa sessione")!);
+    await flush();
+    // Riepilogo: durata, serie, volume (90 × 8 = 720 kg), esercizi.
+    expect(document.body.textContent).toContain("Riepilogo");
+    expect(document.body.textContent).toContain("720 kg");
+    expect(document.body.textContent).toContain("Durata");
+
+    clicca(bottone(document.body, "Salva e chiudi sessione")!);
+    await flush();
+    const saved = calls.find(
+      (c) =>
+        c.method === "POST" &&
+        c.url.includes("/api/fitness/workouts/w-1/complete"),
+    );
+    expect(saved).toBeDefined();
+    expect(saved!.body).toEqual({ sessionRpe: 8, notes: null });
+  });
+
+  test("dopo l'ultima serie prevista il foglio di fine sessione si propone da solo, una volta", async () => {
+    mockApi({
+      "workouts/active": () => ({
+        ...activeWorkout([{ ...EX_1, sets: [] }]),
+        templateId: "tpl-1",
+      }),
+      "fitness/templates": () => [
+        {
+          id: "tpl-1",
+          name: "Full Body B",
+          notes: null,
+          updatedAt: "2026-12-18T09:00:00.000Z",
+          items: [
+            {
+              exerciseId: "ex-1",
+              exerciseName: "Squat bilanciere",
+              repMin: 6,
+              repMax: 8,
+              repTarget: 8,
+              targetRpe: 8,
+              targetSets: 1,
+            },
+          ],
+        },
+      ],
+      "fitness/suggest-load": () => ({
+        suggestedWeightKg: 92.5,
+        lastWeightKg: null,
+        deltaKg: 0,
+        reasons: [],
+      }),
+      "api/fitness/workouts/w-1/sets": () => ({
+        set: {
+          id: "set-1",
+          workoutExerciseId: "we-1",
+          setNumber: 1,
+          setType: "working",
+          weightKg: 92.5,
+          reps: 8,
+          rpe: 8,
+          e1rmKg: 115,
+          createdAt: "2026-12-23T18:05:00.000Z",
+        },
+        workoutExerciseId: "we-1",
+        nextSetSuggestion: null,
+      }),
+    });
+    const host = monta(<LiveWorkoutView />);
+    await flush();
+
+    // Prima della serie: nessun foglio.
+    expect(host.textContent).not.toContain("Riepilogo");
+    clicca(bottone(host, "Serie fatta")!);
+    await flush();
+
+    // Registrata l'ultima serie prevista: il foglio si apre da solo.
+    expect(document.body.textContent).toContain("Riepilogo");
+
+    // Chi lo chiude torna alla sessione e non si riapre da solo.
+    const chiudi = document.body.querySelector(
+      'button[aria-label="Chiudi"]',
+    ) as HTMLButtonElement | null;
+    expect(chiudi).not.toBeNull();
+    clicca(chiudi!);
+    await flush();
+    expect(host.textContent).not.toContain("Riepilogo");
   });
 
   test("la riga degli esercizi apre l'altro esercizio", async () => {

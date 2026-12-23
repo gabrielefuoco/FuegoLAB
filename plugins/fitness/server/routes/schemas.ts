@@ -123,8 +123,12 @@ export const CreateWorkoutSchema = Type.Object(
 
 export const CompleteWorkoutSchema = Type.Object(
   {
+    // Ticket 234: RPE di sessione a passi di 0,5 (1–10).
     sessionRpe: Type.Optional(
-      Type.Union([Type.Number({ minimum: 5, maximum: 10 }), Type.Null()]),
+      Type.Union([
+        Type.Number({ minimum: 1, maximum: 10, multipleOf: 0.5 }),
+        Type.Null(),
+      ]),
     ),
     notes: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   },

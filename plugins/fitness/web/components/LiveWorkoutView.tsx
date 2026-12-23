@@ -59,6 +59,31 @@ interface RestTimer {
   totalMs: number;
 }
 
+/** Durata della sessione aperta: «58 min» oppure «1 h 05 min». */
+function formatSessionDuration(startedAtIso: string | null, nowMs: number): string {
+  if (!startedAtIso) return "0 min";
+  const started = Date.parse(startedAtIso);
+  if (!Number.isFinite(started)) return "0 min";
+  const minutes = Math.max(0, Math.round((nowMs - started) / 60000));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return `${hours} h ${String(rest).padStart(2, "0")} min`;
+}
+
+function SummaryCell({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-micro font-semibold uppercase tracking-wider text-muted">
+        {label}
+      </div>
+      <div className="mt-0.5 truncate text-body font-medium tabular-nums text-primary">
+        {value}
+      </div>
+    </div>
+  );
+}
+
 /** mm:ss del recupero (arrotonda per eccesso: 1,2 s → 0:02). */
 function formatRest(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
@@ -123,6 +148,8 @@ export function LiveWorkoutView() {
   } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [rest, setRest] = useState<RestTimer | null>(null);
+  /** Il foglio di fine sessione si propone da solo una volta sola, all'ultima serie. */
+  const [autoCompleteOffered, setAutoCompleteOffered] = useState(false);
   const [clockNow, setClockNow] = useState(() => Date.now());
   const [sessionRpe, setSessionRpe] = useState<number | null>(8);
   const [sessionNotes, setSessionNotes] = useState("");
@@ -157,7 +184,8 @@ export function LiveWorkoutView() {
   const { data: templates = [] } = useQuery<WorkoutTemplateDto[]>({
     queryKey: keys.templates,
     queryFn: fetchTemplates,
-    enabled: onHome,
+    // In sessione servono per sapere quante serie prevede la scheda (fine sessione proposta).
+    enabled: onHome || Boolean(activeWorkout?.templateId),
   });
   const { data: exercises = [] } = useQuery<ExerciseDto[]>({
     queryKey: keys.exercises,
@@ -198,6 +226,7 @@ export function LiveWorkoutView() {
     setEditing(null);
     setSheet(null);
     setRest(null);
+    setAutoCompleteOffered(false);
   }, [activeId]);
 
   // Prima serie senza storico: il carico lo propone il motore (`suggest-load`).
@@ -240,6 +269,20 @@ export function LiveWorkoutView() {
   useEffect(() => {
     setRest(null);
   }, [currentExerciseId]);
+
+  const sessionTotals = useMemo(() => {
+    const list = activeWorkout?.exercises ?? [];
+    let sets = 0;
+    let volumeKg = 0;
+    for (const ex of list) {
+      for (const s of ex.sets) {
+        if (s.setType === "warmup") continue;
+        sets += 1;
+        volumeKg += s.weightKg * s.reps;
+      }
+    }
+    return { sets, volumeKg: Math.round(volumeKg), exercises: list.length };
+  }, [activeWorkout]);
 
   const invalidateWorkout = () => {
     void queryClient.invalidateQueries({ queryKey: keys.activeWorkout });
@@ -393,6 +436,21 @@ export function LiveWorkoutView() {
         });
       }
       await queryClient.invalidateQueries({ queryKey: keys.activeWorkout });
+      // Ultima serie prevista dalla scheda: il foglio di fine sessione si propone da solo,
+      // una volta sola (chi lo chiude torna alla sessione).
+      const planned = plannedSetsFor(activeWorkout.templateId);
+      const loggedBefore = activeWorkout.exercises.reduce(
+        (acc, ex) => acc + ex.sets.length,
+        0,
+      );
+      if (
+        !autoCompleteOffered &&
+        planned !== null &&
+        loggedBefore + 1 >= planned
+      ) {
+        setAutoCompleteOffered(true);
+        setSheet("complete");
+      }
     } catch (err) {
       handleApiError(err, t("fitnessLive.logSetError"));
     } finally {
@@ -964,7 +1022,33 @@ export function LiveWorkoutView() {
         }
       >
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="space-y-2">
+            <div className="text-micro font-semibold uppercase tracking-wider text-muted">
+              {t("fitnessLive.summaryTitle")}
+            </div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+              <SummaryCell
+                label={t("fitnessLive.summaryDuration")}
+                value={formatSessionDuration(
+                  activeWorkout.startedAt,
+                  Date.now(),
+                )}
+              />
+              <SummaryCell
+                label={t("fitnessLive.summarySets")}
+                value={String(sessionTotals.sets)}
+              />
+              <SummaryCell
+                label={t("fitnessLive.summaryVolume")}
+                value={`${sessionTotals.volumeKg} kg`}
+              />
+              <SummaryCell
+                label={t("fitnessLive.summaryExercises")}
+                value={String(sessionTotals.exercises)}
+              />
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-subtle pt-4">
             <span className="text-meta text-secondary">
               {t("fitnessLive.sessionRpe")}
             </span>

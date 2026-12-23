@@ -1130,6 +1130,22 @@ export function createGymService(deps: GymServiceDeps = {}) {
     workoutId: string,
     input: CompleteWorkoutRequest = {},
   ): WorkoutDto {
+    // Ticket 234: RPE di sessione a passi di 0,5 fra 1 e 10 (o assente).
+    if (input.sessionRpe !== undefined && input.sessionRpe !== null) {
+      const rpe = input.sessionRpe;
+      if (
+        !Number.isFinite(rpe) ||
+        rpe < 1 ||
+        rpe > 10 ||
+        Math.round(rpe * 2) !== rpe * 2
+      ) {
+        throw new AppError(
+          "VALIDATION",
+          "sessionRpe deve essere fra 1 e 10 a passi di 0,5",
+          400,
+        );
+      }
+    }
     const existing = requireOwnedWorkout(instanceId, workoutId);
     const timestamp = now();
 
