@@ -778,6 +778,8 @@ export const STRINGS_IT = {
       "Ciao! Aiutami a completare il mio profilo fitness per calcolare il TDEE.",
     createPlanPrompt: "Impostiamo il mio piano alimentare settimanale.",
     createDietPlanPrompt: "Crea un piano alimentare adatto al mio obiettivo.",
+    attribution:
+      "Dati alimenti: CREA (eTCA 2019) · USDA FoodData Central · Open Food Facts (ODbL)",
   },
   fitnessCorpo: {
     profileTitle: "Profilo",

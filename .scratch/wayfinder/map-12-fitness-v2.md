@@ -56,6 +56,7 @@ precedenti, lo scrive e lo dice con una **notifica** (niente messaggio in chat).
 
 ## Decisions so far
 
+- [Fitness: catalogo alimenti](tickets/238-fitness-catalogo-alimenti.md) — **chiuso il 2026-12-23**: `ensureFoodCatalogue` alla prima richiesta utile (CREA con timeout 30 s, ripiego USDA 65, single-flight), coerenza di Atwater sui prodotti OpenFoodFacts, attribuzione CREA/USDA/OFF nel pannello Nutrizione, README e script `seed:*` sistemati.
 - [Core: evento → agente](tickets/229-core-evento-agente-battito-notifica.md) — **chiuso il 2026-12-23**: battito periodico del plugin (`BackendAppTick` + timer unico del Core, niente sovrapposizioni, errori isolati), `raiseAgentEvent` (evento come dato in coda alla chat dell'agente, turno interamente `hidden`: nessuna bolla visibile), notifica di tipo `agent` con il suo interruttore.
 - [Core: moduli](tickets/228-core-moduli-form-openui.md) — **chiuso il 2026-12-23**: azione `core.form` con handler del Core su ogni app, tool `propose_form` per tutti gli agenti, renderer del Core che disegna il modulo OpenUI e conferma in un gesto (solo «Scarta» sulla card), `extractFormValues` dallo `formState` di OpenUI, skill condivisa `moduli` con tre esempi validati.
 - [Fitness: pannello per agente](tickets/230-fitness-pannello-per-agente.md) — **chiuso il 2026-12-23**: due `panel` nel manifest (Palestra, Nutrizione), `UnderlineTabs` in testa con quattro sezioni ciascuno, `Corpo` come `CorpoView` unica nei due pannelli (profilo + check-in in lettura), `DietDashboardView` divisa in `OggiView` / `PianoView` / `RicetteView` (la tab Alimenti esce: la ricerca la fa l'agente), bozza verso la chat via `FitnessDraftContext`, nuovo test nel guscio (`fitnessRailPanels`).
@@ -78,7 +79,6 @@ precedenti, lo scrive e lo dice con una **notifica** (niente messaggio in chat).
 - [Fitness: sessione dimenticata](tickets/235-fitness-sessione-dimenticata.md) — chiusura a 4 ore, stima dell'agente, notifica, chip in Storico.
 - [Fitness: onboarding e check-in con i moduli](tickets/236-fitness-onboarding-moduli.md) — profilo e check-in come moduli in chat.
 - [Fitness: skill e prompt](tickets/237-fitness-skill-e-prompt.md) — skill per agente, prompt corti, artefatti su richiesta.
-- [Fitness: catalogo alimenti](tickets/238-fitness-catalogo-alimenti.md) — CREA automatico + USDA di riserva + OFF su barcode + attribuzione.
 
 ## Not yet specified
 

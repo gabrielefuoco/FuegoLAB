@@ -24,7 +24,7 @@ e1RM, fatica e carichi.
 - **I dati sono dell'istanza** (`instance_id`): «Palestra» è un'istanza **personale**. Non
   condividere una Palestra con un'altra persona: chi è membro vede profilo, peso, pasti e schede
   dello stesso corpo.
-- Catalogo alimenti: **CREA eTCA 2019** automatico (900 voci italiane), USDA base 126 di riserva,
+- Catalogo alimenti: **CREA eTCA 2019** automatico (900 voci italiane), USDA base 65 di riserva,
   OpenFoodFacts su barcode (validato e in cache), custom per istanza, attribuzione in UI.
 - Dettaglio e ticket: `.scratch/wayfinder/map-12-fitness-v2.md` (ticket 226–238); prototipo in
   `.scratch/proto/fitness-v2.html`.

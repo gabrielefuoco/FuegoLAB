@@ -292,6 +292,8 @@ describe("Fitness App: Segregazione Agenti, Registry & Prompt", () => {
     const bookActions = new Set(Object.keys(books!.hitlHandlers));
     const fitnessActions = Object.keys(fitness!.hitlHandlers);
     expect(fitnessActions.sort()).toEqual([
+      // l'handler dei moduli del Core (ticket 228) vale per ogni app
+      "core.form",
       "diet.daily_log",
       "diet.plan_patch",
       "diet.recipe",
@@ -301,10 +303,13 @@ describe("Fitness App: Segregazione Agenti, Registry & Prompt", () => {
       "gym.template",
     ]);
 
-    // Gli actionType del plugin restano suoi.
+    // Gli actionType del plugin restano suoi; `core.form` è l'handler dei moduli del Core
+    // (ticket 228), che vale per ogni app e quindi convive per disegno.
     for (const actionType of fitnessActions) {
+      if (actionType === "core.form") continue;
       expect(bookActions.has(actionType)).toBe(false);
     }
+    expect(bookActions.has("core.form")).toBe(true);
 
     expect(GYM_COACH_SYSTEM_PROMPT).toContain("diet_get_nutrition_state");
     expect(DIETITIAN_SYSTEM_PROMPT).toContain("SOLO LOCALE");

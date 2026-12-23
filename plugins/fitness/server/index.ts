@@ -32,6 +32,7 @@ import { mountDietRoutes } from "./routes/diet";
 import { mountGymRoutes } from "./routes/gym";
 import { mountProfileRoutes } from "./routes/profile";
 import { fitnessSchema } from "./schema";
+import { ensureFoodCatalogue } from "./seed/catalogue";
 import {
   createDietitianTools,
   createGymCoachTools,
@@ -150,6 +151,20 @@ export function createFitnessBackendApp(
     }),
 
     mountRoutes(api: Hono<AppEnv>) {
+      // Catalogo alimenti (ticket 238): alla prima richiesta utile, se `foods` non ha righe
+      // base, si importa il CREA (con ripiego sulla base USDA). Best-effort: la richiesta
+      // non aspetta l'import e un errore di rete non la fa fallire.
+      // Nei test senza un `fetchImpl` finto (NODE_ENV=test) non si tocca la rete: l'import
+      // automatico si prova in `catalogue.test.ts`; chi vuole il giro completo dal finto.
+      if (options.fetchImpl !== undefined || process.env.NODE_ENV !== "test") {
+        api.use("/fitness/*", async (_c, next) => {
+          void ensureFoodCatalogue({
+            db: options.db ?? defaultDb,
+            ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+          }).catch(() => {});
+          await next();
+        });
+      }
       // Un solo punto di composizione: i tre gruppi di rotte vivono in `./routes/*`.
       mountProfileRoutes(api, { fitnessSvc, resolveInstance });
       mountGymRoutes(api, { gymSvc, resolveInstance });

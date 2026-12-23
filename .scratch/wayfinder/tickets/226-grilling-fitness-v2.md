@@ -54,7 +54,7 @@ Grilling del 22–23 dicembre 2026 (`grilling`), prototipo iterato in `.scratch/
 8. I dati **restano dell'istanza** (`instance_id`): «Palestra» è personale, limite dichiarato in
    `docs/spec/03-fitness.md`.
 9. **Catalogo alimenti**: **CREA eTCA 2019 automatico** alla prima apertura (900 voci italiane),
-   **USDA base 126** come riserva se la rete manca, **OpenFoodFacts sul barcode** con controllo di
+   **USDA base 65** come riserva se la rete manca, **OpenFoodFacts sul barcode** con controllo di
    coerenza e cache in `foods`, **custom** per istanza, attribuzione CREA/OFF in UI.
 10. **Artefatti** solo su richiesta (ciò che il pannello non sa mostrare: programma 4 settimane,
     report del mese, guida esercizi).

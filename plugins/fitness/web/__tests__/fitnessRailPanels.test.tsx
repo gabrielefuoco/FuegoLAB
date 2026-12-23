@@ -326,6 +326,8 @@ describe("pannelli di Fitness nel guscio: il pannello segue l'agente attivo (230
     expect(linguettaPannello(host, "Nutrizione", "Allenamento")).toBeNull();
     await attendi(() => host.textContent?.includes("Target di oggi") ?? false);
     expect(host.textContent).toContain("Nessun pasto registrato oggi.");
+    // Attribuzione delle fonti del catalogo alimenti (CREA/OFF, ticket 238).
+    expect(host.textContent).toContain("Open Food Facts (ODbL)");
 
     // Piano: nessun piano attivo.
     clicca(linguettaPannello(host, "Nutrizione", "Piano")!);

@@ -385,6 +385,36 @@ il plugin Studio».
 
 ---
 
+## Fitness: due agenti, due pannelli e il catalogo alimenti
+
+L'app **Fitness** (`fitness`, `plugins/fitness/`) ha due agenti in squadra — **Coach
+Palestra** (`gym-coach`) e **Nutrizionista** (`dietitian`) — ognuno col **suo pannello**:
+`Palestra` (Allenamento · Storico · Metriche · Corpo) e `Nutrizione` (Oggi · Piano · Ricette
+· Corpo), con la vista **Corpo** condivisa. I dati (profilo, check-in, schede, piani, pasti)
+sono dell'istanza: «Palestra» è un'istanza **personale** (vedi `docs/spec/03-fitness.md`).
+
+**Catalogo alimenti** (`foods`): si carica **da solo** alla prima richiesta utile di
+un'istanza senza alimenti base — `ensureFoodCatalogue` prova il **CREA eTCA 2019** (900
+alimenti italiani, scaricati dal mirror Kaggle, 30 s di timeout) e, se la rete manca o il
+download fallisce, semina la base **USDA FoodData Central** committata (65 voci CC0). È
+idempotente: un secondo avvio non ri-importa. Gli alimenti **confezionati** si risolvono col
+**barcode** via Open Food Facts (la riga entra in `foods` solo se i macro sono coerenti:
+`kcal ≈ 4·P + 4·C + 9·G`, scarto ≤ 25%); gli alimenti **custom** stanno per istanza.
+Attribuzione in UI (pannello Nutrizione): CREA eTCA 2019 · USDA · Open Food Facts (ODbL).
+
+Reimportare a mano (facoltativo):
+
+```bash
+bun run --cwd plugins/fitness/server seed:base   # base USDA (65, CC0)
+bun run --cwd plugins/fitness/server seed:crea   # CREA (900) dal mirror Kaggle
+```
+
+**Licenza CREA**: i dati CREA si possono usare citando la fonte ma **non** si committano nel
+repo — per questo arrivano da script/download e non come dump (vedi
+`docs/research/food-data.md`).
+
+---
+
 ## Media: YouTube Music e video, due agenti e due pannelli
 
 L'app **Media** (`media`, `plugins/media/`) è il **motore unico** con **due agenti** nella

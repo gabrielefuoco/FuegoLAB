@@ -299,6 +299,29 @@ function extractOffCategory(product: OffProduct): string {
 export type NewFoodInsert = typeof foods.$inferInsert;
 
 /**
+ * Coerenza di Atwater (ticket 238): `kcal ≈ 4·P + 4·C + 9·G`. Le righe OpenFoodFacts le
+ * scrive la community: capita che i macro manchino o che le kcal siano di un'altra
+ * confezione. Si accetta solo ció che sta in piedi — scarto entro il 25% (o 25 kcal, per i
+ * prodotti quasi a zero) — cosí l'agente legge sempre una riga pulita.
+ */
+export const ATWATER_TOLERANCE_RATIO = 0.25;
+export const ATWATER_TOLERANCE_MIN_KCAL = 25;
+
+export function isAtwaterCoherent(input: {
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+}): boolean {
+  const macroKcal = 4 * input.proteinG + 4 * input.carbsG + 9 * input.fatG;
+  const tolerance = Math.max(
+    ATWATER_TOLERANCE_MIN_KCAL,
+    macroKcal * ATWATER_TOLERANCE_RATIO,
+  );
+  return Math.abs(input.kcal - macroKcal) <= tolerance;
+}
+
+/**
  * Converte un prodotto OpenFoodFacts in una riga `foods` pronta per l'upsert.
  * Ritorna `null` se mancano nome, barcode o macro essenziali (kcal, proteine, carboidrati, grassi).
  */
@@ -326,6 +349,16 @@ export function mapOffProductToFood(
     proteinPer100g == null ||
     carbsPer100g == null ||
     fatPer100g == null
+  ) {
+    return null;
+  }
+  if (
+    !isAtwaterCoherent({
+      kcal: kcalPer100g,
+      proteinG: proteinPer100g,
+      carbsG: carbsPer100g,
+      fatG: fatPer100g,
+    })
   ) {
     return null;
   }

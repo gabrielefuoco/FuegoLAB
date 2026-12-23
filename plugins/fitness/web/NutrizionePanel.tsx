@@ -55,6 +55,10 @@ export function NutrizionePanel() {
         {tab === "ricette" ? <RicetteView /> : null}
         {tab === "corpo" ? <CorpoView /> : null}
       </div>
+      {/* Attribuzione delle fonti del catalogo alimenti (licenze CREA/OFF, ticket 238). */}
+      <p className="shrink-0 border-t border-subtle bg-surface px-4 py-2 text-micro text-muted">
+        {t("fitnessDiet.attribution")}
+      </p>
     </div>
   );
 }
