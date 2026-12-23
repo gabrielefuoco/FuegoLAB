@@ -3,7 +3,7 @@ id: 230
 title: "Fitness: pannello per agente — Palestra (Allenamento · Storico · Metriche · Corpo) e Nutrizione (Oggi · Piano · Ricette · Corpo)"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: pi
 blocked_by: []
 milestone: M18
 created: 2026-12-23
