@@ -1,5 +1,6 @@
 import { AppWorkspace } from "@/core/layout/AppWorkspace";
 import { FilmPanel } from "./FilmPanel";
+import { filmHitlRenderers } from "./hitl/filmHitlRenderers";
 import { filmManifest } from "./manifest";
 import { FILM_STRINGS } from "./strings";
 
@@ -11,7 +12,7 @@ export default function FilmApp() {
   return (
     <AppWorkspace
       manifest={filmManifest}
-      hitlRenderers={{}}
+      hitlRenderers={filmHitlRenderers}
       panel={{
         label: FILM_STRINGS.panelLabel,
         content: <FilmPanel />,

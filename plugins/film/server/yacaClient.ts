@@ -73,7 +73,24 @@ export interface YacaProfilesResult {
   activeProfileId: string | null;
 }
 
+/** Lunghezza massima nome profilo (coerente con `NOME_MAX` in YACA `src/profile/anagrafica.js`). */
+export const YACA_PROFILE_NAME_MAX = 40;
+/** Lunghezza massima emoji profilo (coerente con `validaEmoji` in YACA). */
+export const YACA_PROFILE_EMOJI_MAX = 8;
+
 export interface YacaActivateProfileResult extends YacaProfilesResult {
+  configVersion: string | null;
+  manifestChanged: boolean;
+}
+
+export interface YacaProfileMutationResult extends YacaProfilesResult {
+  profilo: YacaProfile | null;
+  configVersion: string | null;
+  manifestChanged: boolean;
+}
+
+export interface YacaDeleteProfileResult extends YacaProfilesResult {
+  profiloEliminato: string;
   configVersion: string | null;
   manifestChanged: boolean;
 }
@@ -1076,6 +1093,85 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     };
   };
 
+  /**
+   * Crea un nuovo profilo-persona su YACA (`POST /api/profilo/profili`, ticket 12).
+   * Non invia `tipo`: il cambio di tipo resta esclusiva del frontend YACA.
+   */
+  const createProfileForInstance = async (
+    instanceId: string,
+    params: { nome: string; emoji?: string },
+  ): Promise<YacaProfileMutationResult> => {
+    const nome = params.nome.trim();
+    const emoji = params.emoji?.trim();
+    const body: Record<string, unknown> = { nome };
+    if (emoji) body.emoji = emoji.slice(0, YACA_PROFILE_EMOJI_MAX);
+    const payload = await requestForInstance(instanceId, "/api/profilo/profili", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    const { profiles, activeProfileId, record } = normalizeProfileList(payload);
+    return {
+      profiles,
+      activeProfileId,
+      profilo: normalizeProfile(record.profilo, activeProfileId),
+      configVersion: asNonEmptyString(record.configVersion),
+      manifestChanged: Boolean(record.manifestChanged),
+    };
+  };
+
+  /**
+   * Rinomina un profilo-persona su YACA (`PATCH /api/profilo/profili/:id`, ticket 12).
+   * Invia solo `nome`: il tipo si cambia esclusivamente dal frontend YACA.
+   */
+  const renameProfileForInstance = async (
+    instanceId: string,
+    profileId: string,
+    params: { nome: string },
+  ): Promise<YacaProfileMutationResult> => {
+    const cleanId = profileId.trim();
+    const nome = params.nome.trim();
+    const payload = await requestForInstance(
+      instanceId,
+      `/api/profilo/profili/${encodeURIComponent(cleanId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ nome }),
+      },
+    );
+    const { profiles, activeProfileId, record } = normalizeProfileList(payload);
+    return {
+      profiles,
+      activeProfileId,
+      profilo: normalizeProfile(record.profilo, activeProfileId),
+      configVersion: asNonEmptyString(record.configVersion),
+      manifestChanged: Boolean(record.manifestChanged),
+    };
+  };
+
+  /**
+   * Elimina un profilo-persona su YACA (`DELETE /api/profilo/profili/:id`, ticket 12).
+   * Va chiamata solo dietro conferma esplicita (dialogo pannello o card HITL).
+   */
+  const deleteProfileForInstance = async (
+    instanceId: string,
+    profileId: string,
+  ): Promise<YacaDeleteProfileResult> => {
+    const cleanId = profileId.trim();
+    const payload = await requestForInstance(
+      instanceId,
+      `/api/profilo/profili/${encodeURIComponent(cleanId)}`,
+      { method: "DELETE" },
+    );
+    const { profiles, activeProfileId, record } = normalizeProfileList(payload);
+    return {
+      profiles,
+      activeProfileId,
+      profiloEliminato: asNonEmptyString(record.profiloEliminato) ?? cleanId,
+      configVersion: asNonEmptyString(record.configVersion),
+      manifestChanged: Boolean(record.manifestChanged),
+    };
+  };
+
   /** Legge lo stato compatto del profilo (`GET /api/agent/v1/state`). */
   const getStateForInstance = async (
     instanceId: string,
@@ -1504,6 +1600,9 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     requestForInstance,
     listProfilesForInstance,
     activateProfileForInstance,
+    createProfileForInstance,
+    renameProfileForInstance,
+    deleteProfileForInstance,
     getStateForInstance,
     getRowsForInstance,
     getPreviewForInstance,

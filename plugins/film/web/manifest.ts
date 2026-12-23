@@ -3,6 +3,7 @@ import { Clapperboard } from "lucide-react";
 import { definePlugin } from "@fuegolab/shared/plugin-validation";
 import type { FrontendAppManifest } from "@/core/registry/types";
 import { filmCapabilities } from "../capabilities";
+import { filmHitlRenderers } from "./hitl/filmHitlRenderers";
 import { FILM_STRINGS } from "./strings";
 
 /**
@@ -39,5 +40,6 @@ export const filmManifest: FrontendAppManifest = definePlugin({
     },
   ],
   capabilities: filmCapabilities,
+  hitlRenderers: filmHitlRenderers,
   RootComponent: lazy(() => import("./FilmApp")),
 });

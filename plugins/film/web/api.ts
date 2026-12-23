@@ -131,6 +131,18 @@ export interface FilmActivateProfileResponse extends FilmProfilesDto {
   manifestChanged: boolean;
 }
 
+export interface FilmProfileMutationResponse extends FilmProfilesDto {
+  profilo: FilmProfileDto | null;
+  configVersion: string | null;
+  manifestChanged: boolean;
+}
+
+export interface FilmDeleteProfileResponse extends FilmProfilesDto {
+  profiloEliminato: string;
+  configVersion: string | null;
+  manifestChanged: boolean;
+}
+
 export interface FilmInstallDto {
   ready: boolean;
   manifestUrl: string | null;
@@ -378,6 +390,63 @@ export async function postActivateFilmProfile(
     throw await readApiError(res, "Impossibile attivare il profilo selezionato.");
   }
   return (await res.json()) as FilmActivateProfileResponse;
+}
+
+export async function postCreateFilmProfile(
+  instanceId: string,
+  body: { nome: string; emoji?: string },
+): Promise<FilmProfileMutationResponse> {
+  const payload: { nome: string; emoji?: string } = { nome: body.nome };
+  const trimmedEmoji = body.emoji?.trim();
+  if (trimmedEmoji) payload.emoji = trimmedEmoji;
+
+  const res = await fetch(`/api/film/profili?${instanceQuery(instanceId)}`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw await readApiError(res, "Impossibile creare il profilo.");
+  }
+  return (await res.json()) as FilmProfileMutationResponse;
+}
+
+export async function patchRenameFilmProfile(
+  instanceId: string,
+  profileId: string,
+  body: { nome: string },
+): Promise<FilmProfileMutationResponse> {
+  const res = await fetch(
+    `/api/film/profili/${encodeURIComponent(profileId)}?${instanceQuery(instanceId)}`,
+    {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nome: body.nome }),
+    },
+  );
+  if (!res.ok) {
+    throw await readApiError(res, "Impossibile rinominare il profilo.");
+  }
+  return (await res.json()) as FilmProfileMutationResponse;
+}
+
+export async function deleteFilmProfile(
+  instanceId: string,
+  profileId: string,
+): Promise<FilmDeleteProfileResponse> {
+  const res = await fetch(
+    `/api/film/profili/${encodeURIComponent(profileId)}?${instanceQuery(instanceId)}`,
+    {
+      method: "DELETE",
+      credentials: "include",
+    },
+  );
+  if (!res.ok) {
+    throw await readApiError(res, "Impossibile eliminare il profilo.");
+  }
+  return (await res.json()) as FilmDeleteProfileResponse;
 }
 
 export async function fetchFilmInstall(

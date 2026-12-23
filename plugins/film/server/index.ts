@@ -21,10 +21,13 @@ import {
   createFilmDetailService,
   type FilmDetailServiceOptions,
 } from "./detail";
+import { createFilmHitlHandlers } from "./hitlHandlers";
 import { YACA_SYSTEM_PROMPT } from "./prompt";
 import { FILM_TOOL_LABELS, createTools } from "./tools";
 import {
   FILM_TOKEN_SECRET_KEY,
+  YACA_PROFILE_EMOJI_MAX,
+  YACA_PROFILE_NAME_MAX,
   YacaApiError,
   buildYacaTokenLabel,
   createYacaClient,
@@ -43,6 +46,23 @@ const ActivateProfileBodySchema = Type.Object(
   {
     profileId: Type.String({ minLength: 1, maxLength: 128 }),
   },
+  { additionalProperties: false },
+);
+
+const CreateProfileBodySchema = Type.Object(
+  {
+    nome: Type.String({ minLength: 1, maxLength: 200 }),
+    emoji: Type.Optional(Type.String({ maxLength: 32 })),
+  },
+  // Niente `tipo`: il cambio/impostazione del tipo resta esclusiva del frontend YACA.
+  { additionalProperties: false },
+);
+
+const RenameProfileBodySchema = Type.Object(
+  {
+    nome: Type.String({ minLength: 1, maxLength: 200 }),
+  },
+  // Niente `tipo`: il cambio del tipo resta esclusiva del frontend YACA.
   { additionalProperties: false },
 );
 
@@ -160,7 +180,7 @@ export function createFilmBackendApp(
     defaultInstanceName: "Cinema",
     secrets: [{ key: FILM_TOKEN_SECRET_KEY, label: "Token API YACA" }],
     agents: { yaca: yacaAgent },
-    hitlHandlers: {},
+    hitlHandlers: createFilmHitlHandlers({ yaca }),
 
     mountRoutes(api: Hono<AppEnv>) {
       const readBody = async (c: Parameters<typeof jsonError>[0]) => {
@@ -425,6 +445,111 @@ export function createFilmBackendApp(
             c,
             err,
             "Impossibile leggere i profili dell'account YACA.",
+          );
+        }
+      });
+
+      // POST /api/film/profili?instance= — crea un profilo (solo nome ed emoji opzionale)
+      api.post("/film/profili", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        const body = await readBody(c);
+        if (body === undefined || !Value.Check(CreateProfileBodySchema, body)) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Corpo non valido: invia `nome` (e `emoji` opzionale). Il tipo si cambia solo su YACA.",
+            400,
+          );
+        }
+        const nome = body.nome.trim();
+        if (!nome) {
+          return jsonError(c, "VALIDATION", "Il nome del profilo è obbligatorio.", 400);
+        }
+        if (nome.length > YACA_PROFILE_NAME_MAX) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            `Il nome del profilo non può superare ${YACA_PROFILE_NAME_MAX} caratteri.`,
+            400,
+          );
+        }
+        const rawEmoji = body.emoji?.trim();
+        const emoji = rawEmoji ? rawEmoji.slice(0, YACA_PROFILE_EMOJI_MAX) : undefined;
+        try {
+          const created = await yaca.createProfileForInstance(instanceId, {
+            nome,
+            ...(emoji ? { emoji } : {}),
+          });
+          return c.json(created, 201);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile creare il profilo su YACA.",
+          );
+        }
+      });
+
+      // PATCH /api/film/profili/:id?instance= — rinomina un profilo (solo nome, niente tipo)
+      api.patch("/film/profili/:id", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        const profileId = c.req.param("id")?.trim();
+        if (!profileId) {
+          return jsonError(c, "VALIDATION", "Indica il profilo da rinominare.", 400);
+        }
+        const body = await readBody(c);
+        if (body === undefined || !Value.Check(RenameProfileBodySchema, body)) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Corpo non valido: invia solo `nome`. Il tipo si cambia solo su YACA.",
+            400,
+          );
+        }
+        const nome = body.nome.trim();
+        if (!nome) {
+          return jsonError(c, "VALIDATION", "Il nome del profilo è obbligatorio.", 400);
+        }
+        if (nome.length > YACA_PROFILE_NAME_MAX) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            `Il nome del profilo non può superare ${YACA_PROFILE_NAME_MAX} caratteri.`,
+            400,
+          );
+        }
+        try {
+          const updated = await yaca.renameProfileForInstance(instanceId, profileId, {
+            nome,
+          });
+          return c.json(updated);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile rinominare il profilo su YACA.",
+          );
+        }
+      });
+
+      // DELETE /api/film/profili/:id?instance= — elimina un profilo (conferma gestita dal chiamante)
+      api.delete("/film/profili/:id", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        const profileId = c.req.param("id")?.trim();
+        if (!profileId) {
+          return jsonError(c, "VALIDATION", "Indica il profilo da eliminare.", 400);
+        }
+        try {
+          const deleted = await yaca.deleteProfileForInstance(instanceId, profileId);
+          return c.json(deleted);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile eliminare il profilo su YACA.",
           );
         }
       });
@@ -840,6 +965,8 @@ export {
   FILM_PREVIEW_MAX_CARDS,
   FILM_TOKEN_SECRET_KEY,
   YACA_EXPLORE_GROUP_ORDER,
+  YACA_PROFILE_EMOJI_MAX,
+  YACA_PROFILE_NAME_MAX,
   YacaApiError,
   buildYacaTokenLabel,
   createYacaClient,
@@ -849,6 +976,7 @@ export {
   type YacaAuthResponse,
   type YacaClient,
   type YacaClientOptions,
+  type YacaDeleteProfileResult,
   type YacaErrorKind,
   type YacaExploreEntry,
   type YacaExploreFonte,
@@ -863,6 +991,7 @@ export {
   type YacaPreviewDiagnosis,
   type YacaPreviewResult,
   type YacaProfile,
+  type YacaProfileMutationResult,
   type YacaProfileTipo,
   type YacaProfilesResult,
   type YacaRowsResult,
@@ -887,6 +1016,15 @@ export {
   type FilmRowWidget,
   type FilmTrailer,
 } from "./detail";
+export {
+  FILM_DELETE_PROFILE_ACTION_TYPE,
+  PROFILE_DELETE_LOSSES,
+  createFilmHitlHandlers,
+  filmDeleteProfileDedupeKey,
+  type FilmDeleteProfilePayload,
+  type FilmDeleteProfileResult,
+  type FilmHitlHandlersOptions,
+} from "./hitlHandlers";
 export { FILM_TOOL_LABELS, createTools, type FilmToolsDeps } from "./tools";
 export { YACA_SYSTEM_PROMPT } from "./prompt";
 export default filmBackendApp;

@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { validatePlugin } from "@fuegolab/shared/plugin-validation";
 import { COMPILE_DEBOUNCE_MS, FilmPanelView } from "../FilmPanel";
+import { filmHitlRenderers } from "../hitl/filmHitlRenderers";
 import { filmManifest } from "../manifest";
 
 const { createRoot } = await import("react-dom/client");
@@ -87,6 +88,7 @@ describe("manifest film (YACA)", () => {
     expect(filmManifest.agents[0]?.name).toBe("YACA");
     expect(filmManifest.agents[0]?.workspace).toBe(true);
     expect(Boolean(filmManifest.capabilities.ui)).toBe(true);
+    expect(Boolean(filmManifest.hitlRenderers?.["film.elimina_profilo"])).toBe(true);
     expect(validatePlugin(filmManifest)).toEqual([]);
   });
 });
@@ -1855,5 +1857,438 @@ describe("FilmPanelView — Esplora (ticket 11)", () => {
       container.querySelector('[data-explore-id="yaca_preset_noir"]')?.getAttribute("data-explore-active"),
     ).toBe("false");
     expect(compileCalls).toBe(0);
+  });
+});
+
+describe("FilmPanelView — gestione profili-persona (ticket 12)", () => {
+  test("crea un nuovo profilo, mostra l'avviso senza istantanea e gestisce errore nome duplicato", async () => {
+    let profiles = [
+      { id: "p_gen", name: "Generale", tipo: "generale" as const, attivo: true },
+    ];
+    const createBodies: unknown[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+
+      if (url.startsWith("/api/film/status?")) {
+        return json({
+          connected: true,
+          status: "ok",
+          profiles,
+          activeProfileId: "p_gen",
+          baseUrl: "https://yaca.test",
+        });
+      }
+      if (url.startsWith("/api/film/profili?") && method === "GET") {
+        return json({ profiles, activeProfileId: "p_gen" });
+      }
+      if (url.startsWith("/api/film/profili?") && method === "POST") {
+        createBodies.push(body);
+        if (body?.nome === "Generale") {
+          return json(
+            { code: "nome_duplicato", message: "Esiste già un profilo con questo nome." },
+            409,
+          );
+        }
+        const created = {
+          id: "p_fam",
+          name: body.nome,
+          ...(body.emoji ? { emoji: body.emoji } : {}),
+          tipo: "generale" as const,
+          attivo: false,
+        };
+        profiles = [...profiles, created];
+        return json(
+          {
+            profiles,
+            activeProfileId: "p_gen",
+            profilo: created,
+            configVersion: "v2",
+            manifestChanged: true,
+          },
+          201,
+        );
+      }
+      if (url.startsWith("/api/film/state?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profilo: { id: "p_gen", nome: "Generale", tipo: "generale", attivo: true },
+          semi: { totale: 0, loved: 0, liked: 0, watched: 0, libreria: 0 },
+          righe: [],
+          cura: { versione: 0, operazioni: 0, aggiornataIl: null },
+          compilata: null,
+          segnaliDopo: 0,
+        });
+      }
+      if (url.startsWith("/api/film/rows?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          righe: [],
+          totaleRighe: 0,
+          troncato: false,
+        });
+      }
+      if (url.startsWith("/api/film/cure?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profileId: "p_gen",
+          versione: 0,
+          operazioni: [],
+          aggiornataIl: null,
+        });
+      }
+      if (url.startsWith("/api/film/istantanee?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profileId: "p_gen",
+          istantanee: [],
+        });
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(60);
+
+    const openBtn = findButton(container, "Nuovo profilo");
+    expect(openBtn).toBeDefined();
+    act(() => openBtn!.click());
+    await flush(40);
+
+    const dialog = document.body.querySelector(
+      '[data-testid="film-create-profile-dialog"]',
+    ) as HTMLElement;
+    expect(dialog).not.toBeNull();
+
+    const nameInput = dialog.querySelector('input[name="profileName"]') as HTMLInputElement;
+    const emojiInput = dialog.querySelector('input[name="profileEmoji"]') as HTMLInputElement;
+
+    // Errore 409 nome duplicato
+    act(() => setInputValue(nameInput, "Generale"));
+    act(() => findButton(dialog, "Crea profilo")!.click());
+    await flush(60);
+    expect(dialog.textContent).toContain("Esiste già un profilo con questo nome.");
+
+    // Creazione riuscita
+    act(() => setInputValue(nameInput, "Famiglia"));
+    act(() => setInputValue(emojiInput, "🍿"));
+    act(() => findButton(dialog, "Crea profilo")!.click());
+    await waitFor(() => container.textContent?.includes("Famiglia") ?? false);
+
+    expect(createBodies).toEqual([
+      { nome: "Generale" },
+      { nome: "Famiglia", emoji: "🍿" },
+    ]);
+    expect(container.textContent).toContain("senza istantanea compilata");
+  });
+
+  test("rinomina un profilo inviando solo nome e senza cambiare tipo", async () => {
+    let profiles = [
+      { id: "p_gen", name: "Generale", tipo: "generale" as const, attivo: true },
+      { id: "p_ani", name: "Anime", tipo: "anime" as const, attivo: false },
+    ];
+    const patchCalls: Array<{ url: string; body: unknown }> = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+
+      if (url.startsWith("/api/film/status?")) {
+        return json({
+          connected: true,
+          status: "ok",
+          profiles,
+          activeProfileId: "p_gen",
+          baseUrl: "https://yaca.test",
+        });
+      }
+      if (url.startsWith("/api/film/profili?") && method === "GET") {
+        return json({ profiles, activeProfileId: "p_gen" });
+      }
+      if (url.startsWith("/api/film/profili/p_ani?") && method === "PATCH") {
+        patchCalls.push({ url, body });
+        profiles = profiles.map((p) => (p.id === "p_ani" ? { ...p, name: body.nome } : p));
+        return json({
+          profiles,
+          activeProfileId: "p_gen",
+          profilo: profiles[1],
+          configVersion: "v2",
+          manifestChanged: false,
+        });
+      }
+      if (url.startsWith("/api/film/state?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profilo: { id: "p_gen", nome: "Generale", tipo: "generale", attivo: true },
+          semi: { totale: 0, loved: 0, liked: 0, watched: 0, libreria: 0 },
+          righe: [],
+          cura: { versione: 0, operazioni: 0, aggiornataIl: null },
+          compilata: null,
+          segnaliDopo: 0,
+        });
+      }
+      if (url.startsWith("/api/film/rows?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          righe: [],
+          totaleRighe: 0,
+          troncato: false,
+        });
+      }
+      if (url.startsWith("/api/film/cure?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profileId: "p_gen",
+          versione: 0,
+          operazioni: [],
+          aggiornataIl: null,
+        });
+      }
+      if (url.startsWith("/api/film/istantanee?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profileId: "p_gen",
+          istantanee: [],
+        });
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(60);
+
+    const renameBtn = container.querySelector(
+      'button[aria-label=\'Rinomina profilo "Anime"\']',
+    ) as HTMLButtonElement;
+    expect(renameBtn).not.toBeNull();
+    act(() => renameBtn.click());
+    await flush(40);
+
+    const dialog = document.body.querySelector(
+      '[data-testid="film-rename-profile-dialog"]',
+    ) as HTMLElement;
+    expect(dialog).not.toBeNull();
+    const input = dialog.querySelector('input[name="renameProfileName"]') as HTMLInputElement;
+    expect(input.value).toBe("Anime");
+
+    act(() => setInputValue(input, "Animazione"));
+    act(() => findButton(dialog, "Salva nome")!.click());
+    await waitFor(() => container.textContent?.includes("Animazione") ?? false);
+
+    expect(patchCalls).toHaveLength(1);
+    expect(patchCalls[0]?.body).toEqual({ nome: "Animazione" });
+  });
+
+  test("elimina profilo apre conferma seria: annulla non chiama DELETE, conferma elimina e mostra errore ultimo profilo", async () => {
+    let profiles = [
+      { id: "p_gen", name: "Generale", tipo: "generale" as const, attivo: true },
+      { id: "p_ani", name: "Anime", tipo: "anime" as const, attivo: false },
+    ];
+    const deleteCalls: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url.startsWith("/api/film/status?")) {
+        return json({
+          connected: true,
+          status: "ok",
+          profiles,
+          activeProfileId: "p_gen",
+          baseUrl: "https://yaca.test",
+        });
+      }
+      if (url.startsWith("/api/film/profili?") && method === "GET") {
+        return json({ profiles, activeProfileId: "p_gen" });
+      }
+      if (url.startsWith("/api/film/profili/") && method === "DELETE") {
+        deleteCalls.push(url);
+        if (profiles.length <= 1) {
+          return json(
+            {
+              code: "richiesta_non_valida",
+              message: "L'ultimo profilo dell'account non si elimina: l'account resterebbe senza profilo.",
+            },
+            400,
+          );
+        }
+        profiles = profiles.filter((p) => p.id !== "p_ani");
+        return json({
+          profiles,
+          activeProfileId: "p_gen",
+          profiloEliminato: "p_ani",
+          configVersion: "v3",
+          manifestChanged: true,
+        });
+      }
+      if (url.startsWith("/api/film/state?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profilo: { id: "p_gen", nome: "Generale", tipo: "generale", attivo: true },
+          semi: { totale: 0, loved: 0, liked: 0, watched: 0, libreria: 0 },
+          righe: [],
+          cura: { versione: 0, operazioni: 0, aggiornataIl: null },
+          compilata: null,
+          segnaliDopo: 0,
+        });
+      }
+      if (url.startsWith("/api/film/rows?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          righe: [],
+          totaleRighe: 0,
+          troncato: false,
+        });
+      }
+      if (url.startsWith("/api/film/cure?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profileId: "p_gen",
+          versione: 0,
+          operazioni: [],
+          aggiornataIl: null,
+        });
+      }
+      if (url.startsWith("/api/film/istantanee?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profileId: "p_gen",
+          istantanee: [],
+        });
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(60);
+
+    // Apri e annulla
+    act(() =>
+      (
+        container.querySelector(
+          'button[aria-label=\'Elimina profilo "Anime"\']',
+        ) as HTMLButtonElement
+      ).click(),
+    );
+    await flush(40);
+    let dialog = document.body.querySelector(
+      '[data-testid="film-delete-profile-dialog"]',
+    ) as HTMLElement;
+    expect(dialog).not.toBeNull();
+    expect(dialog.textContent).toContain("Cronologia");
+    expect(dialog.textContent).toContain("Cura");
+    expect(dialog.textContent).toContain("Istantanee");
+
+    act(() => findButton(dialog, "Annulla")!.click());
+    await flush(40);
+    expect(deleteCalls).toHaveLength(0);
+
+    // Apri e conferma
+    act(() =>
+      (
+        container.querySelector(
+          'button[aria-label=\'Elimina profilo "Anime"\']',
+        ) as HTMLButtonElement
+      ).click(),
+    );
+    await flush(40);
+    dialog = document.body.querySelector(
+      '[data-testid="film-delete-profile-dialog"]',
+    ) as HTMLElement;
+    act(() => findButton(dialog, "Elimina profilo")!.click());
+    await waitFor(() => !container.querySelector('[data-profile-id="p_ani"]'));
+    expect(deleteCalls).toHaveLength(1);
+
+    // Prova a eliminare l'ultimo profilo → mostra errore leggibile nel dialogo
+    act(() =>
+      (
+        container.querySelector(
+          'button[aria-label=\'Elimina profilo "Generale"\']',
+        ) as HTMLButtonElement
+      ).click(),
+    );
+    await flush(40);
+    dialog = document.body.querySelector(
+      '[data-testid="film-delete-profile-dialog"]',
+    ) as HTMLElement;
+    act(() => findButton(dialog, "Elimina profilo")!.click());
+    await waitFor(() => dialog.textContent?.includes("ultimo profilo") ?? false);
+    expect(dialog.textContent).toContain("ultimo profilo");
+  });
+
+  test("renderer HITL film.elimina_profilo mostra header danger, perdite e ricevute", () => {
+    const renderer = filmHitlRenderers["film.elimina_profilo"]!;
+    const payload = {
+      profileId: "p_ani",
+      name: "Anime",
+      tipo: "anime" as const,
+      emoji: "🎌",
+      attivo: true,
+      losses: [
+        "Cronologia di visione di questo profilo",
+        "Cura del profilo",
+        "Istantanee compilate della home",
+      ],
+    };
+    expect(renderer.getHeader(payload)).toEqual({
+      label: "Elimina profilo",
+      tone: "danger",
+    });
+
+    const CardBody = renderer.CardBody;
+    const ReceiptRow = renderer.ReceiptRow;
+    const baseAction = {
+      id: "act-1",
+      appId: "film",
+      chatId: "chat-1",
+      turnId: "turn-1",
+      actionType: "film.elimina_profilo",
+      status: "pending" as const,
+      payload,
+      result: null,
+      createdAt: "2026-12-23T20:00:00.000Z",
+      resolvedAt: null,
+    };
+
+    const bodyEl = monta(
+      <CardBody
+        action={baseAction}
+        draft={payload}
+        onDraftChange={() => {}}
+        disabled={false}
+      />,
+    );
+    expect(bodyEl.textContent).toContain("Anime");
+    expect(bodyEl.textContent).toContain("Cronologia di visione di questo profilo");
+    expect(bodyEl.textContent).toContain("Cura del profilo");
+    expect(bodyEl.textContent).toContain("Istantanee compilate della home");
+
+    act(() => radice?.unmount());
+    radice = null;
+    document.body.innerHTML = "";
+
+    const confirmedEl = monta(
+      <ReceiptRow action={{ ...baseAction, status: "confirmed" }} />,
+    );
+    expect(confirmedEl.textContent).toContain("Profilo eliminato: Anime");
+
+    act(() => radice?.unmount());
+    radice = null;
+    document.body.innerHTML = "";
+
+    const rejectedEl = monta(
+      <ReceiptRow action={{ ...baseAction, status: "rejected" }} />,
+    );
+    expect(rejectedEl.textContent).toContain("Profilo mantenuto: Anime");
   });
 });

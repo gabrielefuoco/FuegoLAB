@@ -10,7 +10,10 @@ import {
   Link2,
   Loader2,
   LogOut,
+  Pencil,
+  Plus,
   RefreshCw,
+  Trash2,
   UserRound,
 } from "lucide-react";
 import { useCurrentUserId, volatileQueryOptions } from "@/core/data";
@@ -24,12 +27,14 @@ import {
   CopyButton,
   ErrorBanner,
   FieldInput,
+  IconButton,
   QueryRetryState,
   SectionHeader,
   UnderlineTabs,
 } from "@/core/ui";
 import {
   FilmApiError,
+  deleteFilmProfile,
   fetchFilmCure,
   fetchFilmExplore,
   fetchFilmInstall,
@@ -39,8 +44,10 @@ import {
   fetchFilmState,
   fetchFilmStatus,
   filmKeys,
+  patchRenameFilmProfile,
   postActivateFilmProfile,
   postActivateFilmSnapshot,
+  postCreateFilmProfile,
   postFilmCompile,
   postFilmDisconnect,
   postFilmExploreOrder,
@@ -73,6 +80,11 @@ import {
   applyActiveOrderToGroups,
   getOrderedActiveEntries,
 } from "./ExploreSection";
+import {
+  CreateProfileDialog,
+  DeleteProfileDialog,
+  RenameProfileDialog,
+} from "./ProfileDialogs";
 import { RowCard } from "./RowCard";
 import { SnapshotsSection } from "./SnapshotsSection";
 import { FILM_STRINGS } from "./strings";
@@ -498,6 +510,16 @@ function ConnectedView({
   const [activeTab, setActiveTab] = useState<FilmPanelTab>("home");
   const [installOpen, setInstallOpen] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
+  const [profileNotice, setProfileNotice] = useState<string | null>(null);
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [createProfileError, setCreateProfileError] = useState<string | null>(null);
+  const [createProfilePending, setCreateProfilePending] = useState(false);
+  const [renamingProfile, setRenamingProfile] = useState<FilmProfileDto | null>(null);
+  const [renameProfileError, setRenameProfileError] = useState<string | null>(null);
+  const [renameProfilePending, setRenameProfilePending] = useState(false);
+  const [deletingProfile, setDeletingProfile] = useState<FilmProfileDto | null>(null);
+  const [deleteProfileError, setDeleteProfileError] = useState<string | null>(null);
+  const [deleteProfilePending, setDeleteProfilePending] = useState(false);
 
   const [optimisticRows, setOptimisticRows] = useState<FilmHydratedRowDto[] | null>(
     null,
@@ -1050,6 +1072,7 @@ function ConnectedView({
       postActivateFilmProfile(instanceId, profileId),
     onMutate: () => {
       setSwitchError(null);
+      setProfileNotice(null);
       resetEditingState();
     },
     onSuccess: async (updated) => {
@@ -1111,6 +1134,144 @@ function ConnectedView({
       );
     },
   });
+
+  const handleCreateProfile = useCallback(
+    async (values: { nome: string; emoji?: string }): Promise<boolean> => {
+      setCreateProfilePending(true);
+      setCreateProfileError(null);
+      setProfileNotice(null);
+      try {
+        const result = await postCreateFilmProfile(instanceId, values);
+        queryClient.setQueryData<FilmProfilesDto>(keys.profiles, {
+          profiles: result.profiles,
+          activeProfileId: result.activeProfileId,
+        });
+        queryClient.setQueryData<FilmStatusDto>(keys.status, (prev) =>
+          prev
+            ? {
+                ...prev,
+                profiles: result.profiles,
+                activeProfileId: result.activeProfileId,
+              }
+            : prev,
+        );
+        setProfileNotice(
+          FILM_STRINGS.profileCreatedNotice(result.profilo?.name ?? values.nome),
+        );
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: keys.status }),
+          queryClient.invalidateQueries({ queryKey: keys.profiles }),
+        ]);
+        return true;
+      } catch (err) {
+        setCreateProfileError(
+          err instanceof Error ? err.message : FILM_STRINGS.profileCreateError,
+        );
+        return false;
+      } finally {
+        setCreateProfilePending(false);
+      }
+    },
+    [instanceId, keys.profiles, keys.status, queryClient],
+  );
+
+  const handleRenameProfile = useCallback(
+    async (profileId: string, nome: string): Promise<boolean> => {
+      setRenameProfilePending(true);
+      setRenameProfileError(null);
+      setProfileNotice(null);
+      try {
+        const result = await patchRenameFilmProfile(instanceId, profileId, {
+          nome,
+        });
+        queryClient.setQueryData<FilmProfilesDto>(keys.profiles, {
+          profiles: result.profiles,
+          activeProfileId: result.activeProfileId,
+        });
+        queryClient.setQueryData<FilmStatusDto>(keys.status, (prev) =>
+          prev
+            ? {
+                ...prev,
+                profiles: result.profiles,
+                activeProfileId: result.activeProfileId,
+              }
+            : prev,
+        );
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: keys.status }),
+          queryClient.invalidateQueries({ queryKey: keys.profiles }),
+          queryClient.invalidateQueries({ queryKey: keys.state }),
+        ]);
+        return true;
+      } catch (err) {
+        setRenameProfileError(
+          err instanceof Error ? err.message : FILM_STRINGS.profileRenameError,
+        );
+        return false;
+      } finally {
+        setRenameProfilePending(false);
+      }
+    },
+    [instanceId, keys.profiles, keys.state, keys.status, queryClient],
+  );
+
+  const handleDeleteProfile = useCallback(
+    async (profileId: string): Promise<boolean> => {
+      const targetName =
+        deletingProfile?.id === profileId ? deletingProfile.name : profileId;
+      const wasActive =
+        activeProfileId !== null
+          ? profileId === activeProfileId
+          : Boolean(deletingProfile?.attivo);
+      setDeleteProfilePending(true);
+      setDeleteProfileError(null);
+      setProfileNotice(null);
+      try {
+        const result = await deleteFilmProfile(instanceId, profileId);
+        if (wasActive) resetEditingState();
+        queryClient.setQueryData<FilmProfilesDto>(keys.profiles, {
+          profiles: result.profiles,
+          activeProfileId: result.activeProfileId,
+        });
+        queryClient.setQueryData<FilmStatusDto>(keys.status, (prev) =>
+          prev
+            ? {
+                ...prev,
+                profiles: result.profiles,
+                activeProfileId: result.activeProfileId,
+              }
+            : prev,
+        );
+        setProfileNotice(FILM_STRINGS.profileDeletedNotice(targetName));
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: keys.status }),
+          queryClient.invalidateQueries({ queryKey: keys.profiles }),
+          queryClient.invalidateQueries({ queryKey: keys.state }),
+          queryClient.invalidateQueries({ queryKey: keys.rows }),
+          queryClient.invalidateQueries({ queryKey: keys.cure }),
+          queryClient.invalidateQueries({ queryKey: keys.snapshots }),
+          queryClient.invalidateQueries({ queryKey: keys.explore }),
+          queryClient.invalidateQueries({ queryKey: keys.install }),
+        ]);
+        return true;
+      } catch (err) {
+        setDeleteProfileError(
+          err instanceof Error ? err.message : FILM_STRINGS.profileDeleteError,
+        );
+        return false;
+      } finally {
+        setDeleteProfilePending(false);
+      }
+    },
+    [
+      activeProfileId,
+      deletingProfile,
+      instanceId,
+      keys,
+      queryClient,
+      resetEditingState,
+    ],
+  );
 
   const handleRefreshAll = () => {
     setSwitchError(null);
@@ -1200,11 +1361,63 @@ function ConnectedView({
               activateMutation.isPending ? activateMutation.variables ?? null : null
             }
             error={switchError}
+            notice={profileNotice}
             onSelect={(profileId) => {
               if (activateMutation.isPending) return;
               if (profileId === activeProfileId) return;
               activateMutation.mutate(profileId);
             }}
+            onOpenCreate={() => {
+              setCreateProfileError(null);
+              setCreateDialogOpen(true);
+            }}
+            onOpenRename={(profile) => {
+              setRenameProfileError(null);
+              setRenamingProfile(profile);
+            }}
+            onOpenDelete={(profile) => {
+              setDeleteProfileError(null);
+              setDeletingProfile(profile);
+            }}
+          />
+
+          <CreateProfileDialog
+            open={createDialogOpen}
+            submitting={createProfilePending}
+            error={createProfileError}
+            onClose={() => {
+              setCreateDialogOpen(false);
+              setCreateProfileError(null);
+            }}
+            onSubmit={handleCreateProfile}
+          />
+
+          <RenameProfileDialog
+            profile={renamingProfile}
+            submitting={renameProfilePending}
+            error={renameProfileError}
+            onClose={() => {
+              setRenamingProfile(null);
+              setRenameProfileError(null);
+            }}
+            onSubmit={handleRenameProfile}
+          />
+
+          <DeleteProfileDialog
+            profile={deletingProfile}
+            isActive={
+              deletingProfile !== null &&
+              (activeProfileId !== null
+                ? deletingProfile.id === activeProfileId
+                : deletingProfile.attivo)
+            }
+            submitting={deleteProfilePending}
+            error={deleteProfileError}
+            onClose={() => {
+              setDeletingProfile(null);
+              setDeleteProfileError(null);
+            }}
+            onConfirm={handleDeleteProfile}
           />
 
           <StateBannerCard
@@ -1319,7 +1532,11 @@ interface ProfileSwitcherCardProps {
   activeProfileId: string | null;
   switchingId: string | null;
   error: string | null;
+  notice: string | null;
   onSelect: (profileId: string) => void;
+  onOpenCreate: () => void;
+  onOpenRename: (profile: FilmProfileDto) => void;
+  onOpenDelete: (profile: FilmProfileDto) => void;
 }
 
 function ProfileSwitcherCard({
@@ -1327,21 +1544,45 @@ function ProfileSwitcherCard({
   activeProfileId,
   switchingId,
   error,
+  notice,
   onSelect,
+  onOpenCreate,
+  onOpenRename,
+  onOpenDelete,
 }: ProfileSwitcherCardProps) {
   return (
     <div className="rounded-card bg-surface p-4 shadow-soft ring-1 ring-subtle">
-      <div className="mb-3 flex items-center justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-meta font-medium text-primary">
           <UserRound className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
           <span>{FILM_STRINGS.profilesTitle}</span>
         </div>
-        {switchingId ? (
-          <span className="text-micro text-muted">
-            {FILM_STRINGS.profileSwitching}
-          </span>
-        ) : null}
+        <div className="flex items-center gap-2">
+          {switchingId ? (
+            <span className="text-micro text-muted">
+              {FILM_STRINGS.profileSwitching}
+            </span>
+          ) : null}
+          <Button
+            variant="secondary"
+            size="sm"
+            leadingIcon={<Plus className="h-3.5 w-3.5" />}
+            disabled={switchingId !== null}
+            onClick={onOpenCreate}
+          >
+            {FILM_STRINGS.profileNewButton}
+          </Button>
+        </div>
       </div>
+
+      {notice ? (
+        <div
+          role="status"
+          className="mb-3 rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-secondary"
+        >
+          {notice}
+        </div>
+      ) : null}
 
       {error ? (
         <div className="mb-3">
@@ -1364,6 +1605,7 @@ function ProfileSwitcherCard({
                 key={profile.id}
                 data-profile-id={profile.id}
                 data-active={isActive ? "true" : "false"}
+                className="flex items-center gap-1.5"
               >
                 <button
                   type="button"
@@ -1372,8 +1614,8 @@ function ProfileSwitcherCard({
                   onClick={() => onSelect(profile.id)}
                   className={
                     isActive
-                      ? "flex w-full cursor-default items-center justify-between gap-2 rounded-control border border-accent bg-elevated px-3 py-2 text-left transition-colors"
-                      : "flex w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-subtle bg-elevated px-3 py-2 text-left transition-colors hover:border-strong hover:bg-surface disabled:cursor-wait disabled:opacity-60"
+                      ? "flex min-w-0 flex-1 cursor-default items-center justify-between gap-2 rounded-control border border-accent bg-elevated px-3 py-2 text-left transition-colors"
+                      : "flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-control border border-subtle bg-elevated px-3 py-2 text-left transition-colors hover:border-strong hover:bg-surface disabled:cursor-wait disabled:opacity-60"
                   }
                 >
                   <div className="flex min-w-0 items-center gap-2">
@@ -1399,6 +1641,24 @@ function ProfileSwitcherCard({
                     ) : null}
                   </div>
                 </button>
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  disabled={switchingId !== null}
+                  aria-label={FILM_STRINGS.profileRenameButtonLabel(profile.name)}
+                  onClick={() => onOpenRename(profile)}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </IconButton>
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  disabled={switchingId !== null}
+                  aria-label={FILM_STRINGS.profileDeleteButtonLabel(profile.name)}
+                  onClick={() => onOpenDelete(profile)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </IconButton>
               </li>
             );
           })}

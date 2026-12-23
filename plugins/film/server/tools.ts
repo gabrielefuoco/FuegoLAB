@@ -1,10 +1,25 @@
 import { Type, type Static } from "typebox";
 import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
 import {
+  proposePendingAction,
+  type HitlDatabase,
+} from "@core/hitl/propose";
+import {
   createFilmDetailService,
   type FilmDetailService,
 } from "./detail";
-import { YacaApiError, type YacaClient } from "./yacaClient";
+import {
+  FILM_DELETE_PROFILE_ACTION_TYPE,
+  PROFILE_DELETE_LOSSES,
+  filmDeleteProfileDedupeKey,
+  type FilmDeleteProfilePayload,
+} from "./hitlHandlers";
+import {
+  YACA_PROFILE_EMOJI_MAX,
+  YACA_PROFILE_NAME_MAX,
+  YacaApiError,
+  type YacaClient,
+} from "./yacaClient";
 
 /**
  * Tool di lettura e scrittura dell'agente **YACA** (`film`, ticket 03–04).
@@ -39,6 +54,11 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   torna_istantanea: "Ripristino l'istantanea precedente...",
   segna_gusto: "Registro il segnale...",
   togli_gusto: "Rimuovo il segnale...",
+  profili: "Leggo i profili dell'account...",
+  crea_profilo: "Creo il profilo...",
+  rinomina_profilo: "Rinomino il profilo...",
+  attiva_profilo: "Cambio il profilo attivo...",
+  elimina_profilo: "Preparo conferma eliminazione profilo...",
 };
 
 const MAX_SEEDS = 50;
@@ -458,9 +478,57 @@ const RemoveSignalParamsSchema = Type.Object({
   profileId: OptionalProfileId,
 });
 
+const ProfilesParamsSchema = Type.Object({});
+
+const CreateProfileParamsSchema = Type.Object({
+  nome: Type.String({
+    minLength: 1,
+    maxLength: YACA_PROFILE_NAME_MAX,
+    description: `Nome del nuovo profilo (max ${YACA_PROFILE_NAME_MAX} caratteri).`,
+  }),
+  emoji: Type.Optional(
+    Type.String({
+      maxLength: YACA_PROFILE_EMOJI_MAX,
+      description: `Emoji opzionale del profilo (max ${YACA_PROFILE_EMOJI_MAX} caratteri).`,
+    }),
+  ),
+});
+
+const RenameProfileParamsSchema = Type.Object({
+  profileId: Type.String({
+    minLength: 1,
+    maxLength: 128,
+    description: "Id del profilo da rinominare (leggilo con `profili`).",
+  }),
+  nome: Type.String({
+    minLength: 1,
+    maxLength: YACA_PROFILE_NAME_MAX,
+    description: `Nuovo nome del profilo (max ${YACA_PROFILE_NAME_MAX} caratteri). Il tipo non si cambia qui.`,
+  }),
+});
+
+const ActivateProfileParamsSchema = Type.Object({
+  profileId: Type.String({
+    minLength: 1,
+    maxLength: 128,
+    description: "Id del profilo da attivare (leggilo con `profili`).",
+  }),
+});
+
+const DeleteProfileParamsSchema = Type.Object({
+  profileId: Type.String({
+    minLength: 1,
+    maxLength: 128,
+    description:
+      "Id del profilo per cui proporre la card di conferma eliminazione (leggilo con `profili`). NON elimina subito.",
+  }),
+});
+
 export interface FilmToolsDeps {
   yaca: YacaClient;
   detail?: FilmDetailService;
+  /** Database HITL opzionale (usato nei test per isolare `proposePendingAction`). */
+  database?: HitlDatabase;
 }
 
 function textResult(data: unknown) {
@@ -1131,6 +1199,202 @@ export function createTools(
             method: "DELETE",
           });
         });
+      },
+    },
+
+    {
+      name: "profili",
+      label: FILM_TOOL_LABELS.profili!,
+      description:
+        "Elenca i profili-persona dell'account YACA (`GET /api/profilo/profili`) con `id`, `name`, `emoji`, `tipo` (`generale | anime | bambini`) e `attivo`.",
+      parameters: ProfilesParamsSchema,
+      async execute() {
+        return runCall(async (instanceId) => {
+          return await yaca.listProfilesForInstance(instanceId);
+        });
+      },
+    },
+
+    {
+      name: "crea_profilo",
+      label: FILM_TOOL_LABELS.crea_profilo!,
+      description:
+        "Crea un nuovo profilo-persona su YACA (`POST /api/profilo/profili`) con `nome` ed `emoji` opzionale. Non lo attiva automaticamente e nasce senza istantanea compilata. Il tipo si imposta solo sul frontend YACA. Usalo solo su richiesta esplicita dell'utente.",
+      parameters: CreateProfileParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof CreateProfileParamsSchema>) {
+        const nome = params.nome.trim();
+        if (!nome) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Il nome del profilo è obbligatorio.",
+          });
+        }
+        if (nome.length > YACA_PROFILE_NAME_MAX) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: `Il nome del profilo non può superare ${YACA_PROFILE_NAME_MAX} caratteri.`,
+          });
+        }
+        const emoji = params.emoji?.trim();
+        return runCall(async (instanceId) => {
+          const result = await yaca.createProfileForInstance(instanceId, {
+            nome,
+            ...(emoji ? { emoji: emoji.slice(0, YACA_PROFILE_EMOJI_MAX) } : {}),
+          });
+          return {
+            status: "ok",
+            ...result,
+            nota: "Il nuovo profilo nasce senza istantanea compilata.",
+          };
+        });
+      },
+    },
+
+    {
+      name: "rinomina_profilo",
+      label: FILM_TOOL_LABELS.rinomina_profilo!,
+      description:
+        "Rinomina un profilo-persona esistente (`PATCH /api/profilo/profili/:id` con il solo `nome`). Il tipo (`generale | anime | bambini`) non si cambia da qui. Usalo solo su richiesta esplicita dell'utente.",
+      parameters: RenameProfileParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof RenameProfileParamsSchema>) {
+        const profileId = params.profileId.trim();
+        const nome = params.nome.trim();
+        if (!profileId || !nome) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Indica `profileId` e il nuovo `nome` non vuoto.",
+          });
+        }
+        if (nome.length > YACA_PROFILE_NAME_MAX) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: `Il nome del profilo non può superare ${YACA_PROFILE_NAME_MAX} caratteri.`,
+          });
+        }
+        return runCall(async (instanceId) => {
+          const result = await yaca.renameProfileForInstance(instanceId, profileId, {
+            nome,
+          });
+          return {
+            status: "ok",
+            ...result,
+          };
+        });
+      },
+    },
+
+    {
+      name: "attiva_profilo",
+      label: FILM_TOOL_LABELS.attiva_profilo!,
+      description:
+        "Attiva un profilo-persona dell'account YACA (`POST /api/profilo/profili/:id/attiva`). Cambia il profilo attivo ovunque (Stremio, pannello e tool). Usalo solo su richiesta esplicita dell'utente.",
+      parameters: ActivateProfileParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof ActivateProfileParamsSchema>) {
+        const profileId = params.profileId.trim();
+        if (!profileId) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Indica `profileId` da attivare.",
+          });
+        }
+        return runCall(async (instanceId) => {
+          const result = await yaca.activateProfileForInstance(instanceId, profileId);
+          return {
+            status: "ok",
+            ...result,
+          };
+        });
+      },
+    },
+
+    {
+      name: "elimina_profilo",
+      label: FILM_TOOL_LABELS.elimina_profilo!,
+      description:
+        "Propone una card di conferma HITL per eliminare un profilo-persona YACA. NON elimina mai direttamente: la cancellazione avviene solo se l'utente conferma la card (che elenca cronologia, gusti, cura e istantanee persi).",
+      parameters: DeleteProfileParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof DeleteProfileParamsSchema>) {
+        const instanceId = ctx.instanceId;
+        if (!instanceId) return missingInstanceResult();
+        const profileId = params.profileId.trim();
+        if (!profileId) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Indica `profileId` del profilo da eliminare.",
+          });
+        }
+
+        try {
+          const { profiles, activeProfileId } = await yaca.listProfilesForInstance(instanceId);
+          const target = profiles.find((p) => p.id === profileId);
+          if (!target) {
+            return textResult({
+              status: "error",
+              code: "non_trovato",
+              httpStatus: 404,
+              message: `Profilo non trovato: ${profileId}.`,
+            });
+          }
+          if (profiles.length <= 1) {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              httpStatus: 400,
+              message:
+                "L'ultimo profilo dell'account non si elimina: l'account resterebbe senza profilo.",
+            });
+          }
+
+          const losses = [...PROFILE_DELETE_LOSSES];
+          const payload: FilmDeleteProfilePayload = {
+            profileId: target.id,
+            name: target.name,
+            tipo: target.tipo,
+            ...(target.emoji ? { emoji: target.emoji } : {}),
+            attivo:
+              activeProfileId !== null
+                ? target.id === activeProfileId
+                : target.attivo,
+            losses,
+          };
+
+          const { action, deduplicated } = proposePendingAction(
+            {
+              userId: ctx.userId,
+              instanceId: ctx.chatInstanceId ?? null,
+              proposedBy: ctx.authorId ?? ctx.userId,
+              appId: ctx.appId,
+              chatId: ctx.chatId,
+              turnId: ctx.turnId,
+              actionType: FILM_DELETE_PROFILE_ACTION_TYPE,
+              payload,
+              dedupeKey: filmDeleteProfileDedupeKey(payload),
+            },
+            { database: deps.database },
+          );
+
+          if (!deduplicated) {
+            ctx.emitHitlProposed(action);
+          }
+
+          return textResult({
+            status: "pending_user_confirmation",
+            createdActionId: action.id,
+            deduplicated,
+            profileId: target.id,
+            name: target.name,
+            losses,
+            summary: `Card di conferma inviata per eliminare "${target.name}". Aspetta la decisione dell'utente: nessuna eliminazione è stata eseguita.`,
+          });
+        } catch (err) {
+          return errorResult(err);
+        }
       },
     },
   ];

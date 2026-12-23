@@ -55,6 +55,55 @@ export const FILM_STRINGS = {
   tabEsplora: "Esplora",
   profileSwitchError: "Impossibile cambiare il profilo attivo.",
   profileSwitching: "Cambio profilo…",
+  profileNewButton: "Nuovo profilo",
+  profileCreateTitle: "Nuovo profilo",
+  profileCreateSubtitle:
+    "Il nuovo profilo nasce senza istantanea compilata. Il tipo (generale, anime, bambini) si cambia solo dal frontend YACA.",
+  profileNameLabel: "Nome profilo",
+  profileNamePlaceholder: "Es. Famiglia, Weekend, Horror…",
+  profileEmojiLabel: "Emoji (opzionale)",
+  profileEmojiPlaceholder: "Es. 🍿",
+  profileNameRequiredError: "Inserisci un nome per il profilo.",
+  profileNameMaxLengthError: "Il nome del profilo non può superare 40 caratteri.",
+  profileCreateSubmit: "Crea profilo",
+  profileCreateLoading: "Creazione…",
+  profileCreateError: "Impossibile creare il profilo.",
+  profileCreatedNotice: (nome: string) =>
+    `Profilo "${nome}" creato. Nasce senza istantanea compilata: attivalo e compila dalla chat quando vuoi.`,
+  profileRenameButtonLabel: (nome: string) => `Rinomina profilo "${nome}"`,
+  profileRenameTitle: "Rinomina profilo",
+  profileRenameSubtitle:
+    "Puoi cambiare solo il nome. Il tipo (generale, anime, bambini) resta gestibile dal frontend YACA.",
+  profileRenameSubmit: "Salva nome",
+  profileRenameLoading: "Salvataggio…",
+  profileRenameError: "Impossibile rinominare il profilo.",
+  profileDeleteButtonLabel: (nome: string) => `Elimina profilo "${nome}"`,
+  profileDeleteTitle: "Elimina profilo",
+  profileDeleteWarning: (nome: string) =>
+    `Stai per eliminare definitivamente il profilo "${nome}". Questa operazione non può essere annullata.`,
+  profileDeleteLossesIntro: "Verranno eliminati insieme al profilo:",
+  profileDeleteLosses: [
+    "Cronologia di visione di questo profilo",
+    "Profilo dei gusti e preferenze apprese",
+    "Cura del profilo (righe, nomi, ordine e righe personalizzate)",
+    "Istantanee compilate della home",
+  ] as readonly string[],
+  profileDeleteActiveNote:
+    "Questo è il profilo attivo: eliminandolo, YACA passerà automaticamente al primo profilo rimasto.",
+  profileDeleteConfirm: "Elimina profilo",
+  profileDeleteLoading: "Eliminazione…",
+  profileDeleteError: "Impossibile eliminare il profilo.",
+  profileDeletedNotice: (nome: string) => `Profilo "${nome}" eliminato.`,
+  profileCancel: "Annulla",
+  hitlDeleteProfileHeader: "Elimina profilo",
+  hitlDeleteProfileIntro:
+    "Confermando verranno eliminati definitivamente:",
+  hitlDeleteProfileActiveNote:
+    "È il profilo attivo: verrà attivato automaticamente il primo profilo rimasto.",
+  hitlDeleteProfileReceiptRemoved: (nome: string) =>
+    `Profilo eliminato: ${nome}`,
+  hitlDeleteProfileReceiptKept: (nome: string) =>
+    `Profilo mantenuto: ${nome}`,
   stateTitle: "Stato home",
   stateLoading: "Carico lo stato della home…",
   stateError: "Impossibile caricare lo stato del profilo da YACA.",

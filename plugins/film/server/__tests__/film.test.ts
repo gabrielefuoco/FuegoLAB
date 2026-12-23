@@ -1536,3 +1536,193 @@ describe("plugin film — Esplora e anteprima (ticket 11)", () => {
     });
   });
 });
+
+describe("plugin film — profili-persona (ticket 12)", () => {
+  test("POST crea, PATCH rinomina (solo nome) e DELETE elimina inoltrando Bearer e body veri", async () => {
+    const seen: Array<{ method: string; path: string; auth: string | null; body: unknown }> = [];
+
+    const h = createHarness({
+      getSecret: () => "tok-profili-12",
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const parsed = new URL(typeof input === "string" ? input : input.toString());
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        seen.push({
+          method: init?.method ?? "GET",
+          path: parsed.pathname,
+          auth: new Headers(init?.headers).get("Authorization"),
+          body,
+        });
+
+        if (init?.method === "POST" && parsed.pathname === "/api/profilo/profili") {
+          return jsonResponse({
+            profili: [
+              { id: "p_gen", nome: "Generale", tipo: "generale", attivo: true },
+              { id: "p_fam", nome: "Famiglia", emoji: "🍿", tipo: "generale", attivo: false },
+            ],
+            attivo: "p_gen",
+            profilo: { id: "p_fam", nome: "Famiglia", emoji: "🍿", tipo: "generale" },
+            configVersion: "cfg-2",
+            manifestChanged: true,
+          });
+        }
+        if (init?.method === "PATCH" && parsed.pathname === "/api/profilo/profili/p_fam") {
+          return jsonResponse({
+            profili: [
+              { id: "p_gen", nome: "Generale", tipo: "generale", attivo: true },
+              { id: "p_fam", nome: "Weekend", emoji: "🍿", tipo: "generale", attivo: false },
+            ],
+            attivo: "p_gen",
+            profilo: { id: "p_fam", nome: "Weekend", emoji: "🍿", tipo: "generale" },
+            configVersion: "cfg-3",
+            manifestChanged: false,
+          });
+        }
+        if (init?.method === "DELETE" && parsed.pathname === "/api/profilo/profili/p_fam") {
+          return jsonResponse({
+            profili: [{ id: "p_gen", nome: "Generale", tipo: "generale", attivo: true }],
+            attivo: "p_gen",
+            profiloEliminato: "p_fam",
+            configVersion: "cfg-4",
+            manifestChanged: true,
+          });
+        }
+        return jsonResponse({}, 404);
+      }) as unknown as typeof fetch,
+    });
+
+    const createRes = await h.call("POST", "/api/film/profili?instance=inst-film-1", {
+      body: { nome: "  Famiglia  ", emoji: " 🍿 " },
+    });
+    expect(createRes.status).toBe(201);
+    const created = await createRes.json();
+    expect(created.profilo.name).toBe("Famiglia");
+    expect(created.profilo.emoji).toBe("🍿");
+    expect(created.activeProfileId).toBe("p_gen");
+    expect(created.profiles).toHaveLength(2);
+
+    const renameRes = await h.call("PATCH", "/api/film/profili/p_fam?instance=inst-film-1", {
+      body: { nome: "  Weekend " },
+    });
+    expect(renameRes.status).toBe(200);
+    const renamed = await renameRes.json();
+    expect(renamed.profilo.name).toBe("Weekend");
+
+    const deleteRes = await h.call("DELETE", "/api/film/profili/p_fam?instance=inst-film-1");
+    expect(deleteRes.status).toBe(200);
+    const deleted = await deleteRes.json();
+    expect(deleted.profiloEliminato).toBe("p_fam");
+    expect(deleted.profiles).toHaveLength(1);
+
+    expect(seen).toEqual([
+      {
+        method: "POST",
+        path: "/api/profilo/profili",
+        auth: "Bearer tok-profili-12",
+        body: { nome: "Famiglia", emoji: "🍿" },
+      },
+      {
+        method: "PATCH",
+        path: "/api/profilo/profili/p_fam",
+        auth: "Bearer tok-profili-12",
+        body: { nome: "Weekend" },
+      },
+      {
+        method: "DELETE",
+        path: "/api/profilo/profili/p_fam",
+        auth: "Bearer tok-profili-12",
+        body: undefined,
+      },
+    ]);
+  });
+
+  test("rifiuta cambio tipo e nomi vuoti o oltre 40 caratteri prima di chiamare YACA", async () => {
+    let remoteCalls = 0;
+    const h = createHarness({
+      getSecret: () => "tok-profili-12",
+      fetchImpl: (async () => {
+        remoteCalls += 1;
+        return jsonResponse({});
+      }) as unknown as typeof fetch,
+    });
+
+    const createWithTipo = await h.call("POST", "/api/film/profili?instance=inst-film-1", {
+      body: { nome: "Kids", tipo: "bambini" },
+    });
+    expect(createWithTipo.status).toBe(400);
+
+    const renameWithTipo = await h.call("PATCH", "/api/film/profili/p_1?instance=inst-film-1", {
+      body: { nome: "Kids", tipo: "anime" },
+    });
+    expect(renameWithTipo.status).toBe(400);
+
+    const emptyName = await h.call("POST", "/api/film/profili?instance=inst-film-1", {
+      body: { nome: "   " },
+    });
+    expect(emptyName.status).toBe(400);
+
+    const longName = await h.call("PATCH", "/api/film/profili/p_1?instance=inst-film-1", {
+      body: { nome: "a".repeat(41) },
+    });
+    expect(longName.status).toBe(400);
+
+    expect(remoteCalls).toBe(0);
+  });
+
+  test("propaga leggibili gli errori YACA 400 (ultimo profilo), 404 e 409 (nome duplicato)", async () => {
+    let mode: "ultimo" | "404" | "duplicato" = "ultimo";
+    const h = createHarness({
+      getSecret: () => "tok-profili-12",
+      fetchImpl: (async () => {
+        if (mode === "ultimo") {
+          return jsonResponse(
+            {
+              error: {
+                code: "richiesta_non_valida",
+                message: "L'ultimo profilo dell'account non si elimina: l'account resterebbe senza profilo.",
+              },
+            },
+            400,
+          );
+        }
+        if (mode === "404") {
+          return jsonResponse(
+            { error: { code: "non_trovato", message: "Profilo non trovato: p_nope." } },
+            404,
+          );
+        }
+        return jsonResponse(
+          { error: { code: "nome_duplicato", message: "Esiste già un profilo con questo nome." } },
+          409,
+        );
+      }) as unknown as typeof fetch,
+    });
+
+    mode = "ultimo";
+    const rUltimo = await h.call("DELETE", "/api/film/profili/p_gen?instance=inst-film-1");
+    expect(rUltimo.status).toBe(400);
+    expect(await rUltimo.json()).toEqual({
+      code: "richiesta_non_valida",
+      message: "L'ultimo profilo dell'account non si elimina: l'account resterebbe senza profilo.",
+    });
+
+    mode = "404";
+    const r404 = await h.call("PATCH", "/api/film/profili/p_nope?instance=inst-film-1", {
+      body: { nome: "Altro" },
+    });
+    expect(r404.status).toBe(404);
+    expect(await r404.json()).toEqual({
+      code: "non_trovato",
+      message: "Profilo non trovato: p_nope.",
+    });
+
+    mode = "duplicato";
+    const rDup = await h.call("POST", "/api/film/profili?instance=inst-film-1", {
+      body: { nome: "Generale" },
+    });
+    expect(rDup.status).toBe(409);
+    expect(await rDup.json()).toEqual({
+      code: "nome_duplicato",
+      message: "Esiste già un profilo con questo nome.",
+    });
+  });
+});

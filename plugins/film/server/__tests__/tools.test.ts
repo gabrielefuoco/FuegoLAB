@@ -1,5 +1,11 @@
+import path from "node:path";
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import Value from "typebox/value";
+import * as coreSchema from "@core/db/schema";
+import { confirmAction, rejectAction } from "@core/hitl/service";
 import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
 import {
   SecretDecryptionError,
@@ -8,12 +14,19 @@ import {
 } from "@core/secrets/errors";
 import type { PluginSecretReader } from "@core/secrets/service";
 import {
+  FILM_DELETE_PROFILE_ACTION_TYPE,
   FILM_TOOL_LABELS,
+  PROFILE_DELETE_LOSSES,
   YACA_SYSTEM_PROMPT,
   createFilmBackendApp,
   createTools,
   createYacaClient,
 } from "../index";
+
+const CORE_MIGRATIONS_DIR = path.resolve(
+  import.meta.dir,
+  "../../../../server/drizzle",
+);
 
 interface RecordedCall {
   url: string;
@@ -133,10 +146,18 @@ const WRITE_TOOLS = [
   "togli_gusto",
 ] as const;
 
-const EXPECTED_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS] as const;
+const PROFILE_TOOLS = [
+  "profili",
+  "crea_profilo",
+  "rinomina_profilo",
+  "attiva_profilo",
+  "elimina_profilo",
+] as const;
 
-describe("plugin film — registrazione agente e prompt (ticket 03–04)", () => {
-  test("registra i tool di lettura e i sei tool di scrittura sull'agente yaca", () => {
+const EXPECTED_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS, ...PROFILE_TOOLS] as const;
+
+describe("plugin film — registrazione agente e prompt (ticket 03–04, 12)", () => {
+  test("registra i tool di lettura, scrittura, profili e handler HITL sull'agente yaca", () => {
     const app = createFilmBackendApp({
       getSecret: () => "tok-test",
     });
@@ -147,6 +168,7 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04)", () =>
       sandbox: false,
       skills: "readonly",
     });
+    expect(Object.keys(app.hitlHandlers)).toContain(FILM_DELETE_PROFILE_ACTION_TYPE);
 
     const tools = agent!.createTools(makeCtx());
     expect(tools.map((t) => t.name)).toEqual([...EXPECTED_TOOLS]);
@@ -157,7 +179,7 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04)", () =>
     }
   });
 
-  test("prompt nomina tutti i tool, la procedura di cura, i limiti, i segnali e il rollback", () => {
+  test("prompt nomina tutti i tool, la procedura di cura, i limiti, i segnali, il rollback e la card obbligatoria per elimina_profilo", () => {
     for (const name of EXPECTED_TOOLS) {
       expect(YACA_SYSTEM_PROMPT).toContain(name);
     }
@@ -171,7 +193,8 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04)", () =>
     expect(YACA_SYSTEM_PROMPT).toMatch(/loved.*4.*liked.*3.*watched.*2.*library.*1.*negative.*0/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/curiosità/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/richiesta esplicita/i);
-    expect(YACA_SYSTEM_PROMPT).not.toMatch(/elimina_profilo|crea_profilo/);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/card.*conferma|conferma.*card/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/tipo.*non si cambia/i);
   });
 });
 
@@ -1006,5 +1029,338 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
     expect(noSecretRes.data.status).toBe("error");
     expect(noSecretRes.data.code).toBe("secret_missing");
     expect(hNoSecret.calls).toHaveLength(0);
+  });
+});
+
+function createHitlDb() {
+  const sqlite = new Database(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON;");
+  const db = drizzle(sqlite, { schema: coreSchema });
+  migrate(db, { migrationsFolder: CORE_MIGRATIONS_DIR });
+
+  const now = new Date();
+  db.insert(coreSchema.user)
+    .values({
+      id: "user-1",
+      name: "Utente",
+      email: "user-1@example.com",
+      emailVerified: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  db.insert(coreSchema.instances)
+    .values({
+      id: "inst-film-1",
+      appId: "film",
+      name: "Cinema",
+      createdAt: now,
+    })
+    .run();
+  db.insert(coreSchema.instanceMembers)
+    .values({
+      instanceId: "inst-film-1",
+      userId: "user-1",
+      role: "owner",
+    })
+    .run();
+  db.insert(coreSchema.chatSessions)
+    .values({
+      id: "chat-1",
+      userId: "user-1",
+      appId: "film",
+      agentId: "yaca",
+      instanceId: "inst-film-1",
+      title: "Profili",
+      piSessionPath: "/tmp/chat-1.jsonl",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+
+  return { db, sqlite };
+}
+
+describe("plugin film — tool profili-persona e HITL (ticket 12)", () => {
+  test("profili, crea_profilo, rinomina_profilo e attiva_profilo sono diretti e non inviano mai tipo", async () => {
+    const h = createHarness({
+      handler: (call) => {
+        if (call.method === "GET" && call.path === "/api/profilo/profili") {
+          return jsonResponse({
+            profili: [
+              { id: "p_gen", nome: "Generale", tipo: "generale", attivo: true },
+              { id: "p_ani", nome: "Anime", tipo: "anime", attivo: false },
+            ],
+            attivo: "p_gen",
+          });
+        }
+        if (call.method === "POST" && call.path === "/api/profilo/profili") {
+          return jsonResponse({
+            profili: [
+              { id: "p_gen", nome: "Generale", tipo: "generale", attivo: true },
+              { id: "p_ani", nome: "Anime", tipo: "anime", attivo: false },
+              { id: "p_new", nome: "Coppia", emoji: "🍿", tipo: "generale", attivo: false },
+            ],
+            attivo: "p_gen",
+            profilo: { id: "p_new", nome: "Coppia", emoji: "🍿", tipo: "generale" },
+            configVersion: "v2",
+            manifestChanged: true,
+          });
+        }
+        if (call.method === "PATCH" && call.path === "/api/profilo/profili/p_new") {
+          return jsonResponse({
+            profili: [
+              { id: "p_gen", nome: "Generale", tipo: "generale", attivo: true },
+              { id: "p_ani", nome: "Anime", tipo: "anime", attivo: false },
+              { id: "p_new", nome: "Weekend", emoji: "🍿", tipo: "generale", attivo: false },
+            ],
+            attivo: "p_gen",
+            profilo: { id: "p_new", nome: "Weekend", emoji: "🍿", tipo: "generale" },
+            configVersion: "v3",
+            manifestChanged: false,
+          });
+        }
+        if (call.method === "POST" && call.path === "/api/profilo/profili/p_new/attiva") {
+          return jsonResponse({
+            profili: [
+              { id: "p_gen", nome: "Generale", tipo: "generale", attivo: false },
+              { id: "p_ani", nome: "Anime", tipo: "anime", attivo: false },
+              { id: "p_new", nome: "Weekend", emoji: "🍿", tipo: "generale", attivo: true },
+            ],
+            attivo: "p_new",
+            configVersion: "v4",
+            manifestChanged: true,
+          });
+        }
+        return jsonResponse({}, 404);
+      },
+    });
+
+    const listRes = await h.run("profili");
+    expect(listRes.data.activeProfileId).toBe("p_gen");
+    expect(listRes.data.profiles).toHaveLength(2);
+
+    const createRes = await h.run("crea_profilo", { nome: "Coppia", emoji: "🍿" });
+    expect(createRes.data.status).toBe("ok");
+    expect(createRes.data.nota).toMatch(/senza istantanea/i);
+
+    const renameRes = await h.run("rinomina_profilo", {
+      profileId: "p_new",
+      nome: "Weekend",
+    });
+    expect(renameRes.data.status).toBe("ok");
+    expect((renameRes.data.profilo as { name: string }).name).toBe("Weekend");
+
+    const activateRes = await h.run("attiva_profilo", { profileId: "p_new" });
+    expect(activateRes.data.status).toBe("ok");
+    expect(activateRes.data.activeProfileId).toBe("p_new");
+
+    expect(
+      h.calls.map((c) => ({ method: c.method, path: c.path, body: c.body })),
+    ).toEqual([
+      { method: "GET", path: "/api/profilo/profili", body: undefined },
+      { method: "POST", path: "/api/profilo/profili", body: { nome: "Coppia", emoji: "🍿" } },
+      { method: "PATCH", path: "/api/profilo/profili/p_new", body: { nome: "Weekend" } },
+      { method: "POST", path: "/api/profilo/profili/p_new/attiva", body: undefined },
+    ]);
+  });
+
+  test("elimina_profilo propone la card HITL, NON chiama DELETE e conferma/rifiuto passano dall'handler", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const calls: RecordedCall[] = [];
+      let deleteError: { status: number; code: string; message: string } | null = null;
+      const emitted: Array<{ id: string; actionType: string; payload: unknown }> = [];
+
+      const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const parsed = new URL(url);
+        calls.push({
+          url,
+          path: parsed.pathname,
+          method: init?.method ?? "GET",
+          auth: new Headers(init?.headers).get("Authorization"),
+          body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+        });
+
+        if (init?.method === "GET" && parsed.pathname === "/api/profilo/profili") {
+          return jsonResponse({
+            profili: [
+              { id: "p_gen", nome: "Generale", tipo: "generale", attivo: true },
+              { id: "p_ani", nome: "Anime", emoji: "🎌", tipo: "anime", attivo: false },
+            ],
+            attivo: "p_gen",
+          });
+        }
+        if (init?.method === "DELETE" && parsed.pathname === "/api/profilo/profili/p_ani") {
+          if (deleteError) {
+            return jsonResponse(
+              { error: { code: deleteError.code, message: deleteError.message } },
+              deleteError.status,
+            );
+          }
+          return jsonResponse({
+            profili: [{ id: "p_gen", nome: "Generale", tipo: "generale", attivo: true }],
+            attivo: "p_gen",
+            profiloEliminato: "p_ani",
+            configVersion: "v5",
+            manifestChanged: true,
+          });
+        }
+        return jsonResponse({}, 404);
+      }) as unknown as typeof fetch;
+
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        fetchImpl,
+        getSecret: () => "tok-hitl-12",
+      });
+      const app = createFilmBackendApp({
+        db,
+        getSecret: () => "tok-hitl-12",
+        yaca: { baseUrl: "https://yaca.test", fetchImpl },
+      });
+
+      const tools = createTools(
+        makeCtx({
+          emitHitlProposed: (action) => {
+            emitted.push({
+              id: action.id,
+              actionType: action.actionType,
+              payload: action.payload,
+            });
+          },
+        }),
+        { yaca, database: db },
+      );
+      const deleteTool = tools.find((t) => t.name === "elimina_profilo")!;
+
+      const proposed = await deleteTool.execute(
+        "call-del-1",
+        { profileId: "p_ani" },
+        undefined,
+        undefined,
+        {} as any,
+      );
+      const proposedData = JSON.parse(
+        (proposed.content[0] as { text: string }).text,
+      ) as Record<string, unknown>;
+
+      expect(proposedData.status).toBe("pending_user_confirmation");
+      expect(proposedData.deduplicated).toBe(false);
+      expect(proposedData.losses).toEqual([...PROFILE_DELETE_LOSSES]);
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0]?.actionType).toBe(FILM_DELETE_PROFILE_ACTION_TYPE);
+      expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+
+      // Deduplica: seconda chiamata nello stesso turno non crea una seconda card.
+      const deduped = await deleteTool.execute(
+        "call-del-2",
+        { profileId: "p_ani" },
+        undefined,
+        undefined,
+        {} as any,
+      );
+      const dedupedData = JSON.parse(
+        (deduped.content[0] as { text: string }).text,
+      ) as Record<string, unknown>;
+      expect(dedupedData.deduplicated).toBe(true);
+      expect(emitted).toHaveLength(1);
+
+      // Rifiuto: nessun DELETE verso YACA.
+      const rejected = await rejectAction(
+        { userId: "user-1", actionId: String(proposedData.createdActionId) },
+        { database: db, getApp: () => app },
+      );
+      expect(rejected.status).toBe("rejected");
+      expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+
+      // Nuova proposta nel turno 2 → errore ultimo profilo lasciato pending e leggibile.
+      const toolsTurn2 = createTools(
+        makeCtx({ turnId: "turn-2" }),
+        { yaca, database: db },
+      );
+      const deleteTool2 = toolsTurn2.find((t) => t.name === "elimina_profilo")!;
+      const prop2 = JSON.parse(
+        (
+          (
+            await deleteTool2.execute(
+              "call-del-3",
+              { profileId: "p_ani" },
+              undefined,
+              undefined,
+              {} as any,
+            )
+          ).content[0] as { text: string }
+        ).text,
+      ) as Record<string, unknown>;
+
+      const prop2Payload = {
+        profileId: "p_ani",
+        name: "Anime",
+        tipo: "anime" as const,
+        emoji: "🎌",
+        attivo: false,
+        losses: [...PROFILE_DELETE_LOSSES],
+      };
+
+      deleteError = {
+        status: 400,
+        code: "richiesta_non_valida",
+        message: "L'ultimo profilo dell'account non si elimina: l'account resterebbe senza profilo.",
+      };
+      await expect(
+        confirmAction(
+          {
+            userId: "user-1",
+            actionId: String(prop2.createdActionId),
+            editedPayload: prop2Payload,
+          },
+          { database: db, getApp: () => app },
+        ),
+      ).rejects.toThrow(/ultimo profilo/i);
+
+      // Quando YACA accetta: chiama DELETE con l'id giusto e salva la ricevuta.
+      deleteError = null;
+      const confirmed = await confirmAction(
+        {
+          userId: "user-1",
+          actionId: String(prop2.createdActionId),
+          editedPayload: prop2Payload,
+        },
+        { database: db, getApp: () => app },
+      );
+      expect(confirmed.status).toBe("confirmed");
+      expect(confirmed.result).toMatchObject({
+        deletedProfileId: "p_ani",
+        name: "Anime",
+        activeProfileId: "p_gen",
+        remainingProfiles: 1,
+      });
+      const deleteCalls = calls.filter((c) => c.method === "DELETE");
+      expect(deleteCalls).toHaveLength(2);
+      expect(deleteCalls[0]?.path).toBe("/api/profilo/profili/p_ani");
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("elimina_profilo rifiuta l'ultimo profilo rimasto senza aprire card HITL", async () => {
+    const emitted: unknown[] = [];
+    const h = createHarness({
+      ctx: { emitHitlProposed: (action) => emitted.push(action) },
+      handler: () =>
+        jsonResponse({
+          profili: [{ id: "p_gen", nome: "Generale", tipo: "generale", attivo: true }],
+          attivo: "p_gen",
+        }),
+    });
+
+    const res = await h.run("elimina_profilo", { profileId: "p_gen" });
+    expect(res.data.status).toBe("error");
+    expect(res.data.httpStatus).toBe(400);
+    expect(String(res.data.message)).toMatch(/ultimo profilo/i);
+    expect(emitted).toHaveLength(0);
+    expect(h.calls.some((c) => c.method === "DELETE")).toBe(false);
   });
 });
