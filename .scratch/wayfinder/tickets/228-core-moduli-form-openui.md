@@ -3,7 +3,7 @@ id: 228
 title: "Core: moduli — l'agente chiede dati con un modulo OpenUI in chat e rilegge i valori"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: pi
 blocked_by: []
 milestone: M18
 created: 2026-12-23
