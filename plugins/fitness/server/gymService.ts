@@ -29,6 +29,7 @@ import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { db as defaultDb } from "@core/db/client";
 import type { HitlTransaction } from "@core/hitl/handlerTypes";
 import { AppError } from "@core/http/errors";
+import { closeStaleActiveWorkouts } from "./staleSessions";
 import {
   build1to10RMTable,
   calculateSessionFatigue,
@@ -377,6 +378,8 @@ export function createGymService(deps: GymServiceDeps = {}) {
       endedAt: w.endedAt ? w.endedAt.toISOString() : null,
       sessionRpe: w.sessionRpe ?? null,
       notes: w.notes ?? null,
+      autoClosed: w.autoClosed,
+      sessionRpeEstimated: w.sessionRpeEstimated,
       exercises: exercisesByWorkout.get(w.id) ?? [],
     }));
   }
@@ -400,6 +403,8 @@ export function createGymService(deps: GymServiceDeps = {}) {
       endedAt: w.endedAt,
       sessionRpe: w.sessionRpe,
       notes: w.notes,
+      autoClosed: w.autoClosed,
+      sessionRpeEstimated: w.sessionRpeEstimated,
       exerciseCount: w.exercises.length,
       totalWorkingSets,
       muscles: Array.from(muscles),
@@ -1001,6 +1006,13 @@ export function createGymService(deps: GymServiceDeps = {}) {
     const workoutId = crypto.randomUUID();
     const timestamp = now();
 
+    // Ticket 235: se c'è una sessione rimasta aperta oltre 4 ore, si chiude prima di
+    // aprirne un'altra (una sola attiva per istanza). La stima dell'agente la fa il
+    // battito del plugin, che la trova già chiusa e non la tocca.
+    if (status === "active") {
+      closeStaleActiveWorkouts(db, instanceId, timestamp);
+    }
+
     let title = input.title?.trim() || "Allenamento";
     let templateId: string | null = null;
     const itemsToInsert: Array<{
@@ -1115,7 +1127,58 @@ export function createGymService(deps: GymServiceDeps = {}) {
     return getWorkout(instanceId, workoutId);
   }
 
-  function cancelOrDeleteWorkout(instanceId: string, workoutId: string): boolean {
+/**
+   * La stima dell'agente su una sessione chiusa in automatico (ticket 235): RPE di sessione
+   * (0,5), durata (endedAt) e nota. Scrittura diretta: l'utente correggge in chat, e
+   * l'agente riscrive.
+   */
+  function setSessionEstimate(
+    instanceId: string,
+    workoutId: string,
+    input: {
+      sessionRpe?: number | null;
+      endedAt?: string | null;
+      notes?: string | null;
+    },
+  ): WorkoutDto {
+    const existing = requireOwnedWorkout(instanceId, workoutId);
+    if (
+      input.sessionRpe !== undefined &&
+      input.sessionRpe !== null &&
+      (!Number.isFinite(input.sessionRpe) ||
+        input.sessionRpe < 1 ||
+        input.sessionRpe > 10 ||
+        Math.round(input.sessionRpe * 2) !== input.sessionRpe * 2)
+    ) {
+      throw new AppError(
+        "VALIDATION",
+        "sessionRpe deve essere fra 1 e 10 a passi di 0,5",
+        400,
+      );
+    }
+    const updates: Partial<typeof workouts.$inferInsert> = {};
+    if (input.sessionRpe !== undefined) {
+      updates.sessionRpe = input.sessionRpe;
+      updates.sessionRpeEstimated = input.sessionRpe !== null;
+    }
+    if (input.endedAt !== undefined && input.endedAt !== null) {
+      const parsed = new Date(input.endedAt);
+      if (Number.isNaN(parsed.getTime())) {
+        throw new AppError("VALIDATION", "endedAt non è una data valida", 400);
+      }
+      updates.endedAt = parsed;
+    }
+    if (input.notes !== undefined) updates.notes = input.notes;
+    if (Object.keys(updates).length > 0) {
+      db.update(workouts)
+        .set(updates)
+        .where(and(eq(workouts.id, existing.id), eq(workouts.instanceId, instanceId)))
+        .run();
+    }
+    return getWorkout(instanceId, workoutId);
+  }
+
+    function cancelOrDeleteWorkout(instanceId: string, workoutId: string): boolean {
     requireOwnedWorkout(instanceId, workoutId);
     const deleted = db
       .delete(workouts)
@@ -1708,6 +1771,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
     startPlannedWorkout,
     cancelOrDeleteWorkout,
     completeWorkout,
+    setSessionEstimate,
     getSuggestedLoad,
     addExerciseToWorkout,
     logSet,

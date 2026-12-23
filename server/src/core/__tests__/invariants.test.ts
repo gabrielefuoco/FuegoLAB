@@ -1101,6 +1101,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
           "hitl_status",
           "hitl_wait",
           "propose_form",
+          "notify_user",
           "write",
           "move_file",
           "delete_file",

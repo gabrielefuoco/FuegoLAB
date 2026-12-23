@@ -49,6 +49,7 @@ import { createMetricsRoutes } from "./observability/routes";
 import { createRoutineRoutes, createWebhookRoutes } from "./routines/routes";
 import { startRoutineScheduler } from "./routines/scheduler";
 import { startPluginTicks } from "./ticks/pluginTicks";
+import { raiseAgentEvent } from "./events/agentEvent";
 import {
   createMessageLengthCap,
   createUserTokenBucketLimiter,
@@ -710,6 +711,17 @@ export function createCore(config: CoreConfig): Core {
   const pluginTicks = startPluginTicks({
     apps: () => appMap.values(),
     now,
+    raiseAgentEvent: (appId, input) =>
+      raiseAgentEvent(
+        {
+          db: database.db,
+          sessionHost,
+          getApp,
+          dataDir: env.dataDir,
+          now,
+        },
+        { appId, ...input },
+      ),
   });
   void pluginTicks.tick().catch(() => {});
 

@@ -5,10 +5,12 @@ import {
   chatMessages,
   chatQueue,
   chatSessions,
+  instanceMembers,
   instances,
   notificationPreferences,
   notifications,
 } from "../../db/schema";
+import { createNotifyUserTool } from "../../notifications/notifyTool";
 import { FakeAgentSession, fakeTextDeltaEvent } from "../../pi/fakeSession";
 import { PiSessionHost } from "../../pi/sessionHost";
 import type { BackendAppDefinition } from "../../registry/types";
@@ -75,6 +77,10 @@ function createHarness(): Harness {
       name: "Eventi",
       createdAt: new Date(),
     })
+    .run();
+  tdb.db
+    .insert(instanceMembers)
+    .values({ instanceId: INSTANCE_ID, userId: "u1", role: "owner" })
     .run();
 
   const prompts: string[] = [];
@@ -244,5 +250,72 @@ describe("evento a un agente (ticket 229)", () => {
         .all()
         .filter((n) => n.type === "agent"),
     ).toHaveLength(1);
+  });
+
+  test("senza userId: l'evento trova da solo il titolare dell'istanza", async () => {
+    const h = createHarness();
+    const result = raiseAgentEvent(h.deps, {
+      appId: APP_ID,
+      agentId: AGENT_ID,
+      instanceId: INSTANCE_ID,
+      text: "Sessione chiusa in automatico.",
+      eventKey: "sessione-senza-user",
+    });
+    expect(result.ok).toBe(true);
+    await waitFor(() => h.prompts.length === 1);
+  });
+
+  test("notify_user: notifica di tipo agent legata alla chat; spenta la preferenza la salta", async () => {
+    const h = createHarness();
+    const tool = createNotifyUserTool({
+      database: h.tdb.db,
+      ctx: {
+        userId: "u1",
+        instanceId: INSTANCE_ID,
+        chatInstanceId: INSTANCE_ID,
+        appId: APP_ID,
+        agentId: AGENT_ID,
+        chatId: "chat-x",
+        turnId: "turn-1",
+        emitHitlProposed: () => {},
+      },
+    });
+    const res = await tool.execute(
+      "tc-1",
+      {
+        title: "Ho chiuso la sessione di ieri: RPE 8 stimato — dimmi se era diverso",
+      } as never,
+      undefined,
+      undefined,
+      undefined as never,
+    );
+    const text = (res as { content: Array<{ text?: string }> }).content[0]?.text ?? "";
+    expect(text).toContain('"sent"');
+    const rows = h.tdb.db.select().from(notifications).all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      type: "agent",
+      recipientId: "u1",
+      instanceId: INSTANCE_ID,
+      linkKind: "chat",
+      linkChatId: "chat-x",
+    });
+
+    // Preferenza spenta: la notifica non nasce, e il tool lo dice senza errore.
+    h.tdb.db
+      .insert(notificationPreferences)
+      .values({ userId: "u1", type: "agent", enabled: false })
+      .run();
+    const skipped = await tool.execute(
+      "tc-2",
+      { title: "Seconda" } as never,
+      undefined,
+      undefined,
+      undefined as never,
+    );
+    const skippedText =
+      (skipped as { content: Array<{ text?: string }> }).content[0]?.text ?? "";
+    expect(skippedText).toContain('"skipped"');
+    expect(h.tdb.db.select().from(notifications).all()).toHaveLength(1);
   });
 });

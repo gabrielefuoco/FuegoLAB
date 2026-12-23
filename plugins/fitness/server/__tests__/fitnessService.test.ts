@@ -235,6 +235,7 @@ describe("Fitness App: Segregazione Agenti, Registry & Prompt", () => {
     expect(coachNames).toEqual([
       "gym_list_exercises",
       "gym_get_history",
+      "gym_set_session_estimate",
       "gym_get_metrics",
       "gym_propose_template",
       "gym_propose_exercise_tuning",

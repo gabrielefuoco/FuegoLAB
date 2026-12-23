@@ -197,6 +197,7 @@ describe("tool policy: i tool del web sono di tutti gli agenti con workspace", (
       "hitl_status",
       "hitl_wait",
       "propose_form",
+      "notify_user",
       "write",
       "move_file",
       "delete_file",

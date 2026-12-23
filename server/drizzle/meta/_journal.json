@@ -204,7 +204,13 @@
       "when": 1799030800000,
       "tag": "0028_fitness_rest_seconds",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1799117200000,
+      "tag": "0029_fitness_session_flags",
+      "breakpoints": true
     }
   ]
 }
-

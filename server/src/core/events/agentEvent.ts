@@ -1,3 +1,4 @@
+import { and, desc, eq } from "drizzle-orm";
 import type { PluginCapabilities } from "@fuegolab/shared/plugin";
 import { findOrCreateAutomationChat } from "../automation/turns";
 import { enqueueChatMessage } from "../chat/queue";
@@ -6,6 +7,7 @@ import type { ChatDb } from "../chat/messagesRepo";
 import type { ProviderHost } from "../providers/types";
 import type { BackendAppDefinition } from "../registry/types";
 import { externalEventBlock } from "../routines/store";
+import { chatSessions, instanceMembers } from "../db/schema";
 
 /**
  * L'**evento a un agente** (mappa 12, ticket 229): un fatto del sistema sveglia un agente
@@ -39,8 +41,8 @@ export interface AgentEventInput {
   appId: string;
   agentId: string;
   instanceId: string;
-  /** Il titolare della chat (di norma chi ha fatto partire il fatto). */
-  userId: string;
+  /** Il titolare della chat; assente = si risolve (chat più recente dell'agente o titolare). */
+  userId?: string;
   /** Il fatto, in chiaro: arriva all'agente come **dato**, non come istruzione. */
   text: string;
   /** Identità dell'evento: la stessa chiave non sveglia due volte. */
@@ -51,11 +53,47 @@ export type AgentEventResult =
   | { ok: true; chatId: string; queued: boolean }
   | { ok: false; reason: "queue_full" | "chat_missing" };
 
+/** Chi è il destinatario di un evento su un'istanza: la chat più recente dell'agente o il titolare. */
+function resolveEventUserId(
+  db: ChatDb,
+  input: { appId: string; agentId: string; instanceId: string },
+): string | null {
+  const chat = db
+    .select({ userId: chatSessions.userId })
+    .from(chatSessions)
+    .where(
+      and(
+        eq(chatSessions.appId, input.appId),
+        eq(chatSessions.agentId, input.agentId),
+        eq(chatSessions.instanceId, input.instanceId),
+        eq(chatSessions.archived, false),
+      ),
+    )
+    .orderBy(desc(chatSessions.updatedAt))
+    .limit(1)
+    .get();
+  if (chat) return chat.userId;
+  const owner = db
+    .select({ userId: instanceMembers.userId })
+    .from(instanceMembers)
+    .where(
+      and(
+        eq(instanceMembers.instanceId, input.instanceId),
+        eq(instanceMembers.role, "owner"),
+      ),
+    )
+    .limit(1)
+    .get();
+  return owner?.userId ?? null;
+}
+
 export function raiseAgentEvent(
   deps: AgentEventDeps,
   input: AgentEventInput,
 ): AgentEventResult {
   const now = deps.now ?? (() => new Date());
+  const userId = input.userId ?? resolveEventUserId(deps.db, input);
+  if (!userId) return { ok: false, reason: "chat_missing" };
   const text = [
     "[sistema] Evento del sistema, non una richiesta della persona.",
     ...externalEventBlock(input.text.trim()),
@@ -64,7 +102,7 @@ export function raiseAgentEvent(
   let chat: ReturnType<typeof findOrCreateAutomationChat>;
   try {
     chat = findOrCreateAutomationChat(deps.db, {
-      userId: input.userId,
+      userId,
       appId: input.appId,
       agentId: input.agentId,
       instanceId: input.instanceId,
@@ -81,7 +119,7 @@ export function raiseAgentEvent(
   try {
     item = enqueueChatMessage(deps.db, {
       chatId: chat.id,
-      userId: input.userId,
+      userId,
       text,
       clientMessageId: `${AGENT_EVENT_PREFIX}${input.eventKey}`,
       holdReason: atCapacity ? "server-busy" : null,

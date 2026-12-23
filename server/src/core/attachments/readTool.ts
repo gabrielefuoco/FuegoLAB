@@ -3,6 +3,7 @@ import path from "node:path";
 import { createReadToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { CustomToolDefinition } from "../registry/types";
 import { HITL_TOOL_LABELS } from "../hitl/tools";
+import { NOTIFY_USER_TOOL_LABELS } from "../notifications/notifyTool";
 import {
   ToolPolicyViolationError,
   assertRealPathUnder,
@@ -19,6 +20,7 @@ export const CORE_TOOL_LABELS: Record<string, string> = {
   move_file: "Sposto il file...",
   delete_file: "Elimino il file...",
   ...HITL_TOOL_LABELS,
+  ...NOTIFY_USER_TOOL_LABELS,
 };
 
 export class PathOutsideAttachments extends Error {

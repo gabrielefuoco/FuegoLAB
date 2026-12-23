@@ -275,8 +275,13 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                       sets: w.totalWorkingSets,
                     })}
                   </div>
-                  {w.muscles.length > 0 && (
+                  {(w.autoClosed || w.muscles.length > 0) && (
                     <div className="mt-1.5 flex flex-wrap gap-1">
+                      {w.autoClosed && (
+                        <Chip size="sm">
+                          {t("fitnessHistory.autoClosedChip")}
+                        </Chip>
+                      )}
                       {w.muscles.slice(0, 4).map((m) => (
                         <Chip key={m} size="sm">
                           {getMuscleLabel(m)}
@@ -288,7 +293,11 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                 <div className="ml-auto flex shrink-0 items-center gap-2">
                   {w.sessionRpe !== null && (
                     <span className="text-micro tabular-nums text-muted">
-                      {t("fitnessHistory.rpeSummary", { rpe: w.sessionRpe })}
+                      {w.sessionRpeEstimated
+                        ? t("fitnessHistory.rpeEstimatedSummary", {
+                            rpe: w.sessionRpe,
+                          })
+                        : t("fitnessHistory.rpeSummary", { rpe: w.sessionRpe })}
                     </span>
                   )}
                   <Button
@@ -323,7 +332,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
         title={detail?.title ?? t("fitnessHistory.detailFallbackTitle")}
         subtitle={
           detail
-            ? `${formatShortDate(detail.endedAt ?? detail.startedAt ?? detail.scheduledFor)}${detail.sessionRpe !== null ? ` · ${t("fitnessHistory.rpeSummary", { rpe: detail.sessionRpe })}` : ""}`
+            ? `${formatShortDate(detail.endedAt ?? detail.startedAt ?? detail.scheduledFor)}${detail.sessionRpe !== null ? ` · ${detail.sessionRpeEstimated ? t("fitnessHistory.rpeEstimatedSummary", { rpe: detail.sessionRpe }) : t("fitnessHistory.rpeSummary", { rpe: detail.sessionRpe })}` : ""}${detail.autoClosed ? ` · ${t("fitnessHistory.autoClosedChip")}` : ""}`
             : undefined
         }
         footer={

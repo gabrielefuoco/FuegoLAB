@@ -175,6 +175,12 @@ export const workouts = sqliteTable(
     endedAt: integer("ended_at", { mode: "timestamp_ms" }),
     sessionRpe: real("session_rpe"),
     notes: text("notes"),
+    /** Chiusa in automatico dopo 4 ore (ticket 235): lo dice lo storico. */
+    autoClosed: integer("auto_closed", { mode: "boolean" }).notNull().default(false),
+    /** L'RPE di sessione è una stima dell'agente (ticket 235). */
+    sessionRpeEstimated: integer("session_rpe_estimated", { mode: "boolean" })
+      .notNull()
+      .default(false),
   },
   (t) => [
     index("idx_wo_instance_status_date").on(t.instanceId, t.status, t.startedAt),

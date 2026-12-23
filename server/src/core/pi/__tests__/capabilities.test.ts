@@ -116,6 +116,7 @@ describe("GET /api/apps/:appId/agents/:agentId/capabilities", () => {
       "hitl_status",
       "hitl_wait",
       "propose_form",
+      "notify_user",
       "write",
       "move_file",
       "delete_file",

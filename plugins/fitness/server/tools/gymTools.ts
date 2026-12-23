@@ -36,6 +36,20 @@ const GymListExercisesParamsSchema = Type.Object({
   includeArchived: Type.Optional(Type.Boolean()),
 });
 
+const GymSetSessionEstimateParamsSchema = Type.Object({
+  workoutId: Type.String({ minLength: 1 }),
+  sessionRpe: Type.Optional(
+    Type.Union([
+      Type.Number({ minimum: 1, maximum: 10, multipleOf: 0.5 }),
+      Type.Null(),
+    ]),
+  ),
+  endedAt: Type.Optional(
+    Type.String({ description: "Fine sessione stimata, ISO 8601" }),
+  ),
+  notes: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+});
+
 const GymGetHistoryParamsSchema = Type.Object({
   exerciseId: Type.Optional(Type.String()),
   muscle: Type.Optional(Type.String()),
@@ -196,6 +210,51 @@ export function createGymCoachTools(
           return textResult({
             status: "error",
             message: err instanceof Error ? err.message : "Errore lettura storico",
+          });
+        }
+      },
+    },
+
+    {
+      name: "gym_set_session_estimate",
+      label: GYM_TOOL_LABELS.gym_set_session_estimate!,
+      description: [
+        "Scrive direttamente sulla sessione la stima dell'agente — RPE di sessione (passi di 0,5 fra 1 e 10), ora di fine (ISO 8601) e nota — e la marca come «stimato».",
+        "Usalo quando una sessione è stata chiusa in automatico dopo 4 ore (evento di sistema) o quando l'utente corregge la stima in chat («per me era 9»): è una scrittura diretta, non una card HITL.",
+      ].join(" "),
+      parameters: GymSetSessionEstimateParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof GymSetSessionEstimateParamsSchema>,
+      ) {
+        try {
+          const workout = gymSvc.setSessionEstimate(
+            instanceIdOf(ctx),
+            params.workoutId,
+            {
+              ...(params.sessionRpe !== undefined
+                ? { sessionRpe: params.sessionRpe }
+                : {}),
+              ...(params.endedAt !== undefined
+                ? { endedAt: params.endedAt }
+                : {}),
+              ...(params.notes !== undefined ? { notes: params.notes } : {}),
+            },
+          );
+          return textResult({
+            status: "updated",
+            workoutId: workout.id,
+            title: workout.title,
+            sessionRpe: workout.sessionRpe,
+            sessionRpeEstimated: workout.sessionRpeEstimated,
+            endedAt: workout.endedAt,
+            notes: workout.notes,
+          });
+        } catch (err) {
+          return textResult({
+            status: "error",
+            message:
+              err instanceof Error ? err.message : "Errore stima sessione",
           });
         }
       },

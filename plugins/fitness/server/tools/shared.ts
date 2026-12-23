@@ -56,6 +56,7 @@ export const GYM_TOOL_LABELS: Record<string, string> = {
   gym_propose_template: "Preparo scheda workout...",
   gym_propose_exercise_tuning: "Preparo aggiustamento carico...",
   gym_propose_delete: "Preparo eliminazione...",
+  gym_set_session_estimate: "Scrivo la stima della sessione...",
   diet_get_nutrition_state: "Controllo stato nutrizionale...",
 };
 

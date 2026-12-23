@@ -34,6 +34,11 @@ import { mountProfileRoutes } from "./routes/profile";
 import { fitnessSchema } from "./schema";
 import { ensureFoodCatalogue } from "./seed/catalogue";
 import {
+  STALE_SESSION_AFTER_MS,
+  closeStaleActiveWorkouts,
+  staleSessionEventText,
+} from "./staleSessions";
+import {
   createDietitianTools,
   createGymCoachTools,
   DIET_TOOL_LABELS,
@@ -86,6 +91,7 @@ export function createFitnessBackendApp(
     toolNames: [
       "gym_list_exercises",
       "gym_get_history",
+      "gym_set_session_estimate",
       "gym_get_metrics",
       "gym_propose_template",
       "gym_propose_exercise_tuning",
@@ -150,6 +156,23 @@ export function createFitnessBackendApp(
       dietService: dietSvc,
       fitnessService: fitnessSvc,
     }),
+
+    // Il battito del plugin (ticket 235): ogni 5 minuti chiude le sessioni attive da più di
+    // 4 ore e alza un evento al Coach (che stima RPE e durata e lo dice con una notifica).
+    tick: {
+      intervalMs: 5 * 60 * 1000,
+      run: ({ now, raiseAgentEvent }) => {
+        const staleDb = options.db ?? defaultDb;
+        for (const closed of closeStaleActiveWorkouts(staleDb, null, now)) {
+          raiseAgentEvent({
+            agentId: "gym-coach",
+            instanceId: closed.instanceId,
+            text: staleSessionEventText(closed),
+            eventKey: `stale-session:${closed.workoutId}`,
+          });
+        }
+      },
+    },
 
     mountRoutes(api: Hono<AppEnv>) {
       // Catalogo alimenti (ticket 238): alla prima richiesta utile, se `foods` non ha righe

@@ -20,6 +20,10 @@ import type {
   TurnOutcome,
 } from "@fuegolab/shared/provider";
 import { READ_TOOL, createSandboxReadTool } from "../../attachments/readTool";
+import {
+  NOTIFY_USER_TOOL,
+  createNotifyUserTool,
+} from "../../notifications/notifyTool";
 import type { ChatDb } from "../../chat/messagesRepo";
 import {
   HITL_STATUS_TOOL,
@@ -316,7 +320,13 @@ export function planCoreToolNames(params: {
   workspaceEnabled: boolean;
   sandboxBashEnabled: boolean;
 }): string[] {
-  const names = [READ_TOOL, HITL_STATUS_TOOL, HITL_WAIT_TOOL, PROPOSE_FORM_TOOL];
+  const names = [
+    READ_TOOL,
+    HITL_STATUS_TOOL,
+    HITL_WAIT_TOOL,
+    PROPOSE_FORM_TOOL,
+    NOTIFY_USER_TOOL,
+  ];
   if (params.workspaceEnabled) {
     // `save_artifact` (ticket 182) sta con il workspace: registra un documento del
     // workspace nelle viste. Senza workspace non c'è documento da registrare.
@@ -1380,6 +1390,10 @@ export class PiSessionHost implements ProviderHost {
       ...createHitlTools({
         ctx: toolCtx,
         ...(this.db ? { database: this.db as never } : {}),
+      }),
+      createNotifyUserTool({
+        ctx: toolCtx,
+        ...(this.db ? { database: this.db } : {}),
       }),
     ];
     // Un artefatto è un documento dell'istanza (ticket 182): il tool del core sta con il

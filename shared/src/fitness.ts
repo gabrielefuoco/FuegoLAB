@@ -256,6 +256,10 @@ export interface WorkoutDto {
   endedAt: string | null;
   sessionRpe: number | null;
   notes: string | null;
+  /** Chiusa in automatico dopo 4 ore senza conferma (ticket 235). */
+  autoClosed: boolean;
+  /** L'RPE di sessione l'ha stimato l'agente (ticket 235). */
+  sessionRpeEstimated: boolean;
   exercises: WorkoutExerciseDto[];
 }
 
@@ -269,6 +273,8 @@ export interface WorkoutSummaryDto {
   endedAt: string | null;
   sessionRpe: number | null;
   notes: string | null;
+  autoClosed: boolean;
+  sessionRpeEstimated: boolean;
   exerciseCount: number;
   totalWorkingSets: number;
   muscles: string[];

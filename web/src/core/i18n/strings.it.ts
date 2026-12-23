@@ -806,6 +806,8 @@ export const STRINGS_IT = {
     deletePlannedToast: "Sessione programmata rimossa",
     deleteError: "Impossibile eliminare la sessione",
     workoutSummary: "{date} · {exercises} es. · {sets} serie",
+    autoClosedChip: "chiusa in automatico",
+    rpeEstimatedSummary: "RPE {rpe} (stimato)",
     rpeSummary: "RPE {rpe}",
   },
   fitnessMetrics: {

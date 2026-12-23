@@ -56,6 +56,7 @@ precedenti, lo scrive e lo dice con una **notifica** (niente messaggio in chat).
 
 ## Decisions so far
 
+- [Fitness: sessione dimenticata](tickets/235-fitness-sessione-dimenticata.md) — **chiuso il 2026-12-23**: oltre 4 ore `active` → chiusa da sola (endedAt all'ultima serie, nota, `auto_closed`; idempotente) via battito del plugin che alza l'evento al Coach; `gym_set_session_estimate` (RPE a 0,5, durata, nota, `session_rpe_estimated`), tool del Core `notify_user` (notifica `agent` legata alla chat), chip «chiusa in automatico» e «RPE (stimato)» nello Storico.
 - [Fitness: fine sessione](tickets/234-fitness-fine-sessione.md) — **chiuso il 2026-12-23**: foglio con riepilogo (durata, serie, volume, esercizi), RPE di sessione a 0,5 validato anche lato server (1–10 a passi di 0,5), nota, proposta automatica dopo l'ultima serie prevista (una volta), «Interrompi» con conferma.
 - [Fitness: recupero](tickets/233-fitness-recupero.md) — **chiuso il 2026-12-23**: `rest_seconds` su esercizio e sessione (default 90, clamp 15–900, migration 0028), catalogo con recuperi sensati, barra «Recupero mm:ss · Salta» in fondo al pannello dopo ogni serie.
 - [Fitness: Allenamento](tickets/232-fitness-allenamento.md) — **chiuso il 2026-12-23**: banco di lavoro (oggi in display + Avvia; prossime; schede in un foglio), in sessione l esercizio corrente grande con prescrizione serif dal motore (tocco → stepper, RPE a 0,5), «Serie fatta» in un tap, riga esercizi, «Interrompi» con conferma; vista riscritta e api/stringhe orfane rimosse.
@@ -76,7 +77,6 @@ precedenti, lo scrive e lo dice con una **notifica** (niente messaggio in chat).
 
 ## I ticket aperti
 
-- [Fitness: sessione dimenticata](tickets/235-fitness-sessione-dimenticata.md) — chiusura a 4 ore, stima dell'agente, notifica, chip in Storico.
 - [Fitness: onboarding e check-in con i moduli](tickets/236-fitness-onboarding-moduli.md) — profilo e check-in come moduli in chat.
 - [Fitness: skill e prompt](tickets/237-fitness-skill-e-prompt.md) — skill per agente, prompt corti, artefatti su richiesta.
 

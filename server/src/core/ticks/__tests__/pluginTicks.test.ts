@@ -169,3 +169,43 @@ describe("defineBackendApp: il battito dichiarato", () => {
     ).toThrow(/run/);
   });
 });
+
+describe("battito → evento all'agente (ticket 229/235)", () => {
+  test("il battito riceve raiseAgentEvent legato all'app", async () => {
+    const seen: Array<{ appId: string; agentId: string; eventKey: string }> = [];
+    const handle = startPluginTicks(
+      {
+        apps: () => [
+          app("fitness", {
+            intervalMs: 1000,
+            run: ({ raiseAgentEvent }) => {
+              raiseAgentEvent({
+                agentId: "gym-coach",
+                instanceId: "inst-1",
+                text: "fatto",
+                eventKey: "k-1",
+              });
+            },
+          }),
+        ],
+        raiseAgentEvent: (appId, input) => {
+          seen.push({
+            appId,
+            agentId: input.agentId,
+            eventKey: input.eventKey,
+          });
+          return { ok: true, chatId: "chat-1", queued: false };
+        },
+      },
+      { pumpMs: 10 },
+    );
+    expect(await handle.tick()).toBe(1);
+    handle.stop();
+    expect(seen[0]).toEqual({
+      appId: "fitness",
+      agentId: "gym-coach",
+      eventKey: "k-1",
+    });
+    expect(seen).toHaveLength(1);
+  });
+});

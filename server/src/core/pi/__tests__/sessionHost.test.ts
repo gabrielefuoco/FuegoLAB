@@ -242,7 +242,7 @@ describe("PiSessionHost: una sessione per turno, niente pool", () => {
   test("release() dispone la sessione, svuota il registro ed è idempotente", async () => {
     const dataDir = mkTempDir();
     const fake = new FakeAgentSession({
-      activeToolNames: ["ping_tool", "read", "hitl_status", "hitl_wait", "propose_form"],
+      activeToolNames: ["ping_tool", "read", "hitl_status", "hitl_wait", "propose_form", "notify_user"],
     });
     const host = makeHost({
       dataDir,
@@ -272,7 +272,7 @@ describe("PiSessionHost: una sessione per turno, niente pool", () => {
   test("dispose(userId, chatId) chiude la sessione attiva; disposeAll non lancia su sessioni già disposte", async () => {
     const dataDir = mkTempDir();
     const fake = new FakeAgentSession({
-      activeToolNames: ["ping_tool", "read", "hitl_status", "hitl_wait", "propose_form"],
+      activeToolNames: ["ping_tool", "read", "hitl_status", "hitl_wait", "propose_form", "notify_user"],
     });
     const host = makeHost({ dataDir, sessionFactory: async () => fake });
 
@@ -609,6 +609,7 @@ describe("PiSessionHost: una sessione per turno, niente pool", () => {
           "hitl_status",
           "hitl_wait",
           "propose_form",
+          "notify_user",
         ]);
       } finally {
         acq.release();

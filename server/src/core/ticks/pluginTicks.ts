@@ -1,4 +1,9 @@
-import type { BackendAppDefinition, BackendAppTick } from "../registry/types";
+import type { AgentEventResult } from "../events/agentEvent";
+import type {
+  AgentEventRequest,
+  BackendAppDefinition,
+  BackendAppTick,
+} from "../registry/types";
 
 /**
  * Il **battito dei plugin** (mappa 12, ticket 229): un timer unico nel processo che chiama
@@ -23,6 +28,8 @@ export interface PluginTickDeps {
   now?: () => Date;
   /** Dove finiscono gli errori dei battiti. Default: `console.warn`. */
   log?: (message: string) => void;
+  /** L'evento verso un agente (ticket 229): il Core lo fornisce, legato a se stesso. */
+  raiseAgentEvent?: (appId: string, input: AgentEventRequest) => AgentEventResult;
 }
 
 export interface PluginTickHandle {
@@ -47,7 +54,14 @@ export function createPluginTicker(
     inFlight.add(appId);
     lastRunAt.set(appId, at.getTime());
     try {
-      await tick.run({ now: at });
+      await tick.run({
+        now: at,
+        raiseAgentEvent: (input) =>
+          deps.raiseAgentEvent?.(appId, input) ?? {
+            ok: false,
+            reason: "chat_missing",
+          },
+      });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       log(`[tick:${appId}] battito fallito: ${reason}`);

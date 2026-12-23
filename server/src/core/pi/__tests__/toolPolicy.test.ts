@@ -534,6 +534,7 @@ describe("diagnostica: tool effettivi e aree scrivibili per agente", () => {
       "hitl_status",
       "hitl_wait",
       "propose_form",
+      "notify_user",
       "write",
       "move_file",
       "delete_file",
@@ -563,6 +564,7 @@ describe("diagnostica: tool effettivi e aree scrivibili per agente", () => {
       "hitl_status",
       "hitl_wait",
       "propose_form",
+      "notify_user",
     ]);
     expect(noWorkspace.workspaceEnabled).toBe(false);
   });

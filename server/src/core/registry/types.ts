@@ -2,6 +2,7 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import type { Hono } from "hono";
 import type { HitlHandler } from "../hitl/handlerTypes";
+import type { AgentEventResult } from "../events/agentEvent";
 import type { AgentToolPolicySpec } from "../pi/toolPolicy";
 
 // Any generics allow both defineTool(...) and plain typed ToolDefinition objects.
@@ -149,8 +150,23 @@ export interface PluginDefaultRoutine {
 export interface BackendAppTick {
   /** Ogni quanto, in millisecondi (minimo 1 000). */
   intervalMs: number;
-  /** Un giro: gli errori li assorbe e logga il Core, il tick successivo riprova. */
-  run: (params: { now: Date }) => Promise<void> | void;
+  /**
+   * Un giro: gli errori li assorbe e logga il Core, il tick successivo riprova. Riceve
+   * `raiseAgentEvent` (ticket 229/235): sveglia un agente dell'app con un fatto del
+   * sistema, senza una bolla nel thread.
+   */
+  run: (params: {
+    now: Date;
+    raiseAgentEvent: (input: AgentEventRequest) => AgentEventResult;
+  }) => Promise<void> | void;
+}
+
+/** L'evento che un plugin può alzare dal suo battito (appId è implicito). */
+export interface AgentEventRequest {
+  agentId: string;
+  instanceId: string;
+  text: string;
+  eventKey: string;
 }
 
 export interface BackendAppDefinition {
