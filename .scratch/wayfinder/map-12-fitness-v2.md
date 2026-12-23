@@ -1,0 +1,94 @@
+# Mappa 12 — Fitness v2: due pannelli, nutrizionista chat-first, allenamento
+
+`wayfinder:map` · aperta 2026-12-23 · convenzioni in [TRACKER.md](TRACKER.md) · ticket `226`–`238`
+
+Nasce dal grilling con la persona (22–23 dicembre 2026) e dal prototipo iterato in
+`.scratch/proto/fitness-v2.html`. Il plugin Fitness era rimasto alla prima bozza: **un** pannello
+per due agenti (4 tab, e dentro Dieta altre 4), il Nutrizionista con i form di scrittura nel
+pannello, mai usato con dati veri (in locale `foods`, `fitness_profiles`, `workouts`, `logs` a 0).
+
+## Destination
+
+L'app Fitness è **prima un consulente, poi uno strumento quotidiano** (la consulenza resta sempre
+aperta). Due agenti in squadra su un obiettivo — **Coach Palestra** e **Nutrizionista** — che si
+leggono a vicenda e condividono il **corpo** (profilo e check-in). Ognuno ha **il suo pannello**,
+che segue l'agente attivo:
+
+- **Palestra (Coach)** → `Allenamento · Storico · Metriche · Corpo`
+- **Nutrizione (Nutrizionista)** → `Oggi · Piano · Ricette · Corpo`
+
+Il Nutrizionista è **chat-first**: il pannello legge lo stato, la chat scrive (pasti, peso,
+profilo, piano) con card HITL; nel pannello solo chip che aprono la chat con la frase pronta.
+
+Il Coach è un **banco di lavoro**: apre su oggi (sessione in corso o quella di oggi con «Avvia»); in
+sessione mostra **l'esercizio corrente, grande**, e la serie si registra in **un tap** (prescrizione
+precompilata dal motore, RPE a 0,5). Recupero con timer per esercizio; fine sessione con RPE e
+nota; se la dimentichi, **dopo 4 ore si chiude da sola**, l'agente stima l'RPE dagli allenamenti
+precedenti, lo scrive e lo dice con una **notifica** (niente messaggio in chat).
+
+## Notes
+
+- **Core ↔ plugin**: i meccanismi nuovi sono **del Core** e riusabili — i **moduli** (form in chat
+  via OpenUI, `propose_form`) e l'**evento → agente** (battito periodico del plugin, turno senza
+  bolla in chat, notifica di tipo `agent`). Il Fitness dichiara solo il suo: rotte, tool, skill,
+  pannelli.
+- **Il prototipo è la fonte visiva**: `.scratch/proto/fitness-v2.html` (iterazione 5) e gli
+  screenshot in `.scratch/proto/fitness-v2/`. Tutto allineato a `DESIGN.md`: token di `tokens.css`
+  (Alabastro, tinta 355, scuro Grafite), ruoli D2 (Newsreader / Inter / JetBrains Mono), raggi
+  2/4/5/8, righe piatte (D5), `UnderlineTabs` per navigare (D7), `SegmentedControl` per i valori,
+  stepper per i numeri, chip per le scelte, un solo accento pieno per schermata (D4).
+- **Ancore nel codice**: `plugins/fitness/web/{FitnessApp.tsx,manifest.ts}` e
+  `plugins/fitness/web/components/*`; `plugins/fitness/server/{prompts.ts,index.ts}`,
+  `server/tools/*`, `server/hitlHandlers.ts`, `server/seed/*`; `web/src/core/layout/{AppWorkspace.tsx,shell.ts}`
+  (`activePanel`, `panelSlugs`); `server/src/core/hitl/*`; `server/src/core/automation/*` (porta
+  messaggi a un agente); `server/src/core/routines/scheduler.ts` (timer unico); `server/src/core/waits/wake.ts`
+  (risvegli + `externalEventBlock`); `server/src/core/notifications/*`; `shared/src/notifications.ts`.
+- **Precedenti da copiare**: pannello per agente in `plugins/media/web/{manifest.ts,MusicaPanel.tsx}`
+  e `plugins/media/web/__tests__/mediaRailPanels.test.tsx`; skill di plugin in
+  `plugins/briefing/server/skill.ts` e `plugins/studio/server/skill.ts`; moduli/widget in
+  `web/src/core/widgets/*` e `shared/src/openui/skill/SKILL.md`; HITL in
+  `plugins/fitness/server/hitlHandlers.ts`.
+- **Dati**: restano dell'istanza (`instance_id`) — «Palestra» è personale, limite dichiarato in
+  `docs/spec/03-fitness.md`. In locale il catalogo alimenti è vuoto: i seed (`seedBase.ts`,
+  `seedCrea.ts`) sono manuali e non documentati (→ 238).
+- **Skill da consultare**: `impeccable` (rifinitura viste), `ponytail` (niente infrastruttura in
+  più), `tdd` per i ticket con test.
+
+## Decisions so far
+
+- [Grilling Fitness v2](tickets/226-grilling-fitness-v2.md) — **chiuso il 2026-12-23**: destinazione,
+  squadra e corpo condiviso, pannelli 4+4, nutrizionista chat-first, moduli OpenUI, skill e prompt,
+  dati per istanza, catalogo CREA, artefatti, e le decisioni su Allenamento (banco di lavoro,
+  esercizio corrente, serie in un tap, RPE 0,5, recupero per esercizio, fine sessione, chiusura
+  automatica a 4 ore con stima dell'agente, sola notifica, aggiunte solo in chat).
+- [Prototipo delle viste](tickets/227-prototipo-viste-fitness-v2.md) — **chiuso il 2026-12-23**:
+  `.scratch/proto/fitness-v2.html` — due pannelli × 4 sezioni × due fasi (Consulenza/Quotidiano) ×
+  desktop/telefono + scuro, card modulo in chat, chat-first del Nutrizionista, tre varianti di
+  registrazione della serie (scelta A).
+
+## I ticket aperti
+
+- [Core: moduli](tickets/228-core-moduli-form-openui.md) — l'agente chiede dati con un modulo OpenUI in chat e rilegge `{id: valore}`; skill `moduli`.
+- [Core: evento → agente](tickets/229-core-evento-agente-battito-notifica.md) — battito periodico del plugin, turno senza bolla, notifica di tipo `agent`.
+- [Fitness: pannello per agente](tickets/230-fitness-pannello-per-agente.md) — Palestra e Nutrizione, 4 sezioni ciascuno, Corpo condiviso.
+- [Fitness: Nutrizionista chat-first](tickets/231-fitness-nutrizionista-chat-first.md) — il pannello legge, la chat scrive; chip → chat; card HITL dei pasti e check-in.
+- [Fitness: Allenamento](tickets/232-fitness-allenamento.md) — banco di lavoro, esercizio corrente, serie in un tap, RPE 0,5.
+- [Fitness: recupero](tickets/233-fitness-recupero.md) — timer per esercizio, barra sticky.
+- [Fitness: fine sessione](tickets/234-fitness-fine-sessione.md) — foglio riepilogo + RPE 0,5 + nota, auto-proposta; «Interrompi».
+- [Fitness: sessione dimenticata](tickets/235-fitness-sessione-dimenticata.md) — chiusura a 4 ore, stima dell'agente, notifica, chip in Storico.
+- [Fitness: onboarding e check-in con i moduli](tickets/236-fitness-onboarding-moduli.md) — profilo e check-in come moduli in chat.
+- [Fitness: skill e prompt](tickets/237-fitness-skill-e-prompt.md) — skill per agente, prompt corti, artefatti su richiesta.
+- [Fitness: catalogo alimenti](tickets/238-fitness-catalogo-alimenti.md) — CREA automatico + USDA di riserva + OFF su barcode + attribuzione.
+
+## Not yet specified
+
+<!-- vuota -->
+
+## Out of scope
+
+- **Dati del corpo per persona**: restano per istanza; «Palestra» è un'istanza personale (limite
+  dichiarato in `docs/spec/03-fitness.md`).
+- **Moduli con schema chiuso/Tailwind**: per ora OpenUI libero + convenzione e skill (226).
+- **Reminder di allenamento** (es. «oggi ti alleni?»): nessuna routine nuova oltre al battito
+  tecnico della sessione dimenticata.
+- **Riscrittura dei motori** (`gymEngine`, `dietEngine`): intatti.

@@ -7,6 +7,28 @@ Due agenti, un DB di dominio condiviso, due motori deterministici. L'LLM **non f
 sceglie alimenti, abbinamenti, stagionalità e gestione abitudini; il codice calcola TDEE, macro,
 e1RM, fatica e carichi.
 
+## Confini di prodotto (mappa 12, grilling 2026-12-23)
+
+- L'app è **prima un consulente, poi uno strumento quotidiano**; la consulenza resta sempre aperta.
+- I due agenti sono **una squadra**: scrittura isolata, lettura incrociata come nella tabella qui
+  sotto; il **corpo** (profilo, check-in) è terreno comune.
+- **Un pannello per agente** (regola del ticket 195): **Palestra** (Coach) con `Allenamento ·
+  Storico · Metriche · Corpo`, **Nutrizione** (Nutrizionista) con `Oggi · Piano · Ricette · Corpo`.
+  `Corpo` è una sola vista condivisa. La tab `Alimenti` non esiste più.
+- Il **Nutrizionista è chat-first**: il pannello legge, la chat scrive (pasti, peso, profilo, piano)
+  con card HITL; nel pannello chip che aprono la chat con la frase pronta.
+- Il **Coach è un banco di lavoro**: apre su oggi; in sessione mostra l'esercizio corrente grande e
+  la serie si registra in un tap (prescrizione del motore, RPE a 0,5); recupero con timer per
+  esercizio; fine sessione con RPE di sessione (0,5) e nota; dopo 4 ore una sessione dimenticata si
+  chiude da sola, l'agente stima RPE e durata e lo dice con una notifica (nessun messaggio in chat).
+- **I dati sono dell'istanza** (`instance_id`): «Palestra» è un'istanza **personale**. Non
+  condividere una Palestra con un'altra persona: chi è membro vede profilo, peso, pasti e schede
+  dello stesso corpo.
+- Catalogo alimenti: **CREA eTCA 2019** automatico (900 voci italiane), USDA base 126 di riserva,
+  OpenFoodFacts su barcode (validato e in cache), custom per istanza, attribuzione in UI.
+- Dettaglio e ticket: `.scratch/wayfinder/map-12-fitness-v2.md` (ticket 226–238); prototipo in
+  `.scratch/proto/fitness-v2.html`.
+
 ## Due agenti
 
 | id          | nome           | scrive su                                   | legge (cross-space)         |
