@@ -20,24 +20,27 @@ import {
   type FilmVotesPayload,
 } from "./hitlHandlers";
 import {
+  YACA_EXPLORE_GROUP_ORDER,
   YACA_PROFILE_EMOJI_MAX,
   YACA_PROFILE_NAME_MAX,
   YacaApiError,
   type YacaClient,
+  type YacaExploreEntry,
+  type YacaExploreGroupKey,
 } from "./yacaClient";
 
 /**
- * Tool di lettura e scrittura dell'agente **YACA** (`film`, ticket 03–04).
+ * Tool di lettura e scrittura dell'agente **YACA** (`film`, ticket 03–04, 12–13).
  *
  * Scelta progettuale:
  * - Un tool sottile per ogni rotta di YACA (nessuna aggregazione magica né stato locale):
- *   la fonte di verità resta l'API di YACA. Fa eccezione l'auto-compilazione di
- *   `scrivi_cura`, che dopo `PUT /cure` riuscito lancia subito `POST /compile` perché
- *   scrivere la cura senza compilare non aggiorna la home.
+ *   la fonte di verità resta l'API di YACA. Fanno eccezione le auto-compilazioni di
+ *   `scrivi_cura`, `attiva_catalogo` e `ordina_cataloghi`, che dopo una scrittura riuscita
+ *   lanciano subito `POST /compile` perché senza compilazione la home non si aggiorna.
  * - Ogni chiamata usa `yaca.requestForInstance`, che legge il Bearer dal segreto d'istanza
  *   del Core senza mai esporlo nei risultati o nei log.
  * - Nessun errore di YACA deve far fallire il turno: torna sempre un JSON con
- *   `status: "error"` (o `"partial"` se la cura è stata salvata ma la compilazione no),
+ *   `status: "error"` (o `"partial"` se la modifica è salvata ma la compilazione no),
  *   `code` e `message` leggibile in italiano.
  * - Le liste lunghe vengono troncate in modo esplicito (`troncato: true` + conteggio totale)
  *   per tenere il contesto compatto.
@@ -65,6 +68,13 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   attiva_profilo: "Cambio il profilo attivo...",
   elimina_profilo: "Preparo conferma eliminazione profilo...",
   proponi_voti: "Preparo la card dei voti...",
+  cataloghi: "Leggo i cataloghi del profilo...",
+  attiva_catalogo: "Aggiorno il catalogo e compilo...",
+  ordina_cataloghi: "Riordino i cataloghi e compilo...",
+  libreria: "Leggo la libreria dell'account...",
+  aggiungi_watchlist: "Aggiungo il titolo in watchlist...",
+  togli_watchlist: "Rimuovo il titolo dalla watchlist...",
+  rimuovi_visti: "Gestisco rimozione dei visti...",
 };
 
 const MAX_SEEDS = 50;
@@ -80,6 +90,9 @@ const DEFAULT_NEIGHBORS_K = 20;
 const MAX_SEARCH_LIMIT = 50;
 const DEFAULT_SEARCH_LIMIT = 15;
 const MAX_PREVIEW_CARDS = 20;
+const MAX_CATALOGS_PER_GROUP = 50;
+const MAX_LIBRARY_ITEMS = 60;
+const MAX_WATCHED_PREVIEW_ITEMS = 60;
 
 const OptionalProfileId = Type.Optional(
   Type.String({
@@ -541,6 +554,86 @@ const ProposeVotesParamsSchema = Type.Object({
   profileId: OptionalProfileId,
 });
 
+const CatalogsParamsSchema = Type.Object({
+  profileId: OptionalProfileId,
+});
+
+const ToggleCatalogParamsSchema = Type.Object({
+  id: Type.String({
+    minLength: 1,
+    maxLength: 256,
+    description: "Id del catalogo letto con `cataloghi`.",
+  }),
+  attivo: Type.Boolean({
+    description:
+      "true per attivare il catalogo sul profilo, false per disattivarlo.",
+  }),
+  profileId: OptionalProfileId,
+});
+
+const ReorderCatalogsParamsSchema = Type.Object({
+  ids: Type.Array(Type.String({ minLength: 1, maxLength: 256 }), {
+    maxItems: MAX_CATALOGS_PER_GROUP,
+    description:
+      "Permutazione esatta degli id dei cataloghi attivi del profilo (leggila con `cataloghi`).",
+  }),
+  profileId: OptionalProfileId,
+});
+
+const LibraryParamsSchema = Type.Object({
+  limit: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: MAX_LIBRARY_ITEMS,
+      description: `Numero massimo di titoli da restituire (1-${MAX_LIBRARY_ITEMS}, default ${MAX_LIBRARY_ITEMS}).`,
+    }),
+  ),
+});
+
+const AddWatchlistParamsSchema = Type.Object({
+  tmdbId: SeedIdSchema,
+  medium: Type.Optional(
+    Type.Union([Type.Literal("movie"), Type.Literal("series")], {
+      description: "Medium del titolo: movie (default) o series.",
+    }),
+  ),
+  titolo: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 200,
+      description:
+        "Titolo leggibile opzionale (consigliato: risolvilo con `cerca`). Il poster viene risolto automaticamente da YACA.",
+    }),
+  ),
+});
+
+const RemoveWatchlistParamsSchema = Type.Object({
+  itemId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 256,
+      description:
+        "Id esatto del titolo in libreria (preferito: leggilo con `libreria`, es. `tt...` o `tmdb:603`).",
+    }),
+  ),
+  tmdbId: Type.Optional(SeedIdSchema),
+  medium: Type.Optional(
+    Type.Union([Type.Literal("movie"), Type.Literal("series")], {
+      description:
+        "Medium opzionale del titolo (`movie` o `series`). YACA rimuove per `itemId`, quindi preferisci `itemId` se disponibile.",
+    }),
+  ),
+});
+
+const RemoveWatchedParamsSchema = Type.Object({
+  conferma: Type.Optional(
+    Type.Boolean({
+      description:
+        "false o omesso (default): restituisce solo l'anteprima (`GET /api/profilo/libreria/visti`) senza rimuovere nulla. true: esegue la rimozione definitiva (`POST /api/profilo/libreria/visti`) solo dopo conferma esplicita dell'utente in chat.",
+    }),
+  ),
+});
+
 export interface FilmToolsDeps {
   yaca: YacaClient;
   detail?: FilmDetailService;
@@ -732,6 +825,100 @@ function compactSearchItem(raw: unknown) {
     }
   }
   return Object.keys(out).length > 0 ? out : item;
+}
+
+function compactExploreEntry(entry: YacaExploreEntry) {
+  return {
+    id: entry.id,
+    nome: entry.nome,
+    tipo: entry.tipo,
+    media: entry.media,
+    stremioType: entry.stremioType,
+    fonte: entry.fonte,
+    attivo: entry.attivo,
+    ordine: entry.ordine,
+    ...(entry.nomeFonte ? { nomeFonte: entry.nomeFonte } : {}),
+    ...(entry.confidenza !== undefined && entry.confidenza !== null
+      ? { confidenza: entry.confidenza }
+      : {}),
+  };
+}
+
+function compactLibraryItem(raw: unknown) {
+  const item = asRecord(raw);
+  const itemId = asString(item.itemId) ?? asString(item._id) ?? "";
+  const titolo = asString(item.name) ?? asString(item.titolo) ?? "";
+  const tipo = asString(item.type) ?? asString(item.tipo) ?? "";
+  const rawYear = item.year ?? item.anno;
+  const anno =
+    typeof rawYear === "string"
+      ? rawYear.trim().slice(0, 4) || null
+      : typeof rawYear === "number" && Number.isFinite(rawYear)
+        ? String(rawYear)
+        : null;
+  const timesWatched =
+    typeof item.timesWatched === "number" && Number.isFinite(item.timesWatched)
+      ? item.timesWatched
+      : 0;
+  const visto = item.flaggedWatched === true || timesWatched > 0;
+  const stato = item.removed === true ? "rimosso" : visto ? "visto" : "in_watchlist";
+  const tmdbId =
+    typeof item.tmdbId === "number" && Number.isFinite(item.tmdbId)
+      ? item.tmdbId
+      : undefined;
+  const rating =
+    typeof item.rating === "number" && Number.isFinite(item.rating)
+      ? item.rating
+      : undefined;
+
+  return {
+    itemId,
+    titolo,
+    tipo,
+    anno,
+    stato,
+    visto,
+    ...(tmdbId !== undefined ? { tmdbId } : {}),
+    ...(rating !== undefined ? { rating } : {}),
+  };
+}
+
+async function compileAfterCatalogChange(
+  yaca: YacaClient,
+  instanceId: string,
+  profileId: string | undefined,
+  catalogo: Record<string, unknown>,
+) {
+  // Attivazione e ordine dei cataloghi modificano lo strato manuale del profilo (non la cura):
+  // senza `POST /compile` l'istantanea viva e la Home resterebbero alla versione precedente.
+  try {
+    const compileBody = profileId ? { profileId } : undefined;
+    const compilePayload = asRecord(
+      await yaca.compileForInstance(instanceId, compileBody),
+    );
+    return {
+      status: "ok" as const,
+      ...(compilePayload.versioni !== undefined
+        ? { versioni: compilePayload.versioni }
+        : {}),
+      catalogo,
+      compilazione: {
+        esito: "ok" as const,
+        ...compactCompileResponse(compilePayload),
+      },
+    };
+  } catch (compileErr) {
+    return {
+      status: "partial" as const,
+      message:
+        "Catalogo aggiornato, compilazione fallita: la home precedente resta online.",
+      catalogo,
+      compilazione: {
+        esito: "errore" as const,
+        ...toErrorInfo(compileErr),
+      },
+    };
+  }
 }
 
 /**
@@ -1569,6 +1756,282 @@ export function createTools(
         } catch (err) {
           return errorResult(err);
         }
+      },
+    },
+
+    {
+      name: "cataloghi",
+      label: FILM_TOOL_LABELS.cataloghi!,
+      description:
+        "Legge i cataloghi del profilo attivo raggruppati come Esplora (`GET /api/profilo/cataloghi`): `suggerimenti`, `watchlist`, `creazioni`, `tutti`, con `id`, `nome`, `tipo`, `media`, `fonte`, stato `attivo` e `ordine`. I gruppi vuoti sono omessi.",
+      parameters: CatalogsParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof CatalogsParamsSchema>) {
+        return runCall(async (instanceId) => {
+          const explore = await yaca.getExploreForInstance(instanceId, params.profileId);
+          const gruppi: Partial<
+            Record<YacaExploreGroupKey, ReturnType<typeof compactExploreEntry>[]>
+          > = {};
+          const totali: Partial<Record<YacaExploreGroupKey, number>> = {};
+          let troncato = false;
+          const attiviMap = new Map<string, number>();
+
+          for (const key of YACA_EXPLORE_GROUP_ORDER) {
+            const list = explore.gruppi[key];
+            if (!list || list.length === 0) continue;
+            totali[key] = list.length;
+            if (list.length > MAX_CATALOGS_PER_GROUP) troncato = true;
+            gruppi[key] = list.slice(0, MAX_CATALOGS_PER_GROUP).map(compactExploreEntry);
+            for (const entry of list) {
+              if (entry.attivo && !attiviMap.has(entry.id)) {
+                attiviMap.set(entry.id, entry.ordine ?? Number.MAX_SAFE_INTEGER);
+              }
+            }
+          }
+
+          const attivi = [...attiviMap.entries()]
+            .sort((a, b) => a[1] - b[1])
+            .map(([id]) => id);
+
+          return {
+            profiloId: explore.profiloId,
+            tipo: explore.tipo,
+            configVersion: explore.configVersion,
+            attivi,
+            totali,
+            troncato,
+            gruppi,
+          };
+        });
+      },
+    },
+
+    {
+      name: "attiva_catalogo",
+      label: FILM_TOOL_LABELS.attiva_catalogo!,
+      description:
+        "Attiva o disattiva un catalogo sul profilo attivo (`POST /api/profilo/cataloghi/attiva`, strato manuale del profilo — NON scrive operazioni nella cura) e poi lancia automaticamente `POST /api/agent/v1/compile`. Usalo solo su richiesta esplicita dell'utente.",
+      parameters: ToggleCatalogParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof ToggleCatalogParamsSchema>) {
+        const catalogId = params.id.trim();
+        if (!catalogId) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Indica l'id del catalogo da attivare o disattivare.",
+          });
+        }
+        return runCall(async (instanceId) => {
+          const profileId = params.profileId?.trim() || undefined;
+          const toggleResult = await yaca.toggleExploreCatalogForInstance(instanceId, {
+            id: catalogId,
+            attivo: params.attivo,
+            profileId,
+          });
+          return await compileAfterCatalogChange(yaca, instanceId, profileId, {
+            ...toggleResult,
+          });
+        });
+      },
+    },
+
+    {
+      name: "ordina_cataloghi",
+      label: FILM_TOOL_LABELS.ordina_cataloghi!,
+      description:
+        "Riordina i cataloghi attivi del profilo (`POST /api/profilo/cataloghi/ordine`, permutazione esatta di `ids`, strato manuale del profilo — NON scrive operazioni nella cura) e poi lancia automaticamente `POST /api/agent/v1/compile`. Usalo solo su richiesta esplicita dell'utente.",
+      parameters: ReorderCatalogsParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof ReorderCatalogsParamsSchema>) {
+        const ids = params.ids.map((id) => id.trim());
+        if (ids.some((id) => !id)) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Ogni elemento di `ids` deve essere un id catalogo non vuoto.",
+          });
+        }
+        return runCall(async (instanceId) => {
+          const profileId = params.profileId?.trim() || undefined;
+          const orderResult = await yaca.reorderExploreCatalogsForInstance(instanceId, {
+            ids,
+            profileId,
+          });
+          return await compileAfterCatalogChange(yaca, instanceId, profileId, {
+            ...orderResult,
+          });
+        });
+      },
+    },
+
+    {
+      name: "libreria",
+      label: FILM_TOOL_LABELS.libreria!,
+      description:
+        "Legge la watchlist/libreria dell'account YACA (`GET /api/profilo/libreria`, condivisa tra i profili dell'account): restituisce `itemId`, `titolo`, `tipo`, `anno`, `stato` (`in_watchlist`|`visto`) e `visto`. La watchlist è un fatto di libreria, non un segnale dei gusti.",
+      parameters: LibraryParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof LibraryParamsSchema>) {
+        return runCall(async (instanceId) => {
+          const limit = clampInt(params.limit, MAX_LIBRARY_ITEMS, 1, MAX_LIBRARY_ITEMS);
+          const payload = await yaca.requestForInstance(instanceId, "/api/profilo/libreria", {
+            method: "GET",
+          });
+          const rawItems = Array.isArray(payload) ? payload : [];
+          return {
+            totale: rawItems.length,
+            troncato: rawItems.length > limit,
+            titoli: rawItems.slice(0, limit).map(compactLibraryItem),
+          };
+        });
+      },
+    },
+
+    {
+      name: "aggiungi_watchlist",
+      label: FILM_TOOL_LABELS.aggiungi_watchlist!,
+      description:
+        "Aggiunge un titolo nella libreria/watchlist YACA (`POST /api/profilo/libreria`) inviando `item.id` nel formato canonico `tmdb:<tmdbId>` e `item.type` (`movie` default | `series`); YACA risolve il poster da solo. La watchlist è un fatto di libreria, non un segnale. Usalo solo su richiesta esplicita dell'utente.",
+      parameters: AddWatchlistParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof AddWatchlistParamsSchema>) {
+        return runCall(async (instanceId) => {
+          const medium = params.medium ?? "movie";
+          const titolo = params.titolo?.trim() ?? "";
+          // `normalizeLibraryId` di YACA accetta `tmdb:<id>` (non `tmdb:movie:<id>`), e `resolvePoster`
+          // usa `type` per interrogare DuckDB (`movies` o `tv`) quando `poster` è omesso.
+          const item: Record<string, unknown> = {
+            id: `tmdb:${params.tmdbId}`,
+            type: medium,
+            ...(titolo ? { name: titolo } : {}),
+          };
+          const payload = asRecord(
+            await yaca.requestForInstance(instanceId, "/api/profilo/libreria", {
+              method: "POST",
+              body: JSON.stringify({ item }),
+            }),
+          );
+          const saved = asRecord(payload.item);
+          const rawYear = saved.year;
+          const anno =
+            typeof rawYear === "string"
+              ? rawYear.trim().slice(0, 4) || null
+              : typeof rawYear === "number" && Number.isFinite(rawYear)
+                ? String(rawYear)
+                : null;
+          return {
+            status: "ok",
+            itemId: asString(saved.itemId) ?? `tmdb:${params.tmdbId}`,
+            titolo: asString(saved.name) ?? titolo,
+            tipo: asString(saved.type) ?? medium,
+            anno,
+            poster: asString(saved.poster),
+            nota: "Titolo aggiunto alla libreria (watchlist). È un fatto di libreria, non un segnale dei gusti.",
+          };
+        });
+      },
+    },
+
+    {
+      name: "togli_watchlist",
+      label: FILM_TOOL_LABELS.togli_watchlist!,
+      description:
+        "Rimuove un titolo dalla libreria/watchlist YACA (`DELETE /api/profilo/libreria/:itemId`, soft-delete idempotente). Preferisci `itemId` letto da `libreria` (i titoli sincronizzati da Stremio usano spesso id `tt...`); altrimenti passa `tmdbId` (inviato come `tmdb:<id>`). Usalo solo su richiesta esplicita dell'utente.",
+      parameters: RemoveWatchlistParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof RemoveWatchlistParamsSchema>) {
+        const rawItemId = params.itemId?.trim();
+        const resolvedItemId = rawItemId
+          ? rawItemId
+          : typeof params.tmdbId === "number" &&
+              Number.isSafeInteger(params.tmdbId) &&
+              params.tmdbId > 0
+            ? `tmdb:${params.tmdbId}`
+            : "";
+        if (!resolvedItemId) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message:
+              "Indica `itemId` (letto da `libreria`) oppure `tmdbId` del titolo da rimuovere.",
+          });
+        }
+        return runCall(async (instanceId) => {
+          const payload = asRecord(
+            await yaca.requestForInstance(
+              instanceId,
+              `/api/profilo/libreria/${encodeURIComponent(resolvedItemId)}`,
+              { method: "DELETE" },
+            ),
+          );
+          return {
+            status: "ok",
+            itemId: resolvedItemId,
+            success: payload.success !== false,
+            ...(params.medium ? { medium: params.medium } : {}),
+            nota: "Rimozione richiesta su YACA (soft-delete idempotente). È un fatto di libreria, non un segnale.",
+          };
+        });
+      },
+    },
+
+    {
+      name: "rimuovi_visti",
+      label: FILM_TOOL_LABELS.rimuovi_visti!,
+      description:
+        "Rimuove i titoli già visti dalla libreria YACA e da Stremio (operazione distruttiva). Chiama SEMPRE prima senza `conferma` (o `conferma: false`) per leggere l'anteprima (`GET /api/profilo/libreria/visti`: quanti e quali titoli verrebbero rimossi), mostra l'anteprima e chiedi conferma in chat; solo dopo conferma esplicita richiama con `conferma: true` (`POST /api/profilo/libreria/visti`).",
+      parameters: RemoveWatchedParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof RemoveWatchedParamsSchema>) {
+        return runCall(async (instanceId) => {
+          if (params.conferma !== true) {
+            const payload = asRecord(
+              await yaca.requestForInstance(
+                instanceId,
+                "/api/profilo/libreria/visti",
+                { method: "GET" },
+              ),
+            );
+            const rawItems = Array.isArray(payload.items) ? payload.items : [];
+            const count =
+              typeof payload.count === "number" && Number.isFinite(payload.count)
+                ? payload.count
+                : rawItems.length;
+            const totalRecords =
+              typeof payload.totalRecords === "number" &&
+              Number.isFinite(payload.totalRecords)
+                ? payload.totalRecords
+                : count;
+            return {
+              status: "preview",
+              confermato: false,
+              count,
+              totalRecords,
+              troncato: rawItems.length > MAX_WATCHED_PREVIEW_ITEMS,
+              items: rawItems
+                .slice(0, MAX_WATCHED_PREVIEW_ITEMS)
+                .map((raw) => {
+                  const item = asRecord(raw);
+                  return {
+                    itemId: asString(item.itemId) ?? "",
+                    name: asString(item.name) ?? "",
+                    type: asString(item.type) ?? "",
+                  };
+                }),
+              message:
+                count === 0
+                  ? "Nessun titolo visto da rimuovere dalla libreria."
+                  : `Anteprima: ${count} ${count === 1 ? "titolo visto verrebbe rimosso" : "titoli visti verrebbero rimossi"} (${totalRecords} record). Mostra l'elenco all'utente e chiedi conferma esplicita in chat prima di richiamare \`rimuovi_visti\` con \`conferma: true\`.`,
+            };
+          }
+
+          const payload = asRecord(
+            await yaca.requestForInstance(
+              instanceId,
+              "/api/profilo/libreria/visti",
+              { method: "POST" },
+            ),
+          );
+          return {
+            status: "ok",
+            confermato: true,
+            ...payload,
+          };
+        });
       },
     },
   ];

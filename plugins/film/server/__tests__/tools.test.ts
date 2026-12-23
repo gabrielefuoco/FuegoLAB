@@ -155,9 +155,25 @@ const PROFILE_TOOLS = [
   "elimina_profilo",
 ] as const;
 
-const EXPECTED_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS, ...PROFILE_TOOLS, "proponi_voti"] as const;
+const CATALOG_LIBRARY_TOOLS = [
+  "cataloghi",
+  "attiva_catalogo",
+  "ordina_cataloghi",
+  "libreria",
+  "aggiungi_watchlist",
+  "togli_watchlist",
+  "rimuovi_visti",
+] as const;
 
-describe("plugin film — registrazione agente e prompt (ticket 03–04, 12)", () => {
+const EXPECTED_TOOLS = [
+  ...READ_TOOLS,
+  ...WRITE_TOOLS,
+  ...PROFILE_TOOLS,
+  "proponi_voti",
+  ...CATALOG_LIBRARY_TOOLS,
+] as const;
+
+describe("plugin film — registrazione agente e prompt (ticket 03–04, 12–13)", () => {
   test("registra i tool di lettura, scrittura, profili e handler HITL sull'agente yaca", () => {
     const app = createFilmBackendApp({
       getSecret: () => "tok-test",
@@ -197,6 +213,11 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04, 12)", (
     expect(YACA_SYSTEM_PROMPT).toMatch(/richiesta esplicita/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/card.*conferma|conferma.*card/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/tipo.*non si cambia/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/fatto di libreria.*non un segnale/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/strato manuale del profilo/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/GET \/api\/profilo\/libreria\/visti/);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/conferma:\s*true/);
+    expect(YACA_SYSTEM_PROMPT).not.toMatch(/Non hai tool per cataloghi/i);
   });
 });
 
@@ -1364,5 +1385,574 @@ describe("plugin film — tool profili-persona e HITL (ticket 12)", () => {
     expect(String(res.data.message)).toMatch(/ultimo profilo/i);
     expect(emitted).toHaveLength(0);
     expect(h.calls.some((c) => c.method === "DELETE")).toBe(false);
+  });
+});
+
+describe("plugin film — tool cataloghi e libreria (ticket 13)", () => {
+  test("cataloghi legge GET /api/profilo/cataloghi raggruppati come Esplora con attivi ordinati e profileId opzionale", async () => {
+    const h = createHarness({
+      handler: () =>
+        jsonResponse({
+          profiloId: "p_gen",
+          tipo: "generale",
+          configVersion: "v12",
+          gruppi: {
+            suggerimenti: [
+              {
+                id: "yaca_graph_1",
+                nome: "Sci-fi d'autore",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "grafo",
+                attivo: true,
+                ordine: 2,
+                nomeFonte: "Interstellar",
+                confidenza: 0.91,
+                semiMembri: [157336, 603, 1399],
+              },
+            ],
+            watchlist: [
+              {
+                id: "yaca_watchlist_movie",
+                nome: "Watchlist Film",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "watchlist",
+                attivo: false,
+                ordine: null,
+              },
+            ],
+            tutti: [
+              {
+                id: "yaca_preset_natale",
+                nome: "Film di Natale",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "preset",
+                attivo: true,
+                ordine: 1,
+              },
+            ],
+          },
+        }),
+    });
+
+    const res = await h.run("cataloghi");
+    expect(h.calls[0]?.method).toBe("GET");
+    expect(h.calls[0]?.path).toBe("/api/profilo/cataloghi");
+    expect(h.calls[0]?.auth).toBe("Bearer tok-segreto-lettore");
+    expect(res.data).toMatchObject({
+      profiloId: "p_gen",
+      tipo: "generale",
+      configVersion: "v12",
+      attivi: ["yaca_preset_natale", "yaca_graph_1"],
+      totali: { suggerimenti: 1, watchlist: 1, tutti: 1 },
+      troncato: false,
+    });
+    const gruppi = res.data.gruppi as Record<string, Array<Record<string, unknown>>>;
+    expect(gruppi.creazioni).toBeUndefined();
+    expect(gruppi.suggerimenti?.[0]).toEqual({
+      id: "yaca_graph_1",
+      nome: "Sci-fi d'autore",
+      tipo: "film",
+      media: "movie",
+      stremioType: "movie",
+      fonte: "grafo",
+      attivo: true,
+      ordine: 2,
+      nomeFonte: "Interstellar",
+      confidenza: 0.91,
+    });
+
+    await h.run("cataloghi", { profileId: "p_ani" });
+    expect(h.calls[1]?.path).toBe("/api/profilo/cataloghi?profileId=p_ani");
+  });
+
+  test("cataloghi tronca esplicitamente gruppi con oltre 50 elementi", async () => {
+    const manyPresets = Array.from({ length: 65 }, (_, i) => ({
+      id: `yaca_preset_${i}`,
+      nome: `Preset ${i}`,
+      tipo: "film",
+      media: "movie",
+      stremioType: "movie",
+      fonte: "preset",
+      attivo: false,
+      ordine: null,
+    }));
+    const h = createHarness({
+      handler: () =>
+        jsonResponse({
+          profiloId: "p_gen",
+          tipo: "generale",
+          configVersion: "v1",
+          gruppi: { tutti: manyPresets },
+        }),
+    });
+
+    const res = await h.run("cataloghi");
+    const gruppi = res.data.gruppi as Record<string, Array<Record<string, unknown>>>;
+    expect(res.data.troncato).toBe(true);
+    expect(res.data.totali).toEqual({ tutti: 65 });
+    expect(gruppi.tutti).toHaveLength(50);
+  });
+
+  test("attiva_catalogo chiama POST /api/profilo/cataloghi/attiva e poi POST /api/agent/v1/compile senza toccare la cura", async () => {
+    const h = createHarness({
+      handler: (call) => {
+        if (call.path === "/api/profilo/cataloghi/attiva") {
+          return jsonResponse({
+            profiloId: "p_gen",
+            tipo: "generale",
+            id: "yaca_preset_natale",
+            attivo: true,
+            attivi: ["yaca_preset_natale"],
+            configVersion: "v13",
+            manifestChanged: true,
+          });
+        }
+        if (call.path === "/api/agent/v1/compile") {
+          return jsonResponse({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_natale" },
+            id: "ist_natale",
+            creataIl: "2026-12-23T21:00:00.000Z",
+            durataMs: 850,
+            righe: [
+              {
+                rowId: "yaca_preset_natale",
+                nome: "Film di Natale",
+                ordine: 1,
+                origine: "motore",
+                stato: "accesa",
+                medium: "movie",
+                semi: [],
+                titoli: [{ tmdbId: 771, titolo: "Mamma, ho perso l'aereo" }],
+              },
+            ],
+          });
+        }
+        return jsonResponse({}, 404);
+      },
+    });
+
+    const res = await h.run("attiva_catalogo", {
+      id: "yaca_preset_natale",
+      attivo: true,
+      profileId: "p_gen",
+    });
+
+    expect(h.calls).toHaveLength(2);
+    expect(h.calls[0]?.method).toBe("POST");
+    expect(h.calls[0]?.path).toBe("/api/profilo/cataloghi/attiva");
+    expect(h.calls[0]?.body).toEqual({
+      id: "yaca_preset_natale",
+      attivo: true,
+      profileId: "p_gen",
+    });
+    expect(h.calls[1]?.method).toBe("POST");
+    expect(h.calls[1]?.path).toBe("/api/agent/v1/compile");
+    expect(h.calls[1]?.body).toEqual({ profileId: "p_gen" });
+    expect(h.calls.some((c) => c.path.includes("/cure"))).toBe(false);
+
+    expect(res.data.status).toBe("ok");
+    expect(res.data.catalogo).toMatchObject({
+      id: "yaca_preset_natale",
+      attivo: true,
+      configVersion: "v13",
+    });
+    expect(res.data.compilazione).toMatchObject({
+      esito: "ok",
+      id: "ist_natale",
+      totaleRighe: 1,
+    });
+  });
+
+  test("attiva_catalogo restituisce esito parziale dichiarato se la compilazione fallisce", async () => {
+    const h = createHarness({
+      handler: (call) => {
+        if (call.path === "/api/profilo/cataloghi/attiva") {
+          return jsonResponse({
+            profiloId: "p_gen",
+            tipo: "generale",
+            id: "yaca_preset_natale",
+            attivo: true,
+            attivi: ["yaca_preset_natale"],
+            configVersion: "v14",
+            manifestChanged: true,
+          });
+        }
+        return jsonResponse(
+          { error: { code: "motore_giu", message: "Motore a grafo non raggiungibile." } },
+          503,
+        );
+      },
+    });
+
+    const res = await h.run("attiva_catalogo", {
+      id: "yaca_preset_natale",
+      attivo: true,
+    });
+    expect(res.data.status).toBe("partial");
+    expect(String(res.data.message)).toMatch(/catalogo aggiornato.*compilazione fallita.*home precedente/i);
+    expect(res.data.compilazione).toMatchObject({
+      esito: "errore",
+      code: "motore_giu",
+      httpStatus: 503,
+    });
+    expect(h.calls[1]?.body).toBeUndefined();
+  });
+
+  test("attiva_catalogo rifiuta id vuoto senza chiamare YACA", async () => {
+    const h = createHarness({});
+    const res = await h.run("attiva_catalogo", { id: "   ", attivo: true });
+    expect(res.data.status).toBe("error");
+    expect(res.data.code).toBe("richiesta_non_valida");
+    expect(h.calls).toHaveLength(0);
+  });
+
+  test("ordina_cataloghi chiama POST /api/profilo/cataloghi/ordine e poi /compile, con gestione partial", async () => {
+    let failCompile = false;
+    const h = createHarness({
+      handler: (call) => {
+        if (call.path === "/api/profilo/cataloghi/ordine") {
+          return jsonResponse({
+            profiloId: "p_gen",
+            tipo: "generale",
+            attivi: ["cat_b", "cat_a"],
+            configVersion: "v15",
+            manifestChanged: true,
+          });
+        }
+        if (call.path === "/api/agent/v1/compile") {
+          if (failCompile) {
+            return jsonResponse(
+              { error: { code: "compilazione_in_corso", message: "Compilazione già in corso." } },
+              409,
+            );
+          }
+          return jsonResponse({
+            id: "ist_ord",
+            creataIl: "2026-12-23T21:05:00.000Z",
+            durataMs: 600,
+            righe: [],
+          });
+        }
+        return jsonResponse({}, 404);
+      },
+    });
+
+    const ok = await h.run("ordina_cataloghi", { ids: ["cat_b", "cat_a"] });
+    expect(h.calls[0]?.method).toBe("POST");
+    expect(h.calls[0]?.path).toBe("/api/profilo/cataloghi/ordine");
+    expect(h.calls[0]?.body).toEqual({ ids: ["cat_b", "cat_a"] });
+    expect(h.calls[1]?.path).toBe("/api/agent/v1/compile");
+    expect(h.calls.some((c) => c.path.includes("/cure"))).toBe(false);
+    expect(ok.data.status).toBe("ok");
+    expect(ok.data.compilazione).toMatchObject({ esito: "ok", id: "ist_ord" });
+
+    failCompile = true;
+    const partial = await h.run("ordina_cataloghi", { ids: ["cat_b", "cat_a"] });
+    expect(partial.data.status).toBe("partial");
+    expect(String(partial.data.message)).toMatch(/catalogo aggiornato.*compilazione fallita.*home precedente/i);
+    expect(partial.data.compilazione).toMatchObject({
+      esito: "errore",
+      code: "compilazione_in_corso",
+      httpStatus: 409,
+    });
+
+    const bad = await h.run("ordina_cataloghi", { ids: ["cat_a", "   "] });
+    expect(bad.data.status).toBe("error");
+    expect(bad.data.code).toBe("richiesta_non_valida");
+  });
+
+  test("libreria chiama GET /api/profilo/libreria, compatta stato/anno e tronca oltre il limite", async () => {
+    const items = [
+      {
+        _id: "tt1160419",
+        itemId: "tt1160419",
+        name: "Dune",
+        type: "movie",
+        year: "2021-09-15",
+        tmdbId: 438631,
+        flaggedWatched: false,
+        timesWatched: 0,
+        removed: false,
+      },
+      {
+        _id: "tmdb:603",
+        itemId: "tmdb:603",
+        name: "The Matrix",
+        type: "movie",
+        year: 1999,
+        tmdbId: 603,
+        flaggedWatched: true,
+        timesWatched: 2,
+        rating: 5,
+        removed: false,
+      },
+    ];
+    const h = createHarness({
+      handler: () => jsonResponse(items),
+    });
+
+    const res = await h.run("libreria", { limit: 1 });
+    expect(h.calls[0]?.method).toBe("GET");
+    expect(h.calls[0]?.path).toBe("/api/profilo/libreria");
+    expect(res.data).toEqual({
+      totale: 2,
+      troncato: true,
+      titoli: [
+        {
+          itemId: "tt1160419",
+          titolo: "Dune",
+          tipo: "movie",
+          anno: "2021",
+          stato: "in_watchlist",
+          visto: false,
+          tmdbId: 438631,
+        },
+      ],
+    });
+
+    const full = await h.run("libreria");
+    const titoli = full.data.titoli as Array<Record<string, unknown>>;
+    expect(full.data.troncato).toBe(false);
+    expect(titoli[1]).toMatchObject({
+      itemId: "tmdb:603",
+      titolo: "The Matrix",
+      anno: "1999",
+      stato: "visto",
+      visto: true,
+      rating: 5,
+    });
+  });
+
+  test("aggiungi_watchlist invia { item: { id: 'tmdb:<id>', type, name? } } a POST /api/profilo/libreria ed è idempotente", async () => {
+    const h = createHarness({
+      handler: (call) => {
+        const body = call.body as { item: Record<string, unknown> };
+        return jsonResponse({
+          success: true,
+          item: {
+            itemId: body.item.id,
+            type: body.item.type,
+            name: body.item.name ?? "",
+            year: "2021",
+            poster: "https://image.tmdb.org/t/p/w500/dune.jpg",
+          },
+        });
+      },
+    });
+
+    const r1 = await h.run("aggiungi_watchlist", {
+      tmdbId: 438631,
+      medium: "movie",
+      titolo: "Dune",
+    });
+    expect(h.calls[0]?.method).toBe("POST");
+    expect(h.calls[0]?.path).toBe("/api/profilo/libreria");
+    expect(h.calls[0]?.body).toEqual({
+      item: { id: "tmdb:438631", type: "movie", name: "Dune" },
+    });
+    expect(h.calls.some((c) => c.path.includes("/signals"))).toBe(false);
+    expect(r1.data).toMatchObject({
+      status: "ok",
+      itemId: "tmdb:438631",
+      titolo: "Dune",
+      tipo: "movie",
+      anno: "2021",
+      poster: "https://image.tmdb.org/t/p/w500/dune.jpg",
+    });
+
+    // Senza medium né titolo: default movie e `name` omesso (YACA risolve poster da solo).
+    await h.run("aggiungi_watchlist", { tmdbId: 1396 });
+    expect(h.calls[1]?.body).toEqual({
+      item: { id: "tmdb:1396", type: "movie" },
+    });
+
+    // Seconda chiamata uguale: idempotente.
+    const r2 = await h.run("aggiungi_watchlist", {
+      tmdbId: 438631,
+      medium: "movie",
+      titolo: "Dune",
+    });
+    expect(r2.data.status).toBe("ok");
+  });
+
+  test("togli_watchlist usa DELETE /api/profilo/libreria/:itemId (itemId diretto o tmdb:<id>) e valida input", async () => {
+    const h = createHarness({
+      handler: () => jsonResponse({ success: true }),
+    });
+
+    const r1 = await h.run("togli_watchlist", { itemId: "tt1160419" });
+    expect(h.calls[0]?.method).toBe("DELETE");
+    expect(h.calls[0]?.path).toBe("/api/profilo/libreria/tt1160419");
+    expect(r1.data).toMatchObject({
+      status: "ok",
+      itemId: "tt1160419",
+      success: true,
+    });
+
+    const r2 = await h.run("togli_watchlist", { tmdbId: 438631, medium: "movie" });
+    expect(h.calls[1]?.method).toBe("DELETE");
+    expect(h.calls[1]?.path).toBe("/api/profilo/libreria/tmdb%3A438631");
+    expect(r2.data).toMatchObject({
+      status: "ok",
+      itemId: "tmdb:438631",
+      success: true,
+      medium: "movie",
+    });
+
+    const invalid = await h.run("togli_watchlist", {});
+    expect(invalid.data.status).toBe("error");
+    expect(invalid.data.code).toBe("richiesta_non_valida");
+    expect(h.calls).toHaveLength(2);
+    expect(h.calls.some((c) => c.path.includes("/signals"))).toBe(false);
+  });
+
+  test("rimuovi_visti fa anteprima GET di default e POST solo con conferma: true", async () => {
+    let previewCount = 2;
+    const h = createHarness({
+      handler: (call) => {
+        if (call.method === "GET" && call.path === "/api/profilo/libreria/visti") {
+          return jsonResponse({
+            count: previewCount,
+            totalRecords: previewCount === 0 ? 0 : 3,
+            items:
+              previewCount === 0
+                ? []
+                : [
+                    { itemId: "tt0133093", name: "The Matrix", type: "movie" },
+                    { itemId: "tt0903747", name: "Breaking Bad", type: "series" },
+                  ],
+          });
+        }
+        if (call.method === "POST" && call.path === "/api/profilo/libreria/visti") {
+          return jsonResponse({
+            success: true,
+            count: 2,
+            removedItemsCount: 3,
+          });
+        }
+        return jsonResponse({}, 404);
+      },
+    });
+
+    const preview = await h.run("rimuovi_visti");
+    expect(h.calls[0]?.method).toBe("GET");
+    expect(h.calls[0]?.path).toBe("/api/profilo/libreria/visti");
+    expect(preview.data).toMatchObject({
+      status: "preview",
+      confermato: false,
+      count: 2,
+      totalRecords: 3,
+      troncato: false,
+    });
+    expect(String(preview.data.message)).toMatch(/conferma/i);
+    expect(h.calls.some((c) => c.method === "POST")).toBe(false);
+
+    // Anche con conferma: false resta anteprima.
+    previewCount = 0;
+    const emptyPreview = await h.run("rimuovi_visti", { conferma: false });
+    expect(emptyPreview.data).toMatchObject({
+      status: "preview",
+      confermato: false,
+      count: 0,
+      totalRecords: 0,
+    });
+    expect(h.calls.some((c) => c.method === "POST")).toBe(false);
+
+    // Solo con conferma: true esegue la POST.
+    const removed = await h.run("rimuovi_visti", { conferma: true });
+    expect(h.calls[2]?.method).toBe("POST");
+    expect(h.calls[2]?.path).toBe("/api/profilo/libreria/visti");
+    expect(removed.data).toMatchObject({
+      status: "ok",
+      confermato: true,
+      success: true,
+      count: 2,
+      removedItemsCount: 3,
+    });
+  });
+
+  test("errori tipizzati (400/404/409/503/timeout/secret_missing) tornano leggibili sui tool cataloghi e libreria", async () => {
+    const cases: Array<{
+      label: string;
+      tool: string;
+      params: Record<string, unknown>;
+      status: number;
+      code: string;
+      message: string;
+    }> = [
+      {
+        label: "400",
+        tool: "aggiungi_watchlist",
+        params: { tmdbId: 999 },
+        status: 400,
+        code: "richiesta_non_valida",
+        message: "Identificatore elemento non valido.",
+      },
+      {
+        label: "404",
+        tool: "attiva_catalogo",
+        params: { id: "inesistente", attivo: true },
+        status: 404,
+        code: "non_trovato",
+        message: "Catalogo non trovato.",
+      },
+      {
+        label: "409",
+        tool: "ordina_cataloghi",
+        params: { ids: ["cat_a"] },
+        status: 409,
+        code: "conflitto_stato",
+        message: "Stato dei cataloghi cambiato.",
+      },
+      {
+        label: "503",
+        tool: "libreria",
+        params: {},
+        status: 503,
+        code: "motore_giu",
+        message: "Servizio temporaneamente non disponibile.",
+      },
+    ];
+
+    for (const c of cases) {
+      const h = createHarness({
+        handler: () => jsonResponse({ error: { code: c.code, message: c.message } }, c.status),
+      });
+      const res = await h.run(c.tool, c.params);
+      expect(res.data.status).toBe("error");
+      expect(res.data.httpStatus).toBe(c.status);
+      expect(res.data.code).toBe(c.code);
+      expect(res.data.message).toBe(c.message);
+    }
+
+    const hTimeout = createHarness({
+      timeoutMs: 30,
+      handler: () =>
+        new Promise((_resolve, reject) => {
+          const err = new Error("Aborted");
+          err.name = "AbortError";
+          setTimeout(() => reject(err), 10);
+        }),
+    });
+    const resTimeout = await hTimeout.run("cataloghi");
+    expect(resTimeout.data.status).toBe("error");
+    expect(resTimeout.data.code).toBe("timeout");
+    expect(resTimeout.data.httpStatus).toBe(503);
+
+    const hNoSecret = createHarness({
+      getSecret: () => {
+        throw new SecretNotSetError("inst-film-1", "token");
+      },
+    });
+    const resNoSecret = await hNoSecret.run("rimuovi_visti", { conferma: true });
+    expect(resNoSecret.data.status).toBe("error");
+    expect(resNoSecret.data.code).toBe("secret_missing");
+    expect(hNoSecret.calls).toHaveLength(0);
   });
 });
