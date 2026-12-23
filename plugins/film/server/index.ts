@@ -18,6 +18,7 @@ import type { BackendAgentDefinition } from "@core/registry/types";
 import type { PluginSecretReader } from "@core/secrets/service";
 import { filmCapabilities } from "../capabilities";
 import { YACA_SYSTEM_PROMPT } from "./prompt";
+import { FILM_TOOL_LABELS, createTools } from "./tools";
 import {
   FILM_TOKEN_SECRET_KEY,
   YacaApiError,
@@ -95,7 +96,8 @@ export function createFilmBackendApp(
     systemPrompt: YACA_SYSTEM_PROMPT,
     thinkingLevel: "low",
     toolbox: { workspace: false, sandbox: false, skills: "off" },
-    createTools: () => [],
+    toolLabels: FILM_TOOL_LABELS,
+    createTools: (ctx) => createTools(ctx, { yaca }),
   };
 
   return defineBackendApp({
@@ -432,4 +434,6 @@ export {
   type YacaVersioni,
 } from "./yacaClient";
 
+export { FILM_TOOL_LABELS, createTools, type FilmToolsDeps } from "./tools";
+export { YACA_SYSTEM_PROMPT } from "./prompt";
 export default filmBackendApp;
