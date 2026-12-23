@@ -5,7 +5,7 @@ import type { Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { ToastProvider } from "@/core/ui";
-import { DietDashboardView } from "../components/DietDashboardView";
+import { OggiView } from "../components/OggiView";
 import { LiveWorkoutView } from "../components/LiveWorkoutView";
 import { WorkoutHistoryView } from "../components/WorkoutHistoryView";
 
@@ -351,7 +351,7 @@ describe("Fitness CRUD web: cestini a due tempi e eliminazione schede", () => {
         method === "DELETE" ? { ok: true } : [],
     });
 
-    const host = monta(<DietDashboardView onOpenChatDraft={() => {}} />);
+    const host = monta(<OggiView onOpenChatDraft={() => {}} />);
     await flush();
 
     expect(host.textContent).toContain("Pranzo di oggi");

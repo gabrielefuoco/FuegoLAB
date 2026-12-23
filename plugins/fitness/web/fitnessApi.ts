@@ -8,7 +8,6 @@ import type {
   CreateWorkoutRequest,
   ExerciseDto,
   FitnessProfileDto,
-  FoodDto,
   GymMetricsSummaryDto,
   LoadSuggestionDto,
   LogSetRequest,
@@ -264,14 +263,8 @@ export function createBodyCheckin(
   });
 }
 
-export function searchFoods(params: {
-  q?: string;
-  barcode?: string;
-  limit?: number;
-}): Promise<FoodDto[]> {
-  const qs = new URLSearchParams();
-  if (params.barcode) qs.set("barcode", params.barcode);
-  else if (params.q !== undefined) qs.set("q", params.q);
-  if (params.limit) qs.set("limit", String(params.limit));
-  return apiRequest<FoodDto[]>(`/api/fitness/foods?${qs.toString()}`);
+export function fetchCheckins(limit = 30): Promise<BodyCheckinDto[]> {
+  return apiRequest<BodyCheckinDto[]>(
+    `/api/fitness/checkins?limit=${encodeURIComponent(String(limit))}`,
+  );
 }

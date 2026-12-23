@@ -14,7 +14,7 @@ closed: null
 
 Il Nutrizionista deve essere **chat-first**: nel pannello niente form di scrittura. Via «Aggiungi
 pasto» e il foglio di ricerca alimenti, via i cestini sui pasti, via i fogli di modifica profilo e
-check-in, via la tab Alimenti. Il pannello legge (Oggi, Piano, Ricette, Corpo); le azioni sono chip
+check-in, via la tab Alimenti (già uscita con 230). Il pannello legge (Oggi, Piano, Ricette, Corpo); le azioni sono chip
 che aprono la chat con la frase pronta; le scritture sono card HITL in chat (Registra pasto,
 check-in, profilo, piano).
 
@@ -38,7 +38,7 @@ check-in, profilo, piano).
    **Ricette**: in lettura; il foglio ricetta ha «Chiedi di registrarla» (niente «Registra oggi»).
    **Corpo**: in lettura (profilo, check-in) con chip «Aggiorna il profilo», «Check-in di oggi».
 3. **Rimosso**: sheet «Registra pasto» con ricerca e grammi, sheet profilo, sheet check-in, tab
-   Alimenti; le rotte e le funzioni di `fitnessApi.ts` non più usate dalla UI si eliminano (se
+   Alimenti (già uscita con 230); le rotte e le funzioni di `fitnessApi.ts` non più usate dalla UI si eliminano (se
    servono alla CLI, restano e si annota).
 4. **Card HITL in chat**: `diet_propose_daily_log` produce una card «Registra pasto» leggibile
    (pasto, aderenza, riga riepilogo nome + grammi, `X kcal · P · C · G`); nuovo tool

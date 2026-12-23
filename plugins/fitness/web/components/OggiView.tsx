@@ -1,15 +1,8 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  Check,
-  MessageSquare,
-  Plus,
-  Scale,
-} from "lucide-react";
+import { AlertTriangle, Check, MessageSquare, Plus, Scale } from "lucide-react";
 import type {
   AdherenceStatus,
-  FoodDto,
   LogMealSlot,
   MacroTargetsDto,
   MealSlot,
@@ -26,24 +19,13 @@ import {
   ListRow,
   QueryRetryState,
   ResponsiveSheet,
-  SearchField,
   SegmentedControl,
   Stepper,
-  cn,
-  useChangedAfterMount,
   useToast,
 } from "@/core/ui";
 import { FieldInput, FieldTextarea } from "@/core/ui/Field";
 import { SectionHeader } from "@/core/ui/SectionHeader";
 import { Skeleton } from "@/core/ui/shadcn/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/core/ui/shadcn/table";
 import {
   Select,
   SelectContent,
@@ -54,15 +36,13 @@ import {
 import {
   createBodyCheckin,
   deleteNutritionLog,
-  deleteRecipe,
   fetchActivePlan,
   fetchNutritionState,
   fetchProfileCompleteness,
   fetchRecipes,
-  useFitnessKeys,
   logNutritionMeal,
+  useFitnessKeys,
   type ProfileCompletenessResponse,
-  searchFoods,
 } from "../fitnessApi";
 import { MacroInputsGrid } from "./MacroInputsGrid";
 import {
@@ -71,23 +51,14 @@ import {
   formatShortDate,
   formatWeightKg,
   MEAL_SLOT_LABELS,
-  PLAN_MEAL_SLOTS,
   roundStep,
   todayIso,
 } from "../fitnessUtils";
+import type { FitnessAgentId } from "../fitnessDraftContext";
 
-export interface DietDashboardViewProps {
-  onOpenChatDraft: (text: string, agentId: "gym-coach" | "dietitian") => void;
+export interface OggiViewProps {
+  onOpenChatDraft: (text: string, agentId: FitnessAgentId) => void;
 }
-
-type DietSubTab = "today" | "plan" | "recipes" | "foods";
-
-const SUB_TAB_OPTIONS: readonly { value: DietSubTab; label: string }[] = [
-  { value: "today", label: t("fitnessDiet.tabToday") },
-  { value: "plan", label: t("fitnessDiet.tabPlan") },
-  { value: "recipes", label: t("fitnessDiet.tabRecipes") },
-  { value: "foods", label: t("fitnessDiet.tabFoods") },
-];
 
 function MacroBar({
   label,
@@ -137,22 +108,6 @@ function MacroBar({
 }
 
 const WEEKDAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
-const WEEKDAY_LABELS: Record<string, string> = {
-  mon: t("fitness.weekdayMon"),
-  tue: t("fitness.weekdayTue"),
-  wed: t("fitness.weekdayWed"),
-  thu: t("fitness.weekdayThu"),
-  fri: t("fitness.weekdayFri"),
-  sat: t("fitness.weekdaySat"),
-  sun: t("fitness.weekdaySun"),
-  lun: t("fitness.weekdayMon"),
-  mar: t("fitness.weekdayTue"),
-  mer: t("fitness.weekdayWed"),
-  gio: t("fitness.weekdayThu"),
-  ven: t("fitness.weekdayFri"),
-  sab: t("fitness.weekdaySat"),
-  dom: t("fitness.weekdaySun"),
-};
 
 function getTodayWeeklySlots(plan: NutritionPlanDto | null) {
   if (!plan?.weeklyTemplate) return [];
@@ -164,17 +119,15 @@ function getTodayWeeklySlots(plan: NutritionPlanDto | null) {
   return matching ? matching[1] : [];
 }
 
-export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
+/**
+ * La sezione **Oggi** del pannello Nutrizione: target del giorno, pasti registrati, peso e
+ * trend, spunta rapida degli slot del piano, check-in recenti; con i fogli «Registra pasto»
+ * e «Check-in» (la scrittura in chat arriva col ticket 231).
+ */
+export function OggiView({ onOpenChatDraft }: OggiViewProps) {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const keys = useFitnessKeys();
-
-  const [subTab, setSubTab] = useState<DietSubTab>("today");
-  const subTabAnimated = useChangedAfterMount(subTab);
-  const [recipeSlotFilter, setRecipeSlotFilter] = useState<MealSlot | "all">(
-    "all",
-  );
-  const [selectedRecipe, setSelectedRecipe] = useState<RecipeDto | null>(null);
 
   // Check-in sheet
   const [checkinOpen, setCheckinOpen] = useState(false);
@@ -202,12 +155,6 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
   const [confirmDeleteLogId, setConfirmDeleteLogId] = useState<string | null>(
     null,
   );
-
-  // Food search
-  const [foodQuery, setFoodQuery] = useState("");
-  const [barcodeQuery, setBarcodeQuery] = useState("");
-  const [foodResults, setFoodResults] = useState<FoodDto[] | null>(null);
-  const [searchingFoods, setSearchingFoods] = useState(false);
 
   const handleApiError = useApiErrorToast();
 
@@ -245,29 +192,17 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
     [completeness],
   );
 
-  const filteredRecipes = useMemo(() => {
-    if (recipeSlotFilter === "all") return recipes;
-    return recipes.filter((r) => r.mealSlot === recipeSlotFilter);
-  }, [recipes, recipeSlotFilter]);
-
   const todayPlannedSlots = useMemo(
     () => getTodayWeeklySlots(activePlan ?? nutritionState?.activePlan ?? null),
     [activePlan, nutritionState],
   );
 
   const invalidateDiet = () => {
-    void queryClient.invalidateQueries({
-      queryKey: keys.nutritionState,
-    });
-    void queryClient.invalidateQueries({
-      queryKey: keys.activePlan,
-    });
-    void queryClient.invalidateQueries({
-      queryKey: keys.recipes,
-    });
-    void queryClient.invalidateQueries({
-      queryKey: keys.profileCompleteness,
-    });
+    void queryClient.invalidateQueries({ queryKey: keys.nutritionState });
+    void queryClient.invalidateQueries({ queryKey: keys.activePlan });
+    void queryClient.invalidateQueries({ queryKey: keys.recipes });
+    void queryClient.invalidateQueries({ queryKey: keys.profileCompleteness });
+    void queryClient.invalidateQueries({ queryKey: keys.checkins });
   };
 
   const openCheckinSheet = () => {
@@ -322,7 +257,6 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
         fatG: recipe.fatG,
       });
       invalidateDiet();
-      setSelectedRecipe(null);
       showToast(
         t("fitnessDiet.recipeLoggedToast", { name: recipe.name }),
         "success",
@@ -407,33 +341,6 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
     }
   };
 
-  const handleDeleteRecipe = async (id: string) => {
-    try {
-      await deleteRecipe(id);
-      setSelectedRecipe(null);
-      invalidateDiet();
-      showToast(t("fitnessDiet.recipeDeletedToast"), "info");
-    } catch (err) {
-      handleApiError(err, t("fitnessDiet.recipeDeleteError"));
-    }
-  };
-
-  const handleFoodSearch = async () => {
-    setSearchingFoods(true);
-    try {
-      const list = await searchFoods({
-        q: foodQuery.trim() || undefined,
-        barcode: barcodeQuery.trim() || undefined,
-        limit: 30,
-      });
-      setFoodResults(list);
-    } catch (err) {
-      handleApiError(err, t("fitnessDiet.foodSearchError"));
-    } finally {
-      setSearchingFoods(false);
-    }
-  };
-
   const targets: MacroTargetsDto | null = nutritionState?.todayTargets ?? null;
   const consumed: MacroTargetsDto = nutritionState?.todayConsumed ?? {
     kcal: 0,
@@ -474,7 +381,9 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               <Button
                 variant="secondary"
                 size="sm"
-                leadingIcon={<MessageSquare className="h-3.5 w-3.5 text-accent" />}
+                leadingIcon={
+                  <MessageSquare className="h-3.5 w-3.5 text-accent" />
+                }
                 onClick={() =>
                   onOpenChatDraft(
                     t("fitnessDiet.completeProfilePrompt"),
@@ -528,16 +437,13 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               </div>
             ))}
           </div>
-        ) : errorNutrition && subTab === "today" ? (
+        ) : errorNutrition ? (
           <QueryRetryState
             message={t("fitnessDiet.loadError")}
             onRetry={() => void refetchNutrition()}
           />
-        ) : subTab === "today" ? (
-          <div
-            key="today"
-            className={cn("divide-y divide-subtle", subTabAnimated && "motion-rise-fast")}
-          >
+        ) : (
+          <div className="divide-y divide-subtle">
             {/* Target del giorno */}
             <section className="space-y-3 px-4 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-meta">
@@ -642,7 +548,9 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               {nutritionState?.weightTrend14dKg !== null &&
                 nutritionState?.weightTrend14dKg !== undefined && (
                   <div className="text-right">
-                    <div className="text-muted">{t("fitnessDiet.trend14d")}</div>
+                    <div className="text-muted">
+                      {t("fitnessDiet.trend14d")}
+                    </div>
                     <div className="mt-0.5 font-medium tabular-nums text-secondary">
                       {nutritionState.weightTrend14dKg > 0 ? "+" : ""}
                       {roundStep(nutritionState.weightTrend14dKg, 2)} kg
@@ -727,338 +635,8 @@ export function DietDashboardView({ onOpenChatDraft }: DietDashboardViewProps) {
               </section>
             )}
           </div>
-        ) : subTab === "plan" ? (
-          <div
-            key="plan"
-            className={cn("divide-y divide-subtle", subTabAnimated && "motion-rise-fast")}
-          >
-            {!activePlan ? (
-              <div className="px-6 py-12 text-center text-meta">
-                <p className="text-secondary">{t("fitnessDiet.noActivePlan")}</p>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenChatDraft(
-                      t("fitnessDiet.createDietPlanPrompt"),
-                      "dietitian",
-                    )
-                  }
-                  className="tap-target mt-2 font-medium text-accent hover:underline"
-                >
-                  {t("fitnessDiet.askDietitian")}
-                </button>
-              </div>
-            ) : (
-              <>
-                <div className="space-y-2 px-4 py-3 text-meta">
-                  <div className="font-semibold text-primary">
-                    {activePlan.name}
-                  </div>
-                  {/* due colonne solo se ci stanno: a 390 «Riposo: 2200 kcal (P 175 / C 195 /
-                      G 80)» si spezzava a metà parentesi. Con `flex-wrap` ogni riga resta
-                      intera e va sotto quando non c'è spazio. */}
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums text-secondary">
-                    <div>
-                      <span className="text-muted">
-                        {t("fitnessDiet.trainingLabel")}
-                      </span>
-                      {activePlan.trainingDayTargets.kcal} kcal (P{" "}
-                      {activePlan.trainingDayTargets.proteinG} / C{" "}
-                      {activePlan.trainingDayTargets.carbsG} / G{" "}
-                      {activePlan.trainingDayTargets.fatG})
-                    </div>
-                    <div>
-                      <span className="text-muted">
-                        {t("fitnessDiet.restLabel")}
-                      </span>
-                      {activePlan.restDayTargets.kcal} kcal (P{" "}
-                      {activePlan.restDayTargets.proteinG} / C{" "}
-                      {activePlan.restDayTargets.carbsG} / G{" "}
-                      {activePlan.restDayTargets.fatG})
-                    </div>
-                  </div>
-                  <div className="text-micro text-muted">
-                    {t("fitnessDiet.cheatBudget", {
-                      meals: activePlan.cheatConfig.mealsPerWeek,
-                      kcal: activePlan.cheatConfig.bufferKcalPerMeal,
-                    })}
-                  </div>
-                </div>
-
-                {Object.entries(activePlan.weeklyTemplate).map(
-                  ([day, slots]) => (
-                    <section key={day}>
-                      <SectionHeader
-                        title={WEEKDAY_LABELS[day.toLowerCase()] ?? day}
-                      />
-                      {slots.length === 0 ? (
-                        <div className="px-4 py-3 text-meta text-muted">
-                          {t("fitnessDiet.noSlotsConfigured")}
-                        </div>
-                      ) : (
-                        slots.map((slot, i) => (
-                          <ListRow
-                            key={`${day}-${slot.slot}-${i}`}
-                            title={slot.label}
-                            subtitle={MEAL_SLOT_LABELS[slot.slot]}
-                            trailing={
-                              slot.targetKcal ? (
-                                <span className="text-meta tabular-nums text-secondary">
-                                  {slot.targetKcal} kcal
-                                </span>
-                              ) : undefined
-                            }
-                          />
-                        ))
-                      )}
-                    </section>
-                  ),
-                )}
-              </>
-            )}
-          </div>
-        ) : subTab === "recipes" ? (
-          <div key="recipes" className={cn(subTabAnimated && "motion-rise-fast")}>
-            <div className="flex flex-wrap gap-1.5 border-b border-subtle px-4 py-3">
-              <Chip
-                size="sm"
-                tone={recipeSlotFilter === "all" ? "accent" : "neutral"}
-                aria-pressed={recipeSlotFilter === "all"}
-                onClick={() => setRecipeSlotFilter("all")}
-              >
-                {t("fitnessDiet.allRecipes", { count: recipes.length })}
-              </Chip>
-              {PLAN_MEAL_SLOTS.map((slot) => (
-                <Chip
-                  key={slot}
-                  size="sm"
-                  tone={recipeSlotFilter === slot ? "accent" : "neutral"}
-                  aria-pressed={recipeSlotFilter === slot}
-                  onClick={() => setRecipeSlotFilter(slot)}
-                >
-                  {MEAL_SLOT_LABELS[slot]}
-                </Chip>
-              ))}
-            </div>
-
-            {filteredRecipes.length === 0 ? (
-              <div className="px-6 py-12 text-center text-meta text-muted">
-                {t("fitnessDiet.noRecipes")}
-              </div>
-            ) : (
-              filteredRecipes.map((r) => (
-                <div
-                  key={r.id}
-                  className="flex w-full items-center gap-3 border-b border-subtle px-4 py-3 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setSelectedRecipe(r)}
-                    className="min-w-0 flex-1 text-left"
-                  >
-                    <div className="truncate text-body font-medium text-primary">
-                      {r.name}
-                    </div>
-                    <div className="truncate text-meta text-secondary">
-                      {MEAL_SLOT_LABELS[r.mealSlot]} · {Math.round(r.totalKcal)}{" "}
-                      kcal · P {Math.round(r.proteinG)} C{" "}
-                      {Math.round(r.carbsG)} G {Math.round(r.fatG)}
-                    </div>
-                  </button>
-                  <div className="shrink-0">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => void handleQuickLogRecipe(r)}
-                    >
-                      {t("fitnessDiet.logRecipeBtn")}
-                    </Button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        ) : (
-          /* Alimenti (ricerca locale + barcode) */
-          <div
-            key="foods"
-            className={cn("divide-y divide-subtle", subTabAnimated && "motion-rise-fast")}
-          >
-            <div className="space-y-2 px-4 py-3">
-              <div className="flex gap-2">
-                <SearchField
-                  variant="bordered"
-                  className="flex-1"
-                  value={foodQuery}
-                  onChange={(value) => {
-                    setFoodQuery(value);
-                    setBarcodeQuery("");
-                  }}
-                  placeholder={t("fitnessDiet.foodSearchPlaceholder")}
-                  ariaLabel={t("fitnessDiet.foodSearchAria")}
-                  clearAriaLabel={t("common.clearSearch")}
-                />
-                <Button
-                  variant="primary"
-                  size="sm"
-                  loading={searchingFoods}
-                  onClick={() => void handleFoodSearch()}
-                >
-                  {t("fitnessDiet.searchBtn")}
-                </Button>
-              </div>
-
-              <div className="flex gap-2">
-                <FieldInput
-                  type="text"
-                  surface="surface"
-                  value={barcodeQuery}
-                  onChange={(e) => {
-                    setBarcodeQuery(e.target.value);
-                    setFoodQuery("");
-                  }}
-                  placeholder={t("fitnessDiet.barcodePlaceholder")}
-                  aria-label={t("fitnessDiet.barcodeAria")}
-                  className="tap-target flex-1"
-                />
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={!barcodeQuery.trim() || searchingFoods}
-                  onClick={() => void handleFoodSearch()}
-                >
-                  {t("fitnessDiet.barcodeBtn")}
-                </Button>
-              </div>
-            </div>
-
-            {foodResults === null ? (
-              <div className="px-4 py-8 text-center text-meta text-muted">
-                {t("fitnessDiet.foodSearchHint")}
-              </div>
-            ) : foodResults.length === 0 ? (
-              <div className="px-4 py-8 text-center text-meta text-muted">
-                {t("fitnessDiet.noFoodsFound")}
-              </div>
-            ) : (
-              foodResults.map((f) => (
-                <ListRow
-                  key={f.id}
-                  title={f.name}
-                  subtitle={`${f.category} · ${Math.round(f.kcalPer100g)} kcal/100${f.displayUnit} · P ${f.proteinPer100g} C ${f.carbsPer100g} G ${f.fatPer100g}`}
-                  trailing={
-                    f.inSeasonNow ? (
-                      <Chip size="sm" tone="accent">
-                        {t("fitnessDiet.inSeason")}
-                      </Chip>
-                    ) : undefined
-                  }
-                />
-              ))
-            )}
-          </div>
         )}
       </div>
-
-      {/* Sotto-viste in basso: evita di impilare una terza testata sotto le tab del pannello. */}
-      <nav
-        aria-label={t("fitnessDiet.sectionsAria")}
-        className="shrink-0 border-t border-subtle bg-surface px-4 py-2"
-      >
-        <SegmentedControl
-          size="sm"
-          fullWidth
-          className="bg-canvas"
-          ariaLabel={t("fitnessDiet.sectionsAria")}
-          value={subTab}
-          onChange={setSubTab}
-          options={SUB_TAB_OPTIONS}
-        />
-      </nav>
-
-      {/* Sheet dettaglio ricetta */}
-      <ResponsiveSheet
-        open={selectedRecipe !== null}
-        onClose={() => setSelectedRecipe(null)}
-        title={selectedRecipe?.name ?? t("fitnessDiet.recipeFallbackTitle")}
-        subtitle={
-          selectedRecipe
-            ? `${MEAL_SLOT_LABELS[selectedRecipe.mealSlot]} · ${selectedRecipe.prepMinutes} min`
-            : undefined
-        }
-        footer={
-          selectedRecipe ? (
-            <div className="flex items-center justify-between gap-2">
-              <Button
-                variant="danger"
-                size="md"
-                onClick={() => void handleDeleteRecipe(selectedRecipe.id)}
-              >
-                {t("fitnessDiet.deleteRecipeBtn")}
-              </Button>
-              <Button
-                variant="primary"
-                size="md"
-                className="flex-1"
-                onClick={() => void handleQuickLogRecipe(selectedRecipe)}
-              >
-                {t("fitnessDiet.logMealTodayBtn")}
-              </Button>
-            </div>
-          ) : undefined
-        }
-      >
-        {selectedRecipe && (
-          <div className="space-y-4 text-meta">
-            <div className="flex items-center justify-between border-b border-subtle pb-3 tabular-nums">
-              <span className="font-semibold text-primary">
-                {Math.round(selectedRecipe.totalKcal)} kcal
-              </span>
-              <span className="text-secondary">
-                P {Math.round(selectedRecipe.proteinG)}g · C{" "}
-                {Math.round(selectedRecipe.carbsG)}g · G{" "}
-                {Math.round(selectedRecipe.fatG)}g
-              </span>
-            </div>
-
-            <Table
-              aria-label={t("fitnessDiet.ingredientsAria", {
-                name: selectedRecipe.name,
-              })}
-            >
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead>{t("fitnessDiet.ingredientCol")}</TableHead>
-                  <TableHead className="text-right">
-                    {t("fitnessDiet.quantityCol")}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {selectedRecipe.ingredients.map((ing, i) => (
-                  <TableRow key={`${ing.foodId}-${i}`}>
-                    <TableCell>{ing.name}</TableCell>
-                    <TableCell className="text-right tabular-nums text-secondary">
-                      {ing.grams} g
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-
-            {selectedRecipe.instructions && (
-              <div className="border-t border-subtle pt-3">
-                <p className="mb-1 font-medium text-muted">
-                  {t("fitnessDiet.prepTitle")}
-                </p>
-                <p className="whitespace-pre-wrap text-secondary">
-                  {selectedRecipe.instructions}
-                </p>
-              </div>
-            )}
-          </div>
-        )}
-      </ResponsiveSheet>
 
       {/* Sheet Check-in peso/BF */}
       <ResponsiveSheet

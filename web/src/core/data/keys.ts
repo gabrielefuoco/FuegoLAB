@@ -126,6 +126,7 @@ export function fitnessKeys(userId: string) {
     metrics: (windowDays: number) =>
       ["fitness", userId, "metrics", windowDays] as const,
     nutritionState: ["fitness", userId, "nutrition-state"] as const,
+    checkins: ["fitness", userId, "checkins"] as const,
     activePlan: ["fitness", userId, "plans", "active"] as const,
     recipes: ["fitness", userId, "recipes"] as const,
   };

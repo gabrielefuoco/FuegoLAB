@@ -5,7 +5,7 @@ import type { Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { ToastProvider } from "@/core/ui";
-import { DietDashboardView } from "../components/DietDashboardView";
+import { OggiView } from "../components/OggiView";
 import { LiveWorkoutView } from "../components/LiveWorkoutView";
 
 const { createRoot } = await import("react-dom/client");
@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 describe("Fitness polish", () => {
-  test("DietDashboardView: nessuna testata fissa in alto, sotto-viste in basso e un solo rosso pieno", async () => {
+  test("OggiView: nessuna testata fissa in alto e un solo bottone primario", async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.includes("profile/completeness")) {
@@ -86,16 +86,13 @@ describe("Fitness polish", () => {
       });
     }) as typeof fetch;
 
-    const host = monta(<DietDashboardView onOpenChatDraft={() => {}} />);
+    const host = monta(<OggiView onOpenChatDraft={() => {}} />);
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30));
     });
 
-    // Nessuna testata impilata sopra lo scroll: le sotto-viste stanno nel nav in basso.
+    // Nessuna testata impilata sopra lo scroll: le sezioni sono le tab del pannello (230).
     expect(host.querySelector("header")).toBeNull();
-    const bottomNav = host.querySelector('nav[aria-label="Sezioni nutrizione"]');
-    expect(bottomNav).not.toBeNull();
-    expect(host.firstElementChild!.lastElementChild).toBe(bottomNav);
 
     // Un solo bottone primario rosso pieno (+ Pasto); il badge Allenamento usa accent-soft.
     const redButtons = [...host.querySelectorAll("button")].filter((b) =>
@@ -194,7 +191,7 @@ describe("Fitness polish", () => {
     expect(host.textContent).toContain("Nessun allenamento programmato o salvato.");
   });
 
-  test("LiveWorkoutView e DietDashboardView mostrano stato errore con Riprova invece di schermate vuote", async () => {
+  test("LiveWorkoutView e OggiView mostrano stato errore con Riprova invece di schermate vuote", async () => {
     globalThis.fetch = (async () =>
       new Response(JSON.stringify({ message: "Errore server" }), {
         status: 500,
@@ -213,7 +210,7 @@ describe("Fitness polish", () => {
     act(() => radice?.unmount());
     radice = null;
 
-    const dietHost = monta(<DietDashboardView onOpenChatDraft={() => {}} />);
+    const dietHost = monta(<OggiView onOpenChatDraft={() => {}} />);
     await act(async () => {
       await new Promise((r) => setTimeout(r, 40));
     });

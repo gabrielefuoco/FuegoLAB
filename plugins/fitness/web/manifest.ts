@@ -6,6 +6,18 @@ import type { FrontendAppManifest } from "@/core/registry/types";
 import { fitnessCapabilities } from "../capabilities";
 import { fitnessHitlRenderers } from "./hitl/fitnessHitlRenderers";
 
+/** I due pannelli degli agenti Fitness (mappa 12, ticket 230), caricati alla prima apertura. */
+const PalestraPanel = lazy(() =>
+  import("./PalestraPanel").then((module) => ({
+    default: module.PalestraPanel,
+  })),
+);
+const NutrizionePanel = lazy(() =>
+  import("./NutrizionePanel").then((module) => ({
+    default: module.NutrizionePanel,
+  })),
+);
+
 export const fitnessManifest: FrontendAppManifest = definePlugin({
   id: "fitness",
   name: t("fitness.appName"),
@@ -25,6 +37,7 @@ export const fitnessManifest: FrontendAppManifest = definePlugin({
       name: t("fitness.coachName"),
       badgeLabel: t("fitness.coachBadge"),
       description: t("fitness.coachDesc"),
+      panel: { label: t("fitness.panelPalestra"), component: PalestraPanel },
       starters: [t("fitness.starterCoach1"), t("fitness.starterCoach2")],
     },
     {
@@ -34,6 +47,10 @@ export const fitnessManifest: FrontendAppManifest = definePlugin({
       name: t("fitness.dietitianName"),
       badgeLabel: t("fitness.dietitianBadge"),
       description: t("fitness.dietitianDesc"),
+      panel: {
+        label: t("fitness.panelNutrizione"),
+        component: NutrizionePanel,
+      },
       starters: [t("fitness.starterDiet1"), t("fitness.starterDiet2")],
     },
   ],
