@@ -2,12 +2,12 @@
 id: 233
 title: "Fitness: recupero — timer automatico per esercizio (durata in scheda)"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [232]
 milestone: M18
 created: 2026-12-23
-closed: null
+closed: 2026-12-23
 ---
 
 ## Question
@@ -45,3 +45,31 @@ default 90 s), mostrato come barra sticky in fondo al pannello con «Salta».
 - Tre posti possibili per il valore (catalogo, template item, workout exercise): la copia al
   momento dell'avvio sessione evita che cambiare il default in scheda cambi una sessione già fatta.
 - Il timer non deve essere una fonte di verità né un dato di storico.
+
+## Resolution
+
+Chiuso il 2026-12-23.
+
+1. **Dati** — `rest_seconds integer DEFAULT 90 NOT NULL` su `exercises` (default del catalogo) e su
+   `workout_exercises` (copiato alla nascita della sessione, così cambiare il catalogo non cambia
+   una sessione in corso): migration `server/drizzle/0028_fitness_rest_seconds.sql` + voce 28 nel
+   journal. DTO: `ExerciseDto.restSeconds`, `WorkoutExerciseDto.restSeconds`,
+   `CreateExerciseRequest.restSeconds?`, `UpdateExerciseRequest.restSeconds?`.
+2. **Servizio** (`gymService`): `createExercise` default 90 e clamp 15–900 s (`clampRestSeconds`,
+   anche in `updateExercise`); `createWorkout` da scheda o clone copia `ex.restSeconds`;
+   `addExerciseToWorkout` lo copia dall'esercizio; l'idratazione del workout lo espone.
+3. **Catalogo** (`exercisesCatalog`): `restSecondsForCatalogItem` — fondamentali col bilanciere
+   150 s, altri grandi multiarticolari 120 s, isolamento e muscoli piccoli 90 s (seed: Panca Piana
+   Bilanciere 150, Curl Bilanciere 90).
+4. **UI** (`LiveWorkoutView`): dopo «Serie fatta» parte il recupero dell'esercizio corrente — barra
+   in fondo al pannello (`Recupero mm:ss`, linea del tempo, «Salta»), su scadenza `Date.now()` (non
+   un contatore che si ferma quando il telefono si sospende), battito leggero di 250 ms solo mentre
+   corre. «Salta» chiude subito; a fine tempo sparisce; si azzera cambiando esercizio o uscendo
+   dalla sessione. Non è persistito e non entra in ACWR/volume.
+5. **Test** — `fitnessProfileAndCatalog.test.ts` (catalogo: Panca 150, Curl 90);
+   `fitnessService.test.ts` (default 90, override 180, clamp 5→15 e 5000→900, copia nella sessione
+   creata da scheda → 900); `liveWorkout.test.tsx` (dopo «Serie fatta» compare «Recupero» con
+   mm:ss, «Salta» lo chiude, un secondo recupero sparisce da solo a fine tempo). Fixture web
+   aggiornate (`restSeconds` in `fitnessUtils.test`).
+
+Verifica: `bun run typecheck` verde; `bun test plugins/fitness` verde (server + web).

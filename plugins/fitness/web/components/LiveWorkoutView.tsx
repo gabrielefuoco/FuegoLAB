@@ -53,6 +53,20 @@ interface SetDraft {
 
 type SheetKind = "schede" | "complete" | "abort";
 
+interface RestTimer {
+  exId: string;
+  endsAt: number;
+  totalMs: number;
+}
+
+/** mm:ss del recupero (arrotonda per eccesso: 1,2 s → 0:02). */
+function formatRest(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
 function baseDraft(
   we: WorkoutExerciseDto,
   suggestion?: LoadSuggestionDto,
@@ -108,6 +122,8 @@ export function LiveWorkoutView() {
     field: PrescriptionField;
   } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [rest, setRest] = useState<RestTimer | null>(null);
+  const [clockNow, setClockNow] = useState(() => Date.now());
   const [sessionRpe, setSessionRpe] = useState<number | null>(8);
   const [sessionNotes, setSessionNotes] = useState("");
   const [confirmDeletePlannedId, setConfirmDeletePlannedId] = useState<
@@ -181,6 +197,7 @@ export function LiveWorkoutView() {
     setNextSuggestions({});
     setEditing(null);
     setSheet(null);
+    setRest(null);
   }, [activeId]);
 
   // Prima serie senza storico: il carico lo propone il motore (`suggest-load`).
@@ -205,6 +222,24 @@ export function LiveWorkoutView() {
       cancelled = true;
     };
   }, [activeWorkout, currentEx, suggestions]);
+
+  // Il recupero corre solo mentre c'è: un battito leggero aggiorna i secondi, e a fine
+  // tempo la barra sparisce da sola.
+  useEffect(() => {
+    if (!rest) return;
+    const id = setInterval(() => setClockNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [rest]);
+
+  useEffect(() => {
+    if (rest && rest.endsAt <= clockNow) setRest(null);
+  }, [rest, clockNow]);
+
+  // Cambiare esercizio azzera il recupero.
+  const currentExerciseId = currentEx?.id ?? null;
+  useEffect(() => {
+    setRest(null);
+  }, [currentExerciseId]);
 
   const invalidateWorkout = () => {
     void queryClient.invalidateQueries({ queryKey: keys.activeWorkout });
@@ -348,6 +383,15 @@ export function LiveWorkoutView() {
         return copy;
       });
       setEditing(null);
+      const restMs = Math.max(0, currentEx.restSeconds) * 1000;
+      if (restMs > 0) {
+        setClockNow(Date.now());
+        setRest({
+          exId: currentEx.id,
+          endsAt: Date.now() + restMs,
+          totalMs: restMs,
+        });
+      }
       await queryClient.invalidateQueries({ queryKey: keys.activeWorkout });
     } catch (err) {
       handleApiError(err, t("fitnessLive.logSetError"));
@@ -867,6 +911,39 @@ export function LiveWorkoutView() {
           </Button>
         </div>
       </div>
+
+      {/* Il recupero: barra in fondo al pannello, finché il tempo non scade o si salta */}
+      {rest && rest.endsAt > clockNow && (
+        <div className="shrink-0 border-t border-subtle bg-surface px-4 py-2.5 shadow-[0_-12px_24px_-20px_rgba(15,17,22,.45)]">
+          <div className="flex items-center gap-2 text-meta">
+            <span className="text-micro font-semibold uppercase tracking-wider text-muted">
+              {t("fitnessLive.restLabel")}
+            </span>
+            <span className="font-mono text-data tabular-nums text-primary">
+              {formatRest(rest.endsAt - clockNow)}
+            </span>
+            <span className="min-w-0 flex-1" />
+            <button
+              type="button"
+              onClick={() => setRest(null)}
+              className="tap-target -my-1.5 rounded-control px-2 py-1.5 text-meta font-medium text-secondary transition-colors duration-[var(--motion-fast)] hover:text-primary"
+            >
+              {t("fitnessLive.restSkip")}
+            </button>
+          </div>
+          <div className="mt-1.5 h-[3px] w-full overflow-hidden rounded-control bg-elevated">
+            <div
+              className="h-full bg-secondary"
+              style={{
+                width: `${Math.max(
+                  0,
+                  Math.min(100, ((rest.endsAt - clockNow) / rest.totalMs) * 100),
+                )}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Fine sessione */}
       <ResponsiveSheet

@@ -197,6 +197,14 @@
       "when": 1798944400000,
       "tag": "0027_appearance",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1799030800000,
+      "tag": "0028_fitness_rest_seconds",
+      "breakpoints": true
     }
   ]
 }
+

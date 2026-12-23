@@ -635,6 +635,8 @@ export const STRINGS_IT = {
     sessionProgressPlanned: "{index} di {total} · {sets} / {planned} serie",
     nextSetLabel: "Prossima serie",
     logSet: "Serie fatta",
+    restLabel: "Recupero",
+    restSkip: "Salta",
     noSetsYet: "Nessuna serie ancora.",
     hintEngine: "Suggerito dal motore",
     hintWithReason: "Suggerito dal motore · {reason}",

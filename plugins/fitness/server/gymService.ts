@@ -105,6 +105,12 @@ function toVariantDto(row: VariantRow): ExerciseVariantDto {
   };
 }
 
+/** Il recupero si tiene fra 15 s e 15 minuti: fuori scala è un errore di chi chiama. */
+function clampRestSeconds(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return 90;
+  return Math.min(900, Math.max(15, Math.round(value)));
+}
+
 function toExerciseDto(
   row: ExerciseRow,
   variants: VariantRow[],
@@ -120,6 +126,7 @@ function toExerciseDto(
     defaultRepTarget: row.defaultRepTarget,
     defaultTargetRpe: row.defaultTargetRpe,
     loadIncrementKg: row.loadIncrementKg,
+    restSeconds: row.restSeconds,
     archived: row.archived,
     variants: variants.map(toVariantDto),
   };
@@ -353,6 +360,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
         repMax: we.repMax,
         repTarget: we.repTarget,
         targetRpe: we.targetRpe,
+        restSeconds: we.restSeconds,
         preExerciseFatigue: we.preExerciseFatigue,
         sets: setsByWoEx.get(we.id) ?? [],
       });
@@ -596,6 +604,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
           defaultRepTarget: input.defaultRepTarget ?? 8,
           defaultTargetRpe: input.defaultTargetRpe ?? 8.0,
           loadIncrementKg: input.loadIncrementKg ?? 2.5,
+          restSeconds: clampRestSeconds(input.restSeconds),
           archived: false,
         })
         .run();
@@ -647,6 +656,9 @@ export function createGymService(deps: GymServiceDeps = {}) {
     }
     if (patch.loadIncrementKg !== undefined) {
       updates.loadIncrementKg = patch.loadIncrementKg;
+    }
+    if (patch.restSeconds !== undefined) {
+      updates.restSeconds = clampRestSeconds(patch.restSeconds);
     }
     if (patch.archived !== undefined) updates.archived = patch.archived;
 
@@ -999,6 +1011,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
       repMax: number;
       repTarget: number;
       targetRpe: number;
+      restSeconds: number;
     }> = [];
 
     if (input.templateId) {
@@ -1017,6 +1030,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
           repMax: item.repMax ?? ex.defaultRepMax,
           repTarget: item.repTarget ?? ex.defaultRepTarget,
           targetRpe: item.targetRpe ?? ex.defaultTargetRpe,
+          restSeconds: ex.restSeconds,
         });
       });
     } else if (input.cloneFromWorkoutId) {
@@ -1034,6 +1048,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
           repMax: ex.repMax,
           repTarget: ex.repTarget,
           targetRpe: ex.targetRpe,
+          restSeconds: ex.restSeconds,
         });
       });
     }
@@ -1070,6 +1085,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
           repMax: item.repMax,
           repTarget: item.repTarget,
           targetRpe: item.targetRpe,
+          restSeconds: item.restSeconds,
           preExerciseFatigue: 0,
         })
         .run();
@@ -1294,6 +1310,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
         repMax,
         repTarget,
         targetRpe,
+        restSeconds: ex.restSeconds,
         preExerciseFatigue,
       })
       .run();

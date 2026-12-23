@@ -56,6 +56,7 @@ precedenti, lo scrive e lo dice con una **notifica** (niente messaggio in chat).
 
 ## Decisions so far
 
+- [Fitness: recupero](tickets/233-fitness-recupero.md) — **chiuso il 2026-12-23**: `rest_seconds` su esercizio e sessione (default 90, clamp 15–900, migration 0028), catalogo con recuperi sensati, barra «Recupero mm:ss · Salta» in fondo al pannello dopo ogni serie.
 - [Fitness: Allenamento](tickets/232-fitness-allenamento.md) — **chiuso il 2026-12-23**: banco di lavoro (oggi in display + Avvia; prossime; schede in un foglio), in sessione l esercizio corrente grande con prescrizione serif dal motore (tocco → stepper, RPE a 0,5), «Serie fatta» in un tap, riga esercizi, «Interrompi» con conferma; vista riscritta e api/stringhe orfane rimosse.
 - [Fitness: Nutrizionista chat-first](tickets/231-fitness-nutrizionista-chat-first.md) — **chiuso il 2026-12-23**: Oggi/Piano/Ricette/Corpo in sola lettura, chip e «Modifica in chat» che lasciano la frase pronta per il Nutrizionista (frasi in `strings.it`), via fogli di scrittura e cestini, nuovo tool `diet_propose_checkin` (card «Check-in corpo»).
 - [Fitness: catalogo alimenti](tickets/238-fitness-catalogo-alimenti.md) — **chiuso il 2026-12-23**: `ensureFoodCatalogue` alla prima richiesta utile (CREA con timeout 30 s, ripiego USDA 65, single-flight), coerenza di Atwater sui prodotti OpenFoodFacts, attribuzione CREA/USDA/OFF nel pannello Nutrizione, README e script `seed:*` sistemati.
@@ -74,7 +75,6 @@ precedenti, lo scrive e lo dice con una **notifica** (niente messaggio in chat).
 
 ## I ticket aperti
 
-- [Fitness: recupero](tickets/233-fitness-recupero.md) — timer per esercizio, barra sticky.
 - [Fitness: fine sessione](tickets/234-fitness-fine-sessione.md) — foglio riepilogo + RPE 0,5 + nota, auto-proposta; «Interrompi».
 - [Fitness: sessione dimenticata](tickets/235-fitness-sessione-dimenticata.md) — chiusura a 4 ore, stima dell'agente, notifica, chip in Storico.
 - [Fitness: onboarding e check-in con i moduli](tickets/236-fitness-onboarding-moduli.md) — profilo e check-in come moduli in chat.

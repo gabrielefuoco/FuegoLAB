@@ -441,6 +441,54 @@ describe("Fitness G-37 & G-38: Isolamento Multi-Utente (NOT_FOUND)", () => {
   });
 });
 
+describe("Fitness recupero tra le serie (ticket 233)", () => {
+  test("restSeconds: default 90, override con clamp 15–900, copiato nella sessione", () => {
+    const h = createHarness();
+    const gym = createGymService({ db: h.db });
+
+    const plain = gym.createExercise("user-a", {
+      name: "Esercizio senza recupero dichiarato",
+      primaryMuscle: "chest",
+    });
+    expect(plain.restSeconds).toBe(90);
+
+    const heavy = gym.createExercise("user-a", {
+      name: "Squat pesante",
+      primaryMuscle: "quads",
+      restSeconds: 180,
+    });
+    expect(heavy.restSeconds).toBe(180);
+    // Fuori scala: si tiene fra 15 s e 15 minuti.
+    expect(
+      gym.updateExercise("user-a", heavy.id, { restSeconds: 5 }).restSeconds,
+    ).toBe(15);
+    expect(
+      gym.updateExercise("user-a", heavy.id, { restSeconds: 5000 }).restSeconds,
+    ).toBe(900);
+
+    const { template } = gym.upsertTemplateSync("user-a", {
+      mode: "create",
+      name: "Scheda recupero",
+      items: [
+        {
+          exerciseId: heavy.id,
+          variantId: heavy.variants[0]!.id,
+          repMin: 5,
+          repMax: 8,
+          repTarget: 6,
+          targetRpe: 8,
+        },
+      ],
+    });
+    const workout = gym.startOrCreateWorkout("user-a", {
+      templateId: template.id,
+      status: "active",
+    });
+    // La sessione porta il recupero dell'esercizio al momento in cui nasce.
+    expect(workout.exercises[0]!.restSeconds).toBe(900);
+  });
+});
+
 describe("Fitness Tool & HITL End-to-End (Propose -> Pending -> Confirm -> Dominio)", () => {
 
   test("diet_propose_checkin: card HITL 'Check-in corpo' → conferma scrive il check-in e aggiorna il peso del profilo", async () => {

@@ -37,6 +37,7 @@ function makeExercise(overrides: Partial<ExerciseDto> = {}): ExerciseDto {
     defaultRepTarget: 8,
     defaultTargetRpe: 8,
     loadIncrementKg: 2.5,
+    restSeconds: 90,
     archived: false,
     variants: [
       {
@@ -101,6 +102,7 @@ describe("fitness pure utils", () => {
         primaryMuscle: "back",
         secondaryMuscles: ["biceps"],
         loadIncrementKg: 2.5,
+        restSeconds: 90,
         variantId: "v-2",
         variantName: "Presa larga",
         leverageFactor: 1,
@@ -132,6 +134,7 @@ describe("fitness pure utils", () => {
         primaryMuscle: "chest",
         secondaryMuscles: ["triceps"],
         loadIncrementKg: 2.5,
+        restSeconds: 90,
         variantId: "v-1",
         variantName: "Standard",
         leverageFactor: 1,

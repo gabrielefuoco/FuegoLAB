@@ -113,6 +113,7 @@ const EX_1 = {
   repMax: 8,
   repTarget: 8,
   targetRpe: 8,
+  restSeconds: 2,
   preExerciseFatigue: 0,
   sets: [],
 };
@@ -299,6 +300,55 @@ describe("Allenamento: banco di lavoro (ticket 232)", () => {
       reps: 8,
       rpe: 8.5,
     });
+  });
+
+  test("dopo «Serie fatta» parte il recupero dell'esercizio: «Salta» lo chiude, a fine tempo sparisce", async () => {
+    mockApi({
+      "workouts/active": () => activeWorkout([EX_1]),
+      "fitness/suggest-load": () => ({
+        suggestedWeightKg: 92.5,
+        lastWeightKg: null,
+        deltaKg: 0,
+        reasons: [],
+      }),
+      "api/fitness/workouts/w-1/sets": () => ({
+        set: {
+          id: "set-1",
+          workoutExerciseId: "we-1",
+          setNumber: 1,
+          setType: "working",
+          weightKg: 92.5,
+          reps: 8,
+          rpe: 8,
+          e1rmKg: 115,
+          createdAt: "2026-12-23T18:05:00.000Z",
+        },
+        workoutExerciseId: "we-1",
+        nextSetSuggestion: null,
+      }),
+    });
+    const host = monta(<LiveWorkoutView />);
+    await flush();
+
+    expect(host.textContent).not.toContain("Recupero");
+    clicca(bottone(host, "Serie fatta")!);
+    await flush();
+
+    // La barra del recupero compare con il tempo dell'esercizio (2 s → 0:02) e «Salta».
+    expect(host.textContent).toContain("Recupero");
+    expect(host.textContent).toMatch(/0:0[12]/);
+    clicca(bottone(host, "Salta")!);
+    await flush();
+    expect(host.textContent).not.toContain("Recupero");
+
+    // Un'altra serie: il recupero parte di nuovo e a fine tempo sparisce da solo.
+    clicca(bottone(host, "Serie fatta")!);
+    await flush();
+    expect(host.textContent).toContain("Recupero");
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 2300));
+    });
+    expect(host.textContent).not.toContain("Recupero");
   });
 
   test("la riga degli esercizi apre l'altro esercizio", async () => {

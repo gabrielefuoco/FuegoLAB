@@ -37,6 +37,19 @@ export interface ExerciseSeedSummary {
 
 export const MUSCLE_GROUPS = FITNESS_MUSCLE_GROUPS;
 
+/**
+ * Recupero di default del catalogo (ticket 233): i fondamentali col bilanciere 2:30, gli
+ * altri multiarticolari 2:00, isolamento e muscoli piccoli 1:30. È solo il punto di
+ * partenza: si cambia per esercizio con `restSeconds` (15 s – 15 min).
+ */
+export function restSecondsForCatalogItem(item: CatalogExerciseSeed): number {
+  const big = ["chest", "back", "quads", "hamstrings", "glutes"];
+  if (big.includes(item.primaryMuscle)) {
+    return item.equipment === "barbell" ? 150 : 120;
+  }
+  return 90;
+}
+
 export const FITNESS_EXERCISES_CATALOG: readonly CatalogExerciseSeed[] = [
   // CHEST (6)
   {
@@ -713,6 +726,7 @@ export function seedExercisesForInstance(
           defaultRepTarget: item.defaultRepTarget,
           defaultTargetRpe: item.defaultTargetRpe,
           loadIncrementKg: item.loadIncrementKg,
+          restSeconds: restSecondsForCatalogItem(item),
           archived: false,
         })
         .run();

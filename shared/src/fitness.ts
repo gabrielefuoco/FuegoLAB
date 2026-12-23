@@ -147,6 +147,8 @@ export interface ExerciseDto {
   defaultRepTarget: number;
   defaultTargetRpe: number;
   loadIncrementKg: number;
+  /** Secondi di recupero tra le serie (ticket 233). */
+  restSeconds: number;
   archived: boolean;
   variants: ExerciseVariantDto[];
 }
@@ -161,6 +163,7 @@ export interface CreateExerciseRequest {
   defaultRepTarget?: number;
   defaultTargetRpe?: number;
   loadIncrementKg?: number;
+  restSeconds?: number;
   defaultVariantName?: string;
 }
 
@@ -174,6 +177,7 @@ export interface UpdateExerciseRequest {
   defaultRepTarget?: number;
   defaultTargetRpe?: number;
   loadIncrementKg?: number;
+  restSeconds?: number;
   archived?: boolean;
 }
 
@@ -236,6 +240,8 @@ export interface WorkoutExerciseDto {
   repMax: number;
   repTarget: number;
   targetRpe: number;
+  /** Recupero di questo esercizio nella sessione (ticket 233). */
+  restSeconds: number;
   preExerciseFatigue: number;
   sets: WorkoutSetDto[];
 }

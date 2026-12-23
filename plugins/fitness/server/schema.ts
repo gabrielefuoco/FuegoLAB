@@ -99,6 +99,8 @@ export const exercises = sqliteTable(
     defaultRepTarget: integer("default_rep_target").notNull().default(8),
     defaultTargetRpe: real("default_target_rpe").notNull().default(8.0),
     loadIncrementKg: real("load_increment_kg").notNull().default(2.5),
+    /** Secondi di recupero tra le serie (ticket 233): default 90, copiato nella sessione. */
+    restSeconds: integer("rest_seconds").notNull().default(90),
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [
@@ -205,6 +207,8 @@ export const workoutExercises = sqliteTable(
     repMax: integer("rep_max").notNull(),
     repTarget: integer("rep_target").notNull(),
     targetRpe: real("target_rpe").notNull(),
+    /** Recupero dell'esercizio al momento della sessione (ticket 233): copiato dal catalogo. */
+    restSeconds: integer("rest_seconds").notNull().default(90),
     preExerciseFatigue: real("pre_exercise_fatigue").notNull().default(0),
   },
   (t) => [

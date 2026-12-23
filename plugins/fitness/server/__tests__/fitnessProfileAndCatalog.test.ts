@@ -295,6 +295,14 @@ describe("Ticket 033 — Catalogo esercizi e seed idempotente", () => {
     expect(first.inserted).toBe(FITNESS_EXERCISES_CATALOG.length);
     expect(first.skipped).toBe(0);
 
+    // Recupero di default del catalogo (ticket 233): fondamentali col bilanciere 2:30,
+    // isolamento 1:30.
+    const seeded = gym.listExercises("user-a");
+    expect(seeded.find((e) => e.name === "Panca Piana Bilanciere")?.restSeconds).toBe(
+      150,
+    );
+    expect(seeded.find((e) => e.name === "Curl Bilanciere")?.restSeconds).toBe(90);
+
     // Aggiunge un esercizio custom dell'utente + uno con lo stesso nome di un esercizio di catalogo
     const custom = gym.createExercise("user-a", {
       name: "Panca Presa Stretta Custom",
