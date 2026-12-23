@@ -14,7 +14,10 @@ import {
   defineBackendApp,
   type RegisteredBackendApp,
 } from "@core/registry/defineBackendApp";
-import type { BackendAgentDefinition } from "@core/registry/types";
+import type {
+  BackendAgentDefinition,
+  PluginDefaultRoutine,
+} from "@core/registry/types";
 import type { PluginSecretReader } from "@core/secrets/service";
 import { filmCapabilities } from "../capabilities";
 import {
@@ -108,6 +111,22 @@ const PreviewBodySchema = Type.Object(
   { additionalProperties: false },
 );
 
+/**
+ * Routine di default settimanale dell'istanza YACA (ticket 07): ogni domenica alle 20:00
+ * (ora italiana) controlla `stato` e propone voti/ricompilazione solo se ci sono novità;
+ * altrimenti risponde in una riga senza aprire card né fare rumore.
+ * Restano modificabili e disattivabili dalla schermata Routine del Core.
+ */
+export const FILM_DEFAULT_ROUTINE: PluginDefaultRoutine = {
+  agentId: "yaca",
+  name: "Revisione settimanale",
+  instruction:
+    'Controlla `stato` del profilo attivo (e `semi` se serve). Se `segnaliDopo` ≥ 3 oppure ci sono titoli visti senza voto (`tipo: "watched"`), chiama `proponi_voti` e, solo se `segnaliDopo` ≥ 3, suggerisci all\'utente di ricompilare con `compila` dopo la conferma (non lanciare `compila` da sola). Se non c\'è niente di nuovo, rispondi in una riga che è tutto tranquillo senza proporre nulla.',
+  triggerKind: "schedule",
+  cron: "0 20 * * 0",
+  timezone: "Europe/Rome",
+};
+
 export interface CreateFilmBackendAppOptions {
   db?: CoreDb;
   /** Risolve l'istanza di una rotta (`?instance=` o istanza di default dell'utente). */
@@ -180,6 +199,7 @@ export function createFilmBackendApp(
     defaultInstanceName: "Cinema",
     secrets: [{ key: FILM_TOKEN_SECRET_KEY, label: "Token API YACA" }],
     agents: { yaca: yacaAgent },
+    defaultRoutine: FILM_DEFAULT_ROUTINE,
     hitlHandlers: createFilmHitlHandlers({ yaca }),
 
     mountRoutes(api: Hono<AppEnv>) {
@@ -1018,12 +1038,22 @@ export {
 } from "./detail";
 export {
   FILM_DELETE_PROFILE_ACTION_TYPE,
+  FILM_VOTES_ACTION_TYPE,
+  FILM_VOTES_MAX_ITEMS,
+  FILM_VOTE_CHOICES,
   PROFILE_DELETE_LOSSES,
   createFilmHitlHandlers,
   filmDeleteProfileDedupeKey,
+  filmVotesDedupeKey,
   type FilmDeleteProfilePayload,
   type FilmDeleteProfileResult,
   type FilmHitlHandlersOptions,
+  type FilmVoteChoice,
+  type FilmVoteItem,
+  type FilmVoteOutcome,
+  type FilmVoteOutcomeStatus,
+  type FilmVotesPayload,
+  type FilmVotesResult,
 } from "./hitlHandlers";
 export { FILM_TOOL_LABELS, createTools, type FilmToolsDeps } from "./tools";
 export { YACA_SYSTEM_PROMPT } from "./prompt";

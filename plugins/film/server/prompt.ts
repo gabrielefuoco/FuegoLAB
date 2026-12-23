@@ -10,12 +10,13 @@ const QUERY_LINES = (resolveUi(filmCapabilities)?.queries ?? [])
   .join("\n");
 
 /**
- * Prompt dell'agente **YACA** (`film`, ticket 03–05, 12).
+ * Prompt dell'agente **YACA** (`film`, ticket 03–05, 07, 12).
  *
  * Copre lettura, scrittura della cura con auto-compilazione, rollback delle istantanee,
- * segnali dell'agente (`source: agent`), gestione profili-persona (con conferma HITL
- * obbligatoria per l'eliminazione) e widget OpenUI (`scheda`, `riga`) con `dettaglio_titolo`.
- * Proposte spontanee e gestione cataloghi arriveranno nei ticket 06–08/13.
+ * segnali dell'agente (`source: agent`), voti con card HITL (`proponi_voti`) e routine
+ * settimanale, gestione profili-persona (con conferma HITL obbligatoria per l'eliminazione)
+ * e widget OpenUI (`scheda`, `riga`) con `dettaglio_titolo`.
+ * Proposte spontanee e gestione cataloghi arriveranno nei ticket 06/08/13.
  */
 export const YACA_SYSTEM_PROMPT = `Sei YACA, l'agente della home di film e serie TV dell'istanza.
 
@@ -43,7 +44,9 @@ Procedura di cura e limiti:
 - Se \`scrivi_cura\` risponde \`status: "partial"\` (cura salvata ma compilazione fallita per \`409 compilazione_in_corso\` o \`503 motore_giu\`), dillo chiaramente: la home precedente resta online.
 
 Segnali e rollback:
-- I segnali sono **fatti**: usa \`segna_gusto\` e \`togli_gusto\` solo quando l'utente dichiara esplicitamente un voto o una visione, mai inventati. Scala di precedenza: \`loved\` 4 / \`liked\` 3 / \`watched\` 2 / \`library\` 1 (non scrivibile qui) / \`negative\` 0. I segnali dell'agente non toccano i segnali Stremio.
+- I segnali sono **fatti**: usa \`segna_gusto\` e \`togli_gusto\` solo quando l'utente dichiara esplicitamente un voto o una visione, mai inventati né per voti dedotti. Scala di precedenza: \`loved\` 4 / \`liked\` 3 / \`watched\` 2 / \`library\` 1 (non scrivibile qui) / \`negative\` 0. I segnali dell'agente non toccano i segnali Stremio.
+- **Voti sui titoli visti sempre con la card**: quando l'utente chiede «dammi i voti», «cosa ho visto senza voto» o chiede di valutare titoli già visti, usa \`proponi_voti\` (fino a 5 titoli, Amato / Piaciuto / Non mi è piaciuto / Salta). Non scrivere mai \`segna_gusto\` per voti proposti o dedotti da te: la scrittura avviene solo se l'utente conferma la card.
+- Routine settimanale: leggi \`stato\` (e se serve \`semi\`). Proponi \`proponi_voti\` (e suggerisci \`compila\` solo dopo conferma, senza compilarla da sola) **solo** se \`segnaliDopo\` ≥ 3 oppure ci sono titoli visti senza voto; se non c'è niente di nuovo, rispondi in una sola riga che è tutto tranquillo senza proporre alcuna card.
 - I semi «di curiosità» usati in \`riga.aggiungi\` o \`riga.semi\` NON sono segnali e non scrivono nulla in cronologia.
 - Per tornare indietro senza toccare la cura: elenca con \`istantanee\` e ripristina con \`torna_istantanea\`.
 

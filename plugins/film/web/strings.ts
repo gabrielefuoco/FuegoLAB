@@ -104,6 +104,21 @@ export const FILM_STRINGS = {
     `Profilo eliminato: ${nome}`,
   hitlDeleteProfileReceiptKept: (nome: string) =>
     `Profilo mantenuto: ${nome}`,
+  hitlVotesHeader: "Voti sui titoli visti",
+  hitlVotesIntro:
+    "Scegli cosa salvare nei segnali dell'agente. I titoli lasciati su Salta non vengono toccati.",
+  hitlVoteChoiceLoved: "Amato",
+  hitlVoteChoiceLiked: "Piaciuto",
+  hitlVoteChoiceNegative: "Non mi è piaciuto",
+  hitlVoteChoiceSkip: "Salta",
+  hitlVotesGroupAria: (titolo: string) => `Voto per ${titolo}`,
+  hitlVotesReceiptRejected: "Voti annullati: nessun segnale scritto",
+  hitlVotesReceiptDefault: "Voti confermati",
+  hitlVotesOutcomeWritten: (label: string) => `Scritto: ${label}`,
+  hitlVotesOutcomeSkipped: "Saltato",
+  hitlVotesOutcomeError: "Errore",
+  hitlVotesSignalsAfterNote:
+    "segnaliDopo è aumentato: puoi ricompilare dalla chat o aspettare la routine settimanale.",
   stateTitle: "Stato home",
   stateLoading: "Carico lo stato della home…",
   stateError: "Impossibile caricare lo stato del profilo da YACA.",

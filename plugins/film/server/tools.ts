@@ -10,9 +10,14 @@ import {
 } from "./detail";
 import {
   FILM_DELETE_PROFILE_ACTION_TYPE,
+  FILM_VOTES_ACTION_TYPE,
+  FILM_VOTES_MAX_ITEMS,
   PROFILE_DELETE_LOSSES,
   filmDeleteProfileDedupeKey,
+  filmVotesDedupeKey,
   type FilmDeleteProfilePayload,
+  type FilmVoteItem,
+  type FilmVotesPayload,
 } from "./hitlHandlers";
 import {
   YACA_PROFILE_EMOJI_MAX,
@@ -59,6 +64,7 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   rinomina_profilo: "Rinomino il profilo...",
   attiva_profilo: "Cambio il profilo attivo...",
   elimina_profilo: "Preparo conferma eliminazione profilo...",
+  proponi_voti: "Preparo la card dei voti...",
 };
 
 const MAX_SEEDS = 50;
@@ -522,6 +528,17 @@ const DeleteProfileParamsSchema = Type.Object({
     description:
       "Id del profilo per cui proporre la card di conferma eliminazione (leggilo con `profili`). NON elimina subito.",
   }),
+});
+
+const ProposeVotesParamsSchema = Type.Object({
+  quanti: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: FILM_VOTES_MAX_ITEMS,
+      description: `Numero massimo di titoli visti senza voto da includere nella card (1-${FILM_VOTES_MAX_ITEMS}, default ${FILM_VOTES_MAX_ITEMS}).`,
+    }),
+  ),
+  profileId: OptionalProfileId,
 });
 
 export interface FilmToolsDeps {
@@ -1391,6 +1408,163 @@ export function createTools(
             name: target.name,
             losses,
             summary: `Card di conferma inviata per eliminare "${target.name}". Aspetta la decisione dell'utente: nessuna eliminazione è stata eseguita.`,
+          });
+        } catch (err) {
+          return errorResult(err);
+        }
+      },
+    },
+
+    {
+      name: "proponi_voti",
+      label: FILM_TOOL_LABELS.proponi_voti!,
+      description:
+        "Legge i semi del profilo attivo (`GET /api/agent/v1/seeds`), seleziona fino a 5 titoli visti e non ancora votati (segnale più forte `watched`, i più recenti), arricchisce poster e anno e crea una card HITL `film.voti` con Amato / Piaciuto / Non mi è piaciuto / Salta. Non scrive alcun segnale finché l'utente non conferma.",
+      parameters: ProposeVotesParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof ProposeVotesParamsSchema>) {
+        const instanceId = ctx.instanceId;
+        if (!instanceId) return missingInstanceResult();
+        const quanti = clampInt(params.quanti, FILM_VOTES_MAX_ITEMS, 1, FILM_VOTES_MAX_ITEMS);
+        const profileId = params.profileId?.trim() || undefined;
+
+        try {
+          const qs = buildQuery({ profileId });
+          const payload = asRecord(
+            await yaca.requestForInstance(instanceId, `/api/agent/v1/seeds${qs}`, {
+              method: "GET",
+            }),
+          );
+          const rawSeeds = Array.isArray(payload.semi) ? payload.semi : [];
+
+          // `/seeds` riporta il segnale più forte per `tmdbId`: `watched` significa visto e non ancora votato.
+          const watched = rawSeeds
+            .map((entry, idx) => ({ seed: asRecord(entry), idx }))
+            .filter(({ seed }) => {
+              const tmdbId = seed.tmdbId;
+              return (
+                seed.tipo === "watched" &&
+                typeof tmdbId === "number" &&
+                Number.isSafeInteger(tmdbId) &&
+                tmdbId > 0
+              );
+            })
+            .sort((a, b) => {
+              const ta = typeof a.seed.at === "string" ? Date.parse(a.seed.at) : Number.NaN;
+              const tb = typeof b.seed.at === "string" ? Date.parse(b.seed.at) : Number.NaN;
+              const aValid = Number.isFinite(ta);
+              const bValid = Number.isFinite(tb);
+              if (aValid && bValid && ta !== tb) return tb - ta;
+              if (aValid !== bValid) return aValid ? -1 : 1;
+              return a.idx - b.idx;
+            });
+
+          const uniqueSeeds: Array<Record<string, unknown>> = [];
+          const seenIds = new Set<number>();
+          for (const { seed } of watched) {
+            const tmdbId = seed.tmdbId as number;
+            if (seenIds.has(tmdbId)) continue;
+            seenIds.add(tmdbId);
+            uniqueSeeds.push(seed);
+            if (uniqueSeeds.length >= quanti) break;
+          }
+
+          if (uniqueSeeds.length === 0) {
+            return textResult({
+              status: "ok",
+              proposed: false,
+              count: 0,
+              message: "Nessun titolo visto senza voto.",
+            });
+          }
+
+          const items: FilmVoteItem[] = [];
+          for (const seed of uniqueSeeds) {
+            const tmdbId = seed.tmdbId as number;
+            const fallbackTitle = asString(seed.titolo) ?? `TMDB ${tmdbId}`;
+            const rawMedium = asString(seed.medium)?.toLowerCase();
+            const preferredMedium: "movie" | "series" =
+              rawMedium === "series" || rawMedium === "tv" ? "series" : "movie";
+
+            let titolo = fallbackTitle;
+            let anno: string | null = null;
+            let poster: string | null = null;
+
+            // Arricchimento best-effort: un titolo senza meta o poster resta votabile.
+            try {
+              const meta = await detail.getDetailForInstance(
+                instanceId,
+                tmdbId,
+                preferredMedium,
+              );
+              titolo = meta.titolo || fallbackTitle;
+              anno = meta.anno;
+              poster = meta.poster;
+            } catch (err) {
+              // `/seeds` non dichiara sempre `medium`: se `movie` dà 404 proviamo `series`.
+              if (!rawMedium && err instanceof YacaApiError && err.status === 404) {
+                try {
+                  const meta = await detail.getDetailForInstance(
+                    instanceId,
+                    tmdbId,
+                    "series",
+                  );
+                  titolo = meta.titolo || fallbackTitle;
+                  anno = meta.anno;
+                  poster = meta.poster;
+                } catch {
+                  // Degrado pulito: restano titolo di /seeds e poster nullo.
+                }
+              }
+            }
+
+            items.push({
+              tmdbId,
+              titolo,
+              anno,
+              poster,
+              choice: "salta",
+            });
+          }
+
+          const hitlPayload: FilmVotesPayload = {
+            title:
+              items.length === 1
+                ? "Vota 1 titolo visto"
+                : `Vota ${items.length} titoli visti`,
+            ...(profileId ? { profileId } : {}),
+            items,
+          };
+
+          const { action, deduplicated } = proposePendingAction(
+            {
+              userId: ctx.userId,
+              instanceId: ctx.chatInstanceId ?? null,
+              proposedBy: ctx.authorId ?? ctx.userId,
+              appId: ctx.appId,
+              chatId: ctx.chatId,
+              turnId: ctx.turnId,
+              actionType: FILM_VOTES_ACTION_TYPE,
+              payload: hitlPayload,
+              dedupeKey: filmVotesDedupeKey(hitlPayload),
+            },
+            { database: deps.database },
+          );
+
+          if (!deduplicated) {
+            ctx.emitHitlProposed(action);
+          }
+
+          return textResult({
+            status: "pending_user_confirmation",
+            createdActionId: action.id,
+            deduplicated,
+            count: items.length,
+            items: items.map(({ tmdbId, titolo, anno }) => ({
+              tmdbId,
+              titolo,
+              anno,
+            })),
+            summary: `Card dei voti inviata con ${items.length} ${items.length === 1 ? "titolo visto senza voto" : "titoli visti senza voto"}. Nessun segnale è stato scritto finché l'utente non conferma.`,
           });
         } catch (err) {
           return errorResult(err);

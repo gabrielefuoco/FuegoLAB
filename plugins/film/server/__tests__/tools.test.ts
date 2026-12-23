@@ -16,6 +16,7 @@ import type { PluginSecretReader } from "@core/secrets/service";
 import {
   FILM_DELETE_PROFILE_ACTION_TYPE,
   FILM_TOOL_LABELS,
+  FILM_VOTES_ACTION_TYPE,
   PROFILE_DELETE_LOSSES,
   YACA_SYSTEM_PROMPT,
   createFilmBackendApp,
@@ -154,7 +155,7 @@ const PROFILE_TOOLS = [
   "elimina_profilo",
 ] as const;
 
-const EXPECTED_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS, ...PROFILE_TOOLS] as const;
+const EXPECTED_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS, ...PROFILE_TOOLS, "proponi_voti"] as const;
 
 describe("plugin film — registrazione agente e prompt (ticket 03–04, 12)", () => {
   test("registra i tool di lettura, scrittura, profili e handler HITL sull'agente yaca", () => {
@@ -169,6 +170,7 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04, 12)", (
       skills: "readonly",
     });
     expect(Object.keys(app.hitlHandlers)).toContain(FILM_DELETE_PROFILE_ACTION_TYPE);
+    expect(Object.keys(app.hitlHandlers)).toContain(FILM_VOTES_ACTION_TYPE);
 
     const tools = agent!.createTools(makeCtx());
     expect(tools.map((t) => t.name)).toEqual([...EXPECTED_TOOLS]);
