@@ -34,6 +34,13 @@ const OnboardingBodySchema = Type.Object(
   { additionalProperties: false },
 );
 
+const ActivateProfileBodySchema = Type.Object(
+  {
+    profileId: Type.String({ minLength: 1, maxLength: 128 }),
+  },
+  { additionalProperties: false },
+);
+
 export interface CreateFilmBackendAppOptions {
   db?: CoreDb;
   /** Risolve l'istanza di una rotta (`?instance=` o istanza di default dell'utente). */
@@ -106,6 +113,28 @@ export function createFilmBackendApp(
         } catch {
           return undefined;
         }
+      };
+
+      const respondYacaError = (
+        c: Parameters<typeof jsonError>[0],
+        err: unknown,
+        fallbackMessage: string,
+      ) => {
+        if (err instanceof YacaApiError) {
+          return c.json(
+            {
+              code: err.code,
+              message: err.message,
+            },
+            err.status as 400 | 401 | 404 | 409 | 429 | 500 | 502 | 503,
+          );
+        }
+        return jsonError(c, "INTERNAL", fallbackMessage, 500);
+      };
+
+      const readProfileIdQuery = (c: Parameters<typeof jsonError>[0]) => {
+        const raw = c.req.query("profileId");
+        return raw && raw.trim() ? raw.trim() : undefined;
       };
 
       // GET /api/film/status?instance=
@@ -271,6 +300,102 @@ export function createFilmBackendApp(
           });
         }
       });
+
+      // --- Rotte Home viva in sola lettura (ticket 02) ---
+
+      // GET /api/film/state?instance=&profileId=
+      api.get("/film/state", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        try {
+          const state = await yaca.getStateForInstance(
+            instanceId,
+            readProfileIdQuery(c),
+          );
+          return c.json(state);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile leggere lo stato del profilo YACA.",
+          );
+        }
+      });
+
+      // GET /api/film/rows?instance=&profileId=
+      api.get("/film/rows", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        try {
+          const rows = await yaca.getRowsForInstance(
+            instanceId,
+            readProfileIdQuery(c),
+          );
+          return c.json(rows);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile leggere le righe dell'istantanea viva.",
+          );
+        }
+      });
+
+      // GET /api/film/profili?instance=
+      api.get("/film/profili", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        try {
+          const result = await yaca.listProfilesForInstance(instanceId);
+          return c.json(result);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile leggere i profili dell'account YACA.",
+          );
+        }
+      });
+
+      // POST /api/film/profili/attiva?instance= — unica scrittura concessa nel ticket 02
+      api.post("/film/profili/attiva", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        const body = await readBody(c);
+        if (body === undefined || !Value.Check(ActivateProfileBodySchema, body)) {
+          return jsonError(c, "VALIDATION", "Indica il profilo da attivare.", 400);
+        }
+        const profileId = body.profileId.trim();
+        if (!profileId) {
+          return jsonError(c, "VALIDATION", "Indica il profilo da attivare.", 400);
+        }
+        try {
+          const updated = await yaca.activateProfileForInstance(instanceId, profileId);
+          return c.json(updated);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile cambiare il profilo attivo su YACA.",
+          );
+        }
+      });
+
+      // GET /api/film/install?instance=
+      api.get("/film/install", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        try {
+          const info = await yaca.getInstallInfoForInstance(instanceId);
+          return c.json(info);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile costruire l'URL del manifest Stremio.",
+          );
+        }
+      });
     },
   });
 }
@@ -282,19 +407,29 @@ export {
   DEFAULT_STREMIO_LOGIN_URL,
   DEFAULT_YACA_BASE_URL,
   DEFAULT_YACA_TIMEOUT_MS,
+  FILM_MAX_ROWS,
   FILM_TOKEN_SECRET_KEY,
   YacaApiError,
   buildYacaTokenLabel,
   createYacaClient,
   resolveYacaBaseUrl,
   type TokenReadResult,
+  type YacaActivateProfileResult,
   type YacaAuthResponse,
   type YacaClient,
   type YacaClientOptions,
   type YacaErrorKind,
+  type YacaHydratedRow,
+  type YacaInstallResult,
+  type YacaPreviewCard,
   type YacaProfile,
   type YacaProfileTipo,
   type YacaProfilesResult,
+  type YacaRowsResult,
+  type YacaStateCompileInfo,
+  type YacaStateResult,
+  type YacaStateRowSummary,
+  type YacaVersioni,
 } from "./yacaClient";
 
 export default filmBackendApp;

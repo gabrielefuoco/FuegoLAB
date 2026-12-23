@@ -43,6 +43,106 @@ export interface FilmDisconnectResponse {
   warning?: string;
 }
 
+export interface FilmVersioniDto {
+  artefatto: string | null;
+  ricetta: string | null;
+  istantanea?: string | null;
+}
+
+export interface FilmStateDto {
+  versioni: FilmVersioniDto;
+  profilo: {
+    id: string;
+    nome: string;
+    tipo: YacaProfileTipo;
+    attivo: boolean;
+  } | null;
+  semi: {
+    totale: number;
+    loved: number;
+    liked: number;
+    watched: number;
+    libreria: number;
+  };
+  righe: Array<{
+    rowId: string;
+    nome: string;
+    ordine: number;
+    origine: "motore" | "agente";
+    semi: number;
+    stato: "accesa" | "spenta";
+  }>;
+  cura: {
+    versione: number;
+    operazioni: number;
+    aggiornataIl: string | null;
+  };
+  compilata: {
+    il: string | null;
+    durataMs: number | null;
+    esito: "ok" | "errore";
+    errore?: { code?: string; message?: string };
+  } | null;
+  segnaliDopo: number;
+}
+
+export interface FilmPreviewCardDto {
+  id: string;
+  titolo: string | null;
+  anno: string;
+  poster: string | null;
+  type: "movie" | "series";
+  badgeIta?: boolean;
+  durata?: number | null;
+  voto?: number;
+  tmdbId?: number;
+}
+
+export interface FilmHydratedRowDto {
+  rowId: string;
+  catalog_id: string | null;
+  nome: string;
+  ordine: number;
+  origine: "motore" | "agente";
+  stato: "accesa" | "spenta";
+  medium: "movie" | "series";
+  semi: number[];
+  card: FilmPreviewCardDto[];
+  cardSorgente: "anteprima" | "titoli" | "vuota";
+  cardNota?: string;
+  cardErrore?: string;
+}
+
+export interface FilmRowsDto {
+  versioni: FilmVersioniDto;
+  righe: FilmHydratedRowDto[];
+  totaleRighe: number;
+  troncato: boolean;
+}
+
+export interface FilmProfilesDto {
+  profiles: FilmProfileDto[];
+  activeProfileId: string | null;
+}
+
+export interface FilmActivateProfileResponse extends FilmProfilesDto {
+  configVersion: string | null;
+  manifestChanged: boolean;
+}
+
+export interface FilmInstallDto {
+  ready: boolean;
+  manifestUrl: string | null;
+  userId: string | null;
+  addonUuid: string | null;
+  configVersion: string | null;
+  activeProfileId: string | null;
+  hostUrl: string;
+  hostUrlSource: "yaca" | "configured";
+  missing: Array<"userId" | "configVersion">;
+  message?: string;
+}
+
 export class FilmApiError extends Error {
   readonly status: number;
   readonly code?: string;
@@ -109,8 +209,87 @@ export async function postFilmDisconnect(
   return (await res.json()) as FilmDisconnectResponse;
 }
 
+function instanceAndProfileQuery(instanceId: string, profileId?: string | null): string {
+  const params = new URLSearchParams({ instance: instanceId });
+  if (profileId?.trim()) params.set("profileId", profileId.trim());
+  return params.toString();
+}
+
+export async function fetchFilmState(
+  instanceId: string,
+  profileId?: string | null,
+): Promise<FilmStateDto> {
+  const res = await fetch(
+    `/api/film/state?${instanceAndProfileQuery(instanceId, profileId)}`,
+    { credentials: "include" },
+  );
+  if (!res.ok) {
+    throw await readApiError(res, "Impossibile leggere lo stato del profilo YACA.");
+  }
+  return (await res.json()) as FilmStateDto;
+}
+
+export async function fetchFilmRows(
+  instanceId: string,
+  profileId?: string | null,
+): Promise<FilmRowsDto> {
+  const res = await fetch(
+    `/api/film/rows?${instanceAndProfileQuery(instanceId, profileId)}`,
+    { credentials: "include" },
+  );
+  if (!res.ok) {
+    throw await readApiError(res, "Impossibile leggere le righe della home.");
+  }
+  return (await res.json()) as FilmRowsDto;
+}
+
+export async function fetchFilmProfiles(
+  instanceId: string,
+): Promise<FilmProfilesDto> {
+  const res = await fetch(`/api/film/profili?${instanceQuery(instanceId)}`, {
+    credentials: "include",
+  });
+  if (!res.ok) {
+    throw await readApiError(res, "Impossibile leggere i profili YACA.");
+  }
+  return (await res.json()) as FilmProfilesDto;
+}
+
+export async function postActivateFilmProfile(
+  instanceId: string,
+  profileId: string,
+): Promise<FilmActivateProfileResponse> {
+  const res = await fetch(`/api/film/profili/attiva?${instanceQuery(instanceId)}`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ profileId }),
+  });
+  if (!res.ok) {
+    throw await readApiError(res, "Impossibile attivare il profilo selezionato.");
+  }
+  return (await res.json()) as FilmActivateProfileResponse;
+}
+
+export async function fetchFilmInstall(
+  instanceId: string,
+): Promise<FilmInstallDto> {
+  const res = await fetch(`/api/film/install?${instanceQuery(instanceId)}`, {
+    credentials: "include",
+  });
+  if (!res.ok) {
+    throw await readApiError(res, "Impossibile recuperare l'URL del manifest Stremio.");
+  }
+  return (await res.json()) as FilmInstallDto;
+}
+
 export function filmKeys(userId: string, instanceId: string) {
   return {
+    all: ["film", userId, instanceId] as const,
     status: ["film", userId, "status", instanceId] as const,
+    profiles: ["film", userId, "profili", instanceId] as const,
+    state: ["film", userId, "state", instanceId] as const,
+    rows: ["film", userId, "rows", instanceId] as const,
+    install: ["film", userId, "install", instanceId] as const,
   };
 }

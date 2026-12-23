@@ -35,6 +35,14 @@ async function flush(ms = 40) {
   });
 }
 
+async function waitFor(predicate: () => boolean, timeoutMs = 2500) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await flush(50);
+  }
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -356,5 +364,348 @@ describe("FilmPanelView", () => {
     expect(container.textContent).toContain("YACA non è raggiungibile");
     expect(findButton(container, "Riprova")).toBeDefined();
     expect(findButton(container, "Disconnetti")).toBeDefined();
+  });
+
+  test("stato caricamento iniziale", async () => {
+    let resolveStatus!: (value: Response) => void;
+    globalThis.fetch = (() =>
+      new Promise<Response>((resolve) => {
+        resolveStatus = resolve;
+      })) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    expect(container.textContent).toContain("Verifico il collegamento con YACA");
+
+    resolveStatus(
+      json({
+        connected: false,
+        status: "disconnected",
+        profiles: [],
+        activeProfileId: null,
+        baseUrl: "https://yaca.test",
+      }),
+    );
+    await flush();
+    expect(container.textContent).toContain("Collega YACA");
+  });
+
+  test("home vuota senza istantanea viva: stato onesto senza errore", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/film/status?")) {
+        return json({
+          connected: true,
+          status: "ok",
+          profiles: [{ id: "p1", name: "Generale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+          baseUrl: "https://yaca.test",
+        });
+      }
+      if (url.startsWith("/api/film/profili?")) {
+        return json({
+          profiles: [{ id: "p1", name: "Generale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+        });
+      }
+      if (url.startsWith("/api/film/state?")) {
+        return json({
+          versioni: { artefatto: null, ricetta: null },
+          profilo: { id: "p1", nome: "Generale", tipo: "generale", attivo: true },
+          semi: { totale: 0, loved: 0, liked: 0, watched: 0, libreria: 0 },
+          righe: [],
+          cura: { versione: 0, operazioni: 0, aggiornataIl: null },
+          compilata: null,
+          segnaliDopo: 0,
+        });
+      }
+      if (url.startsWith("/api/film/rows?")) {
+        return json({
+          versioni: { artefatto: null, ricetta: null },
+          righe: [],
+          totaleRighe: 0,
+          troncato: false,
+        });
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush();
+
+    expect(container.querySelector('[data-testid="film-empty-snapshot"]')).not.toBeNull();
+    expect(container.textContent).toContain("Nessuna istantanea viva");
+    expect(container.textContent).toContain("Mai compilata");
+    expect(container.textContent).toContain("Cura v0");
+  });
+
+  test("home con righe, poster da YACA, fallback errore riga, banner segnaliDopo, switch profilo e Installa in Stremio", async () => {
+    let activeProfile = "p1";
+    let stateFetchCount = 0;
+    let rowsFetchCount = 0;
+    const switchCalls: Array<{ url: string; body: unknown }> = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      const profileList = [
+        { id: "p1", name: "Generale", tipo: "generale", attivo: activeProfile === "p1" },
+        { id: "p2", name: "Anime", tipo: "anime", attivo: activeProfile === "p2" },
+      ];
+
+      if (url.startsWith("/api/film/status?")) {
+        return json({
+          connected: true,
+          status: "ok",
+          profiles: profileList,
+          activeProfileId: activeProfile,
+          baseUrl: "https://yaca.test",
+        });
+      }
+      if (url.startsWith("/api/film/profili?")) {
+        return json({
+          profiles: profileList,
+          activeProfileId: activeProfile,
+        });
+      }
+      if (url.startsWith("/api/film/profili/attiva?") && method === "POST") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { profileId: string };
+        switchCalls.push({ url, body });
+        activeProfile = body.profileId;
+        return json({
+          profiles: [
+            { id: "p1", name: "Generale", tipo: "generale", attivo: activeProfile === "p1" },
+            { id: "p2", name: "Anime", tipo: "anime", attivo: activeProfile === "p2" },
+          ],
+          activeProfileId: activeProfile,
+          configVersion: "v2",
+          manifestChanged: true,
+        });
+      }
+      if (url.startsWith("/api/film/state?")) {
+        stateFetchCount++;
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: `ist_${activeProfile}` },
+          profilo: {
+            id: activeProfile,
+            nome: activeProfile === "p1" ? "Generale" : "Anime",
+            tipo: activeProfile === "p1" ? "generale" : "anime",
+            attivo: true,
+          },
+          semi: { totale: 10, loved: 4, liked: 4, watched: 2, libreria: 0 },
+          righe: [],
+          cura: { versione: activeProfile === "p1" ? 3 : 5, operazioni: 2, aggiornataIl: null },
+          compilata: { il: "2026-12-23T15:13:02.410Z", durataMs: 3200, esito: "ok" },
+          segnaliDopo: activeProfile === "p1" ? 2 : 0,
+        });
+      }
+      if (url.startsWith("/api/film/rows?")) {
+        rowsFetchCount++;
+        return json(
+          activeProfile === "p1"
+            ? {
+                versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_p1" },
+                totaleRighe: 3,
+                troncato: false,
+                righe: [
+                  {
+                    rowId: "r_1",
+                    catalog_id: "yaca_r_1_movie",
+                    nome: "Sci-fi del venerdì",
+                    ordine: 1,
+                    origine: "agente",
+                    stato: "accesa",
+                    medium: "movie",
+                    semi: [603],
+                    cardSorgente: "anteprima",
+                    card: [
+                      {
+                        id: "tt0133093",
+                        titolo: "Matrix",
+                        anno: "1999",
+                        poster: "https://yaca.test/posters/matrix.jpg",
+                        type: "movie",
+                      },
+                    ],
+                  },
+                  {
+                    rowId: "r_2",
+                    catalog_id: "yaca_r_2_movie",
+                    nome: "Riga rotta",
+                    ordine: 2,
+                    origine: "motore",
+                    stato: "accesa",
+                    medium: "movie",
+                    semi: [],
+                    cardSorgente: "vuota",
+                    cardErrore: "Timeout anteprima",
+                    card: [],
+                  },
+                  {
+                    rowId: "r_3",
+                    catalog_id: null,
+                    nome: "Solo titoli",
+                    ordine: 3,
+                    origine: "agente",
+                    stato: "accesa",
+                    medium: "movie",
+                    semi: [604],
+                    cardSorgente: "titoli",
+                    cardNota: "Riga senza catalog_id: mostrati i titoli salvati senza poster.",
+                    card: [
+                      {
+                        id: "movie:604",
+                        titolo: null,
+                        anno: "",
+                        poster: null,
+                        type: "movie",
+                        tmdbId: 604,
+                      },
+                    ],
+                  },
+                ],
+              }
+            : {
+                versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_p2" },
+                totaleRighe: 1,
+                troncato: false,
+                righe: [
+                  {
+                    rowId: "r_ani",
+                    catalog_id: "yaca_ani_series",
+                    nome: "Anime della sera",
+                    ordine: 1,
+                    origine: "motore",
+                    stato: "accesa",
+                    medium: "series",
+                    semi: [],
+                    cardSorgente: "anteprima",
+                    card: [
+                      {
+                        id: "tt0245429",
+                        titolo: "La città incantata",
+                        anno: "2001",
+                        poster: "https://yaca.test/posters/spirited.jpg",
+                        type: "series",
+                      },
+                    ],
+                  },
+                ],
+              },
+        );
+      }
+      if (url.startsWith("/api/film/install?")) {
+        return json({
+          ready: true,
+          manifestUrl: "https://yaca.test/usr_1/v2/manifest.json",
+          userId: "usr_1",
+          addonUuid: "uuid_1",
+          configVersion: "v2",
+          activeProfileId: activeProfile,
+          hostUrl: "https://yaca.test",
+          hostUrlSource: "configured",
+          missing: [],
+        });
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(60);
+
+    // Banner stato con versione cura, esito e avviso segnaliDopo
+    expect(container.textContent).toContain("Cura v3");
+    expect(container.textContent).toContain("ok");
+    expect(container.textContent).toContain("Segnali dopo: 2");
+    expect(container.textContent).toContain("2 nuovi segnali");
+
+    // Righe ordinate con poster, fallback errore singola riga e fallback catalog_id null
+    const rowNodes = [...container.querySelectorAll("[data-row-id]")];
+    expect(rowNodes.map((n) => n.getAttribute("data-row-id"))).toEqual([
+      "r_1",
+      "r_2",
+      "r_3",
+    ]);
+    const posterImg = container.querySelector('img[alt="Matrix"]') as HTMLImageElement | null;
+    expect(posterImg?.getAttribute("src")).toBe("https://yaca.test/posters/matrix.jpg");
+    expect(container.textContent).toContain("1999");
+    expect(container.textContent).toContain("Timeout anteprima");
+    expect(container.textContent).toContain("TMDB 604");
+
+    // Installa in Stremio mostra URL del manifest
+    const installBtn = findButton(container, "Installa in Stremio");
+    expect(installBtn).toBeDefined();
+    act(() => installBtn!.click());
+    await flush(60);
+    expect(container.textContent).toContain("https://yaca.test/usr_1/v2/manifest.json");
+
+    // Switch profilo chiama POST /api/film/profili/attiva e ricarica Home
+    const prevStateCalls = stateFetchCount;
+    const prevRowsCalls = rowsFetchCount;
+    const animeBtn = container.querySelector('[data-profile-id="p2"] button') as HTMLButtonElement;
+    act(() => animeBtn.click());
+    await flush(80);
+
+    expect(switchCalls).toHaveLength(1);
+    expect(switchCalls[0]?.body).toEqual({ profileId: "p2" });
+    expect(stateFetchCount > prevStateCalls).toBe(true);
+    expect(rowsFetchCount > prevRowsCalls).toBe(true);
+    expect(container.querySelector('[data-profile-id="p2"]')?.getAttribute("data-active")).toBe(
+      "true",
+    );
+    expect(container.textContent).toContain("Anime della sera");
+    expect(container.textContent).toContain("La città incantata");
+    expect(container.textContent).toContain("Cura v5");
+
+    // Tab Esplora segnaposto
+    const esploraTab = [...container.querySelectorAll('[role="tab"]')].find((el) =>
+      el.textContent?.includes("Esplora"),
+    ) as HTMLButtonElement;
+    act(() => esploraTab.click());
+    await flush(20);
+    expect(container.textContent).toContain("Esplora in arrivo");
+  });
+
+  test("errore caricamento state/rows mostra stati di retry distinti dallo stato vuoto", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/film/status?")) {
+        return json({
+          connected: true,
+          status: "ok",
+          profiles: [{ id: "p1", name: "Generale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+          baseUrl: "https://yaca.test",
+        });
+      }
+      if (url.startsWith("/api/film/profili?")) {
+        return json({
+          profiles: [{ id: "p1", name: "Generale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+        });
+      }
+      return json(
+        { code: "motore_giu", message: "YACA non risponde al momento." },
+        503,
+      );
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    // `volatileQueryOptions` applica `retry: 1` (backoff ~1s): attendiamo l'esito finale.
+    await waitFor(
+      () => Boolean(container.textContent?.includes("YACA non risponde al momento.")),
+    );
+
+    expect(container.querySelector('[data-testid="film-empty-snapshot"]')).toBeNull();
+    expect(container.textContent).toContain("YACA non risponde al momento.");
+    expect(findButton(container, "Riprova")).toBeDefined();
   });
 });

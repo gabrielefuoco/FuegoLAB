@@ -21,6 +21,10 @@ export const DEFAULT_YACA_TIMEOUT_MS = 10_000;
 /** Etichetta del token inviata a YACA (`/api/agent/v1/auth` limita a 80 caratteri). */
 const YACA_TOKEN_LABEL_MAX = 80;
 export const FILM_TOKEN_SECRET_KEY = "token";
+/** Limite massimo righe della home (coerente con `LIMITI.RIGHE_PER_PROFILO` in YACA). */
+export const FILM_MAX_ROWS = 24;
+/** Concorrenza massima per le anteprime catalogo verso YACA. */
+const FILM_PREVIEW_CONCURRENCY = 4;
 
 export type YacaProfileTipo = "generale" | "anime" | "bambini";
 
@@ -42,6 +46,105 @@ export interface YacaAuthResponse {
 export interface YacaProfilesResult {
   profiles: YacaProfile[];
   activeProfileId: string | null;
+}
+
+export interface YacaActivateProfileResult extends YacaProfilesResult {
+  configVersion: string | null;
+  manifestChanged: boolean;
+}
+
+export interface YacaVersioni {
+  artefatto: string | null;
+  ricetta: string | null;
+  istantanea?: string | null;
+}
+
+export interface YacaStateRowSummary {
+  rowId: string;
+  nome: string;
+  ordine: number;
+  origine: "motore" | "agente";
+  semi: number;
+  stato: "accesa" | "spenta";
+}
+
+export interface YacaStateCompileInfo {
+  il: string | null;
+  durataMs: number | null;
+  esito: "ok" | "errore";
+  errore?: { code?: string; message?: string };
+}
+
+export interface YacaStateResult {
+  versioni: YacaVersioni;
+  profilo: {
+    id: string;
+    nome: string;
+    tipo: YacaProfileTipo;
+    attivo: boolean;
+  } | null;
+  semi: {
+    totale: number;
+    loved: number;
+    liked: number;
+    watched: number;
+    libreria: number;
+  };
+  righe: YacaStateRowSummary[];
+  cura: {
+    versione: number;
+    operazioni: number;
+    aggiornataIl: string | null;
+  };
+  compilata: YacaStateCompileInfo | null;
+  segnaliDopo: number;
+}
+
+export interface YacaPreviewCard {
+  id: string;
+  titolo: string | null;
+  anno: string;
+  poster: string | null;
+  type: "movie" | "series";
+  badgeIta?: boolean;
+  durata?: number | null;
+  voto?: number;
+  tmdbId?: number;
+}
+
+export interface YacaHydratedRow {
+  rowId: string;
+  catalog_id: string | null;
+  nome: string;
+  ordine: number;
+  origine: "motore" | "agente";
+  stato: "accesa" | "spenta";
+  medium: "movie" | "series";
+  semi: number[];
+  card: YacaPreviewCard[];
+  cardSorgente: "anteprima" | "titoli" | "vuota";
+  cardNota?: string;
+  cardErrore?: string;
+}
+
+export interface YacaRowsResult {
+  versioni: YacaVersioni;
+  righe: YacaHydratedRow[];
+  totaleRighe: number;
+  troncato: boolean;
+}
+
+export interface YacaInstallResult {
+  ready: boolean;
+  manifestUrl: string | null;
+  userId: string | null;
+  addonUuid: string | null;
+  configVersion: string | null;
+  activeProfileId: string | null;
+  hostUrl: string;
+  hostUrlSource: "yaca" | "configured";
+  missing: Array<"userId" | "configVersion">;
+  message?: string;
 }
 
 export type YacaErrorKind =
@@ -202,6 +305,86 @@ async function safeReadJson(res: Response): Promise<unknown> {
 
 export function buildYacaTokenLabel(instanceId: string): string {
   return `fuegolab-${instanceId}`.slice(0, YACA_TOKEN_LABEL_MAX);
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+}
+
+function asNonEmptyString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function asFiniteNumber(value: unknown, fallback = 0): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function normalizeMedium(raw: unknown): "movie" | "series" {
+  return raw === "series" || raw === "tv" ? "series" : "movie";
+}
+
+function normalizeVersioni(raw: unknown): YacaVersioni {
+  const rec = asRecord(raw);
+  const istantanea = asNonEmptyString(rec.istantanea);
+  return {
+    artefatto: asNonEmptyString(rec.artefatto),
+    ricetta: asNonEmptyString(rec.ricetta),
+    ...(istantanea ? { istantanea } : {}),
+  };
+}
+
+function normalizeProfileList(
+  payload: unknown,
+): { profiles: YacaProfile[]; activeProfileId: string | null; record: Record<string, unknown> } {
+  const record = asRecord(payload);
+  const activeProfileId =
+    asNonEmptyString(record.attivo) ?? asNonEmptyString(record.activeProfileId);
+  const rawProfiles = Array.isArray(record.profili)
+    ? record.profili
+    : Array.isArray(record.profiles)
+      ? record.profiles
+      : [];
+  const profiles = rawProfiles
+    .map((entry) => normalizeProfile(entry, activeProfileId))
+    .filter((entry): entry is YacaProfile => entry !== null);
+  return { profiles, activeProfileId, record };
+}
+
+function resolvePosterUrl(raw: unknown, baseUrl: string): string | null {
+  const value = asNonEmptyString(raw);
+  if (!value) return null;
+  if (value.startsWith("http://") || value.startsWith("https://")) return value;
+  if (value.startsWith("//")) return `https:${value}`;
+  if (value.startsWith("/")) return `${baseUrl}${value}`;
+  return value;
+}
+
+function profileQuerySuffix(profileId?: string): string {
+  const trimmed = profileId?.trim();
+  if (!trimmed) return "";
+  return `?${new URLSearchParams({ profileId: trimmed }).toString()}`;
+}
+
+/** Esegue `fn` sugli elementi con concorrenza limitata mantenendo l'ordine del risultato. */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const idx = cursor++;
+      if (idx >= items.length) return;
+      results[idx] = await fn(items[idx]!, idx);
+    }
+  });
+  await Promise.all(workers);
+  return results;
 }
 
 export function createYacaClient(options: YacaClientOptions = {}) {
@@ -457,22 +640,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       method: "GET",
       token,
     });
-    const record = (payload ?? {}) as Record<string, unknown>;
-    const activeProfileId =
-      typeof record.attivo === "string" && record.attivo.trim()
-        ? record.attivo.trim()
-        : typeof record.activeProfileId === "string" && record.activeProfileId.trim()
-          ? record.activeProfileId.trim()
-          : null;
-    const rawProfiles = Array.isArray(record.profili)
-      ? record.profili
-      : Array.isArray(record.profiles)
-        ? record.profiles
-        : [];
-    const profiles = rawProfiles
-      .map((entry) => normalizeProfile(entry, activeProfileId))
-      .filter((entry): entry is YacaProfile => entry !== null);
-
+    const { profiles, activeProfileId } = normalizeProfileList(payload);
     return { profiles, activeProfileId };
   };
 
@@ -505,6 +673,356 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     return requestJson(pathname, { ...init, token: read.token });
   };
 
+  /** Legge i profili-persona dell'account YACA per una istanza (`GET /api/profilo/profili`). */
+  const listProfilesForInstance = async (instanceId: string): Promise<YacaProfilesResult> => {
+    const payload = await requestForInstance(instanceId, "/api/profilo/profili", {
+      method: "GET",
+    });
+    const { profiles, activeProfileId } = normalizeProfileList(payload);
+    return { profiles, activeProfileId };
+  };
+
+  /**
+   * Attiva un profilo-persona su YACA (`POST /api/profilo/profili/:id/attiva`)
+   * e restituisce l'elenco profili aggiornato (ticket 02).
+   */
+  const activateProfileForInstance = async (
+    instanceId: string,
+    profileId: string,
+  ): Promise<YacaActivateProfileResult> => {
+    const cleanId = profileId.trim();
+    const payload = await requestForInstance(
+      instanceId,
+      `/api/profilo/profili/${encodeURIComponent(cleanId)}/attiva`,
+      { method: "POST" },
+    );
+    const { profiles, activeProfileId, record } = normalizeProfileList(payload);
+    return {
+      profiles,
+      activeProfileId: activeProfileId ?? cleanId,
+      configVersion: asNonEmptyString(record.configVersion),
+      manifestChanged: Boolean(record.manifestChanged),
+    };
+  };
+
+  /** Legge lo stato compatto del profilo (`GET /api/agent/v1/state`). */
+  const getStateForInstance = async (
+    instanceId: string,
+    profileId?: string,
+  ): Promise<YacaStateResult> => {
+    const payload = await requestForInstance(
+      instanceId,
+      `/api/agent/v1/state${profileQuerySuffix(profileId)}`,
+      { method: "GET" },
+    );
+    const rec = asRecord(payload);
+    const profiloRec = rec.profilo && typeof rec.profilo === "object" ? asRecord(rec.profilo) : null;
+    const semiRec = asRecord(rec.semi);
+    const curaRec = asRecord(rec.cura);
+    const compRec =
+      rec.compilata && typeof rec.compilata === "object" ? asRecord(rec.compilata) : null;
+    const rawRighe = Array.isArray(rec.righe) ? rec.righe : [];
+    const righe: YacaStateRowSummary[] = rawRighe.map((item, idx) => {
+      const r = asRecord(item);
+      return {
+        rowId: asNonEmptyString(r.rowId) ?? `row-${idx}`,
+        nome: asNonEmptyString(r.nome) ?? "",
+        ordine: asFiniteNumber(r.ordine, idx + 1),
+        origine: r.origine === "agente" ? "agente" : "motore",
+        semi: asFiniteNumber(r.semi, 0),
+        stato: r.stato === "spenta" ? "spenta" : "accesa",
+      };
+    });
+
+    const compErrore =
+      compRec?.errore && typeof compRec.errore === "object" ? asRecord(compRec.errore) : null;
+
+    return {
+      versioni: normalizeVersioni(rec.versioni),
+      profilo: profiloRec
+        ? {
+            id: asNonEmptyString(profiloRec.id) ?? "",
+            nome: asNonEmptyString(profiloRec.nome) ?? "",
+            tipo: normalizeTipo(profiloRec.tipo),
+            attivo: Boolean(profiloRec.attivo),
+          }
+        : null,
+      semi: {
+        totale: asFiniteNumber(semiRec.totale, 0),
+        loved: asFiniteNumber(semiRec.loved, 0),
+        liked: asFiniteNumber(semiRec.liked, 0),
+        watched: asFiniteNumber(semiRec.watched, 0),
+        libreria: asFiniteNumber(semiRec.libreria, 0),
+      },
+      righe,
+      cura: {
+        versione: asFiniteNumber(curaRec.versione, 0),
+        operazioni: asFiniteNumber(curaRec.operazioni, 0),
+        aggiornataIl: asNonEmptyString(curaRec.aggiornataIl),
+      },
+      compilata: compRec
+        ? {
+            il: asNonEmptyString(compRec.il),
+            durataMs:
+              typeof compRec.durataMs === "number" && Number.isFinite(compRec.durataMs)
+                ? compRec.durataMs
+                : null,
+            esito: compRec.esito === "errore" ? "errore" : "ok",
+            ...(compErrore
+              ? {
+                  errore: {
+                    ...(asNonEmptyString(compErrore.code)
+                      ? { code: asNonEmptyString(compErrore.code)! }
+                      : {}),
+                    ...(asNonEmptyString(compErrore.message)
+                      ? { message: asNonEmptyString(compErrore.message)! }
+                      : {}),
+                  },
+                }
+              : {}),
+          }
+        : null,
+      segnaliDopo: asFiniteNumber(rec.segnaliDopo, 0),
+    };
+  };
+
+  /**
+   * Legge le righe dell'istantanea viva (`GET /api/agent/v1/rows`) e le idrata con
+   * poster/titoli/anno via `POST /api/configurazione/anteprima`.
+   *
+   * - Rispetta `ordine` e limita a `FILM_MAX_ROWS` (24) per proteggere la latenza.
+   * - Chiama le anteprime con concorrenza limitata (`FILM_PREVIEW_CONCURRENCY`).
+   * - Se una riga non ha `catalog_id`, espone i soli `titoli` senza poster e lo dichiara.
+   * - Se una singola anteprima fallisce, le altre righe restano intatte (`card: []` + `cardErrore`).
+   */
+  const getRowsForInstance = async (
+    instanceId: string,
+    profileId?: string,
+  ): Promise<YacaRowsResult> => {
+    const read = readToken(instanceId);
+    if (!read.ok) {
+      throw new YacaApiError({
+        code: read.code,
+        message: read.message,
+        status: read.reason === "missing" ? 409 : 500,
+        kind: read.reason === "missing" ? "secret_missing" : "secret_unavailable",
+      });
+    }
+
+    const payload = await requestJson(
+      `/api/agent/v1/rows${profileQuerySuffix(profileId)}`,
+      { method: "GET", token: read.token },
+    );
+    const rec = asRecord(payload);
+    const versioni = normalizeVersioni(rec.versioni);
+    const rawList = Array.isArray(rec.righe) ? rec.righe : [];
+    const sorted = rawList
+      .map((item, idx) => ({ raw: asRecord(item), idx }))
+      .sort((a, b) => {
+        const ordA = asFiniteNumber(a.raw.ordine, a.idx + 1);
+        const ordB = asFiniteNumber(b.raw.ordine, b.idx + 1);
+        if (ordA !== ordB) return ordA - ordB;
+        return a.idx - b.idx;
+      });
+    const capped = sorted.slice(0, FILM_MAX_ROWS);
+
+    const righe = await mapWithConcurrency(
+      capped,
+      FILM_PREVIEW_CONCURRENCY,
+      async ({ raw, idx }): Promise<YacaHydratedRow> => {
+        const rowId = asNonEmptyString(raw.rowId) ?? `row-${idx}`;
+        const catalogId = asNonEmptyString(raw.catalog_id);
+        const nome = asNonEmptyString(raw.nome) ?? rowId;
+        const ordine = asFiniteNumber(raw.ordine, idx + 1);
+        const origine = raw.origine === "agente" ? "agente" : "motore";
+        const stato = raw.stato === "spenta" ? "spenta" : "accesa";
+        const medium = normalizeMedium(raw.medium);
+        const semi = Array.isArray(raw.semi)
+          ? raw.semi.filter((n): n is number => typeof n === "number" && Number.isFinite(n))
+          : [];
+        const rawTitoli = Array.isArray(raw.titoli) ? raw.titoli : [];
+
+        if (!catalogId) {
+          const card: YacaPreviewCard[] = rawTitoli.map((item, tIdx) => {
+            const t = asRecord(item);
+            const tmdbId =
+              typeof t.tmdbId === "number" && Number.isFinite(t.tmdbId) ? t.tmdbId : undefined;
+            const tMedium = normalizeMedium(t.medium ?? medium);
+            const id =
+              asNonEmptyString(t.key) ??
+              (tmdbId !== undefined ? `${tMedium}:${tmdbId}` : `${rowId}-${tIdx}`);
+            return {
+              id,
+              titolo: asNonEmptyString(t.titolo),
+              anno: "",
+              poster: null,
+              type: tMedium,
+              ...(tmdbId !== undefined ? { tmdbId } : {}),
+            };
+          });
+          return {
+            rowId,
+            catalog_id: null,
+            nome,
+            ordine,
+            origine,
+            stato,
+            medium,
+            semi,
+            card,
+            cardSorgente: card.length > 0 ? "titoli" : "vuota",
+            cardNota:
+              "Riga senza catalog_id: mostrati i titoli salvati senza poster.",
+          };
+        }
+
+        try {
+          const bodyPayload: Record<string, unknown> = {
+            id: catalogId,
+            type: medium,
+          };
+          const trimmedProfile = profileId?.trim();
+          if (trimmedProfile) bodyPayload.profileId = trimmedProfile;
+
+          const previewPayload = await requestJson("/api/configurazione/anteprima", {
+            method: "POST",
+            token: read.token,
+            body: JSON.stringify(bodyPayload),
+          });
+          const previewRec = asRecord(previewPayload);
+          const rawCards = Array.isArray(previewRec.cards)
+            ? previewRec.cards
+            : Array.isArray(previewRec.items)
+              ? previewRec.items
+              : [];
+          const card: YacaPreviewCard[] = rawCards.map((entry, cIdx) => {
+            const c = asRecord(entry);
+            const titolo =
+              asNonEmptyString(c.titolo) ??
+              asNonEmptyString(c.title) ??
+              asNonEmptyString(c.name);
+            const rawAnno = c.anno ?? c.year ?? "";
+            const anno =
+              typeof rawAnno === "string"
+                ? rawAnno.trim().slice(0, 4)
+                : typeof rawAnno === "number" && Number.isFinite(rawAnno)
+                  ? String(rawAnno)
+                  : "";
+            const durata =
+              typeof c.durata === "number" && Number.isFinite(c.durata)
+                ? c.durata
+                : typeof c.duration === "number" && Number.isFinite(c.duration)
+                  ? c.duration
+                  : null;
+            const voto =
+              typeof c.voto === "number" && Number.isFinite(c.voto) ? c.voto : undefined;
+            return {
+              id: asNonEmptyString(c.id) ?? `${catalogId}-${cIdx}`,
+              titolo,
+              anno,
+              poster: resolvePosterUrl(c.poster, baseUrl),
+              type: normalizeMedium(c.type ?? medium),
+              ...(typeof c.badgeIta === "boolean" ? { badgeIta: c.badgeIta } : {}),
+              ...(durata !== null ? { durata } : {}),
+              ...(voto !== undefined ? { voto } : {}),
+            };
+          });
+          return {
+            rowId,
+            catalog_id: catalogId,
+            nome,
+            ordine,
+            origine,
+            stato,
+            medium,
+            semi,
+            card,
+            cardSorgente: "anteprima",
+          };
+        } catch (err) {
+          const message =
+            err instanceof Error
+              ? err.message
+              : "Impossibile caricare l'anteprima della riga.";
+          return {
+            rowId,
+            catalog_id: catalogId,
+            nome,
+            ordine,
+            origine,
+            stato,
+            medium,
+            semi,
+            card: [],
+            cardSorgente: "vuota",
+            cardErrore: message,
+          };
+        }
+      },
+    );
+
+    return {
+      versioni,
+      righe,
+      totaleRighe: rawList.length,
+      troncato: rawList.length > FILM_MAX_ROWS,
+    };
+  };
+
+  /**
+   * Compone l'URL del manifest Stremio dai campi reali esposti da `GET /api/profilo`
+   * (`userId` / `addonUuid`, `configVersion`, e `hostUrl` se presente; altrimenti `baseUrl`).
+   * Non inventa mai un URL se manca un pezzo obbligatorio.
+   */
+  const getInstallInfoForInstance = async (
+    instanceId: string,
+  ): Promise<YacaInstallResult> => {
+    const payload = await requestForInstance(instanceId, "/api/profilo", {
+      method: "GET",
+    });
+    const rec = asRecord(payload);
+    const userId = asNonEmptyString(rec.userId);
+    const addonUuid = asNonEmptyString(rec.addonUuid);
+    const userHandle = userId ?? addonUuid;
+    const configVersion = asNonEmptyString(rec.configVersion);
+    const activeProfileId = asNonEmptyString(rec.activeProfileId);
+    const remoteHost = asNonEmptyString(rec.hostUrl);
+    const hostUrl = (remoteHost ?? baseUrl).replace(/\/+$/, "");
+    const hostUrlSource: "yaca" | "configured" = remoteHost ? "yaca" : "configured";
+
+    const missing: Array<"userId" | "configVersion"> = [];
+    if (!userHandle) missing.push("userId");
+    if (!configVersion) missing.push("configVersion");
+
+    if (missing.length > 0 || !userHandle || !configVersion) {
+      return {
+        ready: false,
+        manifestUrl: null,
+        userId,
+        addonUuid,
+        configVersion,
+        activeProfileId,
+        hostUrl,
+        hostUrlSource,
+        missing,
+        message: `Impossibile comporre l'URL del manifest Stremio: dati mancanti da YACA (${missing.join(", ")}).`,
+      };
+    }
+
+    const manifestUrl = `${hostUrl}/${encodeURIComponent(userHandle)}/${encodeURIComponent(configVersion)}/manifest.json`;
+    return {
+      ready: true,
+      manifestUrl,
+      userId,
+      addonUuid,
+      configVersion,
+      activeProfileId,
+      hostUrl,
+      hostUrlSource,
+      missing: [],
+    };
+  };
+
   return {
     baseUrl,
     readToken,
@@ -514,6 +1032,11 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     revokeToken,
     requestJson,
     requestForInstance,
+    listProfilesForInstance,
+    activateProfileForInstance,
+    getStateForInstance,
+    getRowsForInstance,
+    getInstallInfoForInstance,
   };
 }
 

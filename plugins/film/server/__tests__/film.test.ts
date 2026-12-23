@@ -560,3 +560,408 @@ describe("plugin film — status e disconnessione", () => {
     expect(bodyDown.warning).toMatch(/YACA non è raggiungibile/i);
   });
 });
+
+describe("plugin film — home viva sola lettura (ticket 02)", () => {
+  test("GET /api/film/state inoltra profileId, usa Bearer e mappa 401/404/5xx/timeout/token mancante", async () => {
+    const seen: Array<{ url: string; method: string; auth: string | null }> = [];
+    const hOk = createHarness({
+      getSecret: () => "tok-home-1",
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        seen.push({
+          url,
+          method: init?.method ?? "GET",
+          auth: new Headers(init?.headers).get("Authorization"),
+        });
+        return jsonResponse({
+          versioni: { artefatto: "a1b2", ricetta: "c3d4", istantanea: "ist_1" },
+          profilo: { id: "p_ani", nome: "Anime", tipo: "anime", attivo: true },
+          semi: { totale: 12, loved: 3, liked: 4, watched: 4, libreria: 1 },
+          righe: [
+            {
+              rowId: "r_1",
+              nome: "Mecha",
+              ordine: 1,
+              origine: "agente",
+              semi: 2,
+              stato: "accesa",
+            },
+          ],
+          cura: { versione: 3, operazioni: 2, aggiornataIl: "2026-12-23T15:00:00.000Z" },
+          compilata: { il: "2026-12-23T15:01:00.000Z", durataMs: 2100, esito: "ok" },
+          segnaliDopo: 2,
+        });
+      }) as unknown as typeof fetch,
+    });
+
+    const rOk = await hOk.call("GET", "/api/film/state?instance=inst-film-1&profileId=p_ani");
+    expect(rOk.status).toBe(200);
+    const body = await rOk.json();
+    expect(body.profilo).toEqual({ id: "p_ani", nome: "Anime", tipo: "anime", attivo: true });
+    expect(body.segnaliDopo).toBe(2);
+    expect(body.cura.versione).toBe(3);
+    expect(seen).toEqual([
+      {
+        url: "https://yaca.test/api/agent/v1/state?profileId=p_ani",
+        method: "GET",
+        auth: "Bearer tok-home-1",
+      },
+    ]);
+
+    const hMissing = createHarness({
+      getSecret: (instanceId, key) => {
+        throw new SecretNotSetError(instanceId, key);
+      },
+    });
+    expect((await hMissing.call("GET", "/api/film/state?instance=inst-film-1")).status).toBe(409);
+
+    for (const [status, expectedStatus] of [
+      [401, 401],
+      [404, 404],
+      [500, 503],
+    ] as const) {
+      const hErr = createHarness({
+        getSecret: () => "tok-home-1",
+        fetchImpl: (async () =>
+          jsonResponse(
+            { error: { code: `err_${status}`, message: `Errore ${status}` } },
+            status,
+          )) as unknown as typeof fetch,
+      });
+      const res = await hErr.call("GET", "/api/film/state?instance=inst-film-1");
+      expect(res.status).toBe(expectedStatus);
+      expect(((await res.json()) as { code: string }).code).toBe(`err_${status}`);
+    }
+
+    const hTimeout = createHarness({
+      getSecret: () => "tok-home-1",
+      timeoutMs: 25,
+      fetchImpl: ((_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            const err = new Error("Aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        })) as unknown as typeof fetch,
+    });
+    const rTimeout = await hTimeout.call("GET", "/api/film/state?instance=inst-film-1");
+    expect(rTimeout.status).toBe(503);
+    expect(((await rTimeout.json()) as { code: string }).code).toBe("timeout");
+  });
+
+  test("GET /api/film/rows ordina per ordine, idrata poster, gestisce fallback catalog_id null ed errore singola riga", async () => {
+    const calls: Array<{ url: string; method: string; body: unknown }> = [];
+    const h = createHarness({
+      getSecret: () => "tok-rows-1",
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const method = init?.method ?? "GET";
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        calls.push({ url, method, body });
+
+        if (url === "https://yaca.test/api/agent/v1/rows?profileId=p_1") {
+          return jsonResponse({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_42" },
+            righe: [
+              {
+                rowId: "r_third",
+                catalog_id: null,
+                nome: "Senza catalogo",
+                ordine: 3,
+                origine: "agente",
+                stato: "accesa",
+                medium: "movie",
+                semi: [603],
+                titoli: [{ key: "movie:603", tmdbId: 603, medium: "movie", punteggio: 0.9, anime: false }],
+              },
+              {
+                rowId: "r_second",
+                catalog_id: "yaca_broken_series",
+                nome: "Serie con errore",
+                ordine: 2,
+                origine: "motore",
+                stato: "accesa",
+                medium: "series",
+                semi: [1399],
+                titoli: [],
+              },
+              {
+                rowId: "r_first",
+                catalog_id: "yaca_ok_movie",
+                nome: "Sci-fi",
+                ordine: 1,
+                origine: "agente",
+                stato: "accesa",
+                medium: "movie",
+                semi: [603, 604],
+                titoli: [],
+              },
+            ],
+          });
+        }
+
+        if (url === "https://yaca.test/api/configurazione/anteprima" && method === "POST") {
+          if (body.id === "yaca_ok_movie") {
+            return jsonResponse({
+              cards: [
+                {
+                  id: "tt0133093",
+                  titolo: "Matrix",
+                  anno: "1999",
+                  poster: "/posters/matrix.jpg",
+                  type: "movie",
+                  voto: 8.7,
+                },
+                {
+                  id: "tt1375666",
+                  titolo: "Inception",
+                  anno: "2010",
+                  poster: "https://cdn.example.com/inception.jpg",
+                  type: "movie",
+                },
+              ],
+            });
+          }
+          if (body.id === "yaca_broken_series") {
+            return jsonResponse(
+              { error: { code: "non_disponibile", message: "Anteprima fallita" } },
+              500,
+            );
+          }
+        }
+
+        return jsonResponse({}, 404);
+      }) as unknown as typeof fetch,
+    });
+
+    const res = await h.call("GET", "/api/film/rows?instance=inst-film-1&profileId=p_1");
+    expect(res.status).toBe(200);
+    const data = await res.json();
+
+    expect(data.totaleRighe).toBe(3);
+    expect(data.troncato).toBe(false);
+    expect(data.righe.map((r: { rowId: string }) => r.rowId)).toEqual([
+      "r_first",
+      "r_second",
+      "r_third",
+    ]);
+
+    // Riga 1: anteprima riuscita, URL poster relativo risolto su YACA
+    expect(data.righe[0].cardSorgente).toBe("anteprima");
+    expect(data.righe[0].card).toEqual([
+      {
+        id: "tt0133093",
+        titolo: "Matrix",
+        anno: "1999",
+        poster: "https://yaca.test/posters/matrix.jpg",
+        type: "movie",
+        voto: 8.7,
+      },
+      {
+        id: "tt1375666",
+        titolo: "Inception",
+        anno: "2010",
+        poster: "https://cdn.example.com/inception.jpg",
+        type: "movie",
+      },
+    ]);
+
+    // Riga 2: errore singola anteprima non rompe la risposta
+    expect(data.righe[1].cardSorgente).toBe("vuota");
+    expect(data.righe[1].card).toEqual([]);
+    expect(data.righe[1].cardErrore).toBe("Anteprima fallita");
+
+    // Riga 3: senza catalog_id, fallback ai titoli senza poster con nota esplicita
+    expect(data.righe[2].cardSorgente).toBe("titoli");
+    expect(data.righe[2].cardNota).toMatch(/catalog_id/i);
+    expect(data.righe[2].card).toEqual([
+      {
+        id: "movie:603",
+        titolo: null,
+        anno: "",
+        poster: null,
+        type: "movie",
+        tmdbId: 603,
+      },
+    ]);
+
+    // Verifica type esplicito e nessuna scrittura indesiderata verso YACA
+    const previewBodies = calls
+      .filter((c) => c.url.endsWith("/api/configurazione/anteprima"))
+      .map((c) => c.body);
+    expect(previewBodies).toEqual(
+      expect.arrayContaining([
+        { id: "yaca_ok_movie", type: "movie", profileId: "p_1" },
+        { id: "yaca_broken_series", type: "series", profileId: "p_1" },
+      ]),
+    );
+    expect(
+      calls.some((c) =>
+        /\/(compile|cure|signals)/.test(c.url) || ["PUT", "PATCH", "DELETE"].includes(c.method),
+      ),
+    ).toBe(false);
+  });
+
+  test("GET /api/film/rows limita a massimo 24 righe", async () => {
+    let previewCount = 0;
+    const h = createHarness({
+      getSecret: () => "tok-cap",
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.endsWith("/api/agent/v1/rows")) {
+          return jsonResponse({
+            versioni: { artefatto: null, ricetta: null, istantanea: "ist_cap" },
+            righe: Array.from({ length: 26 }, (_, i) => ({
+              rowId: `r_${i + 1}`,
+              catalog_id: `cat_${i + 1}`,
+              nome: `Riga ${i + 1}`,
+              ordine: i + 1,
+              origine: "motore",
+              stato: "accesa",
+              medium: "movie",
+              semi: [],
+              titoli: [],
+            })),
+          });
+        }
+        previewCount++;
+        return jsonResponse({ cards: [] });
+      }) as unknown as typeof fetch,
+    });
+
+    const res = await h.call("GET", "/api/film/rows?instance=inst-film-1");
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.totaleRighe).toBe(26);
+    expect(data.troncato).toBe(true);
+    expect(data.righe).toHaveLength(24);
+    expect(previewCount).toBe(24);
+  });
+
+  test("GET /api/film/profili e POST /api/film/profili/attiva", async () => {
+    const calls: Array<{ url: string; method: string }> = [];
+    const h = createHarness({
+      getSecret: () => "tok-prof",
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const method = init?.method ?? "GET";
+        calls.push({ url, method });
+
+        if (url === "https://yaca.test/api/profilo/profili" && method === "GET") {
+          return jsonResponse({
+            profili: [
+              { id: "p_1", name: "Generale", tipo: "generale", attivo: true },
+              { id: "p_2", name: "Anime", tipo: "anime", attivo: false },
+            ],
+            attivo: "p_1",
+          });
+        }
+        if (url === "https://yaca.test/api/profilo/profili/p_2/attiva" && method === "POST") {
+          return jsonResponse({
+            profili: [
+              { id: "p_1", name: "Generale", tipo: "generale" },
+              { id: "p_2", name: "Anime", tipo: "anime" },
+            ],
+            attivo: "p_2",
+            configVersion: "cfgV2",
+            manifestChanged: true,
+          });
+        }
+        return jsonResponse({ error: { code: "non_trovato", message: "Profilo assente" } }, 404);
+      }) as unknown as typeof fetch,
+    });
+
+    const rList = await h.call("GET", "/api/film/profili?instance=inst-film-1");
+    expect(rList.status).toBe(200);
+    expect((await rList.json()).activeProfileId).toBe("p_1");
+
+    const rBad = await h.call("POST", "/api/film/profili/attiva?instance=inst-film-1", {
+      body: { profileId: "   " },
+    });
+    expect(rBad.status).toBe(400);
+
+    const rSwitch = await h.call("POST", "/api/film/profili/attiva?instance=inst-film-1", {
+      body: { profileId: "p_2" },
+    });
+    expect(rSwitch.status).toBe(200);
+    expect(await rSwitch.json()).toEqual({
+      profiles: [
+        { id: "p_1", name: "Generale", tipo: "generale", attivo: false },
+        { id: "p_2", name: "Anime", tipo: "anime", attivo: true },
+      ],
+      activeProfileId: "p_2",
+      configVersion: "cfgV2",
+      manifestChanged: true,
+    });
+
+    const r404 = await h.call("POST", "/api/film/profili/attiva?instance=inst-film-1", {
+      body: { profileId: "p_missing" },
+    });
+    expect(r404.status).toBe(404);
+
+    expect(calls.some((c) => c.method === "DELETE" || c.method === "PUT")).toBe(false);
+  });
+
+  test("GET /api/film/install compone manifestUrl dai campi reali e segnala dati mancanti senza inventare", async () => {
+    const hReady = createHarness({
+      getSecret: () => "tok-inst",
+      fetchImpl: (async () =>
+        jsonResponse({
+          userId: "usr_abc",
+          email: "privata@example.com",
+          addonUuid: "uuid_xyz",
+          activeProfileId: "p_1",
+          configVersion: "v9k8",
+          apiKeys: { stremio: true, tmdb: "non-esporre" },
+        })) as unknown as typeof fetch,
+    });
+
+    const rReady = await hReady.call("GET", "/api/film/install?instance=inst-film-1");
+    expect(rReady.status).toBe(200);
+    const readyText = await rReady.text();
+    expect(readyText).not.toContain("privata@example.com");
+    expect(readyText).not.toContain("non-esporre");
+    expect(JSON.parse(readyText)).toEqual({
+      ready: true,
+      manifestUrl: "https://yaca.test/usr_abc/v9k8/manifest.json",
+      userId: "usr_abc",
+      addonUuid: "uuid_xyz",
+      configVersion: "v9k8",
+      activeProfileId: "p_1",
+      hostUrl: "https://yaca.test",
+      hostUrlSource: "configured",
+      missing: [],
+    });
+
+    const hHost = createHarness({
+      getSecret: () => "tok-inst",
+      fetchImpl: (async () =>
+        jsonResponse({
+          userId: "usr_abc",
+          configVersion: "v1",
+          hostUrl: "https://custom.yaca.example///",
+        })) as unknown as typeof fetch,
+    });
+    const rHost = await (await hHost.call("GET", "/api/film/install?instance=inst-film-1")).json();
+    expect(rHost.manifestUrl).toBe("https://custom.yaca.example/usr_abc/v1/manifest.json");
+    expect(rHost.hostUrlSource).toBe("yaca");
+
+    const hMissing = createHarness({
+      getSecret: () => "tok-inst",
+      fetchImpl: (async () =>
+        jsonResponse({
+          userId: "usr_abc",
+          configVersion: null,
+          activeProfileId: "p_1",
+        })) as unknown as typeof fetch,
+    });
+    const rMissing = await (
+      await hMissing.call("GET", "/api/film/install?instance=inst-film-1")
+    ).json();
+    expect(rMissing.ready).toBe(false);
+    expect(rMissing.manifestUrl).toBeNull();
+    expect(rMissing.missing).toEqual(["configVersion"]);
+    expect(rMissing.message).toMatch(/configVersion/);
+  });
+});
