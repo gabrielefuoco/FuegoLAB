@@ -187,6 +187,71 @@ export interface FilmSnapshotsDto {
   istantanee: FilmSnapshotDto[];
 }
 
+export type FilmExploreGroupKey =
+  | "suggerimenti"
+  | "watchlist"
+  | "creazioni"
+  | "tutti";
+export type FilmExploreTipo = "film" | "serie" | "anime" | "bambini";
+export type FilmExploreFonte = "grafo" | "watchlist" | "creazione" | "preset";
+
+export interface FilmExploreEntryDto {
+  id: string;
+  nome: string;
+  tipo: FilmExploreTipo;
+  media: "movie" | "series" | null;
+  stremioType: "movie" | "series" | "anime";
+  fonte: FilmExploreFonte;
+  attivo: boolean;
+  ordine: number | null;
+  nomeFonte?: string | null;
+  confidenza?: number | null;
+  semiRappresentativi?: unknown[];
+  semiMembri?: unknown[];
+}
+
+export interface FilmExploreDto {
+  profiloId: string;
+  tipo: YacaProfileTipo;
+  gruppi: Partial<Record<FilmExploreGroupKey, FilmExploreEntryDto[]>>;
+  configVersion: string | null;
+}
+
+export interface FilmExploreToggleResponseDto {
+  profiloId: string;
+  tipo: YacaProfileTipo;
+  id: string;
+  attivo: boolean;
+  attivi: string[];
+  cataloghi?: Array<{ id: string; ordine: number }>;
+  configVersion: string | null;
+  manifestChanged: boolean;
+}
+
+export interface FilmExploreOrderResponseDto {
+  profiloId: string;
+  tipo: YacaProfileTipo;
+  attivi: string[];
+  cataloghi?: Array<{ id: string; ordine: number }>;
+  configVersion: string | null;
+  manifestChanged: boolean;
+}
+
+export interface FilmPreviewDiagnosisDto {
+  candidati: number;
+  entrati: number;
+  tagliati: Record<string, number>;
+}
+
+export interface FilmPreviewResponseDto {
+  id: string;
+  name: string | null;
+  type: "movie" | "series";
+  cards: FilmPreviewCardDto[];
+  diagnosi: FilmPreviewDiagnosisDto;
+  total: number;
+}
+
 export class FilmApiError extends Error {
   readonly status: number;
   readonly code?: string;
@@ -425,6 +490,91 @@ export async function postActivateFilmSnapshot(
   return (await res.json()) as FilmCompileResponseDto;
 }
 
+export async function fetchFilmExplore(
+  instanceId: string,
+  profileId?: string | null,
+): Promise<FilmExploreDto> {
+  const res = await fetch(
+    `/api/film/esplora?${instanceAndProfileQuery(instanceId, profileId)}`,
+    { credentials: "include" },
+  );
+  if (!res.ok) {
+    throw await readApiError(res, "Impossibile caricare i cataloghi del profilo.");
+  }
+  return (await res.json()) as FilmExploreDto;
+}
+
+export async function postFilmExploreToggle(
+  instanceId: string,
+  body: { id: string; attivo: boolean; profileId?: string | null },
+): Promise<FilmExploreToggleResponseDto> {
+  const trimmedProfile = body.profileId?.trim();
+  const res = await fetch(
+    `/api/film/esplora/attiva?${instanceAndProfileQuery(instanceId, trimmedProfile)}`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: body.id,
+        attivo: body.attivo,
+        ...(trimmedProfile ? { profileId: trimmedProfile } : {}),
+      }),
+    },
+  );
+  if (!res.ok) {
+    throw await readApiError(res, "Impossibile aggiornare lo stato del catalogo.");
+  }
+  return (await res.json()) as FilmExploreToggleResponseDto;
+}
+
+export async function postFilmExploreOrder(
+  instanceId: string,
+  body: { ids: string[]; profileId?: string | null },
+): Promise<FilmExploreOrderResponseDto> {
+  const trimmedProfile = body.profileId?.trim();
+  const res = await fetch(
+    `/api/film/esplora/ordine?${instanceAndProfileQuery(instanceId, trimmedProfile)}`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ids: body.ids,
+        ...(trimmedProfile ? { profileId: trimmedProfile } : {}),
+      }),
+    },
+  );
+  if (!res.ok) {
+    throw await readApiError(res, "Impossibile riordinare i cataloghi.");
+  }
+  return (await res.json()) as FilmExploreOrderResponseDto;
+}
+
+export async function postFilmPreview(
+  instanceId: string,
+  body: { id: string; type: "movie" | "series"; profileId?: string | null },
+): Promise<FilmPreviewResponseDto> {
+  const trimmedProfile = body.profileId?.trim();
+  const res = await fetch(
+    `/api/film/anteprima?${instanceAndProfileQuery(instanceId, trimmedProfile)}`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: body.id,
+        type: body.type,
+        ...(trimmedProfile ? { profileId: trimmedProfile } : {}),
+      }),
+    },
+  );
+  if (!res.ok) {
+    throw await readApiError(res, "Impossibile caricare l'anteprima del catalogo.");
+  }
+  return (await res.json()) as FilmPreviewResponseDto;
+}
+
 export function filmKeys(userId: string, instanceId: string) {
   return {
     all: ["film", userId, instanceId] as const,
@@ -434,6 +584,7 @@ export function filmKeys(userId: string, instanceId: string) {
     rows: ["film", userId, "rows", instanceId] as const,
     cure: ["film", userId, "cure", instanceId] as const,
     snapshots: ["film", userId, "istantanee", instanceId] as const,
+    explore: ["film", userId, "esplora", instanceId] as const,
     install: ["film", userId, "install", instanceId] as const,
   };
 }

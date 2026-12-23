@@ -1189,3 +1189,350 @@ describe("plugin film — rotte proxy cura, compile e istantanee (ticket 09)", (
     ]);
   });
 });
+
+describe("plugin film — Esplora e anteprima (ticket 11)", () => {
+  test("GET /api/film/esplora inoltra profileId, normalizza i gruppi, omette i vuoti e conserva i campi grafo", async () => {
+    const seen: Array<{ url: string; method: string; auth: string | null }> = [];
+    const h = createHarness({
+      getSecret: () => "tok-esplora",
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const headers = new Headers(init?.headers);
+        seen.push({
+          url,
+          method: init?.method ?? "GET",
+          auth: headers.get("authorization"),
+        });
+        return jsonResponse({
+          profiloId: "p_kids",
+          tipo: "bambini",
+          configVersion: "cfg-9",
+          gruppi: {
+            suggerimenti: [
+              {
+                id: "yaca_r_1_movie",
+                nome: "Per famiglia",
+                tipo: "bambini",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "grafo",
+                attivo: true,
+                ordine: 0,
+                nomeFonte: "co_occ",
+                confidenza: 0.82,
+                semiRappresentativi: ["tmdb:862"],
+                semiMembri: ["tmdb:862", "tmdb:12"],
+              },
+            ],
+            watchlist: [],
+            creazioni: [
+              {
+                id: "custom_1",
+                nome: "Cartoni del weekend",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "creazione",
+                attivo: false,
+                ordine: null,
+              },
+            ],
+            tutti: [
+              {
+                id: "yaca_preset_animazione",
+                nome: "Animazione",
+                tipo: "bambini",
+                media: null,
+                stremioType: "movie",
+                fonte: "preset",
+                attivo: true,
+                ordine: 1,
+              },
+            ],
+          },
+        });
+      }) as unknown as typeof fetch,
+    });
+
+    const res = await h.call(
+      "GET",
+      "/api/film/esplora?instance=inst-film-1&profileId=p_kids",
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+
+    expect(seen).toEqual([
+      {
+        url: "https://yaca.test/api/profilo/cataloghi?profileId=p_kids",
+        method: "GET",
+        auth: "Bearer tok-esplora",
+      },
+    ]);
+    expect(body.profiloId).toBe("p_kids");
+    expect(body.tipo).toBe("bambini");
+    expect(body.configVersion).toBe("cfg-9");
+    // Gruppo vuoto `watchlist` omesso
+    expect(Object.keys(body.gruppi)).toEqual(["suggerimenti", "creazioni", "tutti"]);
+    expect(body.gruppi.suggerimenti[0]).toEqual({
+      id: "yaca_r_1_movie",
+      nome: "Per famiglia",
+      tipo: "bambini",
+      media: "movie",
+      stremioType: "movie",
+      fonte: "grafo",
+      attivo: true,
+      ordine: 0,
+      nomeFonte: "co_occ",
+      confidenza: 0.82,
+      semiRappresentativi: ["tmdb:862"],
+      semiMembri: ["tmdb:862", "tmdb:12"],
+    });
+    // Non filtra lato client: la creazione `tipo: "film"` resta com'è
+    expect(body.gruppi.creazioni[0].tipo).toBe("film");
+  });
+
+  test("POST /api/film/esplora/attiva e /ordine inoltrano i campi veri di YACA nel body e validano i payload", async () => {
+    const seen: Array<{
+      url: string;
+      method: string;
+      auth: string | null;
+      body: unknown;
+    }> = [];
+    const h = createHarness({
+      getSecret: () => "tok-esplora-w",
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const headers = new Headers(init?.headers);
+        seen.push({
+          url,
+          method: init?.method ?? "GET",
+          auth: headers.get("authorization"),
+          body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+        });
+        if (url.endsWith("/api/profilo/cataloghi/attiva")) {
+          return jsonResponse({
+            profiloId: "p_1",
+            tipo: "generale",
+            id: "preset_noir",
+            attivo: true,
+            attivi: ["wl_movie", "preset_noir"],
+            cataloghi: [
+              { id: "wl_movie", ordine: 0 },
+              { id: "preset_noir", ordine: 1 },
+            ],
+            configVersion: "cfg-10",
+            manifestChanged: true,
+          });
+        }
+        if (url.endsWith("/api/profilo/cataloghi/ordine")) {
+          return jsonResponse({
+            profiloId: "p_1",
+            tipo: "generale",
+            attivi: ["preset_noir", "wl_movie"],
+            cataloghi: [
+              { id: "preset_noir", ordine: 0 },
+              { id: "wl_movie", ordine: 1 },
+            ],
+            configVersion: "cfg-11",
+            manifestChanged: true,
+          });
+        }
+        return jsonResponse({}, 404);
+      }) as unknown as typeof fetch,
+    });
+
+    const badToggle = await h.call("POST", "/api/film/esplora/attiva?instance=inst-film-1", {
+      body: { id: "preset_noir", attivo: "si" },
+    });
+    expect(badToggle.status).toBe(400);
+
+    const badOrder = await h.call("POST", "/api/film/esplora/ordine?instance=inst-film-1", {
+      body: { ids: [123] },
+    });
+    expect(badOrder.status).toBe(400);
+
+    const toggleRes = await h.call(
+      "POST",
+      "/api/film/esplora/attiva?instance=inst-film-1&profileId=p_1",
+      { body: { id: "preset_noir", attivo: true } },
+    );
+    expect(toggleRes.status).toBe(200);
+    expect((await toggleRes.json()).attivi).toEqual(["wl_movie", "preset_noir"]);
+
+    const orderRes = await h.call(
+      "POST",
+      "/api/film/esplora/ordine?instance=inst-film-1",
+      { body: { ids: ["preset_noir", "wl_movie"], profileId: "p_1" } },
+    );
+    expect(orderRes.status).toBe(200);
+    expect((await orderRes.json()).attivi).toEqual(["preset_noir", "wl_movie"]);
+
+    expect(seen).toEqual([
+      {
+        url: "https://yaca.test/api/profilo/cataloghi/attiva",
+        method: "POST",
+        auth: "Bearer tok-esplora-w",
+        body: { id: "preset_noir", attivo: true, profileId: "p_1" },
+      },
+      {
+        url: "https://yaca.test/api/profilo/cataloghi/ordine",
+        method: "POST",
+        auth: "Bearer tok-esplora-w",
+        body: { ids: ["preset_noir", "wl_movie"], profileId: "p_1" },
+      },
+    ]);
+  });
+
+  test("POST /api/film/anteprima inoltra type esplicito, limita a 20 card e restituisce diagnosi", async () => {
+    const seenBodies: unknown[] = [];
+    const h = createHarness({
+      getSecret: () => "tok-prev",
+      fetchImpl: (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        seenBodies.push(
+          typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+        );
+        const cards = Array.from({ length: 25 }, (_, i) => ({
+          id: `tmdb:tv:${i + 1}`,
+          titolo: `Serie ${i + 1}`,
+          anno: "2024",
+          poster: i === 0 ? "/posters/1.jpg" : `https://img.test/${i + 1}.jpg`,
+          type: "series",
+          voto: 8.1,
+          durata: 45,
+          badgeIta: true,
+        }));
+        return jsonResponse({
+          name: "Serie Top",
+          type: "tv",
+          cards,
+          diagnosi: {
+            candidati: 40,
+            entrati: 20,
+            tagliati: { ita: 5, gia_visto: 3 },
+          },
+          total: 20,
+        });
+      }) as unknown as typeof fetch,
+    });
+
+    const bad = await h.call("POST", "/api/film/anteprima?instance=inst-film-1", {
+      body: { id: "yaca_r_7_series", type: "anime" },
+    });
+    expect(bad.status).toBe(400);
+
+    const res = await h.call(
+      "POST",
+      "/api/film/anteprima?instance=inst-film-1&profileId=p_ani",
+      { body: { id: "yaca_r_7_series", type: "series" } },
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+
+    expect(seenBodies).toEqual([
+      { id: "yaca_r_7_series", type: "series", profileId: "p_ani" },
+    ]);
+    expect(body.id).toBe("yaca_r_7_series");
+    expect(body.type).toBe("series");
+    expect(body.cards).toHaveLength(20);
+    expect(body.cards[0].poster).toBe("https://yaca.test/posters/1.jpg");
+    expect(body.diagnosi).toEqual({
+      candidati: 40,
+      entrati: 20,
+      tagliati: { ita: 5, gia_visto: 3 },
+    });
+  });
+
+  test("rotte Esplora e anteprima restituiscono errori 400/404/409/503/timeout leggibili", async () => {
+    let mode: "400" | "404" | "409" | "503" | "timeout" = "400";
+    const h = createHarness({
+      getSecret: () => "tok-err",
+      timeoutMs: 30,
+      fetchImpl: ((_input: RequestInfo | URL, init?: RequestInit) => {
+        if (mode === "timeout") {
+          return new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              const err = new Error("Aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          });
+        }
+        if (mode === "400") {
+          return Promise.resolve(
+            jsonResponse(
+              { error: { code: "ordine_incompleto", message: "Manca un catalogo attivo." } },
+              400,
+            ),
+          );
+        }
+        if (mode === "404") {
+          return Promise.resolve(
+            jsonResponse(
+              { error: { code: "non_trovato", message: "Profilo non trovato." } },
+              404,
+            ),
+          );
+        }
+        if (mode === "409") {
+          return Promise.resolve(
+            jsonResponse(
+              { error: { code: "conflitto", message: "Operazione in conflitto." } },
+              409,
+            ),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse(
+            { error: { code: "motore_giu", message: "Motore temporaneamente giù." } },
+            500,
+          ),
+        );
+      }) as unknown as typeof fetch,
+    });
+
+    mode = "400";
+    const r400 = await h.call("POST", "/api/film/esplora/ordine?instance=inst-film-1", {
+      body: { ids: ["a"] },
+    });
+    expect(r400.status).toBe(400);
+    expect(await r400.json()).toEqual({
+      code: "ordine_incompleto",
+      message: "Manca un catalogo attivo.",
+    });
+
+    mode = "404";
+    const r404 = await h.call("GET", "/api/film/esplora?instance=inst-film-1&profileId=nope");
+    expect(r404.status).toBe(404);
+    expect(await r404.json()).toEqual({
+      code: "non_trovato",
+      message: "Profilo non trovato.",
+    });
+
+    mode = "409";
+    const r409 = await h.call("POST", "/api/film/esplora/attiva?instance=inst-film-1", {
+      body: { id: "preset_1", attivo: true },
+    });
+    expect(r409.status).toBe(409);
+    expect(await r409.json()).toEqual({
+      code: "conflitto",
+      message: "Operazione in conflitto.",
+    });
+
+    mode = "503";
+    const r503 = await h.call("POST", "/api/film/anteprima?instance=inst-film-1", {
+      body: { id: "preset_1", type: "movie" },
+    });
+    expect(r503.status).toBe(503);
+    expect(await r503.json()).toEqual({
+      code: "motore_giu",
+      message: "Motore temporaneamente giù.",
+    });
+
+    mode = "timeout";
+    const rTimeout = await h.call("GET", "/api/film/esplora?instance=inst-film-1");
+    expect(rTimeout.status).toBe(503);
+    expect(await rTimeout.json()).toMatchObject({
+      code: "timeout",
+    });
+  });
+});

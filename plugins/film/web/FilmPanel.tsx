@@ -31,6 +31,7 @@ import {
 import {
   FilmApiError,
   fetchFilmCure,
+  fetchFilmExplore,
   fetchFilmInstall,
   fetchFilmProfiles,
   fetchFilmRows,
@@ -42,9 +43,13 @@ import {
   postActivateFilmSnapshot,
   postFilmCompile,
   postFilmDisconnect,
+  postFilmExploreOrder,
+  postFilmExploreToggle,
   postFilmOnboarding,
   putFilmCure,
   type FilmCureDto,
+  type FilmExploreDto,
+  type FilmExploreEntryDto,
   type FilmHydratedRowDto,
   type FilmInstallDto,
   type FilmProfileDto,
@@ -63,6 +68,11 @@ import {
   muoviRiga,
   type CuraOperazione,
 } from "./cureEditing";
+import {
+  ExploreSection,
+  applyActiveOrderToGroups,
+  getOrderedActiveEntries,
+} from "./ExploreSection";
 import { RowCard } from "./RowCard";
 import { SnapshotsSection } from "./SnapshotsSection";
 import { FILM_STRINGS } from "./strings";
@@ -499,14 +509,23 @@ function ConnectedView({
   });
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  const [optimisticExplore, setOptimisticExplore] = useState<FilmExploreDto | null>(
+    null,
+  );
+  const [exploreActionError, setExploreActionError] = useState<string | null>(null);
+  const [exploreResetNonce, setExploreResetNonce] = useState(0);
 
   const cureStateRef = useRef<{ operazioni: CuraOperazione[]; versione: number } | null>(
     null,
   );
   const optimisticRowsRef = useRef<FilmHydratedRowDto[] | null>(null);
+  const optimisticExploreRef = useRef<FilmExploreDto | null>(null);
   const inFlightWritesRef = useRef(0);
+  const inFlightExploreWritesRef = useRef(0);
   const writeChainRef = useRef<Promise<void>>(Promise.resolve());
+  const exploreWriteChainRef = useRef<Promise<void>>(Promise.resolve());
   const writeEpochRef = useRef(0);
+  const exploreWriteEpochRef = useRef(0);
   const compileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const profileEpochRef = useRef(0);
   const mountedRef = useRef(true);
@@ -538,6 +557,13 @@ function ConnectedView({
   const snapshotsQuery = useQuery<FilmSnapshotsDto>({
     queryKey: keys.snapshots,
     queryFn: () => fetchFilmSnapshots(instanceId),
+    ...volatileQueryOptions,
+  });
+
+  const exploreQuery = useQuery<FilmExploreDto>({
+    queryKey: keys.explore,
+    queryFn: () => fetchFilmExplore(instanceId),
+    enabled: activeTab === "esplora",
     ...volatileQueryOptions,
   });
 
@@ -588,19 +614,34 @@ function ConnectedView({
     [],
   );
 
+  const applyOptimisticExplore = useCallback(
+    (next: FilmExploreDto | null) => {
+      optimisticExploreRef.current = next;
+      setOptimisticExplore(next);
+    },
+    [],
+  );
+
+  const displayedExplore = optimisticExplore ?? exploreQuery.data ?? null;
+
   const resetEditingState = useCallback(() => {
     clearCompileTimer();
     writeEpochRef.current += 1;
+    exploreWriteEpochRef.current += 1;
     profileEpochRef.current += 1;
     inFlightWritesRef.current = 0;
+    inFlightExploreWritesRef.current = 0;
     cureStateRef.current = null;
     applyOptimisticRows(null);
+    applyOptimisticExplore(null);
     setCuraNoticeError(null);
+    setExploreActionError(null);
+    setExploreResetNonce((n) => n + 1);
     setRowRenameErrors({});
     setCompileBanner({ phase: "idle" });
     setRestoreError(null);
     setRestoreNotice(null);
-  }, [applyOptimisticRows, clearCompileTimer]);
+  }, [applyOptimisticExplore, applyOptimisticRows, clearCompileTimer]);
 
   const runCompile = useCallback(async () => {
     const epochAtStart = profileEpochRef.current;
@@ -617,9 +658,13 @@ function ConnectedView({
         queryClient.invalidateQueries({ queryKey: keys.rows }),
         queryClient.invalidateQueries({ queryKey: keys.snapshots }),
         queryClient.invalidateQueries({ queryKey: keys.cure }),
+        queryClient.invalidateQueries({ queryKey: keys.explore }),
       ]);
       if (mountedRef.current && profileEpochRef.current === epochAtStart) {
         applyOptimisticRows(null);
+        if (inFlightExploreWritesRef.current === 0) {
+          applyOptimisticExplore(null);
+        }
       }
     } catch (err) {
       if (!mountedRef.current || profileEpochRef.current !== epochAtStart) return;
@@ -643,14 +688,25 @@ function ConnectedView({
       // In caso di fallimento la viva precedente resta attiva: ricarichiamo stato e righe
       // reali invece di mantenere uno stato ottimista non compilato.
       applyOptimisticRows(null);
+      if (inFlightExploreWritesRef.current === 0) {
+        applyOptimisticExplore(null);
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: keys.state }),
         queryClient.invalidateQueries({ queryKey: keys.rows }),
         queryClient.invalidateQueries({ queryKey: keys.snapshots }),
         queryClient.invalidateQueries({ queryKey: keys.cure }),
+        queryClient.invalidateQueries({ queryKey: keys.explore }),
       ]);
     }
-  }, [applyOptimisticRows, clearCompileTimer, instanceId, keys, queryClient]);
+  }, [
+    applyOptimisticExplore,
+    applyOptimisticRows,
+    clearCompileTimer,
+    instanceId,
+    keys,
+    queryClient,
+  ]);
 
   const scheduleCompile = useCallback(() => {
     clearCompileTimer();
@@ -865,6 +921,130 @@ function ConnectedView({
     [enqueueCureWrite, rowsQuery.data?.righe],
   );
 
+  /**
+   * Serializza le scritture Esplora (`attiva` e `ordine`) così due gesti ravvicinati
+   * inviano sempre a YACA la permutazione esatta `ids` aggiornata.
+   */
+  const enqueueExploreWrite = useCallback(
+    (
+      optimisticNext: FilmExploreDto,
+      execute: () => Promise<{ attivi: string[]; configVersion: string | null }>,
+    ) => {
+      setExploreActionError(null);
+      applyOptimisticExplore(optimisticNext);
+
+      const epochAtEnqueue = exploreWriteEpochRef.current;
+      const profileEpochAtEnqueue = profileEpochRef.current;
+      inFlightExploreWritesRef.current += 1;
+
+      const task = exploreWriteChainRef.current.then(async () => {
+        if (
+          !mountedRef.current ||
+          exploreWriteEpochRef.current !== epochAtEnqueue ||
+          profileEpochRef.current !== profileEpochAtEnqueue
+        ) {
+          return;
+        }
+        try {
+          const result = await execute();
+          if (
+            !mountedRef.current ||
+            profileEpochRef.current !== profileEpochAtEnqueue
+          ) {
+            return;
+          }
+          const base = optimisticExploreRef.current ?? exploreQuery.data;
+          if (base) {
+            const updated: FilmExploreDto = {
+              ...base,
+              gruppi: applyActiveOrderToGroups(base.gruppi, result.attivi),
+              configVersion: result.configVersion ?? base.configVersion,
+            };
+            queryClient.setQueryData<FilmExploreDto>(keys.explore, updated);
+            if (inFlightExploreWritesRef.current === 1) {
+              applyOptimisticExplore(null);
+            }
+          }
+          scheduleCompile();
+        } catch (err) {
+          if (
+            !mountedRef.current ||
+            profileEpochRef.current !== profileEpochAtEnqueue
+          ) {
+            return;
+          }
+          exploreWriteEpochRef.current += 1;
+          applyOptimisticExplore(null);
+          setExploreActionError(
+            err instanceof Error ? err.message : FILM_STRINGS.exploreSaveError,
+          );
+          await queryClient.invalidateQueries({ queryKey: keys.explore });
+        } finally {
+          inFlightExploreWritesRef.current = Math.max(
+            0,
+            inFlightExploreWritesRef.current - 1,
+          );
+        }
+      });
+
+      exploreWriteChainRef.current = task.then(
+        () => undefined,
+        () => undefined,
+      );
+    },
+    [
+      applyOptimisticExplore,
+      exploreQuery.data,
+      keys.explore,
+      queryClient,
+      scheduleCompile,
+    ],
+  );
+
+  const handleToggleExplore = useCallback(
+    (entry: FilmExploreEntryDto, nextActive: boolean) => {
+      const base = optimisticExploreRef.current ?? exploreQuery.data;
+      if (!base) return;
+      const currentIds = getOrderedActiveEntries(base.gruppi).map((item) => item.id);
+      const nextIds = nextActive
+        ? currentIds.includes(entry.id)
+          ? currentIds
+          : [...currentIds, entry.id]
+        : currentIds.filter((id) => id !== entry.id);
+
+      const optimisticNext: FilmExploreDto = {
+        ...base,
+        gruppi: applyActiveOrderToGroups(base.gruppi, nextIds),
+      };
+      enqueueExploreWrite(optimisticNext, () =>
+        postFilmExploreToggle(instanceId, {
+          id: entry.id,
+          attivo: nextActive,
+        }),
+      );
+    },
+    [enqueueExploreWrite, exploreQuery.data, instanceId],
+  );
+
+  const handleMoveExplore = useCallback(
+    (catalogId: string, direction: "su" | "giu") => {
+      const base = optimisticExploreRef.current ?? exploreQuery.data;
+      if (!base) return;
+      const currentIds = getOrderedActiveEntries(base.gruppi).map((item) => item.id);
+      const nextIds = muoviRiga(currentIds, catalogId, direction);
+      if (nextIds.every((id, index) => id === currentIds[index])) return;
+
+      const optimisticNext: FilmExploreDto = {
+        ...base,
+        gruppi: applyActiveOrderToGroups(base.gruppi, nextIds),
+      };
+      enqueueExploreWrite(optimisticNext, () =>
+        postFilmExploreOrder(instanceId, { ids: nextIds }),
+      );
+    },
+    [enqueueExploreWrite, exploreQuery.data, instanceId],
+  );
+
   const activateMutation = useMutation({
     mutationFn: (profileId: string) =>
       postActivateFilmProfile(instanceId, profileId),
@@ -893,6 +1073,7 @@ function ConnectedView({
         queryClient.invalidateQueries({ queryKey: keys.rows }),
         queryClient.invalidateQueries({ queryKey: keys.cure }),
         queryClient.invalidateQueries({ queryKey: keys.snapshots }),
+        queryClient.invalidateQueries({ queryKey: keys.explore }),
         queryClient.invalidateQueries({ queryKey: keys.install }),
       ]);
     },
@@ -934,7 +1115,9 @@ function ConnectedView({
   const handleRefreshAll = () => {
     setSwitchError(null);
     setCuraNoticeError(null);
+    setExploreActionError(null);
     setRestoreError(null);
+    setExploreResetNonce((n) => n + 1);
     onRefresh();
     void Promise.all([
       queryClient.invalidateQueries({ queryKey: keys.profiles }),
@@ -942,6 +1125,7 @@ function ConnectedView({
       queryClient.invalidateQueries({ queryKey: keys.rows }),
       queryClient.invalidateQueries({ queryKey: keys.cure }),
       queryClient.invalidateQueries({ queryKey: keys.snapshots }),
+      queryClient.invalidateQueries({ queryKey: keys.explore }),
       ...(installOpen
         ? [queryClient.invalidateQueries({ queryKey: keys.install })]
         : []),
@@ -953,7 +1137,8 @@ function ConnectedView({
     stateQuery.isFetching ||
     rowsQuery.isFetching ||
     cureQuery.isFetching ||
-    snapshotsQuery.isFetching;
+    snapshotsQuery.isFetching ||
+    exploreQuery.isFetching;
 
   const canEditRows = Boolean(cureQuery.data) && !restoreSnapshotMutation.isPending;
 
@@ -1088,22 +1273,25 @@ function ConnectedView({
           role="tabpanel"
           id="film-panel-esplora"
           aria-labelledby="film-tab-esplora"
-          className="rounded-card bg-surface p-5 shadow-soft ring-1 ring-subtle"
+          className="space-y-4"
         >
-          <div className="flex items-start gap-3">
-            <Compass
-              className="mt-0.5 h-5 w-5 shrink-0 text-muted"
-              aria-hidden="true"
-            />
-            <div className="space-y-1">
-              <p className="text-body font-medium text-primary">
-                {FILM_STRINGS.explorePlaceholderTitle}
-              </p>
-              <p className="text-meta text-secondary">
-                {FILM_STRINGS.explorePlaceholderBody}
-              </p>
-            </div>
-          </div>
+          <ExploreSection
+            instanceId={instanceId}
+            query={exploreQuery}
+            displayedData={displayedExplore}
+            resetKey={`${activeProfileId ?? ""}:${exploreResetNonce}`}
+            actionError={exploreActionError}
+            compileBannerNode={
+              compileBanner.phase !== "idle" ? (
+                <div className="rounded-card bg-surface p-3 shadow-soft ring-1 ring-subtle">
+                  <CompileBannerView compileBanner={compileBanner} />
+                </div>
+              ) : null
+            }
+            onToggle={handleToggleExplore}
+            onMove={handleMoveExplore}
+            onRetry={() => void exploreQuery.refetch({ cancelRefetch: false })}
+          />
         </div>
       )}
 
@@ -1298,61 +1486,7 @@ function StateBannerCard({
 
       {curaNoticeError ? <ErrorBanner message={curaNoticeError} /> : null}
 
-      {compileBanner.phase === "pending" ? (
-        <div
-          role="status"
-          data-testid="film-compile-banner"
-          className="rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-secondary"
-        >
-          {FILM_STRINGS.compilePendingNotice}
-        </div>
-      ) : null}
-
-      {compileBanner.phase === "compiling" ? (
-        <div
-          role="status"
-          data-testid="film-compile-banner"
-          className="flex items-center gap-2 rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-primary"
-        >
-          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" aria-hidden="true" />
-          <span>{FILM_STRINGS.compileInProgressNotice}</span>
-        </div>
-      ) : null}
-
-      {compileBanner.phase === "ok" ? (
-        <div
-          role="status"
-          data-testid="film-compile-banner"
-          className="rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-primary"
-        >
-          {compileBanner.durataMs !== undefined
-            ? FILM_STRINGS.compileSuccessWithDuration(compileBanner.durataMs)
-            : FILM_STRINGS.compileSuccessNotice}
-        </div>
-      ) : null}
-
-      {compileBanner.phase === "conflict" ? (
-        <div
-          role="status"
-          data-testid="film-compile-banner"
-          className="flex items-start gap-2 rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-primary"
-        >
-          <AlertTriangle
-            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent"
-            aria-hidden="true"
-          />
-          <span>{compileBanner.message}</span>
-        </div>
-      ) : null}
-
-      {compileBanner.phase === "error" ? (
-        <div data-testid="film-compile-banner" className="space-y-1">
-          <ErrorBanner message={compileBanner.message} />
-          <p className="text-micro text-secondary">
-            {FILM_STRINGS.compileFailedKeepLive}
-          </p>
-        </div>
-      ) : null}
+      <CompileBannerView compileBanner={compileBanner} />
 
       {compileBanner.phase !== "error" &&
       state.compilata?.esito === "errore" &&
@@ -1378,6 +1512,78 @@ function StateBannerCard({
       ) : null}
     </div>
   );
+}
+
+function CompileBannerView({
+  compileBanner,
+}: {
+  compileBanner: CompileBannerState;
+}) {
+  if (compileBanner.phase === "pending") {
+    return (
+      <div
+        role="status"
+        data-testid="film-compile-banner"
+        className="rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-secondary"
+      >
+        {FILM_STRINGS.compilePendingNotice}
+      </div>
+    );
+  }
+  if (compileBanner.phase === "compiling") {
+    return (
+      <div
+        role="status"
+        data-testid="film-compile-banner"
+        className="flex items-center gap-2 rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-primary"
+      >
+        <Loader2
+          className="h-3.5 w-3.5 shrink-0 animate-spin text-accent"
+          aria-hidden="true"
+        />
+        <span>{FILM_STRINGS.compileInProgressNotice}</span>
+      </div>
+    );
+  }
+  if (compileBanner.phase === "ok") {
+    return (
+      <div
+        role="status"
+        data-testid="film-compile-banner"
+        className="rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-primary"
+      >
+        {compileBanner.durataMs !== undefined
+          ? FILM_STRINGS.compileSuccessWithDuration(compileBanner.durataMs)
+          : FILM_STRINGS.compileSuccessNotice}
+      </div>
+    );
+  }
+  if (compileBanner.phase === "conflict") {
+    return (
+      <div
+        role="status"
+        data-testid="film-compile-banner"
+        className="flex items-start gap-2 rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-primary"
+      >
+        <AlertTriangle
+          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent"
+          aria-hidden="true"
+        />
+        <span>{compileBanner.message}</span>
+      </div>
+    );
+  }
+  if (compileBanner.phase === "error") {
+    return (
+      <div data-testid="film-compile-banner" className="space-y-1">
+        <ErrorBanner message={compileBanner.message} />
+        <p className="text-micro text-secondary">
+          {FILM_STRINGS.compileFailedKeepLive}
+        </p>
+      </div>
+    );
+  }
+  return null;
 }
 
 function InstallCard({

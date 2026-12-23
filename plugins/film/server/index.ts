@@ -62,6 +62,32 @@ const OptionalProfileBodySchema = Type.Object(
   { additionalProperties: false },
 );
 
+const ExploreToggleBodySchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1, maxLength: 256 }),
+    attivo: Type.Boolean(),
+    profileId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+  },
+  { additionalProperties: false },
+);
+
+const ExploreOrderBodySchema = Type.Object(
+  {
+    ids: Type.Array(Type.String({ minLength: 1, maxLength: 256 })),
+    profileId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+  },
+  { additionalProperties: false },
+);
+
+const PreviewBodySchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1, maxLength: 256 }),
+    type: Type.Union([Type.Literal("movie"), Type.Literal("series")]),
+    profileId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+  },
+  { additionalProperties: false },
+);
+
 export interface CreateFilmBackendAppOptions {
   db?: CoreDb;
   /** Risolve l'istanza di una rotta (`?instance=` o istanza di default dell'utente). */
@@ -617,6 +643,146 @@ export function createFilmBackendApp(
         }
       });
 
+      // --- Rotte Esplora e anteprima catalogo (ticket 11) ---
+
+      // GET /api/film/esplora?instance=&profileId=
+      api.get("/film/esplora", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        try {
+          const explore = await yaca.getExploreForInstance(
+            instanceId,
+            readProfileIdQuery(c),
+          );
+          return c.json(explore);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile leggere i cataloghi di Esplora da YACA.",
+          );
+        }
+      });
+
+      // POST /api/film/esplora/attiva?instance=&profileId=
+      // YACA legge `{ id, attivo, profileId? }` dal body JSON.
+      api.post("/film/esplora/attiva", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        const body = await readBody(c);
+        if (body === undefined || !Value.Check(ExploreToggleBodySchema, body)) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Corpo non valido: invia `id` (stringa) e `attivo` (booleano).",
+            400,
+          );
+        }
+        const catalogId = body.id.trim();
+        if (!catalogId) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Il campo `id` non può essere vuoto.",
+            400,
+          );
+        }
+        const profileId = body.profileId?.trim() || readProfileIdQuery(c);
+        try {
+          const result = await yaca.toggleExploreCatalogForInstance(instanceId, {
+            id: catalogId,
+            attivo: body.attivo,
+            profileId,
+          });
+          return c.json(result);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile aggiornare lo stato del catalogo su YACA.",
+          );
+        }
+      });
+
+      // POST /api/film/esplora/ordine?instance=&profileId=
+      // YACA richiede la permutazione esatta `ids` degli attivi (e `profileId` nel body).
+      api.post("/film/esplora/ordine", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        const body = await readBody(c);
+        if (body === undefined || !Value.Check(ExploreOrderBodySchema, body)) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Corpo non valido: invia `ids` come array di stringhe non vuote.",
+            400,
+          );
+        }
+        const ids = body.ids.map((id) => id.trim());
+        if (ids.some((id) => !id)) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Ogni elemento di `ids` deve essere non vuoto.",
+            400,
+          );
+        }
+        const profileId = body.profileId?.trim() || readProfileIdQuery(c);
+        try {
+          const result = await yaca.reorderExploreCatalogsForInstance(instanceId, {
+            ids,
+            profileId,
+          });
+          return c.json(result);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile riordinare i cataloghi su YACA.",
+          );
+        }
+      });
+
+      // POST /api/film/anteprima?instance=&profileId=
+      // Proxy verso `POST /api/configurazione/anteprima` con `type` esplicito (`movie`|`series`).
+      api.post("/film/anteprima", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        const body = await readBody(c);
+        if (body === undefined || !Value.Check(PreviewBodySchema, body)) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Corpo non valido: invia `id` (stringa) e `type` (`movie` o `series`).",
+            400,
+          );
+        }
+        const catalogId = body.id.trim();
+        if (!catalogId) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Il campo `id` non può essere vuoto.",
+            400,
+          );
+        }
+        const profileId = body.profileId?.trim() || readProfileIdQuery(c);
+        try {
+          const preview = await yaca.getPreviewForInstance(instanceId, {
+            id: catalogId,
+            type: body.type,
+            profileId,
+          });
+          return c.json(preview);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile generare l'anteprima del catalogo su YACA.",
+          );
+        }
+      });
+
       // --- Sorgenti widget OpenUI (ticket 05) ---
 
       // GET /api/film/scheda?tmdbId=<id>&medium=movie|series&instance=
@@ -671,7 +837,9 @@ export {
   DEFAULT_YACA_COMPILE_TIMEOUT_MS,
   DEFAULT_YACA_TIMEOUT_MS,
   FILM_MAX_ROWS,
+  FILM_PREVIEW_MAX_CARDS,
   FILM_TOKEN_SECRET_KEY,
+  YACA_EXPLORE_GROUP_ORDER,
   YacaApiError,
   buildYacaTokenLabel,
   createYacaClient,
@@ -682,9 +850,18 @@ export {
   type YacaClient,
   type YacaClientOptions,
   type YacaErrorKind,
+  type YacaExploreEntry,
+  type YacaExploreFonte,
+  type YacaExploreGroupKey,
+  type YacaExploreOrderResult,
+  type YacaExploreResult,
+  type YacaExploreTipo,
+  type YacaExploreToggleResult,
   type YacaHydratedRow,
   type YacaInstallResult,
   type YacaPreviewCard,
+  type YacaPreviewDiagnosis,
+  type YacaPreviewResult,
   type YacaProfile,
   type YacaProfileTipo,
   type YacaProfilesResult,
