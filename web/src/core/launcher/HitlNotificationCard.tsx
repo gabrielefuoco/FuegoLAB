@@ -75,13 +75,17 @@ export function HitlNotificationCard({
     onRefresh();
   };
 
-  const handleConfirm = async () => {
+  const handleConfirm = async (patch?: Record<string, unknown>) => {
     setBusy(true);
-    const requestId = requestIdsRef.current.get(item.id, payloadSignature(draft));
+    const merged =
+      patch && typeof draft === "object" && draft !== null && !Array.isArray(draft)
+        ? { ...(draft as Record<string, unknown>), ...patch }
+        : (patch ?? draft);
+    const requestId = requestIdsRef.current.get(item.id, payloadSignature(merged));
     try {
       const outcome = await confirmHitlAction({
         actionId: item.id,
-        payload: draft,
+        payload: merged,
         requestId,
       });
       if (outcome.kind === "ok") {
@@ -166,7 +170,7 @@ export function HitlNotificationCard({
         onDraftChange={(patch) => patchDraft(draft, patch)}
         busy={busy}
         confirming={busy}
-        onConfirm={() => void handleConfirm()}
+        onConfirm={(patch) => void handleConfirm(patch)}
         onReject={() => void handleReject()}
       />
     </div>

@@ -9,6 +9,7 @@ import { t } from "@/core/i18n/strings.it";
 import { BottomTab, IconButton, SegmentedControl, Tooltip, cn, useChangedAfterMount } from "@/core/ui";
 import { useArtifactsQuery, useArtifactMutations } from "@/core/artifacts/queries";
 import { ArtifactsSurface } from "@/core/artifacts/ArtifactsSurface";
+import { coreHitlRenderers } from "@/core/hitl/renderers";
 import { onShellCommand } from "@/core/command/bus";
 import { buildPresenceBeat, usePresenceHeartbeat } from "@/core/presence";
 import { useSurfaceRefresh } from "@/core/data";
@@ -744,9 +745,12 @@ export function AppWorkspace({
     preloadWidgetsQuietly();
   }, [manifest.capabilities, chatAperta]);
 
-  // I renderer HITL sono quelli dichiarati dai plugin: il core non ne aggiunge più
-  // (la proposta di pagina `pin_page` è stata sostituita dagli artefatti documento, 182).
-  const renderers = hitlRenderers;
+  // I renderer HITL sono quelli del **core** (i moduli, 228) più quelli dichiarati dai
+  // plugin: il plugin può sovrascrivere il core, non il contrario.
+  const renderers = useMemo(
+    () => ({ ...coreHitlRenderers, ...hitlRenderers }),
+    [hitlRenderers],
+  );
 
   // La pagina File è **dell'agente attivo**: il workspace è per agente
   // (`data/workspaces/<user>/<agent>/`), quindi i file e le skill sono i suoi. Un agente

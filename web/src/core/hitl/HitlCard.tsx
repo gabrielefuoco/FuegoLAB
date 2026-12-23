@@ -29,7 +29,8 @@ export interface HitlCardProps {
   /** Solo la conferma di **questa** azione è in corso: è il pulsante a dire «Salvo...». */
   confirming?: boolean;
   error?: string;
-  onConfirm: () => void;
+  /** `patch` fonde i valori nel payload prima di confermare (ticket 228: i moduli). */
+  onConfirm: (patch?: Record<string, unknown>) => void;
   onReject: () => void;
   /**
    * `chat`: la card sta nello scroller orizzontale del carosello (440px, `snap-start`).
@@ -93,6 +94,9 @@ export function HitlCard({
   }
 
   const CardBody = renderer.CardBody;
+  // Il modulo porta il suo bottone di invio dentro il corpo: il «Conferma» della card
+  // sarebbe un secondo primario per lo stesso gesto, quindi resta solo «Scarta».
+  const submitsInBody = renderer.submitsInBody === true;
 
   return (
     <div className={shell}>
@@ -118,6 +122,7 @@ export function HitlCard({
             draft={draft}
             disabled={busy || !presentation.editable}
             onDraftChange={onDraftChange}
+            onSubmit={(patch) => onConfirm(patch)}
           />
         </div>
       </div>
@@ -152,16 +157,18 @@ export function HitlCard({
           >
             {t("hitl.reject")}
           </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            className="flex-1"
-            disabled={busy}
-            loading={confirming}
-            onClick={onConfirm}
-          >
-            {confirming ? t("hitl.saving") : t("hitl.confirm")}
-          </Button>
+          {submitsInBody ? null : (
+            <Button
+              variant="primary"
+              size="sm"
+              className="flex-1"
+              disabled={busy}
+              loading={confirming}
+              onClick={() => onConfirm()}
+            >
+              {confirming ? t("hitl.saving") : t("hitl.confirm")}
+            </Button>
+          )}
         </div>
       ) : (
         presentation.showExpiredBadge && (

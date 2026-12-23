@@ -5,6 +5,7 @@ export * from "./workspace";
 export * from "./skills";
 export * from "./pluginValidation";
 export * from "./hitl";
+export * from "./forms";
 export * from "./inbox";
 export * from "./notifications";
 export * from "./sse";

@@ -10,6 +10,7 @@ import { validateCapabilities, isValidModelId } from "@fuegolab/shared/plugin-va
 import type { AppEnv } from "../auth/types";
 import type { InstanceResolver } from "../instances/request";
 import type { CoreDb } from "../db/client";
+import { FORM_ACTION_TYPE, formModuleHandler } from "../hitl/formModule";
 import { isValidTimeZone, parseCron } from "../routines/cron";
 import type { PluginSecretReader } from "../secrets/service";
 import type {
@@ -280,6 +281,11 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
         `hitlHandlers "${config.id}": la chiave "${key}" deve avere la forma "<dominio>.<azione>"`,
       );
     }
+    if (key === FORM_ACTION_TYPE) {
+      problems.push(
+        `hitlHandlers "${config.id}": "${FORM_ACTION_TYPE}" è l'azione dei moduli del Core e non si sovrascrive`,
+      );
+    }
   }
 
   /**
@@ -316,6 +322,9 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
   }
 
   const hitlHandlers: Record<string, HitlHandler> = {
+    // I moduli del Core (mappa 12, ticket 228) valgono per ogni app: l'handler non scrive
+    // niente, restituisce all'agente i valori compilati nel modulo.
+    [FORM_ACTION_TYPE]: formModuleHandler,
     ...(config.hitlHandlers ?? {}),
   };
 

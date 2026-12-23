@@ -1,21 +1,35 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import {
+  FORM_ACTION_TYPE,
+  FORM_SUBTITLE_MAX_CHARS,
+  FORM_TITLE_MAX_CHARS,
+  FORM_UI_MAX_CHARS,
+  type FormModulePayload,
+} from "@fuegolab/shared/forms";
 import { Type } from "typebox";
 import { db as defaultDb } from "../db/client";
 import { pendingActions } from "../db/schema";
 import type { CustomToolDefinition, ToolContext } from "../registry/types";
 import { labelFromPayload, parseResultJson } from "./outcome";
-import type { HitlDatabase, PendingActionRow } from "./propose";
+import { proposePendingAction, type HitlDatabase, type PendingActionRow } from "./propose";
 import { canDecideAction } from "./service";
 import { MAX_HITL_WAIT_NOTE_CHARS, openHitlWait } from "./waits";
 
 export const HITL_STATUS_TOOL = "hitl_status";
 export const HITL_WAIT_TOOL = "hitl_wait";
+/** Il modulo del Core (mappa 12, ticket 228): chiede dati con un programma OpenUI. */
+export const PROPOSE_FORM_TOOL = "propose_form";
 
-export const HITL_TOOL_NAMES = [HITL_STATUS_TOOL, HITL_WAIT_TOOL] as const;
+export const HITL_TOOL_NAMES = [
+  HITL_STATUS_TOOL,
+  HITL_WAIT_TOOL,
+  PROPOSE_FORM_TOOL,
+] as const;
 
 export const HITL_TOOL_LABELS: Record<string, string> = {
   [HITL_STATUS_TOOL]: "Controllo lo stato delle proposte...",
   [HITL_WAIT_TOOL]: "Mi metto in attesa della conferma...",
+  [PROPOSE_FORM_TOOL]: "Preparo un modulo da compilare...",
 };
 
 const DEFAULT_STATUS_LIMIT = 10;
@@ -66,6 +80,27 @@ const HitlWaitParams = Type.Object({
         "Promemoria opzionale su cosa fare al risveglio (es. «se confermata crea anche l'allenamento»).",
     }),
   ),
+});
+
+const ProposeFormParams = Type.Object({
+  title: Type.String({
+    minLength: 1,
+    maxLength: FORM_TITLE_MAX_CHARS,
+    description:
+      "Titolo del modulo: etichetta della card e voce della ricevuta (es. «Il tuo profilo»).",
+  }),
+  subtitle: Type.Optional(
+    Type.String({
+      maxLength: FORM_SUBTITLE_MAX_CHARS,
+      description: "Riga di contesto sotto il titolo (facoltativa).",
+    }),
+  ),
+  ui: Type.String({
+    minLength: 1,
+    maxLength: FORM_UI_MAX_CHARS,
+    description:
+      "Programma OpenUI Lang del modulo: root = Form(...) con i campi (Input, Select, Slider, Chips, RadioGroup, CheckBoxGroup, TextArea…) e il bottone di invio. Vedi la skill `moduli`.",
+  }),
 });
 
 function textResult(value: string) {
@@ -295,6 +330,64 @@ export function createHitlTools(params: HitlToolsParams): CustomToolDefinition[]
           "CHIUDI IL TURNO ADESSO. Non chiamare altri tool: avvisa brevemente l'utente che attendi la decisione sulla card; appena conferma o rifiuta verrai risvegliato automaticamente con l'esito.",
         );
         return textResult(lines.join("\n"));
+      },
+    },
+
+    {
+      name: PROPOSE_FORM_TOOL,
+      label: HITL_TOOL_LABELS[PROPOSE_FORM_TOOL]!,
+      description: [
+        "Propone un **modulo** da compilare in chat (card HITL): l'utente riempie i campi e conferma, e i valori tornano a te.",
+        "Passa `title`, `subtitle?` e `ui` (programma OpenUI Lang: `root = Form(...)` con i campi e il bottone di invio; vedi la skill `moduli`).",
+        "La proposta resta in attesa: chiedi l'esito con `hitl_wait` (o rileggilo con `hitl_status` al turno dopo) — i valori sono in `result.values`.",
+      ].join(" "),
+      parameters: ProposeFormParams,
+      async execute(
+        _toolCallId: string,
+        input: { title?: string; subtitle?: string; ui?: string },
+      ) {
+        const title = typeof input?.title === "string" ? input.title.trim() : "";
+        const ui = typeof input?.ui === "string" ? input.ui.trim() : "";
+        if (!title || !ui) {
+          return textResult(
+            "Modulo incompleto: servono `title` e `ui` (il programma OpenUI del modulo).",
+          );
+        }
+        const subtitle =
+          typeof input?.subtitle === "string" && input.subtitle.trim()
+            ? input.subtitle.trim()
+            : null;
+        const payload: FormModulePayload = { title, subtitle, ui };
+        const { action, deduplicated } = proposePendingAction(
+          {
+            userId: ctx.userId,
+            instanceId: ctx.chatInstanceId ?? null,
+            proposedBy: ctx.authorId ?? ctx.userId,
+            appId: ctx.appId,
+            chatId: ctx.chatId,
+            turnId: ctx.turnId,
+            actionType: FORM_ACTION_TYPE,
+            payload,
+            dedupeKey: null,
+          },
+          { database },
+        );
+        if (!deduplicated) {
+          ctx.emitHitlProposed(action);
+        }
+        return textResult(
+          JSON.stringify(
+            {
+              status: "pending_user_confirmation",
+              createdActionId: action.id,
+              actionType: action.actionType,
+              instruction:
+                "Il modulo è in chat. NON richiedere gli stessi dati in testo: apri un'attesa con hitl_wait o chiudi il turno; alla conferma i valori tornano in result.values.",
+            },
+            null,
+            2,
+          ),
+        );
       },
     },
   ] as CustomToolDefinition[];

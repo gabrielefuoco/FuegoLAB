@@ -24,6 +24,7 @@ import type { ChatDb } from "../../chat/messagesRepo";
 import {
   HITL_STATUS_TOOL,
   HITL_WAIT_TOOL,
+  PROPOSE_FORM_TOOL,
   createHitlTools,
 } from "../../hitl/tools";
 import type { SandboxConfig } from "../../sandbox/exec";
@@ -315,7 +316,7 @@ export function planCoreToolNames(params: {
   workspaceEnabled: boolean;
   sandboxBashEnabled: boolean;
 }): string[] {
-  const names = [READ_TOOL, HITL_STATUS_TOOL, HITL_WAIT_TOOL];
+  const names = [READ_TOOL, HITL_STATUS_TOOL, HITL_WAIT_TOOL, PROPOSE_FORM_TOOL];
   if (params.workspaceEnabled) {
     // `save_artifact` (ticket 182) sta con il workspace: registra un documento del
     // workspace nelle viste. Senza workspace non c'è documento da registrare.

@@ -120,11 +120,20 @@ export function HitlCarousel({
     setErrorMessage(error.message);
   };
 
-  const handleConfirm = async (action: PendingAction) => {
+  const handleConfirm = async (
+    action: PendingAction,
+    patch?: Record<string, unknown>,
+  ) => {
     setErrorMessage(null);
     clearItemError(action.id);
     setBusyIds((p) => ({ ...p, [action.id]: true }));
-    const draft = getDraft(action);
+    const base = getDraft(action);
+    // Il corpo di un modulo (ticket 228) conferma con i suoi valori: il patch si fonde
+    // sopra il payload corrente, come se la persona avesse modificato i campi della card.
+    const draft =
+      patch && typeof base === "object" && base !== null && !Array.isArray(base)
+        ? { ...(base as Record<string, unknown>), ...patch }
+        : base;
     const requestId = requestIdsRef.current.get(
       action.id,
       payloadSignature(draft),
@@ -302,7 +311,7 @@ export function HitlCarousel({
         confirming={Boolean(busyIds[action.id])}
         error={itemErrors[action.id]}
         variant={variant}
-        onConfirm={() => void handleConfirm(action)}
+        onConfirm={(patch) => void handleConfirm(action, patch)}
         onReject={() => void handleReject(action)}
       />
     );

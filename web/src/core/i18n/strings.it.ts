@@ -334,6 +334,12 @@ export const STRINGS_IT = {
     confirmedBy: "Confermato da {name}",
     rejectedBy: "Annullato da {name}",
   },
+  forms: {
+    cardTitle: "Modulo",
+    empty: "Il modulo non ha campi da mostrare.",
+    receiptSummary: "{count} valori",
+    receiptSummaryOne: "1 valore",
+  },
   artifacts: {
     title: "Artefatti",
     empty: "Nessun artefatto. L'agente lo salva nel workspace e lo registra con save_artifact.",

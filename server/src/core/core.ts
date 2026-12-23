@@ -79,6 +79,7 @@ import { SlaveService } from "./slaves/service";
 import { withSlaveTools } from "./slaves/tools";
 import { createSkillRoutes } from "./workspace/skillRoutes";
 import { seedArtefattiSkill } from "./workspace/artefattiSkill";
+import { seedModuliSkill } from "./workspace/moduliSkill";
 import { createWorkspaceRoutes } from "./workspace/routes";
 
 /** Cartella delle migration Drizzle (`server/drizzle`). */
@@ -470,6 +471,12 @@ export function createCore(config: CoreConfig): Core {
     const seeded = seedArtefattiSkill(env.dataDir);
     if (seeded.error) {
       console.warn(`[skills] artefatti non seminata: ${seeded.error}`);
+    }
+    // La skill dei moduli (ticket 228) vive nella stessa cartella condivisa: come
+    // `artefatti`, la vedono tutti gli agenti con un workspace.
+    const moduli = seedModuliSkill(env.dataDir);
+    if (moduli.error) {
+      console.warn(`[skills] moduli non seminata: ${moduli.error}`);
     }
   }
 

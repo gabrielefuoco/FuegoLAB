@@ -533,6 +533,7 @@ describe("diagnostica: tool effettivi e aree scrivibili per agente", () => {
       "read",
       "hitl_status",
       "hitl_wait",
+      "propose_form",
       "write",
       "move_file",
       "delete_file",
@@ -557,7 +558,12 @@ describe("diagnostica: tool effettivi e aree scrivibili per agente", () => {
     const noWorkspace = host.inspectAgentPolicy(
       agentDef({ id: "dietitian", toolbox: {} }),
     );
-    expect(noWorkspace.coreToolNames).toEqual(["read", "hitl_status", "hitl_wait"]);
+    expect(noWorkspace.coreToolNames).toEqual([
+      "read",
+      "hitl_status",
+      "hitl_wait",
+      "propose_form",
+    ]);
     expect(noWorkspace.workspaceEnabled).toBe(false);
   });
 
