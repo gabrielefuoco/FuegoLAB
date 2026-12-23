@@ -662,6 +662,8 @@ describe("Studio end-to-end: fonti → lezione → artefatto → selezione → c
         "hitl_status",
         "hitl_wait",
         "move_file",
+        "notify_user",
+        "propose_form",
         "read",
         "save_artifact",
         "write",

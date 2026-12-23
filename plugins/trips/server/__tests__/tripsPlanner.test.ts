@@ -643,7 +643,11 @@ describe("Pianificatore: il plugin espone i tool giusti", () => {
 
     // L'handler HITL unico per l'itinerario è dichiarato.
     expect(tripsBackendApp.hitlHandlers[TRIPS_ITINERARY_ACTION]).toBeDefined();
-    expect(Object.keys(tripsBackendApp.hitlHandlers)).toEqual([TRIPS_ITINERARY_ACTION]);
+    // Più `core.form`, l'handler dei moduli del Core (ticket 228) che vale per ogni app.
+    expect(Object.keys(tripsBackendApp.hitlHandlers)).toEqual([
+      "core.form",
+      TRIPS_ITINERARY_ACTION,
+    ]);
 
     // `createTools` non fa I/O: la diagnostica del Core lo chiama con un contesto vuoto.
     const diagnostic = tripsBackendApp.agents.planner!.createTools({

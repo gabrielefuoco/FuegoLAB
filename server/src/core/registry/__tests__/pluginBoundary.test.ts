@@ -423,7 +423,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la catena del core è quella attesa (0000–0027, istanze, scope per istanza, notifiche, artefatti documenti, segreti, push, proprietà degli artefatti, libri, pin app, aspetto)", () => {
+  test("la catena del core è quella attesa (0000–0029, istanze, scope per istanza, notifiche, artefatti documenti, segreti, push, proprietà degli artefatti, libri, pin app, aspetto, recupero, sessione dimenticata)", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -499,6 +499,11 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       // 0027: aspetto dell'utente (identità editoriale v2, D9): colonna `appearance` (JSON) su
       // `user`, additiva, con backfill una tantum dall'accento storico.
       "0027_appearance.sql",
+      // 0028: recupero tra le serie (ticket 233): `rest_seconds` su esercizio e sessione.
+      "0028_fitness_rest_seconds.sql",
+      // 0029: sessione dimenticata (ticket 235): `auto_closed` e `session_rpe_estimated`
+      // su `workouts`.
+      "0029_fitness_session_flags.sql",
     ]);
   });
 });

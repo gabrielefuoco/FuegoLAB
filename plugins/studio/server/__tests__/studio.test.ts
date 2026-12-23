@@ -40,7 +40,9 @@ describe("plugin Studio: l'agente Insegnante e la sua skill (ticket 205)", () =>
     expect(declaration.tableNames).toEqual([]);
     expect(declaration.migrationsDir).toBeUndefined();
     expect(declaration.views).toBeUndefined();
-    expect(declaration.hitlHandlers).toEqual({});
+    // Nessun handler proprio: c'è solo quello dei moduli del Core (ticket 228), che vale
+    // per ogni app.
+    expect(Object.keys(declaration.hitlHandlers)).toEqual(["core.form"]);
     expect(declaration.defaultRoutine).toBeUndefined();
     expect(declaration.defaultInstanceName).toBe("Studio");
     expect(Object.keys(declaration.agents)).toEqual(["insegnante"]);

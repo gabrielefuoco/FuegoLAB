@@ -790,6 +790,8 @@ describe("Media end-to-end: ricerca → proposta → conferma → raccolta, vide
         "media_propose_library",
         "media_propose_like",
         "media_search",
+        "notify_user",
+        "propose_form",
         "read",
       ]);
 
@@ -1010,6 +1012,8 @@ describe("Media end-to-end: ricerca → proposta → conferma → raccolta, vide
         "media_video_liked",
         "media_video_watch_later",
         "move_file",
+        "notify_user",
+        "propose_form",
         "read",
         "save_artifact",
         "write",
