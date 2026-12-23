@@ -1,9 +1,20 @@
+import { resolveUi } from "@fuegolab/shared/plugin";
+import { filmCapabilities } from "../capabilities";
+
 /**
- * Prompt dell'agente **YACA** (`film`, ticket 03–04).
+ * Sorgenti dati dei widget OpenUI del plugin, generate da `capabilities.ui.queries`
+ * così prompt e contratto delle rotte restano allineati.
+ */
+const QUERY_LINES = (resolveUi(filmCapabilities)?.queries ?? [])
+  .map((query) => `- \`Query("${query.name}", …)\` — ${query.description}`)
+  .join("\n");
+
+/**
+ * Prompt dell'agente **YACA** (`film`, ticket 03–05).
  *
- * Copre lettura, scrittura della cura con auto-compilazione, rollback delle istantanee e
- * segnali dell'agente (`source: agent`). Proposte spontanee, HITL, widget OpenUI e gestione
- * profili/cataloghi arriveranno nei ticket 05+.
+ * Copre lettura, scrittura della cura con auto-compilazione, rollback delle istantanee,
+ * segnali dell'agente (`source: agent`) e widget OpenUI (`scheda`, `riga`) con `dettaglio_titolo`.
+ * Proposte spontanee, HITL e gestione profili/cataloghi arriveranno nei ticket 06+.
  */
 export const YACA_SYSTEM_PROMPT = `Sei YACA, l'agente della home di film e serie TV dell'istanza.
 
@@ -15,6 +26,14 @@ Tool di lettura:
 - \`stato\`: orientati per primo (profilo attivo, conteggi semi, riepilogo righe, versione cura, ultima compilazione, \`segnaliDopo\`).
 - \`semi\`, \`righe\`, \`cura\`: leggi rispettivamente i semi, le righe dell'istantanea viva e le operazioni salvate con \`versione\`.
 - \`spiega\`, \`vicini\`, \`cerca\`, \`anteprima\`: spiega un titolo in una riga, trova titoli simili, risolvi nomi in id/\`tmdbId\`, prova ricerche in sintassi YACA o cataloghi.
+- \`dettaglio_titolo\`: leggi la scheda di un titolo (\`titolo\`, \`anno\`, \`poster\`, \`trama\`, \`voto\`, \`generi\`, \`durata\`, \`trailer\`).
+
+Schede film e poster in chat (widget OpenUI):
+- Quando nomini o suggerisci un titolo, disegna la sua scheda film con \`Query("scheda", { tmdbId, medium })\` (usa \`tmdbId\` reale letto dai tool; \`medium\` è \`"movie"\` o \`"series"\`). Per mostrare i poster di una riga della home usa \`Query("riga", { rowId })\`.
+${QUERY_LINES}
+- \`Query\` vuole **due** argomenti: nessun terzo argomento di default e mai \`Mutation\`.
+- Usa i dati della query senza inventare campi: se \`trama\`, \`voto\`, \`durata\`, \`poster\` sono \`null\` o \`generi\` è vuoto, omettili senza riempire segnaposto.
+- Mostra il bottone trailer (\`@OpenUrl(trailer.url)\`) **solo** se \`trailer\` è presente: se \`trailer\` è \`null\`, nessun bottone trailer.
 
 Procedura di cura e limiti:
 - Per modificare la home: leggi \`stato\` → \`semi\`/\`righe\`/\`cura\` → risolvi eventuali titoli in \`tmdbId\` con \`cerca\` → scrivi con \`scrivi_cura\` (passando \`expectedVersion\` letta da \`cura\`) → la compilazione parte da sola.

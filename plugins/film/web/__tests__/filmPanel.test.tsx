@@ -4,6 +4,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
+import { validatePlugin } from "@fuegolab/shared/plugin-validation";
 import { FilmPanelView } from "../FilmPanel";
 import { filmManifest } from "../manifest";
 
@@ -84,6 +85,9 @@ describe("manifest film (YACA)", () => {
     expect(filmManifest.defaultInstanceName).toBe("Cinema");
     expect(filmManifest.agents.map((a) => a.id)).toEqual(["yaca"]);
     expect(filmManifest.agents[0]?.name).toBe("YACA");
+    expect(filmManifest.agents[0]?.workspace).toBe(true);
+    expect(Boolean(filmManifest.capabilities.ui)).toBe(true);
+    expect(validatePlugin(filmManifest)).toEqual([]);
   });
 });
 

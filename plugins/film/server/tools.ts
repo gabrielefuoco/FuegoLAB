@@ -1,5 +1,9 @@
 import { Type, type Static } from "typebox";
 import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
+import {
+  createFilmDetailService,
+  type FilmDetailService,
+} from "./detail";
 import { YacaApiError, type YacaClient } from "./yacaClient";
 
 /**
@@ -28,6 +32,7 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   vicini: "Cerco titoli simili...",
   cerca: "Cerco su YACA...",
   anteprima: "Genero l'anteprima...",
+  dettaglio_titolo: "Leggo la scheda del titolo...",
   scrivi_cura: "Salvo e compilo la cura...",
   compila: "Compilo la home...",
   istantanee: "Leggo le istantanee salvate...",
@@ -197,6 +202,18 @@ const PreviewParamsSchema = Type.Object({
     }),
   ),
   profileId: OptionalProfileId,
+});
+
+const DetailParamsSchema = Type.Object({
+  tmdbId: Type.Integer({
+    minimum: 1,
+    description: "Id TMDB intero positivo del titolo.",
+  }),
+  medium: Type.Optional(
+    Type.Union([Type.Literal("movie"), Type.Literal("series")], {
+      description: "Medium del titolo: movie (default) o series.",
+    }),
+  ),
 });
 
 const RowIdSchema = Type.String({
@@ -443,6 +460,7 @@ const RemoveSignalParamsSchema = Type.Object({
 
 export interface FilmToolsDeps {
   yaca: YacaClient;
+  detail?: FilmDetailService;
 }
 
 function textResult(data: unknown) {
@@ -639,6 +657,7 @@ export function createTools(
   deps: FilmToolsDeps,
 ): CustomToolDefinition[] {
   const { yaca } = deps;
+  const detail = deps.detail ?? createFilmDetailService({ yaca });
 
   const runCall = async (
     handler: (instanceId: string) => Promise<unknown>,
@@ -911,6 +930,23 @@ export function createTools(
             troncato: rawCards.length > MAX_PREVIEW_CARDS,
             cards,
           };
+        });
+      },
+    },
+
+    {
+      name: "dettaglio_titolo",
+      label: FILM_TOOL_LABELS.dettaglio_titolo!,
+      description:
+        "Legge la scheda completa di un titolo su YACA (stessi dati della sorgente widget `scheda`): `tmdbId`, `medium` (movie default | series), `titolo`, `anno`, `poster`, `trama`, `voto`, `generi`, `durata` e `trailer` (`{ ytId, url }` oppure `null`). I campi mancanti tornano `null` o `[]` e non vanno inventati.",
+      parameters: DetailParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof DetailParamsSchema>) {
+        return runCall(async (instanceId) => {
+          return await detail.getDetailForInstance(
+            instanceId,
+            params.tmdbId,
+            params.medium,
+          );
         });
       },
     },

@@ -25,6 +25,9 @@ export const filmManifest: FrontendAppManifest = definePlugin({
   agents: [
     {
       id: "yaca",
+      // Necessario per `capabilities.ui`: la skill OpenUI (`skills/widget`) viene
+      // seminata nel workspace dal Core e letta dal modello col tool `read`.
+      workspace: true,
       icon: Clapperboard,
       name: FILM_STRINGS.agentName,
       description: FILM_STRINGS.agentDescription,

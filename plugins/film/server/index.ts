@@ -17,6 +17,10 @@ import {
 import type { BackendAgentDefinition } from "@core/registry/types";
 import type { PluginSecretReader } from "@core/secrets/service";
 import { filmCapabilities } from "../capabilities";
+import {
+  createFilmDetailService,
+  type FilmDetailServiceOptions,
+} from "./detail";
 import { YACA_SYSTEM_PROMPT } from "./prompt";
 import { FILM_TOOL_LABELS, createTools } from "./tools";
 import {
@@ -50,6 +54,8 @@ export interface CreateFilmBackendAppOptions {
   getSecret?: PluginSecretReader;
   /** Configurazione opzionale del client YACA (baseUrl, timeout, fetchImpl nei test). */
   yaca?: Omit<YacaClientOptions, "getSecret">;
+  /** Opzioni opzionali per la cache delle schede titolo (ticket 05). */
+  detail?: Omit<FilmDetailServiceOptions, "yaca">;
 }
 
 /**
@@ -89,15 +95,21 @@ export function createFilmBackendApp(
     ...(options.yaca ?? {}),
     ...(options.getSecret ? { getSecret: options.getSecret } : {}),
   });
+  const detail = createFilmDetailService({
+    yaca,
+    ...(options.detail ?? {}),
+  });
 
   const yacaAgent: BackendAgentDefinition = {
     id: "yaca",
     name: "YACA",
     systemPrompt: YACA_SYSTEM_PROMPT,
     thinkingLevel: "low",
-    toolbox: { workspace: false, sandbox: false, skills: "off" },
+    // `workspace: true` + `skills: "readonly"` (senza sandbox/terminale) servono alla skill
+    // OpenUI (`skills/widget`) seminata dal Core per disegnare schede e righe in chat.
+    toolbox: { workspace: true, sandbox: false, skills: "readonly" },
     toolLabels: FILM_TOOL_LABELS,
-    createTools: (ctx) => createTools(ctx, { yaca }),
+    createTools: (ctx) => createTools(ctx, { yaca, detail }),
   };
 
   return defineBackendApp({
@@ -398,6 +410,48 @@ export function createFilmBackendApp(
           );
         }
       });
+
+      // --- Sorgenti widget OpenUI (ticket 05) ---
+
+      // GET /api/film/scheda?tmdbId=<id>&medium=movie|series&instance=
+      api.get("/film/scheda", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        try {
+          const scheda = await detail.getDetailForInstance(
+            instanceId,
+            c.req.query("tmdbId"),
+            c.req.query("medium"),
+          );
+          return c.json(scheda);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile leggere la scheda del titolo su YACA.",
+          );
+        }
+      });
+
+      // GET /api/film/riga?rowId=<rowId>&instance=&profileId=
+      api.get("/film/riga", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        try {
+          const riga = await detail.getRowWidgetForInstance(
+            instanceId,
+            c.req.query("rowId"),
+            readProfileIdQuery(c),
+          );
+          return c.json(riga);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile leggere i poster della riga su YACA.",
+          );
+        }
+      });
     },
   });
 }
@@ -434,6 +488,21 @@ export {
   type YacaVersioni,
 } from "./yacaClient";
 
+export {
+  DEFAULT_DETAIL_CACHE_TTL_MS,
+  buildStremioMetaUrl,
+  createFilmDetailService,
+  normalizeStremioMeta,
+  parseMedium,
+  parseTmdbId,
+  type FilmDetail,
+  type FilmDetailService,
+  type FilmDetailServiceOptions,
+  type FilmMedium,
+  type FilmRowTitle,
+  type FilmRowWidget,
+  type FilmTrailer,
+} from "./detail";
 export { FILM_TOOL_LABELS, createTools, type FilmToolsDeps } from "./tools";
 export { YACA_SYSTEM_PROMPT } from "./prompt";
 export default filmBackendApp;

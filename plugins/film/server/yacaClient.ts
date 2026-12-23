@@ -575,6 +575,45 @@ export function createYacaClient(options: YacaClientOptions = {}) {
   };
 
   /**
+   * Chiama una rotta pubblica di YACA (es. `/:userHandle/meta/:type/:id.json` del protocollo
+   * Stremio) senza header Bearer e su un URL completo (l'`hostUrl` dichiarato da YACA può
+   * differire da `baseUrl`). Riusa timeout e normalizzazione degli errori di `requestJson`.
+   */
+  const fetchPublicJson = async (url: string): Promise<unknown> => {
+    const res = await fetchWithTimeout(
+      fetchImpl,
+      url,
+      {
+        method: "GET",
+        headers: { accept: "application/json" },
+      },
+      timeoutMs,
+      "YACA",
+    );
+
+    const payload = await safeReadJson(res);
+    if (!res.ok) {
+      const parsedErr = parseRemoteError(payload);
+      if (res.status >= 500) {
+        throw new YacaApiError({
+          code: parsedErr.code ?? "motore_giu",
+          message: parsedErr.message ?? "YACA ha risposto con un errore interno.",
+          status: 503,
+          kind: "unreachable",
+        });
+      }
+      throw new YacaApiError({
+        code: parsedErr.code ?? (res.status === 404 ? "non_trovato" : "errore_yaca"),
+        message: parsedErr.message ?? `Errore YACA (HTTP ${res.status}).`,
+        status: res.status,
+        kind: "http",
+      });
+    }
+
+    return payload;
+  };
+
+  /**
    * Scambia una `stremioAuthKey` con un token proprietario revocabile su YACA.
    * La risposta 401 qui indica che la chiave è già stata verificata da Stremio ma non
    * esiste ancora nessun account YACA associato.
@@ -1031,6 +1070,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     listProfiles,
     revokeToken,
     requestJson,
+    fetchPublicJson,
     requestForInstance,
     listProfilesForInstance,
     activateProfileForInstance,

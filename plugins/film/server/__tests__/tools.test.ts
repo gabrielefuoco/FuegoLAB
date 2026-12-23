@@ -121,6 +121,7 @@ const READ_TOOLS = [
   "vicini",
   "cerca",
   "anteprima",
+  "dettaglio_titolo",
 ] as const;
 
 const WRITE_TOOLS = [
@@ -135,16 +136,16 @@ const WRITE_TOOLS = [
 const EXPECTED_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS] as const;
 
 describe("plugin film — registrazione agente e prompt (ticket 03–04)", () => {
-  test("registra gli otto tool di lettura e i sei tool di scrittura sull'agente yaca", () => {
+  test("registra i tool di lettura e i sei tool di scrittura sull'agente yaca", () => {
     const app = createFilmBackendApp({
       getSecret: () => "tok-test",
     });
     const agent = app.agents.yaca;
     expect(agent).toBeDefined();
     expect(agent?.toolbox).toEqual({
-      workspace: false,
+      workspace: true,
       sandbox: false,
-      skills: "off",
+      skills: "readonly",
     });
 
     const tools = agent!.createTools(makeCtx());
