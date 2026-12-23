@@ -42,6 +42,7 @@ const PUSH_BODY_BY_TYPE: Record<NotificationType, string> = {
   artifact: "Nuovo artefatto salvato",
   hitl: "Proposta da confermare",
   member: "Cambio ai membri dell'istanza",
+  agent: "L'agente ha fatto qualcosa per te",
 };
 
 /**

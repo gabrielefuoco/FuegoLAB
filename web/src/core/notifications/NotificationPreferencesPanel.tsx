@@ -28,11 +28,18 @@ const TYPES: readonly {
   { type: "artifact", label: "notifications.prefArtifact", hint: "notifications.prefArtifactHint" },
   { type: "hitl", label: "notifications.prefHitl", hint: "notifications.prefHitlHint" },
   { type: "member", label: "notifications.prefMember", hint: "notifications.prefMemberHint" },
+  { type: "agent", label: "notifications.prefAgent", hint: "notifications.prefAgentHint" },
 ];
 
 type Prefs = Record<NotificationType, boolean>;
 
-const FALLBACK: Prefs = { mention: true, artifact: true, hitl: true, member: true };
+const FALLBACK: Prefs = {
+  mention: true,
+  artifact: true,
+  hitl: true,
+  member: true,
+  agent: true,
+};
 
 function toRecord(list: readonly NotificationPreferenceDto[]): Prefs {
   const result = { ...FALLBACK };

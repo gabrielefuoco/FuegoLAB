@@ -62,6 +62,11 @@ export interface HeadlessTurnInput {
    * Il prompt parte come messaggio custom Pi (`fuegolab.wake`) e non cambia il titolo.
    */
   wake?: boolean;
+  /**
+   * La bolla dell'assistente resta **fuori dal thread** (ticket 229): è il turno di un
+   * evento di sistema, l'utente lo legge dalla notifica e non dalla chat.
+   */
+  hidden?: boolean;
 }
 
 export async function runHeadlessTurn(
@@ -114,6 +119,7 @@ export async function runHeadlessTurn(
         turnId: input.turnId,
         role: "assistant",
         content: "",
+        ...(input.hidden ? { hidden: true } : {}),
         createdAt: new Date(),
       })
       .run();

@@ -842,6 +842,7 @@ describe("notifiche end-to-end: due persone, una storia (194)", () => {
       { type: "artifact", enabled: true },
       { type: "hitl", enabled: true },
       { type: "member", enabled: true },
+      { type: "agent", enabled: true },
     ]);
 
     await sendMessage("user-a", chatId, "@bob ci sei?");

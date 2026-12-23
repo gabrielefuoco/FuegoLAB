@@ -250,7 +250,10 @@ async function drainOnce(
   const messageId = crypto.randomUUID();
   const isSlaveWake = item.clientMessageId?.startsWith("slave:") ?? false;
   const isHitlWake = item.clientMessageId?.startsWith("hitl:") ?? false;
-  const isWake = isSlaveWake || isHitlWake;
+  // Evento di sistema a un agente (ticket 229): né la richiesta (già hidden) né la
+  // risposta compaiono nel thread — l'utente lo viene a sapere dalla notifica.
+  const isEventWake = item.clientMessageId?.startsWith("event:") ?? false;
+  const isWake = isSlaveWake || isHitlWake || isEventWake;
   const started = startDurableTurn(db, {
     turnId,
     chatId,
@@ -305,6 +308,8 @@ async function drainOnce(
       hitlPolicy: hitlPolicyForQueueItem(db, item.id),
       /** Risveglio: in Pi parte come messaggio custom, non come prompt utente. */
       ...(isWake ? { wake: true } : {}),
+      /** Evento: anche la bolla dell'assistente resta fuori dal thread. */
+      ...(isEventWake ? { hidden: true } : {}),
     },
   );
 

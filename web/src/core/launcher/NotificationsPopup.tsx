@@ -34,6 +34,7 @@ const TYPE_LABEL: Record<NotificationType, StringKey> = {
   artifact: "notifications.typeArtifact",
   hitl: "notifications.typeHitl",
   member: "notifications.typeMember",
+  agent: "notifications.typeAgent",
 };
 
 export interface NotificationsPopupProps {

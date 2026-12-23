@@ -93,6 +93,7 @@ const PREFS = {
     { type: "artifact", enabled: true },
     { type: "hitl", enabled: true },
     { type: "member", enabled: true },
+    { type: "agent", enabled: true },
   ],
 };
 
@@ -211,8 +212,8 @@ describe("SettingsDialog", () => {
     const switches = [
       ...document.body.querySelectorAll<HTMLElement>('[role="dialog"] button[role="switch"]'),
     ];
-    // I quattro tipi + l'interruttore del Web Push su questo dispositivo (ticket 193).
-    expect(switches).toHaveLength(5);
+    // I cinque tipi + l'interruttore del Web Push su questo dispositivo (ticket 193).
+    expect(switches).toHaveLength(6);
     expect(
       switches.some(
         (s) => s.getAttribute("aria-label") === "Notifiche push su questo dispositivo",

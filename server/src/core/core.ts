@@ -48,6 +48,7 @@ import { MetricsRegistry } from "./observability/metrics";
 import { createMetricsRoutes } from "./observability/routes";
 import { createRoutineRoutes, createWebhookRoutes } from "./routines/routes";
 import { startRoutineScheduler } from "./routines/scheduler";
+import { startPluginTicks } from "./ticks/pluginTicks";
 import {
   createMessageLengthCap,
   createUserTokenBucketLimiter,
@@ -704,6 +705,14 @@ export function createCore(config: CoreConfig): Core {
     // Un tick fallito all'avvio non ferma il server: il prossimo riprova.
   });
 
+  // Il battito dei plugin (ticket 229): un timer unico che chiama il `tick` dichiarato
+  // dalle app. Gli errori li assorbe il ticker, il server non cade per un battito.
+  const pluginTicks = startPluginTicks({
+    apps: () => appMap.values(),
+    now,
+  });
+  void pluginTicks.tick().catch(() => {});
+
   mountStatic(app, resolvePublicDir(config));
 
   // 5. Installazione degli accessi legacy (opt-out per i test multi-core).
@@ -735,6 +744,7 @@ export function createCore(config: CoreConfig): Core {
     closed = true;
     const startedAt = Date.now();
     routineScheduler.stop();
+    pluginTicks.stop();
 
     let interruptedTurns = 0;
     try {

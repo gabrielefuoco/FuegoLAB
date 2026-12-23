@@ -56,6 +56,7 @@ precedenti, lo scrive e lo dice con una **notifica** (niente messaggio in chat).
 
 ## Decisions so far
 
+- [Core: evento → agente](tickets/229-core-evento-agente-battito-notifica.md) — **chiuso il 2026-12-23**: battito periodico del plugin (`BackendAppTick` + timer unico del Core, niente sovrapposizioni, errori isolati), `raiseAgentEvent` (evento come dato in coda alla chat dell'agente, turno interamente `hidden`: nessuna bolla visibile), notifica di tipo `agent` con il suo interruttore.
 - [Core: moduli](tickets/228-core-moduli-form-openui.md) — **chiuso il 2026-12-23**: azione `core.form` con handler del Core su ogni app, tool `propose_form` per tutti gli agenti, renderer del Core che disegna il modulo OpenUI e conferma in un gesto (solo «Scarta» sulla card), `extractFormValues` dallo `formState` di OpenUI, skill condivisa `moduli` con tre esempi validati.
 - [Fitness: pannello per agente](tickets/230-fitness-pannello-per-agente.md) — **chiuso il 2026-12-23**: due `panel` nel manifest (Palestra, Nutrizione), `UnderlineTabs` in testa con quattro sezioni ciascuno, `Corpo` come `CorpoView` unica nei due pannelli (profilo + check-in in lettura), `DietDashboardView` divisa in `OggiView` / `PianoView` / `RicetteView` (la tab Alimenti esce: la ricerca la fa l'agente), bozza verso la chat via `FitnessDraftContext`, nuovo test nel guscio (`fitnessRailPanels`).
 - [Grilling Fitness v2](tickets/226-grilling-fitness-v2.md) — **chiuso il 2026-12-23**: destinazione,
@@ -70,7 +71,6 @@ precedenti, lo scrive e lo dice con una **notifica** (niente messaggio in chat).
 
 ## I ticket aperti
 
-- [Core: evento → agente](tickets/229-core-evento-agente-battito-notifica.md) — battito periodico del plugin, turno senza bolla, notifica di tipo `agent`.
 - [Fitness: Nutrizionista chat-first](tickets/231-fitness-nutrizionista-chat-first.md) — il pannello legge, la chat scrive; chip → chat; card HITL dei pasti e check-in.
 - [Fitness: Allenamento](tickets/232-fitness-allenamento.md) — banco di lavoro, esercizio corrente, serie in un tap, RPE 0,5.
 - [Fitness: recupero](tickets/233-fitness-recupero.md) — timer per esercizio, barra sticky.

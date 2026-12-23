@@ -205,6 +205,7 @@ beforeEach(() => {
           { type: "artifact", enabled: true },
           { type: "hitl", enabled: true },
           { type: "member", enabled: true },
+          { type: "agent", enabled: true },
         ],
       });
     }

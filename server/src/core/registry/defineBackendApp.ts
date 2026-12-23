@@ -16,6 +16,7 @@ import type { PluginSecretReader } from "../secrets/service";
 import type {
   BackendAgentDefinition,
   BackendAppDefinition,
+  BackendAppTick,
   HitlHandler,
   PluginDefaultRoutine,
   PluginSecretDeclaration,
@@ -39,6 +40,8 @@ const SECRET_KEY = /^[a-z][a-z0-9_-]{0,31}$/;
 const MAX_SECRET_LABEL_CHARS = 120;
 /** Nome dell'istanza di default: come `defaultInstanceName` nel manifest web (max 80). */
 const MAX_DEFAULT_INSTANCE_NAME_CHARS = 80;
+/** Intervallo minimo di un battito del plugin (ticket 229). */
+const MIN_PLUGIN_TICK_MS = 1000;
 
 /**
  * Dichiarazione di un plugin lato server.
@@ -102,6 +105,8 @@ export interface BackendAppConfig {
    * istanza dell'app (id deterministico, idempotente). Assente = nessuna routine.
    */
   defaultRoutine?: PluginDefaultRoutine;
+  /** Il **battito** periodico dell'app (ticket 229): il Core lo chiama dal suo timer. */
+  tick?: BackendAppTick;
 }
 
 /** Plugin lato server già validato, con il suo confine dichiarato. */
@@ -317,6 +322,24 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
     if (routeProblems.length === 0) defaultRoutine = route;
   }
 
+  // Il battito dell'app (ticket 229): intervallo minimo 1 s, `run` deve essere una funzione.
+  let tick: BackendAppTick | undefined;
+  if (config.tick !== undefined) {
+    const candidate = config.tick;
+    if (
+      !Number.isFinite(candidate.intervalMs) ||
+      candidate.intervalMs < MIN_PLUGIN_TICK_MS
+    ) {
+      problems.push(
+        `tick "${config.id}": intervalMs deve essere un numero ≥ ${MIN_PLUGIN_TICK_MS}`,
+      );
+    } else if (typeof candidate.run !== "function") {
+      problems.push(`tick "${config.id}": run deve essere una funzione`);
+    } else {
+      tick = candidate;
+    }
+  }
+
   if (problems.length > 0) {
     throw new Error(`Plugin server non conforme:\n- ${problems.join("\n- ")}`);
   }
@@ -362,6 +385,7 @@ export function defineBackendApp(config: BackendAppConfig): RegisteredBackendApp
     tableNames,
     secrets,
     ...(defaultRoutine ? { defaultRoutine } : {}),
+    ...(tick ? { tick } : {}),
     ...(defaultInstanceName ? { defaultInstanceName } : {}),
     ...(config.migrationsDir ? { migrationsDir: config.migrationsDir } : {}),
     ...(config.views?.length ? { views: config.views } : {}),

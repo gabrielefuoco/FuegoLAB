@@ -140,6 +140,19 @@ export interface PluginDefaultRoutine {
   }) => Promise<void> | void;
 }
 
+/**
+ * Il **battito** di un'app (mappa 12, ticket 229): il Core chiama `run` ogni `intervalMs`
+ * dal suo timer unico (un solo scheduler nel processo, niente thread nel plugin). Serve a
+ * ciò che dipende dal tempo e non da una richiesta — es. la sessione di allenamento
+ * dimenticata che dopo 4 ore si chiude da sola.
+ */
+export interface BackendAppTick {
+  /** Ogni quanto, in millisecondi (minimo 1 000). */
+  intervalMs: number;
+  /** Un giro: gli errori li assorbe e logga il Core, il tick successivo riprova. */
+  run: (params: { now: Date }) => Promise<void> | void;
+}
+
 export interface BackendAppDefinition {
   id: string;
   agents: Record<string, BackendAgentDefinition>;
@@ -149,4 +162,6 @@ export interface BackendAppDefinition {
   secrets?: readonly PluginSecretDeclaration[];
   /** La routine che il Core crea alla nascita di ogni istanza dell'app (ticket 186). */
   defaultRoutine?: PluginDefaultRoutine;
+  /** Il battito periodico dell'app (ticket 229). Assente = nessun battito. */
+  tick?: BackendAppTick;
 }

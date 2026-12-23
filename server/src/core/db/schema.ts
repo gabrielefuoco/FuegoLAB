@@ -723,7 +723,7 @@ export const notifications = sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     type: text("type", {
-      enum: ["mention", "artifact", "hitl", "member"],
+      enum: ["mention", "artifact", "hitl", "member", "agent"],
     }).notNull(),
     title: text("title").notNull(),
     linkKind: text("link_kind", {
@@ -760,7 +760,7 @@ export const notificationPreferences = sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     type: text("type", {
-      enum: ["mention", "artifact", "hitl", "member"],
+      enum: ["mention", "artifact", "hitl", "member", "agent"],
     }).notNull(),
     enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
   },

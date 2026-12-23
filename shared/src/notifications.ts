@@ -17,8 +17,14 @@
  * - `chatId` c'è solo per `kind: "chat"`, `artifactId` solo per `kind: "artifact"`.
  */
 
-/** I quattro tipi di notifica (le quattro sorgenti del ticket 191). */
-export const NOTIFICATION_TYPES = ["mention", "artifact", "hitl", "member"] as const;
+/** I tipi di notifica (le sorgenti del ticket 191; `agent` dalla mappa 12, ticket 229). */
+export const NOTIFICATION_TYPES = [
+  "mention",
+  "artifact",
+  "hitl",
+  "member",
+  "agent",
+] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
