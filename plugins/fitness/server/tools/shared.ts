@@ -68,6 +68,7 @@ export const DIET_TOOL_LABELS: Record<string, string> = {
   diet_propose_plan_update: "Preparo aggiornamento piano...",
   diet_propose_recipe: "Preparo scheda ricetta...",
   diet_propose_daily_log: "Preparo registrazione pasto/peso...",
+  diet_propose_checkin: "Preparo scheda check-in...",
   gym_get_metrics: "Leggo metriche di allenamento...",
   gym_get_today_schedule: "Verifico allenamento di oggi...",
 };

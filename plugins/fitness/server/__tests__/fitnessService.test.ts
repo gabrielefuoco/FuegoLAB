@@ -256,6 +256,7 @@ describe("Fitness App: Segregazione Agenti, Registry & Prompt", () => {
       "diet_propose_plan_update",
       "diet_propose_recipe",
       "diet_propose_daily_log",
+      "diet_propose_checkin",
       "gym_get_metrics",
       "gym_get_today_schedule",
     ]);
@@ -441,6 +442,71 @@ describe("Fitness G-37 & G-38: Isolamento Multi-Utente (NOT_FOUND)", () => {
 });
 
 describe("Fitness Tool & HITL End-to-End (Propose -> Pending -> Confirm -> Dominio)", () => {
+
+  test("diet_propose_checkin: card HITL 'Check-in corpo' → conferma scrive il check-in e aggiorna il peso del profilo", async () => {
+    const h = createHarness();
+    const gym = createGymService({ db: h.db });
+    const diet = createDietService({ db: h.db });
+    const fitnessApp = createFitnessBackendApp({ db: h.db });
+    diet.upsertProfile("user-a", {
+      sex: "m",
+      birthYear: 1997,
+      heightCm: 180,
+      currentWeightKg: 90,
+      estimatedBfPct: 19,
+      workActivity: "sedentary",
+      avgDailySteps: 8000,
+      weeklyWorkouts: 4,
+      avgWorkoutMinutes: 75,
+      goalType: "cut",
+    });
+
+    const emitted: PendingAction[] = [];
+    const dietTools = createDietitianTools(
+      makeToolContext("user-a", "dietitian", emitted),
+      { gymService: gym, dietService: diet, database: h.hitlDb },
+    );
+    const tool = dietTools.find((t) => t.name === "diet_propose_checkin")!;
+    expect(tool).toBeDefined();
+
+    const res = await execTool(tool, "tc-checkin", {
+      date: "2026-12-23",
+      weightKg: 89.4,
+      bfPct: 18.5,
+      energyLevel: 4,
+      notes: "Peso a digiuno",
+    });
+    const json = parseToolJson(res);
+    expect(json.status).toBe("pending_user_confirmation");
+    expect(json.actionType).toBe("diet.daily_log");
+
+    // La proposta non scrive niente: né check-in né peso nuovo.
+    expect(diet.listCheckins("user-a")).toHaveLength(0);
+    expect(diet.getProfile("user-a")?.currentWeightKg).toBe(90);
+    expect(emitted).toHaveLength(1);
+    expect((emitted[0]!.payload as { kind: string }).kind).toBe("checkin");
+
+    const getApp = (appId: string) => (appId === "fitness" ? fitnessApp : undefined);
+    const confirmed = await confirmAction(
+      {
+        userId: "user-a",
+        actionId: emitted[0]!.id,
+        editedPayload: emitted[0]!.payload,
+      },
+      { database: h.hitlDb, getApp },
+    );
+    expect(confirmed.status).toBe("confirmed");
+    expect((confirmed.result as { kind: string }).kind).toBe("checkin");
+
+    const checkins = diet.listCheckins("user-a");
+    expect(checkins).toHaveLength(1);
+    expect(checkins[0]!.weightKg).toBe(89.4);
+    expect(checkins[0]!.bfPct).toBe(18.5);
+    expect(checkins[0]!.notes).toBe("Peso a digiuno");
+    // Il check-in aggiorna il peso del profilo.
+    expect(diet.getProfile("user-a")?.currentWeightKg).toBe(89.4);
+  });
+
   test("tutti i 5 tool HITL creano pending senza scrivere nel dominio; confirmAction aggiorna DB e result", async () => {
     const h = createHarness();
     seedBaseFoods(h.db);

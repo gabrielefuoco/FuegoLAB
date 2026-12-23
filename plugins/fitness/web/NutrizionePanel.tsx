@@ -52,7 +52,9 @@ export function NutrizionePanel() {
       >
         {tab === "oggi" ? <OggiView onOpenChatDraft={openDraft} /> : null}
         {tab === "piano" ? <PianoView onOpenChatDraft={openDraft} /> : null}
-        {tab === "ricette" ? <RicetteView /> : null}
+        {tab === "ricette" ? (
+          <RicetteView onOpenChatDraft={openDraft} />
+        ) : null}
         {tab === "corpo" ? <CorpoView /> : null}
       </div>
       {/* Attribuzione delle fonti del catalogo alimenti (licenze CREA/OFF, ticket 238). */}

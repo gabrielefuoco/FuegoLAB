@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { NutritionPlanDto } from "@fuegolab/shared/fitness";
 import { t } from "@/core/i18n/strings.it";
-import { ListRow } from "@/core/ui";
+import { Button, ListRow } from "@/core/ui";
 import { SectionHeader } from "@/core/ui/SectionHeader";
 import { fetchActivePlan, useFitnessKeys } from "../fitnessApi";
 import { MEAL_SLOT_LABELS } from "../fitnessUtils";
@@ -55,8 +55,22 @@ export function PianoView({ onOpenChatDraft }: PianoViewProps) {
         ) : (
           <div className="divide-y divide-subtle">
             <div className="space-y-2 px-4 py-3 text-meta">
-              <div className="font-semibold text-primary">
-                {activePlan.name}
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 truncate text-body font-semibold text-primary">
+                  {activePlan.name}
+                </div>
+                <Button
+                  variant="soft"
+                  size="sm"
+                  onClick={() =>
+                    onOpenChatDraft(
+                      t("fitnessDiet.modifyPlanPrompt"),
+                      "dietitian",
+                    )
+                  }
+                >
+                  {t("fitnessDiet.modifyInChat")}
+                </Button>
               </div>
               {/* due colonne solo se ci stanno: a 390 «Riposo: 2200 kcal (P 175 / C 195 /
                   G 80)» si spezzava a metà parentesi. Con `flex-wrap` ogni riga resta

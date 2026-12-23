@@ -5,7 +5,6 @@ import type { Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { ToastProvider } from "@/core/ui";
-import { OggiView } from "../components/OggiView";
 import { LiveWorkoutView } from "../components/LiveWorkoutView";
 import { WorkoutHistoryView } from "../components/WorkoutHistoryView";
 
@@ -307,75 +306,7 @@ describe("Fitness CRUD web: cestini a due tempi e eliminazione schede", () => {
     ).toBe(true);
   });
 
-  test("Dieta: il cestino del pasto chiede conferma prima di cancellare", async () => {
-    const calls = mockApi({
-      "profile/completeness": () => ({
-        profile: null,
-        completeness: {
-          complete: true,
-          missingRequired: [],
-          missingRecommended: [],
-        },
-        tdeeEstimate: { ok: false },
-      }),
-      "nutrition-state": () => ({
-        isTrainingDay: true,
-        todayTargets: { kcal: 2400, proteinG: 180, carbsG: 260, fatG: 70 },
-        todayConsumed: { kcal: 600, proteinG: 45, carbsG: 60, fatG: 18 },
-        activePlan: null,
-        todayLogs: [
-          {
-            id: "log-1",
-            date: "2026-12-18",
-            mealSlot: "lunch",
-            recipeId: null,
-            description: "Pranzo di oggi",
-            adherence: "on_plan",
-            kcal: 600,
-            proteinG: 45,
-            carbsG: 60,
-            fatG: 18,
-            createdAt: "2026-12-18T12:30:00.000Z",
-          },
-        ],
-        recentCheckins: [],
-        latestWeightKg: null,
-        latestBfPct: null,
-        weightTrend14dKg: null,
-        recentCheats7d: 0,
-      }),
-      "plans/active": () => null,
-      "fitness/recipes": () => [],
-      "fitness/foods": () => [],
-      "fitness/logs/": (_url, method) =>
-        method === "DELETE" ? { ok: true } : [],
-    });
-
-    const host = monta(<OggiView onOpenChatDraft={() => {}} />);
-    await flush();
-
-    expect(host.textContent).toContain("Pranzo di oggi");
-    const trash = host.querySelector(
-      'button[aria-label="Elimina Pranzo di oggi"]',
-    ) as HTMLButtonElement;
-    expect(trash).not.toBeNull();
-    await act(async () => {
-      trash.click();
-    });
-    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
-
-    const confirm = host.querySelector(
-      'button[aria-label="Conferma eliminazione"]',
-    ) as HTMLButtonElement;
-    expect(confirm).not.toBeNull();
-    await act(async () => {
-      confirm.click();
-    });
-    await flush();
-    expect(
-      calls.some(
-        (c) => c.method === "DELETE" && c.url.includes("/api/fitness/logs/log-1"),
-      ),
-    ).toBe(true);
-  });
+  // (Il pasto non si cancella più dal pannello: chat-first, ticket 231 — vedi
+  // `nutrizionistaChatFirst.test.tsx`.)
 });
+

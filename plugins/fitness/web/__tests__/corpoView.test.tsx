@@ -91,9 +91,11 @@ describe("CorpoView (condivisa, in lettura)", () => {
 
     expect(host.textContent).toContain("Nessun profilo ancora");
     expect(host.textContent).toContain("Nessun check-in registrato.");
-    // Nessuna scrittura dal pannello: niente bottoni né campi.
-    expect(host.querySelectorAll("button")).toHaveLength(0);
-    expect(host.querySelectorAll("input, textarea")).toHaveLength(0);
+    // Chat-first (ticket 231): nessun campo di scrittura; gli unici bottoni sono le chip
+    // che aprono la chat con la frase pronta.
+    expect(host.querySelectorAll("input, select, textarea")).toHaveLength(0);
+    const bottoni = [...host.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(bottoni).toEqual(["Aggiorna il profilo", "Check-in di oggi"]);
   });
 
   test("errore: stato con Riprova, non una schermata vuota", async () => {

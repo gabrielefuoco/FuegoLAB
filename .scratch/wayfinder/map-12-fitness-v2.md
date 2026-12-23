@@ -56,6 +56,7 @@ precedenti, lo scrive e lo dice con una **notifica** (niente messaggio in chat).
 
 ## Decisions so far
 
+- [Fitness: Nutrizionista chat-first](tickets/231-fitness-nutrizionista-chat-first.md) — **chiuso il 2026-12-23**: Oggi/Piano/Ricette/Corpo in sola lettura, chip e «Modifica in chat» che lasciano la frase pronta per il Nutrizionista (frasi in `strings.it`), via fogli di scrittura e cestini, nuovo tool `diet_propose_checkin` (card «Check-in corpo»).
 - [Fitness: catalogo alimenti](tickets/238-fitness-catalogo-alimenti.md) — **chiuso il 2026-12-23**: `ensureFoodCatalogue` alla prima richiesta utile (CREA con timeout 30 s, ripiego USDA 65, single-flight), coerenza di Atwater sui prodotti OpenFoodFacts, attribuzione CREA/USDA/OFF nel pannello Nutrizione, README e script `seed:*` sistemati.
 - [Core: evento → agente](tickets/229-core-evento-agente-battito-notifica.md) — **chiuso il 2026-12-23**: battito periodico del plugin (`BackendAppTick` + timer unico del Core, niente sovrapposizioni, errori isolati), `raiseAgentEvent` (evento come dato in coda alla chat dell'agente, turno interamente `hidden`: nessuna bolla visibile), notifica di tipo `agent` con il suo interruttore.
 - [Core: moduli](tickets/228-core-moduli-form-openui.md) — **chiuso il 2026-12-23**: azione `core.form` con handler del Core su ogni app, tool `propose_form` per tutti gli agenti, renderer del Core che disegna il modulo OpenUI e conferma in un gesto (solo «Scarta» sulla card), `extractFormValues` dallo `formState` di OpenUI, skill condivisa `moduli` con tre esempi validati.
@@ -72,7 +73,6 @@ precedenti, lo scrive e lo dice con una **notifica** (niente messaggio in chat).
 
 ## I ticket aperti
 
-- [Fitness: Nutrizionista chat-first](tickets/231-fitness-nutrizionista-chat-first.md) — il pannello legge, la chat scrive; chip → chat; card HITL dei pasti e check-in.
 - [Fitness: Allenamento](tickets/232-fitness-allenamento.md) — banco di lavoro, esercizio corrente, serie in un tap, RPE 0,5.
 - [Fitness: recupero](tickets/233-fitness-recupero.md) — timer per esercizio, barra sticky.
 - [Fitness: fine sessione](tickets/234-fitness-fine-sessione.md) — foglio riepilogo + RPE 0,5 + nota, auto-proposta; «Interrompi».

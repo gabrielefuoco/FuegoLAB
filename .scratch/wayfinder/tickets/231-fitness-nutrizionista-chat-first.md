@@ -2,12 +2,12 @@
 id: 231
 title: "Fitness: Nutrizionista chat-first — il pannello legge, la chat scrive"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [230]
 milestone: M18
 created: 2026-12-23
-closed: null
+closed: 2026-12-23
 ---
 
 ## Question
@@ -56,3 +56,39 @@ check-in, profilo, piano).
 - Non lasciare rotte orfane: decidere per ognuna (UI o CLI) e scriverlo.
 - Il prompt del Nutrizionista oggi dice «MAI un form o una lista di domande insieme»: dal 236 cambia
   — qui solo il minimo per le card di pasto/check-in.
+
+## Resolution
+
+Chiuso il 2026-12-23.
+
+Cosa è cambiato:
+
+1. **Oggi** (`OggiView.tsx`) riscritta in **lettura**: target e macro bar, riga «Restano X kcal e Y g
+   di proteine» (`todayRemaining`), striscia peso/trend/sgarri, **In programma** (gli slot del piano
+   di oggi, senza bottone «Spunta»), **Pasti di oggi** senza cestino. In fondo `Chiedi in chat` con
+   quattro chip — «Ho mangiato…», «Peso di oggi», «Ho sgarato», «Cosa ceno?» — che chiamano
+   `onOpenChatDraft(prompt, "dietitian")` (frasi pronte: `quickAtePrompt`, `quickWeightPrompt`,
+   `quickCheatPrompt`, `quickDinnerPrompt`). Via i fogli «Registra pasto» e «Check-in», i loro stati
+   e handler, la query `recipes` e `MacroInputsGrid` da questa vista.
+2. **Piano** (`PianoView.tsx`): in lettura, con «Modifica in chat» (`modifyPlanPrompt`).
+   **Ricette** (`RicetteView.tsx`): in lettura (riga → foglio con ingredienti e preparazione), il
+   foglio ha «Chiedi di registrarla» (`registerRecipePrompt`); via «Logga», «Elimina», la
+   registrazione e l'eliminazione. **Corpo** (`CorpoPanel.tsx`): chip «Aggiorna il profilo» e
+   «Check-in di oggi» (`useFitnessDraft` → Nutrizionista).
+3. **Client** (`fitnessApi.ts`): rimosse le funzioni che nessuno usava più dalla UI
+   (`logNutritionMeal`, `deleteNutritionLog`, `deleteRecipe`, `createBodyCheckin`); le rotte
+   restano (le usa la CLI/il server). Rimossi 37 strings `fitnessDiet.*` rimaste senza uso.
+4. **Server**: nuovo tool **`diet_propose_checkin`** (peso, BF, girovita, energia, note) che propone
+   la stessa card HITL `diet.daily_log` con `kind: "checkin"` («Check-in corpo»), la cui conferma
+   scrive `body_checkins` e aggiorna il peso del profilo; è nel `toolNames` del dietitian e in
+   `DIET_TOOL_LABELS`. `diet_propose_daily_log` resta per i pasti (card «Registra pasto» con pasto,
+   aderenza e macro).
+5. **Test**: nuovo `plugins/fitness/web/__tests__/nutrizionistaChatFirst.test.tsx` (4: Oggi in
+   lettura + le quattro chip col prompt giusto e agente `dietitian`; Piano «Modifica in chat»;
+   Ricette nel foglio «Chiedi di registrarla» senza Logga/Elimina; Corpo con le chip); in
+   `fitnessService.test.ts` il caso `diet_propose_checkin` (pending → conferma → check-in e peso
+   aggiornato) e l'elenco dei tool del dietitian; aggiornati `fitnessViewsPolish` (OggiView: zero
+   form, zero bottoni primari), `corpoView` (nessun campo, solo le chip) e `fitnessCrudUi` (via il
+   test del cestino del pasto, non più applicabile).
+
+Verifica: `bun run typecheck` verde; `bun test plugins/fitness` 94 pass 0 fail (server + web).

@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import type { BodyCheckinDto } from "@fuegolab/shared/fitness";
 import { t } from "@/core/i18n/strings.it";
-import { ListRow, QueryRetryState } from "@/core/ui";
+import { Chip, ListRow, QueryRetryState } from "@/core/ui";
 import { SectionHeader } from "@/core/ui/SectionHeader";
+import { useFitnessDraft } from "./fitnessDraftContext";
 import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import {
   fetchCheckins,
@@ -25,6 +26,7 @@ import {
  */
 export function CorpoView() {
   const keys = useFitnessKeys();
+  const openDraft = useFitnessDraft();
   const profileQuery = useQuery<ProfileCompletenessResponse>({
     queryKey: keys.profileCompleteness,
     queryFn: fetchProfileCompleteness,
@@ -205,6 +207,28 @@ export function CorpoView() {
                 />
               ))
             )}
+
+            {/* In lettura: profilo e check-in si aggiornano in chat (ticket 231). */}
+            <SectionHeader title={t("fitnessDiet.chatTitle")} />
+            <div className="flex flex-wrap gap-1.5 px-4 py-3">
+              <Chip
+                onClick={() =>
+                  openDraft(
+                    t("fitnessDiet.updateProfilePrompt"),
+                    "dietitian",
+                  )
+                }
+              >
+                {t("fitnessDiet.askUpdateProfile")}
+              </Chip>
+              <Chip
+                onClick={() =>
+                  openDraft(t("fitnessDiet.checkinPrompt"), "dietitian")
+                }
+              >
+                {t("fitnessDiet.askCheckin")}
+              </Chip>
+            </div>
           </>
         )}
       </div>

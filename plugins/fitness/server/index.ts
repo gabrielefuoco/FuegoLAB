@@ -120,6 +120,7 @@ export function createFitnessBackendApp(
       "diet_propose_plan_update",
       "diet_propose_recipe",
       "diet_propose_daily_log",
+      "diet_propose_checkin",
       "gym_get_metrics",
       "gym_get_today_schedule",
     ],

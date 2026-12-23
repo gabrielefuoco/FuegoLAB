@@ -1,58 +1,28 @@
-import { useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Check, MessageSquare, Plus, Scale } from "lucide-react";
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle, MessageSquare } from "lucide-react";
 import type {
-  AdherenceStatus,
-  LogMealSlot,
   MacroTargetsDto,
-  MealSlot,
   NutritionPlanDto,
   NutritionStateDto,
-  RecipeDto,
 } from "@fuegolab/shared/fitness";
-import { useApiErrorToast } from "@/core/http/useApiErrorToast";
 import { t } from "@/core/i18n/strings.it";
-import {
-  Button,
-  Chip,
-  ConfirmDeleteButton,
-  ListRow,
-  QueryRetryState,
-  ResponsiveSheet,
-  SegmentedControl,
-  Stepper,
-  useToast,
-} from "@/core/ui";
-import { FieldInput, FieldTextarea } from "@/core/ui/Field";
+import { Button, Chip, ListRow, QueryRetryState } from "@/core/ui";
 import { SectionHeader } from "@/core/ui/SectionHeader";
 import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/core/ui/shadcn/select";
-import {
-  createBodyCheckin,
-  deleteNutritionLog,
   fetchActivePlan,
   fetchNutritionState,
   fetchProfileCompleteness,
-  fetchRecipes,
-  logNutritionMeal,
   useFitnessKeys,
   type ProfileCompletenessResponse,
 } from "../fitnessApi";
-import { MacroInputsGrid } from "./MacroInputsGrid";
 import {
   ADHERENCE_LABELS,
   formatMissingProfileFields,
-  formatShortDate,
   formatWeightKg,
   MEAL_SLOT_LABELS,
   roundStep,
-  todayIso,
 } from "../fitnessUtils";
 import type { FitnessAgentId } from "../fitnessDraftContext";
 
@@ -120,43 +90,13 @@ function getTodayWeeklySlots(plan: NutritionPlanDto | null) {
 }
 
 /**
- * La sezione **Oggi** del pannello Nutrizione: target del giorno, pasti registrati, peso e
- * trend, spunta rapida degli slot del piano, check-in recenti; con i fogli «Registra pasto»
- * e «Check-in» (la scrittura in chat arriva col ticket 231).
+ * La sezione **Oggi** del pannello Nutrizione, **chat-first** (ticket 231): legge stato,
+ * target, pasti e piano; non scrive niente. Le azioni sono chip che aprono la chat del
+ * Nutrizionista con la frase pronta — i pasti, il peso, il piano li registra l'agente con
+ * le sue card HITL.
  */
 export function OggiView({ onOpenChatDraft }: OggiViewProps) {
-  const queryClient = useQueryClient();
-  const { showToast } = useToast();
   const keys = useFitnessKeys();
-
-  // Check-in sheet
-  const [checkinOpen, setCheckinOpen] = useState(false);
-  const [checkinWeight, setCheckinWeight] = useState<number>(75);
-  const [checkinBf, setCheckinBf] = useState<number | null>(null);
-  const [checkinWaist, setCheckinWaist] = useState<string>("");
-  const [checkinEnergy, setCheckinEnergy] = useState<number | null>(4);
-  const [checkinNotes, setCheckinNotes] = useState("");
-  const [savingCheckin, setSavingCheckin] = useState(false);
-
-  // Quick meal log sheet
-  const [mealOpen, setMealOpen] = useState(false);
-  const [mealSlot, setMealSlot] = useState<LogMealSlot>("lunch");
-  const [mealDesc, setMealDesc] = useState("");
-  const [mealAdherence, setMealAdherence] =
-    useState<AdherenceStatus>("on_plan");
-  const [mealMacros, setMealMacros] = useState<MacroTargetsDto>({
-    kcal: 500,
-    proteinG: 40,
-    carbsG: 50,
-    fatG: 15,
-  });
-  const [savingMeal, setSavingMeal] = useState(false);
-  // Cestino a due tempi del pasto: quale log sta chiedendo conferma
-  const [confirmDeleteLogId, setConfirmDeleteLogId] = useState<string | null>(
-    null,
-  );
-
-  const handleApiError = useApiErrorToast();
 
   const { data: profileData } = useQuery<ProfileCompletenessResponse>({
     queryKey: keys.profileCompleteness,
@@ -178,11 +118,6 @@ export function OggiView({ onOpenChatDraft }: OggiViewProps) {
     queryFn: fetchActivePlan,
   });
 
-  const { data: recipes = [] } = useQuery<RecipeDto[]>({
-    queryKey: keys.recipes,
-    queryFn: fetchRecipes,
-  });
-
   const completeness = profileData?.completeness;
   const missingLabels = useMemo(
     () =>
@@ -197,151 +132,8 @@ export function OggiView({ onOpenChatDraft }: OggiViewProps) {
     [activePlan, nutritionState],
   );
 
-  const invalidateDiet = () => {
-    void queryClient.invalidateQueries({ queryKey: keys.nutritionState });
-    void queryClient.invalidateQueries({ queryKey: keys.activePlan });
-    void queryClient.invalidateQueries({ queryKey: keys.recipes });
-    void queryClient.invalidateQueries({ queryKey: keys.profileCompleteness });
-    void queryClient.invalidateQueries({ queryKey: keys.checkins });
-  };
-
-  const openCheckinSheet = () => {
-    setCheckinWeight(
-      nutritionState?.latestWeightKg ??
-        profileData?.profile?.currentWeightKg ??
-        75,
-    );
-    setCheckinBf(
-      nutritionState?.latestBfPct ??
-        profileData?.profile?.estimatedBfPct ??
-        null,
-    );
-    setCheckinWaist("");
-    setCheckinEnergy(4);
-    setCheckinNotes("");
-    setCheckinOpen(true);
-  };
-
-  const handleSaveCheckin = async () => {
-    setSavingCheckin(true);
-    try {
-      await createBodyCheckin({
-        date: todayIso(),
-        weightKg: checkinWeight,
-        bfPct: checkinBf,
-        waistCm: checkinWaist ? Number(checkinWaist) : null,
-        energyLevel: checkinEnergy,
-        notes: checkinNotes.trim() || null,
-      });
-      setCheckinOpen(false);
-      invalidateDiet();
-      showToast(t("fitnessDiet.checkinSavedToast"), "success");
-    } catch (err) {
-      handleApiError(err, t("fitnessDiet.checkinSaveError"));
-    } finally {
-      setSavingCheckin(false);
-    }
-  };
-
-  const handleQuickLogRecipe = async (recipe: RecipeDto) => {
-    try {
-      await logNutritionMeal({
-        date: todayIso(),
-        mealSlot: recipe.mealSlot,
-        recipeId: recipe.id,
-        description: recipe.name,
-        adherence: "on_plan",
-        kcal: recipe.totalKcal,
-        proteinG: recipe.proteinG,
-        carbsG: recipe.carbsG,
-        fatG: recipe.fatG,
-      });
-      invalidateDiet();
-      showToast(
-        t("fitnessDiet.recipeLoggedToast", { name: recipe.name }),
-        "success",
-      );
-    } catch (err) {
-      handleApiError(err, t("fitnessDiet.recipeLogError"));
-    }
-  };
-
-  const handleQuickCheckoffSlot = async (slot: {
-    slot: MealSlot;
-    recipeId?: string | null;
-    label: string;
-    targetKcal?: number;
-  }) => {
-    const linkedRecipe = slot.recipeId
-      ? recipes.find((r) => r.id === slot.recipeId)
-      : undefined;
-    if (linkedRecipe) {
-      await handleQuickLogRecipe(linkedRecipe);
-      return;
-    }
-    try {
-      await logNutritionMeal({
-        date: todayIso(),
-        mealSlot: slot.slot,
-        description: slot.label,
-        adherence: "on_plan",
-        kcal: slot.targetKcal ?? 500,
-        proteinG: 30,
-        carbsG: 50,
-        fatG: 15,
-      });
-      invalidateDiet();
-      showToast(
-        t("fitnessDiet.slotCheckedToast", { label: slot.label }),
-        "success",
-      );
-    } catch (err) {
-      handleApiError(err, t("fitnessDiet.slotLogError"));
-    }
-  };
-
-  const handleSaveManualMeal = async () => {
-    if (!mealDesc.trim()) return;
-    setSavingMeal(true);
-    try {
-      await logNutritionMeal({
-        date: todayIso(),
-        mealSlot,
-        description: mealDesc.trim(),
-        adherence: mealAdherence,
-        kcal: mealMacros.kcal,
-        proteinG: mealMacros.proteinG,
-        carbsG: mealMacros.carbsG,
-        fatG: mealMacros.fatG,
-      });
-      setMealOpen(false);
-      setMealDesc("");
-      invalidateDiet();
-      showToast(t("fitnessDiet.mealLoggedToast"), "success");
-    } catch (err) {
-      handleApiError(err, t("fitnessDiet.mealLogError"));
-    } finally {
-      setSavingMeal(false);
-    }
-  };
-
-  const handleDeleteLog = async (id: string) => {
-    // Cestino a due tempi: primo tap «Elimina?», secondo tap cancella.
-    if (confirmDeleteLogId !== id) {
-      setConfirmDeleteLogId(id);
-      return;
-    }
-    setConfirmDeleteLogId(null);
-    try {
-      await deleteNutritionLog(id);
-      invalidateDiet();
-      showToast(t("fitnessDiet.deleteMealToast"), "info");
-    } catch (err) {
-      handleApiError(err, t("fitnessDiet.deleteMealError"));
-    }
-  };
-
   const targets: MacroTargetsDto | null = nutritionState?.todayTargets ?? null;
+  const remaining = nutritionState?.todayRemaining ?? null;
   const consumed: MacroTargetsDto = nutritionState?.todayConsumed ?? {
     kcal: 0,
     proteinG: 0,
@@ -511,24 +303,14 @@ export function OggiView({ onOpenChatDraft }: OggiViewProps) {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  leadingIcon={<Scale className="h-3.5 w-3.5 text-accent" />}
-                  onClick={openCheckinSheet}
-                >
-                  {t("fitnessDiet.checkinBtn")}
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  leadingIcon={<Plus className="h-3.5 w-3.5" />}
-                  onClick={() => setMealOpen(true)}
-                >
-                  {t("fitnessDiet.mealBtn")}
-                </Button>
-              </div>
+              {remaining && targets && (
+                <p className="text-meta text-secondary tabular-nums">
+                  {t("fitnessDiet.remaining", {
+                    kcal: Math.max(0, Math.round(remaining.kcal)),
+                    protein: Math.max(0, Math.round(remaining.proteinG)),
+                  })}
+                </p>
+              )}
             </section>
 
             {/* Stato peso & BF */}
@@ -565,31 +347,21 @@ export function OggiView({ onOpenChatDraft }: OggiViewProps) {
               </div>
             </section>
 
-            {/* Spunta rapida pasti dal piano di oggi */}
+            {/* In programma: gli slot del piano di oggi, in sola lettura */}
             {todayPlannedSlots.length > 0 && (
               <section>
-                <SectionHeader title={t("fitnessDiet.quickCheckoff")} />
+                <SectionHeader title={t("fitnessDiet.plannedToday")} />
                 {todayPlannedSlots.map((slot, idx) => (
                   <ListRow
                     key={`${slot.slot}-${idx}`}
                     title={slot.label}
                     subtitle={`${MEAL_SLOT_LABELS[slot.slot]}${slot.targetKcal ? ` · ${slot.targetKcal} kcal` : ""}`}
-                    trailing={
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        leadingIcon={<Check className="h-3.5 w-3.5 text-accent" />}
-                        onClick={() => void handleQuickCheckoffSlot(slot)}
-                      >
-                        {t("fitnessDiet.checkoffBtn")}
-                      </Button>
-                    }
                   />
                 ))}
               </section>
             )}
 
-            {/* Pasti registrati oggi */}
+            {/* Pasti registrati oggi (in sola lettura: si correggono in chat) */}
             <section>
               <SectionHeader
                 title={t("fitnessDiet.loggedToday", {
@@ -606,190 +378,57 @@ export function OggiView({ onOpenChatDraft }: OggiViewProps) {
                     key={log.id}
                     title={log.description}
                     subtitle={`${MEAL_SLOT_LABELS[log.mealSlot]} · ${ADHERENCE_LABELS[log.adherence]} · ${Math.round(log.kcal)} kcal (P ${Math.round(log.proteinG)} / C ${Math.round(log.carbsG)} / G ${Math.round(log.fatG)})`}
-                    trailing={
-                      <ConfirmDeleteButton
-                        confirming={confirmDeleteLogId === log.id}
-                        label={t("fitnessDiet.deleteMealAria", {
-                          desc: log.description,
-                        })}
-                        confirmLabel={t("common.confirmDelete")}
-                        onTrigger={() => void handleDeleteLog(log.id)}
-                      />
-                    }
                   />
                 ))
               )}
             </section>
 
-            {/* Ultimi check-in */}
-            {(nutritionState?.recentCheckins.length ?? 0) > 0 && (
-              <section>
-                <SectionHeader title={t("fitnessDiet.recentCheckins")} />
-                {nutritionState!.recentCheckins.slice(0, 5).map((ci) => (
-                  <ListRow
-                    key={ci.id}
-                    title={`${formatWeightKg(ci.weightKg)}${ci.bfPct !== null ? t("fitnessDiet.bfSuffix", { bf: ci.bfPct }) : ""}`}
-                    subtitle={`${formatShortDate(ci.date)}${ci.waistCm ? t("fitnessDiet.waistPrefix", { cm: ci.waistCm }) : ""}${ci.notes ? ` · ${ci.notes}` : ""}`}
-                  />
-                ))}
-              </section>
-            )}
+            {/* Le azioni sono frasi pronte per la chat */}
+            <section>
+              <SectionHeader title={t("fitnessDiet.chatTitle")} />
+              <div className="flex flex-wrap gap-1.5 px-4 py-3">
+                <Chip
+                  onClick={() =>
+                    onOpenChatDraft(t("fitnessDiet.quickAtePrompt"), "dietitian")
+                  }
+                >
+                  {t("fitnessDiet.quickAte")}
+                </Chip>
+                <Chip
+                  onClick={() =>
+                    onOpenChatDraft(
+                      t("fitnessDiet.quickWeightPrompt"),
+                      "dietitian",
+                    )
+                  }
+                >
+                  {t("fitnessDiet.quickWeight")}
+                </Chip>
+                <Chip
+                  onClick={() =>
+                    onOpenChatDraft(
+                      t("fitnessDiet.quickCheatPrompt"),
+                      "dietitian",
+                    )
+                  }
+                >
+                  {t("fitnessDiet.quickCheat")}
+                </Chip>
+                <Chip
+                  onClick={() =>
+                    onOpenChatDraft(
+                      t("fitnessDiet.quickDinnerPrompt"),
+                      "dietitian",
+                    )
+                  }
+                >
+                  {t("fitnessDiet.quickDinner")}
+                </Chip>
+              </div>
+            </section>
           </div>
         )}
       </div>
-
-      {/* Sheet Check-in peso/BF */}
-      <ResponsiveSheet
-        open={checkinOpen}
-        onClose={() => setCheckinOpen(false)}
-        title={t("fitnessDiet.checkinTitle")}
-        subtitle={formatShortDate(todayIso())}
-        footer={
-          <Button
-            variant="primary"
-            size="md"
-            fullWidth
-            loading={savingCheckin}
-            onClick={() => void handleSaveCheckin()}
-          >
-            {t("fitnessDiet.saveCheckinBtn")}
-          </Button>
-        }
-      >
-        <div className="space-y-4 text-meta">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-secondary">
-              {t("fitnessDiet.weightLabel")}
-            </span>
-            <Stepper
-              value={checkinWeight}
-              onChange={(v) =>
-                setCheckinWeight(v !== null ? roundStep(v) : checkinWeight)
-              }
-              min={25}
-              max={350}
-              step={0.5}
-              suffix=" kg"
-              ariaLabel={t("fitnessDiet.weightAria")}
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-secondary">{t("fitnessDiet.bfLabel")}</span>
-            <Stepper
-              value={checkinBf}
-              onChange={(v) => setCheckinBf(v !== null ? roundStep(v) : null)}
-              min={3}
-              max={65}
-              step={0.5}
-              initialUpValue={18}
-              initialDownValue={18}
-              allowClear
-              suffix="%"
-              ariaLabel={t("fitnessDiet.bfAria")}
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-secondary">
-              {t("fitnessDiet.energyLabel")}
-            </span>
-            <Stepper
-              value={checkinEnergy}
-              onChange={setCheckinEnergy}
-              min={1}
-              max={5}
-              step={1}
-              initialUpValue={3}
-              initialDownValue={3}
-              allowClear
-              ariaLabel={t("fitnessDiet.energyAria")}
-            />
-          </div>
-
-          <FieldInput
-            label={t("fitnessDiet.waistLabel")}
-            type="number"
-            min={40}
-            max={200}
-            step={0.5}
-            value={checkinWaist}
-            onChange={(e) => setCheckinWaist(e.target.value)}
-            className="w-full"
-          />
-
-          <FieldTextarea
-            rows={2}
-            value={checkinNotes}
-            onChange={(e) => setCheckinNotes(e.target.value)}
-            placeholder={t("fitnessDiet.checkinNotesPlaceholder")}
-          />
-        </div>
-      </ResponsiveSheet>
-
-      {/* Sheet registrazione pasto manuale */}
-      <ResponsiveSheet
-        open={mealOpen}
-        onClose={() => setMealOpen(false)}
-        title={t("fitnessDiet.mealTitle")}
-        subtitle={formatShortDate(todayIso())}
-        footer={
-          <Button
-            variant="primary"
-            size="md"
-            fullWidth
-            loading={savingMeal}
-            disabled={!mealDesc.trim()}
-            onClick={() => void handleSaveManualMeal()}
-          >
-            {t("fitnessDiet.saveMealBtn")}
-          </Button>
-        }
-      >
-        <div className="space-y-3 text-meta">
-          <Select
-            value={mealSlot}
-            onValueChange={(value) => setMealSlot(value as LogMealSlot)}
-          >
-            <SelectTrigger
-              aria-label={t("fitnessDiet.mealSlotAria")}
-              className="w-full"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {(Object.keys(MEAL_SLOT_LABELS) as LogMealSlot[]).map((slot) => (
-                <SelectItem key={slot} value={slot}>
-                  {MEAL_SLOT_LABELS[slot]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <FieldInput
-            type="text"
-            value={mealDesc}
-            onChange={(e) => setMealDesc(e.target.value)}
-            placeholder={t("fitnessDiet.mealDescPlaceholder")}
-            aria-label={t("fitnessDiet.mealDescPlaceholder")}
-            className="w-full"
-          />
-
-          <SegmentedControl
-            size="sm"
-            fullWidth
-            className="bg-canvas"
-            ariaLabel={t("fitnessDiet.mealAdherenceAria")}
-            value={mealAdherence}
-            onChange={setMealAdherence}
-            options={(["on_plan", "modified", "cheat"] as AdherenceStatus[]).map(
-              (a) => ({ value: a, label: ADHERENCE_LABELS[a] }),
-            )}
-          />
-
-          <MacroInputsGrid values={mealMacros} onChange={setMealMacros} />
-        </div>
-      </ResponsiveSheet>
     </div>
   );
 }

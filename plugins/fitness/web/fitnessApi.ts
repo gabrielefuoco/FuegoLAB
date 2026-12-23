@@ -2,9 +2,7 @@ import type {
   AddWorkoutExerciseRequest,
   BodyCheckinDto,
   CompleteWorkoutRequest,
-  CreateCheckinRequest,
   CreateExerciseRequest,
-  CreateNutritionLogRequest,
   CreateWorkoutRequest,
   ExerciseDto,
   FitnessProfileDto,
@@ -12,7 +10,6 @@ import type {
   LoadSuggestionDto,
   LogSetRequest,
   LogSetResponse,
-  NutritionLogDto,
   NutritionPlanDto,
   NutritionStateDto,
   ProfileCompletenessDto,
@@ -233,35 +230,9 @@ export function fetchRecipes(): Promise<RecipeDto[]> {
   return apiRequest<RecipeDto[]>("/api/fitness/recipes");
 }
 
-export function deleteRecipe(id: string): Promise<{ ok: true }> {
-  return apiRequest<{ ok: true }>(`/api/fitness/recipes/${id}`, {
-    method: "DELETE",
-  });
-}
 
-export function logNutritionMeal(
-  body: CreateNutritionLogRequest,
-): Promise<NutritionLogDto> {
-  return apiRequest<NutritionLogDto>("/api/fitness/logs", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-}
 
-export function deleteNutritionLog(id: string): Promise<{ ok: true }> {
-  return apiRequest<{ ok: true }>(`/api/fitness/logs/${id}`, {
-    method: "DELETE",
-  });
-}
 
-export function createBodyCheckin(
-  body: CreateCheckinRequest,
-): Promise<BodyCheckinDto> {
-  return apiRequest<BodyCheckinDto>("/api/fitness/checkins", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-}
 
 export function fetchCheckins(limit = 30): Promise<BodyCheckinDto[]> {
   return apiRequest<BodyCheckinDto[]>(

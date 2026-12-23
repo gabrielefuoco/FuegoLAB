@@ -203,6 +203,30 @@ const DietProposeDailyLogParamsSchema = Type.Object({
   notes: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 });
 
+const DietProposeCheckinParamsSchema = Type.Object({
+  date: Type.Optional(
+    Type.String({
+      pattern: "^\\d{4}-\\d{2}-\\d{2}$",
+      description: "Data ISO YYYY-MM-DD del check-in (default oggi)",
+    }),
+  ),
+  weightKg: Type.Number({
+    minimum: 25,
+    maximum: 350,
+    description: "Peso corporeo in kg",
+  }),
+  bfPct: Type.Optional(
+    Type.Union([Type.Number({ minimum: 3, maximum: 65 }), Type.Null()]),
+  ),
+  waistCm: Type.Optional(
+    Type.Union([Type.Number({ minimum: 40, maximum: 200 }), Type.Null()]),
+  ),
+  energyLevel: Type.Optional(
+    Type.Union([Type.Integer({ minimum: 1, maximum: 5 }), Type.Null()]),
+  ),
+  notes: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+});
+
 const DietProposeProfileSetupParamsSchema = Type.Object({
   sex: Type.Optional(Type.Union([Type.Literal("m"), Type.Literal("f")])),
   birthYear: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
@@ -820,6 +844,52 @@ export function createDietitianTools(
         });
       },
     },
+
+    {
+      name: "diet_propose_checkin",
+      label: DIET_TOOL_LABELS.diet_propose_checkin!,
+      description:
+        "Prepara una card HITL «Check-in corpo» (peso, BF, girovita, energia, note) che scrive un check-in e aggiorna il peso del profilo. Non scrive mai direttamente nel DB: alla conferma il check-in è registrato.",
+      parameters: DietProposeCheckinParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof DietProposeCheckinParamsSchema>,
+      ) {
+        const payload: DietDailyLogPayload = {
+          kind: "checkin",
+          date: params.date ?? new Date().toISOString().slice(0, 10),
+          weightKg: params.weightKg,
+          bfPct: params.bfPct ?? null,
+          waistCm: params.waistCm ?? null,
+          energyLevel: params.energyLevel ?? null,
+          notes: params.notes ?? null,
+        };
+        const { action, deduplicated } = proposePendingAction(
+          {
+            userId: ctx.userId,
+            instanceId: ctx.chatInstanceId ?? null,
+            proposedBy: ctx.authorId ?? ctx.userId,
+            appId: ctx.appId,
+            chatId: ctx.chatId,
+            turnId: ctx.turnId,
+            actionType: "diet.daily_log",
+            payload,
+            dedupeKey: dietDailyLogDedupeKey(payload),
+          },
+          { database },
+        );
+        if (!deduplicated) {
+          ctx.emitHitlProposed(action);
+        }
+        return textResult({
+          status: "pending_user_confirmation",
+          createdActionId: action.id,
+          actionType: action.actionType,
+          summary: `Proposta check-in (${payload.weightKg} kg) in attesa di conferma.`,
+        });
+      },
+    },
+
 
     createGymGetMetricsTool(ctx, gymSvc),
     createGymGetTodayScheduleTool(ctx, gymSvc),

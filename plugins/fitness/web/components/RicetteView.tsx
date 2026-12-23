@@ -1,14 +1,8 @@
 import { useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { MealSlot, RecipeDto } from "@fuegolab/shared/fitness";
-import { useApiErrorToast } from "@/core/http/useApiErrorToast";
 import { t } from "@/core/i18n/strings.it";
-import {
-  Button,
-  Chip,
-  ResponsiveSheet,
-  useToast,
-} from "@/core/ui";
+import { Button, Chip, ResponsiveSheet } from "@/core/ui";
 import {
   Table,
   TableBody,
@@ -17,24 +11,21 @@ import {
   TableHeader,
   TableRow,
 } from "@/core/ui/shadcn/table";
-import {
-  deleteRecipe,
-  fetchRecipes,
-  logNutritionMeal,
-  useFitnessKeys,
-} from "../fitnessApi";
-import { MEAL_SLOT_LABELS, PLAN_MEAL_SLOTS, todayIso } from "../fitnessUtils";
+import { fetchRecipes, useFitnessKeys } from "../fitnessApi";
+import { MEAL_SLOT_LABELS, PLAN_MEAL_SLOTS } from "../fitnessUtils";
+import type { FitnessAgentId } from "../fitnessDraftContext";
+
+export interface RicetteViewProps {
+  onOpenChatDraft: (text: string, agentId: FitnessAgentId) => void;
+}
 
 /**
- * La sezione **Ricette** del pannello Nutrizione: le ricette calcolate dal motore, il filtro
- * per pasto, il foglio con ingredienti e preparazione, «Logga» e l'eliminazione.
+ * La sezione **Ricette** del pannello Nutrizione, in **lettura** (ticket 231): filtro per
+ * pasto, elenco, foglio con ingredienti e preparazione. Registrare una ricetta o eliminarla
+ * si chiede in chat («Chiedi di registrarla» lascia la frase pronta).
  */
-export function RicetteView() {
-  const queryClient = useQueryClient();
-  const { showToast } = useToast();
+export function RicetteView({ onOpenChatDraft }: RicetteViewProps) {
   const keys = useFitnessKeys();
-  const handleApiError = useApiErrorToast();
-
   const [recipeSlotFilter, setRecipeSlotFilter] = useState<MealSlot | "all">(
     "all",
   );
@@ -49,46 +40,6 @@ export function RicetteView() {
     if (recipeSlotFilter === "all") return recipes;
     return recipes.filter((r) => r.mealSlot === recipeSlotFilter);
   }, [recipes, recipeSlotFilter]);
-
-  const invalidateDiet = () => {
-    void queryClient.invalidateQueries({ queryKey: keys.nutritionState });
-    void queryClient.invalidateQueries({ queryKey: keys.recipes });
-  };
-
-  const handleQuickLogRecipe = async (recipe: RecipeDto) => {
-    try {
-      await logNutritionMeal({
-        date: todayIso(),
-        mealSlot: recipe.mealSlot,
-        recipeId: recipe.id,
-        description: recipe.name,
-        adherence: "on_plan",
-        kcal: recipe.totalKcal,
-        proteinG: recipe.proteinG,
-        carbsG: recipe.carbsG,
-        fatG: recipe.fatG,
-      });
-      invalidateDiet();
-      setSelectedRecipe(null);
-      showToast(
-        t("fitnessDiet.recipeLoggedToast", { name: recipe.name }),
-        "success",
-      );
-    } catch (err) {
-      handleApiError(err, t("fitnessDiet.recipeLogError"));
-    }
-  };
-
-  const handleDeleteRecipe = async (id: string) => {
-    try {
-      await deleteRecipe(id);
-      setSelectedRecipe(null);
-      invalidateDiet();
-      showToast(t("fitnessDiet.recipeDeletedToast"), "info");
-    } catch (err) {
-      handleApiError(err, t("fitnessDiet.recipeDeleteError"));
-    }
-  };
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
@@ -121,15 +72,13 @@ export function RicetteView() {
           </div>
         ) : (
           filteredRecipes.map((r) => (
-            <div
+            <button
               key={r.id}
-              className="flex w-full items-center gap-3 border-b border-subtle px-4 py-3 transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated"
+              type="button"
+              onClick={() => setSelectedRecipe(r)}
+              className="flex w-full items-center gap-3 border-b border-subtle px-4 py-3 text-left transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated"
             >
-              <button
-                type="button"
-                onClick={() => setSelectedRecipe(r)}
-                className="min-w-0 flex-1 text-left"
-              >
+              <div className="min-w-0 flex-1">
                 <div className="truncate text-body font-medium text-primary">
                   {r.name}
                 </div>
@@ -138,22 +87,13 @@ export function RicetteView() {
                   kcal · P {Math.round(r.proteinG)} C{" "}
                   {Math.round(r.carbsG)} G {Math.round(r.fatG)}
                 </div>
-              </button>
-              <div className="shrink-0">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void handleQuickLogRecipe(r)}
-                >
-                  {t("fitnessDiet.logRecipeBtn")}
-                </Button>
               </div>
-            </div>
+            </button>
           ))
         )}
       </div>
 
-      {/* Sheet dettaglio ricetta */}
+      {/* Sheet dettaglio ricetta: in lettura, con la frase pronta per registrarla */}
       <ResponsiveSheet
         open={selectedRecipe !== null}
         onClose={() => setSelectedRecipe(null)}
@@ -165,23 +105,22 @@ export function RicetteView() {
         }
         footer={
           selectedRecipe ? (
-            <div className="flex items-center justify-between gap-2">
-              <Button
-                variant="danger"
-                size="md"
-                onClick={() => void handleDeleteRecipe(selectedRecipe.id)}
-              >
-                {t("fitnessDiet.deleteRecipeBtn")}
-              </Button>
-              <Button
-                variant="primary"
-                size="md"
-                className="flex-1"
-                onClick={() => void handleQuickLogRecipe(selectedRecipe)}
-              >
-                {t("fitnessDiet.logMealTodayBtn")}
-              </Button>
-            </div>
+            <Button
+              variant="soft"
+              size="md"
+              fullWidth
+              onClick={() => {
+                onOpenChatDraft(
+                  t("fitnessDiet.registerRecipePrompt", {
+                    name: selectedRecipe.name,
+                  }),
+                  "dietitian",
+                );
+                setSelectedRecipe(null);
+              }}
+            >
+              {t("fitnessDiet.askRegisterRecipe")}
+            </Button>
           ) : undefined
         }
       >

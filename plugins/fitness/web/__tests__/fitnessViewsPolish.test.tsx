@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 describe("Fitness polish", () => {
-  test("OggiView: nessuna testata fissa in alto e un solo bottone primario", async () => {
+  test("OggiView (chat-first): nessuna testata fissa, nessun form, nessun bottone primario", async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.includes("profile/completeness")) {
@@ -94,12 +94,12 @@ describe("Fitness polish", () => {
     // Nessuna testata impilata sopra lo scroll: le sezioni sono le tab del pannello (230).
     expect(host.querySelector("header")).toBeNull();
 
-    // Un solo bottone primario rosso pieno (+ Pasto); il badge Allenamento usa accent-soft.
+    // Chat-first (ticket 231): nel pannello non si scrive — nessun form, nessun primario.
+    expect(host.querySelectorAll("input, select, textarea")).toHaveLength(0);
     const redButtons = [...host.querySelectorAll("button")].filter((b) =>
       b.className.split(/\s+/).includes("bg-accent"),
     );
-    expect(redButtons).toHaveLength(1);
-    expect(redButtons[0]!.textContent).toContain("Pasto");
+    expect(redButtons).toHaveLength(0);
 
     const dayBadge = [...host.querySelectorAll("span")].find(
       (s) => s.textContent === "Allenamento",
