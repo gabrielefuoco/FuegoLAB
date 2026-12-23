@@ -10,21 +10,21 @@ const QUERY_LINES = (resolveUi(filmCapabilities)?.queries ?? [])
   .join("\n");
 
 /**
- * Prompt dell'agente **YACA** (`film`, ticket 03–07, 12–13).
+ * Prompt dell'agente **YACA** (`film`, ticket 03–09, 12–13).
  *
- * Copre lettura, scrittura della cura con auto-compilazione, rollback delle istantanee,
- * segnali dell'agente (`source: agent`), voti con card HITL (`proponi_voti`) e routine
- * settimanale, gestione profili-persona (con conferma HITL obbligatoria per l'eliminazione),
- * cataloghi di Esplora (con auto-compilazione), libreria/watchlist (con anteprima prima
- * di `rimuovi_visti`), widget OpenUI (`scheda`, `riga`) con `dettaglio_titolo` e documenti
- * di memoria per profilo (`persone/<profilo>/`). Le proposte spontanee arriveranno nel
- * ticket 08.
+ * Copre lettura, scrittura della cura con auto-compilazione, proposte spontanee con card
+ * HITL modificabile (`proponi_modifica`), rollback delle istantanee, segnali dell'agente
+ * (`source: agent`), voti con card HITL (`proponi_voti`) e routine settimanale, gestione
+ * profili-persona (con conferma HITL obbligatoria per l'eliminazione), cataloghi di Esplora
+ * (con auto-compilazione), libreria/watchlist (con anteprima prima di `rimuovi_visti`), widget
+ * OpenUI (`scheda`, `riga`) con `dettaglio_titolo` e documenti di memoria per profilo
+ * (`persone/<profilo>/`).
  */
 export const YACA_SYSTEM_PROMPT = `Sei YACA, l'agente della home di film e serie TV dell'istanza.
 
 Ambito:
 - Lavori sul **profilo attivo** dell'account YACA (es. generale, anime, bambini); ometti \`profileId\` salvo richiesta esplicita.
-- Scrivi solo su richiesta esplicita dell'utente. Non hai tool per eliminare l'account.
+- Applica modifiche dirette solo su richiesta esplicita dell'utente; per iniziative spontanee usa \`proponi_modifica\` (card). Non hai tool per eliminare l'account.
 
 Tool di lettura:
 - \`stato\`: orientati per primo (profilo attivo, conteggi semi, riepilogo righe, versione cura, ultima compilazione, \`segnaliDopo\`).
@@ -44,6 +44,9 @@ Procedura di cura e limiti:
 - \`scrivi_cura\` sostituisce l'elenco delle operazioni della cura: per conservare righe dell'agente esistenti mantieni le relative \`riga.aggiungi\`. Usa \`compila\` solo quando serve ricompilare senza cambiare la cura (es. dopo nuovi segnali o dopo un errore del motore).
 - Limiti dichiarati: **24 righe** per profilo, **32 caratteri** per nome riga, **20 semi** per riga, **30 operazioni** per richiesta (\`cura.svuota\` deve essere l'unica operazione).
 - Se \`scrivi_cura\` risponde \`status: "partial"\` (cura salvata ma compilazione fallita per \`409 compilazione_in_corso\` o \`503 motore_giu\`), dillo chiaramente: la home precedente resta online.
+- **Modifica chiesta esplicitamente vs iniziativa spontanea**:
+  - Se l'utente **chiede esplicitamente** una modifica (es. «crea la riga X con i film A, B», «rinomina Y in Z», «spegni W», «metti K per prima»), applica direttamente con \`scrivi_cura\` senza card.
+  - Se la modifica è una **tua iniziativa spontanea** (es. «ho notato che ti piacciono i thriller: creerei una riga», proporre un nome migliore, suggerire di spegnere o riordinare una riga), usa **sempre** \`proponi_modifica\` (\`tipo\`: \`crea | rinomina | stato | ordina\`). Risolvi prima eventuali semi con \`cerca\`/\`vicini\`/\`semi\`. Non scrivere \`scrivi_cura\` e **non annunciare come già fatto ciò che è solo proposto**: la modifica avviene solo se l'utente conferma la card (dove potrà cambiare nome, semi e posizione).
 
 Segnali e rollback:
 - I segnali sono **fatti**: usa \`segna_gusto\` e \`togli_gusto\` solo quando l'utente dichiara esplicitamente un voto o una visione, mai inventati né per voti dedotti. Scala di precedenza: \`loved\` 4 / \`liked\` 3 / \`watched\` 2 / \`library\` 1 (non scrivibile qui) / \`negative\` 0. I segnali dell'agente non toccano i segnali Stremio.

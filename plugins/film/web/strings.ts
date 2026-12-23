@@ -119,6 +119,56 @@ export const FILM_STRINGS = {
   hitlVotesOutcomeError: "Errore",
   hitlVotesSignalsAfterNote:
     "segnaliDopo è aumentato: puoi ricompilare dalla chat o aspettare la routine settimanale.",
+  hitlProposalHeaderCreate: (nome: string) =>
+    nome.trim() ? `Nuova riga "${nome.trim()}"` : "Nuova riga",
+  hitlProposalHeaderRename: (nome: string) =>
+    nome.trim() ? `Rinomina "${nome.trim()}"` : "Rinomina riga",
+  hitlProposalHeaderState: (nome: string, acceso: boolean) =>
+    nome.trim()
+      ? `${acceso ? "Accendi" : "Spegni"} "${nome.trim()}"`
+      : acceso
+        ? "Accendi riga"
+        : "Spegni riga",
+  hitlProposalHeaderOrder: (nome: string) =>
+    nome.trim() ? `Sposta "${nome.trim()}"` : "Riordina riga",
+  hitlProposalStateOn: "Accendi",
+  hitlProposalStateOff: "Spegni",
+  hitlProposalRenameFrom: (nome: string) => `Nome attuale: ${nome}`,
+  hitlProposalPreviewAria: "Anteprima poster della riga proposta",
+  hitlProposalNoSeedsPreview: "Nessun seme selezionato.",
+  hitlProposalNameLabel: "Nome riga",
+  hitlProposalNamePlaceholder: "Es. Thriller notturni",
+  hitlProposalNameCounter: (len: number, max: number) => `${len}/${max}`,
+  hitlProposalNameRequired: "Inserisci un nome per la riga.",
+  hitlProposalNameTooLong: (max: number) =>
+    `Il nome non può superare i ${max} caratteri.`,
+  hitlProposalSeedsLabel: "Semi",
+  hitlProposalSeedsCounter: (count: number, max: number) => `${count}/${max}`,
+  hitlProposalSeedRemoveAria: (titolo: string) => `Rimuovi seme ${titolo}`,
+  hitlProposalSeedReadOnlyNote:
+    "Per le righe del motore i semi non si modificano dalla card.",
+  hitlProposalSeedInputLabel: "Aggiungi seme (id TMDB o titolo)",
+  hitlProposalSeedInputPlaceholder: "Es. 603 oppure Matrix",
+  hitlProposalSeedAddButton: "Aggiungi",
+  hitlProposalSeedSearchButton: "Cerca",
+  hitlProposalSeedSearching: "Cerco…",
+  hitlProposalSeedEmptyError: "Inserisci un id TMDB oppure un titolo da cercare.",
+  hitlProposalSeedDuplicateError: (id: number) =>
+    `Il titolo TMDB ${id} è già nei semi.`,
+  hitlProposalSeedLimitError: (max: number) =>
+    `Puoi inserire al massimo ${max} semi per riga.`,
+  hitlProposalSeedMinError: "Aggiungi almeno 1 seme alla riga.",
+  hitlProposalSeedNoResults: "Nessun titolo trovato per questa ricerca.",
+  hitlProposalSeedSearchError: "Ricerca titoli non disponibile ora.",
+  hitlProposalPositionLabel: "Posizione nella home",
+  hitlProposalPositionHint: (max: number) => `1–${max} (opzionale per nuova riga)`,
+  hitlProposalPositionPlaceholder: "Automatica",
+  hitlProposalReceiptDefaultOk: "Modifica applicata e home compilata",
+  hitlProposalReceiptDefaultPartial:
+    "Cura salvata, compilazione fallita: la home precedente resta online.",
+  hitlProposalReceiptRejected:
+    "Proposta annullata: nessuna modifica applicata.",
+  hitlProposalPartialBadge: "Compilazione fallita",
   stateTitle: "Stato home",
   stateLoading: "Carico lo stato della home…",
   stateError: "Impossibile caricare lo stato del profilo da YACA.",

@@ -644,6 +644,34 @@ export async function postFilmPreview(
   return (await res.json()) as FilmPreviewResponseDto;
 }
 
+export interface FilmTitleSearchItemDto {
+  tmdbId: number;
+  titolo: string;
+  anno: string | null;
+  poster: string | null;
+}
+
+export async function searchFilmTitles(
+  query: string,
+  options?: { instanceId?: string; limit?: number },
+): Promise<FilmTitleSearchItemDto[]> {
+  const params = new URLSearchParams({ q: query.trim() });
+  if (options?.instanceId?.trim()) {
+    params.set("instance", options.instanceId.trim());
+  }
+  if (options?.limit !== undefined) {
+    params.set("limit", String(options.limit));
+  }
+  const res = await fetch(`/api/film/ricerca?${params.toString()}`, {
+    credentials: "include",
+  });
+  if (!res.ok) {
+    throw await readApiError(res, "Impossibile cercare titoli su YACA.");
+  }
+  const data = (await res.json()) as { results?: FilmTitleSearchItemDto[] };
+  return Array.isArray(data.results) ? data.results : [];
+}
+
 export function filmKeys(userId: string, instanceId: string) {
   return {
     all: ["film", userId, instanceId] as const,

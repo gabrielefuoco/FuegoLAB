@@ -931,6 +931,79 @@ export function createFilmBackendApp(
         }
       });
 
+      // GET /api/film/ricerca?q=<testo>&limit=<n>&instance=
+      // Ricerca leggera titoli usata dalla card HITL `film.proposta` per aggiungere chip semi.
+      api.get("/film/ricerca", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        const q = c.req.query("q")?.trim() ?? "";
+        if (!q) {
+          return jsonError(c, "VALIDATION", "Inserisci un titolo da cercare.", 400);
+        }
+        const rawLimit = Number(c.req.query("limit") ?? "6");
+        const limit = Number.isFinite(rawLimit)
+          ? Math.min(Math.max(Math.trunc(rawLimit), 1), 10)
+          : 6;
+        try {
+          const qs = new URLSearchParams({
+            tipo: "titolo",
+            q: q.slice(0, 120),
+            limit: String(limit),
+          }).toString();
+          const payload = (await yaca.requestForInstance(
+            instanceId,
+            `/api/ricerca?${qs}`,
+            { method: "GET" },
+          )) as { results?: unknown[] };
+          const rawResults = Array.isArray(payload?.results) ? payload.results : [];
+          const results = rawResults
+            .slice(0, limit)
+            .map((raw) => {
+              const item =
+                raw && typeof raw === "object"
+                  ? (raw as Record<string, unknown>)
+                  : {};
+              const rawId =
+                typeof item.tmdbId === "number" && Number.isSafeInteger(item.tmdbId)
+                  ? item.tmdbId
+                  : typeof item.id === "number" && Number.isSafeInteger(item.id)
+                    ? item.id
+                    : typeof item.id === "string" && /^\d+$/.test(item.id)
+                      ? Number(item.id)
+                      : null;
+              if (rawId === null || rawId <= 0) return null;
+              const titolo =
+                typeof item.titolo === "string" && item.titolo.trim()
+                  ? item.titolo.trim()
+                  : typeof item.title === "string" && item.title.trim()
+                    ? item.title.trim()
+                    : typeof item.name === "string" && item.name.trim()
+                      ? item.name.trim()
+                      : `TMDB ${rawId}`;
+              const rawAnno = item.anno ?? item.year ?? item.releaseInfo;
+              const anno =
+                typeof rawAnno === "string" && rawAnno.trim()
+                  ? rawAnno.trim().slice(0, 4)
+                  : typeof rawAnno === "number" && Number.isFinite(rawAnno)
+                    ? String(rawAnno)
+                    : null;
+              const poster =
+                typeof item.poster === "string" && item.poster.trim()
+                  ? item.poster.trim()
+                  : null;
+              return { tmdbId: rawId, titolo, anno, poster };
+            })
+            .filter((item): item is NonNullable<typeof item> => item !== null);
+          return c.json({ results });
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile cercare titoli su YACA.",
+          );
+        }
+      });
+
       // --- Sorgenti widget OpenUI (ticket 05) ---
 
       // GET /api/film/scheda?tmdbId=<id>&medium=movie|series&instance=
@@ -1040,17 +1113,27 @@ export {
   type FilmTrailer,
 } from "./detail";
 export {
+  AGENT_ROW_ID_REGEX,
   FILM_DELETE_PROFILE_ACTION_TYPE,
+  FILM_PROPOSAL_ACTION_TYPE,
+  FILM_PROPOSAL_MAX_SEEDS,
+  FILM_PROPOSAL_TYPES,
   FILM_VOTES_ACTION_TYPE,
   FILM_VOTES_MAX_ITEMS,
   FILM_VOTE_CHOICES,
   PROFILE_DELETE_LOSSES,
   createFilmHitlHandlers,
   filmDeleteProfileDedupeKey,
+  filmProposalDedupeKey,
   filmVotesDedupeKey,
   type FilmDeleteProfilePayload,
   type FilmDeleteProfileResult,
   type FilmHitlHandlersOptions,
+  type FilmProposalCompileSummary,
+  type FilmProposalPayload,
+  type FilmProposalResult,
+  type FilmProposalSeed,
+  type FilmProposalType,
   type FilmVoteChoice,
   type FilmVoteItem,
   type FilmVoteOutcome,

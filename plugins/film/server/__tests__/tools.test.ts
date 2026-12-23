@@ -23,6 +23,7 @@ import {
 import type { PluginSecretReader } from "@core/secrets/service";
 import {
   FILM_DELETE_PROFILE_ACTION_TYPE,
+  FILM_PROPOSAL_ACTION_TYPE,
   FILM_TOOL_LABELS,
   FILM_VOTES_ACTION_TYPE,
   PROFILE_DELETE_LOSSES,
@@ -178,10 +179,11 @@ const EXPECTED_TOOLS = [
   ...WRITE_TOOLS,
   ...PROFILE_TOOLS,
   "proponi_voti",
+  "proponi_modifica",
   ...CATALOG_LIBRARY_TOOLS,
 ] as const;
 
-describe("plugin film — registrazione agente e prompt (ticket 03–04, 12–13)", () => {
+describe("plugin film — registrazione agente e prompt (ticket 03–04, 08, 12–13)", () => {
   test("registra i tool di lettura, scrittura, profili e handler HITL sull'agente yaca", () => {
     const app = createFilmBackendApp({
       getSecret: () => "tok-test",
@@ -195,6 +197,7 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04, 12–13
     });
     expect(Object.keys(app.hitlHandlers)).toContain(FILM_DELETE_PROFILE_ACTION_TYPE);
     expect(Object.keys(app.hitlHandlers)).toContain(FILM_VOTES_ACTION_TYPE);
+    expect(Object.keys(app.hitlHandlers)).toContain(FILM_PROPOSAL_ACTION_TYPE);
 
     const tools = agent!.createTools(makeCtx());
     expect(tools.map((t) => t.name)).toEqual([...EXPECTED_TOOLS]);
@@ -226,6 +229,8 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04, 12–13
     expect(YACA_SYSTEM_PROMPT).toMatch(/GET \/api\/profilo\/libreria\/visti/);
     expect(YACA_SYSTEM_PROMPT).toMatch(/conferma:\s*true/);
     expect(YACA_SYSTEM_PROMPT).not.toMatch(/Non hai tool per cataloghi/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/iniziativa spontanea/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/non annunciare come già fatto/i);
   });
 });
 

@@ -1,0 +1,958 @@
+import path from "node:path";
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { Hono } from "hono";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import Value from "typebox/value";
+import type { AppEnv } from "@core/auth/types";
+import * as coreSchema from "@core/db/schema";
+import { confirmAction, rejectAction } from "@core/hitl/service";
+import type { ToolContext } from "@core/registry/types";
+import {
+  FILM_PROPOSAL_ACTION_TYPE,
+  createFilmBackendApp,
+  createTools,
+  createYacaClient,
+  type FilmProposalPayload,
+  type FilmProposalResult,
+} from "../index";
+import { FilmProposalPayloadSchema } from "../hitlHandlers";
+
+const CORE_MIGRATIONS_DIR = path.resolve(
+  import.meta.dir,
+  "../../../../server/drizzle",
+);
+
+interface RecordedCall {
+  url: string;
+  path: string;
+  method: string;
+  body: unknown;
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function createHitlDb() {
+  const sqlite = new Database(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON;");
+  const db = drizzle(sqlite, { schema: coreSchema });
+  migrate(db, { migrationsFolder: CORE_MIGRATIONS_DIR });
+
+  const now = new Date();
+  db.insert(coreSchema.user)
+    .values({
+      id: "user-1",
+      name: "Utente",
+      email: "user-1@example.com",
+      emailVerified: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  db.insert(coreSchema.instances)
+    .values({
+      id: "inst-film-1",
+      appId: "film",
+      name: "Cinema",
+      createdAt: now,
+    })
+    .run();
+  db.insert(coreSchema.instanceMembers)
+    .values({
+      instanceId: "inst-film-1",
+      userId: "user-1",
+      role: "owner",
+    })
+    .run();
+  db.insert(coreSchema.chatSessions)
+    .values({
+      id: "chat-1",
+      userId: "user-1",
+      appId: "film",
+      agentId: "yaca",
+      instanceId: "inst-film-1",
+      title: "Proposte",
+      piSessionPath: "/tmp/chat-1.jsonl",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+
+  return { db, sqlite };
+}
+
+function makeCtx(overrides: Partial<ToolContext> = {}): ToolContext {
+  return {
+    userId: "user-1",
+    instanceId: "inst-film-1",
+    chatInstanceId: "inst-film-1",
+    authorId: "user-1",
+    appId: "film",
+    agentId: "yaca",
+    chatId: "chat-1",
+    turnId: "turn-1",
+    emitHitlProposed: () => {},
+    ...overrides,
+  };
+}
+
+function makeFetchRecorder(
+  handler: (call: RecordedCall) => Response | Promise<Response>,
+) {
+  const calls: RecordedCall[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input.toString();
+    const parsed = new URL(url);
+    const call: RecordedCall = {
+      url,
+      path: `${parsed.pathname}${parsed.search}`,
+      method: init?.method ?? "GET",
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+    };
+    calls.push(call);
+    return handler(call);
+  }) as unknown as typeof fetch;
+  return { calls, fetchImpl };
+}
+
+const BASE_ROWS = [
+  {
+    rowId: "cat_scifi",
+    nome: "Sci-fi",
+    ordine: 1,
+    origine: "motore",
+    stato: "accesa",
+    medium: "movie",
+    semi: [603, 27205],
+    titoli: [],
+  },
+  {
+    rowId: "r_natale1",
+    nome: "Classici",
+    ordine: 2,
+    origine: "agente",
+    stato: "accesa",
+    medium: "movie",
+    semi: [771, 680],
+    titoli: [],
+  },
+];
+
+describe("ticket 08 — proponi_modifica, handler film.proposta e rotta /api/film/ricerca", () => {
+  test("proponi_modifica (crea) non scrive nulla su YACA, arricchisce semi con poster e deduplica", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const emitted: Array<{ id: string; actionType: string; payload: FilmProposalPayload }> = [];
+      const { calls, fetchImpl } = makeFetchRecorder((call) => {
+        if (call.method === "GET" && call.path === "/api/agent/v1/cure") {
+          return jsonResponse({ versione: 2, operazioni: [] });
+        }
+        if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+          return jsonResponse({ righe: BASE_ROWS });
+        }
+        if (call.method === "GET" && call.path === "/api/profilo") {
+          return jsonResponse({
+            userId: "usr-1",
+            configVersion: "v1",
+            hostUrl: "https://yaca.test",
+          });
+        }
+        if (call.path === "/usr-1/meta/movie/tmdb:movie:603.json") {
+          return jsonResponse({
+            meta: {
+              name: "Matrix",
+              releaseInfo: "1999",
+              poster: "/posters/603.jpg",
+            },
+          });
+        }
+        if (call.path === "/usr-1/meta/movie/tmdb:movie:1399.json") {
+          return jsonResponse({ error: { code: "non_trovato", message: "Assente" } }, 404);
+        }
+        if (call.path === "/usr-1/meta/series/tmdb:series:1399.json") {
+          return jsonResponse({
+            meta: {
+              name: "Game of Thrones",
+              releaseInfo: "2011",
+              poster: "https://img.test/1399.jpg",
+            },
+          });
+        }
+        return jsonResponse({}, 404);
+      });
+
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        fetchImpl,
+        getSecret: () => "tok-prop",
+      });
+      const tools = createTools(
+        makeCtx({
+          emitHitlProposed: (action) =>
+            emitted.push({
+              id: action.id,
+              actionType: action.actionType,
+              payload: action.payload as FilmProposalPayload,
+            }),
+        }),
+        { yaca, database: db },
+      );
+      const tool = tools.find((t) => t.name === "proponi_modifica")!;
+
+      const res = await tool.execute(
+        "call-crea",
+        {
+          tipo: "crea",
+          nome: "Thriller notturni",
+          semi: [603, 1399],
+          posizione: 1,
+          motivo: "Ti sono piaciuti diversi titoli cupi.",
+        },
+        undefined,
+        undefined,
+        {} as any,
+      );
+      const data = JSON.parse((res.content[0] as { text: string }).text) as Record<
+        string,
+        unknown
+      >;
+      expect(data.status).toBe("pending_user_confirmation");
+      expect(data.deduplicated).toBe(false);
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0]!.actionType).toBe(FILM_PROPOSAL_ACTION_TYPE);
+      expect(Value.Check(FilmProposalPayloadSchema, emitted[0]!.payload)).toBe(true);
+      expect(emitted[0]!.payload.title).toBe('Nuova riga "Thriller notturni"');
+      expect(emitted[0]!.payload.semi).toEqual([
+        {
+          tmdbId: 603,
+          titolo: "Matrix",
+          anno: "1999",
+          poster: "https://yaca.test/posters/603.jpg",
+        },
+        {
+          tmdbId: 1399,
+          titolo: "Game of Thrones",
+          anno: "2011",
+          poster: "https://img.test/1399.jpg",
+        },
+      ]);
+      expect(emitted[0]!.payload.ordineCorrente).toEqual(["cat_scifi", "r_natale1"]);
+      // Mai PUT /cure o POST /compile durante la proposta.
+      expect(
+        calls.some(
+          (c) =>
+            (c.method === "PUT" && c.path.includes("/cure")) ||
+            c.path.includes("/compile"),
+        ),
+      ).toBe(false);
+
+      // Deduplica nello stesso turno.
+      const dup = await tool.execute(
+        "call-crea-2",
+        {
+          tipo: "crea",
+          nome: "Thriller notturni",
+          semi: [1399, 603],
+          posizione: 1,
+        },
+        undefined,
+        undefined,
+        {} as any,
+      );
+      expect(
+        JSON.parse((dup.content[0] as { text: string }).text).deduplicated,
+      ).toBe(true);
+      expect(emitted).toHaveLength(1);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("proponi_modifica rifiuta crea senza semi, duplicati, nome>32 e rowId sconosciuto", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const emitted: unknown[] = [];
+      const { fetchImpl } = makeFetchRecorder((call) => {
+        if (call.path === "/api/agent/v1/cure") {
+          return jsonResponse({ versione: 1, operazioni: [] });
+        }
+        if (call.path === "/api/agent/v1/rows") {
+          return jsonResponse({ righe: BASE_ROWS });
+        }
+        return jsonResponse({}, 404);
+      });
+
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        fetchImpl,
+        getSecret: () => "tok-prop",
+      });
+      const tools = createTools(
+        makeCtx({ emitHitlProposed: (action) => emitted.push(action) }),
+        { yaca, database: db },
+      );
+      const tool = tools.find((t) => t.name === "proponi_modifica")!;
+
+      const parse = (res: { content: Array<{ type: string; text?: string }> }) =>
+        JSON.parse((res.content[0] as { text: string }).text) as Record<
+          string,
+          unknown
+        >;
+
+      const noSeeds = parse(
+        await tool.execute(
+          "c1",
+          { tipo: "crea", nome: "Vuota" },
+          undefined,
+          undefined,
+          {} as any,
+        ),
+      );
+      expect(noSeeds.status).toBe("error");
+      expect(String(noSeeds.message)).toMatch(/1 a 20 semi/i);
+
+      const dupSeeds = parse(
+        await tool.execute(
+          "c2",
+          { tipo: "crea", nome: "Dup", semi: [603, 603] },
+          undefined,
+          undefined,
+          {} as any,
+        ),
+      );
+      expect(dupSeeds.status).toBe("error");
+      expect(String(dupSeeds.message)).toMatch(/duplicato/i);
+
+      const longName = parse(
+        await tool.execute(
+          "c3",
+          { tipo: "crea", nome: "A".repeat(35), semi: [603] },
+          undefined,
+          undefined,
+          {} as any,
+        ),
+      );
+      expect(longName.status).toBe("error");
+      expect(String(longName.message)).toMatch(/32/);
+
+      const unknownRow = parse(
+        await tool.execute(
+          "c4",
+          { tipo: "rinomina", rowId: "inesistente", nome: "Nuovo" },
+          undefined,
+          undefined,
+          {} as any,
+        ),
+      );
+      expect(unknownRow.status).toBe("error");
+      expect(unknownRow.code).toBe("non_trovato");
+
+      expect(emitted).toHaveLength(0);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("proponi_modifica su riga viva (rinomina/stato/ordina) carica i semi dalla riga viva", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const emitted: FilmProposalPayload[] = [];
+      const { calls, fetchImpl } = makeFetchRecorder((call) => {
+        if (call.path === "/api/agent/v1/cure") {
+          return jsonResponse({ versione: 1, operazioni: [] });
+        }
+        if (call.path === "/api/agent/v1/rows") {
+          return jsonResponse({ righe: BASE_ROWS });
+        }
+        if (call.path === "/api/profilo") {
+          return jsonResponse({
+            userId: "usr-1",
+            configVersion: "v1",
+            hostUrl: "https://yaca.test",
+          });
+        }
+        if (call.path.includes("603.json")) {
+          return jsonResponse({ meta: { name: "Matrix", releaseInfo: "1999", poster: "https://img/603.jpg" } });
+        }
+        if (call.path.includes("27205.json")) {
+          return jsonResponse({ meta: { name: "Inception", releaseInfo: "2010", poster: "https://img/27205.jpg" } });
+        }
+        return jsonResponse({}, 404);
+      });
+
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        fetchImpl,
+        getSecret: () => "tok-prop",
+      });
+      const tools = createTools(
+        makeCtx({
+          emitHitlProposed: (action) =>
+            emitted.push(action.payload as FilmProposalPayload),
+        }),
+        { yaca, database: db },
+      );
+      const tool = tools.find((t) => t.name === "proponi_modifica")!;
+
+      await tool.execute(
+        "c-ren",
+        { tipo: "rinomina", rowId: "cat_scifi", nome: "Fantascienza" },
+        undefined,
+        undefined,
+        {} as any,
+      );
+      await tool.execute(
+        "c-st",
+        { tipo: "stato", rowId: "cat_scifi", acceso: false },
+        undefined,
+        undefined,
+        {} as any,
+      );
+      await tool.execute(
+        "c-ord",
+        { tipo: "ordina", rowId: "cat_scifi", posizione: 2 },
+        undefined,
+        undefined,
+        {} as any,
+      );
+
+      expect(emitted).toHaveLength(3);
+      expect(emitted[0]?.semi.map((s) => s.tmdbId)).toEqual([603, 27205]);
+      expect(emitted[0]?.origine).toBe("motore");
+      expect(emitted[1]?.acceso).toBe(false);
+      expect(emitted[2]?.posizione).toBe(2);
+      expect(calls.some((c) => c.method === "PUT" || c.path.includes("/compile"))).toBe(false);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("conferma film.proposta applica valori MODIFICATI (nome, semi, posizione), preserva la cura e compila", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const emitted: Array<{ id: string; payload: FilmProposalPayload }> = [];
+      let putBody: unknown = null;
+      let compileCount = 0;
+
+      const { fetchImpl } = makeFetchRecorder((call) => {
+        if (call.method === "GET" && call.path === "/api/agent/v1/cure") {
+          return jsonResponse({
+            versione: 4,
+            operazioni: [
+              { op: "riga.aggiungi", rowId: "r_natale1", nome: "Classici", semi: [771, 680] },
+            ],
+          });
+        }
+        if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+          return jsonResponse({ righe: BASE_ROWS });
+        }
+        if (call.method === "GET" && call.path === "/api/profilo") {
+          return jsonResponse({
+            userId: "usr-1",
+            configVersion: "v1",
+            hostUrl: "https://yaca.test",
+          });
+        }
+        if (call.method === "PUT" && call.path === "/api/agent/v1/cure") {
+          const body = call.body as Record<string, unknown>;
+          putBody = body;
+          return jsonResponse({
+            versione: 5,
+            operazioni: body.operazioni,
+          });
+        }
+        if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+          compileCount += 1;
+          return jsonResponse({
+            id: "ist_nuova",
+            creataIl: "2026-12-23T22:00:00.000Z",
+            durataMs: 900,
+            righe: BASE_ROWS,
+          });
+        }
+        return jsonResponse({}, 404);
+      });
+
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        fetchImpl,
+        getSecret: () => "tok-prop",
+      });
+      const app = createFilmBackendApp({
+        db,
+        getSecret: () => "tok-prop",
+        yaca: { baseUrl: "https://yaca.test", fetchImpl },
+      });
+      const tools = createTools(
+        makeCtx({
+          emitHitlProposed: (action) =>
+            emitted.push({ id: action.id, payload: action.payload as FilmProposalPayload }),
+        }),
+        { yaca, database: db },
+      );
+
+      await tools.find((t) => t.name === "proponi_modifica")!.execute(
+        "c-prop",
+        {
+          tipo: "crea",
+          rowId: "r_natale2",
+          nome: "Natale",
+          semi: [603, 27205],
+          posizione: 2,
+        },
+        undefined,
+        undefined,
+        {} as any,
+      );
+
+      // L'utente modifica nome, rimuove 27205, aggiunge 155 e sposta in posizione 1.
+      const editedPayload: FilmProposalPayload = {
+        ...emitted[0]!.payload,
+        nome: "Noir di Natale",
+        posizione: 1,
+        semi: [
+          { tmdbId: 603, titolo: "Matrix", anno: "1999", poster: null },
+          { tmdbId: 155, titolo: "Il cavaliere oscuro", anno: "2008", poster: null },
+        ],
+      };
+
+      const confirmed = await confirmAction(
+        {
+          userId: "user-1",
+          actionId: emitted[0]!.id,
+          editedPayload,
+          requestId: "req-prop-1",
+        },
+        { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+      );
+
+      expect(confirmed.status).toBe("confirmed");
+      const result = confirmed.result as FilmProposalResult;
+      expect(result.status).toBe("ok");
+      expect(result.nome).toBe("Noir di Natale");
+      expect(result.semi).toEqual([603, 155]);
+      expect(result.posizione).toBe(1);
+      expect(result.curaVersione).toBe(5);
+      expect(result.istantaneaId).toBe("ist_nuova");
+      expect(compileCount).toBe(1);
+
+      expect(putBody).toEqual({
+        expectedVersion: 4,
+        operazioni: [
+          { op: "riga.aggiungi", rowId: "r_natale1", nome: "Classici", semi: [771, 680] },
+          { op: "riga.aggiungi", rowId: "r_natale2", nome: "Noir di Natale", semi: [603, 155] },
+          { op: "riga.ordina", ids: ["r_natale2", "cat_scifi", "r_natale1"] },
+        ],
+      });
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("conferma film.proposta gestisce rinomina (agente & motore), stato e ordina", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const emitted: Array<{ id: string; payload: FilmProposalPayload }> = [];
+      const puts: Array<Record<string, unknown>> = [];
+
+      const { fetchImpl } = makeFetchRecorder((call) => {
+        if (call.method === "GET" && call.path === "/api/agent/v1/cure") {
+          return jsonResponse({
+            versione: 3,
+            operazioni: [
+              { op: "riga.aggiungi", rowId: "r_natale1", nome: "Classici", semi: [771, 680] },
+              { op: "riga.rinomina", rowId: "r_natale1", nome: "Vecchio alias" },
+            ],
+          });
+        }
+        if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+          return jsonResponse({ righe: BASE_ROWS });
+        }
+        if (call.method === "GET" && call.path === "/api/profilo") {
+          return jsonResponse({
+            userId: "usr-1",
+            configVersion: "v1",
+            hostUrl: "https://yaca.test",
+          });
+        }
+        if (call.method === "PUT" && call.path === "/api/agent/v1/cure") {
+          const body = call.body as Record<string, unknown>;
+          puts.push(body);
+          return jsonResponse({ versione: 4, operazioni: body.operazioni });
+        }
+        if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+          return jsonResponse({ id: "ist_ok", creataIl: "2026-12-23T22:00:00.000Z", durataMs: 500, righe: [] });
+        }
+        return jsonResponse({}, 404);
+      });
+
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        fetchImpl,
+        getSecret: () => "tok-prop",
+      });
+      const app = createFilmBackendApp({
+        db,
+        getSecret: () => "tok-prop",
+        yaca: { baseUrl: "https://yaca.test", fetchImpl },
+      });
+
+      const proposeAndConfirm = async (
+        turnId: string,
+        params: Record<string, unknown>,
+        edit?: (p: FilmProposalPayload) => FilmProposalPayload,
+      ) => {
+        const tools = createTools(
+          makeCtx({
+            turnId,
+            emitHitlProposed: (action) =>
+              emitted.push({ id: action.id, payload: action.payload as FilmProposalPayload }),
+          }),
+          { yaca, database: db },
+        );
+        await tools.find((t) => t.name === "proponi_modifica")!.execute(
+          `c-${turnId}`,
+          params,
+          undefined,
+          undefined,
+          {} as any,
+        );
+        const item = emitted[emitted.length - 1]!;
+        const finalPayload = edit ? edit(item.payload) : item.payload;
+        return await confirmAction(
+          {
+            userId: "user-1",
+            actionId: item.id,
+            editedPayload: finalPayload,
+            requestId: `req-${turnId}`,
+          },
+          { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+        );
+      };
+
+      // 1) Rinomina riga agente + modifica semi: aggiorna riga.aggiungi e toglie il vecchio riga.rinomina.
+      await proposeAndConfirm(
+        "t-ag",
+        { tipo: "rinomina", rowId: "r_natale1", nome: "Cult" },
+        (p) => ({
+          ...p,
+          nome: "Cult 90",
+          semi: [{ tmdbId: 680, titolo: "Pulp Fiction", anno: "1994", poster: null }],
+        }),
+      );
+      expect(puts[0]?.operazioni).toEqual([
+        { op: "riga.aggiungi", rowId: "r_natale1", nome: "Cult 90", semi: [680] },
+        { op: "riga.ordina", ids: ["cat_scifi", "r_natale1"] },
+      ]);
+
+      // 2) Stato (spegni) su riga motore.
+      await proposeAndConfirm("t-st", {
+        tipo: "stato",
+        rowId: "cat_scifi",
+        acceso: false,
+      });
+      expect(puts[1]?.operazioni).toContainEqual({
+        op: "riga.stato",
+        rowId: "cat_scifi",
+        acceso: false,
+      });
+
+      // 3) Ordina riga motore al posto 2.
+      await proposeAndConfirm("t-ord", {
+        tipo: "ordina",
+        rowId: "cat_scifi",
+        posizione: 2,
+      });
+      expect(puts[2]?.operazioni).toContainEqual({
+        op: "riga.ordina",
+        ids: ["r_natale1", "cat_scifi"],
+      });
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("validazione lato handler (nome>32, semi>20, duplicati, 0 semi), errori 400/409/503, compilazione parziale e annulla", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const emitted: Array<{ id: string; payload: FilmProposalPayload }> = [];
+      let putMode: "ok" | "400" | "409" | "503" = "ok";
+      let compileMode: "ok" | "503" = "ok";
+      const writeCalls: RecordedCall[] = [];
+
+      const { fetchImpl } = makeFetchRecorder((call) => {
+        if (call.method === "GET" && call.path === "/api/agent/v1/cure") {
+          return jsonResponse({ versione: 1, operazioni: [] });
+        }
+        if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+          return jsonResponse({ righe: BASE_ROWS });
+        }
+        if (call.method === "GET" && call.path === "/api/profilo") {
+          return jsonResponse({
+            userId: "usr-1",
+            configVersion: "v1",
+            hostUrl: "https://yaca.test",
+          });
+        }
+        if (call.method === "PUT" && call.path === "/api/agent/v1/cure") {
+          writeCalls.push(call);
+          if (putMode === "400") {
+            return jsonResponse(
+              { error: { code: "richiesta_non_valida", message: "Seme 999999 inesistente nell'indice." } },
+              400,
+            );
+          }
+          if (putMode === "409") {
+            return jsonResponse(
+              { error: { code: "conflitto_versione", message: "Versione cura superata." } },
+              409,
+            );
+          }
+          if (putMode === "503") {
+            return jsonResponse(
+              { error: { code: "motore_giu", message: "YACA non risponde." } },
+              503,
+            );
+          }
+          return jsonResponse({ versione: 2, operazioni: (call.body as Record<string, unknown>).operazioni });
+        }
+        if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+          writeCalls.push(call);
+          if (compileMode === "503") {
+            return jsonResponse(
+              { error: { code: "motore_giu", message: "Motore offline." } },
+              503,
+            );
+          }
+          return jsonResponse({ id: "ist_1", creataIl: "2026-12-23T22:00:00.000Z", durataMs: 400, righe: [] });
+        }
+        return jsonResponse({}, 404);
+      });
+
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        fetchImpl,
+        getSecret: () => "tok-prop",
+      });
+      const app = createFilmBackendApp({
+        db,
+        getSecret: () => "tok-prop",
+        yaca: { baseUrl: "https://yaca.test", fetchImpl },
+      });
+      const tools = createTools(
+        makeCtx({
+          emitHitlProposed: (action) =>
+            emitted.push({ id: action.id, payload: action.payload as FilmProposalPayload }),
+        }),
+        { yaca, database: db },
+      );
+
+      await tools.find((t) => t.name === "proponi_modifica")!.execute(
+        "c-err",
+        { tipo: "crea", nome: "Noir", semi: [603] },
+        undefined,
+        undefined,
+        {} as any,
+      );
+      const actionId = emitted[0]!.id;
+      const base = emitted[0]!.payload;
+
+      // Nome > 32
+      await expect(
+        confirmAction(
+          {
+            userId: "user-1",
+            actionId,
+            editedPayload: { ...base, nome: "X".repeat(33) },
+          },
+          { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+        ),
+      ).rejects.toThrow(/32 caratteri/i);
+
+      // 0 semi
+      await expect(
+        confirmAction(
+          {
+            userId: "user-1",
+            actionId,
+            editedPayload: { ...base, semi: [] },
+          },
+          { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+        ),
+      ).rejects.toThrow(/almeno 1 seme/i);
+
+      // > 20 semi
+      await expect(
+        confirmAction(
+          {
+            userId: "user-1",
+            actionId,
+            editedPayload: {
+              ...base,
+              semi: Array.from({ length: 21 }, (_, i) => ({
+                tmdbId: i + 1,
+                titolo: `F${i + 1}`,
+                anno: null,
+                poster: null,
+              })),
+            },
+          },
+          { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+        ),
+      ).rejects.toThrow(/massimo 20 semi/i);
+
+      // Semi duplicati
+      await expect(
+        confirmAction(
+          {
+            userId: "user-1",
+            actionId,
+            editedPayload: {
+              ...base,
+              semi: [base.semi[0]!, base.semi[0]!],
+            },
+          },
+          { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+        ),
+      ).rejects.toThrow(/duplicato/i);
+
+      // Nessun PUT/compile è stato fatto fin qui.
+      expect(writeCalls).toHaveLength(0);
+
+      // 400 da YACA (seme inesistente): nessuna applicazione parziale, proposta resta pending.
+      putMode = "400";
+      await expect(
+        confirmAction(
+          { userId: "user-1", actionId, editedPayload: base },
+          { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+        ),
+      ).rejects.toThrow(/Proposta non applicata.*999999/i);
+
+      // 409 conflitto_versione
+      putMode = "409";
+      await expect(
+        confirmAction(
+          { userId: "user-1", actionId, editedPayload: base },
+          { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+        ),
+      ).rejects.toThrow(/Proposta non applicata/i);
+
+      // 503 YACA irraggiungibile
+      putMode = "503";
+      await expect(
+        confirmAction(
+          { userId: "user-1", actionId, editedPayload: base },
+          { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+        ),
+      ).rejects.toThrow(/Proposta non applicata/i);
+
+      // Mai compile quando PUT fallisce.
+      expect(writeCalls.some((c) => c.path.includes("/compile"))).toBe(false);
+
+      // PUT riuscito ma compilazione fallita -> esito partial dichiarato.
+      putMode = "ok";
+      compileMode = "503";
+      const partialRes = await confirmAction(
+        {
+          userId: "user-1",
+          actionId,
+          editedPayload: base,
+          requestId: "req-partial",
+        },
+        { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+      );
+      expect(partialRes.status).toBe("confirmed");
+      const partial = partialRes.result as FilmProposalResult;
+      expect(partial.status).toBe("partial");
+      expect(partial.compilazione.esito).toBe("errore");
+      expect(partial.compilazione.code).toBe("motore_giu");
+      expect(partial.message).toContain("Cura salvata, compilazione fallita");
+
+      // Annulla: zero nuove scritture.
+      const beforeReject = writeCalls.length;
+      const tools2 = createTools(
+        makeCtx({
+          turnId: "t-reject",
+          emitHitlProposed: (action) =>
+            emitted.push({ id: action.id, payload: action.payload as FilmProposalPayload }),
+        }),
+        { yaca, database: db },
+      );
+      await tools2.find((t) => t.name === "proponi_modifica")!.execute(
+        "c-rej",
+        { tipo: "crea", nome: "Scartata", semi: [603] },
+        undefined,
+        undefined,
+        {} as any,
+      );
+      const rejected = await rejectAction(
+        { userId: "user-1", actionId: emitted[1]!.id },
+        { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+      );
+      expect(rejected.status).toBe("rejected");
+      expect(writeCalls).toHaveLength(beforeReject);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("GET /api/film/ricerca normalizza i titoli e rifiuta query vuota", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const { fetchImpl } = makeFetchRecorder((call) => {
+        if (call.path.startsWith("/api/ricerca")) {
+          return jsonResponse({
+            results: [
+              { tmdbId: 603, titolo: "Matrix", anno: "1999-03-31", poster: "https://img/603.jpg" },
+              { id: "27205", title: "Inception", year: 2010, poster: null },
+              { id: "non-valido", title: "Ignorato" },
+            ],
+          });
+        }
+        return jsonResponse({}, 404);
+      });
+
+      const app = createFilmBackendApp({
+        db,
+        getSecret: () => "tok-search",
+        resolveInstance: () => "inst-film-1",
+        yaca: { baseUrl: "https://yaca.test", fetchImpl },
+      });
+
+      const api = new Hono<AppEnv>();
+      api.use("*", async (c, next) => {
+        c.set("user", {
+          id: "user-1",
+          name: "Utente",
+          email: "user-1@example.com",
+          emailVerified: true,
+          accentColor: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+        await next();
+      });
+      app.mountRoutes(api);
+
+      const bad = await api.request("/film/ricerca?q=");
+      expect(bad.status).toBe(400);
+
+      const ok = await api.request("/film/ricerca?q=matrix&limit=5");
+      expect(ok.status).toBe(200);
+      expect(await ok.json()).toEqual({
+        results: [
+          { tmdbId: 603, titolo: "Matrix", anno: "1999", poster: "https://img/603.jpg" },
+          { tmdbId: 27205, titolo: "Inception", anno: "2010", poster: null },
+        ],
+      });
+    } finally {
+      sqlite.close();
+    }
+  });
+});

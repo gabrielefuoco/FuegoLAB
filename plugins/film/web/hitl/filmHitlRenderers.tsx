@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { AlertTriangle, Film } from "lucide-react";
+import { AlertTriangle, Film, Plus, Search, X } from "lucide-react";
 import type { PendingAction } from "@fuegolab/shared/hitl";
 import { HitlReceiptRow } from "@/core/hitl/HitlReceiptRow";
 import type { HitlCardBodyProps, HitlRendererEntry } from "@/core/hitl/types";
-import { Chip, cn } from "@/core/ui";
+import { Button, Chip, FieldInput, cn } from "@/core/ui";
+import { searchFilmTitles, type FilmTitleSearchItemDto } from "../api";
+import { CURA_MAX_ROWS, CURA_ROW_NAME_MAX } from "../cureEditing";
 import { FILM_STRINGS } from "../strings";
 
 export interface FilmDeleteProfileHitlPayload {
@@ -367,6 +369,501 @@ function FilmVotesReceipt({
   );
 }
 
+export type FilmProposalType = "crea" | "rinomina" | "stato" | "ordina";
+
+export interface FilmProposalSeedHitl {
+  tmdbId: number;
+  titolo: string;
+  anno: string | null;
+  poster: string | null;
+}
+
+export interface FilmProposalHitlPayload {
+  title: string;
+  tipo: FilmProposalType;
+  rowId?: string;
+  nomeAttuale?: string;
+  nome: string;
+  motivo?: string;
+  acceso?: boolean;
+  posizione?: number;
+  totaleRighe?: number;
+  origine?: "agente" | "motore";
+  ordineCorrente?: string[];
+  semi: FilmProposalSeedHitl[];
+  profileId?: string;
+}
+
+export interface FilmProposalHitlResult {
+  status: "ok" | "partial";
+  tipo: FilmProposalType;
+  rowId: string | null;
+  nome: string;
+  semi: number[];
+  posizione: number | null;
+  curaVersione: number | null;
+  istantaneaId: string | null;
+  compilazione: {
+    esito: "ok" | "errore";
+    id?: string | null;
+    creataIl?: string | null;
+    durataMs?: number | null;
+    totaleRighe?: number;
+    code?: string;
+    httpStatus?: number;
+    message?: string;
+  };
+  message: string;
+}
+
+const PROPOSAL_MAX_SEEDS = 20;
+
+function proposalHeader(draft: FilmProposalHitlPayload): {
+  label: string;
+  tone: "accent" | "neutral" | "danger";
+} {
+  if (draft.tipo === "crea") {
+    return {
+      label: FILM_STRINGS.hitlProposalHeaderCreate(draft.nome ?? ""),
+      tone: "accent",
+    };
+  }
+  if (draft.tipo === "rinomina") {
+    return {
+      label: FILM_STRINGS.hitlProposalHeaderRename(
+        draft.nomeAttuale || draft.rowId || "",
+      ),
+      tone: "accent",
+    };
+  }
+  if (draft.tipo === "stato") {
+    const acceso = draft.acceso !== false;
+    return {
+      label: FILM_STRINGS.hitlProposalHeaderState(
+        draft.nomeAttuale || draft.nome || "",
+        acceso,
+      ),
+      tone: acceso ? "accent" : "neutral",
+    };
+  }
+  return {
+    label: FILM_STRINGS.hitlProposalHeaderOrder(
+      draft.nomeAttuale || draft.nome || "",
+    ),
+    tone: "accent",
+  };
+}
+
+function FilmProposalBody({
+  draft,
+  onDraftChange,
+  disabled,
+}: HitlCardBodyProps<FilmProposalHitlPayload>) {
+  const [seedInput, setSeedInput] = useState("");
+  const [seedError, setSeedError] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<FilmTitleSearchItemDto[]>(
+    [],
+  );
+
+  const semi = Array.isArray(draft.semi) ? draft.semi : [];
+  const nameValue = draft.nome ?? "";
+  const trimmedName = nameValue.trim();
+  const nameTooLong = trimmedName.length > CURA_ROW_NAME_MAX;
+  const nameEmpty =
+    (draft.tipo === "crea" || draft.tipo === "rinomina") &&
+    trimmedName.length === 0;
+  const showNameField = draft.tipo === "crea" || draft.tipo === "rinomina";
+  const showPositionField = draft.tipo === "crea" || draft.tipo === "ordina";
+  const canEditSeeds =
+    draft.tipo === "crea" || draft.origine === "agente";
+  const maxPos = Math.min(
+    CURA_MAX_ROWS,
+    Math.max(draft.totaleRighe ?? CURA_MAX_ROWS, draft.posizione ?? 1, 1),
+  );
+  const isNumericQuery = /^\d+$/.test(seedInput.trim());
+
+  const addSeed = (candidate: FilmProposalSeedHitl) => {
+    setSeedError(null);
+    if (semi.length >= PROPOSAL_MAX_SEEDS) {
+      setSeedError(FILM_STRINGS.hitlProposalSeedLimitError(PROPOSAL_MAX_SEEDS));
+      return;
+    }
+    if (semi.some((s) => s.tmdbId === candidate.tmdbId)) {
+      setSeedError(
+        FILM_STRINGS.hitlProposalSeedDuplicateError(candidate.tmdbId),
+      );
+      return;
+    }
+    onDraftChange({ semi: [...semi, candidate] });
+    setSeedInput("");
+    setSearchResults([]);
+  };
+
+  const removeSeed = (tmdbId: number) => {
+    setSeedError(null);
+    onDraftChange({ semi: semi.filter((s) => s.tmdbId !== tmdbId) });
+  };
+
+  const handleSeedSubmit = async () => {
+    if (disabled || !canEditSeeds) return;
+    const raw = seedInput.trim();
+    if (!raw) {
+      setSeedError(FILM_STRINGS.hitlProposalSeedEmptyError);
+      return;
+    }
+    if (/^\d+$/.test(raw)) {
+      const parsed = Number(raw);
+      if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+        setSeedError(FILM_STRINGS.hitlProposalSeedEmptyError);
+        return;
+      }
+      addSeed({
+        tmdbId: parsed,
+        titolo: `TMDB ${parsed}`,
+        anno: null,
+        poster: null,
+      });
+      return;
+    }
+
+    setSeedError(null);
+    setSearching(true);
+    try {
+      const found = await searchFilmTitles(raw, { limit: 6 });
+      setSearchResults(found);
+      if (found.length === 0) {
+        setSeedError(FILM_STRINGS.hitlProposalSeedNoResults);
+      }
+    } catch {
+      setSearchResults([]);
+      setSeedError(FILM_STRINGS.hitlProposalSeedSearchError);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleSeedKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void handleSeedSubmit();
+    }
+  };
+
+  const handlePositionChange = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      onDraftChange({ posizione: undefined });
+      return;
+    }
+    const parsed = Number.parseInt(trimmed, 10);
+    if (!Number.isFinite(parsed)) return;
+    onDraftChange({
+      posizione: Math.min(Math.max(parsed, 1), CURA_MAX_ROWS),
+    });
+  };
+
+  return (
+    <div className="space-y-3" data-testid="hitl-film-proposta">
+      {draft.motivo ? (
+        <p className="text-meta text-secondary">{draft.motivo}</p>
+      ) : null}
+
+      {draft.tipo === "rinomina" && draft.nomeAttuale ? (
+        <p className="text-micro text-muted">
+          {FILM_STRINGS.hitlProposalRenameFrom(draft.nomeAttuale)}
+        </p>
+      ) : null}
+
+      {draft.tipo === "stato" ? (
+        <div>
+          <Chip size="sm" tone={draft.acceso === false ? "neutral" : "accent"}>
+            {draft.acceso === false
+              ? FILM_STRINGS.hitlProposalStateOff
+              : FILM_STRINGS.hitlProposalStateOn}
+          </Chip>
+        </div>
+      ) : null}
+
+      {/* Anteprima poster dei semi */}
+      <div
+        aria-label={FILM_STRINGS.hitlProposalPreviewAria}
+        data-testid="hitl-film-proposta-posters"
+        className="flex gap-2 overflow-x-auto pb-1"
+      >
+        {semi.length > 0 ? (
+          semi.map((seed) => (
+            <div
+              key={seed.tmdbId}
+              className="flex w-12 shrink-0 flex-col items-center gap-1"
+              title={seed.anno ? `${seed.titolo} (${seed.anno})` : seed.titolo}
+            >
+              <VotePosterThumb src={seed.poster} title={seed.titolo} />
+              <span className="w-full truncate text-center text-micro text-muted">
+                {seed.titolo}
+              </span>
+            </div>
+          ))
+        ) : (
+          <p className="text-micro text-muted">
+            {FILM_STRINGS.hitlProposalNoSeedsPreview}
+          </p>
+        )}
+      </div>
+
+      {/* Campo nome modificabile con contatore live */}
+      {showNameField ? (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="hitl-proposal-name"
+              className="text-micro font-medium text-primary"
+            >
+              {FILM_STRINGS.hitlProposalNameLabel}
+            </label>
+            <span
+              data-testid="hitl-film-proposta-name-counter"
+              className={cn(
+                "text-micro tabular-nums",
+                nameTooLong ? "font-medium text-danger" : "text-muted",
+              )}
+            >
+              {FILM_STRINGS.hitlProposalNameCounter(
+                trimmedName.length,
+                CURA_ROW_NAME_MAX,
+              )}
+            </span>
+          </div>
+          <FieldInput
+            id="hitl-proposal-name"
+            density="compact"
+            value={nameValue}
+            disabled={disabled}
+            placeholder={FILM_STRINGS.hitlProposalNamePlaceholder}
+            aria-invalid={nameTooLong || nameEmpty}
+            onChange={(event) => onDraftChange({ nome: event.target.value })}
+          />
+          {nameTooLong ? (
+            <p className="text-micro text-danger">
+              {FILM_STRINGS.hitlProposalNameTooLong(CURA_ROW_NAME_MAX)}
+            </p>
+          ) : nameEmpty ? (
+            <p className="text-micro text-danger">
+              {FILM_STRINGS.hitlProposalNameRequired}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Semi come chip removibili (+ campo aggiunta per righe dell'agente/nuove) */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-micro font-medium text-primary">
+            {FILM_STRINGS.hitlProposalSeedsLabel}
+          </span>
+          <span className="text-micro tabular-nums text-muted">
+            {FILM_STRINGS.hitlProposalSeedsCounter(
+              semi.length,
+              PROPOSAL_MAX_SEEDS,
+            )}
+          </span>
+        </div>
+
+        <div
+          className="flex flex-wrap gap-1.5"
+          data-testid="hitl-film-proposta-chips"
+        >
+          {semi.map((seed) => (
+            <Chip
+              key={seed.tmdbId}
+              size="sm"
+              tone="neutral"
+              className="gap-1 pr-1"
+            >
+              <span className="max-w-[160px] truncate">{seed.titolo}</span>
+              {canEditSeeds ? (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-label={FILM_STRINGS.hitlProposalSeedRemoveAria(
+                    seed.titolo,
+                  )}
+                  onClick={() => removeSeed(seed.tmdbId)}
+                  className="inline-flex h-4 w-4 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              ) : null}
+            </Chip>
+          ))}
+        </div>
+
+        {canEditSeeds && semi.length === 0 ? (
+          <p className="text-micro text-danger">
+            {FILM_STRINGS.hitlProposalSeedMinError}
+          </p>
+        ) : null}
+
+        {canEditSeeds ? (
+          <div className="space-y-1.5 pt-1">
+            <label
+              htmlFor="hitl-proposal-seed-input"
+              className="sr-only"
+            >
+              {FILM_STRINGS.hitlProposalSeedInputLabel}
+            </label>
+            <div className="flex items-center gap-1.5">
+              <FieldInput
+                id="hitl-proposal-seed-input"
+                density="compact"
+                className="flex-1"
+                value={seedInput}
+                disabled={disabled || searching}
+                placeholder={FILM_STRINGS.hitlProposalSeedInputPlaceholder}
+                onKeyDown={handleSeedKeyDown}
+                onChange={(event) => {
+                  setSeedInput(event.target.value);
+                  setSeedError(null);
+                  if (!event.target.value.trim()) setSearchResults([]);
+                }}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={disabled || searching || !seedInput.trim()}
+                onClick={() => void handleSeedSubmit()}
+              >
+                {searching ? (
+                  FILM_STRINGS.hitlProposalSeedSearching
+                ) : isNumericQuery ? (
+                  <>
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    {FILM_STRINGS.hitlProposalSeedAddButton}
+                  </>
+                ) : (
+                  <>
+                    <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                    {FILM_STRINGS.hitlProposalSeedSearchButton}
+                  </>
+                )}
+              </Button>
+            </div>
+
+            {seedError ? (
+              <p className="text-micro text-danger" role="alert">
+                {seedError}
+              </p>
+            ) : null}
+
+            {searchResults.length > 0 ? (
+              <ul
+                data-testid="hitl-film-proposta-search-results"
+                className="max-h-40 divide-y divide-subtle overflow-y-auto rounded-control border border-subtle bg-canvas"
+              >
+                {searchResults.map((item) => (
+                  <li key={item.tmdbId}>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => addSeed(item)}
+                      className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-meta transition-colors hover:bg-elevated focus-visible:outline-2 focus-visible:outline-accent"
+                    >
+                      <span className="truncate font-medium text-primary">
+                        {item.titolo}
+                      </span>
+                      {item.anno ? (
+                        <span className="shrink-0 text-micro text-muted">
+                          {item.anno}
+                        </span>
+                      ) : null}
+                      <span className="ml-auto shrink-0 text-micro text-accent">
+                        {FILM_STRINGS.hitlProposalSeedAddButton}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-micro text-muted">
+            {FILM_STRINGS.hitlProposalSeedReadOnlyNote}
+          </p>
+        )}
+      </div>
+
+      {/* Posizione nella home */}
+      {showPositionField ? (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="hitl-proposal-position"
+              className="text-micro font-medium text-primary"
+            >
+              {FILM_STRINGS.hitlProposalPositionLabel}
+            </label>
+            <span className="text-micro text-muted">
+              {FILM_STRINGS.hitlProposalPositionHint(maxPos)}
+            </span>
+          </div>
+          <FieldInput
+            id="hitl-proposal-position"
+            type="number"
+            density="compact"
+            min={1}
+            max={maxPos}
+            disabled={disabled}
+            value={draft.posizione ?? ""}
+            placeholder={FILM_STRINGS.hitlProposalPositionPlaceholder}
+            onChange={(event) => handlePositionChange(event.target.value)}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function FilmProposalReceipt({
+  action,
+}: {
+  action: PendingAction<FilmProposalHitlPayload>;
+}) {
+  const result = action.result as FilmProposalHitlResult | null | undefined;
+  const isPartial = result?.status === "partial";
+  const confirmedTitle =
+    result?.message ||
+    (isPartial
+      ? FILM_STRINGS.hitlProposalReceiptDefaultPartial
+      : FILM_STRINGS.hitlProposalReceiptDefaultOk);
+
+  return (
+    <div className="space-y-1.5" data-testid="hitl-film-proposta-receipt">
+      <HitlReceiptRow
+        status={action.status}
+        tone={isPartial ? "danger" : "accent"}
+        title={confirmedTitle}
+        rejectedTitle={FILM_STRINGS.hitlProposalReceiptRejected}
+        strikeRejected={false}
+        rejectedLabel={null}
+      />
+      {action.status === "confirmed" &&
+      isPartial &&
+      result?.compilazione?.message ? (
+        <div className="flex flex-wrap items-center gap-1.5 pl-1 text-micro">
+          <Chip size="sm" tone="danger">
+            {FILM_STRINGS.hitlProposalPartialBadge}
+          </Chip>
+          <span className="text-danger">
+            {result.compilazione.code ? `${result.compilazione.code}: ` : ""}
+            {result.compilazione.message}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 const deleteProfileRenderer: HitlRendererEntry<FilmDeleteProfileHitlPayload> = {
   getHeader: () => ({
     label: FILM_STRINGS.hitlDeleteProfileHeader,
@@ -385,7 +882,14 @@ const votesRenderer: HitlRendererEntry<FilmVotesHitlPayload> = {
   ReceiptRow: FilmVotesReceipt,
 };
 
+const proposalRenderer: HitlRendererEntry<FilmProposalHitlPayload> = {
+  getHeader: proposalHeader,
+  CardBody: FilmProposalBody,
+  ReceiptRow: FilmProposalReceipt,
+};
+
 export const filmHitlRenderers: Record<string, HitlRendererEntry<any>> = {
   "film.elimina_profilo": deleteProfileRenderer,
   "film.voti": votesRenderer,
+  "film.proposta": proposalRenderer,
 };

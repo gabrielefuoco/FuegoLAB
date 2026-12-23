@@ -9,13 +9,20 @@ import {
   type FilmDetailService,
 } from "./detail";
 import {
+  AGENT_ROW_ID_REGEX,
   FILM_DELETE_PROFILE_ACTION_TYPE,
+  FILM_PROPOSAL_ACTION_TYPE,
+  FILM_PROPOSAL_MAX_SEEDS,
   FILM_VOTES_ACTION_TYPE,
   FILM_VOTES_MAX_ITEMS,
   PROFILE_DELETE_LOSSES,
   filmDeleteProfileDedupeKey,
+  filmProposalDedupeKey,
   filmVotesDedupeKey,
   type FilmDeleteProfilePayload,
+  type FilmProposalPayload,
+  type FilmProposalSeed,
+  type FilmProposalType,
   type FilmVoteItem,
   type FilmVotesPayload,
 } from "./hitlHandlers";
@@ -68,6 +75,7 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   attiva_profilo: "Cambio il profilo attivo...",
   elimina_profilo: "Preparo conferma eliminazione profilo...",
   proponi_voti: "Preparo la card dei voti...",
+  proponi_modifica: "Preparo la proposta di modifica...",
   cataloghi: "Leggo i cataloghi del profilo...",
   attiva_catalogo: "Aggiorno il catalogo e compilo...",
   ordina_cataloghi: "Riordino i cataloghi e compilo...",
@@ -554,6 +562,65 @@ const ProposeVotesParamsSchema = Type.Object({
   profileId: OptionalProfileId,
 });
 
+const ProposeChangeParamsSchema = Type.Object({
+  tipo: Type.Union(
+    [
+      Type.Literal("crea"),
+      Type.Literal("rinomina"),
+      Type.Literal("stato"),
+      Type.Literal("ordina"),
+    ],
+    {
+      description:
+        "Tipo di proposta spontanea: crea (nuova riga), rinomina, stato (accendi/spegni) oppure ordina (sposta posizione).",
+    },
+  ),
+  rowId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 256,
+      description:
+        "Id della riga viva da modificare (obbligatorio per rinomina, stato e ordina; opzionale nel formato r_<id> per crea).",
+    }),
+  ),
+  nome: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: MAX_ROW_NAME_CHARS,
+      description: `Nome proposto per la riga (obbligatorio per crea e rinomina, max ${MAX_ROW_NAME_CHARS} caratteri).`,
+    }),
+  ),
+  semi: Type.Optional(
+    Type.Array(SeedIdSchema, {
+      minItems: 1,
+      maxItems: FILM_PROPOSAL_MAX_SEEDS,
+      description: `Lista di tmdbId seme unici (obbligatoria per crea, 1-${FILM_PROPOSAL_MAX_SEEDS} semi). Per rinomina/stato/ordina vengono letti dalla riga viva.`,
+    }),
+  ),
+  acceso: Type.Optional(
+    Type.Boolean({
+      description:
+        "Obbligatorio per tipo='stato': true per accendere la riga, false per spegnerla.",
+    }),
+  ),
+  posizione: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: MAX_ROWS,
+      description: `Posizione 1-based proposta (obbligatoria per ordina, opzionale per crea, 1-${MAX_ROWS}).`,
+    }),
+  ),
+  motivo: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 280,
+      description:
+        "Breve motivazione in italiano mostrata nella card (es. 'Hai amato molti thriller di recente').",
+    }),
+  ),
+  profileId: OptionalProfileId,
+});
+
 const CatalogsParamsSchema = Type.Object({
   profileId: OptionalProfileId,
 });
@@ -881,6 +948,78 @@ function compactLibraryItem(raw: unknown) {
     ...(tmdbId !== undefined ? { tmdbId } : {}),
     ...(rating !== undefined ? { rating } : {}),
   };
+}
+
+function compactProposalTitle(
+  tipo: FilmProposalType,
+  nome: string,
+  nomeAttuale: string | undefined,
+  acceso: boolean | undefined,
+  posizione: number | undefined,
+): string {
+  const clip = (s: string, max: number) =>
+    s.length > max ? `${s.slice(0, max - 1)}…` : s;
+  const label = clip(nomeAttuale?.trim() || nome.trim() || "riga", 28);
+  let raw = "";
+  if (tipo === "crea") raw = `Nuova riga "${clip(nome.trim(), 32)}"`;
+  else if (tipo === "rinomina")
+    raw = `Rinomina "${label}" in "${clip(nome.trim(), 24)}"`;
+  else if (tipo === "stato")
+    raw = `${acceso === false ? "Spegni" : "Accendi"} riga "${label}"`;
+  else
+    raw =
+      posizione !== undefined
+        ? `Sposta "${label}" alla posizione ${posizione}`
+        : `Riordina "${label}"`;
+  return raw.slice(0, 80);
+}
+
+async function enrichProposalSeeds(
+  detail: FilmDetailService,
+  instanceId: string,
+  seedIds: readonly number[],
+  preferredMedium: "movie" | "series" = "movie",
+): Promise<FilmProposalSeed[]> {
+  const otherMedium: "movie" | "series" =
+    preferredMedium === "movie" ? "series" : "movie";
+  const out: FilmProposalSeed[] = [];
+
+  for (const tmdbId of seedIds) {
+    let titolo = `TMDB ${tmdbId}`;
+    let anno: string | null = null;
+    let poster: string | null = null;
+
+    // Arricchimento best-effort: se il titolo non ha meta sul medium preferito ripiega sull'altro.
+    try {
+      const meta = await detail.getDetailForInstance(
+        instanceId,
+        tmdbId,
+        preferredMedium,
+      );
+      titolo = meta.titolo || titolo;
+      anno = meta.anno;
+      poster = meta.poster;
+    } catch (err) {
+      if (err instanceof YacaApiError && err.status === 404) {
+        try {
+          const meta = await detail.getDetailForInstance(
+            instanceId,
+            tmdbId,
+            otherMedium,
+          );
+          titolo = meta.titolo || titolo;
+          anno = meta.anno;
+          poster = meta.poster;
+        } catch {
+          // Degrado pulito: resta il fallback TMDB <id> senza poster.
+        }
+      }
+    }
+
+    out.push({ tmdbId, titolo, anno, poster });
+  }
+
+  return out;
 }
 
 async function compileAfterCatalogChange(
@@ -1752,6 +1891,335 @@ export function createTools(
               anno,
             })),
             summary: `Card dei voti inviata con ${items.length} ${items.length === 1 ? "titolo visto senza voto" : "titoli visti senza voto"}. Nessun segnale è stato scritto finché l'utente non conferma.`,
+          });
+        } catch (err) {
+          return errorResult(err);
+        }
+      },
+    },
+
+    {
+      name: "proponi_modifica",
+      label: FILM_TOOL_LABELS.proponi_modifica!,
+      description:
+        "Propone una modifica spontanea di una riga tramite card HITL modificabile `film.proposta` (`tipo`: crea | rinomina | stato | ordina) con anteprima poster, nome modificabile (max 32), chip semi e posizione. NON scrive nulla su YACA né compila finché l'utente non conferma.",
+      parameters: ProposeChangeParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof ProposeChangeParamsSchema>) {
+        const instanceId = ctx.instanceId;
+        if (!instanceId) return missingInstanceResult();
+        const profileId = params.profileId?.trim() || undefined;
+        const motivo = params.motivo?.trim() || undefined;
+
+        try {
+          const qs = buildQuery({ profileId });
+          const [cureRaw, rowsRaw] = await Promise.all([
+            yaca.requestForInstance(instanceId, `/api/agent/v1/cure${qs}`, {
+              method: "GET",
+            }),
+            yaca.requestForInstance(instanceId, `/api/agent/v1/rows${qs}`, {
+              method: "GET",
+            }),
+          ]);
+
+          const curePayload = asRecord(cureRaw);
+          const rowsPayload = asRecord(rowsRaw);
+          const cureOps = Array.isArray(curePayload.operazioni)
+            ? (curePayload.operazioni as Array<Record<string, unknown>>)
+            : [];
+          const liveRows = Array.isArray(rowsPayload.righe)
+            ? (rowsPayload.righe as Array<Record<string, unknown>>)
+                .slice(0, MAX_ROWS)
+                .sort((a, b) => {
+                  const oa = typeof a.ordine === "number" ? a.ordine : 999;
+                  const ob = typeof b.ordine === "number" ? b.ordine : 999;
+                  return oa - ob;
+                })
+            : [];
+
+          const ordineCorrente = liveRows
+            .map((r) => asString(r.rowId))
+            .filter((id): id is string => id !== null);
+          const totaleRighe = Math.min(
+            MAX_ROWS,
+            Math.max(1, ordineCorrente.length + (params.tipo === "crea" ? 1 : 0)),
+          );
+
+          if (params.tipo === "crea") {
+            const nome = params.nome?.trim() ?? "";
+            if (!nome) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: "Indica il nome della nuova riga proposta (max 32 caratteri).",
+              });
+            }
+            if (nome.length > MAX_ROW_NAME_CHARS) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: `Il nome della riga non può superare ${MAX_ROW_NAME_CHARS} caratteri.`,
+              });
+            }
+            const rawRowId = params.rowId?.trim();
+            if (rawRowId && !AGENT_ROW_ID_REGEX.test(rawRowId)) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: `Identificativo riga non valido: "${rawRowId}". Usa il formato r_<id> oppure omettilo.`,
+              });
+            }
+            const rawSemi = Array.isArray(params.semi) ? params.semi : [];
+            if (rawSemi.length === 0) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message:
+                  "Indica da 1 a 20 semi (`tmdbId`) per proporre una nuova riga.",
+              });
+            }
+            if (rawSemi.length > FILM_PROPOSAL_MAX_SEEDS) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: `Una riga può avere al massimo ${FILM_PROPOSAL_MAX_SEEDS} semi.`,
+              });
+            }
+            const seen = new Set<number>();
+            const seedIds: number[] = [];
+            for (const id of rawSemi) {
+              if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
+                return textResult({
+                  status: "error",
+                  code: "richiesta_non_valida",
+                  message: `Seme non valido: ${String(id)}.`,
+                });
+              }
+              if (seen.has(id)) {
+                return textResult({
+                  status: "error",
+                  code: "richiesta_non_valida",
+                  message: `Seme duplicato nella proposta: TMDB ${id}.`,
+                });
+              }
+              seen.add(id);
+              seedIds.push(id);
+            }
+
+            const semi = await enrichProposalSeeds(detail, instanceId, seedIds, "movie");
+            const posizione = params.posizione;
+            const payload: FilmProposalPayload = {
+              title: compactProposalTitle("crea", nome, undefined, undefined, posizione),
+              tipo: "crea",
+              ...(rawRowId ? { rowId: rawRowId } : {}),
+              nome,
+              ...(motivo ? { motivo } : {}),
+              ...(posizione !== undefined ? { posizione } : {}),
+              totaleRighe,
+              origine: "agente",
+              ...(ordineCorrente.length > 0 ? { ordineCorrente } : {}),
+              semi,
+              ...(profileId ? { profileId } : {}),
+            };
+
+            const { action, deduplicated } = proposePendingAction(
+              {
+                userId: ctx.userId,
+                instanceId: ctx.chatInstanceId ?? null,
+                proposedBy: ctx.authorId ?? ctx.userId,
+                appId: ctx.appId,
+                chatId: ctx.chatId,
+                turnId: ctx.turnId,
+                actionType: FILM_PROPOSAL_ACTION_TYPE,
+                payload,
+                dedupeKey: filmProposalDedupeKey(payload),
+              },
+              { database: deps.database },
+            );
+
+            if (!deduplicated) {
+              ctx.emitHitlProposed(action);
+            }
+
+            return textResult({
+              status: "pending_user_confirmation",
+              createdActionId: action.id,
+              deduplicated,
+              tipo: "crea",
+              nome,
+              countSemi: semi.length,
+              ...(posizione !== undefined ? { posizione } : {}),
+              summary: `Proposta inviata per la nuova riga "${nome}" (${semi.length} semi). Nessuna modifica è stata applicata: aspetta la conferma dell'utente.`,
+            });
+          }
+
+          // Modifiche su riga esistente: `rinomina | stato | ordina`.
+          const rowId = params.rowId?.trim() ?? "";
+          if (!rowId) {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message: `Indica \`rowId\` della riga da modificare (${params.tipo}).`,
+            });
+          }
+
+          const liveRow = liveRows.find((r) => asString(r.rowId) === rowId);
+          const cureAddOp = cureOps.find(
+            (op) => op.op === "riga.aggiungi" && asString(op.rowId) === rowId,
+          );
+          if (!liveRow && !cureAddOp) {
+            return textResult({
+              status: "error",
+              code: "non_trovato",
+              httpStatus: 404,
+              message: `Riga non trovata nell'istantanea viva né nella cura: ${rowId}.`,
+            });
+          }
+
+          const nomeAttuale =
+            asString(liveRow?.nome) ?? asString(cureAddOp?.nome) ?? rowId;
+          const origine: "agente" | "motore" =
+            liveRow?.origine === "agente" || Boolean(cureAddOp)
+              ? "agente"
+              : "motore";
+          const preferredMedium: "movie" | "series" =
+            liveRow?.medium === "series" || liveRow?.medium === "tv"
+              ? "series"
+              : "movie";
+
+          let nome = nomeAttuale;
+          if (params.tipo === "rinomina") {
+            const proposedName = params.nome?.trim() ?? "";
+            if (!proposedName) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: "Indica il nuovo nome proposto per la riga (max 32 caratteri).",
+              });
+            }
+            if (proposedName.length > MAX_ROW_NAME_CHARS) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: `Il nome della riga non può superare ${MAX_ROW_NAME_CHARS} caratteri.`,
+              });
+            }
+            nome = proposedName;
+          } else if (params.nome?.trim()) {
+            nome = params.nome.trim().slice(0, MAX_ROW_NAME_CHARS);
+          }
+
+          if (params.tipo === "stato" && typeof params.acceso !== "boolean") {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message: "Indica `acceso` (true o false) per proporre l'accensione o lo spegnimento della riga.",
+            });
+          }
+
+          let posizione = params.posizione;
+          if (params.tipo === "ordina") {
+            if (
+              posizione === undefined ||
+              !Number.isInteger(posizione) ||
+              posizione < 1 ||
+              posizione > MAX_ROWS
+            ) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: `Indica una \`posizione\` intera compresa tra 1 e ${MAX_ROWS}.`,
+              });
+            }
+          } else if (posizione === undefined && liveRow) {
+            if (
+              typeof liveRow.ordine === "number" &&
+              Number.isInteger(liveRow.ordine) &&
+              liveRow.ordine >= 1 &&
+              liveRow.ordine <= MAX_ROWS
+            ) {
+              posizione = liveRow.ordine;
+            }
+          }
+
+          const rawRowSeeds = Array.isArray(liveRow?.semi)
+            ? liveRow!.semi
+            : Array.isArray(cureAddOp?.semi)
+              ? cureAddOp!.semi
+              : [];
+          const seedIds: number[] = [];
+          const seen = new Set<number>();
+          for (const candidate of rawRowSeeds) {
+            if (
+              typeof candidate === "number" &&
+              Number.isSafeInteger(candidate) &&
+              candidate > 0 &&
+              !seen.has(candidate)
+            ) {
+              seen.add(candidate);
+              seedIds.push(candidate);
+              if (seedIds.length >= FILM_PROPOSAL_MAX_SEEDS) break;
+            }
+          }
+
+          const semi = await enrichProposalSeeds(
+            detail,
+            instanceId,
+            seedIds,
+            preferredMedium,
+          );
+
+          const payload: FilmProposalPayload = {
+            title: compactProposalTitle(
+              params.tipo,
+              nome,
+              nomeAttuale,
+              params.acceso,
+              posizione,
+            ),
+            tipo: params.tipo,
+            rowId,
+            nomeAttuale,
+            nome,
+            ...(motivo ? { motivo } : {}),
+            ...(params.tipo === "stato" ? { acceso: params.acceso } : {}),
+            ...(posizione !== undefined ? { posizione } : {}),
+            totaleRighe,
+            origine,
+            ...(ordineCorrente.length > 0 ? { ordineCorrente } : {}),
+            semi,
+            ...(profileId ? { profileId } : {}),
+          };
+
+          const { action, deduplicated } = proposePendingAction(
+            {
+              userId: ctx.userId,
+              instanceId: ctx.chatInstanceId ?? null,
+              proposedBy: ctx.authorId ?? ctx.userId,
+              appId: ctx.appId,
+              chatId: ctx.chatId,
+              turnId: ctx.turnId,
+              actionType: FILM_PROPOSAL_ACTION_TYPE,
+              payload,
+              dedupeKey: filmProposalDedupeKey(payload),
+            },
+            { database: deps.database },
+          );
+
+          if (!deduplicated) {
+            ctx.emitHitlProposed(action);
+          }
+
+          return textResult({
+            status: "pending_user_confirmation",
+            createdActionId: action.id,
+            deduplicated,
+            tipo: params.tipo,
+            rowId,
+            nome,
+            countSemi: semi.length,
+            ...(params.tipo === "stato" ? { acceso: params.acceso } : {}),
+            ...(posizione !== undefined ? { posizione } : {}),
+            summary: `Proposta inviata (${params.tipo}) per "${nomeAttuale}". Nessuna modifica è stata applicata: aspetta la conferma dell'utente.`,
           });
         } catch (err) {
           return errorResult(err);
