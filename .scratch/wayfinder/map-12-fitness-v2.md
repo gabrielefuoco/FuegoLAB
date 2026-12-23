@@ -79,6 +79,7 @@ precedenti, lo scrive e lo dice con una **notifica** (niente messaggio in chat).
 
 ## I ticket aperti
 
+<!-- nessuno: mappa 12 tutta chiusa il 2026-12-23 (226–238) -->
 
 ## Not yet specified
 
