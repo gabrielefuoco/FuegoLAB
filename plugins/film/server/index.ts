@@ -46,6 +46,22 @@ const ActivateProfileBodySchema = Type.Object(
   { additionalProperties: false },
 );
 
+const WriteCureBodySchema = Type.Object(
+  {
+    operazioni: Type.Array(Type.Unknown()),
+    expectedVersion: Type.Optional(Type.Integer({ minimum: 0 })),
+    profileId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+  },
+  { additionalProperties: false },
+);
+
+const OptionalProfileBodySchema = Type.Object(
+  {
+    profileId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+  },
+  { additionalProperties: false },
+);
+
 export interface CreateFilmBackendAppOptions {
   db?: CoreDb;
   /** Risolve l'istanza di una rotta (`?instance=` o istanza di default dell'utente). */
@@ -126,6 +142,22 @@ export function createFilmBackendApp(
           return await c.req.json();
         } catch {
           return undefined;
+        }
+      };
+
+      const readOptionalObjectBody = async (
+        c: Parameters<typeof jsonError>[0],
+      ): Promise<{ ok: true; value: Record<string, unknown> } | { ok: false }> => {
+        const text = await c.req.text().catch(() => "");
+        if (!text.trim()) return { ok: true, value: {} };
+        try {
+          const parsed = JSON.parse(text) as unknown;
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            return { ok: true, value: parsed as Record<string, unknown> };
+          }
+          return { ok: false };
+        } catch {
+          return { ok: false };
         }
       };
 
@@ -411,6 +443,180 @@ export function createFilmBackendApp(
         }
       });
 
+      // --- Rotte proxy Home scrivibile e istantanee (ticket 09) ---
+      // Nessuna logica di merge lato server: la composizione delle operazioni vive in web/cureEditing.ts.
+
+      // GET /api/film/cure?instance=&profileId=
+      api.get("/film/cure", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        try {
+          const cure = await yaca.getCureForInstance(
+            instanceId,
+            readProfileIdQuery(c),
+          );
+          return c.json(cure);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile leggere la cura del profilo YACA.",
+          );
+        }
+      });
+
+      // PUT /api/film/cure?instance=&profileId=
+      api.put("/film/cure", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        const body = await readBody(c);
+        if (body === undefined || !Value.Check(WriteCureBodySchema, body)) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Corpo cura non valido: invia `operazioni` (array) e `expectedVersion` opzionale intero >= 0.",
+            400,
+          );
+        }
+
+        const forwardBody: Record<string, unknown> = {
+          operazioni: body.operazioni,
+        };
+        if (body.expectedVersion !== undefined) {
+          forwardBody.expectedVersion = body.expectedVersion;
+        }
+        const queryProfileId = readProfileIdQuery(c);
+        const bodyProfileId = body.profileId?.trim() || undefined;
+        if (!queryProfileId && bodyProfileId) {
+          forwardBody.profileId = bodyProfileId;
+        }
+
+        try {
+          const saved = await yaca.putCureForInstance(
+            instanceId,
+            forwardBody,
+            queryProfileId,
+          );
+          return c.json(saved);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile salvare la cura del profilo YACA.",
+          );
+        }
+      });
+
+      // POST /api/film/compile?instance=&profileId=
+      api.post("/film/compile", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        const parsed = await readOptionalObjectBody(c);
+        if (!parsed.ok || !Value.Check(OptionalProfileBodySchema, parsed.value)) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Corpo compilazione non valido: lascia vuoto oppure indica `profileId`.",
+            400,
+          );
+        }
+
+        const queryProfileId = readProfileIdQuery(c);
+        const bodyProfileId =
+          typeof parsed.value.profileId === "string"
+            ? parsed.value.profileId.trim() || undefined
+            : undefined;
+        const forwardBody: Record<string, unknown> = {};
+        if (!queryProfileId && bodyProfileId) {
+          forwardBody.profileId = bodyProfileId;
+        }
+
+        try {
+          const compiled = await yaca.compileForInstance(
+            instanceId,
+            forwardBody,
+            queryProfileId,
+          );
+          return c.json(compiled);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile compilare la home su YACA.",
+          );
+        }
+      });
+
+      // GET /api/film/istantanee?instance=&profileId=
+      api.get("/film/istantanee", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        try {
+          const snapshots = await yaca.getSnapshotsForInstance(
+            instanceId,
+            readProfileIdQuery(c),
+          );
+          return c.json(snapshots);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile leggere la cronologia delle istantanee.",
+          );
+        }
+      });
+
+      // POST /api/film/istantanee/:id/attiva?instance=&profileId=
+      api.post("/film/istantanee/:id/attiva", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        const snapshotId = c.req.param("id")?.trim();
+        if (!snapshotId) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Indica l'id dell'istantanea da attivare.",
+            400,
+          );
+        }
+
+        const parsed = await readOptionalObjectBody(c);
+        if (!parsed.ok || !Value.Check(OptionalProfileBodySchema, parsed.value)) {
+          return jsonError(
+            c,
+            "VALIDATION",
+            "Corpo attivazione non valido: lascia vuoto oppure indica `profileId`.",
+            400,
+          );
+        }
+
+        const queryProfileId = readProfileIdQuery(c);
+        const bodyProfileId =
+          typeof parsed.value.profileId === "string"
+            ? parsed.value.profileId.trim() || undefined
+            : undefined;
+        const forwardBody: Record<string, unknown> = {};
+        if (!queryProfileId && bodyProfileId) {
+          forwardBody.profileId = bodyProfileId;
+        }
+
+        try {
+          const activated = await yaca.activateSnapshotForInstance(
+            instanceId,
+            snapshotId,
+            forwardBody,
+            queryProfileId,
+          );
+          return c.json(activated);
+        } catch (err) {
+          return respondYacaError(
+            c,
+            err,
+            "Impossibile attivare l'istantanea selezionata.",
+          );
+        }
+      });
+
       // --- Sorgenti widget OpenUI (ticket 05) ---
 
       // GET /api/film/scheda?tmdbId=<id>&medium=movie|series&instance=
@@ -462,6 +668,7 @@ export const filmBackendApp: RegisteredBackendApp = createFilmBackendApp();
 export {
   DEFAULT_STREMIO_LOGIN_URL,
   DEFAULT_YACA_BASE_URL,
+  DEFAULT_YACA_COMPILE_TIMEOUT_MS,
   DEFAULT_YACA_TIMEOUT_MS,
   FILM_MAX_ROWS,
   FILM_TOKEN_SECRET_KEY,

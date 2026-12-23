@@ -1,0 +1,310 @@
+/**
+ * Funzioni pure di composizione delle operazioni della cura YACA (ticket 09).
+ *
+ * YACA applica la regola «la cura modifica, non sostituisce», ma `PUT /api/agent/v1/cure`
+ * sostituisce l'intero elenco di operazioni: partendo sempre dalle operazioni correnti
+ * restituite da `GET /cure`, aggiorniamo/aggiungiamo solo l'operazione interessata e
+ * preserviamo tutte le altre (es. `riga.aggiungi`, macro, ecc.).
+ */
+
+export const CURA_ROW_NAME_MAX = 32;
+export const CURA_MAX_ROWS = 24;
+export const CURA_MAX_OPS = 30;
+
+export type CuraOpRinomina = {
+  op: "riga.rinomina";
+  rowId: string;
+  nome: string;
+};
+
+export type CuraOpStato = {
+  op: "riga.stato";
+  rowId: string;
+  acceso: boolean;
+};
+
+export type CuraOpOrdina = {
+  op: "riga.ordina";
+  ids: string[];
+};
+
+export type CuraOpAggiungi = {
+  op: "riga.aggiungi";
+  rowId?: string;
+  nome: string;
+  semi: number[];
+};
+
+export type CuraOpTogli = {
+  op: "riga.togli";
+  rowId: string;
+};
+
+export type CuraOpSemi = {
+  op: "riga.semi";
+  rowId: string;
+  aggiungi?: number[];
+  togli?: number[];
+};
+
+export type CuraOpSposta = {
+  op: "riga.sposta";
+  seme: number;
+  da: string;
+  a: string;
+};
+
+export type CuraOpUnisci = {
+  op: "riga.unisci";
+  righe: [string, string];
+  nome: string;
+};
+
+export type CuraOpSepara = {
+  op: "riga.separa";
+  rowId: string;
+  nome: string;
+  semi: number[];
+};
+
+export type CuraOpSvuota = {
+  op: "cura.svuota";
+};
+
+export type CuraOperazione =
+  | CuraOpRinomina
+  | CuraOpStato
+  | CuraOpOrdina
+  | CuraOpAggiungi
+  | CuraOpTogli
+  | CuraOpSemi
+  | CuraOpSposta
+  | CuraOpUnisci
+  | CuraOpSepara
+  | CuraOpSvuota;
+
+export type CureEditErrorCode =
+  | "row_id_invalido"
+  | "nome_vuoto"
+  | "nome_troppo_lungo"
+  | "stato_invalido"
+  | "ordine_vuoto"
+  | "ordine_duplicato"
+  | "ordine_id_sconosciuto"
+  | "limite_righe"
+  | "limite_operazioni";
+
+export class CureEditError extends Error {
+  readonly code: CureEditErrorCode;
+
+  constructor(code: CureEditErrorCode, message: string) {
+    super(message);
+    this.name = "CureEditError";
+    this.code = code;
+  }
+}
+
+function normalizeRowId(raw: string): string {
+  const clean = typeof raw === "string" ? raw.trim() : "";
+  if (!clean) {
+    throw new CureEditError("row_id_invalido", "Identificativo riga mancante.");
+  }
+  return clean;
+}
+
+/**
+ * Rimuove `cura.svuota` quando si aggiunge un'operazione specifica: in YACA
+ * `cura.svuota` deve essere l'unica operazione della richiesta, quindi non può coesistere
+ * con nuove modifiche puntuali.
+ */
+function stripReset(ops: readonly CuraOperazione[]): CuraOperazione[] {
+  return ops.filter((item) => item.op !== "cura.svuota");
+}
+
+function assertOpsLimit(ops: readonly CuraOperazione[]): void {
+  if (ops.length > CURA_MAX_OPS) {
+    throw new CureEditError(
+      "limite_operazioni",
+      `La cura supera il limite massimo di ${CURA_MAX_OPS} operazioni.`,
+    );
+  }
+}
+
+/**
+ * Valida e normalizza il nuovo nome di una riga (trim, non vuoto, max 32 caratteri).
+ */
+export function validaNomeRiga(nome: string): string {
+  const trimmed = typeof nome === "string" ? nome.trim() : "";
+  if (!trimmed) {
+    throw new CureEditError("nome_vuoto", "Inserisci un nome per la riga.");
+  }
+  if (trimmed.length > CURA_ROW_NAME_MAX) {
+    throw new CureEditError(
+      "nome_troppo_lungo",
+      `Il nome non può superare i ${CURA_ROW_NAME_MAX} caratteri.`,
+    );
+  }
+  return trimmed;
+}
+
+/**
+ * Aggiorna o aggiunge `riga.stato` per `rowId`, preservando tutte le altre operazioni.
+ * Costruisce un oggetto nuovo privo di campi extra.
+ */
+export function conStato(
+  ops: readonly CuraOperazione[],
+  rowId: string,
+  acceso: boolean,
+): CuraOperazione[] {
+  const cleanId = normalizeRowId(rowId);
+  if (typeof acceso !== "boolean") {
+    throw new CureEditError(
+      "stato_invalido",
+      "Lo stato della riga deve essere acceso o spento.",
+    );
+  }
+
+  const nextOp: CuraOpStato = { op: "riga.stato", rowId: cleanId, acceso };
+  const base = stripReset(ops);
+  let replaced = false;
+  const result: CuraOperazione[] = [];
+
+  for (const item of base) {
+    if (item.op === "riga.stato" && item.rowId === cleanId) {
+      if (!replaced) {
+        result.push(nextOp);
+        replaced = true;
+      }
+      // Eventuali duplicati preesistenti sullo stesso rowId vengono collassati.
+      continue;
+    }
+    result.push(item);
+  }
+
+  if (!replaced) result.push(nextOp);
+  assertOpsLimit(result);
+  return result;
+}
+
+/**
+ * Aggiorna o aggiunge `riga.rinomina` per `rowId`, preservando tutte le altre operazioni.
+ * Applica trim e verifica il limite di 32 caratteri imposto da YACA.
+ */
+export function conNome(
+  ops: readonly CuraOperazione[],
+  rowId: string,
+  nome: string,
+): CuraOperazione[] {
+  const cleanId = normalizeRowId(rowId);
+  const cleanName = validaNomeRiga(nome);
+
+  const nextOp: CuraOpRinomina = {
+    op: "riga.rinomina",
+    rowId: cleanId,
+    nome: cleanName,
+  };
+  const base = stripReset(ops);
+  let replaced = false;
+  const result: CuraOperazione[] = [];
+
+  for (const item of base) {
+    if (item.op === "riga.rinomina" && item.rowId === cleanId) {
+      if (!replaced) {
+        result.push(nextOp);
+        replaced = true;
+      }
+      continue;
+    }
+    result.push(item);
+  }
+
+  if (!replaced) result.push(nextOp);
+  assertOpsLimit(result);
+  return result;
+}
+
+/**
+ * Imposta o sostituisce `riga.ordina` con gli id normalizzati nell'ordine nuovo.
+ * Se viene passato `validRowIds`, rifiuta qualunque id che non appartenga alle righe note.
+ */
+export function conOrdine(
+  ops: readonly CuraOperazione[],
+  ids: readonly string[],
+  validRowIds?: readonly string[],
+): CuraOperazione[] {
+  if (!Array.isArray(ids) || ids.length === 0) {
+    throw new CureEditError(
+      "ordine_vuoto",
+      "Indica almeno una riga da ordinare.",
+    );
+  }
+  if (ids.length > CURA_MAX_ROWS) {
+    throw new CureEditError(
+      "limite_righe",
+      `L'ordine supera il limite massimo di ${CURA_MAX_ROWS} righe.`,
+    );
+  }
+
+  const allowed =
+    validRowIds !== undefined
+      ? new Set(validRowIds.map((id) => normalizeRowId(id)))
+      : null;
+
+  const seen = new Set<string>();
+  const cleanedIds: string[] = [];
+  for (const rawId of ids) {
+    const id = normalizeRowId(rawId);
+    if (seen.has(id)) {
+      throw new CureEditError(
+        "ordine_duplicato",
+        `La riga "${id}" compare più di una volta nell'ordine.`,
+      );
+    }
+    if (allowed && !allowed.has(id)) {
+      throw new CureEditError(
+        "ordine_id_sconosciuto",
+        `Riga sconosciuta nell'ordine: "${id}".`,
+      );
+    }
+    seen.add(id);
+    cleanedIds.push(id);
+  }
+
+  const nextOp: CuraOpOrdina = { op: "riga.ordina", ids: cleanedIds };
+  const base = stripReset(ops);
+  let replaced = false;
+  const result: CuraOperazione[] = [];
+
+  for (const item of base) {
+    if (item.op === "riga.ordina") {
+      if (!replaced) {
+        result.push(nextOp);
+        replaced = true;
+      }
+      continue;
+    }
+    result.push(item);
+  }
+
+  if (!replaced) result.push(nextOp);
+  assertOpsLimit(result);
+  return result;
+}
+
+/**
+ * Sposta un elemento di una posizione in su o in giù senza mutare la lista originale.
+ */
+export function muoviRiga(
+  ids: readonly string[],
+  rowId: string,
+  direzione: "su" | "giu",
+): string[] {
+  const index = ids.indexOf(rowId);
+  if (index === -1) return [...ids];
+  const target = direzione === "su" ? index - 1 : index + 1;
+  if (target < 0 || target >= ids.length) return [...ids];
+  const next = [...ids];
+  const [moved] = next.splice(index, 1);
+  next.splice(target, 0, moved!);
+  return next;
+}

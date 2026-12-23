@@ -965,3 +965,227 @@ describe("plugin film — home viva sola lettura (ticket 02)", () => {
     expect(rMissing.message).toMatch(/configVersion/);
   });
 });
+
+describe("plugin film — rotte proxy cura, compile e istantanee (ticket 09)", () => {
+  test("GET /api/film/cure e PUT /api/film/cure inoltrano metodo, path, body e Bearer senza merge", async () => {
+    const seen: Array<{ url: string; method: string; auth: string | null; body: unknown }> = [];
+    const h = createHarness({
+      getSecret: () => "tok-cure",
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        seen.push({
+          url,
+          method: init?.method ?? "GET",
+          auth: new Headers(init?.headers).get("Authorization"),
+          body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+        });
+        return jsonResponse({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+          profileId: "p_1",
+          versione: init?.method === "PUT" ? 3 : 2,
+          operazioni: [{ op: "riga.stato", rowId: "r_1", acceso: false }],
+          aggiornataIl: "2026-12-23T18:00:00.000Z",
+        });
+      }) as unknown as typeof fetch,
+    });
+
+    const rGet = await h.call("GET", "/api/film/cure?instance=inst-film-1&profileId=p_1");
+    expect(rGet.status).toBe(200);
+    expect((await rGet.json()).versione).toBe(2);
+
+    const rPut = await h.call("PUT", "/api/film/cure?instance=inst-film-1", {
+      body: {
+        expectedVersion: 2,
+        operazioni: [{ op: "riga.stato", rowId: "r_1", acceso: false }],
+      },
+    });
+    expect(rPut.status).toBe(200);
+    expect((await rPut.json()).versione).toBe(3);
+
+    expect(seen).toEqual([
+      {
+        url: "https://yaca.test/api/agent/v1/cure?profileId=p_1",
+        method: "GET",
+        auth: "Bearer tok-cure",
+        body: undefined,
+      },
+      {
+        url: "https://yaca.test/api/agent/v1/cure",
+        method: "PUT",
+        auth: "Bearer tok-cure",
+        body: {
+          operazioni: [{ op: "riga.stato", rowId: "r_1", acceso: false }],
+          expectedVersion: 2,
+        },
+      },
+    ]);
+
+    // Corpo malformato rifiutato lato plugin
+    const rInvalid = await h.call("PUT", "/api/film/cure?instance=inst-film-1", {
+      body: { expectedVersion: -1, operazioni: "non-array" },
+    });
+    expect(rInvalid.status).toBe(400);
+  });
+
+  test("PUT /api/film/cure inoltra 400 richiesta_non_valida e 409 conflitto_versione leggibili", async () => {
+    for (const [status, code, message] of [
+      [400, "richiesta_non_valida", "Nome oltre 32 caratteri"],
+      [409, "conflitto_versione", "Versione cura obsoleta"],
+    ] as const) {
+      const h = createHarness({
+        getSecret: () => "tok-cure",
+        fetchImpl: (async () =>
+          jsonResponse({ error: { code, message } }, status)) as unknown as typeof fetch,
+      });
+      const res = await h.call("PUT", "/api/film/cure?instance=inst-film-1", {
+        body: { operazioni: [{ op: "riga.stato", rowId: "r_1", acceso: false }], expectedVersion: 1 },
+      });
+      expect(res.status).toBe(status);
+      expect(await res.json()).toEqual({ code, message });
+    }
+  });
+
+  test("POST /api/film/compile supporta body vuoto o profileId e mappa 409/503/timeout", async () => {
+    const seen: Array<{ url: string; method: string; body: unknown }> = [];
+    const hOk = createHarness({
+      getSecret: () => "tok-comp",
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        seen.push({
+          url,
+          method: init?.method ?? "GET",
+          body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+        });
+        return jsonResponse({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_2" },
+          id: "ist_2",
+          creataIl: "2026-12-23T19:00:00.000Z",
+          durataMs: 1200,
+          righe: [],
+        });
+      }) as unknown as typeof fetch,
+    });
+
+    const rEmpty = await hOk.call("POST", "/api/film/compile?instance=inst-film-1");
+    expect(rEmpty.status).toBe(200);
+    expect((await rEmpty.json()).id).toBe("ist_2");
+
+    const rWithProfile = await hOk.call("POST", "/api/film/compile?instance=inst-film-1", {
+      body: { profileId: "p_ani" },
+    });
+    expect(rWithProfile.status).toBe(200);
+
+    expect(seen).toEqual([
+      { url: "https://yaca.test/api/agent/v1/compile", method: "POST", body: undefined },
+      { url: "https://yaca.test/api/agent/v1/compile", method: "POST", body: { profileId: "p_ani" } },
+    ]);
+
+    const h409 = createHarness({
+      getSecret: () => "tok-comp",
+      fetchImpl: (async () =>
+        jsonResponse(
+          { error: { code: "compilazione_in_corso", message: "Già in corso" } },
+          409,
+        )) as unknown as typeof fetch,
+    });
+    const r409 = await h409.call("POST", "/api/film/compile?instance=inst-film-1");
+    expect(r409.status).toBe(409);
+    expect(await r409.json()).toEqual({
+      code: "compilazione_in_corso",
+      message: "Già in corso",
+    });
+
+    const h503 = createHarness({
+      getSecret: () => "tok-comp",
+      fetchImpl: (async () =>
+        jsonResponse(
+          { error: { code: "motore_giu", message: "Motore non raggiungibile" } },
+          503,
+        )) as unknown as typeof fetch,
+    });
+    const r503 = await h503.call("POST", "/api/film/compile?instance=inst-film-1");
+    expect(r503.status).toBe(503);
+    expect(await r503.json()).toEqual({
+      code: "motore_giu",
+      message: "Motore non raggiungibile",
+    });
+
+    const hTimeout = createHarness({
+      getSecret: () => "tok-comp",
+      timeoutMs: 25,
+      fetchImpl: ((_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            const err = new Error("Aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        })) as unknown as typeof fetch,
+    });
+    const rTimeout = await hTimeout.call("POST", "/api/film/compile?instance=inst-film-1");
+    expect(rTimeout.status).toBe(503);
+    expect(((await rTimeout.json()) as { code: string }).code).toBe("timeout");
+  });
+
+  test("GET /api/film/istantanee e POST /api/film/istantanee/:id/attiva", async () => {
+    const seen: Array<{ url: string; method: string; auth: string | null }> = [];
+    const h = createHarness({
+      getSecret: () => "tok-snap",
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        seen.push({
+          url,
+          method: init?.method ?? "GET",
+          auth: new Headers(init?.headers).get("Authorization"),
+        });
+        if (url.endsWith("/istantanee")) {
+          return jsonResponse({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_2" },
+            profileId: "p_1",
+            istantanee: [
+              { id: "ist_2", creataIl: "2026-12-23T19:00:00.000Z", durataMs: 900, esito: "ok", viva: true, righe: [] },
+              { id: "ist_1", creataIl: "2026-12-23T18:00:00.000Z", durataMs: 800, esito: "ok", viva: false, righe: [] },
+            ],
+          });
+        }
+        if (url.endsWith("/istantanee/ist_1/attiva")) {
+          return jsonResponse({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+            id: "ist_1",
+            creataIl: "2026-12-23T18:00:00.000Z",
+            durataMs: 800,
+            righe: [],
+          });
+        }
+        if (url.endsWith("/istantanee/ist_err/attiva")) {
+          return jsonResponse(
+            { error: { code: "richiesta_non_valida", message: "Istantanea in errore non attivabile." } },
+            400,
+          );
+        }
+        return jsonResponse({}, 404);
+      }) as unknown as typeof fetch,
+    });
+
+    const rList = await h.call("GET", "/api/film/istantanee?instance=inst-film-1");
+    expect(rList.status).toBe(200);
+    expect((await rList.json()).istantanee).toHaveLength(2);
+
+    const rAct = await h.call("POST", "/api/film/istantanee/ist_1/attiva?instance=inst-film-1");
+    expect(rAct.status).toBe(200);
+    expect((await rAct.json()).id).toBe("ist_1");
+
+    const rErr = await h.call("POST", "/api/film/istantanee/ist_err/attiva?instance=inst-film-1");
+    expect(rErr.status).toBe(400);
+    expect(await rErr.json()).toEqual({
+      code: "richiesta_non_valida",
+      message: "Istantanea in errore non attivabile.",
+    });
+
+    expect(seen).toEqual([
+      { url: "https://yaca.test/api/agent/v1/istantanee", method: "GET", auth: "Bearer tok-snap" },
+      { url: "https://yaca.test/api/agent/v1/istantanee/ist_1/attiva", method: "POST", auth: "Bearer tok-snap" },
+      { url: "https://yaca.test/api/agent/v1/istantanee/ist_err/attiva", method: "POST", auth: "Bearer tok-snap" },
+    ]);
+  });
+});

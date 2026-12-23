@@ -18,6 +18,8 @@ import type { PluginSecretReader } from "@core/secrets/service";
 export const DEFAULT_YACA_BASE_URL = "https://mate.hyena-alphard.ts.net";
 export const DEFAULT_STREMIO_LOGIN_URL = "https://api.strem.io/api/login";
 export const DEFAULT_YACA_TIMEOUT_MS = 10_000;
+/** Timeout dedicato a `POST /compile` (coerente con il limite YACA di 20 s). */
+export const DEFAULT_YACA_COMPILE_TIMEOUT_MS = 25_000;
 /** Etichetta del token inviata a YACA (`/api/agent/v1/auth` limita a 80 caratteri). */
 const YACA_TOKEN_LABEL_MAX = 80;
 export const FILM_TOKEN_SECRET_KEY = "token";
@@ -524,9 +526,9 @@ export function createYacaClient(options: YacaClientOptions = {}) {
   /** Esegue una chiamata JSON verso YACA e normalizza `{ error: { code, message } }`. */
   const requestJson = async (
     pathname: string,
-    init: RequestInit & { token?: string } = {},
+    init: RequestInit & { token?: string; timeoutMs?: number } = {},
   ): Promise<unknown> => {
-    const { token, headers, ...rest } = init;
+    const { token, timeoutMs: reqTimeoutMs, headers, ...rest } = init;
     const mergedHeaders = new Headers(headers);
     if (token) mergedHeaders.set("Authorization", `Bearer ${token}`);
     if (rest.body !== undefined && !mergedHeaders.has("Content-Type")) {
@@ -537,7 +539,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       fetchImpl,
       `${baseUrl}${pathname}`,
       { ...rest, headers: mergedHeaders },
-      timeoutMs,
+      reqTimeoutMs ?? timeoutMs,
       "YACA",
     );
 
@@ -698,7 +700,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
   const requestForInstance = async (
     instanceId: string,
     pathname: string,
-    init: RequestInit = {},
+    init: RequestInit & { timeoutMs?: number } = {},
   ): Promise<unknown> => {
     const read = readToken(instanceId);
     if (!read.ok) {
@@ -711,6 +713,84 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     }
     return requestJson(pathname, { ...init, token: read.token });
   };
+
+  /**
+   * Timeout effettivo per `POST /compile`: YACA consente fino a 20 s sul motore, quindi
+   * quando il client usa il default alza la soglia a 25 s; se nei test è impostato un
+   * timeout esplicito più stretto lo rispetta.
+   */
+  const compileTimeoutMs =
+    options.timeoutMs !== undefined ? options.timeoutMs : DEFAULT_YACA_COMPILE_TIMEOUT_MS;
+
+  /** Legge la cura corrente del profilo (`GET /api/agent/v1/cure`). */
+  const getCureForInstance = async (
+    instanceId: string,
+    profileId?: string,
+  ): Promise<unknown> =>
+    requestForInstance(
+      instanceId,
+      `/api/agent/v1/cure${profileQuerySuffix(profileId)}`,
+      { method: "GET" },
+    );
+
+  /** Sostituisce la cura del profilo (`PUT /api/agent/v1/cure`) senza logica di merge. */
+  const putCureForInstance = async (
+    instanceId: string,
+    body: Record<string, unknown>,
+    profileId?: string,
+  ): Promise<unknown> =>
+    requestForInstance(
+      instanceId,
+      `/api/agent/v1/cure${profileQuerySuffix(profileId)}`,
+      { method: "PUT", body: JSON.stringify(body) },
+    );
+
+  /** Avvia una compilazione sincrona (`POST /api/agent/v1/compile`). */
+  const compileForInstance = async (
+    instanceId: string,
+    body?: Record<string, unknown>,
+    profileId?: string,
+  ): Promise<unknown> =>
+    requestForInstance(
+      instanceId,
+      `/api/agent/v1/compile${profileQuerySuffix(profileId)}`,
+      {
+        method: "POST",
+        timeoutMs: compileTimeoutMs,
+        ...(body && Object.keys(body).length > 0
+          ? { body: JSON.stringify(body) }
+          : {}),
+      },
+    );
+
+  /** Legge la cronologia delle istantanee (`GET /api/agent/v1/istantanee`). */
+  const getSnapshotsForInstance = async (
+    instanceId: string,
+    profileId?: string,
+  ): Promise<unknown> =>
+    requestForInstance(
+      instanceId,
+      `/api/agent/v1/istantanee${profileQuerySuffix(profileId)}`,
+      { method: "GET" },
+    );
+
+  /** Riattiva un'istantanea precedente (`POST /api/agent/v1/istantanee/:id/attiva`). */
+  const activateSnapshotForInstance = async (
+    instanceId: string,
+    snapshotId: string,
+    body?: Record<string, unknown>,
+    profileId?: string,
+  ): Promise<unknown> =>
+    requestForInstance(
+      instanceId,
+      `/api/agent/v1/istantanee/${encodeURIComponent(snapshotId)}${`/attiva`}${profileQuerySuffix(profileId)}`,
+      {
+        method: "POST",
+        ...(body && Object.keys(body).length > 0
+          ? { body: JSON.stringify(body) }
+          : {}),
+      },
+    );
 
   /** Legge i profili-persona dell'account YACA per una istanza (`GET /api/profilo/profili`). */
   const listProfilesForInstance = async (instanceId: string): Promise<YacaProfilesResult> => {
@@ -1077,6 +1157,11 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     getStateForInstance,
     getRowsForInstance,
     getInstallInfoForInstance,
+    getCureForInstance,
+    putCureForInstance,
+    compileForInstance,
+    getSnapshotsForInstance,
+    activateSnapshotForInstance,
   };
 }
 

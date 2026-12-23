@@ -5,7 +5,7 @@ import type { Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { validatePlugin } from "@fuegolab/shared/plugin-validation";
-import { FilmPanelView } from "../FilmPanel";
+import { COMPILE_DEBOUNCE_MS, FilmPanelView } from "../FilmPanel";
 import { filmManifest } from "../manifest";
 
 const { createRoot } = await import("react-dom/client");
@@ -711,5 +711,602 @@ describe("FilmPanelView", () => {
     expect(container.querySelector('[data-testid="film-empty-snapshot"]')).toBeNull();
     expect(container.textContent).toContain("YACA non risponde al momento.");
     expect(findButton(container, "Riprova")).toBeDefined();
+  });
+
+  test("toggle, rinomina (limite 32 e errore server), riordino e debounce (due modifiche → una compile)", async () => {
+    const curePuts: Array<{ expectedVersion?: number; operazioni: unknown[] }> = [];
+    let compileCount = 0;
+    let cureVersion = 2;
+    let currentOps: unknown[] = [
+      { op: "riga.aggiungi", rowId: "r_1", nome: "Sci-fi", semi: [603] },
+    ];
+    let serverRenameError: string | null = null;
+    const rowsData = [
+      {
+        rowId: "r_1",
+        catalog_id: "yaca_r_1_movie",
+        nome: "Sci-fi",
+        ordine: 1,
+        origine: "agente",
+        stato: "accesa",
+        medium: "movie",
+        semi: [603],
+        cardSorgente: "anteprima",
+        card: [
+          {
+            id: "tt0133093",
+            titolo: "Matrix",
+            anno: "1999",
+            poster: "https://yaca.test/posters/matrix.jpg",
+            type: "movie",
+          },
+        ],
+      },
+      {
+        rowId: "r_2",
+        catalog_id: "yaca_r_2_movie",
+        nome: "Thriller",
+        ordine: 2,
+        origine: "motore",
+        stato: "accesa",
+        medium: "movie",
+        semi: [807],
+        cardSorgente: "anteprima",
+        card: [],
+      },
+    ];
+
+    // Intercetta solo il timer di debounce della compilazione così i microtask/flush restano reali.
+    const realSetTimeout = globalThis.setTimeout;
+    const realClearTimeout = globalThis.clearTimeout;
+    const capturedTimers = new Map<number, () => void>();
+    let nextFakeId = 900_000;
+    let clearedCount = 0;
+
+    globalThis.setTimeout = ((
+      fn: (...args: unknown[]) => void,
+      ms?: number,
+      ...args: unknown[]
+    ) => {
+      if (ms === COMPILE_DEBOUNCE_MS) {
+        const id = nextFakeId++;
+        capturedTimers.set(id, () => fn(...args));
+        return id as unknown as ReturnType<typeof setTimeout>;
+      }
+      return realSetTimeout(fn, ms, ...args);
+    }) as typeof setTimeout;
+
+    globalThis.clearTimeout = ((id?: ReturnType<typeof setTimeout>) => {
+      if (typeof id === "number" && capturedTimers.has(id)) {
+        capturedTimers.delete(id);
+        clearedCount++;
+        return;
+      }
+      realClearTimeout(id);
+    }) as typeof clearTimeout;
+
+    try {
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const method = init?.method ?? "GET";
+
+        if (url.startsWith("/api/film/status?")) {
+          return json({
+            connected: true,
+            status: "ok",
+            profiles: [{ id: "p1", name: "Generale", tipo: "generale", attivo: true }],
+            activeProfileId: "p1",
+            baseUrl: "https://yaca.test",
+          });
+        }
+        if (url.startsWith("/api/film/profili?")) {
+          return json({
+            profiles: [{ id: "p1", name: "Generale", tipo: "generale", attivo: true }],
+            activeProfileId: "p1",
+          });
+        }
+        if (url.startsWith("/api/film/state?")) {
+          return json({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+            profilo: { id: "p1", nome: "Generale", tipo: "generale", attivo: true },
+            semi: { totale: 4, loved: 2, liked: 2, watched: 0, libreria: 0 },
+            righe: [],
+            cura: { versione: cureVersion, operazioni: currentOps.length, aggiornataIl: null },
+            compilata: { il: "2026-12-23T15:00:00.000Z", durataMs: 1200, esito: "ok" },
+            segnaliDopo: 0,
+          });
+        }
+        if (url.startsWith("/api/film/rows?")) {
+          return json({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+            righe: rowsData,
+            totaleRighe: rowsData.length,
+            troncato: false,
+          });
+        }
+        if (url.startsWith("/api/film/cure?") && method === "GET") {
+          return json({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+            profileId: "p1",
+            versione: cureVersion,
+            operazioni: currentOps,
+            aggiornataIl: "2026-12-23T15:00:00.000Z",
+          });
+        }
+        if (url.startsWith("/api/film/cure?") && method === "PUT") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as {
+            expectedVersion?: number;
+            operazioni: unknown[];
+          };
+          if (serverRenameError) {
+            return json(
+              { code: "richiesta_non_valida", message: serverRenameError },
+              400,
+            );
+          }
+          curePuts.push(body);
+          cureVersion += 1;
+          currentOps = body.operazioni;
+          return json({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+            profileId: "p1",
+            versione: cureVersion,
+            operazioni: currentOps,
+            aggiornataIl: "2026-12-23T15:05:00.000Z",
+          });
+        }
+        if (url.startsWith("/api/film/compile?") && method === "POST") {
+          compileCount += 1;
+          return json({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_2" },
+            id: "ist_2",
+            creataIl: "2026-12-23T15:05:05.000Z",
+            durataMs: 1500,
+            righe: [],
+          });
+        }
+        if (url.startsWith("/api/film/istantanee?")) {
+          return json({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+            profileId: "p1",
+            istantanee: [],
+          });
+        }
+        return json({}, 404);
+      }) as unknown as typeof fetch;
+
+      const container = monta(
+        <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+      );
+      await flush(80);
+
+      // 1) Toggle spegne r_1 (conserva riga.aggiungi)
+      const toggleBtn = container.querySelector(
+        '[data-row-id="r_1"] button[role="switch"]',
+      ) as HTMLButtonElement;
+      expect(toggleBtn.getAttribute("aria-checked")).toBe("true");
+      act(() => toggleBtn.click());
+      await flush(40);
+      expect(
+        container.querySelector('[data-row-id="r_1"]')?.getAttribute("data-row-state"),
+      ).toBe("spenta");
+
+      // 2) Subito dopo, sposta r_2 in su → riordina e resetta il debounce!
+      const moveUpBtn = container.querySelector(
+        'button[aria-label=\'Sposta "Thriller" in su\']',
+      ) as HTMLButtonElement;
+      act(() => moveUpBtn.click());
+      await flush(60);
+
+      // Due PUT serializzate con expectedVersion incrementale (2 poi 3)
+      expect(curePuts).toHaveLength(2);
+      expect(curePuts[0]).toEqual({
+        expectedVersion: 2,
+        operazioni: [
+          { op: "riga.aggiungi", rowId: "r_1", nome: "Sci-fi", semi: [603] },
+          { op: "riga.stato", rowId: "r_1", acceso: false },
+        ],
+      });
+      expect(curePuts[1]).toEqual({
+        expectedVersion: 3,
+        operazioni: [
+          { op: "riga.aggiungi", rowId: "r_1", nome: "Sci-fi", semi: [603] },
+          { op: "riga.stato", rowId: "r_1", acceso: false },
+          { op: "riga.ordina", ids: ["r_2", "r_1"] },
+        ],
+      });
+
+      // Debounce: prima che scada il timer, nessuna compile è partita e il primo timer è stato annullato.
+      expect(compileCount).toBe(0);
+      expect(clearedCount >= 1).toBe(true);
+      expect(capturedTimers.size).toBe(1);
+      expect(container.textContent).toContain("compilazione automatica tra poco");
+
+      // Scatta l'unico timer residuo → esattamente UNA compilazione
+      const [onlyTimer] = [...capturedTimers.values()];
+      capturedTimers.clear();
+      await act(async () => {
+        onlyTimer!();
+        await Promise.resolve();
+      });
+      await flush(80);
+      expect(compileCount).toBe(1);
+      expect(container.textContent).toContain("Compilazione completata");
+
+      // 3) Rinomina inline: >32 caratteri rifiutato lato client, poi errore server mostrato, poi successo
+      const renameBtn = container.querySelector(
+        'button[aria-label=\'Rinomina riga "Sci-fi"\']',
+      ) as HTMLButtonElement;
+      act(() => renameBtn.click());
+      await flush(20);
+
+      const nameInput = container.querySelector(
+        'input[aria-label="Nuovo nome riga"]',
+      ) as HTMLInputElement;
+      act(() => setInputValue(nameInput, "x".repeat(33)));
+      const saveBtn = findButton(container, "Salva")!;
+      act(() => saveBtn.click());
+      await flush(20);
+      expect(container.textContent).toContain("non può superare i 32 caratteri");
+      expect(curePuts).toHaveLength(2);
+
+      serverRenameError = "Nome rifiutato dal server";
+      act(() => setInputValue(nameInput, "Sci-fi notte"));
+      act(() => saveBtn.click());
+      await flush(60);
+      expect(container.textContent).toContain("Nome rifiutato dal server");
+
+      serverRenameError = null;
+      act(() => saveBtn.click());
+      await flush(60);
+      expect(curePuts).toHaveLength(3);
+      expect(curePuts[2]).toEqual({
+        expectedVersion: 4,
+        operazioni: [
+          { op: "riga.aggiungi", rowId: "r_1", nome: "Sci-fi", semi: [603] },
+          { op: "riga.stato", rowId: "r_1", acceso: false },
+          { op: "riga.ordina", ids: ["r_2", "r_1"] },
+          { op: "riga.rinomina", rowId: "r_1", nome: "Sci-fi notte" },
+        ],
+      });
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+      globalThis.clearTimeout = realClearTimeout;
+    }
+  });
+
+  test("errore compile (503 motore_giu e 409 compilazione_in_corso) e conflitto_versione 409", async () => {
+    const realSetTimeout = globalThis.setTimeout;
+    const realClearTimeout = globalThis.clearTimeout;
+    const timers: Array<() => void> = [];
+
+    globalThis.setTimeout = ((
+      fn: (...args: unknown[]) => void,
+      ms?: number,
+      ...args: unknown[]
+    ) => {
+      if (ms === COMPILE_DEBOUNCE_MS) {
+        timers.push(() => fn(...args));
+        return (800_000 + timers.length) as unknown as ReturnType<typeof setTimeout>;
+      }
+      return realSetTimeout(fn, ms, ...args);
+    }) as typeof setTimeout;
+    globalThis.clearTimeout = ((id?: ReturnType<typeof setTimeout>) => {
+      if (typeof id === "number" && id >= 800_000) return;
+      realClearTimeout(id);
+    }) as typeof clearTimeout;
+
+    let compileMode: "503" | "409" = "503";
+    let putMode: "ok" | "conflict" = "ok";
+    let cureGetCount = 0;
+
+    try {
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const method = init?.method ?? "GET";
+
+        if (url.startsWith("/api/film/status?")) {
+          return json({
+            connected: true,
+            status: "ok",
+            profiles: [{ id: "p1", name: "Generale", tipo: "generale", attivo: true }],
+            activeProfileId: "p1",
+            baseUrl: "https://yaca.test",
+          });
+        }
+        if (url.startsWith("/api/film/profili?")) {
+          return json({
+            profiles: [{ id: "p1", name: "Generale", tipo: "generale", attivo: true }],
+            activeProfileId: "p1",
+          });
+        }
+        if (url.startsWith("/api/film/state?")) {
+          return json({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+            profilo: { id: "p1", nome: "Generale", tipo: "generale", attivo: true },
+            semi: { totale: 1, loved: 1, liked: 0, watched: 0, libreria: 0 },
+            righe: [],
+            cura: { versione: 2, operazioni: 0, aggiornataIl: null },
+            compilata: { il: "2026-12-23T15:00:00.000Z", durataMs: 900, esito: "ok" },
+            segnaliDopo: 0,
+          });
+        }
+        if (url.startsWith("/api/film/rows?")) {
+          return json({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+            righe: [
+              {
+                rowId: "r_1",
+                catalog_id: "yaca_r_1_movie",
+                nome: "Viva precedente",
+                ordine: 1,
+                origine: "motore",
+                stato: "accesa",
+                medium: "movie",
+                semi: [],
+                cardSorgente: "anteprima",
+                card: [],
+              },
+            ],
+            totaleRighe: 1,
+            troncato: false,
+          });
+        }
+        if (url.startsWith("/api/film/cure?") && method === "GET") {
+          cureGetCount++;
+          return json({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+            profileId: "p1",
+            versione: 2,
+            operazioni: [],
+            aggiornataIl: null,
+          });
+        }
+        if (url.startsWith("/api/film/cure?") && method === "PUT") {
+          if (putMode === "conflict") {
+            return json(
+              { code: "conflitto_versione", message: "Versione obsoleta" },
+              409,
+            );
+          }
+          const body = JSON.parse(String(init?.body ?? "{}")) as { operazioni: unknown[] };
+          return json({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+            profileId: "p1",
+            versione: 3,
+            operazioni: body.operazioni,
+            aggiornataIl: "2026-12-23T15:10:00.000Z",
+          });
+        }
+        if (url.startsWith("/api/film/compile?") && method === "POST") {
+          if (compileMode === "503") {
+            return json(
+              { code: "motore_giu", message: "Motore non raggiungibile." },
+              503,
+            );
+          }
+          return json(
+            { code: "compilazione_in_corso", message: "Altra compilazione attiva." },
+            409,
+          );
+        }
+        if (url.startsWith("/api/film/istantanee?")) {
+          return json({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+            profileId: "p1",
+            istantanee: [],
+          });
+        }
+        return json({}, 404);
+      }) as unknown as typeof fetch;
+
+      const container = monta(
+        <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+      );
+      await flush(80);
+
+      const toggle = container.querySelector(
+        '[data-row-id="r_1"] button[role="switch"]',
+      ) as HTMLButtonElement;
+      act(() => toggle.click());
+      await flush(60);
+
+      // Motore giù (503): errore visibile, viva precedente intatta
+      await act(async () => {
+        timers.pop()?.();
+        await Promise.resolve();
+      });
+      await flush(80);
+      expect(container.textContent).toContain("Motore non raggiungibile.");
+      expect(container.textContent).toContain("viva precedente resta intatta");
+      expect(container.textContent).toContain("Viva precedente");
+      expect(
+        container.querySelector('[data-row-id="r_1"]')?.getAttribute("data-row-state"),
+      ).toBe("accesa");
+
+      // 409 compilazione_in_corso: messaggio calmo senza rompere la UI
+      compileMode = "409";
+      act(() => toggle.click());
+      await flush(60);
+      await act(async () => {
+        timers.pop()?.();
+        await Promise.resolve();
+      });
+      await flush(80);
+      expect(container.textContent).toContain("Compilazione già in corso");
+
+      // 409 conflitto_versione su PUT /cure: ricarica cura e mostra avviso
+      putMode = "conflict";
+      const prevCureGets = cureGetCount;
+      act(() => toggle.click());
+      await flush(80);
+      expect(container.textContent).toContain("modificata altrove");
+      expect(cureGetCount > prevCureGets).toBe(true);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+      globalThis.clearTimeout = realClearTimeout;
+    }
+  });
+
+  test("cronologia istantanee con «Torna a questa» ed errore leggibile su istantanea fallita", async () => {
+    let liveId = "ist_2";
+    const activated: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url.startsWith("/api/film/status?")) {
+        return json({
+          connected: true,
+          status: "ok",
+          profiles: [{ id: "p1", name: "Generale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+          baseUrl: "https://yaca.test",
+        });
+      }
+      if (url.startsWith("/api/film/profili?")) {
+        return json({
+          profiles: [{ id: "p1", name: "Generale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+        });
+      }
+      if (url.startsWith("/api/film/state?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: liveId },
+          profilo: { id: "p1", nome: "Generale", tipo: "generale", attivo: true },
+          semi: { totale: 1, loved: 1, liked: 0, watched: 0, libreria: 0 },
+          righe: [],
+          cura: { versione: 1, operazioni: 0, aggiornataIl: null },
+          compilata: { il: "2026-12-23T19:00:00.000Z", durataMs: 900, esito: "ok" },
+          segnaliDopo: 0,
+        });
+      }
+      if (url.startsWith("/api/film/rows?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: liveId },
+          righe: [
+            {
+              rowId: liveId === "ist_1" ? "r_old" : "r_new",
+              catalog_id: "cat_1",
+              nome: liveId === "ist_1" ? "Home precedente" : "Home attuale",
+              ordine: 1,
+              origine: "motore",
+              stato: "accesa",
+              medium: "movie",
+              semi: [],
+              cardSorgente: "anteprima",
+              card: [],
+            },
+          ],
+          totaleRighe: 1,
+          troncato: false,
+        });
+      }
+      if (url.startsWith("/api/film/cure?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: liveId },
+          profileId: "p1",
+          versione: 1,
+          operazioni: [],
+          aggiornataIl: null,
+        });
+      }
+      if (url.startsWith("/api/film/istantanee?") && method === "GET") {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: liveId },
+          profileId: "p1",
+          istantanee: [
+            {
+              id: "ist_2",
+              creataIl: "2026-12-23T19:00:00.000Z",
+              durataMs: 1100,
+              esito: "ok",
+              viva: liveId === "ist_2",
+              righe: [{ rowId: "r_new", nome: "Home attuale", ordine: 1, origine: "motore", stato: "accesa", medium: "movie", semi: 1, titoli: 10 }],
+            },
+            {
+              id: "ist_1",
+              creataIl: "2026-12-23T18:00:00.000Z",
+              durataMs: 900,
+              esito: "ok",
+              viva: liveId === "ist_1",
+              righe: [{ rowId: "r_old", nome: "Home precedente", ordine: 1, origine: "motore", stato: "accesa", medium: "movie", semi: 1, titoli: 8 }],
+            },
+            {
+              id: "ist_err",
+              creataIl: "2026-12-23T17:00:00.000Z",
+              durataMs: 120,
+              esito: "errore",
+              viva: false,
+              errore: { code: "motore_giu", message: "Timeout motore" },
+              righe: [],
+            },
+          ],
+        });
+      }
+      if (url.startsWith("/api/film/istantanee/ist_1/attiva") && method === "POST") {
+        activated.push("ist_1");
+        liveId = "ist_1";
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+          id: "ist_1",
+          creataIl: "2026-12-23T18:00:00.000Z",
+          durataMs: 900,
+          righe: [],
+        });
+      }
+      if (url.startsWith("/api/film/istantanee/ist_err/attiva") && method === "POST") {
+        activated.push("ist_err");
+        return json(
+          {
+            code: "richiesta_non_valida",
+            message: "Impossibile attivare un'istantanea in errore.",
+          },
+          400,
+        );
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(80);
+
+    expect(container.textContent).toContain("Istantanee");
+    expect(container.textContent).toContain("Home attuale");
+    expect(container.textContent).toContain("Timeout motore");
+    expect(
+      container.querySelector('[data-snapshot-id="ist_2"]')?.getAttribute("data-snapshot-live"),
+    ).toBe("true");
+
+    // Torna a ist_1
+    const restoreOld = findButton(
+      container.querySelector('[data-snapshot-id="ist_1"]') as HTMLElement,
+      "Torna a questa",
+    )!;
+    act(() => restoreOld.click());
+    await flush(100);
+
+    expect(activated).toEqual(["ist_1"]);
+    expect(container.textContent).toContain("Istantanea ripristinata");
+    expect(container.textContent).toContain("Home precedente");
+    expect(
+      container.querySelector('[data-snapshot-id="ist_1"]')?.getAttribute("data-snapshot-live"),
+    ).toBe("true");
+
+    // Prova ad attivare ist_err → errore leggibile
+    const restoreErr = findButton(
+      container.querySelector('[data-snapshot-id="ist_err"]') as HTMLElement,
+      "Torna a questa",
+    )!;
+    act(() => restoreErr.click());
+    await flush(80);
+
+    expect(activated).toEqual(["ist_1", "ist_err"]);
+    expect(container.textContent).toContain(
+      "Impossibile attivare un'istantanea in errore.",
+    );
   });
 });
