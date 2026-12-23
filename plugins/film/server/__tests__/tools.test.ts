@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
@@ -6,6 +8,12 @@ import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import Value from "typebox/value";
 import * as coreSchema from "@core/db/schema";
 import { confirmAction, rejectAction } from "@core/hitl/service";
+import {
+  ToolPolicyViolationError,
+  describeWritableAreas,
+  guardWorkspaceWrite,
+  resolveAgentToolPolicy,
+} from "@core/pi/toolPolicy";
 import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
 import {
   SecretDecryptionError,
@@ -1954,5 +1962,81 @@ describe("plugin film — tool cataloghi e libreria (ticket 13)", () => {
     expect(resNoSecret.data.status).toBe("error");
     expect(resNoSecret.data.code).toBe("secret_missing");
     expect(hNoSecret.calls).toHaveLength(0);
+  });
+});
+
+describe("plugin film — documenti di memoria e policy scrittura (ticket 06)", () => {
+  test("policy dell'agente yaca rende scrivibile persone/ mantenendo inbox/ e skills/ in sola lettura", () => {
+    const app = createFilmBackendApp({
+      getSecret: () => "tok-test",
+    });
+    const agent = app.agents.yaca!;
+    const policy = resolveAgentToolPolicy({
+      agent,
+      coreToolNames: ["read", "write", "save_artifact"],
+      pluginToolNames: [...EXPECTED_TOOLS],
+    });
+
+    expect(policy.writableDirs).toContain("persone");
+    expect(policy.deniedWriteDirs).toContain("inbox");
+    expect(policy.deniedWriteDirs).toContain("skills");
+    expect(policy.sandboxBashEnabled).toBe(false);
+    expect(policy.allowedToolNames).toEqual(
+      expect.arrayContaining(["read", "write", "save_artifact"]),
+    );
+    expect(describeWritableAreas(policy)).toContain("`persone/`");
+
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), "film-policy-"));
+    try {
+      for (const rel of [
+        "persone/generale/gusti.md",
+        "persone/generale/scelte.md",
+        "persone/generale/contesti/coppia.md",
+        "persone/bambini/gusti.md",
+      ]) {
+        const resolved = guardWorkspaceWrite({
+          policy,
+          workspaceDir: ws,
+          targetPath: rel,
+          contentBytes: 128,
+        });
+        expect(resolved).toBe(path.resolve(ws, rel));
+      }
+
+      for (const forbidden of [
+        "inbox/nota.md",
+        "skills/artefatti/SKILL.md",
+        "gusti.md",
+      ]) {
+        expect(() =>
+          guardWorkspaceWrite({
+            policy,
+            workspaceDir: ws,
+            targetPath: forbidden,
+            contentBytes: 64,
+          }),
+        ).toThrow(ToolPolicyViolationError);
+      }
+    } finally {
+      fs.rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  test("prompt include la sezione DOCUMENTI con convenzioni di percorso, contesti e artefatti senza riscrivere la skill", () => {
+    expect(YACA_SYSTEM_PROMPT).toContain("DOCUMENTI (memoria fra una chat e l'altra)");
+    expect(YACA_SYSTEM_PROMPT).toContain("persone/<profilo>/");
+    expect(YACA_SYSTEM_PROMPT).toContain("stato.profilo.nome");
+    expect(YACA_SYSTEM_PROMPT).toContain("gusti.md");
+    expect(YACA_SYSTEM_PROMPT).toContain("scelte.md");
+    expect(YACA_SYSTEM_PROMPT).toContain("contesti");
+    expect(YACA_SYSTEM_PROMPT).toContain("save_artifact");
+    expect(YACA_SYSTEM_PROMPT).toContain("skills/artefatti/SKILL.md");
+    expect(YACA_SYSTEM_PROMPT).toMatch(/title.*date.*tags.*status/);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/non mischiare|non scrivere nella cartella di un profilo diverso/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/non.*seconda fonte di verità/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/non inventare.*gusti/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/id dell'istantanea/i);
+    // La skill condivisa `artefatti` si nomina soltanto, non si ricopia nel prompt.
+    expect(YACA_SYSTEM_PROMPT).not.toContain("cartella per obiettivo");
   });
 });

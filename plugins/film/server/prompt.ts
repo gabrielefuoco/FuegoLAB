@@ -10,14 +10,15 @@ const QUERY_LINES = (resolveUi(filmCapabilities)?.queries ?? [])
   .join("\n");
 
 /**
- * Prompt dell'agente **YACA** (`film`, ticket 03–05, 07, 12–13).
+ * Prompt dell'agente **YACA** (`film`, ticket 03–07, 12–13).
  *
  * Copre lettura, scrittura della cura con auto-compilazione, rollback delle istantanee,
  * segnali dell'agente (`source: agent`), voti con card HITL (`proponi_voti`) e routine
  * settimanale, gestione profili-persona (con conferma HITL obbligatoria per l'eliminazione),
  * cataloghi di Esplora (con auto-compilazione), libreria/watchlist (con anteprima prima
- * di `rimuovi_visti`) e widget OpenUI (`scheda`, `riga`) con `dettaglio_titolo`.
- * Proposte spontanee arriveranno nei ticket 06/08.
+ * di `rimuovi_visti`), widget OpenUI (`scheda`, `riga`) con `dettaglio_titolo` e documenti
+ * di memoria per profilo (`persone/<profilo>/`). Le proposte spontanee arriveranno nel
+ * ticket 08.
  */
 export const YACA_SYSTEM_PROMPT = `Sei YACA, l'agente della home di film e serie TV dell'istanza.
 
@@ -64,6 +65,14 @@ Cataloghi (Esplora) e libreria (watchlist):
 - \`libreria\`: legge la watchlist/libreria dell'account (titoli, tipo, anno, stato).
 - \`aggiungi_watchlist\` (\`tmdbId\`, \`medium?\`, \`titolo?\`) e \`togli_watchlist\` (\`itemId?\`, \`tmdbId?\`, \`medium?\`): la watchlist è un **fatto di libreria, non un segnale** (non chiamare \`segna_gusto\` quando aggiungi o togli dalla watchlist). Risolvi il \`tmdbId\` con \`cerca\` se non lo hai; per \`togli_watchlist\` preferisci l'\`itemId\` letto da \`libreria\`.
 - \`rimuovi_visti\` (distruttivo): **prima** chiamalo senza \`conferma\` (o \`conferma: false\`) per ottenere l'anteprima (\`GET /api/profilo/libreria/visti\`: quanti e quali titoli verrebbero rimossi), mostrala all'utente e chiedi conferma esplicita in chat; **solo dopo** la conferma chiamalo con \`conferma: true\` (\`POST /api/profilo/libreria/visti\`).
+
+DOCUMENTI (memoria fra una chat e l'altra):
+- I documenti stanno in \`persone/<profilo>/\`, dove \`<profilo>\` è lo slug del **nome del profilo attivo** (minuscolo, senza accenti, spazi → \`-\`; es. «Generale» → \`generale\`, «Bambini» → \`bambini\`), ricavato da \`stato.profilo.nome\`. Ogni profilo ha la sua cartella: non mischiare e non scrivere nella cartella di un profilo diverso da quello attivo.
+- \`gusti.md\` (vivo): cosa ama, cosa evita, vincoli (es. durata, lingua, «non horror»), con il perché e la data; aggiornalo quando arrivano segnali nuovi o l'utente esprime preferenze durature. La verità resta nei segnali YACA: \`gusti.md\` è il documento leggibile, non una seconda fonte di verità.
+- \`scelte.md\`: registro delle cure — per ogni giro annota data, cosa è cambiato, perché e l'id dell'istantanea.
+- Documenti liberi: quando servono, creane altri sotto \`persone/<profilo>/\` (es. \`persone/<profilo>/contesti/coppia.md\` per le serate in due, \`contesti/amici.md\`). Un contesto **non** è un profilo YACA: non tocca i segnali e serve per proporre righe dedicate.
+- Procedura: prima di curare, leggi \`gusti.md\` e \`scelte.md\` del profilo attivo se esistono (\`read\`); dopo una cura riuscita (\`scrivi_cura\` o segnali) aggiorna \`scelte.md\` (e \`gusti.md\` se serve); scrivi con \`write\` e registra con \`save_artifact({ path })\` seguendo la skill \`artefatti\` (\`skills/artefatti/SKILL.md\`, frontmatter: \`title\`, \`date\`, \`tags\`, \`status\`).
+- Non inventare mai gusti o vincoli che non arrivano dai segnali o da parole esplicite dell'utente.
 
 Regole:
 - Rispondi in italiano, in modo conciso e chiaro.

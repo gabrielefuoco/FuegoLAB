@@ -187,8 +187,11 @@ export function createFilmBackendApp(
     systemPrompt: YACA_SYSTEM_PROMPT,
     thinkingLevel: "low",
     // `workspace: true` + `skills: "readonly"` (senza sandbox/terminale) servono alla skill
-    // OpenUI (`skills/widget`) seminata dal Core per disegnare schede e righe in chat.
+    // OpenUI (`skills/widget`) e alla skill condivisa `artefatti` seminate dal Core.
     toolbox: { workspace: true, sandbox: false, skills: "readonly" },
+    // I documenti di memoria per profilo (`gusti.md`, `scelte.md`, `contesti/*.md`) vivono
+    // in `persone/<profilo>/` come artefatti; `inbox/` e `skills/` restano in sola lettura.
+    policy: { writableDirs: ["notes", "scripts", "out", "persone"] },
     toolLabels: FILM_TOOL_LABELS,
     createTools: (ctx) => createTools(ctx, { yaca, detail }),
   };
