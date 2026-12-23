@@ -108,7 +108,7 @@ describe("Fitness polish", () => {
     expect(dayBadge.className.split(/\s+/)).not.toContain("bg-accent");
   });
 
-  test("LiveWorkoutView: placeholder corto, scroll-slim e un solo bottone primario sulla home", async () => {
+  test("LiveWorkoutView home: la programmata è in «Prossime» con Avvia, scroll-slim, nessun campo", async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.includes("workouts/active")) {
@@ -147,29 +147,22 @@ describe("Fitness polish", () => {
       await new Promise((r) => setTimeout(r, 30));
     });
 
-    const titleInput = host.querySelector(
-      'input[aria-label="Titolo nuova sessione"]',
-    ) as HTMLInputElement;
-    expect(titleInput.placeholder).toBe("Titolo (es. Push A)");
-    expect(titleInput.placeholder.length <= 22).toBe(true);
-
     const scrollAreas = [...host.querySelectorAll(".overflow-y-auto")];
     expect(scrollAreas.length > 0).toBe(true);
     for (const area of scrollAreas) {
       expect(area.className).toContain("scroll-slim");
     }
 
-    // Solo "Nuovo" porta bg-accent; "Avvia" sul programmato è soft (bg-accent-soft).
-    const redButtons = [...host.querySelectorAll("button")].filter((b) =>
-      b.className.split(/\s+/).includes("bg-accent"),
-    );
-    expect(redButtons).toHaveLength(1);
-    expect(redButtons[0]!.textContent).toContain("Nuovo");
-    // Nessuna testata ridondante che ripeta il nome della tab sopra la home.
+    // La programmata (non di oggi) sta in «Prossime» con Avvia; niente campi di testo.
+    expect(host.textContent).toContain("Prossime");
+    expect(host.textContent).toContain("Push A");
+    expect(host.querySelectorAll("input, textarea, select")).toHaveLength(0);
+    // Oggi non ha programmata: è giorno di riposo.
+    expect(host.textContent).toContain("Oggi riposo");
     expect(host.querySelector("header")).toBeNull();
   });
 
-  test("LiveWorkoutView senza workout/template mostra guida vuota sotto Nuovo", async () => {
+  test("LiveWorkoutView senza workout/template mostra la guida vuota e la scheda in chat", async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.includes("workouts/active")) {
@@ -188,7 +181,9 @@ describe("Fitness polish", () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30));
     });
-    expect(host.textContent).toContain("Nessun allenamento programmato o salvato.");
+    expect(host.textContent).toContain("Oggi riposo");
+    expect(host.textContent).toContain("Nessuna scheda ancora");
+    expect(host.textContent).toContain("Nuova scheda in chat");
   });
 
   test("LiveWorkoutView e OggiView mostrano stato errore con Riprova invece di schermate vuote", async () => {

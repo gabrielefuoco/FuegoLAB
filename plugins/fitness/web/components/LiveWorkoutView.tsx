@@ -1,144 +1,121 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  ArrowLeft,
-  Calendar,
-  Check,
-  Copy,
-  Play,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import type {
   ExerciseDto,
-  FitnessMuscleGroup,
   LoadSuggestionDto,
   NextSetSuggestionDto,
-  SetType,
   WorkoutDto,
   WorkoutExerciseDto,
   WorkoutSummaryDto,
   WorkoutTemplateDto,
+  WorkoutTemplateItem,
 } from "@fuegolab/shared/fitness";
 import { useApiErrorToast } from "@/core/http/useApiErrorToast";
 import { t } from "@/core/i18n/strings.it";
 import {
   Button,
-  Chip,
   ConfirmDeleteButton,
-  ListRow,
   QueryRetryState,
   ResponsiveSheet,
-  SearchField,
-  SegmentedControl,
   Stepper,
+  cn,
   useToast,
 } from "@/core/ui";
-import { FieldInput, FieldTextarea } from "@/core/ui/Field";
+import { FieldTextarea } from "@/core/ui/Field";
 import { SectionHeader } from "@/core/ui/SectionHeader";
-import { Label } from "@/core/ui/shadcn/label";
 import { Skeleton } from "@/core/ui/shadcn/skeleton";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/core/ui/shadcn/select";
-import {
-  addExerciseToWorkout,
   cancelOrDeleteWorkout,
   completeWorkout,
-  createExercise,
   createWorkout,
   deleteTemplate,
-  deleteWorkoutSet,
   fetchActiveWorkout,
   fetchExercises,
   fetchSuggestedLoad,
   fetchTemplates,
   fetchWorkouts,
-  useFitnessKeys,
   logWorkoutSet,
   startPlannedWorkout,
+  useFitnessKeys,
 } from "../fitnessApi";
-import {
-  countExercisesByMuscle,
-  filterExercisesByMuscleAndSearch,
-  formatLoadDeltaKg,
-  formatShortDate,
-  formatWeightKg,
-  getMuscleLabel,
-  MUSCLE_GROUP_META,
-  roundStep,
-  SET_TYPE_LABELS,
-} from "../fitnessUtils";
+import { formatShortDate, roundStep, todayIso } from "../fitnessUtils";
+import { useFitnessDraft } from "../fitnessDraftContext";
+
+/** I tre numeri della prescrizione della prossima serie. */
+type PrescriptionField = "weight" | "reps" | "rpe";
 
 interface SetDraft {
   weightKg: number;
   reps: number;
-  rpe: number | null;
-  setType: SetType;
+  rpe: number;
 }
 
-const SET_TYPE_OPTIONS: readonly { value: SetType; label: string }[] = [
-  { value: "working", label: t("fitness.setWorking") },
-  { value: "warmup", label: t("fitness.setWarmup") },
-  { value: "backoff", label: t("fitness.setBackoff") },
-  { value: "amrap", label: t("fitness.setAmrap") },
-];
+type SheetKind = "schede" | "complete" | "abort";
 
+function baseDraft(
+  we: WorkoutExerciseDto,
+  suggestion?: LoadSuggestionDto,
+  next?: NextSetSuggestionDto,
+): SetDraft {
+  const last = we.sets[we.sets.length - 1];
+  return {
+    weightKg:
+      next?.suggestedWeightKg ??
+      last?.weightKg ??
+      suggestion?.suggestedWeightKg ??
+      0,
+    reps: last
+      ? Math.min(Math.max(last.reps, we.repMin), we.repMax)
+      : we.repTarget,
+    rpe: last?.rpe ?? we.targetRpe,
+  };
+}
+
+/**
+ * Il banco di lavoro del Coach (mappa 12, ticket 232):
+ *
+ * - **senza sessione attiva**: apre su oggi (nome della sessione in `text-display`, «Avvia la
+ *   sessione», elenco esercizi), poi «Prossime» e la riga «Schede» (foglio con le schede);
+ *   se oggi è riposo lo dice;
+ * - **in sessione**: l'esercizio corrente grande, il ledger delle serie in mono, la
+ *   prescrizione della prossima serie (peso × reps @ RPE) **precompilata dal motore** e
+ *   correggibile toccando un numero, «Serie fatta» in un tap; gli altri esercizi in una riga
+ *   di voci; «Completa sessione» e «Interrompi» in fondo.
+ *
+ * La prescrizione non si inventa: peso dal motore (`suggest-load` per la prima serie,
+ * `nextSetSuggestion` dopo ogni serie), reps dal bersaglio, RPE dal bersaglio dell'esercizio
+ * (a passi di 0,5).
+ */
 export function LiveWorkoutView() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const keys = useFitnessKeys();
-  const equipmentSelectId = useId();
+  const openDraft = useFitnessDraft();
+  const handleApiError = useApiErrorToast();
 
-  // Picker state (2-tap flow)
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [selectedMuscle, setSelectedMuscle] =
-    useState<FitnessMuscleGroup | null>(null);
-  const [exerciseSearch, setExerciseSearch] = useState("");
-  const [addingExercise, setAddingExercise] = useState(false);
-
-  // Custom exercise sheet
-  const [customExOpen, setCustomExOpen] = useState(false);
-  const [customExName, setCustomExName] = useState("");
-  const [customExEquipment, setCustomExEquipment] = useState("barbell");
-  const [customExIncrement, setCustomExIncrement] = useState<number>(2.5);
-  const [creatingCustomEx, setCreatingCustomEx] = useState(false);
-
-  // Active workout drafts & suggestions
-  const [setDrafts, setSetDrafts] = useState<Record<string, SetDraft>>({});
-  const [loadSuggestions, setLoadSuggestions] = useState<
-    Record<string, LoadSuggestionDto>
-  >({});
+  const [sheet, setSheet] = useState<SheetKind | null>(null);
+  const [currentExId, setCurrentExId] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, SetDraft>>({});
+  const [suggestions, setSuggestions] = useState<Record<string, LoadSuggestionDto>>(
+    {},
+  );
   const [nextSuggestions, setNextSuggestions] = useState<
     Record<string, NextSetSuggestionDto>
   >({});
-  const [loggingExId, setLoggingExId] = useState<string | null>(null);
-  const [confirmCancel, setConfirmCancel] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
-
-  // Complete workout sheet
-  const [completeOpen, setCompleteOpen] = useState(false);
+  const [editing, setEditing] = useState<{
+    exId: string;
+    field: PrescriptionField;
+  } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [sessionRpe, setSessionRpe] = useState<number | null>(8);
   const [sessionNotes, setSessionNotes] = useState("");
-  const [completing, setCompleting] = useState(false);
-
-  // Quick start title
-  const [newTitle, setNewTitle] = useState("");
-  const [startingWorkout, setStartingWorkout] = useState(false);
-
-  // Cestini a due tempi: quale riga sta chiedendo conferma (una per lista)
   const [confirmDeletePlannedId, setConfirmDeletePlannedId] = useState<
     string | null
   >(null);
   const [confirmDeleteTemplateId, setConfirmDeleteTemplateId] = useState<
     string | null
   >(null);
-
-  const handleApiError = useApiErrorToast();
 
   const {
     data: activeWorkout,
@@ -150,155 +127,123 @@ export function LiveWorkoutView() {
     queryFn: fetchActiveWorkout,
   });
 
-  const { data: exercises = [] } = useQuery<ExerciseDto[]>({
-    queryKey: keys.exercises,
-    queryFn: fetchExercises,
-  });
-
+  const onHome = !activeWorkout;
   const { data: plannedWorkouts = [] } = useQuery<WorkoutSummaryDto[]>({
     queryKey: keys.plannedWorkouts,
-    queryFn: () => fetchWorkouts("planned", 10),
-    enabled: !activeWorkout,
+    queryFn: () => fetchWorkouts("planned", 20),
+    enabled: onHome,
   });
-
   const { data: completedWorkouts = [] } = useQuery<WorkoutSummaryDto[]>({
     queryKey: keys.completedWorkouts,
     queryFn: () => fetchWorkouts("completed", 5),
-    enabled: !activeWorkout,
+    enabled: onHome,
   });
-
   const { data: templates = [] } = useQuery<WorkoutTemplateDto[]>({
     queryKey: keys.templates,
     queryFn: fetchTemplates,
-    enabled: !activeWorkout,
+    enabled: onHome,
+  });
+  const { data: exercises = [] } = useQuery<ExerciseDto[]>({
+    queryKey: keys.exercises,
+    queryFn: fetchExercises,
+    enabled: onHome,
   });
 
-  // Inizializza draft per esercizi già presenti nel workout attivo (es. da template/clone/reload)
-  useEffect(() => {
-    if (!activeWorkout) {
-      setSetDrafts({});
-      setConfirmCancel(false);
-      return;
-    }
-
-    if (activeWorkout.exercises.length === 0) {
-      setPickerOpen(true);
-    }
-
-    let cancelled = false;
-
-    for (const we of activeWorkout.exercises) {
-      setSetDrafts((prev) => {
-        if (prev[we.id]) return prev;
-        const lastSet = we.sets[we.sets.length - 1];
-        return {
-          ...prev,
-          [we.id]: {
-            weightKg: lastSet?.weightKg ?? 0,
-            reps: lastSet?.reps ?? we.repTarget,
-            rpe: lastSet?.rpe ?? we.targetRpe,
-            setType: "working",
-          },
-        };
-      });
-
-      if (we.sets.length === 0 && !loadSuggestions[we.id]) {
-        void fetchSuggestedLoad({
-          exerciseId: we.exerciseId,
-          variantId: we.variantId,
-          workoutId: activeWorkout.id,
-        })
-          .then((suggestion) => {
-            if (cancelled) return;
-            setLoadSuggestions((prev) => ({ ...prev, [we.id]: suggestion }));
-            setSetDrafts((prev) => {
-              const curr = prev[we.id];
-              if (!curr || curr.weightKg > 0) return prev;
-              return {
-                ...prev,
-                [we.id]: {
-                  ...curr,
-                  weightKg: suggestion.suggestedWeightKg,
-                },
-              };
-            });
-          })
-          .catch(() => {
-            // ignore background load suggestion error
-          });
-      }
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeWorkout]);
-
-  const muscleCounts = useMemo(
-    () => countExercisesByMuscle(exercises),
+  const today = todayIso();
+  const todaysPlanned = useMemo(
+    () => plannedWorkouts.find((w) => w.scheduledFor === today) ?? null,
+    [plannedWorkouts, today],
+  );
+  const upcomingPlanned = useMemo(
+    () => plannedWorkouts.filter((w) => w.id !== todaysPlanned?.id),
+    [plannedWorkouts, todaysPlanned],
+  );
+  const lastCompleted = completedWorkouts[0] ?? null;
+  const exerciseNames = useMemo(
+    () => new Map(exercises.map((e) => [e.id, e.name])),
     [exercises],
   );
 
-  const filteredMuscleExercises = useMemo(
-    () =>
-      filterExercisesByMuscleAndSearch(
-        exercises,
-        selectedMuscle,
-        exerciseSearch,
-      ),
-    [exercises, selectedMuscle, exerciseSearch],
-  );
+  // ── sessione attiva ─────────────────────────────────────────────────────────
+  const sessionExercises = activeWorkout?.exercises ?? [];
+  const currentEx =
+    sessionExercises.find((e) => e.id === currentExId) ??
+    sessionExercises[0] ??
+    null;
+  const currentIndex = currentEx ? sessionExercises.indexOf(currentEx) : -1;
 
-  const invalidateWorkoutQueries = () => {
-    void queryClient.invalidateQueries({
-      queryKey: keys.activeWorkout,
-    });
-    void queryClient.invalidateQueries({
-      queryKey: keys.plannedWorkouts,
-    });
-    void queryClient.invalidateQueries({
-      queryKey: keys.completedWorkouts,
-    });
-    void queryClient.invalidateQueries({
-      queryKey: keys.todaySchedule,
-    });
+  // Nuova sessione (o nessuna): si riparte dall'esercizio 1 e dai valori del motore.
+  const activeId = activeWorkout?.id ?? null;
+  useEffect(() => {
+    setCurrentExId(null);
+    setDrafts({});
+    setSuggestions({});
+    setNextSuggestions({});
+    setEditing(null);
+    setSheet(null);
+  }, [activeId]);
+
+  // Prima serie senza storico: il carico lo propone il motore (`suggest-load`).
+  useEffect(() => {
+    if (!activeWorkout || !currentEx) return;
+    if (currentEx.sets.length > 0 || suggestions[currentEx.id]) return;
+    let cancelled = false;
+    void fetchSuggestedLoad({
+      exerciseId: currentEx.exerciseId,
+      variantId: currentEx.variantId,
+      workoutId: activeWorkout.id,
+    })
+      .then((suggestion) => {
+        if (!cancelled) {
+          setSuggestions((prev) => ({ ...prev, [currentEx.id]: suggestion }));
+        }
+      })
+      .catch(() => {
+        // Nessun suggerimento: la prescrizione parte da 0 kg, l'utente lo corregge.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWorkout, currentEx, suggestions]);
+
+  const invalidateWorkout = () => {
+    void queryClient.invalidateQueries({ queryKey: keys.activeWorkout });
+    void queryClient.invalidateQueries({ queryKey: keys.plannedWorkouts });
+    void queryClient.invalidateQueries({ queryKey: keys.completedWorkouts });
+    void queryClient.invalidateQueries({ queryKey: keys.todaySchedule });
   };
 
-  const handleStartNewWorkout = async (opts?: {
-    templateId?: string;
-    cloneFromWorkoutId?: string;
-  }) => {
-    setStartingWorkout(true);
-    try {
-      await createWorkout({
-        status: "active",
-        title: newTitle.trim() || undefined,
-        templateId: opts?.templateId,
-        cloneFromWorkoutId: opts?.cloneFromWorkoutId,
-      });
-      setNewTitle("");
-      invalidateWorkoutQueries();
-    } catch (err) {
-      handleApiError(err, t("fitnessLive.startWorkoutError"));
-    } finally {
-      setStartingWorkout(false);
-    }
+  const invalidateHome = () => {
+    void queryClient.invalidateQueries({ queryKey: keys.plannedWorkouts });
+    void queryClient.invalidateQueries({ queryKey: keys.templates });
   };
 
   const handleStartPlanned = async (workoutId: string) => {
-    setStartingWorkout(true);
+    setBusy("start");
     try {
       await startPlannedWorkout(workoutId);
-      invalidateWorkoutQueries();
+      invalidateWorkout();
     } catch (err) {
       handleApiError(err, t("fitnessLive.startPlannedError"));
     } finally {
-      setStartingWorkout(false);
+      setBusy(null);
+    }
+  };
+
+  const handleStartTemplate = async (templateId: string) => {
+    setBusy("start");
+    try {
+      await createWorkout({ status: "active", templateId });
+      setSheet(null);
+      invalidateWorkout();
+    } catch (err) {
+      handleApiError(err, t("fitnessLive.startWorkoutError"));
+    } finally {
+      setBusy(null);
     }
   };
 
   const handleDeletePlanned = async (workoutId: string) => {
-    // Primo tap: il cestino diventa «Elimina?». Secondo tap: cancella davvero.
     if (confirmDeletePlannedId !== workoutId) {
       setConfirmDeletePlannedId(workoutId);
       return;
@@ -306,7 +251,7 @@ export function LiveWorkoutView() {
     setConfirmDeletePlannedId(null);
     try {
       await cancelOrDeleteWorkout(workoutId);
-      invalidateWorkoutQueries();
+      invalidateHome();
       showToast(t("fitnessLive.deletePlannedToast"), "info");
     } catch (err) {
       handleApiError(err, t("fitnessLive.deletePlannedError"));
@@ -321,198 +266,116 @@ export function LiveWorkoutView() {
     setConfirmDeleteTemplateId(null);
     try {
       await deleteTemplate(templateId);
-      void queryClient.invalidateQueries({ queryKey: keys.templates });
-      // I workout già programmati dalla scheda restano (perdono solo il collegamento).
-      invalidateWorkoutQueries();
+      invalidateHome();
       showToast(t("fitnessLive.deleteTemplateToast"), "info");
     } catch (err) {
       handleApiError(err, t("fitnessLive.deleteTemplateError"));
     }
   };
 
-  const handleCancelActive = async () => {
+  const handleAbort = async () => {
     if (!activeWorkout) return;
-    const totalSets = activeWorkout.exercises.reduce(
-      (sum, ex) => sum + ex.sets.length,
-      0,
-    );
-    if (totalSets > 0 && !confirmCancel) {
-      setConfirmCancel(true);
-      return;
-    }
-    setCancelling(true);
+    setBusy("abort");
     try {
       await cancelOrDeleteWorkout(activeWorkout.id);
-      setLoadSuggestions({});
-      setNextSuggestions({});
-      setSetDrafts({});
-      setPickerOpen(false);
-      setSelectedMuscle(null);
-      setConfirmCancel(false);
-      invalidateWorkoutQueries();
+      setSheet(null);
+      invalidateWorkout();
       showToast(t("fitnessLive.cancelWorkoutToast"), "info");
     } catch (err) {
       handleApiError(err, t("fitnessLive.cancelWorkoutError"));
     } finally {
-      setCancelling(false);
+      setBusy(null);
     }
   };
 
-  const handleCompleteActive = async () => {
+  const handleComplete = async () => {
     if (!activeWorkout) return;
-    setCompleting(true);
+    setBusy("complete");
     try {
       await completeWorkout(activeWorkout.id, {
         sessionRpe,
         notes: sessionNotes.trim() || null,
       });
-      setCompleteOpen(false);
+      setSheet(null);
       setSessionNotes("");
-      setLoadSuggestions({});
-      setNextSuggestions({});
-      setSetDrafts({});
-      setPickerOpen(false);
-      setSelectedMuscle(null);
-      invalidateWorkoutQueries();
+      invalidateWorkout();
       void queryClient.invalidateQueries({ queryKey: keys.root });
       showToast(t("fitnessLive.completeWorkoutToast"), "success");
     } catch (err) {
       handleApiError(err, t("fitnessLive.completeWorkoutError"));
     } finally {
-      setCompleting(false);
+      setBusy(null);
     }
   };
 
-  const handlePickExercise = async (ex: ExerciseDto, variantId?: string) => {
-    if (!activeWorkout || addingExercise) return;
-    setAddingExercise(true);
-    try {
-      const { workoutExercise, loadSuggestion } = await addExerciseToWorkout(
-        activeWorkout.id,
-        {
-          exerciseId: ex.id,
-          variantId,
-        },
-      );
-      setLoadSuggestions((prev) => ({
-        ...prev,
-        [workoutExercise.id]: loadSuggestion,
-      }));
-      setNextSuggestions((prev) => {
-        const next = { ...prev };
-        delete next[workoutExercise.id];
-        return next;
-      });
-      setSetDrafts((prev) => ({
-        ...prev,
-        [workoutExercise.id]: {
-          weightKg: loadSuggestion.suggestedWeightKg,
-          reps: workoutExercise.repTarget,
-          rpe: workoutExercise.targetRpe,
-          setType: "working",
-        },
-      }));
-      setPickerOpen(false);
-      setSelectedMuscle(null);
-      setExerciseSearch("");
-      await queryClient.invalidateQueries({
-        queryKey: keys.activeWorkout,
-      });
-    } catch (err) {
-      handleApiError(err, t("fitnessLive.addExerciseError"));
-    } finally {
-      setAddingExercise(false);
-    }
+  // ── prescrizione della prossima serie ────────────────────────────────────────
+  const values = currentEx
+    ? (drafts[currentEx.id] ??
+      baseDraft(
+        currentEx,
+        suggestions[currentEx.id],
+        nextSuggestions[currentEx.id],
+      ))
+    : null;
+
+  const patchValues = (patch: Partial<SetDraft>) => {
+    if (!currentEx || !values) return;
+    setDrafts((prev) => ({
+      ...prev,
+      [currentEx.id]: { ...(prev[currentEx.id] ?? values), ...patch },
+    }));
   };
 
-  const handleCreateCustomExercise = async () => {
-    if (!selectedMuscle || !customExName.trim()) return;
-    setCreatingCustomEx(true);
-    try {
-      const created = await createExercise({
-        name: customExName.trim(),
-        primaryMuscle: selectedMuscle,
-        equipment: customExEquipment,
-        loadIncrementKg: customExIncrement,
-      });
-      setCustomExOpen(false);
-      setCustomExName("");
-      await queryClient.invalidateQueries({
-        queryKey: keys.exercises,
-      });
-      if (activeWorkout) {
-        await handlePickExercise(created);
-      }
-      showToast(t("fitnessLive.createExerciseToast"), "success");
-    } catch (err) {
-      handleApiError(err, t("fitnessLive.createExerciseError"));
-    } finally {
-      setCreatingCustomEx(false);
-    }
-  };
-
-  const updateDraft = (we: WorkoutExerciseDto, patch: Partial<SetDraft>) => {
-    setSetDrafts((prev) => {
-      const base = prev[we.id] ?? {
-        weightKg: 0,
-        reps: we.repTarget,
-        rpe: we.targetRpe,
-        setType: "working" as SetType,
-      };
-      return {
-        ...prev,
-        [we.id]: { ...base, ...patch },
-      };
-    });
-  };
-
-  const handleLogSet = async (we: WorkoutExerciseDto) => {
-    if (!activeWorkout) return;
-    const draft = setDrafts[we.id] ?? {
-      weightKg: 0,
-      reps: we.repTarget,
-      rpe: we.targetRpe,
-      setType: "working" as SetType,
-    };
-    setLoggingExId(we.id);
+  const handleLogSet = async () => {
+    if (!activeWorkout || !currentEx || !values) return;
+    setBusy("log");
     try {
       const res = await logWorkoutSet(activeWorkout.id, {
-        workoutExerciseId: we.id,
-        setType: draft.setType,
-        weightKg: draft.weightKg,
-        reps: draft.reps,
-        rpe: draft.rpe,
+        workoutExerciseId: currentEx.id,
+        setType: "working",
+        weightKg: roundStep(values.weightKg, 2),
+        reps: Math.max(1, Math.round(values.reps)),
+        rpe: roundStep(values.rpe, 1),
       });
-
       if (res.nextSetSuggestion) {
-        setNextSuggestions((prev) => ({
-          ...prev,
-          [we.id]: res.nextSetSuggestion!,
-        }));
-        updateDraft(we, {
-          weightKg: res.nextSetSuggestion.suggestedWeightKg,
-        });
+        const next = res.nextSetSuggestion;
+        setNextSuggestions((prev) => ({ ...prev, [currentEx.id]: next }));
       }
-
-      await queryClient.invalidateQueries({
-        queryKey: keys.activeWorkout,
+      // La serie dopo riparte dal valore suggerito dal motore.
+      setDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[currentEx.id];
+        return copy;
       });
+      setEditing(null);
+      await queryClient.invalidateQueries({ queryKey: keys.activeWorkout });
     } catch (err) {
       handleApiError(err, t("fitnessLive.logSetError"));
     } finally {
-      setLoggingExId(null);
+      setBusy(null);
     }
   };
 
-  const handleDeleteSet = async (setId: string) => {
-    try {
-      await deleteWorkoutSet(setId);
-      await queryClient.invalidateQueries({
-        queryKey: keys.activeWorkout,
-      });
-    } catch (err) {
-      handleApiError(err, t("fitnessLive.deleteSetError"));
-    }
+  const plannedSetsFor = (templateId: string | null): number | null => {
+    if (!templateId) return null;
+    const tpl = templates.find((x) => x.id === templateId);
+    if (!tpl) return null;
+    const sum = tpl.items.reduce((acc, it) => acc + (it.targetSets ?? 0), 0);
+    return sum > 0 ? sum : null;
+  };
+
+  const templateFor = (templateId: string | null): WorkoutTemplateDto | null =>
+    templateId ? (templates.find((x) => x.id === templateId) ?? null) : null;
+
+  const templateItemLine = (item: WorkoutTemplateItem): string => {
+    const target = t("fitnessLive.repsRpeTarget", {
+      min: item.repMin,
+      max: item.repMax,
+      rpe: item.targetRpe,
+    });
+    return item.targetSets
+      ? t("fitnessLive.setsOf", { sets: item.targetSets, target })
+      : target;
   };
 
   if (loadingActive) {
@@ -522,13 +385,16 @@ export function LiveWorkoutView() {
         aria-label={t("fitnessLive.loadingSession")}
         className="flex h-full flex-col bg-canvas"
       >
-        <div className="border-b border-subtle bg-surface px-4 py-3 space-y-1.5">
+        <div className="space-y-1.5 border-b border-subtle bg-surface px-4 py-3">
           <Skeleton className="h-4 w-40" />
           <Skeleton className="h-3 w-64" />
         </div>
         <div className="divide-y divide-subtle">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="flex items-center justify-between gap-3 px-4 py-3">
+            <div
+              key={i}
+              className="flex items-center justify-between gap-3 px-4 py-3"
+            >
               <div className="flex-1 space-y-1.5">
                 <Skeleton className="h-4 w-1/2" />
                 <Skeleton className="h-3 w-1/3" />
@@ -553,585 +419,459 @@ export function LiveWorkoutView() {
   }
 
   // ============================================================================
-  // QUICK HOME (nessun workout attivo)
+  // BANCO DI LAVORO — nessuna sessione attiva
   // ============================================================================
-  if (!activeWorkout) {
+  if (!activeWorkout || !currentEx || !values) {
+    const todayTemplate = templateFor(todaysPlanned?.templateId ?? null);
+    const lastDate = lastCompleted?.endedAt ?? lastCompleted?.startedAt ?? null;
     return (
       <div className="flex h-full min-h-0 flex-col bg-canvas">
-        <div className="scroll-slim min-h-0 flex-1 divide-y divide-subtle overflow-y-auto">
-          {/* Avvia nuovo vuoto */}
-          <section className="space-y-3 px-4 py-4">
-            <div className="flex gap-2">
-              <FieldInput
-                type="text"
-                surface="surface"
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder={t("fitnessLive.newTitlePlaceholder")}
-                aria-label={t("fitnessLive.newTitleAria")}
-                className="min-w-0 flex-1"
-              />
+        <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
+          {todaysPlanned ? (
+            <section className="px-4 pt-4 pb-4">
+              <div className="text-micro font-semibold uppercase tracking-wider text-muted">
+                {t("fitnessLive.todayLabel", {
+                  date: formatShortDate(today),
+                })}
+              </div>
+              <h2 className="mt-1 text-display text-primary">
+                {todaysPlanned.title}
+              </h2>
+              <p className="mt-1 text-meta text-secondary">
+                {lastDate
+                  ? t("fitnessLive.homeMeta", {
+                      count: todaysPlanned.exerciseCount,
+                      date: formatShortDate(lastDate),
+                    })
+                  : t("fitnessLive.homeMetaNoHistory", {
+                      count: todaysPlanned.exerciseCount,
+                    })}
+              </p>
               <Button
                 variant="primary"
-                size="md"
-                loading={startingWorkout}
-                leadingIcon={<Play className="h-3.5 w-3.5 fill-current" />}
-                onClick={() => void handleStartNewWorkout()}
+                size="lg"
+                fullWidth
+                className="mt-3"
+                loading={busy === "start"}
+                onClick={() => void handleStartPlanned(todaysPlanned.id)}
               >
-                {t("fitnessLive.startNew")}
+                {t("fitnessLive.startSession")}
               </Button>
-            </div>
-          </section>
-
-          {/* Sessioni programmate */}
-          {plannedWorkouts.length > 0 && (
-            <section>
-              <SectionHeader title={t("fitnessLive.plannedSection")} />
-              {plannedWorkouts.map((w) => (
-                <ListRow
-                  key={w.id}
-                  title={w.title}
-                  subtitle={`${w.scheduledFor ? formatShortDate(w.scheduledFor) : t("fitnessLive.toSchedule")} · ${
-                    w.exerciseCount === 1
-                      ? t("fitnessLive.exercisesCountOne")
-                      : t("fitnessLive.exercisesCount", { count: w.exerciseCount })
-                  }`}
-                  leading={<Calendar className="h-4 w-4 text-accent" />}
-                  trailing={
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        variant="soft"
-                        size="sm"
-                        disabled={startingWorkout}
-                        onClick={() => void handleStartPlanned(w.id)}
-                      >
-                        {t("fitnessLive.start")}
-                      </Button>
-                      <ConfirmDeleteButton
-                        confirming={confirmDeletePlannedId === w.id}
-                        label={t("fitnessLive.deleteItemAria", {
-                          title: w.title,
-                        })}
-                        confirmLabel={t("common.confirmDelete")}
-                        onTrigger={() => void handleDeletePlanned(w.id)}
-                      />
-                    </div>
-                  }
-                />
-              ))}
             </section>
-          )}
-
-          {/* Template salvati */}
-          {templates.length > 0 && (
-            <section>
-              <SectionHeader title={t("fitnessLive.templatesSection")} />
-              {templates.map((tpl) => (
-                <ListRow
-                  key={tpl.id}
-                  title={tpl.name}
-                  subtitle={
-                    tpl.items.length === 1
-                      ? t("fitnessLive.exercisesCountOne")
-                      : t("fitnessLive.exercisesCount", {
-                          count: tpl.items.length,
-                        })
-                  }
-                  trailing={
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={startingWorkout}
-                        onClick={() =>
-                          void handleStartNewWorkout({ templateId: tpl.id })
-                        }
-                      >
-                        {t("fitnessLive.start")}
-                      </Button>
-                      <ConfirmDeleteButton
-                        confirming={confirmDeleteTemplateId === tpl.id}
-                        label={t("fitnessLive.deleteTemplateAria", {
-                          name: tpl.name,
-                        })}
-                        confirmLabel={t("common.confirmDelete")}
-                        onTrigger={() => void handleDeleteTemplate(tpl.id)}
-                      />
-                    </div>
-                  }
-                />
-              ))}
-            </section>
-          )}
-
-          {/* Copia precedente */}
-          {completedWorkouts.length > 0 && (
-            <section>
-              <SectionHeader title={t("fitnessLive.copyPrevSection")} />
-              {completedWorkouts.map((w) => (
-                <ListRow
-                  key={w.id}
-                  title={w.title}
-                  subtitle={t("fitnessLive.prevSummary", {
-                    date: formatShortDate(w.endedAt ?? w.startedAt),
-                    exercises: w.exerciseCount,
-                    sets: w.totalWorkingSets,
-                  })}
-                  trailing={
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={startingWorkout}
-                      leadingIcon={<Copy className="h-3 w-3" />}
-                      onClick={() =>
-                        void handleStartNewWorkout({ cloneFromWorkoutId: w.id })
-                      }
-                    >
-                      {t("fitnessLive.copy")}
-                    </Button>
-                  }
-                />
-              ))}
-            </section>
-          )}
-
-          {plannedWorkouts.length === 0 &&
-            templates.length === 0 &&
-            completedWorkouts.length === 0 && (
-              <div className="px-6 py-10 text-center">
-                <p className="text-body text-secondary">{t("fitnessLive.emptyHome")}</p>
-                <p className="mt-1.5 text-meta text-muted">{t("fitnessLive.emptyHomeHint")}</p>
+          ) : (
+            <section className="px-4 pt-4 pb-4">
+              <div className="text-micro font-semibold uppercase tracking-wider text-muted">
+                {t("fitnessLive.todayLabel", {
+                  date: formatShortDate(today),
+                })}
               </div>
+              <h2 className="mt-1 text-display text-primary">
+                {t("fitnessLive.restDayTitle")}
+              </h2>
+              <p className="mt-1 text-meta text-secondary">
+                {t("fitnessLive.restDayHint")}
+              </p>
+            </section>
+          )}
+
+          {todaysPlanned && todayTemplate && todayTemplate.items.length > 0 && (
+            <div className="border-t border-subtle">
+              {todayTemplate.items.map((item, i) => (
+                <div
+                  key={`${item.exerciseId}-${i}`}
+                  className="flex items-center gap-3 border-b border-subtle px-4 py-2.5"
+                >
+                  <span className="w-4 shrink-0 font-mono text-data text-muted">
+                    {i + 1}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-body font-medium text-primary">
+                      {item.exerciseName ??
+                        exerciseNames.get(item.exerciseId) ??
+                        item.exerciseId}
+                    </div>
+                    <div className="truncate text-meta text-secondary">
+                      {templateItemLine(item)}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {upcomingPlanned.length > 0 && (
+            <section>
+              <SectionHeader title={t("fitnessLive.upcomingSection")} />
+              {upcomingPlanned.map((w) => (
+                <div
+                  key={w.id}
+                  className="flex items-center gap-3 border-b border-subtle px-4 py-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-body font-medium text-primary">
+                      {w.title}
+                    </div>
+                    <div className="truncate text-meta text-secondary">
+                      {w.scheduledFor
+                        ? formatShortDate(w.scheduledFor)
+                        : t("fitnessHistory.dateTbd")}
+                      {" · "}
+                      {w.exerciseCount === 1
+                        ? t("fitnessHistory.exercisesCountOne")
+                        : t("fitnessHistory.exercisesCount", {
+                            count: w.exerciseCount,
+                          })}
+                    </div>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy === "start"}
+                    onClick={() => void handleStartPlanned(w.id)}
+                  >
+                    {t("fitnessHistory.startBtn")}
+                  </Button>
+                  <ConfirmDeleteButton
+                    confirming={confirmDeletePlannedId === w.id}
+                    label={t("fitnessLive.deleteItemAria", { title: w.title })}
+                    confirmLabel={t("common.confirmDelete")}
+                    onTrigger={() => void handleDeletePlanned(w.id)}
+                  />
+                </div>
+              ))}
+            </section>
+          )}
+
+          <section>
+            <SectionHeader title={t("fitnessLive.templatesSummary")} />
+            {templates.length === 0 ? (
+              <div className="space-y-2 px-4 py-3">
+                <p className="text-meta text-secondary">
+                  {t("fitnessLive.templatesEmpty")}
+                </p>
+                <Button
+                  variant="soft"
+                  size="md"
+                  fullWidth
+                  onClick={() =>
+                    openDraft(t("fitnessLive.newTemplatePrompt"), "gym-coach")
+                  }
+                >
+                  {t("fitnessLive.newTemplateInChat")}
+                </Button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSheet("schede")}
+                className="flex w-full items-center gap-3 border-b border-subtle px-4 py-3 text-left transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-body font-medium text-primary">
+                    {templates.map((tpl) => tpl.name).join(" · ")}
+                  </div>
+                  <div className="truncate text-meta text-secondary">
+                    {templates.length === 1
+                      ? t("fitnessLive.templatesSummarySubOne")
+                      : t("fitnessLive.templatesSummarySub", {
+                          count: templates.length,
+                        })}
+                  </div>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted" />
+              </button>
             )}
+          </section>
         </div>
+
+        {/* Foglio delle schede */}
+        <ResponsiveSheet
+          open={sheet === "schede"}
+          onClose={() => setSheet(null)}
+          title={t("fitnessLive.templatesSheetTitle")}
+          subtitle={
+            templates.length === 1
+              ? t("fitnessLive.templatesSummarySubOne")
+              : t("fitnessLive.templatesSummarySub", {
+                  count: templates.length,
+                })
+          }
+          footer={
+            <Button
+              variant="ghost"
+              size="md"
+              fullWidth
+              onClick={() => {
+                setSheet(null);
+                openDraft(t("fitnessLive.newTemplatePrompt"), "gym-coach");
+              }}
+            >
+              {t("fitnessLive.newTemplateInChat")}
+            </Button>
+          }
+        >
+          {templates.map((tpl) => (
+            <div
+              key={tpl.id}
+              className="flex items-center gap-3 border-b border-subtle px-4 py-3"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-body font-medium text-primary">
+                  {tpl.name}
+                </div>
+                <div className="truncate text-meta text-secondary">
+                  {tpl.items.length === 1
+                    ? t("fitnessLive.exercisesCountOne")
+                    : t("fitnessLive.exercisesCount", {
+                        count: tpl.items.length,
+                      })}
+                </div>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy === "start"}
+                onClick={() => void handleStartTemplate(tpl.id)}
+              >
+                {t("fitnessHistory.startBtn")}
+              </Button>
+              <ConfirmDeleteButton
+                confirming={confirmDeleteTemplateId === tpl.id}
+                label={t("fitnessLive.deleteTemplateAria", { name: tpl.name })}
+                confirmLabel={t("common.confirmDelete")}
+                onTrigger={() => void handleDeleteTemplate(tpl.id)}
+              />
+            </div>
+          ))}
+        </ResponsiveSheet>
       </div>
     );
   }
 
   // ============================================================================
-  // WORKOUT ATTIVO
+  // IN SESSIONE — l'esercizio corrente, grande
   // ============================================================================
-  // Riepilogo con i plurali giusti: «1 esercizio · 1 serie», non «1 esercizi».
-  const activeExerciseCount = activeWorkout.exercises.length;
-  const activeSetCount = activeWorkout.exercises.reduce(
-    (s, e) => s + e.sets.length,
-    0,
-  );
-  const activeExercisesLabel =
-    activeExerciseCount === 1
-      ? t("fitnessLive.exercisesCountOne")
-      : t("fitnessLive.exercisesCount", { count: activeExerciseCount });
-  const activeSetsLabel =
-    activeSetCount === 1
-      ? t("fitnessLive.setsCountOne")
-      : t("fitnessLive.setsCount", { count: activeSetCount });
+  const doneSets = currentEx.sets.length;
+  const plannedSets = plannedSetsFor(activeWorkout.templateId);
+  const lastSet = currentEx.sets[currentEx.sets.length - 1];
+  const e1rm = lastSet?.e1rmKg ?? null;
+  const hintReason =
+    nextSuggestions[currentEx.id]?.reason ??
+    suggestions[currentEx.id]?.reasons?.[0] ??
+    null;
+  const isEditing = (field: PrescriptionField) =>
+    editing?.exId === currentEx.id && editing.field === field;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
-      {/* Header sessione attiva */}
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-subtle bg-surface px-4 py-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 shrink-0 rounded-badge bg-accent" />
-            <h2 className="truncate text-body font-semibold text-primary">
-              {activeWorkout.title}
-            </h2>
-          </div>
-          <p className="text-micro text-muted">
-            {`${activeExercisesLabel} · ${activeSetsLabel}`}
-          </p>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button
-            variant={confirmCancel ? "danger" : "ghost"}
-            size="sm"
-            loading={cancelling}
-            onClick={() => void handleCancelActive()}
-          >
-            {confirmCancel ? t("fitnessLive.confirmCancel") : t("common.cancel")}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            leadingIcon={<Check className="h-3.5 w-3.5" />}
-            onClick={() => setCompleteOpen(true)}
-          >
-            {t("fitnessLive.complete")}
-          </Button>
-        </div>
-      </header>
-
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
-        {/* Trigger o Picker 2-tap */}
-        <div className="border-b border-subtle">
-          <button
-            type="button"
-            onClick={() => {
-              setPickerOpen((v) => !v);
-              if (pickerOpen) {
-                setSelectedMuscle(null);
-                setExerciseSearch("");
-              }
-            }}
-            className="tap-target flex w-full items-center justify-between px-4 py-3 text-left text-meta font-medium text-accent transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated"
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <Plus className="h-4 w-4" />
-              {pickerOpen
-                ? t("fitnessLive.closePicker")
-                : t("fitnessLive.addExercise")}
-            </span>
-            <span className="text-micro text-muted">
-              {t("fitnessLive.twoTapHint")}
-            </span>
-          </button>
-
-          {pickerOpen && !selectedMuscle && (
-            <div className="motion-disclosure-in">
-              <div className="motion-disclosure-inner">
-                <div
-                  className="grid grid-cols-3 border-t border-subtle bg-surface"
-                  aria-label={t("fitnessLive.muscleGroupsAria")}
-                >
-                  {MUSCLE_GROUP_META.map((mg) => (
-                    <button
-                      key={mg.id}
-                      type="button"
-                      onClick={() => setSelectedMuscle(mg.id)}
-                      className="flex flex-col items-start justify-between border-b border-r border-subtle px-3 py-3 text-left transition-[background-color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated active:scale-[0.98] [&:nth-child(3n)]:border-r-0"
-                    >
-                      <span className="text-meta font-medium text-primary">
-                        {mg.label}
-                      </span>
-                      <span className="mt-0.5 text-micro tabular-nums text-muted">
-                        {muscleCounts[mg.id] === 1
-                          ? t("fitnessLive.exercisesCountOne")
-                          : t("fitnessLive.exercisesCount", {
-                              count: muscleCounts[mg.id],
-                            })}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {pickerOpen && selectedMuscle && (
-            <div className="motion-rise-fast border-t border-subtle bg-surface">
-              <div className="flex items-center justify-between gap-2 border-b border-subtle px-3 py-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedMuscle(null);
-                    setExerciseSearch("");
-                  }}
-                  className="tap-target inline-flex items-center gap-1 text-meta font-medium text-accent hover:underline"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  {getMuscleLabel(selectedMuscle)}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setCustomExOpen(true)}
-                  className="tap-target text-micro font-medium text-secondary hover:text-primary"
-                >
-                  {t("fitnessLive.newExerciseLink")}
-                </button>
-              </div>
-
-              <SearchField
-                variant="bar"
-                value={exerciseSearch}
-                onChange={setExerciseSearch}
-                placeholder={t("fitnessLive.searchInMusclePlaceholder", {
-                  muscle: getMuscleLabel(selectedMuscle),
-                })}
-                ariaLabel={t("fitnessLive.searchInMuscleAria", {
-                  muscle: getMuscleLabel(selectedMuscle),
-                })}
-                clearAriaLabel={t("fitnessLive.clearSearchAria")}
-              />
-
-              <div className="scroll-slim max-h-72 divide-y divide-subtle overflow-y-auto">
-                {filteredMuscleExercises.length === 0 ? (
-                  <div className="px-4 py-6 text-center text-meta text-muted">
-                    {t("fitnessLive.noExerciseFound")}
-                  </div>
-                ) : (
-                  filteredMuscleExercises.map((ex) => {
-                    const defaultVariant =
-                      ex.variants.find((v) => v.isDefault) ?? ex.variants[0];
-                    return (
-                      <div key={ex.id} className="px-4 py-3">
-                        <button
-                          type="button"
-                          disabled={addingExercise}
-                          onClick={() =>
-                            void handlePickExercise(ex, defaultVariant?.id)
-                          }
-                          className="tap-target flex w-full items-center justify-between gap-2 text-left transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:text-accent disabled:opacity-50"
-                        >
-                          <span className="truncate text-body font-medium text-primary">
-                            {ex.name}
-                          </span>
-                          <span className="shrink-0 text-micro tabular-nums text-muted">
-                            {t("fitnessLive.repsRpeTarget", {
-                              min: ex.defaultRepMin,
-                              max: ex.defaultRepMax,
-                              rpe: ex.defaultTargetRpe,
-                            })}
-                          </span>
-                        </button>
-
-                        {ex.variants.length > 1 && (
-                          <div className="mt-1.5 flex flex-wrap gap-1.5">
-                            {ex.variants.map((variant) => (
-                              <Chip
-                                key={variant.id}
-                                size="sm"
-                                tone={variant.isDefault ? "accent" : "neutral"}
-                                onClick={() =>
-                                  void handlePickExercise(ex, variant.id)
-                                }
-                              >
-                                {variant.name}
-                              </Chip>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
+        <div className="px-4 pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-micro font-semibold uppercase tracking-wider text-muted tabular-nums">
+              {plannedSets !== null
+                ? t("fitnessLive.sessionProgressPlanned", {
+                    index: currentIndex + 1,
+                    total: sessionExercises.length,
+                    sets: doneSets,
+                    planned: plannedSets,
                   })
-                )}
-              </div>
+                : t("fitnessLive.sessionProgress", {
+                    index: currentIndex + 1,
+                    total: sessionExercises.length,
+                    sets: doneSets,
+                  })}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSheet("abort")}
+              className="tap-target -my-1.5 -mr-2 rounded-control px-2 py-1.5 text-meta font-medium text-secondary transition-colors duration-[var(--motion-fast)] hover:text-primary"
+            >
+              {t("fitnessLive.abortOpen")}
+            </button>
+          </div>
+
+          <h2 className="mt-1.5 text-display text-primary">
+            {currentEx.exerciseName}
+          </h2>
+          <p className="mt-0.5 text-meta text-secondary tabular-nums">
+            {t("fitnessLive.repsRpeTarget", {
+              min: currentEx.repMin,
+              max: currentEx.repMax,
+              rpe: currentEx.targetRpe,
+            })}
+            {e1rm !== null
+              ? ` · ${t("fitnessLive.e1rmLabel", { value: e1rm })}`
+              : ""}
+          </p>
+
+          {/* Il ledger delle serie già fatte */}
+          <div className="mt-3 border-t border-subtle">
+            {currentEx.sets.length === 0 ? (
+              <p className="border-b border-subtle py-2 text-meta text-muted">
+                {t("fitnessLive.noSetsYet")}
+              </p>
+            ) : (
+              currentEx.sets.map((s) => (
+                <div
+                  key={s.id}
+                  className="flex items-center gap-3 border-b border-subtle py-2 font-mono text-data text-secondary"
+                >
+                  <span className="w-4 text-muted">{s.setNumber}</span>
+                  <span className="flex-1 text-primary">
+                    {t("fitnessLive.setRowMain", {
+                      weight: s.weightKg,
+                      reps: s.reps,
+                    })}
+                  </span>
+                  {s.rpe !== null && <span>@{s.rpe}</span>}
+                  <Check className="h-3.5 w-3.5 shrink-0 text-success" />
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* La prescrizione della prossima serie, precompilata dal motore */}
+          <div className="mt-4">
+            <div className="text-micro font-semibold uppercase tracking-wider text-muted">
+              {t("fitnessLive.nextSetLabel")}
             </div>
-          )}
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-2 text-subtitle text-primary tabular-nums">
+              {isEditing("weight") ? (
+                <Stepper
+                  value={values.weightKg}
+                  onChange={(v) => patchValues({ weightKg: v ?? 0 })}
+                  min={0}
+                  max={500}
+                  step={currentEx.loadIncrementKg}
+                  suffix=" kg"
+                  ariaLabel={t("fitnessLive.loadAria", {
+                    name: currentEx.exerciseName,
+                  })}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditing({ exId: currentEx.id, field: "weight" })
+                  }
+                  className="underline decoration-dotted underline-offset-4"
+                >
+                  {values.weightKg}
+                  <span className="font-sans text-meta text-secondary"> kg</span>
+                </button>
+              )}
+              <span className="text-muted">×</span>
+              {isEditing("reps") ? (
+                <Stepper
+                  value={values.reps}
+                  onChange={(v) => patchValues({ reps: v ?? 1 })}
+                  min={1}
+                  max={50}
+                  step={1}
+                  ariaLabel={t("fitnessLive.repsAria", {
+                    name: currentEx.exerciseName,
+                  })}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditing({ exId: currentEx.id, field: "reps" })
+                  }
+                  className="underline decoration-dotted underline-offset-4"
+                >
+                  {values.reps}
+                </button>
+              )}
+              {isEditing("rpe") ? (
+                <Stepper
+                  value={values.rpe}
+                  onChange={(v) =>
+                    patchValues({ rpe: v ?? currentEx.targetRpe })
+                  }
+                  min={5}
+                  max={10}
+                  step={0.5}
+                  ariaLabel={t("fitnessLive.rpeAria", {
+                    name: currentEx.exerciseName,
+                  })}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditing({ exId: currentEx.id, field: "rpe" })
+                  }
+                  className="rounded-control bg-elevated px-2.5 py-0.5 font-sans text-meta font-medium text-secondary"
+                >
+                  @ {values.rpe}
+                </button>
+              )}
+            </div>
+
+            <Button
+              variant="primary"
+              size="lg"
+              fullWidth
+              className="mt-4"
+              loading={busy === "log"}
+              onClick={() => void handleLogSet()}
+            >
+              {t("fitnessLive.logSet")}
+            </Button>
+            <p className="mt-2 text-meta text-secondary">
+              {hintReason
+                ? t("fitnessLive.hintWithReason", { reason: hintReason })
+                : t("fitnessLive.hintEngine")}
+            </p>
+          </div>
         </div>
 
-        {/* Lista esercizi in corso */}
-        {activeWorkout.exercises.length === 0 ? (
-          <div className="px-6 py-10 text-center text-meta text-muted">
-            {t("fitnessLive.emptyExercises")}
-          </div>
-        ) : (
-          <div className="space-y-3 p-3">
-            {activeWorkout.exercises.map((we) => {
-              const draft = setDrafts[we.id] ?? {
-                weightKg: 0,
-                reps: we.repTarget,
-                rpe: we.targetRpe,
-                setType: "working" as SetType,
-              };
-              const initialSug = loadSuggestions[we.id];
-              const nextSug = nextSuggestions[we.id];
-              const isLogging = loggingExId === we.id;
+        {/* Gli altri esercizi: voci da toccare per aprirli */}
+        <div className="mt-4 flex items-center justify-between border-t border-b border-subtle bg-surface/60 px-4 py-2 text-micro font-semibold uppercase tracking-wider text-muted">
+          <span>{t("fitnessLive.exercisesTitle")}</span>
+          <span className="font-mono text-data normal-case tracking-normal">
+            {currentIndex + 1} / {sessionExercises.length}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-x-4 gap-y-2 px-4 py-3">
+          {sessionExercises.map((ex, i) => (
+            <button
+              key={ex.id}
+              type="button"
+              onClick={() => {
+                setCurrentExId(ex.id);
+                setEditing(null);
+              }}
+              className={cn(
+                "inline-flex items-baseline gap-1.5 text-meta transition-colors duration-[var(--motion-fast)]",
+                ex.id === currentEx.id
+                  ? "font-medium text-primary"
+                  : "text-secondary hover:text-primary",
+              )}
+            >
+              <span className="font-mono text-data text-muted">{i + 1}</span>
+              <span>{ex.exerciseName}</span>
+            </button>
+          ))}
+        </div>
 
-              return (
-                <section
-                  key={we.id}
-                  className="space-y-3 rounded-card bg-surface p-3.5 shadow-soft ring-1 ring-subtle"
-                >
-                  {/* Intestazione esercizio + variante */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <h3 className="text-body font-semibold text-primary">
-                          {we.exerciseName}
-                        </h3>
-                        <Chip size="sm">{we.variantName}</Chip>
-                      </div>
-                      <p className="mt-0.5 text-micro tabular-nums text-muted">
-                        {t("fitnessLive.exerciseTargetLine", {
-                          muscle: getMuscleLabel(we.primaryMuscle),
-                          min: we.repMin,
-                          max: we.repMax,
-                          rpe: we.targetRpe,
-                        })}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Micro-riga discreta con motivazione / suggerimento carico */}
-                  {nextSug ? (
-                    <p
-                      data-testid="next-set-suggestion"
-                      className="text-micro text-accent"
-                    >
-                      {t("fitnessLive.nextSetSuggestion", {
-                        weight: formatWeightKg(nextSug.suggestedWeightKg),
-                        delta: formatLoadDeltaKg(nextSug.deltaKg),
-                        reason: nextSug.reason,
-                      })}
-                    </p>
-                  ) : initialSug ? (
-                    <p
-                      data-testid="initial-load-suggestion"
-                      className="text-micro text-secondary"
-                    >
-                      {t("fitnessLive.suggestedLoad")}{" "}
-                      <span className="font-medium text-accent">
-                        {formatWeightKg(initialSug.suggestedWeightKg)}
-                      </span>
-                      {initialSug.reasons.length > 0
-                        ? ` · ${initialSug.reasons.join(" · ")}`
-                        : ""}
-                    </p>
-                  ) : null}
-
-                  {/* Serie già registrate */}
-                  {we.sets.length > 0 && (
-                    <div className="divide-y divide-subtle border-y border-subtle">
-                      {we.sets.map((s) => (
-                        <div
-                          key={s.id}
-                          className="flex items-center justify-between gap-2 py-1.5 text-meta tabular-nums"
-                        >
-                          <div className="flex items-center gap-2 text-primary">
-                            <span className="w-5 text-muted">#{s.setNumber}</span>
-                            <span className="font-medium">
-                              {t("fitnessLive.setRowMain", {
-                                weight: s.weightKg,
-                                reps: s.reps,
-                              })}
-                            </span>
-                            {s.rpe !== null && (
-                              <span className="text-secondary">
-                                {t("fitnessLive.setRowRpe", { rpe: s.rpe })}
-                              </span>
-                            )}
-                            {s.setType !== "working" && (
-                              <span className="text-micro text-muted">
-                                ({SET_TYPE_LABELS[s.setType]})
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2">
-                            {s.e1rmKg !== null && (
-                              <span className="text-micro text-muted">
-                                {t("fitnessLive.e1rmLabel", {
-                                  value: roundStep(s.e1rmKg, 1),
-                                })}
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteSet(s.id)}
-                              aria-label={t("fitnessLive.deleteSetAria", {
-                                num: s.setNumber,
-                              })}
-                              className="tap-target inline-flex items-center justify-center rounded-control p-1 text-muted transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-elevated hover:text-danger"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Stepper kg / reps / RPE + conferma serie */}
-                  <div className="space-y-3 pt-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-meta text-secondary">
-                        {t("fitnessLive.loadLabel")}
-                      </span>
-                      <Stepper
-                        value={draft.weightKg}
-                        onChange={(v) =>
-                          updateDraft(we, {
-                            weightKg: v !== null ? roundStep(v) : 0,
-                          })
-                        }
-                        min={0}
-                        max={500}
-                        step={0.5}
-                        disabled={isLogging}
-                        suffix=" kg"
-                        ariaLabel={t("fitnessLive.loadAria", {
-                          name: we.exerciseName,
-                        })}
-                      />
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-meta text-secondary">
-                        {t("fitnessLive.repsLabel")}
-                      </span>
-                      <Stepper
-                        value={draft.reps}
-                        onChange={(v) =>
-                          updateDraft(we, { reps: v !== null ? v : 1 })
-                        }
-                        min={1}
-                        max={100}
-                        step={1}
-                        disabled={isLogging}
-                        suffix=" rep"
-                        ariaLabel={t("fitnessLive.repsAria", {
-                          name: we.exerciseName,
-                        })}
-                      />
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-meta text-secondary">
-                        {t("fitnessLive.rpeLabel")}
-                      </span>
-                      <Stepper
-                        value={draft.rpe}
-                        onChange={(v) =>
-                          updateDraft(we, {
-                            rpe: v !== null ? roundStep(v) : null,
-                          })
-                        }
-                        min={5}
-                        max={10}
-                        step={0.5}
-                        initialUpValue={we.targetRpe}
-                        initialDownValue={we.targetRpe}
-                        allowClear
-                        disabled={isLogging}
-                        ariaLabel={t("fitnessLive.rpeAria", {
-                          name: we.exerciseName,
-                        })}
-                      />
-                    </div>
-
-                    <div className="flex items-center gap-2 pt-1">
-                      <SegmentedControl
-                        size="sm"
-                        className="bg-surface"
-                        ariaLabel={t("fitnessLive.setTypeAria")}
-                        disabled={isLogging}
-                        value={draft.setType}
-                        onChange={(setType) => updateDraft(we, { setType })}
-                        options={SET_TYPE_OPTIONS}
-                      />
-                      <Button
-                        variant="soft"
-                        size="md"
-                        className="flex-1"
-                        loading={isLogging}
-                        onClick={() => void handleLogSet(we)}
-                      >
-                        {t("fitnessLive.confirmSet")}
-                      </Button>
-                    </div>
-                  </div>
-                </section>
-              );
-            })}
-          </div>
-        )}
+        <div className="px-4 pb-4">
+          <Button
+            variant="secondary"
+            size="md"
+            fullWidth
+            onClick={() => setSheet("complete")}
+          >
+            {t("fitnessLive.completeSession")}
+          </Button>
+        </div>
       </div>
 
-      {/* Sheet completa allenamento */}
+      {/* Fine sessione */}
       <ResponsiveSheet
-        open={completeOpen}
-        onClose={() => setCompleteOpen(false)}
+        open={sheet === "complete"}
+        onClose={() => setSheet(null)}
         title={t("fitnessLive.completeTitle")}
         subtitle={activeWorkout.title}
         footer={
@@ -1139,8 +879,8 @@ export function LiveWorkoutView() {
             variant="primary"
             size="md"
             fullWidth
-            loading={completing}
-            onClick={() => void handleCompleteActive()}
+            loading={busy === "complete"}
+            onClick={() => void handleComplete()}
           >
             {t("fitnessLive.saveAndClose")}
           </Button>
@@ -1153,9 +893,7 @@ export function LiveWorkoutView() {
             </span>
             <Stepper
               value={sessionRpe}
-              onChange={(v) =>
-                setSessionRpe(v !== null ? roundStep(v) : null)
-              }
+              onChange={(v) => setSessionRpe(v !== null ? roundStep(v) : null)}
               min={5}
               max={10}
               step={0.5}
@@ -1165,7 +903,6 @@ export function LiveWorkoutView() {
               ariaLabel={t("fitnessLive.sessionRpe")}
             />
           </div>
-
           <FieldTextarea
             rows={3}
             value={sessionNotes}
@@ -1175,73 +912,34 @@ export function LiveWorkoutView() {
         </div>
       </ResponsiveSheet>
 
-      {/* Sheet nuovo esercizio custom */}
+      {/* Interrompi: conferma esplicita, le serie si perdono */}
       <ResponsiveSheet
-        open={customExOpen}
-        onClose={() => setCustomExOpen(false)}
-        title={t("fitnessLive.newExerciseTitle")}
-        subtitle={selectedMuscle ? getMuscleLabel(selectedMuscle) : undefined}
+        open={sheet === "abort"}
+        onClose={() => setSheet(null)}
+        title={t("fitnessLive.abortTitle")}
         footer={
-          <Button
-            variant="primary"
-            size="md"
-            fullWidth
-            loading={creatingCustomEx}
-            disabled={!customExName.trim()}
-            onClick={() => void handleCreateCustomExercise()}
-          >
-            {t("fitnessLive.createAndAdd")}
-          </Button>
+          <div className="flex w-full items-center gap-2">
+            <Button
+              variant="secondary"
+              size="md"
+              className="flex-1"
+              onClick={() => setSheet(null)}
+            >
+              {t("fitnessLive.abortKeep")}
+            </Button>
+            <Button
+              variant="danger"
+              size="md"
+              className="flex-1"
+              loading={busy === "abort"}
+              onClick={() => void handleAbort()}
+            >
+              {t("fitnessLive.abortConfirm")}
+            </Button>
+          </div>
         }
       >
-        <div className="space-y-3 text-meta">
-          <FieldInput
-            label={t("fitnessLive.exerciseNameLabel")}
-            type="text"
-            value={customExName}
-            onChange={(e) => setCustomExName(e.target.value)}
-            placeholder={t("fitnessLive.exerciseNamePlaceholder")}
-            className="w-full"
-          />
-
-          <div className="space-y-1">
-            <Label htmlFor={equipmentSelectId}>
-              {t("fitnessLive.equipmentLabel")}
-            </Label>
-            <Select
-              value={customExEquipment}
-              onValueChange={setCustomExEquipment}
-            >
-              <SelectTrigger id={equipmentSelectId} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="barbell">{t("fitnessLive.eqBarbell")}</SelectItem>
-                <SelectItem value="dumbbell">{t("fitnessLive.eqDumbbell")}</SelectItem>
-                <SelectItem value="machine">{t("fitnessLive.eqMachine")}</SelectItem>
-                <SelectItem value="cable">{t("fitnessLive.eqCable")}</SelectItem>
-                <SelectItem value="bodyweight">{t("fitnessLive.eqBodyweight")}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <span className="text-secondary">
-              {t("fitnessLive.loadIncrementLabel")}
-            </span>
-            <Stepper
-              value={customExIncrement}
-              onChange={(v) =>
-                setCustomExIncrement(v !== null ? roundStep(v) : 2.5)
-              }
-              min={0.5}
-              max={10}
-              step={0.5}
-              suffix=" kg"
-              ariaLabel={t("fitnessLive.loadIncrementAria")}
-            />
-          </div>
-        </div>
+        <p className="text-meta text-secondary">{t("fitnessLive.abortBody")}</p>
       </ResponsiveSheet>
     </div>
   );

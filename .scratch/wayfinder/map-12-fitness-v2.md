@@ -56,6 +56,7 @@ precedenti, lo scrive e lo dice con una **notifica** (niente messaggio in chat).
 
 ## Decisions so far
 
+- [Fitness: Allenamento](tickets/232-fitness-allenamento.md) — **chiuso il 2026-12-23**: banco di lavoro (oggi in display + Avvia; prossime; schede in un foglio), in sessione l esercizio corrente grande con prescrizione serif dal motore (tocco → stepper, RPE a 0,5), «Serie fatta» in un tap, riga esercizi, «Interrompi» con conferma; vista riscritta e api/stringhe orfane rimosse.
 - [Fitness: Nutrizionista chat-first](tickets/231-fitness-nutrizionista-chat-first.md) — **chiuso il 2026-12-23**: Oggi/Piano/Ricette/Corpo in sola lettura, chip e «Modifica in chat» che lasciano la frase pronta per il Nutrizionista (frasi in `strings.it`), via fogli di scrittura e cestini, nuovo tool `diet_propose_checkin` (card «Check-in corpo»).
 - [Fitness: catalogo alimenti](tickets/238-fitness-catalogo-alimenti.md) — **chiuso il 2026-12-23**: `ensureFoodCatalogue` alla prima richiesta utile (CREA con timeout 30 s, ripiego USDA 65, single-flight), coerenza di Atwater sui prodotti OpenFoodFacts, attribuzione CREA/USDA/OFF nel pannello Nutrizione, README e script `seed:*` sistemati.
 - [Core: evento → agente](tickets/229-core-evento-agente-battito-notifica.md) — **chiuso il 2026-12-23**: battito periodico del plugin (`BackendAppTick` + timer unico del Core, niente sovrapposizioni, errori isolati), `raiseAgentEvent` (evento come dato in coda alla chat dell'agente, turno interamente `hidden`: nessuna bolla visibile), notifica di tipo `agent` con il suo interruttore.
@@ -73,7 +74,6 @@ precedenti, lo scrive e lo dice con una **notifica** (niente messaggio in chat).
 
 ## I ticket aperti
 
-- [Fitness: Allenamento](tickets/232-fitness-allenamento.md) — banco di lavoro, esercizio corrente, serie in un tap, RPE 0,5.
 - [Fitness: recupero](tickets/233-fitness-recupero.md) — timer per esercizio, barra sticky.
 - [Fitness: fine sessione](tickets/234-fitness-fine-sessione.md) — foglio riepilogo + RPE 0,5 + nota, auto-proposta; «Interrompi».
 - [Fitness: sessione dimenticata](tickets/235-fitness-sessione-dimenticata.md) — chiusura a 4 ore, stima dell'agente, notifica, chip in Storico.

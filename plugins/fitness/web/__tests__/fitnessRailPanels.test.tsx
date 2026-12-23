@@ -288,9 +288,7 @@ describe("pannelli di Fitness nel guscio: il pannello segue l'agente attivo (230
     // Le tab del pannello sono una barra sola (UnderlineTabs, D7): quella del guscio non c'è.
     const tablist = host.querySelectorAll('[role="tablist"][aria-label="Palestra"]');
     expect(tablist).toHaveLength(1);
-    await attendi(() =>
-      host.textContent?.includes("Nessun allenamento programmato o salvato.") ?? false,
-    );
+    await attendi(() => host.textContent?.includes("Oggi riposo") ?? false);
 
     // Storico: vuoto ma presente.
     clicca(linguettaPannello(host, "Palestra", "Storico")!);

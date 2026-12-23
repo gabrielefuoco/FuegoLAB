@@ -110,12 +110,23 @@ describe("Fitness CRUD web: cestini a due tempi e eliminazione schede", () => {
     const host = monta(<LiveWorkoutView />);
     await flush();
 
-    // Il template c'è, con il singolare giusto («1 esercizio», non «1 esercizi»).
+    // La scheda è dietro la riga «Le tue schede»: si apre il foglio.
     expect(host.textContent).toContain("Petto e spalle");
-    expect(host.textContent).toContain("1 esercizio");
-    expect(host.textContent).not.toContain("1 esercizi ");
+    expect(host.textContent).toContain("1 scheda");
+    const riga = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Petto e spalle"),
+    )!;
+    expect(riga).toBeDefined();
+    await act(async () => {
+      riga.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    await flush();
 
-    const trash = host.querySelector(
+    // Nel foglio il singolare giusto («1 esercizio», non «1 esercizi»).
+    console.log("LABELS", JSON.stringify([...document.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))));
+    expect(document.body.textContent).toContain("1 esercizio");
+    expect(document.body.textContent).not.toContain("1 esercizi ");
+    const trash = document.body.querySelector(
       'button[aria-label="Elimina scheda Petto e spalle"]',
     ) as HTMLButtonElement | null;
     expect(trash).not.toBeNull();
@@ -124,7 +135,7 @@ describe("Fitness CRUD web: cestini a due tempi e eliminazione schede", () => {
     await act(async () => {
       trash!.click();
     });
-    const confirm = host.querySelector(
+    const confirm = document.body.querySelector(
       'button[aria-label="Conferma eliminazione"]',
     ) as HTMLButtonElement | null;
     expect(confirm).not.toBeNull();
@@ -194,9 +205,11 @@ describe("Fitness CRUD web: cestini a due tempi e eliminazione schede", () => {
     const host = monta(<LiveWorkoutView />);
     await flush();
 
-    expect(host.textContent).toContain("1 esercizio · 1 serie");
-    expect(host.textContent).not.toContain("1 esercizi ");
-    expect(host.textContent).not.toContain("1 serie registrate");
+    // Il banco di lavoro (ticket 232): «1 di 1 · 1 serie», nome grande, prossima serie.
+    expect(host.textContent).toContain("1 di 1 · 1 serie");
+    expect(host.textContent).toContain("Panca piana");
+    expect(host.textContent).toContain("Prossima serie");
+    expect(host.textContent).toContain("Serie fatta");
   });
 
   test("Live: il workout programmato si elimina solo al secondo tap", async () => {

@@ -93,14 +93,6 @@ export function fetchExercises(): Promise<ExerciseDto[]> {
   return apiRequest<ExerciseDto[]>("/api/fitness/exercises");
 }
 
-export function createExercise(
-  body: CreateExerciseRequest,
-): Promise<ExerciseDto> {
-  return apiRequest<ExerciseDto>("/api/fitness/exercises", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-}
 
 export function fetchTemplates(): Promise<WorkoutTemplateDto[]> {
   return apiRequest<WorkoutTemplateDto[]>("/api/fitness/templates");
@@ -163,21 +155,6 @@ export function cancelOrDeleteWorkout(id: string): Promise<{ ok: true }> {
   });
 }
 
-export function addExerciseToWorkout(
-  workoutId: string,
-  body: AddWorkoutExerciseRequest,
-): Promise<{
-  workoutExercise: WorkoutExerciseDto;
-  loadSuggestion: LoadSuggestionDto;
-}> {
-  return apiRequest<{
-    workoutExercise: WorkoutExerciseDto;
-    loadSuggestion: LoadSuggestionDto;
-  }>(`/api/fitness/workouts/${workoutId}/exercises`, {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-}
 
 export function fetchSuggestedLoad(params: {
   exerciseId: string;
@@ -202,11 +179,6 @@ export function logWorkoutSet(
   });
 }
 
-export function deleteWorkoutSet(setId: string): Promise<{ ok: true }> {
-  return apiRequest<{ ok: true }>(`/api/fitness/sets/${setId}`, {
-    method: "DELETE",
-  });
-}
 
 export function fetchGymMetrics(
   windowDays = 42,
