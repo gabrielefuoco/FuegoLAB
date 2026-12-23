@@ -3,15 +3,18 @@ import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
 import { YacaApiError, type YacaClient } from "./yacaClient";
 
 /**
- * Tool di sola lettura dell'agente **YACA** (`film`, ticket 03).
+ * Tool di lettura e scrittura dell'agente **YACA** (`film`, ticket 03–04).
  *
  * Scelta progettuale:
- * - Un tool sottile per ogni rotta di lettura di YACA (nessuna aggregazione magica né stato
- *   locale): la fonte di verità resta l'API di YACA.
+ * - Un tool sottile per ogni rotta di YACA (nessuna aggregazione magica né stato locale):
+ *   la fonte di verità resta l'API di YACA. Fa eccezione l'auto-compilazione di
+ *   `scrivi_cura`, che dopo `PUT /cure` riuscito lancia subito `POST /compile` perché
+ *   scrivere la cura senza compilare non aggiorna la home.
  * - Ogni chiamata usa `yaca.requestForInstance`, che legge il Bearer dal segreto d'istanza
  *   del Core senza mai esporlo nei risultati o nei log.
  * - Nessun errore di YACA deve far fallire il turno: torna sempre un JSON con
- *   `status: "error"`, `code` e `message` leggibile in italiano.
+ *   `status: "error"` (o `"partial"` se la cura è stata salvata ma la compilazione no),
+ *   `code` e `message` leggibile in italiano.
  * - Le liste lunghe vengono troncate in modo esplicito (`troncato: true` + conteggio totale)
  *   per tenere il contesto compatto.
  */
@@ -25,12 +28,21 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   vicini: "Cerco titoli simili...",
   cerca: "Cerco su YACA...",
   anteprima: "Genero l'anteprima...",
+  scrivi_cura: "Salvo e compilo la cura...",
+  compila: "Compilo la home...",
+  istantanee: "Leggo le istantanee salvate...",
+  torna_istantanea: "Ripristino l'istantanea precedente...",
+  segna_gusto: "Registro il segnale...",
+  togli_gusto: "Rimuovo il segnale...",
 };
 
 const MAX_SEEDS = 50;
 const MAX_ROWS = 24;
+const MAX_ROW_NAME_CHARS = 32;
+const MAX_SEEDS_PER_ROW = 20;
 const MAX_TITLES_PER_ROW = 15;
 const MAX_CURE_OPS = 30;
+const MAX_SNAPSHOTS = 20;
 const MAX_EXPLAIN_CONTRIBUTIONS = 25;
 const MAX_NEIGHBORS_K = 100;
 const DEFAULT_NEIGHBORS_K = 20;
@@ -187,6 +199,248 @@ const PreviewParamsSchema = Type.Object({
   profileId: OptionalProfileId,
 });
 
+const RowIdSchema = Type.String({
+  minLength: 1,
+  maxLength: 256,
+  description:
+    "Id stabile della riga (`catalog_id` per righe del motore, `r_...` per righe dell'agente).",
+});
+
+const AgentRowIdSchema = Type.String({
+  minLength: 3,
+  maxLength: 66,
+  pattern: "^r_[A-Za-z0-9_-]{1,64}$",
+  description:
+    "Id opzionale della riga dell'agente nel formato `r_<id>`. Se omesso lo genera YACA.",
+});
+
+const RowNameSchema = Type.String({
+  minLength: 1,
+  maxLength: MAX_ROW_NAME_CHARS,
+  description: `Nome visualizzato della riga (max ${MAX_ROW_NAME_CHARS} caratteri).`,
+});
+
+const SeedIdSchema = Type.Integer({
+  minimum: 1,
+  description: "Id TMDB intero positivo del titolo seme.",
+});
+
+const SeedListSchema = Type.Array(SeedIdSchema, {
+  minItems: 1,
+  maxItems: MAX_SEEDS_PER_ROW,
+  description: `Lista non vuota di tmdbId unici (max ${MAX_SEEDS_PER_ROW} semi per riga).`,
+});
+
+const CureOperationSchema = Type.Union(
+  [
+    Type.Object(
+      {
+        op: Type.Literal("riga.rinomina"),
+        rowId: RowIdSchema,
+        nome: RowNameSchema,
+      },
+      {
+        additionalProperties: false,
+        description: "Rinomina una riga esistente (anche del motore).",
+      },
+    ),
+    Type.Object(
+      {
+        op: Type.Literal("riga.stato"),
+        rowId: RowIdSchema,
+        acceso: Type.Boolean({
+          description: "true per accendere la riga, false per spegnerla.",
+        }),
+      },
+      {
+        additionalProperties: false,
+        description: "Accende o spegne una riga.",
+      },
+    ),
+    Type.Object(
+      {
+        op: Type.Literal("riga.ordina"),
+        ids: Type.Array(RowIdSchema, {
+          maxItems: MAX_ROWS,
+          description: `Ordine esplicito delle righe senza duplicati (max ${MAX_ROWS}).`,
+        }),
+      },
+      {
+        additionalProperties: false,
+        description: "Imposta l'ordine esplicito delle righe.",
+      },
+    ),
+    Type.Object(
+      {
+        op: Type.Literal("riga.aggiungi"),
+        rowId: Type.Optional(AgentRowIdSchema),
+        nome: RowNameSchema,
+        semi: SeedListSchema,
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Aggiunge una nuova riga dell'agente con i semi scelti (semi di curiosità: non scrivono segnali).",
+      },
+    ),
+    Type.Object(
+      {
+        op: Type.Literal("riga.togli"),
+        rowId: RowIdSchema,
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Rimuove una riga dell'agente; su una riga del motore la spegne (non si cancella).",
+      },
+    ),
+    Type.Object(
+      {
+        op: Type.Literal("riga.semi"),
+        rowId: RowIdSchema,
+        aggiungi: Type.Optional(
+          Type.Array(SeedIdSchema, {
+            maxItems: MAX_SEEDS_PER_ROW,
+            description: `tmdbId da aggiungere alla riga dell'agente (max ${MAX_SEEDS_PER_ROW}).`,
+          }),
+        ),
+        togli: Type.Optional(
+          Type.Array(SeedIdSchema, {
+            maxItems: MAX_SEEDS_PER_ROW,
+            description: `tmdbId da togliere dalla riga dell'agente (max ${MAX_SEEDS_PER_ROW}).`,
+          }),
+        ),
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Aggiunge e/o toglie semi solo su righe dell'agente (almeno uno tra `aggiungi` e `togli` non vuoto).",
+      },
+    ),
+    Type.Object(
+      {
+        op: Type.Literal("riga.sposta"),
+        seme: SeedIdSchema,
+        da: RowIdSchema,
+        a: RowIdSchema,
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Macro: sposta un seme dalla riga `da` alla riga `a` (`da` diversa da `a`).",
+      },
+    ),
+    Type.Object(
+      {
+        op: Type.Literal("riga.unisci"),
+        righe: Type.Array(RowIdSchema, {
+          minItems: 2,
+          maxItems: 2,
+          description: "Esattamente due rowId diversi da fondere nella prima riga.",
+        }),
+        nome: RowNameSchema,
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Macro: unisce due righe nella prima con il nuovo nome e rimuove la seconda.",
+      },
+    ),
+    Type.Object(
+      {
+        op: Type.Literal("riga.separa"),
+        rowId: RowIdSchema,
+        nome: RowNameSchema,
+        semi: SeedListSchema,
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Macro: estrae i semi indicati da `rowId` in una nuova riga dell'agente.",
+      },
+    ),
+    Type.Object(
+      {
+        op: Type.Literal("cura.svuota"),
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Riporta tutto all'automatico. Deve essere l'unica operazione della richiesta.",
+      },
+    ),
+  ],
+  {
+    description:
+      "Una delle 10 operazioni ammesse della cura (lista chiusa, campo discriminante `op`).",
+  },
+);
+
+const WriteCureParamsSchema = Type.Object({
+  operazioni: Type.Array(CureOperationSchema, {
+    maxItems: MAX_CURE_OPS,
+    description: `Lista delle operazioni della cura (max ${MAX_CURE_OPS} per richiesta). Sostituisce la lista precedente: per conservare righe dell'agente già esistenti includi le relative \`riga.aggiungi\` lette con \`cura\`.`,
+  }),
+  expectedVersion: Type.Optional(
+    Type.Integer({
+      minimum: 0,
+      description:
+        "Versione attesa della cura letta con `cura`. Se diversa dalla versione corrente YACA risponde 409 `conflitto_versione`.",
+    }),
+  ),
+  profileId: OptionalProfileId,
+});
+
+const CompileParamsSchema = Type.Object({
+  profileId: OptionalProfileId,
+});
+
+const SnapshotsParamsSchema = Type.Object({
+  profileId: OptionalProfileId,
+});
+
+const ActivateSnapshotParamsSchema = Type.Object({
+  id: Type.String({
+    minLength: 1,
+    maxLength: 128,
+    description: "Id opaco dell'istantanea da riattivare (es. `ist_...`), letto con `istantanee`.",
+  }),
+  profileId: OptionalProfileId,
+});
+
+const SignalTypeSchema = Type.Union(
+  [
+    Type.Literal("loved"),
+    Type.Literal("liked"),
+    Type.Literal("negative"),
+    Type.Literal("watched"),
+  ],
+  {
+    description:
+      "Tipo di segnale (fatto esplicito): loved (peso 4), liked (3), watched (2), negative (0). `library` non è ammesso.",
+  },
+);
+
+const AddSignalParamsSchema = Type.Object({
+  tmdbId: SeedIdSchema,
+  tipo: SignalTypeSchema,
+  at: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        "Data ISO 8601 opzionale del fatto. Se omessa il segnale resta senza data (`at: null`).",
+    }),
+  ),
+  profileId: OptionalProfileId,
+});
+
+const RemoveSignalParamsSchema = Type.Object({
+  tmdbId: SeedIdSchema,
+  tipo: SignalTypeSchema,
+  profileId: OptionalProfileId,
+});
+
 export interface FilmToolsDeps {
   yaca: YacaClient;
 }
@@ -240,31 +494,85 @@ function hintForYacaError(err: YacaApiError): string | undefined {
   if (err.kind === "auth") {
     return "Il token YACA è scaduto o revocato: invita l'utente a scollegare e ricollegare l'account dal pannello.";
   }
+  if (err.code === "conflitto_versione") {
+    return "La cura è cambiata nel frattempo: rileggila con `cura` per ottenere la versione aggiornata e riprova.";
+  }
+  if (err.code === "compilazione_in_corso") {
+    return "È già in corso una compilazione o attivazione per questo profilo: riprova tra poco, la home precedente resta online.";
+  }
   if (err.kind === "timeout" || err.kind === "unreachable") {
     return "YACA o il motore a grafo non rispondono ora: dillo all'utente senza inventare titoli o stati.";
   }
   if (err.status === 404) {
-    return "Profilo, riga o risorsa inesistente su YACA.";
+    return "Profilo, riga, istantanea o risorsa inesistente su YACA.";
   }
   return undefined;
 }
 
-function errorResult(err: unknown) {
+function toErrorInfo(err: unknown) {
   if (err instanceof YacaApiError) {
     const hint = hintForYacaError(err);
-    return textResult({
-      status: "error",
+    return {
+      status: "error" as const,
       code: err.code,
       httpStatus: err.status,
       message: err.message,
       ...(hint ? { hint } : {}),
-    });
+    };
   }
-  return textResult({
-    status: "error",
+  return {
+    status: "error" as const,
     code: "errore_interno",
     message: err instanceof Error ? err.message : "Errore imprevisto nella chiamata a YACA.",
-  });
+  };
+}
+
+function errorResult(err: unknown) {
+  return textResult(toErrorInfo(err));
+}
+
+function compactRow(entry: unknown, maxTitoli: number) {
+  const row = asRecord(entry);
+  const rawTitoli = Array.isArray(row.titoli) ? row.titoli : [];
+  return {
+    rowId: row.rowId,
+    ...(row.catalog_id !== undefined ? { catalog_id: row.catalog_id } : {}),
+    nome: row.nome,
+    ordine: row.ordine,
+    origine: row.origine,
+    stato: row.stato,
+    medium: row.medium,
+    semi: Array.isArray(row.semi) ? row.semi : [],
+    totaleTitoli: rawTitoli.length,
+    titoliTroncati: rawTitoli.length > maxTitoli,
+    titoli: rawTitoli.slice(0, maxTitoli),
+  };
+}
+
+function compactCureResponse(payload: Record<string, unknown>) {
+  const rawOps = Array.isArray(payload.operazioni) ? payload.operazioni : [];
+  return {
+    ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
+    ...(payload.profileId !== undefined ? { profileId: payload.profileId } : {}),
+    versione: payload.versione ?? 0,
+    aggiornataIl: payload.aggiornataIl ?? null,
+    totaleOperazioni: rawOps.length,
+    troncato: rawOps.length > MAX_CURE_OPS,
+    operazioni: rawOps.slice(0, MAX_CURE_OPS),
+  };
+}
+
+function compactCompileResponse(payload: Record<string, unknown>) {
+  const rawRows = Array.isArray(payload.righe) ? payload.righe : [];
+  return {
+    ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
+    id: payload.id ?? null,
+    creataIl: payload.creataIl ?? null,
+    durataMs: payload.durataMs ?? null,
+    totaleRighe: rawRows.length,
+    troncato: rawRows.length > MAX_ROWS,
+    righe: rawRows.slice(0, MAX_ROWS).map((entry) => compactRow(entry, MAX_TITLES_PER_ROW)),
+  };
 }
 
 function compactPreviewCard(raw: unknown) {
@@ -324,10 +632,7 @@ function compactSearchItem(raw: unknown) {
 }
 
 /**
- * Crea gli otto tool di lettura verso YACA per l'agente `yaca` (ticket 03).
- *
- * Tutti i tool sono in sola lettura: sei usano `GET`, due (`spiega` e `anteprima`) usano
- * `POST` perché le rotte corrispondenti di YACA calcolano senza salvare stato.
+ * Crea i tool di lettura (ticket 03) e scrittura (ticket 04) verso YACA per l'agente `yaca`.
  */
 export function createTools(
   ctx: ToolContext,
@@ -335,7 +640,7 @@ export function createTools(
 ): CustomToolDefinition[] {
   const { yaca } = deps;
 
-  const runRead = async (
+  const runCall = async (
     handler: (instanceId: string) => Promise<unknown>,
   ) => {
     const instanceId = ctx.instanceId;
@@ -356,7 +661,7 @@ export function createTools(
         "Legge lo stato compatto del profilo attivo (o di `profileId`): profilo (id, nome, tipo, attivo), conteggi dei semi, elenco sintetico delle righe con conteggio semi e stato, versione della cura, esito dell'ultima compilazione, `segnaliDopo` e versioni del grafo.",
       parameters: StateParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof StateParamsSchema>) {
-        return runRead(async (instanceId) => {
+        return runCall(async (instanceId) => {
           const qs = buildQuery({ profileId: params.profileId });
           return await yaca.requestForInstance(instanceId, `/api/agent/v1/state${qs}`, {
             method: "GET",
@@ -372,7 +677,7 @@ export function createTools(
         "Legge i semi del profilo attivo (titoli visti, amati, piaciuti o in libreria): per ogni titolo restituisce `tmdbId`, `titolo`, `tipo` (loved|liked|watched|library), `peso`, `sorgente` (agent|stremio|manuale) e `at`.",
       parameters: SeedsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof SeedsParamsSchema>) {
-        return runRead(async (instanceId) => {
+        return runCall(async (instanceId) => {
           const limit = clampInt(params.limit, MAX_SEEDS, 1, MAX_SEEDS);
           const qs = buildQuery({ profileId: params.profileId });
           const payload = asRecord(
@@ -398,7 +703,7 @@ export function createTools(
         "Legge le righe dell'istantanea viva con i titoli dentro: `rowId`, `nome`, `ordine`, `origine` (motore|agente), `stato` (accesa|spenta), `medium`, `semi`, `totaleTitoli` e i `titoli` (troncati per compattezza).",
       parameters: RowsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof RowsParamsSchema>) {
-        return runRead(async (instanceId) => {
+        return runCall(async (instanceId) => {
           const maxTitoli = clampInt(
             params.maxTitoliPerRiga,
             MAX_TITLES_PER_ROW,
@@ -412,23 +717,7 @@ export function createTools(
             }),
           );
           const rawRows = Array.isArray(payload.righe) ? payload.righe : [];
-          const righe = rawRows.slice(0, MAX_ROWS).map((entry) => {
-            const row = asRecord(entry);
-            const rawTitoli = Array.isArray(row.titoli) ? row.titoli : [];
-            return {
-              rowId: row.rowId,
-              ...(row.catalog_id !== undefined ? { catalog_id: row.catalog_id } : {}),
-              nome: row.nome,
-              ordine: row.ordine,
-              origine: row.origine,
-              stato: row.stato,
-              medium: row.medium,
-              semi: Array.isArray(row.semi) ? row.semi : [],
-              totaleTitoli: rawTitoli.length,
-              titoliTroncati: rawTitoli.length > maxTitoli,
-              titoli: rawTitoli.slice(0, maxTitoli),
-            };
-          });
+          const righe = rawRows.slice(0, MAX_ROWS).map((entry) => compactRow(entry, maxTitoli));
           return {
             ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
             totaleRighe: rawRows.length,
@@ -443,26 +732,17 @@ export function createTools(
       name: "cura",
       label: FILM_TOOL_LABELS.cura!,
       description:
-        "Legge la cura salvata del profilo: `versione`, `aggiornataIl` e l'elenco delle `operazioni` dichiarate (rinomina, stato, ordina, aggiungi, togli, semi, sposta, unisci, separa, svuota). In questa fase la cura è in sola lettura.",
+        "Legge la cura salvata del profilo: `versione`, `aggiornataIl` e l'elenco delle `operazioni` dichiarate (rinomina, stato, ordina, aggiungi, togli, semi, sposta, unisci, separa, svuota). Usala sempre prima di `scrivi_cura` per conoscere `versione` e righe esistenti.",
       parameters: CureParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof CureParamsSchema>) {
-        return runRead(async (instanceId) => {
+        return runCall(async (instanceId) => {
           const qs = buildQuery({ profileId: params.profileId });
           const payload = asRecord(
             await yaca.requestForInstance(instanceId, `/api/agent/v1/cure${qs}`, {
               method: "GET",
             }),
           );
-          const rawOps = Array.isArray(payload.operazioni) ? payload.operazioni : [];
-          return {
-            ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
-            ...(payload.profileId !== undefined ? { profileId: payload.profileId } : {}),
-            versione: payload.versione ?? 0,
-            aggiornataIl: payload.aggiornataIl ?? null,
-            totaleOperazioni: rawOps.length,
-            troncato: rawOps.length > MAX_CURE_OPS,
-            operazioni: rawOps.slice(0, MAX_CURE_OPS),
-          };
+          return compactCureResponse(payload);
         });
       },
     },
@@ -484,7 +764,7 @@ export function createTools(
           });
         }
 
-        return runRead(async (instanceId) => {
+        return runCall(async (instanceId) => {
           const body: Record<string, unknown> = {
             candidato: {
               tmdbId: params.tmdbId,
@@ -521,7 +801,7 @@ export function createTools(
         "Trova i titoli più simili a un `tmdbId` nella matrice precalcolata del grafo (`k` fino a 100, default 20). Restituisce `titoli` ordinati per affinità con `tmdbId`, `titolo`, `medium` e `punteggio`.",
       parameters: NeighborsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof NeighborsParamsSchema>) {
-        return runRead(async (instanceId) => {
+        return runCall(async (instanceId) => {
           const k = clampInt(params.k, DEFAULT_NEIGHBORS_K, 1, MAX_NEIGHBORS_K);
           const qs = buildQuery({
             tmdbId: params.tmdbId,
@@ -552,7 +832,7 @@ export function createTools(
         "Cerca su YACA per risolvere nomi in id/tmdbId: `tipo` ∈ titolo | genere | keyword | persona, `q` (testo) e `limit` (1-50, default 15). Restituisce `results` e gli eventuali `motivi`.",
       parameters: SearchParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof SearchParamsSchema>) {
-        return runRead(async (instanceId) => {
+        return runCall(async (instanceId) => {
           const limit = clampInt(params.limit, DEFAULT_SEARCH_LIMIT, 1, MAX_SEARCH_LIMIT);
           const qs = buildQuery({
             tipo: params.tipo,
@@ -597,7 +877,7 @@ export function createTools(
           });
         }
 
-        return runRead(async (instanceId) => {
+        return runCall(async (instanceId) => {
           const body: Record<string, unknown> = {};
           if (prompt) body.prompt = prompt;
           if (testo) body.testo = testo;
@@ -631,6 +911,189 @@ export function createTools(
             troncato: rawCards.length > MAX_PREVIEW_CARDS,
             cards,
           };
+        });
+      },
+    },
+
+    {
+      name: "scrivi_cura",
+      label: FILM_TOOL_LABELS.scrivi_cura!,
+      description:
+        "Scrive la cura del profilo attivo (`PUT /api/agent/v1/cure` con le 10 operazioni ammesse, max 30 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile`. Restituisce sia la cura salvata sia l'istantanea compilata (oppure esito parziale esplicito se la compilazione fallisce).",
+      parameters: WriteCureParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof WriteCureParamsSchema>) {
+        return runCall(async (instanceId) => {
+          const profileId = params.profileId?.trim() || undefined;
+          const cureBody: Record<string, unknown> = {
+            operazioni: params.operazioni,
+          };
+          if (params.expectedVersion !== undefined) {
+            cureBody.expectedVersion = params.expectedVersion;
+          }
+          if (profileId) cureBody.profileId = profileId;
+
+          const curePayload = asRecord(
+            await yaca.requestForInstance(instanceId, "/api/agent/v1/cure", {
+              method: "PUT",
+              body: JSON.stringify(cureBody),
+            }),
+          );
+          const savedCure = compactCureResponse(curePayload);
+
+          // Auto-compilazione: solo dopo un PUT riuscito, così la home si aggiorna in un solo passo.
+          // Se il motore fallisce o è occupato, la cura salvata non si perde e restituiamo un esito parziale chiaro.
+          try {
+            const compileInit: RequestInit = profileId
+              ? { method: "POST", body: JSON.stringify({ profileId }) }
+              : { method: "POST" };
+            const compilePayload = asRecord(
+              await yaca.requestForInstance(instanceId, "/api/agent/v1/compile", compileInit),
+            );
+            return {
+              status: "ok",
+              ...(compilePayload.versioni !== undefined
+                ? { versioni: compilePayload.versioni }
+                : {}),
+              cura: savedCure,
+              compilazione: {
+                esito: "ok",
+                ...compactCompileResponse(compilePayload),
+              },
+            };
+          } catch (compileErr) {
+            return {
+              status: "partial",
+              message:
+                "Cura salvata, compilazione fallita: la home precedente resta online.",
+              ...(curePayload.versioni !== undefined ? { versioni: curePayload.versioni } : {}),
+              cura: savedCure,
+              compilazione: {
+                esito: "errore",
+                ...toErrorInfo(compileErr),
+              },
+            };
+          }
+        });
+      },
+    },
+
+    {
+      name: "compila",
+      label: FILM_TOOL_LABELS.compila!,
+      description:
+        "Esegue esplicitamente `POST /api/agent/v1/compile` sul profilo attivo senza modificare la cura (utile dopo nuovi segnali o dopo una compilazione fallita). Ritorna la nuova istantanea con `id`, `creataIl`, `durataMs` e righe compatte.",
+      parameters: CompileParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof CompileParamsSchema>) {
+        return runCall(async (instanceId) => {
+          const profileId = params.profileId?.trim() || undefined;
+          const init: RequestInit = profileId
+            ? { method: "POST", body: JSON.stringify({ profileId }) }
+            : { method: "POST" };
+          const payload = asRecord(
+            await yaca.requestForInstance(instanceId, "/api/agent/v1/compile", init),
+          );
+          return compactCompileResponse(payload);
+        });
+      },
+    },
+
+    {
+      name: "istantanee",
+      label: FILM_TOOL_LABELS.istantanee!,
+      description:
+        "Elenca le compilazioni conservate del profilo (`GET /api/agent/v1/istantanee`, fino a 10 più la viva): `id`, `creataIl`, `durataMs`, `esito` (ok|errore), `viva`, eventuale `errore` e sommario delle `righe` (dove `semi` e `titoli` sono conteggi).",
+      parameters: SnapshotsParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof SnapshotsParamsSchema>) {
+        return runCall(async (instanceId) => {
+          const qs = buildQuery({ profileId: params.profileId });
+          const payload = asRecord(
+            await yaca.requestForInstance(instanceId, `/api/agent/v1/istantanee${qs}`, {
+              method: "GET",
+            }),
+          );
+          const rawList = Array.isArray(payload.istantanee) ? payload.istantanee : [];
+          return {
+            ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
+            ...(payload.profileId !== undefined ? { profileId: payload.profileId } : {}),
+            totale: rawList.length,
+            troncato: rawList.length > MAX_SNAPSHOTS,
+            istantanee: rawList.slice(0, MAX_SNAPSHOTS),
+          };
+        });
+      },
+    },
+
+    {
+      name: "torna_istantanea",
+      label: FILM_TOOL_LABELS.torna_istantanea!,
+      description:
+        "Riporta la home a una compilazione precedente (`POST /api/agent/v1/istantanee/:id/attiva`) senza toccare la cura e senza chiamare il motore. Non accetta istantanee con `esito: errore`.",
+      parameters: ActivateSnapshotParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof ActivateSnapshotParamsSchema>) {
+        const snapshotId = params.id.trim();
+        if (!snapshotId) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Indica l'id dell'istantanea da riattivare (leggilo con `istantanee`).",
+          });
+        }
+        return runCall(async (instanceId) => {
+          const profileId = params.profileId?.trim() || undefined;
+          const init: RequestInit = profileId
+            ? { method: "POST", body: JSON.stringify({ profileId }) }
+            : { method: "POST" };
+          const payload = asRecord(
+            await yaca.requestForInstance(
+              instanceId,
+              `/api/agent/v1/istantanee/${encodeURIComponent(snapshotId)}/attiva`,
+              init,
+            ),
+          );
+          return compactCompileResponse(payload);
+        });
+      },
+    },
+
+    {
+      name: "segna_gusto",
+      label: FILM_TOOL_LABELS.segna_gusto!,
+      description:
+        "Registra un fatto esplicito dell'utente come segnale dell'agente (`source: agent`, `POST /api/agent/v1/signals`): non tocca i segnali Stremio. `tipo` ∈ loved (4) | liked (3) | watched (2) | negative (0); `at` ISO 8601 opzionale. Usalo solo quando l'utente lo dichiara esplicitamente.",
+      parameters: AddSignalParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof AddSignalParamsSchema>) {
+        return runCall(async (instanceId) => {
+          const body: Record<string, unknown> = {
+            tmdbId: params.tmdbId,
+            tipo: params.tipo,
+          };
+          if (params.at?.trim()) body.at = params.at.trim();
+          if (params.profileId?.trim()) body.profileId = params.profileId.trim();
+
+          return await yaca.requestForInstance(instanceId, "/api/agent/v1/signals", {
+            method: "POST",
+            body: JSON.stringify(body),
+          });
+        });
+      },
+    },
+
+    {
+      name: "togli_gusto",
+      label: FILM_TOOL_LABELS.togli_gusto!,
+      description:
+        "Rimuove un segnale scritto dall'agente (`DELETE /api/agent/v1/signals?tmdbId&tipo`) senza toccare i fatti Stremio.",
+      parameters: RemoveSignalParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof RemoveSignalParamsSchema>) {
+        return runCall(async (instanceId) => {
+          const qs = buildQuery({
+            tmdbId: params.tmdbId,
+            tipo: params.tipo,
+            profileId: params.profileId,
+          });
+          return await yaca.requestForInstance(instanceId, `/api/agent/v1/signals${qs}`, {
+            method: "DELETE",
+          });
         });
       },
     },

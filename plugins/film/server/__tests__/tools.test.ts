@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import Value from "typebox/value";
 import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
 import {
   SecretDecryptionError,
@@ -111,7 +112,7 @@ function assertReadOnlyCalls(calls: RecordedCall[]) {
   }
 }
 
-const EXPECTED_TOOLS = [
+const READ_TOOLS = [
   "stato",
   "semi",
   "righe",
@@ -122,8 +123,19 @@ const EXPECTED_TOOLS = [
   "anteprima",
 ] as const;
 
-describe("plugin film — registrazione agente e prompt v1 (ticket 03)", () => {
-  test("registra gli otto tool di lettura e le relative etichette sull'agente yaca", () => {
+const WRITE_TOOLS = [
+  "scrivi_cura",
+  "compila",
+  "istantanee",
+  "torna_istantanea",
+  "segna_gusto",
+  "togli_gusto",
+] as const;
+
+const EXPECTED_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS] as const;
+
+describe("plugin film — registrazione agente e prompt (ticket 03–04)", () => {
+  test("registra gli otto tool di lettura e i sei tool di scrittura sull'agente yaca", () => {
     const app = createFilmBackendApp({
       getSecret: () => "tok-test",
     });
@@ -144,14 +156,21 @@ describe("plugin film — registrazione agente e prompt v1 (ticket 03)", () => {
     }
   });
 
-  test("prompt v1 nomina i tool di lettura, il profilo attivo e la sola lettura", () => {
+  test("prompt nomina tutti i tool, la procedura di cura, i limiti, i segnali e il rollback", () => {
     for (const name of EXPECTED_TOOLS) {
       expect(YACA_SYSTEM_PROMPT).toContain(name);
     }
     expect(YACA_SYSTEM_PROMPT).toMatch(/profilo attivo/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/sola lettura/i);
-    expect(YACA_SYSTEM_PROMPT).not.toMatch(/scrivi_cura|registra_segnale|elimina_profilo/);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/non puoi modificare|non hai tool di scrittura/i);
+    expect(YACA_SYSTEM_PROMPT).not.toMatch(/sola lettura/i);
+    expect(YACA_SYSTEM_PROMPT).not.toMatch(/non hai tool di scrittura/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/24 righe/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/32 caratteri/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/20 semi/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/30 operazioni/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/loved.*4.*liked.*3.*watched.*2.*library.*1.*negative.*0/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/curiosità/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/richiesta esplicita/i);
+    expect(YACA_SYSTEM_PROMPT).not.toMatch(/elimina_profilo|crea_profilo/);
   });
 });
 
@@ -555,5 +574,436 @@ describe("plugin film — errori YACA leggibili e mai eccezioni (ticket 03)", ()
     expect(res.data.status).toBe("error");
     expect(res.data.code).toBe("istanza_mancante");
     expect(noInst.calls).toHaveLength(0);
+  });
+});
+
+describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
+  test("schema scrivi_cura accetta tutte e 10 le operazioni e rifiuta campi/op non ammessi", () => {
+    const h = createHarness({});
+    const tool = h.byName.get("scrivi_cura")!;
+
+    const allTen = {
+      expectedVersion: 2,
+      operazioni: [
+        { op: "riga.rinomina", rowId: "yaca_scifi_movie", nome: "Fantascienza" },
+        { op: "riga.stato", rowId: "yaca_horror_movie", acceso: false },
+        { op: "riga.ordina", ids: ["r_natale1", "yaca_scifi_movie"] },
+        { op: "riga.aggiungi", rowId: "r_natale1", nome: "Film di Natale", semi: [603, 1399] },
+        { op: "riga.togli", rowId: "r_vecchia" },
+        { op: "riga.semi", rowId: "r_natale1", aggiungi: [27205], togli: [1399] },
+        { op: "riga.sposta", seme: 603, da: "r_natale1", a: "yaca_scifi_movie" },
+        { op: "riga.unisci", righe: ["yaca_a", "yaca_b"], nome: "Unite" },
+        { op: "riga.separa", rowId: "yaca_scifi_movie", nome: "Nuova", semi: [603] },
+        { op: "cura.svuota" },
+      ],
+    };
+    expect(Value.Check(tool.parameters, allTen)).toBe(true);
+
+    // Operazione sconosciuta
+    expect(
+      Value.Check(tool.parameters, { operazioni: [{ op: "riga.duplica", rowId: "r_1" }] }),
+    ).toBe(false);
+    // Campo extra non ammesso
+    expect(
+      Value.Check(tool.parameters, {
+        operazioni: [{ op: "riga.rinomina", rowId: "r_1", nome: "Ok", extra: true }],
+      }),
+    ).toBe(false);
+    // Nome oltre 32 caratteri
+    expect(
+      Value.Check(tool.parameters, {
+        operazioni: [{ op: "riga.rinomina", rowId: "r_1", nome: "a".repeat(33) }],
+      }),
+    ).toBe(false);
+    // Oltre 20 semi per riga
+    expect(
+      Value.Check(tool.parameters, {
+        operazioni: [
+          {
+            op: "riga.aggiungi",
+            nome: "Troppi semi",
+            semi: Array.from({ length: 21 }, (_, i) => i + 1),
+          },
+        ],
+      }),
+    ).toBe(false);
+    // Oltre 30 operazioni
+    expect(
+      Value.Check(tool.parameters, {
+        operazioni: Array.from({ length: 31 }, (_, i) => ({
+          op: "riga.togli",
+          rowId: `r_${i}`,
+        })),
+      }),
+    ).toBe(false);
+  });
+
+  test("scrivi_cura esegue PUT /cure poi POST /compile automatico e riporta entrambi", async () => {
+    const titles20 = Array.from({ length: 20 }, (_, i) => ({
+      key: `movie:${i + 1}`,
+      tmdbId: i + 1,
+      medium: "movie",
+      punteggio: 0.4,
+      anime: false,
+    }));
+
+    const h = createHarness({
+      handler: (call) => {
+        if (call.method === "PUT" && call.path === "/api/agent/v1/cure") {
+          return jsonResponse({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_old" },
+            profileId: "p_gen",
+            versione: 4,
+            aggiornataIl: "2026-12-23T20:00:00.000Z",
+            operazioni: [
+              { op: "riga.aggiungi", rowId: "r_natale", nome: "Film di Natale", semi: [603] },
+            ],
+          });
+        }
+        if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+          return jsonResponse({
+            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_new" },
+            id: "ist_new",
+            creataIl: "2026-12-23T20:00:02.000Z",
+            durataMs: 1850,
+            righe: [
+              {
+                rowId: "r_natale",
+                catalog_id: "yaca_r_natale_movie",
+                nome: "Film di Natale",
+                ordine: 1,
+                origine: "agente",
+                stato: "accesa",
+                medium: "movie",
+                semi: [603],
+                titoli: titles20,
+              },
+            ],
+          });
+        }
+        return jsonResponse({}, 404);
+      },
+    });
+
+    const ops = [{ op: "riga.aggiungi", nome: "Film di Natale", semi: [603] }];
+    const res = await h.run("scrivi_cura", {
+      operazioni: ops,
+      expectedVersion: 3,
+      profileId: "p_gen",
+    });
+
+    expect(h.calls).toHaveLength(2);
+    expect(h.calls[0]).toMatchObject({
+      method: "PUT",
+      path: "/api/agent/v1/cure",
+      auth: "Bearer tok-segreto-lettore",
+      body: { operazioni: ops, expectedVersion: 3, profileId: "p_gen" },
+    });
+    expect(h.calls[1]).toMatchObject({
+      method: "POST",
+      path: "/api/agent/v1/compile",
+      auth: "Bearer tok-segreto-lettore",
+      body: { profileId: "p_gen" },
+    });
+
+    expect(res.data.status).toBe("ok");
+    expect(res.data.versioni).toEqual({ artefatto: "a1", ricetta: "r1", istantanea: "ist_new" });
+    expect((res.data.cura as Record<string, unknown>).versione).toBe(4);
+    const comp = res.data.compilazione as Record<string, unknown>;
+    expect(comp.esito).toBe("ok");
+    expect(comp.id).toBe("ist_new");
+    expect(comp.durataMs).toBe(1850);
+    expect(comp.totaleRighe).toBe(1);
+    const row = (comp.righe as Array<Record<string, unknown>>)[0]!;
+    expect(row.nome).toBe("Film di Natale");
+    expect(row.totaleTitoli).toBe(20);
+    expect(row.titoliTroncati).toBe(true);
+    expect((row.titoli as unknown[]).length).toBe(15);
+  });
+
+  test.each([
+    [409, "compilazione_in_corso", "Compilazione già in corso", 409],
+    [503, "motore_giu", "Motore Python irraggiungibile", 503],
+  ] as const)(
+    "scrivi_cura con PUT OK e compile %d (%s) riporta risultato parziale dichiarato",
+    async (httpStatus, code, message, expectedStatus) => {
+      const h = createHarness({
+        handler: (call) => {
+          if (call.method === "PUT" && call.path === "/api/agent/v1/cure") {
+            return jsonResponse({
+              versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_prev" },
+              profileId: "p_gen",
+              versione: 5,
+              aggiornataIl: "2026-12-23T20:10:00.000Z",
+              operazioni: [{ op: "riga.rinomina", rowId: "r_1", nome: "Nuovo nome" }],
+            });
+          }
+          if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+            return jsonResponse({ error: { code, message } }, httpStatus);
+          }
+          return jsonResponse({}, 404);
+        },
+      });
+
+      const res = await h.run("scrivi_cura", {
+        operazioni: [{ op: "riga.rinomina", rowId: "r_1", nome: "Nuovo nome" }],
+      });
+
+      expect(h.calls).toHaveLength(2);
+      expect(res.data.status).toBe("partial");
+      expect(String(res.data.message)).toMatch(/cura salvata, compilazione fallita.*home precedente resta/i);
+      expect((res.data.cura as Record<string, unknown>).versione).toBe(5);
+      expect(res.data.compilazione).toMatchObject({
+        esito: "errore",
+        status: "error",
+        code,
+        httpStatus: expectedStatus,
+        message,
+      });
+      expect(res.text).not.toContain("tok-segreto-lettore");
+    },
+  );
+
+  test.each([
+    [400, "richiesta_non_valida", "Il campo nome supera 32 caratteri."],
+    [409, "conflitto_versione", "La cura è stata aggiornata da un'altra sessione."],
+  ] as const)(
+    "scrivi_cura con PUT %d (%s) NON chiama POST /compile",
+    async (httpStatus, code, message) => {
+      const h = createHarness({
+        handler: () => jsonResponse({ error: { code, message } }, httpStatus),
+      });
+
+      const res = await h.run("scrivi_cura", {
+        operazioni: [{ op: "riga.rinomina", rowId: "r_1", nome: "Test" }],
+        expectedVersion: 1,
+      });
+
+      expect(h.calls).toHaveLength(1);
+      expect(h.calls[0]?.method).toBe("PUT");
+      expect(res.data.status).toBe("error");
+      expect(res.data.code).toBe(code);
+      expect(res.data.httpStatus).toBe(httpStatus);
+      expect(res.data.message).toBe(message);
+      if (code === "conflitto_versione") {
+        expect(String(res.data.hint)).toMatch(/cura/i);
+      }
+    },
+  );
+
+  test("compila chiama POST /api/agent/v1/compile senza toccare la cura", async () => {
+    const h = createHarness({
+      handler: () =>
+        jsonResponse({
+          versioni: { artefatto: "a2", ricetta: "r2", istantanea: "ist_10" },
+          id: "ist_10",
+          creataIl: "2026-12-23T21:00:00.000Z",
+          durataMs: 2400,
+          righe: [
+            {
+              rowId: "r_1",
+              catalog_id: "yaca_r_1_movie",
+              nome: "Noir",
+              ordine: 1,
+              origine: "agente",
+              stato: "accesa",
+              medium: "movie",
+              semi: [278],
+              titoli: [{ key: "movie:807", tmdbId: 807, medium: "movie", punteggio: 0.9, anime: false }],
+            },
+          ],
+        }),
+    });
+
+    const res = await h.run("compila");
+    expect(h.calls[0]).toMatchObject({
+      method: "POST",
+      path: "/api/agent/v1/compile",
+      auth: "Bearer tok-segreto-lettore",
+      body: undefined,
+    });
+    expect(res.data.id).toBe("ist_10");
+    expect(res.data.durataMs).toBe(2400);
+    expect(res.data.totaleRighe).toBe(1);
+
+    await h.run("compila", { profileId: "p_ani" });
+    expect(h.calls[1]?.body).toEqual({ profileId: "p_ani" });
+  });
+
+  test("istantanee chiama GET /api/agent/v1/istantanee e preserva sommario e flag viva", async () => {
+    const h = createHarness({
+      handler: () =>
+        jsonResponse({
+          versioni: { artefatto: "a2", ricetta: "r2", istantanea: "ist_10" },
+          profileId: "p_gen",
+          istantanee: [
+            {
+              id: "ist_10",
+              creataIl: "2026-12-23T21:00:00.000Z",
+              durataMs: 2400,
+              esito: "ok",
+              viva: true,
+              righe: [{ rowId: "r_1", nome: "Noir", ordine: 1, origine: "agente", stato: "accesa", medium: "movie", semi: 1, titoli: 40 }],
+            },
+            {
+              id: "ist_9",
+              creataIl: "2026-12-23T19:00:00.000Z",
+              durataMs: 120,
+              esito: "errore",
+              viva: false,
+              errore: { code: "motore_giu", message: "Motore giù" },
+              righe: [],
+            },
+          ],
+        }),
+    });
+
+    const res = await h.run("istantanee", { profileId: "p_gen" });
+    expect(h.calls[0]).toMatchObject({
+      method: "GET",
+      path: "/api/agent/v1/istantanee?profileId=p_gen",
+      auth: "Bearer tok-segreto-lettore",
+    });
+    expect(res.data.totale).toBe(2);
+    expect(res.data.troncato).toBe(false);
+    expect((res.data.istantanee as Array<Record<string, unknown>>)[0]?.viva).toBe(true);
+    expect((res.data.istantanee as Array<Record<string, unknown>>)[1]?.esito).toBe("errore");
+  });
+
+  test("torna_istantanea chiama POST /api/agent/v1/istantanee/:id/attiva e rifiuta id vuoto", async () => {
+    const h = createHarness({
+      handler: () =>
+        jsonResponse({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_old/1" },
+          id: "ist_old/1",
+          creataIl: "2026-12-23T12:00:00.000Z",
+          durataMs: 1900,
+          righe: [],
+        }),
+    });
+
+    const bad = await h.run("torna_istantanea", { id: "   " });
+    expect(bad.data.status).toBe("error");
+    expect(bad.data.code).toBe("richiesta_non_valida");
+    expect(h.calls).toHaveLength(0);
+
+    const res = await h.run("torna_istantanea", { id: "ist_old/1", profileId: "p_gen" });
+    expect(h.calls[0]).toMatchObject({
+      method: "POST",
+      path: "/api/agent/v1/istantanee/ist_old%2F1/attiva",
+      auth: "Bearer tok-segreto-lettore",
+      body: { profileId: "p_gen" },
+    });
+    expect(res.data.id).toBe("ist_old/1");
+    expect(res.data.totaleRighe).toBe(0);
+  });
+
+  test("segna_gusto e togli_gusto chiamano POST e DELETE /api/agent/v1/signals e vietano library", async () => {
+    const h = createHarness({
+      handler: (call) => {
+        if (call.method === "POST") {
+          return jsonResponse({
+            profileId: "p_gen",
+            tmdbId: 603,
+            tipo: "loved",
+            source: "agent",
+            at: "2026-12-20T18:30:00.000Z",
+          });
+        }
+        return jsonResponse({
+          profileId: "p_gen",
+          tmdbId: 603,
+          tipo: "loved",
+          rimosso: true,
+        });
+      },
+    });
+
+    const addTool = h.byName.get("segna_gusto")!;
+    expect(Value.Check(addTool.parameters, { tmdbId: 603, tipo: "library" })).toBe(false);
+
+    const added = await h.run("segna_gusto", {
+      tmdbId: 603,
+      tipo: "loved",
+      at: "2026-12-20T18:30:00.000Z",
+      profileId: "p_gen",
+    });
+    expect(h.calls[0]).toMatchObject({
+      method: "POST",
+      path: "/api/agent/v1/signals",
+      auth: "Bearer tok-segreto-lettore",
+      body: {
+        tmdbId: 603,
+        tipo: "loved",
+        at: "2026-12-20T18:30:00.000Z",
+        profileId: "p_gen",
+      },
+    });
+    expect(added.data.source).toBe("agent");
+
+    const removed = await h.run("togli_gusto", {
+      tmdbId: 603,
+      tipo: "loved",
+      profileId: "p_gen",
+    });
+    expect(h.calls[1]).toMatchObject({
+      method: "DELETE",
+      path: "/api/agent/v1/signals?tmdbId=603&tipo=loved&profileId=p_gen",
+      auth: "Bearer tok-segreto-lettore",
+    });
+    expect(removed.data.rimosso).toBe(true);
+  });
+
+  test("errori 401/404/409/503, timeout e segreto mancante sui tool di scrittura sono sempre leggibili", async () => {
+    for (const [httpStatus, code, message, expectedStatus] of [
+      [401, "non_autenticato", "Token scaduto", 401],
+      [404, "non_trovato", "Istantanea inesistente", 404],
+      [409, "compilazione_in_corso", "Lock attivo", 409],
+      [503, "motore_giu", "Motore offline", 503],
+    ] as const) {
+      const h = createHarness({
+        handler: () => jsonResponse({ error: { code, message } }, httpStatus),
+      });
+      const res = await h.run("compila");
+      expect(res.data.status).toBe("error");
+      expect(res.data.code).toBe(code);
+      expect(res.data.httpStatus).toBe(expectedStatus);
+      expect(res.data.message).toBe(message);
+      expect(res.text).not.toContain("tok-segreto-lettore");
+    }
+
+    const yacaTimeout = createYacaClient({
+      baseUrl: "https://yaca.test",
+      timeoutMs: 25,
+      getSecret: () => "tok-timeout-write",
+      fetchImpl: ((_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            const err = new Error("Aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        })) as unknown as typeof fetch,
+    });
+    const compileTool = createTools(makeCtx(), { yaca: yacaTimeout }).find(
+      (t) => t.name === "compila",
+    )!;
+    const timeoutOut = await compileTool.execute("call-t", {}, undefined, undefined, {} as any);
+    const timeoutData = JSON.parse(
+      (timeoutOut.content[0] as { text: string }).text,
+    ) as Record<string, unknown>;
+    expect(timeoutData.status).toBe("error");
+    expect(timeoutData.code).toBe("timeout");
+    expect(timeoutData.httpStatus).toBe(503);
+
+    const hNoSecret = createHarness({
+      getSecret: (instanceId, key) => {
+        throw new SecretNotSetError(instanceId, key);
+      },
+    });
+    const noSecretRes = await hNoSecret.run("segna_gusto", { tmdbId: 603, tipo: "liked" });
+    expect(noSecretRes.data.status).toBe("error");
+    expect(noSecretRes.data.code).toBe("secret_missing");
+    expect(hNoSecret.calls).toHaveLength(0);
   });
 });
