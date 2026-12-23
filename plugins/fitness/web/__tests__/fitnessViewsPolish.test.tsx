@@ -63,7 +63,7 @@ describe("Fitness polish", () => {
             isTrainingDay: true,
             todayTargets: { kcal: 2400, proteinG: 180, carbsG: 260, fatG: 70 },
             todayConsumed: { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 },
-            activePlan: null,
+            activePlan: { id: "plan-1", name: "Recomp Mediterranea" },
             todayLogs: [],
             recentCheckins: [],
             latestWeightKg: null,

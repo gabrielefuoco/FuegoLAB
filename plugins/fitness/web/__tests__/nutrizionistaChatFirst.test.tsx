@@ -213,6 +213,68 @@ describe("Nutrizionista chat-first (ticket 231)", () => {
     }
   });
 
+  test("Oggi senza piano: stato vuoto che porta in chat, con i campi che mancano (nessun form)", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("profile/completeness")) {
+        return json({
+          profile: null,
+          completeness: {
+            hasProfile: false,
+            complete: false,
+            missingRequired: ["sex", "heightCm"],
+            missingRecommended: [],
+            nextFieldToAsk: "sex",
+            canEstimateTdee: false,
+            tdeeFormulaAvailable: null,
+            summary: "",
+          },
+          tdeeEstimate: {
+            ok: false,
+            reason: "missing_profile",
+            missingFields: ["sex"],
+            message: "",
+          },
+        });
+      }
+      if (url.includes("nutrition-state")) {
+        return json({
+          ...NUTRITION_STATE,
+          activePlan: null,
+          todayTargets: null,
+          todayConsumed: { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 },
+          todayRemaining: null,
+          todayLogs: [],
+          latestWeightKg: null,
+          latestBfPct: null,
+          weightTrend14dKg: null,
+          recentCheats7d: 0,
+        });
+      }
+      if (url.includes("plans/active")) return json(null);
+      return json([]);
+    }) as typeof fetch;
+
+    const drafts: DraftCall[] = [];
+    const host = monta(
+      <OggiView onOpenChatDraft={(text, agentId) => drafts.push({ text, agentId })} />,
+    );
+    await flush();
+
+    expect(host.textContent).toContain("Nessun piano attivo");
+    expect(host.textContent).toContain("Il Nutrizionista ti conosce in poche domande");
+    expect(host.textContent).toContain("Mancano: sesso, altezza.");
+    expect(host.querySelectorAll("input, select, textarea")).toHaveLength(0);
+
+    const inizia = bottonePerTesto(host, "Inizia in chat");
+    expect(inizia).not.toBeNull();
+    clicca(inizia!);
+    expect(drafts.at(-1)).toEqual({
+      text: "Ciao! Aiutami a completare il mio profilo fitness per calcolare il TDEE.",
+      agentId: "dietitian",
+    });
+  });
+
   test("Piano: in lettura con «Modifica in chat» che lascia la frase pronta", async () => {
     mockApi();
     const drafts: DraftCall[] = [];

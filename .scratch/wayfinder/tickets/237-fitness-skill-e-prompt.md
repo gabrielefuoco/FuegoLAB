@@ -2,12 +2,12 @@
 id: 237
 title: "Fitness: skill per agente e prompt corti (metodo nelle skill, artefatti su richiesta)"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [230]
 milestone: M18
 created: 2026-12-23
-closed: null
+closed: 2026-12-23
 ---
 
 ## Question
@@ -49,3 +49,34 @@ richiesta.
   il rimando esplicito («leggi la skill prima di proporre»).
 - Due skill con lo stesso nome in agente/plugin diversi si sovrascrivono nel workspace: nomi distinti.
 - Non inventare regole nuove qui: la skill scrive ciò che i motori sanno già fare.
+
+## Resolution
+
+Chiuso il 2026-12-23 (insieme a 236: i due si toccano in `prompts.ts`).
+
+1. **Skill del Coach** — `plugins/fitness/server/skill/palestra/`: `SKILL.md` (metodo in una
+   pagina: prima i dati, quando salire, stallo, deload su ACWR > 1,35, struttura, scrittura via
+   `gym_propose_template`, evento di sessione chiusa, artefatti su richiesta) +
+   `references/progressione.md` (e1RM Epley estesa, RPE/RIR, regole di salto, stallo, ACWR) +
+   `references/schede.md` (frequenza, esercizi a seduta, 4 settimane, esempio JSON di
+   `gym_propose_template` con `targetSets` e `scheduleWorkout`).
+2. **Skill del Nutrizionista** — `plugins/fitness/server/skill/nutrizione/`: `SKILL.md`
+   (mediterranea, stagionalità, porzioni tonde, sgarri redistribuiti, esclusioni, onboarding con
+   i moduli, card HITL, SOLO LOCALE, lettura allenamento) + `references/piano.md` (target
+   training/riposo, sgarri, esclusioni/preferenze, settimana tipo) + `references/ricette.md`
+   (composizione dello slot, `diet_calculate_recipe` → `diet_propose_recipe`, porzioni).
+3. **Caricamento** — `plugins/fitness/server/skill.ts` (lettura dei file, tollerante ai mancanti)
+   e `skillSeeds` sui due agenti in `index.ts`: `<workspace>/skills/palestra/` e
+   `<workspace>/skills/nutrizione/`; il Core semina già `artefatti` e `moduli`.
+4. **Prompt corti** — `prompts.ts` riscritto: ~20 righe per agente con ruolo/tono, `PERIMETRO`
+   (cosa legge dell'altro, cosa non scrive, numeri dal motore, HITL, rilettura, esiti delle card,
+   moduli per i dati mancanti), `METODO` (rimando alla propria skill), `ARTEFATTI` (solo su
+   richiesta). Il Coach conserva le regole dell'evento «sessione chiusa in automatico».
+5. **Test** — nuovo `plugins/fitness/server/__tests__/fitnessSkills.test.ts` (5: `skillSeeds`
+   presenti e file non vuoti; contenuti chiave di `palestra` e `nutrizione`; caricamento nel
+   workspace con `loadAgentSkills` — nome e descrizione nel prompt, corpo su disco; prompt corti
+   ≤ 30 righe non vuote con perimetro/HITL/motore/skill/artefatti). Aggiornati gli assert sui
+   prompt esistenti (`fitnessProfileAndCatalog`: `propose_form`/`moduli` al posto di «UNA SOLA
+   domanda per volta»).
+
+Verifica: `bun run typecheck` verde; `bun test plugins/fitness` 113 pass 0 fail.

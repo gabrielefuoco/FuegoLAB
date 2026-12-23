@@ -131,7 +131,7 @@ function installaFetchFinto() {
         todayTargets: { kcal: 2460, proteinG: 175, carbsG: 260, fatG: 80 },
         todayConsumed: { kcal: 913, proteinG: 48, carbsG: 118, fatG: 28 },
         todayRemaining: { kcal: 1547, proteinG: 127, carbsG: 142, fatG: 52 },
-        activePlan: null,
+        activePlan: { id: "plan-1", name: "Recomp Mediterranea" },
         todayLogs: [],
         recentCheckins: [],
         latestWeightKg: 93,

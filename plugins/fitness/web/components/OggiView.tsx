@@ -236,6 +236,49 @@ export function OggiView({ onOpenChatDraft }: OggiViewProps) {
           />
         ) : (
           <div className="divide-y divide-subtle">
+            {!nutritionState?.activePlan ? (
+              <>
+                <section className="px-4 py-6">
+                  <div className="text-micro font-semibold uppercase tracking-wider text-muted">
+                    {t("fitnessDiet.emptyPlanKicker")}
+                  </div>
+                  <h2 className="mt-1 text-title text-primary">
+                    {t("fitnessDiet.emptyPlanTitle")}
+                  </h2>
+                  <p className="mt-1 text-body text-secondary">
+                    {completeness?.complete
+                      ? t("fitnessDiet.emptyPlanHintWithProfile")
+                      : t("fitnessDiet.emptyPlanHint")}
+                  </p>
+                  {missingLabels.requiredLabels.length > 0 && (
+                    <p className="mt-2 text-meta text-secondary">
+                      {t("fitnessDiet.missingFields", {
+                        fields: missingLabels.requiredLabels.join(", "),
+                      })}
+                    </p>
+                  )}
+                  <Button
+                    variant="soft"
+                    size="md"
+                    className="mt-3"
+                    onClick={() =>
+                      onOpenChatDraft(
+                        completeness?.complete
+                          ? t("fitnessDiet.createPlanPrompt")
+                          : t("fitnessDiet.completeProfilePrompt"),
+                        "dietitian",
+                      )
+                    }
+                  >
+                    {completeness?.complete
+                      ? t("fitnessDiet.createPlanInChat")
+                      : t("fitnessDiet.emptyStartInChat")}
+                  </Button>
+                </section>
+                <ChatChips onOpenChatDraft={onOpenChatDraft} />
+              </>
+            ) : (
+              <>
             {/* Target del giorno */}
             <section className="space-y-3 px-4 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-meta">
@@ -383,52 +426,55 @@ export function OggiView({ onOpenChatDraft }: OggiViewProps) {
               )}
             </section>
 
-            {/* Le azioni sono frasi pronte per la chat */}
-            <section>
-              <SectionHeader title={t("fitnessDiet.chatTitle")} />
-              <div className="flex flex-wrap gap-1.5 px-4 py-3">
-                <Chip
-                  onClick={() =>
-                    onOpenChatDraft(t("fitnessDiet.quickAtePrompt"), "dietitian")
-                  }
-                >
-                  {t("fitnessDiet.quickAte")}
-                </Chip>
-                <Chip
-                  onClick={() =>
-                    onOpenChatDraft(
-                      t("fitnessDiet.quickWeightPrompt"),
-                      "dietitian",
-                    )
-                  }
-                >
-                  {t("fitnessDiet.quickWeight")}
-                </Chip>
-                <Chip
-                  onClick={() =>
-                    onOpenChatDraft(
-                      t("fitnessDiet.quickCheatPrompt"),
-                      "dietitian",
-                    )
-                  }
-                >
-                  {t("fitnessDiet.quickCheat")}
-                </Chip>
-                <Chip
-                  onClick={() =>
-                    onOpenChatDraft(
-                      t("fitnessDiet.quickDinnerPrompt"),
-                      "dietitian",
-                    )
-                  }
-                >
-                  {t("fitnessDiet.quickDinner")}
-                </Chip>
-              </div>
-            </section>
+            <ChatChips onOpenChatDraft={onOpenChatDraft} />
+              </>
+            )}
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+/** Le quattro frasi pronte per la chat del Nutrizionista (ticket 231). */
+function ChatChips({
+  onOpenChatDraft,
+}: {
+  onOpenChatDraft: (text: string, agentId: FitnessAgentId) => void;
+}) {
+  return (
+    <section>
+      <SectionHeader title={t("fitnessDiet.chatTitle")} />
+      <div className="flex flex-wrap gap-1.5 px-4 py-3">
+        <Chip
+          onClick={() =>
+            onOpenChatDraft(t("fitnessDiet.quickAtePrompt"), "dietitian")
+          }
+        >
+          {t("fitnessDiet.quickAte")}
+        </Chip>
+        <Chip
+          onClick={() =>
+            onOpenChatDraft(t("fitnessDiet.quickWeightPrompt"), "dietitian")
+          }
+        >
+          {t("fitnessDiet.quickWeight")}
+        </Chip>
+        <Chip
+          onClick={() =>
+            onOpenChatDraft(t("fitnessDiet.quickCheatPrompt"), "dietitian")
+          }
+        >
+          {t("fitnessDiet.quickCheat")}
+        </Chip>
+        <Chip
+          onClick={() =>
+            onOpenChatDraft(t("fitnessDiet.quickDinnerPrompt"), "dietitian")
+          }
+        >
+          {t("fitnessDiet.quickDinner")}
+        </Chip>
+      </div>
+    </section>
   );
 }

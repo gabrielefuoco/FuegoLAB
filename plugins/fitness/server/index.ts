@@ -34,6 +34,12 @@ import { mountProfileRoutes } from "./routes/profile";
 import { fitnessSchema } from "./schema";
 import { ensureFoodCatalogue } from "./seed/catalogue";
 import {
+  NUTRIZIONE_SKILL_DIRNAME,
+  PALESTRA_SKILL_DIRNAME,
+  nutrizioneSkillFiles,
+  palestraSkillFiles,
+} from "./skill";
+import {
   STALE_SESSION_AFTER_MS,
   closeStaleActiveWorkouts,
   staleSessionEventText,
@@ -102,6 +108,8 @@ export function createFitnessBackendApp(
     ],
     // File sì, comandi no (come il Libraio): note e schede nel workspace, nessuna shell.
     toolbox: { workspace: true, sandbox: false, skills: "readonly" },
+    // Il metodo del Coach (ticket 237): skill seminata in <workspace>/skills/palestra/.
+    skillSeeds: { [PALESTRA_SKILL_DIRNAME]: palestraSkillFiles() },
     toolLabels: GYM_TOOL_LABELS,
     createTools: (ctx) =>
       createGymCoachTools(ctx, {
@@ -133,6 +141,8 @@ export function createFitnessBackendApp(
     // File sì, comandi no (come il Libraio e il coach): la pagina File del dietista mostrava
     // «questo agente non ha un workspace» — vera come stato, inutile come prodotto.
     toolbox: { workspace: true, sandbox: false, skills: "readonly" },
+    // Il metodo del Nutrizionista (ticket 237): skill in <workspace>/skills/nutrizione/.
+    skillSeeds: { [NUTRIZIONE_SKILL_DIRNAME]: nutrizioneSkillFiles() },
     toolLabels: DIET_TOOL_LABELS,
     createTools: (ctx) =>
       createDietitianTools(ctx, {

@@ -693,6 +693,13 @@ export const STRINGS_IT = {
     loadError: "Impossibile caricare i dati nutrizionali",
     todayTargets: "Target di oggi",
     createPlanInChat: "Crea piano in chat",
+    emptyPlanKicker: "Nessun piano attivo",
+    emptyPlanTitle: "Il Nutrizionista ti conosce in poche domande",
+    emptyPlanHint:
+      "Ti chiede i numeri con un modulo in chat, calcola TDEE e target con il motore e ti propone il piano: lo confermi lì, e da qui vedi come sta andando.",
+    emptyPlanHintWithProfile:
+      "Il profilo c'è: chiedi al Nutrizionista di preparare il tuo piano.",
+    emptyStartInChat: "Inizia in chat",
     calories: "Calorie",
     proteins: "Proteine",
     carbs: "Carboidrati",

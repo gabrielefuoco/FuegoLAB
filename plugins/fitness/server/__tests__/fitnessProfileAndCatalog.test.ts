@@ -461,10 +461,13 @@ describe("Ticket 033 — Tool HITL diet_propose_profile_setup, prompt e guardia 
     );
     expect(fitness.getProfile("user-a")?.estimatedTdeeKcal).toBe(2952);
 
-    // 7. Prompt Nutrizionista include onboarding passo-passo e divieto di inventare BF/TDEE
+    // 7. Prompt Nutrizionista: onboarding con i moduli (ticket 236), card del profilo,
+    //    divieto di inventare BF/TDEE.
     expect(DIETITIAN_SYSTEM_PROMPT).toContain("profileCompleteness");
-    expect(DIETITIAN_SYSTEM_PROMPT).toContain("UNA SOLA domanda per volta");
-    expect(DIETITIAN_SYSTEM_PROMPT).toContain("non lo so");
+    expect(DIETITIAN_SYSTEM_PROMPT).toContain("propose_form");
+    expect(DIETITIAN_SYSTEM_PROMPT).toContain("moduli");
+    expect(DIETITIAN_SYSTEM_PROMPT).toContain("diet_propose_profile_setup");
+    expect(DIETITIAN_SYSTEM_PROMPT).toContain("non inventare");
   });
 
   test("REST GET /fitness/profile/completeness e PUT /fitness/profile validano i range", async () => {
