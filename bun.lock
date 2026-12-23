@@ -87,6 +87,27 @@
         "typescript": "7.0.2",
       },
     },
+    "plugins/film": {
+      "name": "@fuegolab/plugin-film",
+      "version": "0.1.0",
+      "dependencies": {
+        "@fuegolab/shared": "workspace:*",
+        "@tanstack/react-query": "^5.70.0",
+        "drizzle-orm": "0.45.4",
+        "hono": "5.0.0",
+        "lucide-react": "^0.480.0",
+        "react": "^19.0.0",
+        "react-dom": "^19.0.0",
+        "react-router-dom": "^7.4.0",
+        "typebox": "1.4.8",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.5",
+        "@types/react": "^19.0.0",
+        "@types/react-dom": "^19.0.0",
+        "typescript": "7.0.2",
+      },
+    },
     "plugins/fitness": {
       "name": "@fuegolab/plugin-fitness",
       "version": "0.1.0",
@@ -177,6 +198,7 @@
         "@fuegolab/plugin-books": "workspace:*",
         "@fuegolab/plugin-briefing": "workspace:*",
         "@fuegolab/plugin-files": "workspace:*",
+        "@fuegolab/plugin-film": "workspace:*",
         "@fuegolab/plugin-fitness": "workspace:*",
         "@fuegolab/plugin-media": "workspace:*",
         "@fuegolab/plugin-studio": "workspace:*",
@@ -212,6 +234,7 @@
         "@fuegolab/plugin-books": "workspace:*",
         "@fuegolab/plugin-briefing": "workspace:*",
         "@fuegolab/plugin-files": "workspace:*",
+        "@fuegolab/plugin-film": "workspace:*",
         "@fuegolab/plugin-fitness": "workspace:*",
         "@fuegolab/plugin-media": "workspace:*",
         "@fuegolab/plugin-studio": "workspace:*",
@@ -597,6 +620,8 @@
     "@fuegolab/plugin-briefing": ["@fuegolab/plugin-briefing@workspace:plugins/briefing"],
 
     "@fuegolab/plugin-files": ["@fuegolab/plugin-files@workspace:plugins/files"],
+
+    "@fuegolab/plugin-film": ["@fuegolab/plugin-film@workspace:plugins/film"],
 
     "@fuegolab/plugin-fitness": ["@fuegolab/plugin-fitness@workspace:plugins/fitness"],
 

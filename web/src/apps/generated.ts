@@ -6,6 +6,7 @@
 import BooksManifest from "@fuegolab/plugin-books/web";
 import BriefingManifest from "@fuegolab/plugin-briefing/web";
 import FilesManifest from "@fuegolab/plugin-files/web";
+import FilmManifest from "@fuegolab/plugin-film/web";
 import FitnessManifest from "@fuegolab/plugin-fitness/web";
 import MediaManifest from "@fuegolab/plugin-media/web";
 import StudioManifest from "@fuegolab/plugin-studio/web";
@@ -18,6 +19,7 @@ export const discoveredFrontendApps: readonly FrontendAppManifest[] = [
   BooksManifest,
   BriefingManifest,
   FilesManifest,
+  FilmManifest,
   FitnessManifest,
   MediaManifest,
   StudioManifest,

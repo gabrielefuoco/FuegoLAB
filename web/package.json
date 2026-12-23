@@ -16,6 +16,7 @@
     "@fuegolab/plugin-books": "workspace:*",
     "@fuegolab/plugin-briefing": "workspace:*",
     "@fuegolab/plugin-files": "workspace:*",
+    "@fuegolab/plugin-film": "workspace:*",
     "@fuegolab/plugin-fitness": "workspace:*",
     "@fuegolab/plugin-media": "workspace:*",
     "@fuegolab/plugin-studio": "workspace:*",

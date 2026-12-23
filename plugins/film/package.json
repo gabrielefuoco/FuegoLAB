@@ -1,0 +1,27 @@
+{
+  "name": "@fuegolab/plugin-film",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./web": "./web/index.ts",
+    "./server": "./server/index.ts"
+  },
+  "dependencies": {
+    "@fuegolab/shared": "workspace:*",
+    "@tanstack/react-query": "^5.70.0",
+    "drizzle-orm": "0.45.4",
+    "hono": "5.0.0",
+    "lucide-react": "^0.480.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.4.0",
+    "typebox": "1.4.8"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "7.0.2"
+  }
+}

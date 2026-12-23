@@ -1,0 +1,300 @@
+import { sql } from "drizzle-orm";
+import { Hono } from "hono";
+import { Type } from "typebox";
+import Value from "typebox/value";
+import type { AppEnv } from "@core/auth/types";
+import { db as defaultDb, type CoreDb } from "@core/db/client";
+import { jsonError } from "@core/http/errors";
+import {
+  createInstanceResolver,
+  requestInstanceId,
+  type InstanceResolver,
+} from "@core/instances";
+import {
+  defineBackendApp,
+  type RegisteredBackendApp,
+} from "@core/registry/defineBackendApp";
+import type { BackendAgentDefinition } from "@core/registry/types";
+import type { PluginSecretReader } from "@core/secrets/service";
+import { filmCapabilities } from "../capabilities";
+import { YACA_SYSTEM_PROMPT } from "./prompt";
+import {
+  FILM_TOKEN_SECRET_KEY,
+  YacaApiError,
+  buildYacaTokenLabel,
+  createYacaClient,
+  type YacaClientOptions,
+} from "./yacaClient";
+
+const OnboardingBodySchema = Type.Object(
+  {
+    email: Type.String({ minLength: 1, maxLength: 320 }),
+    password: Type.String({ minLength: 1, maxLength: 1024 }),
+  },
+  { additionalProperties: false },
+);
+
+export interface CreateFilmBackendAppOptions {
+  db?: CoreDb;
+  /** Risolve l'istanza di una rotta (`?instance=` o istanza di default dell'utente). */
+  resolveInstance?: InstanceResolver;
+  /** Lettore dei segreti d'istanza passato dal Core (in sola lettura). */
+  getSecret?: PluginSecretReader;
+  /** Configurazione opzionale del client YACA (baseUrl, timeout, fetchImpl nei test). */
+  yaca?: Omit<YacaClientOptions, "getSecret">;
+}
+
+/**
+ * Legge il ruolo dell'utente nell'istanza via SQL grezzo: `instance_members` è del Core
+ * e non rientra fra le tabelle dello scoped db del plugin (stesso pattern di `media`).
+ */
+function instanceRole(
+  database: CoreDb,
+  instanceId: string,
+  userId: string,
+): string | null {
+  try {
+    const row = database.get(
+      sql`select role from instance_members where instance_id = ${instanceId} and user_id = ${userId}`,
+    ) as unknown;
+    if (typeof row === "string") return row;
+    if (Array.isArray(row)) {
+      return typeof row[0] === "string" ? row[0] : null;
+    }
+    if (row && typeof row === "object") {
+      const role = (row as { role?: unknown }).role;
+      return typeof role === "string" ? role : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function createFilmBackendApp(
+  options: CreateFilmBackendAppOptions = {},
+): RegisteredBackendApp {
+  const database = options.db ?? defaultDb;
+  const resolveInstance =
+    options.resolveInstance ?? createInstanceResolver(database);
+  const yaca = createYacaClient({
+    ...(options.yaca ?? {}),
+    ...(options.getSecret ? { getSecret: options.getSecret } : {}),
+  });
+
+  const yacaAgent: BackendAgentDefinition = {
+    id: "yaca",
+    name: "YACA",
+    systemPrompt: YACA_SYSTEM_PROMPT,
+    thinkingLevel: "low",
+    toolbox: { workspace: false, sandbox: false, skills: "off" },
+    createTools: () => [],
+  };
+
+  return defineBackendApp({
+    id: "film",
+    capabilities: filmCapabilities,
+    defaultInstanceName: "Cinema",
+    secrets: [{ key: FILM_TOKEN_SECRET_KEY, label: "Token API YACA" }],
+    agents: { yaca: yacaAgent },
+    hitlHandlers: {},
+
+    mountRoutes(api: Hono<AppEnv>) {
+      const readBody = async (c: Parameters<typeof jsonError>[0]) => {
+        try {
+          return await c.req.json();
+        } catch {
+          return undefined;
+        }
+      };
+
+      // GET /api/film/status?instance=
+      // Non espone mai il token: legge il segreto solo lato server per interrogare YACA.
+      api.get("/film/status", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+
+        const tokenRead = yaca.readToken(instanceId);
+        if (!tokenRead.ok) {
+          if (tokenRead.reason === "missing") {
+            return c.json({
+              connected: false,
+              status: "disconnected" as const,
+              profiles: [],
+              activeProfileId: null,
+              baseUrl: yaca.baseUrl,
+            });
+          }
+          return c.json({
+            connected: false,
+            status: "error" as const,
+            errorCode: tokenRead.code,
+            error: tokenRead.message,
+            profiles: [],
+            activeProfileId: null,
+            baseUrl: yaca.baseUrl,
+          });
+        }
+
+        try {
+          const { profiles, activeProfileId } = await yaca.listProfiles(tokenRead.token);
+          return c.json({
+            connected: true,
+            status: "ok" as const,
+            profiles,
+            activeProfileId,
+            baseUrl: yaca.baseUrl,
+          });
+        } catch (err) {
+          const yacaErr =
+            err instanceof YacaApiError
+              ? err
+              : new YacaApiError({
+                  code: "errore_yaca",
+                  message: "Impossibile verificare lo stato su YACA.",
+                  status: 503,
+                  kind: "unreachable",
+                });
+          return c.json({
+            connected: false,
+            status: "error" as const,
+            errorCode: yacaErr.code,
+            error: yacaErr.message,
+            profiles: [],
+            activeProfileId: null,
+            baseUrl: yaca.baseUrl,
+          });
+        }
+      });
+
+      // POST /api/film/onboarding?instance= — solo titolare
+      //
+      // Perché il token torna nella risposta: il Core custodisce `instance_secrets` ed espone
+      // ai plugin solo `getSecret` (sola lettura). La scrittura passa quindi dal pannello del
+      // titolare tramite `putInstanceSecret(instanceId, "token", token)` — stesso confine di
+      // fiducia del pannello segreti generico del Core. Password e `stremioAuthKey` vengono
+      // usate una volta sola e buttate; né credenziali né token vengono loggati o messi in URL.
+      api.post("/film/onboarding", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        if (instanceRole(database, instanceId, user.id) !== "owner") {
+          return jsonError(
+            c,
+            "FORBIDDEN",
+            "Solo il titolare può collegare l'account YACA dell'istanza",
+            403,
+          );
+        }
+
+        const body = await readBody(c);
+        if (body === undefined || !Value.Check(OnboardingBodySchema, body)) {
+          return jsonError(c, "VALIDATION", "Inserisci email e password Stremio.", 400);
+        }
+
+        const email = body.email.trim();
+        const password = body.password;
+        if (!email || !password) {
+          return jsonError(c, "VALIDATION", "Inserisci email e password Stremio.", 400);
+        }
+
+        try {
+          const authKey = await yaca.loginStremio(email, password);
+          const auth = await yaca.authenticateWithStremioKey(
+            authKey,
+            buildYacaTokenLabel(instanceId),
+          );
+          return c.json({
+            connected: true,
+            token: auth.token,
+            profiles: auth.profiles,
+            activeProfileId: auth.activeProfileId,
+          });
+        } catch (err) {
+          if (err instanceof YacaApiError) {
+            return c.json(
+              {
+                code: err.code,
+                message: err.message,
+              },
+              err.status as 400 | 401 | 404 | 429 | 502 | 503,
+            );
+          }
+          return jsonError(
+            c,
+            "INTERNAL",
+            "Impossibile completare il collegamento con YACA.",
+            500,
+          );
+        }
+      });
+
+      // POST /api/film/disconnect?instance= — solo titolare
+      //
+      // Revoca il token remoto su YACA in best effort usando `getSecret`. Il segreto locale
+      // viene poi cancellato sempre dal pannello con `deleteInstanceSecret` (anche se YACA
+      // è irraggiungibile), perché il Core custodisce i segreti e il plugin li legge soltanto.
+      api.post("/film/disconnect", async (c) => {
+        const user = c.get("user");
+        const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+        if (instanceRole(database, instanceId, user.id) !== "owner") {
+          return jsonError(
+            c,
+            "FORBIDDEN",
+            "Solo il titolare può disconnettere l'account YACA dell'istanza",
+            403,
+          );
+        }
+
+        const tokenRead = yaca.readToken(instanceId);
+        if (!tokenRead.ok) {
+          return c.json({
+            revoked: false,
+            warning:
+              tokenRead.reason === "unavailable"
+                ? "Impossibile leggere il token salvato per la revoca remota; rimuovo il segreto locale."
+                : undefined,
+          });
+        }
+
+        try {
+          await yaca.revokeToken(tokenRead.token);
+          return c.json({ revoked: true });
+        } catch (err) {
+          // Un 401 indica che il token era già revocato o non più valido su YACA.
+          if (err instanceof YacaApiError && err.status === 401) {
+            return c.json({ revoked: true });
+          }
+          return c.json({
+            revoked: false,
+            warning:
+              "YACA non è raggiungibile per revocare il token remoto: il segreto locale è stato comunque rimosso.",
+          });
+        }
+      });
+    },
+  });
+}
+
+/** Dichiarazione statica usata dal registry generato (`scripts/gen-plugin-registry.ts`). */
+export const filmBackendApp: RegisteredBackendApp = createFilmBackendApp();
+
+export {
+  DEFAULT_STREMIO_LOGIN_URL,
+  DEFAULT_YACA_BASE_URL,
+  DEFAULT_YACA_TIMEOUT_MS,
+  FILM_TOKEN_SECRET_KEY,
+  YacaApiError,
+  buildYacaTokenLabel,
+  createYacaClient,
+  resolveYacaBaseUrl,
+  type TokenReadResult,
+  type YacaAuthResponse,
+  type YacaClient,
+  type YacaClientOptions,
+  type YacaErrorKind,
+  type YacaProfile,
+  type YacaProfileTipo,
+  type YacaProfilesResult,
+} from "./yacaClient";
+
+export default filmBackendApp;
