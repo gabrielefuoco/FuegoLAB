@@ -1,6 +1,6 @@
 # Mappa 12 — Fitness v2: due pannelli, nutrizionista chat-first, allenamento
 
-`wayfinder:map` · aperta 2026-12-23 · convenzioni in [TRACKER.md](TRACKER.md) · ticket `226`–`238`
+`wayfinder:map` · aperta 2026-12-23 · convenzioni in [TRACKER.md](TRACKER.md) · ticket `226`–`238`, follow-up `239`–`242`
 
 Nasce dal grilling con la persona (22–23 dicembre 2026) e dal prototipo iterato in
 `.scratch/proto/fitness-v2.html`. Il plugin Fitness era rimasto alla prima bozza: **un** pannello
@@ -79,7 +79,12 @@ precedenti, lo scrive e lo dice con una **notifica** (niente messaggio in chat).
 
 ## I ticket aperti
 
-<!-- nessuno: mappa 12 tutta chiusa il 2026-12-23 (226–238) -->
+Follow-up aperti il 2026-12-23 (residui dichiarati nelle Resolution 228–238, non fuori destinazione):
+
+- [Fitness: verifica visiva dal vivo e ui:check dopo la mappa 12](tickets/239-fitness-verifica-visiva-dal-vivo.md) — `bun run ui:check` e giro a schermo dei due pannelli (chiaro/scuro, telefono), non fatto dopo 231–237.
+- [Fitness: cestino della singola serie nel ledger in sessione](tickets/240-fitness-cestino-serie-ledger.md) — correggere una serie sbagliata senza uscire dalla sessione (232 aveva tolto il cestino).
+- [Fitness: sessione dimenticata chiusa dalla guardia](tickets/241-fitness-guardia-sessione-dimenticata.md) — la chiusura di guardia all’avvio di una nuova sessione oggi non alza l’evento né fa stimare l’RPE.
+- [Fitness: il client web passa ?instance=](tickets/242-fitness-client-istanza.md) — le viste leggono solo la Palestra di default, non l’istanza attiva.
 
 ## Not yet specified
 
