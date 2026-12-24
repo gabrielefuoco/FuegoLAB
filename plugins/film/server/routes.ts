@@ -14,6 +14,13 @@ import type {
 } from "@core/secrets/service";
 import type { FilmDetailService } from "./detail";
 import {
+  collectCureRowIds,
+  extractLiveRowIds,
+  extractRequestedOrder,
+  findMissingCureRowIds,
+  verifyRequestedOrder,
+} from "./cureValidation";
+import {
   filmCureTopics,
   filmProfileDeleteTopics,
   filmProfileRenameTopics,
@@ -627,6 +634,33 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
     }
 
     try {
+      const effectiveProfileId = queryProfileId ?? bodyProfileId;
+      // Pre-validazione dei rowId citati contro l'istantanea viva (ticket film-v3/07):
+      // usa la GET leggera `/api/agent/v1/rows` (senza idratare poster/anteprime).
+      const { referenced } = collectCureRowIds(body.operazioni);
+      if (referenced.length > 0) {
+        const rowsQs = effectiveProfileId
+          ? `?${new URLSearchParams({ profileId: effectiveProfileId }).toString()}`
+          : "";
+        const liveRowsPayload = await yaca.requestForInstance(
+          instanceId,
+          `/api/agent/v1/rows${rowsQs}`,
+          { method: "GET" },
+        );
+        const { ids: liveRowIds } = extractLiveRowIds(liveRowsPayload);
+        const missing = findMissingCureRowIds(body.operazioni, liveRowIds);
+        if (missing) {
+          return c.json(
+            {
+              code: missing.code,
+              message: missing.message,
+              missingRowIds: missing.missingRowIds,
+            },
+            400,
+          );
+        }
+      }
+
       const saved = await yaca.putCureForInstance(
         instanceId,
         forwardBody,
@@ -640,6 +674,25 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
         instanceId,
         topics: filmCureTopics(queryProfileId ?? bodyProfileId),
       });
+
+      const requestedOrder = extractRequestedOrder(body.operazioni);
+      if (requestedOrder !== null && saved && typeof saved === "object" && !Array.isArray(saved)) {
+        const savedRecord = saved as Record<string, unknown>;
+        const savedOrder = Array.isArray(savedRecord.operazioni)
+          ? extractRequestedOrder(savedRecord.operazioni)
+          : null;
+        if (savedOrder !== null) {
+          const check = verifyRequestedOrder(requestedOrder, savedOrder);
+          if (!check.ok) {
+            return c.json({
+              ...savedRecord,
+              avviso: check.avviso,
+              idSpariti: check.idSpariti,
+            });
+          }
+        }
+      }
+
       return c.json(saved);
     } catch (err) {
       return respondYacaError(

@@ -98,7 +98,10 @@ function createHarness(options: {
     getSecret: options.getSecret ?? (() => "tok-segreto-lettore"),
   });
 
-  const tools = createTools(makeCtx(options.ctx), { yaca });
+  const tools = createTools(makeCtx(options.ctx), {
+    yaca,
+    compileRetryDelaysMs: [0, 0],
+  });
   const byName = new Map<string, CustomToolDefinition>(tools.map((t) => [t.name, t]));
 
   const run = async (name: string, params: Record<string, unknown> = {}) => {
@@ -760,6 +763,7 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
       operazioni: ops,
       expectedVersion: 3,
       profileId: "p_gen",
+      completo: true,
     });
 
     expect(h.calls).toHaveLength(2);
@@ -799,6 +803,11 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
     async (httpStatus, code, message, expectedStatus) => {
       const h = createHarness({
         handler: (call) => {
+          if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+            return jsonResponse({
+              righe: [{ rowId: "r_1", nome: "Vecchio", ordine: 1 }],
+            });
+          }
           if (call.method === "PUT" && call.path === "/api/agent/v1/cure") {
             return jsonResponse({
               versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_prev" },
@@ -819,7 +828,11 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
         operazioni: [{ op: "riga.rinomina", rowId: "r_1", nome: "Nuovo nome" }],
       });
 
-      expect(h.calls).toHaveLength(2);
+      const expectedCompileCalls = code === "compilazione_in_corso" ? 3 : 1;
+      expect(h.calls.filter((c) => c.method === "PUT")).toHaveLength(1);
+      expect(h.calls.filter((c) => c.path === "/api/agent/v1/compile")).toHaveLength(
+        expectedCompileCalls,
+      );
       expect(res.data.status).toBe("partial");
       expect(String(res.data.message)).toMatch(/cura salvata, compilazione fallita.*home precedente resta/i);
       expect((res.data.cura as Record<string, unknown>).versione).toBe(5);
@@ -841,7 +854,12 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
     "scrivi_cura con PUT %d (%s) NON chiama POST /compile",
     async (httpStatus, code, message) => {
       const h = createHarness({
-        handler: () => jsonResponse({ error: { code, message } }, httpStatus),
+        handler: (call) => {
+          if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+            return jsonResponse({ righe: [{ rowId: "r_1", nome: "Vecchio", ordine: 1 }] });
+          }
+          return jsonResponse({ error: { code, message } }, httpStatus);
+        },
       });
 
       const res = await h.run("scrivi_cura", {
@@ -849,8 +867,8 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
         expectedVersion: 1,
       });
 
-      expect(h.calls).toHaveLength(1);
-      expect(h.calls[0]?.method).toBe("PUT");
+      expect(h.calls.filter((c) => c.method === "PUT")).toHaveLength(1);
+      expect(h.calls.some((c) => c.path === "/api/agent/v1/compile")).toBe(false);
       expect(res.data.status).toBe("error");
       expect(res.data.code).toBe(code);
       expect(res.data.httpStatus).toBe(httpStatus);
@@ -892,7 +910,7 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
       auth: "Bearer tok-segreto-lettore",
       body: undefined,
     });
-    expect(res.data.id).toBe("ist_10");
+    expect(res.data.istantaneaId).toBe("ist_10");
     expect(res.data.durataMs).toBe(2400);
     expect(res.data.totaleRighe).toBe(1);
 
@@ -964,7 +982,7 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
       auth: "Bearer tok-segreto-lettore",
       body: { profileId: "p_gen" },
     });
-    expect(res.data.id).toBe("ist_old/1");
+    expect(res.data.istantaneaId).toBe("ist_old/1");
     expect(res.data.totaleRighe).toBe(0);
   });
 
@@ -1705,7 +1723,7 @@ describe("plugin film — tool cataloghi e libreria (ticket 13)", () => {
     });
     expect(res.data.compilazione).toMatchObject({
       esito: "ok",
-      id: "ist_natale",
+      istantaneaId: "ist_natale",
       totaleRighe: 1,
     });
   });
@@ -1757,6 +1775,19 @@ describe("plugin film — tool cataloghi e libreria (ticket 13)", () => {
     let failCompile = false;
     const h = createHarness({
       handler: (call) => {
+        if (call.method === "GET" && call.path === "/api/profilo/cataloghi") {
+          return jsonResponse({
+            profiloId: "p_gen",
+            tipo: "generale",
+            configVersion: "v14",
+            gruppi: {
+              tutti: [
+                { id: "cat_a", nome: "A", tipo: "film", media: "movie", fonte: "preset", attivo: true, ordine: 1 },
+                { id: "cat_b", nome: "B", tipo: "film", media: "movie", fonte: "preset", attivo: true, ordine: 2 },
+              ],
+            },
+          });
+        }
         if (call.path === "/api/profilo/cataloghi/ordine") {
           return jsonResponse({
             profiloId: "p_gen",
@@ -1785,13 +1816,13 @@ describe("plugin film — tool cataloghi e libreria (ticket 13)", () => {
     });
 
     const ok = await h.run("ordina_cataloghi", { ids: ["cat_b", "cat_a"] });
-    expect(h.calls[0]?.method).toBe("POST");
-    expect(h.calls[0]?.path).toBe("/api/profilo/cataloghi/ordine");
-    expect(h.calls[0]?.body).toEqual({ ids: ["cat_b", "cat_a"] });
-    expect(h.calls[1]?.path).toBe("/api/agent/v1/compile");
+    const orderCall = h.calls.find((c) => c.path === "/api/profilo/cataloghi/ordine");
+    expect(orderCall?.method).toBe("POST");
+    expect(orderCall?.body).toEqual({ ids: ["cat_b", "cat_a"] });
+    expect(h.calls.some((c) => c.path === "/api/agent/v1/compile")).toBe(true);
     expect(h.calls.some((c) => c.path.includes("/cure"))).toBe(false);
     expect(ok.data.status).toBe("ok");
-    expect(ok.data.compilazione).toMatchObject({ esito: "ok", id: "ist_ord" });
+    expect(ok.data.compilazione).toMatchObject({ esito: "ok", istantaneaId: "ist_ord" });
 
     failCompile = true;
     const partial = await h.run("ordina_cataloghi", { ids: ["cat_b", "cat_a"] });

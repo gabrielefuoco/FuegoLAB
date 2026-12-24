@@ -1030,6 +1030,9 @@ describe("plugin film — rotte proxy cura, compile e istantanee (ticket 09)", (
           auth: new Headers(init?.headers).get("Authorization"),
           body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
         });
+        if (url.includes("/api/agent/v1/rows")) {
+          return jsonResponse({ righe: [{ rowId: "r_1", nome: "Uno", ordine: 1 }] });
+        }
         return jsonResponse({
           versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
           profileId: "p_1",
@@ -1056,6 +1059,12 @@ describe("plugin film — rotte proxy cura, compile e istantanee (ticket 09)", (
     expect(seen).toEqual([
       {
         url: "https://yaca.test/api/agent/v1/cure?profileId=p_1",
+        method: "GET",
+        auth: "Bearer tok-cure",
+        body: undefined,
+      },
+      {
+        url: "https://yaca.test/api/agent/v1/rows",
         method: "GET",
         auth: "Bearer tok-cure",
         body: undefined,
