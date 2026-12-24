@@ -955,4 +955,220 @@ describe("ticket 08 — proponi_modifica, handler film.proposta e rotta /api/fil
       sqlite.close();
     }
   });
+
+  test("proponi_modifica (separa) valida sottoinsieme, arricchisce semiRiga e applica riga.separa + compile", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const writeCalls: RecordedCall[] = [];
+      const { fetchImpl } = makeFetchRecorder((call) => {
+        if (call.method === "GET" && call.path.startsWith("/api/agent/v1/cure")) {
+          return jsonResponse({ versione: 2, operazioni: [] });
+        }
+        if (call.method === "GET" && call.path.startsWith("/api/agent/v1/rows")) {
+          return jsonResponse({
+            righe: [
+              {
+                rowId: "cat_scifi",
+                nome: "Sci-fi",
+                ordine: 1,
+                origine: "motore",
+                medium: "movie",
+                semi: [603, 27205, 155],
+              },
+            ],
+          });
+        }
+        if (call.method === "PUT" && call.path.startsWith("/api/agent/v1/cure")) {
+          writeCalls.push(call);
+          return jsonResponse({
+            versione: 3,
+            operazioni: (call.body as { operazioni: unknown[] }).operazioni,
+          });
+        }
+        if (call.method === "GET" && call.path.startsWith("/api/profilo")) {
+          return jsonResponse({ userHandle: "u_sep" });
+        }
+        if (call.method === "GET" && call.path.includes("/meta/")) {
+          if (call.path.includes("603")) {
+            return jsonResponse({
+              meta: { name: "Matrix", year: "1999", poster: "https://img/603.jpg" },
+            });
+          }
+          if (call.path.includes("27205")) {
+            return jsonResponse({
+              meta: { name: "Inception", year: "2010", poster: "https://img/27205.jpg" },
+            });
+          }
+          if (call.path.includes("155")) {
+            return jsonResponse({
+              meta: { name: "Il cavaliere oscuro", year: "2008", poster: "https://img/155.jpg" },
+            });
+          }
+        }
+        if (call.method === "POST" && call.path.startsWith("/api/agent/v1/compile")) {
+          writeCalls.push(call);
+          return jsonResponse({
+            id: "ist_sep_1",
+            creataIl: "2026-12-24T09:00:00.000Z",
+            durataMs: 1200,
+            righe: [{ rowId: "cat_scifi" }, { rowId: "r_s1234567890" }],
+          });
+        }
+        return jsonResponse({}, 404);
+      });
+
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        getSecret: () => "tok-sep",
+        fetchImpl,
+      });
+      const app = createFilmBackendApp({
+        db,
+        getSecret: () => "tok-sep",
+        yaca: { baseUrl: "https://yaca.test", fetchImpl },
+      });
+
+      const emitted: Array<{ id: string; payload: FilmProposalPayload }> = [];
+      const tools = createTools(
+        makeCtx({
+          turnId: "t-sep-1",
+          emitHitlProposed: (action) =>
+            emitted.push({ id: action.id, payload: action.payload as FilmProposalPayload }),
+        }),
+        { yaca, database: db },
+      );
+      const tool = tools.find((t) => t.name === "proponi_modifica")!;
+      const parseJson = (res: { content: Array<{ type: string; text?: string }> }) => {
+        const first = res.content[0];
+        if (!first || first.type !== "text" || typeof first.text !== "string") {
+          throw new Error("Atteso output testuale del tool");
+        }
+        return JSON.parse(first.text) as Record<string, unknown>;
+      };
+
+      // Errori di validazione nel tool: tutti i semi estratti, seme estraneo, nome > 32
+      const errAll = parseJson(
+        await tool.execute(
+          "s1",
+          {
+            tipo: "separa",
+            rowId: "cat_scifi",
+            nome: "Tutto",
+            semi: [603, 27205, 155],
+          },
+          undefined,
+          undefined,
+          {} as any,
+        ),
+      );
+      expect(errAll.status).toBe("error");
+      expect(String(errAll.message)).toMatch(/almeno 1 seme/i);
+
+      const errForeign = parseJson(
+        await tool.execute(
+          "s2",
+          {
+            tipo: "separa",
+            rowId: "cat_scifi",
+            nome: "Estraneo",
+            semi: [999],
+          },
+          undefined,
+          undefined,
+          {} as any,
+        ),
+      );
+      expect(errForeign.status).toBe("error");
+      expect(String(errForeign.message)).toMatch(/non appartiene/i);
+
+      const errLongName = parseJson(
+        await tool.execute(
+          "s3",
+          {
+            tipo: "separa",
+            rowId: "cat_scifi",
+            nome: "A".repeat(33),
+            semi: [603],
+          },
+          undefined,
+          undefined,
+          {} as any,
+        ),
+      );
+      expect(errLongName.status).toBe("error");
+      expect(String(errLongName.message)).toMatch(/32/);
+
+      // Caso valido: propone di estrarre Matrix da Sci-fi
+      const ok = parseJson(
+        await tool.execute(
+          "s4",
+          {
+            tipo: "separa",
+            rowId: "cat_scifi",
+            nome: "Cyberpunk",
+            semi: [603],
+            motivo: "Matrix sta meglio in una riga dedicata.",
+          },
+          undefined,
+          undefined,
+          {} as any,
+        ),
+      );
+      expect(ok.status).toBe("pending_user_confirmation");
+      expect(writeCalls).toHaveLength(0);
+      expect(emitted).toHaveLength(1);
+      const payload = emitted[0]!.payload;
+      expect(payload.tipo).toBe("separa");
+      expect(payload.origine).toBe("motore");
+      expect(payload.semi.map((s) => s.tmdbId)).toEqual([603]);
+      expect(payload.semiRiga?.map((s) => s.tmdbId)).toEqual([603, 27205, 155]);
+
+      // Conferma con modifica nella card: aggiunge anche Inception e cambia nome
+      const edited: FilmProposalPayload = {
+        ...payload,
+        nome: "Sci-fi mentale",
+        semi: payload.semiRiga!.filter((s) => s.tmdbId === 603 || s.tmdbId === 27205),
+      };
+
+      // Se l'utente prova a confermare TUTTI i semi, il handler rifiuta prima di PUT
+      await expect(
+        confirmAction(
+          {
+            userId: "user-1",
+            actionId: emitted[0]!.id,
+            editedPayload: { ...payload, semi: payload.semiRiga! },
+          },
+          { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+        ),
+      ).rejects.toThrow(/almeno 1 seme/i);
+      expect(writeCalls).toHaveLength(0);
+
+      // Conferma valida -> PUT riga.separa + compile
+      const confirmed = await confirmAction(
+        {
+          userId: "user-1",
+          actionId: emitted[0]!.id,
+          editedPayload: edited,
+          requestId: "req-sep-ok",
+        },
+        { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+      );
+      expect(confirmed.status).toBe("confirmed");
+      expect(writeCalls).toHaveLength(2);
+      expect(writeCalls[0]!.body).toEqual({
+        operazioni: [
+          {
+            op: "riga.separa",
+            rowId: "cat_scifi",
+            nome: "Sci-fi mentale",
+            semi: [603, 27205],
+          },
+        ],
+        expectedVersion: 2,
+      });
+      expect(writeCalls[1]!.path).toBe("/api/agent/v1/compile");
+    } finally {
+      sqlite.close();
+    }
+  });
 });

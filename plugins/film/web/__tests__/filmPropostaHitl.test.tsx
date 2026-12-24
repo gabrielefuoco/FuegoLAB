@@ -365,4 +365,104 @@ describe("HITL film.proposta (ticket 08)", () => {
       "Proposta annullata: nessuna modifica applicata.",
     );
   });
+
+  test("separa su riga motore: chip modificabili scegliendo tra semiRiga, nome <= 32, errori 0/tutti", () => {
+    const renderer = filmHitlRenderers["film.proposta"]!;
+    const initial = makeAction({
+      payload: {
+        title: 'Separa "Cyberpunk" da "Sci-fi"',
+        tipo: "separa",
+        rowId: "cat_scifi",
+        nomeAttuale: "Sci-fi",
+        nome: "Cyberpunk",
+        origine: "motore",
+        semi: [
+          { tmdbId: 603, titolo: "Matrix", anno: "1999", poster: "https://img.test/603.jpg" },
+        ],
+        semiRiga: [
+          { tmdbId: 603, titolo: "Matrix", anno: "1999", poster: "https://img.test/603.jpg" },
+          { tmdbId: 27205, titolo: "Inception", anno: "2010", poster: null },
+          { tmdbId: 155, titolo: "Il cavaliere oscuro", anno: "2008", poster: null },
+        ],
+      },
+    });
+    let confirmedDraft: FilmProposalHitlPayload | null = null;
+
+    function StatefulCard() {
+      const [draft, setDraft] = useState<FilmProposalHitlPayload>(initial.payload);
+      return (
+        <HitlCard
+          action={initial}
+          renderer={renderer}
+          draft={draft}
+          onDraftChange={(patch) =>
+            setDraft((prev) => ({
+              ...prev,
+              ...(patch as Partial<FilmProposalHitlPayload>),
+            }))
+          }
+          busy={false}
+          onConfirm={() => {
+            confirmedDraft = draft;
+          }}
+          onReject={() => {}}
+        />
+      );
+    }
+
+    expect(renderer.getHeader(initial.payload).label).toBe('Separa da "Sci-fi"');
+    const container = monta(<StatefulCard />);
+
+    // Niente campo ricerca libera: si sceglie solo tra i semi reali della riga.
+    expect(container.querySelector("#hitl-proposal-seed-input")).toBeNull();
+    expect(container.textContent).toContain("Da riga: Sci-fi");
+    expect(
+      container.querySelector('[data-testid="hitl-film-proposta-available-seeds"]')?.textContent,
+    ).toContain("Inception");
+
+    // Rimuove Matrix -> resta 0 -> errore minimo 1 seme
+    act(() => {
+      (
+        container.querySelector('[aria-label="Rimuovi seme Matrix"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(container.textContent).toContain("Seleziona almeno 1 seme");
+
+    // Riaggiunge tutti i 3 semi -> errore "lascia almeno 1 seme nella riga di origine"
+    for (const label of ["Matrix", "Inception", "Il cavaliere oscuro"]) {
+      const btn = [
+        ...container.querySelectorAll('[data-testid="hitl-film-proposta-available-seeds"] button'),
+      ].find((b) => b.textContent?.includes(label)) as HTMLButtonElement;
+      act(() => {
+        btn.click();
+      });
+    }
+    expect(container.textContent).toContain("Lascia almeno 1 seme nella riga di origine");
+
+    // Toglie Il cavaliere oscuro -> ne restano 2 -> conferma ok
+    act(() => {
+      (
+        container.querySelector(
+          '[aria-label="Rimuovi seme Il cavaliere oscuro"]',
+        ) as HTMLButtonElement
+      ).click();
+    });
+    expect(container.textContent).not.toContain("Lascia almeno 1 seme nella riga di origine");
+
+    const nameInput = container.querySelector("#hitl-proposal-name") as HTMLInputElement;
+    act(() => {
+      setInputValue(nameInput, "Sci-fi mentale");
+    });
+
+    const confirmBtn = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Conferma"),
+    ) as HTMLButtonElement;
+    act(() => {
+      confirmBtn.click();
+    });
+
+    expect(confirmedDraft).not.toBeNull();
+    expect(confirmedDraft!.nome).toBe("Sci-fi mentale");
+    expect(confirmedDraft!.semi.map((s) => s.tmdbId)).toEqual([603, 27205]);
+  });
 });

@@ -15,7 +15,7 @@ import {
   conStato,
   validaNomeRiga,
   type CuraOperazione,
-} from "../web/cureEditing";
+} from "../shared/cureEditing";
 import { YacaApiError, type YacaClient } from "./yacaClient";
 
 /**
@@ -40,6 +40,7 @@ export const FILM_PROPOSAL_TYPES = [
   "rinomina",
   "stato",
   "ordina",
+  "separa",
 ] as const;
 
 export type FilmProposalType = (typeof FILM_PROPOSAL_TYPES)[number];
@@ -72,6 +73,7 @@ export const FilmProposalPayloadSchema = Type.Object(
       Type.Literal("rinomina"),
       Type.Literal("stato"),
       Type.Literal("ordina"),
+      Type.Literal("separa"),
     ]),
     rowId: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
     nomeAttuale: Type.Optional(Type.String({ maxLength: 64 })),
@@ -89,6 +91,11 @@ export const FilmProposalPayloadSchema = Type.Object(
       }),
     ),
     semi: Type.Array(FilmProposalSeedSchema, { maxItems: 40 }),
+    /**
+     * Tutti i semi della riga sorgente con poster (usato da `tipo: "separa"` per
+     * permettere di togliere e riaggiungere chip scegliendo tra i semi reali della riga).
+     */
+    semiRiga: Type.Optional(Type.Array(FilmProposalSeedSchema, { maxItems: 40 })),
     profileId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
   },
   { additionalProperties: false },
@@ -357,6 +364,9 @@ function buildProposalSuccessMessage(
       ? `Riga "${nome}" spenta e home compilata.`
       : `Riga "${nome}" accesa e home compilata.`;
   }
+  if (tipo === "separa") {
+    return `Nuova riga "${nome}" separata e home compilata.`;
+  }
   return posizione !== undefined
     ? `Riga "${nome}" spostata in posizione ${posizione} e home compilata.`
     : `Ordine di "${nome}" aggiornato e home compilata.`;
@@ -486,6 +496,49 @@ function composeProposalOperations(
       resolvedName,
       resolvedSeeds,
       resolvedPosition: posizione ?? null,
+    };
+  }
+
+  if (payload.tipo === "separa") {
+    resolvedName = parseValidatedName(payload.nome);
+    const semi = validateProposalSeedIds(payload.semi);
+    if (Array.isArray(payload.semiRiga) && payload.semiRiga.length > 0) {
+      const sourceIds = new Set(payload.semiRiga.map((s) => s.tmdbId));
+      for (const id of semi) {
+        if (!sourceIds.has(id)) {
+          throw new AppError(
+            "VALIDATION",
+            `Il seme TMDB ${id} non appartiene alla riga da separare "${rawRowId}".`,
+            400,
+          );
+        }
+      }
+      if (semi.length >= sourceIds.size) {
+        throw new AppError(
+          "VALIDATION",
+          "Lascia almeno 1 seme nella riga di origine.",
+          400,
+        );
+      }
+    }
+    const withoutReset = ops.filter((op) => op.op !== "cura.svuota");
+    ops = [
+      ...withoutReset,
+      { op: "riga.separa", rowId: rawRowId, nome: resolvedName, semi },
+    ];
+    if (ops.length > CURA_MAX_OPS) {
+      throw new AppError(
+        "VALIDATION",
+        `La cura supera il limite massimo di ${CURA_MAX_OPS} operazioni.`,
+        400,
+      );
+    }
+    return {
+      operazioni: ops,
+      resolvedRowId: rawRowId,
+      resolvedName,
+      resolvedSeeds: semi,
+      resolvedPosition: null,
     };
   }
 

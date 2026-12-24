@@ -569,10 +569,11 @@ const ProposeChangeParamsSchema = Type.Object({
       Type.Literal("rinomina"),
       Type.Literal("stato"),
       Type.Literal("ordina"),
+      Type.Literal("separa"),
     ],
     {
       description:
-        "Tipo di proposta spontanea: crea (nuova riga), rinomina, stato (accendi/spegni) oppure ordina (sposta posizione).",
+        "Tipo di proposta spontanea: crea (nuova riga), rinomina, stato (accendi/spegni), ordina (sposta posizione) oppure separa (estrae un sottoinsieme di semi da una riga, anche del motore, in una nuova riga dell'agente).",
     },
   ),
   rowId: Type.Optional(
@@ -580,21 +581,21 @@ const ProposeChangeParamsSchema = Type.Object({
       minLength: 1,
       maxLength: 256,
       description:
-        "Id della riga viva da modificare (obbligatorio per rinomina, stato e ordina; opzionale nel formato r_<id> per crea).",
+        "Id della riga viva da modificare (obbligatorio per rinomina, stato, ordina e separa; opzionale nel formato r_<id> per crea).",
     }),
   ),
   nome: Type.Optional(
     Type.String({
       minLength: 1,
       maxLength: MAX_ROW_NAME_CHARS,
-      description: `Nome proposto per la riga (obbligatorio per crea e rinomina, max ${MAX_ROW_NAME_CHARS} caratteri).`,
+      description: `Nome proposto per la riga (obbligatorio per crea, rinomina e separa, max ${MAX_ROW_NAME_CHARS} caratteri).`,
     }),
   ),
   semi: Type.Optional(
     Type.Array(SeedIdSchema, {
       minItems: 1,
       maxItems: FILM_PROPOSAL_MAX_SEEDS,
-      description: `Lista di tmdbId seme unici (obbligatoria per crea, 1-${FILM_PROPOSAL_MAX_SEEDS} semi). Per rinomina/stato/ordina vengono letti dalla riga viva.`,
+      description: `Lista di tmdbId seme unici (obbligatoria per crea e separa, 1-${FILM_PROPOSAL_MAX_SEEDS} semi). Per separa deve essere un sottoinsieme proprio dei semi della riga (almeno 1 resta nella riga sorgente). Per rinomina/stato/ordina vengono letti dalla riga viva.`,
     }),
   ),
   acceso: Type.Optional(
@@ -966,6 +967,8 @@ function compactProposalTitle(
     raw = `Rinomina "${label}" in "${clip(nome.trim(), 24)}"`;
   else if (tipo === "stato")
     raw = `${acceso === false ? "Spegni" : "Accendi"} riga "${label}"`;
+  else if (tipo === "separa")
+    raw = `Separa "${clip(nome.trim(), 24)}" da "${label}"`;
   else
     raw =
       posizione !== undefined
@@ -1081,6 +1084,32 @@ export function createTools(
     } catch (err) {
       return errorResult(err);
     }
+  };
+
+  /** Helper unico per aprire una proposta HITL nel Core ed emettere l'evento SSE se nuova. */
+  const proposeFilmAction = (
+    actionType: string,
+    payload: unknown,
+    dedupeKey: string | null,
+  ) => {
+    const result = proposePendingAction(
+      {
+        userId: ctx.userId,
+        instanceId: ctx.chatInstanceId ?? null,
+        proposedBy: ctx.authorId ?? ctx.userId,
+        appId: ctx.appId,
+        chatId: ctx.chatId,
+        turnId: ctx.turnId,
+        actionType,
+        payload,
+        dedupeKey,
+      },
+      { database: deps.database },
+    );
+    if (!result.deduplicated) {
+      ctx.emitHitlProposed(result.action);
+    }
+    return result;
   };
 
   return [
@@ -1707,24 +1736,11 @@ export function createTools(
             losses,
           };
 
-          const { action, deduplicated } = proposePendingAction(
-            {
-              userId: ctx.userId,
-              instanceId: ctx.chatInstanceId ?? null,
-              proposedBy: ctx.authorId ?? ctx.userId,
-              appId: ctx.appId,
-              chatId: ctx.chatId,
-              turnId: ctx.turnId,
-              actionType: FILM_DELETE_PROFILE_ACTION_TYPE,
-              payload,
-              dedupeKey: filmDeleteProfileDedupeKey(payload),
-            },
-            { database: deps.database },
+          const { action, deduplicated } = proposeFilmAction(
+            FILM_DELETE_PROFILE_ACTION_TYPE,
+            payload,
+            filmDeleteProfileDedupeKey(payload),
           );
-
-          if (!deduplicated) {
-            ctx.emitHitlProposed(action);
-          }
 
           return textResult({
             status: "pending_user_confirmation",
@@ -1861,24 +1877,11 @@ export function createTools(
             items,
           };
 
-          const { action, deduplicated } = proposePendingAction(
-            {
-              userId: ctx.userId,
-              instanceId: ctx.chatInstanceId ?? null,
-              proposedBy: ctx.authorId ?? ctx.userId,
-              appId: ctx.appId,
-              chatId: ctx.chatId,
-              turnId: ctx.turnId,
-              actionType: FILM_VOTES_ACTION_TYPE,
-              payload: hitlPayload,
-              dedupeKey: filmVotesDedupeKey(hitlPayload),
-            },
-            { database: deps.database },
+          const { action, deduplicated } = proposeFilmAction(
+            FILM_VOTES_ACTION_TYPE,
+            hitlPayload,
+            filmVotesDedupeKey(hitlPayload),
           );
-
-          if (!deduplicated) {
-            ctx.emitHitlProposed(action);
-          }
 
           return textResult({
             status: "pending_user_confirmation",
@@ -1902,7 +1905,7 @@ export function createTools(
       name: "proponi_modifica",
       label: FILM_TOOL_LABELS.proponi_modifica!,
       description:
-        "Propone una modifica spontanea di una riga tramite card HITL modificabile `film.proposta` (`tipo`: crea | rinomina | stato | ordina) con anteprima poster, nome modificabile (max 32), chip semi e posizione. NON scrive nulla su YACA né compila finché l'utente non conferma.",
+        "Propone una modifica spontanea di una riga tramite card HITL modificabile `film.proposta` (`tipo`: crea | rinomina | stato | ordina | separa) con anteprima poster, nome modificabile (max 32), chip semi e posizione. Per separare semi da una riga del motore usa `tipo: \"separa\"`. NON scrive nulla su YACA né compila finché l'utente non conferma.",
       parameters: ProposeChangeParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ProposeChangeParamsSchema>) {
         const instanceId = ctx.instanceId;
@@ -2021,24 +2024,11 @@ export function createTools(
               ...(profileId ? { profileId } : {}),
             };
 
-            const { action, deduplicated } = proposePendingAction(
-              {
-                userId: ctx.userId,
-                instanceId: ctx.chatInstanceId ?? null,
-                proposedBy: ctx.authorId ?? ctx.userId,
-                appId: ctx.appId,
-                chatId: ctx.chatId,
-                turnId: ctx.turnId,
-                actionType: FILM_PROPOSAL_ACTION_TYPE,
-                payload,
-                dedupeKey: filmProposalDedupeKey(payload),
-              },
-              { database: deps.database },
+            const { action, deduplicated } = proposeFilmAction(
+              FILM_PROPOSAL_ACTION_TYPE,
+              payload,
+              filmProposalDedupeKey(payload),
             );
-
-            if (!deduplicated) {
-              ctx.emitHitlProposed(action);
-            }
 
             return textResult({
               status: "pending_user_confirmation",
@@ -2087,13 +2077,16 @@ export function createTools(
               : "movie";
 
           let nome = nomeAttuale;
-          if (params.tipo === "rinomina") {
+          if (params.tipo === "rinomina" || params.tipo === "separa") {
             const proposedName = params.nome?.trim() ?? "";
             if (!proposedName) {
               return textResult({
                 status: "error",
                 code: "richiesta_non_valida",
-                message: "Indica il nuovo nome proposto per la riga (max 32 caratteri).",
+                message:
+                  params.tipo === "separa"
+                    ? "Indica il nome della nuova riga separata (max 32 caratteri)."
+                    : "Indica il nuovo nome proposto per la riga (max 32 caratteri).",
               });
             }
             if (proposedName.length > MAX_ROW_NAME_CHARS) {
@@ -2161,12 +2154,80 @@ export function createTools(
             }
           }
 
-          const semi = await enrichProposalSeeds(
-            detail,
-            instanceId,
-            seedIds,
-            preferredMedium,
-          );
+          let semi: FilmProposalSeed[];
+          let semiRiga: FilmProposalSeed[] | undefined;
+
+          if (params.tipo === "separa") {
+            const rawExtract = Array.isArray(params.semi) ? params.semi : [];
+            if (rawExtract.length === 0) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message:
+                  "Indica da 1 a 20 semi (`tmdbId`) da separare dalla riga.",
+              });
+            }
+            if (rawExtract.length > FILM_PROPOSAL_MAX_SEEDS) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: `Una riga può avere al massimo ${FILM_PROPOSAL_MAX_SEEDS} semi.`,
+              });
+            }
+            const sourceSet = new Set(seedIds);
+            const extractIds: number[] = [];
+            const seenExtract = new Set<number>();
+            for (const id of rawExtract) {
+              if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
+                return textResult({
+                  status: "error",
+                  code: "richiesta_non_valida",
+                  message: `Seme non valido: ${String(id)}.`,
+                });
+              }
+              if (seenExtract.has(id)) {
+                return textResult({
+                  status: "error",
+                  code: "richiesta_non_valida",
+                  message: `Seme duplicato nella proposta: TMDB ${id}.`,
+                });
+              }
+              if (!sourceSet.has(id)) {
+                return textResult({
+                  status: "error",
+                  code: "richiesta_non_valida",
+                  message: `Il seme TMDB ${id} non appartiene alla riga "${nomeAttuale}".`,
+                });
+              }
+              seenExtract.add(id);
+              extractIds.push(id);
+            }
+            if (extractIds.length >= seedIds.length) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: `Lascia almeno 1 seme nella riga "${nomeAttuale}".`,
+              });
+            }
+
+            semiRiga = await enrichProposalSeeds(
+              detail,
+              instanceId,
+              seedIds,
+              preferredMedium,
+            );
+            const byId = new Map(semiRiga.map((s) => [s.tmdbId, s]));
+            semi = extractIds
+              .map((id) => byId.get(id))
+              .filter((s): s is FilmProposalSeed => s !== undefined);
+          } else {
+            semi = await enrichProposalSeeds(
+              detail,
+              instanceId,
+              seedIds,
+              preferredMedium,
+            );
+          }
 
           const payload: FilmProposalPayload = {
             title: compactProposalTitle(
@@ -2187,27 +2248,15 @@ export function createTools(
             origine,
             ...(ordineCorrente.length > 0 ? { ordineCorrente } : {}),
             semi,
+            ...(semiRiga ? { semiRiga } : {}),
             ...(profileId ? { profileId } : {}),
           };
 
-          const { action, deduplicated } = proposePendingAction(
-            {
-              userId: ctx.userId,
-              instanceId: ctx.chatInstanceId ?? null,
-              proposedBy: ctx.authorId ?? ctx.userId,
-              appId: ctx.appId,
-              chatId: ctx.chatId,
-              turnId: ctx.turnId,
-              actionType: FILM_PROPOSAL_ACTION_TYPE,
-              payload,
-              dedupeKey: filmProposalDedupeKey(payload),
-            },
-            { database: deps.database },
+          const { action, deduplicated } = proposeFilmAction(
+            FILM_PROPOSAL_ACTION_TYPE,
+            payload,
+            filmProposalDedupeKey(payload),
           );
-
-          if (!deduplicated) {
-            ctx.emitHitlProposed(action);
-          }
 
           return textResult({
             status: "pending_user_confirmation",

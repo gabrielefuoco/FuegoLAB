@@ -1659,6 +1659,14 @@ export const STRINGS_IT = {
     hitlProposalHeaderStateOff: "Spegni riga",
     hitlProposalHeaderOrderNamed: "Sposta \"{nome}\"",
     hitlProposalHeaderOrder: "Riordina riga",
+    hitlProposalHeaderSeparateNamed: "Separa da \"{nome}\"",
+    hitlProposalHeaderSeparate: "Separa in nuova riga",
+    hitlProposalSeparateFrom: "Da riga: {nome} (diventa una nuova riga dell'agente)",
+    hitlProposalSeparateAvailableLabel: "Altri semi della riga (tocca per includere)",
+    hitlProposalSeparateAllSelectedError:
+      "Lascia almeno 1 seme nella riga di origine.",
+    hitlProposalSeparateMinError:
+      "Seleziona almeno 1 seme da spostare nella nuova riga.",
     hitlProposalStateOn: "Accendi",
     hitlProposalStateOff: "Spegni",
     hitlProposalRenameFrom: "Nome attuale: {nome}",

@@ -6,7 +6,7 @@ import type { HitlCardBodyProps, HitlRendererEntry } from "@/core/hitl/types";
 import { t } from "@/core/i18n/strings.it";
 import { Button, Chip, FieldInput, cn } from "@/core/ui";
 import { searchFilmTitles, type FilmTitleSearchItemDto } from "../api";
-import { CURA_MAX_ROWS, CURA_ROW_NAME_MAX } from "../cureEditing";
+import { CURA_MAX_ROWS, CURA_ROW_NAME_MAX } from "../../shared/cureEditing";
 
 export interface FilmDeleteProfileHitlPayload {
   profileId: string;
@@ -380,7 +380,12 @@ function FilmVotesReceipt({
   );
 }
 
-export type FilmProposalType = "crea" | "rinomina" | "stato" | "ordina";
+export type FilmProposalType =
+  | "crea"
+  | "rinomina"
+  | "stato"
+  | "ordina"
+  | "separa";
 
 export interface FilmProposalSeedHitl {
   tmdbId: number;
@@ -402,6 +407,7 @@ export interface FilmProposalHitlPayload {
   origine?: "agente" | "motore";
   ordineCorrente?: string[];
   semi: FilmProposalSeedHitl[];
+  semiRiga?: FilmProposalSeedHitl[];
   profileId?: string;
 }
 
@@ -451,6 +457,15 @@ function proposalHeader(draft: FilmProposalHitlPayload): {
       tone: "accent",
     };
   }
+  if (draft.tipo === "separa") {
+    const nome = (draft.nomeAttuale || draft.rowId || "").trim();
+    return {
+      label: nome
+        ? t("film.hitlProposalHeaderSeparateNamed", { nome })
+        : t("film.hitlProposalHeaderSeparate"),
+      tone: "accent",
+    };
+  }
   if (draft.tipo === "stato") {
     const acceso = draft.acceso !== false;
     const nome = (draft.nomeAttuale || draft.nome || "").trim();
@@ -492,16 +507,26 @@ function FilmProposalBody({
   );
 
   const semi = Array.isArray(draft.semi) ? draft.semi : [];
+  const semiRiga = Array.isArray(draft.semiRiga) ? draft.semiRiga : [];
+  const isSepara = draft.tipo === "separa";
+  const selectedIds = new Set(semi.map((s) => s.tmdbId));
+  const availableFromRow = isSepara
+    ? semiRiga.filter((s) => !selectedIds.has(s.tmdbId))
+    : [];
+  const separaAllSelected =
+    isSepara && semiRiga.length > 0 && semi.length >= semiRiga.length;
   const nameValue = draft.nome ?? "";
   const trimmedName = nameValue.trim();
   const nameTooLong = trimmedName.length > CURA_ROW_NAME_MAX;
   const nameEmpty =
-    (draft.tipo === "crea" || draft.tipo === "rinomina") &&
+    (draft.tipo === "crea" || draft.tipo === "rinomina" || isSepara) &&
     trimmedName.length === 0;
-  const showNameField = draft.tipo === "crea" || draft.tipo === "rinomina";
+  const showNameField =
+    draft.tipo === "crea" || draft.tipo === "rinomina" || isSepara;
   const showPositionField = draft.tipo === "crea" || draft.tipo === "ordina";
   const canEditSeeds =
-    draft.tipo === "crea" || draft.origine === "agente";
+    draft.tipo === "crea" || isSepara || draft.origine === "agente";
+  const showSeedSearch = draft.tipo === "crea" || (!isSepara && draft.origine === "agente");
   const maxPos = Math.min(
     CURA_MAX_ROWS,
     Math.max(draft.totaleRighe ?? CURA_MAX_ROWS, draft.posizione ?? 1, 1),
@@ -597,6 +622,12 @@ function FilmProposalBody({
       {draft.tipo === "rinomina" && draft.nomeAttuale ? (
         <p className="text-micro text-muted">
           {t("film.hitlProposalRenameFrom", { nome: draft.nomeAttuale })}
+        </p>
+      ) : null}
+
+      {isSepara && draft.nomeAttuale ? (
+        <p className="text-micro text-muted">
+          {t("film.hitlProposalSeparateFrom", { nome: draft.nomeAttuale })}
         </p>
       ) : null}
 
@@ -725,11 +756,41 @@ function FilmProposalBody({
 
         {canEditSeeds && semi.length === 0 ? (
           <p className="text-micro text-danger">
-            {t("film.hitlProposalSeedMinError")}
+            {isSepara
+              ? t("film.hitlProposalSeparateMinError")
+              : t("film.hitlProposalSeedMinError")}
           </p>
         ) : null}
 
-        {canEditSeeds ? (
+        {separaAllSelected ? (
+          <p className="text-micro text-danger">
+            {t("film.hitlProposalSeparateAllSelectedError")}
+          </p>
+        ) : null}
+
+        {isSepara && availableFromRow.length > 0 ? (
+          <div className="space-y-1 pt-1" data-testid="hitl-film-proposta-available-seeds">
+            <span className="text-micro text-muted">
+              {t("film.hitlProposalSeparateAvailableLabel")}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {availableFromRow.map((seed) => (
+                <button
+                  key={seed.tmdbId}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => addSeed(seed)}
+                  className="inline-flex items-center gap-1 rounded-control border border-subtle bg-canvas px-2 py-0.5 text-micro text-secondary transition-colors hover:bg-elevated hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed"
+                >
+                  <Plus className="h-3 w-3" aria-hidden="true" />
+                  <span className="max-w-[160px] truncate">{seed.titolo}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {showSeedSearch ? (
           <div className="space-y-1.5 pt-1">
             <label
               htmlFor="hitl-proposal-seed-input"
@@ -811,7 +872,7 @@ function FilmProposalBody({
               </ul>
             ) : null}
           </div>
-        ) : (
+        ) : isSepara ? null : (
           <p className="text-micro text-muted">
             {t("film.hitlProposalSeedReadOnlyNote")}
           </p>
