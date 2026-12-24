@@ -240,6 +240,8 @@ export interface YacaExploreResult {
   tipo: YacaProfileTipo;
   gruppi: Partial<Record<YacaExploreGroupKey, YacaExploreEntry[]>>;
   configVersion: string | null;
+  attivi?: string[];
+  cataloghi?: Array<{ id: string; ordine: number }>;
 }
 
 export interface YacaExploreToggleResult {
@@ -586,7 +588,7 @@ function normalizeExploreEntry(
     media,
     stremioType: normalizeExploreStremioType(r.stremioType, media),
     fonte,
-    attivo: Boolean(r.attivo),
+    attivo: r.attivo === true,
     ordine,
     ...(isGraph
       ? {
@@ -1400,6 +1402,8 @@ export function createYacaClient(options: YacaClientOptions = {}) {
   /**
    * Legge i cataloghi di Esplora del profilo (`GET /api/profilo/cataloghi`).
    * Mantiene l'omissione dei gruppi vuoti come YACA senza filtrare lato client.
+   * Riconcilia `attivo` e `ordine` tra gruppi e campi autorevoli `attivi`/`cataloghi`
+   * (se presenti) così una voce non può risultare attiva in un gruppo e spenta in un altro.
    */
   const getExploreForInstance = async (
     instanceId: string,
@@ -1421,11 +1425,72 @@ export function createYacaClient(options: YacaClientOptions = {}) {
         .filter((entry): entry is YacaExploreEntry => entry !== null);
       if (entries.length > 0) gruppi[key] = entries;
     }
+
+    const attivi = Array.isArray(rec.attivi)
+      ? [
+          ...new Set(
+            rec.attivi
+              .filter((entry): entry is string => typeof entry === "string")
+              .map((entry) => entry.trim())
+              .filter(Boolean),
+          ),
+        ]
+      : undefined;
+    const cataloghi = normalizeCataloghiList(rec.cataloghi);
+
+    if (attivi !== undefined || cataloghi !== undefined) {
+      const ordineMap = new Map<string, number>();
+      if (cataloghi) {
+        for (const item of cataloghi) ordineMap.set(item.id, item.ordine);
+      } else if (attivi) {
+        attivi.forEach((id, idx) => ordineMap.set(id, idx));
+      }
+      const attiviSet = attivi !== undefined ? new Set(attivi) : new Set(ordineMap.keys());
+      for (const key of YACA_EXPLORE_GROUP_ORDER) {
+        const list = gruppi[key];
+        if (!list) continue;
+        gruppi[key] = list.map((entry) => {
+          const isAttivo = attiviSet.has(entry.id);
+          return {
+            ...entry,
+            attivo: isAttivo,
+            ordine: isAttivo ? (ordineMap.get(entry.id) ?? entry.ordine) : null,
+          };
+        });
+      }
+    } else {
+      // Senza elenco autorevole top-level, uniforma eventuali duplicati presenti in più gruppi.
+      const stateById = new Map<string, { attivo: boolean; ordine: number | null }>();
+      for (const key of YACA_EXPLORE_GROUP_ORDER) {
+        for (const entry of gruppi[key] ?? []) {
+          const prev = stateById.get(entry.id);
+          if (!prev) {
+            stateById.set(entry.id, { attivo: entry.attivo, ordine: entry.ordine });
+          } else {
+            const attivo = prev.attivo || entry.attivo;
+            const ordine = prev.ordine ?? entry.ordine;
+            stateById.set(entry.id, { attivo, ordine: attivo ? ordine : null });
+          }
+        }
+      }
+      for (const key of YACA_EXPLORE_GROUP_ORDER) {
+        const list = gruppi[key];
+        if (!list) continue;
+        gruppi[key] = list.map((entry) => {
+          const resolved = stateById.get(entry.id);
+          if (!resolved) return entry;
+          return { ...entry, attivo: resolved.attivo, ordine: resolved.ordine };
+        });
+      }
+    }
+
     return {
       profiloId: asNonEmptyString(rec.profiloId) ?? profileId?.trim() ?? "",
       tipo: normalizeTipo(rec.tipo),
       gruppi,
       configVersion: asNonEmptyString(rec.configVersion),
+      ...(attivi !== undefined ? { attivi } : {}),
+      ...(cataloghi !== undefined ? { cataloghi } : {}),
     };
   };
 

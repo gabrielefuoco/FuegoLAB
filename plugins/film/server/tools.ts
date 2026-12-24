@@ -111,11 +111,13 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   rimuovi_visti: "Gestisco rimozione dei visti...",
 };
 
-const MAX_SEEDS = 50;
+const DEFAULT_SEEDS_LIMIT = 50;
+const MAX_SEEDS_LIMIT = 200;
 const MAX_ROWS = 24;
 const MAX_ROW_NAME_CHARS = 32;
 const MAX_SEEDS_PER_ROW = 20;
 const MAX_TITLES_PER_ROW = 15;
+const MAX_TITLES_LIMIT = 60;
 const MAX_CURE_OPS = 30;
 const MAX_SNAPSHOTS = 20;
 const MAX_EXPLAIN_CONTRIBUTIONS = 25;
@@ -125,6 +127,7 @@ const MAX_SEARCH_LIMIT = 50;
 const DEFAULT_SEARCH_LIMIT = 15;
 const MAX_PREVIEW_CARDS = 20;
 const MAX_CATALOGS_PER_GROUP = 50;
+const MAX_CATALOGS_LIMIT = 200;
 const MAX_LIBRARY_ITEMS = 60;
 const MAX_WATCHED_PREVIEW_ITEMS = 60;
 
@@ -143,22 +146,36 @@ const StateParamsSchema = Type.Object({
 
 const SeedsParamsSchema = Type.Object({
   profileId: OptionalProfileId,
+  offset: Type.Optional(
+    Type.Integer({
+      minimum: 0,
+      description:
+        "Indice iniziale (0-based) da cui leggere i semi per la paginazione (default 0).",
+    }),
+  ),
   limit: Type.Optional(
     Type.Number({
       minimum: 1,
-      maximum: MAX_SEEDS,
-      description: `Numero massimo di semi da restituire (default e max ${MAX_SEEDS}).`,
+      maximum: MAX_SEEDS_LIMIT,
+      description: `Numero massimo di semi per pagina (default ${DEFAULT_SEEDS_LIMIT}, max ${MAX_SEEDS_LIMIT}).`,
     }),
   ),
 });
 
 const RowsParamsSchema = Type.Object({
   profileId: OptionalProfileId,
+  titoliMax: Type.Optional(
+    Type.Integer({
+      minimum: 0,
+      maximum: MAX_TITLES_LIMIT,
+      description: `Numero massimo di titoli inclusi per riga (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}). Usa 0 per avere solo nomi e conteggi.`,
+    }),
+  ),
   maxTitoliPerRiga: Type.Optional(
     Type.Number({
       minimum: 0,
-      maximum: MAX_TITLES_PER_ROW,
-      description: `Numero massimo di titoli inclusi per riga (default e max ${MAX_TITLES_PER_ROW}). Usa 0 per avere solo nomi e conteggi.`,
+      maximum: MAX_TITLES_LIMIT,
+      description: `Alias retrocompatibile di \`titoliMax\` (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}). Usa 0 per avere solo nomi e conteggi.`,
     }),
   ),
 });
@@ -264,9 +281,18 @@ const PreviewParamsSchema = Type.Object({
       description: "Id catalogo o preset di cui generare l'anteprima.",
     }),
   ),
+  rowId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 256,
+      description:
+        "Id di una riga dell'istantanea viva (`rowId` letto con `righe`, es. `r_scifi`): viene mappato automaticamente su `catalog_id` e `type` della riga.",
+    }),
+  ),
   type: Type.Optional(
     Type.Union([Type.Literal("movie"), Type.Literal("series")], {
-      description: "Tipo di contenuto dell'anteprima: movie (default) o series.",
+      description:
+        "Tipo di contenuto dell'anteprima: movie o series. Opzionale se passi `rowId` (viene dedotto dalla riga); se lo passi comunque deve coincidere con il medium della riga.",
     }),
   ),
   filters: Type.Optional(
@@ -733,6 +759,20 @@ const CatalogsParamsSchema = Type.Object({
       description: "Se true, restituisce solo i cataloghi già attivi sul profilo.",
     }),
   ),
+  offset: Type.Optional(
+    Type.Integer({
+      minimum: 0,
+      description:
+        "Indice iniziale (0-based) applicato per gruppo dopo i filtri (default 0). Utile per scorrere tutte le voci quando `troncato` è true.",
+    }),
+  ),
+  limit: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: MAX_CATALOGS_LIMIT,
+      description: `Numero massimo di cataloghi restituiti per gruppo (default ${MAX_CATALOGS_PER_GROUP}, max ${MAX_CATALOGS_LIMIT}).`,
+    }),
+  ),
   profileId: OptionalProfileId,
 });
 
@@ -985,6 +1025,27 @@ function compactPreviewCard(raw: unknown) {
     ...(durata !== undefined ? { durata } : {}),
     ...(typeof c.badgeIta === "boolean" ? { badgeIta: c.badgeIta } : {}),
   };
+}
+
+function diagnosiHasCandidates(diagnosi: unknown): boolean {
+  const rec = asRecord(diagnosi);
+  return typeof rec.candidati === "number" && Number.isFinite(rec.candidati) && rec.candidati > 0;
+}
+
+async function fetchLiveRows(
+  yaca: YacaClient,
+  instanceId: string,
+  profileId: string | undefined,
+): Promise<Array<Record<string, unknown>>> {
+  const qs = buildQuery({ profileId });
+  const payload = asRecord(
+    await yaca.requestForInstance(instanceId, `/api/agent/v1/rows${qs}`, {
+      method: "GET",
+    }),
+  );
+  return Array.isArray(payload.righe)
+    ? payload.righe.map((entry) => asRecord(entry))
+    : [];
 }
 
 function compactSearchItem(raw: unknown) {
@@ -1439,11 +1500,12 @@ export function createTools(
       name: "semi",
       label: FILM_TOOL_LABELS.semi!,
       description:
-        "Legge i semi del profilo attivo (titoli visti, amati, piaciuti o in libreria): per ogni titolo restituisce `tmdbId`, `medium` (movie|series), `chiave` (chiave canonica tipizzata `movie:<id>` | `tv:<id>`, da usare in `segna_gusto`, `togli_gusto` e nelle operazioni della cura), `titolo`, `tipo` (loved|liked|watched|library), `peso`, `sorgente` (agent|stremio|manuale) e `at`.",
+        `Legge i semi del profilo attivo (titoli visti, amati, piaciuti o in libreria): per ogni titolo restituisce \`tmdbId\`, \`medium\` (movie|series), \`chiave\` (chiave canonica tipizzata \`movie:<id>\` | \`tv:<id>\`, da usare in \`segna_gusto\`, \`togli_gusto\` e nelle operazioni della cura), \`titolo\`, \`tipo\` (loved|liked|watched|library), \`peso\`, \`sorgente\` (agent|stremio|manuale) e \`at\`. Supporta paginazione con \`offset\` (default 0) e \`limit\` (default ${DEFAULT_SEEDS_LIMIT}, max ${MAX_SEEDS_LIMIT}) e restituisce \`totale\`, \`offset\`, \`limit\` e \`troncato\`.`,
       parameters: SeedsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof SeedsParamsSchema>) {
         return runCall(async (instanceId) => {
-          const limit = clampInt(params.limit, MAX_SEEDS, 1, MAX_SEEDS);
+          const offset = clampInt(params.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+          const limit = clampInt(params.limit, DEFAULT_SEEDS_LIMIT, 1, MAX_SEEDS_LIMIT);
           const qs = buildQuery({ profileId: params.profileId });
           const payload = asRecord(
             await yaca.requestForInstance(instanceId, `/api/agent/v1/seeds${qs}`, {
@@ -1453,11 +1515,14 @@ export function createTools(
           // Normalizza i semi portando `medium` e `chiave` (YACA li manda su ogni seme dal
           // contratto medium-esplicito): senza, l'agente non sa distinguere 1420 film da 1420 serie.
           const seeds = normalizeYacaSeeds(payload.semi);
+          const page = seeds.slice(offset, offset + limit);
           return {
             ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
             totale: seeds.length,
-            troncato: seeds.length > limit,
-            semi: seeds.slice(0, limit),
+            offset,
+            limit,
+            troncato: offset + page.length < seeds.length,
+            semi: page,
           };
         });
       },
@@ -1467,15 +1532,15 @@ export function createTools(
       name: "righe",
       label: FILM_TOOL_LABELS.righe!,
       description:
-        "Legge le righe dell'istantanea viva con i titoli dentro: `rowId`, `nome`, `ordine`, `origine` (motore|agente), `stato` (accesa|spenta), `medium`, `semi` (tmdbId), `semiChiavi` (chiavi canoniche allineate a `semi`: `movie:<id>` | `tv:<id>`, da passare a `proponi_modifica` e `scrivi_cura`), `totaleTitoli` e i `titoli` (troncati per compattezza).",
+        `Legge le righe dell'istantanea viva con i titoli dentro: \`rowId\`, \`nome\`, \`ordine\`, \`origine\` (motore|agente), \`stato\` (accesa|spenta), \`medium\`, \`semi\` (tmdbId), \`semiChiavi\` (chiavi canoniche allineate a \`semi\`: \`movie:<id>\` | \`tv:<id>\`, da passare a \`proponi_modifica\` e \`scrivi_cura\`), \`totaleTitoli\` e i \`titoli\`. Usa \`titoliMax\` (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}; 0 = solo nomi e conteggi; alias retrocompatibile \`maxTitoliPerRiga\`).`,
       parameters: RowsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof RowsParamsSchema>) {
         return runCall(async (instanceId) => {
           const maxTitoli = clampInt(
-            params.maxTitoliPerRiga,
+            params.titoliMax ?? params.maxTitoliPerRiga,
             MAX_TITLES_PER_ROW,
             0,
-            MAX_TITLES_PER_ROW,
+            MAX_TITLES_LIMIT,
           );
           const qs = buildQuery({ profileId: params.profileId });
           const payload = asRecord(
@@ -1628,30 +1693,86 @@ export function createTools(
       name: "anteprima",
       label: FILM_TOOL_LABELS.anteprima!,
       description:
-        "Esegue l'anteprima di una ricerca in sintassi YACA (`prompt` o `testo`) oppure di un catalogo (`id` o `filters`). Restituisce fino a 20 card compatte (titolo, anno, poster, type, voto, durata, badgeIta) e la diagnosi (oppure intenti/queries/motivi per la sintassi YACA).",
+        "Esegue l'anteprima di una ricerca in sintassi YACA (`prompt` o `testo`), di un catalogo (`id` o `filters`) oppure di una riga dell'istantanea viva (`rowId`, mappato automaticamente su `catalog_id` e `type` della riga). Risponde con errore esplicito se l'id è sconosciuto o il `type` è incoerente/indeducibile (mai `total: 0` silenzioso). Restituisce fino a 20 card compatte (titolo, anno, poster, type, voto, durata, badgeIta) e la diagnosi (oppure intenti/queries/motivi per la sintassi YACA).",
       parameters: PreviewParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof PreviewParamsSchema>) {
         const prompt = params.prompt?.trim();
         const testo = params.testo?.trim();
-        const id = params.id?.trim();
+        const rawId = params.id?.trim();
+        const rowId = params.rowId?.trim();
+        const profileId = params.profileId?.trim() || undefined;
         const hasFilters = Boolean(params.filters && typeof params.filters === "object");
 
-        if (!prompt && !testo && !id && !hasFilters) {
+        if (!prompt && !testo && !rawId && !rowId && !hasFilters) {
           return textResult({
             status: "error",
             code: "richiesta_non_valida",
-            message: "Indica `prompt` (sintassi YACA), `testo`, `id` oppure `filters`.",
+            message:
+              "Indica `prompt` (sintassi YACA), `testo`, `id`, `rowId` oppure `filters`.",
           });
         }
 
         return runCall(async (instanceId) => {
+          let resolvedId = rawId;
+          let resolvedType = params.type;
+
+          if (rowId) {
+            const liveRows = await fetchLiveRows(yaca, instanceId, profileId);
+            const row = liveRows.find((r) => asString(r.rowId) === rowId);
+            if (!row) {
+              return {
+                status: "error",
+                code: "non_trovato",
+                httpStatus: 404,
+                message: `Riga non trovata nell'istantanea viva: "${rowId}".`,
+                hint: "Leggi gli id validi delle righe con `righe`.",
+              };
+            }
+            const catalogId = asString(row.catalog_id);
+            if (!catalogId) {
+              return {
+                status: "error",
+                code: "catalog_id_mancante",
+                httpStatus: 422,
+                message: `La riga "${rowId}" non ha un \`catalog_id\` associato: impossibile generare l'anteprima.`,
+              };
+            }
+            if (rawId && rawId !== catalogId) {
+              return {
+                status: "error",
+                code: "richiesta_non_valida",
+                httpStatus: 400,
+                message: `\`id\` ("${rawId}") non coincide con il \`catalog_id\` ("${catalogId}") della riga "${rowId}".`,
+              };
+            }
+            const rowMedium = normalizeFilmMedium(row.medium);
+            if (params.type && rowMedium && params.type !== rowMedium) {
+              return {
+                status: "error",
+                code: "type_incoerente",
+                httpStatus: 400,
+                message: `Il \`type\` richiesto ("${params.type}") non coincide con il medium della riga "${rowId}" ("${rowMedium}").`,
+              };
+            }
+            resolvedType = params.type ?? rowMedium ?? undefined;
+            if (!resolvedType) {
+              return {
+                status: "error",
+                code: "type_non_deducibile",
+                httpStatus: 400,
+                message: `Impossibile dedurre il \`type\` (movie|series) per la riga "${rowId}": passalo esplicitamente.`,
+              };
+            }
+            resolvedId = catalogId;
+          }
+
           const body: Record<string, unknown> = {};
           if (prompt) body.prompt = prompt;
           if (testo) body.testo = testo;
-          if (id) body.id = id;
-          if (params.type) body.type = params.type;
+          if (resolvedId) body.id = resolvedId;
+          if (resolvedType) body.type = resolvedType;
           if (hasFilters) body.filters = params.filters;
-          if (params.profileId?.trim()) body.profileId = params.profileId.trim();
+          if (profileId) body.profileId = profileId;
 
           const payload = asRecord(
             await yaca.requestForInstance(instanceId, "/api/configurazione/anteprima", {
@@ -1659,22 +1780,88 @@ export function createTools(
               body: JSON.stringify(body),
             }),
           );
+          if (payload.error || payload.errore) {
+            const errObj = asRecord(payload.error ?? payload.errore);
+            const message =
+              asString(errObj.message) ??
+              asString(payload.error) ??
+              asString(payload.errore) ??
+              "Errore nella generazione dell'anteprima.";
+            return {
+              status: "error",
+              code: asString(errObj.code) ?? "anteprima_errore",
+              message,
+            };
+          }
+
           const rawCards = Array.isArray(payload.cards)
             ? payload.cards
             : Array.isArray(payload.items)
               ? payload.items
               : [];
+          const total = typeof payload.total === "number" ? payload.total : rawCards.length;
+
+          // Mai `total: 0` silenzioso per un lookup per `id`/`rowId` senza candidati.
+          const isIdLookup = Boolean(resolvedId && !prompt && !testo && !hasFilters);
+          if (isIdLookup && rawCards.length === 0 && total === 0 && !diagnosiHasCandidates(payload.diagnosi)) {
+            if (!rowId) {
+              try {
+                const liveRows = await fetchLiveRows(yaca, instanceId, profileId);
+                const matchingRow = liveRows.find(
+                  (r) =>
+                    asString(r.catalog_id) === resolvedId ||
+                    asString(r.rowId) === resolvedId,
+                );
+                if (matchingRow) {
+                  const rowMedium = normalizeFilmMedium(matchingRow.medium);
+                  if (params.type && rowMedium && params.type !== rowMedium) {
+                    return {
+                      status: "error",
+                      code: "type_incoerente",
+                      httpStatus: 400,
+                      message: `Il \`type\` richiesto ("${params.type}") non coincide con il medium della riga "${asString(matchingRow.rowId) ?? resolvedId}" ("${rowMedium}").`,
+                    };
+                  }
+                  if (
+                    asString(matchingRow.rowId) === resolvedId &&
+                    asString(matchingRow.catalog_id) &&
+                    asString(matchingRow.catalog_id) !== resolvedId
+                  ) {
+                    return {
+                      status: "error",
+                      code: "richiesta_non_valida",
+                      httpStatus: 400,
+                      message: `"${resolvedId}" è un \`rowId\`, non un \`catalog_id\`: usa il parametro \`rowId\` oppure \`id: "${asString(matchingRow.catalog_id)}"\`.`,
+                    };
+                  }
+                }
+              } catch {
+                // Se `/rows` non risponde restituiamo comunque un errore esplicito sull'anteprima vuota.
+              }
+            }
+            return {
+              status: "error",
+              code: "non_trovato",
+              httpStatus: 404,
+              message: rowId
+                ? `Anteprima vuota per la riga "${rowId}" (catalog_id "${resolvedId}", type "${resolvedType}"): nessun candidato restituito da YACA.`
+                : `Catalogo o id non trovato (o type "${resolvedType ?? "non specificato"}" incoerente) per "${resolvedId}": YACA ha restituito 0 card senza candidati.`,
+              hint: "Verifica `id`/`rowId` e `type` (movie|series) con `righe` o `cataloghi`.",
+            };
+          }
+
           const cards = rawCards.slice(0, MAX_PREVIEW_CARDS).map(compactPreviewCard);
 
           return {
             ...(payload.name !== undefined ? { name: payload.name } : {}),
             ...(payload.type !== undefined ? { type: payload.type } : {}),
+            ...(rowId ? { rowId, id: resolvedId } : {}),
             ...(payload.testo !== undefined ? { testo: payload.testo } : {}),
             ...(payload.intenti !== undefined ? { intenti: payload.intenti } : {}),
             ...(payload.queries !== undefined ? { queries: payload.queries } : {}),
             ...(payload.motivi !== undefined ? { motivi: payload.motivi } : {}),
             ...(payload.diagnosi !== undefined ? { diagnosi: payload.diagnosi } : {}),
-            total: typeof payload.total === "number" ? payload.total : rawCards.length,
+            total,
             troncato: rawCards.length > MAX_PREVIEW_CARDS,
             cards,
           };
@@ -2761,7 +2948,7 @@ export function createTools(
       name: "cataloghi",
       label: FILM_TOOL_LABELS.cataloghi!,
       description:
-        "Legge i cataloghi del profilo attivo raggruppati come Esplora (`GET /api/profilo/cataloghi`): `suggerimenti`, `watchlist`, `creazioni`, `tutti`, con `id`, `nome`, `tipo`, `media`, `fonte`, stato `attivo` e `ordine`. Supporta filtri opzionali `q` (cerca per nome o id su tutti i cataloghi, utile oltre il limite di 50 per gruppo), `gruppo` e `soloAttivi`. I gruppi vuoti sono omessi.",
+        `Legge i cataloghi del profilo attivo raggruppati come Esplora (\`GET /api/profilo/cataloghi\`): \`suggerimenti\`, \`watchlist\`, \`creazioni\`, \`tutti\`, con \`id\`, \`nome\`, \`tipo\`, \`media\`, \`fonte\`, stato \`attivo\` e \`ordine\`. Supporta filtri opzionali \`q\` (cerca per nome o id su tutti i cataloghi), \`gruppo\` e \`soloAttivi\`, più paginazione per gruppo con \`offset\` (default 0) e \`limit\` (default ${MAX_CATALOGS_PER_GROUP}, max ${MAX_CATALOGS_LIMIT}) con \`totali\`, \`totaliDisponibili\` e \`troncato\`. I gruppi vuoti sono omessi.`,
       parameters: CatalogsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof CatalogsParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -2769,6 +2956,8 @@ export function createTools(
           const needle = params.q?.trim().toLowerCase() ?? "";
           const onlyActive = params.soloAttivi === true;
           const groupFilter = params.gruppo;
+          const offset = clampInt(params.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+          const limit = clampInt(params.limit, MAX_CATALOGS_PER_GROUP, 1, MAX_CATALOGS_LIMIT);
 
           const gruppi: Partial<
             Record<YacaExploreGroupKey, ReturnType<typeof compactExploreEntry>[]>
@@ -2802,19 +2991,25 @@ export function createTools(
             if (filtered.length === 0) continue;
 
             totali[key] = filtered.length;
-            if (filtered.length > MAX_CATALOGS_PER_GROUP) troncato = true;
-            gruppi[key] = filtered.slice(0, MAX_CATALOGS_PER_GROUP).map(compactExploreEntry);
+            const page = filtered.slice(offset, offset + limit);
+            if (offset + page.length < filtered.length) troncato = true;
+            if (page.length > 0) gruppi[key] = page.map(compactExploreEntry);
           }
 
-          const attivi = [...attiviMap.entries()]
-            .sort((a, b) => a[1] - b[1])
-            .map(([id]) => id);
+          const attivi =
+            explore.attivi !== undefined
+              ? explore.attivi
+              : [...attiviMap.entries()]
+                  .sort((a, b) => a[1] - b[1])
+                  .map(([id]) => id);
 
           return {
             profiloId: explore.profiloId,
             tipo: explore.tipo,
             configVersion: explore.configVersion,
             attivi,
+            offset,
+            limit,
             totali,
             totaliDisponibili,
             troncato,
