@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { useQuery } from "@tanstack/react-query";
 import {
+  Activity,
   AlertTriangle,
   Check,
   ChevronDown,
@@ -359,10 +360,10 @@ export function ProfileSwitcherCard({
         <p className="text-meta text-secondary">{t("film.profilesEmpty")}</p>
       ) : (
         <ul
-          className="overflow-hidden rounded-control border border-subtle bg-surface"
+          className="divide-y divide-subtle"
           aria-label={t("film.profilesTitle")}
         >
-          {profiles.map((profile, index) => {
+          {profiles.map((profile) => {
             const isActive =
               activeProfileId !== null
                 ? profile.id === activeProfileId
@@ -375,11 +376,7 @@ export function ProfileSwitcherCard({
                 data-active={isActive ? "true" : "false"}
               >
                 <ListRow
-                  className={
-                    index === profiles.length - 1
-                      ? "border-b-0 px-3 py-2.5"
-                      : "px-3 py-2.5"
-                  }
+                  className="border-b-0 px-0 py-2.5"
                   leading={
                     profile.emoji ? (
                       <span aria-hidden="true" className="text-body">
@@ -539,9 +536,10 @@ export function StateBannerCard({
       className="space-y-2.5 border-t border-subtle pt-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-meta font-medium text-primary">
-          {t("film.stateTitle")}
-        </span>
+        <div className="flex items-center gap-1.5 text-meta font-medium text-primary">
+          <Activity className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+          <h3>{t("film.stateTitle")}</h3>
+        </div>
         <Chip size="sm" tone="neutral">
           {t("film.curaVersionLabel")}{" "}
           <span className="text-data tabular-nums">v{state.cura.versione}</span> ·{" "}

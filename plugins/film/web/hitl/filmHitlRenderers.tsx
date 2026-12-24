@@ -219,7 +219,7 @@ function VotePosterThumb({
   }, [src]);
 
   return (
-    <div className="h-14 w-10 shrink-0 overflow-hidden rounded-card border border-subtle bg-elevated">
+    <div className="h-14 w-10 shrink-0 overflow-hidden rounded-control border border-subtle bg-elevated">
       {src && !failed ? (
         <img
           src={src}
@@ -309,7 +309,7 @@ function VoteChoiceRadioGroup({
               }
             }}
             className={cn(
-              "inline-flex min-h-9 items-center justify-center rounded-control px-2.5 text-micro font-medium whitespace-nowrap transition-[color,background-color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed sm:h-7 sm:min-h-0",
+              "inline-flex min-h-[44px] items-center justify-center rounded-control px-2.5 text-micro font-medium whitespace-nowrap transition-[color,background-color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed sm:h-7 sm:min-h-0",
               checked
                 ? "bg-surface text-primary shadow-soft"
                 : "text-secondary hover:text-primary",
@@ -697,17 +697,21 @@ function FilmProposalBody({
       <div
         aria-label={t("film.hitlProposalPreviewAria")}
         data-testid="hitl-film-proposta-posters"
-        className="flex gap-2 overflow-x-auto pb-1"
+        className="scroll-slim flex gap-2.5 overflow-x-auto pb-1"
       >
         {semi.length > 0 ? (
           semi.map((seed) => (
             <div
               key={seed.tmdbId}
-              className="flex w-12 shrink-0 flex-col items-center gap-1"
-              title={seed.anno ? `${seed.titolo} (${seed.anno})` : seed.titolo}
+              className="flex w-16 shrink-0 flex-col items-center gap-1"
+              title={
+                seed.anno
+                  ? `${formattedMediumTitle(seed.medium, seed.titolo)} (${seed.anno})`
+                  : formattedMediumTitle(seed.medium, seed.titolo)
+              }
             >
               <VotePosterThumb src={seed.poster} title={seed.titolo} />
-              <span className="w-full truncate text-center text-micro text-muted">
+              <span className="line-clamp-2 w-full text-center text-micro leading-tight text-muted">
                 {formattedMediumTitle(seed.medium, seed.titolo)}
               </span>
             </div>

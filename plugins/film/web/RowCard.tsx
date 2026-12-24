@@ -275,7 +275,7 @@ export function RowCard({
             </ul>
           </div>
         ) : (
-          <div className="flex gap-2.5 overflow-x-auto pb-1">
+          <div className="scroll-slim flex gap-2.5 overflow-x-auto pb-1">
             {row.card.map((card) => (
               <div key={card.id} className="w-24 shrink-0 space-y-1">
                 <div className="aspect-[2/3] w-24 overflow-hidden rounded-control border border-subtle bg-elevated">
