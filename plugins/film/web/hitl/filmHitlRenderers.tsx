@@ -819,7 +819,7 @@ function FilmProposalBody({
         {semi.length > 0 ? (
           semi.map((seed) => (
             <div
-              key={seed.medium ? `${seed.medium}:${seed.tmdbId}` : seed.tmdbId}
+              key={identitaSeme(seed)}
               className="flex w-16 shrink-0 flex-col items-center gap-1"
               title={
                 seed.anno
@@ -904,7 +904,7 @@ function FilmProposalBody({
         >
           {semi.map((seed) => (
             <Chip
-              key={seed.medium ? `${seed.medium}:${seed.tmdbId}` : seed.tmdbId}
+              key={identitaSeme(seed)}
               size="sm"
               tone="neutral"
               className="gap-1 pr-1"
@@ -955,7 +955,7 @@ function FilmProposalBody({
                   type="button"
                   disabled={disabled}
                   onClick={() => addSeed(seed)}
-                  className="inline-flex items-center gap-1 rounded-control border border-subtle bg-canvas px-2 py-0.5 text-micro text-secondary transition-colors hover:bg-elevated hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed"
+                  className="tap-target inline-flex min-h-[44px] items-center gap-1 rounded-control border border-subtle bg-canvas px-2 py-0.5 text-micro text-secondary transition-colors hover:bg-elevated hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed sm:min-h-0"
                 >
                   <Plus className="h-3 w-3" aria-hidden="true" />
                   <span className="max-w-[160px] truncate">
@@ -1030,7 +1030,7 @@ function FilmProposalBody({
                       type="button"
                       disabled={disabled}
                       onClick={() => addSeed(item)}
-                      className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-meta transition-colors hover:bg-elevated focus-visible:outline-2 focus-visible:outline-accent"
+                      className="tap-target flex min-h-[44px] w-full items-center gap-2 px-2.5 py-1.5 text-left text-meta transition-colors hover:bg-elevated focus-visible:outline-2 focus-visible:outline-accent sm:min-h-0"
                     >
                       <span className="truncate font-medium text-primary">
                         {formattedMediumTitle(item.medium, item.titolo)}
