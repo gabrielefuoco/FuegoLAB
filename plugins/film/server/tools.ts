@@ -43,6 +43,14 @@ import {
   type FilmVotesPayload,
 } from "./hitlHandlers";
 import {
+  collectCureRowIds,
+  extractEffectiveRowOrder,
+  extractLiveRowIds,
+  extractRequestedOrder,
+  findMissingCureRowIds,
+  verifyRequestedOrder,
+} from "./cureValidation";
+import {
   createFilmTopicInvalidator,
   filmCureTopics,
   filmInvalidationDatabases,
@@ -134,6 +142,20 @@ const OptionalProfileId = Type.Optional(
     maxLength: 128,
     description:
       "Id del profilo YACA opzionale. Se omesso, YACA usa il profilo attivo dell'account.",
+  }),
+);
+
+const OptionalCompleto = Type.Optional(
+  Type.Boolean({
+    description:
+      "Se true restituisce l'istantanea intera con i titoli (troncati a 15 per riga). Di default (false) restituisce un riassunto/delta compatto senza la lista dei titoli.",
+  }),
+);
+
+const OptionalCompila = Type.Optional(
+  Type.Boolean({
+    description:
+      "Se false salta la compilazione automatica (`POST /api/agent/v1/compile`) per accumulare più scritture e compilare una sola volta alla fine. Default: true.",
   }),
 );
 
@@ -512,10 +534,12 @@ const WriteCureParamsSchema = Type.Object({
         "Versione attesa della cura letta con `cura`. Se diversa dalla versione corrente YACA risponde 409 `conflitto_versione`.",
     }),
   ),
+  completo: OptionalCompleto,
   profileId: OptionalProfileId,
 });
 
 const CompileParamsSchema = Type.Object({
+  completo: OptionalCompleto,
   profileId: OptionalProfileId,
 });
 
@@ -529,6 +553,7 @@ const ActivateSnapshotParamsSchema = Type.Object({
     maxLength: 128,
     description: "Id opaco dell'istantanea da riattivare (es. `ist_...`), letto con `istantanee`.",
   }),
+  completo: OptionalCompleto,
   profileId: OptionalProfileId,
 });
 
@@ -736,25 +761,57 @@ const CatalogsParamsSchema = Type.Object({
   profileId: OptionalProfileId,
 });
 
+const ToggleCatalogEntrySchema = Type.Object(
+  {
+    id: Type.String({
+      minLength: 1,
+      maxLength: 256,
+      description: "Id del catalogo letto con `cataloghi`.",
+    }),
+    attivo: Type.Boolean({
+      description: "true per attivare il catalogo sul profilo, false per disattivarlo.",
+    }),
+  },
+  { additionalProperties: false },
+);
+
 const ToggleCatalogParamsSchema = Type.Object({
-  id: Type.String({
-    minLength: 1,
-    maxLength: 256,
-    description: "Id del catalogo letto con `cataloghi`.",
-  }),
-  attivo: Type.Boolean({
-    description:
-      "true per attivare il catalogo sul profilo, false per disattivarlo.",
-  }),
+  id: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 256,
+      description:
+        "Id del catalogo letto con `cataloghi` (modalità singola; alternativa a `voci`).",
+    }),
+  ),
+  attivo: Type.Optional(
+    Type.Boolean({
+      description:
+        "true per attivare il catalogo sul profilo, false per disattivarlo (modalità singola; alternativa a `voci`).",
+    }),
+  ),
+  voci: Type.Optional(
+    Type.Array(ToggleCatalogEntrySchema, {
+      minItems: 1,
+      maxItems: MAX_CATALOGS_PER_GROUP,
+      description:
+        "Batch di attivazioni/disattivazioni `[{ id, attivo }]`: applica tutte le voci e lancia una sola compilazione alla fine.",
+    }),
+  ),
+  compila: OptionalCompila,
+  completo: OptionalCompleto,
   profileId: OptionalProfileId,
 });
 
 const ReorderCatalogsParamsSchema = Type.Object({
   ids: Type.Array(Type.String({ minLength: 1, maxLength: 256 }), {
+    minItems: 1,
     maxItems: MAX_CATALOGS_PER_GROUP,
     description:
-      "Permutazione esatta degli id dei cataloghi attivi del profilo (leggila con `cataloghi`).",
+      "Elenco ordinato (anche parziale) degli id dei cataloghi attivi del profilo (leggilo con `cataloghi`). Gli id attivi non citati restano in coda nell'ordine corrente.",
   }),
+  compila: OptionalCompila,
+  completo: OptionalCompleto,
   profileId: OptionalProfileId,
 });
 
@@ -822,7 +879,15 @@ export interface FilmToolsDeps {
    * con il `database` delle deps (o il db Core di default in produzione).
    */
   invalidateTopics?: FilmTopicInvalidator;
+  /**
+   * Attese (ms) tra i retry di auto-compilazione su `409 compilazione_in_corso`.
+   * Default `[350, 700]` (max 3 tentativi totali, ~1 s). Sovrascrivibile nei test.
+   */
+  compileRetryDelaysMs?: readonly number[];
 }
+
+/** Backoff breve per i retry automatici su `409 compilazione_in_corso` (ticket film-v3/03). */
+export const DEFAULT_COMPILE_RETRY_DELAYS_MS: readonly number[] = [350, 700];
 
 function textResult(data: unknown) {
   return {
@@ -955,6 +1020,198 @@ function compactCompileResponse(payload: Record<string, unknown>) {
     troncato: rawRows.length > MAX_ROWS,
     righe: rawRows.slice(0, MAX_ROWS).map((entry) => compactRow(entry, MAX_TITLES_PER_ROW)),
   };
+}
+
+function compactRowDelta(entry: unknown) {
+  const row = asRecord(entry);
+  const rawTitoli = Array.isArray(row.titoli) ? row.titoli : [];
+  const rawSemi = Array.isArray(row.semi) ? row.semi : [];
+  return {
+    rowId: row.rowId,
+    nome: row.nome,
+    ordine: row.ordine,
+    origine: row.origine,
+    stato: row.stato,
+    medium: row.medium,
+    semi:
+      typeof row.semi === "number" && Number.isFinite(row.semi)
+        ? row.semi
+        : rawSemi.length,
+    totaleTitoli:
+      typeof row.totaleTitoli === "number" && Number.isFinite(row.totaleTitoli)
+        ? row.totaleTitoli
+        : rawTitoli.length,
+  };
+}
+
+type ChangedRowDelta = ReturnType<typeof compactRowDelta> & {
+  azione: "aggiunta" | "modificata" | "rimossa";
+};
+
+function diffRowsDelta(
+  beforeById: ReadonlyMap<string, Record<string, unknown>>,
+  afterEntries: readonly unknown[],
+): ChangedRowDelta[] {
+  const changed: ChangedRowDelta[] = [];
+  const seenAfter = new Set<string>();
+
+  for (const entry of afterEntries) {
+    const after = compactRowDelta(entry);
+    const rowId = asString(after.rowId);
+    if (!rowId) continue;
+    seenAfter.add(rowId);
+
+    const rawBefore = beforeById.get(rowId);
+    if (!rawBefore) {
+      changed.push({ ...after, azione: "aggiunta" });
+      continue;
+    }
+    const before = compactRowDelta(rawBefore);
+    if (
+      before.nome !== after.nome ||
+      before.ordine !== after.ordine ||
+      before.stato !== after.stato ||
+      before.semi !== after.semi ||
+      before.totaleTitoli !== after.totaleTitoli
+    ) {
+      changed.push({ ...after, azione: "modificata" });
+    }
+  }
+
+  for (const [rowId, rawBefore] of beforeById.entries()) {
+    if (!seenAfter.has(rowId)) {
+      changed.push({ ...compactRowDelta(rawBefore), azione: "rimossa" });
+    }
+  }
+
+  return changed;
+}
+
+function extractSegnaliDopo(payload: Record<string, unknown>): number | undefined {
+  return typeof payload.segnaliDopo === "number" && Number.isFinite(payload.segnaliDopo)
+    ? payload.segnaliDopo
+    : undefined;
+}
+
+function extractSnapshotId(payload: Record<string, unknown>): unknown {
+  return payload.id ?? asRecord(payload.versioni).istantanea ?? null;
+}
+
+function compactCompileDelta(
+  payload: Record<string, unknown>,
+  options: {
+    tentativi?: number;
+    beforeById?: ReadonlyMap<string, Record<string, unknown>>;
+  } = {},
+) {
+  const rawRows = Array.isArray(payload.righe) ? payload.righe : [];
+  const segnaliDopo = extractSegnaliDopo(payload);
+  const righeCambiate = options.beforeById
+    ? diffRowsDelta(options.beforeById, rawRows)
+    : undefined;
+
+  return {
+    esito: "ok" as const,
+    ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
+    istantaneaId: extractSnapshotId(payload),
+    creataIl: payload.creataIl ?? null,
+    durataMs: payload.durataMs ?? null,
+    ...(segnaliDopo !== undefined ? { segnaliDopo } : {}),
+    ...(options.tentativi !== undefined ? { tentativi: options.tentativi } : {}),
+    totaleRighe: rawRows.length,
+    troncato: rawRows.length > MAX_ROWS,
+    ...(righeCambiate !== undefined
+      ? { righeCambiate }
+      : { righe: rawRows.slice(0, MAX_ROWS).map(compactRowDelta) }),
+  };
+}
+
+function compactCureSummary(savedCure: ReturnType<typeof compactCureResponse>) {
+  return {
+    versione: savedCure.versione,
+    aggiornataIl: savedCure.aggiornataIl,
+    totaleOperazioni: savedCure.totaleOperazioni,
+  };
+}
+
+function compactCatalogSummary(catalogo: Record<string, unknown>) {
+  const attivi = Array.isArray(catalogo.attivi) ? catalogo.attivi : [];
+  const out: Record<string, unknown> = {
+    ...(catalogo.profiloId !== undefined ? { profiloId: catalogo.profiloId } : {}),
+    ...(catalogo.id !== undefined ? { id: catalogo.id } : {}),
+    ...(catalogo.attivo !== undefined ? { attivo: catalogo.attivo } : {}),
+    ...(catalogo.voci !== undefined ? { voci: catalogo.voci } : {}),
+    ...(catalogo.aggiornati !== undefined ? { aggiornati: catalogo.aggiornati } : {}),
+    attivi,
+    attiviCount: attivi.length,
+    ...(catalogo.configVersion !== undefined
+      ? { configVersion: catalogo.configVersion }
+      : {}),
+    ...(catalogo.manifestChanged !== undefined
+      ? { manifestChanged: catalogo.manifestChanged }
+      : {}),
+  };
+  return out;
+}
+
+function sleepMs(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isCompileInProgressError(err: unknown): boolean {
+  return (
+    err instanceof YacaApiError &&
+    err.status === 409 &&
+    err.code === "compilazione_in_corso"
+  );
+}
+
+/**
+ * Ritenta `POST /compile` solo su `409 compilazione_in_corso` con backoff breve: una
+ * compilazione precedente può liberarsi entro ~1 s, evitando falsi parziali subito dopo
+ * una scrittura riuscita. Qualsiasi altro errore risale immediatamente.
+ */
+async function compileWithRetry(
+  runCompile: () => Promise<unknown>,
+  delaysMs: readonly number[],
+): Promise<
+  | { ok: true; payload: Record<string, unknown>; tentativi: number }
+  | { ok: false; error: unknown; tentativi: number }
+> {
+  const maxAttempts = 1 + delaysMs.length;
+  let tentativi = 0;
+  while (true) {
+    tentativi += 1;
+    try {
+      const payload = asRecord(await runCompile());
+      return { ok: true, payload, tentativi };
+    } catch (err) {
+      if (isCompileInProgressError(err) && tentativi < maxAttempts) {
+        await sleepMs(delaysMs[tentativi - 1] ?? 0);
+        continue;
+      }
+      return { ok: false, error: err, tentativi };
+    }
+  }
+}
+
+function extractOrderedActiveCatalogIds(explore: {
+  gruppi: Partial<Record<YacaExploreGroupKey, YacaExploreEntry[]>>;
+}): string[] {
+  const attiviMap = new Map<string, number>();
+  for (const key of YACA_EXPLORE_GROUP_ORDER) {
+    const list = explore.gruppi[key];
+    if (!list) continue;
+    for (const entry of list) {
+      if (entry.attivo && !attiviMap.has(entry.id)) {
+        attiviMap.set(entry.id, entry.ordine ?? Number.MAX_SAFE_INTEGER);
+      }
+    }
+  }
+  return [...attiviMap.entries()]
+    .sort((a, b) => a[1] - b[1])
+    .map(([id]) => id);
 }
 
 function compactPreviewCard(raw: unknown) {
@@ -1310,37 +1567,95 @@ async function compileAfterCatalogChange(
   instanceId: string,
   profileId: string | undefined,
   catalogo: Record<string, unknown>,
+  options: {
+    compila?: boolean;
+    completo?: boolean;
+    retryDelaysMs: readonly number[];
+  },
 ) {
+  const completo = options.completo === true;
+  const catalogOut = completo ? catalogo : compactCatalogSummary(catalogo);
+
+  if (options.compila === false) {
+    return {
+      status: "ok" as const,
+      esito: "ok" as const,
+      catalogo: catalogOut,
+      compilazione: {
+        esito: "saltata" as const,
+        nota: "Compilazione automatica saltata (`compila: false`). Esegui `compila` quando hai finito le modifiche.",
+      },
+    };
+  }
+
   // Attivazione e ordine dei cataloghi modificano lo strato manuale del profilo (non la cura):
   // senza `POST /compile` l'istantanea viva e la Home resterebbero alla versione precedente.
-  try {
-    const compileBody = profileId ? { profileId } : undefined;
-    const compilePayload = asRecord(
-      await yaca.compileForInstance(instanceId, compileBody),
-    );
+  const compileBody = profileId ? { profileId } : undefined;
+  const compiled = await compileWithRetry(
+    () => yaca.compileForInstance(instanceId, compileBody),
+    options.retryDelaysMs,
+  );
+
+  if (!compiled.ok) {
+    const attemptNote =
+      compiled.tentativi > 1 ? ` dopo ${compiled.tentativi} tentativi` : "";
+    return {
+      status: "partial" as const,
+      esito: "errore" as const,
+      tentativi: compiled.tentativi,
+      message: `Catalogo aggiornato, compilazione fallita${attemptNote}: la home precedente resta online.`,
+      catalogo: catalogOut,
+      compilazione: {
+        esito: "errore" as const,
+        tentativi: compiled.tentativi,
+        ...toErrorInfo(compiled.error),
+      },
+    };
+  }
+
+  const compilePayload = compiled.payload;
+  if (completo) {
     return {
       status: "ok" as const,
       ...(compilePayload.versioni !== undefined
         ? { versioni: compilePayload.versioni }
         : {}),
+      tentativi: compiled.tentativi,
       catalogo,
       compilazione: {
         esito: "ok" as const,
+        tentativi: compiled.tentativi,
         ...compactCompileResponse(compilePayload),
       },
     };
-  } catch (compileErr) {
-    return {
-      status: "partial" as const,
-      message:
-        "Catalogo aggiornato, compilazione fallita: la home precedente resta online.",
-      catalogo,
-      compilazione: {
-        esito: "errore" as const,
-        ...toErrorInfo(compileErr),
-      },
-    };
   }
+
+  const rawRows = Array.isArray(compilePayload.righe) ? compilePayload.righe : [];
+  const segnaliDopo = extractSegnaliDopo(compilePayload);
+  const istantaneaId = extractSnapshotId(compilePayload);
+  return {
+    status: "ok" as const,
+    esito: "ok" as const,
+    ...(compilePayload.versioni !== undefined
+      ? { versioni: compilePayload.versioni }
+      : {}),
+    istantaneaId,
+    creataIl: compilePayload.creataIl ?? null,
+    durataMs: compilePayload.durataMs ?? null,
+    ...(segnaliDopo !== undefined ? { segnaliDopo } : {}),
+    tentativi: compiled.tentativi,
+    catalogo: catalogOut,
+    totaleRighe: rawRows.length,
+    troncato: rawRows.length > MAX_ROWS,
+    righe: rawRows.slice(0, MAX_ROWS).map(compactRowDelta),
+    compilazione: {
+      esito: "ok" as const,
+      istantaneaId,
+      durataMs: compilePayload.durataMs ?? null,
+      totaleRighe: rawRows.length,
+      tentativi: compiled.tentativi,
+    },
+  };
 }
 
 /**
@@ -1352,6 +1667,8 @@ export function createTools(
 ): CustomToolDefinition[] {
   const { yaca } = deps;
   const detail = deps.detail ?? createFilmDetailService({ yaca });
+  const compileRetryDelaysMs =
+    deps.compileRetryDelaysMs ?? DEFAULT_COMPILE_RETRY_DELAYS_MS;
 
   /**
    * Dopo una scrittura **riuscita** dell'agente: gli stessi topic delle card HITL, così il
@@ -1715,11 +2032,12 @@ export function createTools(
       name: "scrivi_cura",
       label: FILM_TOOL_LABELS.scrivi_cura!,
       description:
-        "Scrive la cura del profilo attivo (`PUT /api/agent/v1/cure` con le 10 operazioni ammesse, max 30 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile`. I campi seme (`riga.aggiungi.semi`, `riga.semi.aggiungi/togli`, `riga.separa.semi`, `riga.sposta.seme`) accettano tmdbId numerici oppure chiavi tipizzate `movie:<id>` | `tv:<id>` (es. `tv:1420`): passa la chiave quando il titolo esiste su entrambi i medium. Restituisce sia la cura salvata sia l'istantanea compilata (oppure esito parziale esplicito se la compilazione fallisce). Eccezione: `cura.svuota` (unica operazione) non viene scritta subito — apre una card di conferma HITL da aspettare con `hitl_wait`.",
+        "Scrive la cura del profilo attivo (`PUT /api/agent/v1/cure` con le 10 operazioni ammesse, max 30 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile` (con retry breve su `409 compilazione_in_corso`). Prima del PUT valida i `rowId` citati in `riga.ordina`/`riga.stato`/`riga.rinomina`/`riga.togli` contro l'istantanea viva (`/rows`) e dopo la compilazione verifica che l'ordine effettivo corrisponda a quello richiesto. I campi seme accettano tmdbId numerici oppure chiavi tipizzate `movie:<id>` | `tv:<id>`. Di default restituisce un riassunto/delta compatto senza i titoli completi; passa `completo: true` per l'istantanea intera. Eccezione: `cura.svuota` (unica operazione) apre una card di conferma HITL da aspettare con `hitl_wait`.",
       parameters: WriteCureParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof WriteCureParamsSchema>) {
         return runCall(async (instanceId) => {
           const profileId = params.profileId?.trim() || undefined;
+          const completo = params.completo === true;
 
           // `cura.svuota` azzera tutte le righe dell'agente: da confermare con una card
           // (`film.svuota_cura`, confirm) invece di scrivere di slancio (ticket film-v2/04).
@@ -1753,6 +2071,32 @@ export function createTools(
             };
           }
 
+          // Pre-validazione dei rowId citati contro l'istantanea viva (ticket film-v3/07):
+          // blocca il PUT se una riga è sparita tra lettura e scrittura.
+          const { referenced } = collectCureRowIds(params.operazioni);
+          let beforeById: Map<string, Record<string, unknown>> | undefined;
+          if (referenced.length > 0) {
+            const rowsQs = buildQuery({ profileId });
+            const liveRowsPayload = await yaca.requestForInstance(
+              instanceId,
+              `/api/agent/v1/rows${rowsQs}`,
+              { method: "GET" },
+            );
+            const { ids: liveRowIds, rowsById } = extractLiveRowIds(liveRowsPayload);
+            const missing = findMissingCureRowIds(params.operazioni, liveRowIds);
+            if (missing) {
+              return {
+                status: "error",
+                code: missing.code,
+                httpStatus: 400,
+                missingRowIds: missing.missingRowIds,
+                message: missing.message,
+                hint: missing.hint,
+              };
+            }
+            beforeById = rowsById;
+          }
+
           const cureBody: Record<string, unknown> = {
             operazioni: params.operazioni,
           };
@@ -1768,44 +2112,124 @@ export function createTools(
             }),
           );
           const savedCure = compactCureResponse(curePayload);
+          const cureOut = completo ? savedCure : compactCureSummary(savedCure);
           // La cura è cambiata: le proposte spontanee pendenti sullo stesso profilo non
           // descrivono più la home reale (best-effort, prima della compilazione: anche se
           // il motore poi fallisce, la cura è già scritta).
           invalidateAfterWrite(filmCureTopics(profileId));
 
-          // Auto-compilazione: solo dopo un PUT riuscito, così la home si aggiorna in un solo passo.
-          // Se il motore fallisce o è occupato, la cura salvata non si perde e restituiamo un esito parziale chiaro.
-          try {
-            const compileInit: RequestInit = profileId
-              ? { method: "POST", body: JSON.stringify({ profileId }) }
-              : { method: "POST" };
-            const compilePayload = asRecord(
-              await yaca.requestForInstance(instanceId, "/api/agent/v1/compile", compileInit),
-            );
-            return {
-              status: "ok",
-              ...(compilePayload.versioni !== undefined
-                ? { versioni: compilePayload.versioni }
-                : {}),
-              cura: savedCure,
-              compilazione: {
-                esito: "ok",
-                ...compactCompileResponse(compilePayload),
-              },
-            };
-          } catch (compileErr) {
+          // Auto-compilazione con retry breve su `409 compilazione_in_corso`: solo dopo un PUT riuscito.
+          const compileInit: RequestInit = profileId
+            ? { method: "POST", body: JSON.stringify({ profileId }) }
+            : { method: "POST" };
+          const compiled = await compileWithRetry(
+            () => yaca.requestForInstance(instanceId, "/api/agent/v1/compile", compileInit),
+            compileRetryDelaysMs,
+          );
+
+          const requestedOrder = extractRequestedOrder(params.operazioni);
+          if (!compiled.ok) {
+            const attemptNote =
+              compiled.tentativi > 1 ? ` dopo ${compiled.tentativi} tentativi` : "";
             return {
               status: "partial",
-              message:
-                "Cura salvata, compilazione fallita: la home precedente resta online.",
+              esito: "errore",
+              tentativi: compiled.tentativi,
+              curaVersione: savedCure.versione,
+              message: `Cura salvata, compilazione fallita${attemptNote}: la home precedente resta online.`,
               ...(curePayload.versioni !== undefined ? { versioni: curePayload.versioni } : {}),
-              cura: savedCure,
+              cura: cureOut,
               compilazione: {
                 esito: "errore",
-                ...toErrorInfo(compileErr),
+                tentativi: compiled.tentativi,
+                ...toErrorInfo(compiled.error),
               },
             };
           }
+
+          const compilePayload = compiled.payload;
+          const orderCheck =
+            requestedOrder !== null
+              ? verifyRequestedOrder(
+                  requestedOrder,
+                  extractEffectiveRowOrder(compilePayload),
+                )
+              : null;
+          const orderFailed = orderCheck !== null && !orderCheck.ok;
+
+          if (completo) {
+            return {
+              status: orderFailed ? "partial" : "ok",
+              ...(orderFailed ? { message: orderCheck.avviso } : {}),
+              ...(compilePayload.versioni !== undefined
+                ? { versioni: compilePayload.versioni }
+                : {}),
+              curaVersione: savedCure.versione,
+              tentativi: compiled.tentativi,
+              cura: savedCure,
+              compilazione: {
+                esito: "ok",
+                tentativi: compiled.tentativi,
+                ...compactCompileResponse(compilePayload),
+              },
+              ...(orderCheck !== null
+                ? {
+                    ordineVerificato: orderCheck.ok,
+                    ...(orderFailed
+                      ? {
+                          idSpariti: orderCheck.idSpariti,
+                          ordineRichiesto: orderCheck.ordineRichiesto,
+                          ordineEffettivo: orderCheck.ordineEffettivo,
+                          avviso: orderCheck.avviso,
+                        }
+                      : {}),
+                  }
+                : {}),
+            };
+          }
+
+          const delta = compactCompileDelta(compilePayload, {
+            tentativi: compiled.tentativi,
+            beforeById,
+          });
+          return {
+            status: orderFailed ? "partial" : "ok",
+            esito: orderFailed ? "partial" : "ok",
+            ...(orderFailed ? { message: orderCheck.avviso } : {}),
+            ...(delta.versioni !== undefined ? { versioni: delta.versioni } : {}),
+            curaVersione: savedCure.versione,
+            cura: cureOut,
+            istantaneaId: delta.istantaneaId,
+            creataIl: delta.creataIl,
+            durataMs: delta.durataMs,
+            ...(delta.segnaliDopo !== undefined ? { segnaliDopo: delta.segnaliDopo } : {}),
+            tentativi: compiled.tentativi,
+            totaleRighe: delta.totaleRighe,
+            troncato: delta.troncato,
+            ...("righeCambiate" in delta
+              ? { righeCambiate: delta.righeCambiate }
+              : { righe: delta.righe }),
+            compilazione: {
+              esito: "ok",
+              istantaneaId: delta.istantaneaId,
+              durataMs: delta.durataMs,
+              totaleRighe: delta.totaleRighe,
+              tentativi: compiled.tentativi,
+            },
+            ...(orderCheck !== null
+              ? {
+                  ordineVerificato: orderCheck.ok,
+                  ...(orderFailed
+                    ? {
+                        idSpariti: orderCheck.idSpariti,
+                        ordineRichiesto: orderCheck.ordineRichiesto,
+                        ordineEffettivo: orderCheck.ordineEffettivo,
+                        avviso: orderCheck.avviso,
+                      }
+                    : {}),
+                }
+              : {}),
+          };
         });
       },
     },
@@ -1814,7 +2238,7 @@ export function createTools(
       name: "compila",
       label: FILM_TOOL_LABELS.compila!,
       description:
-        "Esegue esplicitamente `POST /api/agent/v1/compile` sul profilo attivo senza modificare la cura (utile dopo nuovi segnali o dopo una compilazione fallita). Ritorna la nuova istantanea con `id`, `creataIl`, `durataMs` e righe compatte.",
+        "Esegue esplicitamente `POST /api/agent/v1/compile` sul profilo attivo senza modificare la cura (utile dopo nuovi segnali, dopo più scritture con `compila: false` o dopo una compilazione fallita). Di default restituisce un riassunto compatto (`istantaneaId`, `durataMs`, `totaleRighe`, righe senza titoli); passa `completo: true` per l'istantanea intera.",
       parameters: CompileParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof CompileParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -1825,7 +2249,9 @@ export function createTools(
           const payload = asRecord(
             await yaca.requestForInstance(instanceId, "/api/agent/v1/compile", init),
           );
-          return compactCompileResponse(payload);
+          return params.completo === true
+            ? compactCompileResponse(payload)
+            : compactCompileDelta(payload);
         });
       },
     },
@@ -1860,7 +2286,7 @@ export function createTools(
       name: "torna_istantanea",
       label: FILM_TOOL_LABELS.torna_istantanea!,
       description:
-        "Riporta la home a una compilazione precedente (`POST /api/agent/v1/istantanee/:id/attiva`) senza toccare la cura e senza chiamare il motore. Non accetta istantanee con `esito: errore`.",
+        "Riporta la home a una compilazione precedente (`POST /api/agent/v1/istantanee/:id/attiva`) senza toccare la cura e senza chiamare il motore. Non accetta istantanee con `esito: errore`. Di default restituisce un riassunto compatto senza i titoli; passa `completo: true` per l'istantanea intera.",
       parameters: ActivateSnapshotParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ActivateSnapshotParamsSchema>) {
         const snapshotId = params.id.trim();
@@ -1883,7 +2309,9 @@ export function createTools(
               init,
             ),
           );
-          return compactCompileResponse(payload);
+          return params.completo === true
+            ? compactCompileResponse(payload)
+            : compactCompileDelta(payload);
         });
       },
     },
@@ -2776,19 +3204,11 @@ export function createTools(
           const totali: Partial<Record<YacaExploreGroupKey, number>> = {};
           const totaliDisponibili: Partial<Record<YacaExploreGroupKey, number>> = {};
           let troncato = false;
-          const attiviMap = new Map<string, number>();
 
           for (const key of YACA_EXPLORE_GROUP_ORDER) {
             const list = explore.gruppi[key];
             if (!list || list.length === 0) continue;
             totaliDisponibili[key] = list.length;
-
-            // `attivi` riflette sempre l'insieme completo del profilo (necessario per `ordina_cataloghi`).
-            for (const entry of list) {
-              if (entry.attivo && !attiviMap.has(entry.id)) {
-                attiviMap.set(entry.id, entry.ordine ?? Number.MAX_SAFE_INTEGER);
-              }
-            }
 
             if (groupFilter && key !== groupFilter) continue;
             const filtered = list.filter((entry) => {
@@ -2806,9 +3226,7 @@ export function createTools(
             gruppi[key] = filtered.slice(0, MAX_CATALOGS_PER_GROUP).map(compactExploreEntry);
           }
 
-          const attivi = [...attiviMap.entries()]
-            .sort((a, b) => a[1] - b[1])
-            .map(([id]) => id);
+          const attivi = extractOrderedActiveCatalogIds(explore);
 
           return {
             profiloId: explore.profiloId,
@@ -2828,26 +3246,80 @@ export function createTools(
       name: "attiva_catalogo",
       label: FILM_TOOL_LABELS.attiva_catalogo!,
       description:
-        "Attiva o disattiva un catalogo sul profilo attivo (`POST /api/profilo/cataloghi/attiva`, strato manuale del profilo — NON scrive operazioni nella cura) e poi lancia automaticamente `POST /api/agent/v1/compile`. Usalo solo su richiesta esplicita dell'utente.",
+        "Attiva o disattiva uno o più cataloghi sul profilo attivo (`POST /api/profilo/cataloghi/attiva`, strato manuale del profilo — NON scrive operazioni nella cura). Passa `voci: [{ id, attivo }]` per applicare più attivazioni con una sola compilazione, oppure la coppia singola `id` + `attivo`. Con `compila: false` salta `POST /api/agent/v1/compile` (per accumulare scritture e compilare alla fine); di default compila con retry breve su `409 compilazione_in_corso` e restituisce un delta compatto (`completo: true` per l'istantanea intera). Usalo solo su richiesta esplicita dell'utente.",
       parameters: ToggleCatalogParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ToggleCatalogParamsSchema>) {
-        const catalogId = params.id.trim();
-        if (!catalogId) {
+        const hasBatch = Array.isArray(params.voci) && params.voci.length > 0;
+        const hasSingle = params.id !== undefined || params.attivo !== undefined;
+        if (hasBatch && hasSingle) {
           return textResult({
             status: "error",
             code: "richiesta_non_valida",
-            message: "Indica l'id del catalogo da attivare o disattivare.",
+            message: "Passa `voci` oppure la coppia singola `id` + `attivo`, non entrambi.",
           });
         }
+
+        let entries: Array<{ id: string; attivo: boolean }>;
+        if (hasBatch) {
+          entries = params.voci!.map((v) => ({ id: v.id.trim(), attivo: v.attivo }));
+          if (entries.some((v) => !v.id)) {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message: "Ogni voce in `voci` deve avere un `id` catalogo non vuoto.",
+            });
+          }
+        } else {
+          const catalogId = params.id?.trim() ?? "";
+          if (!catalogId || typeof params.attivo !== "boolean") {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message: "Indica `id` + `attivo` oppure una lista `voci: [{ id, attivo }]`.",
+            });
+          }
+          entries = [{ id: catalogId, attivo: params.attivo }];
+        }
+
         return runCall(async (instanceId) => {
           const profileId = params.profileId?.trim() || undefined;
-          const toggleResult = await yaca.toggleExploreCatalogForInstance(instanceId, {
-            id: catalogId,
-            attivo: params.attivo,
-            profileId,
-          });
-          return await compileAfterCatalogChange(yaca, instanceId, profileId, {
-            ...toggleResult,
+          const applied: Array<{ id: string; attivo: boolean }> = [];
+          let lastToggleResult: Record<string, unknown> = {};
+
+          for (const entry of entries) {
+            try {
+              const toggleResult = await yaca.toggleExploreCatalogForInstance(instanceId, {
+                id: entry.id,
+                attivo: entry.attivo,
+                profileId,
+              });
+              lastToggleResult = { ...toggleResult };
+              applied.push(entry);
+            } catch (err) {
+              if (applied.length === 0) throw err;
+              return {
+                status: "partial" as const,
+                esito: "errore" as const,
+                message: `Applicate ${applied.length}/${entries.length} voci: errore su "${entry.id}". Compilazione non eseguita.`,
+                applicate: applied,
+                fallita: { id: entry.id, attivo: entry.attivo, ...toErrorInfo(err) },
+                catalogo: compactCatalogSummary(lastToggleResult),
+              };
+            }
+          }
+
+          const catalogoPayload = hasBatch
+            ? {
+                ...lastToggleResult,
+                voci: applied,
+                aggiornati: applied.length,
+              }
+            : lastToggleResult;
+
+          return await compileAfterCatalogChange(yaca, instanceId, profileId, catalogoPayload, {
+            compila: params.compila,
+            completo: params.completo,
+            retryDelaysMs: compileRetryDelaysMs,
           });
         });
       },
@@ -2857,26 +3329,67 @@ export function createTools(
       name: "ordina_cataloghi",
       label: FILM_TOOL_LABELS.ordina_cataloghi!,
       description:
-        "Riordina i cataloghi attivi del profilo (`POST /api/profilo/cataloghi/ordine`, permutazione esatta di `ids`, strato manuale del profilo — NON scrive operazioni nella cura) e poi lancia automaticamente `POST /api/agent/v1/compile`. Usalo solo su richiesta esplicita dell'utente.",
+        "Riordina i cataloghi attivi del profilo (`POST /api/profilo/cataloghi/ordine`, strato manuale del profilo — NON scrive operazioni nella cura). Accetta anche una lista parziale: gli id attivi non citati restano in coda nell'ordine corrente. Con `compila: false` salta `POST /api/agent/v1/compile`; di default compila con retry breve su `409 compilazione_in_corso` e restituisce un delta compatto (`completo: true` per l'istantanea intera). Usalo solo su richiesta esplicita dell'utente.",
       parameters: ReorderCatalogsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ReorderCatalogsParamsSchema>) {
         const ids = params.ids.map((id) => id.trim());
-        if (ids.some((id) => !id)) {
+        if (ids.length === 0 || ids.some((id) => !id)) {
           return textResult({
             status: "error",
             code: "richiesta_non_valida",
             message: "Ogni elemento di `ids` deve essere un id catalogo non vuoto.",
           });
         }
+        const seenIds = new Set<string>();
+        const duplicates: string[] = [];
+        for (const id of ids) {
+          if (seenIds.has(id)) duplicates.push(id);
+          else seenIds.add(id);
+        }
+        if (duplicates.length > 0) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: `Id duplicati in \`ids\`: ${[...new Set(duplicates)].join(", ")}.`,
+          });
+        }
+
         return runCall(async (instanceId) => {
           const profileId = params.profileId?.trim() || undefined;
+          // Legge l'ordine corrente per espandere eventuali liste parziali mantenendo
+          // in coda i cataloghi attivi non citati.
+          const explore = await yaca.getExploreForInstance(instanceId, profileId);
+          const attiviCorrenti = extractOrderedActiveCatalogIds(explore);
+          const attiviSet = new Set(attiviCorrenti);
+          const nonAttivi = ids.filter((id) => !attiviSet.has(id));
+          if (nonAttivi.length > 0) {
+            return {
+              status: "error" as const,
+              code: "richiesta_non_valida",
+              httpStatus: 400,
+              nonAttivi,
+              message: `Questi cataloghi non risultano attivi sul profilo (${nonAttivi.join(", ")}): rileggi \`cataloghi\`.`,
+            };
+          }
+          const citati = new Set(ids);
+          const coda = attiviCorrenti.filter((id) => !citati.has(id));
+          const finalIds = [...ids, ...coda];
+
           const orderResult = await yaca.reorderExploreCatalogsForInstance(instanceId, {
-            ids,
+            ids: finalIds,
             profileId,
           });
-          return await compileAfterCatalogChange(yaca, instanceId, profileId, {
-            ...orderResult,
-          });
+          return await compileAfterCatalogChange(
+            yaca,
+            instanceId,
+            profileId,
+            { ...orderResult },
+            {
+              compila: params.compila,
+              completo: params.completo,
+              retryDelaysMs: compileRetryDelaysMs,
+            },
+          );
         });
       },
     },

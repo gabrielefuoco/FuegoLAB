@@ -281,6 +281,9 @@ describe("plugin film — le azioni dirette invalidano le proposte collegate", (
       });
 
       const { calls, fetchImpl } = makeFetchRecorder((call) => {
+        if (call.method === "GET" && call.path.startsWith("/api/agent/v1/rows")) {
+          return jsonResponse({ righe: [{ rowId: "r_1", nome: "Drama", ordine: 1 }] });
+        }
         if (call.method === "PUT" && call.path.startsWith("/api/agent/v1/cure")) {
           return jsonResponse({
             versione: 5,
@@ -317,7 +320,7 @@ describe("plugin film — le azioni dirette invalidano le proposte collegate", (
         (res.content[0] as { text: string }).text,
       ) as Record<string, unknown>;
       expect(data.status).toBe("ok");
-      expect(calls.map((c) => c.method)).toEqual(["PUT", "POST"]);
+      expect(calls.map((c) => c.method)).toEqual(["GET", "PUT", "POST"]);
 
       expect(statusOf(db, propostaGen)).toBe("expired");
       // Un altro profilo non c'entra: la sua proposta resta lì.
@@ -348,6 +351,9 @@ describe("plugin film — le azioni dirette invalidano le proposte collegate", (
       });
 
       const { fetchImpl } = makeFetchRecorder((call) => {
+        if (call.method === "GET" && call.path.startsWith("/api/agent/v1/rows")) {
+          return jsonResponse({ righe: [{ rowId: "r_1", nome: "Vecchio", ordine: 1 }] });
+        }
         if (call.method === "PUT" && call.path.startsWith("/api/agent/v1/cure")) {
           return jsonResponse({
             versione: 5,
