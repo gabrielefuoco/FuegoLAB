@@ -263,6 +263,8 @@ describe("plugin film — tool di lettura verso YACA (ticket 03)", () => {
   test("semi chiama GET /api/agent/v1/seeds e tronca liste lunghe dichiarandolo", async () => {
     const manySeeds = Array.from({ length: 65 }, (_, i) => ({
       tmdbId: 100 + i,
+      medium: "movie",
+      chiave: `movie:${100 + i}`,
       titolo: `Titolo ${i + 1}`,
       tipo: "loved",
       sorgente: "agent",
@@ -284,6 +286,12 @@ describe("plugin film — tool di lettura verso YACA (ticket 03)", () => {
     expect(res.data.totale).toBe(65);
     expect(res.data.troncato).toBe(true);
     expect((res.data.semi as unknown[]).length).toBe(50);
+    // `medium` e `chiave` non vengono più scartati: sono l'identità tipizzata del seme.
+    expect((res.data.semi as Array<Record<string, unknown>>)[0]).toMatchObject({
+      tmdbId: 100,
+      medium: "movie",
+      chiave: "movie:100",
+    });
 
     const limited = await h.run("semi", { limit: 3, profileId: "p_1" });
     expect(h.calls[1]?.path).toBe("/api/agent/v1/seeds?profileId=p_1");
@@ -315,6 +323,7 @@ describe("plugin film — tool di lettura verso YACA (ticket 03)", () => {
               stato: "accesa",
               medium: "movie",
               semi: [603, 27205],
+              semiChiavi: ["movie:603", "movie:27205"],
               titoli: titles,
             },
           ],
@@ -328,6 +337,7 @@ describe("plugin film — tool di lettura verso YACA (ticket 03)", () => {
     expect(res.data.troncato).toBe(false);
     const row = (res.data.righe as Array<Record<string, unknown>>)[0]!;
     expect(row.nome).toBe("Sci-fi");
+    expect(row.semiChiavi).toEqual(["movie:603", "movie:27205"]);
     expect(row.totaleTitoli).toBe(22);
     expect(row.titoliTroncati).toBe(true);
     expect((row.titoli as unknown[]).length).toBe(15);
@@ -1023,6 +1033,83 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
    * con data nulla, `GET /state` tiene `segnaliDopo` a 0 e la routine notturna non
    * ricompila la home. Il tool data il fatto «adesso» quando l'utente non ha detto quando.
    */
+  /**
+   * Contratto medium-esplicito di YACA: `tmdbId` può essere la chiave tipizzata (`tv:1420`)
+   * oppure il campo `medium` esplicito. Il plugin manda sempre la chiave quando il medium
+   * è noto (dal chiamante o dalla verifica di unicità), così YACA registra il titolo giusto.
+   */
+  test("segna_gusto e togli_gusto mandano a YACA la chiave tipizzata o il medium, senza indovinare", async () => {
+    const h = createHarness({
+      handler: (call) => {
+        if (call.method === "POST" && call.path === "/api/agent/v1/signals") {
+          const body = call.body as { tmdbId: number | string };
+          return jsonResponse({
+            profileId: "p_gen",
+            tmdbId: body.tmdbId,
+            tipo: "loved",
+            source: "agent",
+            at: "2026-12-20T18:30:00.000Z",
+          });
+        }
+        if (call.method === "DELETE") {
+          return jsonResponse({ profileId: "p_gen", tmdbId: "tv:1420", tipo: "loved", rimosso: true });
+        }
+        if (call.path === "/api/profilo") {
+          return jsonResponse({ userId: "u1", configVersion: "v1", hostUrl: "https://yaca.test" });
+        }
+        // 603 esiste solo come film: la verifica di unicità risolve `movie`.
+        if (call.path.includes("/meta/movie/tmdb:movie:603.json")) {
+          return jsonResponse({ meta: { name: "Matrix", releaseInfo: "1999" } });
+        }
+        return jsonResponse({}, 404);
+      },
+    });
+
+    // 1) Chiave tipizzata: nessuna verifica sulle schede, si manda la chiave tal quale.
+    const byKey = await h.run("segna_gusto", {
+      tmdbId: "tv:1420",
+      tipo: "loved",
+      at: "2026-12-20T18:30:00.000Z",
+    });
+    expect(byKey.data.source).toBe("agent");
+    const firstPost = h.calls.find(
+      (c) => c.method === "POST" && c.path === "/api/agent/v1/signals",
+    );
+    expect(firstPost?.body).toMatchObject({ tmdbId: "tv:1420", tipo: "loved" });
+    expect(h.calls.some((c) => c.path.includes("/meta/"))).toBe(false);
+
+    // 2) Medium esplicito: diventa la chiave tipizzata nel corpo verso YACA.
+    await h.run("segna_gusto", { tmdbId: 1420, tipo: "liked", medium: "series" });
+    const secondPost = h.calls.filter(
+      (c) => c.method === "POST" && c.path === "/api/agent/v1/signals",
+    )[1];
+    expect(secondPost?.body).toMatchObject({ tmdbId: "tv:1420", tipo: "liked" });
+
+    // 3) Chiave e medium in disaccordo: rifiuto locale, nessuna chiamata di scrittura.
+    const before = h.calls.filter((c) => c.method === "POST").length;
+    const conflict = await h.run("segna_gusto", {
+      tmdbId: "tv:1420",
+      tipo: "loved",
+      medium: "movie",
+    });
+    expect(conflict.data.status).toBe("error");
+    expect(conflict.data.code).toBe("richiesta_non_valida");
+    expect(String(conflict.data.message)).toMatch(/non concorda/i);
+    expect(h.calls.filter((c) => c.method === "POST")).toHaveLength(before);
+
+    // 4) tmdbId nudo con un solo medium nell'indice: la verifica lo risolve e si manda la chiave.
+    await h.run("segna_gusto", { tmdbId: 603, tipo: "watched" });
+    const thirdPost = h.calls.filter(
+      (c) => c.method === "POST" && c.path === "/api/agent/v1/signals",
+    )[2];
+    expect(thirdPost?.body).toMatchObject({ tmdbId: "movie:603", tipo: "watched" });
+
+    // 5) togli_gusto con la chiave tipizzata: la DELETE porta la chiave, non il numero nudo.
+    await h.run("togli_gusto", { tmdbId: "tv:1420", tipo: "loved", profileId: "p_gen" });
+    const del = h.calls.find((c) => c.method === "DELETE");
+    expect(del?.path).toBe("/api/agent/v1/signals?tmdbId=tv%3A1420&tipo=loved&profileId=p_gen");
+  });
+
   test("segna_gusto senza `at` data il segnale adesso (così YACA lo conta in segnaliDopo)", async () => {
     const h = createHarness({
       handler: () =>

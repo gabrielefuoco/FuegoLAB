@@ -279,9 +279,11 @@ describe("plugin film — onboarding Stremio", () => {
         return jsonResponse({
           token: "yaca-bearer-token-super-secret",
           userId: "usr_1",
+          // Contratto medium-esplicito: `/auth` espone `tipo` e `attivo` per ogni profilo,
+          // così l'onboarding non deve fare una seconda lettura dei profili.
           profiles: [
-            { id: "p_gen", name: "Generale", tipo: "generale" },
-            { id: "p_ani", name: "Anime", tipo: "anime" },
+            { id: "p_gen", name: "Generale", tipo: "generale", attivo: false },
+            { id: "p_ani", name: "Anime", tipo: "anime", attivo: true },
           ],
           activeProfileId: "p_ani",
         });
@@ -712,7 +714,10 @@ describe("plugin film — home viva sola lettura (ticket 02)", () => {
                 origine: "agente",
                 stato: "accesa",
                 medium: "movie",
-                semi: [603],
+                semi: [1420, 603],
+                // Caso reale della fusione cross-medium: la riga è `movie` ma tra i semi
+                // c'è la serie 1420 — la chiave tipizzata dice il medium giusto.
+                semiChiavi: ["tv:1420", "movie:603"],
                 titoli: [{ key: "movie:603", tmdbId: 603, medium: "movie", punteggio: 0.9, anime: false }],
               },
               {
@@ -789,6 +794,9 @@ describe("plugin film — home viva sola lettura (ticket 02)", () => {
 
     // Riga 1: anteprima riuscita, URL poster relativo risolto su YACA
     expect(data.righe[0].cardSorgente).toBe("anteprima");
+    // `semiChiavi` viaggia nel DTO: dichiarata se c'è, altrimenti ripiego dal medium della riga.
+    expect(data.righe[0].semiChiavi).toEqual(["movie:603", "movie:604"]);
+    expect(data.righe[1].semiChiavi).toEqual(["tv:1399"]);
     expect(data.righe[0].card).toEqual([
       {
         id: "tt0133093",
@@ -814,6 +822,9 @@ describe("plugin film — home viva sola lettura (ticket 02)", () => {
 
     // Riga 3: senza catalog_id, fallback ai titoli senza poster con nota esplicita
     expect(data.righe[2].cardSorgente).toBe("titoli");
+    // La chiave dichiarata da YACA comanda sul medium della riga (tv:1420 ≠ movie:1420).
+    expect(data.righe[2].semi).toEqual([1420, 603]);
+    expect(data.righe[2].semiChiavi).toEqual(["tv:1420", "movie:603"]);
     expect(data.righe[2].cardNota).toMatch(/catalog_id/i);
     expect(data.righe[2].card).toEqual([
       {

@@ -107,6 +107,8 @@ export interface FilmHydratedRowDto {
   stato: "accesa" | "spenta";
   medium: "movie" | "series";
   semi: number[];
+  /** Chiavi canoniche `movie:<id>` | `tv:<id>` allineate a `semi` (contratto medium-esplicito). */
+  semiChiavi?: string[];
   card: FilmPreviewCardDto[];
   cardSorgente: "anteprima" | "titoli" | "vuota";
   cardNota?: string;

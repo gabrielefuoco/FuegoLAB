@@ -587,4 +587,66 @@ describe("plugin film — tool dettaglio_titolo (ticket 05)", () => {
       httpStatus: 404,
     });
   });
+
+  /**
+   * Meta Tier 1 (`meta_v3`) espone `genres`, `runtime` (solo film) e `trailers`. Il tool
+   * deve portarli nella scheda senza inventare nulla quando mancano (degrado pulito).
+   */
+  test("dettaglio_titolo degrado pulito quando il meta è senza generi, durata e trailer", async () => {
+    const yaca = createYacaClient({
+      baseUrl: "https://yaca.test",
+      getSecret: () => "tok-tool-segreto",
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.endsWith("/api/profilo")) {
+          return jsonResponse({ userId: "usr_1", configVersion: "v1" });
+        }
+        return jsonResponse({
+          meta: {
+            id: "tmdb:series:1399",
+            type: "series",
+            name: "Serie Essenziale",
+            releaseInfo: "2011-2019",
+            poster: "https://cdn.example.com/1399.jpg",
+          },
+        });
+      }) as unknown as typeof fetch,
+    });
+    const detail = createFilmDetailService({ yaca, cacheTtlMs: 0 });
+    const tool = createTools(
+      {
+        userId: "user-1",
+        instanceId: "inst-film-1",
+        chatInstanceId: "inst-film-1",
+        authorId: "user-1",
+        appId: "film",
+        agentId: "yaca",
+        chatId: "chat-1",
+        turnId: "turn-1",
+        emitHitlProposed: () => {},
+      },
+      { yaca, detail },
+    ).find((t) => t.name === "dettaglio_titolo")!;
+
+    const res = await tool.execute(
+      "c3",
+      { tmdbId: 1399, medium: "series" },
+      undefined,
+      undefined,
+      {} as any,
+    );
+    const data = JSON.parse((res.content[0] as { text: string }).text);
+    expect(data).toEqual({
+      tmdbId: 1399,
+      medium: "series",
+      titolo: "Serie Essenziale",
+      anno: "2011-2019",
+      poster: "https://cdn.example.com/1399.jpg",
+      trama: null,
+      voto: null,
+      generi: [],
+      durata: null,
+      trailer: null,
+    });
+  });
 });

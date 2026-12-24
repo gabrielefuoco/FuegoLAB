@@ -13,9 +13,10 @@ import {
  * - La rotta `/:userHandle/meta/:type/:id.json` di YACA è pubblica (niente Bearer), ma
  *   per conoscere `userHandle` e `hostUrl` serve `getInstallInfoForInstance` (che usa il
  *   token dell'istanza).
- * - Sul percorso DuckDB Tier 1 di YACA alcuni campi (`genres`, `runtime`, `trailers`)
- *   possono mancare: qui normalizziamo senza inventare nulla (`null` o `[]`), così il
- *   widget può degradare senza buchi né errori.
+ * - Dal contratto `meta_v3` di YACA il meta Tier 1 espone `genres`, `runtime` (solo film,
+ *   forma `"139m"`) e `trailers` (`[{ source, type }]`): qui diventano `generi`, `durata`
+ *   e `trailer` (URL YouTube). Restano normalizzati senza inventare nulla (`null` o `[]`)
+ *   perché una scheda vecchia in cache o un titolo senza trailer possono non averli.
  */
 
 export type FilmMedium = "movie" | "series";

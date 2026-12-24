@@ -11,6 +11,52 @@ export const CURA_ROW_NAME_MAX = 32;
 export const CURA_MAX_ROWS = 24;
 export const CURA_MAX_OPS = 30;
 
+/**
+ * Seme di una cura YACA: il `tmdbId` nudo (retrocompatibile: YACA lo risolve univocamente)
+ * oppure la chiave canonica tipizzata `movie:<id>` | `tv:<id>`.
+ *
+ * Perché serve la chiave: TMDB condivide gli id numerici fra film e serie (1420 è sia
+ * *Breakfast on Pluto* sia *New Girl*), quindi il numero nudo è ambiguo mentre la chiave
+ * dichiara il medium e YACA non deve indovinare.
+ */
+export type SemeCura = number | string;
+
+/** Pattern stretto della chiave tipizzata accettata da YACA (`movie:<id>` | `tv:<id>`). */
+export const SEME_CHIAVE_PATTERN = "^(movie|tv):[1-9][0-9]*$";
+
+export type SemeMedium = "movie" | "series";
+
+/** Chiave canonica come la vuole YACA: `movie:<id>` per i film, `tv:<id>` per le serie. */
+export function chiaveSeme(medium: SemeMedium, tmdbId: number): string {
+  return `${medium === "series" ? "tv" : "movie"}:${tmdbId}`;
+}
+
+/**
+ * Legge una chiave tipizzata `movie:<id>` / `tv:<id>` (solo la forma stretta di YACA:
+ * minuscolo, cifre positive). Ritorna `null` su qualunque altra forma.
+ */
+export function parseChiaveSeme(
+  raw: unknown,
+): { medium: SemeMedium; tmdbId: number } | null {
+  if (typeof raw !== "string") return null;
+  const match = raw.trim().match(/^(movie|tv):([1-9]\d*)$/);
+  if (!match) return null;
+  const tmdbId = Number(match[2]);
+  if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) return null;
+  return { medium: match[1] === "tv" ? "series" : "movie", tmdbId };
+}
+
+/**
+ * Identità canonica di un seme per confronti e deduplica: la chiave tipizzata quando il
+ * medium è noto, altrimenti il solo id numerico. `movie:1420` e `tv:1420` restano distinti.
+ */
+export function identitaSeme(seme: {
+  tmdbId: number;
+  medium?: SemeMedium | null;
+}): string {
+  return seme.medium ? chiaveSeme(seme.medium, seme.tmdbId) : `#${seme.tmdbId}`;
+}
+
 export type CuraOpRinomina = {
   op: "riga.rinomina";
   rowId: string;
@@ -32,7 +78,7 @@ export type CuraOpAggiungi = {
   op: "riga.aggiungi";
   rowId?: string;
   nome: string;
-  semi: number[];
+  semi: SemeCura[];
 };
 
 export type CuraOpTogli = {
@@ -43,13 +89,13 @@ export type CuraOpTogli = {
 export type CuraOpSemi = {
   op: "riga.semi";
   rowId: string;
-  aggiungi?: number[];
-  togli?: number[];
+  aggiungi?: SemeCura[];
+  togli?: SemeCura[];
 };
 
 export type CuraOpSposta = {
   op: "riga.sposta";
-  seme: number;
+  seme: SemeCura;
   da: string;
   a: string;
 };
@@ -64,7 +110,7 @@ export type CuraOpSepara = {
   op: "riga.separa";
   rowId: string;
   nome: string;
-  semi: number[];
+  semi: SemeCura[];
 };
 
 export type CuraOpSvuota = {

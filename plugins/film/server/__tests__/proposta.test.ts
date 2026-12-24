@@ -1162,18 +1162,189 @@ describe("ticket 08 — proponi_modifica, handler film.proposta e rotta /api/fil
       );
       expect(confirmed.status).toBe("confirmed");
       expect(writeCalls).toHaveLength(2);
+      // I semi escono con la chiave tipizzata: la riga viva dichiara medium movie, quindi
+      // YACA non deve risolvere l'id numerico (e non può sbagliare medium).
       expect(writeCalls[0]!.body).toEqual({
         operazioni: [
           {
             op: "riga.separa",
             rowId: "cat_scifi",
             nome: "Sci-fi mentale",
-            semi: [603, 27205],
+            semi: ["movie:603", "movie:27205"],
           },
         ],
         expectedVersion: 2,
       });
       expect(writeCalls[1]!.path).toBe("/api/agent/v1/compile");
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  /**
+   * Contratto medium-esplicito di YACA: `righe[].semiChiavi` porta il medium di ogni seme
+   * (una riga `movie` può contenere la serie 1420), e `PUT /cure` accetta le chiavi
+   * tipizzate `movie:<id>` / `tv:<id>`; `proponi_modifica` accetta anche la chiave come
+   * stringa nei suoi argomenti e la card mostra il medium esatto («Serie · New Girl»).
+   */
+  test("proponi_modifica usa semiChiavi/chiavi tipizzate in crea e separa e scrive la cura con movie:/tv:", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const puts: Array<Record<string, unknown>> = [];
+      const { fetchImpl } = makeFetchRecorder((call) => {
+        if (call.method === "GET" && call.path === "/api/agent/v1/cure") {
+          return jsonResponse({ versione: 2, operazioni: [] });
+        }
+        if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+          return jsonResponse({
+            righe: [
+              {
+                rowId: "r_mix",
+                nome: "Misto",
+                ordine: 1,
+                origine: "agente",
+                stato: "accesa",
+                medium: "movie",
+                semi: [1420, 603],
+                semiChiavi: ["tv:1420", "movie:603"],
+                titoli: [],
+              },
+            ],
+          });
+        }
+        if (call.method === "GET" && call.path === "/api/profilo") {
+          return jsonResponse({ userId: "u1", configVersion: "v1", hostUrl: "https://yaca.test" });
+        }
+        if (call.path === "/u1/meta/series/tmdb:series:1420.json") {
+          return jsonResponse({
+            meta: {
+              name: "New Girl",
+              releaseInfo: "2011-2018",
+              poster: "https://img.test/new-girl.jpg",
+            },
+          });
+        }
+        if (call.path === "/u1/meta/movie/tmdb:movie:603.json") {
+          return jsonResponse({
+            meta: { name: "Matrix", releaseInfo: "1999", poster: "https://img.test/matrix.jpg" },
+          });
+        }
+        if (call.method === "PUT" && call.path === "/api/agent/v1/cure") {
+          const body = call.body as Record<string, unknown>;
+          puts.push(body);
+          return jsonResponse({ versione: 3, operazioni: body.operazioni });
+        }
+        if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+          return jsonResponse({ id: "ist_mix", creataIl: "2026-12-24T10:00:00.000Z", durataMs: 300, righe: [] });
+        }
+        return jsonResponse({}, 404);
+      });
+
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        fetchImpl,
+        getSecret: () => "tok-prop",
+      });
+      const app = createFilmBackendApp({
+        db,
+        getSecret: () => "tok-prop",
+        yaca: { baseUrl: "https://yaca.test", fetchImpl },
+      });
+
+      const emitted: Array<{ id: string; payload: FilmProposalPayload }> = [];
+      const proposeAndConfirm = async (
+        turnId: string,
+        params: Record<string, unknown>,
+      ) => {
+        const tools = createTools(
+          makeCtx({
+            turnId,
+            emitHitlProposed: (action) =>
+              emitted.push({ id: action.id, payload: action.payload as FilmProposalPayload }),
+          }),
+          { yaca, database: db },
+        );
+        const res = await tools.find((t) => t.name === "proponi_modifica")!.execute(
+          `c-${turnId}`,
+          params,
+          undefined,
+          undefined,
+          {} as any,
+        );
+        const data = JSON.parse((res.content[0] as { text: string }).text) as Record<string, unknown>;
+        const item = emitted[emitted.length - 1]!;
+        const confirmed = await confirmAction(
+          {
+            userId: "user-1",
+            actionId: item.id,
+            editedPayload: item.payload,
+            requestId: `req-${turnId}`,
+          },
+          { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+        );
+        return { data, payload: item.payload, confirmed };
+      };
+
+      // 1) Crea con chiavi tipizzate come stringhe: la card porta il medium esatto.
+      const crea = await proposeAndConfirm("t-crea", {
+        tipo: "crea",
+        rowId: "r_serie1",
+        nome: "Sitcom",
+        semi: ["tv:1420", "movie:603"],
+      });
+      expect(crea.data.status).toBe("pending_user_confirmation");
+      expect(crea.payload.semi).toEqual([
+        {
+          tmdbId: 1420,
+          medium: "series",
+          titolo: "New Girl",
+          anno: "2011-2018",
+          poster: "https://img.test/new-girl.jpg",
+        },
+        {
+          tmdbId: 603,
+          medium: "movie",
+          titolo: "Matrix",
+          anno: "1999",
+          poster: "https://img.test/matrix.jpg",
+        },
+      ]);
+      expect(puts[0]?.operazioni).toEqual([
+        {
+          op: "riga.aggiungi",
+          rowId: "r_serie1",
+          nome: "Sitcom",
+          semi: ["tv:1420", "movie:603"],
+        },
+      ]);
+
+      // 2) Separa: i semi vengono da `semiChiavi`, quindi 1420 resta la serie anche se
+      //    la riga viva è dichiarata `medium: movie`.
+      const separa = await proposeAndConfirm("t-separa", {
+        tipo: "separa",
+        rowId: "r_mix",
+        nome: "Solo New Girl",
+        semi: ["tv:1420"],
+      });
+      expect(separa.data.status).toBe("pending_user_confirmation");
+      expect(separa.payload.semiRiga?.map((s) => s.medium)).toEqual(["series", "movie"]);
+      expect(separa.payload.semi).toEqual([
+        {
+          tmdbId: 1420,
+          medium: "series",
+          titolo: "New Girl",
+          anno: "2011-2018",
+          poster: "https://img.test/new-girl.jpg",
+        },
+      ]);
+      expect(puts[1]?.operazioni).toEqual([
+        {
+          op: "riga.separa",
+          rowId: "r_mix",
+          nome: "Solo New Girl",
+          semi: ["tv:1420"],
+        },
+      ]);
     } finally {
       sqlite.close();
     }

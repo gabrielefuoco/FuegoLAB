@@ -15,6 +15,12 @@ import {
   type FilmMedium,
 } from "./detail";
 import {
+  SEME_CHIAVE_PATTERN,
+  chiaveSeme,
+  parseChiaveSeme,
+  type SemeCura,
+} from "../shared/cureEditing";
+import {
   AGENT_ROW_ID_REGEX,
   FILM_DELETE_PROFILE_ACTION_TYPE,
   FILM_EMPTY_CURE_ACTION_TYPE,
@@ -48,9 +54,12 @@ import {
   YACA_PROFILE_EMOJI_MAX,
   YACA_PROFILE_NAME_MAX,
   YacaApiError,
+  normalizzaSemiChiavi,
+  normalizeYacaSeeds,
   type YacaClient,
   type YacaExploreEntry,
   type YacaExploreGroupKey,
+  type YacaSeed,
 } from "./yacaClient";
 
 /**
@@ -309,19 +318,34 @@ const SeedIdSchema = Type.Integer({
   description: "Id TMDB intero positivo del titolo seme.",
 });
 
-const SeedListSchema = Type.Array(SeedIdSchema, {
+/**
+ * Chiave canonica tipizzata di un seme (`movie:<id>` | `tv:<id>`): l'unica forma che dice
+ * il medium senza indovinare (1420 è sia un film sia una serie).
+ */
+const SemeChiaveSchema = Type.String({
+  pattern: SEME_CHIAVE_PATTERN,
+  description:
+    "Chiave tipizzata del seme: `movie:<id>` per un film, `tv:<id>` per una serie (es. `tv:1420`). Preferiscila al tmdbId nudo quando il titolo esiste su entrambi i medium.",
+});
+
+/** Seme di una cura YACA: numero nudo (retrocompatibile) oppure chiave tipizzata. */
+const SemeCuraSchema = Type.Union([SeedIdSchema, SemeChiaveSchema]);
+
+const SeedListSchema = Type.Array(SemeCuraSchema, {
   minItems: 1,
   maxItems: MAX_SEEDS_PER_ROW,
-  description: `Lista non vuota di tmdbId unici (max ${MAX_SEEDS_PER_ROW} semi per riga).`,
+  description: `Lista non vuota di semi unici (max ${MAX_SEEDS_PER_ROW} semi per riga): ogni seme è un tmdbId oppure una chiave tipizzata \`movie:<id>\` | \`tv:<id>\` (consigliata: dichiara il medium).`,
 });
 
 /**
- * Riferimento a un titolo nei parametri dei tool: `tmdbId` nudo (retrocompatibile) oppure
- * `{ tmdbId, medium }`. Il medium esplicito evita la verifica incrociata tra film e serie
- * (un tmdbId può esistere su entrambi i cataloghi con titoli diversi, es. 1420).
+ * Riferimento a un titolo nei parametri dei tool: `tmdbId` nudo (retrocompatibile), chiave
+ * tipizzata `"tv:1420"` oppure `{ tmdbId, medium }`. Il medium esplicito evita la verifica
+ * incrociata tra film e serie (un tmdbId può esistere su entrambi i cataloghi con titoli
+ * diversi, es. 1420).
  */
 const SeedRefSchema = Type.Union([
   SeedIdSchema,
+  SemeChiaveSchema,
   Type.Object(
     {
       tmdbId: SeedIdSchema,
@@ -399,15 +423,15 @@ const CureOperationSchema = Type.Union(
         op: Type.Literal("riga.semi"),
         rowId: RowIdSchema,
         aggiungi: Type.Optional(
-          Type.Array(SeedIdSchema, {
+          Type.Array(SemeCuraSchema, {
             maxItems: MAX_SEEDS_PER_ROW,
-            description: `tmdbId da aggiungere alla riga dell'agente (max ${MAX_SEEDS_PER_ROW}).`,
+            description: `Semi da aggiungere alla riga dell'agente (tmdbId o chiave tipizzata \`movie:<id>\`/\`tv:<id>\`, max ${MAX_SEEDS_PER_ROW}).`,
           }),
         ),
         togli: Type.Optional(
-          Type.Array(SeedIdSchema, {
+          Type.Array(SemeCuraSchema, {
             maxItems: MAX_SEEDS_PER_ROW,
-            description: `tmdbId da togliere dalla riga dell'agente (max ${MAX_SEEDS_PER_ROW}).`,
+            description: `Semi da togliere dalla riga dell'agente (tmdbId o chiave tipizzata, max ${MAX_SEEDS_PER_ROW}).`,
           }),
         ),
       },
@@ -420,14 +444,14 @@ const CureOperationSchema = Type.Union(
     Type.Object(
       {
         op: Type.Literal("riga.sposta"),
-        seme: SeedIdSchema,
+        seme: SemeCuraSchema,
         da: RowIdSchema,
         a: RowIdSchema,
       },
       {
         additionalProperties: false,
         description:
-          "Macro: sposta un seme dalla riga `da` alla riga `a` (`da` diversa da `a`).",
+          "Macro: sposta un seme (tmdbId o chiave tipizzata) dalla riga `da` alla riga `a` (`da` diversa da `a`).",
       },
     ),
     Type.Object(
@@ -522,7 +546,10 @@ const SignalTypeSchema = Type.Union(
 );
 
 const AddSignalParamsSchema = Type.Object({
-  tmdbId: SeedIdSchema,
+  tmdbId: Type.Union([SeedIdSchema, SemeChiaveSchema], {
+    description:
+      "Id TMDB del titolo (intero positivo) oppure la sua chiave tipizzata (`movie:<id>` | `tv:<id>`, es. `tv:1420`). La chiave dichiara il medium e YACA non deve indovinare.",
+  }),
   tipo: SignalTypeSchema,
   medium: Type.Optional(
     Type.Union([Type.Literal("movie"), Type.Literal("series")], {
@@ -542,12 +569,15 @@ const AddSignalParamsSchema = Type.Object({
 });
 
 const RemoveSignalParamsSchema = Type.Object({
-  tmdbId: SeedIdSchema,
+  tmdbId: Type.Union([SeedIdSchema, SemeChiaveSchema], {
+    description:
+      "Id TMDB del titolo (intero positivo) oppure la sua chiave tipizzata (`movie:<id>` | `tv:<id>`, es. `tv:1420`).",
+  }),
   tipo: SignalTypeSchema,
   medium: Type.Optional(
     Type.Union([Type.Literal("movie"), Type.Literal("series")], {
       description:
-        "Medium del titolo (movie o series). YACA rimuove il segnale per tmdbId: qui serve solo a dichiarare il titolo.",
+        "Medium del titolo (movie o series). YACA non cancella il segnale di un medium diverso da quello dichiarato.",
     }),
   ),
   profileId: OptionalProfileId,
@@ -649,7 +679,7 @@ const ProposeChangeParamsSchema = Type.Object({
     Type.Array(SeedRefSchema, {
       minItems: 1,
       maxItems: FILM_PROPOSAL_MAX_SEEDS,
-      description: `Lista di semi unici (obbligatoria per crea e separa, 1-${FILM_PROPOSAL_MAX_SEEDS} semi): ogni elemento è un tmdbId oppure { tmdbId, medium } (movie|series). Passa il medium esplicito quando lo conosci (dai risultati di \`cerca\`/\`righe\`/\`semi\`): senza medium un id condiviso tra film e serie viene rifiutato. Per separa deve essere un sottoinsieme proprio dei semi della riga (almeno 1 resta nella riga sorgente). Per rinomina/stato/ordina vengono letti dalla riga viva.`,
+      description: `Lista di semi unici (obbligatoria per crea e separa, 1-${FILM_PROPOSAL_MAX_SEEDS} semi): ogni elemento è un tmdbId, una chiave tipizzata \`movie:<id>\` | \`tv:<id>\` (es. \`tv:1420\`) oppure { tmdbId, medium } (movie|series). Preferisci la chiave o il medium presi da \`semi\`/\`righe\`: senza medium un id condiviso tra film e serie viene rifiutato. Per separa deve essere un sottoinsieme proprio dei semi della riga (almeno 1 resta nella riga sorgente). Per rinomina/stato/ordina vengono letti dalla riga viva.`,
     }),
   ),
   acceso: Type.Optional(
@@ -892,6 +922,9 @@ function compactRow(entry: unknown, maxTitoli: number) {
     stato: row.stato,
     medium: row.medium,
     semi: Array.isArray(row.semi) ? row.semi : [],
+    // Chiavi canoniche allineate a `semi`: senza, l'agente non può scrivere cure
+    // tipizzate (movie:1420 vs tv:1420) e finirebbe per indovinare il medium.
+    semiChiavi: normalizzaSemiChiavi(row),
     totaleTitoli: rawTitoli.length,
     titoliTroncati: rawTitoli.length > maxTitoli,
     titoli: rawTitoli.slice(0, maxTitoli),
@@ -1062,7 +1095,7 @@ function compactProposalTitle(
   return raw.slice(0, 80);
 }
 
-/** Riferimento a un titolo come lo passa l'agente: `tmdbId` nudo o `{ tmdbId, medium }`. */
+/** Riferimento a un titolo come lo passa l'agente: `tmdbId` nudo, `"tv:1420"` o `{ tmdbId, medium }`. */
 interface SeedRef {
   tmdbId: number;
   medium?: FilmMedium;
@@ -1085,19 +1118,24 @@ function mediumAmbiguoResult(err: MediumAmbiguoError) {
 }
 
 /**
- * Normalizza i `semi` ricevuti dal chiamante (interi o `{ tmdbId, medium }`).
- * I duplicati sono rifiutati con lo stesso messaggio storico, così i test e l'agente
- * continuano a leggere lo stesso errore.
+ * Normalizza i `semi` ricevuti dal chiamante (interi, chiavi tipizzate `"tv:1420"` o
+ * `{ tmdbId, medium }`). I duplicati sono rifiutati per identità canonica: `movie:1420` e
+ * `tv:1420` sono due semi distinti, due copie dello stesso seme no.
  */
 function parseSeedRefs(
   rawSemi: readonly unknown[],
 ): { ok: true; refs: SeedRef[] } | { ok: false; message: string } {
   const refs: SeedRef[] = [];
-  const seen = new Set<number>();
+  const seen = new Set<string>();
   for (const raw of rawSemi) {
     let tmdbId: unknown = raw;
     let medium: FilmMedium | undefined;
-    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    if (typeof raw === "string") {
+      const parsed = parseChiaveSeme(raw);
+      if (!parsed) return { ok: false, message: `Seme non valido: ${raw}.` };
+      tmdbId = parsed.tmdbId;
+      medium = parsed.medium;
+    } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
       const rec = raw as Record<string, unknown>;
       tmdbId = rec.tmdbId;
       if (rec.medium !== undefined && rec.medium !== null) {
@@ -1114,13 +1152,66 @@ function parseSeedRefs(
     if (typeof tmdbId !== "number" || !Number.isSafeInteger(tmdbId) || tmdbId <= 0) {
       return { ok: false, message: `Seme non valido: ${String(tmdbId)}.` };
     }
-    if (seen.has(tmdbId)) {
+    const identita = medium ? chiaveSeme(medium, tmdbId) : `n:${tmdbId}`;
+    if (seen.has(identita)) {
       return { ok: false, message: `Seme duplicato nella proposta: TMDB ${tmdbId}.` };
     }
-    seen.add(tmdbId);
+    // Lo stesso tmdbId senza medium e con medium noto è ambiguo a valle (YACA lo risolve
+    // sulla chiave tipizzata): meglio rifiutarlo qui che far sovrascrivere un seme all'altro.
+    if (medium ? seen.has(`n:${tmdbId}`) : seen.has(chiaveSeme("movie", tmdbId)) || seen.has(chiaveSeme("series", tmdbId))) {
+      return { ok: false, message: `Seme duplicato nella proposta: TMDB ${tmdbId}.` };
+    }
+    seen.add(identita);
     refs.push({ tmdbId, ...(medium ? { medium } : {}) });
   }
   return { ok: true, refs };
+}
+
+/**
+ * Normalizza il bersaglio di un segnale: `tmdbId` intero oppure chiave tipizzata
+ * (`"tv:1420"`), con eventuale `medium` esplicito che deve concordare col prefisso.
+ *
+ * Perché: YACA dal contratto medium-esplicito accetta entrambi e li considera
+ * autoritativi; mandargli la chiave evita che un 1420 nudo finisca sulla serie sbagliata.
+ */
+function parseSegnaleSeme(
+  rawTmdbId: unknown,
+  rawMedium: unknown,
+): { ok: true; tmdbId: number; medium: FilmMedium | null } | { ok: false; message: string } {
+  let tmdbId: number | null = null;
+  let keyMedium: FilmMedium | null = null;
+  if (typeof rawTmdbId === "string") {
+    const parsed = parseChiaveSeme(rawTmdbId);
+    if (!parsed) {
+      return { ok: false, message: `Chiave del seme non valida: "${rawTmdbId}". Usa movie:<id> oppure tv:<id>.` };
+    }
+    tmdbId = parsed.tmdbId;
+    keyMedium = parsed.medium;
+  } else if (
+    typeof rawTmdbId === "number" &&
+    Number.isSafeInteger(rawTmdbId) &&
+    rawTmdbId > 0
+  ) {
+    tmdbId = rawTmdbId;
+  }
+  if (tmdbId === null) {
+    return { ok: false, message: `Seme non valido: ${String(rawTmdbId)}.` };
+  }
+
+  let explicit: FilmMedium | null = null;
+  if (rawMedium !== undefined && rawMedium !== null) {
+    explicit = normalizeFilmMedium(rawMedium);
+    if (!explicit) {
+      return { ok: false, message: "Medium non valido: usa movie oppure series." };
+    }
+  }
+  if (explicit && keyMedium && explicit !== keyMedium) {
+    return {
+      ok: false,
+      message: `Il medium "${explicit}" non concorda con la chiave "${String(rawTmdbId)}".`,
+    };
+  }
+  return { ok: true, tmdbId, medium: explicit ?? keyMedium };
 }
 
 /**
@@ -1348,7 +1439,7 @@ export function createTools(
       name: "semi",
       label: FILM_TOOL_LABELS.semi!,
       description:
-        "Legge i semi del profilo attivo (titoli visti, amati, piaciuti o in libreria): per ogni titolo restituisce `tmdbId`, `titolo`, `tipo` (loved|liked|watched|library), `peso`, `sorgente` (agent|stremio|manuale) e `at`.",
+        "Legge i semi del profilo attivo (titoli visti, amati, piaciuti o in libreria): per ogni titolo restituisce `tmdbId`, `medium` (movie|series), `chiave` (chiave canonica tipizzata `movie:<id>` | `tv:<id>`, da usare in `segna_gusto`, `togli_gusto` e nelle operazioni della cura), `titolo`, `tipo` (loved|liked|watched|library), `peso`, `sorgente` (agent|stremio|manuale) e `at`.",
       parameters: SeedsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof SeedsParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -1359,12 +1450,14 @@ export function createTools(
               method: "GET",
             }),
           );
-          const rawSeeds = Array.isArray(payload.semi) ? payload.semi : [];
+          // Normalizza i semi portando `medium` e `chiave` (YACA li manda su ogni seme dal
+          // contratto medium-esplicito): senza, l'agente non sa distinguere 1420 film da 1420 serie.
+          const seeds = normalizeYacaSeeds(payload.semi);
           return {
             ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
-            totale: rawSeeds.length,
-            troncato: rawSeeds.length > limit,
-            semi: rawSeeds.slice(0, limit),
+            totale: seeds.length,
+            troncato: seeds.length > limit,
+            semi: seeds.slice(0, limit),
           };
         });
       },
@@ -1374,7 +1467,7 @@ export function createTools(
       name: "righe",
       label: FILM_TOOL_LABELS.righe!,
       description:
-        "Legge le righe dell'istantanea viva con i titoli dentro: `rowId`, `nome`, `ordine`, `origine` (motore|agente), `stato` (accesa|spenta), `medium`, `semi`, `totaleTitoli` e i `titoli` (troncati per compattezza).",
+        "Legge le righe dell'istantanea viva con i titoli dentro: `rowId`, `nome`, `ordine`, `origine` (motore|agente), `stato` (accesa|spenta), `medium`, `semi` (tmdbId), `semiChiavi` (chiavi canoniche allineate a `semi`: `movie:<id>` | `tv:<id>`, da passare a `proponi_modifica` e `scrivi_cura`), `totaleTitoli` e i `titoli` (troncati per compattezza).",
       parameters: RowsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof RowsParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -1622,7 +1715,7 @@ export function createTools(
       name: "scrivi_cura",
       label: FILM_TOOL_LABELS.scrivi_cura!,
       description:
-        "Scrive la cura del profilo attivo (`PUT /api/agent/v1/cure` con le 10 operazioni ammesse, max 30 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile`. Restituisce sia la cura salvata sia l'istantanea compilata (oppure esito parziale esplicito se la compilazione fallisce). Eccezione: `cura.svuota` (unica operazione) non viene scritta subito — apre una card di conferma HITL da aspettare con `hitl_wait`.",
+        "Scrive la cura del profilo attivo (`PUT /api/agent/v1/cure` con le 10 operazioni ammesse, max 30 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile`. I campi seme (`riga.aggiungi.semi`, `riga.semi.aggiungi/togli`, `riga.separa.semi`, `riga.sposta.seme`) accettano tmdbId numerici oppure chiavi tipizzate `movie:<id>` | `tv:<id>` (es. `tv:1420`): passa la chiave quando il titolo esiste su entrambi i medium. Restituisce sia la cura salvata sia l'istantanea compilata (oppure esito parziale esplicito se la compilazione fallisce). Eccezione: `cura.svuota` (unica operazione) non viene scritta subito — apre una card di conferma HITL da aspettare con `hitl_wait`.",
       parameters: WriteCureParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof WriteCureParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -1799,25 +1892,41 @@ export function createTools(
       name: "segna_gusto",
       label: FILM_TOOL_LABELS.segna_gusto!,
       description:
-        "Registra un fatto esplicito dell'utente come segnale dell'agente (`source: agent`, `POST /api/agent/v1/signals`): non tocca i segnali Stremio. `tipo` ∈ loved (4) | liked (3) | watched (2) | negative (0); `at` ISO 8601 opzionale; `medium` (movie|series) obbligatorio di fatto quando il tmdbId esiste sia come film sia come serie (altrimenti il tool rifiuta con `medium_ambiguo`). Usalo solo quando l'utente lo dichiara esplicitamente.",
+        "Registra un fatto esplicito dell'utente come segnale dell'agente (`source: agent`, `POST /api/agent/v1/signals`): non tocca i segnali Stremio. `tipo` ∈ loved (4) | liked (3) | watched (2) | negative (0); `at` ISO 8601 opzionale. `tmdbId` accetta l'intero oppure la chiave tipizzata (`tv:1420`, `movie:603`); in alternativa `medium` (movie|series). Passa la chiave o il medium quando lo conosci (es. `chiave` dei semi, `semiChiavi` delle righe): senza nessuno dei due il tool verifica l'ambiguità e rifiuta con `medium_ambiguo` solo se il titolo esiste sia come film sia come serie. Usalo solo quando l'utente lo dichiara esplicitamente.",
       parameters: AddSignalParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof AddSignalParamsSchema>) {
         return runCall(async (instanceId) => {
-          // Regola del medium esplicito: se l'agente lo dichiara si usa e basta; altrimenti
-          // si verifica solo l'ambiguità vera (id presente sia come film sia come serie).
-          // Se le schede non sono leggibili il segnale si scrive lo stesso: YACA indicizza
-          // i segnali per tmdbId e qui non mostriamo alcun titolo.
-          if (!normalizeFilmMedium(params.medium)) {
+          const parsed = parseSegnaleSeme(params.tmdbId, params.medium);
+          if (!parsed.ok) {
+            return {
+              status: "error",
+              code: "richiesta_non_valida",
+              message: parsed.message,
+            };
+          }
+          const { tmdbId } = parsed;
+          let medium = parsed.medium;
+
+          // Regola del medium esplicito: se l'agente lo dichiara (campo o chiave) si usa e
+          // basta; altrimenti si verifica solo l'ambiguità vera (id presente sia come film
+          // sia come serie) e, se la verifica trova un solo medium, si manda comunque la
+          // chiave tipizzata. Se le schede non sono leggibili il segnale si scrive lo
+          // stesso col tmdbId nudo: YACA indicizza i segnali per tmdbId.
+          if (!medium) {
             try {
-              await resolveTitleMedium(detail, instanceId, params.tmdbId, {});
+              const resolved = await resolveTitleMedium(detail, instanceId, tmdbId, {});
+              medium = resolved.medium;
             } catch (err) {
               if (err instanceof MediumAmbiguoError && err.reason === "both_exist") {
                 return mediumAmbiguoData(err);
               }
             }
           }
+
           const body: Record<string, unknown> = {
-            tmdbId: params.tmdbId,
+            // Con il medium noto si scrive la chiave tipizzata: YACA la considera
+            // autoritativa e aggiorna anche `doc.type` (serie giusta, non l'omonimo film).
+            tmdbId: medium ? chiaveSeme(medium, tmdbId) : tmdbId,
             tipo: params.tipo,
             // La data del fatto: se l'utente non l'ha detta è adesso. Senza `at` YACA
             // salva il segnale senza data (`at: null`), `GET /state` tiene `segnaliDopo`
@@ -1838,12 +1947,34 @@ export function createTools(
       name: "togli_gusto",
       label: FILM_TOOL_LABELS.togli_gusto!,
       description:
-        "Rimuove un segnale scritto dall'agente (`DELETE /api/agent/v1/signals?tmdbId&tipo`) senza toccare i fatti Stremio.",
+        "Rimuove un segnale scritto dall'agente (`DELETE /api/agent/v1/signals?tmdbId&tipo`) senza toccare i fatti Stremio. `tmdbId` accetta l'intero oppure la chiave tipizzata (`tv:1420`); in alternativa `medium` (movie|series): YACA non cancella il segnale di un medium diverso da quello dichiarato.",
       parameters: RemoveSignalParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof RemoveSignalParamsSchema>) {
         return runCall(async (instanceId) => {
+          const parsed = parseSegnaleSeme(params.tmdbId, params.medium);
+          if (!parsed.ok) {
+            return {
+              status: "error",
+              code: "richiesta_non_valida",
+              message: parsed.message,
+            };
+          }
+          const { tmdbId } = parsed;
+          let medium = parsed.medium;
+          // Senza medium dichiarato si prova a ricavarlo dall'unico medium che conosce
+          // l'id: serve a non cancellare per sbaglio il segnale dell'omonimo film/serie.
+          if (!medium) {
+            try {
+              const resolved = await resolveTitleMedium(detail, instanceId, tmdbId, {});
+              medium = resolved.medium;
+            } catch (err) {
+              if (err instanceof MediumAmbiguoError && err.reason === "both_exist") {
+                return mediumAmbiguoData(err);
+              }
+            }
+          }
           const qs = buildQuery({
-            tmdbId: params.tmdbId,
+            tmdbId: medium ? chiaveSeme(medium, tmdbId) : tmdbId,
             tipo: params.tipo,
             profileId: params.profileId,
           });
@@ -2044,7 +2175,7 @@ export function createTools(
       name: "proponi_voti",
       label: FILM_TOOL_LABELS.proponi_voti!,
       description:
-        "Legge i semi del profilo attivo (`GET /api/agent/v1/seeds`), seleziona fino a 5 titoli visti e non ancora votati (segnale più forte `watched`, i più recenti) che non siano già in un post `film.voti` aperto dello stesso profilo, arricchisce poster e anno e crea una card HITL `film.voti` con Amato / Piaciuto / Non mi è piaciuto / Salta. Ogni titolo porta il medium (`movie`|`series`): usa `medium` esplicito se lo conosci, altrimenti il tool verifica il titolo del seme sui due medium e rifiuta con `medium_ambiguo` se non è determinabile. Non scrive alcun segnale finché l'utente non conferma.",
+        "Legge i semi del profilo attivo (`GET /api/agent/v1/seeds`), seleziona fino a 5 titoli visti e non ancora votati (segnale più forte `watched`, i più recenti) che non siano già in un post `film.voti` aperto dello stesso profilo, arricchisce poster e anno e crea una card HITL `film.voti` con Amato / Piaciuto / Non mi è piaciuto / Salta. Ogni titolo porta il medium (`movie`|`series`) preso dal seme (`medium`/`chiave`): alla conferma il segnale viene scritto con la chiave tipizzata (`tv:1420`). Solo se il seme non dichiara il medium il tool fa la verifica incrociata sul titolo e rifiuta con `medium_ambiguo` quando non è determinabile. Non scrive alcun segnale finché l'utente non conferma.",
       parameters: ProposeVotesParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ProposeVotesParamsSchema>) {
         const instanceId = ctx.instanceId;
@@ -2060,19 +2191,14 @@ export function createTools(
             }),
           );
           const rawSeeds = Array.isArray(payload.semi) ? payload.semi : [];
+          // I semi di YACA portano `medium` e `chiave`: normalizzarli qui evita di
+          // scartarli (era il buco che costringeva alla verifica incrociata sul titolo).
+          const seeded = normalizeYacaSeeds(rawSeeds);
 
           // `/seeds` riporta il segnale più forte per `tmdbId`: `watched` significa visto e non ancora votato.
-          const watched = rawSeeds
-            .map((entry, idx) => ({ seed: asRecord(entry), idx }))
-            .filter(({ seed }) => {
-              const tmdbId = seed.tmdbId;
-              return (
-                seed.tipo === "watched" &&
-                typeof tmdbId === "number" &&
-                Number.isSafeInteger(tmdbId) &&
-                tmdbId > 0
-              );
-            })
+          const watched = seeded
+            .map((seed, idx) => ({ seed, idx }))
+            .filter(({ seed }) => seed.tipo === "watched" && seed.tmdbId > 0)
             .sort((a, b) => {
               const ta = typeof a.seed.at === "string" ? Date.parse(a.seed.at) : Number.NaN;
               const tb = typeof b.seed.at === "string" ? Date.parse(b.seed.at) : Number.NaN;
@@ -2128,12 +2254,13 @@ export function createTools(
           });
           const excludedCount = excludedIds.size;
 
-          const uniqueSeeds: Array<Record<string, unknown>> = [];
-          const seenIds = new Set<number>();
+          const uniqueSeeds: YacaSeed[] = [];
+          const seenIds = new Set<string>();
           for (const { seed } of freshWatched) {
-            const tmdbId = seed.tmdbId as number;
-            if (seenIds.has(tmdbId)) continue;
-            seenIds.add(tmdbId);
+            // Identità canonica: `movie:1420` e `tv:1420` sono due titoli distinti.
+            const identita = seed.chiave ?? `#${seed.tmdbId}`;
+            if (seenIds.has(identita)) continue;
+            seenIds.add(identita);
             uniqueSeeds.push(seed);
             if (uniqueSeeds.length >= quanti) break;
           }
@@ -2152,14 +2279,15 @@ export function createTools(
           }
 
           // Regola unica: il medium arriva dal chiamante (`medium` del tool), dal seme
-          // (quando YACA lo esporrà) oppure dalla verifica incrociata sul titolo del seme.
+          // (`medium`/`chiave` di YACA: nessuna verifica incrociata) oppure, solo per i
+          // payload vecchi senza medium, dalla verifica sul titolo del seme.
           // Se un titolo resta ambiguo il tool rifiuta senza creare la card.
           const explicitMedium = params.medium ?? null;
           const items: FilmVoteItem[] = [];
           for (const seed of uniqueSeeds) {
-            const tmdbId = seed.tmdbId as number;
-            const rawSeedTitle = asString(seed.titolo);
-            const seedMedium = normalizeFilmMedium(seed.medium ?? seed.type);
+            const tmdbId = seed.tmdbId;
+            const rawSeedTitle = seed.titolo;
+            const seedMedium = seed.medium ?? null;
             let resolved: Awaited<ReturnType<typeof resolveVoteCardTitle>>;
             try {
               resolved = await resolveVoteCardTitle(detail, instanceId, {
@@ -2221,7 +2349,7 @@ export function createTools(
       name: "proponi_modifica",
       label: FILM_TOOL_LABELS.proponi_modifica!,
       description:
-        "Propone una modifica spontanea di una riga tramite card HITL modificabile `film.proposta` (`tipo`: crea | rinomina | stato | ordina | separa) con anteprima poster, nome modificabile (max 32), chip semi e posizione. Ogni seme accetta `{ tmdbId, medium }` (movie|series): passa il medium quando lo conosci, altrimenti un id condiviso tra film e serie viene rifiutato con `medium_ambiguo`. Per separare semi da una riga del motore usa `tipo: \"separa\"`. NON scrive nulla su YACA né compila finché l'utente non conferma.",
+        "Propone una modifica spontanea di una riga tramite card HITL modificabile `film.proposta` (`tipo`: crea | rinomina | stato | ordina | separa) con anteprima poster, nome modificabile (max 32), chip semi (con il medium esatto: «Serie · New Girl») e posizione. Ogni seme accetta `{ tmdbId, medium }`, una chiave tipizzata (`tv:1420`) o un tmdbId nudo: passa la chiave o il medium quando lo conosci (dai `semiChiavi` di `righe` o dai `semi`), altrimenti un id condiviso tra film e serie viene rifiutato con `medium_ambiguo`. Alla conferma la cura viene scritta con le chiavi tipizzate (`movie:<id>` | `tv:<id>`). Per separare semi da una riga del motore usa `tipo: \"separa\"`. NON scrive nulla su YACA né compila finché l'utente non conferma.",
       parameters: ProposeChangeParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ProposeChangeParamsSchema>) {
         const instanceId = ctx.instanceId;
@@ -2293,7 +2421,7 @@ export function createTools(
                 status: "error",
                 code: "richiesta_non_valida",
                 message:
-                  "Indica da 1 a 20 semi (`tmdbId`) per proporre una nuova riga.",
+                  "Indica da 1 a 20 semi (`tmdbId` o chiave tipizzata) per proporre una nuova riga.",
               });
             }
             if (rawSemi.length > FILM_PROPOSAL_MAX_SEEDS) {
@@ -2440,23 +2568,40 @@ export function createTools(
             }
           }
 
-          const rawRowSeeds = Array.isArray(liveRow?.semi)
-            ? liveRow!.semi
-            : Array.isArray(cureAddOp?.semi)
-              ? cureAddOp!.semi
-              : [];
-          const seedIds: number[] = [];
-          const seen = new Set<number>();
-          for (const candidate of rawRowSeeds) {
-            if (
-              typeof candidate === "number" &&
-              Number.isSafeInteger(candidate) &&
-              candidate > 0 &&
-              !seen.has(candidate)
-            ) {
-              seen.add(candidate);
-              seedIds.push(candidate);
-              if (seedIds.length >= FILM_PROPOSAL_MAX_SEEDS) break;
+          // Semi della riga con il loro medium: `semiChiavi` (allineate a `semi`) è la
+          // fonte autoritativa; se manca (istantanee vecchie) si ripiega sul medium della
+          // riga e, in ultima istanza, sulla verifica incrociata più avanti. Per le righe
+          // presenti solo nella cura si leggono i semi dell'operazione, che possono già
+          // essere chiavi tipizzate.
+          const rowRefs: SeedRef[] = [];
+          const rowIdents = new Set<string>();
+          if (liveRow) {
+            const semiList = Array.isArray(liveRow.semi) ? liveRow.semi : [];
+            const rawChiavi = Array.isArray(liveRow.semiChiavi) ? liveRow.semiChiavi : [];
+            for (let i = 0; i < semiList.length; i++) {
+              if (rowRefs.length >= FILM_PROPOSAL_MAX_SEEDS) break;
+              const id = semiList[i];
+              if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) continue;
+              const fromChiave = parseChiaveSeme(rawChiavi[i]);
+              const medium = fromChiave?.medium ?? rowMedium ?? undefined;
+              const ident = medium ? chiaveSeme(medium, id) : `n:${id}`;
+              if (rowIdents.has(ident)) continue;
+              rowIdents.add(ident);
+              rowRefs.push({ tmdbId: id, ...(medium ? { medium } : {}) });
+            }
+          } else if (cureAddOp) {
+            const parsedOpSeeds = parseSeedRefs(
+              Array.isArray(cureAddOp.semi) ? cureAddOp.semi : [],
+            );
+            if (parsedOpSeeds.ok) {
+              for (const ref of parsedOpSeeds.refs) {
+                if (rowRefs.length >= FILM_PROPOSAL_MAX_SEEDS) break;
+                const medium = ref.medium ?? rowMedium ?? undefined;
+                const ident = medium ? chiaveSeme(medium, ref.tmdbId) : `n:${ref.tmdbId}`;
+                if (rowIdents.has(ident)) continue;
+                rowIdents.add(ident);
+                rowRefs.push({ tmdbId: ref.tmdbId, ...(medium ? { medium } : {}) });
+              }
             }
           }
 
@@ -2470,7 +2615,7 @@ export function createTools(
                 status: "error",
                 code: "richiesta_non_valida",
                 message:
-                  "Indica da 1 a 20 semi (`tmdbId`) da separare dalla riga.",
+                  "Indica da 1 a 20 semi (`tmdbId` o chiave tipizzata `movie:<id>`/`tv:<id>`) da separare dalla riga.",
               });
             }
             if (rawExtract.length > FILM_PROPOSAL_MAX_SEEDS) {
@@ -2488,19 +2633,40 @@ export function createTools(
                 message: parsedExtract.message,
               });
             }
-            const sourceSet = new Set(seedIds);
-            const extractIds: number[] = [];
+            const extractRefs: SeedRef[] = [];
             for (const ref of parsedExtract.refs) {
-              if (!sourceSet.has(ref.tmdbId)) {
+              // Con la chiave tipizzata si confronta l'identità canonica (movie:1420 ≠ tv:1420);
+              // col numero nudo si accetta l'unico seme della riga con quel tmdbId.
+              const matches = ref.medium
+                ? rowRefs.filter(
+                    (r) =>
+                      r.medium !== undefined &&
+                      chiaveSeme(r.medium, r.tmdbId) === chiaveSeme(ref.medium!, ref.tmdbId),
+                  )
+                : rowRefs.filter((r) => r.tmdbId === ref.tmdbId);
+              if (matches.length === 0) {
                 return textResult({
                   status: "error",
                   code: "richiesta_non_valida",
                   message: `Il seme TMDB ${ref.tmdbId} non appartiene alla riga "${nomeAttuale}".`,
                 });
               }
-              extractIds.push(ref.tmdbId);
+              if (matches.length > 1) {
+                return textResult({
+                  status: "error",
+                  code: "richiesta_non_valida",
+                  message: `Il seme ${ref.tmdbId} esiste in due medium nella riga "${nomeAttuale}": usa la chiave tipizzata (movie:<id> o tv:<id>).`,
+                });
+              }
+              const match = matches[0]!;
+              const ident = match.medium
+                ? chiaveSeme(match.medium, match.tmdbId)
+                : `n:${match.tmdbId}`;
+              if (!extractRefs.some((r) => (r.medium ? chiaveSeme(r.medium, r.tmdbId) : `n:${r.tmdbId}`) === ident)) {
+                extractRefs.push(match);
+              }
             }
-            if (extractIds.length >= seedIds.length) {
+            if (extractRefs.length >= rowRefs.length) {
               return textResult({
                 status: "error",
                 code: "richiesta_non_valida",
@@ -2508,19 +2674,33 @@ export function createTools(
               });
             }
 
-            const rowRefs = seedIds.map((tmdbId) => ({ tmdbId }));
-            semiRiga = await enrichProposalSeeds(
+            const enrichedRow = await enrichProposalSeeds(
               detail,
               instanceId,
               rowRefs,
               rowMedium ?? undefined,
             );
-            const byId = new Map(semiRiga.map((s) => [s.tmdbId, s]));
-            semi = extractIds
-              .map((id) => byId.get(id))
+            semiRiga = enrichedRow;
+            const byIdent = new Map(
+              enrichedRow.map((s) => [
+                s.medium ? chiaveSeme(s.medium, s.tmdbId) : `n:${s.tmdbId}`,
+                s,
+              ]),
+            );
+            semi = extractRefs
+              .map((ref) => {
+                const key = ref.medium
+                  ? chiaveSeme(ref.medium, ref.tmdbId)
+                  : `n:${ref.tmdbId}`;
+                const direct = byIdent.get(key);
+                if (direct) return direct;
+                // Il seme senza medium in payload può essere stato risolto su un medium
+                // dalla verifica: lo si ritrova per tmdbId unico.
+                const byId = enrichedRow.filter((s) => s.tmdbId === ref.tmdbId);
+                return byId.length === 1 ? byId[0] : undefined;
+              })
               .filter((s): s is FilmProposalSeed => s !== undefined);
           } else {
-            const rowRefs = seedIds.map((tmdbId) => ({ tmdbId }));
             semi = await enrichProposalSeeds(
               detail,
               instanceId,

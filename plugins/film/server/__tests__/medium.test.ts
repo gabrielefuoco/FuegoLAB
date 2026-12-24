@@ -551,4 +551,53 @@ describe("ticket 05 — retrocompatibilità dei payload senza medium e prompt", 
     expect(YACA_SYSTEM_PROMPT).toContain("medium_ambiguo");
     expect(YACA_SYSTEM_PROMPT).toMatch(/non insistere/i);
   });
+
+  /**
+   * Contratto medium-esplicito di YACA: i semi hanno `medium`/`chiave`, le righe
+   * `semiChiavi`, e le operazioni della cura accettano chiavi tipizzate `movie:<id>` /
+   * `tv:<id>`. Il prompt lo dice e gli schemi dei tool le accettano (forma stretta di YACA).
+   */
+  test("gli schemi dei tool accettano chiavi tipizzate (movie:<id> | tv:<id>) e rifiutano le forme malformate", () => {
+    const env = createEnv();
+    try {
+      const scriviCura = env.byName.get("scrivi_cura")!;
+      expect(
+        Value.Check(scriviCura.parameters, {
+          operazioni: [
+            { op: "riga.aggiungi", rowId: "r_a1", nome: "Sitcom", semi: ["tv:1420", "movie:603"] },
+            { op: "riga.separa", rowId: "r_a1", nome: "New Girl", semi: ["tv:1420"] },
+            { op: "riga.sposta", seme: "tv:1420", da: "r_a1", a: "r_a2" },
+          ],
+        }),
+      ).toBe(true);
+      expect(
+        Value.Check(scriviCura.parameters, {
+          operazioni: [{ op: "riga.aggiungi", nome: "Rotta", semi: ["TV:1420"] }],
+        }),
+      ).toBe(false);
+
+      const proponiModifica = env.byName.get("proponi_modifica")!;
+      expect(
+        Value.Check(proponiModifica.parameters, {
+          tipo: "crea",
+          nome: "Sitcom",
+          semi: ["tv:1420", { tmdbId: 603, medium: "movie" }, 1399],
+        }),
+      ).toBe(true);
+
+      const segnaGusto = env.byName.get("segna_gusto")!;
+      expect(
+        Value.Check(segnaGusto.parameters, { tmdbId: "tv:1420", tipo: "loved" }),
+      ).toBe(true);
+    } finally {
+      env.sqlite.close();
+    }
+  });
+
+  test("il prompt spiega semi con medium/chiave, righe con semiChiavi e chiavi tipizzate in segnali e cure", () => {
+    expect(YACA_SYSTEM_PROMPT).toContain("semiChiavi");
+    expect(YACA_SYSTEM_PROMPT).toContain("chiave");
+    expect(YACA_SYSTEM_PROMPT).toContain("tv:1420");
+    expect(YACA_SYSTEM_PROMPT).toMatch(/chiave tipizzata/i);
+  });
 });

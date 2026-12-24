@@ -402,8 +402,9 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
           });
         }
         if (call.method === "POST" && call.path === "/api/agent/v1/signals") {
-          const body = call.body as { tmdbId: number; tipo: string };
-          if (body.tmdbId === 13) {
+          const body = call.body as { tmdbId: number | string; tipo: string };
+          // Con il medium nella card il segnale parte con la chiave tipizzata (`movie:13`).
+          if (String(body.tmdbId) === "movie:13") {
             return jsonResponse(
               { error: { code: "non_trovato", message: "Titolo rimosso" } },
               404,
@@ -486,9 +487,9 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         (c) => c.method === "POST" && c.path === "/api/agent/v1/signals",
       );
       expect(signalCalls.map((c) => ({ tmdbId: (c.body as any).tmdbId, tipo: (c.body as any).tipo }))).toEqual([
-        { tmdbId: 11, tipo: "loved" },
-        { tmdbId: 13, tipo: "negative" },
-        { tmdbId: 14, tipo: "liked" },
+        { tmdbId: "movie:11", tipo: "loved" },
+        { tmdbId: "movie:13", tipo: "negative" },
+        { tmdbId: "movie:14", tipo: "liked" },
       ]);
       // Ogni segnale porta la data del fatto: senza `at` YACA lo salva senza data,
       // `GET /state` tiene `segnaliDopo` a 0 e la routine notturna non ricompila.
@@ -818,6 +819,118 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         poster: "https://img.test/scrubs.jpg",
         choice: "salta",
       });
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  /**
+   * Contratto medium-esplicito di YACA: `/seeds` manda `medium` e `chiave` su ogni seme.
+   * Il plugin li usa come fonte autoritativa (niente verifica incrociata sul titolo) e
+   * alla conferma scrive il segnale con la chiave tipizzata, così YACA registra la serie.
+   */
+  test("proponi_voti usa medium/chiave del seme → New Girl (serie) e scrive il segnale con tv:1420", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const emitted: Array<{ id: string; payload: FilmVotesPayload }> = [];
+      const metaCalls: string[] = [];
+      const { calls, fetchImpl } = makeFetchRecorder((call) => {
+        if (call.method === "GET" && call.path === "/api/agent/v1/seeds") {
+          return jsonResponse({
+            semi: [
+              {
+                tmdbId: 1420,
+                medium: "series",
+                chiave: "tv:1420",
+                titolo: "New Girl",
+                tipo: "watched",
+                sorgente: "agent",
+                peso: 2,
+                at: "2026-12-20T10:00:00.000Z",
+              },
+            ],
+          });
+        }
+        if (call.method === "GET" && call.path === "/api/profilo") {
+          return jsonResponse({ userId: "u1", hostUrl: "https://yaca.test" });
+        }
+        if (call.path.includes("/meta/")) {
+          metaCalls.push(call.path);
+          // La scheda si legge solo sul medium dichiarato dal seme (series).
+          if (call.path === "/u1/meta/series/tmdb:series:1420.json") {
+            return jsonResponse({
+              meta: {
+                name: "New Girl",
+                releaseInfo: "2011-2018",
+                poster: "https://img.test/new-girl.jpg",
+              },
+            });
+          }
+          return jsonResponse({ error: { code: "non_trovato", message: "Assente" } }, 404);
+        }
+        if (call.method === "POST" && call.path === "/api/agent/v1/signals") {
+          return jsonResponse({ profileId: "p_gen", tmdbId: "tv:1420", tipo: "loved", source: "agent" });
+        }
+        return jsonResponse({}, 404);
+      });
+
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        fetchImpl,
+        getSecret: () => "tok-voti",
+      });
+      const app = createFilmBackendApp({
+        db,
+        getSecret: () => "tok-voti",
+        yaca: { baseUrl: "https://yaca.test", fetchImpl },
+      });
+      const tools = createTools(
+        makeCtx({
+          emitHitlProposed: (action) =>
+            emitted.push({ id: action.id, payload: action.payload as FilmVotesPayload }),
+        }),
+        { yaca, database: db },
+      );
+
+      await tools.find((t) => t.name === "proponi_voti")!.execute(
+        "call-1420",
+        {},
+        undefined,
+        undefined,
+        {} as any,
+      );
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0]!.payload.items).toEqual([
+        {
+          tmdbId: 1420,
+          medium: "series",
+          titolo: "New Girl",
+          anno: "2011-2018",
+          poster: "https://img.test/new-girl.jpg",
+          choice: "salta",
+        },
+      ]);
+      // Medium dal seme: nessuna verifica incrociata sul film omonimo.
+      expect(metaCalls.every((path) => !path.includes("/movie/"))).toBe(true);
+
+      const confirmed = await confirmAction(
+        {
+          userId: "user-1",
+          actionId: emitted[0]!.id,
+          editedPayload: {
+            ...emitted[0]!.payload,
+            items: [{ ...emitted[0]!.payload.items[0]!, choice: "loved" }],
+          },
+          requestId: "req-1420",
+        },
+        { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+      );
+      expect(confirmed.status).toBe("confirmed");
+      const signalPosts = calls.filter(
+        (c) => c.method === "POST" && c.path === "/api/agent/v1/signals",
+      );
+      expect(signalPosts).toHaveLength(1);
+      expect(signalPosts[0]!.body).toMatchObject({ tmdbId: "tv:1420", tipo: "loved" });
     } finally {
       sqlite.close();
     }

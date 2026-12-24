@@ -10,11 +10,13 @@ import {
   CURA_MAX_ROWS,
   CURA_ROW_NAME_MAX,
   CureEditError,
+  chiaveSeme,
   conNome,
   conOrdine,
   conStato,
   validaNomeRiga,
   type CuraOperazione,
+  type SemeCura,
 } from "../shared/cureEditing";
 import {
   filmCureTopic,
@@ -64,6 +66,9 @@ export const FilmMediumSchema = Type.Union([
   Type.Literal("movie"),
   Type.Literal("series"),
 ]);
+
+/** Medium di un titolo nella card (`movie` | `series`), derivato dallo schema TypeBox. */
+export type FilmMedium = Static<typeof FilmMediumSchema>;
 
 export const FilmProposalSeedSchema = Type.Object(
   {
@@ -144,7 +149,7 @@ export interface FilmProposalResult {
   tipo: FilmProposalType;
   rowId: string | null;
   nome: string;
-  semi: number[];
+  semi: SemeCura[];
   posizione: number | null;
   curaVersione: number | null;
   istantaneaId: string | null;
@@ -154,7 +159,8 @@ export interface FilmProposalResult {
 
 /**
  * Deduplica proposte equivalenti nello stesso turno (tipo + riga + nome normalizzato +
- * stato + posizione + insieme ordinato di semi).
+ * stato + posizione + insieme ordinato di semi). L'identità dei semi è canonica:
+ * `movie:1420` e `tv:1420` sono due semi distinti.
  */
 export function filmProposalDedupeKey(payload: {
   profileId?: string | null;
@@ -163,13 +169,13 @@ export function filmProposalDedupeKey(payload: {
   nome?: string | null;
   acceso?: boolean;
   posizione?: number;
-  semi?: ReadonlyArray<{ tmdbId: number }>;
+  semi?: ReadonlyArray<{ tmdbId: number; medium?: FilmMedium }>;
 }): string | null {
   if (!payload.tipo) return null;
   const seedKey = (payload.semi ?? [])
-    .map((s) => s.tmdbId)
-    .filter((id) => Number.isSafeInteger(id) && id > 0)
-    .sort((a, b) => a - b)
+    .map((s) => (s.medium ? chiaveSeme(s.medium, s.tmdbId) : String(s.tmdbId)))
+    .filter((key) => key.length > 0)
+    .sort()
     .join(",");
   return buildDedupeKey([
     "film-proposta",
@@ -199,13 +205,17 @@ function generateAgentRowId(): string {
 }
 
 /**
- * Valida i semi confermati nella card (1..20 interi positivi unici).
+ * Valida i semi confermati nella card (1..20) e li traduce nella forma che vuole YACA:
+ * chiave tipizzata `movie:<id>` | `tv:<id>` quando il medium è noto (così YACA non deve
+ * risolvere un id condiviso tra film e serie), tmdbId nudo solo per le card vecchie senza
+ * medium. I duplicati si controllano sull'identità canonica.
+ *
  * Scelta progettuale: validazione stretta senza applicazione parziale, perché scartare
  * silenziosamente un seme potrebbe cambiare il tema della riga confermata dall'utente.
  */
 function validateProposalSeedIds(
-  seeds: ReadonlyArray<{ tmdbId: number }>,
-): number[] {
+  seeds: ReadonlyArray<{ tmdbId: number; medium?: FilmMedium }>,
+): SemeCura[] {
   if (!Array.isArray(seeds) || seeds.length === 0) {
     throw new AppError(
       "VALIDATION",
@@ -220,8 +230,9 @@ function validateProposalSeedIds(
       400,
     );
   }
-  const seen = new Set<number>();
-  const ids: number[] = [];
+  const seenKeys = new Set<string>();
+  const bareIds = new Set<number>();
+  const out: SemeCura[] = [];
   for (const seed of seeds) {
     const id = seed?.tmdbId;
     if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
@@ -231,17 +242,40 @@ function validateProposalSeedIds(
         400,
       );
     }
-    if (seen.has(id)) {
-      throw new AppError(
-        "VALIDATION",
-        `Il seme TMDB ${id} è duplicato nella riga proposta.`,
-        400,
-      );
+    const medium = seed.medium;
+    if (medium) {
+      const key = chiaveSeme(medium, id);
+      if (seenKeys.has(key) || bareIds.has(id)) {
+        throw new AppError(
+          "VALIDATION",
+          `Il seme ${key} è duplicato nella riga proposta.`,
+          400,
+        );
+      }
+      seenKeys.add(key);
+      out.push(key);
+    } else {
+      if (
+        bareIds.has(id) ||
+        seenKeys.has(chiaveSeme("movie", id)) ||
+        seenKeys.has(chiaveSeme("series", id))
+      ) {
+        throw new AppError(
+          "VALIDATION",
+          `Il seme TMDB ${id} è duplicato nella riga proposta.`,
+          400,
+        );
+      }
+      bareIds.add(id);
+      out.push(id);
     }
-    seen.add(id);
-    ids.push(id);
   }
-  return ids;
+  return out;
+}
+
+/** Identità canonica di un seme della card: chiave tipizzata se il medium è noto. */
+function identitaSeedCard(seed: { tmdbId: number; medium?: FilmMedium }): string {
+  return seed.medium ? chiaveSeme(seed.medium, seed.tmdbId) : `n:${seed.tmdbId}`;
 }
 
 function parseValidatedName(rawName: string): string {
@@ -312,7 +346,7 @@ function replaceOrAppendAgentRow(
   ops: readonly CuraOperazione[],
   rowId: string,
   nome: string,
-  semi: number[],
+  semi: SemeCura[],
 ): CuraOperazione[] {
   const withoutReset = ops.filter((op) => op.op !== "cura.svuota");
   let replaced = false;
@@ -404,7 +438,7 @@ function composeProposalOperations(
   operazioni: CuraOperazione[];
   resolvedRowId: string | null;
   resolvedName: string;
-  resolvedSeeds: number[];
+  resolvedSeeds: SemeCura[];
   resolvedPosition: number | null;
 } {
   let ops: CuraOperazione[] = [...currentOps];
@@ -466,7 +500,11 @@ function composeProposalOperations(
     (op) => op.op === "riga.aggiungi" && op.rowId === rawRowId,
   );
   let resolvedName = payload.nome.trim() || payload.nomeAttuale?.trim() || rawRowId;
-  let resolvedSeeds = payload.semi.map((s) => s.tmdbId);
+  // I semi della riga restano nella forma canonica della card: chiave tipizzata quando
+  // il medium è noto, tmdbId nudo per le card vecchie.
+  let resolvedSeeds: SemeCura[] = payload.semi.map((s) =>
+    s.medium ? chiaveSeme(s.medium, s.tmdbId) : s.tmdbId,
+  );
 
   if (payload.tipo === "rinomina") {
     resolvedName = parseValidatedName(payload.nome);
@@ -528,17 +566,26 @@ function composeProposalOperations(
     resolvedName = parseValidatedName(payload.nome);
     const semi = validateProposalSeedIds(payload.semi);
     if (Array.isArray(payload.semiRiga) && payload.semiRiga.length > 0) {
+      const sourceIdents = new Set(payload.semiRiga.map(identitaSeedCard));
       const sourceIds = new Set(payload.semiRiga.map((s) => s.tmdbId));
-      for (const id of semi) {
-        if (!sourceIds.has(id)) {
+      for (const seed of payload.semi) {
+        // La sorgente contiene il seme se combacia l'identità canonica (chiave o, per i
+        // payload vecchi senza medium, il solo tmdbId).
+        const ident = identitaSeedCard(seed);
+        const belongs =
+          sourceIdents.has(ident) ||
+          (!seed.medium && sourceIds.has(seed.tmdbId)) ||
+          (seed.medium &&
+            payload.semiRiga.some((s) => !s.medium && s.tmdbId === seed.tmdbId));
+        if (!belongs) {
           throw new AppError(
             "VALIDATION",
-            `Il seme TMDB ${id} non appartiene alla riga da separare "${rawRowId}".`,
+            `Il seme TMDB ${seed.tmdbId} non appartiene alla riga da separare "${rawRowId}".`,
             400,
           );
         }
       }
-      if (semi.length >= sourceIds.size) {
+      if (semi.length >= sourceIdents.size) {
         throw new AppError(
           "VALIDATION",
           "Lascia almeno 1 seme nella riga di origine.",
@@ -1052,7 +1099,8 @@ export function createFilmHitlHandlers(
 
       async plan(payload, ctx): Promise<FilmVotesResult> {
         const outcomes: FilmVoteOutcome[] = [];
-        const processedTmdb = new Set<number>();
+        // L'identità di un voto è canonica: `tv:1420` e `movie:1420` sono due titoli diversi.
+        const processedKeys = new Set<string>();
         let writtenCount = 0;
         let skippedCount = 0;
         let errorCount = 0;
@@ -1072,7 +1120,10 @@ export function createFilmHitlHandlers(
             continue;
           }
 
-          if (processedTmdb.has(item.tmdbId)) {
+          const itemKey = item.medium
+            ? chiaveSeme(item.medium, item.tmdbId)
+            : String(item.tmdbId);
+          if (processedKeys.has(itemKey)) {
             skippedCount += 1;
             outcomes.push({
               tmdbId: item.tmdbId,
@@ -1083,10 +1134,13 @@ export function createFilmHitlHandlers(
             });
             continue;
           }
-          processedTmdb.add(item.tmdbId);
+          processedKeys.add(itemKey);
 
           const body: Record<string, unknown> = {
-            tmdbId: item.tmdbId,
+            // Con il medium nella card si scrive la chiave tipizzata (`tv:1420`): YACA la
+            // considera autoritativa e registra la serie giusta invece dell'omonimo film.
+            // Le card vecchie senza medium restano sul tmdbId nudo.
+            tmdbId: item.medium ? chiaveSeme(item.medium, item.tmdbId) : item.tmdbId,
             tipo: item.choice,
             // La data del fatto: YACA la usa per il peso del seme e per `segnaliDopo`
             // (`GET /state`): senza `at` un segnale dell'agente non conta come «nuovo»

@@ -4,6 +4,11 @@ import {
   SecretNotSetError,
 } from "@core/secrets/errors";
 import type { PluginSecretReader } from "@core/secrets/service";
+import {
+  chiaveSeme,
+  parseChiaveSeme,
+  type SemeMedium,
+} from "../shared/cureEditing";
 
 /**
  * Client HTTP verso l'API YACA e il login Stremio (ticket 01).
@@ -163,10 +168,34 @@ export interface YacaHydratedRow {
   stato: "accesa" | "spenta";
   medium: "movie" | "series";
   semi: number[];
+  /**
+   * Chiavi canoniche `movie:<id>` | `tv:<id>` allineate a `semi` (stessa lunghezza e ordine).
+   * YACA le manda sempre; per le istantanee vecchie senza `semiChiavi` si ripiega sul
+   * medium della riga con `chiaveDaMedium` (stesso ripiego dichiarato di YACA).
+   */
+  semiChiavi: string[];
   card: YacaPreviewCard[];
   cardSorgente: "anteprima" | "titoli" | "vuota";
   cardNota?: string;
   cardErrore?: string;
+}
+
+/**
+ * Seme come lo espone `GET /api/agent/v1/seeds` (contratto medium-esplicito di YACA).
+ *
+ * `medium` e `chiave` li manda YACA per ogni seme; restano opzionali perché i payload
+ * dei server non aggiornati non li hanno e in quel caso il plugin ricade sulla verifica
+ * incrociata sul titolo invece di indovinare il medium.
+ */
+export interface YacaSeed {
+  tmdbId: number;
+  medium?: SemeMedium;
+  chiave?: string;
+  titolo: string | null;
+  tipo: string;
+  sorgente?: string;
+  peso?: number;
+  at: string | null;
 }
 
 export interface YacaRowsResult {
@@ -426,6 +455,77 @@ function normalizeExploreMedia(raw: unknown): "movie" | "series" | null {
   if (raw === "movie") return "movie";
   if (raw === "series" || raw === "tv") return "series";
   return null;
+}
+
+/**
+ * Normalizza un seme di `GET /api/agent/v1/seeds` portando `medium` e `chiave`.
+ *
+ * Perché: YACA dal contratto medium-esplicito manda entrambi su ogni seme (seguono il
+ * segnale vincente nella fusione cross-medium). Il plugin li scartava e doveva rifare la
+ * verifica incrociata sul titolo, che è un indovinello. `chiave` è l'identità canonica:
+ * se c'è, comanda sul campo `medium` (YACA li manda coerenti).
+ */
+export function normalizeYacaSeed(raw: unknown): YacaSeed | null {
+  const rec = asRecord(raw);
+  const fromChiave = parseChiaveSeme(rec.chiave);
+  const numericId =
+    typeof rec.tmdbId === "number" && Number.isSafeInteger(rec.tmdbId) && rec.tmdbId > 0
+      ? rec.tmdbId
+      : null;
+  const tmdbId = numericId ?? fromChiave?.tmdbId ?? null;
+  if (tmdbId === null) return null;
+
+  // Senza `medium` né `chiave` il medio resta ignoto: niente default "movie", che
+  // mostrerebbe il poster del film omonimo a una serie.
+  const medium: SemeMedium | null =
+    fromChiave?.medium ?? normalizeExploreMedia(rec.medium ?? rec.type);
+  const chiave = medium ? chiaveSeme(medium, tmdbId) : undefined;
+
+  const peso =
+    typeof rec.peso === "number" && Number.isFinite(rec.peso) ? rec.peso : undefined;
+  const sorgente = asNonEmptyString(rec.sorgente);
+
+  return {
+    tmdbId,
+    ...(medium ? { medium } : {}),
+    ...(chiave ? { chiave } : {}),
+    titolo: asNonEmptyString(rec.titolo),
+    tipo: asNonEmptyString(rec.tipo) ?? "",
+    ...(sorgente ? { sorgente } : {}),
+    ...(peso !== undefined ? { peso } : {}),
+    at: asNonEmptyString(rec.at),
+  };
+}
+
+/** Normalizza l'elenco dei semi scartando le voci senza `tmdbId` valido. */
+export function normalizeYacaSeeds(raw: unknown): YacaSeed[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((entry) => normalizeYacaSeed(entry))
+    .filter((entry): entry is YacaSeed => entry !== null);
+}
+
+/**
+ * Chiavi canoniche allineate a `semi` di una riga (o di un'operazione della cura).
+ *
+ * YACA manda `semiChiavi` sempre allineate; se mancano (istantanee vecchie o payload di
+ * test) si ripiega sul medium dichiarato dalla riga, esattamente come fa YACA
+ * (`chiaveDaMedium`). L'ordine è quello di `semi`, così le due liste restano affiancate.
+ */
+export function normalizzaSemiChiavi(entry: unknown): string[] {
+  const rec = asRecord(entry);
+  const semi = Array.isArray(rec.semi) ? rec.semi : [];
+  const rawChiavi = Array.isArray(rec.semiChiavi) ? rec.semiChiavi : [];
+  const rowMedium = normalizeExploreMedia(rec.medium) ?? "movie";
+  return semi.map((id, idx) => {
+    const declared = rawChiavi[idx];
+    // Una chiave tipizzata valida già presente è autoritativa: nessun ricalcolo.
+    if (typeof declared === "string" && parseChiaveSeme(declared)) return declared;
+    if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
+      return chiaveSeme(rowMedium, id);
+    }
+    return typeof declared === "string" ? declared : "";
+  });
 }
 
 function normalizeExploreTipo(
@@ -1450,6 +1550,9 @@ export function createYacaClient(options: YacaClientOptions = {}) {
         const semi = Array.isArray(raw.semi)
           ? raw.semi.filter((n): n is number => typeof n === "number" && Number.isFinite(n))
           : [];
+        // `semiChiavi` (autoritativa quando c'è) viaggia con la riga fino al DTO: senza,
+        // il pannello e i tool non sanno distinguere movie:1420 da tv:1420.
+        const semiChiavi = normalizzaSemiChiavi({ ...raw, semi });
         const rawTitoli = Array.isArray(raw.titoli) ? raw.titoli : [];
 
         if (!catalogId) {
@@ -1479,6 +1582,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
             stato,
             medium,
             semi,
+            semiChiavi,
             card,
             cardSorgente: card.length > 0 ? "titoli" : "vuota",
             cardNota:
@@ -1501,6 +1605,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
             stato,
             medium,
             semi,
+            semiChiavi,
             card: preview.cards,
             cardSorgente: "anteprima",
           };
@@ -1518,6 +1623,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
             stato,
             medium,
             semi,
+            semiChiavi,
             card: [],
             cardSorgente: "vuota",
             cardErrore: message,
