@@ -122,6 +122,10 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   cataloghi: "Leggo i cataloghi del profilo...",
   attiva_catalogo: "Aggiorno il catalogo e compilo...",
   ordina_cataloghi: "Riordino i cataloghi e compilo...",
+  catalogo_manuale: "Leggo i cataloghi manuali...",
+  crea_catalogo_manuale: "Creo il catalogo manuale...",
+  aggiorna_catalogo_manuale: "Aggiorno il catalogo manuale...",
+  elimina_catalogo_manuale: "Elimino il catalogo manuale...",
   libreria: "Leggo la libreria dell'account...",
   aggiungi_watchlist: "Aggiungo il titolo in watchlist...",
   togli_watchlist: "Rimuovo il titolo dalla watchlist...",
@@ -145,6 +149,8 @@ const DEFAULT_SEARCH_LIMIT = 15;
 const MAX_PREVIEW_CARDS = 20;
 const MAX_CATALOGS_PER_GROUP = 50;
 const MAX_CATALOGS_LIMIT = 200;
+const MAX_MANUAL_CATALOG_TITLES = 200;
+const MAX_MANUAL_CATALOG_NAME_CHARS = 80;
 const MAX_LIBRARY_ITEMS = 60;
 const MAX_WATCHED_PREVIEW_ITEMS = 60;
 const MAX_ANALYSIS_PAIRS = 15;
@@ -936,6 +942,81 @@ const ReorderCatalogsParamsSchema = Type.Object({
   }),
   compila: OptionalCompila,
   completo: OptionalCompleto,
+  profileId: OptionalProfileId,
+});
+
+const ManualCatalogTipoSchema = Type.Union(
+  [
+    Type.Literal("movie"),
+    Type.Literal("series"),
+    Type.Literal("anime"),
+    Type.Literal("bambini"),
+  ],
+  {
+    description:
+      "Tipo del catalogo manuale: movie, series, anime o bambini (contratto YACA §4.14).",
+  },
+);
+
+const ManualCatalogTitleRefSchema = Type.Union([
+  SemeChiaveSchema,
+  Type.Object(
+    {
+      tmdbId: SeedIdSchema,
+      medium: Type.Optional(FilmMediumSchema),
+    },
+    { additionalProperties: false },
+  ),
+  SeedIdSchema,
+]);
+
+const ManualCatalogTitleListSchema = Type.Array(ManualCatalogTitleRefSchema, {
+  minItems: 1,
+  maxItems: MAX_MANUAL_CATALOG_TITLES,
+  description: `Lista non vuota di titoli (max ${MAX_MANUAL_CATALOG_TITLES}), in ordine di visualizzazione. Usa chiavi tipizzate (\`movie:<id>\` | \`tv:<id>\`) oppure \`{ tmdbId, medium }\`: i numeri nudi ambigui vengono rifiutati con \`medium_ambiguo\` e mai inoltrati a YACA.`,
+});
+
+const ManualCatalogListParamsSchema = Type.Object({
+  profileId: OptionalProfileId,
+});
+
+const CreateManualCatalogParamsSchema = Type.Object({
+  nome: Type.String({
+    minLength: 1,
+    maxLength: MAX_MANUAL_CATALOG_NAME_CHARS,
+    description: `Nome del catalogo manuale (max ${MAX_MANUAL_CATALOG_NAME_CHARS} caratteri).`,
+  }),
+  tipo: ManualCatalogTipoSchema,
+  titoli: ManualCatalogTitleListSchema,
+  profileId: OptionalProfileId,
+});
+
+const UpdateManualCatalogParamsSchema = Type.Object({
+  id: Type.String({
+    minLength: 1,
+    maxLength: 128,
+    description:
+      "Id del catalogo manuale (es. `creazione_...`), letto con `catalogo_manuale`.",
+  }),
+  nome: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: MAX_MANUAL_CATALOG_NAME_CHARS,
+      description: `Nuovo nome del catalogo manuale (max ${MAX_MANUAL_CATALOG_NAME_CHARS} caratteri).`,
+    }),
+  ),
+  tipo: Type.Optional(ManualCatalogTipoSchema),
+  titoli: Type.Optional(ManualCatalogTitleListSchema),
+  profileId: OptionalProfileId,
+});
+
+const DeleteManualCatalogParamsSchema = Type.Object({
+  id: Type.String({
+    minLength: 1,
+    maxLength: 128,
+    description:
+      "Id del catalogo manuale da eliminare (es. `creazione_...`), letto con `catalogo_manuale`.",
+  }),
   profileId: OptionalProfileId,
 });
 
@@ -2045,6 +2126,76 @@ async function resolveSegnaleChiave(
   }
 
   return { ok: true, chiave: chiaveSeme(medium, tmdbId), medium, tmdbId };
+}
+
+/**
+ * Normalizza e valida la lista `titoli` di un catalogo manuale in sole chiavi canoniche
+ * (`movie:<id>` | `tv:<id>`).
+ *
+ * Perché: YACA rifiuta i numeri nudi (`400`) sui cataloghi manuali perché TMDB condivide
+ * gli id fra film e serie (es. 1420). Riusa `resolveSegnaleChiave`: una chiave o un
+ * `{ tmdbId, medium }` passa subito senza chiamate extra; un numero nudo ambiguo o non
+ * verificabile si ferma con `medium_ambiguo` senza mai inoltrare un numero nudo a YACA.
+ */
+async function resolveManualCatalogTitoli(
+  detail: FilmDetailService,
+  instanceId: string,
+  rawTitoli: readonly (string | number | { tmdbId: number; medium?: FilmMedium })[],
+): Promise<
+  | { ok: true; titoli: string[] }
+  | { ok: false; error: Record<string, unknown> }
+> {
+  if (rawTitoli.length === 0) {
+    return {
+      ok: false,
+      error: {
+        status: "error",
+        code: "richiesta_non_valida",
+        message: "La lista `titoli` non può essere vuota.",
+      },
+    };
+  }
+  if (rawTitoli.length > MAX_MANUAL_CATALOG_TITLES) {
+    return {
+      ok: false,
+      error: {
+        status: "error",
+        code: "richiesta_non_valida",
+        message: `La lista \`titoli\` supera il limite di ${MAX_MANUAL_CATALOG_TITLES} titoli.`,
+      },
+    };
+  }
+
+  const titoli: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of rawTitoli) {
+    let rawId: unknown;
+    let rawMedium: unknown;
+    if (typeof entry === "object" && entry !== null) {
+      rawId = entry.tmdbId;
+      rawMedium = entry.medium;
+    } else {
+      rawId = entry;
+      rawMedium = undefined;
+    }
+
+    const resolved = await resolveSegnaleChiave(detail, instanceId, rawId, rawMedium);
+    if (!resolved.ok) return resolved;
+
+    if (seen.has(resolved.chiave)) {
+      return {
+        ok: false,
+        error: {
+          status: "error",
+          code: "richiesta_non_valida",
+          message: `Titolo duplicato nel catalogo manuale: ${resolved.chiave}.`,
+        },
+      };
+    }
+    seen.add(resolved.chiave);
+    titoli.push(resolved.chiave);
+  }
+  return { ok: true, titoli };
 }
 
 /**
@@ -4393,6 +4544,141 @@ export function createTools(
               completo: params.completo,
               retryDelaysMs: compileRetryDelaysMs,
             },
+          );
+        });
+      },
+    },
+
+    {
+      name: "catalogo_manuale",
+      label: FILM_TOOL_LABELS.catalogo_manuale!,
+      description:
+        "Elenca i cataloghi manuali («creazioni» di Esplora) del profilo attivo (`GET /api/agent/v1/cataloghi-manuali`), con `id` (`creazione_...`), `nome`, `tipo`, `titoli` (chiavi tipizzate `movie:<id>`/`tv:<id>`) e `attivo`. I cataloghi manuali sono liste fisse scelte a mano, indipendenti dalla cura e dal motore.",
+      parameters: ManualCatalogListParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof ManualCatalogListParamsSchema>) {
+        return runCall(async (instanceId) => {
+          const qs = buildQuery({ profileId: params.profileId });
+          return await yaca.requestForInstance(
+            instanceId,
+            `/api/agent/v1/cataloghi-manuali${qs}`,
+            { method: "GET" },
+          );
+        });
+      },
+    },
+
+    {
+      name: "crea_catalogo_manuale",
+      label: FILM_TOOL_LABELS.crea_catalogo_manuale!,
+      description:
+        "Crea un catalogo manuale («creazione» di Esplora) con una lista ordinata di titoli scelti a mano (`POST /api/agent/v1/cataloghi-manuali`). Indipendente dalla cura e dal motore: non richiede né lancia compilazione automatica. Ogni titolo accetta chiave tipizzata (`movie:<id>` | `tv:<id>`) o `{ tmdbId, medium }`; i numeri nudi ambigui vengono rifiutati con `medium_ambiguo`. La creazione compare in Esplora → `creazioni` (puoi attivarla con `attiva_catalogo` o farla attivare all'utente, e vederla con `anteprima` passando l'`id`). Usalo solo su richiesta esplicita dell'utente.",
+      parameters: CreateManualCatalogParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof CreateManualCatalogParamsSchema>) {
+        const nome = params.nome.trim();
+        if (!nome) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Il campo `nome` non può essere vuoto.",
+          });
+        }
+        return runCall(async (instanceId) => {
+          const resolved = await resolveManualCatalogTitoli(detail, instanceId, params.titoli);
+          if (!resolved.ok) return resolved.error;
+
+          const body: Record<string, unknown> = {
+            nome,
+            tipo: params.tipo,
+            titoli: resolved.titoli,
+          };
+          if (params.profileId?.trim()) body.profileId = params.profileId.trim();
+
+          return await yaca.requestForInstance(instanceId, "/api/agent/v1/cataloghi-manuali", {
+            method: "POST",
+            body: JSON.stringify(body),
+          });
+        });
+      },
+    },
+
+    {
+      name: "aggiorna_catalogo_manuale",
+      label: FILM_TOOL_LABELS.aggiorna_catalogo_manuale!,
+      description:
+        "Aggiorna nome, tipo e/o lista `titoli` di un catalogo manuale esistente (`PATCH /api/agent/v1/cataloghi-manuali/:id`). Passa almeno un campo tra `nome`, `tipo` e `titoli`. I titoli accettano chiavi tipizzate (`movie:<id>` | `tv:<id>`) o `{ tmdbId, medium }`; i numeri nudi ambigui vengono rifiutati con `medium_ambiguo`. Non lancia compilazione automatica: la modifica è subito riflessa nella creazione (usa `anteprima` con l'`id` per verificarla). Usalo solo su richiesta esplicita dell'utente.",
+      parameters: UpdateManualCatalogParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof UpdateManualCatalogParamsSchema>) {
+        const id = params.id.trim();
+        if (!id) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Il campo `id` del catalogo manuale non può essere vuoto.",
+          });
+        }
+        const hasNome = params.nome !== undefined;
+        const hasTipo = params.tipo !== undefined;
+        const hasTitoli = params.titoli !== undefined;
+        if (!hasNome && !hasTipo && !hasTitoli) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Indica almeno un campo da aggiornare tra `nome`, `tipo` e `titoli`.",
+          });
+        }
+        const nome = hasNome ? params.nome!.trim() : undefined;
+        if (hasNome && !nome) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Il campo `nome` non può essere vuoto.",
+          });
+        }
+
+        return runCall(async (instanceId) => {
+          const body: Record<string, unknown> = {};
+          if (hasNome) body.nome = nome;
+          if (hasTipo) body.tipo = params.tipo;
+          if (hasTitoli) {
+            const resolved = await resolveManualCatalogTitoli(detail, instanceId, params.titoli!);
+            if (!resolved.ok) return resolved.error;
+            body.titoli = resolved.titoli;
+          }
+          if (params.profileId?.trim()) body.profileId = params.profileId.trim();
+
+          return await yaca.requestForInstance(
+            instanceId,
+            `/api/agent/v1/cataloghi-manuali/${encodeURIComponent(id)}`,
+            {
+              method: "PATCH",
+              body: JSON.stringify(body),
+            },
+          );
+        });
+      },
+    },
+
+    {
+      name: "elimina_catalogo_manuale",
+      label: FILM_TOOL_LABELS.elimina_catalogo_manuale!,
+      description:
+        "Elimina un catalogo manuale (`DELETE /api/agent/v1/cataloghi-manuali/:id`) e lo disattiva da tutti i profili dell'account. Azione diretta senza card HITL: usalo solo su richiesta esplicita dell'utente. Non lancia compilazione automatica.",
+      parameters: DeleteManualCatalogParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof DeleteManualCatalogParamsSchema>) {
+        const id = params.id.trim();
+        if (!id) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Il campo `id` del catalogo manuale non può essere vuoto.",
+          });
+        }
+        return runCall(async (instanceId) => {
+          const qs = buildQuery({ profileId: params.profileId });
+          return await yaca.requestForInstance(
+            instanceId,
+            `/api/agent/v1/cataloghi-manuali/${encodeURIComponent(id)}${qs}`,
+            { method: "DELETE" },
           );
         });
       },
