@@ -638,4 +638,139 @@ describe("HITL film.proposta — unisci (film-v3/08)", () => {
     });
     expect(rejected).toBe(true);
   });
+
+  test("movie:1420 e tv:1420 convivono nella card e rimuoverne uno non toglie l'altro", () => {
+    const renderer = filmHitlRenderers["film.proposta"]!;
+    const action = makeAction({
+      payload: {
+        title: 'Nuova riga "Id condivisi"',
+        tipo: "crea",
+        nome: "Id condivisi",
+        origine: "agente",
+        semi: [
+          {
+            tmdbId: 1420,
+            medium: "movie",
+            titolo: "Breakfast on Pluto",
+            anno: "2005",
+            poster: null,
+          },
+          {
+            tmdbId: 1420,
+            medium: "series",
+            titolo: "New Girl",
+            anno: "2011",
+            poster: null,
+          },
+        ],
+      },
+    });
+
+    function StatefulCard() {
+      const [draft, setDraft] = useState(action.payload);
+      return (
+        <HitlCard
+          action={action}
+          renderer={renderer}
+          draft={draft}
+          onDraftChange={(patch) => setDraft((prev) => ({ ...prev, ...patch }))}
+          busy={false}
+          onConfirm={() => {}}
+          onReject={() => {}}
+        />
+      );
+    }
+
+    const container = monta(<StatefulCard />);
+    const chips = container.querySelector('[data-testid="hitl-film-proposta-chips"]')!;
+    expect(chips.textContent).toContain("Film · Breakfast on Pluto");
+    expect(chips.textContent).toContain("Serie · New Girl");
+
+    const removeNewGirl = container.querySelector(
+      'button[aria-label*="New Girl"]',
+    ) as HTMLButtonElement;
+    act(() => {
+      removeNewGirl.click();
+    });
+
+    expect(chips.textContent).toContain("Film · Breakfast on Pluto");
+    expect(chips.textContent).not.toContain("Serie · New Girl");
+
+    // Anche il risultato tipizzato accetta chiavi canoniche `movie:<id>` / `tv:<id>`.
+    const result: FilmProposalHitlResult = {
+      status: "ok",
+      tipo: "unisci",
+      rowId: "r_1",
+      nome: "Unita",
+      semi: ["movie:1420", "tv:1420"],
+      posizione: null,
+      curaVersione: 2,
+      istantaneaId: "ist_1",
+      compilazione: { esito: "ok", id: "ist_1" },
+      message: "Fatto",
+    };
+    expect(result.semi).toEqual(["movie:1420", "tv:1420"]);
+  });
+
+  test("separa con movie:1420 selezionato mostra comunque tv:1420 tra i semi disponibili", () => {
+    const renderer = filmHitlRenderers["film.proposta"]!;
+    const movieSeed = {
+      tmdbId: 1420,
+      medium: "movie" as const,
+      titolo: "Breakfast on Pluto",
+      anno: "2005",
+      poster: null,
+    };
+    const tvSeed = {
+      tmdbId: 1420,
+      medium: "series" as const,
+      titolo: "New Girl",
+      anno: "2011",
+      poster: null,
+    };
+    const action = makeAction({
+      payload: {
+        title: "Separa riga",
+        tipo: "separa",
+        rowId: "r_mix",
+        nomeAttuale: "Misto",
+        nome: "Solo film",
+        origine: "agente",
+        semi: [movieSeed],
+        semiRiga: [movieSeed, tvSeed],
+      },
+    });
+
+    function StatefulCard() {
+      const [draft, setDraft] = useState(action.payload);
+      return (
+        <HitlCard
+          action={action}
+          renderer={renderer}
+          draft={draft}
+          onDraftChange={(patch) => setDraft((prev) => ({ ...prev, ...patch }))}
+          busy={false}
+          onConfirm={() => {}}
+          onReject={() => {}}
+        />
+      );
+    }
+
+    const container = monta(<StatefulCard />);
+    const available = container.querySelector(
+      '[data-testid="hitl-film-proposta-available-seeds"]',
+    )!;
+    expect(available.textContent).toContain("Serie · New Girl");
+
+    const addTv = [...available.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("New Girl"),
+    ) as HTMLButtonElement;
+    act(() => {
+      addTv.click();
+    });
+
+    const chips = container.querySelector('[data-testid="hitl-film-proposta-chips"]')!;
+    expect(chips.textContent).toContain("Film · Breakfast on Pluto");
+    expect(chips.textContent).toContain("Serie · New Girl");
+  });
 });

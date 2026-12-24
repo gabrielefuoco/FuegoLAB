@@ -7,7 +7,12 @@ import { t } from "@/core/i18n/strings.it";
 import { Button, Chip, FieldInput, cn } from "@/core/ui";
 import { searchFilmTitles, type FilmTitleSearchItemDto } from "../api";
 import { optionalYacaProfileTypeLabel } from "../format";
-import { CURA_MAX_ROWS, CURA_ROW_NAME_MAX } from "../../shared/cureEditing";
+import {
+  CURA_MAX_ROWS,
+  CURA_ROW_NAME_MAX,
+  identitaSeme,
+  type SemeCura,
+} from "../../shared/cureEditing";
 
 export interface FilmDeleteProfileHitlPayload {
   profileId: string;
@@ -419,7 +424,7 @@ function FilmVotesBody({
       <ul className="divide-y divide-subtle">
         {items.map((item, idx) => (
           <li
-            key={item.tmdbId}
+            key={identitaSeme(item)}
             data-testid={`hitl-film-voti-item-${item.tmdbId}`}
             className="flex gap-3 py-2.5 first:pt-0 last:pb-0"
           >
@@ -471,9 +476,9 @@ function FilmVotesReceipt({
       />
       {action.status === "confirmed" && outcomes.length > 0 ? (
         <ul className="space-y-1 pl-1 text-micro text-secondary">
-          {outcomes.map((outcome) => (
+          {outcomes.map((outcome, idx) => (
             <li
-              key={`${outcome.tmdbId}-${outcome.status}`}
+              key={`${outcome.tmdbId}-${outcome.status}-${idx}`}
               className="flex flex-wrap items-center gap-1.5"
             >
               <Chip
@@ -547,7 +552,7 @@ export interface FilmProposalHitlResult {
   tipo: FilmProposalType;
   rowId: string | null;
   nome: string;
-  semi: number[];
+  semi: SemeCura[];
   posizione: number | null;
   curaVersione: number | null;
   istantaneaId: string | null;
@@ -651,9 +656,9 @@ function FilmProposalBody({
   const isSepara = draft.tipo === "separa";
   const isUnisci = draft.tipo === "unisci";
   const nomiRighe = Array.isArray(draft.nomiRighe) ? draft.nomiRighe : [];
-  const selectedIds = new Set(semi.map((s) => s.tmdbId));
+  const selectedKeys = new Set(semi.map((s) => identitaSeme(s)));
   const availableFromRow = isSepara
-    ? semiRiga.filter((s) => !selectedIds.has(s.tmdbId))
+    ? semiRiga.filter((s) => !selectedKeys.has(identitaSeme(s)))
     : [];
   const separaAllSelected =
     isSepara && semiRiga.length > 0 && semi.length >= semiRiga.length;
@@ -688,7 +693,8 @@ function FilmProposalBody({
       setSeedError(t("film.hitlProposalSeedLimitError", { max: PROPOSAL_MAX_SEEDS }));
       return;
     }
-    if (semi.some((s) => s.tmdbId === candidate.tmdbId)) {
+    const candidateKey = identitaSeme(candidate);
+    if (semi.some((s) => identitaSeme(s) === candidateKey)) {
       setSeedError(
         t("film.hitlProposalSeedDuplicateError", { id: candidate.tmdbId }),
       );
@@ -699,9 +705,10 @@ function FilmProposalBody({
     setSearchResults([]);
   };
 
-  const removeSeed = (tmdbId: number) => {
+  const removeSeed = (target: FilmProposalSeedHitl) => {
     setSeedError(null);
-    onDraftChange({ semi: semi.filter((s) => s.tmdbId !== tmdbId) });
+    const targetKey = identitaSeme(target);
+    onDraftChange({ semi: semi.filter((s) => identitaSeme(s) !== targetKey) });
   };
 
   const handleSeedSubmit = async () => {
@@ -912,7 +919,7 @@ function FilmProposalBody({
                   aria-label={t("film.hitlProposalSeedRemoveAria", {
                     titolo: seed.titolo,
                   })}
-                  onClick={() => removeSeed(seed.tmdbId)}
+                  onClick={() => removeSeed(seed)}
                   className="tap-target-square inline-flex h-4 w-4 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed"
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
@@ -944,7 +951,7 @@ function FilmProposalBody({
             <div className="flex flex-wrap gap-1.5">
               {availableFromRow.map((seed) => (
                 <button
-                  key={seed.tmdbId}
+                  key={identitaSeme(seed)}
                   type="button"
                   disabled={disabled}
                   onClick={() => addSeed(seed)}
@@ -1018,7 +1025,7 @@ function FilmProposalBody({
                 className="max-h-40 divide-y divide-subtle overflow-y-auto rounded-control border border-subtle bg-canvas"
               >
                 {searchResults.map((item) => (
-                  <li key={item.tmdbId}>
+                  <li key={identitaSeme(item)}>
                     <button
                       type="button"
                       disabled={disabled}
