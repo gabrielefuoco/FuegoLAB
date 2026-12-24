@@ -10,7 +10,7 @@ import {
   type NominatimPlace,
 } from "@core/places";
 import type { UpdateTripStageInput } from "../types";
-import { splitNominatimAddress, type TripsService } from "./tripsService";
+import { geocodeTripAddress, type TripsService } from "./tripsService";
 
 /**
  * Rotte del plugin Viaggi (ticket 177), montate dal core sotto `/api`: tutto vive in
@@ -174,7 +174,7 @@ export function mountTripsRoutes(
       if (text.length < 2) {
         throw new AppError("VALIDATION", "Scrivi almeno 2 caratteri per cercare un luogo", 400);
       }
-      const found = await nomi.geocode(splitNominatimAddress(text));
+      const found = await geocodeTripAddress(nomi, text);
       return { results: found ? [nominatimSuggestion(found)] : [] };
     },
   });

@@ -5,9 +5,10 @@ import { db as defaultDb } from "@core/db/client";
 import type { HitlTransaction } from "@core/hitl/handlerTypes";
 import { AppError } from "@core/http/errors";
 import {
+  defaultNominatimClient,
   findStoredPlaceByPlaceId,
-  geocodeAddress,
   type NominatimClient,
+  type NominatimPlace,
   type PlaceRecord,
 } from "@core/places";
 import { isInsideWorkspace, workspaceDirFor } from "@core/workspace/paths";
@@ -22,6 +23,7 @@ import type {
   UpdateTripDayInput,
   UpdateTripStageInput,
 } from "../types";
+import { formatHoursIt } from "./hours";
 import { tripsDays, tripsDocuments, tripsStages } from "./schema";
 
 /**
@@ -69,9 +71,20 @@ export function splitNominatimAddress(raw: string): { address: string; city?: st
 /** Il geocoder Nominatim (keyless) su un client iniettato: usato dai tool e dai test. */
 export function nominatimGeocode(client: NominatimClient): GeocodeAddress {
   return async (query) => {
-    const place = await client.geocode(splitNominatimAddress(query));
+    const place = await geocodeTripAddress(client, query);
     return place ? { lat: place.lat, lng: place.lon } : null;
   };
+}
+
+/**
+ * Unico punto che spezza l'indirizzo (`via, città`) e chiama Nominatim: lo usano rotte,
+ * tool del Pianificatore e servizio, così la normalizzazione resta una sola.
+ */
+export function geocodeTripAddress(
+  client: NominatimClient,
+  raw: string,
+): Promise<NominatimPlace | null> {
+  return client.geocode(splitNominatimAddress(raw));
 }
 
 /** I campi dell'ancora di un giorno da geocodificare (UI: indirizzo a mano). */
@@ -240,7 +253,7 @@ function toStagePlace(record: PlaceRecord): TripStagePlace {
     name: record.name ?? null,
     addressLocal: record.addressLocal,
     addressEn: record.addressEn ?? null,
-    hours: record.hours ?? null,
+    hours: formatHoursIt(record.hours),
     rating: record.rating ?? null,
     reviews: record.reviews ?? null,
     photos: record.photos ?? [],
@@ -305,7 +318,7 @@ const INVALID_DOCUMENT_PATH =
 function defaultGeocode(): GeocodeAddress {
   return async (query) => {
     try {
-      const place = await geocodeAddress(splitNominatimAddress(query));
+      const place = await geocodeTripAddress(defaultNominatimClient, query);
       return place ? { lat: place.lat, lng: place.lon } : null;
     } catch {
       return null;

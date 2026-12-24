@@ -1,6 +1,7 @@
 import { and, eq, gte, lte } from "drizzle-orm";
 import { db as defaultDb, type CoreDb } from "../db/client";
 import { places } from "../db/schema";
+import { distanceMeters } from "./validate";
 
 /**
  * Store dei **luoghi / POI** (ticket 244): la tabella `places` di `app.db`, catalogo
@@ -162,22 +163,6 @@ function toRecord(row: PlaceRow): PlaceRecord {
     createdAt: row.createdAt.getTime(),
     updatedAt: row.updatedAt.getTime(),
   };
-}
-
-/** Distanza haversine in metri (solo per la soglia del fallback). */
-function distanceMeters(
-  latA: number,
-  lngA: number,
-  latB: number,
-  lngB: number,
-): number {
-  const rad = Math.PI / 180;
-  const dLat = (latB - latA) * rad;
-  const dLng = (lngB - lngA) * rad;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(latA * rad) * Math.cos(latB * rad) * Math.sin(dLng / 2) ** 2;
-  return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
 function assertInput(input: PlaceUpsertInput): void {

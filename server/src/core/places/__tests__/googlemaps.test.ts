@@ -17,6 +17,7 @@ import {
   lookupGoogleMapsPlace,
   parseMapsPreview,
   parseSearchPairs,
+  placeNamesMatch,
   type GoogleMapsClientOptions,
 } from "../index";
 
@@ -179,6 +180,15 @@ function makeStructuredPreviewPayload(): string {
   return `)]}'\n${JSON.stringify(doc)}`;
 }
 
+describe("googlemaps: placeNamesMatch", () => {
+  test("confronta anche le forme senza spazi (Do Beco Estefânia vs doBeco)", () => {
+    expect(placeNamesMatch("Do Beco Estefânia", "doBeco")).toBe(true);
+    expect(placeNamesMatch("doBeco", "Do Beco Estefânia")).toBe(true);
+    expect(placeNamesMatch("Kora Bakery", "Κόρα / Kora Bakery")).toBe(true);
+    expect(placeNamesMatch("Kora Bakery", "Altro Locale")).toBe(false);
+  });
+});
+
 describe("googlemaps: parseSearchPairs", () => {
   test("estrae coppie uniche (fid, nome) anche con unicode escaped", () => {
     const raw =
@@ -295,6 +305,61 @@ describe("googlemaps: parseMapsPreview", () => {
     ]);
     expect(parsed!.website).toBe("https://overoll.gr/");
     expect(parsed!.phone).toBe("+30 21 0324 5900");
+  });
+
+  test("CAP europei: indirizzo portoghese in array e in doc[6][18]/doc[6][39]", () => {
+    const fromArray = parseMapsPreview(
+      makePreviewPayload({
+        addresses: [["R. Passos Manuel 106A", "1150-053 Lisboa", "Portugal"]],
+      }),
+      OVEROLL_FID,
+    );
+    expect(fromArray!.addressLocal).toBe("R. Passos Manuel 106A, 1150-053 Lisboa, Portugal");
+
+    const six: unknown[] = [];
+    six[11] = "Do Beco Estefânia";
+    six[18] = "R. Passos Manuel 106A, 1150-053 Lisboa, Portugal";
+    const structured = [
+      [null, null, 38.7301406, -9.1367616],
+      OVEROLL_FID,
+      "Do Beco Estefânia",
+      OVEROLL_PLACE_ID,
+      null,
+      null,
+      six,
+    ];
+    const from18 = parseMapsPreview(`)]}'\n${JSON.stringify(structured)}`, OVEROLL_FID);
+    expect(from18).not.toBeNull();
+    expect(from18!.addressLocal).toBe("R. Passos Manuel 106A, 1150-053 Lisboa, Portugal");
+
+    const six39: unknown[] = [];
+    six39[11] = "Do Beco Estefânia";
+    six39[39] = ["R. Passos Manuel 106A", "1150-053 Lisboa", "Portugal"];
+    const structured39 = [
+      [null, null, 38.7301406, -9.1367616],
+      OVEROLL_FID,
+      "Do Beco Estefânia",
+      OVEROLL_PLACE_ID,
+      null,
+      null,
+      six39,
+    ];
+    const from39 = parseMapsPreview(`)]}'\n${JSON.stringify(structured39)}`, OVEROLL_FID);
+    expect(from39!.addressLocal).toBe("R. Passos Manuel 106A, 1150-053 Lisboa, Portugal");
+  });
+
+  test("riconosce anche CAP a 4 cifre + lettere (1012 AB) e 5 cifre (75001, 00100)", () => {
+    for (const address of [
+      "1012 AB Amsterdam, Netherlands",
+      "12 Rue de Rivoli, 75001 Paris, France",
+      "Via del Corso 12, 00100 Roma, Italia",
+    ]) {
+      const parsed = parseMapsPreview(
+        makePreviewPayload({ addresses: [[address, "Citta", "Paese"]] }),
+        OVEROLL_FID,
+      );
+      expect(parsed!.addressLocal).toContain(address.split(",")[0]!.trim());
+    }
   });
 
   test("senza orari nel payload → hours è undefined", () => {
@@ -539,6 +604,23 @@ describe("googlemaps: client lookup", () => {
     negClock.advance(31 * 60 * 1000);
     expect(await negClient.lookup({ name: "Nope", city: "Nowhere" })).toBeNull();
     expect(negFetch.calls).toHaveLength(4);
+  });
+
+  test("coords del chiamante → bias `ll` nella ricerca Maps", async () => {
+    const { fetchImpl, calls } = fakeFetch((call) => {
+      if (call.url.pathname === "/search") {
+        return new Response(`)]}'\n[["${OVEROLL_FID}","overoll"]]`, { status: 200 });
+      }
+      return new Response(makePreviewPayload({ fid: OVEROLL_FID }), { status: 200 });
+    });
+    const client = makeClient(fetchImpl);
+    const result = await client.lookup({
+      name: "Overoll",
+      city: "Athens",
+      coords: { lat: 37.9788624, lng: 23.7296885 },
+    });
+    expect(result?.fid).toBe(OVEROLL_FID);
+    expect(calls[0]!.url.searchParams.get("ll")).toBe("37.9788624,23.7296885");
   });
 
   test("input vuoto → null senza rete", async () => {

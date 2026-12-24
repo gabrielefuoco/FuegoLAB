@@ -16,6 +16,7 @@ import {
   type TtlCache,
 } from "./cache";
 import type { FetchLike } from "./fetch";
+import { createSerialQueue, fetchWithTimeout, sleepReal } from "./http";
 import {
   PHOTOS_MAX_PER_PLACE,
   extractPhotoUrls,
@@ -45,7 +46,7 @@ const FID_GLOBAL_RE = /0x[0-9a-f]{6,}:0x[0-9a-f]{6,}/gi;
 const FID_EXACT_RE = /^0x[0-9a-f]{6,}:0x[0-9a-f]{6,}$/i;
 const FID_NAME_PAIR_RE = /"(0x[0-9a-f]{6,}:0x[0-9a-f]{6,})","([^"]{2,100})"/gi;
 const PLACE_ID_RE = /ChIJ[A-Za-z0-9_-]{10,}/;
-const POSTAL_CODE_RE = /\b\d{3}\s?\d{2}\b/;
+const POSTAL_CODE_RE = /\b(?:\d{5}|\d{4}-\d{3}|\d{4}\s?[A-Z]{2}|\d{3}\s?\d{2})\b/i;
 const ADDR_ARRAY_RE = /\[(?:"[^"\\]{1,80}",){2,4}"[^"\\]{1,80}"\]/g;
 const NON_LATIN_SCRIPT_RE =
   /[\u0370-\u03ff\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff\u3040-\u30ff\u4e00-\u9fff]/;
@@ -297,6 +298,16 @@ export function placeNamesMatch(candidateName: string, wantedName: string): bool
   const wantedNorm = normalizeForMatch(wantedName);
   if (!candidateNorm || !wantedNorm) return false;
   if (candidateNorm.includes(wantedNorm) || wantedNorm.includes(candidateNorm)) return true;
+  // Anche senza spazi: `Do Beco Estefânia` vs `doBeco`.
+  const candidateCompact = candidateNorm.replace(/\s+/g, "");
+  const wantedCompact = wantedNorm.replace(/\s+/g, "");
+  if (
+    candidateCompact &&
+    wantedCompact &&
+    (candidateCompact.includes(wantedCompact) || wantedCompact.includes(candidateCompact))
+  ) {
+    return true;
+  }
   return nameTokens(wantedName).some((token) => candidateNorm.includes(token));
 }
 
@@ -341,7 +352,34 @@ function isValidPhone(raw: string): string | null {
   return digits.length >= 8 && digits.length <= 16 ? trimmed : null;
 }
 
-function extractAddresses(unescaped: string): { addressLocal: string; addressEn?: string } {
+function extractStructuredAddresses(doc: unknown): string[] {
+  const root = Array.isArray(doc) ? doc : null;
+  const section6 = root && Array.isArray(root[6]) ? (root[6] as unknown[]) : null;
+  if (!section6) return [];
+  const out: string[] = [];
+  for (const index of [18, 39]) {
+    const value = section6[index];
+    const candidate = Array.isArray(value)
+      ? value
+          .filter((entry): entry is string => typeof entry === "string")
+          .map((entry) => entry.trim())
+          .filter(Boolean)
+          .join(", ")
+      : typeof value === "string"
+        ? value.trim()
+        : "";
+    if (!candidate || /https?:\/\//i.test(candidate)) continue;
+    if (!POSTAL_CODE_RE.test(candidate)) continue;
+    if (!/\p{L}{2,}/u.test(candidate)) continue;
+    if (!out.includes(candidate)) out.push(candidate);
+  }
+  return out;
+}
+
+function extractAddresses(
+  unescaped: string,
+  doc?: unknown,
+): { addressLocal: string; addressEn?: string } {
   let nonLatinAddr: string | undefined;
   let latinAddr: string | undefined;
 
@@ -391,6 +429,17 @@ function extractAddresses(unescaped: string): { addressLocal: string; addressEn?
   }
   if (latinAddr) {
     return { addressLocal: latinAddr, addressEn: latinAddr };
+  }
+
+  // Fallback sui campi strutturati del payload (`doc[6][18]` / `doc[6][39]`): copre
+  // indirizzi non greci (es. `R. Passos Manuel 106A, 1150-053 Lisboa, Portugal`).
+  const structured = extractStructuredAddresses(doc);
+  if (structured.length > 0) {
+    const [first, second] = structured;
+    return {
+      addressLocal: first!,
+      ...(second && second !== first ? { addressEn: second } : {}),
+    };
   }
   return { addressLocal: "" };
 }
@@ -599,7 +648,7 @@ export function parseMapsPreview(
   const name = nameMatch?.[1]?.trim() || docName;
 
   const placeId = unescaped.match(PLACE_ID_RE)?.[0] ?? null;
-  const { addressLocal, addressEn } = extractAddresses(unescaped);
+  const { addressLocal, addressEn } = extractAddresses(unescaped, doc);
   const { rating, reviews } = extractRatingAndReviews(doc, unescaped);
   const hours = extractHours(doc, unescaped);
   const photos = extractPhotoUrls(cleaned).slice(0, PHOTOS_MAX_PER_PLACE);
@@ -621,65 +670,6 @@ export function parseMapsPreview(
     ...(website !== undefined ? { website } : {}),
     ...(phone !== undefined ? { phone } : {}),
   };
-}
-
-/** Coda serializzata per pacing globale ~1 req/s (clock e sleep iniettabili). */
-function createSerialQueue(options: {
-  now: () => number;
-  sleep: (ms: number) => Promise<void>;
-  minIntervalMs: number;
-}): <T>(task: () => Promise<T>) => Promise<T> {
-  const { now, sleep, minIntervalMs } = options;
-  let lastStartAt: number | null = null;
-  let tail: Promise<unknown> = Promise.resolve();
-
-  return <T>(task: () => Promise<T>): Promise<T> => {
-    const run = tail.then(async () => {
-      if (lastStartAt !== null) {
-        const wait = minIntervalMs - (now() - lastStartAt);
-        if (wait > 0) await sleep(wait);
-      }
-      lastStartAt = now();
-      return await task();
-    });
-    tail = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
-  };
-}
-
-async function fetchWithTimeout(
-  fetchImpl: FetchLike,
-  url: string,
-  headers: Record<string, string>,
-  timeoutMs: number,
-): Promise<Response> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new Error(`googlemaps: timeout dopo ${timeoutMs} ms`));
-    }, timeoutMs);
-  });
-  try {
-    const request = fetchImpl(url, {
-      method: "GET",
-      headers,
-      redirect: "follow",
-      signal: controller.signal,
-    });
-    request.catch(() => undefined);
-    return await Promise.race([request, timeout]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
-}
-
-function sleepReal(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function queryCacheKey(normalizedQuery: string): string {
@@ -738,7 +728,10 @@ export function createGoogleMapsClient(
       let retryable = false;
       try {
         const text = await enqueue(async () => {
-          const response = await fetchWithTimeout(fetchImpl, url, headers, timeoutMs);
+          const response = await fetchWithTimeout(fetchImpl, url, headers, timeoutMs, {
+            redirect: "follow",
+            label: "googlemaps",
+          });
           if (!response.ok) {
             try {
               await response.body?.cancel();
@@ -851,8 +844,15 @@ export function createGoogleMapsClient(
       } else if (cachedFidFromQuery) {
         candidates = [{ fid: cachedFidFromQuery, name: input.name?.trim() ?? "" }];
       } else if (query && normalizedQuery) {
+        // `coords` del chiamante = bias geografico della ricerca (quando c'è).
+        const bias =
+          input.coords &&
+          Number.isFinite(input.coords.lat) &&
+          Number.isFinite(input.coords.lng)
+            ? `&ll=${input.coords.lat},${input.coords.lng}`
+            : "";
         const searchUrl =
-          `${mapsBase}/search?tbm=map&q=${encodeURIComponent(query)}&hl=en&gl=us`;
+          `${mapsBase}/search?tbm=map&q=${encodeURIComponent(query)}&hl=en&gl=us${bias}`;
         const searchText = await getTextWithRetry(
           searchUrl,
           headers,

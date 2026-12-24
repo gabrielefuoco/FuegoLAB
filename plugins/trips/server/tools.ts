@@ -32,7 +32,7 @@ import {
 } from "./lookups";
 import {
   createTripsService,
-  splitNominatimAddress,
+  geocodeTripAddress,
   type TripsService,
 } from "./tripsService";
 
@@ -144,15 +144,7 @@ const STAGE_COORDS_HINT =
   "geocode_place per un indirizzo) e ripeti con lat/lng e placeId: la scheda di Google " +
   "Maps porta coordinate esatte, place_id, orari, rating e foto.";
 
-/** Aggiunge campi al JSON di un risultato già costruito (senza toccarne il testo). */
-function withExtra(
-  result: { content: Array<{ type: "text"; text: string }>; details: Record<string, unknown> },
-  extra: Record<string, unknown>,
-) {
-  const parsed = JSON.parse(result.content[0]?.text ?? "{}") as Record<string, unknown>;
-  return textResult({ ...parsed, ...extra });
-}
-
+/** Aggiunge campi al risultato della proposta (senza ri-parsare il JSON). */
 function clip(value: string | null, max = MAX_DESCRIPTION_CHARS): string | null {
   if (value === null) return null;
   return value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
@@ -405,7 +397,7 @@ export function createTripsTools(
     }
     geocodeBudget.left -= 1;
     try {
-      const place = await nomi.geocode(splitNominatimAddress(trimmed));
+      const place = await geocodeTripAddress(nomi, trimmed);
       if (!place) return { lat: null, lng: null, address: null, reason: "nessun risultato" };
       return {
         lat: place.lat,
@@ -423,7 +415,12 @@ export function createTripsTools(
   }
 
   /** Mette in attesa la proposta `trips.itinerary` e annuncia la card. */
-  function proposePlan(input: { summary: string; operations: TripsOperation[] }) {
+  function proposePlan(input: {
+    summary: string;
+    operations: TripsOperation[];
+    /** Campi extra del risultato del tool (fuori dalla card HITL). */
+    extra?: Record<string, unknown>;
+  }) {
     const payload: TripsItineraryPayload = {
       summary: clampSummary(input.summary),
       operations: input.operations,
@@ -455,6 +452,7 @@ export function createTripsTools(
       steps: payload.operations.length,
       plan: payload.operations.map((operation) => operation.label),
       note: "Nessuna modifica è stata scritta: il piano attende la conferma di una persona dalla card.",
+      ...(input.extra ?? {}),
     });
   }
 
@@ -761,14 +759,15 @@ export function createTripsTools(
           ...(params.sortOrder !== undefined ? { sortOrder: params.sortOrder } : {}),
         };
 
-        const proposed = proposePlan({
+        return proposePlan({
           summary: `Nuova tappa in ${dayLabel(day)}: «${title}»`,
           operations: [operation],
+          // Tappa senza coordinate: il server non geocodifica (decisione 243) — si dice
+          // all'agente quale tool chiamare per la scheda esatta del posto.
+          ...(lat === null || lng === null
+            ? { extra: { coordinates: { ok: false, hint: STAGE_COORDS_HINT } } }
+            : {}),
         });
-        if (lat !== null && lng !== null) return proposed;
-        // Tappa senza coordinate: il server non geocodifica (decisione 243) — si dice
-        // all'agente quale tool chiamare per la scheda esatta del posto.
-        return withExtra(proposed, { coordinates: { ok: false, hint: STAGE_COORDS_HINT } });
       },
     },
 
@@ -870,12 +869,13 @@ export function createTripsTools(
           });
         }
 
-        const proposed = proposePlan({
+        return proposePlan({
           summary: `Aggiorno la tappa «${stage.activityTitle}»`,
           operations: [operation],
+          ...(needsCoordinates
+            ? { extra: { coordinates: { ok: false, hint: STAGE_COORDS_HINT } } }
+            : {}),
         });
-        if (!needsCoordinates) return proposed;
-        return withExtra(proposed, { coordinates: { ok: false, hint: STAGE_COORDS_HINT } });
       },
     },
 
@@ -1073,13 +1073,13 @@ export function createTripsTools(
           });
         }
 
-        const proposed = proposePlan({
+        return proposePlan({
           summary: `Ricalcolo l'ancora di ${dayLabel(day)}`,
           operations,
-        });
-        return withExtra(proposed, {
-          stagesNeedingCoordinates,
-          ...(stagesNeedingCoordinates.length > 0 ? { hint: STAGE_COORDS_HINT } : {}),
+          extra: {
+            stagesNeedingCoordinates,
+            ...(stagesNeedingCoordinates.length > 0 ? { hint: STAGE_COORDS_HINT } : {}),
+          },
         });
       },
     },
@@ -1223,22 +1223,26 @@ export function createTripsTools(
             ? ` ${geocodedStages}/${requestedStages} tappe geocodificate${ungeocoded.length > 0 ? `, ${ungeocoded.length} senza coordinate` : ""}.`
             : "";
 
-        const result = proposePlan({
+        return proposePlan({
           summary: `Nuovo itinerario: ${requestedDays} giorni, ${requestedStages} tappe.${deletedNote}${geocodedNote}`,
           operations,
-        });
-
-        // Il dettaglio della geocodifica mancata non sta nella card (è rumore per chi
-        // conferma): sta nel risultato del tool, dove serve all'agente.
-        if (ungeocoded.length === 0 && geocodeReasons.length === 0) return result;
-        return withExtra(result, {
-          geocoding: {
-            geocodedStages,
-            totalStages: requestedStages,
-            ungeocoded,
-            ...(geocodeReasons.length > 0 ? { reasons: geocodeReasons.slice(0, 10) } : {}),
-            ...(ungeocoded.length > 0 ? { hint: STAGE_COORDS_HINT } : {}),
-          },
+          // Il dettaglio della geocodifica mancata non sta nella card (è rumore per chi
+          // conferma): sta nel risultato del tool, dove serve all'agente.
+          ...(ungeocoded.length === 0 && geocodeReasons.length === 0
+            ? {}
+            : {
+                extra: {
+                  geocoding: {
+                    geocodedStages,
+                    totalStages: requestedStages,
+                    ungeocoded,
+                    ...(geocodeReasons.length > 0
+                      ? { reasons: geocodeReasons.slice(0, 10) }
+                      : {}),
+                    ...(ungeocoded.length > 0 ? { hint: STAGE_COORDS_HINT } : {}),
+                  },
+                },
+              }),
         });
       },
     },

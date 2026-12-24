@@ -605,6 +605,74 @@ describe("google_maps_place (ticket 248)", () => {
     expect(out.approx).toBe(false);
   });
 
+  test("coords del chiamante usate come riferimento anche con address (non ignorate)", async () => {
+    const coords = { lat: offsetLat(SKOUFA.lat, 500), lng: SKOUFA.lon };
+    const google = googleDetails({
+      name: "Kora Bakery",
+      addressLocal: "Indirizzo senza civico, Athina",
+      addressEn: "Indirizzo senza civico, Athina",
+      lat: coords.lat,
+      lng: coords.lng,
+    });
+    const maps = fakeMaps(() => google);
+    const tool = createGoogleMapsPlaceTool({
+      store,
+      nominatim: fakeNominatim(() => SKOUFA),
+      maps,
+    });
+
+    const out = await run(tool, {
+      name: "Kora Bakery",
+      address: "Σκουφά 4",
+      city: "Αθήνα",
+      coords,
+    });
+    expect(out.ok).toBe(true);
+    expect(out.validation.nameMatched).toBe(true);
+    expect(out.validation.addressMatched).toBe(false);
+    expect(out.validation.distanceMeters).toBe(0);
+    expect(maps.calls[0]?.coords).toEqual(coords);
+  });
+
+  test("Maps non risolve con sole coords: fallback approx:false (non sono stimate)", async () => {
+    const coords = { lat: SKOUFA.lat, lng: SKOUFA.lon };
+    const tool = createGoogleMapsPlaceTool({
+      store,
+      nominatim: fakeNominatim(() => null),
+      maps: fakeMaps(() => null),
+    });
+
+    const out = await run(tool, { name: "Kora Bakery", coords });
+    expect(out.ok).toBe(false);
+    expect(out.reason).toContain("Google Maps non ha risolto");
+    expect(out.fallback).toMatchObject({
+      lat: coords.lat,
+      lng: coords.lng,
+      approx: false,
+    });
+  });
+
+  test("store.upsert che lancia → errore leggibile, mai eccezione dal tool", async () => {
+    const failingStore: PlaceStore = {
+      upsert() {
+        throw new Error("UNIQUE constraint failed");
+      },
+      byId: () => null,
+      byPlaceId: () => null,
+      byOsmId: () => null,
+    };
+    const tool = createGoogleMapsPlaceTool({
+      store: failingStore,
+      nominatim: fakeNominatim(() => SKOUFA),
+      maps: fakeMaps(() => googleDetails()),
+    });
+
+    const out = await run(tool, { name: "Kora Bakery", ...addressAndCity });
+    expect(out.ok).toBe(false);
+    expect(out.reason).toContain("salvataggio");
+    expect(out.reason).toContain("UNIQUE constraint failed");
+  });
+
   test("input insufficiente → ok:false con il motivo, nessuna chiamata", async () => {
     const nominatim = fakeNominatim(() => SKOUFA);
     const maps = fakeMaps(() => googleDetails());

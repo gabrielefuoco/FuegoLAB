@@ -26,6 +26,7 @@ import {
   createTtlCache,
   type TtlCache,
 } from "./cache";
+import { createSerialQueue, fetchWithTimeout, sleepReal } from "./http";
 
 export const NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search";
 
@@ -118,14 +119,23 @@ const OSM_TYPE_PREFIX: Record<string, string> = {
  */
 export function normalizeNominatimQuery(input: NominatimQueryInput): string {
   const raw = typeof input.address === "string" ? input.address : "";
-  const firstPart = raw.split(",")[0] ?? "";
-  const collapsed = firstPart.replace(/\s+/gu, " ").trim();
+  const segments = raw
+    .split(",")
+    .map((segment) => segment.replace(/\s+/gu, " ").trim())
+    .filter(Boolean);
+  const firstPart = segments[0] ?? "";
+  const collapsed = firstPart;
   const match = INTERSECTION_RE.exec(collapsed);
   const beforeIntersection = match ? collapsed.slice(0, match.index) : collapsed;
   const street = (beforeIntersection || collapsed).replace(/[\s,;]+$/u, "").trim();
   if (!street) return "";
 
-  const city = typeof input.city === "string" ? input.city.replace(/\s+/gu, " ").trim() : "";
+  const explicitCity =
+    typeof input.city === "string" ? input.city.replace(/\s+/gu, " ").trim() : "";
+  // Senza città esplicita si ripiega sull'ultimo segmento dopo la virgola
+  // (`Via del Corso 12, Roma` → `Roma`; il quartiere in mezzo resta fuori).
+  const derivedCity = segments.length > 1 ? segments[segments.length - 1]! : "";
+  const city = explicitCity || derivedCity;
   return city ? `${street}, ${city}` : street;
 }
 
@@ -172,70 +182,6 @@ function parseNominatimResult(raw: unknown): NominatimPlace | null {
     osmId,
     addressParts,
   };
-}
-
-/**
- * Coda serializzata: una richiesta per volta, e almeno `minIntervalMs` fra due partenze.
- * Il clock è iniettabile così i test non aspettano davvero.
- */
-function createSerialQueue(options: {
-  now: () => number;
-  sleep: (ms: number) => Promise<void>;
-  minIntervalMs: number;
-}): <T>(task: () => Promise<T>) => Promise<T> {
-  const { now, sleep, minIntervalMs } = options;
-  let lastStartAt: number | null = null;
-  let tail: Promise<unknown> = Promise.resolve();
-
-  return <T>(task: () => Promise<T>): Promise<T> => {
-    const run = tail.then(async () => {
-      if (lastStartAt !== null) {
-        const wait = minIntervalMs - (now() - lastStartAt);
-        if (wait > 0) await sleep(wait);
-      }
-      lastStartAt = now();
-      return await task();
-    });
-    // La coda non si rompe se un task fallisce: il prossimo parte comunque.
-    tail = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
-  };
-}
-
-/** `fetch` con timeout: dopo `timeoutMs` la richiesta viene abortita e la promise rifiuta. */
-async function fetchWithTimeout(
-  fetchImpl: NominatimFetch,
-  url: string,
-  headers: Record<string, string>,
-  timeoutMs: number,
-): Promise<Response> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new Error(`nominatim: timeout dopo ${timeoutMs} ms`));
-    }, timeoutMs);
-  });
-  try {
-    const request = fetchImpl(url, {
-      method: "GET",
-      headers,
-      signal: controller.signal,
-    });
-    // Una richiesta che rifiuta dopo l'abort non deve diventare un'unhandled rejection.
-    request.catch(() => undefined);
-    return await Promise.race([request, timeout]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
-}
-
-function sleepReal(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** Cache key: tutto ciò che cambia la risposta, niente di più. */
@@ -300,7 +246,9 @@ export function createNominatimClient(
         let retryable = false;
         try {
           const place = await enqueue(async () => {
-            const response = await fetchWithTimeout(fetchImpl, url, headers, timeoutMs);
+            const response = await fetchWithTimeout(fetchImpl, url, headers, timeoutMs, {
+              label: "nominatim",
+            });
             if (!response.ok) {
               // 5xx si ritenta, 4xx no (è la richiesta a essere sbagliata).
               retryable = response.status >= 500;

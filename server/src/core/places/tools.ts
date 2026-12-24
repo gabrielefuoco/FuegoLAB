@@ -554,11 +554,13 @@ export function createGoogleMapsPlaceTool(
         });
       }
 
-      // 4. Senza un punto di riferimento si valida l'indirizzo che Google stesso dichiara
-      //    (una geocodifica Nominatim in più, in cache 30 g): nome + coerenza indirizzo.
-      let reference: { lat: number; lng: number } | null = nominatimPlace
-        ? { lat: nominatimPlace.lat, lng: nominatimPlace.lon }
-        : coords;
+      // 4. Punto di riferimento per la distanza: le `coords` del chiamante (se date)
+      //    vincono — sono il riferimento esplicito — altrimenti il geocode Nominatim. Senza
+      //    nessuno dei due si valida l'indirizzo che Google stesso dichiara (una geocodifica
+      //    Nominatim in più, in cache 30 g): nome + coerenza indirizzo.
+      let reference: { lat: number; lng: number } | null =
+        coords ??
+        (nominatimPlace ? { lat: nominatimPlace.lat, lng: nominatimPlace.lon } : null);
       if (!reference && clean(google.addressLocal)) {
         try {
           const validated = await nominatim.geocode({
@@ -597,7 +599,7 @@ export function createGoogleMapsPlaceTool(
         const fallback = degradedFallback({
           store,
           nominatimPlace,
-          coords: null,
+          coords,
           name,
           address: address || google.addressLocal,
           city,
@@ -613,49 +615,62 @@ export function createGoogleMapsPlaceTool(
       }
 
       // 6. Merge + upsert: `source: google_maps`, `approx: false`, con place_id e osm_id.
-      const existing = google.placeId ? store.byPlaceId(google.placeId) : null;
+      //    Un errore dello store (vincoli, DB) diventa un risultato leggibile, mai un throw.
       const addressLocal =
         clean(google.addressLocal) ||
         (address ? [address, city].filter(Boolean).join(", ") : "") ||
         addressLocalOf(nominatimPlace);
       const poiName = clean(google.name) || name || addressLocal || address;
-      const nameSecondary =
-        name && name !== poiName ? name : (existing?.nameSecondary ?? null);
-      const saved = store.upsert({
-        placeId: google.placeId ?? null,
-        osmId: nominatimPlace?.osmId ?? existing?.osmId ?? null,
-        name: poiName,
-        nameSecondary,
-        addressLocal: addressLocal || poiName,
-        addressEn: google.addressEn ?? null,
-        lat: google.lat,
-        lng: google.lng,
-        hours: google.hours ?? null,
-        rating: google.rating ?? null,
-        reviews: google.reviews ?? null,
-        photos: (google.photos ?? []).slice(0, PHOTOS_MAX_PER_PLACE),
-        source: "google_maps",
-        approx: false,
-      });
+      try {
+        const existing = google.placeId ? store.byPlaceId(google.placeId) : null;
+        const nameSecondary =
+          name && name !== poiName ? name : (existing?.nameSecondary ?? null);
+        const saved = store.upsert({
+          placeId: google.placeId ?? null,
+          osmId: nominatimPlace?.osmId ?? existing?.osmId ?? null,
+          name: poiName,
+          nameSecondary,
+          addressLocal: addressLocal || poiName,
+          addressEn: google.addressEn ?? null,
+          lat: google.lat,
+          lng: google.lng,
+          hours: google.hours ?? null,
+          rating: google.rating ?? null,
+          reviews: google.reviews ?? null,
+          photos: (google.photos ?? []).slice(0, PHOTOS_MAX_PER_PLACE),
+          source: "google_maps",
+          approx: false,
+        });
 
-      return jsonResult({
-        ok: true,
-        placeId: saved.placeId,
-        osmId: saved.osmId,
-        name: saved.name,
-        nameSecondary: saved.nameSecondary,
-        addressLocal: saved.addressLocal,
-        addressEn: saved.addressEn,
-        lat: saved.lat,
-        lng: saved.lng,
-        hours: saved.hours,
-        rating: saved.rating,
-        reviews: saved.reviews,
-        photos: saved.photos,
-        source: saved.source,
-        approx: saved.approx,
-        validation: validationSummary,
-      });
+        return jsonResult({
+          ok: true,
+          placeId: saved.placeId,
+          osmId: saved.osmId,
+          name: saved.name,
+          nameSecondary: saved.nameSecondary,
+          addressLocal: saved.addressLocal,
+          addressEn: saved.addressEn,
+          lat: saved.lat,
+          lng: saved.lng,
+          hours: saved.hours,
+          rating: saved.rating,
+          reviews: saved.reviews,
+          photos: saved.photos,
+          source: saved.source,
+          approx: saved.approx,
+          validation: validationSummary,
+        });
+      } catch (error) {
+        return jsonResult({
+          ok: false,
+          reason: `errore durante il salvataggio del POI nello store: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+          ...(google.name ? { googleName: google.name } : {}),
+          ...(google.placeId ? { placeId: google.placeId } : {}),
+          validation: validationSummary,
+        });
+      }
     },
   };
 }
@@ -691,16 +706,28 @@ function degradedFallback(params: {
 }): Record<string, unknown> | null {
   const { store, nominatimPlace, coords, name, address, city } = params;
   if (nominatimPlace && (address || name)) {
-    const saved = upsertNominatimPlace(store, {
-      place: nominatimPlace,
-      name,
-      address: address || nominatimPlace.displayName || name,
-      city,
-    });
-    return {
-      ...approxPin(nominatimPlace, saved.name, saved.addressLocal),
-      reason: APPROX_NOTE,
-    };
+    const fallbackAddress = address || nominatimPlace.displayName || name;
+    try {
+      const saved = upsertNominatimPlace(store, {
+        place: nominatimPlace,
+        name,
+        address: fallbackAddress,
+        city,
+      });
+      return {
+        ...approxPin(nominatimPlace, saved.name, saved.addressLocal),
+        reason: APPROX_NOTE,
+      };
+    } catch (error) {
+      const addressLocal = nominatimAddressLocal(nominatimPlace, fallbackAddress, city);
+      const fallbackName = nominatimName(nominatimPlace, clean(name), fallbackAddress);
+      return {
+        ...approxPin(nominatimPlace, fallbackName, addressLocal),
+        reason: `${APPROX_NOTE}; salvataggio nello store fallito: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      };
+    }
   }
   if (nominatimPlace) {
     const displayName = clean(nominatimPlace.displayName);
@@ -712,7 +739,13 @@ function degradedFallback(params: {
     };
   }
   if (coords) {
-    return { lat: coords.lat, lng: coords.lng, approx: true, reason: APPROX_NOTE };
+    // Coordinate date dal chiamante: non sono stimate, quindi `approx: false`.
+    return {
+      lat: coords.lat,
+      lng: coords.lng,
+      approx: false,
+      reason: "coordinate fornite dal chiamante (nessun dato Nominatim)",
+    };
   }
   return null;
 }

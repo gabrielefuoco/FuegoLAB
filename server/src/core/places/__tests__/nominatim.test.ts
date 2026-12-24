@@ -158,6 +158,23 @@ describe("nominatim: normalizzazione della query", () => {
     );
     expect(normalizeNominatimQuery({ address: "   ", city: ROME })).toBe("");
   });
+
+  test("senza city ricava l'ultimo segmento dopo la virgola (quartiere in mezzo, greco, incrocio)", () => {
+    expect(normalizeNominatimQuery({ address: "Via del Corso 12, Roma" })).toBe(
+      "Via del Corso 12, Roma",
+    );
+    expect(
+      normalizeNominatimQuery({ address: "Via del Corso 12, Trastevere, Roma" }),
+    ).toBe("Via del Corso 12, Roma");
+    expect(
+      normalizeNominatimQuery({ address: "Σκουφά 4, Κολωνάκι, Αθήνα" }),
+    ).toBe("Σκουφά 4, Αθήνα");
+    expect(
+      normalizeNominatimQuery({
+        address: "Λεωφ. Αλεξάνδρας & Κολοκοτρώνη, Αμπελόκηποι, Αθήνα",
+      }),
+    ).toBe("Λεωφ. Αλεξάνδρας, Αθήνα");
+  });
 });
 
 describe("nominatim: geocode", () => {

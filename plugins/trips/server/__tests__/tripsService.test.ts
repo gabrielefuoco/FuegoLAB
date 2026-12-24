@@ -928,6 +928,36 @@ describe("dati POI nello DTO della tappa (ticket 251)", () => {
     expect(service.updateStage(INSTANCE_A, stage.id, {})?.place).toEqual(stage.place);
   });
 
+  test("orari EN del POI convertiti in italiano 24h nel DTO della tappa", () => {
+    const { service } = harnessWithPlaces({
+      ChIJRoscioli: {
+        ...PLACE,
+        hours: [
+          "Monday: 9 AM–5 PM",
+          "Sunday: Closed",
+          "Saturday: Open 24 hours",
+          "Monday: BOH",
+        ],
+      },
+    });
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Cena da Roscioli",
+      placeId: "ChIJRoscioli",
+      lat: 41.8945,
+      lng: 12.4718,
+    });
+
+    expect(stage.place?.hours).toEqual([
+      "Lunedì: 09:00–17:00",
+      "Domenica: Chiuso",
+      "Sabato: Aperto 24 ore",
+      "Monday: BOH",
+    ]);
+    expect(service.listStages(INSTANCE_A)[0]?.place?.hours).toEqual(stage.place?.hours);
+  });
+
   test("tappa senza placeId → `place` è null e lo store non viene interrogato", () => {
     const { service, asked } = harnessWithPlaces({ ChIJRoscioli: PLACE });
     const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });

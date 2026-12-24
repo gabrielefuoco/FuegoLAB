@@ -8,16 +8,24 @@
  * - oppure, se il nome **non** combacia, via + civico combaciano **e** la distanza è
  *   ≤ 200 m (il caso «Google ha un altro nome, ma l'indirizzo è quello giusto»).
  *
+ * Regola ibrida + tetto di sanità (verifica sul campo a Lisbona, ticket 252): i match
+ * **forti** (nome + via/civico) accettano anche quando Nominatim è impreciso, ma con un
+ * punto di riferimento presente oltre **1000 m** si rifiutano comunque (a Lisbona gli
+ * errori di Nominatim sono chilometrici). I match **deboli** (un solo segnale) restano
+ * entro **200 m**.
+ *
  * Altrimenti niente: si ritorna il motivo e il chiamante offre il solo dato Nominatim
- * (approssimativo). Mai un pin sbagliato spacciato per esatto. La soglia è quella decisa
- * (200 m) e va riverificata sul campo (ticket 252).
+ * (approssimativo). Mai un pin sbagliato spacciato per esatto.
  */
 
 import { placeNamesMatch } from "./googlemaps";
 import type { NominatimAddressParts } from "./nominatim";
 
-/** Soglia di coerenza fra pin Google e punto Nominatim (decisione 243, da verificare: 252). */
+/** Soglia di coerenza fra pin Google e punto Nominatim (decisione 243, verificata 252). */
 export const GOOGLE_MAPS_VALIDATION_MAX_METERS = 200;
+
+/** Tetto di sanità per i match forti (nome + via/civico) con punto di riferimento. */
+export const GOOGLE_MAPS_SANITY_MAX_METERS = 1_000;
 
 /** Ciò che del risultato Google Maps entra nella validazione. */
 export interface GoogleMapsValidationCandidate {
@@ -100,16 +108,21 @@ export function distanceMeters(
 }
 
 /**
- * Via + civico combacianti: il civico di Nominatim compare come token nell'indirizzo Google
- * (locale o EN), e almeno un token significativo dell'odonimo di Nominatim compare pure lui.
- * Nominatim senza `house_number` o senza `road` ⇒ non si può dire che l'indirizzo combaci.
+ * Via + civico combacianti: il civico di Nominatim compare nell'indirizzo Google
+ * (locale o EN, anche con spazio fra numero e lettera: `15 A` = `15A`), e almeno un
+ * token significativo dell'odonimo di Nominatim compare pure lui. Per l'odonimo valgono
+ * anche `square`, `pedestrian` e `place` (piazze e strade pedonali di OSM).
+ * Nominatim senza `house_number` o senza odonimo ⇒ non si può dire che l'indirizzo combaci.
  */
 function addressMatches(
   google: GoogleMapsValidationCandidate,
   parts: NominatimAddressParts,
 ): boolean {
-  const road = typeof parts.road === "string" ? parts.road : "";
-  const houseNumber = typeof parts.house_number === "string" ? parts.house_number : "";
+  const read = (key: string): string =>
+    typeof parts[key] === "string" ? parts[key]!.trim() : "";
+  const road =
+    read("road") || read("square") || read("pedestrian") || read("place");
+  const houseNumber = read("house_number");
   if (!road || !houseNumber) return false;
 
   const googleTokens = [
@@ -120,13 +133,32 @@ function addressMatches(
 
   const numberTokens = tokensOf(houseNumber);
   if (numberTokens.length === 0) return false;
-  if (!numberTokens.every((token) => googleTokens.includes(token))) return false;
+  if (!numberMatches(numberTokens, googleTokens)) return false;
 
   const roadTokens = tokensOf(road).filter(
     (token) => token.length >= 3 && !ROAD_STOPWORDS.has(token),
   );
   if (roadTokens.length === 0) return false;
   return roadTokens.some((token) => googleTokens.includes(token));
+}
+
+/**
+ * Il civico combacia per token oppure per forma compatta (`15 A` ↔ `15A`): si confronta
+ * la concatenazione dei token di `numberTokens` con una sequenza contigua di token Google.
+ */
+function numberMatches(numberTokens: string[], googleTokens: string[]): boolean {
+  if (numberTokens.every((token) => googleTokens.includes(token))) return true;
+  const compact = numberTokens.join("");
+  if (!compact) return false;
+  for (let start = 0; start < googleTokens.length; start += 1) {
+    let accumulator = "";
+    for (let end = start; end < googleTokens.length; end += 1) {
+      accumulator += googleTokens[end]!;
+      if (accumulator === compact) return true;
+      if (!compact.startsWith(accumulator)) break;
+    }
+  }
+  return false;
 }
 
 /**
@@ -151,8 +183,11 @@ export function validateGoogleMapsMatch(
     distance !== null && distance <= GOOGLE_MAPS_VALIDATION_MAX_METERS;
   const rounded = distance === null ? null : Math.round(distance);
   const max = GOOGLE_MAPS_VALIDATION_MAX_METERS;
+  const sanityMax = GOOGLE_MAPS_SANITY_MAX_METERS;
+  const strongMatch = nameMatched && addressMatched;
+  const withinSanity = distance === null || distance <= sanityMax;
 
-  if (nameMatched && addressMatched) {
+  if (strongMatch && withinSanity) {
     return {
       accepted: true,
       reason: `nome e via/civico combaciano con Nominatim${
@@ -193,6 +228,10 @@ export function validateGoogleMapsMatch(
   if (!addressMatched) problems.push("via/civico non combaciano con Nominatim");
   if (rounded === null) {
     problems.push("distanza non calcolabile (nessun punto di riferimento)");
+  } else if (strongMatch && !withinSanity) {
+    problems.push(
+      `pin Google a ${rounded} m dal punto Nominatim (oltre il tetto di sanità di ${sanityMax} m)`,
+    );
   } else if (!distanceOk) {
     problems.push(`pin Google a ${rounded} m dal punto Nominatim (oltre i ${max} m)`);
   }
