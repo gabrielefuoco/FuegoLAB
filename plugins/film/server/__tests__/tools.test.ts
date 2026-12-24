@@ -995,18 +995,17 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
     const added = await h.run("segna_gusto", {
       tmdbId: 603,
       tipo: "loved",
+      medium: "movie",
       at: "2026-12-20T18:30:00.000Z",
       profileId: "p_gen",
     });
-    // Senza `medium` il tool fa prima una verifica di ambiguità (meta dei due medium),
-    // poi scrive il segnale: qui interessa la chiamata di scrittura.
     const writeCalls = h.calls.filter((c) => c.path.startsWith("/api/agent/v1/signals"));
     expect(writeCalls[0]).toMatchObject({
       method: "POST",
       path: "/api/agent/v1/signals",
       auth: "Bearer tok-segreto-lettore",
       body: {
-        tmdbId: 603,
+        tmdbId: "movie:603",
         tipo: "loved",
         at: "2026-12-20T18:30:00.000Z",
         profileId: "p_gen",
@@ -1017,12 +1016,13 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
     const removed = await h.run("togli_gusto", {
       tmdbId: 603,
       tipo: "loved",
+      medium: "movie",
       profileId: "p_gen",
     });
     const deleteCalls = h.calls.filter((c) => c.method === "DELETE");
     expect(deleteCalls[0]).toMatchObject({
       method: "DELETE",
-      path: "/api/agent/v1/signals?tmdbId=603&tipo=loved&profileId=p_gen",
+      path: "/api/agent/v1/signals?tmdbId=movie%3A603&tipo=loved&profileId=p_gen",
       auth: "Bearer tok-segreto-lettore",
     });
     expect(removed.data.rimosso).toBe(true);

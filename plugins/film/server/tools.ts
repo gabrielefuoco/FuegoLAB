@@ -1215,6 +1215,70 @@ function parseSegnaleSeme(
 }
 
 /**
+ * Risolve in modo fail-closed la chiave canonica (`movie:<id>` | `tv:<id>`) per
+ * `segna_gusto` e `togli_gusto`.
+ *
+ * Perché fail-closed: YACA interpreta un `tmdbId` numerico nudo come film (l'incidente
+ * *New Girl* → *Breakfast on Pluto*). Senza chiave né medium si tenta la verifica tramite
+ * `resolveTitleMedium`; se il titolo esiste su entrambi i medium, manca o la verifica non
+ * è possibile, si rifiuta con `medium_ambiguo` invece di scrivere o cancellare il titolo
+ * sbagliato. Gli errori di configurazione/auth risalgono tali e quali così l'utente sa
+ * che va collegato o ricollegato l'account.
+ */
+async function resolveSegnaleChiave(
+  detail: FilmDetailService,
+  instanceId: string,
+  rawTmdbId: unknown,
+  rawMedium: unknown,
+): Promise<
+  | { ok: true; chiave: string; medium: FilmMedium; tmdbId: number }
+  | { ok: false; error: Record<string, unknown> }
+> {
+  const parsed = parseSegnaleSeme(rawTmdbId, rawMedium);
+  if (!parsed.ok) {
+    return {
+      ok: false,
+      error: {
+        status: "error",
+        code: "richiesta_non_valida",
+        message: parsed.message,
+      },
+    };
+  }
+  const { tmdbId } = parsed;
+  let medium = parsed.medium;
+
+  if (!medium) {
+    try {
+      const resolved = await resolveTitleMedium(detail, instanceId, tmdbId, {});
+      medium = resolved.medium;
+    } catch (err) {
+      if (err instanceof MediumAmbiguoError) {
+        return { ok: false, error: mediumAmbiguoData(err) };
+      }
+      if (
+        err instanceof YacaApiError &&
+        (err.kind === "secret_missing" || err.kind === "auth")
+      ) {
+        throw err;
+      }
+      return {
+        ok: false,
+        error: {
+          status: "error",
+          code: MEDIUM_AMBIGUO_CODE,
+          tmdbId,
+          message: `Impossibile verificare se il titolo ${tmdbId} è un film o una serie: specifica il medium.`,
+          hint: "Passa la chiave tipizzata (movie:<id> o tv:<id>) oppure il campo medium (movie o series) e riprova: senza medium il plugin non invia il segnale.",
+        },
+      };
+    }
+  }
+
+  return { ok: true, chiave: chiaveSeme(medium, tmdbId), medium, tmdbId };
+}
+
+/**
  * Arricchisce i semi di una card `film.proposta` con titolo, anno, poster e medium.
  *
  * Perché passa da `resolveTitleMedium`: ogni seme porta con sé il medium con cui è stato
@@ -1892,41 +1956,22 @@ export function createTools(
       name: "segna_gusto",
       label: FILM_TOOL_LABELS.segna_gusto!,
       description:
-        "Registra un fatto esplicito dell'utente come segnale dell'agente (`source: agent`, `POST /api/agent/v1/signals`): non tocca i segnali Stremio. `tipo` ∈ loved (4) | liked (3) | watched (2) | negative (0); `at` ISO 8601 opzionale. `tmdbId` accetta l'intero oppure la chiave tipizzata (`tv:1420`, `movie:603`); in alternativa `medium` (movie|series). Passa la chiave o il medium quando lo conosci (es. `chiave` dei semi, `semiChiavi` delle righe): senza nessuno dei due il tool verifica l'ambiguità e rifiuta con `medium_ambiguo` solo se il titolo esiste sia come film sia come serie. Usalo solo quando l'utente lo dichiara esplicitamente.",
+        "Registra un fatto esplicito dell'utente come segnale dell'agente (`source: agent`, `POST /api/agent/v1/signals`): non tocca i segnali Stremio. `tipo` ∈ loved (4) | liked (3) | watched (2) | negative (0); `at` ISO 8601 opzionale. `tmdbId` accetta la chiave tipizzata (`tv:1420`, `movie:603`) oppure l'intero accompagnato da `medium` (movie|series). Non invia mai un tmdbId nudo: passa la chiave o il medium quando lo conosci (es. `chiave` dei semi, `semiChiavi` delle righe); senza nessuno dei due il tool tenta la verifica e rifiuta con `medium_ambiguo` se il titolo esiste sia come film sia come serie o se la verifica non è possibile. Usalo solo quando l'utente lo dichiara esplicitamente.",
       parameters: AddSignalParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof AddSignalParamsSchema>) {
         return runCall(async (instanceId) => {
-          const parsed = parseSegnaleSeme(params.tmdbId, params.medium);
-          if (!parsed.ok) {
-            return {
-              status: "error",
-              code: "richiesta_non_valida",
-              message: parsed.message,
-            };
-          }
-          const { tmdbId } = parsed;
-          let medium = parsed.medium;
-
-          // Regola del medium esplicito: se l'agente lo dichiara (campo o chiave) si usa e
-          // basta; altrimenti si verifica solo l'ambiguità vera (id presente sia come film
-          // sia come serie) e, se la verifica trova un solo medium, si manda comunque la
-          // chiave tipizzata. Se le schede non sono leggibili il segnale si scrive lo
-          // stesso col tmdbId nudo: YACA indicizza i segnali per tmdbId.
-          if (!medium) {
-            try {
-              const resolved = await resolveTitleMedium(detail, instanceId, tmdbId, {});
-              medium = resolved.medium;
-            } catch (err) {
-              if (err instanceof MediumAmbiguoError && err.reason === "both_exist") {
-                return mediumAmbiguoData(err);
-              }
-            }
-          }
+          const resolved = await resolveSegnaleChiave(
+            detail,
+            instanceId,
+            params.tmdbId,
+            params.medium,
+          );
+          if (!resolved.ok) return resolved.error;
 
           const body: Record<string, unknown> = {
-            // Con il medium noto si scrive la chiave tipizzata: YACA la considera
+            // Sempre la chiave tipizzata (`movie:<id>` | `tv:<id>`): YACA la considera
             // autoritativa e aggiorna anche `doc.type` (serie giusta, non l'omonimo film).
-            tmdbId: medium ? chiaveSeme(medium, tmdbId) : tmdbId,
+            tmdbId: resolved.chiave,
             tipo: params.tipo,
             // La data del fatto: se l'utente non l'ha detta è adesso. Senza `at` YACA
             // salva il segnale senza data (`at: null`), `GET /state` tiene `segnaliDopo`
@@ -1947,34 +1992,20 @@ export function createTools(
       name: "togli_gusto",
       label: FILM_TOOL_LABELS.togli_gusto!,
       description:
-        "Rimuove un segnale scritto dall'agente (`DELETE /api/agent/v1/signals?tmdbId&tipo`) senza toccare i fatti Stremio. `tmdbId` accetta l'intero oppure la chiave tipizzata (`tv:1420`); in alternativa `medium` (movie|series): YACA non cancella il segnale di un medium diverso da quello dichiarato.",
+        "Rimuove un segnale scritto dall'agente (`DELETE /api/agent/v1/signals?tmdbId&tipo`) senza toccare i fatti Stremio. `tmdbId` accetta la chiave tipizzata (`tv:1420`, `movie:603`) oppure l'intero accompagnato da `medium` (movie|series). Non invia mai un tmdbId nudo: senza chiave né medium il tool tenta la verifica e rifiuta con `medium_ambiguo` se il titolo è ambiguo o non verificabile, così non cancella mai il segnale del medium sbagliato.",
       parameters: RemoveSignalParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof RemoveSignalParamsSchema>) {
         return runCall(async (instanceId) => {
-          const parsed = parseSegnaleSeme(params.tmdbId, params.medium);
-          if (!parsed.ok) {
-            return {
-              status: "error",
-              code: "richiesta_non_valida",
-              message: parsed.message,
-            };
-          }
-          const { tmdbId } = parsed;
-          let medium = parsed.medium;
-          // Senza medium dichiarato si prova a ricavarlo dall'unico medium che conosce
-          // l'id: serve a non cancellare per sbaglio il segnale dell'omonimo film/serie.
-          if (!medium) {
-            try {
-              const resolved = await resolveTitleMedium(detail, instanceId, tmdbId, {});
-              medium = resolved.medium;
-            } catch (err) {
-              if (err instanceof MediumAmbiguoError && err.reason === "both_exist") {
-                return mediumAmbiguoData(err);
-              }
-            }
-          }
+          const resolved = await resolveSegnaleChiave(
+            detail,
+            instanceId,
+            params.tmdbId,
+            params.medium,
+          );
+          if (!resolved.ok) return resolved.error;
+
           const qs = buildQuery({
-            tmdbId: medium ? chiaveSeme(medium, tmdbId) : tmdbId,
+            tmdbId: resolved.chiave,
             tipo: params.tipo,
             profileId: params.profileId,
           });
