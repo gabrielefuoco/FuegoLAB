@@ -18,10 +18,12 @@ import {
   SEME_CHIAVE_PATTERN,
   chiaveSeme,
   parseChiaveSeme,
+  unisciSemiAnteprima,
   type SemeCura,
 } from "../shared/cureEditing";
 import {
   AGENT_ROW_ID_REGEX,
+  FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE,
   FILM_DELETE_PROFILE_ACTION_TYPE,
   FILM_EMPTY_CURE_ACTION_TYPE,
   FILM_PROPOSAL_ACTION_TYPE,
@@ -30,10 +32,12 @@ import {
   FILM_VOTES_MAX_ITEMS,
   PROFILE_DELETE_LOSSES,
   createFilmHitlHandlers,
+  filmChangeProfileTypeDedupeKey,
   filmDeleteProfileDedupeKey,
   filmEmptyCureDedupeKey,
   filmProposalDedupeKey,
   filmVotesDedupeKey,
+  type FilmChangeProfileTypePayload,
   type FilmDeleteProfilePayload,
   type FilmEmptyCurePayload,
   type FilmProposalPayload,
@@ -53,7 +57,9 @@ import {
   YACA_EXPLORE_GROUP_ORDER,
   YACA_PROFILE_EMOJI_MAX,
   YACA_PROFILE_NAME_MAX,
+  YACA_PROFILE_TYPES,
   YacaApiError,
+  isYacaProfileTipo,
   normalizzaSemiChiavi,
   normalizeYacaSeeds,
   type YacaClient,
@@ -98,6 +104,7 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   profili: "Leggo i profili dell'account...",
   crea_profilo: "Creo il profilo...",
   rinomina_profilo: "Rinomino il profilo...",
+  cambia_tipo_profilo: "Preparo conferma cambio tipo profilo...",
   attiva_profilo: "Cambio il profilo attivo...",
   elimina_profilo: "Preparo conferma eliminazione profilo...",
   proponi_voti: "Preparo la card dei voti...",
@@ -585,6 +592,12 @@ const RemoveSignalParamsSchema = Type.Object({
 
 const ProfilesParamsSchema = Type.Object({});
 
+const YacaProfileTipoSchema = Type.Union([
+  Type.Literal("generale"),
+  Type.Literal("anime"),
+  Type.Literal("bambini"),
+]);
+
 const CreateProfileParamsSchema = Type.Object({
   nome: Type.String({
     minLength: 1,
@@ -597,6 +610,28 @@ const CreateProfileParamsSchema = Type.Object({
       description: `Emoji opzionale del profilo (max ${YACA_PROFILE_EMOJI_MAX} caratteri).`,
     }),
   ),
+  tipo: Type.Optional(
+    Type.Union(
+      [
+        Type.Literal("generale"),
+        Type.Literal("anime"),
+        Type.Literal("bambini"),
+      ],
+      {
+        description:
+          "Tipo opzionale del nuovo profilo: generale (default YACA), anime o bambini.",
+      },
+    ),
+  ),
+});
+
+const ChangeProfileTypeParamsSchema = Type.Object({
+  profileId: Type.String({
+    minLength: 1,
+    maxLength: 128,
+    description: "Id del profilo di cui cambiare il tipo (leggilo con `profili`).",
+  }),
+  tipo: YacaProfileTipoSchema,
 });
 
 const RenameProfileParamsSchema = Type.Object({
@@ -654,10 +689,11 @@ const ProposeChangeParamsSchema = Type.Object({
       Type.Literal("stato"),
       Type.Literal("ordina"),
       Type.Literal("separa"),
+      Type.Literal("unisci"),
     ],
     {
       description:
-        "Tipo di proposta spontanea: crea (nuova riga), rinomina, stato (accendi/spegni), ordina (sposta posizione) oppure separa (estrae un sottoinsieme di semi da una riga, anche del motore, in una nuova riga dell'agente).",
+        "Tipo di proposta spontanea: crea (nuova riga), rinomina, stato (accendi/spegni), ordina (sposta posizione), separa (estrae un sottoinsieme di semi da una riga, anche del motore, in una nuova riga dell'agente) oppure unisci (fonde due righe esistenti nella prima con un nuovo nome).",
     },
   ),
   rowId: Type.Optional(
@@ -665,14 +701,22 @@ const ProposeChangeParamsSchema = Type.Object({
       minLength: 1,
       maxLength: 256,
       description:
-        "Id della riga viva da modificare (obbligatorio per rinomina, stato, ordina e separa; opzionale nel formato r_<id> per crea).",
+        "Id della riga viva da modificare (obbligatorio per rinomina, stato, ordina e separa; opzionale nel formato r_<id> per crea; non usato da unisci che usa `righe`).",
+    }),
+  ),
+  righe: Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: 256 }), {
+      minItems: 2,
+      maxItems: 2,
+      description:
+        "Obbligatorio per tipo='unisci': esattamente due rowId diversi da fondere nella prima riga.",
     }),
   ),
   nome: Type.Optional(
     Type.String({
       minLength: 1,
       maxLength: MAX_ROW_NAME_CHARS,
-      description: `Nome proposto per la riga (obbligatorio per crea, rinomina e separa, max ${MAX_ROW_NAME_CHARS} caratteri).`,
+      description: `Nome proposto per la riga (obbligatorio per crea, rinomina, separa e unisci, max ${MAX_ROW_NAME_CHARS} caratteri).`,
     }),
   ),
   semi: Type.Optional(
@@ -1087,6 +1131,8 @@ function compactProposalTitle(
     raw = `${acceso === false ? "Spegni" : "Accendi"} riga "${label}"`;
   else if (tipo === "separa")
     raw = `Separa "${clip(nome.trim(), 24)}" da "${label}"`;
+  else if (tipo === "unisci")
+    raw = `Unisci righe in "${clip(nome.trim(), 32)}"`;
   else
     raw =
       posizione !== undefined
@@ -2002,7 +2048,7 @@ export function createTools(
       name: "crea_profilo",
       label: FILM_TOOL_LABELS.crea_profilo!,
       description:
-        "Crea un nuovo profilo-persona su YACA (`POST /api/profilo/profili`) con `nome` ed `emoji` opzionale. Non lo attiva automaticamente e nasce senza istantanea compilata. Il tipo si imposta solo sul frontend YACA. Usalo solo su richiesta esplicita dell'utente.",
+        "Crea un nuovo profilo-persona su YACA (`POST /api/profilo/profili`) con `nome`, `emoji` opzionale e `tipo` opzionale (`generale | anime | bambini`). Non lo attiva automaticamente e nasce senza istantanea compilata. Usalo solo su richiesta esplicita dell'utente.",
       parameters: CreateProfileParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof CreateProfileParamsSchema>) {
         const nome = params.nome.trim();
@@ -2020,11 +2066,20 @@ export function createTools(
             message: `Il nome del profilo non può superare ${YACA_PROFILE_NAME_MAX} caratteri.`,
           });
         }
+        const rawTipo = params.tipo as unknown;
+        if (rawTipo !== undefined && !isYacaProfileTipo(rawTipo)) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: `Tipo di profilo non valido: ${String(rawTipo)}. Valori ammessi: ${YACA_PROFILE_TYPES.join(", ")}.`,
+          });
+        }
         const emoji = params.emoji?.trim();
         return runCall(async (instanceId) => {
           const result = await yaca.createProfileForInstance(instanceId, {
             nome,
             ...(emoji ? { emoji: emoji.slice(0, YACA_PROFILE_EMOJI_MAX) } : {}),
+            ...(rawTipo !== undefined ? { tipo: rawTipo } : {}),
           });
           return {
             status: "ok",
@@ -2039,7 +2094,7 @@ export function createTools(
       name: "rinomina_profilo",
       label: FILM_TOOL_LABELS.rinomina_profilo!,
       description:
-        "Rinomina un profilo-persona esistente (`PATCH /api/profilo/profili/:id` con il solo `nome`). Il tipo (`generale | anime | bambini`) non si cambia da qui. Usalo solo su richiesta esplicita dell'utente.",
+        "Rinomina un profilo-persona esistente (`PATCH /api/profilo/profili/:id` con il solo `nome`). Per cambiare il tipo usa `cambia_tipo_profilo` (dietro conferma). Usalo solo su richiesta esplicita dell'utente.",
       parameters: RenameProfileParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof RenameProfileParamsSchema>) {
         const profileId = params.profileId.trim();
@@ -2070,6 +2125,83 @@ export function createTools(
             ...result,
           };
         });
+      },
+    },
+
+    {
+      name: "cambia_tipo_profilo",
+      label: FILM_TOOL_LABELS.cambia_tipo_profilo!,
+      description:
+        "Propone una card di conferma HITL (`confirm`, `film.cambia_tipo_profilo`) per cambiare il tipo di un profilo-persona (`generale | anime | bambini`). NON modifica subito: cambiare tipo elimina tutte le istantanee del profilo (la cura resta). Aspetta la decisione dell'utente con `hitl_wait`.",
+      parameters: ChangeProfileTypeParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof ChangeProfileTypeParamsSchema>) {
+        const instanceId = ctx.instanceId;
+        if (!instanceId) return missingInstanceResult();
+        const profileId = params.profileId.trim();
+        if (!profileId) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Indica `profileId` del profilo di cui cambiare il tipo.",
+          });
+        }
+        const rawTipo = params.tipo as unknown;
+        if (!isYacaProfileTipo(rawTipo)) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: `Tipo di profilo non valido: ${String(rawTipo)}. Valori ammessi: ${YACA_PROFILE_TYPES.join(", ")}.`,
+          });
+        }
+
+        try {
+          const { profiles } = await yaca.listProfilesForInstance(instanceId);
+          const target = profiles.find((p) => p.id === profileId);
+          if (!target) {
+            return textResult({
+              status: "error",
+              code: "non_trovato",
+              httpStatus: 404,
+              message: `Profilo non trovato: ${profileId}.`,
+            });
+          }
+          if (target.tipo === rawTipo) {
+            return textResult({
+              status: "ok",
+              changed: false,
+              profileId: target.id,
+              name: target.name,
+              tipo: target.tipo,
+              message: `Il profilo "${target.name}" è già di tipo ${rawTipo}.`,
+            });
+          }
+
+          const payload: FilmChangeProfileTypePayload = {
+            profileId: target.id,
+            name: target.name,
+            ...(target.emoji ? { emoji: target.emoji } : {}),
+            tipoAttuale: target.tipo,
+            tipoNuovo: rawTipo,
+          };
+          const { action, deduplicated } = proposeFilmAction(
+            FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE,
+            payload,
+            filmChangeProfileTypeDedupeKey(payload),
+          );
+
+          return textResult({
+            status: "pending_user_confirmation",
+            createdActionId: action.id,
+            deduplicated,
+            profileId: target.id,
+            name: target.name,
+            tipoAttuale: target.tipo,
+            tipoNuovo: rawTipo,
+            summary: `Card di conferma inviata per cambiare "${target.name}" da ${target.tipo} a ${rawTipo}. Le istantanee del profilo verranno eliminate (la cura resta): aspetta la decisione dell'utente con \`hitl_wait\`.`,
+          });
+        } catch (err) {
+          return errorResult(err);
+        }
       },
     },
 
@@ -2349,7 +2481,7 @@ export function createTools(
       name: "proponi_modifica",
       label: FILM_TOOL_LABELS.proponi_modifica!,
       description:
-        "Propone una modifica spontanea di una riga tramite card HITL modificabile `film.proposta` (`tipo`: crea | rinomina | stato | ordina | separa) con anteprima poster, nome modificabile (max 32), chip semi (con il medium esatto: «Serie · New Girl») e posizione. Ogni seme accetta `{ tmdbId, medium }`, una chiave tipizzata (`tv:1420`) o un tmdbId nudo: passa la chiave o il medium quando lo conosci (dai `semiChiavi` di `righe` o dai `semi`), altrimenti un id condiviso tra film e serie viene rifiutato con `medium_ambiguo`. Alla conferma la cura viene scritta con le chiavi tipizzate (`movie:<id>` | `tv:<id>`). Per separare semi da una riga del motore usa `tipo: \"separa\"`. NON scrive nulla su YACA né compila finché l'utente non conferma.",
+        "Propone una modifica spontanea di una riga tramite card HITL modificabile `film.proposta` (`tipo`: crea | rinomina | stato | ordina | separa | unisci) con anteprima poster, nome modificabile (max 32), chip semi (con il medium esatto: «Serie · New Girl») e posizione. Ogni seme accetta `{ tmdbId, medium }`, una chiave tipizzata (`tv:1420`) o un tmdbId nudo: passa la chiave o il medium quando lo conosci (dai `semiChiavi` di `righe` o dai `semi`), altrimenti un id condiviso tra film e serie viene rifiutato con `medium_ambiguo`. Alla conferma la cura viene scritta con le chiavi tipizzate (`movie:<id>` | `tv:<id>`). Per separare semi da una riga del motore usa `tipo: \"separa\"`; per fondere due righe esistenti nella prima usa `tipo: \"unisci\"` con `righe: [id1, id2]` e `nome`. NON scrive nulla su YACA né compila finché l'utente non conferma.",
       parameters: ProposeChangeParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ProposeChangeParamsSchema>) {
         const instanceId = ctx.instanceId;
@@ -2473,6 +2605,175 @@ export function createTools(
               countSemi: semi.length,
               ...(posizione !== undefined ? { posizione } : {}),
               summary: `Proposta inviata per la nuova riga "${nome}" (${semi.length} semi). Nessuna modifica è stata applicata: aspetta la conferma dell'utente.`,
+            });
+          }
+
+          if (params.tipo === "unisci") {
+            const nome = params.nome?.trim() ?? "";
+            if (!nome) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: "Indica il nome della riga risultante dall'unione (max 32 caratteri).",
+              });
+            }
+            if (nome.length > MAX_ROW_NAME_CHARS) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: `Il nome della riga non può superare ${MAX_ROW_NAME_CHARS} caratteri.`,
+              });
+            }
+            const rawRighe = Array.isArray(params.righe)
+              ? params.righe.map((id) => (typeof id === "string" ? id.trim() : ""))
+              : [];
+            if (rawRighe.length !== 2 || !rawRighe[0] || !rawRighe[1]) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: "Indica esattamente due `rowId` diversi in `righe` da unire.",
+              });
+            }
+            const [id1, id2] = rawRighe as [string, string];
+            if (id1 === id2) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: "Scegli due righe diverse da unire.",
+              });
+            }
+
+            const readRowRefs = (
+              liveRow: Record<string, unknown> | undefined,
+              cureAddOp: Record<string, unknown> | undefined,
+            ): { refs: SeedRef[]; rowMedium: FilmMedium | null } => {
+              const rowMedium: FilmMedium | null = normalizeFilmMedium(liveRow?.medium);
+              const refs: SeedRef[] = [];
+              const seen = new Set<string>();
+              if (liveRow) {
+                const semiList = Array.isArray(liveRow.semi) ? liveRow.semi : [];
+                const rawChiavi = Array.isArray(liveRow.semiChiavi) ? liveRow.semiChiavi : [];
+                for (let i = 0; i < semiList.length; i++) {
+                  if (refs.length >= FILM_PROPOSAL_MAX_SEEDS) break;
+                  const id = semiList[i];
+                  if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) continue;
+                  const fromChiave = parseChiaveSeme(rawChiavi[i]);
+                  const medium = fromChiave?.medium ?? rowMedium ?? undefined;
+                  const ident = medium ? chiaveSeme(medium, id) : `n:${id}`;
+                  if (seen.has(ident)) continue;
+                  seen.add(ident);
+                  refs.push({ tmdbId: id, ...(medium ? { medium } : {}) });
+                }
+              } else if (cureAddOp) {
+                const parsedOpSeeds = parseSeedRefs(
+                  Array.isArray(cureAddOp.semi) ? cureAddOp.semi : [],
+                );
+                if (parsedOpSeeds.ok) {
+                  for (const ref of parsedOpSeeds.refs) {
+                    if (refs.length >= FILM_PROPOSAL_MAX_SEEDS) break;
+                    const medium = ref.medium ?? rowMedium ?? undefined;
+                    const ident = medium ? chiaveSeme(medium, ref.tmdbId) : `n:${ref.tmdbId}`;
+                    if (seen.has(ident)) continue;
+                    seen.add(ident);
+                    refs.push({ tmdbId: ref.tmdbId, ...(medium ? { medium } : {}) });
+                  }
+                }
+              }
+              return { refs, rowMedium };
+            };
+
+            const resolveRow = (id: string) => {
+              const liveRow = liveRows.find((r) => asString(r.rowId) === id);
+              const cureAddOp = cureOps.find(
+                (op) => op.op === "riga.aggiungi" && asString(op.rowId) === id,
+              );
+              return { liveRow, cureAddOp };
+            };
+
+            const first = resolveRow(id1);
+            if (!first.liveRow && !first.cureAddOp) {
+              return textResult({
+                status: "error",
+                code: "non_trovato",
+                httpStatus: 404,
+                message: `Riga non trovata nell'istantanea viva né nella cura: ${id1}.`,
+              });
+            }
+            const second = resolveRow(id2);
+            if (!second.liveRow && !second.cureAddOp) {
+              return textResult({
+                status: "error",
+                code: "non_trovato",
+                httpStatus: 404,
+                message: `Riga non trovata nell'istantanea viva né nella cura: ${id2}.`,
+              });
+            }
+
+            const nome1 =
+              asString(first.liveRow?.nome) ?? asString(first.cureAddOp?.nome) ?? id1;
+            const nome2 =
+              asString(second.liveRow?.nome) ?? asString(second.cureAddOp?.nome) ?? id2;
+            const firstRefs = readRowRefs(first.liveRow, first.cureAddOp);
+            const secondRefs = readRowRefs(second.liveRow, second.cureAddOp);
+            const previewCount = unisciSemiAnteprima(firstRefs.refs, secondRefs.refs).length;
+            if (previewCount > FILM_PROPOSAL_MAX_SEEDS) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: `L'unione supera il limite di ${FILM_PROPOSAL_MAX_SEEDS} semi per riga (${previewCount} semi).`,
+              });
+            }
+
+            const enrichedFirst = await enrichProposalSeeds(
+              detail,
+              instanceId,
+              firstRefs.refs,
+              firstRefs.rowMedium ?? undefined,
+            );
+            const enrichedSecond = await enrichProposalSeeds(
+              detail,
+              instanceId,
+              secondRefs.refs,
+              secondRefs.rowMedium ?? undefined,
+            );
+            const semi = unisciSemiAnteprima(enrichedFirst, enrichedSecond);
+            const origine: "agente" | "motore" =
+              first.liveRow?.origine === "agente" || Boolean(first.cureAddOp)
+                ? second.liveRow?.origine === "agente" || Boolean(second.cureAddOp)
+                  ? "agente"
+                  : "motore"
+                : "motore";
+
+            const payload: FilmProposalPayload = {
+              title: compactProposalTitle("unisci", nome, undefined, undefined, undefined),
+              tipo: "unisci",
+              righe: [id1, id2],
+              nomiRighe: [nome1, nome2],
+              nomeAttuale: `${nome1} + ${nome2}`.slice(0, 64),
+              nome,
+              ...(motivo ? { motivo } : {}),
+              totaleRighe: Math.max(1, ordineCorrente.length - 1),
+              origine,
+              ...(ordineCorrente.length > 0 ? { ordineCorrente } : {}),
+              semi,
+              ...(profileId ? { profileId } : {}),
+            };
+
+            const { action, deduplicated } = proposeFilmAction(
+              FILM_PROPOSAL_ACTION_TYPE,
+              payload,
+              filmProposalDedupeKey(payload),
+            );
+
+            return textResult({
+              status: "pending_user_confirmation",
+              createdActionId: action.id,
+              deduplicated,
+              tipo: "unisci",
+              righe: [id1, id2],
+              nome,
+              countSemi: semi.length,
+              summary: `Proposta inviata per unire "${nome1}" e "${nome2}" in "${nome}" (${semi.length} semi). Nessuna modifica è stata applicata: aspetta la conferma dell'utente.`,
             });
           }
 

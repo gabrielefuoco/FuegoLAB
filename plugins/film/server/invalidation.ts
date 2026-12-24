@@ -58,6 +58,15 @@ export function filmProfileDeleteTopics(profileId: string): string[] {
 }
 
 /**
+ * Topic toccati dal **cambio tipo** di un profilo (`generale | anime | bambini`): YACA
+ * elimina tutte le istantanee del profilo lasciando la cura, ma le card pendenti sul
+ * profilo o sulle righe dell'istantanea vecchia non descrivono più la home reale.
+ */
+export function filmProfileTypeChangeTopics(profileId: string): string[] {
+  return [filmProfileTopic(profileId), filmCureTopic(profileId)];
+}
+
+/**
  * I db su cui provare l'invalidazione, in ordine di preferenza.
  *
  * - il `db` **esplicito** del plugin (nei test: il db temporaneo passato alla factory);

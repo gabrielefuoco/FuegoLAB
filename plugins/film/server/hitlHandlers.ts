@@ -14,6 +14,7 @@ import {
   conNome,
   conOrdine,
   conStato,
+  conUnisci,
   validaNomeRiga,
   type CuraOperazione,
   type SemeCura,
@@ -22,15 +23,24 @@ import {
   filmCureTopic,
   filmCureTopics,
   filmProfileDeleteTopics,
+  filmProfileTypeChangeTopics,
   type FilmTopicInvalidator,
 } from "./invalidation";
-import { YacaApiError, type YacaClient } from "./yacaClient";
+import {
+  YacaApiError,
+  isYacaProfileTipo,
+  type YacaClient,
+  type YacaProfileTipo,
+} from "./yacaClient";
 
 /**
  * Azioni HITL del plugin YACA (`film`) e **natura** di ciascuna card (ticket film-v2/01, 04):
  * - `film.elimina_profilo` (ticket 12): eliminazione irreversibile di un profilo-persona,
  *   `confirm` — l'agente propone, aspetta (`hitl_wait`) e la card scade se il profilo cambia
  *   (topic `film:profilo:<id>` + `film:cure:<id>`).
+ * - `film.cambia_tipo_profilo` (film-v3/09): cambio tipo profilo (`generale | anime | bambini`),
+ *   `confirm` — YACA elimina le istantanee del profilo lasciando la cura, quindi si propone e
+ *   si aspetta (`hitl_wait`; topic `film:profilo:<id>` + `film:cure:<id>`).
  * - `film.svuota_cura` (ticket film-v2/04): reset della cura (`cura.svuota`), `confirm` —
  *   azzerare la home è distruttivo, si propone e si aspetta (topic `film:cure:<profilo>`).
  * - `film.voti` (ticket 07): voti sui titoli visti senza voto, `post` — si accumula, l'utente
@@ -45,6 +55,7 @@ import { YacaApiError, type YacaClient } from "./yacaClient";
  * annulla la card, `plan` e `commit` non girano mai e YACA non viene toccato.
  */
 export const FILM_DELETE_PROFILE_ACTION_TYPE = "film.elimina_profilo";
+export const FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE = "film.cambia_tipo_profilo";
 export const FILM_VOTES_ACTION_TYPE = "film.voti";
 export const FILM_PROPOSAL_ACTION_TYPE = "film.proposta";
 export const FILM_EMPTY_CURE_ACTION_TYPE = "film.svuota_cura";
@@ -58,6 +69,7 @@ export const FILM_PROPOSAL_TYPES = [
   "stato",
   "ordina",
   "separa",
+  "unisci",
 ] as const;
 
 export type FilmProposalType = (typeof FILM_PROPOSAL_TYPES)[number];
@@ -104,8 +116,17 @@ export const FilmProposalPayloadSchema = Type.Object(
       Type.Literal("stato"),
       Type.Literal("ordina"),
       Type.Literal("separa"),
+      Type.Literal("unisci"),
     ]),
     rowId: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+    /** Coppia di rowId per `tipo: "unisci"` (validazione stretta in `plan()`). */
+    righe: Type.Optional(
+      Type.Array(Type.String({ maxLength: 256 }), { maxItems: 4 }),
+    ),
+    /** Nomi leggibili delle due righe per `tipo: "unisci"`. */
+    nomiRighe: Type.Optional(
+      Type.Array(Type.String({ maxLength: 64 }), { maxItems: 4 }),
+    ),
     nomeAttuale: Type.Optional(Type.String({ maxLength: 64 })),
     nome: Type.String({ maxLength: 128 }),
     motivo: Type.Optional(Type.String({ maxLength: 280 })),
@@ -166,6 +187,7 @@ export function filmProposalDedupeKey(payload: {
   profileId?: string | null;
   tipo?: string | null;
   rowId?: string | null;
+  righe?: ReadonlyArray<string>;
   nome?: string | null;
   acceso?: boolean;
   posizione?: number;
@@ -177,11 +199,15 @@ export function filmProposalDedupeKey(payload: {
     .filter((key) => key.length > 0)
     .sort()
     .join(",");
+  const rowKey =
+    payload.tipo === "unisci" && Array.isArray(payload.righe) && payload.righe.length > 0
+      ? payload.righe.map((r) => r.trim()).join("+")
+      : payload.rowId?.trim() || "new";
   return buildDedupeKey([
     "film-proposta",
     payload.profileId?.trim() || "active",
     payload.tipo,
-    payload.rowId?.trim() || "new",
+    rowKey,
     (payload.nome ?? "").trim().toLowerCase() || "unnamed",
     payload.acceso === undefined ? "na" : payload.acceso ? "on" : "off",
     payload.posizione === undefined ? "auto" : String(payload.posizione),
@@ -426,6 +452,9 @@ function buildProposalSuccessMessage(
   if (tipo === "separa") {
     return `Nuova riga "${nome}" separata e home compilata.`;
   }
+  if (tipo === "unisci") {
+    return `Righe unite in "${nome}" e home compilata.`;
+  }
   return posizione !== undefined
     ? `Riga "${nome}" spostata in posizione ${posizione} e home compilata.`
     : `Ordine di "${nome}" aggiornato e home compilata.`;
@@ -485,6 +514,39 @@ function composeProposalOperations(
       resolvedName: nome,
       resolvedSeeds: semi,
       resolvedPosition: posizione ?? null,
+    };
+  }
+
+  if (payload.tipo === "unisci") {
+    const resolvedName = parseValidatedName(payload.nome);
+    const rawRighe = Array.isArray(payload.righe)
+      ? payload.righe.map((id) => (typeof id === "string" ? id.trim() : ""))
+      : [];
+    if (rawRighe.length !== 2 || !rawRighe[0] || !rawRighe[1]) {
+      throw new AppError(
+        "VALIDATION",
+        "Indica esattamente due righe valide da unire.",
+        400,
+      );
+    }
+    const righe: [string, string] = [rawRighe[0], rawRighe[1]];
+    if (righe[0] === righe[1]) {
+      throw new AppError(
+        "VALIDATION",
+        "Scegli due righe diverse da unire.",
+        400,
+      );
+    }
+    const resolvedSeeds: SemeCura[] = payload.semi.map((s) =>
+      s.medium ? chiaveSeme(s.medium, s.tmdbId) : s.tmdbId,
+    );
+    ops = applyCureEdit(() => conUnisci(ops, righe, resolvedName));
+    return {
+      operazioni: ops,
+      resolvedRowId: righe[0],
+      resolvedName,
+      resolvedSeeds,
+      resolvedPosition: null,
     };
   }
 
@@ -874,6 +936,52 @@ function mapYacaDeleteError(err: unknown): Error {
   return new AppError("AGENT_ERROR", err.message, 502);
 }
 
+export const FilmChangeProfileTypePayloadSchema = Type.Object({
+  profileId: Type.String({ minLength: 1, maxLength: 128 }),
+  /** Nome leggibile del profilo (usato anche come oggetto delle notifiche HITL del Core). */
+  name: Type.String({ minLength: 1, maxLength: 80 }),
+  emoji: Type.Optional(Type.String({ maxLength: 16 })),
+  tipoAttuale: Type.Optional(
+    Type.Union([
+      Type.Literal("generale"),
+      Type.Literal("anime"),
+      Type.Literal("bambini"),
+    ]),
+  ),
+  tipoNuovo: Type.Union([
+    Type.Literal("generale"),
+    Type.Literal("anime"),
+    Type.Literal("bambini"),
+  ]),
+});
+
+export type FilmChangeProfileTypePayload = Static<
+  typeof FilmChangeProfileTypePayloadSchema
+>;
+
+export interface FilmChangeProfileTypeResult {
+  profileId: string;
+  name: string;
+  tipoPrecedente: YacaProfileTipo | null;
+  tipo: YacaProfileTipo;
+  activeProfileId: string | null;
+  configVersion: string | null;
+  manifestChanged: boolean;
+  message: string;
+}
+
+/** Deduplica per profilo e tipo di destinazione nello stesso turno. */
+export function filmChangeProfileTypeDedupeKey(payload: {
+  profileId?: string | null;
+  tipoNuovo?: string | null;
+}): string | null {
+  return buildDedupeKey([
+    "film-cambia-tipo-profilo",
+    payload.profileId,
+    payload.tipoNuovo,
+  ]);
+}
+
 /**
  * Payload di `film.svuota_cura`: solo il profilo (e un titolo leggibile per la card).
  * Niente `expectedVersion`: si legge alla conferma, perché tra la proposta e la decisione
@@ -974,6 +1082,57 @@ export function createFilmHitlHandlers(
           userId: ctx.userId,
           instanceId: ctx.instanceId,
           topics: filmProfileDeleteTopics(ctx.editedPayload.profileId),
+        });
+      },
+    }),
+
+    [FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE]: defineHitlHandler({
+      // Cambiare tipo elimina tutte le istantanee del profilo (la cura resta): si propone
+      // e si aspetta la decisione esplicita dell'utente.
+      nature: "confirm",
+      payloadSchema: FilmChangeProfileTypePayloadSchema,
+      computeDedupeKey: filmChangeProfileTypeDedupeKey,
+      topics: (payload) => filmProfileTypeChangeTopics(payload.profileId),
+
+      async plan(payload, ctx): Promise<FilmChangeProfileTypeResult> {
+        if (!isYacaProfileTipo(payload.tipoNuovo)) {
+          throw new AppError(
+            "VALIDATION",
+            `Tipo di profilo non valido: ${String(payload.tipoNuovo)}. Valori ammessi: generale, anime, bambini.`,
+            400,
+          );
+        }
+        try {
+          const updated = await yaca.changeProfileTypeForInstance(
+            ctx.instanceId,
+            payload.profileId,
+            { tipo: payload.tipoNuovo },
+          );
+          const resolvedType = updated.profilo?.tipo ?? payload.tipoNuovo;
+          return {
+            profileId: payload.profileId,
+            name: updated.profilo?.name ?? payload.name,
+            tipoPrecedente: payload.tipoAttuale ?? null,
+            tipo: resolvedType,
+            activeProfileId: updated.activeProfileId,
+            configVersion: updated.configVersion,
+            manifestChanged: updated.manifestChanged,
+            message: `Tipo del profilo "${updated.profilo?.name ?? payload.name}" cambiato in "${resolvedType}". Le istantanee precedenti sono state eliminate; la cura è rimasta invariata.`,
+          };
+        } catch (err) {
+          throw mapYacaDeleteError(err);
+        }
+      },
+
+      commit(_tx, plan): FilmChangeProfileTypeResult {
+        return plan;
+      },
+
+      afterCommit(_result, _plan, ctx): void {
+        invalidateTopics?.({
+          userId: ctx.userId,
+          instanceId: ctx.instanceId,
+          topics: filmProfileTypeChangeTopics(ctx.editedPayload.profileId),
         });
       },
     }),
