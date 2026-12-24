@@ -73,6 +73,24 @@ export interface TypedHitlHandler<
    * deduplica che una chiave ambigua che nasconde una proposta legittima.
    */
   readonly computeDedupeKey?: (payload: Static<TSchemaDef>) => string | null;
+  /**
+   * Chiavi di dominio della card (ticket film-v2/02), ricavate dal **payload**: es.
+   * `"film:cure:<profilo>"` per una proposta di riga, `"film:profilo:<id>"` per
+   * l'eliminazione di un profilo.
+   *
+   * Servono a far scadere la card quando un'azione **diretta** (PUT/DELETE) cambia lo
+   * stesso stato: il chiamante passa i propri topic a `invalidatePendingActionsByTopics`
+   * e il Core scade le `confirm` pending che ne condividono almeno uno. Nome al plurale
+   * perché una card può abbracciare più chiavi (es. riga + profilo); chi ne ha una sola
+   * restituisce una stringa.
+   *
+   * Si calcola **solo** dal payload: nessuna query, nessun I/O. Assente = la card non è
+   * soggetta a invalidazione (resta valida finché l'utente decide o scade per tempo).
+   * Le card `post` non hanno topic: non si invalidano mai.
+   */
+  readonly topics?: (
+    payload: Static<TSchemaDef>,
+  ) => string | string[] | null | undefined;
   /** Fase 1: pianificazione con I/O, fuori transazione. */
   readonly plan?: (
     payload: Static<TSchemaDef>,
@@ -109,6 +127,8 @@ export interface HitlHandler {
   readonly nature?: HitlCardNature;
   /** Identità di dominio della proposta (ticket 128); default: nessuna deduplica. */
   readonly computeDedupeKey?: (payload: any) => string | null;
+  /** Chiavi di dominio che la card rappresenta (ticket film-v2/02); assente = mai invalidata. */
+  readonly topics?: (payload: any) => string | string[] | null | undefined;
   readonly plan?: (payload: any, ctx: HitlActionContext<any>) => Promise<any>;
   readonly commit: (
     tx: HitlTransaction,

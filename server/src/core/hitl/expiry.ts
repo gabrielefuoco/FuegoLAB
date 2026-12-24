@@ -1,6 +1,6 @@
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { pendingActions } from "../db/schema";
-import { hitlNatureOf, type HitlAppLookup } from "./nature";
+import { hitlNatureOf, hitlTopicsOf, type HitlAppLookup } from "./nature";
 import type { HitlDatabase, PendingActionRow } from "./propose";
 import { closeHitlWaitsForActions, closeHitlWaitsForChat } from "./waits";
 
@@ -16,6 +16,7 @@ import { closeHitlWaitsForActions, closeHitlWaitsForChat } from "./waits";
  * | `PATCH /chats/:id { archived: true }`              | `chat/routes.ts`       | **tutte** le `pending` → `expired` (anche `post`) |
  * | nascita di una nuova card (`proposePendingAction`) | `hitl/propose.ts`      | `confirm` di **altri turni**, con un messaggio utente dopo → `expired` |
  * | fine del turno, politica `require-answer`          | `chat/headlessTurn.ts` | `confirm` **di quel turno** → `expired` (ticket 153) |
+ * | azione diretta su un topic (PUT/DELETE del plugin) | rotta/tool del plugin  | `confirm` pending con topic in intersezione → `expired` (ticket film-v2/02) |
  * | lettura (azioni della chat, inbox, elenchi)        | rotte/tool             | `confirm` superate e più vecchie di 24h → `expired` |
  *
  * La scadenza entra **nella stessa transazione** dell'evento che la provoca: o l'evento e
@@ -293,5 +294,88 @@ export function expireOverdueConfirmActionsForChat(
     rows,
     ...(params.getApp ? { getApp: params.getApp } : {}),
     ...(params.now ? { now: params.now } : {}),
+  });
+}
+
+/**
+ * Evento (e), ticket film-v2/02: **invalidazione da azione diretta**.
+ *
+ * Quando un plugin scrive direttamente (PUT/DELETE di una rotta o di un tool: cura di una
+ * riga, rinomina, eliminazione profilo) passa qui i **topic** che ha toccato; il Core scade
+ * le card `confirm` ancora `pending` di quella persona/app il cui handler dichiara almeno
+ * un topic in intersezione. Non serve una chat: le azioni dirette arrivano anche dal
+ * pannello, quindi lo scope è **utente + app** (opzionalmente ristretto a una **istanza**,
+ * che è dove vivono i dati del plugin — ticket 171).
+ *
+ * Cosa **non** si tocca, per costruzione:
+ * - i `post` (voti, proposte spontanee): si accumulano e non hanno topic (`hitlTopicsOf`
+ *   li salta anche se l'handler ne dichiarasse);
+ * - gli handler senza `topics`: la card non è collegata a nessuno stato, resta valida;
+ * - le card già risolte (`confirmed`/`rejected`/`expired`): il `WHERE status = 'pending'`
+ *   di `expireRows` è la guardia, quindi ripetere la chiamata è idempotente;
+ * - gli altri topic: un argomento non collegato non fa scadere nulla di estraneo.
+ *
+ * «Azione fallita non invalida» lo decide il chiamante: la funzione scade solo se la
+ * scrittura è già riuscita e lui la chiama dopo. Lei stessa è **difensiva** (payload
+ * illeggibile o `topics` che lancia = nessun topic), perché un'invalidazione non deve mai
+ * far fallire una scrittura riuscita.
+ *
+ * La scadenza e la chiusura delle attese collegate (`expired`, senza risveglio: chi
+ * aspettava non ha più niente da attendere) avvengono nella **stessa transazione**.
+ */
+export function invalidatePendingActionsByTopics(
+  db: HitlDatabase,
+  params: {
+    appId: string;
+    userId: string;
+    /** Restringe a una singola istanza del plugin; assente = tutte quelle dell'utente. */
+    instanceId?: string | null;
+    topics: readonly string[];
+    getApp?: HitlAppLookup;
+    now?: Date;
+  },
+): number {
+  const now = params.now ?? new Date();
+  const wanted = new Set(
+    params.topics.filter((key) => typeof key === "string" && key.length > 0),
+  );
+  if (wanted.size === 0) return 0;
+
+  // Le candidate si leggono **prima** della transazione di scrittura (i topic vanno
+  // calcolati in JS dal payload); la guardia `status = 'pending'` dentro `expireRows`
+  // rende comunque innocuo un corridoio con un'altra scadenza o conferma.
+  const candidates = db
+    .select()
+    .from(pendingActions)
+    .where(
+      and(
+        eq(pendingActions.appId, params.appId),
+        eq(pendingActions.userId, params.userId),
+        eq(pendingActions.status, "pending"),
+        ...(params.instanceId !== undefined
+          ? [
+              params.instanceId === null
+                ? isNull(pendingActions.instanceId)
+                : eq(pendingActions.instanceId, params.instanceId),
+            ]
+          : []),
+      ),
+    )
+    .all();
+
+  const ids = candidates
+    .filter((row) =>
+      hitlTopicsOf(
+        params.getApp,
+        row.appId,
+        row.actionType,
+        row.payloadJson,
+      ).some((key) => wanted.has(key)),
+    )
+    .map((row) => row.id);
+  if (ids.length === 0) return 0;
+
+  return db.transaction((tx) => expireRows(tx, ids, now), {
+    behavior: "immediate",
   });
 }

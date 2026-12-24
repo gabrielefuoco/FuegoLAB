@@ -23,9 +23,12 @@ export {
   type TypedHitlHandler,
 } from "./handlerTypes";
 export {
+  hitlHandlerOf,
   hitlNatureOf,
+  hitlTopicsOf,
   isPostNature,
   type HitlAppLookup,
+  type HitlHandlerShape,
 } from "./nature";
 export {
   canonicalJson,
@@ -75,6 +78,7 @@ export {
   expirePendingActionsForChat,
   expireSupersededConfirmActions,
   expireUnansweredPendingActions,
+  invalidatePendingActionsByTopics,
   type ExpiryWriter,
 } from "./expiry";
 export {
