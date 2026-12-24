@@ -1,0 +1,10 @@
+/*
+ * Controlli zoom Leaflet: area toccabile ≥ 44×44 px (DESIGN.md, QA visivo).
+ * Specificità superiore a `.leaflet-touch .leaflet-bar a` di Leaflet (30×30 px).
+ */
+[data-trip-map-canvas="leaflet"] .leaflet-bar.leaflet-control-zoom a {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+  font-size: 18px;
+}

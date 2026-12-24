@@ -1,6 +1,7 @@
 import { and, eq, gte, lte } from "drizzle-orm";
 import { db as defaultDb, type CoreDb } from "../db/client";
 import { places } from "../db/schema";
+import { normalizePlaceText } from "./text";
 import { distanceMeters } from "./validate";
 
 /**
@@ -88,15 +89,6 @@ function optionalText(value: string | null | undefined): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed ? trimmed : null;
-}
-
-function normalizeName(name: string): string {
-  return name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
 }
 
 function isHttpUrl(text: string): boolean {
@@ -224,11 +216,11 @@ export function createPlaceStore(
       )
       .all() as PlaceRow[];
 
-    const target = normalizeName(name);
+    const target = normalizePlaceText(name);
     let best: PlaceRow | null = null;
     let bestDistance = Number.POSITIVE_INFINITY;
     for (const candidate of candidates) {
-      if (normalizeName(candidate.name) !== target) continue;
+      if (normalizePlaceText(candidate.name) !== target) continue;
       if (placeId && candidate.placeId && candidate.placeId !== placeId) continue;
       if (osmId && candidate.osmId && candidate.osmId !== osmId) continue;
       const distance = distanceMeters(lat, lng, candidate.lat, candidate.lng);

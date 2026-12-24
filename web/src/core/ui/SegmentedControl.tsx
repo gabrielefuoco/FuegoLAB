@@ -164,7 +164,7 @@ export function SegmentedControl<T extends string>({
                */
               size === "sm" ? "h-7 text-meta" : "h-8 text-meta",
               paddingClass,
-              "pointer-coarse:min-h-11",
+              "pointer-coarse:min-h-11 pointer-coarse:min-w-11",
               /*
                * Il segmento acceso è una **superficie**: chiaro sul binario beige, con l'ombra
                * che lo alza di un gradino. L'accento pieno resta all'azione primaria — con sei

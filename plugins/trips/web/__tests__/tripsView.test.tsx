@@ -753,7 +753,14 @@ describe("TripsPanel — timeline in sola lettura", () => {
 interface FakeMarkerEntry {
   latlng: [number, number];
   title?: string;
-  icon: { className?: string; html?: HTMLElement | string } | null;
+  zIndexOffset?: number;
+  icon: {
+    className?: string;
+    html?: HTMLElement | string;
+    iconSize?: [number, number];
+    iconAnchor?: [number, number];
+    popupAnchor?: [number, number];
+  } | null;
   popup: HTMLElement | string | null;
 }
 
@@ -818,6 +825,7 @@ function fakeLeaflet() {
       const entry: FakeMarkerEntry = {
         latlng,
         title: options?.title,
+        zIndexOffset: options?.zIndexOffset,
         icon: (options?.icon as FakeMarkerEntry["icon"]) ?? null,
         popup: null,
       };
@@ -1041,6 +1049,7 @@ describe("TripMap — Leaflet + OSM (ticket 250)", () => {
       id: "d1",
       title: "Giorno 1",
       anchorApprox: true,
+      anchorAddress: "Syntagma Square, Athens",
       anchorLat: 37.9755,
       anchorLng: 23.7348,
     });
@@ -1067,6 +1076,11 @@ describe("TripMap — Leaflet + OSM (ticket 250)", () => {
                 approx: false,
               },
             }),
+            makeStage({
+              id: "p-no-coords",
+              dayId: "d1",
+              activityTitle: "Tappa senza coordinate",
+            }),
           ],
         }}
         selectedDay={popupDay}
@@ -1080,15 +1094,29 @@ describe("TripMap — Leaflet + OSM (ticket 250)", () => {
     expect(p2.querySelector('[data-trip-popup-address="secondary"]')?.textContent).toBe(
       "Acropolis, Athens",
     );
-    // Pin approssimativo dell'ancora distinto (bordo tratteggiato warning + popup «posizione stimata»)
+    // Pin approssimativo dell'ancora distinto (offset, zIndexOffset, tooltip e popup con indirizzo);
+    // la tappa senza coordinate resta senza pin.
     expect(l2.markers).toHaveLength(2);
     const anchorMarker = l2.markers[1]!;
     expect(anchorMarker.latlng).toEqual([37.9755, 23.7348]);
+    expect(anchorMarker.zIndexOffset).toBe(500);
+    expect(anchorMarker.icon?.iconAnchor).toEqual([22, 26]);
+    expect(anchorMarker.icon?.popupAnchor).toEqual([-8, -26]);
+    expect(anchorMarker.title).toContain("posizione stimata");
+    expect(anchorMarker.title).toContain("Syntagma Square, Athens");
     const anchorPin = anchorMarker.icon!.html as HTMLButtonElement;
     expect(anchorPin.dataset.anchorApprox).toBe("true");
+    expect(anchorPin.getAttribute("aria-label")).toBe("posizione stimata");
+    expect(anchorPin.title).toContain("posizione stimata");
+    expect(anchorPin.title).toContain("Syntagma Square, Athens");
     expect(anchorPin.className).toContain("border-dashed");
     expect(anchorPin.className).toContain("border-warning");
-    expect((anchorMarker.popup as HTMLElement).textContent).toContain("posizione stimata");
+    expect(anchorPin.className).toContain("ring-surface");
+    const anchorPopup = anchorMarker.popup as HTMLElement;
+    expect(anchorPopup.textContent).toContain("posizione stimata");
+    expect(anchorPopup.querySelector('[data-anchor-popup-address="true"]')?.textContent).toBe(
+      "Syntagma Square, Athens",
+    );
 
     // Badge «posizione stimata» usa Chip tone="warning"
     const mapAnchorBadge = h2.querySelector('[data-anchor-approx="true"]')!;

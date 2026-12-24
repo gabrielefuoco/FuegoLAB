@@ -300,6 +300,7 @@ export function AppSidebar({
           variant="ghost"
           onClick={onClose}
           aria-label={t("shell.closeSidebarAria")}
+          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
         >
           <PanelLeftClose className="h-4 w-4" />
         </IconButton>
@@ -310,6 +311,7 @@ export function AppSidebar({
             variant="ghost"
             onClick={onCollapse}
             aria-label={t("shell.collapseAria")}
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
           >
             <PanelLeftClose className="h-4 w-4" />
           </IconButton>
@@ -381,7 +383,7 @@ export function AppSidebar({
                       ? `${t("shell.openInstance", { name: instance.name })}, ${t("notifications.badgeAria", { count: nonLette })}`
                       : t("shell.openInstance", { name: instance.name })
                   }
-                  className="relative text-meta font-semibold uppercase"
+                  className="relative text-meta font-semibold uppercase pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
                 >
                   <span aria-hidden="true">{instanceInitial(instance.name)}</span>
                   <UnreadBadge
@@ -397,6 +399,7 @@ export function AppSidebar({
                 variant="ghost"
                 onClick={onNewInstance}
                 aria-label={t("shell.newInstance")}
+                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
               >
                 <Plus className="h-4 w-4" />
               </IconButton>
@@ -416,7 +419,7 @@ export function AppSidebar({
                 onClick={() => onSelectAgent(agent.id)}
                 aria-pressed={agent.id === activeAgentId}
                 aria-label={t("shell.selectAgent", { name: agent.name ?? agent.id })}
-                className="text-meta font-semibold uppercase"
+                className="text-meta font-semibold uppercase pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
               >
                 {agent.icon ? (
                   <agent.icon className="h-4 w-4" />

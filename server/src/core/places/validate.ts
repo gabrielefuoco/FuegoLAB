@@ -20,6 +20,7 @@
 
 import { placeNamesMatch } from "./googlemaps";
 import type { NominatimAddressParts } from "./nominatim";
+import { placeTextTokens } from "./text";
 
 /** Soglia di coerenza fra pin Google e punto Nominatim (decisione 243, verificata 252). */
 export const GOOGLE_MAPS_VALIDATION_MAX_METERS = 200;
@@ -79,18 +80,6 @@ const ROAD_STOPWORDS = new Set([
   "λεωφορος",
 ]);
 
-/** Token normalizzati: minuscole, senza accenti (via anche il tonos greco), solo lettere/numeri. */
-function tokensOf(text: string): string[] {
-  if (typeof text !== "string" || !text) return [];
-  return text
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .split(" ")
-    .filter(Boolean);
-}
-
 /** Haversine in metri fra due punti (WGS84). */
 export function distanceMeters(
   latA: number,
@@ -126,16 +115,16 @@ function addressMatches(
   if (!road || !houseNumber) return false;
 
   const googleTokens = [
-    ...tokensOf(google.addressLocal ?? ""),
-    ...tokensOf(google.addressEn ?? ""),
+    ...placeTextTokens(google.addressLocal ?? ""),
+    ...placeTextTokens(google.addressEn ?? ""),
   ];
   if (googleTokens.length === 0) return false;
 
-  const numberTokens = tokensOf(houseNumber);
+  const numberTokens = placeTextTokens(houseNumber);
   if (numberTokens.length === 0) return false;
   if (!numberMatches(numberTokens, googleTokens)) return false;
 
-  const roadTokens = tokensOf(road).filter(
+  const roadTokens = placeTextTokens(road).filter(
     (token) => token.length >= 3 && !ROAD_STOPWORDS.has(token),
   );
   if (roadTokens.length === 0) return false;

@@ -22,6 +22,7 @@ import {
   extractPhotoUrls,
   placeDetailsPb,
 } from "./photos";
+import { normalizePlaceText, placeNameTokens } from "./text";
 
 export const GOOGLE_MAPS_BASE_URL = "https://www.google.com";
 /** Timeout per singola richiesta (ms). */
@@ -39,7 +40,10 @@ const MAX_CANDIDATE_FIDS = 3;
 const DESKTOP_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/131.0 Safari/537.36";
-/** Cookie di consenso UE pubblico per `gl=us` (evita il 302 a `consent.google.com`). */
+/**
+ * Costante tecnica dello scraping (non logica di dominio): cookie di consenso UE pubblico
+ * per `gl=us`, necessario per evitare il redirect 302 a `consent.google.com`.
+ */
 const CONSENT_COOKIE = "SOCS=CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg";
 
 const FID_GLOBAL_RE = /0x[0-9a-f]{6,}:0x[0-9a-f]{6,}/gi;
@@ -78,86 +82,6 @@ const WEEKDAY_HOURS_TEXT_RE =
   /\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s*[:,-]\s*((?:Closed|Open 24 hours|\d{1,2}(?::\d{2})?\s?(?:AM|PM)(?:\s?[–\-to]+\s?\d{1,2}(?::\d{2})?\s?(?:AM|PM))?(?:\s*,\s*\d{1,2}(?::\d{2})?\s?(?:AM|PM)(?:\s?[–\-to]+\s?\d{1,2}(?::\d{2})?\s?(?:AM|PM))?)*))/gi;
 const TIME_RANGE_VALUE_RE =
   /^(?:Closed|Open 24 hours|\d{1,2}(?::\d{2})?\s?(?:AM|PM)(?:\s?[–\-]\s?\d{1,2}(?::\d{2})?\s?(?:AM|PM))?)$/i;
-
-/** Stopword generiche (latine + italiane + greche) per il matching dei nomi. */
-const NAME_STOPWORDS = new Set([
-  "bakery",
-  "coffee",
-  "cafe",
-  "caffe",
-  "bar",
-  "house",
-  "the",
-  "and",
-  "microbakery",
-  "roasting",
-  "boulangerie",
-  "patisserie",
-  "pasticceria",
-  "croissanterie",
-  "bakehouse",
-  "eatery",
-  "specialty",
-  "salon",
-  "tree",
-  "books",
-  "little",
-  "again",
-  "love",
-  "atelier",
-  "factory",
-  "social",
-  "club",
-  "artisanal",
-  "pastry",
-  "maison",
-  "more",
-  "mitropoleos",
-  "forno",
-  "panetteria",
-  "bistrot",
-  "croissants",
-  "fratelli",
-  "antico",
-  "casa",
-  "restaurant",
-  "ristorante",
-  "trattoria",
-  "osteria",
-  "pizzeria",
-  "hotel",
-  "suites",
-  "luxury",
-  "room",
-  "rooms",
-  "shop",
-  "store",
-  "del",
-  "della",
-  "dei",
-  "dello",
-  "delle",
-  "degli",
-  "der",
-  "die",
-  "das",
-  "und",
-  "les",
-  "des",
-  "aux",
-  "και",
-  "του",
-  "της",
-  "των",
-  "στο",
-  "στη",
-  "στην",
-  "καφε",
-  "φουρνος",
-  "αρτοποιειο",
-  "ζαχαροπλαστειο",
-  "εστιατοριο",
-]);
 
 export interface GoogleMapsSearchPair {
   fid: string;
@@ -221,32 +145,7 @@ function escapeRegExp(value: string): string {
 }
 
 function normalizeForMatch(text: string): string {
-  return unescapePayload(text)
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/** Estrae token di nome significativi in tutti gli script presenti (es. `"Κόρα / Kora Bakery"`). */
-function nameTokens(name: string): string[] {
-  const parts = name
-    .split("/")
-    .map((part) => part.replace(/\(.*?\)/g, "").trim())
-    .filter(Boolean);
-  const allTokens = [
-    ...new Set(
-      (parts.length > 0 ? parts : [name]).flatMap((part) =>
-        normalizeForMatch(part)
-          .split(" ")
-          .filter((token) => token.length >= 3),
-      ),
-    ),
-  ];
-  const filtered = allTokens.filter((token) => !NAME_STOPWORDS.has(token));
-  return filtered.length > 0 ? filtered : allTokens;
+  return normalizePlaceText(unescapePayload(text));
 }
 
 function scoreNameMatch(candidateName: string, want: string[], fullQueryNorm: string): number {
@@ -314,7 +213,9 @@ export function placeNamesMatch(candidateName: string, wantedName: string): bool
   ) {
     return true;
   }
-  return nameTokens(wantedName).some((token) => candidateNorm.includes(token));
+  return placeNameTokens(unescapePayload(wantedName)).some((token) =>
+    candidateNorm.includes(token),
+  );
 }
 
 /**
@@ -805,7 +706,7 @@ export function createGoogleMapsClient(
       const explicitPlaceId = input.placeId?.trim() || null;
       const query = buildSearchQuery(input);
       const normalizedQuery = query ? normalizeQueryKey(query) : null;
-      const wantTokens = input.name ? nameTokens(input.name) : [];
+      const wantTokens = input.name ? placeNameTokens(unescapePayload(input.name)) : [];
       const fullQueryNorm = input.name ? normalizeForMatch(primaryNameForQuery(input.name)) : "";
 
       if (!explicitFid && !explicitPlaceId && !normalizedQuery) {

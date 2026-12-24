@@ -93,7 +93,7 @@ export function RailStrip({
             variant="ghost"
             onClick={onToggleHistory}
             aria-label={t("shell.expandAria")}
-            className="group/brand relative hover:bg-elevated"
+            className="group/brand relative hover:bg-elevated pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
           >
             <BrandMark className="h-9 w-9 transition-opacity group-hover/brand:opacity-0" />
             <PanelLeftOpen
@@ -116,6 +116,7 @@ export function RailStrip({
             variant="soft"
             onClick={onNewChat}
             aria-label={t("shell.newChat")}
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
           >
             <Plus className="h-4 w-4" />
           </IconButton>
@@ -150,7 +151,7 @@ export function RailStrip({
                         : t("shell.openInstance", { name: instance.name })
                     }
                     className={cn(
-                      "relative text-meta font-semibold uppercase",
+                      "relative text-meta font-semibold uppercase pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0",
                       !attiva && "hover:bg-elevated",
                     )}
                   >
@@ -170,7 +171,7 @@ export function RailStrip({
                   variant="ghost"
                   onClick={onNewInstance}
                   aria-label={t("shell.newInstance")}
-                  className="hover:bg-elevated"
+                  className="hover:bg-elevated pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
                 >
                   <Plus className="h-4 w-4" />
                 </IconButton>
@@ -196,7 +197,10 @@ export function RailStrip({
                 onClick={() => onSelectAgent?.(agent.id)}
                 aria-pressed={attivo}
                 aria-label={t("shell.selectAgent", { name: agent.name ?? agent.id })}
-                className={cn("text-meta font-semibold uppercase", !attivo && "hover:bg-elevated")}
+                className={cn(
+                  "text-meta font-semibold uppercase pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0",
+                  !attivo && "hover:bg-elevated",
+                )}
               >
                 {/*
                  * L'icona del dominio, se il plugin la dichiara (manubrio, foglia…): una «C» e
@@ -227,7 +231,7 @@ export function RailStrip({
                 ? `${t("launcher.backToLauncher")}, ${t("notifications.badgeAria", { count: badges.total })}`
                 : t("launcher.backToLauncher")
             }
-            className="relative hover:bg-elevated"
+            className="relative hover:bg-elevated pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
           >
             <House className="h-4 w-4" />
             <UnreadBadge
@@ -242,7 +246,7 @@ export function RailStrip({
             variant="ghost"
             onClick={onSettings}
             aria-label={t("shell.settings")}
-            className="hover:bg-elevated"
+            className="hover:bg-elevated pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
           >
             <Settings className="h-4 w-4" />
           </IconButton>

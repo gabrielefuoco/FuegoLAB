@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "./trip-map.css";
 import { Route } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { Chip, SegmentedControl } from "@/core/ui";
@@ -69,7 +70,7 @@ export interface LeafletAdapter {
   }): unknown;
   marker(
     latlng: [number, number],
-    options?: { icon?: unknown; title?: string },
+    options?: { icon?: unknown; title?: string; zIndexOffset?: number },
   ): LeafletLikeMarker;
   polyline(
     latlngs: Array<[number, number]>,
@@ -124,15 +125,26 @@ function buildMarkerContent(
   return pin;
 }
 
-/** Marker dell'ancora approssimativa: bordo tratteggiato warning per distinguerlo dalle tappe. */
+const ANCHOR_MARKER_Z_INDEX = 500;
+/** Leggero offset verso alto/sinistra così il pin ≈ non si confonde col pin 1 a zoom ampio. */
+const ANCHOR_ICON_ANCHOR: [number, number] = [22, 26];
+const ANCHOR_POPUP_ANCHOR: [number, number] = [-8, -26];
+
+function anchorTooltip(day: TripDay): string {
+  const addr = day.anchorAddress?.trim() ?? "";
+  return addr ? `${t("trips.anchorApprox")} — ${addr}` : t("trips.anchorApprox");
+}
+
+/** Marker dell'ancora approssimativa: bordo tratteggiato warning + alone per distinguerlo dalle tappe. */
 function buildAnchorMarkerContent(day: TripDay): HTMLButtonElement {
   const pin = document.createElement("button");
   pin.type = "button";
   pin.className =
-    "tap-target-block relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-2 border-dashed border-warning bg-warning-soft text-micro font-medium text-warning shadow-soft";
+    "tap-target-block relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-2 border-dashed border-warning bg-warning-soft text-micro font-medium text-warning shadow-soft ring-2 ring-surface";
   pin.dataset.anchorApprox = "true";
   pin.dataset.tripAnchor = day.id;
   pin.setAttribute("aria-label", t("trips.anchorApprox"));
+  pin.title = anchorTooltip(day);
   pin.textContent = "≈";
   return pin;
 }
@@ -152,6 +164,7 @@ function buildAnchorPopup(day: TripDay): HTMLElement {
   if (addr.length > 0) {
     const address = document.createElement("p");
     address.className = "m-0 text-micro text-secondary";
+    address.dataset.anchorPopupAddress = "true";
     address.textContent = addr;
     root.appendChild(address);
   }
@@ -385,13 +398,14 @@ export function TripMap({
         className: "",
         html: buildAnchorMarkerContent(selectedDay),
         iconSize: [28, 28],
-        iconAnchor: [14, 14],
-        popupAnchor: [0, -14],
+        iconAnchor: ANCHOR_ICON_ANCHOR,
+        popupAnchor: ANCHOR_POPUP_ANCHOR,
       });
       leaflet
         .marker([selectedDay.anchorLat, selectedDay.anchorLng], {
           icon: anchorIcon,
-          title: t("trips.anchorApprox"),
+          title: anchorTooltip(selectedDay),
+          zIndexOffset: ANCHOR_MARKER_Z_INDEX,
         })
         .bindPopup(buildAnchorPopup(selectedDay))
         .addTo(layerGroup);

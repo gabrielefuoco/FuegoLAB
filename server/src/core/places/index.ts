@@ -54,6 +54,11 @@ export {
   type GoogleMapsSearchPair,
 } from "./googlemaps";
 export {
+  normalizePlaceText,
+  placeNameTokens,
+  placeTextTokens,
+} from "./text";
+export {
   GOOGLE_MAPS_SANITY_MAX_METERS,
   GOOGLE_MAPS_VALIDATION_MAX_METERS,
   distanceMeters,

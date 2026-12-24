@@ -1047,14 +1047,14 @@ export function AppWorkspace({
                   panelOpen && (fullscreen || !isDesktop) && "hidden",
                 )}
               >
-                <div className="flex h-14 shrink-0 items-center gap-3 bg-surface px-3 shadow-[0_1px_0_0_var(--border-subtle)] md:h-12 md:bg-transparent md:px-4 md:shadow-none">
+                <div className="flex h-14 shrink-0 items-center gap-3 bg-surface px-3 shadow-[0_1px_0_0_var(--border-subtle)] md:h-12 md:bg-transparent md:px-4 md:shadow-none md:pointer-coarse:h-14">
                   {/* Telefono: cronologia + nome dell'app. */}
                   <IconButton
                     size="md"
                     variant="surface"
                     onClick={() => setSidebarMobileOpen(true)}
                     aria-label={t("shell.expandAria")}
-                    className="bg-surface text-secondary shadow-soft ring-1 ring-subtle hover:text-primary md:hidden"
+                    className="bg-surface text-secondary shadow-soft ring-1 ring-subtle hover:text-primary md:hidden pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
                   >
                     <PanelLeftOpen className="h-4 w-4" />
                   </IconButton>
@@ -1600,6 +1600,7 @@ export function PanelHeader({
             onClick={onToggleFullscreen}
             aria-pressed={fullscreen}
             aria-label={fullscreen ? t("common.shrink") : t("common.expand")}
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
           >
             {fullscreen ? (
               <Minimize2 className="h-4 w-4" />
@@ -1617,6 +1618,7 @@ export function PanelHeader({
             variant="ghost"
             onClick={onClose}
             aria-label={t("shell.closePanel", { label })}
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
           >
             <X className="h-4 w-4" />
           </IconButton>
@@ -1629,7 +1631,7 @@ export function PanelHeader({
     <div
       className={cn(
         "flex shrink-0 items-center px-4",
-        hostPillola ? "h-12 gap-1" : "h-14 gap-3",
+        hostPillola ? "h-12 gap-1 pointer-coarse:h-14" : "h-14 gap-3",
       )}
     >
       {hostPillola ? (

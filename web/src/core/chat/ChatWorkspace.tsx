@@ -2362,6 +2362,7 @@ export function ChatWorkspace({
             onClick={() => fileInputRef.current?.click()}
             aria-label={t("chat.attachmentAttach")}
             title={t("chat.attachmentAttach")}
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
           >
             <Paperclip className="h-4 w-4" />
           </IconButton>
@@ -2400,7 +2401,7 @@ export function ChatWorkspace({
               onClick={() => void handleAbort()}
               aria-label={t("chat.abortAria")}
               title={t("chat.abortAria")}
-              className="chat-pop h-9 w-9"
+              className="chat-pop h-9 w-9 pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
             >
               <Square className="h-3.5 w-3.5 fill-current" />
             </IconButton>
@@ -2420,7 +2421,7 @@ export function ChatWorkspace({
             disabled={(!input.trim() && pendingFiles.length === 0) || uploadingFiles > 0}
             aria-label={t("chat.sendAria")}
             title={turnActive ? t("chat.sendSteerTitle") : t("chat.sendAria")}
-            className="chat-morph"
+            className="chat-morph pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:after:inset-0"
           >
             <Send className="h-4 w-4" />
           </IconButton>
