@@ -19,6 +19,7 @@ import {
   chatMessages,
   chatQueue,
   chatSessions,
+  chatTurns,
   hitlWaits,
   instanceMembers,
   instances,
@@ -62,6 +63,8 @@ async function waitFor(
 const APP_ID = "async-hitl";
 const AGENT_ID = "worker";
 const ACTION_TYPE = "test.item";
+/** Card `post` (ticket film-v2/01): non apre attese, resta lì per l'utente. */
+const POST_ACTION_TYPE = "test.post";
 
 const ItemPayload = Type.Object({
   name: Type.String({ minLength: 1 }),
@@ -87,6 +90,14 @@ const testApp: BackendAppDefinition = {
         ok: true,
       }),
     }),
+    [POST_ACTION_TYPE]: defineHitlHandler({
+      nature: "post",
+      payloadSchema: ItemPayload,
+      commit: (_tx, _plan, ctx) => ({
+        savedName: (ctx.editedPayload as { name: string }).name,
+        ok: true,
+      }),
+    }),
   },
   mountRoutes: () => {},
 };
@@ -104,6 +115,7 @@ interface AsyncHarness {
     name: string;
     userId?: string;
     instanceId?: string | null;
+    actionType?: string;
   }) => string;
   runTool: (
     toolName: string,
@@ -208,6 +220,7 @@ function createHarness(): AsyncHarness {
     name: string;
     userId?: string;
     instanceId?: string | null;
+    actionType?: string;
   }) => {
     return proposePendingAction(
       {
@@ -217,10 +230,10 @@ function createHarness(): AsyncHarness {
         appId: APP_ID,
         chatId: opts.chatId,
         turnId: opts.turnId,
-        actionType: ACTION_TYPE,
+        actionType: opts.actionType ?? ACTION_TYPE,
         payload: { name: opts.name },
       },
-      { database: tdb.hitlDb },
+      { database: tdb.hitlDb, getApp },
     ).action.id;
   };
 
@@ -238,9 +251,11 @@ function createHarness(): AsyncHarness {
       chatInstanceId: ctx.chatInstanceId ?? null,
       emitHitlProposed: () => {},
     };
-    const tool = createHitlTools({ ctx: fullCtx, database: tdb.hitlDb }).find(
-      (t) => t.name === toolName,
-    );
+    const tool = createHitlTools({
+      ctx: fullCtx,
+      database: tdb.hitlDb,
+      getApp,
+    }).find((t) => t.name === toolName);
     if (!tool) throw new Error(`Tool ${toolName} mancante`);
     const res = await tool.execute(
       "tc-1",
@@ -426,7 +441,7 @@ describe("HITL asincrono — hitl_status", () => {
 });
 
 describe("HITL asincrono — hitl_wait e risveglio", () => {
-  test("apre l'attesa, conferma → messaggio accodato + turno parte con esito + hidden + keepPending", async () => {
+  test("apre l'attesa, conferma → messaggio accodato + turno parte con esito + hidden (il risveglio non conta come messaggio utente)", async () => {
     const h = createHarness();
     const chatId = h.createChat();
     createCompletedTurn(h.tdb, { chatId, turnId: "turn-1" });
@@ -475,7 +490,8 @@ describe("HITL asincrono — hitl_wait e risveglio", () => {
     expect(row.closedReason).toBe("woken");
     expect(row.closedAt).not.toBeNull();
 
-    // L'altra card pending NON è stata fatta scadere dal turno di risveglio (keepPending)
+    // L'altra card pending NON è stata toccata dal turno di risveglio: il messaggio del
+    // risveglio è `hidden` e non conta come «messaggio utente dopo la card».
     const other = h.tdb.db
       .select()
       .from(pendingActions)
@@ -498,6 +514,61 @@ describe("HITL asincrono — hitl_wait e risveglio", () => {
       .where(eq(chatMessages.clientMessageId, `hitl:${waits[0]!.id}`))
       .get()!;
     expect(wakeUserMsg.hidden).toBe(true);
+  });
+
+  test("hitl_wait su una card post: non apre attese e dice all'agente che è un post", async () => {
+    // Ticket film-v2/01: una `post` non è una domanda — resta in chat per l'utente e non
+    // c'è niente da aspettare: aprire un'attesa lascerebbe l'agente appeso a un risveglio
+    // che (giustamente) non arriverà mai da un hitl_wait su un post.
+    const h = createHarness();
+    const chatId = h.createChat();
+    createCompletedTurn(h.tdb, { chatId, turnId: "turn-1" });
+    const post = h.propose({
+      chatId,
+      turnId: "turn-1",
+      name: "Voti da dare",
+      actionType: POST_ACTION_TYPE,
+    });
+
+    const output = await h.runTool(
+      HITL_WAIT_TOOL,
+      { chatId, turnId: "turn-1" },
+      { actionId: post },
+    );
+    expect(listOpenHitlWaits(h.tdb.hitlDb, chatId)).toHaveLength(0);
+    expect(output).toContain("post");
+    expect(output).not.toContain("CHIUDI IL TURNO ADESSO");
+    expect(
+      h.tdb.db
+        .select()
+        .from(pendingActions)
+        .where(eq(pendingActions.id, post))
+        .get()!.status,
+    ).toBe("pending");
+  });
+
+  test("hitl_wait misto: apre l'attesa solo sulle confirm e nomina i post senza aspettarli", async () => {
+    const h = createHarness();
+    const chatId = h.createChat();
+    createCompletedTurn(h.tdb, { chatId, turnId: "turn-1" });
+    const post = h.propose({
+      chatId,
+      turnId: "turn-1",
+      name: "Voti da dare",
+      actionType: POST_ACTION_TYPE,
+    });
+    const confirm = h.propose({ chatId, turnId: "turn-1", name: "Cancella profilo" });
+
+    const output = await h.runTool(
+      HITL_WAIT_TOOL,
+      { chatId, turnId: "turn-1" },
+      { ids: [post, confirm] },
+    );
+    const waits = listOpenHitlWaits(h.tdb.hitlDb, chatId);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]!.actionId).toBe(confirm);
+    expect(output).toContain("CHIUDI IL TURNO ADESSO");
+    expect(output).toContain("post");
   });
 
   test("rifiuto → risveglia con esito ANNULLATA", async () => {
@@ -627,16 +698,18 @@ describe("HITL asincrono — hitl_wait e risveglio", () => {
     expect(listOpenHitlWaits(h.tdb.hitlDb, chatId)).toHaveLength(0);
   });
 
-  test("scadenza (nuovo turno, archiviazione chat, require-answer) chiude le attese collegate senza svegliare", async () => {
+  test("scadenza (superamento, archiviazione chat, require-answer) chiude le attese collegate senza svegliare", async () => {
     const h = createHarness();
 
-    // Case A: nuovo turno utente chiude l'attesa senza svegliare
+    // Case A (ticket film-v2/01): non è più il turno nuovo a far scadere, ma la **nuova
+    // card** proposta dall'agente dopo un messaggio utente (superamento).
     const chat1 = h.createChat();
     createCompletedTurn(h.tdb, { chatId: chat1, turnId: "t1" });
-    const a1 = h.propose({ chatId: chat1, turnId: "t1", name: "Scade con turno" });
+    const a1 = h.propose({ chatId: chat1, turnId: "t1", name: "Scade con superamento" });
     await h.runTool(HITL_WAIT_TOOL, { chatId: chat1, turnId: "t1" }, { actionId: a1 });
     expect(listOpenHitlWaits(h.tdb.hitlDb, chat1)).toHaveLength(1);
 
+    // L'utente scrive: il turno nuovo da solo non scade niente, l'attesa resta aperta.
     const msgRes = await h.app.request(`/api/chats/${chat1}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-test-user": "u1" },
@@ -644,6 +717,16 @@ describe("HITL asincrono — hitl_wait e risveglio", () => {
     });
     expect(msgRes.status).toBe(200);
     await msgRes.text();
+    expect(listOpenHitlWaits(h.tdb.hitlDb, chat1)).toHaveLength(1);
+
+    // Arriva la nuova card dell'agente nello stesso turno appena aperto: superamento.
+    const turns = h.tdb.db
+      .select({ id: chatTurns.id })
+      .from(chatTurns)
+      .where(eq(chatTurns.chatId, chat1))
+      .all();
+    const currentTurn = turns[turns.length - 1]!.id;
+    h.propose({ chatId: chat1, turnId: currentTurn, name: "La nuova" });
 
     expect(listOpenHitlWaits(h.tdb.hitlDb, chat1)).toHaveLength(0);
     const w1 = h.tdb.db

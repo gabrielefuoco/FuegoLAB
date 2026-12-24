@@ -16,11 +16,17 @@ export {
 export {
   defineHitlHandler,
   type HitlActionContext,
+  type HitlCardNature,
   type HitlHandler,
   type HitlTransaction,
   type SyncResult,
   type TypedHitlHandler,
 } from "./handlerTypes";
+export {
+  hitlNatureOf,
+  isPostNature,
+  type HitlAppLookup,
+} from "./nature";
 export {
   canonicalJson,
   decideRedelivery,
@@ -63,8 +69,11 @@ export {
   type OpenHitlWaitInput,
 } from "./waits";
 export {
+  CONFIRM_TTL_MS,
+  expireOverdueConfirmActions,
+  expireOverdueConfirmActionsForChat,
   expirePendingActionsForChat,
-  expirePendingActionsOfOtherTurns,
+  expireSupersededConfirmActions,
   expireUnansweredPendingActions,
   type ExpiryWriter,
 } from "./expiry";

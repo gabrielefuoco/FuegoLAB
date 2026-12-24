@@ -263,11 +263,11 @@ async function drainOnce(
     messageId,
     content: item.text,
     clientMessageId: item.clientMessageId,
-    // Il risveglio (slave in background o attesa HITL) non è una nuova richiesta della
-    // persona: non deve far scadere altre card HITL che sta ancora guardando (QA giro 3, D1).
     // Ogni risveglio resta hidden in chat_messages: non è una bolla utente in UI ed è solo
     // la contabilità del turno; il titolo non viene mai preso dal testo del risveglio.
-    ...(isWake ? { keepPending: true, hidden: true } : {}),
+    // (`hidden: true` lo esclude anche dal predicato «messaggio utente dopo la card» che
+    // fa scadere le proposte `confirm` superate.)
+    ...(isWake ? { hidden: true } : {}),
     ...(!isWake && chat.title === "Nuova chat"
       ? { title: makeChatTitle(item.text) }
       : {}),

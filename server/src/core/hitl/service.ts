@@ -172,7 +172,9 @@ function conflictMessage(
   if (status === "rejected") return "Azione già rifiutata";
   if (status === "confirmed") return "Azione già confermata";
   if (status === "expired") {
-    return "Azione scaduta: la chat è stata archiviata o è iniziato un nuovo turno";
+    // Dalla revisione film-v2/01 la scadenza non nasce più da un turno nuovo ma dal
+    // superamento, dal TTL 24h, dall'archivio o dalla fine di un run di routine.
+    return "Azione scaduta: non è più decidibile (chat archiviata, proposta superata o 24h passate)";
   }
   return `Azione non più in attesa di ${intent === "confirm" ? "conferma" : "scarto"}`;
 }

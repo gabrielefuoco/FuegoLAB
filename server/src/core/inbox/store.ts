@@ -2,6 +2,8 @@ import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { InboxHitlItem, InboxRoutineRun } from "@fuegolab/shared/inbox";
 import type { ChatDb } from "../chat/messagesRepo";
 import { chatSessions, pendingActions, routineRuns, routines } from "../db/schema";
+import { expireOverdueConfirmActions } from "../hitl/expiry";
+import type { HitlAppLookup } from "../hitl/nature";
 import { toPendingActionDto } from "../hitl/propose";
 import { listAccessibleInstanceIds } from "../instances/access";
 import { serializeRoutineRun } from "../routines/store";
@@ -28,7 +30,44 @@ function visiblePendingWhere(db: ChatDb, userId: string) {
     : mine;
 }
 
-export function countPendingHitlForUser(db: ChatDb, userId: string): number {
+export interface InboxHitlReadOptions {
+  /** Risolve la natura delle card (`post`/`confirm`): serve al TTL lazy. */
+  getApp?: HitlAppLookup;
+  /** Orologio iniettabile (test del TTL senza `sleep`). */
+  now?: () => Date;
+}
+
+/**
+ * TTL 24h lazy (ticket film-v2/01): prima di contare o listare, le card `confirm` superate
+ * da un messaggio utente e più vecchie di un giorno scadono con write-back in transazione.
+ * Una card `post`, o una `confirm` ancora ultima in chat, non si tocca.
+ */
+function expireOverdueForUser(
+  db: ChatDb,
+  userId: string,
+  opts: InboxHitlReadOptions,
+): void {
+  const rows = db
+    .select()
+    .from(pendingActions)
+    .where(
+      and(visiblePendingWhere(db, userId), eq(pendingActions.status, "pending")),
+    )
+    .all();
+  if (rows.length === 0) return;
+  expireOverdueConfirmActions(db, {
+    rows,
+    ...(opts.getApp ? { getApp: opts.getApp } : {}),
+    ...(opts.now ? { now: opts.now() } : {}),
+  });
+}
+
+export function countPendingHitlForUser(
+  db: ChatDb,
+  userId: string,
+  opts: InboxHitlReadOptions = {},
+): number {
+  expireOverdueForUser(db, userId, opts);
   const row = db
     .select({ total: sql<number>`count(*)` })
     .from(pendingActions)
@@ -39,9 +78,10 @@ export function countPendingHitlForUser(db: ChatDb, userId: string): number {
 
 export function listPendingHitlForUser(
   db: ChatDb,
-  params: { userId: string; limit: number; offset: number },
+  params: { userId: string; limit: number; offset: number } & InboxHitlReadOptions,
 ): { items: InboxHitlItem[]; total: number } {
-  const total = countPendingHitlForUser(db, params.userId);
+  // Il conteggio fa già il TTL lazy: una sola passata, poi la pagina legge lo stato pulito.
+  const total = countPendingHitlForUser(db, params.userId, params);
   if (total === 0 || params.offset >= total) return { items: [], total };
 
   const rows = db

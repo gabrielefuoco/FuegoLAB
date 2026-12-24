@@ -18,6 +18,20 @@ export type HitlTransaction = Parameters<
  */
 export type SyncResult<T> = T extends PromiseLike<unknown> ? never : T;
 
+/**
+ * Natura di una card HITL (ticket film-v2/01).
+ *
+ * - `confirm`: l'agente chiede prima di fare e aspetta la decisione (`hitl_wait`);
+ *   la card ha le regole di scadenza piene (superamento + TTL 24h, vedi `expiry.ts`).
+ * - `post`: la card è un messaggio da leggere/compilare quando si vuole; non scade mai
+ *   per tempo, superamento o fine run di routine, non apre attese e si accumula.
+ *
+ * La natura vive **solo sull'handler** (nessuna colonna nuova in `pending_actions`): il
+ * Core la risolve a runtime dall'handler registrato per `(appId, actionType)`. Assente =
+ * `confirm`, il comportamento storico.
+ */
+export type HitlCardNature = "post" | "confirm";
+
 /** Contesto comune a `plan`, `commit` e `afterCommit`. */
 export interface HitlActionContext<TPayload = unknown> {
   readonly userId: string;
@@ -48,6 +62,8 @@ export interface TypedHitlHandler<
   TResult = any,
 > {
   readonly payloadSchema: TSchemaDef;
+  /** Natura della card (`confirm` se assente): vedi `HitlCardNature`. */
+  readonly nature?: HitlCardNature;
   /**
    * Identità di dominio della proposta (ticket 128): due proposte con la stessa chiave,
    * nello stesso turno e per lo stesso `actionType`, sono la stessa card.
@@ -89,6 +105,8 @@ export interface TypedHitlHandler<
  */
 export interface HitlHandler {
   readonly payloadSchema: TSchema;
+  /** Natura della card (`confirm` se assente): vedi `HitlCardNature`. */
+  readonly nature?: HitlCardNature;
   /** Identità di dominio della proposta (ticket 128); default: nessuna deduplica. */
   readonly computeDedupeKey?: (payload: any) => string | null;
   readonly plan?: (payload: any, ctx: HitlActionContext<any>) => Promise<any>;

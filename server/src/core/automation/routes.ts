@@ -25,6 +25,7 @@ import {
   toPendingActionDto,
   type HitlDeps,
 } from "../hitl";
+import { expireOverdueConfirmActions } from "../hitl/expiry";
 import type { ProviderHost } from "../providers/types";
 import type { BackendAppDefinition } from "../registry/types";
 import { createAutomationQuota } from "./quota";
@@ -375,6 +376,21 @@ export function createAutomationRoutes(deps: AutomationRoutesDeps): Hono<AppEnv>
       if (query?.app) filters.push(eq(pendingActions.appId, query.app));
       if (query?.instance) {
         filters.push(eq(pendingActions.instanceId, query.instance));
+      }
+      // TTL 24h lazy (ticket film-v2/01): una card `confirm` superata e più vecchia di un
+      // giorno scade qui, alla lettura, così uno script non vede mai come `pending` una
+      // card che non può più essere confermata.
+      const candidates = db
+        .select()
+        .from(pendingActions)
+        .where(and(visible, eq(pendingActions.status, "pending")))
+        .all();
+      if (candidates.length > 0) {
+        expireOverdueConfirmActions(db as never, {
+          rows: candidates,
+          getApp: deps.getApp,
+          now: now(),
+        });
       }
       const rows = db
         .select()

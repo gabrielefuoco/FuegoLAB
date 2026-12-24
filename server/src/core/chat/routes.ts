@@ -91,7 +91,10 @@ import {
   type TurnErrorCode,
 } from "./turns";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
-import { expirePendingActionsForChat } from "../hitl/expiry";
+import {
+  expireOverdueConfirmActionsForChat,
+  expirePendingActionsForChat,
+} from "../hitl/expiry";
 import { notifyHitlProposed, toPendingActionDto } from "../hitl/propose";
 import type { BackendAgentDefinition, BackendAppDefinition } from "../registry/types";
 import type { PluginCapabilities } from "@fuegolab/shared/plugin";
@@ -481,6 +484,17 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
   // serve solo perché il tipo pubblico di `BackendAppDefinition` non le espone.
   const getApp: NonNullable<ChatRoutesDeps["getApp"]> =
     deps.getApp ?? (defaultGetBackendApp as NonNullable<ChatRoutesDeps["getApp"]>);
+
+  /**
+   * `pendingCount` dell'elenco chat dopo il TTL lazy (ticket film-v2/01): una card
+   * `confirm` scaduta in lettura non deve più fare pallino nella sidebar. Il conteggio
+   * arriva dalla query aggregata; qui si sottraggono le righe appena scadute.
+   */
+  const pendingCountAfterSweep = (chatId: string, count: number): number => {
+    if (count <= 0) return count;
+    const expired = expireOverdueConfirmActionsForChat(db, { chatId, getApp });
+    return Math.max(0, count - expired);
+  };
   const dataDir = deps.dataDir ? getDataDir(deps.dataDir) : undefined;
   // Politica dichiarativa (ticket 125): letta una volta sola, non può cambiare a metà.
   const disconnectPolicy: ClientDisconnectPolicy =
@@ -622,7 +636,10 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
     return c.json(
       rows.map(({ chat, pendingCount }) => ({
-        ...serializeChatSummary(chat, Number(pendingCount ?? 0)),
+        ...serializeChatSummary(
+          chat,
+          pendingCountAfterSweep(chat.id, Number(pendingCount ?? 0)),
+        ),
         instanceId: chat.instanceId ?? null,
       })),
     );
@@ -675,7 +692,10 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
 
     return c.json(
       rows.map(({ chat, pendingCount }) =>
-        serializeChatSummary(chat, Number(pendingCount ?? 0)),
+        serializeChatSummary(
+          chat,
+          pendingCountAfterSweep(chat.id, Number(pendingCount ?? 0)),
+        ),
       ),
     );
   });
@@ -845,6 +865,11 @@ export function createChatRoutes(deps: ChatRoutesDeps = {}): Hono<AppEnv> {
             eq(pendingActions.chatId, chatId),
             eq(pendingActions.status, "pending"),
           );
+
+    // TTL 24h lazy (ticket film-v2/01): una card `confirm` superata da un messaggio
+    // utente e più vecchia di un giorno scade qui, alla lettura, con write-back in
+    // transazione: il client riceve già lo stato definitivo e l'attesa collegata chiusa.
+    expireOverdueConfirmActionsForChat(db, { chatId, getApp });
 
     const actionRows = actionWhere
       ? await db

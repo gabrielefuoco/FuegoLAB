@@ -1,6 +1,5 @@
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { chatMessages, chatSessions, chatTurns } from "../db/schema";
-import { expirePendingActionsOfOtherTurns } from "../hitl/expiry";
 import {
   finalizeChatMessageWithSeq,
   insertChatMessageInTx,
@@ -33,10 +32,12 @@ import {
  * messaggio utente stanno nella **stessa** transazione `IMMEDIATE`: o nasce il turno con la
  * sua richiesta, o non nasce niente.
  *
- * Nella stessa transazione scadono anche le proposte HITL dei turni precedenti (ticket 146):
- * un turno nuovo cambia il contesto in cui le card erano nate, quindi o nasce il turno con
- * le sue scadenze, o non nasce niente (nessuno stato intermedio). Lo `steer` non passa di qui:
- * entra nello stesso turno, quindi non fa scadere nulla.
+ * Nella stessa transazione nasce solo il turno con il suo primo messaggio.
+ *
+ * Le proposte HITL **non** si scadono qui (ticket film-v2/01): un turno nuovo non è un
+ * motivo di scadenza. Una card `confirm` scade quando l'agente propone una nuova card dopo
+ * un messaggio dell'utente (`proposePendingAction`), non quando l'utente scrive. Lo `steer`
+ * non passa di qui: entra nello stesso turno.
  *
  * Cosa **non** c'è qui (di proposito): il messaggio dell'assistente nasce ancora come
  * placeholder all'inizio del turno (la FK di `deliver_file` ne ha bisogno) e riceve
@@ -128,14 +129,10 @@ export interface StartDurableTurnInput {
   content: string;
   clientMessageId?: string | null;
   hidden?: boolean;
-  /** Titolo da impostare se la chat è ancora "Nuova chat" (primo messaggio). */
-  title?: string;
   /**
-   * Non far scadere le proposte HITL degli altri turni: serve ai messaggi di **risveglio**
-   * (slave in background che finisce) — non sono una nuova richiesta della persona e non
-   * devono invalidare il piano che sta ancora guardando (QA giro 3, D1).
+   * Titolo da impostare se la chat è ancora "Nuova chat" (primo messaggio).
    */
-  keepPending?: boolean;
+  title?: string;
   now?: Date;
 }
 
@@ -155,9 +152,9 @@ function isSingleRunningViolation(error: unknown): boolean {
 }
 
 /**
- * Apre un turno durevole: riga `chat_turns(status='running')`, **scadenza delle proposte dei
- * turni precedenti** e primo messaggio utente (con `seq`) nella stessa transazione.
- * `already_running` = la chat è occupata (409) e nulla è stato scritto.
+ * Apre un turno durevole: riga `chat_turns(status='running')` e primo messaggio utente
+ * (con `seq`) nella stessa transazione. `already_running` = la chat è occupata (409) e
+ * nulla è stato scritto.
  */
 export function startDurableTurn(
   db: ChatDb,
@@ -180,18 +177,8 @@ export function startDurableTurn(
           })
           .run();
 
-        // Ticket 146: un turno nuovo invalida il contesto delle proposte precedenti. La
-        // scadenza è nella stessa transazione del turno: se l'insert fallisce (chat già
-        // occupata) non scade niente. I messaggi di risveglio (keepPending) non scadono
-        // nulla: non sono una richiesta della persona (QA giro 3, D1).
-        if (!input.keepPending) {
-          expirePendingActionsOfOtherTurns(
-            tx,
-            { chatId: input.chatId, turnId: input.turnId },
-            now,
-          );
-        }
-
+        // Le proposte HITL non si toccano qui: la scadenza per superamento nasce quando
+        // l'agente propone una nuova card (`proposePendingAction`), non a inizio turno.
         const row = insertChatMessageInTx(tx, {
           id: input.messageId,
           chatId: input.chatId,

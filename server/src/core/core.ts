@@ -567,7 +567,7 @@ export function createCore(config: CoreConfig): Core {
   );
   // Inbox del launcher (ticket 168): azioni in attesa di tutte le app + ultimi run di
   // routine, in un giro solo. Conferma e scarto restano le rotte HITL qui sopra.
-  api.route("/", createInboxRoutes({ db: database.db }));
+  api.route("/", createInboxRoutes({ db: database.db, getApp, now }));
   // Notifiche (ticket 189): le proprie di oggi, letto/non letto, preferenze per tipo.
   api.route("/", createNotificationRoutes({ db: database.db, now }));
   // Web Push (ticket 193): chiave pubblica VAPID, abbonamenti per dispositivo.

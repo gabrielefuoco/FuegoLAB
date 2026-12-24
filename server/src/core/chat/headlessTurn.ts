@@ -218,11 +218,14 @@ export async function runHeadlessTurn(
     const hitlPolicy: HitlPolicy = input.hitlPolicy ?? "keep";
     const unanswered =
       hitlPolicy === "require-answer"
-        ? expireUnansweredPendingActions(
-            db,
-            { chatId: input.chatId, turnId: input.turnId },
-            finishedAt,
-          )
+        ? expireUnansweredPendingActions(db, {
+            chatId: input.chatId,
+            turnId: input.turnId,
+            // La natura (`confirm`/`post`) si risolve dall'handler registrato: a fine run di
+            // routine scadono solo le `confirm`, i `post` restano lì per l'utente.
+            getApp: deps.getApp,
+            now: finishedAt,
+          })
         : 0;
 
     const status: TerminalTurnStatus = isAborted ? "aborted" : "completed";
