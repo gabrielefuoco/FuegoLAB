@@ -148,6 +148,7 @@ const READ_TOOLS = [
   "cerca",
   "anteprima",
   "dettaglio_titolo",
+  "analizza_home",
 ] as const;
 
 const WRITE_TOOLS = [
