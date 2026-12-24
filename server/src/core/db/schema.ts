@@ -820,3 +820,57 @@ export const appPins = sqliteTable(
     index("idx_app_pins_user").on(t.userId, t.createdAt),
   ],
 );
+
+/**
+ * **Luoghi / POI** (ticket 244): il catalogo globale dei posti raccolti dalla pipeline
+ * keyless (Nominatim + scraping Google Maps). Dato pubblico, quindi **non** per istanza:
+ * una riga per locale, condivisa da tutti i viaggi e i plugin.
+ *
+ * - `place_id` (`ChIJ…`, Google) e `osm_id` (Nominatim, es. `N240109189`) sono opzionali:
+ *   gli indici unici sono **parziali** (`WHERE … IS NOT NULL`), così due righe senza
+ *   identificativo non collidono mai (SQLite tratta i `NULL` come distinti negli indici
+ *   unici, ma il predicato lo rende esplicito).
+ * - `source` dice chi ha scritto il dato buono per ultimo (`nominatim` = coordinate
+ *   approssimative, `google_maps` = pin esatto); `approx` è il flag del pin stimato.
+ * - `hours_json` (giorni/ore normalizzati) e `photos_json` (solo **URL**, nessun byte su
+ *   disco) sono testo JSON: si leggono e scrivono dallo store, mai direttamente.
+ */
+export const places = sqliteTable(
+  "places",
+  {
+    id: text("id").primaryKey(),
+    /** `place_id` Google (`ChIJ…`), opzionale. */
+    placeId: text("place_id"),
+    /** Identificativo OSM (Nominatim: `N…`/`W…`/`R…`), opzionale. */
+    osmId: text("osm_id"),
+    name: text("name").notNull(),
+    /** Nome nella lingua secondaria (es. traduzione EN), se c'è. */
+    nameSecondary: text("name_secondary"),
+    /** Indirizzo in lingua locale: è il primario. */
+    addressLocal: text("address_local").notNull(),
+    /** Indirizzo in lingua secondaria (EN/IT), se c'è. */
+    addressEn: text("address_en"),
+    lat: real("lat").notNull(),
+    lng: real("lng").notNull(),
+    /** Orari normalizzati (giorni/ore) in JSON. */
+    hoursJson: text("hours_json"),
+    rating: real("rating"),
+    reviews: integer("reviews"),
+    /** Array JSON di **soli URL** delle foto. */
+    photosJson: text("photos_json"),
+    source: text("source", { enum: ["nominatim", "google_maps"] }).notNull(),
+    /** Pin approssimativo (coordinate Nominatim, non un pin esatto). */
+    approx: integer("approx", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("uq_places_place_id")
+      .on(t.placeId)
+      .where(sql`${t.placeId} IS NOT NULL`),
+    uniqueIndex("uq_places_osm_id")
+      .on(t.osmId)
+      .where(sql`${t.osmId} IS NOT NULL`),
+    index("idx_places_name").on(t.name),
+  ],
+);

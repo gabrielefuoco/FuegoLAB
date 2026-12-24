@@ -1,8 +1,47 @@
 /**
- * Motore geo del Core (ticket 213): Places API (New) con la Maps Demo Key e i link a
- * Google Maps. Generico — nessuna rotta, nessun tool, nessuna logica del plugin Viaggi:
- * le rotte/tappe e i tool `search_places`/`find_nearby_places` stanno nel plugin (178).
+ * Motore geo del Core: Places API (New) con la Maps Demo Key (ticket 213, da smontare) e i
+ * link a Google Maps; **store dei POI** + cache TTL (ticket 244) e **Nominatim keyless**
+ * (ticket 245), che sono la pipeline senza chiave. Generico — nessuna rotta, nessun tool,
+ * nessuna logica del plugin Viaggi: le rotte/tappe e i tool stanno nel plugin (178).
  */
+export {
+  DEFAULT_TTL_CACHE_MAX_ENTRIES,
+  GEOCODE_TTL_MS,
+  NEGATIVE_TTL_MS,
+  PHOTO_TTL_MS,
+  PLACE_DETAILS_TTL_MS,
+  QUERY_FID_TTL_MS,
+  createTtlCache,
+  type TtlCache,
+  type TtlCacheOptions,
+} from "./cache";
+export {
+  NOMINATIM_MAX_ATTEMPTS,
+  NOMINATIM_MIN_INTERVAL_MS,
+  NOMINATIM_RETRY_BACKOFF_MS,
+  NOMINATIM_SEARCH_URL,
+  NOMINATIM_TIMEOUT_MS,
+  NOMINATIM_USER_AGENT,
+  createNominatimClient,
+  defaultNominatimClient,
+  geocodeAddress,
+  normalizeNominatimQuery,
+  type NominatimAddressParts,
+  type NominatimClient,
+  type NominatimClientOptions,
+  type NominatimFetch,
+  type NominatimGeocodeInput,
+  type NominatimPlace,
+  type NominatimQueryInput,
+} from "./nominatim";
+export {
+  createPlaceStore,
+  type PlaceRecord,
+  type PlaceSource,
+  type PlaceStore,
+  type PlaceStoreOptions,
+  type PlaceUpsertInput,
+} from "./store";
 export {
   MAX_CACHE_TTL_MS,
   MAX_RESULT_COUNT,
