@@ -1,5 +1,5 @@
 import { and, eq, gte, lte } from "drizzle-orm";
-import type { CoreDb } from "../db/client";
+import { db as defaultDb, type CoreDb } from "../db/client";
 import { places } from "../db/schema";
 
 /**
@@ -391,4 +391,26 @@ export function createPlaceStore(
   };
 
   return store;
+}
+
+/**
+ * L'istanza **condivisa** dello store dei POI: chi legge i posti salvati (le foto del
+ * proxy, il DTO delle tappe di Viaggi, ticket 251) passa da qui, come per
+ * `defaultNominatimClient`. Il DB di default è **lazy** (Proxy di `db/client`): l'accesso
+ * avviene alla prima query vera, dopo che `createCore` lo ha installato — nessun file
+ * aperto all'import.
+ */
+export const defaultPlaceStore: PlaceStore = createPlaceStore(defaultDb);
+
+/**
+ * Scorciatoia sullo store condiviso per `place_id`: `null` se il posto non c'è — o se il
+ * DB di default non è ancora pronto (test, script). Chi legge un DTO non deve mai dare 500
+ * perché lo store non risponde: un posto non trovato è solo un posto senza dati POI.
+ */
+export function findStoredPlaceByPlaceId(placeId: string): PlaceRecord | null {
+  try {
+    return defaultPlaceStore.byPlaceId(placeId);
+  } catch {
+    return null;
+  }
 }

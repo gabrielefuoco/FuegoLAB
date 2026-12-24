@@ -115,6 +115,12 @@ function makeHarness(
         { status: opts.previewStatus ?? 200 },
       );
     }
+    if (url.startsWith("https://cdn.example.com/")) {
+      return new Response(JPEG, {
+        status: 200,
+        headers: { "content-type": "image/jpeg" },
+      });
+    }
     if (url.startsWith("https://lh3.googleusercontent.com/")) {
       const broken = opts.largeBroken === true && url.endsWith("w1200-h900-k-no");
       return new Response(
@@ -375,6 +381,106 @@ describe("places photos: servizio scraping + cache", () => {
   });
 });
 
+describe("places photos: URL persistiti dallo store prima dello scraping (ticket 251)", () => {
+  const STORED = [
+    "https://lh3.googleusercontent.com/p/AF1QipOne=w480-h360-k-no",
+    "https://lh3.googleusercontent.com/p/AF1QipTwo=w480-h360-k-no",
+    "https://lh3.googleusercontent.com/p/AF1QipThree=w480-h360-k-no",
+    "https://lh3.googleusercontent.com/p/AF1QipFour=w480-h360-k-no",
+  ];
+
+  test("store hit: le foto sono quelle dello store, nessuna rete, nessun `used`, limit rispettato", async () => {
+    const seen: string[] = [];
+    const h = makeHarness({
+      extra: {
+        findPlace: (placeId) => {
+          seen.push(placeId);
+          return { photos: STORED };
+        },
+      },
+    });
+    const photos = await h.service.photos({ placeId: " ChIJ-store " }, 2);
+    expect(photos).toEqual([{ url: STORED[0] }, { url: STORED[1] }]);
+    expect(seen).toEqual(["ChIJ-store"]);
+    expect(h.calls).toHaveLength(0);
+    expect(h.service.stats().used).toBe(0);
+    // Limite oltre le foto salvate: quelle sono, e niente scraping per riempire.
+    expect(await h.service.photos({ placeId: "ChIJ-store" }, 10)).toEqual(
+      STORED.map((url) => ({ url })),
+    );
+    expect(await h.service.photos({ placeId: "ChIJ-store" }, 1)).toEqual([{ url: STORED[0] }]);
+    expect(h.calls).toHaveLength(0);
+    expect(h.service.stats().used).toBe(0);
+  });
+
+  test("store miss: placeId sconosciuto → si raschia come prima", async () => {
+    const h = makeHarness({ extra: { findPlace: () => null } });
+    const photos = await h.service.photos({ placeId: "ChIJ-nuovo" }, 2);
+    expect(photos).toEqual([
+      { url: `${PHOTO_BASE}1=w480-h360-k-no` },
+      { url: `${PHOTO_BASE}2=w480-h360-k-no` },
+    ]);
+    expect(h.calls[0]!.url).toContain("/maps/place/?q=place_id:ChIJ-nuovo");
+    expect(h.service.stats().used).toBe(1);
+  });
+
+  test("store con `photos` vuoto o null, o lookup che lancia → si raschia", async () => {
+    for (const findPlace of [
+      () => ({ photos: [] }),
+      () => ({ photos: null }),
+      () => {
+        throw new Error("store giù");
+      },
+    ]) {
+      const h = makeHarness({ extra: { findPlace } });
+      const photos = await h.service.photos({ placeId: "ChIJ-vuoto" }, 1);
+      expect(photos).toEqual([{ url: `${PHOTO_BASE}1=w480-h360-k-no` }]);
+      expect(h.calls.length).toBeGreaterThan(0);
+      expect(h.service.stats().used).toBe(1);
+    }
+  });
+
+  test("senza placeId lo store non si consulta (solo nome/indirizzo → scraping)", async () => {
+    let calls = 0;
+    const h = makeHarness({
+      searchFeatureIds: [FEATURE_ID],
+      extra: {
+        findPlace: () => {
+          calls += 1;
+          return { photos: STORED };
+        },
+      },
+    });
+    const photos = await h.service.photos({ name: "Caffè Centrale" }, 1);
+    expect(photos).toEqual([{ url: `${PHOTO_BASE}1=w480-h360-k-no` }]);
+    expect(calls).toBe(0);
+    expect(h.calls[0]!.url).toContain("/search?tbm=map");
+  });
+
+  test("photoBytes con foto dallo store: scarica l'URL persistito, senza scraping", async () => {
+    const h = makeHarness({ extra: { findPlace: () => ({ photos: STORED }) } });
+    const bytes = await h.service.photoBytes({ placeId: "ChIJ-store" }, 1);
+    expect(bytes?.contentType).toBe("image/jpeg");
+    expect(Array.from(bytes?.bytes ?? [])).toEqual(Array.from(JPEG));
+    expect(h.calls.map((c) => c.url)).toEqual([STORED[1]]);
+    expect(h.service.stats().used).toBe(0);
+
+    // La variante large riscrive la misura solo sugli URL Google; uno di un altro host
+    // si scarica com'è (niente `=w1200…` appiccicato a caso).
+    const large = makeHarness({ extra: { findPlace: () => ({ photos: STORED }) } });
+    await large.service.photoBytes({ placeId: "ChIJ-store" }, 0, { large: true });
+    expect(large.calls.map((c) => c.url)).toEqual([
+      "https://lh3.googleusercontent.com/p/AF1QipOne=w1200-h900-k-no",
+    ]);
+
+    const other = "https://cdn.example.com/foto/1.jpg?w=100";
+    const plain = makeHarness({ extra: { findPlace: () => ({ photos: [other] }) } });
+    const found = await plain.service.photoBytes({ placeId: "ChIJ-altro" }, 0, { large: true });
+    expect(found?.contentType).toBe("image/jpeg");
+    expect(plain.calls.map((c) => c.url)).toEqual([other]);
+  });
+});
+
 describe("places photos: rotte /api/places/photos e /api/places/photo", () => {
   function makeApp(service: ReturnType<typeof createPlacePhotosService>) {
     const app = new Hono<AppEnv>();
@@ -460,6 +566,29 @@ describe("places photos: rotte /api/places/photos e /api/places/photo", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ photos: [] });
     expect(h.calls.map((c) => c.url)).toHaveLength(1);
+  });
+
+  test("GET /places/photos con placeId: gli URL dello store evitano lo scraping", async () => {
+    const h = makeHarness({
+      extra: { findPlace: (id) => (id === "ChIJ-store" ? { photos: [
+        "https://lh3.googleusercontent.com/p/AF1QipOne=w480-h360-k-no",
+      ] } : null) },
+    });
+    const app = makeApp(h.service);
+    const res = await app.request("/api/places/photos?placeId=ChIJ-store&limit=3");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { photos: Array<{ url: string }> };
+    expect(body.photos).toHaveLength(1);
+    const url = new URL(body.photos[0]!.url, "http://localhost");
+    expect(url.pathname).toBe("/api/places/photo");
+    expect(url.searchParams.get("placeId")).toBe("ChIJ-store");
+    expect(h.calls).toHaveLength(0);
+    expect(h.service.stats().used).toBe(0);
+    // Le foto escono comunque dal proxy bytes: la sorgente dell'URL non cambia il contratto.
+    const img = await app.request(body.photos[0]!.url);
+    expect(img.status).toBe(200);
+    expect(img.headers.get("content-type")).toBe("image/jpeg");
+    expect(h.calls).toHaveLength(1);
   });
 
   test("GET /places/photos senza parametri → { photos: [] }", async () => {

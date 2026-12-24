@@ -853,3 +853,140 @@ test("lo schema del plugin dichiara le tre tabelle", () => {
   expect(Object.keys(tripsSchema).sort()).toEqual(["tripsDays", "tripsDocuments", "tripsStages"]);
   expect(tripsDays).toBeDefined();
 });
+
+describe("dati POI nello DTO della tappa (ticket 251)", () => {
+  const PLACE = {
+    id: "uuid-poi",
+    placeId: "ChIJRoscioli",
+    osmId: "N240109189",
+    name: "Roscioli",
+    nameSecondary: "Roscioli Salumeria",
+    addressLocal: "Via dei Giubbonari 21, Roma",
+    addressEn: "Via dei Giubbonari 21, Rome",
+    lat: 41.8945,
+    lng: 12.4718,
+    hours: ["lun 12:00–16:00", "mar 12:00–16:00"],
+    rating: 4.6,
+    reviews: 3120,
+    photos: [
+      "https://lh3.googleusercontent.com/p/AF1QipOne=w480-h360-k-no",
+      "https://lh3.googleusercontent.com/p/AF1QipTwo=w480-h360-k-no",
+    ],
+    source: "google_maps" as const,
+    approx: false,
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+  };
+
+  function harnessWithPlaces(records: Record<string, typeof PLACE | null> = {}) {
+    const h = createHarness();
+    const asked: string[] = [];
+    const service = createTripsService({
+      db: h.db,
+      dataDir: h.dataDir,
+      placeLookup: (placeId) => {
+        asked.push(placeId);
+        return records[placeId] ?? null;
+      },
+    });
+    return { ...h, service, asked };
+  }
+
+  test("tappa con placeId nello store: `place` popolato (orari, foto, rating, indirizzi, approx)", () => {
+    const { service, asked } = harnessWithPlaces({ ChIJRoscioli: PLACE });
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Cena da Roscioli",
+      locationAddress: "Via dei Giubbonari 21, Roma",
+      placeId: "ChIJRoscioli",
+      lat: 41.8945,
+      lng: 12.4718,
+    });
+
+    expect(asked).toEqual(["ChIJRoscioli"]);
+    expect(stage.place).toEqual({
+      name: "Roscioli",
+      addressLocal: "Via dei Giubbonari 21, Roma",
+      addressEn: "Via dei Giubbonari 21, Rome",
+      hours: ["lun 12:00–16:00", "mar 12:00–16:00"],
+      rating: 4.6,
+      reviews: 3120,
+      photos: [
+        "https://lh3.googleusercontent.com/p/AF1QipOne=w480-h360-k-no",
+        "https://lh3.googleusercontent.com/p/AF1QipTwo=w480-h360-k-no",
+      ],
+      approx: false,
+    });
+
+    // Stesso arricchimento in lettura (lista) e dopo una PATCH.
+    expect(service.listStages(INSTANCE_A, day.id)[0]?.place).toEqual(stage.place);
+    const patched = service.updateStage(INSTANCE_A, stage.id, { timeSlot: "20:30" });
+    expect(patched?.place).toEqual(stage.place);
+    // Una PATCH che non cambia niente rilegge comunque il POI.
+    expect(service.updateStage(INSTANCE_A, stage.id, {})?.place).toEqual(stage.place);
+  });
+
+  test("tappa senza placeId → `place` è null e lo store non viene interrogato", () => {
+    const { service, asked } = harnessWithPlaces({ ChIJRoscioli: PLACE });
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Passeggiata",
+      locationAddress: "Piazza Navona, Roma",
+    });
+
+    expect(stage.place).toBeNull();
+    expect(service.listStages(INSTANCE_A)[0]?.place).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  test("placeId sconosciuto allo store → `place` null (nessun buco nel DTO)", () => {
+    const { service } = harnessWithPlaces({ ChIJRoscioli: PLACE });
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Posto mai salvato",
+      placeId: "ChIJMaiVisto",
+    });
+
+    expect(stage.place).toBeNull();
+    expect(service.listStages(INSTANCE_A)[0]?.place).toBeNull();
+    // Il `placeId` resta comunque nel DTO: è quello che il web gira alle rotte foto.
+    expect(stage.placeId).toBe("ChIJMaiVisto");
+  });
+
+  test("lookup che lancia (store non pronto) → `place` null, la tappa resta valida", () => {
+    const h = createHarness();
+    const service = createTripsService({
+      db: h.db,
+      dataDir: h.dataDir,
+      placeLookup: () => {
+        throw new Error("store giù");
+      },
+    });
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Cena",
+      placeId: "ChIJRoscioli",
+    });
+
+    expect(stage.place).toBeNull();
+    expect(service.listStages(INSTANCE_A, day.id)).toHaveLength(1);
+  });
+
+  test("senza lookup iniettato (default) e senza DB del Core: `place` null, nessuna eccezione", () => {
+    const h = createHarness();
+    const service = createTripsService({ db: h.db, dataDir: h.dataDir });
+    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    const stage = service.createStage(INSTANCE_A, {
+      dayId: day.id,
+      activityTitle: "Cena",
+      placeId: "ChIJRoscioli",
+    });
+
+    expect(stage.place).toBeNull();
+  });
+});

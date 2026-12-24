@@ -65,6 +65,7 @@ import { createCapabilitiesRoutes } from "./pi/capabilitiesRoutes";
 import { createLinkPreviewRoutes } from "./linkPreview/routes";
 import { createPlacePhotosService } from "./places/photos";
 import { createPlacePhotoRoutes } from "./places/routes";
+import { findStoredPlaceByPlaceId } from "./places/store";
 import type { BackendAppDefinition } from "./registry/types";
 import {
   createBackendRegistry,
@@ -617,9 +618,10 @@ export function createCore(config: CoreConfig): Core {
   api.route("/", createSkillRoutes({ db: database.db, dataDir: env.dataDir, getApp }));
   // Anteprime OpenGraph dei link nudi (ticket 181): fetcher lato server, cache e anti-SSRF.
   api.route("/", createLinkPreviewRoutes());
-  // Foto dei posti: scraping Google Maps con fallback silenzioso (lista vuota), proxy
-  // bytes e nessuna chiave (ticket 249: il ripiego su Places è stato rimosso).
-  const placePhotos = createPlacePhotosService({});
+  // Foto dei posti: prima gli URL persistiti nello store dei POI (ticket 251), poi lo
+  // scraping Google Maps con fallback silenzioso (lista vuota), proxy bytes e nessuna
+  // chiave (ticket 249: il ripiego su Places è stato rimosso).
+  const placePhotos = createPlacePhotosService({ findPlace: findStoredPlaceByPlaceId });
   api.route("/", createPlacePhotoRoutes({ service: placePhotos }));
   api.route("/", createCapabilitiesRoutes({ db: database.db, getApp, sessionHost }));
 

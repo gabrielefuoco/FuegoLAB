@@ -34,6 +34,32 @@ export interface TripDay {
   createdAt: string;
 }
 
+/**
+ * I dati del **POI** di una tappa, presi dallo store del Core (`places`, ticket 244): è
+ * quello che la pipeline keyless (243/249) ha portato a casa. La UI (ticket 251) mostra
+ * l'indirizzo locale come principale e quello EN come secondario, gli orari nel dettaglio,
+ * rating e recensioni **senza attribuzione**, le foto (`photos`) e l'etichetta «posizione
+ * stimata» quando `approx`.
+ *
+ * I campi assenti dal record sono `null` (o lista vuota per `photos`): mai buchi che
+ * costringono il web a distinguere fra `undefined` e `null`.
+ */
+export interface TripStagePlace {
+  name: string | null;
+  /** Indirizzo in lingua locale (via + civico, città): il principale in UI. */
+  addressLocal: string;
+  /** Traduzione EN/IT (dallo scraping Maps), secondaria; `null` se non c'era. */
+  addressEn: string | null;
+  /** Orari normalizzati (giorni/ore, già in italiano), `null` se non ci sono. */
+  hours: string[] | null;
+  rating: number | null;
+  reviews: number | null;
+  /** URL `http(s)` delle foto: 1 in card + fino a 10 nel visore (proxy byte invariato). */
+  photos: string[];
+  /** `true` = pin stimato da Nominatim (nessuna scheda Google Maps esatta). */
+  approx: boolean;
+}
+
 /** Una tappa di un giorno. */
 export interface TripStage {
   id: string;
@@ -51,6 +77,11 @@ export interface TripStage {
   /** I sotto-passi della tappa (in Viaggetto: `sub_steps`, json). */
   subSteps: string[];
   imageUrl: string | null;
+  /**
+   * I dati del POI (ticket 251): presente quando `placeId` trova un record nello store
+   * del Core, altrimenti `null` (tappa senza posto risolto o store senza quel posto).
+   */
+  place?: TripStagePlace | null;
   createdAt: string;
 }
 

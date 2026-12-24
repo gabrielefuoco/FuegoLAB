@@ -14,8 +14,14 @@
  * - nessuna dipendenza dalla rete.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { getDefaultDatabase, setDefaultDb } from "../../db/client";
 import { createTempTestDb, type TempTestDb } from "../../testing/db";
-import { createPlaceStore, type PlaceStore } from "../index";
+import {
+  createPlaceStore,
+  defaultPlaceStore,
+  findStoredPlaceByPlaceId,
+  type PlaceStore,
+} from "../index";
 
 let tdb: TempTestDb;
 let store: PlaceStore;
@@ -427,5 +433,47 @@ describe("place store: tabelle e vincoli", () => {
 
     const count = tdb.sqlite.query("SELECT COUNT(*) AS n FROM places").get() as { n: number };
     expect(count.n).toBe(0);
+  });
+});
+
+describe("store condiviso del Core (ticket 251)", () => {
+  test("defaultPlaceStore / findStoredPlaceByPlaceId leggono dal DB di default, in modo lazy", () => {
+    const tdb = createTempTestDb({ prefix: "places-default-" });
+    // Salva l'eventuale DB di default del processo e lo ripristina a fine test.
+    let previous: ReturnType<typeof getDefaultDatabase> | null = null;
+    try {
+      previous = getDefaultDatabase();
+    } catch {
+      previous = null;
+    }
+    try {
+      // Senza DB di default lo store condiviso non esplode: il posto è semplicemente `null`.
+      setDefaultDb(null);
+      expect(findStoredPlaceByPlaceId("ChIJPrima")).toBeNull();
+
+      setDefaultDb({ db: tdb.db, sqlite: tdb.sqlite, path: tdb.dbPath, close: () => {} });
+      createPlaceStore(tdb.db, { now: () => clock, newId: () => "uuid-default" }).upsert({
+        placeId: "ChIJDefault",
+        ...ROME,
+        hours: ["lun 12:00–16:00"],
+        rating: 4.5,
+        reviews: 120,
+        photos: ["https://lh3.googleusercontent.com/p/AF1QipDefault=w480-h360-k-no"],
+        source: "google_maps",
+      });
+
+      // L'istanza condivisa è stata costruita **all'import**, prima di questo DB: il Proxy
+      // lazy la lega al DB di default solo alla prima query.
+      const found = findStoredPlaceByPlaceId("ChIJDefault");
+      expect(found?.name).toBe("Roscioli");
+      expect(found?.photos).toEqual([
+        "https://lh3.googleusercontent.com/p/AF1QipDefault=w480-h360-k-no",
+      ]);
+      expect(defaultPlaceStore.byPlaceId("ChIJDefault")?.placeId).toBe("ChIJDefault");
+      expect(defaultPlaceStore.byPlaceId("ChIJSconosciuto")).toBeNull();
+    } finally {
+      setDefaultDb(previous);
+      tdb.cleanup();
+    }
   });
 });

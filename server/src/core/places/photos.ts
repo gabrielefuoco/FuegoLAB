@@ -32,6 +32,12 @@ import type { FetchLike } from "./fetch";
  *
  * ToS Google: lo scraping è una scelta esplicita dell'utente («Provo scraping Maps»);
  * qui resta confinato, con cache breve e nessun salvataggio oltre i bytes delle foto.
+ *
+ * Ticket 251: gli **URL persistiti** nello store dei POI (`places`) vengono prima dello
+ * scraping. Se `input.placeId` c'è e lo store ha il posto con `photos` non vuoto, la lista
+ * è quella (fino a `limit`, `PlacePhoto[]`) senza rete e senza consumare il tetto
+ * giornaliero; store assente, posto sconosciuto o `photos` vuoto → si raschia come prima.
+ * Il proxy `/api/places/photo` continua a servire i bytes: cambia solo da dove arriva l'URL.
  */
 
 export const PHOTOS_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -98,9 +104,22 @@ export interface PlacePhotoBytesOptions {
   large?: boolean;
 }
 
+/** Il minimo che serve dello store dei POI: le foto persistite (ticket 244). */
+export interface StoredPlacePhotos {
+  photos: string[] | null;
+}
+
+/**
+ * Lookup iniettabile nello store dei POI per `place_id` (`null` = posto sconosciuto).
+ * In `core.ts` è `findStoredPlaceByPlaceId`; nei test un oggetto finto, niente DB.
+ */
+export type PlacePhotosLookup = (placeId: string) => StoredPlacePhotos | null;
+
 export interface PlacePhotosOptions {
   fetchImpl?: FetchLike;
   now?: () => number;
+  /** Store dei POI (ticket 251): i suoi URL vincono sullo scraping. Assente = solo scraping. */
+  findPlace?: PlacePhotosLookup;
   /** TTL della cache foto (default 7 giorni, tetto 30). */
   cacheTtlMs?: number;
   cacheMaxEntries?: number;
@@ -233,6 +252,7 @@ export function createPlacePhotosService(
       ? options.timeoutMs
       : PHOTOS_DEFAULT_TIMEOUT_MS;
   const mapsBase = (options.mapsBaseUrl ?? MAPS_BASE_DEFAULT).replace(/\/+$/, "");
+  const findPlace = options.findPlace;
 
   interface ListEntry {
     photos: PlacePhoto[];
@@ -360,6 +380,31 @@ export function createPlacePhotosService(
     return [];
   }
 
+  /**
+   * Le foto già persistite nello store (ticket 251): `placeId` → `photos`. Vuoto se il
+   * posto non c'è, se non ha foto o se lo store non risponde: in quel caso si raschia.
+   */
+  function storedPhotos(input: PlacePhotoInput, clamped: number): PlacePhoto[] {
+    const placeId = input.placeId?.trim();
+    if (!placeId || !findPlace) return [];
+    let record: StoredPlacePhotos | null = null;
+    try {
+      record = findPlace(placeId);
+    } catch {
+      record = null;
+    }
+    const photos = record?.photos;
+    if (!Array.isArray(photos)) return [];
+    const urls: string[] = [];
+    for (const entry of photos) {
+      if (typeof entry !== "string") continue;
+      const url = entry.trim();
+      if (url.length > 0) urls.push(url);
+      if (urls.length >= clamped) break;
+    }
+    return urls.map((url) => ({ url }));
+  }
+
   async function photos(
     input: PlacePhotoInput,
     limit = PHOTOS_DEFAULT_LIMIT,
@@ -370,6 +415,9 @@ export function createPlacePhotosService(
       Number.isFinite(limit) && limit > 0
         ? Math.min(Math.floor(limit), PHOTOS_MAX_PER_PLACE)
         : PHOTOS_DEFAULT_LIMIT;
+    // Gli URL persistiti vincono: nessuno scraping, nessun conteggio `used`.
+    const stored = storedPhotos(input, clamped);
+    if (stored.length > 0) return stored;
     const current = now();
     const cached = listCache.get(key);
     if (cached) {
@@ -466,10 +514,14 @@ export function createPlacePhotosService(
     const list = await photos(input, PHOTOS_MAX_PER_PLACE);
     const photo = list[index];
     if (!photo) return null;
-    // Variante large: se Google non la serve, si ripiega sulla misura della card.
+    // Variante large: se Google non la serve, si ripiega sulla misura della card. La coda
+    // `=w…` si riscrive solo sugli URL `googleusercontent` (quelli raschiati): un URL
+    // persistito di un'altra forma si scarica com'è.
+    const largeUrl = isPhotoUrl(photo.url)
+      ? sizedPhotoUrl(photo.url, PHOTOS_LARGE_SIZE_SUFFIX)
+      : photo.url;
     const found = large
-      ? ((await fetchImage(sizedPhotoUrl(photo.url, PHOTOS_LARGE_SIZE_SUFFIX))) ??
-        (await fetchImage(photo.url)))
+      ? ((await fetchImage(largeUrl)) ?? (await fetchImage(photo.url)))
       : await fetchImage(photo.url);
     if (!found) return null;
     const ttl = cacheTtlMs > 0 ? cacheTtlMs : 0;

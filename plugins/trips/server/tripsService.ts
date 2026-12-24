@@ -4,7 +4,12 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { db as defaultDb } from "@core/db/client";
 import type { HitlTransaction } from "@core/hitl/handlerTypes";
 import { AppError } from "@core/http/errors";
-import { geocodeAddress, type NominatimClient } from "@core/places";
+import {
+  findStoredPlaceByPlaceId,
+  geocodeAddress,
+  type NominatimClient,
+  type PlaceRecord,
+} from "@core/places";
 import { isInsideWorkspace, workspaceDirFor } from "@core/workspace/paths";
 import type {
   CreateTripDayInput,
@@ -13,6 +18,7 @@ import type {
   TripDay,
   TripDocument,
   TripStage,
+  TripStagePlace,
   UpdateTripDayInput,
   UpdateTripStageInput,
 } from "../types";
@@ -75,6 +81,12 @@ export interface DayAnchorInput {
   anchorLng?: number | null;
 }
 
+/**
+ * Lookup del **POI** nello store del Core (ticket 244/251) per `place_id`: `null` se il
+ * posto non c'è. Iniettabile nei test (niente DB del Core); default lo store condiviso.
+ */
+export type PlaceLookup = (placeId: string) => PlaceRecord | null;
+
 export interface TripsServiceDeps {
   db?: TripsDatabase;
   /** Cartella dati: i workspace stanno in `<dataDir>/workspaces/<instanceId>`. Default: `DATA_DIR`. */
@@ -83,6 +95,8 @@ export interface TripsServiceDeps {
   now?: () => Date;
   /** Geocodifica delle ancore iniettabile (test): default Nominatim condiviso (245). */
   geocode?: GeocodeAddress;
+  /** Lookup dei POI iniettabile (test): default lo store condiviso del Core (251). */
+  placeLookup?: PlaceLookup;
 }
 
 export interface ResolvedDocumentFile {
@@ -220,7 +234,24 @@ function toDayDto(row: typeof tripsDays.$inferSelect): TripDay {
   };
 }
 
-function toStageDto(row: typeof tripsStages.$inferSelect): TripStage {
+/** Il record dello store → i campi del POI che il DTO della tappa espone (ticket 251). */
+function toStagePlace(record: PlaceRecord): TripStagePlace {
+  return {
+    name: record.name ?? null,
+    addressLocal: record.addressLocal,
+    addressEn: record.addressEn ?? null,
+    hours: record.hours ?? null,
+    rating: record.rating ?? null,
+    reviews: record.reviews ?? null,
+    photos: record.photos ?? [],
+    approx: Boolean(record.approx),
+  };
+}
+
+function toStageDto(
+  row: typeof tripsStages.$inferSelect,
+  place: TripStagePlace | null = null,
+): TripStage {
   return {
     id: row.id,
     dayId: row.dayId,
@@ -235,6 +266,7 @@ function toStageDto(row: typeof tripsStages.$inferSelect): TripStage {
     placeId: row.placeId,
     subSteps: parseSubSteps(row.subStepsJson),
     imageUrl: row.imageUrl,
+    place,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -286,6 +318,22 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
   const dataDir = deps.dataDir;
   const now = deps.now ?? (() => new Date());
   const geocode = deps.geocode ?? defaultGeocode();
+  const lookupPlace = deps.placeLookup ?? findStoredPlaceByPlaceId;
+
+  /**
+   * Il POI della tappa (ticket 251): `null` se la tappa non ha `placeId`, se lo store non
+   * ha quel posto o se il lookup non risponde — la tappa resta valida lo stesso.
+   */
+  function stagePlaceOf(placeId: string | null): TripStagePlace | null {
+    const key = placeId?.trim();
+    if (!key) return null;
+    try {
+      const record = lookupPlace(key);
+      return record ? toStagePlace(record) : null;
+    } catch {
+      return null;
+    }
+  }
 
   /** `<dataDir>/workspaces/<instanceId>`, o `null` se l'id non è un segmento valido. */
   function workspaceDirOf(instanceId: string): string | null {
@@ -468,7 +516,7 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
         .where(where)
         .orderBy(asc(tripsStages.sortOrder), asc(tripsStages.createdAt), asc(tripsStages.id))
         .all()
-        .map(toStageDto);
+        .map((row) => toStageDto(row, stagePlaceOf(row.placeId)));
     },
 
     async geocodeDayAnchor(instanceId, input, dayId) {
@@ -535,7 +583,7 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
         })
         .returning()
         .get();
-      return toStageDto(row!);
+      return toStageDto(row!, stagePlaceOf(row!.placeId));
     },
 
     updateStage(instanceId, stageId, patch) {
@@ -574,7 +622,9 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
       }
       if (patch.imageUrl !== undefined) updates.imageUrl = nullableText(patch.imageUrl);
 
-      if (Object.keys(updates).length === 0) return toStageDto(existing);
+      if (Object.keys(updates).length === 0) {
+        return toStageDto(existing, stagePlaceOf(existing.placeId));
+      }
 
       const row = database
         .update(tripsStages)
@@ -582,7 +632,7 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
         .where(and(eq(tripsStages.instanceId, instanceId), eq(tripsStages.id, stageId)))
         .returning()
         .get();
-      return row ? toStageDto(row) : null;
+      return row ? toStageDto(row, stagePlaceOf(row.placeId)) : null;
     },
 
     deleteStage(instanceId, stageId) {

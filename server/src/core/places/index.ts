@@ -75,6 +75,8 @@ export {
 } from "./tools";
 export {
   createPlaceStore,
+  defaultPlaceStore,
+  findStoredPlaceByPlaceId,
   type PlaceRecord,
   type PlaceSource,
   type PlaceStore,
@@ -110,9 +112,11 @@ export {
   type PlacePhotoBytes,
   type PlacePhotoBytesOptions,
   type PlacePhotoInput,
+  type PlacePhotosLookup,
   type PlacePhotosOptions,
   type PlacePhotosService,
   type PlacePhotosStats,
+  type StoredPlacePhotos,
 } from "./photos";
 export {
   createPlacePhotoRoutes,
