@@ -89,6 +89,7 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   cerca: "Cerco su YACA...",
   anteprima: "Genero l'anteprima...",
   dettaglio_titolo: "Leggo la scheda del titolo...",
+  analizza_home: "Analizzo la qualità della home...",
   scrivi_cura: "Salvo e compilo la cura...",
   compila: "Compilo la home...",
   istantanee: "Leggo le istantanee salvate...",
@@ -127,6 +128,13 @@ const MAX_PREVIEW_CARDS = 20;
 const MAX_CATALOGS_PER_GROUP = 50;
 const MAX_LIBRARY_ITEMS = 60;
 const MAX_WATCHED_PREVIEW_ITEMS = 60;
+const MAX_ANALYSIS_PAIRS = 15;
+const MAX_ANALYSIS_EXAMPLES = 3;
+const MAX_ANALYSIS_SHARED_SEEDS = 5;
+const MAX_ANALYSIS_UNCOVERED_SEEDS = 20;
+const DEFAULT_ANALYSIS_SHARED_TITLES = 3;
+const DEFAULT_ANALYSIS_NEAR_EMPTY = 4;
+const DEFAULT_ANALYSIS_SEED_JACCARD = 0.5;
 
 const OptionalProfileId = Type.Optional(
   Type.String({
@@ -288,6 +296,37 @@ const DetailParamsSchema = Type.Object({
     Type.Union([Type.Literal("movie"), Type.Literal("series")], {
       description:
         "Medium del titolo (movie o series): passalo sempre quando lo conosci. Se manca, il tool lo deduce solo se il tmdbId esiste per un solo medium; se è ambiguo rifiuta con codice medium_ambiguo.",
+    }),
+  ),
+});
+
+const AnalyzeHomeParamsSchema = Type.Object({
+  profileId: OptionalProfileId,
+  includiSpente: Type.Optional(
+    Type.Boolean({
+      description:
+        "Se true include anche le righe spente nell'analisi (default false: controlla solo la home attiva).",
+    }),
+  ),
+  sogliaTitoliComuni: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: 100,
+      description: `Minimo di titoli in comune per segnalare una coppia di righe (default ${DEFAULT_ANALYSIS_SHARED_TITLES}).`,
+    }),
+  ),
+  sogliaQuasiVuota: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: 20,
+      description: `Numero massimo di titoli sotto o pari al quale una riga è considerata quasi vuota (default ${DEFAULT_ANALYSIS_NEAR_EMPTY}; 0 è sempre vuota).`,
+    }),
+  ),
+  sogliaSovrapposizioneSemi: Type.Optional(
+    Type.Number({
+      minimum: 0.1,
+      maximum: 1,
+      description: `Soglia minima di Jaccard (0.1-1, default ${DEFAULT_ANALYSIS_SEED_JACCARD}) per segnalare due righe dell'agente con semi molto sovrapposti (set identici e sottoinsiemi sono sempre segnalati).`,
     }),
   ),
 });
@@ -928,6 +967,371 @@ function compactRow(entry: unknown, maxTitoli: number) {
     totaleTitoli: rawTitoli.length,
     titoliTroncati: rawTitoli.length > maxTitoli,
     titoli: rawTitoli.slice(0, maxTitoli),
+  };
+}
+
+type AnalysisSeverity = "alta" | "media" | "bassa";
+
+const SEVERITY_RANK: Record<AnalysisSeverity, number> = {
+  alta: 3,
+  media: 2,
+  bassa: 1,
+};
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function canonicalTitleKey(raw: unknown, rowMedium: FilmMedium | null): string | null {
+  const item = asRecord(raw);
+  const rawKey = asString(item.key) ?? asString(item.chiave);
+  if (rawKey && parseChiaveSeme(rawKey)) {
+    const parsed = parseChiaveSeme(rawKey)!;
+    return chiaveSeme(parsed.medium, parsed.tmdbId);
+  }
+  const tmdbId =
+    typeof item.tmdbId === "number" && Number.isSafeInteger(item.tmdbId) && item.tmdbId > 0
+      ? item.tmdbId
+      : null;
+  if (tmdbId !== null) {
+    const medium = normalizeFilmMedium(item.medium ?? item.type) ?? rowMedium;
+    return medium ? chiaveSeme(medium, tmdbId) : `#${tmdbId}`;
+  }
+  return rawKey ?? asString(item.id);
+}
+
+function titleDisplayName(raw: unknown): string | undefined {
+  const item = asRecord(raw);
+  return asString(item.titolo) ?? asString(item.title) ?? asString(item.name) ?? undefined;
+}
+
+/**
+ * Calcola in locale la qualità della home viva (`righe` + `semi`) senza chiamate extra.
+ *
+ * Perché: evita all'agente di confrontare a mano decine di titoli per accorgersi di righe
+ * doppie o sinonime, righe vuote, semi del profilo scoperti o righe dell'agente con gli
+ * stessi semi. Usa le chiavi canoniche `movie:<id>` / `tv:<id>` così film e serie con lo
+ * stesso tmdbId (es. 1420) non risultano falsamente duplicati.
+ */
+function analyzeHomeSnapshot(
+  rawRows: readonly unknown[],
+  seeds: readonly YacaSeed[],
+  options: {
+    includiSpente: boolean;
+    sogliaTitoliComuni: number;
+    sogliaQuasiVuota: number;
+    sogliaSovrapposizioneSemi: number;
+  },
+) {
+  const seedTitles = new Map<string, string>();
+  for (const seed of seeds) {
+    if (seed.chiave && seed.titolo) {
+      seedTitles.set(seed.chiave, seed.titolo);
+    }
+  }
+
+  let righeSpenteEscluse = 0;
+  const analyzedRows: Array<{
+    rowId: string;
+    nome: string;
+    origine: string;
+    stato: string;
+    medium: string;
+    titoliSet: Set<string>;
+    titoliLabel: Map<string, string>;
+    semiSet: Set<string>;
+    semiTmdbIds: Set<number>;
+  }> = [];
+
+  for (const entry of rawRows) {
+    const row = asRecord(entry);
+    const stato = asString(row.stato) ?? "accesa";
+    if (!options.includiSpente && stato === "spenta") {
+      righeSpenteEscluse++;
+      continue;
+    }
+    const rowId = asString(row.rowId) ?? "";
+    const nome = asString(row.nome) ?? rowId;
+    const origine = asString(row.origine) ?? "motore";
+    const mediumStr = asString(row.medium) ?? "";
+    const rowMedium = normalizeFilmMedium(row.medium);
+
+    const titoliSet = new Set<string>();
+    const titoliLabel = new Map<string, string>();
+    const rawTitoli = Array.isArray(row.titoli) ? row.titoli : [];
+    for (const rawTitle of rawTitoli) {
+      const key = canonicalTitleKey(rawTitle, rowMedium);
+      if (!key) continue;
+      titoliSet.add(key);
+      const label = titleDisplayName(rawTitle) ?? seedTitles.get(key);
+      if (label && !titoliLabel.has(key)) {
+        titoliLabel.set(key, label);
+      }
+    }
+
+    const semiSet = new Set<string>();
+    const semiTmdbIds = new Set<number>();
+    const normalizedKeys = normalizzaSemiChiavi(row).filter((k) => k.length > 0);
+    for (const key of normalizedKeys) {
+      semiSet.add(key);
+      const parsed = parseChiaveSeme(key);
+      if (parsed) semiTmdbIds.add(parsed.tmdbId);
+    }
+    if (semiSet.size === 0 && Array.isArray(row.semiChiavi)) {
+      for (const rawKey of row.semiChiavi) {
+        const parsed = parseChiaveSeme(rawKey);
+        if (!parsed) continue;
+        semiSet.add(chiaveSeme(parsed.medium, parsed.tmdbId));
+        semiTmdbIds.add(parsed.tmdbId);
+      }
+    }
+
+    analyzedRows.push({
+      rowId,
+      nome,
+      origine,
+      stato,
+      medium: mediumStr,
+      titoliSet,
+      titoliLabel,
+      semiSet,
+      semiTmdbIds,
+    });
+  }
+
+  // 1. Righe vuote o quasi vuote (0 = alta, <= soglia = media).
+  const righeVuoteAll = analyzedRows
+    .filter((r) => r.titoliSet.size <= options.sogliaQuasiVuota)
+    .map((r) => ({
+      rowId: r.rowId,
+      nome: r.nome,
+      origine: r.origine,
+      stato: r.stato,
+      medium: r.medium,
+      totaleTitoli: r.titoliSet.size,
+      tipo: (r.titoliSet.size === 0 ? "vuota" : "quasi_vuota") as "vuota" | "quasi_vuota",
+      gravita: (r.titoliSet.size === 0 ? "alta" : "media") as "alta" | "media",
+    }))
+    .sort((a, b) => a.totaleTitoli - b.totaleTitoli || a.rowId.localeCompare(b.rowId));
+
+  // 2. Righe dell'agente con set di semi identici, sottoinsiemi o in forte sovrapposizione.
+  const agentRows = analyzedRows.filter((r) => r.origine === "agente" && r.semiSet.size > 0);
+  const coppieSemiAgenteAll: Array<{
+    rigaA: { rowId: string; nome: string; semi: number };
+    rigaB: { rowId: string; nome: string; semi: number };
+    semiComuni: number;
+    jaccard: number;
+    quotaMin: number;
+    identici: boolean;
+    motivo: "semi_identici" | "sottoinsieme" | "sovrapposizione_semi";
+    gravita: "alta" | "media";
+    esempiSemi: string[];
+  }> = [];
+
+  for (let i = 0; i < agentRows.length; i++) {
+    const a = agentRows[i]!;
+    for (let j = i + 1; j < agentRows.length; j++) {
+      const b = agentRows[j]!;
+      const shared: string[] = [];
+      for (const key of a.semiSet) {
+        if (b.semiSet.has(key)) shared.push(key);
+      }
+      if (shared.length === 0) continue;
+
+      const union = a.semiSet.size + b.semiSet.size - shared.length;
+      const minSize = Math.min(a.semiSet.size, b.semiSet.size);
+      const jaccard = shared.length / union;
+      const quotaMin = shared.length / minSize;
+      const identici = a.semiSet.size === b.semiSet.size && shared.length === a.semiSet.size;
+      const isSubset = !identici && quotaMin === 1;
+
+      if (!identici && !isSubset && jaccard < options.sogliaSovrapposizioneSemi) continue;
+
+      const motivo = identici
+        ? "semi_identici"
+        : isSubset
+          ? "sottoinsieme"
+          : "sovrapposizione_semi";
+      const gravita: "alta" | "media" =
+        identici || isSubset || jaccard >= 0.75 ? "alta" : "media";
+
+      coppieSemiAgenteAll.push({
+        rigaA: { rowId: a.rowId, nome: a.nome, semi: a.semiSet.size },
+        rigaB: { rowId: b.rowId, nome: b.nome, semi: b.semiSet.size },
+        semiComuni: shared.length,
+        jaccard: round2(jaccard),
+        quotaMin: round2(quotaMin),
+        identici,
+        motivo,
+        gravita,
+        esempiSemi: shared.sort().slice(0, MAX_ANALYSIS_SHARED_SEEDS),
+      });
+    }
+  }
+  coppieSemiAgenteAll.sort(
+    (a, b) =>
+      SEVERITY_RANK[b.gravita] - SEVERITY_RANK[a.gravita] ||
+      Number(b.identici) - Number(a.identici) ||
+      b.jaccard - a.jaccard ||
+      b.semiComuni - a.semiComuni ||
+      a.rigaA.rowId.localeCompare(b.rigaA.rowId) ||
+      a.rigaB.rowId.localeCompare(b.rigaB.rowId),
+  );
+
+  // 3. Titoli in comune tra coppie di righe (con 2–3 esempi compatti per coppia).
+  const coppieTitoliComuniAll: Array<{
+    rigaA: { rowId: string; nome: string; origine: string; titoli: number };
+    rigaB: { rowId: string; nome: string; origine: string; titoli: number };
+    titoliComuni: number;
+    jaccard: number;
+    quotaMin: number;
+    gravita: AnalysisSeverity;
+    esempi: Array<{ chiave: string; titolo?: string }>;
+  }> = [];
+
+  for (let i = 0; i < analyzedRows.length; i++) {
+    const a = analyzedRows[i]!;
+    if (a.titoliSet.size === 0) continue;
+    for (let j = i + 1; j < analyzedRows.length; j++) {
+      const b = analyzedRows[j]!;
+      if (b.titoliSet.size === 0) continue;
+
+      const shared: Array<{ chiave: string; titolo?: string }> = [];
+      for (const key of a.titoliSet) {
+        if (!b.titoliSet.has(key)) continue;
+        const titolo = a.titoliLabel.get(key) ?? b.titoliLabel.get(key);
+        shared.push(titolo ? { chiave: key, titolo } : { chiave: key });
+      }
+      if (shared.length < options.sogliaTitoliComuni) continue;
+
+      const union = a.titoliSet.size + b.titoliSet.size - shared.length;
+      const minSize = Math.min(a.titoliSet.size, b.titoliSet.size);
+      const jaccard = shared.length / union;
+      const quotaMin = shared.length / minSize;
+      const gravita: AnalysisSeverity =
+        quotaMin >= 0.5 || jaccard >= 0.4
+          ? "alta"
+          : quotaMin >= 0.25 || shared.length >= 5
+            ? "media"
+            : "bassa";
+
+      // Preferisce mostrare prima gli esempi con titolo leggibile.
+      shared.sort(
+        (x, y) =>
+          Number(Boolean(y.titolo)) - Number(Boolean(x.titolo)) ||
+          x.chiave.localeCompare(y.chiave),
+      );
+
+      coppieTitoliComuniAll.push({
+        rigaA: { rowId: a.rowId, nome: a.nome, origine: a.origine, titoli: a.titoliSet.size },
+        rigaB: { rowId: b.rowId, nome: b.nome, origine: b.origine, titoli: b.titoliSet.size },
+        titoliComuni: shared.length,
+        jaccard: round2(jaccard),
+        quotaMin: round2(quotaMin),
+        gravita,
+        esempi: shared.slice(0, MAX_ANALYSIS_EXAMPLES),
+      });
+    }
+  }
+  coppieTitoliComuniAll.sort(
+    (a, b) =>
+      SEVERITY_RANK[b.gravita] - SEVERITY_RANK[a.gravita] ||
+      b.quotaMin - a.quotaMin ||
+      b.titoliComuni - a.titoliComuni ||
+      a.rigaA.rowId.localeCompare(b.rigaA.rowId) ||
+      a.rigaB.rowId.localeCompare(b.rigaB.rowId),
+  );
+
+  // 4. Semi positivi del profilo non coperti da nessuna riga analizzata.
+  // I `negative` si escludono di proposito: un titolo scartato non deve finire in una riga.
+  const coveredKeys = new Set<string>();
+  const coveredTmdbIds = new Set<number>();
+  for (const r of analyzedRows) {
+    for (const key of r.semiSet) coveredKeys.add(key);
+    for (const id of r.semiTmdbIds) coveredTmdbIds.add(id);
+  }
+
+  const seenSeeds = new Set<string>();
+  const positiveSeeds: YacaSeed[] = [];
+  for (const seed of seeds) {
+    if (seed.tipo === "negative") continue;
+    const identity = seed.chiave ?? `#${seed.tmdbId}`;
+    if (seenSeeds.has(identity)) continue;
+    seenSeeds.add(identity);
+    positiveSeeds.push(seed);
+  }
+
+  const semiScopertiAll = positiveSeeds
+    .filter((seed) =>
+      seed.chiave ? !coveredKeys.has(seed.chiave) : !coveredTmdbIds.has(seed.tmdbId),
+    )
+    .map((seed) => {
+      const gravita: AnalysisSeverity =
+        seed.tipo === "loved" ? "alta" : seed.tipo === "liked" ? "media" : "bassa";
+      return {
+        tmdbId: seed.tmdbId,
+        ...(seed.chiave ? { chiave: seed.chiave } : {}),
+        ...(seed.medium ? { medium: seed.medium } : {}),
+        titolo: seed.titolo,
+        tipo: seed.tipo,
+        ...(seed.peso !== undefined ? { peso: seed.peso } : {}),
+        gravita,
+        _atMs: seed.at ? Date.parse(seed.at) : Number.NaN,
+      };
+    })
+    .sort((a, b) => {
+      const sev = SEVERITY_RANK[b.gravita] - SEVERITY_RANK[a.gravita];
+      if (sev !== 0) return sev;
+      const pesoDiff = (b.peso ?? -1) - (a.peso ?? -1);
+      if (pesoDiff !== 0) return pesoDiff;
+      const aValid = Number.isFinite(a._atMs);
+      const bValid = Number.isFinite(b._atMs);
+      if (aValid && bValid && a._atMs !== b._atMs) return b._atMs - a._atMs;
+      if (aValid !== bValid) return aValid ? -1 : 1;
+      return a.tmdbId - b.tmdbId;
+    })
+    .map(({ _atMs: _, ...rest }) => rest);
+
+  let maxRank = 0;
+  for (const item of righeVuoteAll) maxRank = Math.max(maxRank, SEVERITY_RANK[item.gravita]);
+  for (const item of coppieSemiAgenteAll) maxRank = Math.max(maxRank, SEVERITY_RANK[item.gravita]);
+  for (const item of coppieTitoliComuniAll) {
+    maxRank = Math.max(maxRank, SEVERITY_RANK[item.gravita]);
+  }
+  for (const item of semiScopertiAll) maxRank = Math.max(maxRank, SEVERITY_RANK[item.gravita]);
+  const gravitaMassima: AnalysisSeverity | "nessuna" =
+    maxRank === 3 ? "alta" : maxRank === 2 ? "media" : maxRank === 1 ? "bassa" : "nessuna";
+
+  const coppieSemiAgente = coppieSemiAgenteAll.slice(0, MAX_ANALYSIS_PAIRS);
+  const coppieTitoliComuni = coppieTitoliComuniAll.slice(0, MAX_ANALYSIS_PAIRS);
+  const semiScoperti = semiScopertiAll.slice(0, MAX_ANALYSIS_UNCOVERED_SEEDS);
+  const troncato =
+    coppieSemiAgenteAll.length > coppieSemiAgente.length ||
+    coppieTitoliComuniAll.length > coppieTitoliComuni.length ||
+    semiScopertiAll.length > semiScoperti.length;
+
+  return {
+    sommario: {
+      righeAnalizzate: analyzedRows.length,
+      righeAgente: analyzedRows.filter((r) => r.origine === "agente").length,
+      righeMotore: analyzedRows.filter((r) => r.origine === "motore").length,
+      righeSpenteEscluse,
+      semiProfilo: positiveSeeds.length,
+      coppieTitoliComuni: coppieTitoliComuniAll.length,
+      righeVuoteOQuasi: righeVuoteAll.length,
+      semiScoperti: semiScopertiAll.length,
+      coppieSemiAgente: coppieSemiAgenteAll.length,
+      gravitaMassima,
+      soglie: options,
+    },
+    troncato,
+    righeVuote: righeVuoteAll,
+    coppieSemiAgente,
+    coppieTitoliComuni,
+    semiScoperti,
+    ...(gravitaMassima === "nessuna"
+      ? { nota: "Nessuna sovrapposizione, riga vuota o seme scoperto rilevato." }
+      : {}),
   };
 }
 
@@ -1707,6 +2111,60 @@ export function createTools(
             if (err instanceof MediumAmbiguoError) return mediumAmbiguoData(err);
             throw err;
           }
+        });
+      },
+    },
+
+    {
+      name: "analizza_home",
+      label: FILM_TOOL_LABELS.analizza_home!,
+      description:
+        "Analizza in locale la qualità dell'istantanea viva (`GET /api/agent/v1/rows` con `semiChiavi` tipizzate e `GET /api/agent/v1/seeds`) per individuare: righe vuote o quasi, righe dell'agente con set di semi identici/sottoinsiemi/sovrapposti, coppie di righe con titoli in comune (conteggio e 2–3 esempi) e semi positivi del profilo scoperti. Output compatto ordinato per gravità (`alta` | `media` | `bassa`). Chiamalo prima di creare nuove righe e dopo `compila`.",
+      parameters: AnalyzeHomeParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof AnalyzeHomeParamsSchema>) {
+        return runCall(async (instanceId) => {
+          const qs = buildQuery({ profileId: params.profileId });
+          const [rowsPayloadRaw, seedsPayloadRaw] = await Promise.all([
+            yaca.requestForInstance(instanceId, `/api/agent/v1/rows${qs}`, {
+              method: "GET",
+            }),
+            yaca.requestForInstance(instanceId, `/api/agent/v1/seeds${qs}`, {
+              method: "GET",
+            }),
+          ]);
+          const rowsPayload = asRecord(rowsPayloadRaw);
+          const seedsPayload = asRecord(seedsPayloadRaw);
+          const rawRows = Array.isArray(rowsPayload.righe) ? rowsPayload.righe : [];
+          const seeds = normalizeYacaSeeds(seedsPayload.semi);
+
+          const sogliaTitoliComuni = clampInt(
+            params.sogliaTitoliComuni,
+            DEFAULT_ANALYSIS_SHARED_TITLES,
+            1,
+            100,
+          );
+          const sogliaQuasiVuota = clampInt(
+            params.sogliaQuasiVuota,
+            DEFAULT_ANALYSIS_NEAR_EMPTY,
+            1,
+            20,
+          );
+          const sogliaSovrapposizioneSemi =
+            typeof params.sogliaSovrapposizioneSemi === "number" &&
+            Number.isFinite(params.sogliaSovrapposizioneSemi)
+              ? Math.min(Math.max(params.sogliaSovrapposizioneSemi, 0.1), 1)
+              : DEFAULT_ANALYSIS_SEED_JACCARD;
+
+          const analysis = analyzeHomeSnapshot(rawRows, seeds, {
+            includiSpente: params.includiSpente === true,
+            sogliaTitoliComuni,
+            sogliaQuasiVuota,
+            sogliaSovrapposizioneSemi,
+          });
+          return {
+            ...(rowsPayload.versioni !== undefined ? { versioni: rowsPayload.versioni } : {}),
+            ...analysis,
+          };
         });
       },
     },
