@@ -2,12 +2,12 @@
 id: 250
 title: "Trips web: TripMap su Leaflet + tile OSM — zero chiavi nel progetto"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: M19
 created: 2026-12-24
-closed: null
+closed: 2026-12-24
 ---
 
 ## Question
@@ -47,3 +47,18 @@ fit-bounds, filtro giorno/tutto il viaggio, popup con nome/orario/indirizzo/link
 - Attribuzione OSM e tile pubbliche: uso familiare ok; se cresce il traffico, valutare tile
   provider/self-host.
 - Leaflet non ha AdvancedMarker: i pin numerati sono `divIcon` HTML (riusare lo stile attuale).
+
+## Resolution
+
+Fatto (commit `044cd48`, mergiato in `b426807`; ritocchi dalla review in `4819e81`):
+`TripMap` riscritto su **Leaflet + tile OSM** (attribuzione «© OpenStreetMap contributors»),
+marker numerati/colorati per giorno come `divIcon`, polilinee di giornata, fit-bounds, popup con
+link a Google Maps, stato vuoto e avviso tappe senza coordinate; **filtro Giorno / Tutto il viaggio**
+con `SegmentedControl` (scope `day`/`trip` su `visibleMarkers`/`routeLines`/`fitPoints`);
+**marker dell'ancora** quando `anchorApprox` con etichetta «posizione stimata» (badge `Chip` con
+tono `warning`, condiviso con `TripsPanel`). Rimossi `plugins/trips/web/googleMaps.ts` e le
+variabili `VITE_GOOGLE_MAPS_DEMO_KEY`/`VITE_GOOGLE_MAPS_MAP_ID` da `.env.example`, `Dockerfile`,
+`docker-compose.yml` e i18n; aggiunte `leaflet` + `@types/leaflet` nel workspace web. Test web
+aggiornati (fake Leaflet adapter in `tripsView.test.tsx`, `mapUtils.test.ts` senza Google);
+`bun test plugins/trips/web` verde, typecheck e build web puliti; nessun `googleapis.com/maps` né
+`VITE_GOOGLE_MAPS_*` residuo nel codice/config.
