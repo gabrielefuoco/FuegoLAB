@@ -623,6 +623,32 @@ const ProposeChangeParamsSchema = Type.Object({
 });
 
 const CatalogsParamsSchema = Type.Object({
+  q: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 100,
+      description:
+        "Filtro testuale opzionale (case-insensitive) su nome o id del catalogo, utile quando i cataloghi disponibili sono molti e troncati.",
+    }),
+  ),
+  gruppo: Type.Optional(
+    Type.Union(
+      [
+        Type.Literal("suggerimenti"),
+        Type.Literal("watchlist"),
+        Type.Literal("creazioni"),
+        Type.Literal("tutti"),
+      ],
+      {
+        description: "Limita la risposta a un solo gruppo di Esplora.",
+      },
+    ),
+  ),
+  soloAttivi: Type.Optional(
+    Type.Boolean({
+      description: "Se true, restituisce solo i cataloghi già attivi sul profilo.",
+    }),
+  ),
   profileId: OptionalProfileId,
 });
 
@@ -1819,44 +1845,79 @@ export function createTools(
             });
           }
 
+          const normalizeTitle = (value: string): string =>
+            value
+              .toLowerCase()
+              .normalize("NFD")
+              .replace(/[\u0300-\u036f]/g, "")
+              .replace(/[^a-z0-9]+/g, " ")
+              .trim();
+
+          const titlesMatch = (candidate: string, expected: string): boolean => {
+            const a = normalizeTitle(candidate);
+            const b = normalizeTitle(expected);
+            if (!a || !b) return false;
+            return a === b || a.includes(b) || b.includes(a);
+          };
+
           const items: FilmVoteItem[] = [];
           for (const seed of uniqueSeeds) {
             const tmdbId = seed.tmdbId as number;
-            const fallbackTitle = asString(seed.titolo) ?? `TMDB ${tmdbId}`;
-            const rawMedium = asString(seed.medium)?.toLowerCase();
+            const rawSeedTitle = asString(seed.titolo);
+            const fallbackTitle = rawSeedTitle ?? `TMDB ${tmdbId}`;
+            const rawMedium = (asString(seed.medium) ?? asString(seed.type))?.toLowerCase();
             const preferredMedium: "movie" | "series" =
               rawMedium === "series" || rawMedium === "tv" ? "series" : "movie";
+            const otherMedium: "movie" | "series" =
+              preferredMedium === "movie" ? "series" : "movie";
 
             let titolo = fallbackTitle;
             let anno: string | null = null;
             let poster: string | null = null;
 
-            // Arricchimento best-effort: un titolo senza meta o poster resta votabile.
-            try {
-              const meta = await detail.getDetailForInstance(
-                instanceId,
-                tmdbId,
-                preferredMedium,
-              );
-              titolo = meta.titolo || fallbackTitle;
-              anno = meta.anno;
-              poster = meta.poster;
-            } catch (err) {
-              // `/seeds` non dichiara sempre `medium`: se `movie` dà 404 proviamo `series`.
-              if (!rawMedium && err instanceof YacaApiError && err.status === 404) {
-                try {
-                  const meta = await detail.getDetailForInstance(
-                    instanceId,
-                    tmdbId,
-                    "series",
-                  );
-                  titolo = meta.titolo || fallbackTitle;
-                  anno = meta.anno;
-                  poster = meta.poster;
-                } catch {
-                  // Degrado pulito: restano titolo di /seeds e poster nullo.
+            const tryFetchMeta = async (medium: "movie" | "series") => {
+              try {
+                return await detail.getDetailForInstance(instanceId, tmdbId, medium);
+              } catch (err) {
+                if (err instanceof YacaApiError && err.status === 404) {
+                  return null;
                 }
+                throw err;
               }
+            };
+
+            // Arricchimento best-effort: un titolo senza meta o poster resta votabile.
+            // Se `/seeds` non dichiara `medium`, controlliamo che il titolo del meta
+            // corrisponda a `seed.titolo` per evitare collisioni movie/series sullo
+            // stesso tmdbId (es. 1420: "How I Met Your Mother" vs "Breakfast on Pluto").
+            try {
+              const first = await tryFetchMeta(preferredMedium);
+              let chosen = first;
+
+              if (!rawMedium && rawSeedTitle) {
+                const firstMatches =
+                  first !== null && titlesMatch(first.titolo, rawSeedTitle);
+                if (!firstMatches) {
+                  const second = await tryFetchMeta(otherMedium);
+                  if (second !== null && titlesMatch(second.titolo, rawSeedTitle)) {
+                    chosen = second;
+                  } else {
+                    // Nessuno dei due medium corrisponde al titolo di /seeds:
+                    // meglio degradare senza poster che mostrare il film sbagliato.
+                    chosen = null;
+                  }
+                }
+              } else if (!rawMedium && first === null) {
+                chosen = await tryFetchMeta(otherMedium);
+              }
+
+              if (chosen) {
+                titolo = chosen.titolo || fallbackTitle;
+                anno = chosen.anno;
+                poster = chosen.poster;
+              }
+            } catch {
+              // Degrado pulito: restano titolo di /seeds e poster nullo.
             }
 
             items.push({
@@ -2280,29 +2341,49 @@ export function createTools(
       name: "cataloghi",
       label: FILM_TOOL_LABELS.cataloghi!,
       description:
-        "Legge i cataloghi del profilo attivo raggruppati come Esplora (`GET /api/profilo/cataloghi`): `suggerimenti`, `watchlist`, `creazioni`, `tutti`, con `id`, `nome`, `tipo`, `media`, `fonte`, stato `attivo` e `ordine`. I gruppi vuoti sono omessi.",
+        "Legge i cataloghi del profilo attivo raggruppati come Esplora (`GET /api/profilo/cataloghi`): `suggerimenti`, `watchlist`, `creazioni`, `tutti`, con `id`, `nome`, `tipo`, `media`, `fonte`, stato `attivo` e `ordine`. Supporta filtri opzionali `q` (cerca per nome o id su tutti i cataloghi, utile oltre il limite di 50 per gruppo), `gruppo` e `soloAttivi`. I gruppi vuoti sono omessi.",
       parameters: CatalogsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof CatalogsParamsSchema>) {
         return runCall(async (instanceId) => {
           const explore = await yaca.getExploreForInstance(instanceId, params.profileId);
+          const needle = params.q?.trim().toLowerCase() ?? "";
+          const onlyActive = params.soloAttivi === true;
+          const groupFilter = params.gruppo;
+
           const gruppi: Partial<
             Record<YacaExploreGroupKey, ReturnType<typeof compactExploreEntry>[]>
           > = {};
           const totali: Partial<Record<YacaExploreGroupKey, number>> = {};
+          const totaliDisponibili: Partial<Record<YacaExploreGroupKey, number>> = {};
           let troncato = false;
           const attiviMap = new Map<string, number>();
 
           for (const key of YACA_EXPLORE_GROUP_ORDER) {
             const list = explore.gruppi[key];
             if (!list || list.length === 0) continue;
-            totali[key] = list.length;
-            if (list.length > MAX_CATALOGS_PER_GROUP) troncato = true;
-            gruppi[key] = list.slice(0, MAX_CATALOGS_PER_GROUP).map(compactExploreEntry);
+            totaliDisponibili[key] = list.length;
+
+            // `attivi` riflette sempre l'insieme completo del profilo (necessario per `ordina_cataloghi`).
             for (const entry of list) {
               if (entry.attivo && !attiviMap.has(entry.id)) {
                 attiviMap.set(entry.id, entry.ordine ?? Number.MAX_SAFE_INTEGER);
               }
             }
+
+            if (groupFilter && key !== groupFilter) continue;
+            const filtered = list.filter((entry) => {
+              if (onlyActive && !entry.attivo) return false;
+              if (!needle) return true;
+              return (
+                entry.nome.toLowerCase().includes(needle) ||
+                entry.id.toLowerCase().includes(needle)
+              );
+            });
+            if (filtered.length === 0) continue;
+
+            totali[key] = filtered.length;
+            if (filtered.length > MAX_CATALOGS_PER_GROUP) troncato = true;
+            gruppi[key] = filtered.slice(0, MAX_CATALOGS_PER_GROUP).map(compactExploreEntry);
           }
 
           const attivi = [...attiviMap.entries()]
@@ -2315,6 +2396,7 @@ export function createTools(
             configVersion: explore.configVersion,
             attivi,
             totali,
+            totaliDisponibili,
             troncato,
             gruppi,
           };

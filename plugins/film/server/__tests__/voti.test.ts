@@ -674,4 +674,113 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
       sqlite.close();
     }
   });
+
+  test("proponi_voti evita collisioni movie/series sullo stesso tmdbId quando /seeds omette medium", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const { fetchImpl } = makeFetchRecorder((call) => {
+        if (call.path === "/api/agent/v1/seeds") {
+          return jsonResponse({
+            semi: [
+              {
+                tmdbId: 1420,
+                titolo: "How I Met Your Mother",
+                tipo: "watched",
+                peso: 2,
+                sorgente: "stremio",
+                at: "2026-12-20T10:00:00.000Z",
+              },
+              {
+                tmdbId: 324502,
+                titolo: "Serie senza match meta",
+                tipo: "watched",
+                peso: 2,
+                sorgente: "stremio",
+                at: "2026-12-19T10:00:00.000Z",
+              },
+            ],
+          });
+        }
+        if (call.path === "/api/profilo") {
+          return jsonResponse({
+            userId: "u1",
+            hostUrl: "https://yaca.test",
+          });
+        }
+        if (call.path === "/u1/meta/movie/tmdb:movie:1420.json") {
+          return jsonResponse({
+            meta: {
+              name: "Breakfast on Pluto",
+              releaseInfo: "2005",
+              poster: "https://img.test/wrong-movie.jpg",
+            },
+          });
+        }
+        if (call.path === "/u1/meta/series/tmdb:series:1420.json") {
+          return jsonResponse({
+            meta: {
+              name: "How I Met Your Mother",
+              releaseInfo: "2005",
+              poster: "https://img.test/himym.jpg",
+            },
+          });
+        }
+        if (call.path === "/u1/meta/movie/tmdb:movie:324502.json") {
+          return jsonResponse({
+            meta: {
+              name: "Sprookjesboom Deel 2",
+              releaseInfo: "2006",
+              poster: "https://img.test/wrong-324502.jpg",
+            },
+          });
+        }
+        if (call.path === "/u1/meta/series/tmdb:series:324502.json") {
+          return jsonResponse({}, 404);
+        }
+        return jsonResponse({}, 404);
+      });
+
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        fetchImpl,
+        getSecret: () => "tok-test",
+      });
+      const tools = createTools(makeCtx(), { yaca, database: db });
+      const proponiVoti = tools.find((t) => t.name === "proponi_voti")!;
+
+      const raw = await proponiVoti.execute("tc-1", { quanti: 5 }, undefined, undefined, {} as any);
+      const data = JSON.parse((raw.content[0] as { text: string }).text) as {
+        status: string;
+        createdActionId: string;
+      };
+      expect(data.status).toBe("pending_user_confirmation");
+
+      const row = db
+        .select()
+        .from(coreSchema.pendingActions)
+        .all()
+        .find((a) => a.id === data.createdActionId);
+      const payload = JSON.parse(row!.payloadJson) as FilmVotesPayload;
+      expect(payload.items).toHaveLength(2);
+
+      // tmdbId 1420 deve prendere la serie "How I Met Your Mother", non "Breakfast on Pluto".
+      expect(payload.items[0]).toEqual({
+        tmdbId: 1420,
+        titolo: "How I Met Your Mother",
+        anno: "2005",
+        poster: "https://img.test/himym.jpg",
+        choice: "salta",
+      });
+      // Nessun match → mantiene titolo di /seeds e degrada senza poster né anno sbagliati.
+      expect(payload.items[1]).toEqual({
+        tmdbId: 324502,
+        titolo: "Serie senza match meta",
+        anno: null,
+        poster: null,
+        choice: "salta",
+      });
+    } finally {
+      sqlite.close();
+    }
+  });
 });

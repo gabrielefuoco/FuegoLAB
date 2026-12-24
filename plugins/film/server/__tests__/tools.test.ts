@@ -2044,4 +2044,56 @@ describe("plugin film — documenti di memoria e policy scrittura (ticket 06)", 
     // La skill condivisa `artefatti` si nomina soltanto, non si ricopia nel prompt.
     expect(YACA_SYSTEM_PROMPT).not.toContain("cartella per obiettivo");
   });
+
+  test("cataloghi supporta filtri q, gruppo e soloAttivi anche oltre il limite di 50 voci", async () => {
+    const tutti = Array.from({ length: 65 }, (_, i) => ({
+      id: i === 60 ? "preset_thriller_scifi" : `preset_${String(i).padStart(3, "0")}`,
+      nome: i === 60 ? "Thriller & Fantascienza" : `Catalogo ${String(i).padStart(3, "0")}`,
+      tipo: "film",
+      media: "movie",
+      fonte: "preset",
+      attivo: i === 60,
+      ordine: i === 60 ? 2 : null,
+    }));
+    const h = createHarness({
+      handler: () =>
+        jsonResponse({
+          profiloId: "p1",
+          tipo: "generale",
+          configVersion: "v1",
+          gruppi: {
+            suggerimenti: [
+              {
+                id: "yaca_1_movie",
+                nome: "Scelti per te",
+                tipo: "film",
+                media: "movie",
+                fonte: "grafo",
+                attivo: true,
+                ordine: 1,
+              },
+            ],
+            tutti,
+          },
+        }),
+    });
+
+    const filtered = await h.run("cataloghi", { q: "thriller" });
+    expect(filtered.data.status).toBeUndefined();
+    expect(filtered.data.troncato).toBe(false);
+    // `attivi` mantiene l'elenco completo del profilo (necessario per `ordina_cataloghi`).
+    expect(filtered.data.attivi).toEqual(["yaca_1_movie", "preset_thriller_scifi"]);
+    expect((filtered.data.totaliDisponibili as Record<string, number>).tutti).toBe(65);
+    expect((filtered.data.totali as Record<string, number>).tutti).toBe(1);
+    expect(
+      ((filtered.data.gruppi as Record<string, Array<{ id: string }>>).tutti ?? []).map(
+        (x) => x.id,
+      ),
+    ).toEqual(["preset_thriller_scifi"]);
+
+    const onlyActive = await h.run("cataloghi", { soloAttivi: true, gruppo: "tutti" });
+    expect(onlyActive.data.status).toBeUndefined();
+    expect(Object.keys(onlyActive.data.gruppi as Record<string, unknown>)).toEqual(["tutti"]);
+    expect((onlyActive.data.totali as Record<string, number>).tutti).toBe(1);
+  });
 });

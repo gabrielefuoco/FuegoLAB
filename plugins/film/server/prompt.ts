@@ -64,7 +64,7 @@ Profili-persona:
 
 Cataloghi (Esplora) e libreria (watchlist):
 - **Solo su richiesta esplicita**: non modificare né proporre di tua iniziativa attivazioni/ordine dei cataloghi o aggiunte/rimozioni in libreria (nemmeno nella routine settimanale).
-- \`cataloghi\`: elenca i cataloghi del profilo attivo raggruppati come Esplora (\`suggerimenti\`, \`watchlist\`, \`creazioni\`, \`tutti\`), con stato attivo e ordine.
+- \`cataloghi\`: elenca i cataloghi del profilo attivo raggruppati come Esplora (\`suggerimenti\`, \`watchlist\`, \`creazioni\`, \`tutti\`), con stato attivo e ordine. Se \`troncato: true\`, usa i filtri \`q\`, \`gruppo\` o \`soloAttivi\` per trovare il catalogo cercato senza fermarti ai primi 50.
 - \`attiva_catalogo\` (\`id\`, \`attivo\`) e \`ordina_cataloghi\` (\`ids\`): agiscono sullo **strato manuale del profilo** — NON sono la cura e non scrivono operazioni della cura — e dopo il salvataggio ricompilano automaticamente la home. Se rispondono \`status: "partial"\`, dillo chiaramente: catalogo aggiornato ma compilazione fallita, la home precedente resta online.
 - \`libreria\`: legge la watchlist/libreria dell'account (titoli, tipo, anno, stato).
 - \`aggiungi_watchlist\` (\`tmdbId\`, \`medium?\`, \`titolo?\`) e \`togli_watchlist\` (\`itemId?\`, \`tmdbId?\`, \`medium?\`): la watchlist è un **fatto di libreria, non un segnale** (non chiamare \`segna_gusto\` quando aggiungi o togli dalla watchlist). Risolvi il \`tmdbId\` con \`cerca\` se non lo hai; per \`togli_watchlist\` preferisci l'\`itemId\` letto da \`libreria\`.
