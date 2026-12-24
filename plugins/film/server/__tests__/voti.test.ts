@@ -628,18 +628,18 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
     }
   });
 
-  test("defaultRoutine settimanale è valida, registrata idempotentemente dal Core e modificabile/disattivabile", () => {
+  test("defaultRoutine notturna è valida, registrata idempotentemente dal Core e modificabile/disattivabile", () => {
     const { db, sqlite } = createHitlDb();
     try {
       const app = createFilmBackendApp({ db });
       expect(app.defaultRoutine).toEqual(FILM_DEFAULT_ROUTINE);
       expect(app.defaultRoutine?.agentId).toBe("yaca");
       expect(app.defaultRoutine?.triggerKind).toBe("schedule");
-      expect(app.defaultRoutine?.cron).toBe("0 20 * * 0");
+      expect(app.defaultRoutine?.cron).toBe("0 3 * * *");
       expect(app.defaultRoutine?.timezone).toBe("Europe/Rome");
-      expect(app.defaultRoutine?.name).toBe("Revisione settimanale");
+      expect(app.defaultRoutine?.name).toBe("Revisione notturna");
 
-      // Lunedì 2026-12-21 10:00 UTC → prossima domenica 2026-12-27 20:00 Europe/Rome (19:00 UTC).
+      // Cron giornaliero 03:00 Europe/Rome (CET a dicembre = 02:00 UTC).
       const now = new Date("2026-12-21T10:00:00.000Z");
       const created = ensureDefaultRoutine(db, {
         instanceId: "inst-film-1",
@@ -651,7 +651,21 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
       expect(created?.id).toBe(defaultRoutineId("inst-film-1"));
       expect(created?.agentId).toBe("yaca");
       expect(created?.paused).toBe(false);
-      expect(created?.nextRunAt?.toISOString()).toBe("2026-12-27T19:00:00.000Z");
+      expect(created?.nextRunAt?.toISOString()).toBe("2026-12-22T02:00:00.000Z");
+
+      // Istruzione della routine: freschezza con compila diretta, mano libera annotata,
+      // post dei voti e divieto di card/attese confirm.
+      const instruction = app.defaultRoutine?.instruction ?? "";
+      expect(instruction).toContain("stato");
+      expect(instruction).toMatch(/segnaliDopo/);
+      expect(instruction).toContain("compila");
+      expect(instruction).toMatch(/mano libera sulla cura/i);
+      expect(instruction).toContain("proponi_voti");
+      expect(instruction).toMatch(/fino a 5/);
+      expect(instruction).toMatch(/scelte\.md/);
+      expect(instruction).toMatch(/non usare mai card `confirm`/i);
+      expect(instruction).toContain("hitl_wait");
+      expect(instruction).toMatch(/tutto tranquillo/i);
 
       // Modifica e pausa dalla UI Routine: ensure successivo non sovrascrive le scelte utente.
       const paused = updateRoutine(db, {
@@ -675,6 +689,10 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
       // Prompt e label dichiarano `proponi_voti` e la regola di non fare rumore.
       expect(FILM_TOOL_LABELS.proponi_voti).toBeTruthy();
       expect(YACA_SYSTEM_PROMPT).toContain("proponi_voti");
+      expect(YACA_SYSTEM_PROMPT).toMatch(/Routine notturna/i);
+      expect(YACA_SYSTEM_PROMPT).toMatch(/mano libera sulla cura/i);
+      expect(YACA_SYSTEM_PROMPT).toMatch(/non usare mai card `confirm`/i);
+      expect(YACA_SYSTEM_PROMPT).toMatch(/azioni autonome della routine/i);
       expect(YACA_SYSTEM_PROMPT).toMatch(/tutto tranquillo/i);
     } finally {
       sqlite.close();
@@ -793,6 +811,139 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         poster: "https://img.test/scrubs.jpg",
         choice: "salta",
       });
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("proponi_voti esclude i titoli in post aperti dello stesso profilo, accumula i nuovi fra run e tace senza novità", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const now = new Date();
+      db.insert(coreSchema.chatSessions)
+        .values({
+          id: "chat-2",
+          userId: "user-1",
+          appId: "film",
+          agentId: "yaca",
+          instanceId: "inst-film-1",
+          title: "Voti precedenti",
+          piSessionPath: "/tmp/chat-2.jsonl",
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+
+      const insertCard = (opts: {
+        id: string;
+        chatId: string;
+        turnId: string;
+        status: "pending" | "confirmed";
+        profileId?: string;
+        tmdbIds: number[];
+      }) => {
+        db.insert(coreSchema.pendingActions)
+          .values({
+            id: opts.id,
+            userId: "user-1",
+            instanceId: "inst-film-1",
+            appId: "film",
+            chatId: opts.chatId,
+            turnId: opts.turnId,
+            actionType: FILM_VOTES_ACTION_TYPE,
+            payloadJson: JSON.stringify({
+              title: "Vota titoli visti",
+              ...(opts.profileId ? { profileId: opts.profileId } : {}),
+              items: opts.tmdbIds.map((tmdbId) => ({
+                tmdbId,
+                medium: "movie",
+                titolo: `Titolo ${tmdbId}`,
+                anno: null,
+                poster: null,
+                choice: "salta",
+              })),
+            }),
+            status: opts.status,
+            createdAt: now,
+            ...(opts.status === "confirmed" ? { resolvedAt: now } : {}),
+          })
+          .run();
+      };
+
+      // Post aperto dello stesso profilo in un'altra chat: 301 e 302 sono già lì.
+      insertCard({ id: "act-open", chatId: "chat-2", turnId: "old-turn", status: "pending", profileId: "p_gen", tmdbIds: [301, 302] });
+      // Post aperto di un altro profilo: 304 NON va escluso per p_gen.
+      insertCard({ id: "act-altro", chatId: "chat-2", turnId: "old-turn-2", status: "pending", profileId: "p_altro", tmdbIds: [304] });
+      // Post già risolto dello stesso profilo: 305 NON va escluso.
+      insertCard({ id: "act-chiuso", chatId: "chat-2", turnId: "old-turn-3", status: "confirmed", profileId: "p_gen", tmdbIds: [305] });
+
+      let seeds: Array<Record<string, unknown>> = [
+        { tmdbId: 301, titolo: "Vecchio 1", medium: "movie", tipo: "watched", at: "2026-12-20T10:00:00.000Z" },
+        { tmdbId: 302, titolo: "Vecchio 2", medium: "movie", tipo: "watched", at: "2026-12-19T10:00:00.000Z" },
+        { tmdbId: 303, titolo: "Nuovo 3", medium: "movie", tipo: "watched", at: "2026-12-18T10:00:00.000Z" },
+        { tmdbId: 304, titolo: "Altro profilo 4", medium: "movie", tipo: "watched", at: "2026-12-17T10:00:00.000Z" },
+        { tmdbId: 305, titolo: "Post chiuso 5", medium: "movie", tipo: "watched", at: "2026-12-16T10:00:00.000Z" },
+        { tmdbId: 306, titolo: "Nuovo 6", medium: "movie", tipo: "watched", at: "2026-12-15T10:00:00.000Z" },
+      ];
+
+      const emitted: Array<{ id: string; payload: FilmVotesPayload }> = [];
+      const { fetchImpl } = makeFetchRecorder((call) => {
+        if (call.method === "GET" && call.path.startsWith("/api/agent/v1/seeds")) {
+          return jsonResponse({ semi: seeds });
+        }
+        if (call.method === "GET" && call.path === "/api/profilo") {
+          return jsonResponse({ userId: "usr-1", hostUrl: "https://yaca.test" });
+        }
+        return jsonResponse({}, 404);
+      });
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        fetchImpl,
+        getSecret: () => "tok-voti",
+      });
+      const run = async (turnId: string, params: Record<string, unknown> = {}) => {
+        const tools = createTools(
+          makeCtx({
+            turnId,
+            emitHitlProposed: (action) =>
+              emitted.push({ id: action.id, payload: action.payload as FilmVotesPayload }),
+          }),
+          { yaca, database: db },
+        );
+        const res = await tools
+          .find((t) => t.name === "proponi_voti")!
+          .execute(`call-${turnId}`, { profileId: "p_gen", ...params }, undefined, undefined, {} as never);
+        return JSON.parse((res.content[0] as { text: string }).text) as Record<string, unknown>;
+      };
+
+      // Primo giro: esclusi 301/302 (post aperto stesso profilo), restano 303/304/305/306.
+      const first = await run("turn-1");
+      expect(first.status).toBe("pending_user_confirmation");
+      expect(first.count).toBe(4);
+      expect(first.excludedCount).toBe(2);
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0]!.payload.items.map((i) => i.tmdbId)).toEqual([303, 304, 305, 306]);
+
+      // Secondo giro con un titolo nuovo: la card contiene SOLO il nuovo (accumulo fra run).
+      seeds = [
+        { tmdbId: 307, titolo: "Nuovissimo 7", medium: "movie", tipo: "watched", at: "2026-12-21T10:00:00.000Z" },
+        ...seeds,
+      ];
+      const second = await run("turn-2");
+      expect(second.status).toBe("pending_user_confirmation");
+      expect(second.count).toBe(1);
+      expect(second.excludedCount).toBe(6);
+      expect(emitted).toHaveLength(2);
+      expect(emitted[1]!.payload.items.map((i) => i.tmdbId)).toEqual([307]);
+
+      // Terzo giro senza titoli nuovi: nessuna card, risposta normale di silenzio.
+      const third = await run("turn-3");
+      expect(third.status).toBe("ok");
+      expect(third.proposed).toBe(false);
+      expect(third.count).toBe(0);
+      expect(third.excludedCount).toBe(7);
+      expect(String(third.message).toLowerCase()).toContain("nessun titolo nuovo da votare");
+      expect(emitted).toHaveLength(2);
     } finally {
       sqlite.close();
     }

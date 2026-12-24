@@ -1,5 +1,5 @@
 import type { HitlUserRef, PendingAction } from "@fuegolab/shared/hitl";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { TSchema } from "typebox";
 import Value from "typebox/value";
 import { db } from "../db/client";
@@ -215,6 +215,43 @@ export function proposePendingAction(
     },
     { behavior: "immediate" },
   );
+}
+
+/**
+ * Le proposte ancora `pending` di un tipo, nello stesso perimetro in cui sono valide:
+ * l'**istanza** della chat (tutte le chat e tutti i membri, ticket 174) oppure, per le
+ * chat storiche senza istanza, il solo autore. Nessun TTL qui: le `post` non scadono
+ * per tempo e chi legge (es. `proponi_voti`, film-v2/06) deve vederle tutte per non
+ * ripetere in una nuova card ciò che è già in un'altra card aperta.
+ */
+export function listPendingActionsByType(
+  params: {
+    appId: string;
+    actionType: string;
+    userId: string;
+    instanceId?: string | null;
+  },
+  deps: { database?: HitlDatabase } = {},
+): PendingActionRow[] {
+  const database = deps.database ?? db;
+  const scope = params.instanceId
+    ? eq(pendingActions.instanceId, params.instanceId)
+    : and(
+        isNull(pendingActions.instanceId),
+        eq(pendingActions.userId, params.userId),
+      );
+  return database
+    .select()
+    .from(pendingActions)
+    .where(
+      and(
+        eq(pendingActions.appId, params.appId),
+        eq(pendingActions.actionType, params.actionType),
+        eq(pendingActions.status, "pending"),
+        scope,
+      ),
+    )
+    .all();
 }
 
 /**

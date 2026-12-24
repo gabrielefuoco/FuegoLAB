@@ -40,18 +40,24 @@ import {
 } from "./yacaClient";
 
 /**
- * Routine di default settimanale dell'istanza YACA (ticket 07): ogni domenica alle 20:00
- * (ora italiana) controlla `stato` e propone voti/ricompilazione solo se ci sono novità;
- * altrimenti risponde in una riga senza aprire card né fare rumore.
- * Restano modificabili e disattivabili dalla schermata Routine del Core.
+ * Routine di default dell'istanza YACA (film-v2/06): ogni notte alle 03:00 (ora italiana)
+ * lavora da sola — ricompila se ci sono segnali nuovi, sistema la cura con mano libera
+ * (azioni dirette annotate in `scelte.md`) e crea il post dei voti per i titoli visti e
+ * non votati che non sono già in un post aperto. Se non c'è nulla, risponde in una riga
+ * senza aprire card né fare rumore. Resta modificabile e disattivabile dalla schermata Routine.
  */
 export const FILM_DEFAULT_ROUTINE: PluginDefaultRoutine = {
   agentId: "yaca",
-  name: "Revisione settimanale",
+  name: "Revisione notturna",
   instruction:
-    'Controlla `stato` del profilo attivo (e `semi` se serve). Se `segnaliDopo` ≥ 3 oppure ci sono titoli visti senza voto (`tipo: "watched"`), crea la card `proponi_voti` (è un `post`: non chiamare `hitl_wait`) e, solo se `segnaliDopo` ≥ 3, suggerisci all\'utente di ricompilare con `compila` dopo aver compilato la card dei voti (non lanciare `compila` da sola). Se non c\'è niente di nuovo, rispondi in una riga che è tutto tranquillo senza proporre nulla.',
+    'Ogni notte leggi `stato` del profilo attivo (e `semi`/`righe`/`cura` se serve). ' +
+    '(a) Se `segnaliDopo` ≥ 1 ricompila la home con `compila` (azione diretta, nessuna card) e annota in `scelte.md`. ' +
+    '(b) Hai mano libera sulla cura: riordina, rinomina o sistema le righe quando è chiaramente utile (azioni dirette, annota in `scelte.md`); non fare cambi cosmetici a ogni giro. ' +
+    '(c) Crea il post dei voti con `proponi_voti` per i titoli visti e non ancora votati che non sono già in un post voti aperto (fino a 5 titoli): è una card `post`, quindi non chiamare `hitl_wait`. ' +
+    '(d) Se non c\'è nulla da fare rispondi in una riga che è tutto tranquillo, senza proporre nulla. ' +
+    'Nella routine non usare mai card `confirm` né `hitl_wait`: non c\'è nessuno ad aspettare.',
   triggerKind: "schedule",
-  cron: "0 20 * * 0",
+  cron: "0 3 * * *",
   timezone: "Europe/Rome",
 };
 

@@ -87,6 +87,7 @@ export {
   cleanupPendingActionsForChat,
   confirmAction,
   findActionForUser,
+  listPendingActionsByType,
   proposePendingAction,
   rejectAction,
   toPendingActionDto,
