@@ -1,7 +1,13 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowUp, Check, Pencil, X } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowDown, ArrowUp, Check, MoreHorizontal, Pencil, X } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
-import { Button, Chip, ErrorBanner, IconButton } from "@/core/ui";
+import { Button, ErrorBanner, IconButton } from "@/core/ui";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/core/ui/shadcn/dropdown-menu";
 import { Switch } from "@/core/ui/shadcn/switch";
 import type { FilmHydratedRowDto } from "./api";
 import { CURA_ROW_NAME_MAX, CureEditError, validaNomeRiga } from "../shared/cureEditing";
@@ -20,9 +26,9 @@ export interface RowCardProps {
 }
 
 /**
- * Scheda di una singola riga della Home YACA con controlli di modifica cura:
- * stato (switch acceso/spento), rinomina inline (max 32 caratteri) e riordino
- * tramite frecce su/giù accessibili.
+ * Scheda minimale di una riga della Home YACA (ticket 08):
+ * titolo + switch acceso/spento + menu `⋯` (rinomina inline, sposta su/giù).
+ * I poster YACA mostrano sotto solo il titolo.
  */
 export function RowCard({
   row,
@@ -40,6 +46,8 @@ export function RowCard({
   const [draftName, setDraftName] = useState(row.nome);
   const [localError, setLocalError] = useState<string | null>(null);
   const [savingName, setSavingName] = useState(false);
+  // Evita che Radix ripristini il focus sul trigger `⋯` quando si entra in rinomina dal menu.
+  const enteringRenameRef = useRef(false);
 
   useEffect(() => {
     if (!editing) {
@@ -49,6 +57,7 @@ export function RowCard({
 
   const startRename = () => {
     if (!canEdit) return;
+    enteringRenameRef.current = true;
     setDraftName(row.nome);
     setLocalError(null);
     onClearRenameError?.();
@@ -166,38 +175,18 @@ export function RowCard({
               </div>
             </form>
           ) : (
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <h4
-                className={
-                  isOn
-                    ? "min-w-0 truncate text-body font-medium text-primary"
-                    : "min-w-0 truncate text-body font-medium text-secondary line-through"
-                }
-              >
-                {row.nome}
-              </h4>
-              <IconButton
-                variant="ghost"
-                size="sm"
-                aria-label={t("film.rowRenameButtonLabel", { nome: row.nome })}
-                disabled={!canEdit}
-                onClick={startRename}
-              >
-                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              </IconButton>
-            </div>
+            <h4
+              className={
+                isOn
+                  ? "min-w-0 flex-1 truncate self-center text-body font-medium text-primary"
+                  : "min-w-0 flex-1 truncate self-center text-body font-medium text-secondary line-through"
+              }
+            >
+              {row.nome}
+            </h4>
           )}
 
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-            <Chip size="sm" tone={isOn ? "accent" : "neutral"}>
-              {isOn ? t("film.rowOnBadge") : t("film.rowOffBadge")}
-            </Chip>
-            <Chip size="sm" tone="neutral">
-              {row.origine === "agente"
-                ? t("film.rowOriginAgent")
-                : t("film.rowOriginEngine")}
-            </Chip>
-
+          <div className="flex shrink-0 items-center gap-1">
             <Switch
               checked={isOn}
               aria-label={
@@ -209,26 +198,47 @@ export function RowCard({
               onCheckedChange={(checked) => onToggle(row.rowId, checked)}
             />
 
-            <div className="flex items-center gap-0.5">
-              <IconButton
-                variant="ghost"
-                size="sm"
-                aria-label={t("film.rowMoveUpLabel", { nome: row.nome })}
-                disabled={!canEdit || isFirst}
-                onClick={() => onMove(row.rowId, "su")}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t("film.rowActionsAria", { nome: row.nome })}
+                  disabled={!canEdit}
+                  className="tap-target min-h-[44px] min-w-[44px]"
+                >
+                  <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                </IconButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                onCloseAutoFocus={(e) => {
+                  if (enteringRenameRef.current) {
+                    e.preventDefault();
+                    enteringRenameRef.current = false;
+                  }
+                }}
               >
-                <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-              </IconButton>
-              <IconButton
-                variant="ghost"
-                size="sm"
-                aria-label={t("film.rowMoveDownLabel", { nome: row.nome })}
-                disabled={!canEdit || isLast}
-                onClick={() => onMove(row.rowId, "giu")}
-              >
-                <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-              </IconButton>
-            </div>
+                <DropdownMenuItem disabled={!canEdit} onSelect={startRename}>
+                  <Pencil className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                  <span>{t("film.rowActionRename")}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!canEdit || isFirst}
+                  onSelect={() => onMove(row.rowId, "su")}
+                >
+                  <ArrowUp className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                  <span>{t("film.rowActionMoveUp")}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!canEdit || isLast}
+                  onSelect={() => onMove(row.rowId, "giu")}
+                >
+                  <ArrowDown className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                  <span>{t("film.rowActionMoveDown")}</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
 
@@ -288,11 +298,6 @@ export function RowCard({
                 >
                   {card.titolo ?? t("film.rowUntitled")}
                 </p>
-                {card.anno ? (
-                  <p className="text-data text-muted tabular-nums">
-                    {card.anno}
-                  </p>
-                ) : null}
               </div>
             ))}
           </div>
