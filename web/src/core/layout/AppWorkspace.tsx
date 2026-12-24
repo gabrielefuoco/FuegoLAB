@@ -628,23 +628,46 @@ export function AppWorkspace({
   useEffect(() => {
     if (!panelOpen) return;
     const onKey = (event: KeyboardEvent) => {
-      if (settingsOpen || sidebarMobileOpen) return;
+      if (settingsOpen || sidebarMobileOpen || filesPageOpen) return;
       if (event.key === "Escape") {
+        // Non chiudere pannello o tutto schermo mentre è aperto un dialogo o menu sopra.
+        if (
+          document.querySelector(
+            '[role="dialog"], [role="alertdialog"], [data-radix-popper-content-wrapper]',
+          )
+        ) {
+          return;
+        }
         if (fullscreen) setFullscreen(false);
         else setSurface("chat");
         return;
       }
       const target = event.target as HTMLElement | null;
       const typing =
-        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA");
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
       if (!typing && (event.key === "f" || event.key === "F")) {
         event.preventDefault();
         if (isDesktop) setFullscreen((v) => !v);
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [panelOpen, fullscreen, settingsOpen, sidebarMobileOpen, isDesktop, setSurface]);
+    // Fase di cattura su `window`: alcuni overlay di sviluppo/widget fermano Escape prima
+    // della fase bubble (come già gestito in `ChatWorkspace` e `QueueInspector`), bloccando
+    // l'uscita dal tutto schermo da tastiera.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [
+    panelOpen,
+    fullscreen,
+    settingsOpen,
+    sidebarMobileOpen,
+    filesPageOpen,
+    isDesktop,
+    setSurface,
+  ]);
 
   const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
   const wasMobileSidebarOpenRef = useRef(false);
@@ -1144,7 +1167,7 @@ export function AppWorkspace({
                        * stare entrambi nella stringa (`cn` non fa merge, vince l'ordine del CSS).
                        */
                       fullscreen
-                        ? "relative flex-1"
+                        ? "relative min-w-0 flex-1"
                         : layout.mode === "overlay" && isDesktop
                           ? "fixed inset-y-0 right-0 z-[var(--z-overlay)] w-[min(30rem,92vw)] shadow-panel"
                           : "relative min-w-0 flex-1 shadow-panel md:flex-none md:w-[var(--panel-width)]",

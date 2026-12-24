@@ -305,4 +305,80 @@ describe("pannello per agente (ticket 195)", () => {
       window.matchMedia = matchOrig;
     }
   });
+
+  test("tutto schermo su desktop: min-w-0, toggle con F ed uscita con Escape anche se un listener ferma la fase bubble", async () => {
+    const matchOrig = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+
+    const bloccaEscapeBubble = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    // Simula un overlay che ferma Escape su `document` prima della fase bubble su `window`.
+    document.addEventListener("keydown", bloccaEscapeBubble);
+
+    try {
+      const app = manifest({
+        agents: [{ id: "yaca", name: "YACA", description: "Film" }],
+      });
+      const host = monta(
+        <AppWorkspace
+          manifest={app}
+          hitlRenderers={{}}
+          panel={{
+            label: "YACA",
+            content: <div data-testid="yaca-panel">Contenuto</div>,
+          }}
+        />,
+        "/prova/yaca",
+      );
+      await attendi(() => host.querySelector('[data-testid="yaca-panel"]') !== null);
+
+      const panelSection = host.querySelector('section[aria-label="YACA"]') as HTMLElement;
+      expect(panelSection).not.toBeNull();
+
+      // Entra in tutto schermo con F.
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", bubbles: true }));
+      });
+      await attendi(() => host.querySelector('button[aria-label="Riduci"]') !== null);
+      expect(panelSection.className).toContain("min-w-0");
+      expect(panelSection.className).toContain("flex-1");
+
+      // Con un dialogo aperto Escape NON deve chiudere il tutto schermo.
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      document.body.appendChild(dialog);
+      act(() => {
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+      });
+      expect(host.querySelector('button[aria-label="Riduci"]')).not.toBeNull();
+      dialog.remove();
+
+      // Senza dialoghi, Escape esce dal tutto schermo anche se `document` chiama stopPropagation().
+      act(() => {
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+      });
+      await attendi(() => host.querySelector('button[aria-label="Tutto schermo"]') !== null);
+      expect(host.querySelector('button[aria-label="Riduci"]')).toBeNull();
+    } finally {
+      document.removeEventListener("keydown", bloccaEscapeBubble);
+      window.matchMedia = matchOrig;
+    }
+  });
 });

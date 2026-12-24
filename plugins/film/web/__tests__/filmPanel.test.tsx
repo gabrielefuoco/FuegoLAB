@@ -2259,3 +2259,126 @@ describe("FilmPanelView — gestione profili-persona (ticket 12)", () => {
     expect(rejectedEl.textContent).toContain("Profilo mantenuto: Anime");
   });
 });
+
+describe("FilmPanelView — struttura tre tab, scroll e header unico (ticket 07)", () => {
+  test("nessun header doppio YACA · Cinema, radice scorrevole e tre tab con stato persistente", async () => {
+    let exploreCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/film/status?")) {
+        return json({
+          connected: true,
+          status: "ok",
+          profiles: [{ id: "p1", name: "Principale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+          baseUrl: "https://yaca.test",
+        });
+      }
+      if (url.startsWith("/api/film/profili?")) {
+        return json({
+          profiles: [{ id: "p1", name: "Principale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+        });
+      }
+      if (url.startsWith("/api/film/state?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+          profilo: { id: "p1", nome: "Principale", tipo: "generale", attivo: true },
+          semi: { totale: 2, loved: 1, liked: 1, watched: 0, libreria: 0 },
+          righe: [],
+          cura: { versione: 1, operazioni: 0, aggiornataIl: null },
+          compilata: { il: "2026-12-20T10:00:00Z", durataMs: 500, esito: "ok" },
+          segnaliDopo: 0,
+        });
+      }
+      if (url.startsWith("/api/film/rows?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+          totaleRighe: 0,
+          troncato: false,
+          righe: [],
+        });
+      }
+      if (url.startsWith("/api/film/cure?")) {
+        return json({
+          profileId: "p1",
+          versione: 1,
+          operazioni: [],
+          aggiornataIl: "2026-12-20T10:00:00Z",
+        });
+      }
+      if (url.startsWith("/api/film/istantanee?")) {
+        return json({ profileId: "p1", istantanee: [] });
+      }
+      if (url.startsWith("/api/film/install?")) {
+        return json({
+          ready: true,
+          manifestUrl: "https://yaca.test/usr_1/v1/manifest.json",
+          userId: "usr_1",
+          addonUuid: "uuid_1",
+          configVersion: "v1",
+          activeProfileId: "p1",
+          hostUrl: "https://yaca.test",
+          hostUrlSource: "configured",
+          missing: [],
+        });
+      }
+      if (url.startsWith("/api/film/esplora?")) {
+        exploreCalls += 1;
+        return json({ profileId: "p1", gruppi: [], configVersion: "v1" });
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(60);
+
+    // Header doppio rimosso: il Core PanelHeader mostra già «YACA».
+    expect(container.textContent).not.toContain("YACA · Cinema");
+    expect(container.textContent).not.toContain("YACA · CINEMA");
+
+    // Radice scorrevole allineata a Libri/Viaggi.
+    const scrollRoot = container.querySelector(
+      '[data-testid="film-panel-scroll"]',
+    ) as HTMLElement | null;
+    expect(scrollRoot).not.toBeNull();
+    expect(scrollRoot!.className).toContain("scroll-slim");
+    expect(scrollRoot!.className).toContain("min-h-0");
+    expect(scrollRoot!.className).toContain("overflow-y-auto");
+
+    // Tre tab visibili in ordine: Home / Esplora / Impostazioni.
+    const tabs = [...container.querySelectorAll('[role="tab"]')] as HTMLButtonElement[];
+    expect(tabs.map((el) => el.textContent?.trim())).toEqual([
+      "Home",
+      "Esplora",
+      "Impostazioni",
+    ]);
+    // Query Esplora non parte finché il tab non è attivo.
+    expect(exploreCalls).toBe(0);
+
+    // Stato locale della Home (es. «Installa in Stremio» aperto) sopravvive al cambio tab.
+    const installBtn = findButton(container, "Installa in Stremio")!;
+    act(() => installBtn.click());
+    await flush(60);
+    expect(container.textContent).toContain("https://yaca.test/usr_1/v1/manifest.json");
+
+    act(() => tabs[1]!.click());
+    await flush(60);
+    expect(container.querySelector("#film-panel-esplora")).not.toBeNull();
+    expect(exploreCalls).toBe(1);
+
+    act(() => tabs[2]!.click());
+    await flush(40);
+    const settingsPanel = container.querySelector("#film-panel-impostazioni");
+    expect(settingsPanel).not.toBeNull();
+    expect(settingsPanel!.textContent).toContain("Impostazioni");
+
+    // Tornando a Home lo stato aperto resta invariato.
+    act(() => tabs[0]!.click());
+    await flush(40);
+    expect(container.querySelector("#film-panel-home")).not.toBeNull();
+    expect(container.textContent).toContain("https://yaca.test/usr_1/v1/manifest.json");
+  });
+});

@@ -1586,6 +1586,10 @@ export const STRINGS_IT = {
     tabsAriaLabel: "Sezioni pannello YACA",
     tabHome: "Home",
     tabEsplora: "Esplora",
+    tabImpostazioni: "Impostazioni",
+    settingsTitle: "Impostazioni",
+    settingsPlaceholder:
+      "Le impostazioni dell'account YACA e della cura verranno aggiunte qui.",
     profileSwitchError: "Impossibile cambiare il profilo attivo.",
     profileSwitching: "Cambio profilo…",
     profileNewButton: "Nuovo profilo",
