@@ -35,6 +35,23 @@ export {
   type NominatimQueryInput,
 } from "./nominatim";
 export {
+  GOOGLE_MAPS_BASE_URL,
+  GOOGLE_MAPS_MAX_ATTEMPTS,
+  GOOGLE_MAPS_MIN_INTERVAL_MS,
+  GOOGLE_MAPS_RETRY_BACKOFF_MS,
+  GOOGLE_MAPS_TIMEOUT_MS,
+  createGoogleMapsClient,
+  defaultGoogleMapsClient,
+  lookupGoogleMapsPlace,
+  parseMapsPreview,
+  parseSearchPairs,
+  type GoogleMapsClient,
+  type GoogleMapsClientOptions,
+  type GoogleMapsLookupInput,
+  type GoogleMapsPlaceDetails,
+  type GoogleMapsSearchPair,
+} from "./googlemaps";
+export {
   createPlaceStore,
   type PlaceRecord,
   type PlaceSource,
