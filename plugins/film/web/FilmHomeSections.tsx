@@ -239,11 +239,13 @@ export function StateBannerCard({
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-micro text-secondary">
         <span>
-          {t("film.compiledLabel")}:{" "}
           {state.compilata?.il ? (
-            <span className="text-data text-primary tabular-nums">
-              {formatItalianDateTime(state.compilata.il)}
-            </span>
+            <>
+              {t("film.compiledLabel")}:{" "}
+              <span className="text-data text-primary tabular-nums">
+                {formatItalianDateTime(state.compilata.il)}
+              </span>
+            </>
           ) : (
             t("film.notCompiledYet")
           )}

@@ -233,7 +233,7 @@ function VoteChoiceRadioGroup({
     <div
       role="radiogroup"
       aria-label={t("film.hitlVotesGroupAria", { titolo: title })}
-      className="mt-2 inline-flex max-w-full flex-wrap items-center gap-1 rounded-control bg-elevated p-1"
+      className="mt-2 grid w-full grid-cols-2 gap-1 rounded-control bg-elevated p-1 sm:inline-flex sm:w-auto sm:max-w-full sm:flex-wrap sm:items-center"
     >
       {VOTE_OPTIONS.map((opt, idx) => {
         const checked = opt.value === value;
@@ -256,7 +256,7 @@ function VoteChoiceRadioGroup({
               }
             }}
             className={cn(
-              "inline-flex h-7 items-center justify-center rounded-control px-2.5 text-micro font-medium whitespace-nowrap transition-[color,background-color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed",
+              "inline-flex min-h-9 items-center justify-center rounded-control px-2.5 text-micro font-medium whitespace-nowrap transition-[color,background-color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed sm:h-7 sm:min-h-0",
               checked
                 ? "bg-surface text-primary shadow-soft"
                 : "text-secondary hover:text-primary",
@@ -739,7 +739,7 @@ function FilmProposalBody({
                     titolo: seed.titolo,
                   })}
                   onClick={() => removeSeed(seed.tmdbId)}
-                  className="inline-flex h-4 w-4 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed"
+                  className="tap-target-square inline-flex h-4 w-4 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed"
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>

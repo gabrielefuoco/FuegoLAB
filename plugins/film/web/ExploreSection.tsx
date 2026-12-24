@@ -3,6 +3,7 @@ import type { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Compass, Loader2 } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { Button, Chip, ErrorBanner, IconButton, QueryRetryState } from "@/core/ui";
+import { Switch } from "@/core/ui/shadcn/switch";
 import {
   postFilmPreview,
   type FilmExploreDto,
@@ -347,31 +348,15 @@ export function ExploreSection({
                         </div>
 
                         <div className="flex shrink-0 items-center gap-1.5">
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={entry.attivo}
+                          <Switch
+                            checked={entry.attivo}
                             aria-label={
                               entry.attivo
                                 ? t("film.exploreToggleOnLabel", { nome: entry.nome })
                                 : t("film.exploreToggleOffLabel", { nome: entry.nome })
                             }
-                            onClick={() => onToggle(entry, !entry.attivo)}
-                            className={
-                              entry.attivo
-                                ? "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-badge bg-accent p-0.5 transition-colors"
-                                : "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-badge bg-elevated p-0.5 ring-1 ring-subtle transition-colors"
-                            }
-                          >
-                            <span
-                              aria-hidden="true"
-                              className={
-                                entry.attivo
-                                  ? "inline-block h-4 w-4 translate-x-4 rounded-badge bg-canvas shadow-soft transition-transform"
-                                  : "inline-block h-4 w-4 translate-x-0 rounded-badge bg-secondary shadow-soft transition-transform"
-                              }
-                            />
-                          </button>
+                            onCheckedChange={(checked) => onToggle(entry, checked)}
+                          />
 
                           {entry.attivo ? (
                             <div className="flex items-center gap-0.5">

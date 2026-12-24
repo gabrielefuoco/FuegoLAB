@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, Check, Pencil, X } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { Button, Chip, ErrorBanner, IconButton } from "@/core/ui";
+import { Switch } from "@/core/ui/shadcn/switch";
 import type { FilmHydratedRowDto } from "./api";
 import { CURA_ROW_NAME_MAX, CureEditError, validaNomeRiga } from "../shared/cureEditing";
 
@@ -197,32 +198,16 @@ export function RowCard({
                 : t("film.rowOriginEngine")}
             </Chip>
 
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isOn}
+            <Switch
+              checked={isOn}
               aria-label={
                 isOn
                   ? t("film.rowToggleOnLabel", { nome: row.nome })
                   : t("film.rowToggleOffLabel", { nome: row.nome })
               }
               disabled={!canEdit}
-              onClick={() => onToggle(row.rowId, !isOn)}
-              className={
-                isOn
-                  ? "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-badge bg-accent p-0.5 transition-colors disabled:cursor-not-allowed disabled:opacity-45"
-                  : "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-badge bg-elevated p-0.5 ring-1 ring-subtle transition-colors disabled:cursor-not-allowed disabled:opacity-45"
-              }
-            >
-              <span
-                aria-hidden="true"
-                className={
-                  isOn
-                    ? "inline-block h-4 w-4 translate-x-4 rounded-badge bg-canvas shadow-soft transition-transform"
-                    : "inline-block h-4 w-4 translate-x-0 rounded-badge bg-secondary shadow-soft transition-transform"
-                }
-              />
-            </button>
+              onCheckedChange={(checked) => onToggle(row.rowId, checked)}
+            />
 
             <div className="flex items-center gap-0.5">
               <IconButton

@@ -13,6 +13,7 @@ import {
   Button,
   Chip,
   ErrorBanner,
+  IconButton,
   QueryRetryState,
   SectionHeader,
   UnderlineTabs,
@@ -930,30 +931,36 @@ function ConnectedView({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <Chip size="sm" tone="accent">
+      <div className="flex items-center justify-between gap-2 pb-1">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <Chip size="sm" tone="accent" className="shrink-0">
             <span
               className="h-1.5 w-1.5 shrink-0 rounded-badge bg-current"
               aria-hidden="true"
             />
             {t("film.connectedBadge")}
           </Chip>
-          <span className="truncate text-micro text-muted">
+          <span
+            className="min-w-0 truncate text-micro text-muted"
+            title={`${t("film.serverLabel")}: ${status.baseUrl}`}
+          >
             {t("film.serverLabel")}: {status.baseUrl}
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
-          <Button
-            variant="secondary"
-            size="sm"
-            leadingIcon={<RefreshCw className="h-3.5 w-3.5" />}
-            loading={anyRefreshing}
-            onClick={handleRefreshAll}
-          >
-            {t("film.refreshButton")}
-          </Button>
-        </div>
+        <IconButton
+          variant="bare"
+          size="sm"
+          aria-label={t("film.refreshButton")}
+          title={t("film.refreshButton")}
+          disabled={anyRefreshing}
+          onClick={handleRefreshAll}
+        >
+          <RefreshCw
+            className={anyRefreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"}
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+        </IconButton>
       </div>
 
       <UnderlineTabs
