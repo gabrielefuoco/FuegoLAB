@@ -349,6 +349,11 @@ describe("TripsPanel — timeline in sola lettura", () => {
     expect(host.textContent).toContain("Wawel 5, Cracovia");
     expect(host.textContent).toContain("Orario sovrapposto a un'altra tappa");
     expect(host.textContent).toContain("biglietto.pdf");
+    const docsTitle = [...firstBodyWrap.querySelectorAll("p")].find(
+      (p) => p.textContent?.trim() === "Documenti",
+    )!;
+    expect(docsTitle.className).not.toContain("uppercase");
+    expect(docsTitle.className).not.toContain("tracking-wider");
     expect(host.textContent).not.toContain("Modifica tappa");
     expect(host.textContent).not.toContain("Chiedi una modifica all'agente");
     expect(host.querySelector('button[aria-label="Sposta su"]')).toBeNull();
@@ -659,10 +664,12 @@ describe("TripsPanel — timeline in sola lettura", () => {
     await attendi(() => requestedUrls.length > 0);
     expect(requestedUrls[0]).toContain("placeId=ChIJ-parthenon");
 
-    // «posizione stimata» visibile nell'header del giorno quando anchorApprox && anchorLat != null
-    expect(host.querySelector('[data-anchor-approx="true"]')?.textContent).toBe(
-      "posizione stimata",
-    );
+    // «posizione stimata» visibile nell'header del giorno con Chip warning quando anchorApprox && anchorLat != null
+    const anchorBadge = host.querySelector('[data-anchor-approx="true"]')!;
+    expect(anchorBadge.textContent).toBe("posizione stimata");
+    expect(anchorBadge.className).toContain("bg-warning-soft");
+    expect(anchorBadge.className).toContain("text-warning");
+    expect(anchorBadge.className).toContain("rounded-control");
 
     const items = [...host.querySelectorAll("ul > li.stage-card")];
     // Indirizzo locale principale + EN secondario in card
@@ -670,10 +677,11 @@ describe("TripsPanel — timeline in sola lettura", () => {
     expect(items[0]!.querySelector('[data-stage-address-secondary="true"]')?.textContent).toBe(
       "Dionysiou Areopagitou, Athens",
     );
-    // Rating + recensioni senza attribuzione Google
-    expect(items[0]!.querySelector('[data-stage-rating="true"]')?.textContent).toBe(
-      "★ 4,6 · 1.487 recensioni",
-    );
+    // Rating + recensioni in text-data senza attribuzione Google
+    const ratingEl = items[0]!.querySelector('[data-stage-rating="true"]')!;
+    expect(ratingEl.textContent).toBe("★ 4,6 · 1.487 recensioni");
+    expect(ratingEl.className).toContain("text-data");
+    expect(ratingEl.className).not.toContain("text-micro");
     expect(host.textContent).not.toContain("Dati Google");
 
     // Rating senza recensioni → niente «·» orfano
@@ -699,6 +707,16 @@ describe("TripsPanel — timeline in sola lettura", () => {
     expect(hoursBlock!.textContent).toContain("Orari di apertura");
     expect(hoursBlock!.textContent).toContain("Lunedì: 08:00–20:00");
     expect(hoursBlock!.textContent).toContain("Martedì: 08:00–20:00");
+    // Tipografia dati: titolo orari senza uppercase/tracking-wider, righe in text-data
+    const hoursTitle = hoursBlock!.querySelector("p")!;
+    expect(hoursTitle.className).not.toContain("uppercase");
+    expect(hoursTitle.className).not.toContain("tracking-wider");
+    const hourRows = [...hoursBlock!.querySelectorAll("li")];
+    expect(hourRows).toHaveLength(2);
+    for (const row of hourRows) {
+      expect(row.className).toContain("text-data");
+      expect(row.className).not.toContain("text-micro");
+    }
   });
 
   test("senza anchorApprox (o senza anchorLat) non mostra l'etichetta «posizione stimata»", () => {
@@ -940,26 +958,50 @@ describe("TripMap — Leaflet + OSM (ticket 250)", () => {
     expect(host.textContent).toContain("1 tappa senza coordinate");
   });
 
-  test("la mappa segue il giorno selezionato dalle linguette (solo ambito giorno)", () => {
+  test("filtro Giorno / Tutto il viaggio con SegmentedControl e callback onSelectDay sui marker", () => {
+    const selectedDays: string[] = [];
     const { adapter, log } = fakeLeaflet();
     const host = monta(
       <TripMap
         days={mapDays}
         stagesByDay={mapStages}
         selectedDay={mapDays[1]!}
+        onSelectDay={(id) => selectedDays.push(id)}
         leaflet={adapter}
       />,
     );
+    const slot = host.querySelector('[data-map-slot="trips"]')!;
+    // Default = "day": solo le tappe del giorno selezionato.
+    expect(slot.getAttribute("data-map-scope")).toBe("day");
     expect(log.markers.map((entry) => entry.title)).toEqual(["Kazimierz", "Schindler"]);
-    expect(
-      host.querySelector('[data-map-slot="trips"]')!.getAttribute("data-map-scope"),
-    ).toBe("day");
-    // Nessun controllo di ambito nella mappa: nessun bottone «Tutto il viaggio».
-    expect(
-      [...host.querySelectorAll("button")].some((b) =>
-        (b.textContent ?? "").includes("Tutto il viaggio"),
-      ),
-    ).toBe(false);
+    expect(log.polylines).toHaveLength(1);
+
+    // Passo a "Tutto il viaggio": marker, polilinee e fit-bounds di tutti i giorni.
+    clicca(bottoneConTesto(host, "Tutto il viaggio"));
+    expect(slot.getAttribute("data-map-scope")).toBe("trip");
+    expect(log.markers.map((entry) => entry.title)).toEqual([
+      "Wawel",
+      "Rynek",
+      "Kazimierz",
+      "Schindler",
+    ]);
+    expect(log.polylines).toHaveLength(2);
+    expect(log.fitBounds[log.fitBounds.length - 1]!.bounds).toEqual([
+      [50.05, 19.93],
+      [50.06, 19.94],
+      [50.04, 19.95],
+      [50.03, 19.96],
+    ]);
+
+    // Clic su un marker di un altro giorno chiama onSelectDay.
+    const d1MarkerBtn = log.markers[0]!.icon!.html as HTMLButtonElement;
+    clicca(d1MarkerBtn);
+    expect(selectedDays).toEqual(["d1"]);
+
+    // Torno a "Giorno": torna a mostrare solo il giorno selezionato.
+    clicca(bottoneConTesto(host, "Giorno"));
+    expect(slot.getAttribute("data-map-scope")).toBe("day");
+    expect(log.markers.map((entry) => entry.title)).toEqual(["Kazimierz", "Schindler"]);
   });
 
   test("singola tappa usa setView; nessuna tappa con coordinate mostra stato vuoto", () => {
@@ -1038,9 +1080,22 @@ describe("TripMap — Leaflet + OSM (ticket 250)", () => {
     expect(p2.querySelector('[data-trip-popup-address="secondary"]')?.textContent).toBe(
       "Acropolis, Athens",
     );
-    expect(h2.querySelector('[data-anchor-approx="true"]')?.textContent).toBe(
-      "posizione stimata",
-    );
+    // Pin approssimativo dell'ancora distinto (bordo tratteggiato warning + popup «posizione stimata»)
+    expect(l2.markers).toHaveLength(2);
+    const anchorMarker = l2.markers[1]!;
+    expect(anchorMarker.latlng).toEqual([37.9755, 23.7348]);
+    const anchorPin = anchorMarker.icon!.html as HTMLButtonElement;
+    expect(anchorPin.dataset.anchorApprox).toBe("true");
+    expect(anchorPin.className).toContain("border-dashed");
+    expect(anchorPin.className).toContain("border-warning");
+    expect((anchorMarker.popup as HTMLElement).textContent).toContain("posizione stimata");
+
+    // Badge «posizione stimata» usa Chip tone="warning"
+    const mapAnchorBadge = h2.querySelector('[data-anchor-approx="true"]')!;
+    expect(mapAnchorBadge.textContent).toBe("posizione stimata");
+    expect(mapAnchorBadge.className).toContain("bg-warning-soft");
+    expect(mapAnchorBadge.className).toContain("text-warning");
+    expect(mapAnchorBadge.className).toContain("rounded-control");
   });
 
   test("TripsPanel usa contenitore scorrevole min-h-0 flex-1 e shrink-0 su testata/linguette/sezione", () => {

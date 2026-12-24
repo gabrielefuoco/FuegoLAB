@@ -232,12 +232,9 @@ export function TripsPanel({
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-data text-muted">
                   <span className="truncate">{dayMeta}</span>
                   {showAnchorApprox && (
-                    <span
-                      data-anchor-approx="true"
-                      className="inline-flex items-center rounded-badge bg-warning-soft px-1.5 py-0.5 text-micro font-medium text-warning"
-                    >
+                    <Chip tone="warning" size="sm" data-anchor-approx="true">
                       {t("trips.anchorApprox")}
-                    </span>
+                    </Chip>
                   )}
                 </p>
               </div>

@@ -291,7 +291,7 @@ export function StageCard({
         <span
           data-stage-rating="true"
           aria-label={t("trips.stageRatingAria", { rating: ratingText })}
-          className="mt-0.5 block text-micro tabular-nums text-secondary"
+          className="mt-0.5 block text-data text-secondary"
         >
           {ratingLine}
         </span>
@@ -439,7 +439,7 @@ export function StageCard({
                       data-stage-hours="true"
                       className="flex flex-col gap-1"
                     >
-                      <p className="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wider text-muted">
+                      <p className="flex items-center gap-1.5 text-micro font-medium text-muted">
                         <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span>{t("trips.stageHoursTitle")}</span>
                       </p>
@@ -447,7 +447,7 @@ export function StageCard({
                         {hours.map((line, index) => (
                           <li
                             key={`${index}-${line}`}
-                            className="text-micro text-secondary"
+                            className="text-data text-secondary"
                           >
                             {line}
                           </li>
@@ -511,7 +511,7 @@ export function StageCard({
 
                   {documents.length > 0 && (
                     <div className="flex flex-col gap-1.5">
-                      <p className="text-micro font-medium uppercase tracking-wider text-muted">
+                      <p className="text-micro font-medium text-muted">
                         {t("trips.stageDocsTitle")}
                       </p>
                       <ul className="flex flex-col gap-1">

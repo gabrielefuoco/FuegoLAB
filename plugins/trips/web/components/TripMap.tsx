@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Route } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
+import { Chip, SegmentedControl } from "@/core/ui";
 import type { TripDay, TripStage } from "../../types";
 import {
   dayRouteLinkForStages,
@@ -12,6 +13,7 @@ import {
   stagesWithoutCoordinates,
   visibleMarkers,
   type MapMarker,
+  type MapScope,
 } from "../mapUtils";
 import { descriptionPreview, stageAddresses } from "../tripUtils";
 
@@ -96,7 +98,10 @@ const FIT_PADDING = 48;
 const FIT_SINGLE_ZOOM = 14;
 
 /** Il bottone-marker: numero nel colore del giorno, contenuto DOM del `divIcon`. */
-function buildMarkerContent(marker: MapMarker): HTMLButtonElement {
+function buildMarkerContent(
+  marker: MapMarker,
+  onSelect?: () => void,
+): HTMLButtonElement {
   const pin = document.createElement("button");
   pin.type = "button";
   // `tap-target-block`: il pin resta 28px (sette pin più grandi coprirebbero la mappa) ma
@@ -113,7 +118,45 @@ function buildMarkerContent(marker: MapMarker): HTMLButtonElement {
     }),
   );
   pin.textContent = String(marker.number);
+  if (onSelect) {
+    pin.addEventListener("click", onSelect);
+  }
   return pin;
+}
+
+/** Marker dell'ancora approssimativa: bordo tratteggiato warning per distinguerlo dalle tappe. */
+function buildAnchorMarkerContent(day: TripDay): HTMLButtonElement {
+  const pin = document.createElement("button");
+  pin.type = "button";
+  pin.className =
+    "tap-target-block relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-2 border-dashed border-warning bg-warning-soft text-micro font-medium text-warning shadow-soft";
+  pin.dataset.anchorApprox = "true";
+  pin.dataset.tripAnchor = day.id;
+  pin.setAttribute("aria-label", t("trips.anchorApprox"));
+  pin.textContent = "≈";
+  return pin;
+}
+
+function buildAnchorPopup(day: TripDay): HTMLElement {
+  const root = document.createElement("div");
+  root.className =
+    "flex max-w-64 flex-col gap-1 rounded-control bg-surface p-1 text-primary";
+  root.dataset.anchorApprox = "true";
+
+  const label = document.createElement("p");
+  label.className = "m-0 text-meta font-medium text-warning";
+  label.textContent = t("trips.anchorApprox");
+  root.appendChild(label);
+
+  const addr = day.anchorAddress?.trim() ?? "";
+  if (addr.length > 0) {
+    const address = document.createElement("p");
+    address.className = "m-0 text-micro text-secondary";
+    address.textContent = addr;
+    root.appendChild(address);
+  }
+
+  return root;
 }
 
 /**
@@ -196,8 +239,10 @@ export function TripMap({
   days,
   stagesByDay,
   selectedDay,
+  onSelectDay,
   leaflet = defaultLeaflet,
 }: TripMapProps) {
+  const [scope, setScope] = useState<MapScope>("day");
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<LeafletLikeMap | null>(null);
   const layerGroupRef = useRef<LeafletLikeLayerGroup | null>(null);
@@ -206,21 +251,27 @@ export function TripMap({
   const dayStages = selectedDayId ? (stagesByDay[selectedDayId] ?? []) : [];
 
   const markers = useMemo(
-    () => visibleMarkers("day", days, stagesByDay, selectedDayId),
-    [days, stagesByDay, selectedDayId],
+    () => visibleMarkers(scope, days, stagesByDay, selectedDayId),
+    [scope, days, stagesByDay, selectedDayId],
   );
   const lines = useMemo(
-    () => routeLines("day", days, stagesByDay, selectedDayId),
-    [days, stagesByDay, selectedDayId],
+    () => routeLines(scope, days, stagesByDay, selectedDayId),
+    [scope, days, stagesByDay, selectedDayId],
   );
   const fit = useMemo(
-    () => fitPoints("day", days, stagesByDay, selectedDayId),
-    [days, stagesByDay, selectedDayId],
+    () => fitPoints(scope, days, stagesByDay, selectedDayId),
+    [scope, days, stagesByDay, selectedDayId],
   );
   const withoutCoords = useMemo(() => {
+    if (scope === "trip") {
+      return days.reduce(
+        (total, day) => total + stagesWithoutCoordinates(stagesByDay[day.id] ?? []).length,
+        0,
+      );
+    }
     if (!selectedDay) return 0;
     return stagesWithoutCoordinates(stagesByDay[selectedDay.id] ?? []).length;
-  }, [selectedDay, stagesByDay]);
+  }, [scope, days, selectedDay, stagesByDay]);
 
   // Recap del viaggio intero: i numeri, senza una seconda mappa.
   const tripRecap = useMemo(() => {
@@ -236,8 +287,21 @@ export function TripMap({
 
   const routeHref = selectedDay ? dayRouteLinkForStages(dayStages) : null;
   const showAnchorApprox = Boolean(
-    selectedDay?.anchorApprox && selectedDay.anchorLat != null,
+    selectedDay?.anchorApprox &&
+      selectedDay.anchorLat != null &&
+      selectedDay.anchorLng != null,
   );
+  const effectiveFit = useMemo(() => {
+    if (
+      !showAnchorApprox ||
+      !selectedDay ||
+      selectedDay.anchorLat == null ||
+      selectedDay.anchorLng == null
+    ) {
+      return fit;
+    }
+    return [...fit, { lat: selectedDay.anchorLat, lng: selectedDay.anchorLng }];
+  }, [fit, showAnchorApprox, selectedDay]);
 
   // 1) Inizializza la mappa Leaflet + tile OpenStreetMap una volta per contenitore/adapter.
   useEffect(() => {
@@ -291,9 +355,13 @@ export function TripMap({
     }
 
     for (const entry of markers) {
+      const handleSelect =
+        onSelectDay && entry.dayId !== selectedDayId
+          ? () => onSelectDay(entry.dayId)
+          : undefined;
       const icon = leaflet.divIcon({
         className: "",
-        html: buildMarkerContent(entry),
+        html: buildMarkerContent(entry, handleSelect),
         iconSize: [28, 28],
         iconAnchor: [14, 14],
         popupAnchor: [0, -14],
@@ -307,37 +375,71 @@ export function TripMap({
         .addTo(layerGroup);
     }
 
-    if (fit.length === 1) {
-      const only = fit[0]!;
+    if (
+      showAnchorApprox &&
+      selectedDay &&
+      selectedDay.anchorLat != null &&
+      selectedDay.anchorLng != null
+    ) {
+      const anchorIcon = leaflet.divIcon({
+        className: "",
+        html: buildAnchorMarkerContent(selectedDay),
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+        popupAnchor: [0, -14],
+      });
+      leaflet
+        .marker([selectedDay.anchorLat, selectedDay.anchorLng], {
+          icon: anchorIcon,
+          title: t("trips.anchorApprox"),
+        })
+        .bindPopup(buildAnchorPopup(selectedDay))
+        .addTo(layerGroup);
+    }
+
+    if (effectiveFit.length === 1) {
+      const only = effectiveFit[0]!;
       map.setView([only.lat, only.lng], FIT_SINGLE_ZOOM);
-    } else if (fit.length > 1) {
+    } else if (effectiveFit.length > 1) {
       const bounds = leaflet.latLngBounds(
-        fit.map((point) => [point.lat, point.lng]),
+        effectiveFit.map((point) => [point.lat, point.lng]),
       );
       map.fitBounds(bounds, { padding: [FIT_PADDING, FIT_PADDING] });
     }
-  }, [leaflet, markers, lines, fit]);
+  }, [leaflet, markers, lines, effectiveFit, onSelectDay, selectedDayId, showAnchorApprox, selectedDay]);
 
   return (
     <section
       aria-label={t("trips.mapTitle")}
       data-map-slot="trips"
-      data-map-scope="day"
+      data-map-scope={scope}
       data-selected-day={selectedDayId ?? ""}
       className="flex min-h-64 flex-1 flex-col gap-2 rounded-panel border border-subtle bg-surface p-2"
     >
-      {routeHref && (
-        <a
-          href={routeHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          data-map-day-route="true"
-          className="tap-target ml-auto inline-flex items-center gap-1.5 text-meta text-accent hover:underline"
-        >
-          <Route className="h-3.5 w-3.5" aria-hidden="true" />
-          {t("trips.mapDayRoute")}
-        </a>
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SegmentedControl<MapScope>
+          ariaLabel={t("trips.mapScopeAria")}
+          size="sm"
+          value={scope}
+          onChange={setScope}
+          options={[
+            { value: "day", label: t("trips.mapScopeDay") },
+            { value: "trip", label: t("trips.mapScopeTrip") },
+          ]}
+        />
+        {routeHref && (
+          <a
+            href={routeHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-map-day-route="true"
+            className="tap-target ml-auto inline-flex items-center gap-1.5 text-meta text-accent hover:underline"
+          >
+            <Route className="h-3.5 w-3.5" aria-hidden="true" />
+            {t("trips.mapDayRoute")}
+          </a>
+        )}
+      </div>
 
       <div className="relative min-h-64 flex-1 overflow-hidden rounded-panel border border-subtle bg-elevated">
         <div
@@ -345,7 +447,7 @@ export function TripMap({
           className="absolute inset-0 z-0"
           data-trip-map-canvas="leaflet"
         />
-        {markers.length === 0 && (
+        {markers.length === 0 && !showAnchorApprox && (
           <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 bg-surface/90 px-4 py-6 text-center">
             <p className="text-meta font-medium text-primary">
               {t("trips.mapEmpty")}
@@ -366,14 +468,11 @@ export function TripMap({
       )}
 
       {showAnchorApprox && (
-        <p className="text-micro text-warning">
-          <span
-            data-anchor-approx="true"
-            className="inline-flex items-center rounded-badge bg-warning-soft px-1.5 py-0.5 font-medium text-warning"
-          >
+        <div className="flex items-center">
+          <Chip tone="warning" size="sm" data-anchor-approx="true">
             {t("trips.anchorApprox")}
-          </span>
-        </p>
+          </Chip>
+        </div>
       )}
 
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">

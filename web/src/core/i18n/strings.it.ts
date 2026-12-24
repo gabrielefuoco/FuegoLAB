@@ -959,6 +959,9 @@ export const STRINGS_IT = {
     mapRecap: "Tutto il viaggio: {days} · {stages}",
 
     // ── mappa del viaggio (ticket 250): Leaflet + OpenStreetMap ────────────
+    mapScopeAria: "Ambito della mappa",
+    mapScopeDay: "Giorno",
+    mapScopeTrip: "Tutto il viaggio",
     mapDayRoute: "Percorso del giorno",
     mapMarkerAria: "Tappa {number}: {title}",
     mapEmpty: "Nessuna tappa con coordinate da mostrare",
