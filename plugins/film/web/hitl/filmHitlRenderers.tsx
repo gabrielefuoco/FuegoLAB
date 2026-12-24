@@ -104,6 +104,82 @@ function DeleteProfileReceipt({
   );
 }
 
+export interface FilmChangeProfileTypeHitlPayload {
+  profileId: string;
+  name: string;
+  emoji?: string;
+  tipoAttuale?: "generale" | "anime" | "bambini";
+  tipoNuovo: "generale" | "anime" | "bambini";
+}
+
+function ChangeProfileTypeBody({
+  draft,
+}: HitlCardBodyProps<FilmChangeProfileTypeHitlPayload>) {
+  const fromLabel = optionalYacaProfileTypeLabel(draft.tipoAttuale);
+  const toLabel = optionalYacaProfileTypeLabel(draft.tipoNuovo) ?? draft.tipoNuovo;
+
+  return (
+    <div className="space-y-3" data-testid="hitl-film-cambia-tipo-profilo">
+      <div className="flex flex-wrap items-center gap-2">
+        {draft.emoji ? (
+          <span aria-hidden="true" className="text-body">
+            {draft.emoji}
+          </span>
+        ) : null}
+        <span className="text-body font-semibold text-primary">
+          {draft.name}
+        </span>
+        <Chip size="sm" tone={draft.tipoNuovo === "anime" ? "accent" : "neutral"}>
+          {fromLabel
+            ? t("film.hitlChangeProfileTypeTransition", {
+                da: fromLabel,
+                a: toLabel,
+              })
+            : toLabel}
+        </Chip>
+      </div>
+
+      <div className="border-t border-subtle pt-2.5 text-meta">
+        <div className="mb-1 flex items-center gap-1.5 font-medium text-primary">
+          <AlertTriangle
+            className="h-3.5 w-3.5 shrink-0 text-danger"
+            aria-hidden="true"
+          />
+          <span>{t("film.hitlChangeProfileTypeIntro")}</span>
+        </div>
+        <p className="text-secondary">
+          {t("film.hitlChangeProfileTypeCureKept")}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ChangeProfileTypeReceipt({
+  action,
+}: {
+  action: PendingAction<FilmChangeProfileTypeHitlPayload>;
+}) {
+  const tipo =
+    optionalYacaProfileTypeLabel(action.payload.tipoNuovo) ??
+    action.payload.tipoNuovo;
+  return (
+    <HitlReceiptRow
+      status={action.status}
+      tone="accent"
+      title={t("film.hitlChangeProfileTypeReceiptDone", {
+        nome: action.payload.name,
+        tipo,
+      })}
+      rejectedTitle={t("film.hitlChangeProfileTypeReceiptKept", {
+        nome: action.payload.name,
+      })}
+      strikeRejected={false}
+      rejectedLabel={null}
+    />
+  );
+}
+
 export interface FilmEmptyCureHitlPayload {
   title?: string;
   profileId?: string;
@@ -435,7 +511,8 @@ export type FilmProposalType =
   | "rinomina"
   | "stato"
   | "ordina"
-  | "separa";
+  | "separa"
+  | "unisci";
 
 export interface FilmProposalSeedHitl {
   tmdbId: number;
@@ -450,6 +527,8 @@ export interface FilmProposalHitlPayload {
   title: string;
   tipo: FilmProposalType;
   rowId?: string;
+  righe?: string[];
+  nomiRighe?: string[];
   nomeAttuale?: string;
   nome: string;
   motivo?: string;
@@ -518,6 +597,15 @@ function proposalHeader(draft: FilmProposalHitlPayload): {
       tone: "accent",
     };
   }
+  if (draft.tipo === "unisci") {
+    const nome = (draft.nome ?? "").trim();
+    return {
+      label: nome
+        ? t("film.hitlProposalHeaderMergeNamed", { nome })
+        : t("film.hitlProposalHeaderMerge"),
+      tone: "accent",
+    };
+  }
   if (draft.tipo === "stato") {
     const acceso = draft.acceso !== false;
     const nome = (draft.nomeAttuale || draft.nome || "").trim();
@@ -561,6 +649,8 @@ function FilmProposalBody({
   const semi = Array.isArray(draft.semi) ? draft.semi : [];
   const semiRiga = Array.isArray(draft.semiRiga) ? draft.semiRiga : [];
   const isSepara = draft.tipo === "separa";
+  const isUnisci = draft.tipo === "unisci";
+  const nomiRighe = Array.isArray(draft.nomiRighe) ? draft.nomiRighe : [];
   const selectedIds = new Set(semi.map((s) => s.tmdbId));
   const availableFromRow = isSepara
     ? semiRiga.filter((s) => !selectedIds.has(s.tmdbId))
@@ -571,14 +661,21 @@ function FilmProposalBody({
   const trimmedName = nameValue.trim();
   const nameTooLong = trimmedName.length > CURA_ROW_NAME_MAX;
   const nameEmpty =
-    (draft.tipo === "crea" || draft.tipo === "rinomina" || isSepara) &&
+    (draft.tipo === "crea" ||
+      draft.tipo === "rinomina" ||
+      isSepara ||
+      isUnisci) &&
     trimmedName.length === 0;
   const showNameField =
-    draft.tipo === "crea" || draft.tipo === "rinomina" || isSepara;
+    draft.tipo === "crea" || draft.tipo === "rinomina" || isSepara || isUnisci;
   const showPositionField = draft.tipo === "crea" || draft.tipo === "ordina";
   const canEditSeeds =
-    draft.tipo === "crea" || isSepara || draft.origine === "agente";
-  const showSeedSearch = draft.tipo === "crea" || (!isSepara && draft.origine === "agente");
+    draft.tipo === "crea" ||
+    isSepara ||
+    (!isUnisci && draft.origine === "agente");
+  const showSeedSearch =
+    draft.tipo === "crea" ||
+    (!isSepara && !isUnisci && draft.origine === "agente");
   const maxPos = Math.min(
     CURA_MAX_ROWS,
     Math.max(draft.totaleRighe ?? CURA_MAX_ROWS, draft.posizione ?? 1, 1),
@@ -683,6 +780,19 @@ function FilmProposalBody({
         </p>
       ) : null}
 
+      {isUnisci && (nomiRighe.length === 2 || draft.nomeAttuale) ? (
+        <p className="text-micro text-muted">
+          {nomiRighe.length === 2
+            ? t("film.hitlProposalMergeFrom", {
+                prima: nomiRighe[0]!,
+                seconda: nomiRighe[1]!,
+              })
+            : t("film.hitlProposalMergeFromSingle", {
+                righe: draft.nomeAttuale!,
+              })}
+        </p>
+      ) : null}
+
       {draft.tipo === "stato" ? (
         <div>
           <Chip size="sm" tone={draft.acceso === false ? "neutral" : "accent"}>
@@ -702,7 +812,7 @@ function FilmProposalBody({
         {semi.length > 0 ? (
           semi.map((seed) => (
             <div
-              key={seed.tmdbId}
+              key={seed.medium ? `${seed.medium}:${seed.tmdbId}` : seed.tmdbId}
               className="flex w-16 shrink-0 flex-col items-center gap-1"
               title={
                 seed.anno
@@ -787,7 +897,7 @@ function FilmProposalBody({
         >
           {semi.map((seed) => (
             <Chip
-              key={seed.tmdbId}
+              key={seed.medium ? `${seed.medium}:${seed.tmdbId}` : seed.tmdbId}
               size="sm"
               tone="neutral"
               className="gap-1 pr-1"
@@ -932,7 +1042,11 @@ function FilmProposalBody({
               </ul>
             ) : null}
           </div>
-        ) : isSepara ? null : (
+        ) : isSepara ? null : isUnisci ? (
+          <p className="text-micro text-muted">
+            {t("film.hitlProposalMergeReadOnlyNote")}
+          </p>
+        ) : (
           <p className="text-micro text-muted">
             {t("film.hitlProposalSeedReadOnlyNote")}
           </p>
@@ -1019,6 +1133,16 @@ const deleteProfileRenderer: HitlRendererEntry<FilmDeleteProfileHitlPayload> = {
   ReceiptRow: DeleteProfileReceipt,
 };
 
+const changeProfileTypeRenderer: HitlRendererEntry<FilmChangeProfileTypeHitlPayload> =
+  {
+    getHeader: () => ({
+      label: t("film.hitlChangeProfileTypeHeader"),
+      tone: "danger",
+    }),
+    CardBody: ChangeProfileTypeBody,
+    ReceiptRow: ChangeProfileTypeReceipt,
+  };
+
 const votesRenderer: HitlRendererEntry<FilmVotesHitlPayload> = {
   getHeader: () => ({
     label: t("film.hitlVotesHeader"),
@@ -1045,6 +1169,7 @@ const emptyCureRenderer: HitlRendererEntry<FilmEmptyCureHitlPayload> = {
 
 export const filmHitlRenderers: Record<string, HitlRendererEntry<any>> = {
   "film.elimina_profilo": deleteProfileRenderer,
+  "film.cambia_tipo_profilo": changeProfileTypeRenderer,
   "film.voti": votesRenderer,
   "film.proposta": proposalRenderer,
   "film.svuota_cura": emptyCureRenderer,

@@ -35,7 +35,16 @@ export const FILM_PREVIEW_MAX_CARDS = 20;
 /** Concorrenza massima per le anteprime catalogo verso YACA. */
 const FILM_PREVIEW_CONCURRENCY = 4;
 
-export type YacaProfileTipo = "generale" | "anime" | "bambini";
+export const YACA_PROFILE_TYPES = ["generale", "anime", "bambini"] as const;
+export type YacaProfileTipo = (typeof YACA_PROFILE_TYPES)[number];
+
+/** Verifica stretta del tipo profilo accettato da YACA (`generale | anime | bambini`). */
+export function isYacaProfileTipo(value: unknown): value is YacaProfileTipo {
+  return (
+    typeof value === "string" &&
+    (YACA_PROFILE_TYPES as readonly string[]).includes(value)
+  );
+}
 export type YacaExploreGroupKey =
   | "suggerimenti"
   | "watchlist"
@@ -1196,17 +1205,18 @@ export function createYacaClient(options: YacaClientOptions = {}) {
   };
 
   /**
-   * Crea un nuovo profilo-persona su YACA (`POST /api/profilo/profili`, ticket 12).
-   * Non invia `tipo`: il cambio di tipo resta esclusiva del frontend YACA.
+   * Crea un nuovo profilo-persona su YACA (`POST /api/profilo/profili`, ticket 12, film-v3/09).
+   * Inoltra `tipo` solo se dichiarato (altrimenti YACA applica il proprio default `generale`).
    */
   const createProfileForInstance = async (
     instanceId: string,
-    params: { nome: string; emoji?: string },
+    params: { nome: string; emoji?: string; tipo?: YacaProfileTipo },
   ): Promise<YacaProfileMutationResult> => {
     const nome = params.nome.trim();
     const emoji = params.emoji?.trim();
     const body: Record<string, unknown> = { nome };
     if (emoji) body.emoji = emoji.slice(0, YACA_PROFILE_EMOJI_MAX);
+    if (params.tipo !== undefined) body.tipo = params.tipo;
     const payload = await requestForInstance(instanceId, "/api/profilo/profili", {
       method: "POST",
       body: JSON.stringify(body),
@@ -1222,8 +1232,36 @@ export function createYacaClient(options: YacaClientOptions = {}) {
   };
 
   /**
+   * Cambia il tipo di un profilo-persona su YACA (`PATCH /api/profilo/profili/:id`, film-v3/09).
+   * Distruttivo sulle istantanee del profilo (la cura resta): va chiamato solo dietro conferma HITL.
+   */
+  const changeProfileTypeForInstance = async (
+    instanceId: string,
+    profileId: string,
+    params: { tipo: YacaProfileTipo },
+  ): Promise<YacaProfileMutationResult> => {
+    const cleanId = profileId.trim();
+    const payload = await requestForInstance(
+      instanceId,
+      `/api/profilo/profili/${encodeURIComponent(cleanId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ tipo: params.tipo }),
+      },
+    );
+    const { profiles, activeProfileId, record } = normalizeProfileList(payload);
+    return {
+      profiles,
+      activeProfileId,
+      profilo: normalizeProfile(record.profilo, activeProfileId),
+      configVersion: asNonEmptyString(record.configVersion),
+      manifestChanged: Boolean(record.manifestChanged),
+    };
+  };
+
+  /**
    * Rinomina un profilo-persona su YACA (`PATCH /api/profilo/profili/:id`, ticket 12).
-   * Invia solo `nome`: il tipo si cambia esclusivamente dal frontend YACA.
+   * Invia solo `nome`: il tipo ha una porta dedicata dietro card di conferma.
    */
   const renameProfileForInstance = async (
     instanceId: string,
@@ -1772,6 +1810,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     listProfilesForInstance,
     activateProfileForInstance,
     createProfileForInstance,
+    changeProfileTypeForInstance,
     renameProfileForInstance,
     deleteProfileForInstance,
     getStateForInstance,

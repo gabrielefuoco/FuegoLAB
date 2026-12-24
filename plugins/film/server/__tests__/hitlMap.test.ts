@@ -28,6 +28,7 @@ import { confirmAction, rejectAction } from "@core/hitl/service";
 import { HITL_WAIT_TOOL, createHitlTools } from "@core/hitl/tools";
 import type { ToolContext } from "@core/registry/types";
 import {
+  FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE,
   FILM_DELETE_PROFILE_ACTION_TYPE,
   FILM_EMPTY_CURE_ACTION_TYPE,
   FILM_PROPOSAL_ACTION_TYPE,
@@ -210,7 +211,7 @@ const filmGetApp = () => {
 };
 
 describe("plugin film — natura e topic degli handler HITL (film-v2/04)", () => {
-  test("voti e proposta sono post; elimina_profilo e svuota_cura sono confirm", () => {
+  test("voti e proposta sono post; elimina_profilo, cambia_tipo_profilo e svuota_cura sono confirm", () => {
     const getApp = filmGetApp();
 
     expect(hitlNatureOf(getApp, "film", FILM_VOTES_ACTION_TYPE)).toBe("post");
@@ -218,6 +219,9 @@ describe("plugin film — natura e topic degli handler HITL (film-v2/04)", () =>
     expect(hitlNatureOf(getApp, "film", FILM_DELETE_PROFILE_ACTION_TYPE)).toBe(
       "confirm",
     );
+    expect(
+      hitlNatureOf(getApp, "film", FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE),
+    ).toBe("confirm");
     expect(hitlNatureOf(getApp, "film", FILM_EMPTY_CURE_ACTION_TYPE)).toBe(
       "confirm",
     );
@@ -250,6 +254,16 @@ describe("plugin film — natura e topic degli handler HITL (film-v2/04)", () =>
         profileId: "p_ani",
         name: "Anime",
         losses: ["tutto"],
+      }),
+    ).toEqual(["film:profilo:p_ani", "film:cure:p_ani"]);
+
+    // Cambio tipo profilo: anagrafica e cura (YACA cancella le istantanee del profilo).
+    expect(
+      topicsOf(FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE, {
+        profileId: "p_ani",
+        name: "Anime",
+        tipoAttuale: "anime",
+        tipoNuovo: "bambini",
       }),
     ).toEqual(["film:profilo:p_ani", "film:cure:p_ani"]);
 
@@ -919,6 +933,72 @@ describe("plugin film — cura.svuota è una card di conferma", () => {
       sqlite.close();
     }
   });
+
+  test("confermare film.cambia_tipo_profilo invalida le proposte di quel profilo e della sua cura", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const propostaProfilo = propose(db, {
+        actionType: FILM_PROPOSAL_ACTION_TYPE,
+        payload: propostaPayload("p_gen"),
+      });
+      const propostaAltro = propose(db, {
+        actionType: FILM_PROPOSAL_ACTION_TYPE,
+        payload: propostaPayload("p_ani"),
+      });
+      const votiProfilo = propose(db, {
+        actionType: FILM_VOTES_ACTION_TYPE,
+        payload: votiPayload("p_gen"),
+      });
+
+      const { fetchImpl } = makeFetchRecorder((call) => {
+        if (
+          call.method === "PATCH" &&
+          call.path.startsWith("/api/profilo/profili/p_gen")
+        ) {
+          return jsonResponse({
+            profilo: { id: "p_gen", nome: "Generale", tipo: "anime" },
+            activeProfileId: "p_gen",
+            profiles: [
+              { id: "p_gen", name: "Generale", tipo: "anime" },
+              { id: "p_ani", name: "Anime", tipo: "anime" },
+            ],
+            configVersion: "v3",
+            manifestChanged: true,
+          });
+        }
+        return jsonResponse({}, 404);
+      });
+      const app = createFilmBackendApp({
+        db,
+        getSecret: () => "tok-mappa",
+        yaca: { baseUrl: "https://yaca.test", fetchImpl },
+      });
+      const getApp = (appId: string) => (appId === "film" ? app : undefined);
+
+      const changePayload = {
+        profileId: "p_gen",
+        name: "Generale",
+        tipoAttuale: "generale" as const,
+        tipoNuovo: "anime" as const,
+      };
+      const actionId = propose(db, {
+        actionType: FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE,
+        payload: changePayload,
+        turnId: "turn-2",
+      });
+      const confirmed = await confirmAction(
+        { userId: "user-1", actionId, editedPayload: changePayload },
+        { database: db as never, getApp },
+      );
+      expect(confirmed.status).toBe("confirmed");
+
+      expect(statusOf(db, propostaProfilo)).toBe("expired");
+      expect(statusOf(db, propostaAltro)).toBe("pending");
+      expect(statusOf(db, votiProfilo)).toBe("pending");
+    } finally {
+      sqlite.close();
+    }
+  });
 });
 
 describe("plugin film — hitl_wait su un post e prompt della mappa HITL", () => {
@@ -971,6 +1051,7 @@ describe("plugin film — hitl_wait su un post e prompt della mappa HITL", () =>
       /`confirm` — si propongono e si aspettano/.test(line),
     )!;
     expect(confirmLine).toContain("elimina_profilo");
+    expect(confirmLine).toContain("cambia_tipo_profilo");
     expect(confirmLine).toContain("cura.svuota");
     expect(confirmLine).toMatch(/hitl_wait/);
 

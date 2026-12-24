@@ -1349,4 +1349,290 @@ describe("ticket 08 — proponi_modifica, handler film.proposta e rotta /api/fil
       sqlite.close();
     }
   });
+
+  test("proponi_modifica (unisci) arricchisce i semi di entrambe le righe, valida errori, applica riga.unisci + compile e gestisce annulla", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const writeCalls: RecordedCall[] = [];
+      let putMode: "ok" | "400" = "ok";
+      const rows = [
+        {
+          rowId: "cat_scifi",
+          nome: "Sci-fi",
+          ordine: 1,
+          origine: "motore",
+          stato: "accesa",
+          medium: "movie",
+          semi: [603, 27205],
+          semiChiavi: ["movie:603", "movie:27205"],
+          titoli: [],
+        },
+        {
+          rowId: "r_classici",
+          nome: "Classici",
+          ordine: 2,
+          origine: "agente",
+          stato: "accesa",
+          medium: "movie",
+          semi: [603, 1420],
+          semiChiavi: ["movie:603", "tv:1420"],
+          titoli: [],
+        },
+        {
+          rowId: "r_piena",
+          nome: "Piena",
+          ordine: 3,
+          origine: "agente",
+          stato: "accesa",
+          medium: "movie",
+          semi: Array.from({ length: 19 }, (_, i) => i + 100),
+          titoli: [],
+        },
+      ];
+
+      const { fetchImpl } = makeFetchRecorder((call) => {
+        if (call.method === "GET" && call.path.startsWith("/api/agent/v1/cure")) {
+          return jsonResponse({
+            versione: 3,
+            operazioni: [
+              { op: "riga.aggiungi", rowId: "r_classici", nome: "Classici", semi: ["movie:603", "tv:1420"] },
+            ],
+          });
+        }
+        if (call.method === "GET" && call.path.startsWith("/api/agent/v1/rows")) {
+          return jsonResponse({ righe: rows });
+        }
+        if (call.method === "GET" && call.path.startsWith("/api/profilo")) {
+          return jsonResponse({ userId: "u_uni", configVersion: "v1", hostUrl: "https://yaca.test" });
+        }
+        if (call.path.includes("603.json")) {
+          return jsonResponse({ meta: { name: "Matrix", releaseInfo: "1999", poster: "https://img/603.jpg" } });
+        }
+        if (call.path.includes("27205.json")) {
+          return jsonResponse({ meta: { name: "Inception", releaseInfo: "2010", poster: "https://img/27205.jpg" } });
+        }
+        if (call.path.includes("series/tmdb:series:1420.json")) {
+          return jsonResponse({ meta: { name: "New Girl", releaseInfo: "2011", poster: "https://img/1420.jpg" } });
+        }
+        if (call.method === "PUT" && call.path.startsWith("/api/agent/v1/cure")) {
+          writeCalls.push(call);
+          if (putMode === "400") {
+            return jsonResponse(
+              { error: { code: "richiesta_non_valida", message: "Riga sconosciuta per riga.unisci: r_classici." } },
+              400,
+            );
+          }
+          return jsonResponse({
+            versione: 4,
+            operazioni: (call.body as { operazioni: unknown[] }).operazioni,
+          });
+        }
+        if (call.method === "POST" && call.path.startsWith("/api/agent/v1/compile")) {
+          writeCalls.push(call);
+          return jsonResponse({
+            id: "ist_uni_1",
+            creataIl: "2026-12-24T12:00:00.000Z",
+            durataMs: 850,
+            righe: [{ rowId: "cat_scifi" }],
+          });
+        }
+        return jsonResponse({}, 404);
+      });
+
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        getSecret: () => "tok-uni",
+        fetchImpl,
+      });
+      const app = createFilmBackendApp({
+        db,
+        getSecret: () => "tok-uni",
+        yaca: { baseUrl: "https://yaca.test", fetchImpl },
+      });
+      const emitted: Array<{ id: string; payload: FilmProposalPayload }> = [];
+      const tools = createTools(
+        makeCtx({
+          turnId: "t-uni-1",
+          emitHitlProposed: (action) =>
+            emitted.push({ id: action.id, payload: action.payload as FilmProposalPayload }),
+        }),
+        { yaca, database: db },
+      );
+      const tool = tools.find((t) => t.name === "proponi_modifica")!;
+      const parseJson = (res: { content: Array<{ type: string; text?: string }> }) =>
+        JSON.parse((res.content[0] as { text: string }).text) as Record<string, unknown>;
+
+      // Errori di validazione nel tool: righe uguali, inesistente, nome > 32, > 20 semi combinati
+      const errSame = parseJson(
+        await tool.execute(
+          "u1",
+          { tipo: "unisci", righe: ["cat_scifi", "cat_scifi"], nome: "Uguali" },
+          undefined,
+          undefined,
+          {} as any,
+        ),
+      );
+      expect(errSame.status).toBe("error");
+      expect(String(errSame.message)).toMatch(/diverse/i);
+
+      const errMissing = parseJson(
+        await tool.execute(
+          "u2",
+          { tipo: "unisci", righe: ["cat_scifi", "inesistente"], nome: "Manca" },
+          undefined,
+          undefined,
+          {} as any,
+        ),
+      );
+      expect(errMissing.status).toBe("error");
+      expect(errMissing.code).toBe("non_trovato");
+
+      const errLong = parseJson(
+        await tool.execute(
+          "u3",
+          { tipo: "unisci", righe: ["cat_scifi", "r_classici"], nome: "A".repeat(33) },
+          undefined,
+          undefined,
+          {} as any,
+        ),
+      );
+      expect(errLong.status).toBe("error");
+      expect(String(errLong.message)).toMatch(/32/);
+
+      const errTooManySeeds = parseJson(
+        await tool.execute(
+          "u4",
+          { tipo: "unisci", righe: ["cat_scifi", "r_piena"], nome: "Troppi" },
+          undefined,
+          undefined,
+          {} as any,
+        ),
+      );
+      expect(errTooManySeeds.status).toBe("error");
+      expect(String(errTooManySeeds.message)).toMatch(/20 semi/i);
+
+      expect(emitted).toHaveLength(0);
+      expect(writeCalls).toHaveLength(0);
+
+      // Caso valido: propone fusione di cat_scifi + r_classici (603 deduplicato, tv:1420 preservato)
+      const ok = parseJson(
+        await tool.execute(
+          "u5",
+          {
+            tipo: "unisci",
+            righe: ["cat_scifi", "r_classici"],
+            nome: "Preferiti sera",
+            motivo: "Le due righe condividono Matrix.",
+          },
+          undefined,
+          undefined,
+          {} as any,
+        ),
+      );
+      expect(ok.status).toBe("pending_user_confirmation");
+      expect(ok.deduplicated).toBe(false);
+      expect(writeCalls).toHaveLength(0);
+      expect(emitted).toHaveLength(1);
+      const payload = emitted[0]!.payload;
+      expect(Value.Check(FilmProposalPayloadSchema, payload)).toBe(true);
+      expect(payload.tipo).toBe("unisci");
+      expect(payload.righe).toEqual(["cat_scifi", "r_classici"]);
+      expect(payload.nomiRighe).toEqual(["Sci-fi", "Classici"]);
+      expect(payload.semi.map((s) => `${s.medium}:${s.tmdbId}`)).toEqual([
+        "movie:603",
+        "movie:27205",
+        "series:1420",
+      ]);
+
+      // Validazioni lato handler alla conferma: nome > 32, righe uguali
+      await expect(
+        confirmAction(
+          {
+            userId: "user-1",
+            actionId: emitted[0]!.id,
+            editedPayload: { ...payload, nome: "B".repeat(33) },
+          },
+          { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+        ),
+      ).rejects.toThrow(/32 caratteri/i);
+
+      await expect(
+        confirmAction(
+          {
+            userId: "user-1",
+            actionId: emitted[0]!.id,
+            editedPayload: { ...payload, righe: ["cat_scifi", "cat_scifi"] },
+          },
+          { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+        ),
+      ).rejects.toThrow(/diverse/i);
+
+      // Riga scomparsa lato YACA -> errore 400 leggibile
+      putMode = "400";
+      await expect(
+        confirmAction(
+          {
+            userId: "user-1",
+            actionId: emitted[0]!.id,
+            editedPayload: { ...payload, nome: "Cult unificati" },
+          },
+          { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+        ),
+      ).rejects.toThrow(/Proposta non applicata.*r_classici/i);
+
+      // Conferma valida con nome modificato -> PUT riga.unisci + compile
+      putMode = "ok";
+      writeCalls.length = 0;
+      const confirmed = await confirmAction(
+        {
+          userId: "user-1",
+          actionId: emitted[0]!.id,
+          editedPayload: { ...payload, nome: "Cult unificati" },
+          requestId: "req-uni-ok",
+        },
+        { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+      );
+      expect(confirmed.status).toBe("confirmed");
+      const result = confirmed.result as FilmProposalResult;
+      expect(result.status).toBe("ok");
+      expect(result.tipo).toBe("unisci");
+      expect(result.nome).toBe("Cult unificati");
+      expect(result.istantaneaId).toBe("ist_uni_1");
+      expect(result.message).toMatch(/Righe unite in "Cult unificati"/);
+      expect(writeCalls).toHaveLength(2);
+      expect(writeCalls[0]!.body).toEqual({
+        operazioni: [
+          { op: "riga.aggiungi", rowId: "r_classici", nome: "Classici", semi: ["movie:603", "tv:1420"] },
+          { op: "riga.unisci", righe: ["cat_scifi", "r_classici"], nome: "Cult unificati" },
+        ],
+        expectedVersion: 3,
+      });
+      expect(writeCalls[1]!.path).toBe("/api/agent/v1/compile");
+
+      // Annulla: zero nuove scritture
+      const tools2 = createTools(
+        makeCtx({
+          turnId: "t-uni-rej",
+          emitHitlProposed: (action) =>
+            emitted.push({ id: action.id, payload: action.payload as FilmProposalPayload }),
+        }),
+        { yaca, database: db },
+      );
+      await tools2.find((t) => t.name === "proponi_modifica")!.execute(
+        "u-rej",
+        { tipo: "unisci", righe: ["cat_scifi", "r_classici"], nome: "Scartata" },
+        undefined,
+        undefined,
+        {} as any,
+      );
+      const rejected = await rejectAction(
+        { userId: "user-1", actionId: emitted[1]!.id },
+        { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+      );
+      expect(rejected.status).toBe("rejected");
+      expect(writeCalls).toHaveLength(2);
+    } finally {
+      sqlite.close();
+    }
+  });
 });

@@ -530,3 +530,112 @@ describe("HITL film.proposta — medium esplicito (ticket 05)", () => {
     expect(chips?.textContent).not.toContain("Serie ·");
   });
 });
+
+describe("HITL film.proposta — unisci (film-v3/08)", () => {
+  test("mostra righe unite, poster e chip di entrambe le righe in sola lettura, nome modificabile e ricevuta", () => {
+    const renderer = filmHitlRenderers["film.proposta"]!;
+    const initial = makeAction({
+      payload: {
+        title: 'Unisci righe in "Preferiti sera"',
+        tipo: "unisci",
+        righe: ["cat_scifi", "r_classici"],
+        nomiRighe: ["Sci-fi", "Classici"],
+        nomeAttuale: "Sci-fi + Classici",
+        nome: "Preferiti sera",
+        motivo: "Le due righe condividono Matrix.",
+        origine: "motore",
+        semi: [
+          {
+            tmdbId: 603,
+            medium: "movie",
+            titolo: "Matrix",
+            anno: "1999",
+            poster: "https://img.test/603.jpg",
+          },
+          {
+            tmdbId: 1420,
+            medium: "series",
+            titolo: "New Girl",
+            anno: "2011",
+            poster: "https://img.test/1420.jpg",
+          },
+        ],
+      },
+    });
+    let confirmedDraft: FilmProposalHitlPayload | null = null;
+    let rejected = false;
+
+    function StatefulCard() {
+      const [draft, setDraft] = useState<FilmProposalHitlPayload>(initial.payload);
+      return (
+        <HitlCard
+          action={initial}
+          renderer={renderer}
+          draft={draft}
+          onDraftChange={(patch) =>
+            setDraft((prev) => ({
+              ...prev,
+              ...(patch as Partial<FilmProposalHitlPayload>),
+            }))
+          }
+          busy={false}
+          onConfirm={() => {
+            confirmedDraft = draft;
+          }}
+          onReject={() => {
+            rejected = true;
+          }}
+        />
+      );
+    }
+
+    expect(renderer.getHeader(initial.payload).label).toBe(
+      'Unisci righe in "Preferiti sera"',
+    );
+    const container = monta(<StatefulCard />);
+
+    expect(container.textContent).toContain("Righe unite: Sci-fi + Classici");
+    expect(container.textContent).toContain("Le due righe condividono Matrix.");
+    expect(container.querySelector('img[alt="Matrix"]')?.getAttribute("src")).toBe(
+      "https://img.test/603.jpg",
+    );
+    expect(container.querySelector('img[alt="New Girl"]')?.getAttribute("src")).toBe(
+      "https://img.test/1420.jpg",
+    );
+    expect(container.querySelector("#hitl-proposal-seed-input")).toBeNull();
+    expect(container.textContent).toContain(
+      "I semi uniti arrivano da entrambe le righe e non si modificano dalla card.",
+    );
+    expect(container.querySelector('[data-testid="hitl-film-proposta-chips"]')?.textContent).toContain(
+      "Serie · New Girl",
+    );
+
+    const nameInput = container.querySelector("#hitl-proposal-name") as HTMLInputElement;
+    act(() => {
+      setInputValue(nameInput, "A".repeat(35));
+    });
+    expect(container.textContent).toContain("non può superare i 32 caratteri");
+
+    act(() => {
+      setInputValue(nameInput, "Serata cult");
+    });
+    const confirmBtn = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Conferma"),
+    ) as HTMLButtonElement;
+    act(() => {
+      confirmBtn.click();
+    });
+    expect(rejected).toBe(false);
+    expect(confirmedDraft).not.toBeNull();
+    expect(confirmedDraft!.nome).toBe("Serata cult");
+    expect(confirmedDraft!.righe).toEqual(["cat_scifi", "r_classici"]);
+
+    const rejectBtn = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Scarta"),
+    ) as HTMLButtonElement;
+    act(() => {
+      rejectBtn.click();
+    });
+    expect(rejected).toBe(true);
+  });
+});

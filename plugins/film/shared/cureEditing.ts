@@ -138,7 +138,9 @@ export type CureEditErrorCode =
   | "ordine_duplicato"
   | "ordine_id_sconosciuto"
   | "limite_righe"
-  | "limite_operazioni";
+  | "limite_operazioni"
+  | "righe_unisci_invalide"
+  | "righe_unisci_uguali";
 
 export class CureEditError extends Error {
   readonly code: CureEditErrorCode;
@@ -323,6 +325,78 @@ export function conOrdine(
 
   for (const item of base) {
     if (item.op === "riga.ordina") {
+      if (!replaced) {
+        result.push(nextOp);
+        replaced = true;
+      }
+      continue;
+    }
+    result.push(item);
+  }
+
+  if (!replaced) result.push(nextOp);
+  assertOpsLimit(result);
+  return result;
+}
+
+/**
+ * Unisce le liste di semi di due righe preservando l'ordine e rimuovendo i duplicati
+ * sull'identità canonica (`movie:1420` e `tv:1420` restano distinti).
+ */
+export function unisciSemiAnteprima<
+  T extends { tmdbId: number; medium?: SemeMedium | null },
+>(semiPrima: readonly T[], semiSeconda: readonly T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const seed of [...semiPrima, ...semiSeconda]) {
+    const key = identitaSeme(seed);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(seed);
+  }
+  return out;
+}
+
+/**
+ * Aggiunge o aggiorna `riga.unisci` per fondere due righe diverse nella prima con il nuovo
+ * nome (validato con trim e limite di 32 caratteri), preservando le altre operazioni.
+ */
+export function conUnisci(
+  ops: readonly CuraOperazione[],
+  righe: readonly [string, string],
+  nome: string,
+): CuraOperazione[] {
+  if (!Array.isArray(righe) || righe.length !== 2) {
+    throw new CureEditError(
+      "righe_unisci_invalide",
+      "Indica esattamente due righe da unire.",
+    );
+  }
+  const prima = normalizeRowId(righe[0]);
+  const seconda = normalizeRowId(righe[1]);
+  if (prima === seconda) {
+    throw new CureEditError(
+      "righe_unisci_uguali",
+      "Scegli due righe diverse da unire.",
+    );
+  }
+  const cleanName = validaNomeRiga(nome);
+
+  const nextOp: CuraOpUnisci = {
+    op: "riga.unisci",
+    righe: [prima, seconda],
+    nome: cleanName,
+  };
+  const base = stripReset(ops);
+  let replaced = false;
+  const result: CuraOperazione[] = [];
+
+  for (const item of base) {
+    if (
+      item.op === "riga.unisci" &&
+      ((item.righe[0] === prima && item.righe[1] === seconda) ||
+        (item.righe[0] === seconda && item.righe[1] === prima))
+    ) {
       if (!replaced) {
         result.push(nextOp);
         replaced = true;

@@ -7,7 +7,9 @@ import {
   conNome,
   conOrdine,
   conStato,
+  conUnisci,
   muoviRiga,
+  unisciSemiAnteprima,
   type CuraOperazione,
 } from "../../shared/cureEditing";
 
@@ -146,5 +148,57 @@ describe("cureEditing — conOrdine e muoviRiga", () => {
     expect(muoviRiga(["a", "b", "c"], "a", "su")).toEqual(["a", "b", "c"]);
     expect(muoviRiga(["a", "b", "c"], "c", "giu")).toEqual(["a", "b", "c"]);
     expect(muoviRiga(["a", "b", "c"], "z", "su")).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("cureEditing — conUnisci e unisciSemiAnteprima", () => {
+  test("aggiunge riga.unisci con trim e sostituisce duplicati sulla stessa coppia preservando le altre operazioni", () => {
+    const initial: CuraOperazione[] = [
+      { op: "riga.ordina", ids: ["cat_1", "cat_2"] },
+      { op: "riga.unisci", righe: ["cat_1", "cat_2"], nome: "Vecchio" },
+    ];
+    const next = conUnisci(initial, [" cat_1 ", "cat_2"], "  Fusione  ");
+    expect(next).toEqual([
+      { op: "riga.ordina", ids: ["cat_1", "cat_2"] },
+      { op: "riga.unisci", righe: ["cat_1", "cat_2"], nome: "Fusione" },
+    ]);
+    expect(Object.keys(next[1]!)).toEqual(["op", "righe", "nome"]);
+
+    // Rimuove cura.svuota se presente
+    expect(conUnisci([{ op: "cura.svuota" }], ["a", "b"], "Unita")).toEqual([
+      { op: "riga.unisci", righe: ["a", "b"], nome: "Unita" },
+    ]);
+  });
+
+  test("rifiuta righe uguali, vuote, nome vuoto o > 32 caratteri", () => {
+    expectCureError(() => conUnisci([], ["cat_1", "cat_1"], "X"), /diverse/i);
+    expectCureError(() => conUnisci([], ["", "cat_2"], "X"));
+    expectCureError(() => conUnisci([], ["cat_1", "cat_2"], "   "));
+    expectCureError(
+      () => conUnisci([], ["cat_1", "cat_2"], "a".repeat(CURA_ROW_NAME_MAX + 1)),
+      /32 caratteri/,
+    );
+    expectCureError(
+      () => conUnisci([], ["cat_1"] as unknown as [string, string], "X"),
+      /due righe/i,
+    );
+  });
+
+  test("unisciSemiAnteprima deduplica per identità canonica mantenendo distinti movie e series", () => {
+    const merged = unisciSemiAnteprima(
+      [
+        { tmdbId: 603, medium: "movie" as const },
+        { tmdbId: 1420, medium: "movie" as const },
+      ],
+      [
+        { tmdbId: 603, medium: "movie" as const },
+        { tmdbId: 1420, medium: "series" as const },
+      ],
+    );
+    expect(merged).toEqual([
+      { tmdbId: 603, medium: "movie" },
+      { tmdbId: 1420, medium: "movie" },
+      { tmdbId: 1420, medium: "series" },
+    ]);
   });
 });

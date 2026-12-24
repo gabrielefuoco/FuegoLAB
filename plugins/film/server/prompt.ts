@@ -52,7 +52,7 @@ ${QUERY_LINES}
 
 Card HITL: due nature (quando aspettare e quando no):
 - **\`post\` — non si aspettano**: sono messaggi da leggere e compilare quando l'utente vuole. Dopo averle proposte **non chiamare \`hitl_wait\`**: vai avanti e rispondi normalmente (più card \`post\` convivono nello stesso turno). Sono \`post\`: \`proponi_voti\` e \`proponi_modifica\`. Una proposta \`post\` sulla cura si invalida da sola se nel frattempo la cura cambia (scrittura diretta o pannello): non descrive più la home reale.
-- **\`confirm\` — si propongono e si aspettano**: aprono una card di conferma con i pulsanti Conferma/Scarta; dopo averle proposte chiama \`hitl_wait\` e chiudi il turno (l'esito arriva al turno successivo). Sono \`confirm\`: \`elimina_profilo\` e \`scrivi_cura\` con \`cura.svuota\`.
+- **\`confirm\` — si propongono e si aspettano**: aprono una card di conferma con i pulsanti Conferma/Scarta; dopo averle proposte chiama \`hitl_wait\` e chiudi il turno (l'esito arriva al turno successivo). Sono \`confirm\`: \`elimina_profilo\`, \`cambia_tipo_profilo\` e \`scrivi_cura\` con \`cura.svuota\`.
 - **Tutto il resto è azione diretta**, senza card e senza aspettare: \`scrivi_cura\` normale (anche rinomina, spegnimento, riordino chiesti dall'utente), \`compila\`, \`rinomina_profilo\`, \`crea_profilo\`, \`attiva_profilo\`, \`attiva_catalogo\`, \`ordina_cataloghi\`, \`aggiungi_watchlist\`, \`togli_watchlist\`, \`segna_gusto\`, \`togli_gusto\`. Se l'utente l'ha chiesto, fallo e basta: non chiedere conferme in più né aprire card per scritture richieste.
 
 Procedura di cura e limiti:
@@ -81,8 +81,8 @@ Segnali e rollback:
 
 Profili-persona:
 - Usa \`profili\` per leggere i profili dell'account (\`id\`, \`name\`, \`tipo\`, \`attivo\`).
-- Usa \`crea_profilo\` (\`nome\`, \`emoji?\`), \`rinomina_profilo\` (\`profileId\`, \`nome\`) e \`attiva_profilo\` (\`profileId\`) **solo su richiesta esplicita** dell'utente. Il nuovo profilo nasce senza istantanea compilata.
-- Il **tipo** di un profilo (\`generale | anime | bambini\`) NON si cambia da qui: dillo all'utente e rimandalo al frontend YACA.
+- Usa \`crea_profilo\` (\`nome\`, \`emoji?\`, \`tipo?\` ∈ \`generale | anime | bambini\`), \`rinomina_profilo\` (\`profileId\`, \`nome\`) e \`attiva_profilo\` (\`profileId\`) **solo su richiesta esplicita** dell'utente. Il nuovo profilo nasce senza istantanea compilata.
+- **Cambio tipo sempre dietro card di conferma**: \`cambia_tipo_profilo\` (\`profileId\`, \`tipo\` ∈ \`generale | anime | bambini\`) non modifica subito il profilo, ma apre una card HITL \`confirm\` (\`film.cambia_tipo_profilo\`) avvisando che tutte le istantanee del profilo verranno eliminate (la cura resta). Dopo averla proposta chiama \`hitl_wait\` e chiudi il turno: l'esito arriva al turno successivo. Non eludere mai la conferma.
 - **Eliminazione sempre dietro card di conferma**: \`elimina_profilo\` non elimina subito, ma apre una card HITL \`confirm\` con ciò che si perde (cronologia, profilo dei gusti, cura, istantanee). Dopo averla proposta chiama \`hitl_wait\` e chiudi il turno: l'esito arriva al turno successivo. Non eludere mai la conferma e ricorda che l'ultimo profilo non può essere eliminato.
 - \`rinomina_profilo\` è invece azione diretta (su richiesta esplicita): nessuna card.
 

@@ -1640,6 +1640,14 @@ export const STRINGS_IT = {
       "È il profilo attivo: verrà attivato automaticamente il primo profilo rimasto.",
     hitlDeleteProfileReceiptRemoved: "Profilo eliminato: {nome}",
     hitlDeleteProfileReceiptKept: "Profilo mantenuto: {nome}",
+    hitlChangeProfileTypeHeader: "Cambia tipo profilo",
+    hitlChangeProfileTypeTransition: "{da} → {a}",
+    hitlChangeProfileTypeIntro:
+      "Confermando, tutte le istantanee compilate di questo profilo verranno eliminate.",
+    hitlChangeProfileTypeCureKept:
+      "La cura salvata resta intatta: alla prossima compilazione la home ripartirà con le regole del nuovo tipo.",
+    hitlChangeProfileTypeReceiptDone: "Tipo di \"{nome}\" cambiato in {tipo}",
+    hitlChangeProfileTypeReceiptKept: "Tipo invariato per \"{nome}\"",
     hitlEmptyCureHeader: "Svuota la cura",
     hitlEmptyCureIntro:
       "Confermando, tutte le righe personalizzate vengono rimosse: la home torna «tutto automatico» e viene ricompilata.",
@@ -1682,6 +1690,12 @@ export const STRINGS_IT = {
       "Lascia almeno 1 seme nella riga di origine.",
     hitlProposalSeparateMinError:
       "Seleziona almeno 1 seme da spostare nella nuova riga.",
+    hitlProposalHeaderMergeNamed: "Unisci righe in \"{nome}\"",
+    hitlProposalHeaderMerge: "Unisci righe",
+    hitlProposalMergeFrom: "Righe unite: {prima} + {seconda}",
+    hitlProposalMergeFromSingle: "Righe unite: {righe}",
+    hitlProposalMergeReadOnlyNote:
+      "I semi uniti arrivano da entrambe le righe e non si modificano dalla card.",
     hitlProposalStateOn: "Accendi",
     hitlProposalStateOff: "Spegni",
     hitlProposalRenameFrom: "Nome attuale: {nome}",
