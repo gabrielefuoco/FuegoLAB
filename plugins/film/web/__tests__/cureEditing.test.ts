@@ -9,7 +9,7 @@ import {
   conStato,
   muoviRiga,
   type CuraOperazione,
-} from "../cureEditing";
+} from "../../shared/cureEditing";
 
 function expectCureError(fn: () => unknown, pattern?: RegExp): void {
   let caught: unknown;

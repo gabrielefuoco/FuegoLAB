@@ -14,7 +14,11 @@ import {
   SecretNotConfiguredError,
   SecretNotSetError,
 } from "@core/secrets/errors";
-import type { PluginSecretReader } from "@core/secrets/service";
+import type {
+  PluginSecretDeleter,
+  PluginSecretReader,
+  PluginSecretWriter,
+} from "@core/secrets/service";
 import {
   DEFAULT_YACA_BASE_URL,
   createFilmBackendApp,
@@ -57,6 +61,8 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 function createHarness(options: {
   getSecret?: PluginSecretReader;
+  setSecret?: PluginSecretWriter;
+  deleteSecret?: PluginSecretDeleter;
   fetchImpl?: typeof fetch;
   baseUrl?: string;
   timeoutMs?: number;
@@ -126,6 +132,8 @@ function createHarness(options: {
     db,
     resolveInstance: createInstanceResolver(db),
     getSecret: options.getSecret,
+    setSecret: options.setSecret ?? (() => {}),
+    deleteSecret: options.deleteSecret ?? (() => {}),
     yaca: {
       baseUrl: options.baseUrl ?? "https://yaca.test",
       fetchImpl: options.fetchImpl,
@@ -247,11 +255,17 @@ describe("plugin film — dichiarazione e client YACA", () => {
 });
 
 describe("plugin film — onboarding Stremio", () => {
-  test("onboarding felice scambia authKey e restituisce il token senza loggare segreti", async () => {
+  test("onboarding felice scambia authKey, salva il token con setSecret e non lo restituisce al client", async () => {
     const captured = captureConsole();
     cleanups.push(captured.restore);
 
     const calls: Array<{ url: string; method: string; body: unknown }> = [];
+    const savedSecrets: Array<{
+      instanceId: string;
+      key: string;
+      value: string;
+      updatedBy?: string;
+    }> = [];
     const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
       const body =
@@ -275,22 +289,38 @@ describe("plugin film — onboarding Stremio", () => {
       return jsonResponse({}, 404);
     }) as unknown as typeof fetch;
 
-    const { call } = createHarness({ fetchImpl });
+    const { call } = createHarness({
+      fetchImpl,
+      setSecret: (instanceId, key, value, updatedBy) => {
+        savedSecrets.push({ instanceId, key, value, updatedBy });
+      },
+    });
     const res = await call("POST", "/api/film/onboarding?instance=inst-film-1", {
       body: { email: "mario@example.com", password: "PasswordSegreta123!" },
     });
 
     expect(res.status).toBe(200);
-    const data = await res.json();
+    const rawText = await res.text();
+    expect(rawText).not.toContain("yaca-bearer-token-super-secret");
+    expect(rawText).not.toContain("token");
+    const data = JSON.parse(rawText);
     expect(data).toEqual({
       connected: true,
-      token: "yaca-bearer-token-super-secret",
       profiles: [
         { id: "p_gen", name: "Generale", tipo: "generale", attivo: false },
         { id: "p_ani", name: "Anime", tipo: "anime", attivo: true },
       ],
       activeProfileId: "p_ani",
     });
+
+    expect(savedSecrets).toEqual([
+      {
+        instanceId: "inst-film-1",
+        key: "token",
+        value: "yaca-bearer-token-super-secret",
+        updatedBy: "user-owner",
+      },
+    ]);
 
     expect(calls).toHaveLength(2);
     expect(calls[0]).toEqual({
@@ -529,10 +559,14 @@ describe("plugin film — status e disconnessione", () => {
     expect(rDown.errorCode).toBe("motore_giu");
   });
 
-  test("disconnect revoca su YACA col Bearer e gestisce YACA giù in best effort", async () => {
+  test("disconnect revoca su YACA col Bearer e cancella il segreto anche con YACA giù", async () => {
     const captured = { seenAuth: null as string | null };
+    const deletedOk: Array<{ instanceId: string; key: string }> = [];
     const hOk = createHarness({
       getSecret: () => "tok-da-revocare",
+      deleteSecret: (instanceId, key) => {
+        deletedOk.push({ instanceId, key });
+      },
       fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = typeof input === "string" ? input : input.toString();
         expect(url).toBe("https://yaca.test/api/agent/v1/auth/revoke");
@@ -546,9 +580,14 @@ describe("plugin film — status e disconnessione", () => {
     expect(rOk.status).toBe(200);
     expect(await rOk.json()).toEqual({ revoked: true });
     expect(captured.seenAuth).toBe("Bearer tok-da-revocare");
+    expect(deletedOk).toEqual([{ instanceId: "inst-film-1", key: "token" }]);
 
+    const deletedDown: Array<{ instanceId: string; key: string }> = [];
     const hDown = createHarness({
       getSecret: () => "tok-da-revocare",
+      deleteSecret: (instanceId, key) => {
+        deletedDown.push({ instanceId, key });
+      },
       fetchImpl: (async () => {
         throw new TypeError("fetch failed");
       }) as unknown as typeof fetch,
@@ -558,6 +597,7 @@ describe("plugin film — status e disconnessione", () => {
     const bodyDown = (await rDown.json()) as { revoked: boolean; warning?: string };
     expect(bodyDown.revoked).toBe(false);
     expect(bodyDown.warning).toMatch(/YACA non è raggiungibile/i);
+    expect(deletedDown).toEqual([{ instanceId: "inst-film-1", key: "token" }]);
   });
 });
 

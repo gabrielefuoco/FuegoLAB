@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Check, Pencil, X } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { Button, Chip, ErrorBanner, IconButton } from "@/core/ui";
 import type { FilmHydratedRowDto } from "./api";
-import { CURA_ROW_NAME_MAX, CureEditError, validaNomeRiga } from "./cureEditing";
+import { CURA_ROW_NAME_MAX, CureEditError, validaNomeRiga } from "../shared/cureEditing";
 
 export interface RowCardProps {
   row: FilmHydratedRowDto;

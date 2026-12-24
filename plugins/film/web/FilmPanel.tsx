@@ -19,10 +19,6 @@ import {
 import { t } from "@/core/i18n/strings.it";
 import { useCurrentUserId, volatileQueryOptions } from "@/core/data";
 import {
-  deleteInstanceSecret,
-  putInstanceSecret,
-} from "@/core/instances/api";
-import {
   Button,
   Chip,
   CopyButton,
@@ -75,7 +71,7 @@ import {
   conStato,
   muoviRiga,
   type CuraOperazione,
-} from "./cureEditing";
+} from "../shared/cureEditing";
 import {
   ExploreSection,
   applyActiveOrderToGroups,
@@ -90,7 +86,6 @@ import { RowCard } from "./RowCard";
 import { SnapshotsSection } from "./SnapshotsSection";
 import { useActiveFilmInstance } from "./useActiveFilmInstance";
 
-const TOKEN_SECRET_KEY = "token";
 /** Pausa dall'ultima modifica della cura prima di far partire `POST /compile`. */
 export const COMPILE_DEBOUNCE_MS = 2000;
 
@@ -140,11 +135,11 @@ export interface FilmPanelProps {
  * Pannello laterale dell'app YACA (`film`).
  *
  * - Non collegato: form «Collega YACA» (email + password Stremio) per il titolare; il
- *   server scambia la chiave con YACA e restituisce il token, che questo pannello salva
- *   nel Core con `putInstanceSecret` (perché il plugin server ha solo `getSecret`).
+ *   server scambia la chiave con YACA e salva il token direttamente nello store cifrato
+ *   del Core tramite `setSecret`, senza mai restituirlo al browser.
  * - Collegato: elenco dei profili-persona con tipo (`generale|anime|bambini`), profilo
- *   attivo evidenziato e azione «Disconnetti» (revoca remota best effort + cancellazione
- *   del segreto locale con `deleteInstanceSecret`).
+ *   attivo evidenziato e azione «Disconnetti» (il server revoca in best effort e cancella
+ *   sempre il segreto locale con `deleteSecret`).
  */
 export function FilmPanel(props: FilmPanelProps) {
   if (props.instanceId !== undefined) {
@@ -231,20 +226,11 @@ export function FilmPanelView({
     setDisconnectError(null);
     setNotice(null);
 
-    let remoteWarning: string | undefined;
     try {
       const res = await postFilmDisconnect(instanceId);
-      if (!res.revoked) {
-        remoteWarning = res.warning ?? t("film.disconnectFallbackWarning");
+      if (!res.revoked && res.warning) {
+        setNotice(res.warning);
       }
-    } catch {
-      remoteWarning = t("film.disconnectFallbackWarning");
-    }
-
-    // Il segreto locale si cancella comunque: se YACA è giù l'utente non resta bloccato.
-    try {
-      await deleteInstanceSecret(instanceId, TOKEN_SECRET_KEY);
-      if (remoteWarning) setNotice(remoteWarning);
       await queryClient.invalidateQueries({ queryKey: keys.status });
     } catch (err) {
       setDisconnectError(
@@ -404,17 +390,6 @@ function OnboardingForm({ instanceId, onConnected }: OnboardingFormProps) {
         email: trimmedEmail,
         password: currentPassword,
       });
-
-      // Scrittura del segreto attraverso le rotte del titolare del Core:
-      // il plugin server ha solo `getSecret`, quindi salva qui e butta subito il riferimento.
-      try {
-        await putInstanceSecret(instanceId, TOKEN_SECRET_KEY, response.token);
-      } catch (secretErr) {
-        const detail =
-          secretErr instanceof Error ? ` ${secretErr.message}` : "";
-        setError(`${t("film.connectSaveSecretError")}${detail}`);
-        return;
-      }
 
       await onConnected({
         profiles: response.profiles,

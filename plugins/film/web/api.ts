@@ -1,14 +1,13 @@
 import { readErrorMessage } from "@/core/http/errorMessage";
 import { t } from "@/core/i18n/strings.it";
-import type { CuraOperazione } from "./cureEditing";
+import type { CuraOperazione } from "../shared/cureEditing";
 
 /**
  * Client web del plugin YACA (`film`): parla con `/api/film/*` scoped all'istanza
  * (`?instance=`).
  *
- * La scrittura e la cancellazione del segreto `token` passano dal Core
- * (`putInstanceSecret` / `deleteInstanceSecret` in `@/core/instances/api`): il plugin
- * lato server espone solo la lettura tramite `getSecret`.
+ * Il token YACA resta sempre lato server: onboarding e disconnessione scrivono e rimuovono
+ * il segreto direttamente nel Core tramite `setSecret` / `deleteSecret`.
  */
 
 export type YacaProfileTipo = "generale" | "anime" | "bambini";
@@ -35,7 +34,6 @@ export interface FilmStatusDto {
 
 export interface FilmOnboardingResponse {
   connected: true;
-  token: string;
   profiles: FilmProfileDto[];
   activeProfileId: string | null;
 }
@@ -292,43 +290,54 @@ async function readApiError(res: Response, fallback: string): Promise<FilmApiErr
   return new FilmApiError(message, res.status, code);
 }
 
-export async function fetchFilmStatus(instanceId: string): Promise<FilmStatusDto> {
-  const res = await fetch(`/api/film/status?${instanceQuery(instanceId)}`, {
+async function richiesta<T>(
+  url: string,
+  fallbackError: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  const hasBody = init.body !== undefined;
+  const res = await fetch(url, {
+    ...(init.method ? { method: init.method } : {}),
     credentials: "include",
+    ...(hasBody
+      ? {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(init.body),
+        }
+      : {}),
   });
   if (!res.ok) {
-    throw await readApiError(res, t("film.apiStatusError"));
+    throw await readApiError(res, fallbackError);
   }
-  return (await res.json()) as FilmStatusDto;
+  return (await res.json()) as T;
+}
+
+export async function fetchFilmStatus(instanceId: string): Promise<FilmStatusDto> {
+  return richiesta<FilmStatusDto>(
+    `/api/film/status?${instanceQuery(instanceId)}`,
+    t("film.apiStatusError"),
+  );
 }
 
 export async function postFilmOnboarding(
   instanceId: string,
   credentials: { email: string; password: string },
 ): Promise<FilmOnboardingResponse> {
-  const res = await fetch(`/api/film/onboarding?${instanceQuery(instanceId)}`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(credentials),
-  });
-  if (!res.ok) {
-    throw await readApiError(res, t("film.apiConnectError"));
-  }
-  return (await res.json()) as FilmOnboardingResponse;
+  return richiesta<FilmOnboardingResponse>(
+    `/api/film/onboarding?${instanceQuery(instanceId)}`,
+    t("film.apiConnectError"),
+    { method: "POST", body: credentials },
+  );
 }
 
 export async function postFilmDisconnect(
   instanceId: string,
 ): Promise<FilmDisconnectResponse> {
-  const res = await fetch(`/api/film/disconnect?${instanceQuery(instanceId)}`, {
-    method: "POST",
-    credentials: "include",
-  });
-  if (!res.ok) {
-    throw await readApiError(res, t("film.apiDisconnectError"));
-  }
-  return (await res.json()) as FilmDisconnectResponse;
+  return richiesta<FilmDisconnectResponse>(
+    `/api/film/disconnect?${instanceQuery(instanceId)}`,
+    t("film.apiDisconnectError"),
+    { method: "POST" },
+  );
 }
 
 function instanceAndProfileQuery(instanceId: string, profileId?: string | null): string {
@@ -341,56 +350,40 @@ export async function fetchFilmState(
   instanceId: string,
   profileId?: string | null,
 ): Promise<FilmStateDto> {
-  const res = await fetch(
+  return richiesta<FilmStateDto>(
     `/api/film/state?${instanceAndProfileQuery(instanceId, profileId)}`,
-    { credentials: "include" },
+    t("film.apiStateError"),
   );
-  if (!res.ok) {
-    throw await readApiError(res, t("film.apiStateError"));
-  }
-  return (await res.json()) as FilmStateDto;
 }
 
 export async function fetchFilmRows(
   instanceId: string,
   profileId?: string | null,
 ): Promise<FilmRowsDto> {
-  const res = await fetch(
+  return richiesta<FilmRowsDto>(
     `/api/film/rows?${instanceAndProfileQuery(instanceId, profileId)}`,
-    { credentials: "include" },
+    t("film.apiRowsError"),
   );
-  if (!res.ok) {
-    throw await readApiError(res, t("film.apiRowsError"));
-  }
-  return (await res.json()) as FilmRowsDto;
 }
 
 export async function fetchFilmProfiles(
   instanceId: string,
 ): Promise<FilmProfilesDto> {
-  const res = await fetch(`/api/film/profili?${instanceQuery(instanceId)}`, {
-    credentials: "include",
-  });
-  if (!res.ok) {
-    throw await readApiError(res, t("film.apiProfilesError"));
-  }
-  return (await res.json()) as FilmProfilesDto;
+  return richiesta<FilmProfilesDto>(
+    `/api/film/profili?${instanceQuery(instanceId)}`,
+    t("film.apiProfilesError"),
+  );
 }
 
 export async function postActivateFilmProfile(
   instanceId: string,
   profileId: string,
 ): Promise<FilmActivateProfileResponse> {
-  const res = await fetch(`/api/film/profili/attiva?${instanceQuery(instanceId)}`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ profileId }),
-  });
-  if (!res.ok) {
-    throw await readApiError(res, t("film.apiActivateProfileError"));
-  }
-  return (await res.json()) as FilmActivateProfileResponse;
+  return richiesta<FilmActivateProfileResponse>(
+    `/api/film/profili/attiva?${instanceQuery(instanceId)}`,
+    t("film.apiActivateProfileError"),
+    { method: "POST", body: { profileId } },
+  );
 }
 
 export async function postCreateFilmProfile(
@@ -401,16 +394,11 @@ export async function postCreateFilmProfile(
   const trimmedEmoji = body.emoji?.trim();
   if (trimmedEmoji) payload.emoji = trimmedEmoji;
 
-  const res = await fetch(`/api/film/profili?${instanceQuery(instanceId)}`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) {
-    throw await readApiError(res, t("film.profileCreateError"));
-  }
-  return (await res.json()) as FilmProfileMutationResponse;
+  return richiesta<FilmProfileMutationResponse>(
+    `/api/film/profili?${instanceQuery(instanceId)}`,
+    t("film.profileCreateError"),
+    { method: "POST", body: payload },
+  );
 }
 
 export async function patchRenameFilmProfile(
@@ -418,62 +406,41 @@ export async function patchRenameFilmProfile(
   profileId: string,
   body: { nome: string },
 ): Promise<FilmProfileMutationResponse> {
-  const res = await fetch(
+  return richiesta<FilmProfileMutationResponse>(
     `/api/film/profili/${encodeURIComponent(profileId)}?${instanceQuery(instanceId)}`,
-    {
-      method: "PATCH",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nome: body.nome }),
-    },
+    t("film.profileRenameError"),
+    { method: "PATCH", body: { nome: body.nome } },
   );
-  if (!res.ok) {
-    throw await readApiError(res, t("film.profileRenameError"));
-  }
-  return (await res.json()) as FilmProfileMutationResponse;
 }
 
 export async function deleteFilmProfile(
   instanceId: string,
   profileId: string,
 ): Promise<FilmDeleteProfileResponse> {
-  const res = await fetch(
+  return richiesta<FilmDeleteProfileResponse>(
     `/api/film/profili/${encodeURIComponent(profileId)}?${instanceQuery(instanceId)}`,
-    {
-      method: "DELETE",
-      credentials: "include",
-    },
+    t("film.profileDeleteError"),
+    { method: "DELETE" },
   );
-  if (!res.ok) {
-    throw await readApiError(res, t("film.profileDeleteError"));
-  }
-  return (await res.json()) as FilmDeleteProfileResponse;
 }
 
 export async function fetchFilmInstall(
   instanceId: string,
 ): Promise<FilmInstallDto> {
-  const res = await fetch(`/api/film/install?${instanceQuery(instanceId)}`, {
-    credentials: "include",
-  });
-  if (!res.ok) {
-    throw await readApiError(res, t("film.installError"));
-  }
-  return (await res.json()) as FilmInstallDto;
+  return richiesta<FilmInstallDto>(
+    `/api/film/install?${instanceQuery(instanceId)}`,
+    t("film.installError"),
+  );
 }
 
 export async function fetchFilmCure(
   instanceId: string,
   profileId?: string | null,
 ): Promise<FilmCureDto> {
-  const res = await fetch(
+  return richiesta<FilmCureDto>(
     `/api/film/cure?${instanceAndProfileQuery(instanceId, profileId)}`,
-    { credentials: "include" },
+    t("film.apiCureLoadError"),
   );
-  if (!res.ok) {
-    throw await readApiError(res, t("film.apiCureLoadError"));
-  }
-  return (await res.json()) as FilmCureDto;
 }
 
 export async function putFilmCure(
@@ -490,19 +457,11 @@ export async function putFilmCure(
   if (body.expectedVersion !== undefined) {
     payload.expectedVersion = body.expectedVersion;
   }
-  const res = await fetch(
+  return richiesta<FilmCureDto>(
     `/api/film/cure?${instanceAndProfileQuery(instanceId, body.profileId)}`,
-    {
-      method: "PUT",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    },
+    t("film.apiCureSaveError"),
+    { method: "PUT", body: payload },
   );
-  if (!res.ok) {
-    throw await readApiError(res, t("film.apiCureSaveError"));
-  }
-  return (await res.json()) as FilmCureDto;
 }
 
 export async function postFilmCompile(
@@ -510,33 +469,21 @@ export async function postFilmCompile(
   profileId?: string | null,
 ): Promise<FilmCompileResponseDto> {
   const trimmedProfile = profileId?.trim();
-  const res = await fetch(
+  return richiesta<FilmCompileResponseDto>(
     `/api/film/compile?${instanceAndProfileQuery(instanceId, trimmedProfile)}`,
-    {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(trimmedProfile ? { profileId: trimmedProfile } : {}),
-    },
+    t("film.apiCompileError"),
+    { method: "POST", body: trimmedProfile ? { profileId: trimmedProfile } : {} },
   );
-  if (!res.ok) {
-    throw await readApiError(res, t("film.apiCompileError"));
-  }
-  return (await res.json()) as FilmCompileResponseDto;
 }
 
 export async function fetchFilmSnapshots(
   instanceId: string,
   profileId?: string | null,
 ): Promise<FilmSnapshotsDto> {
-  const res = await fetch(
+  return richiesta<FilmSnapshotsDto>(
     `/api/film/istantanee?${instanceAndProfileQuery(instanceId, profileId)}`,
-    { credentials: "include" },
+    t("film.apiSnapshotsError"),
   );
-  if (!res.ok) {
-    throw await readApiError(res, t("film.apiSnapshotsError"));
-  }
-  return (await res.json()) as FilmSnapshotsDto;
 }
 
 export async function postActivateFilmSnapshot(
@@ -545,33 +492,21 @@ export async function postActivateFilmSnapshot(
   profileId?: string | null,
 ): Promise<FilmCompileResponseDto> {
   const trimmedProfile = profileId?.trim();
-  const res = await fetch(
+  return richiesta<FilmCompileResponseDto>(
     `/api/film/istantanee/${encodeURIComponent(snapshotId)}/attiva?${instanceAndProfileQuery(instanceId, trimmedProfile)}`,
-    {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(trimmedProfile ? { profileId: trimmedProfile } : {}),
-    },
+    t("film.apiSnapshotRestoreError"),
+    { method: "POST", body: trimmedProfile ? { profileId: trimmedProfile } : {} },
   );
-  if (!res.ok) {
-    throw await readApiError(res, t("film.apiSnapshotRestoreError"));
-  }
-  return (await res.json()) as FilmCompileResponseDto;
 }
 
 export async function fetchFilmExplore(
   instanceId: string,
   profileId?: string | null,
 ): Promise<FilmExploreDto> {
-  const res = await fetch(
+  return richiesta<FilmExploreDto>(
     `/api/film/esplora?${instanceAndProfileQuery(instanceId, profileId)}`,
-    { credentials: "include" },
+    t("film.exploreError"),
   );
-  if (!res.ok) {
-    throw await readApiError(res, t("film.exploreError"));
-  }
-  return (await res.json()) as FilmExploreDto;
 }
 
 export async function postFilmExploreToggle(
@@ -579,23 +514,18 @@ export async function postFilmExploreToggle(
   body: { id: string; attivo: boolean; profileId?: string | null },
 ): Promise<FilmExploreToggleResponseDto> {
   const trimmedProfile = body.profileId?.trim();
-  const res = await fetch(
+  return richiesta<FilmExploreToggleResponseDto>(
     `/api/film/esplora/attiva?${instanceAndProfileQuery(instanceId, trimmedProfile)}`,
+    t("film.apiExploreToggleError"),
     {
       method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: {
         id: body.id,
         attivo: body.attivo,
         ...(trimmedProfile ? { profileId: trimmedProfile } : {}),
-      }),
+      },
     },
   );
-  if (!res.ok) {
-    throw await readApiError(res, t("film.apiExploreToggleError"));
-  }
-  return (await res.json()) as FilmExploreToggleResponseDto;
 }
 
 export async function postFilmExploreOrder(
@@ -603,22 +533,17 @@ export async function postFilmExploreOrder(
   body: { ids: string[]; profileId?: string | null },
 ): Promise<FilmExploreOrderResponseDto> {
   const trimmedProfile = body.profileId?.trim();
-  const res = await fetch(
+  return richiesta<FilmExploreOrderResponseDto>(
     `/api/film/esplora/ordine?${instanceAndProfileQuery(instanceId, trimmedProfile)}`,
+    t("film.apiExploreOrderError"),
     {
       method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: {
         ids: body.ids,
         ...(trimmedProfile ? { profileId: trimmedProfile } : {}),
-      }),
+      },
     },
   );
-  if (!res.ok) {
-    throw await readApiError(res, t("film.apiExploreOrderError"));
-  }
-  return (await res.json()) as FilmExploreOrderResponseDto;
 }
 
 export async function postFilmPreview(
@@ -626,23 +551,18 @@ export async function postFilmPreview(
   body: { id: string; type: "movie" | "series"; profileId?: string | null },
 ): Promise<FilmPreviewResponseDto> {
   const trimmedProfile = body.profileId?.trim();
-  const res = await fetch(
+  return richiesta<FilmPreviewResponseDto>(
     `/api/film/anteprima?${instanceAndProfileQuery(instanceId, trimmedProfile)}`,
+    t("film.explorePreviewError"),
     {
       method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: {
         id: body.id,
         type: body.type,
         ...(trimmedProfile ? { profileId: trimmedProfile } : {}),
-      }),
+      },
     },
   );
-  if (!res.ok) {
-    throw await readApiError(res, t("film.explorePreviewError"));
-  }
-  return (await res.json()) as FilmPreviewResponseDto;
 }
 
 export interface FilmTitleSearchItemDto {
@@ -663,13 +583,10 @@ export async function searchFilmTitles(
   if (options?.limit !== undefined) {
     params.set("limit", String(options.limit));
   }
-  const res = await fetch(`/api/film/ricerca?${params.toString()}`, {
-    credentials: "include",
-  });
-  if (!res.ok) {
-    throw await readApiError(res, t("film.apiSearchError"));
-  }
-  const data = (await res.json()) as { results?: FilmTitleSearchItemDto[] };
+  const data = await richiesta<{ results?: FilmTitleSearchItemDto[] }>(
+    `/api/film/ricerca?${params.toString()}`,
+    t("film.apiSearchError"),
+  );
   return Array.isArray(data.results) ? data.results : [];
 }
 

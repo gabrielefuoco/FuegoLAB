@@ -94,7 +94,7 @@ describe("manifest film (YACA)", () => {
 });
 
 describe("FilmPanelView", () => {
-  test("non collegato (titolare): mostra form e salva il token con putInstanceSecret", async () => {
+  test("non collegato (titolare): mostra form e completa l'onboarding senza scrivere segreti dal client", async () => {
     let connected = false;
     const requests: Array<{ url: string; method: string; body: unknown }> = [];
 
@@ -128,25 +128,14 @@ describe("FilmPanelView", () => {
         );
       }
       if (url.startsWith("/api/film/onboarding?")) {
+        connected = true;
         return json({
           connected: true,
-          token: "tok-nuovo-yaca",
           profiles: [
             { id: "p_gen", name: "Generale", tipo: "generale", attivo: false },
             { id: "p_ani", name: "Anime", tipo: "anime", attivo: true },
           ],
           activeProfileId: "p_ani",
-        });
-      }
-      if (url === "/api/v1/instances/inst-film-1/secrets/token" && method === "PUT") {
-        connected = true;
-        return json({
-          secret: {
-            key: "token",
-            label: "Token API YACA",
-            set: true,
-            updatedAt: "2026-12-23T19:00:00.000Z",
-          },
         });
       }
       return json({}, 404);
@@ -174,12 +163,9 @@ describe("FilmPanelView", () => {
     });
     await flush(60);
 
-    const putReq = requests.find(
-      (req) =>
-        req.method === "PUT" &&
-        req.url === "/api/v1/instances/inst-film-1/secrets/token",
-    );
-    expect(putReq?.body).toEqual({ value: "tok-nuovo-yaca" });
+    expect(
+      requests.some((req) => req.url.includes("/secrets/")),
+    ).toBe(false);
 
     expect(container.textContent).toContain("Collegato");
     expect(container.textContent).toContain("Generale");
@@ -259,7 +245,7 @@ describe("FilmPanelView", () => {
     expect(container.textContent).toContain("Credenziali Stremio non valide");
   });
 
-  test("collegato: elenca profili con tipo, segna l'attivo e Disconnetti rimuove il segreto anche se YACA è giù", async () => {
+  test("collegato: elenca profili con tipo, segna l'attivo e Disconnetti rimuove lato server senza chiamare /secrets", async () => {
     let disconnected = false;
     const calls: Array<{ url: string; method: string }> = [];
 
@@ -291,24 +277,11 @@ describe("FilmPanelView", () => {
         );
       }
       if (url.startsWith("/api/film/disconnect?")) {
+        disconnected = true;
         return json({
           revoked: false,
           warning:
             "YACA non è raggiungibile per revocare il token remoto: il segreto locale è stato comunque rimosso.",
-        });
-      }
-      if (
-        url === "/api/v1/instances/inst-film-1/secrets/token" &&
-        method === "DELETE"
-      ) {
-        disconnected = true;
-        return json({
-          secret: {
-            key: "token",
-            label: "Token API YACA",
-            set: false,
-            updatedAt: null,
-          },
         });
       }
       return json({}, 404);
@@ -339,13 +312,7 @@ describe("FilmPanelView", () => {
     expect(
       calls.some((c) => c.method === "POST" && c.url.startsWith("/api/film/disconnect?")),
     ).toBe(true);
-    expect(
-      calls.some(
-        (c) =>
-          c.method === "DELETE" &&
-          c.url === "/api/v1/instances/inst-film-1/secrets/token",
-      ),
-    ).toBe(true);
+    expect(calls.some((c) => c.url.includes("/secrets/"))).toBe(false);
     expect(container.textContent).toContain("YACA non è raggiungibile");
     expect(container.textContent).toContain("Collega YACA");
   });
