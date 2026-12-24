@@ -423,7 +423,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
     expect(runPluginMigrations(tdb.sqlite, [bare])).toEqual({ applied: [], baselined: [] });
   });
 
-  test("la catena del core è quella attesa (0000–0029, istanze, scope per istanza, notifiche, artefatti documenti, segreti, push, proprietà degli artefatti, libri, pin app, aspetto, recupero, sessione dimenticata)", () => {
+  test("la catena del core è quella attesa (0000–0030, istanze, scope per istanza, notifiche, artefatti documenti, segreti, push, proprietà degli artefatti, libri, pin app, aspetto, recupero, sessione dimenticata, luoghi)", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((name) => name.endsWith(".sql"))
@@ -504,6 +504,9 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       // 0029: sessione dimenticata (ticket 235): `auto_closed` e `session_rpe_estimated`
       // su `workouts`.
       "0029_fitness_session_flags.sql",
+      // 0030: catalogo POI dei luoghi (ticket 244): tabella `places` del core, riusabile
+      // da qualunque plugin (luoghi pubblici, non per istanza).
+      "0030_places.sql",
     ]);
   });
 });

@@ -773,6 +773,9 @@ describe("Media end-to-end: ricerca → proposta → conferma → raccolta, vide
       // I tool del musica sono gli otto del plugin (più quelli sempre presenti del Core:
       // `read`, `hitl_status`, `hitl_wait`, senza workspace): niente file, niente comandi, nessun tool del video.
       expect(observed.toolNames.musica).toEqual([
+        "enrich_places",
+        "geocode_place",
+        "google_maps_place",
         "hitl_status",
         "hitl_wait",
         "media_account_history",
@@ -998,6 +1001,9 @@ describe("Media end-to-end: ricerca → proposta → conferma → raccolta, vide
       expect(observed.toolNames.video).toEqual([
         "delete_file",
         "deliver_file",
+        "enrich_places",
+        "geocode_place",
+        "google_maps_place",
         "hitl_status",
         "hitl_wait",
         "media_account_playlists",

@@ -1102,6 +1102,10 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
           "hitl_wait",
           "propose_form",
           "notify_user",
+          // posti senza chiave: Nominatim in blocco, indirizzo singolo, scraping Maps validato.
+          "enrich_places",
+          "geocode_place",
+          "google_maps_place",
           "write",
           "move_file",
           "delete_file",

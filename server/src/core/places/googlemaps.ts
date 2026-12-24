@@ -285,6 +285,22 @@ function extractRawFids(text: string): string[] {
 }
 
 /**
+ * Vero se `candidateName` combacia con `wantedName`: contenimento normalizzato della
+ * stringa intera (in qualunque script) oppure un token significativo del nome chiesto
+ * (stopword escluse) presente nel candidato. È il confronto dei nomi usato anche dalla
+ * validazione dei tool (ticket 248): il nome di Google può essere in un altro script o più
+ * corto di quello chiesto da agy.
+ */
+export function placeNamesMatch(candidateName: string, wantedName: string): boolean {
+  if (typeof candidateName !== "string" || typeof wantedName !== "string") return false;
+  const candidateNorm = normalizeForMatch(candidateName);
+  const wantedNorm = normalizeForMatch(wantedName);
+  if (!candidateNorm || !wantedNorm) return false;
+  if (candidateNorm.includes(wantedNorm) || wantedNorm.includes(candidateNorm)) return true;
+  return nameTokens(wantedName).some((token) => candidateNorm.includes(token));
+}
+
+/**
  * Estrae coppie uniche `{ fid, name }` da una risposta `search?tbm=map`.
  * Se il payload compatto contiene solo fid grezzi senza nome, ritorna `[]`
  * (il client usa poi i fid grezzi come candidati).

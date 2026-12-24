@@ -26,6 +26,12 @@ import {
 } from "../../notifications/notifyTool";
 import type { ChatDb } from "../../chat/messagesRepo";
 import {
+  ENRICH_PLACES_TOOL,
+  GEOCODE_PLACE_TOOL,
+  GOOGLE_MAPS_PLACE_TOOL,
+  createPlacesTools,
+} from "../../places";
+import {
   HITL_STATUS_TOOL,
   HITL_WAIT_TOOL,
   PROPOSE_FORM_TOOL,
@@ -326,6 +332,12 @@ export function planCoreToolNames(params: {
     HITL_WAIT_TOOL,
     PROPOSE_FORM_TOOL,
     NOTIFY_USER_TOOL,
+    // Pipeline posti senza chiave (ticket 247, 248): Nominatim in blocco + upsert,
+    // indirizzo singolo, scraping Google Maps validato. Sempre disponibili: nessuna
+    // chiave e nessun workspace richiesto.
+    ENRICH_PLACES_TOOL,
+    GEOCODE_PLACE_TOOL,
+    GOOGLE_MAPS_PLACE_TOOL,
   ];
   if (params.workspaceEnabled) {
     // `save_artifact` (ticket 182) sta con il workspace: registra un documento del
@@ -1393,6 +1405,10 @@ export class PiSessionHost implements ProviderHost {
       }),
       createNotifyUserTool({
         ctx: toolCtx,
+        ...(this.db ? { database: this.db } : {}),
+      }),
+      // Tool dei luoghi (247, 248): Nominatim + scraping Maps, con upsert nello store POI.
+      ...createPlacesTools({
         ...(this.db ? { database: this.db } : {}),
       }),
     ];

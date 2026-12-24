@@ -812,6 +812,7 @@ describe("migration 0024 hitl_waits", () => {
       "0027_appearance",
       "0028_fitness_rest_seconds",
       "0029_fitness_session_flags",
+      "0030_places",
     ]);
     expect(
       sqlite

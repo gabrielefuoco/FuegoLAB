@@ -535,6 +535,9 @@ describe("diagnostica: tool effettivi e aree scrivibili per agente", () => {
       "hitl_wait",
       "propose_form",
       "notify_user",
+      "enrich_places",
+      "geocode_place",
+      "google_maps_place",
       "write",
       "move_file",
       "delete_file",
@@ -565,6 +568,9 @@ describe("diagnostica: tool effettivi e aree scrivibili per agente", () => {
       "hitl_wait",
       "propose_form",
       "notify_user",
+      "enrich_places",
+      "geocode_place",
+      "google_maps_place",
     ]);
     expect(noWorkspace.workspaceEnabled).toBe(false);
   });

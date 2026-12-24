@@ -45,12 +45,33 @@ export {
   lookupGoogleMapsPlace,
   parseMapsPreview,
   parseSearchPairs,
+  placeNamesMatch,
   type GoogleMapsClient,
   type GoogleMapsClientOptions,
   type GoogleMapsLookupInput,
   type GoogleMapsPlaceDetails,
   type GoogleMapsSearchPair,
 } from "./googlemaps";
+export {
+  GOOGLE_MAPS_VALIDATION_MAX_METERS,
+  distanceMeters,
+  validateGoogleMapsMatch,
+  type GoogleMapsValidation,
+  type GoogleMapsValidationCandidate,
+  type GoogleMapsValidationInput,
+} from "./validate";
+export {
+  ENRICH_PLACES_TOOL,
+  GEOCODE_PLACE_TOOL,
+  GOOGLE_MAPS_PLACE_TOOL,
+  PLACES_TOOL_LABELS,
+  PLACES_TOOL_NAMES,
+  createEnrichPlacesTool,
+  createGeocodePlaceTool,
+  createGoogleMapsPlaceTool,
+  createPlacesTools,
+  type PlacesToolsDeps,
+} from "./tools";
 export {
   createPlaceStore,
   type PlaceRecord,
