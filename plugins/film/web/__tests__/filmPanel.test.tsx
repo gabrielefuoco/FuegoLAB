@@ -1364,7 +1364,33 @@ describe("FilmPanelView", () => {
   });
 });
 
-describe("FilmPanelView — Esplora (ticket 11)", () => {
+describe("FilmPanelView — Esplora (ticket 09)", () => {
+  const originalIntersectionObserver = globalThis.IntersectionObserver;
+
+  function installAutoIntersectionObserver() {
+    globalThis.IntersectionObserver = class AutoIO {
+      private cb: IntersectionObserverCallback;
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb;
+      }
+      observe(target: Element) {
+        this.cb(
+          [{ isIntersecting: true, target } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords(): IntersectionObserverEntry[] {
+        return [];
+      }
+    } as unknown as typeof IntersectionObserver;
+  }
+
+  afterEach(() => {
+    globalThis.IntersectionObserver = originalIntersectionObserver;
+  });
+
   function baseHomeFetch(
     url: string,
     opts?: {
@@ -1457,7 +1483,14 @@ describe("FilmPanelView — Esplora (ticket 11)", () => {
     if (url.startsWith("/api/film/anteprima?")) {
       return opts?.onPreview
         ? opts.onPreview(body as { id: string; type: string })
-        : json({}, 500);
+        : json({
+            id: (body as { id: string }).id,
+            name: "Anteprima",
+            type: (body as { type: string }).type,
+            cards: [],
+            diagnosi: { candidati: 0, entrati: 0, tagliati: {} },
+            total: 0,
+          });
     }
     if (url.startsWith("/api/film/compile?")) {
       return opts?.onCompile
@@ -1480,7 +1513,17 @@ describe("FilmPanelView — Esplora (ticket 11)", () => {
     act(() => tab.click());
   }
 
-  test("elenca i gruppi restituiti da YACA, omette quelli vuoti e non filtra lato client", async () => {
+  function findGroupTab(container: HTMLElement, label: string): HTMLButtonElement {
+    const panel = container.querySelector("#film-panel-esplora") as HTMLElement;
+    const tab = [...panel.querySelectorAll('[role="tab"]')].find((el) =>
+      el.textContent?.includes(label),
+    ) as HTMLButtonElement | undefined;
+    if (!tab) throw new Error(`Tab gruppo "${label}" non trovata`);
+    return tab;
+  }
+
+  test("tab per gruppo con conteggi, cambio gruppo, vuoto onesto e nessun chip Origine", async () => {
+    installAutoIntersectionObserver();
     const exploreData = {
       profiloId: "p1",
       tipo: "bambini",
@@ -1529,23 +1572,147 @@ describe("FilmPanelView — Esplora (ticket 11)", () => {
     openEsplora(container);
     await flush(60);
 
-    const groups = [...container.querySelectorAll("[data-explore-group]")].map((el) =>
-      el.getAttribute("data-explore-group"),
+    const panel = container.querySelector("#film-panel-esplora") as HTMLElement;
+    const groupTabs = [...panel.querySelectorAll('[role="tab"]')].map((el) =>
+      el.textContent?.replace(/\s+/g, " ").trim(),
     );
-    expect(groups).toEqual(["suggerimenti", "tutti"]);
-    expect(container.textContent).toContain("Suggerimenti del grafo");
-    expect(container.textContent).toContain("Tutti");
-    expect(container.textContent).not.toContain("Le mie creazioni");
-    expect(container.textContent).toContain("Avventure del sabato");
-    expect(container.textContent).toContain("Origine: co_occ");
-    expect(container.textContent).toContain("Classici");
-    // Un catalogo spento non mostra le frecce di riordino
-    const inactiveCard = container.querySelector('[data-explore-id="yaca_preset_classici"]')!;
+    expect(groupTabs).toEqual([
+      "Suggerimenti1",
+      "Watchlist0",
+      "Le mie creazioni0",
+      "Tutti1",
+    ]);
+
+    // Prima tab non vuota (Suggerimenti) attiva: niente chip Origine / Attivo / Spento / Grafo
+    expect(panel.textContent).toContain("Avventure del sabato");
+    expect(panel.textContent).not.toContain("Origine:");
+    expect(panel.textContent).not.toContain("co_occ");
+    expect(panel.textContent).not.toContain("Grafo");
+
+    // Passando a un gruppo vuoto mostra lo stato vuoto onesto
+    act(() => findGroupTab(container, "Watchlist").click());
+    await flush(40);
+    expect(panel.querySelector('[data-testid="film-explore-group-empty"]')).not.toBeNull();
+    expect(panel.textContent).toContain("Nessun catalogo in Watchlist");
+
+    // Passando a Tutti mostra Classici; spento = niente frecce di riordino
+    act(() => findGroupTab(container, "Tutti").click());
+    await flush(40);
+    const inactiveCard = panel.querySelector('[data-explore-id="yaca_preset_classici"]')!;
+    expect(inactiveCard.textContent).toContain("Classici");
+    expect(inactiveCard.textContent).toContain("film");
     expect(inactiveCard.querySelector('button[aria-label*="in su"]')).toBeNull();
     expect(inactiveCard.querySelector('button[aria-label*="in giù"]')).toBeNull();
   });
 
+  test("ricerca (nome e id) e filtri (solo attivi, tipo) con stato leggibile", async () => {
+    installAutoIntersectionObserver();
+    const exploreData = {
+      profiloId: "p1",
+      tipo: "generale",
+      configVersion: "v2",
+      gruppi: {
+        tutti: [
+          {
+            id: "yaca_preset_noir",
+            nome: "Noir classici",
+            tipo: "film",
+            media: "movie",
+            stremioType: "movie",
+            fonte: "preset",
+            attivo: true,
+            ordine: 0,
+          },
+          {
+            id: "yaca_preset_scifi_ser",
+            nome: "Viaggi spaziali",
+            tipo: "serie",
+            media: "series",
+            stremioType: "series",
+            fonte: "preset",
+            attivo: false,
+            ordine: null,
+          },
+          {
+            id: "yaca_preset_mecha",
+            nome: "Mecha storici",
+            tipo: "anime",
+            media: "series",
+            stremioType: "anime",
+            fonte: "preset",
+            attivo: true,
+            ordine: 1,
+          },
+        ],
+      },
+    };
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      return baseHomeFetch(url, { exploreData }, body) ?? json({}, 404);
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(60);
+    openEsplora(container);
+    await flush(60);
+
+    const panel = container.querySelector("#film-panel-esplora") as HTMLElement;
+    expect(panel.querySelectorAll("[data-explore-id]").length).toBe(3);
+
+    // Ricerca per ID (case-insensitive)
+    const searchInput = panel.querySelector(
+      'input[aria-label="Cerca cataloghi"]',
+    ) as HTMLInputElement;
+    act(() => setInputValue(searchInput, "MECHA"));
+    await flush(30);
+    expect(
+      [...panel.querySelectorAll("[data-explore-id]")].map((el) =>
+        el.getAttribute("data-explore-id"),
+      ),
+    ).toEqual(["yaca_preset_mecha"]);
+
+    // Pulisce ricerca
+    act(() => setInputValue(searchInput, ""));
+    await flush(30);
+    expect(panel.querySelectorAll("[data-explore-id]").length).toBe(3);
+
+    // Apre FilterSheet: attiva "Solo attivi" e tipo "anime"
+    const filtersBtn = findButton(panel, "Filtri")!;
+    act(() => filtersBtn.click());
+    await flush(40);
+    const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog).not.toBeNull();
+    act(() => {
+      findButton(dialog, "Solo attivi")!.click();
+      findButton(dialog, "anime")!.click();
+    });
+    await flush(20);
+    act(() => findButton(dialog, "Applica")!.click());
+    await flush(40);
+
+    // Badge conteggio filtri attivi = 2
+    expect(filtersBtn.textContent).toContain("2");
+    expect(
+      [...panel.querySelectorAll("[data-explore-id]")].map((el) =>
+        el.getAttribute("data-explore-id"),
+      ),
+    ).toEqual(["yaca_preset_mecha"]);
+
+    // Ricerca senza risultati -> stato vuoto filtrato con reset
+    act(() => setInputValue(searchInput, "inesistente"));
+    await flush(30);
+    expect(panel.querySelector('[data-testid="film-explore-filtered-empty"]')).not.toBeNull();
+    act(() => findButton(panel, "Azzera filtri")!.click());
+    await flush(30);
+    expect(panel.querySelectorAll("[data-explore-id]").length).toBe(3);
+  });
+
   test("toggle chiama attiva e compile con debounce; riordino invia la permutazione esatta", async () => {
+    installAutoIntersectionObserver();
     let activeIds = ["wl_movie", "yaca_r_1_movie"];
     const toggleCalls: Array<{ id: string; attivo: boolean }> = [];
     const orderCalls: Array<{ ids: string[] }> = [];
@@ -1660,6 +1827,10 @@ describe("FilmPanelView — Esplora (ticket 11)", () => {
     openEsplora(container);
     await flush(60);
 
+    // Vai alla tab Tutti dove sta Noir
+    act(() => findGroupTab(container, "Tutti").click());
+    await flush(40);
+
     // Attiva Noir
     const noirToggle = container.querySelector(
       'button[role="switch"][aria-label*="Noir"]',
@@ -1695,8 +1866,17 @@ describe("FilmPanelView — Esplora (ticket 11)", () => {
     expect(container.textContent).toContain("Compilazione completata");
   });
 
-  test("anteprima carica poster, gestisce stato vuoto con diagnosi ed errore leggibile", async () => {
+  test("anteprima poster parte in automatico, limita a 8, usa cache e isola gli errori", async () => {
+    installAutoIntersectionObserver();
     const previewCalls: Array<{ id: string; type: string }> = [];
+    const tenCards = Array.from({ length: 10 }, (_, idx) => ({
+      id: `tmdb:movie:${idx + 1}`,
+      titolo: idx === 0 ? "Akira" : `Titolo ${idx + 1}`,
+      anno: "1988",
+      poster: `https://yaca.test/posters/${idx + 1}.jpg`,
+      type: "movie" as const,
+    }));
+
     const exploreData = {
       profiloId: "p1",
       tipo: "anime",
@@ -1723,11 +1903,21 @@ describe("FilmPanelView — Esplora (ticket 11)", () => {
             attivo: false,
             ordine: null,
           },
-        ],
-        tutti: [
           {
             id: "yaca_preset_err",
             nome: "Catalogo guasto",
+            tipo: "film",
+            media: "movie",
+            stremioType: "movie",
+            fonte: "preset",
+            attivo: false,
+            ordine: null,
+          },
+        ],
+        tutti: [
+          {
+            id: "yaca_preset_ok",
+            nome: "Altro catalogo",
             tipo: "film",
             media: "movie",
             stremioType: "movie",
@@ -1755,17 +1945,9 @@ describe("FilmPanelView — Esplora (ticket 11)", () => {
                   id: "wl_anime",
                   name: "Watchlist Anime",
                   type: "movie",
-                  cards: [
-                    {
-                      id: "tmdb:movie:1",
-                      titolo: "Akira",
-                      anno: "1988",
-                      poster: "https://yaca.test/posters/akira.jpg",
-                      type: "movie",
-                    },
-                  ],
-                  diagnosi: { candidati: 12, entrati: 1, tagliati: {} },
-                  total: 1,
+                  cards: tenCards,
+                  diagnosi: { candidati: 12, entrati: 10, tagliati: {} },
+                  total: 10,
                 });
               }
               if (payload.id === "wl_series") {
@@ -1782,10 +1964,20 @@ describe("FilmPanelView — Esplora (ticket 11)", () => {
                   total: 0,
                 });
               }
-              return json(
-                { code: "motore_giu", message: "Motore anteprima non raggiungibile." },
-                503,
-              );
+              if (payload.id === "yaca_preset_err") {
+                return json(
+                  { code: "motore_giu", message: "Motore anteprima non raggiungibile." },
+                  503,
+                );
+              }
+              return json({
+                id: payload.id,
+                name: "Altro",
+                type: "movie",
+                cards: [],
+                diagnosi: { candidati: 0, entrati: 0, tagliati: {} },
+                total: 0,
+              });
             },
           },
           body,
@@ -1798,35 +1990,53 @@ describe("FilmPanelView — Esplora (ticket 11)", () => {
     );
     await flush(60);
     openEsplora(container);
-    await flush(60);
+    await flush(80);
 
-    // Watchlist anime (stremioType: "anime", media: null) -> type: "movie" esplicito
+    // Le 3 voci visibili nella tab Watchlist hanno caricato in automatico (senza click)
+    expect(previewCalls).toEqual([
+      { id: "wl_anime", type: "movie" },
+      { id: "wl_series", type: "series" },
+      { id: "yaca_preset_err", type: "movie" },
+    ]);
+
+    // Watchlist anime mostra massimo 8 poster anche se il server ne restituisce 10
     const animeCard = container.querySelector('[data-explore-id="wl_anime"]') as HTMLElement;
-    act(() => findButton(animeCard, "Anteprima")!.click());
-    await flush(60);
-    expect(previewCalls[0]).toEqual({ id: "wl_anime", type: "movie" });
     expect(animeCard.querySelector('img[alt="Akira"]')?.getAttribute("src")).toBe(
-      "https://yaca.test/posters/akira.jpg",
+      "https://yaca.test/posters/1.jpg",
     );
+    expect(animeCard.querySelectorAll("img").length).toBe(8);
+
+    // Toggle chiude e riapre senza ricaricare
+    act(() => findButton(animeCard, "Nascondi anteprima")!.click());
+    await flush(20);
+    expect(animeCard.querySelector('[data-testid="film-explore-preview"]')).toBeNull();
+    act(() => findButton(animeCard, "Mostra anteprima")!.click());
+    await flush(40);
+    expect(animeCard.querySelectorAll("img").length).toBe(8);
+    expect(previewCalls.filter((c) => c.id === "wl_anime").length).toBe(1);
 
     // Vuoto con diagnosi
     const seriesCard = container.querySelector('[data-explore-id="wl_series"]') as HTMLElement;
-    act(() => findButton(seriesCard, "Anteprima")!.click());
-    await flush(60);
-    expect(previewCalls[1]).toEqual({ id: "wl_series", type: "series" });
     expect(seriesCard.textContent).toContain("Nessun titolo trovato");
     expect(seriesCard.textContent).toContain("10 candidati · 0 entrati");
     expect(seriesCard.textContent).toContain("Solo ITA: 6");
     expect(seriesCard.textContent).toContain("Già visto: 4");
 
-    // Errore server sull'anteprima
+    // Errore in una voce non rompe le altre
     const errCard = container.querySelector('[data-explore-id="yaca_preset_err"]') as HTMLElement;
-    act(() => findButton(errCard, "Anteprima")!.click());
-    await flush(60);
     expect(errCard.textContent).toContain("Motore anteprima non raggiungibile.");
+
+    // Cache per id sopravvive al cambio tab
+    const callsBeforeSwitch = previewCalls.filter((c) => c.id === "wl_anime").length;
+    act(() => findGroupTab(container, "Tutti").click());
+    await flush(40);
+    act(() => findGroupTab(container, "Watchlist").click());
+    await flush(40);
+    expect(previewCalls.filter((c) => c.id === "wl_anime").length).toBe(callsBeforeSwitch);
   });
 
   test("errore server su attiva ripristina lo stato ottimista e non avvia la compilazione", async () => {
+    installAutoIntersectionObserver();
     let compileCalls = 0;
     const exploreData = {
       profiloId: "p1",
