@@ -16,7 +16,7 @@ import { closeHitlWaitsForActions, closeHitlWaitsForChat } from "./waits";
  * | `PATCH /chats/:id { archived: true }`              | `chat/routes.ts`       | **tutte** le `pending` → `expired` (anche `post`) |
  * | nascita di una nuova card (`proposePendingAction`) | `hitl/propose.ts`      | `confirm` di **altri turni**, con un messaggio utente dopo → `expired` |
  * | fine del turno, politica `require-answer`          | `chat/headlessTurn.ts` | `confirm` **di quel turno** → `expired` (ticket 153) |
- * | azione diretta su un topic (PUT/DELETE del plugin) | rotta/tool del plugin  | `confirm` pending con topic in intersezione → `expired` (ticket film-v2/02) |
+ * | azione diretta su un topic (PUT/DELETE del plugin) | rotta/tool del plugin  | pending (`confirm` e `post`) con topic in intersezione → `expired` (ticket film-v2/02, 04) |
  * | lettura (azioni della chat, inbox, elenchi)        | rotte/tool             | `confirm` superate e più vecchie di 24h → `expired` |
  *
  * La scadenza entra **nella stessa transazione** dell'evento che la provoca: o l'evento e
@@ -302,14 +302,18 @@ export function expireOverdueConfirmActionsForChat(
  *
  * Quando un plugin scrive direttamente (PUT/DELETE di una rotta o di un tool: cura di una
  * riga, rinomina, eliminazione profilo) passa qui i **topic** che ha toccato; il Core scade
- * le card `confirm` ancora `pending` di quella persona/app il cui handler dichiara almeno
- * un topic in intersezione. Non serve una chat: le azioni dirette arrivano anche dal
- * pannello, quindi lo scope è **utente + app** (opzionalmente ristretto a una **istanza**,
- * che è dove vivono i dati del plugin — ticket 171).
+ * le card ancora `pending` di quella persona/app il cui handler dichiara almeno un topic in
+ * intersezione. Non serve una chat: le azioni dirette arrivano anche dal pannello, quindi
+ * lo scope è **utente + app** (opzionalmente ristretto a una **istanza**, che è dove vivono
+ * i dati del plugin — ticket 171).
+ *
+ * L'invalidazione non è una scadenza da superamento: vale anche per una card che sarebbe
+ * ancora «l'ultima cosa in chat», e vale per le `confirm` **e** per i `post` che dichiarano
+ * topic (film-v2/04: la proposta spontanea sulla cura `post` si invalida quando la cura
+ * cambia a mano) — la card non descrive più lo stato reale.
  *
  * Cosa **non** si tocca, per costruzione:
- * - i `post` (voti, proposte spontanee): si accumulano e non hanno topic (`hitlTopicsOf`
- *   li salta anche se l'handler ne dichiarasse);
+ * - i `post` **senza** topic (es. i voti): si accumulano e restano lì;
  * - gli handler senza `topics`: la card non è collegata a nessuno stato, resta valida;
  * - le card già risolte (`confirmed`/`rejected`/`expired`): il `WHERE status = 'pending'`
  *   di `expireRows` è la guardia, quindi ripetere la chiamata è idempotente;

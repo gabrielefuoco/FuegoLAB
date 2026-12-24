@@ -85,8 +85,9 @@ export interface TypedHitlHandler<
    * restituisce una stringa.
    *
    * Si calcola **solo** dal payload: nessuna query, nessun I/O. Assente = la card non è
-   * soggetta a invalidazione (resta valida finché l'utente decide o scade per tempo).
-   * Le card `post` non hanno topic: non si invalidano mai.
+   * soggetta a invalidazione (resta valida finché l'utente decide, o per sempre se `post`).
+   * L'invalidazione vale anche per i `post` che dichiarano topic (film-v2/04): un `post`
+   * senza topic resta invece intoccato da qualunque azione diretta.
    */
   readonly topics?: (
     payload: Static<TSchemaDef>,

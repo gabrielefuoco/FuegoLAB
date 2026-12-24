@@ -16,13 +16,25 @@ import {
   validaNomeRiga,
   type CuraOperazione,
 } from "../shared/cureEditing";
+import {
+  filmCureTopic,
+  filmProfileDeleteTopics,
+} from "./invalidation";
 import { YacaApiError, type YacaClient } from "./yacaClient";
 
 /**
- * Azioni HITL del plugin YACA (`film`):
- * - `film.elimina_profilo` (ticket 12): eliminazione irreversibile di un profilo-persona.
- * - `film.voti` (ticket 07): voti sui titoli visti senza voto.
- * - `film.proposta` (ticket 08): proposta spontanea di modifica riga con card modificabile.
+ * Azioni HITL del plugin YACA (`film`) e **natura** di ciascuna card (ticket film-v2/01, 04):
+ * - `film.elimina_profilo` (ticket 12): eliminazione irreversibile di un profilo-persona,
+ *   `confirm` — l'agente propone, aspetta (`hitl_wait`) e la card scade se il profilo cambia
+ *   (topic `film:profilo:<id>` + `film:cure:<id>`).
+ * - `film.svuota_cura` (ticket film-v2/04): reset della cura (`cura.svuota`), `confirm` —
+ *   azzerare la home è distruttivo, si propone e si aspetta (topic `film:cure:<profilo>`).
+ * - `film.voti` (ticket 07): voti sui titoli visti senza voto, `post` — si accumula, l'utente
+ *   lo compila quando vuole, l'agente va avanti senza aspettare. Nessun topic: i voti
+ *   scrivono segnali, non uno stato che un'azione diretta possa cambiare.
+ * - `film.proposta` (ticket 08): proposta spontanea di modifica riga con card modificabile,
+ *   `post` con topic `film:cure:<profilo>` — non blocca, ma se nel frattempo la cura cambia
+ *   a mano (tool o pannello) la card diventa `expired`: non descrive più la home reale.
  *
  * Tutte le chiamate HTTP verso YACA vivono in `plan` (async, fuori dalla transazione
  * SQLite del Core); `commit` resta sincrono e restituisce la ricevuta. Se l'utente
@@ -31,6 +43,7 @@ import { YacaApiError, type YacaClient } from "./yacaClient";
 export const FILM_DELETE_PROFILE_ACTION_TYPE = "film.elimina_profilo";
 export const FILM_VOTES_ACTION_TYPE = "film.voti";
 export const FILM_PROPOSAL_ACTION_TYPE = "film.proposta";
+export const FILM_EMPTY_CURE_ACTION_TYPE = "film.svuota_cura";
 export const FILM_VOTES_MAX_ITEMS = 5;
 export const FILM_PROPOSAL_MAX_SEEDS = 20;
 export const AGENT_ROW_ID_REGEX = /^r_[A-Za-z0-9_-]{1,64}$/;
@@ -812,6 +825,40 @@ function mapYacaDeleteError(err: unknown): Error {
   return new AppError("AGENT_ERROR", err.message, 502);
 }
 
+/**
+ * Payload di `film.svuota_cura`: solo il profilo (e un titolo leggibile per la card).
+ * Niente `expectedVersion`: si legge alla conferma, perché tra la proposta e la decisione
+ * la cura può essere cambiata e lo svuotamento deve comunque vincere il confronto di
+ * versione (o fallire con un 409 leggibile).
+ */
+export const FilmEmptyCurePayloadSchema = Type.Object(
+  {
+    title: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+    profileId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+  },
+  { additionalProperties: false },
+);
+
+export type FilmEmptyCurePayload = Static<typeof FilmEmptyCurePayloadSchema>;
+
+export interface FilmEmptyCureResult {
+  status: "ok" | "partial";
+  curaVersione: number | null;
+  istantaneaId: string | null;
+  compilazione: FilmProposalCompileSummary;
+  message: string;
+}
+
+/** Deduplica per profilo nello stesso turno: una sola card di svuotamento. */
+export function filmEmptyCureDedupeKey(payload: {
+  profileId?: string | null;
+}): string | null {
+  return buildDedupeKey([
+    "film-svuota-cura",
+    payload.profileId?.trim() || "active",
+  ]);
+}
+
 export interface FilmHitlHandlersOptions {
   yaca: YacaClient;
 }
@@ -823,8 +870,12 @@ export function createFilmHitlHandlers(
 
   return {
     [FILM_DELETE_PROFILE_ACTION_TYPE]: defineHitlHandler({
+      // Distruttivo: si propone e si aspetta la decisione dell'utente.
+      nature: "confirm",
       payloadSchema: FilmDeleteProfilePayloadSchema,
       computeDedupeKey: filmDeleteProfileDedupeKey,
+      // Il profilo sparisce con la sua cura: si invalidano entrambi i topic.
+      topics: (payload) => filmProfileDeleteTopics(payload.profileId),
 
       async plan(payload, ctx): Promise<DeleteProfilePlan> {
         try {
@@ -858,7 +909,111 @@ export function createFilmHitlHandlers(
       },
     }),
 
+    [FILM_EMPTY_CURE_ACTION_TYPE]: defineHitlHandler({
+      nature: "confirm",
+      payloadSchema: FilmEmptyCurePayloadSchema,
+      computeDedupeKey: filmEmptyCureDedupeKey,
+      topics: (payload) => filmCureTopic(payload.profileId),
+
+      async plan(payload, ctx): Promise<FilmEmptyCureResult> {
+        const profileId = payload.profileId?.trim() || undefined;
+
+        // 1) Versione corrente **adesso**: è lo stato che stiamo per sostituire.
+        let expectedVersion = 0;
+        try {
+          const curePayload = asRecord(
+            await yaca.getCureForInstance(ctx.instanceId, profileId),
+          );
+          if (
+            typeof curePayload.versione === "number" &&
+            Number.isInteger(curePayload.versione) &&
+            curePayload.versione >= 0
+          ) {
+            expectedVersion = curePayload.versione;
+          }
+        } catch (err) {
+          throw mapYacaProposalError(err);
+        }
+
+        // 2) `cura.svuota` da sola: è la regola di YACA, e azzera tutte le righe dell'agente.
+        const putBody: Record<string, unknown> = {
+          operazioni: [{ op: "cura.svuota" }],
+          expectedVersion,
+        };
+        if (profileId) putBody.profileId = profileId;
+
+        let savedVersion: number | null = null;
+        try {
+          const savedCure = asRecord(
+            await yaca.putCureForInstance(ctx.instanceId, putBody, profileId),
+          );
+          if (
+            typeof savedCure.versione === "number" &&
+            Number.isInteger(savedCure.versione)
+          ) {
+            savedVersion = savedCure.versione;
+          }
+        } catch (err) {
+          throw mapYacaProposalError(err);
+        }
+
+        // 3) Auto-compilazione come `film.proposta`: senza `compile` la home resterebbe
+        //    all'istantanea precedente e lo svuotamento non si vedrebbe.
+        const compileBody = profileId ? { profileId } : undefined;
+        try {
+          const compiled = asRecord(
+            await yaca.compileForInstance(ctx.instanceId, compileBody, profileId),
+          );
+          const istantaneaId =
+            typeof compiled.id === "string" && compiled.id.trim()
+              ? compiled.id.trim()
+              : null;
+          const rawRows = Array.isArray(compiled.righe) ? compiled.righe : [];
+          return {
+            status: "ok",
+            curaVersione: savedVersion,
+            istantaneaId,
+            compilazione: {
+              esito: "ok",
+              id: istantaneaId,
+              creataIl:
+                typeof compiled.creataIl === "string" ? compiled.creataIl : null,
+              durataMs:
+                typeof compiled.durataMs === "number" ? compiled.durataMs : null,
+              totaleRighe: rawRows.length,
+            },
+            message: "Cura svuotata (tutto all'automatico) e home compilata.",
+          };
+        } catch (compileErr) {
+          const yacaErr = compileErr instanceof YacaApiError ? compileErr : null;
+          return {
+            status: "partial",
+            curaVersione: savedVersion,
+            istantaneaId: null,
+            compilazione: {
+              esito: "errore",
+              code: yacaErr?.code ?? "errore_compilazione",
+              ...(yacaErr ? { httpStatus: yacaErr.status } : {}),
+              message:
+                yacaErr?.message ??
+                (compileErr instanceof Error
+                  ? compileErr.message
+                  : "Errore imprevisto durante la compilazione."),
+            },
+            message:
+              "Cura svuotata, compilazione fallita: la home precedente resta online.",
+          };
+        }
+      },
+
+      commit(_tx, plan): FilmEmptyCureResult {
+        return plan;
+      },
+    }),
+
     [FILM_VOTES_ACTION_TYPE]: defineHitlHandler({
+      // `post`: i voti si accumulano in chat e l'agente non aspetta la compilazione della card.
+      nature: "post",
       payloadSchema: FilmVotesPayloadSchema,
       computeDedupeKey: filmVotesDedupeKey,
 
@@ -956,8 +1111,12 @@ export function createFilmHitlHandlers(
     }),
 
     [FILM_PROPOSAL_ACTION_TYPE]: defineHitlHandler({
+      // `post`: la proposta spontanea non blocca il turno né apre un'attesa; si invalida da
+      // sola quando la cura dello stesso profilo viene scritta direttamente.
+      nature: "post",
       payloadSchema: FilmProposalPayloadSchema,
       computeDedupeKey: filmProposalDedupeKey,
+      topics: (payload) => filmCureTopic(payload.profileId),
 
       async plan(payload, ctx): Promise<FilmProposalResult> {
         const profileId = payload.profileId?.trim() || undefined;

@@ -3,11 +3,12 @@
  *
  * Cosa deve restare vero, in ordine di rischio:
  *
- * - una card `confirm` il cui handler dichiara un topic scade (`expired`) quando
- *   un'azione diretta passa **lo stesso topic** al Core, e la sua attesa collegata si
- *   chiude `expired` senza risvegliare nessuno;
+ * - una card il cui handler dichiara un topic scade (`expired`) quando un'azione diretta
+ *   passa **lo stesso topic** al Core, e la sua attesa collegata si chiude `expired` senza
+ *   risvegliare nessuno: vale per le `confirm` **e** per i `post` che dichiarano topic
+ *   (film-v2/04: la proposta spontanea sulla cura si invalida quando la cura cambia a mano);
  * - un topic diverso non tocca nulla: niente scadenze «a pioggia»;
- * - i `post` (voti, proposte spontanee) e gli handler **senza** `topics` non si toccano mai;
+ * - i `post` **senza** `topics` (i voti) e gli handler **senza** `topics` non si toccano mai;
  * - lo scope è **utente + app** (opzionalmente una istanza): funziona da una rotta di
  *   pannello, dove non esiste una chat;
  * - un'azione diretta **fallita** non invalida: la chiamata la fa il chiamante solo dopo
@@ -44,7 +45,8 @@ const INST_BOOKS = "inst-books-a";
 /**
  * Handler del plugin finto: la proposta di riga è `confirm` e dichiara il topic della cura
  * (`film:cure:<profilo>`); la variante «multi» ne dichiara due; `voti` è un `post` che —
- * anche dichiarando dei topic — non deve mai essere toccato.
+ * dichiarando il topic della cura — si invalida quando la cura cambia a mano, mentre
+ * `voti_senza_topic` è il `post` che, non dichiarando nulla, resta sempre lì.
  */
 const PropostaPayload = Type.Object({
   profileId: Type.String(),
@@ -71,8 +73,15 @@ const filmHandlers = {
   "film.voti": defineHitlHandler({
     nature: "post",
     payloadSchema: PropostaPayload,
-    // Un `post` non ha topic: anche se li dichiarasse, l'invalidazione lo salta.
+    // `post` con topic: non scade mai per tempo/superamento, ma l'azione diretta che tocca
+    // lo stesso topic lo invalida (la card non descrive più lo stato reale).
     topics: (payload) => `film:cure:${payload.profileId}`,
+    commit: ok,
+  }),
+  "film.voti_senza_topic": defineHitlHandler({
+    nature: "post",
+    payloadSchema: PropostaPayload,
+    // `post` senza topic: nessuna azione diretta lo tocca.
     commit: ok,
   }),
   "film.senza_topic": defineHitlHandler({
@@ -287,7 +296,7 @@ function createHarness(): Harness {
 let actionIdSeq = 1;
 
 describe("invalidazione HITL per topic", () => {
-  test("scade solo le confirm col topic in intersezione e chiude le attese collegate senza svegliare", async () => {
+  test("scade solo le card col topic in intersezione (confirm e post con topic) e chiude le attese collegate senza svegliare", async () => {
     const h = createHarness();
     const now = new Date(Date.now() + 60_000);
 
@@ -303,8 +312,12 @@ describe("invalidazione HITL per topic", () => {
       actionType: "film.proposta",
       payload: { profileId: "p2" },
     });
-    const post = h.propose({
+    const postConTopic = h.propose({
       actionType: "film.voti",
+      payload: { profileId: "p1" },
+    });
+    const postSenzaTopic = h.propose({
+      actionType: "film.voti_senza_topic",
       payload: { profileId: "p1" },
     });
     const senzaTopic = h.propose({
@@ -344,13 +357,16 @@ describe("invalidazione HITL per topic", () => {
       now,
     });
 
-    expect(expired).toBe(2);
+    expect(expired).toBe(3);
     expect(h.statusOf(colpita)).toBe("expired");
     expect(h.statusOf(multi)).toBe("expired");
+    // Il `post` che dichiara il topic della cura si invalida come le `confirm`: la card non
+    // descrive più la cura reale, anche se per natura non scadrebbe mai da sola.
+    expect(h.statusOf(postConTopic)).toBe("expired");
     // Un topic diverso non invalida nulla di estraneo.
     expect(h.statusOf(altraCura)).toBe("pending");
-    // I `post` e gli handler senza topic restano lì.
-    expect(h.statusOf(post)).toBe("pending");
+    // I `post` senza topic e gli handler senza topic restano lì.
+    expect(h.statusOf(postSenzaTopic)).toBe("pending");
     expect(h.statusOf(senzaTopic)).toBe("pending");
     expect(h.statusOf(topicNullo)).toBe("pending");
 

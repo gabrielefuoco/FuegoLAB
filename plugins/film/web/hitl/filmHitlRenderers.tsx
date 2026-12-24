@@ -104,6 +104,39 @@ function DeleteProfileReceipt({
   );
 }
 
+export interface FilmEmptyCureHitlPayload {
+  title?: string;
+  profileId?: string;
+}
+
+/** Card di conferma dello svuotamento della cura (`film.svuota_cura`, confirm). */
+function EmptyCureBody(_props: HitlCardBodyProps<FilmEmptyCureHitlPayload>) {
+  return (
+    <div className="space-y-2" data-testid="hitl-film-svuota-cura">
+      <span className="text-body text-secondary">
+        {t("film.hitlEmptyCureIntro")}
+      </span>
+    </div>
+  );
+}
+
+function EmptyCureReceipt({
+  action,
+}: {
+  action: PendingAction<FilmEmptyCureHitlPayload>;
+}) {
+  return (
+    <HitlReceiptRow
+      status={action.status}
+      tone="danger"
+      title={t("film.hitlEmptyCureReceiptDone")}
+      rejectedTitle={t("film.hitlEmptyCureReceiptKept")}
+      strikeRejected={false}
+      rejectedLabel={null}
+    />
+  );
+}
+
 export type FilmVoteChoice = "loved" | "liked" | "negative" | "salta";
 
 export type FilmMediumHitl = "movie" | "series";
@@ -997,8 +1030,18 @@ const proposalRenderer: HitlRendererEntry<FilmProposalHitlPayload> = {
   ReceiptRow: FilmProposalReceipt,
 };
 
+const emptyCureRenderer: HitlRendererEntry<FilmEmptyCureHitlPayload> = {
+  getHeader: () => ({
+    label: t("film.hitlEmptyCureHeader"),
+    tone: "danger",
+  }),
+  CardBody: EmptyCureBody,
+  ReceiptRow: EmptyCureReceipt,
+};
+
 export const filmHitlRenderers: Record<string, HitlRendererEntry<any>> = {
   "film.elimina_profilo": deleteProfileRenderer,
   "film.voti": votesRenderer,
   "film.proposta": proposalRenderer,
+  "film.svuota_cura": emptyCureRenderer,
 };
