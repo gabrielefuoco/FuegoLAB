@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
   BatchConfirmRequest,
   BatchPartialResponse,
@@ -6,6 +6,13 @@ import type {
 } from "@fuegolab/shared/hitl";
 import { t } from "@/core/i18n/strings.it";
 import { Button, ErrorBanner, cn } from "@/core/ui";
+import {
+  clearHitlDraft,
+  getHitlDraftOrFallback,
+  getHitlDraftsVersion,
+  patchHitlDraft,
+  subscribeHitlDrafts,
+} from "./drafts";
 import { HitlCard, statusLabel } from "./HitlCard";
 import { HitlRequestIdStore, payloadSignature } from "./requestId";
 import {
@@ -22,6 +29,8 @@ export interface HitlCarouselProps {
   onActionResolved: (updated: PendingAction) => void;
   onActionsCommitted?: (committed: PendingAction[]) => void;
   onUnauthorized?: () => void;
+  /** Disabilita l'interazione (es. mentre il turno è ancora in streaming). */
+  disabled?: boolean;
 }
 
 const BATCH_REQUEST_KEY = "__batch__";
@@ -32,6 +41,7 @@ export function HitlCarousel({
   onActionResolved,
   onActionsCommitted,
   onUnauthorized,
+  disabled = false,
 }: HitlCarouselProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const requestIdsRef = useRef(new HitlRequestIdStore());
@@ -40,7 +50,21 @@ export function HitlCarousel({
   const [batchBusy, setBatchBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [itemErrors, setItemErrors] = useState<Record<string, string>>({});
-  const [drafts, setDrafts] = useState<Record<string, unknown>>({});
+  // I draft vivono nello store modulo `drafts.ts` per sopravvivere al remount
+  // (es. passaggio dal bollo di streaming al messaggio storico).
+  useSyncExternalStore(
+    subscribeHitlDrafts,
+    getHitlDraftsVersion,
+    getHitlDraftsVersion,
+  );
+
+  useEffect(() => {
+    for (const action of actions) {
+      if (action.status !== "pending") {
+        clearHitlDraft(action.id);
+      }
+    }
+  }, [actions]);
 
   const pendingActions = useMemo(
     () => actions.filter((a) => a.status === "pending"),
@@ -65,22 +89,14 @@ export function HitlCarousel({
   );
 
   const getDraft = (action: PendingAction): unknown =>
-    action.id in drafts ? drafts[action.id] : action.payload;
+    getHitlDraftOrFallback(action);
 
   const patchDraft = (
     id: string,
     current: unknown,
     patch: Partial<unknown>,
   ) => {
-    setDrafts((prev) => {
-      const base = id in prev ? prev[id] : current;
-      const baseObj = typeof base === "object" && base !== null ? base : {};
-      const patchObj = typeof patch === "object" && patch !== null ? patch : {};
-      return {
-        ...prev,
-        [id]: { ...baseObj, ...patchObj },
-      };
-    });
+    patchHitlDraft(id, current, patch);
   };
 
   const clearItemError = (id: string) => {
@@ -100,6 +116,9 @@ export function HitlCarousel({
   const reconcileConflict = (actionId: string, error: HitlErrorInfo): void => {
     if (error.currentAction) {
       requestIdsRef.current.forget(actionId);
+      if (error.currentAction.status !== "pending") {
+        clearHitlDraft(actionId);
+      }
       onActionResolved(error.currentAction);
       setErrorMessage(
         t("hitl.conflictReconciled", {
@@ -145,8 +164,9 @@ export function HitlCarousel({
         requestId,
       });
       if (outcome.kind === "ok") {
-        // Richiesta andata a buon fine: la chiave è consumata.
+        // Richiesta andata a buon fine: la chiave è consumata e il draft non serve più.
         requestIdsRef.current.forget(action.id);
+        clearHitlDraft(action.id);
         onActionResolved(outcome.action);
         onActionsCommitted?.([outcome.action]);
         return;
@@ -183,6 +203,7 @@ export function HitlCarousel({
       const outcome = await rejectHitlAction({ actionId: action.id, requestId });
       if (outcome.kind === "ok") {
         requestIdsRef.current.forget(action.id);
+        clearHitlDraft(action.id);
         onActionResolved(outcome.action);
         return;
       }
@@ -210,11 +231,15 @@ export function HitlCarousel({
     const errors: Record<string, string> = {};
     for (const result of body.results) {
       if (result.ok) {
+        clearHitlDraft(result.action.id);
         committed.push(result.action);
         onActionResolved(result.action);
         continue;
       }
       if (result.currentAction) {
+        if (result.currentAction.status !== "pending") {
+          clearHitlDraft(result.currentAction.id);
+        }
         onActionResolved(result.currentAction);
       }
       errors[result.id] = result.message;
@@ -265,6 +290,9 @@ export function HitlCarousel({
         const error = await readHitlError(res, t("hitl.batchConfirmFailed"));
         requestIdsRef.current.forget(BATCH_REQUEST_KEY);
         if (res.status === 409 && error.currentAction) {
+          if (error.currentAction.status !== "pending") {
+            clearHitlDraft(error.currentAction.id);
+          }
           onActionResolved(error.currentAction);
         }
         setErrorMessage(error.message);
@@ -272,7 +300,10 @@ export function HitlCarousel({
       }
       requestIdsRef.current.forget(BATCH_REQUEST_KEY);
       const updatedList: PendingAction[] = await res.json();
-      updatedList.forEach(onActionResolved);
+      updatedList.forEach((action) => {
+        clearHitlDraft(action.id);
+        onActionResolved(action);
+      });
       onActionsCommitted?.(updatedList);
     } catch {
       setErrorMessage(t("hitl.batchConfirmNetworkError"));
@@ -299,7 +330,7 @@ export function HitlCarousel({
    */
   const renderCard = (action: PendingAction, variant: "chat" | "full" = "chat") => {
     const draft = getDraft(action);
-    const isBusy = Boolean(busyIds[action.id]) || batchBusy;
+    const isBusy = Boolean(busyIds[action.id]) || batchBusy || disabled;
     return (
       <HitlCard
         key={action.id}
@@ -379,7 +410,7 @@ export function HitlCarousel({
               size="md"
               fullWidth
               loading={batchBusy}
-              disabled={batchBusy}
+              disabled={batchBusy || disabled}
               onClick={() => void handleBatchConfirm()}
             >
               {batchBusy
