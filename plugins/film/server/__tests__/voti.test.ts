@@ -245,6 +245,7 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
       expect(payload.items).toEqual([
         {
           tmdbId: 103,
+          medium: "movie",
           titolo: "Recente 1 (Meta)",
           anno: "2024",
           poster: "https://yaca.test/posters/103.jpg",
@@ -252,6 +253,7 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         },
         {
           tmdbId: 104,
+          medium: "movie",
           titolo: "Recente 2",
           anno: "2023",
           poster: "https://img.test/104.jpg",
@@ -259,11 +261,13 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         },
         {
           tmdbId: 105,
+          medium: "series",
           titolo: "Serie recente",
           anno: "2021-2025",
           poster: "https://img.test/105.jpg",
           choice: "salta",
         },
+        // 106 non ha schede leggibili: degrado pulito senza medium inventato.
         {
           tmdbId: 106,
           titolo: "Senza meta",
@@ -273,6 +277,7 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         },
         {
           tmdbId: 107,
+          medium: "movie",
           titolo: "Quinto",
           anno: "2020",
           poster: null,
@@ -381,10 +386,11 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         if (call.method === "GET" && call.path === "/api/agent/v1/seeds") {
           return jsonResponse({
             semi: [
-              { tmdbId: 11, titolo: "Titolo A", tipo: "watched", at: "2026-12-20T10:00:00.000Z" },
-              { tmdbId: 12, titolo: "Titolo B", tipo: "watched", at: "2026-12-19T10:00:00.000Z" },
-              { tmdbId: 13, titolo: "Titolo C", tipo: "watched", at: "2026-12-18T10:00:00.000Z" },
-              { tmdbId: 14, titolo: "Titolo D", tipo: "watched", at: "2026-12-17T10:00:00.000Z" },
+              // Il medium arriva dal seme (come quando YACA lo esporrà): nessuna verifica.
+              { tmdbId: 11, medium: "movie", titolo: "Titolo A", tipo: "watched", at: "2026-12-20T10:00:00.000Z" },
+              { tmdbId: 12, medium: "movie", titolo: "Titolo B", tipo: "watched", at: "2026-12-19T10:00:00.000Z" },
+              { tmdbId: 13, medium: "movie", titolo: "Titolo C", tipo: "watched", at: "2026-12-18T10:00:00.000Z" },
+              { tmdbId: 14, medium: "movie", titolo: "Titolo D", tipo: "watched", at: "2026-12-17T10:00:00.000Z" },
             ],
           });
         }
@@ -519,8 +525,8 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         if (call.method === "GET" && call.path === "/api/agent/v1/seeds") {
           return jsonResponse({
             semi: [
-              { tmdbId: 21, titolo: "Film 21", tipo: "watched", at: "2026-12-20T10:00:00.000Z" },
-              { tmdbId: 22, titolo: "Film 22", tipo: "watched", at: "2026-12-19T10:00:00.000Z" },
+              { tmdbId: 21, medium: "movie", titolo: "Film 21", tipo: "watched", at: "2026-12-20T10:00:00.000Z" },
+              { tmdbId: 22, medium: "movie", titolo: "Film 22", tipo: "watched", at: "2026-12-19T10:00:00.000Z" },
             ],
           });
         }
@@ -691,8 +697,8 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
                 at: "2026-12-20T10:00:00.000Z",
               },
               {
-                tmdbId: 324502,
-                titolo: "Serie senza match meta",
+                tmdbId: 295778,
+                titolo: "Scrubs",
                 tipo: "watched",
                 peso: 2,
                 sorgente: "stremio",
@@ -725,17 +731,23 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
             },
           });
         }
-        if (call.path === "/u1/meta/movie/tmdb:movie:324502.json") {
+        if (call.path === "/u1/meta/movie/tmdb:movie:295778.json") {
           return jsonResponse({
             meta: {
-              name: "Sprookjesboom Deel 2",
-              releaseInfo: "2006",
-              poster: "https://img.test/wrong-324502.jpg",
+              name: "WWE: The Best of Raw & Smackdown 2011",
+              releaseInfo: "2011",
+              poster: "https://img.test/wrong-wwe.jpg",
             },
           });
         }
-        if (call.path === "/u1/meta/series/tmdb:series:324502.json") {
-          return jsonResponse({}, 404);
+        if (call.path === "/u1/meta/series/tmdb:series:295778.json") {
+          return jsonResponse({
+            meta: {
+              name: "Scrubs",
+              releaseInfo: "2001-2010",
+              poster: "https://img.test/scrubs.jpg",
+            },
+          });
         }
         return jsonResponse({}, 404);
       });
@@ -766,17 +778,19 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
       // tmdbId 1420 deve prendere la serie "How I Met Your Mother", non "Breakfast on Pluto".
       expect(payload.items[0]).toEqual({
         tmdbId: 1420,
+        medium: "series",
         titolo: "How I Met Your Mother",
         anno: "2005",
         poster: "https://img.test/himym.jpg",
         choice: "salta",
       });
-      // Nessun match → mantiene titolo di /seeds e degrada senza poster né anno sbagliati.
+      // tmdbId 295778 deve prendere la serie "Scrubs", non il DVD WWE.
       expect(payload.items[1]).toEqual({
-        tmdbId: 324502,
-        titolo: "Serie senza match meta",
-        anno: null,
-        poster: null,
+        tmdbId: 295778,
+        medium: "series",
+        titolo: "Scrubs",
+        anno: "2001-2010",
+        poster: "https://img.test/scrubs.jpg",
         choice: "salta",
       });
     } finally {

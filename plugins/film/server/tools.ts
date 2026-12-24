@@ -5,8 +5,13 @@ import {
   type HitlDatabase,
 } from "@core/hitl/propose";
 import {
+  MediumAmbiguoError,
+  MEDIUM_AMBIGUO_CODE,
   createFilmDetailService,
+  normalizeFilmMedium,
+  resolveTitleMedium,
   type FilmDetailService,
+  type FilmMedium,
 } from "./detail";
 import {
   AGENT_ROW_ID_REGEX,
@@ -251,6 +256,8 @@ const PreviewParamsSchema = Type.Object({
   profileId: OptionalProfileId,
 });
 
+const FilmMediumSchema = Type.Union([Type.Literal("movie"), Type.Literal("series")]);
+
 const DetailParamsSchema = Type.Object({
   tmdbId: Type.Integer({
     minimum: 1,
@@ -258,7 +265,8 @@ const DetailParamsSchema = Type.Object({
   }),
   medium: Type.Optional(
     Type.Union([Type.Literal("movie"), Type.Literal("series")], {
-      description: "Medium del titolo: movie (default) o series.",
+      description:
+        "Medium del titolo (movie o series): passalo sempre quando lo conosci. Se manca, il tool lo deduce solo se il tmdbId esiste per un solo medium; se è ambiguo rifiuta con codice medium_ambiguo.",
     }),
   ),
 });
@@ -294,6 +302,22 @@ const SeedListSchema = Type.Array(SeedIdSchema, {
   maxItems: MAX_SEEDS_PER_ROW,
   description: `Lista non vuota di tmdbId unici (max ${MAX_SEEDS_PER_ROW} semi per riga).`,
 });
+
+/**
+ * Riferimento a un titolo nei parametri dei tool: `tmdbId` nudo (retrocompatibile) oppure
+ * `{ tmdbId, medium }`. Il medium esplicito evita la verifica incrociata tra film e serie
+ * (un tmdbId può esistere su entrambi i cataloghi con titoli diversi, es. 1420).
+ */
+const SeedRefSchema = Type.Union([
+  SeedIdSchema,
+  Type.Object(
+    {
+      tmdbId: SeedIdSchema,
+      medium: Type.Optional(FilmMediumSchema),
+    },
+    { additionalProperties: false },
+  ),
+]);
 
 const CureOperationSchema = Type.Union(
   [
@@ -488,6 +512,12 @@ const SignalTypeSchema = Type.Union(
 const AddSignalParamsSchema = Type.Object({
   tmdbId: SeedIdSchema,
   tipo: SignalTypeSchema,
+  medium: Type.Optional(
+    Type.Union([Type.Literal("movie"), Type.Literal("series")], {
+      description:
+        "Medium del titolo (movie o series). Passalo sempre quando lo conosci: senza medium un id che esiste sia come film sia come serie viene rifiutato come ambiguo.",
+    }),
+  ),
   at: Type.Optional(
     Type.String({
       minLength: 1,
@@ -502,6 +532,12 @@ const AddSignalParamsSchema = Type.Object({
 const RemoveSignalParamsSchema = Type.Object({
   tmdbId: SeedIdSchema,
   tipo: SignalTypeSchema,
+  medium: Type.Optional(
+    Type.Union([Type.Literal("movie"), Type.Literal("series")], {
+      description:
+        "Medium del titolo (movie o series). YACA rimuove il segnale per tmdbId: qui serve solo a dichiarare il titolo.",
+    }),
+  ),
   profileId: OptionalProfileId,
 });
 
@@ -559,6 +595,12 @@ const ProposeVotesParamsSchema = Type.Object({
       description: `Numero massimo di titoli visti senza voto da includere nella card (1-${FILM_VOTES_MAX_ITEMS}, default ${FILM_VOTES_MAX_ITEMS}).`,
     }),
   ),
+  medium: Type.Optional(
+    Type.Union([Type.Literal("movie"), Type.Literal("series")], {
+      description:
+        "Medium esplicito dei titoli della card: se lo dichiari non serve la verifica incrociata (utile dopo un rifiuto medium_ambiguo).",
+    }),
+  ),
   profileId: OptionalProfileId,
 });
 
@@ -592,10 +634,10 @@ const ProposeChangeParamsSchema = Type.Object({
     }),
   ),
   semi: Type.Optional(
-    Type.Array(SeedIdSchema, {
+    Type.Array(SeedRefSchema, {
       minItems: 1,
       maxItems: FILM_PROPOSAL_MAX_SEEDS,
-      description: `Lista di tmdbId seme unici (obbligatoria per crea e separa, 1-${FILM_PROPOSAL_MAX_SEEDS} semi). Per separa deve essere un sottoinsieme proprio dei semi della riga (almeno 1 resta nella riga sorgente). Per rinomina/stato/ordina vengono letti dalla riga viva.`,
+      description: `Lista di semi unici (obbligatoria per crea e separa, 1-${FILM_PROPOSAL_MAX_SEEDS} semi): ogni elemento è un tmdbId oppure { tmdbId, medium } (movie|series). Passa il medium esplicito quando lo conosci (dai risultati di \`cerca\`/\`righe\`/\`semi\`): senza medium un id condiviso tra film e serie viene rifiutato. Per separa deve essere un sottoinsieme proprio dei semi della riga (almeno 1 resta nella riga sorgente). Per rinomina/stato/ordina vengono letti dalla riga viva.`,
     }),
   ),
   acceso: Type.Optional(
@@ -1003,52 +1045,156 @@ function compactProposalTitle(
   return raw.slice(0, 80);
 }
 
+/** Riferimento a un titolo come lo passa l'agente: `tmdbId` nudo o `{ tmdbId, medium }`. */
+interface SeedRef {
+  tmdbId: number;
+  medium?: FilmMedium;
+}
+
+/** Dati uniformi dei tool quando un tmdbId è ambiguo tra film e serie. */
+function mediumAmbiguoData(err: MediumAmbiguoError) {
+  return {
+    status: "error" as const,
+    code: MEDIUM_AMBIGUO_CODE,
+    tmdbId: err.tmdbId,
+    message: err.message,
+    hint: "Passa il medium esplicito (movie oppure series) per questo titolo e riprova: senza medium il plugin non indovina.",
+  };
+}
+
+/** Risposta testuale dei tool (fuori da `runCall`) quando un tmdbId è ambiguo. */
+function mediumAmbiguoResult(err: MediumAmbiguoError) {
+  return textResult(mediumAmbiguoData(err));
+}
+
+/**
+ * Normalizza i `semi` ricevuti dal chiamante (interi o `{ tmdbId, medium }`).
+ * I duplicati sono rifiutati con lo stesso messaggio storico, così i test e l'agente
+ * continuano a leggere lo stesso errore.
+ */
+function parseSeedRefs(
+  rawSemi: readonly unknown[],
+): { ok: true; refs: SeedRef[] } | { ok: false; message: string } {
+  const refs: SeedRef[] = [];
+  const seen = new Set<number>();
+  for (const raw of rawSemi) {
+    let tmdbId: unknown = raw;
+    let medium: FilmMedium | undefined;
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const rec = raw as Record<string, unknown>;
+      tmdbId = rec.tmdbId;
+      if (rec.medium !== undefined && rec.medium !== null) {
+        const parsed = normalizeFilmMedium(rec.medium);
+        if (!parsed) {
+          return {
+            ok: false,
+            message: `Medium non valido per il seme TMDB ${String(rec.tmdbId)}: usa movie oppure series.`,
+          };
+        }
+        medium = parsed;
+      }
+    }
+    if (typeof tmdbId !== "number" || !Number.isSafeInteger(tmdbId) || tmdbId <= 0) {
+      return { ok: false, message: `Seme non valido: ${String(tmdbId)}.` };
+    }
+    if (seen.has(tmdbId)) {
+      return { ok: false, message: `Seme duplicato nella proposta: TMDB ${tmdbId}.` };
+    }
+    seen.add(tmdbId);
+    refs.push({ tmdbId, ...(medium ? { medium } : {}) });
+  }
+  return { ok: true, refs };
+}
+
+/**
+ * Arricchisce i semi di una card `film.proposta` con titolo, anno, poster e medium.
+ *
+ * Perché passa da `resolveTitleMedium`: ogni seme porta con sé il medium con cui è stato
+ * letto, altrimenti la card mostra il poster di *Breakfast on Pluto* al posto di *New Girl*.
+ * - medium esplicito (riga dell'istantanea o `{ tmdbId, medium }`) → nessuna verifica;
+ *   se la scheda manca si degrada al solo `TMDB <id>` (come prima);
+ * - medium assente → verifica incrociata; se è ambiguo lancia `MediumAmbiguoError` e il
+ *   tool rifiuta la proposta invece di indovinare.
+ */
 async function enrichProposalSeeds(
   detail: FilmDetailService,
   instanceId: string,
-  seedIds: readonly number[],
-  preferredMedium: "movie" | "series" = "movie",
+  refs: readonly SeedRef[],
+  rowMedium?: FilmMedium,
 ): Promise<FilmProposalSeed[]> {
-  const otherMedium: "movie" | "series" =
-    preferredMedium === "movie" ? "series" : "movie";
   const out: FilmProposalSeed[] = [];
 
-  for (const tmdbId of seedIds) {
-    let titolo = `TMDB ${tmdbId}`;
-    let anno: string | null = null;
-    let poster: string | null = null;
-
-    // Arricchimento best-effort: se il titolo non ha meta sul medium preferito ripiega sull'altro.
+  for (const ref of refs) {
+    const explicit = ref.medium ?? rowMedium ?? null;
     try {
-      const meta = await detail.getDetailForInstance(
-        instanceId,
-        tmdbId,
-        preferredMedium,
-      );
-      titolo = meta.titolo || titolo;
-      anno = meta.anno;
-      poster = meta.poster;
+      const resolved = await resolveTitleMedium(detail, instanceId, ref.tmdbId, {
+        medium: explicit,
+      });
+      out.push({
+        tmdbId: ref.tmdbId,
+        medium: resolved.medium,
+        titolo: resolved.detail?.titolo || `TMDB ${ref.tmdbId}`,
+        anno: resolved.detail?.anno ?? null,
+        poster: resolved.detail?.poster ?? null,
+      });
     } catch (err) {
-      if (err instanceof YacaApiError && err.status === 404) {
-        try {
-          const meta = await detail.getDetailForInstance(
-            instanceId,
-            tmdbId,
-            otherMedium,
-          );
-          titolo = meta.titolo || titolo;
-          anno = meta.anno;
-          poster = meta.poster;
-        } catch {
-          // Degrado pulito: resta il fallback TMDB <id> senza poster.
-        }
-      }
+      if (err instanceof MediumAmbiguoError) throw err;
+      // Con un medium esplicito il degrado al solo id è sicuro: nessun rischio di poster
+      // sbagliato. Senza medium, un errore infra non permette di determinarlo: si risale.
+      if (!explicit) throw err;
+      out.push({
+        tmdbId: ref.tmdbId,
+        medium: explicit,
+        titolo: `TMDB ${ref.tmdbId}`,
+        anno: null,
+        poster: null,
+      });
     }
-
-    out.push({ tmdbId, titolo, anno, poster });
   }
 
   return out;
+}
+
+/**
+ * Legge la scheda del titolo per la card dei voti (`film.voti`): usa il medium esplicito
+ * se c'è, altrimenti verifica il titolo del seme contro i due medium. Un titolo ambiguo
+ * lancia `MediumAmbiguoError`; gli altri errori degradano sul titolo del seme (nessun
+ * poster/anno sbagliato) perché il voto resta possibile anche senza scheda.
+ */
+async function resolveVoteCardTitle(
+  detail: FilmDetailService,
+  instanceId: string,
+  args: { tmdbId: number; seedTitle: string | null; medium?: FilmMedium | null },
+): Promise<{
+  tmdbId: number;
+  medium: FilmMedium | null;
+  titolo: string;
+  anno: string | null;
+  poster: string | null;
+}> {
+  const fallbackTitle = args.seedTitle ?? `TMDB ${args.tmdbId}`;
+  try {
+    const resolved = await resolveTitleMedium(detail, instanceId, args.tmdbId, {
+      medium: args.medium ?? null,
+      expectedTitle: args.seedTitle,
+    });
+    return {
+      tmdbId: args.tmdbId,
+      medium: resolved.medium,
+      titolo: resolved.detail?.titolo || fallbackTitle,
+      anno: resolved.detail?.anno ?? null,
+      poster: resolved.detail?.poster ?? null,
+    };
+  } catch (err) {
+    if (err instanceof MediumAmbiguoError) throw err;
+    return {
+      tmdbId: args.tmdbId,
+      medium: args.medium ?? null,
+      titolo: fallbackTitle,
+      anno: null,
+      poster: null,
+    };
+  }
 }
 
 async function compileAfterCatalogChange(
@@ -1408,11 +1554,23 @@ export function createTools(
       parameters: DetailParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof DetailParamsSchema>) {
         return runCall(async (instanceId) => {
-          return await detail.getDetailForInstance(
-            instanceId,
-            params.tmdbId,
-            params.medium,
-          );
+          if (params.medium) {
+            return await detail.getDetailForInstance(
+              instanceId,
+              params.tmdbId,
+              params.medium,
+            );
+          }
+          // Senza medium esplicito si accetta solo un id che esiste per un medium solo:
+          // un id presente sia come film sia come serie viene rifiutato (mai la scheda sbagliata).
+          try {
+            const resolved = await resolveTitleMedium(detail, instanceId, params.tmdbId, {});
+            if (resolved.detail) return resolved.detail;
+            return await detail.getDetailForInstance(instanceId, params.tmdbId, resolved.medium);
+          } catch (err) {
+            if (err instanceof MediumAmbiguoError) return mediumAmbiguoData(err);
+            throw err;
+          }
         });
       },
     },
@@ -1561,10 +1719,23 @@ export function createTools(
       name: "segna_gusto",
       label: FILM_TOOL_LABELS.segna_gusto!,
       description:
-        "Registra un fatto esplicito dell'utente come segnale dell'agente (`source: agent`, `POST /api/agent/v1/signals`): non tocca i segnali Stremio. `tipo` ∈ loved (4) | liked (3) | watched (2) | negative (0); `at` ISO 8601 opzionale. Usalo solo quando l'utente lo dichiara esplicitamente.",
+        "Registra un fatto esplicito dell'utente come segnale dell'agente (`source: agent`, `POST /api/agent/v1/signals`): non tocca i segnali Stremio. `tipo` ∈ loved (4) | liked (3) | watched (2) | negative (0); `at` ISO 8601 opzionale; `medium` (movie|series) obbligatorio di fatto quando il tmdbId esiste sia come film sia come serie (altrimenti il tool rifiuta con `medium_ambiguo`). Usalo solo quando l'utente lo dichiara esplicitamente.",
       parameters: AddSignalParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof AddSignalParamsSchema>) {
         return runCall(async (instanceId) => {
+          // Regola del medium esplicito: se l'agente lo dichiara si usa e basta; altrimenti
+          // si verifica solo l'ambiguità vera (id presente sia come film sia come serie).
+          // Se le schede non sono leggibili il segnale si scrive lo stesso: YACA indicizza
+          // i segnali per tmdbId e qui non mostriamo alcun titolo.
+          if (!normalizeFilmMedium(params.medium)) {
+            try {
+              await resolveTitleMedium(detail, instanceId, params.tmdbId, {});
+            } catch (err) {
+              if (err instanceof MediumAmbiguoError && err.reason === "both_exist") {
+                return mediumAmbiguoData(err);
+              }
+            }
+          }
           const body: Record<string, unknown> = {
             tmdbId: params.tmdbId,
             tipo: params.tipo,
@@ -1787,7 +1958,7 @@ export function createTools(
       name: "proponi_voti",
       label: FILM_TOOL_LABELS.proponi_voti!,
       description:
-        "Legge i semi del profilo attivo (`GET /api/agent/v1/seeds`), seleziona fino a 5 titoli visti e non ancora votati (segnale più forte `watched`, i più recenti), arricchisce poster e anno e crea una card HITL `film.voti` con Amato / Piaciuto / Non mi è piaciuto / Salta. Non scrive alcun segnale finché l'utente non conferma.",
+        "Legge i semi del profilo attivo (`GET /api/agent/v1/seeds`), seleziona fino a 5 titoli visti e non ancora votati (segnale più forte `watched`, i più recenti), arricchisce poster e anno e crea una card HITL `film.voti` con Amato / Piaciuto / Non mi è piaciuto / Salta. Ogni titolo porta il medium (`movie`|`series`): usa `medium` esplicito se lo conosci, altrimenti il tool verifica il titolo del seme sui due medium e rifiuta con `medium_ambiguo` se non è determinabile. Non scrive alcun segnale finché l'utente non conferma.",
       parameters: ProposeVotesParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ProposeVotesParamsSchema>) {
         const instanceId = ctx.instanceId;
@@ -1845,86 +2016,33 @@ export function createTools(
             });
           }
 
-          const normalizeTitle = (value: string): string =>
-            value
-              .toLowerCase()
-              .normalize("NFD")
-              .replace(/[\u0300-\u036f]/g, "")
-              .replace(/[^a-z0-9]+/g, " ")
-              .trim();
-
-          const titlesMatch = (candidate: string, expected: string): boolean => {
-            const a = normalizeTitle(candidate);
-            const b = normalizeTitle(expected);
-            if (!a || !b) return false;
-            return a === b || a.includes(b) || b.includes(a);
-          };
-
+          // Regola unica: il medium arriva dal chiamante (`medium` del tool), dal seme
+          // (quando YACA lo esporrà) oppure dalla verifica incrociata sul titolo del seme.
+          // Se un titolo resta ambiguo il tool rifiuta senza creare la card.
+          const explicitMedium = params.medium ?? null;
           const items: FilmVoteItem[] = [];
           for (const seed of uniqueSeeds) {
             const tmdbId = seed.tmdbId as number;
             const rawSeedTitle = asString(seed.titolo);
-            const fallbackTitle = rawSeedTitle ?? `TMDB ${tmdbId}`;
-            const rawMedium = (asString(seed.medium) ?? asString(seed.type))?.toLowerCase();
-            const preferredMedium: "movie" | "series" =
-              rawMedium === "series" || rawMedium === "tv" ? "series" : "movie";
-            const otherMedium: "movie" | "series" =
-              preferredMedium === "movie" ? "series" : "movie";
-
-            let titolo = fallbackTitle;
-            let anno: string | null = null;
-            let poster: string | null = null;
-
-            const tryFetchMeta = async (medium: "movie" | "series") => {
-              try {
-                return await detail.getDetailForInstance(instanceId, tmdbId, medium);
-              } catch (err) {
-                if (err instanceof YacaApiError && err.status === 404) {
-                  return null;
-                }
-                throw err;
-              }
-            };
-
-            // Arricchimento best-effort: un titolo senza meta o poster resta votabile.
-            // Se `/seeds` non dichiara `medium`, controlliamo che il titolo del meta
-            // corrisponda a `seed.titolo` per evitare collisioni movie/series sullo
-            // stesso tmdbId (es. 1420: "How I Met Your Mother" vs "Breakfast on Pluto").
+            const seedMedium = normalizeFilmMedium(seed.medium ?? seed.type);
+            let resolved: Awaited<ReturnType<typeof resolveVoteCardTitle>>;
             try {
-              const first = await tryFetchMeta(preferredMedium);
-              let chosen = first;
-
-              if (!rawMedium && rawSeedTitle) {
-                const firstMatches =
-                  first !== null && titlesMatch(first.titolo, rawSeedTitle);
-                if (!firstMatches) {
-                  const second = await tryFetchMeta(otherMedium);
-                  if (second !== null && titlesMatch(second.titolo, rawSeedTitle)) {
-                    chosen = second;
-                  } else {
-                    // Nessuno dei due medium corrisponde al titolo di /seeds:
-                    // meglio degradare senza poster che mostrare il film sbagliato.
-                    chosen = null;
-                  }
-                }
-              } else if (!rawMedium && first === null) {
-                chosen = await tryFetchMeta(otherMedium);
-              }
-
-              if (chosen) {
-                titolo = chosen.titolo || fallbackTitle;
-                anno = chosen.anno;
-                poster = chosen.poster;
-              }
-            } catch {
-              // Degrado pulito: restano titolo di /seeds e poster nullo.
+              resolved = await resolveVoteCardTitle(detail, instanceId, {
+                tmdbId,
+                seedTitle: rawSeedTitle,
+                medium: explicitMedium ?? seedMedium,
+              });
+            } catch (err) {
+              if (err instanceof MediumAmbiguoError) return mediumAmbiguoResult(err);
+              throw err;
             }
 
             items.push({
               tmdbId,
-              titolo,
-              anno,
-              poster,
+              ...(resolved.medium ? { medium: resolved.medium } : {}),
+              titolo: resolved.titolo,
+              anno: resolved.anno,
+              poster: resolved.poster,
               choice: "salta",
             });
           }
@@ -1949,10 +2067,11 @@ export function createTools(
             createdActionId: action.id,
             deduplicated,
             count: items.length,
-            items: items.map(({ tmdbId, titolo, anno }) => ({
+            items: items.map(({ tmdbId, titolo, anno, medium }) => ({
               tmdbId,
               titolo,
               anno,
+              ...(medium ? { medium } : {}),
             })),
             summary: `Card dei voti inviata con ${items.length} ${items.length === 1 ? "titolo visto senza voto" : "titoli visti senza voto"}. Nessun segnale è stato scritto finché l'utente non conferma.`,
           });
@@ -1966,7 +2085,7 @@ export function createTools(
       name: "proponi_modifica",
       label: FILM_TOOL_LABELS.proponi_modifica!,
       description:
-        "Propone una modifica spontanea di una riga tramite card HITL modificabile `film.proposta` (`tipo`: crea | rinomina | stato | ordina | separa) con anteprima poster, nome modificabile (max 32), chip semi e posizione. Per separare semi da una riga del motore usa `tipo: \"separa\"`. NON scrive nulla su YACA né compila finché l'utente non conferma.",
+        "Propone una modifica spontanea di una riga tramite card HITL modificabile `film.proposta` (`tipo`: crea | rinomina | stato | ordina | separa) con anteprima poster, nome modificabile (max 32), chip semi e posizione. Ogni seme accetta `{ tmdbId, medium }` (movie|series): passa il medium quando lo conosci, altrimenti un id condiviso tra film e serie viene rifiutato con `medium_ambiguo`. Per separare semi da una riga del motore usa `tipo: \"separa\"`. NON scrive nulla su YACA né compila finché l'utente non conferma.",
       parameters: ProposeChangeParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ProposeChangeParamsSchema>) {
         const instanceId = ctx.instanceId;
@@ -2048,28 +2167,18 @@ export function createTools(
                 message: `Una riga può avere al massimo ${FILM_PROPOSAL_MAX_SEEDS} semi.`,
               });
             }
-            const seen = new Set<number>();
-            const seedIds: number[] = [];
-            for (const id of rawSemi) {
-              if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
-                return textResult({
-                  status: "error",
-                  code: "richiesta_non_valida",
-                  message: `Seme non valido: ${String(id)}.`,
-                });
-              }
-              if (seen.has(id)) {
-                return textResult({
-                  status: "error",
-                  code: "richiesta_non_valida",
-                  message: `Seme duplicato nella proposta: TMDB ${id}.`,
-                });
-              }
-              seen.add(id);
-              seedIds.push(id);
+            const parsedSeeds = parseSeedRefs(rawSemi);
+            if (!parsedSeeds.ok) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: parsedSeeds.message,
+              });
             }
 
-            const semi = await enrichProposalSeeds(detail, instanceId, seedIds, "movie");
+            // Per una riga nuova non c'è un medium di riga: ogni seme usa il proprio
+            // `medium` esplicito oppure la verifica incrociata (ambiguo → rifiuto).
+            const semi = await enrichProposalSeeds(detail, instanceId, parsedSeeds.refs);
             const posizione = params.posizione;
             const payload: FilmProposalPayload = {
               title: compactProposalTitle("crea", nome, undefined, undefined, posizione),
@@ -2132,10 +2241,10 @@ export function createTools(
             liveRow?.origine === "agente" || Boolean(cureAddOp)
               ? "agente"
               : "motore";
-          const preferredMedium: "movie" | "series" =
-            liveRow?.medium === "series" || liveRow?.medium === "tv"
-              ? "series"
-              : "movie";
+          // Il medium della riga viva è la fonte esplicita per i suoi semi. Se la riga
+          // esiste solo nella cura (`riga.aggiungi` non dichiara il medium) resta `null`:
+          // in quel caso si passa alla verifica incrociata invece di indovinare «movie».
+          const rowMedium: FilmMedium | null = normalizeFilmMedium(liveRow?.medium);
 
           let nome = nomeAttuale;
           if (params.tipo === "rinomina" || params.tipo === "separa") {
@@ -2235,33 +2344,25 @@ export function createTools(
                 message: `Una riga può avere al massimo ${FILM_PROPOSAL_MAX_SEEDS} semi.`,
               });
             }
+            const parsedExtract = parseSeedRefs(rawExtract);
+            if (!parsedExtract.ok) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: parsedExtract.message,
+              });
+            }
             const sourceSet = new Set(seedIds);
             const extractIds: number[] = [];
-            const seenExtract = new Set<number>();
-            for (const id of rawExtract) {
-              if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
+            for (const ref of parsedExtract.refs) {
+              if (!sourceSet.has(ref.tmdbId)) {
                 return textResult({
                   status: "error",
                   code: "richiesta_non_valida",
-                  message: `Seme non valido: ${String(id)}.`,
+                  message: `Il seme TMDB ${ref.tmdbId} non appartiene alla riga "${nomeAttuale}".`,
                 });
               }
-              if (seenExtract.has(id)) {
-                return textResult({
-                  status: "error",
-                  code: "richiesta_non_valida",
-                  message: `Seme duplicato nella proposta: TMDB ${id}.`,
-                });
-              }
-              if (!sourceSet.has(id)) {
-                return textResult({
-                  status: "error",
-                  code: "richiesta_non_valida",
-                  message: `Il seme TMDB ${id} non appartiene alla riga "${nomeAttuale}".`,
-                });
-              }
-              seenExtract.add(id);
-              extractIds.push(id);
+              extractIds.push(ref.tmdbId);
             }
             if (extractIds.length >= seedIds.length) {
               return textResult({
@@ -2271,22 +2372,24 @@ export function createTools(
               });
             }
 
+            const rowRefs = seedIds.map((tmdbId) => ({ tmdbId }));
             semiRiga = await enrichProposalSeeds(
               detail,
               instanceId,
-              seedIds,
-              preferredMedium,
+              rowRefs,
+              rowMedium ?? undefined,
             );
             const byId = new Map(semiRiga.map((s) => [s.tmdbId, s]));
             semi = extractIds
               .map((id) => byId.get(id))
               .filter((s): s is FilmProposalSeed => s !== undefined);
           } else {
+            const rowRefs = seedIds.map((tmdbId) => ({ tmdbId }));
             semi = await enrichProposalSeeds(
               detail,
               instanceId,
-              seedIds,
-              preferredMedium,
+              rowRefs,
+              rowMedium ?? undefined,
             );
           }
 
@@ -2332,6 +2435,7 @@ export function createTools(
             summary: `Proposta inviata (${params.tipo}) per "${nomeAttuale}". Nessuna modifica è stata applicata: aspetta la conferma dell'utente.`,
           });
         } catch (err) {
+          if (err instanceof MediumAmbiguoError) return mediumAmbiguoResult(err);
           return errorResult(err);
         }
       },

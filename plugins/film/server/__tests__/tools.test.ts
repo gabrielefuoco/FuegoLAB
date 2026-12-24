@@ -988,7 +988,10 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
       at: "2026-12-20T18:30:00.000Z",
       profileId: "p_gen",
     });
-    expect(h.calls[0]).toMatchObject({
+    // Senza `medium` il tool fa prima una verifica di ambiguità (meta dei due medium),
+    // poi scrive il segnale: qui interessa la chiamata di scrittura.
+    const writeCalls = h.calls.filter((c) => c.path.startsWith("/api/agent/v1/signals"));
+    expect(writeCalls[0]).toMatchObject({
       method: "POST",
       path: "/api/agent/v1/signals",
       auth: "Bearer tok-segreto-lettore",
@@ -1006,7 +1009,8 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
       tipo: "loved",
       profileId: "p_gen",
     });
-    expect(h.calls[1]).toMatchObject({
+    const deleteCalls = h.calls.filter((c) => c.method === "DELETE");
+    expect(deleteCalls[0]).toMatchObject({
       method: "DELETE",
       path: "/api/agent/v1/signals?tmdbId=603&tipo=loved&profileId=p_gen",
       auth: "Bearer tok-segreto-lettore",

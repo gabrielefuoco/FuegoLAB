@@ -106,12 +106,32 @@ function DeleteProfileReceipt({
 
 export type FilmVoteChoice = "loved" | "liked" | "negative" | "salta";
 
+export type FilmMediumHitl = "movie" | "series";
+
+/**
+ * Etichetta leggibile del titolo con il medium («Serie · New Girl», «Film · Matrix»).
+ * Le card vecchie senza `medium` restano valide e mostrano il solo titolo: meglio nessuna
+ * etichetta che un'etichetta indovinata.
+ */
+function formattedMediumTitle(
+  medium: FilmMediumHitl | undefined,
+  titolo: string,
+): string {
+  if (medium !== "movie" && medium !== "series") return titolo;
+  return t("film.mediumTitleLabel", {
+    tipo: medium === "series" ? t("film.mediumSeries") : t("film.mediumMovie"),
+    titolo,
+  });
+}
+
 export interface FilmVoteItemHitl {
   tmdbId: number;
   titolo: string;
   anno: string | null;
   poster: string | null;
   choice: FilmVoteChoice;
+  /** Medium del titolo: opzionale per retrocompatibilità con le card già in chat. */
+  medium?: FilmMediumHitl;
 }
 
 export interface FilmVotesHitlPayload {
@@ -297,8 +317,11 @@ function FilmVotesBody({
             <VotePosterThumb src={item.poster} title={item.titolo} />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-baseline gap-x-1.5">
-                <span className="truncate text-body font-medium text-primary">
-                  {item.titolo}
+                <span
+                  className="truncate text-body font-medium text-primary"
+                  data-testid={`hitl-film-voti-titolo-${item.tmdbId}`}
+                >
+                  {formattedMediumTitle(item.medium, item.titolo)}
                 </span>
                 {item.anno ? (
                   <span className="text-data text-muted tabular-nums">{item.anno}</span>
@@ -386,6 +409,8 @@ export interface FilmProposalSeedHitl {
   titolo: string;
   anno: string | null;
   poster: string | null;
+  /** Medium del seme: opzionale per retrocompatibilità con le card già in chat. */
+  medium?: FilmMediumHitl;
 }
 
 export interface FilmProposalHitlPayload {
@@ -650,7 +675,7 @@ function FilmProposalBody({
             >
               <VotePosterThumb src={seed.poster} title={seed.titolo} />
               <span className="w-full truncate text-center text-micro text-muted">
-                {seed.titolo}
+                {formattedMediumTitle(seed.medium, seed.titolo)}
               </span>
             </div>
           ))
@@ -730,7 +755,9 @@ function FilmProposalBody({
               tone="neutral"
               className="gap-1 pr-1"
             >
-              <span className="max-w-[160px] truncate">{seed.titolo}</span>
+              <span className="max-w-[160px] truncate">
+                {formattedMediumTitle(seed.medium, seed.titolo)}
+              </span>
               {canEditSeeds ? (
                 <button
                   type="button"
@@ -777,7 +804,9 @@ function FilmProposalBody({
                   className="inline-flex items-center gap-1 rounded-control border border-subtle bg-canvas px-2 py-0.5 text-micro text-secondary transition-colors hover:bg-elevated hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed"
                 >
                   <Plus className="h-3 w-3" aria-hidden="true" />
-                  <span className="max-w-[160px] truncate">{seed.titolo}</span>
+                  <span className="max-w-[160px] truncate">
+                    {formattedMediumTitle(seed.medium, seed.titolo)}
+                  </span>
                 </button>
               ))}
             </div>
@@ -850,7 +879,7 @@ function FilmProposalBody({
                       className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-meta transition-colors hover:bg-elevated focus-visible:outline-2 focus-visible:outline-accent"
                     >
                       <span className="truncate font-medium text-primary">
-                        {item.titolo}
+                        {formattedMediumTitle(item.medium, item.titolo)}
                       </span>
                       {item.anno ? (
                         <span className="shrink-0 text-data text-muted tabular-nums">

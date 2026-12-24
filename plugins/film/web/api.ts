@@ -570,6 +570,8 @@ export interface FilmTitleSearchItemDto {
   titolo: string;
   anno: string | null;
   poster: string | null;
+  /** Medium del risultato, quando YACA lo dichiara: serve alla chip «Serie · Titolo». */
+  medium?: "movie" | "series";
 }
 
 export async function searchFilmTitles(

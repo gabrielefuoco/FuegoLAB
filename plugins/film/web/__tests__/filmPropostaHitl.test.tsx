@@ -466,3 +466,67 @@ describe("HITL film.proposta (ticket 08)", () => {
     expect(confirmedDraft!.semi.map((s) => s.tmdbId)).toEqual([603, 27205]);
   });
 });
+
+describe("HITL film.proposta — medium esplicito (ticket 05)", () => {
+  test("chip, poster e risultati di ricerca mostrano «Serie · Titolo» quando c'è il medium", () => {
+    const renderer = filmHitlRenderers["film.proposta"]!;
+    const base = makeAction();
+    const action = makeAction({
+      payload: {
+        ...base.payload,
+        semi: [
+          {
+            tmdbId: 1420,
+            medium: "series",
+            titolo: "New Girl",
+            anno: "2011",
+            poster: "https://img.test/new-girl.jpg",
+          },
+          {
+            tmdbId: 603,
+            medium: "movie",
+            titolo: "Matrix",
+            anno: "1999",
+            poster: null,
+          },
+        ],
+      },
+    });
+    const container = monta(
+      <HitlCard
+        action={action}
+        renderer={renderer}
+        draft={action.payload}
+        onDraftChange={() => {}}
+        busy={false}
+        onConfirm={() => {}}
+        onReject={() => {}}
+      />,
+    );
+    const chips = container.querySelector('[data-testid="hitl-film-proposta-chips"]');
+    expect(chips?.textContent).toContain("Serie · New Girl");
+    expect(chips?.textContent).toContain("Film · Matrix");
+    const posters = container.querySelector('[data-testid="hitl-film-proposta-posters"]');
+    expect(posters?.textContent).toContain("Serie · New Girl");
+  });
+
+  test("payload vecchio senza medium: le chip restano col solo titolo", () => {
+    const renderer = filmHitlRenderers["film.proposta"]!;
+    const action = makeAction();
+    const container = monta(
+      <HitlCard
+        action={action}
+        renderer={renderer}
+        draft={action.payload}
+        onDraftChange={() => {}}
+        busy={false}
+        onConfirm={() => {}}
+        onReject={() => {}}
+      />,
+    );
+    const chips = container.querySelector('[data-testid="hitl-film-proposta-chips"]');
+    expect(chips?.textContent).toContain("Matrix");
+    expect(chips?.textContent).not.toContain("Film ·");
+    expect(chips?.textContent).not.toContain("Serie ·");
+  });
+});

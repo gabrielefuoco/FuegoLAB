@@ -925,7 +925,22 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
             typeof item.poster === "string" && item.poster.trim()
               ? item.poster.trim()
               : null;
-          return { tmdbId: rawId, titolo, anno, poster };
+          // Il medium del risultato viaggia fino alla card: così la chip aggiunta
+          // dall'utente porta con sé «Serie»/«Film» e non serve indovinarlo dopo.
+          const rawMedium = item.medium ?? item.type ?? item.media;
+          const medium =
+            rawMedium === "series" || rawMedium === "tv"
+              ? "series"
+              : rawMedium === "movie"
+                ? "movie"
+                : null;
+          return {
+            tmdbId: rawId,
+            titolo,
+            anno,
+            poster,
+            ...(medium ? { medium } : {}),
+          };
         })
         .filter((item): item is NonNullable<typeof item> => item !== null);
       return c.json({ results });

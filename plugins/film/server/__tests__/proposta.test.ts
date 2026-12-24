@@ -228,15 +228,18 @@ describe("ticket 08 — proponi_modifica, handler film.proposta e rotta /api/fil
       expect(emitted[0]!.actionType).toBe(FILM_PROPOSAL_ACTION_TYPE);
       expect(Value.Check(FilmProposalPayloadSchema, emitted[0]!.payload)).toBe(true);
       expect(emitted[0]!.payload.title).toBe('Nuova riga "Thriller notturni"');
+      // 603 esiste solo come film, 1399 solo come serie: il medium è dedotto per unicità.
       expect(emitted[0]!.payload.semi).toEqual([
         {
           tmdbId: 603,
+          medium: "movie",
           titolo: "Matrix",
           anno: "1999",
           poster: "https://yaca.test/posters/603.jpg",
         },
         {
           tmdbId: 1399,
+          medium: "series",
           titolo: "Game of Thrones",
           anno: "2011",
           poster: "https://img.test/1399.jpg",
@@ -503,7 +506,11 @@ describe("ticket 08 — proponi_modifica, handler film.proposta e rotta /api/fil
           tipo: "crea",
           rowId: "r_natale2",
           nome: "Natale",
-          semi: [603, 27205],
+          // Medium esplicito per seme: qui non c'è una riga viva da cui leggerlo.
+          semi: [
+            { tmdbId: 603, medium: "movie" },
+            { tmdbId: 27205, medium: "movie" },
+          ],
           posizione: 2,
         },
         undefined,
@@ -755,7 +762,7 @@ describe("ticket 08 — proponi_modifica, handler film.proposta e rotta /api/fil
 
       await tools.find((t) => t.name === "proponi_modifica")!.execute(
         "c-err",
-        { tipo: "crea", nome: "Noir", semi: [603] },
+        { tipo: "crea", nome: "Noir", semi: [{ tmdbId: 603, medium: "movie" }] },
         undefined,
         undefined,
         {} as any,
@@ -886,7 +893,7 @@ describe("ticket 08 — proponi_modifica, handler film.proposta e rotta /api/fil
       );
       await tools2.find((t) => t.name === "proponi_modifica")!.execute(
         "c-rej",
-        { tipo: "crea", nome: "Scartata", semi: [603] },
+        { tipo: "crea", nome: "Scartata", semi: [{ tmdbId: 603, medium: "movie" }] },
         undefined,
         undefined,
         {} as any,

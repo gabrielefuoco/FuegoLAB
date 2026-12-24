@@ -104,6 +104,158 @@ export function parseMedium(raw: unknown): FilmMedium | null {
   return null;
 }
 
+/**
+ * Normalizza il medium di un payload YACA (`movie|film`, `series|serie|tv`) in
+ * `"movie" | "series"`. Ritorna `null` se il valore non dichiara un medium.
+ */
+export function normalizeFilmMedium(raw: unknown): FilmMedium | null {
+  if (typeof raw !== "string") return null;
+  const value = raw.trim().toLowerCase();
+  if (value === "movie" || value === "film") return "movie";
+  if (value === "series" || value === "serie" || value === "tv") return "series";
+  return null;
+}
+
+/** Titolo normalizzato per il confronto (minuscolo, senza accenti, solo alfanumerici). */
+export function normalizeFilmTitle(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/**
+ * Confronto tollerante tra il titolo di una scheda e quello atteso (es. il titolo del
+ * seme di `/seeds`): basta l'uguaglianza normalizzata oppure l'inclusione (le schede
+ * YACA a volte aggiungono sottotitoli o anni al nome).
+ */
+export function filmTitlesMatch(candidate: string, expected: string): boolean {
+  const a = normalizeFilmTitle(candidate);
+  const b = normalizeFilmTitle(expected);
+  if (!a || !b) return false;
+  return a === b || a.includes(b) || b.includes(a);
+}
+
+export const MEDIUM_AMBIGUO_CODE = "medium_ambiguo";
+
+export type MediumAmbiguoReason =
+  | "both_match"
+  | "no_match"
+  | "both_exist"
+  | "no_meta";
+
+/**
+ * Errore di risoluzione del medium: un tmdbId esiste sia come film sia come serie (o
+ * nessuno dei due medium è verificabile). Il tool che lo riceve deve rifiutare invece
+ * di indovinare, così non mostra mai titolo/poster sbagliati.
+ */
+export class MediumAmbiguoError extends Error {
+  readonly code = MEDIUM_AMBIGUO_CODE;
+  readonly tmdbId: number;
+  readonly reason: MediumAmbiguoReason;
+
+  constructor(tmdbId: number, reason: MediumAmbiguoReason) {
+    super(mediumAmbiguoMessage(tmdbId, reason));
+    this.name = "MediumAmbiguoError";
+    this.tmdbId = tmdbId;
+    this.reason = reason;
+  }
+}
+
+function mediumAmbiguoMessage(tmdbId: number, reason: MediumAmbiguoReason): string {
+  switch (reason) {
+    case "both_match":
+      return `id ${tmdbId} ambiguo tra film e serie: il titolo corrisponde a entrambi, serve il medium`;
+    case "no_match":
+      return `id ${tmdbId} ambiguo tra film e serie: nessuna scheda corrisponde al titolo atteso, serve il medium`;
+    case "both_exist":
+      return `id ${tmdbId} ambiguo tra film e serie: esiste sia come film sia come serie, serve il medium`;
+    default:
+      return `id ${tmdbId} ambiguo tra film e serie: nessuna scheda trovata, serve il medium`;
+  }
+}
+
+/**
+ * Legge la scheda di un titolo su un medium preciso; un 404 significa «assente su quel
+ * medium» (non è un errore dell'operazione), mentre gli altri errori risalgono.
+ */
+export async function tryGetFilmDetail(
+  detail: FilmDetailService,
+  instanceId: string,
+  tmdbId: number,
+  medium: FilmMedium,
+): Promise<FilmDetail | null> {
+  try {
+    return await detail.getDetailForInstance(instanceId, tmdbId, medium);
+  } catch (err) {
+    if (err instanceof YacaApiError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+export interface ResolveFilmMediumOptions {
+  /** Medium dichiarato dal chiamante (argomento del tool, riga, seme): salta la verifica. */
+  medium?: FilmMedium | null;
+  /** Titolo atteso (es. titolo del seme): serve per la verifica incrociata tra i due medium. */
+  expectedTitle?: string | null;
+}
+
+export interface ResolvedFilmMedium {
+  tmdbId: number;
+  medium: FilmMedium;
+  /** Scheda del titolo sul medium risolto; `null` se manca (degrado senza poster). */
+  detail: FilmDetail | null;
+  source: "esplicito" | "verifica_titolo" | "unico_medium";
+}
+
+/**
+ * Regola unica del plugin: **ogni risoluzione di un titolo parte da un medium esplicito**.
+ *
+ * - Se il chiamante dichiara il medium, si usa quello senza verifica (la scheda può
+ *   mancare: il chiamante decide se degradare).
+ * - Se manca, si interrogano i due medium e si accetta solo quello che combacia con il
+ *   titolo atteso; se non c'è titolo atteso si accetta solo quando il tmdbId esiste per
+ *   un medium solo. In tutti gli altri casi si lancia `MediumAmbiguoError`: meglio un
+ *   rifiuto leggibile che il poster di *Breakfast on Pluto* al posto di *New Girl*.
+ */
+export async function resolveTitleMedium(
+  detail: FilmDetailService,
+  instanceId: string,
+  tmdbId: number,
+  options: ResolveFilmMediumOptions = {},
+): Promise<ResolvedFilmMedium> {
+  if (options.medium) {
+    const found = await tryGetFilmDetail(detail, instanceId, tmdbId, options.medium);
+    return { tmdbId, medium: options.medium, detail: found, source: "esplicito" };
+  }
+
+  const movie = await tryGetFilmDetail(detail, instanceId, tmdbId, "movie");
+  const series = await tryGetFilmDetail(detail, instanceId, tmdbId, "series");
+  const expected = options.expectedTitle?.trim() ?? "";
+
+  if (expected) {
+    const movieMatch = movie !== null && filmTitlesMatch(movie.titolo, expected);
+    const seriesMatch = series !== null && filmTitlesMatch(series.titolo, expected);
+    if (movieMatch && !seriesMatch) {
+      return { tmdbId, medium: "movie", detail: movie, source: "verifica_titolo" };
+    }
+    if (seriesMatch && !movieMatch) {
+      return { tmdbId, medium: "series", detail: series, source: "verifica_titolo" };
+    }
+    throw new MediumAmbiguoError(tmdbId, movieMatch && seriesMatch ? "both_match" : "no_match");
+  }
+
+  if (movie && !series) {
+    return { tmdbId, medium: "movie", detail: movie, source: "unico_medium" };
+  }
+  if (series && !movie) {
+    return { tmdbId, medium: "series", detail: series, source: "unico_medium" };
+  }
+  throw new MediumAmbiguoError(tmdbId, movie && series ? "both_exist" : "no_meta");
+}
+
 /** Costruisce l'URL pubblico del meta Stremio su YACA (`tmdb:{medium}:{tmdbId}.json`). */
 export function buildStremioMetaUrl(
   hostUrl: string,

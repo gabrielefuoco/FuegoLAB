@@ -1634,6 +1634,10 @@ export const STRINGS_IT = {
       "È il profilo attivo: verrà attivato automaticamente il primo profilo rimasto.",
     hitlDeleteProfileReceiptRemoved: "Profilo eliminato: {nome}",
     hitlDeleteProfileReceiptKept: "Profilo mantenuto: {nome}",
+    /** Etichetta del medium nelle card HITL («Serie · Titolo» / «Film · Titolo»). */
+    mediumMovie: "Film",
+    mediumSeries: "Serie",
+    mediumTitleLabel: "{tipo} · {titolo}",
     hitlVotesHeader: "Voti sui titoli visti",
     hitlVotesIntro:
       "Scegli cosa salvare nei segnali dell'agente. I titoli lasciati su Salta non vengono toccati.",
