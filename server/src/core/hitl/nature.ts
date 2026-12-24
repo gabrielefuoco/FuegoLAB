@@ -77,7 +77,10 @@ export function hitlNatureOf(
  * «nessun topic», mai un errore. L'invalidazione è un effetto collaterale di una
  * scrittura già riuscita: non deve mai poterla far fallire.
  *
- * Solo le card `confirm` hanno topic: un `post` non si invalida per definizione.
+ * Vale per **ogni** natura (`confirm` e `post`): l'invalidazione non è una scadenza ma la
+ * presa d'atto che lo stato che la card rappresentava è cambiato (es. una proposta
+ * spontanea `post` sulla cura, superata da una scrittura diretta della stessa cura).
+ * Un `post` che non dichiara topic resta intoccato, come prima.
  */
 export function hitlTopicsOf(
   getApp: HitlAppLookup | undefined,
@@ -86,7 +89,7 @@ export function hitlTopicsOf(
   payloadJson: string,
 ): string[] {
   const handler = hitlHandlerOf(getApp, appId, actionType);
-  if (!handler || handler.nature === "post") return [];
+  if (!handler) return [];
   if (typeof handler.topics !== "function") return [];
   let payload: unknown;
   try {

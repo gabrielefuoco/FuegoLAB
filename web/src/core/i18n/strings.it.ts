@@ -1637,6 +1637,11 @@ export const STRINGS_IT = {
       "È il profilo attivo: verrà attivato automaticamente il primo profilo rimasto.",
     hitlDeleteProfileReceiptRemoved: "Profilo eliminato: {nome}",
     hitlDeleteProfileReceiptKept: "Profilo mantenuto: {nome}",
+    hitlEmptyCureHeader: "Svuota la cura",
+    hitlEmptyCureIntro:
+      "Confermando, tutte le righe personalizzate vengono rimosse: la home torna «tutto automatico» e viene ricompilata.",
+    hitlEmptyCureReceiptDone: "Cura svuotata e home ricompilata",
+    hitlEmptyCureReceiptKept: "Cura invariata: nessuna modifica",
     /** Etichetta del medium nelle card HITL («Serie · Titolo» / «Film · Titolo»). */
     mediumMovie: "Film",
     mediumSeries: "Serie",

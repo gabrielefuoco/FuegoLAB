@@ -26,6 +26,10 @@ import {
   type FilmDetailServiceOptions,
 } from "./detail";
 import { createFilmHitlHandlers } from "./hitlHandlers";
+import {
+  createFilmTopicInvalidator,
+  filmInvalidationDatabases,
+} from "./invalidation";
 import { YACA_SYSTEM_PROMPT } from "./prompt";
 import { mountFilmRoutes } from "./routes";
 import { FILM_TOOL_LABELS, createTools } from "./tools";
@@ -45,7 +49,7 @@ export const FILM_DEFAULT_ROUTINE: PluginDefaultRoutine = {
   agentId: "yaca",
   name: "Revisione settimanale",
   instruction:
-    'Controlla `stato` del profilo attivo (e `semi` se serve). Se `segnaliDopo` ≥ 3 oppure ci sono titoli visti senza voto (`tipo: "watched"`), chiama `proponi_voti` e, solo se `segnaliDopo` ≥ 3, suggerisci all\'utente di ricompilare con `compila` dopo la conferma (non lanciare `compila` da sola). Se non c\'è niente di nuovo, rispondi in una riga che è tutto tranquillo senza proporre nulla.',
+    'Controlla `stato` del profilo attivo (e `semi` se serve). Se `segnaliDopo` ≥ 3 oppure ci sono titoli visti senza voto (`tipo: "watched"`), crea la card `proponi_voti` (è un `post`: non chiamare `hitl_wait`) e, solo se `segnaliDopo` ≥ 3, suggerisci all\'utente di ricompilare con `compila` dopo aver compilato la card dei voti (non lanciare `compila` da sola). Se non c\'è niente di nuovo, rispondi in una riga che è tutto tranquillo senza proporre nulla.',
   triggerKind: "schedule",
   cron: "0 20 * * 0",
   timezone: "Europe/Rome",
@@ -88,6 +92,16 @@ export function createFilmBackendApp(
     ...(options.detail ?? {}),
   });
 
+  // Gli handler servono due volte: al Core (per la natura e i topic delle card) e
+  // all'invalidazione delle azioni dirette (per leggere i topic dichiarati dal payload).
+  const hitlHandlers = createFilmHitlHandlers({ yaca });
+  // Le azioni dirette (tool e rotte del pannello) passano da qui: stesso giro di topic,
+  // così una scrittura riuscita scade le card che descrivevano lo stato di prima.
+  const invalidateTopics = createFilmTopicInvalidator({
+    databases: filmInvalidationDatabases(options.db),
+    hitlHandlers,
+  });
+
   const yacaAgent: BackendAgentDefinition = {
     id: "yaca",
     name: "YACA",
@@ -100,7 +114,7 @@ export function createFilmBackendApp(
     // in `persone/<profilo>/` come artefatti; `inbox/` e `skills/` restano in sola lettura.
     policy: { writableDirs: ["notes", "scripts", "out", "persone"] },
     toolLabels: FILM_TOOL_LABELS,
-    createTools: (ctx) => createTools(ctx, { yaca, detail }),
+    createTools: (ctx) => createTools(ctx, { yaca, detail, invalidateTopics }),
   };
 
   return defineBackendApp({
@@ -110,7 +124,7 @@ export function createFilmBackendApp(
     secrets: [{ key: FILM_TOKEN_SECRET_KEY, label: "Token API YACA" }],
     agents: { yaca: yacaAgent },
     defaultRoutine: FILM_DEFAULT_ROUTINE,
-    hitlHandlers: createFilmHitlHandlers({ yaca }),
+    hitlHandlers,
     mountRoutes(api: Hono<AppEnv>) {
       mountFilmRoutes(api, {
         resolveInstance,
@@ -119,6 +133,7 @@ export function createFilmBackendApp(
         deleteSecret,
         yaca,
         detail,
+        invalidateTopics,
       });
     },
   });
@@ -200,6 +215,7 @@ export {
 export {
   AGENT_ROW_ID_REGEX,
   FILM_DELETE_PROFILE_ACTION_TYPE,
+  FILM_EMPTY_CURE_ACTION_TYPE,
   FILM_PROPOSAL_ACTION_TYPE,
   FILM_PROPOSAL_MAX_SEEDS,
   FILM_PROPOSAL_TYPES,
@@ -207,12 +223,16 @@ export {
   FILM_VOTES_MAX_ITEMS,
   FILM_VOTE_CHOICES,
   PROFILE_DELETE_LOSSES,
+  FilmEmptyCurePayloadSchema,
   createFilmHitlHandlers,
   filmDeleteProfileDedupeKey,
+  filmEmptyCureDedupeKey,
   filmProposalDedupeKey,
   filmVotesDedupeKey,
   type FilmDeleteProfilePayload,
   type FilmDeleteProfileResult,
+  type FilmEmptyCurePayload,
+  type FilmEmptyCureResult,
   type FilmHitlHandlersOptions,
   type FilmProposalCompileSummary,
   type FilmProposalPayload,
@@ -226,6 +246,19 @@ export {
   type FilmVotesPayload,
   type FilmVotesResult,
 } from "./hitlHandlers";
+export {
+  FILM_APP_ID,
+  createFilmTopicInvalidator,
+  filmCureTopic,
+  filmCureTopics,
+  filmInvalidationDatabases,
+  filmProfileDeleteTopics,
+  filmProfileRenameTopics,
+  filmProfileTopic,
+  type FilmTopicInvalidator,
+  type FilmTopicInvalidatorInput,
+  type FilmTopicInvalidatorOptions,
+} from "./invalidation";
 export { FILM_TOOL_LABELS, createTools, type FilmToolsDeps } from "./tools";
 export { YACA_SYSTEM_PROMPT } from "./prompt";
 export default filmBackendApp;

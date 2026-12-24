@@ -16,21 +16,32 @@ import {
 import {
   AGENT_ROW_ID_REGEX,
   FILM_DELETE_PROFILE_ACTION_TYPE,
+  FILM_EMPTY_CURE_ACTION_TYPE,
   FILM_PROPOSAL_ACTION_TYPE,
   FILM_PROPOSAL_MAX_SEEDS,
   FILM_VOTES_ACTION_TYPE,
   FILM_VOTES_MAX_ITEMS,
   PROFILE_DELETE_LOSSES,
+  createFilmHitlHandlers,
   filmDeleteProfileDedupeKey,
+  filmEmptyCureDedupeKey,
   filmProposalDedupeKey,
   filmVotesDedupeKey,
   type FilmDeleteProfilePayload,
+  type FilmEmptyCurePayload,
   type FilmProposalPayload,
   type FilmProposalSeed,
   type FilmProposalType,
   type FilmVoteItem,
   type FilmVotesPayload,
 } from "./hitlHandlers";
+import {
+  createFilmTopicInvalidator,
+  filmCureTopics,
+  filmInvalidationDatabases,
+  filmProfileRenameTopics,
+  type FilmTopicInvalidator,
+} from "./invalidation";
 import {
   YACA_EXPLORE_GROUP_ORDER,
   YACA_PROFILE_EMOJI_MAX,
@@ -454,7 +465,7 @@ const CureOperationSchema = Type.Union(
       {
         additionalProperties: false,
         description:
-          "Riporta tutto all'automatico. Deve essere l'unica operazione della richiesta.",
+          "Riporta tutto all'automatico. Deve essere l'unica operazione della richiesta: `scrivi_cura` non la scrive subito, apre una card di conferma (`film.svuota_cura`) da aspettare con `hitl_wait`.",
       },
     ),
   ],
@@ -775,6 +786,11 @@ export interface FilmToolsDeps {
   detail?: FilmDetailService;
   /** Database HITL opzionale (usato nei test per isolare `proposePendingAction`). */
   database?: HitlDatabase;
+  /**
+   * Invalidatore dei topic HITL (ticket film-v2/04). Assente = lo costruisce `createTools`
+   * con il `database` delle deps (o il db Core di default in produzione).
+   */
+  invalidateTopics?: FilmTopicInvalidator;
 }
 
 function textResult(data: unknown) {
@@ -1245,6 +1261,32 @@ export function createTools(
   const { yaca } = deps;
   const detail = deps.detail ?? createFilmDetailService({ yaca });
 
+  /**
+   * Dopo una scrittura **riuscita** dell'agente: gli stessi topic delle card HITL, così il
+   * Core scade le proposte che nel frattempo non descrivono più la realtà (ticket film-v2/04).
+   * Mai un errore: l'invalidazione è un effetto collaterale, la scrittura è già avvenuta.
+   */
+  const invalidateTopics: FilmTopicInvalidator =
+    deps.invalidateTopics ??
+    createFilmTopicInvalidator({
+      databases: filmInvalidationDatabases(deps.database),
+      // I topic si leggono dagli handler del plugin: nessun I/O, solo la loro `topics()`.
+      hitlHandlers: createFilmHitlHandlers({ yaca }),
+    });
+
+  /**
+   * Invalida i topic toccati da una scrittura riuscita. L'istanza è quella della chat
+   * (`chatInstanceId`), la stessa con cui nascono le proposte: una chat senza istanza
+   * produce proposte con `instance_id` nullo e qui si confronta con null, come il Core.
+   */
+  const invalidateAfterWrite = (topics: string[]) => {
+    invalidateTopics({
+      userId: ctx.userId,
+      instanceId: ctx.chatInstanceId ?? null,
+      topics,
+    });
+  };
+
   const runCall = async (
     handler: (instanceId: string) => Promise<unknown>,
   ) => {
@@ -1579,11 +1621,44 @@ export function createTools(
       name: "scrivi_cura",
       label: FILM_TOOL_LABELS.scrivi_cura!,
       description:
-        "Scrive la cura del profilo attivo (`PUT /api/agent/v1/cure` con le 10 operazioni ammesse, max 30 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile`. Restituisce sia la cura salvata sia l'istantanea compilata (oppure esito parziale esplicito se la compilazione fallisce).",
+        "Scrive la cura del profilo attivo (`PUT /api/agent/v1/cure` con le 10 operazioni ammesse, max 30 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile`. Restituisce sia la cura salvata sia l'istantanea compilata (oppure esito parziale esplicito se la compilazione fallisce). Eccezione: `cura.svuota` (unica operazione) non viene scritta subito — apre una card di conferma HITL da aspettare con `hitl_wait`.",
       parameters: WriteCureParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof WriteCureParamsSchema>) {
         return runCall(async (instanceId) => {
           const profileId = params.profileId?.trim() || undefined;
+
+          // `cura.svuota` azzera tutte le righe dell'agente: da confermare con una card
+          // (`film.svuota_cura`, confirm) invece di scrivere di slancio (ticket film-v2/04).
+          // La versione attesa si legge alla conferma: qui non la fissiamo.
+          if (params.operazioni.some((op) => op.op === "cura.svuota")) {
+            if (params.operazioni.length !== 1) {
+              return {
+                status: "error",
+                code: "richiesta_non_valida",
+                message:
+                  "`cura.svuota` deve essere l'unica operazione della richiesta.",
+              };
+            }
+            const emptyPayload: FilmEmptyCurePayload = {
+              title: "Svuota la cura",
+              ...(profileId ? { profileId } : {}),
+            };
+            const { action, deduplicated } = proposeFilmAction(
+              FILM_EMPTY_CURE_ACTION_TYPE,
+              emptyPayload,
+              filmEmptyCureDedupeKey(emptyPayload),
+            );
+            return {
+              status: "pending_user_confirmation",
+              createdActionId: action.id,
+              deduplicated,
+              ...(profileId ? { profileId } : {}),
+              nota: "La versione attesa della cura verrà letta al momento della conferma.",
+              summary:
+                "Svuotare la cura azzera tutte le righe: ho inviato una card di conferma e nessuna modifica è stata fatta. Aspetta la decisione dell'utente con `hitl_wait`.",
+            };
+          }
+
           const cureBody: Record<string, unknown> = {
             operazioni: params.operazioni,
           };
@@ -1599,6 +1674,10 @@ export function createTools(
             }),
           );
           const savedCure = compactCureResponse(curePayload);
+          // La cura è cambiata: le proposte spontanee pendenti sullo stesso profilo non
+          // descrivono più la home reale (best-effort, prima della compilazione: anche se
+          // il motore poi fallisce, la cura è già scritta).
+          invalidateAfterWrite(filmCureTopics(profileId));
 
           // Auto-compilazione: solo dopo un PUT riuscito, così la home si aggiorna in un solo passo.
           // Se il motore fallisce o è occupato, la cura salvata non si perde e restituiamo un esito parziale chiaro.
@@ -1848,6 +1927,9 @@ export function createTools(
           const result = await yaca.renameProfileForInstance(instanceId, profileId, {
             nome,
           });
+          // Il nome del profilo è cambiato: eventuali card che lo descrivevano col nome
+          // vecchio (eliminazione, altra rinomina) non sono più attuali.
+          invalidateAfterWrite(filmProfileRenameTopics(profileId));
           return {
             status: "ok",
             ...result,
