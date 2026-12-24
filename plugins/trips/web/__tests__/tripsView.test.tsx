@@ -8,9 +8,13 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/core/ui";
-import { TripsPanel, edgeMask } from "../components/TripsPanel";
+import type { TripsPanel as TripsPanelType } from "../components/TripsPanel";
 import type { TripDay, TripDocument, TripStage } from "../../types";
-import type { GoogleMapsApi } from "../googleMaps";
+import type {
+  LeafletAdapter,
+  LeafletLikeLayerGroup,
+  LeafletLikeMarker,
+} from "../components/TripMap";
 
 // Radix congela `useLayoutEffect` a no-op se un test precedente ha importato un modulo React
 // prima che `dom.ts` registrasse `document`: stesso rimedio di `preview.test.tsx`. Il pacchetto
@@ -40,6 +44,7 @@ if (typeof Element !== "undefined") {
 }
 
 const { createRoot } = await import("react-dom/client");
+const { TripsPanel, edgeMask } = await import("../components/TripsPanel");
 const { TripMap } = await import("../components/TripMap");
 const { DAY_COLORS } = await import("../mapUtils");
 
@@ -183,8 +188,8 @@ const tappe: Array<TripStage & { placeId?: string | null }> = [
   makeStage({ id: "s3", dayId: "d2", sortOrder: 0, activityTitle: "Kazimierz" }),
 ];
 
-function pannello(over: Partial<React.ComponentProps<typeof TripsPanel>> = {}) {
-  const props: React.ComponentProps<typeof TripsPanel> = {
+function pannello(over: Partial<React.ComponentProps<typeof TripsPanelType>> = {}) {
+  const props: React.ComponentProps<typeof TripsPanelType> = {
     tripName: "Cracovia con Marco",
     days: giorni,
     stagesByDay: { d1: tappe.slice(0, 2), d2: tappe.slice(2) },
@@ -256,38 +261,17 @@ describe("TripsPanel — timeline in sola lettura", () => {
   });
 
   test("cambia giorno dalle linguette e passa il giorno selezionato alla mappa", () => {
-    const env = (import.meta as { env?: Record<string, string | undefined> }).env;
-    const saved = {
-      key: process.env.VITE_GOOGLE_MAPS_DEMO_KEY,
-      mapId: process.env.VITE_GOOGLE_MAPS_MAP_ID,
-    };
-    delete process.env.VITE_GOOGLE_MAPS_DEMO_KEY;
-    delete process.env.VITE_GOOGLE_MAPS_MAP_ID;
-    if (env) {
-      delete env.VITE_GOOGLE_MAPS_DEMO_KEY;
-      delete env.VITE_GOOGLE_MAPS_MAP_ID;
-    }
-    try {
-      const host = pannello();
-      clicca(bottoneConTesto(host, "Giorno 2"));
-      expect(host.textContent).toContain("Kazimierz");
-      expect(host.textContent).not.toContain("Wawel");
+    const host = pannello();
+    clicca(bottoneConTesto(host, "Giorno 2"));
+    expect(host.textContent).toContain("Kazimierz");
+    expect(host.textContent).not.toContain("Wawel");
 
-      clicca(bottoneConTesto(host, "Mappa"));
-      const slot = host.querySelector('[data-map-slot="trips"]')!;
-      expect(slot).not.toBeNull();
-      expect(slot.getAttribute("data-selected-day")).toBe("d2");
-      expect(slot.getAttribute("data-map-unavailable")).toBe("noKey");
-      expect(slot.textContent).toContain("Mappa non disponibile: manca la chiave");
-      expect(document.querySelector("script[data-fuegolab-google-maps]")).toBeNull();
-    } finally {
-      if (saved.key !== undefined) process.env.VITE_GOOGLE_MAPS_DEMO_KEY = saved.key;
-      if (saved.mapId !== undefined) process.env.VITE_GOOGLE_MAPS_MAP_ID = saved.mapId;
-      if (env) {
-        if (saved.key !== undefined) env.VITE_GOOGLE_MAPS_DEMO_KEY = saved.key;
-        if (saved.mapId !== undefined) env.VITE_GOOGLE_MAPS_MAP_ID = saved.mapId;
-      }
-    }
+    clicca(bottoneConTesto(host, "Mappa"));
+    const slot = host.querySelector('[data-map-slot="trips"]')!;
+    expect(slot).not.toBeNull();
+    expect(slot.getAttribute("data-selected-day")).toBe("d2");
+    expect(slot.querySelector('[data-trip-map-canvas="leaflet"]')).not.toBeNull();
+    expect(slot.textContent).toContain("© OpenStreetMap contributors");
   });
 
   test("foto da /api/places/photos, fallback su errore/assenza coordinate, espansione animata con inert, documenti in lettura e Maps con query_place_id", async () => {
@@ -605,100 +589,103 @@ describe("TripsPanel — timeline in sola lettura", () => {
   });
 });
 
-// ── mappa del viaggio (ticket 214): Google Maps JS, marker, frecce, link ─────
+// ── mappa del viaggio (ticket 250): Leaflet + OSM, marker, polilinee, link ──
 
 interface FakeMarkerEntry {
-  map: unknown;
-  position?: { lat: number; lng: number };
+  latlng: [number, number];
   title?: string;
-  content?: Node | string | null;
+  icon: { className?: string; html?: HTMLElement | string } | null;
+  popup: HTMLElement | string | null;
 }
 
 interface FakePolylineEntry {
-  options: Record<string, unknown>;
-  active: boolean;
+  latlngs: Array<[number, number]>;
+  options?: { color?: string; opacity?: number; weight?: number };
 }
 
-interface FakeInfoWindowEntry {
-  content: Node | string | null;
-  opened: { map?: unknown; anchor?: unknown } | null;
-}
-
-function fakeGoogleMaps() {
+function fakeLeaflet() {
   const log = {
-    maps: [] as Array<{ element: HTMLElement; options: Record<string, unknown> }>,
+    maps: [] as Array<{ element: HTMLElement; options?: Record<string, unknown> }>,
+    tileLayers: [] as Array<{ url: string; options?: Record<string, unknown> }>,
     markers: [] as FakeMarkerEntry[],
     polylines: [] as FakePolylineEntry[],
-    infoWindows: [] as FakeInfoWindowEntry[],
-    fitBounds: [] as Array<{ points: Array<{ lat: number; lng: number }>; padding?: unknown }>,
+    fitBounds: [] as Array<{ bounds: Array<[number, number]>; options?: { padding?: [number, number] } }>,
+    setViews: [] as Array<{ center: [number, number]; zoom: number }>,
+    cleared: 0,
+    removed: 0,
   };
 
-  class FakeMap {
-    constructor(element: HTMLElement, options: Record<string, unknown>) {
+  const layerGroup: LeafletLikeLayerGroup = {
+    addTo() {
+      return layerGroup;
+    },
+    clearLayers() {
+      log.cleared += 1;
+      log.markers = [];
+      log.polylines = [];
+    },
+    remove() {},
+  };
+
+  const adapter: LeafletAdapter = {
+    map(element, options) {
       log.maps.push({ element, options });
-    }
-    fitBounds(bounds: { points: Array<{ lat: number; lng: number }> }, padding?: unknown) {
-      log.fitBounds.push({ points: [...bounds.points], padding });
-    }
-    setCenter() {}
-    setZoom() {}
-  }
-  class FakeBounds {
-    points: Array<{ lat: number; lng: number }> = [];
-    extend(point: { lat: number; lng: number }) {
-      this.points.push(point);
-    }
-  }
-  class FakeMarker implements FakeMarkerEntry {
-    map: unknown = null;
-    position?: { lat: number; lng: number };
-    title?: string;
-    content?: Node | string | null;
-    constructor(options: Record<string, unknown>) {
-      this.map = options.map;
-      this.position = options.position as { lat: number; lng: number } | undefined;
-      this.title = options.title as string | undefined;
-      this.content = (options.content as Node | string | null | undefined) ?? null;
-      log.markers.push(this);
-    }
-  }
-  class FakePolyline {
-    private readonly entry: FakePolylineEntry;
-    constructor(options: Record<string, unknown>) {
-      this.entry = { options, active: true };
-      log.polylines.push(this.entry);
-    }
-    setMap(map: unknown) {
-      this.entry.active = map !== null;
-    }
-  }
-  class FakeInfoWindow implements FakeInfoWindowEntry {
-    content: Node | string | null = null;
-    opened: { map?: unknown; anchor?: unknown } | null = null;
-    constructor() {
-      log.infoWindows.push(this);
-    }
-    setContent(content: Node | string) {
-      this.content = content;
-    }
-    open(options: { map?: unknown; anchor?: unknown }) {
-      this.opened = options;
-    }
-    close() {
-      this.opened = null;
-    }
-  }
+      return {
+        setView(center, zoom) {
+          log.setViews.push({ center, zoom });
+        },
+        fitBounds(bounds, fitOptions) {
+          log.fitBounds.push({
+            bounds: bounds as Array<[number, number]>,
+            options: fitOptions,
+          });
+        },
+        remove() {
+          log.removed += 1;
+        },
+      };
+    },
+    tileLayer(url, options) {
+      log.tileLayers.push({ url, options });
+      return { addTo() {} };
+    },
+    layerGroup() {
+      return layerGroup;
+    },
+    divIcon(options) {
+      return options;
+    },
+    marker(latlng, options) {
+      const entry: FakeMarkerEntry = {
+        latlng,
+        title: options?.title,
+        icon: (options?.icon as FakeMarkerEntry["icon"]) ?? null,
+        popup: null,
+      };
+      const handle: LeafletLikeMarker = {
+        bindPopup(content) {
+          entry.popup = content;
+          return handle;
+        },
+        addTo() {
+          log.markers.push(entry);
+        },
+      };
+      return handle;
+    },
+    polyline(latlngs, options) {
+      return {
+        addTo() {
+          log.polylines.push({ latlngs, options });
+        },
+      };
+    },
+    latLngBounds(latlngs) {
+      return latlngs;
+    },
+  };
 
-  const api = {
-    Map: FakeMap,
-    marker: { AdvancedMarkerElement: FakeMarker },
-    InfoWindow: FakeInfoWindow,
-    Polyline: FakePolyline,
-    LatLngBounds: FakeBounds,
-    SymbolPath: { FORWARD_CLOSED_ARROW: 1 },
-  } as unknown as GoogleMapsApi;
-
-  return { api, log };
+  return { adapter, log };
 }
 
 const mapDays = [
@@ -739,101 +726,49 @@ const mapStages: Record<string, TripStage[]> = {
   ],
 };
 
-function markersAttivi(log: { markers: FakeMarkerEntry[] }): FakeMarkerEntry[] {
-  return log.markers.filter((marker) => marker.map !== null);
-}
-
-function lineeAttive(log: { polylines: FakePolylineEntry[] }): FakePolylineEntry[] {
-  return log.polylines.filter((line) => line.active);
-}
-
-describe("TripMap — Google Maps JS (ticket 214)", () => {
-  test("senza chiave: placeholder chiaro, nessuno script caricato e nessun errore", () => {
-    let chiamate = 0;
+describe("TripMap — Leaflet + OSM (ticket 250)", () => {
+  test("tile OSM, attribuzione, marker numerati e colorati, popup, polilinea, fit-bounds e link al giro", () => {
+    const { adapter, log } = fakeLeaflet();
     const host = monta(
       <TripMap
         days={mapDays}
         stagesByDay={mapStages}
         selectedDay={mapDays[0]!}
-        mapsEnv={{ key: null, mapId: "mappa-1" }}
-        loadMaps={() => {
-          chiamate += 1;
-          return new Promise<GoogleMapsApi>(() => {});
-        }}
-      />,
-    );
-    expect(host.querySelector('[data-map-unavailable="noKey"]')).not.toBeNull();
-    expect(host.textContent).toContain("Mappa non disponibile: manca la chiave");
-    expect(host.textContent).toContain("VITE_GOOGLE_MAPS_DEMO_KEY");
-    expect(chiamate).toBe(0);
-    expect(document.querySelector("script[data-fuegolab-google-maps]")).toBeNull();
-  });
-
-  test("senza mapId: placeholder che nomina la variabile, nessun caricamento", () => {
-    let chiamate = 0;
-    const host = monta(
-      <TripMap
-        days={mapDays}
-        stagesByDay={mapStages}
-        selectedDay={mapDays[0]!}
-        mapsEnv={{ key: "chiave-demo", mapId: null }}
-        loadMaps={() => {
-          chiamate += 1;
-          return new Promise<GoogleMapsApi>(() => {});
-        }}
-      />,
-    );
-    expect(host.querySelector('[data-map-unavailable="noMapId"]')).not.toBeNull();
-    expect(host.textContent).toContain("Mappa non disponibile: manca il mapId");
-    expect(host.textContent).toContain("VITE_GOOGLE_MAPS_MAP_ID");
-    expect(chiamate).toBe(0);
-  });
-
-  test("marker numerati e colorati, popup con nome/indirizzo/orario, frecce, fit-bounds e link al giro", async () => {
-    const { api, log } = fakeGoogleMaps();
-    const host = monta(
-      <TripMap
-        days={mapDays}
-        stagesByDay={mapStages}
-        selectedDay={mapDays[0]!}
-        mapsEnv={{ key: "chiave-demo", mapId: "mappa-1" }}
-        loadMaps={() => Promise.resolve(api)}
+        leaflet={adapter}
       />,
     );
 
-    await attendi(() => markersAttivi(log).length === 2);
     expect(log.maps).toHaveLength(1);
-    expect(log.maps[0]!.options.mapId).toBe("mappa-1");
+    expect(log.tileLayers).toHaveLength(1);
+    expect(log.tileLayers[0]!.url).toContain("tile.openstreetmap.org/{z}/{x}/{y}.png");
+    expect(host.textContent).toContain("© OpenStreetMap contributors");
 
     // Marker: solo le tappe con coordinate, numerate come la timeline (il buco resta).
-    const marker = markersAttivi(log);
-    expect(marker.map((entry) => entry.position)).toEqual([
-      { lat: 50.05, lng: 19.93 },
-      { lat: 50.06, lng: 19.94 },
+    expect(log.markers.map((entry) => entry.latlng)).toEqual([
+      [50.05, 19.93],
+      [50.06, 19.94],
     ]);
-    const bottoni = marker.map((entry) => entry.content as HTMLButtonElement);
+    const bottoni = log.markers.map((entry) => entry.icon!.html as HTMLButtonElement);
     expect(bottoni.map((bottone) => bottone.textContent)).toEqual(["1", "3"]);
     expect(bottoni.map((bottone) => bottone.dataset.tripMarker)).toEqual(["d1:s1", "d1:s3"]);
     expect(bottoni[0]!.getAttribute("aria-label")).toBe("Tappa 1: Wawel");
     expect(bottoni[0]!.style.backgroundColor).not.toBe("");
 
-    // Frecce: una polilinea con i punti in ordine e l'icona a freccia del giorno.
-    const linee = lineeAttive(log);
-    expect(linee).toHaveLength(1);
-    expect(linee[0]!.options.path).toEqual([
-      { lat: 50.05, lng: 19.93 },
-      { lat: 50.06, lng: 19.94 },
+    // Polilinea del giorno con i punti in ordine e il colore del giorno.
+    expect(log.polylines).toHaveLength(1);
+    expect(log.polylines[0]!.latlngs).toEqual([
+      [50.05, 19.93],
+      [50.06, 19.94],
     ]);
-    expect(linee[0]!.options.strokeColor).toBe(DAY_COLORS[0]);
-    expect(Array.isArray(linee[0]!.options.icons)).toBe(true);
+    expect(log.polylines[0]!.options?.color).toBe(DAY_COLORS[0]);
 
     // Fit-bounds automatico sul giorno selezionato.
     expect(log.fitBounds).toHaveLength(1);
-    expect(log.fitBounds[0]!.points).toEqual([
-      { lat: 50.05, lng: 19.93 },
-      { lat: 50.06, lng: 19.94 },
+    expect(log.fitBounds[0]!.bounds).toEqual([
+      [50.05, 19.93],
+      [50.06, 19.94],
     ]);
-    expect(log.fitBounds[0]!.padding).toBe(48);
+    expect(log.fitBounds[0]!.options?.padding).toEqual([48, 48]);
 
     // «Percorso del giorno»: link con i waypoint delle tappe con coordinate.
     const routeLink = host.querySelector('[data-map-day-route="true"]')!;
@@ -842,11 +777,8 @@ describe("TripMap — Google Maps JS (ticket 214)", () => {
       "https://www.google.com/maps/dir/?api=1&origin=50.05,19.93&destination=50.06,19.94",
     );
 
-    // Click sul marker: popup con nome, orario, indirizzo, descrizione e link a Google Maps.
-    clicca(bottoni[0]!);
-    const infoWindow = log.infoWindows[0]!;
-    expect(infoWindow.opened?.anchor).toBe(marker[0]);
-    const popup = infoWindow.content as HTMLElement;
+    // Popup: nome, orario, indirizzo, descrizione e link a Google Maps.
+    const popup = log.markers[0]!.popup as HTMLElement;
     expect(popup.textContent).toContain("1. Wawel");
     expect(popup.textContent).toContain("10:00");
     expect(popup.textContent).toContain("Wawel 5, Cracovia");
@@ -867,21 +799,17 @@ describe("TripMap — Google Maps JS (ticket 214)", () => {
     expect(host.textContent).toContain("1 tappa senza coordinate");
   });
 
-  test("la mappa segue il giorno selezionato dalle linguette (solo ambito giorno)", async () => {
-    const { api, log } = fakeGoogleMaps();
+  test("la mappa segue il giorno selezionato dalle linguette (solo ambito giorno)", () => {
+    const { adapter, log } = fakeLeaflet();
     const host = monta(
       <TripMap
         days={mapDays}
         stagesByDay={mapStages}
         selectedDay={mapDays[1]!}
-        mapsEnv={{ key: "chiave-demo", mapId: "mappa-1" }}
-        loadMaps={() => Promise.resolve(api)}
+        leaflet={adapter}
       />,
     );
-    await attendi(() => markersAttivi(log).length === 2);
-    expect(
-      markersAttivi(log).map((entry) => entry.title),
-    ).toEqual(["Kazimierz", "Schindler"]);
+    expect(log.markers.map((entry) => entry.title)).toEqual(["Kazimierz", "Schindler"]);
     expect(
       host.querySelector('[data-map-slot="trips"]')!.getAttribute("data-map-scope"),
     ).toBe("day");
@@ -893,30 +821,35 @@ describe("TripMap — Google Maps JS (ticket 214)", () => {
     ).toBe(false);
   });
 
-  test("errore di caricamento: messaggio e «Riprova» ricarica", async () => {
-    const { api, log } = fakeGoogleMaps();
-    let chiamate = 0;
-    const host = monta(
+  test("singola tappa usa setView; nessuna tappa con coordinate mostra stato vuoto", () => {
+    const { adapter, log } = fakeLeaflet();
+    monta(
       <TripMap
-        days={mapDays}
-        stagesByDay={mapStages}
-        selectedDay={mapDays[0]!}
-        mapsEnv={{ key: "chiave-demo", mapId: "mappa-1" }}
-        loadMaps={() => {
-          chiamate += 1;
-          return chiamate === 1
-            ? Promise.reject(new Error("rete non raggiungibile"))
-            : Promise.resolve(api);
+        days={[mapDays[0]!]}
+        stagesByDay={{
+          d1: [makeStage({ id: "only", lat: 41.9, lng: 12.5, activityTitle: "Colosseo" })],
         }}
+        selectedDay={mapDays[0]!}
+        leaflet={adapter}
       />,
     );
-    await attendi(() => (host.textContent ?? "").includes("Impossibile caricare Google Maps"));
-    expect(log.maps).toHaveLength(0);
+    expect(log.setViews).toEqual([{ center: [41.9, 12.5], zoom: 14 }]);
+    expect(log.fitBounds).toHaveLength(0);
 
-    clicca(bottoneConTesto(host, "Riprova"));
-    await attendi(() => markersAttivi(log).length === 2);
-    expect(chiamate).toBe(2);
-    expect(log.maps).toHaveLength(1);
+    act(() => radice?.unmount());
+    radice = null;
+
+    const empty = fakeLeaflet();
+    const host = monta(
+      <TripMap
+        days={[mapDays[0]!]}
+        stagesByDay={{ d1: [makeStage({ id: "none", activityTitle: "Ignota" })] }}
+        selectedDay={mapDays[0]!}
+        leaflet={empty.adapter}
+      />,
+    );
+    expect(empty.log.markers).toHaveLength(0);
+    expect(host.textContent).toContain("Nessuna tappa con coordinate da mostrare");
   });
 
   test("TripsPanel usa contenitore scorrevole min-h-0 flex-1 e shrink-0 su testata/linguette/sezione", () => {

@@ -958,22 +958,14 @@ export const STRINGS_IT = {
     mapTitle: "Mappa del giorno",
     mapRecap: "Tutto il viaggio: {days} · {stages}",
 
-    // ── mappa del viaggio (ticket 214): Google Maps JS ─────────────────────
-    mapMissingKey: "Mappa non disponibile: manca la chiave",
-    mapMissingKeyHint:
-      "Serve VITE_GOOGLE_MAPS_DEMO_KEY nell'ambiente del web: la Maps Demo Key ristretta per referrer.",
-    mapMissingMapId: "Mappa non disponibile: manca il mapId",
-    mapMissingMapIdHint:
-      "Serve VITE_GOOGLE_MAPS_MAP_ID: senza mapId i marker avanzati non si disegnano.",
-    mapLoading: "Carico la mappa…",
-    mapLoadError: "Impossibile caricare Google Maps",
+    // ── mappa del viaggio (ticket 250): Leaflet + OpenStreetMap ────────────
     mapDayRoute: "Percorso del giorno",
     mapMarkerAria: "Tappa {number}: {title}",
     mapEmpty: "Nessuna tappa con coordinate da mostrare",
     mapEmptyHint: "Le tappe senza coordinate restano nella timeline, da sistemare.",
     mapWithoutCoords: "{count} tappe senza coordinate: restano nella timeline, da sistemare",
     mapWithoutCoordsOne: "1 tappa senza coordinate: resta nella timeline, da sistemare",
-    mapAttribution: "Dati cartografici © Google",
+    mapAttribution: "© OpenStreetMap contributors",
     stageNoCoordinates: "Senza coordinate: non compare sulla mappa",
     stagePhotoAlt: "Foto di {title} ({index})",
     openStagePhotosAria: "Apri le foto di {title}",

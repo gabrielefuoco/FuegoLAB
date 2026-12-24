@@ -22,13 +22,6 @@ COPY web ./web
 COPY plugins ./plugins
 COPY tsconfig.json ./
 
-# La mappa Google Maps della Vista Viaggio (ticket 214) legge la chiave a build time
-# (Vite la inlina nel bundle): si passano come build args da docker-compose.
-ARG VITE_GOOGLE_MAPS_DEMO_KEY=
-ARG VITE_GOOGLE_MAPS_MAP_ID=
-ENV VITE_GOOGLE_MAPS_DEMO_KEY=$VITE_GOOGLE_MAPS_DEMO_KEY \
-    VITE_GOOGLE_MAPS_MAP_ID=$VITE_GOOGLE_MAPS_MAP_ID
-
 RUN bun run --cwd web build
 
 FROM oven/bun:1-slim AS runner
