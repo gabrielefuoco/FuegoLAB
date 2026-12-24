@@ -478,6 +478,44 @@ describe("rotte: set / list / read dal plugin / azzeramento", () => {
     expect(() => reader("inst-altra", "session")).toThrow(/non trovata per il plugin "media"/);
   });
 
+  test("writerForPlugin: chiave dichiarata ok, chiave non dichiarata e altra app rifiutate, delete idempotente", () => {
+    createInstance("inst-altra", "books", "user-a");
+    const service = new SecretsService({ db: harness.db, secretsKey: SECRET_KEY_HEX });
+    const decls = [{ key: "session", label: "Sessione" }];
+    const reader = service.readerForPlugin("media", decls);
+    const writer = service.writerForPlugin("media", decls);
+
+    // Scrittura ok, non restituisce il valore.
+    const ret = writer.setSecret("inst-a", "session", SECRET_VALUE, "user-a");
+    expect(ret).toBeUndefined();
+    expect(reader("inst-a", "session")).toBe(SECRET_VALUE);
+
+    // Chiave non dichiarata rifiutata.
+    expect(() => writer.setSecret("inst-a", "api_key", "x")).toThrow(SecretKeyNotDeclaredError);
+    expect(() => writer.deleteSecret("inst-a", "api_key")).toThrow(SecretKeyNotDeclaredError);
+
+    // Istanza di un altro plugin rifiutata (404).
+    expect(() => writer.setSecret("inst-altra", "session", "x")).toThrow(
+      /non trovata per il plugin "media"/,
+    );
+    expect(() => writer.deleteSecret("inst-altra", "session")).toThrow(
+      /non trovata per il plugin "media"/,
+    );
+
+    // Delete rimuove ed è idempotente (anche su segreto assente).
+    expect(writer.deleteSecret("inst-a", "session")).toBeUndefined();
+    expect(() => reader("inst-a", "session")).toThrow(SecretNotSetError);
+    expect(() => writer.deleteSecret("inst-a", "session")).not.toThrow();
+
+    // SECRETS_KEY mancante → errore chiaro.
+    const noKey = new SecretsService({ db: harness.db, secretsKey: "" });
+    const noKeyWriter = noKey.writerForPlugin("media", decls);
+    expect(() => noKeyWriter.setSecret("inst-a", "session", SECRET_VALUE)).toThrow(
+      SecretNotConfiguredError,
+    );
+    expect(() => noKeyWriter.setSecret("inst-a", "session", SECRET_VALUE)).toThrow(/SECRETS_KEY/);
+  });
+
   test("il valore vuoto non si scrive: si azzera con DELETE", async () => {
     const { app } = makeApp();
     const put = await call(app, "PUT", "/v1/instances/inst-a/secrets/session", {

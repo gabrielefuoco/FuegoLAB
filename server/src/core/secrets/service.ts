@@ -43,6 +43,24 @@ export interface InstanceSecretEntry {
  */
 export type PluginSecretReader = (instanceId: string, key: string) => string;
 
+/**
+ * Scrittore lato server passato alla factory di un plugin (`options.setSecret`): salva un
+ * segreto **di una chiave dichiarata** per un'istanza di quel plugin. Non restituisce né
+ * logga il valore.
+ */
+export type PluginSecretWriter = (
+  instanceId: string,
+  key: string,
+  value: string,
+  updatedBy?: string,
+) => void;
+
+/**
+ * Rimozione lato server passata alla factory di un plugin (`options.deleteSecret`): cancella
+ * il segreto **di una chiave dichiarata** per un'istanza di quel plugin (idempotente).
+ */
+export type PluginSecretDeleter = (instanceId: string, key: string) => void;
+
 export interface SecretsServiceOptions {
   db?: typeof defaultDb;
   /** `SECRETS_KEY` già validata (`parseSecretsKey`): assente = servizio non configurato. */
@@ -210,25 +228,58 @@ export class SecretsService {
   }
 
   /**
+   * Verifica che l'istanza esista e appartenga a quel plugin: un id di un'istanza di un'altra
+   * app è un `404`, come per le rotte (due plugin possono dichiarare la stessa chiave
+   * `session` senza vedersi né sovrascriversi).
+   */
+  private assertPluginInstance(pluginId: string, instanceId: string): void {
+    const instance = findInstanceById(this.db, instanceId);
+    if (!instance || instance.appId !== pluginId) {
+      throw new AppError(
+        "NOT_FOUND",
+        `Istanza "${instanceId}" non trovata per il plugin "${pluginId}".`,
+        404,
+      );
+    }
+  }
+
+  /**
    * Il lettore che il Core passa alla factory di un plugin: sa **solo** delle chiavi che quel
-   * plugin ha dichiarato e **solo delle istanze di quel plugin**. Un id di un'istanza di
-   * un'altra app è un `404`, come per le rotte: non si attraversano i plugin (due plugin
-   * possono dichiarare la stessa chiave `session` senza vedersi).
+   * plugin ha dichiarato e **solo delle istanze di quel plugin**.
    */
   readerForPlugin(
     pluginId: string,
     declarations: readonly PluginSecretDeclaration[],
   ): PluginSecretReader {
     return (instanceId: string, key: string): string => {
-      const instance = findInstanceById(this.db, instanceId);
-      if (!instance || instance.appId !== pluginId) {
-        throw new AppError(
-          "NOT_FOUND",
-          `Istanza "${instanceId}" non trovata per il plugin "${pluginId}".`,
-          404,
-        );
-      }
+      this.assertPluginInstance(pluginId, instanceId);
       return this.read({ instanceId, pluginId, declarations, key });
+    };
+  }
+
+  /**
+   * Lo scrittore che il Core passa alla factory di un plugin (`setSecret` / `deleteSecret`):
+   * stesse regole di scoping del reader (istanza del plugin, chiave dichiarata). Non
+   * restituisce né logga mai il valore del segreto.
+   */
+  writerForPlugin(
+    pluginId: string,
+    declarations: readonly PluginSecretDeclaration[],
+  ): { setSecret: PluginSecretWriter; deleteSecret: PluginSecretDeleter } {
+    return {
+      setSecret: (
+        instanceId: string,
+        key: string,
+        value: string,
+        updatedBy = pluginId,
+      ): void => {
+        this.assertPluginInstance(pluginId, instanceId);
+        this.write({ instanceId, pluginId, declarations, key, value, updatedBy });
+      },
+      deleteSecret: (instanceId: string, key: string): void => {
+        this.assertPluginInstance(pluginId, instanceId);
+        this.remove({ instanceId, pluginId, declarations, key });
+      },
     };
   }
 }

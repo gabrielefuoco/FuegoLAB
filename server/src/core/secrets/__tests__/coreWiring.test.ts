@@ -10,7 +10,11 @@ import {
   defineBackendApp,
   type BackendPluginSource,
 } from "../../registry/defineBackendApp";
-import type { PluginSecretReader } from "../service";
+import type {
+  PluginSecretDeleter,
+  PluginSecretReader,
+  PluginSecretWriter,
+} from "../service";
 
 /**
  * Cablaggio nel composition root (ticket 208): il plugin dichiara un segreto, `createCore`
@@ -76,10 +80,14 @@ describe("core: segreti delle istanze nel contesto del plugin", () => {
     });
 
     let getSecret: PluginSecretReader | undefined;
+    let setSecret: PluginSecretWriter | undefined;
+    let deleteSecret: PluginSecretDeleter | undefined;
     const source: BackendPluginSource = {
       declaration,
       create: (options) => {
         getSecret = options.getSecret;
+        setSecret = options.setSecret;
+        deleteSecret = options.deleteSecret;
         return declaration;
       },
     };
@@ -93,6 +101,8 @@ describe("core: segreti delle istanze nel contesto del plugin", () => {
     cores.push(core);
 
     expect(getSecret).toBeDefined();
+    expect(setSecret).toBeDefined();
+    expect(deleteSecret).toBeDefined();
 
     // Dati minimi: un utente, la sua istanza, il titolare.
     const at = new Date("2026-12-21T09:00:00.000Z");

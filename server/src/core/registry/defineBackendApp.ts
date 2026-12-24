@@ -8,11 +8,16 @@ import {
 } from "@fuegolab/shared/plugin";
 import { validateCapabilities, isValidModelId } from "@fuegolab/shared/plugin-validation";
 import type { AppEnv } from "../auth/types";
+import type { InstanceRole } from "../instances/membership";
 import type { InstanceResolver } from "../instances/request";
 import type { CoreDb } from "../db/client";
 import { FORM_ACTION_TYPE, formModuleHandler } from "../hitl/formModule";
 import { isValidTimeZone, parseCron } from "../routines/cron";
-import type { PluginSecretReader } from "../secrets/service";
+import type {
+  PluginSecretDeleter,
+  PluginSecretReader,
+  PluginSecretWriter,
+} from "../secrets/service";
 import type {
   BackendAgentDefinition,
   BackendAppDefinition,
@@ -141,6 +146,12 @@ export type BackendPluginFactory = (options: {
    */
   resolveInstance?: InstanceResolver;
   /**
+   * Restituisce il ruolo dell'utente nell'istanza (`"owner"` | `"member"` | `null`)
+   * leggendo `instance_members` sul db **vero** del Core (lo scoped db del plugin non la
+   * vede). Assente nei test che costruiscono l'app a mano.
+   */
+  roleOf?: (instanceId: string, userId: string) => InstanceRole | null;
+  /**
    * Legge un **segreto dell'istanza** dichiarato dal plugin (ticket 208), lato server.
    *
    * `getSecret(instanceId, key)` restituisce il valore in chiaro, o lancia un errore
@@ -150,6 +161,16 @@ export type BackendPluginFactory = (options: {
    * d'errore). Assente nei test che costruiscono l'app a mano.
    */
   getSecret?: PluginSecretReader;
+  /**
+   * Scrive un **segreto dell'istanza** dichiarato dal plugin, lato server, così il valore
+   * non deve mai passare dal client. Stesse regole di scoping di `getSecret`.
+   */
+  setSecret?: PluginSecretWriter;
+  /**
+   * Cancella un **segreto dell'istanza** dichiarato dal plugin, lato server (idempotente).
+   * Stesse regole di scoping di `getSecret`.
+   */
+  deleteSecret?: PluginSecretDeleter;
 }) => RegisteredBackendApp;
 
 /**

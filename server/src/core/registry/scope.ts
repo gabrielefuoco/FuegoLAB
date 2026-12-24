@@ -1,4 +1,5 @@
 import type { CoreDb } from "../db/client";
+import { roleOf } from "../instances/membership";
 import { createInstanceResolver } from "../instances/request";
 import type { SecretsService } from "../secrets/service";
 import {
@@ -64,14 +65,21 @@ export function createScopedApp(
       tables: [...declaration.tableNames, ...CORE_PLUGIN_TABLES],
       readTables: crossReadTables(registry, declaration),
     }),
-    // L'istanza si risolve con il db vero: lo scoped db del plugin non vede `instances`.
+    // L'istanza e il ruolo si risolvono con il db vero: lo scoped db del plugin non vede
+    // `instances` né `instance_members`.
     resolveInstance: createInstanceResolver(db),
-    // I segreti dell'istanza (ticket 208): il lettore conosce solo le chiavi dichiarate da
-    // questo plugin. Vive nel contesto server, non nello scoped db: il plugin non tocca la
-    // tabella `instance_secrets` (del Core) e non vede mai il testo cifrato.
+    roleOf: (instanceId, userId) => roleOf(db, instanceId, userId),
+    // I segreti dell'istanza (ticket 208): lettore e scrittore conoscono solo le chiavi
+    // dichiarate da questo plugin. Vivono nel contesto server, non nello scoped db: il
+    // plugin non tocca la tabella `instance_secrets` (del Core) e il valore non passa mai
+    // dal client.
     ...(options.secrets
       ? {
           getSecret: options.secrets.readerForPlugin(
+            declaration.id,
+            declaration.secrets,
+          ),
+          ...options.secrets.writerForPlugin(
             declaration.id,
             declaration.secrets,
           ),
