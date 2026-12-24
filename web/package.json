@@ -32,6 +32,7 @@
     "@tanstack/react-query": "^5.70.0",
     "better-auth": "1.7.30",
     "katex": "^0.19.1",
+    "leaflet": "^1.9.4",
     "lucide-react": "^0.480.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -45,6 +46,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.0",
+    "@types/leaflet": "^1.9.23",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.0",

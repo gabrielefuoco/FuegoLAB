@@ -1,21 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { MapPin, Route } from "lucide-react";
+import { useEffect, useMemo, useRef } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import { Route } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
-import { Button, SegmentedControl, cn } from "@/core/ui";
 import type { TripDay, TripStage } from "../../types";
 import {
-  loadGoogleMaps,
-  readMapsEnv,
-  type GoogleAdvancedMarker,
-  type GoogleInfoWindow,
-  type GoogleMap,
-  type GoogleMapsApi,
-  type GoogleMapsConfig,
-  type GooglePolyline,
-  type MapsEnv,
-} from "../googleMaps";
-import {
-  dayColor,
   dayRouteLinkForStages,
   fitPoints,
   routeLines,
@@ -24,35 +13,89 @@ import {
   visibleMarkers,
   type MapMarker,
 } from "../mapUtils";
-import { dayTabLabel, descriptionPreview } from "../tripUtils";
+import { descriptionPreview } from "../tripUtils";
+
+export interface LeafletLikeMap {
+  setView(center: [number, number], zoom: number): unknown;
+  fitBounds(
+    bounds: unknown,
+    options?: { padding?: [number, number] },
+  ): unknown;
+  remove(): unknown;
+}
+
+export interface LeafletLikeLayerGroup {
+  addTo(map: LeafletLikeMap): LeafletLikeLayerGroup;
+  clearLayers(): unknown;
+  remove(): unknown;
+}
+
+export interface LeafletLikeMarker {
+  bindPopup(content: HTMLElement | string): LeafletLikeMarker;
+  addTo(target: LeafletLikeLayerGroup | LeafletLikeMap): unknown;
+}
+
+export interface LeafletLikePolyline {
+  addTo(target: LeafletLikeLayerGroup | LeafletLikeMap): unknown;
+}
+
+export interface LeafletLikeTileLayer {
+  addTo(map: LeafletLikeMap): unknown;
+}
+
+/** Sottoinsieme minimo dell'API Leaflet usato da `TripMap` (iniettabile nei test). */
+export interface LeafletAdapter {
+  map(
+    element: HTMLElement,
+    options?: {
+      center?: [number, number];
+      zoom?: number;
+      attributionControl?: boolean;
+    },
+  ): LeafletLikeMap;
+  tileLayer(
+    urlTemplate: string,
+    options?: { maxZoom?: number; attribution?: string },
+  ): LeafletLikeTileLayer;
+  layerGroup(): LeafletLikeLayerGroup;
+  divIcon(options: {
+    className?: string;
+    html?: HTMLElement | string;
+    iconSize?: [number, number];
+    iconAnchor?: [number, number];
+    popupAnchor?: [number, number];
+  }): unknown;
+  marker(
+    latlng: [number, number],
+    options?: { icon?: unknown; title?: string },
+  ): LeafletLikeMarker;
+  polyline(
+    latlngs: Array<[number, number]>,
+    options?: { color?: string; opacity?: number; weight?: number },
+  ): LeafletLikePolyline;
+  latLngBounds(latlngs: Array<[number, number]>): unknown;
+}
 
 export interface TripMapProps {
-  /** Tutti i giorni del viaggio, già ordinati: servono al filtro «tutto il viaggio» e alla legenda. */
+  /** Tutti i giorni del viaggio, già ordinati: servono al recap del viaggio. */
   days: readonly TripDay[];
   stagesByDay: Record<string, TripStage[]>;
   /** Il giorno scelto nella timeline: decide marker, giro e fit-bounds nell'ambito «giorno». */
   selectedDay: TripDay | null;
-  /** Cambia il giorno scelto (dalla legenda). */
+  /** Cambia il giorno scelto (tenuto nella firma pubblica per compatibilità). */
   onSelectDay?: (dayId: string) => void;
-  /** Iniettabili nei test: di default `import.meta.env` e il caricatore vero. */
-  mapsEnv?: MapsEnv;
-  loadMaps?: (config: GoogleMapsConfig) => Promise<GoogleMapsApi>;
+  /** Adapter Leaflet iniettabile nei test: di default il modulo `leaflet`. */
+  leaflet?: LeafletAdapter;
 }
 
-const MAP_CENTER = { lat: 41.9028, lng: 12.4964 };
+const OSM_TILE_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+const OSM_COPYRIGHT_URL = "https://www.openstreetmap.org/copyright";
+const MAP_CENTER: [number, number] = [41.9028, 12.4964];
 const MAP_ZOOM = 5;
 const FIT_PADDING = 48;
 const FIT_SINGLE_ZOOM = 14;
 
-interface MapHandle {
-  api: GoogleMapsApi;
-  map: GoogleMap;
-  infoWindow: GoogleInfoWindow;
-  markers: GoogleAdvancedMarker[];
-  polylines: GooglePolyline[];
-}
-
-/** Il bottone-marker: numero nel colore del giorno, contenuto DOM dell'AdvancedMarkerElement. */
+/** Il bottone-marker: numero nel colore del giorno, contenuto DOM del `divIcon`. */
 function buildMarkerContent(marker: MapMarker): HTMLButtonElement {
   const pin = document.createElement("button");
   pin.type = "button";
@@ -74,26 +117,25 @@ function buildMarkerContent(marker: MapMarker): HTMLButtonElement {
 }
 
 /**
- * Il contenuto dell'InfoWindow: nome, orario, indirizzo, descrizione breve e il link a
- * Google Maps. Il **voto** non c'è: non è un campo strutturato della tappa (la Demo Key
- * esclude gli UGC, ticket 213) e non si inventa.
+ * Il contenuto del popup Leaflet: nome, orario, indirizzo, descrizione breve e il link a
+ * Google Maps. Il **voto** non c'è: non è un campo strutturato della tappa e non si inventa.
  */
 function buildStagePopup(marker: MapMarker): HTMLElement {
   const { stage } = marker;
   const root = document.createElement("div");
   root.className =
-    "flex max-w-64 flex-col gap-1 rounded-control bg-surface p-2 text-primary";
+    "flex max-w-64 flex-col gap-1 rounded-control bg-surface p-1 text-primary";
   root.dataset.tripPopup = stage.id;
 
   const heading = document.createElement("p");
-  heading.className = "text-meta font-medium text-primary";
+  heading.className = "m-0 text-meta font-medium text-primary";
   heading.textContent = `${marker.number}. ${stage.activityTitle}`;
   root.appendChild(heading);
 
   const timeSlot = stage.timeSlot?.trim() ?? "";
   if (timeSlot.length > 0) {
     const time = document.createElement("p");
-    time.className = "text-micro text-accent";
+    time.className = "m-0 text-micro text-accent";
     time.textContent = timeSlot;
     root.appendChild(time);
   }
@@ -101,7 +143,7 @@ function buildStagePopup(marker: MapMarker): HTMLElement {
   const address = stage.locationAddress?.trim() ?? "";
   if (address.length > 0) {
     const place = document.createElement("p");
-    place.className = "text-micro text-secondary";
+    place.className = "m-0 text-micro text-secondary";
     place.textContent = address;
     root.appendChild(place);
   }
@@ -110,7 +152,7 @@ function buildStagePopup(marker: MapMarker): HTMLElement {
     const preview = descriptionPreview(stage.description, 120);
     if (preview.length > 0) {
       const description = document.createElement("p");
-      description.className = "text-micro text-secondary";
+      description.className = "m-0 text-micro text-secondary";
       description.textContent = preview;
       root.appendChild(description);
     }
@@ -122,7 +164,8 @@ function buildStagePopup(marker: MapMarker): HTMLElement {
     anchor.href = link;
     anchor.target = "_blank";
     anchor.rel = "noopener noreferrer";
-    anchor.className = "mt-1 inline-flex items-center gap-1 text-micro font-medium text-accent underline";
+    anchor.className =
+      "mt-1 inline-flex items-center gap-1 text-micro font-medium text-accent underline";
     anchor.textContent = t("trips.openInMaps");
     root.appendChild(anchor);
   }
@@ -130,66 +173,46 @@ function buildStagePopup(marker: MapMarker): HTMLElement {
   return root;
 }
 
+const defaultLeaflet = L as unknown as LeafletAdapter;
+
 /**
- * La **mappa del viaggio** (ticket 214): Google Maps JavaScript API al posto dello spazio
- * riservato del 179, caricata **lazy** (lo script di Google entra solo quando questa vista
- * si apre). Marker numerati e colorati per giorno, frecce dritte tra le tappe del giorno,
- * fit-bounds su giorno o viaggio, legenda, popup con nome/indirizzo/orario e i link a
- * Google Maps (tappa e «Percorso del giorno»).
+ * La **mappa del viaggio** (ticket 250): Leaflet + tile OpenStreetMap al posto di
+ * Google Maps JS (zero chiavi API). Marker numerati e colorati per giorno (`divIcon`),
+ * polilinea del giorno, fit-bounds, popup con nome/orario/indirizzo/descrizione e i
+ * link a Google Maps (tappa e «Percorso del giorno»).
  *
- * Senza chiave o senza `mapId` la vista regge lo stesso: un placeholder chiaro dice cosa
- * manca, nessun errore e nessuno script caricato. Le tappe senza coordinate non sono
- * marker: restano nella timeline, segnalate come «da sistemare».
+ * Le tappe senza coordinate non sono marker: restano nella timeline, segnalate come
+ * «da sistemare».
  */
 export function TripMap({
   days,
   stagesByDay,
   selectedDay,
-  onSelectDay,
-  mapsEnv,
-  loadMaps,
+  leaflet = defaultLeaflet,
 }: TripMapProps) {
-  const env = useMemo(() => mapsEnv ?? readMapsEnv(), [mapsEnv]);
-  const loader = loadMaps ?? loadGoogleMaps;
-  const loaderRef = useRef(loader);
-  loaderRef.current = loader;
-
-  const [attempt, setAttempt] = useState(0);
-  const [api, setApi] = useState<GoogleMapsApi | null>(null);
-  const [failed, setFailed] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const handleRef = useRef<MapHandle | null>(null);
-
-  const missing: "noKey" | "noMapId" | null = !env.key
-    ? "noKey"
-    : !env.mapId
-      ? "noMapId"
-      : null;
-  const key = env.key;
-  const mapId = env.mapId;
+  const mapRef = useRef<LeafletLikeMap | null>(null);
+  const layerGroupRef = useRef<LeafletLikeLayerGroup | null>(null);
 
   const selectedDayId = selectedDay?.id ?? null;
   const dayStages = selectedDayId ? (stagesByDay[selectedDayId] ?? []) : [];
 
   const markers = useMemo(
-    () =>
-      missing
-        ? []
-        : visibleMarkers("day", days, stagesByDay, selectedDayId),
-    [missing, days, stagesByDay, selectedDayId],
+    () => visibleMarkers("day", days, stagesByDay, selectedDayId),
+    [days, stagesByDay, selectedDayId],
   );
   const lines = useMemo(
-    () => (missing ? [] : routeLines("day", days, stagesByDay, selectedDayId)),
-    [missing, days, stagesByDay, selectedDayId],
+    () => routeLines("day", days, stagesByDay, selectedDayId),
+    [days, stagesByDay, selectedDayId],
   );
   const fit = useMemo(
-    () => (missing ? [] : fitPoints("day", days, stagesByDay, selectedDayId)),
-    [missing, days, stagesByDay, selectedDayId],
+    () => fitPoints("day", days, stagesByDay, selectedDayId),
+    [days, stagesByDay, selectedDayId],
   );
   const withoutCoords = useMemo(() => {
-    if (missing || !selectedDay) return 0;
+    if (!selectedDay) return 0;
     return stagesWithoutCoordinates(stagesByDay[selectedDay.id] ?? []).length;
-  }, [missing, selectedDay, stagesByDay]);
+  }, [selectedDay, stagesByDay]);
 
   // Recap del viaggio intero: i numeri, senza una seconda mappa.
   const tripRecap = useMemo(() => {
@@ -205,152 +228,84 @@ export function TripMap({
 
   const routeHref = selectedDay ? dayRouteLinkForStages(dayStages) : null;
 
-  // 1) Caricamento **lazy** dello script: parte quando la vista Mappa si monta, mai prima.
+  // 1) Inizializza la mappa Leaflet + tile OpenStreetMap una volta per contenitore/adapter.
   useEffect(() => {
-    if (missing || !key || !mapId) return;
-    let cancelled = false;
-    setFailed(false);
-    setApi(null);
-    loaderRef.current({ key, mapId }).then(
-      (loaded) => {
-        if (!cancelled) setApi(loaded);
-      },
-      () => {
-        if (!cancelled) setFailed(true);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [missing, key, mapId, attempt]);
-
-  // 2) La mappa nasce quando l'API è pronta e il contenitore esiste.
-  useEffect(() => {
-    if (!api || !mapId || !containerRef.current) return;
-    if (handleRef.current?.api === api) return;
-
     const container = containerRef.current;
-    const map = new api.Map(container, {
-      mapId,
+    if (!container) return;
+
+    const map = leaflet.map(container, {
       center: MAP_CENTER,
       zoom: MAP_ZOOM,
-      mapTypeControl: false,
-      streetViewControl: false,
-      fullscreenControl: false,
-      clickableIcons: false,
+      attributionControl: false,
     });
-    const infoWindow = new api.InfoWindow();
-    handleRef.current = { api, map, infoWindow, markers: [], polylines: [] };
+    leaflet
+      .tileLayer(OSM_TILE_URL, {
+        maxZoom: 19,
+        attribution: t("trips.mapAttribution"),
+      })
+      .addTo(map);
+    const layerGroup = leaflet.layerGroup().addTo(map);
+
+    mapRef.current = map;
+    layerGroupRef.current = layerGroup;
 
     return () => {
-      const handle = handleRef.current;
-      if (!handle) return;
-      handle.infoWindow.close();
-      for (const marker of handle.markers) marker.map = null;
-      for (const line of handle.polylines) line.setMap(null);
-      handleRef.current = null;
-      // In StrictMode (solo dev) l'effetto nasce due volte: il contenitore torna pulito.
+      layerGroup.remove();
+      map.remove();
+      layerGroupRef.current = null;
+      mapRef.current = null;
       container.replaceChildren();
     };
-  }, [api, mapId]);
+  }, [leaflet]);
 
-  // 3) Marker, frecce e fit-bounds: si ridisegnano a ogni cambio di ambito o di dati.
+  // 2) Marker, polilinee e fit-bounds: si ridisegnano a ogni cambio di giorno o dati.
   useEffect(() => {
-    const handle = handleRef.current;
-    if (!api || !handle || handle.api !== api) return;
+    const map = mapRef.current;
+    const layerGroup = layerGroupRef.current;
+    if (!map || !layerGroup) return;
 
-    handle.infoWindow.close();
-    for (const marker of handle.markers) marker.map = null;
-    handle.markers = [];
-    for (const line of handle.polylines) line.setMap(null);
-    handle.polylines = [];
-
-    for (const entry of markers) {
-      const content = buildMarkerContent(entry);
-      const googleMarker = new api.marker.AdvancedMarkerElement({
-        map: handle.map,
-        position: { lat: entry.lat, lng: entry.lng },
-        title: entry.stage.activityTitle,
-        content,
-      });
-      content.addEventListener("click", () => {
-        handle.infoWindow.setContent(buildStagePopup(entry));
-        handle.infoWindow.open({ map: handle.map, anchor: googleMarker });
-      });
-      handle.markers.push(googleMarker);
-    }
+    layerGroup.clearLayers();
 
     for (const line of lines) {
-      const polyline = new api.Polyline({
-        map: handle.map,
-        path: line.points,
-        strokeColor: line.color,
-        strokeOpacity: 0.9,
-        strokeWeight: 3,
-        geodesic: false,
-        icons: [
+      leaflet
+        .polyline(
+          line.points.map((point) => [point.lat, point.lng]),
           {
-            icon: {
-              path: api.SymbolPath.FORWARD_CLOSED_ARROW,
-              scale: 2.5,
-              strokeColor: line.color,
-              fillColor: line.color,
-              fillOpacity: 1,
-            },
-            repeat: "110px",
+            color: line.color,
+            opacity: 0.9,
+            weight: 3,
           },
-        ],
+        )
+        .addTo(layerGroup);
+    }
+
+    for (const entry of markers) {
+      const icon = leaflet.divIcon({
+        className: "",
+        html: buildMarkerContent(entry),
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+        popupAnchor: [0, -14],
       });
-      handle.polylines.push(polyline);
+      leaflet
+        .marker([entry.lat, entry.lng], {
+          icon,
+          title: entry.stage.activityTitle,
+        })
+        .bindPopup(buildStagePopup(entry))
+        .addTo(layerGroup);
     }
 
     if (fit.length === 1) {
       const only = fit[0]!;
-      if (handle.map.setCenter && handle.map.setZoom) {
-        handle.map.setCenter(only);
-        handle.map.setZoom(FIT_SINGLE_ZOOM);
-      } else {
-        const bounds = new api.LatLngBounds();
-        bounds.extend(only);
-        handle.map.fitBounds(bounds, FIT_PADDING);
-      }
+      map.setView([only.lat, only.lng], FIT_SINGLE_ZOOM);
     } else if (fit.length > 1) {
-      const bounds = new api.LatLngBounds();
-      for (const point of fit) bounds.extend(point);
-      handle.map.fitBounds(bounds, FIT_PADDING);
+      const bounds = leaflet.latLngBounds(
+        fit.map((point) => [point.lat, point.lng]),
+      );
+      map.fitBounds(bounds, { padding: [FIT_PADDING, FIT_PADDING] });
     }
-  }, [api, markers, lines, fit]);
-
-  // Senza chiave (o senza mapId) nessun errore: un placeholder dice cosa manca.
-  if (missing) {
-    return (
-      <section
-        aria-label={t("trips.mapTitle")}
-        data-map-slot="trips"
-        data-selected-day={selectedDayId ?? ""}
-        data-map-unavailable={missing}
-        className="flex min-h-64 flex-1 flex-col items-center justify-center gap-2 rounded-panel border border-dashed border-subtle bg-surface px-4 py-8 text-center"
-      >
-        <span className="flex h-11 w-11 items-center justify-center rounded-control bg-elevated text-muted">
-          <MapPin className="h-5 w-5" aria-hidden="true" />
-        </span>
-        <p className="text-body font-medium text-primary">
-          {t(
-            missing === "noKey"
-              ? "trips.mapMissingKey"
-              : "trips.mapMissingMapId",
-          )}
-        </p>
-        <p className="max-w-xs text-meta text-secondary">
-          {t(
-            missing === "noKey"
-              ? "trips.mapMissingKeyHint"
-              : "trips.mapMissingMapIdHint",
-          )}
-        </p>
-      </section>
-    );
-  }
+  }, [leaflet, markers, lines, fit]);
 
   return (
     <section
@@ -376,33 +331,11 @@ export function TripMap({
       <div className="relative min-h-64 flex-1 overflow-hidden rounded-panel border border-subtle bg-elevated">
         <div
           ref={containerRef}
-          className="absolute inset-0"
-          data-trip-map-canvas="google"
+          className="absolute inset-0 z-0"
+          data-trip-map-canvas="leaflet"
         />
-        {!api && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-surface px-4 py-6 text-center">
-            {failed ? (
-              <>
-                <p className="text-meta font-medium text-primary">
-                  {t("trips.mapLoadError")}
-                </p>
-                <Button
-                  variant="soft"
-                  size="sm"
-                  onClick={() => setAttempt((value) => value + 1)}
-                >
-                  {t("common.retry")}
-                </Button>
-              </>
-            ) : (
-              <p role="status" className="text-meta text-secondary">
-                {t("trips.mapLoading")}
-              </p>
-            )}
-          </div>
-        )}
-        {api && markers.length === 0 && (
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 bg-surface/90 px-4 py-6 text-center">
+        {markers.length === 0 && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 bg-surface/90 px-4 py-6 text-center">
             <p className="text-meta font-medium text-primary">
               {t("trips.mapEmpty")}
             </p>
@@ -436,7 +369,7 @@ export function TripMap({
         </p>
         <p className="ml-auto text-micro text-muted">
           <a
-            href="https://www.google.com/maps"
+            href={OSM_COPYRIGHT_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="hover:underline"
