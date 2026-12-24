@@ -46,7 +46,13 @@ const FID_GLOBAL_RE = /0x[0-9a-f]{6,}:0x[0-9a-f]{6,}/gi;
 const FID_EXACT_RE = /^0x[0-9a-f]{6,}:0x[0-9a-f]{6,}$/i;
 const FID_NAME_PAIR_RE = /"(0x[0-9a-f]{6,}:0x[0-9a-f]{6,})","([^"]{2,100})"/gi;
 const PLACE_ID_RE = /ChIJ[A-Za-z0-9_-]{10,}/;
-const POSTAL_CODE_RE = /\b(?:\d{5}|\d{4}-\d{3}|\d{4}\s?[A-Z]{2}|\d{3}\s?\d{2})\b/i;
+/**
+ * CAP riconosciuti: 5 cifre (IT/FR/DE), `XXXX-XXX` (PT), `XXXX AA` (NL/UK),
+ * `XXX XX` (GR), 4 cifre (AT/CH/BE/DK/NO/HU). Il formato a 4 cifre sta **per ultimo**
+ * così i formati più specifici (`1150-053`, `1012 AB`, `105 60`) restano preferiti e il
+ * `\b` finale evita di leggere come CAP i primi 4 dígiti di un numero più lungo.
+ */
+const POSTAL_CODE_RE = /\b(?:\d{5}|\d{4}-\d{3}|\d{4}\s?[A-Z]{2}|\d{3}\s?\d{2}|\d{4})\b/i;
 const ADDR_ARRAY_RE = /\[(?:"[^"\\]{1,80}",){2,4}"[^"\\]{1,80}"\]/g;
 const NON_LATIN_SCRIPT_RE =
   /[\u0370-\u03ff\u0400-\u04ff\u0590-\u05ff\u0600-\u06ff\u3040-\u30ff\u4e00-\u9fff]/;

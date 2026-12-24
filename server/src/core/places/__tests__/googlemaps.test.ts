@@ -362,6 +362,77 @@ describe("googlemaps: parseMapsPreview", () => {
     }
   });
 
+  test("CAP di 4 cifre (AT/CH/BE/DK): Bäckerstraße 10, 1010 Wien, Austria", () => {
+    const fromArray = parseMapsPreview(
+      makePreviewPayload({
+        addresses: [["Bäckerstraße 10", "1010 Wien", "Austria"]],
+      }),
+      OVEROLL_FID,
+    );
+    expect(fromArray!.addressLocal).toBe("Bäckerstraße 10, 1010 Wien, Austria");
+
+    // Svizzera / Belgio / Danimarca: stesso formato a 4 cifre.
+    for (const [parts, expected] of [
+      [["Bahnhofstrasse 1", "8001 Zürich", "Switzerland"], "Bahnhofstrasse 1, 8001 Zürich, Switzerland"],
+      [["Rue Neuve 12", "1000 Bruxelles", "Belgique"], "Rue Neuve 12, 1000 Bruxelles, Belgique"],
+    ] as const) {
+      const parsed = parseMapsPreview(
+        makePreviewPayload({ addresses: [[...parts]] }),
+        OVEROLL_FID,
+      );
+      expect(parsed!.addressLocal).toBe(expected);
+    }
+
+    // Fallback strutturato: doc[6][18] e doc[6][39] con CAP austriaco.
+    const six18: unknown[] = [];
+    six18[11] = "PARÉMI";
+    six18[18] = "Bäckerstraße 10, 1010 Wien, Austria";
+    const structured18 = [
+      [null, null, 48.2081743, 16.3738189],
+      OVEROLL_FID,
+      "PARÉMI",
+      OVEROLL_PLACE_ID,
+      null,
+      null,
+      six18,
+    ];
+    const parsed18 = parseMapsPreview(`)]}'\n${JSON.stringify(structured18)}`, OVEROLL_FID);
+    expect(parsed18!.addressLocal).toBe("Bäckerstraße 10, 1010 Wien, Austria");
+
+    const six39: unknown[] = [];
+    six39[11] = "PARÉMI";
+    six39[39] = ["Bäckerstraße 10", "1010 Wien", "Austria"];
+    const structured39 = [
+      [null, null, 48.2081743, 16.3738189],
+      OVEROLL_FID,
+      "PARÉMI",
+      OVEROLL_PLACE_ID,
+      null,
+      null,
+      six39,
+    ];
+    const parsed39 = parseMapsPreview(`)]}'\n${JSON.stringify(structured39)}`, OVEROLL_FID);
+    expect(parsed39!.addressLocal).toBe("Bäckerstraße 10, 1010 Wien, Austria");
+  });
+
+  test("il CAP a 4 cifre non introduce falsi positivi su array spuri o numeri più lunghi", () => {
+    // Array di soli numeri/orari: nessun CAP perché manca il contesto di indirizzo.
+    const junk = parseMapsPreview(
+      makePreviewPayload({ addresses: [["Monday", "8:00", "1800"]] }),
+      OVEROLL_FID,
+    );
+    expect(junk!.addressLocal).toBe("");
+
+    // 6 cifre non è un CAP a 4: `\b` finale impedisce il match parziale.
+    const tooLong = parseMapsPreview(
+      makePreviewPayload({
+        addresses: [["Bäckerstraße 10", "101019 Wien", "Austria"]],
+      }),
+      OVEROLL_FID,
+    );
+    expect(tooLong!.addressLocal).toBe("");
+  });
+
   test("senza orari nel payload → hours è undefined", () => {
     const payload = makePreviewPayload({
       hours: undefined,
