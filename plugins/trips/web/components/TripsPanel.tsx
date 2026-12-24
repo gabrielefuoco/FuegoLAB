@@ -148,6 +148,9 @@ export function TripsPanel({
   const dayDate = activeDay ? compactDayDate(activeDay) : null;
   const dayMeta = dayDate ? `${dayDate} · ${stageCountLabel}` : stageCountLabel;
   const showDayTitle = activeDay ? !isGenericDayTitle(activeDay.title) : false;
+  const showAnchorApprox = Boolean(
+    activeDay?.anchorApprox && activeDay.anchorLat != null,
+  );
 
   if (loading) {
     return (
@@ -226,7 +229,17 @@ export function TripsPanel({
                     {activeDay.title}
                   </h3>
                 )}
-                <p className="truncate text-data text-muted">{dayMeta}</p>
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-data text-muted">
+                  <span className="truncate">{dayMeta}</span>
+                  {showAnchorApprox && (
+                    <span
+                      data-anchor-approx="true"
+                      className="inline-flex items-center rounded-badge bg-warning-soft px-1.5 py-0.5 text-micro font-medium text-warning"
+                    >
+                      {t("trips.anchorApprox")}
+                    </span>
+                  )}
+                </p>
               </div>
 
               {activeStages.length === 0 ? (

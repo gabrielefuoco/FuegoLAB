@@ -303,9 +303,9 @@ describe("TripsPanel — timeline in sola lettura", () => {
 
     await attendi(() => host.querySelector("li img") !== null);
 
-    // s1 ha coordinate+indirizzo → chiamata a /api/places/photos; s2 senza coordinate né indirizzo → nessuna chiamata
+    // s1 ha coordinate+indirizzo+placeId → chiamata a /api/places/photos con placeId; s2 nulla → nessuna chiamata
     expect(requestedUrls).toEqual([
-      "/api/places/photos?name=Wawel&address=Wawel%205%2C%20Cracovia&lat=50.0546&lng=19.9354&limit=10",
+      "/api/places/photos?placeId=ChIJ-wawel&name=Wawel&address=Wawel%205%2C%20Cracovia&lat=50.0546&lng=19.9354&limit=10",
     ]);
 
     const items = [...host.querySelectorAll("ul > li.stage-card")];
@@ -575,6 +575,146 @@ describe("TripsPanel — timeline in sola lettura", () => {
     });
     expect(senzaTappe.textContent).toContain("Nessuna tappa in questo giorno");
     expect(senzaTappe.textContent).toContain("Chiedi al Pianificatore");
+  });
+
+  test("campi luogo (ticket 251): indirizzo locale+EN, rating senza attribuzione, orari solo nel dettaglio, placeId nelle foto, posizione stimata", async () => {
+    const requestedUrls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requestedUrls.push(String(input));
+      return new Response(JSON.stringify({ photos: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    const fullStage = makeStage({
+      id: "p1",
+      dayId: "d1",
+      sortOrder: 0,
+      activityTitle: "Partenone",
+      locationAddress: "vecchio fallback",
+      placeId: "ChIJ-parthenon",
+      lat: 37.9715,
+      lng: 23.7257,
+      place: {
+        name: "Partenone",
+        addressLocal: "Διονυσίου Αρεοπαγίτου, Αθήνα",
+        addressEn: "Dionysiou Areopagitou, Athens",
+        hours: ["Lunedì: 08:00–20:00", "Martedì: 08:00–20:00"],
+        rating: 4.6,
+        reviews: 1487,
+        photos: [],
+        approx: false,
+      },
+    });
+    const ratingOnlyStage = makeStage({
+      id: "p2",
+      dayId: "d1",
+      sortOrder: 1,
+      activityTitle: "Taverna",
+      locationAddress: "Plaka 12",
+      place: {
+        name: "Taverna",
+        addressLocal: "Plaka 12",
+        addressEn: null,
+        hours: null,
+        rating: 4.2,
+        reviews: null,
+        photos: [],
+        approx: false,
+      },
+    });
+    const noRatingStage = makeStage({
+      id: "p3",
+      dayId: "d1",
+      sortOrder: 2,
+      activityTitle: "Parco",
+      locationAddress: "Via del Parco",
+      place: {
+        name: "Parco",
+        addressLocal: "Via del Parco",
+        addressEn: "Via del Parco",
+        hours: null,
+        rating: null,
+        reviews: null,
+        photos: [],
+        approx: false,
+      },
+    });
+
+    const host = pannello({
+      days: [
+        makeDay({
+          id: "d1",
+          title: "Giorno 1",
+          anchorApprox: true,
+          anchorLat: 37.9755,
+          anchorLng: 23.7348,
+        }),
+      ],
+      stagesByDay: { d1: [fullStage, ratingOnlyStage, noRatingStage] },
+      documentsByStage: {},
+    });
+
+    await attendi(() => requestedUrls.length > 0);
+    expect(requestedUrls[0]).toContain("placeId=ChIJ-parthenon");
+
+    // «posizione stimata» visibile nell'header del giorno quando anchorApprox && anchorLat != null
+    expect(host.querySelector('[data-anchor-approx="true"]')?.textContent).toBe(
+      "posizione stimata",
+    );
+
+    const items = [...host.querySelectorAll("ul > li.stage-card")];
+    // Indirizzo locale principale + EN secondario in card
+    expect(items[0]!.textContent).toContain("Διονυσίου Αρεοπαγίτου, Αθήνα");
+    expect(items[0]!.querySelector('[data-stage-address-secondary="true"]')?.textContent).toBe(
+      "Dionysiou Areopagitou, Athens",
+    );
+    // Rating + recensioni senza attribuzione Google
+    expect(items[0]!.querySelector('[data-stage-rating="true"]')?.textContent).toBe(
+      "★ 4,6 · 1.487 recensioni",
+    );
+    expect(host.textContent).not.toContain("Dati Google");
+
+    // Rating senza recensioni → niente «·» orfano
+    expect(items[1]!.querySelector('[data-stage-rating="true"]')?.textContent).toBe("★ 4,2");
+    expect(items[1]!.querySelector('[data-stage-address-secondary="true"]')).toBeNull();
+
+    // Rating assente → nessun nodo rating e nessuna stella/virgola orfana
+    expect(items[2]!.querySelector('[data-stage-rating="true"]')).toBeNull();
+    expect(items[2]!.querySelector('[data-stage-address-secondary="true"]')).toBeNull();
+    expect(items[2]!.textContent).not.toContain("★");
+
+    // Orari nel dettaglio (body chiuso ha inert): apro la card per verificare
+    const firstBody = items[0]!.querySelector('[data-stage-body="true"]')!;
+    expect(firstBody.hasAttribute("inert")).toBe(true);
+    const hoursBlock = firstBody.querySelector('[data-stage-hours="true"]');
+    expect(hoursBlock).not.toBeNull();
+    // Fuori dal dettaglio (header button) non devono comparire gli orari
+    const headerBtn = items[0]!.querySelector("button[aria-expanded]")!;
+    expect(headerBtn.textContent).not.toContain("Lunedì: 08:00–20:00");
+
+    clicca(headerBtn);
+    expect(firstBody.hasAttribute("inert")).toBe(false);
+    expect(hoursBlock!.textContent).toContain("Orari di apertura");
+    expect(hoursBlock!.textContent).toContain("Lunedì: 08:00–20:00");
+    expect(hoursBlock!.textContent).toContain("Martedì: 08:00–20:00");
+  });
+
+  test("senza anchorApprox (o senza anchorLat) non mostra l'etichetta «posizione stimata»", () => {
+    const host = pannello({
+      days: [
+        makeDay({
+          id: "d1",
+          title: "Giorno 1",
+          anchorApprox: true,
+          anchorLat: null,
+        }),
+      ],
+      stagesByDay: { d1: [] },
+      documentsByStage: {},
+    });
+    expect(host.querySelector('[data-anchor-approx="true"]')).toBeNull();
   });
 
   test("caricamento e errore: scheletri e «Riprova»", () => {
@@ -851,6 +991,56 @@ describe("TripMap — Leaflet + OSM (ticket 250)", () => {
     );
     expect(empty.log.markers).toHaveLength(0);
     expect(host.textContent).toContain("Nessuna tappa con coordinate da mostrare");
+    // Il popup mostra indirizzo locale principale + EN secondario se presente
+    act(() => radice?.unmount());
+    radice = null;
+
+    const popupDay = makeDay({
+      id: "d1",
+      title: "Giorno 1",
+      anchorApprox: true,
+      anchorLat: 37.9755,
+      anchorLng: 23.7348,
+    });
+    const { adapter: a2, log: l2 } = fakeLeaflet();
+    const h2 = monta(
+      <TripMap
+        days={[popupDay]}
+        stagesByDay={{
+          d1: [
+            makeStage({
+              id: "p1",
+              dayId: "d1",
+              activityTitle: "Acropoli",
+              lat: 37.9715,
+              lng: 23.7257,
+              place: {
+                name: "Acropoli",
+                addressLocal: "Ακρόπολη, Αθήνα",
+                addressEn: "Acropolis, Athens",
+                hours: null,
+                rating: 4.8,
+                reviews: 50000,
+                photos: [],
+                approx: false,
+              },
+            }),
+          ],
+        }}
+        selectedDay={popupDay}
+        leaflet={a2}
+      />,
+    );
+    const p2 = l2.markers[0]!.popup as HTMLElement;
+    expect(p2.querySelector('[data-trip-popup-address="primary"]')?.textContent).toBe(
+      "Ακρόπολη, Αθήνα",
+    );
+    expect(p2.querySelector('[data-trip-popup-address="secondary"]')?.textContent).toBe(
+      "Acropolis, Athens",
+    );
+    expect(h2.querySelector('[data-anchor-approx="true"]')?.textContent).toBe(
+      "posizione stimata",
+    );
   });
 
   test("TripsPanel usa contenitore scorrevole min-h-0 flex-1 e shrink-0 su testata/linguette/sezione", () => {

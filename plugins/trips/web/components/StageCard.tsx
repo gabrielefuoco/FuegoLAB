@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ChevronDown,
+  Clock,
   ExternalLink,
   MapPin,
   Paperclip,
@@ -13,8 +14,12 @@ import type { TripDocument, TripStage } from "../../types";
 import { stageIcon } from "../stageIcon";
 import {
   descriptionPreview,
+  formatRatingIt,
+  formatReviewsIt,
   hasValidStagePhotoCoordinates,
   mapsUrl,
+  stageAddresses,
+  stageHours,
   stagePhotoUrl,
   stagePhotosListUrl,
   type StagePhotoEntry,
@@ -119,6 +124,26 @@ export function StageCard({
   const fallbackPhotoUrl = stagePhotoUrl(stage, 0);
   const hasMapCoordinates = hasValidStagePhotoCoordinates(stage);
   const link = mapsUrl(stage);
+  const addresses = stageAddresses(stage);
+  const hours = stageHours(stage);
+  const rawRating = stage.place?.rating;
+  const ratingText =
+    typeof rawRating === "number" && Number.isFinite(rawRating)
+      ? formatRatingIt(rawRating)
+      : null;
+  const rawReviews = stage.place?.reviews;
+  const reviewsLabel =
+    typeof rawReviews === "number" && Number.isFinite(rawReviews) && rawReviews > 0
+      ? Math.round(rawReviews) === 1
+        ? t("trips.stageReviewsOne")
+        : t("trips.stageReviewsCount", { count: formatReviewsIt(rawReviews) })
+      : null;
+  const ratingLine =
+    ratingText === null
+      ? null
+      : reviewsLabel !== null
+        ? t("trips.stageRatingWithReviews", { rating: ratingText, reviews: reviewsLabel })
+        : t("trips.stageRatingOnly", { rating: ratingText });
   const preview = stage.description ? descriptionPreview(stage.description) : "";
   const iconSymbol = stageIcon(stage.icon);
   const timeParts = splitTimeSlot(stage.timeSlot);
@@ -243,13 +268,32 @@ export function StageCard({
       <span className="block break-words text-title font-medium text-primary">
         {stage.activityTitle}
       </span>
-      {stage.locationAddress && (
+      {addresses.primary && (
         <span className="mt-0.5 flex items-start gap-1 text-meta text-secondary">
           <MapPin
             className="mt-0.5 h-3 w-3 shrink-0 text-muted"
             aria-hidden="true"
           />
-          <span className="min-w-0 break-words">{stage.locationAddress}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block break-words">{addresses.primary}</span>
+            {addresses.secondary && (
+              <span
+                data-stage-address-secondary="true"
+                className="block break-words text-micro text-muted"
+              >
+                {addresses.secondary}
+              </span>
+            )}
+          </span>
+        </span>
+      )}
+      {ratingLine && ratingText && (
+        <span
+          data-stage-rating="true"
+          aria-label={t("trips.stageRatingAria", { rating: ratingText })}
+          className="mt-0.5 block text-micro tabular-nums text-secondary"
+        >
+          {ratingLine}
         </span>
       )}
       {preview.length > 0 && (
@@ -388,6 +432,28 @@ export function StageCard({
 
                   {stage.description && (
                     <Markdown source={stage.description} className="text-meta text-secondary" />
+                  )}
+
+                  {hours.length > 0 && (
+                    <div
+                      data-stage-hours="true"
+                      className="flex flex-col gap-1"
+                    >
+                      <p className="flex items-center gap-1.5 text-micro font-medium uppercase tracking-wider text-muted">
+                        <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{t("trips.stageHoursTitle")}</span>
+                      </p>
+                      <ul className="flex flex-col gap-0.5">
+                        {hours.map((line, index) => (
+                          <li
+                            key={`${index}-${line}`}
+                            className="text-micro text-secondary"
+                          >
+                            {line}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   )}
 
                   {stage.subSteps.length > 0 && (

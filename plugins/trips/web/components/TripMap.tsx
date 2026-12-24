@@ -13,7 +13,7 @@ import {
   visibleMarkers,
   type MapMarker,
 } from "../mapUtils";
-import { descriptionPreview } from "../tripUtils";
+import { descriptionPreview, stageAddresses } from "../tripUtils";
 
 export interface LeafletLikeMap {
   setView(center: [number, number], zoom: number): unknown;
@@ -140,12 +140,20 @@ function buildStagePopup(marker: MapMarker): HTMLElement {
     root.appendChild(time);
   }
 
-  const address = stage.locationAddress?.trim() ?? "";
-  if (address.length > 0) {
+  const addresses = stageAddresses(stage);
+  if (addresses.primary) {
     const place = document.createElement("p");
     place.className = "m-0 text-micro text-secondary";
-    place.textContent = address;
+    place.dataset.tripPopupAddress = "primary";
+    place.textContent = addresses.primary;
     root.appendChild(place);
+    if (addresses.secondary) {
+      const secondaryPlace = document.createElement("p");
+      secondaryPlace.className = "m-0 text-micro text-muted";
+      secondaryPlace.dataset.tripPopupAddress = "secondary";
+      secondaryPlace.textContent = addresses.secondary;
+      root.appendChild(secondaryPlace);
+    }
   }
 
   if (stage.description) {
@@ -227,6 +235,9 @@ export function TripMap({
   }, [days, stagesByDay]);
 
   const routeHref = selectedDay ? dayRouteLinkForStages(dayStages) : null;
+  const showAnchorApprox = Boolean(
+    selectedDay?.anchorApprox && selectedDay.anchorLat != null,
+  );
 
   // 1) Inizializza la mappa Leaflet + tile OpenStreetMap una volta per contenitore/adapter.
   useEffect(() => {
@@ -351,6 +362,17 @@ export function TripMap({
           {withoutCoords === 1
             ? t("trips.mapWithoutCoordsOne")
             : t("trips.mapWithoutCoords", { count: withoutCoords })}
+        </p>
+      )}
+
+      {showAnchorApprox && (
+        <p className="text-micro text-warning">
+          <span
+            data-anchor-approx="true"
+            className="inline-flex items-center rounded-badge bg-warning-soft px-1.5 py-0.5 font-medium text-warning"
+          >
+            {t("trips.anchorApprox")}
+          </span>
         </p>
       )}
 

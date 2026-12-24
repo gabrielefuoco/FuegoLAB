@@ -14,6 +14,10 @@ import {
   resolveSelectedDayId,
   sortDays,
   sortStages,
+  formatRatingIt,
+  formatReviewsIt,
+  stageAddresses,
+  stageHours,
   stagePhotoUrl,
   stagePhotosListUrl,
   tripDateRange,
@@ -316,5 +320,119 @@ describe("luoghi, foto e bozze chat", () => {
     ).toBe(
       "/api/places/photos?name=Wawel&address=Wawel%205%2C%20Cracovia&lat=50.0546&lng=19.9354&limit=10",
     );
+
+    // placeId incluso nelle URL foto quando presente (anche da solo senza coordinate né indirizzo)
+    expect(
+      stagePhotoUrl(
+        makeStage({
+          activityTitle: "Partenone",
+          placeId: "ChIJ-parthenon",
+        }),
+      ),
+    ).toBe("/api/places/photo?placeId=ChIJ-parthenon&name=Partenone&i=0");
+    expect(
+      stagePhotosListUrl(
+        makeStage({
+          activityTitle: "Wawel",
+          locationAddress: "Wawel 5, Cracovia",
+          lat: 50.0546,
+          lng: 19.9354,
+          placeId: "ChIJ-wawel",
+        }),
+      ),
+    ).toBe(
+      "/api/places/photos?placeId=ChIJ-wawel&name=Wawel&address=Wawel%205%2C%20Cracovia&lat=50.0546&lng=19.9354&limit=10",
+    );
+  });
+
+  test("stageAddresses, stageHours, formatRatingIt e formatReviewsIt (ticket 251)", () => {
+    // Indirizzo locale principale + EN secondario se diverso
+    expect(
+      stageAddresses(
+        makeStage({
+          locationAddress: "vecchio indirizzo",
+          place: {
+            name: "Partenone",
+            addressLocal: "Διονυσίου Αρεοπαγίτου, Αθήνα",
+            addressEn: "Dionysiou Areopagitou, Athens",
+            hours: ["Lunedì: 08:00–20:00", "  "],
+            rating: 4.6,
+            reviews: 1487,
+            photos: [],
+            approx: false,
+          },
+        }),
+      ),
+    ).toEqual({
+      primary: "Διονυσίου Αρεοπαγίτου, Αθήνα",
+      secondary: "Dionysiou Areopagitou, Athens",
+    });
+
+    // Niente riga secondaria se EN coincide col locale (case-insensitive)
+    expect(
+      stageAddresses(
+        makeStage({
+          place: {
+            name: "Wawel",
+            addressLocal: "Wawel 5, Kraków",
+            addressEn: "wawel 5, kraków",
+            hours: null,
+            rating: null,
+            reviews: null,
+            photos: [],
+            approx: false,
+          },
+        }),
+      ),
+    ).toEqual({ primary: "Wawel 5, Kraków", secondary: null });
+
+    // Tappa vecchia senza place → fallback su locationAddress
+    expect(
+      stageAddresses(makeStage({ locationAddress: "Stephansplatz 3, Wien" })),
+    ).toEqual({ primary: "Stephansplatz 3, Wien", secondary: null });
+
+    // Solo addressEn
+    expect(
+      stageAddresses(
+        makeStage({
+          locationAddress: null,
+          place: {
+            name: "X",
+            addressLocal: "",
+            addressEn: "Main Street 1",
+            hours: null,
+            rating: null,
+            reviews: null,
+            photos: [],
+            approx: true,
+          },
+        }),
+      ),
+    ).toEqual({ primary: "Main Street 1", secondary: null });
+
+    // Orari filtrati
+    expect(
+      stageHours(
+        makeStage({
+          place: {
+            name: "Museo",
+            addressLocal: "Via Roma 1",
+            addressEn: null,
+            hours: ["Lunedì: chiuso", "", "Martedì: 09:00–18:00"],
+            rating: null,
+            reviews: null,
+            photos: [],
+            approx: false,
+          },
+        }),
+      ),
+    ).toEqual(["Lunedì: chiuso", "Martedì: 09:00–18:00"]);
+    expect(stageHours(makeStage())).toEqual([]);
+
+    // Formattazione italiana di rating e recensioni
+    expect(formatRatingIt(4.6)).toBe("4,6");
+    expect(formatRatingIt(4)).toBe("4,0");
+    expect(formatReviewsIt(1487)).toBe("1.487");
+    expect(formatReviewsIt(12)).toBe("12");
   });
 });

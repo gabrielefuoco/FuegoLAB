@@ -372,17 +372,69 @@ export function hasValidStagePhotoCoordinates(
   );
 }
 
+export interface StageAddresses {
+  /** Indirizzo principale: `place.addressLocal`, poi `stage.locationAddress`, poi `place.addressEn`. */
+  primary: string | null;
+  /** Riga secondaria: `place.addressEn` solo se presente e diverso da `primary`. */
+  secondary: string | null;
+}
+
+/**
+ * Risolve indirizzo principale e secondario di una tappa (ticket 251): lingua locale
+ * come principale, traduzione EN/IT come riga secondaria piccola se diversa; fallback su
+ * `locationAddress` per le tappe senza record `place`.
+ */
+export function stageAddresses(
+  stage: Pick<TripStage, "locationAddress" | "place">,
+): StageAddresses {
+  const local = stage.place?.addressLocal?.trim() ?? "";
+  const en = stage.place?.addressEn?.trim() ?? "";
+  const fallback = stage.locationAddress?.trim() ?? "";
+  const primary = local || fallback || en || null;
+  const secondary =
+    en.length > 0 && primary !== null && en.toLowerCase() !== primary.toLowerCase()
+      ? en
+      : null;
+  return { primary, secondary };
+}
+
+/** Orari normalizzati del luogo (righe non vuote), o lista vuota se assenti. */
+export function stageHours(stage: Pick<TripStage, "place">): string[] {
+  const raw = stage.place?.hours;
+  if (!Array.isArray(raw)) return [];
+  return raw.map((line) => line.trim()).filter((line) => line.length > 0);
+}
+
+/** Formatta la valutazione numerica in stile italiano (es. `4.6` → `4,6`). */
+export function formatRatingIt(rating: number): string {
+  return rating.toFixed(1).replace(".", ",");
+}
+
+/** Formatta il numero di recensioni con separatore migliaia italiano (es. `1487` → `1.487`). */
+export function formatReviewsIt(reviews: number): string {
+  return Math.round(reviews)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
 function buildStagePhotoParams(
   stage: Pick<TripStage, "activityTitle" | "lat" | "lng"> & {
     locationAddress?: string | null;
+    placeId?: string | null;
+    place?: TripStage["place"];
   },
 ): string[] | null {
   const hasCoords = hasValidStagePhotoCoordinates(stage);
-  const address = stage.locationAddress?.trim() ?? "";
-  if (!hasCoords && address.length === 0) {
+  const address =
+    stage.locationAddress?.trim() || stage.place?.addressLocal?.trim() || "";
+  const placeId = stage.placeId?.trim() ?? "";
+  if (!hasCoords && address.length === 0 && placeId.length === 0) {
     return null;
   }
   const params: string[] = [];
+  if (placeId.length > 0) {
+    params.push(`placeId=${encodeURIComponent(placeId)}`);
+  }
   const title = stage.activityTitle.trim();
   if (title.length > 0) {
     params.push(`name=${encodeURIComponent(title)}`);
@@ -399,11 +451,13 @@ function buildStagePhotoParams(
 
 /**
  * URL della foto del luogo via proxy (`/api/places/photo`).
- * Richiede almeno coordinate valide (non entrambe 0) o un indirizzo valorizzato.
+ * Richiede almeno coordinate valide (non entrambe 0), un indirizzo o un `placeId`.
  */
 export function stagePhotoUrl(
   stage: Pick<TripStage, "activityTitle" | "lat" | "lng"> & {
     locationAddress?: string | null;
+    placeId?: string | null;
+    place?: TripStage["place"];
   },
   index = 0,
 ): string | null {
@@ -414,11 +468,13 @@ export function stagePhotoUrl(
 
 /**
  * URL della rotta JSON `/api/places/photos` per ottenere l'elenco reale di foto (fino a 10).
- * Omette coordinate assenti o `0,0`; restituisce `null` se mancano sia coordinate sia indirizzo.
+ * Omette coordinate assenti o `0,0`; restituisce `null` se mancano coordinate, indirizzo e `placeId`.
  */
 export function stagePhotosListUrl(
   stage: Pick<TripStage, "activityTitle" | "lat" | "lng"> & {
     locationAddress?: string | null;
+    placeId?: string | null;
+    place?: TripStage["place"];
   },
   limit = 10,
 ): string | null {
