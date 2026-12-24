@@ -98,6 +98,8 @@ export function HitlCard({
   // sarebbe un secondo primario per lo stesso gesto, quindi resta solo «Scarta».
   const submitsInBody = renderer.submitsInBody === true;
 
+  const isEditable = presentation.editable && !busy;
+
   return (
     <div className={shell}>
       <div>
@@ -114,13 +116,13 @@ export function HitlCard({
             `bg-surface`/`rounded-*`/`border-*`/`shadow-*` che il renderer del plugin usa
             quando vive fuori dalla card, così non si vedono box annidati. */}
         <div
-          className={cn(!presentation.editable && "pointer-events-none")}
-          aria-disabled={!presentation.editable}
+          className={cn(!isEditable && "pointer-events-none")}
+          aria-disabled={!isEditable}
         >
           <CardBody
             action={action}
             draft={draft}
-            disabled={busy || !presentation.editable}
+            disabled={!isEditable}
             onDraftChange={onDraftChange}
             onSubmit={(patch) => onConfirm(patch)}
           />

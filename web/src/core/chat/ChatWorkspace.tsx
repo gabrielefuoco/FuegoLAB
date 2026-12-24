@@ -275,12 +275,14 @@ function TurnActions({
   onActionResolved,
   onActionsCommitted,
   onUnauthorized,
+  disabled,
 }: {
   actions?: PendingAction[];
   hitlRenderers: ChatWorkspaceProps["hitlRenderers"];
   onActionResolved: (updated: PendingAction) => void;
   onActionsCommitted?: ChatWorkspaceProps["onActionsCommitted"];
   onUnauthorized: () => void;
+  disabled?: boolean;
 }) {
   if (!actions || actions.length === 0) return null;
   return (
@@ -290,6 +292,7 @@ function TurnActions({
       onActionResolved={onActionResolved}
       onActionsCommitted={onActionsCommitted}
       onUnauthorized={onUnauthorized}
+      disabled={disabled}
     />
   );
 }
@@ -2244,6 +2247,9 @@ export function ChatWorkspace({
               onActionResolved={handleActionResolved}
               onActionsCommitted={onActionsCommitted}
               onUnauthorized={handleUnauthorized}
+              // Finché il turno è in streaming la card resta visibile ma non cliccabile:
+              // evita conferme o clic transitori prima della chiusura del turno.
+              disabled
             />
             </div>
             </div>
