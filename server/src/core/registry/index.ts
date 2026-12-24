@@ -4,6 +4,7 @@ import {
   type BackendPluginSource,
   type RegisteredBackendApp,
 } from "./defineBackendApp";
+import { setDefaultHitlAppLookup } from "../hitl/nature";
 import { backendPluginSources as generatedSources } from "./generated";
 import type { BackendAppDefinition } from "./types";
 
@@ -36,6 +37,12 @@ export const backendRegistry = createBackendRegistry(
 export function getBackendApp(appId: string): BackendAppDefinition | undefined {
   return backendRegistry.get(appId);
 }
+
+// Il registry è la sorgente della **natura** delle card HITL (`post`/`confirm`): la si
+// registra qui una volta sola, così chi risolve la natura senza un `getApp` esplicito
+// (es. `proposePendingAction` chiamato da un plugin) non deve importare questo modulo —
+// sarebbe un ciclo `propose → registry → plugin → propose`.
+setDefaultHitlAppLookup(getBackendApp);
 
 export { createScopedApp, crossReadTables } from "./scope";
 export {

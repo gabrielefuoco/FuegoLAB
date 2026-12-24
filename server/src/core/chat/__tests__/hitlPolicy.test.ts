@@ -14,10 +14,14 @@
  * Le due prove convivono in questo file, ed è il punto: una politica sola non va bene per
  * entrambi i mondi, quindi si sceglie per **origine dell'elemento in coda** — l'unica cosa
  * che il drain può sempre leggere.
+ *
+ * Ticket film-v2/01: `require-answer` scade solo le card `confirm`; una `post` (dichiarata
+ * dall'handler) è esente e resta lì per l'utente, anche se nata in un run di routine.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
+import { Type } from "typebox";
 import type { AppEnv } from "../../auth/types";
 import { errorHandler } from "../../http/errors";
 import type {
@@ -37,7 +41,7 @@ import {
   routineRuns,
 } from "../../db/schema";
 import { createTempTestDb, type TempTestDb } from "../../testing/db";
-import { proposePendingAction } from "../../hitl";
+import { defineHitlHandler, proposePendingAction } from "../../hitl";
 import { createAutomationGuard } from "../../automation/guard";
 import { createAutomationRoutes } from "../../automation/routes";
 import { readDelivery } from "../../automation/turns";
@@ -66,6 +70,8 @@ function track(tdb: TempTestDb): TempTestDb {
 const APP_ID = "libreria";
 const AGENT_ID = "librarian";
 const ACTION_TYPE = "books.propose_actions";
+/** La stessa app, ma con una card dichiarata `post` (ticket film-v2/01). */
+const POST_ACTION_TYPE = "books.post";
 const USER_ID = "u1";
 /** Porta finta della porta locale: l'host deve essere esattamente questo. */
 const AUTOMATION_PORT = 3018;
@@ -80,7 +86,15 @@ const appDef: BackendAppDefinition = {
       createTools: () => [],
     },
   },
-  hitlHandlers: {},
+  hitlHandlers: {
+    // Solo la `post` è registrata: `books.propose_actions` resta senza handler → natura
+    // di default `confirm`, che è ci che i test del ticket 153 si aspettano.
+    [POST_ACTION_TYPE]: defineHitlHandler({
+      nature: "post",
+      payloadSchema: Type.Object({ note: Type.String() }),
+      commit: () => ({ ok: true }),
+    }),
+  },
   mountRoutes: () => {},
 };
 
@@ -242,7 +256,7 @@ function createHarness(onTurn: (turn: RunningTurn) => void): Harness {
           actionType: actionType ?? ACTION_TYPE,
           payload: { note: "fissa questa pagina" },
         },
-        { database: tdb.hitlDb },
+        { database: tdb.hitlDb, getApp },
       ).action.id,
     actionRows: () => tdb.db.select().from(pendingActions).all(),
   };
@@ -326,6 +340,54 @@ describe("ticket 153 — HITL in un run di routine", () => {
 
     // Il prossimo run non si porta dietro la card: in chat non resta niente `pending`.
     expect(h.actionRows().filter((row) => row.status === "pending")).toHaveLength(0);
+  });
+
+  test("require-answer esenta i post: il run di routine è completed e la card resta lì per l'utente", async () => {
+    // Ticket film-v2/01: una card `post` nasce proprio per sopravvivere al run che l'ha
+    // creata (es. i voti da proporre la mattina). Non è una domanda senza risposta: non
+    // deve far fallire il run né scadere. Una `confirm` nello stesso run scade come prima.
+    let post = "";
+    let confirm = "";
+    const h = createHarness((turn) => {
+      post = h.propose({
+        chatId: turn.chatId,
+        turnId: turn.turnId,
+        actionType: POST_ACTION_TYPE,
+      });
+      confirm = h.propose({ chatId: turn.chatId, turnId: turn.turnId });
+    });
+
+    const routineId = h.newRoutine();
+    h.newChat();
+    const runId = await runRoutine(h, { routineId });
+
+    // La `post` resta `pending`; la `confirm` di quel turno fa scattare `HITL_NO_ANSWER`.
+    expect(actionRow(h.tdb, post).status).toBe("pending");
+    expect(actionRow(h.tdb, post).resolvedAt).toBeNull();
+    expect(actionRow(h.tdb, confirm).status).toBe("expired");
+    const run = runRow(h.tdb, runId);
+    expect(run.status).toBe("failed");
+    expect(run.errorCode).toBe(HITL_NO_ANSWER);
+  });
+
+  test("require-answer con solo post: nessun HITL_NO_ANSWER, il run è completed", async () => {
+    let post = "";
+    const h = createHarness((turn) => {
+      post = h.propose({
+        chatId: turn.chatId,
+        turnId: turn.turnId,
+        actionType: POST_ACTION_TYPE,
+      });
+    });
+
+    const routineId = h.newRoutine();
+    h.newChat();
+    const runId = await runRoutine(h, { routineId });
+
+    const run = runRow(h.tdb, runId);
+    expect(run.status).toBe("completed");
+    expect(run.errorCode).toBeNull();
+    expect(actionRow(h.tdb, post).status).toBe("pending");
   });
 
   test("keep: la porta locale (/api/v1) lascia la card pending e il delivery completed", async () => {

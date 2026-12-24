@@ -10,6 +10,8 @@ import {
 } from "../db/schema";
 import { notify, type PresenceCheck } from "../notifications/notify";
 import { normalizeDedupeKey } from "./dedupeKey";
+import { expireSupersededConfirmActions } from "./expiry";
+import type { HitlAppLookup } from "./nature";
 
 export type HitlDatabase = typeof db;
 export type PendingActionRow = typeof pendingActions.$inferSelect;
@@ -135,12 +137,19 @@ export function validatePayloadWithSchema(
  * Deduplica su `(chatId, turnId, actionType, dedupeKey)` tramite l'indice unico parziale
  * `uq_pending_active_dedupe`: nessuna scansione in memoria dei candidati, nessun parse dei
  * payload altrui. Una proposta con `dedupeKey` `null` non viene mai deduplicata.
+ *
+ * Nella **stessa transazione** dell'inserimento scadono le card `confirm` **superate**
+ * (ticket film-v2/01): quelle di altri turni che hanno già un messaggio utente dopo. La
+ * natura si risolve dall'handler registrato (`getApp`; senza, il default del registry
+ * registrato all'avvio — vedi `nature.ts`), quindi anche i plugin che chiamano questa
+ * funzione direttamente restano corretti.
  */
 export function proposePendingAction(
   input: ProposeActionInput,
-  deps: { database?: HitlDatabase } = {},
+  deps: { database?: HitlDatabase; getApp?: HitlAppLookup } = {},
 ): ProposeActionResult {
   const database = deps.database ?? db;
+  const getApp = deps.getApp;
   const dedupeKey = normalizeDedupeKey(input.dedupeKey);
   const instanceId = input.instanceId ?? null;
   const proposedBy = input.proposedBy ?? input.userId;
@@ -170,6 +179,7 @@ export function proposePendingAction(
         }
       }
 
+      const now = new Date();
       const [inserted] = tx
         .insert(pendingActions)
         .values({
@@ -183,11 +193,20 @@ export function proposePendingAction(
           actionType: input.actionType,
           payloadJson: JSON.stringify(input.payload),
           status: "pending",
-          createdAt: new Date(),
+          createdAt: now,
           dedupeKey,
         })
         .returning()
         .all();
+
+      // Solo una card **nuova** fa scadere le superate: una deduplicata non cambia il
+      // discorso della chat.
+      expireSupersededConfirmActions(tx, {
+        chatId: input.chatId,
+        turnId: input.turnId,
+        getApp,
+        now,
+      });
 
       return {
         action: toPendingActionDto(inserted, { database }),

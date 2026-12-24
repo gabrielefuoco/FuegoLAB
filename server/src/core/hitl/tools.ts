@@ -9,7 +9,10 @@ import {
 import { Type } from "typebox";
 import { db as defaultDb } from "../db/client";
 import { pendingActions } from "../db/schema";
+import { getBackendApp } from "../registry";
 import type { CustomToolDefinition, ToolContext } from "../registry/types";
+import { expireOverdueConfirmActionsForChat } from "./expiry";
+import { isPostNature, type HitlAppLookup } from "./nature";
 import { labelFromPayload, parseResultJson } from "./outcome";
 import { proposePendingAction, type HitlDatabase, type PendingActionRow } from "./propose";
 import { canDecideAction } from "./service";
@@ -38,6 +41,11 @@ const MAX_STATUS_LIMIT = 50;
 export interface HitlToolsParams {
   ctx: ToolContext;
   database?: HitlDatabase;
+  /**
+   * Risoluzione app → handler: serve a leggere la **natura** delle card (`post`/`confirm`).
+   * Default: il registry vero, così la natura dichiarata dall'handler è l'unica verità.
+   */
+  getApp?: HitlAppLookup;
   now?: () => Date;
 }
 
@@ -195,8 +203,23 @@ function formatActionLine(row: PendingActionRow): string {
 
 export function createHitlTools(params: HitlToolsParams): CustomToolDefinition[] {
   const database = params.database ?? (defaultDb as unknown as HitlDatabase);
+  const getApp = params.getApp ?? getBackendApp;
   const now = params.now ?? (() => new Date());
   const { ctx } = params;
+
+  /**
+   * TTL 24h lazy (ticket film-v2/01): prima di leggere le proprie card, l'agente fa
+   * scattare le scadenze già maturate — così `hitl_status` non gli mostra come `pending`
+   * una card che l'utente non vedrebbe più.
+   */
+  const sweepOverdue = () => {
+    if (!ctx.chatId) return;
+    expireOverdueConfirmActionsForChat(database, {
+      chatId: ctx.chatId,
+      getApp,
+      now: now(),
+    });
+  };
 
   return [
     {
@@ -209,6 +232,7 @@ export function createHitlTools(params: HitlToolsParams): CustomToolDefinition[]
         _toolCallId: string,
         input: { actionId?: string; ids?: string[]; limit?: number },
       ) {
+        sweepOverdue();
         const requestedIds = collectRequestedIds(input ?? {});
         const visible =
           requestedIds.length > 0
@@ -236,15 +260,17 @@ export function createHitlTools(params: HitlToolsParams): CustomToolDefinition[]
       name: HITL_WAIT_TOOL,
       label: HITL_TOOL_LABELS[HITL_WAIT_TOOL]!,
       description: [
-        "Registra un'attesa asincrona su una o più proposte HITL ancora pending (`actionId` o `ids`) e CHIUDI il turno:",
+        "Registra un'attesa asincrona su una o più proposte HITL `confirm` ancora pending (`actionId` o `ids`) e CHIUDI il turno:",
         "quando l'utente conferma o rifiuta la card vieni risvegliato automaticamente in chat con l'esito.",
         "Se la proposta è già stata decisa non apre l'attesa e restituisce subito lo stato attuale.",
+        "Le proposte `post` non aprono attese: restano in chat per l'utente e non serve aspettarle.",
       ].join(" "),
       parameters: HitlWaitParams,
       async execute(
         _toolCallId: string,
         input: { actionId?: string; ids?: string[]; note?: string },
       ) {
+        sweepOverdue();
         const requestedIds = collectRequestedIds(input ?? {});
         if (requestedIds.length === 0) {
           return textResult(
@@ -289,7 +315,34 @@ export function createHitlTools(params: HitlToolsParams): CustomToolDefinition[]
           return textResult(lines.join("\n"));
         }
 
-        const opened = pendingRows.map((row) => ({
+        // La natura decide chi può aprire un'attesa: solo le `confirm` la richiedono. Un
+        // `post` è un messaggio da leggere quando si vuole — non c'è niente da aspettare.
+        const postRows = pendingRows.filter((row) =>
+          isPostNature(getApp, row.appId, row.actionType),
+        );
+        const waitableRows = pendingRows.filter(
+          (row) => !isPostNature(getApp, row.appId, row.actionType),
+        );
+
+        if (waitableRows.length === 0) {
+          const lines = [
+            "Nessuna attesa aperta: le proposte indicate sono `post` — restano in chat per l'utente e non serve aspettarle.",
+            ...postRows.map(formatActionLine),
+          ];
+          if (decidedRows.length > 0) {
+            lines.push("", "Già decise:", ...decidedRows.map(formatActionLine));
+          }
+          if (notFoundIds.length > 0) {
+            lines.push("", `Non trovate in questa chat: ${notFoundIds.join(", ")}`);
+          }
+          lines.push(
+            "",
+            "NON chiudere il turno in attesa: procedi subito (o chiudi il turno normalmente).",
+          );
+          return textResult(lines.join("\n"));
+        }
+
+        const opened = waitableRows.map((row) => ({
           row,
           ...openHitlWait(database, {
             id: crypto.randomUUID(),
@@ -318,6 +371,13 @@ export function createHitlTools(params: HitlToolsParams): CustomToolDefinition[]
           ),
         ];
 
+        if (postRows.length > 0) {
+          lines.push(
+            "",
+            "Nessuna attesa per queste proposte `post` (restano in chat per l'utente):",
+            ...postRows.map(formatActionLine),
+          );
+        }
         if (decidedRows.length > 0) {
           lines.push("", "Già decise:", ...decidedRows.map(formatActionLine));
         }
@@ -370,7 +430,7 @@ export function createHitlTools(params: HitlToolsParams): CustomToolDefinition[]
             payload,
             dedupeKey: null,
           },
-          { database },
+          { database, getApp },
         );
         if (!deduplicated) {
           ctx.emitHitlProposed(action);

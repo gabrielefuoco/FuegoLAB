@@ -7,6 +7,8 @@ import { Hono } from "hono";
 import type { AppEnv } from "../auth/types";
 import type { ChatDb } from "../chat/messagesRepo";
 import { db as defaultDb } from "../db/client";
+import type { HitlAppLookup } from "../hitl/nature";
+import { getBackendApp as defaultGetBackendApp } from "../registry";
 import { listPendingHitlForUser, listRecentRoutineRunsForUser } from "./store";
 
 /**
@@ -27,6 +29,13 @@ import { listPendingHitlForUser, listRecentRoutineRunsForUser } from "./store";
  */
 export interface InboxRoutesDeps {
   db?: ChatDb;
+  /**
+   * Risoluzione app → handler: serve al TTL 24h lazy (la natura `confirm`/`post` vive
+   * sull'handler, non in tabella). Default: il registry vero.
+   */
+  getApp?: HitlAppLookup;
+  /** Orologio iniettabile (test del TTL senza `sleep`). */
+  now?: () => Date;
 }
 
 function intQuery(
@@ -43,6 +52,7 @@ function intQuery(
 
 export function createInboxRoutes(deps: InboxRoutesDeps = {}): Hono<AppEnv> {
   const db = deps.db ?? defaultDb;
+  const getApp = deps.getApp ?? defaultGetBackendApp;
   const router = new Hono<AppEnv>();
 
   router.get("/inbox", (c) => {
@@ -65,6 +75,8 @@ export function createInboxRoutes(deps: InboxRoutesDeps = {}): Hono<AppEnv> {
       userId: user.id,
       limit,
       offset: hitlOffset,
+      getApp,
+      ...(deps.now ? { now: deps.now } : {}),
     });
     const runs = listRecentRoutineRunsForUser(db, {
       userId: user.id,
