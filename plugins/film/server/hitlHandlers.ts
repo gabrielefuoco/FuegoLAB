@@ -45,12 +45,22 @@ export const FILM_PROPOSAL_TYPES = [
 
 export type FilmProposalType = (typeof FILM_PROPOSAL_TYPES)[number];
 
+export const FilmMediumSchema = Type.Union([
+  Type.Literal("movie"),
+  Type.Literal("series"),
+]);
+
 export const FilmProposalSeedSchema = Type.Object(
   {
     tmdbId: Type.Integer({ minimum: 1 }),
     titolo: Type.String({ minLength: 1, maxLength: 200 }),
     anno: Type.Union([Type.String({ maxLength: 16 }), Type.Null()]),
     poster: Type.Union([Type.String({ maxLength: 2048 }), Type.Null()]),
+    /**
+     * Medium del titolo: la card mostra «Serie · Titolo» / «Film · Titolo».
+     * Opzionale per retrocompatibilità: le card già in chat (senza medium) restano valide.
+     */
+    medium: Type.Optional(FilmMediumSchema),
   },
   { additionalProperties: false },
 );
@@ -599,6 +609,11 @@ export const FilmVoteItemSchema = Type.Object(
     anno: Type.Union([Type.String({ maxLength: 16 }), Type.Null()]),
     poster: Type.Union([Type.String({ maxLength: 2048 }), Type.Null()]),
     choice: FilmVoteChoiceSchema,
+    /**
+     * Medium del titolo: la card mostra «Serie · Titolo» / «Film · Titolo».
+     * Opzionale per retrocompatibilità con le card `film.voti` già in chat.
+     */
+    medium: Type.Optional(FilmMediumSchema),
   },
   { additionalProperties: false },
 );

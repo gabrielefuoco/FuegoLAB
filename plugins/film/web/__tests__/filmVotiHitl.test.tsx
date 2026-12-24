@@ -272,3 +272,71 @@ describe("HITL film.voti (ticket 07)", () => {
     );
   });
 });
+
+describe("HITL film.voti — medium esplicito (ticket 05)", () => {
+  test("mostra «Serie · Titolo» / «Film · Titolo» quando il payload porta il medium", () => {
+    const renderer = filmHitlRenderers["film.voti"]!;
+    const base = makeAction();
+    const action = makeAction({
+      payload: {
+        ...base.payload,
+        items: [
+          {
+            tmdbId: 1420,
+            medium: "series",
+            titolo: "New Girl",
+            anno: "2011",
+            poster: null,
+            choice: "salta",
+          },
+          {
+            tmdbId: 603,
+            medium: "movie",
+            titolo: "Matrix",
+            anno: "1999",
+            poster: null,
+            choice: "salta",
+          },
+        ],
+      },
+    });
+    const container = monta(
+      <HitlCard
+        action={action}
+        renderer={renderer}
+        draft={action.payload}
+        onDraftChange={() => {}}
+        busy={false}
+        onConfirm={() => {}}
+        onReject={() => {}}
+      />,
+    );
+    expect(
+      container.querySelector('[data-testid="hitl-film-voti-titolo-1420"]')?.textContent,
+    ).toBe("Serie · New Girl");
+    expect(
+      container.querySelector('[data-testid="hitl-film-voti-titolo-603"]')?.textContent,
+    ).toBe("Film · Matrix");
+  });
+
+  test("payload vecchio senza medium: mostra il solo titolo, senza etichetta inventata", () => {
+    const renderer = filmHitlRenderers["film.voti"]!;
+    const action = makeAction();
+    const container = monta(
+      <HitlCard
+        action={action}
+        renderer={renderer}
+        draft={action.payload}
+        onDraftChange={() => {}}
+        busy={false}
+        onConfirm={() => {}}
+        onReject={() => {}}
+      />,
+    );
+    expect(
+      container.querySelector('[data-testid="hitl-film-voti-titolo-1"]')?.textContent,
+    ).toBe("Matrix");
+    expect(container.textContent).not.toContain("Film ·");
+    expect(container.textContent).not.toContain("Serie ·");
+  });
+});
