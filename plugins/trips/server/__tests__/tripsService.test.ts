@@ -170,15 +170,23 @@ describe("migration del plugin Viaggi", () => {
     expect(rows).toEqual([
       { plugin_id: "trips", filename: "0000_init_trips.sql", baseline: 0 },
       { plugin_id: "trips", filename: "0001_stage_place_id.sql", baseline: 0 },
+      { plugin_id: "trips", filename: "0002_day_anchor_approx.sql", baseline: 0 },
     ]);
   });
 
-  test("DB nuovo: 0000 + 0001 in ordine, la colonna `place_id` c'è ed è vuota", () => {
+  test("DB nuovo: 0000 + 0001 + 0002 in ordine, `place_id` e `anchor_approx` ci sono", () => {
     const harness = createHarness();
-    const columns = (
+    const stageColumns = (
       harness.sqlite.query("PRAGMA table_info('trips_stages')").all() as Array<{ name: string }>
     ).map((column) => column.name);
-    expect(columns).toContain("place_id");
+    expect(stageColumns).toContain("place_id");
+    const dayColumns = (
+      harness.sqlite.query("PRAGMA table_info('trips_days')").all() as Array<{ name: string }>
+    ).map((column) => column.name);
+    expect(dayColumns).toContain("anchor_approx");
+    // I giorni nuovi nascono con `anchorApprox: false`.
+    const day = harness.service.createDay(INSTANCE_A, { title: "Giorno 1" });
+    expect(day.anchorApprox).toBe(false);
   });
 
   test("DB esistente con tappe vecchie: la 0001 aggiunge `place_id` null e non tocca i dati", () => {
@@ -222,11 +230,14 @@ describe("migration del plugin Viaggi", () => {
        VALUES ('tappa-vecchia', 'viaggio-vecchio', 'giorno-vecchio', 0, 'Colosseo', 41.8902, 12.4922, 'Piazza del Colosseo 1, Roma', '["Ingresso"]', ${now})`,
     );
 
-    // Ora la cartella vera del plugin: la 0001 è l'unico file pendente.
+    // Ora la cartella vera del plugin: 0001 e 0002 sono i file pendenti, in ordine.
     const report = runPluginMigrations(sqlite, [
       { id: "trips", tableNames: tripsBackendApp.tableNames, migrationsDir: PLUGIN_MIGRATIONS_DIR },
     ]);
-    expect(report.applied).toEqual([{ pluginId: "trips", file: "0001_stage_place_id.sql" }]);
+    expect(report.applied).toEqual([
+      { pluginId: "trips", file: "0001_stage_place_id.sql" },
+      { pluginId: "trips", file: "0002_day_anchor_approx.sql" },
+    ]);
     expect(report.baselined).toEqual([]);
 
     const row = sqlite
@@ -252,6 +263,12 @@ describe("migration del plugin Viaggi", () => {
       place_id: null,
     });
 
+    // Il giorno di prima nasce con `anchor_approx` a 0 (coordinate non stimate da OSM).
+    const dayRow = sqlite
+      .query("SELECT anchor_approx FROM trips_days WHERE id = 'giorno-vecchio'")
+      .get() as { anchor_approx: number };
+    expect(dayRow.anchor_approx).toBe(0);
+
     // E il servizio la legge senza inciampare: `placeId` è null nel DTO.
     const service = createTripsService({ db: db as unknown as TripsDatabase });
     expect(service.listStages("viaggio-vecchio")[0]).toMatchObject({
@@ -259,6 +276,7 @@ describe("migration del plugin Viaggi", () => {
       activityTitle: "Colosseo",
       placeId: null,
     });
+    expect(service.listDays("viaggio-vecchio")[0]).toMatchObject({ anchorApprox: false });
   });
 });
 
@@ -699,8 +717,8 @@ describe("documenti nel workspace dell'istanza", () => {
   });
 });
 
-describe("geocodifica della tappa (fallback server)", () => {
-  test("indirizzo senza coordinate → usa il geocoder iniettato e torna le coordinate", async () => {
+describe("geocodifica dell'ancora del giorno (Nominatim, ticket 249)", () => {
+  test("anchorAddress senza coordinate → Nominatim iniettato, coordinate `approx`", async () => {
     const h = createHarness();
     const calls: string[] = [];
     const service = createTripsService({
@@ -708,26 +726,29 @@ describe("geocodifica della tappa (fallback server)", () => {
       dataDir: h.dataDir,
       geocode: async (query) => {
         calls.push(query);
-        return { lat: 50.0546, lng: 19.9354 };
+        return { lat: 38.6757, lng: 15.8997 };
       },
     });
-    const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
-    const stage = service.createStage(INSTANCE_A, {
-      dayId: day.id,
-      activityTitle: "Wawel",
-      locationAddress: "Wawel 5, Cracovia",
-    });
 
-    const coords = await service.geocodeStage(INSTANCE_A, {
-      locationAddress: "Wawel 5, Cracovia",
+    const coords = await service.geocodeDayAnchor(INSTANCE_A, {
+      anchorAddress: "Tropea, Vibo Valentia",
     });
-    expect(coords).toEqual({ lat: 50.0546, lng: 19.9354 });
-    expect(calls).toEqual(["Wawel 5, Cracovia"]);
+    expect(coords).toEqual({ lat: 38.6757, lng: 15.8997, approx: true });
+    expect(calls).toEqual(["Tropea, Vibo Valentia"]);
 
-    // Con le coordinate risolte la tappa si salva con lat/lng (come fa la rotta).
-    const saved = service.updateStage(INSTANCE_A, stage.id, { ...(coords ?? {}) });
-    expect(saved?.lat).toBe(50.0546);
-    expect(saved?.lng).toBe(19.9354);
+    // Con le coordinate risolte il giorno si salva con l'ancora approssimativa (come fa la rotta).
+    const day = service.createDay(INSTANCE_A, {
+      title: "Giorno 1",
+      anchorAddress: "Tropea, Vibo Valentia",
+      anchorLat: coords!.lat,
+      anchorLng: coords!.lng,
+      anchorApprox: coords!.approx,
+    });
+    expect(day).toMatchObject({
+      anchorLat: 38.6757,
+      anchorLng: 15.8997,
+      anchorApprox: true,
+    });
   });
 
   test("il geocoder fallisce (o non trova niente) → nessuna coordinata, nessuna eccezione", async () => {
@@ -740,7 +761,7 @@ describe("geocodifica della tappa (fallback server)", () => {
       },
     });
     expect(
-      await offline.geocodeStage(INSTANCE_A, { locationAddress: "Wawel 5, Cracovia" }),
+      await offline.geocodeDayAnchor(INSTANCE_A, { anchorAddress: "Tropea, Vibo Valentia" }),
     ).toBeNull();
 
     const empty = createTripsService({
@@ -749,11 +770,11 @@ describe("geocodifica della tappa (fallback server)", () => {
       geocode: async () => null,
     });
     expect(
-      await empty.geocodeStage(INSTANCE_A, { locationAddress: "Wawel 5, Cracovia" }),
+      await empty.geocodeDayAnchor(INSTANCE_A, { anchorAddress: "Tropea, Vibo Valentia" }),
     ).toBeNull();
   });
 
-  test("coordinate esplicite → il geocoder non viene chiamato", async () => {
+  test("coordinate esplicite o indirizzo vuoto → il geocoder non viene chiamato", async () => {
     const h = createHarness();
     let calls = 0;
     const service = createTripsService({
@@ -765,13 +786,13 @@ describe("geocodifica della tappa (fallback server)", () => {
       },
     });
     expect(
-      await service.geocodeStage(INSTANCE_A, {
-        locationAddress: "Wawel 5, Cracovia",
-        lat: 50.0546,
-        lng: 19.9354,
+      await service.geocodeDayAnchor(INSTANCE_A, {
+        anchorAddress: "Tropea, Vibo Valentia",
+        anchorLat: 38.6757,
+        anchorLng: 15.8997,
       }),
     ).toBeNull();
-    expect(await service.geocodeStage(INSTANCE_A, { locationAddress: "   " })).toBeNull();
+    expect(await service.geocodeDayAnchor(INSTANCE_A, { anchorAddress: "   " })).toBeNull();
     expect(calls).toBe(0);
   });
 
@@ -783,34 +804,47 @@ describe("geocodifica della tappa (fallback server)", () => {
       dataDir: h.dataDir,
       geocode: async () => {
         calls += 1;
-        return { lat: 50.0546, lng: 19.9354 };
+        return { lat: 38.6757, lng: 15.8997 };
       },
     });
+    const day = service.createDay(INSTANCE_A, {
+      title: "Giorno 1",
+      anchorAddress: "Tropea, Vibo Valentia",
+      anchorLat: 38.6757,
+      anchorLng: 15.8997,
+      anchorApprox: true,
+    });
+    expect(
+      await service.geocodeDayAnchor(
+        INSTANCE_A,
+        { anchorAddress: "Tropea, Vibo Valentia" },
+        day.id,
+      ),
+    ).toBeNull();
+    expect(calls).toBe(0);
+
+    // Indirizzo nuovo → si geocodifica (e resta `approx`).
+    const moved = await service.geocodeDayAnchor(
+      INSTANCE_A,
+      { anchorAddress: "Delfi, Grecia", anchorLat: null, anchorLng: null },
+      day.id,
+    );
+    expect(moved).toEqual({ lat: 38.6757, lng: 15.8997, approx: true });
+    expect(calls).toBe(1);
+  });
+
+  test("le tappe non hanno più una geocodifica server-side: senza coordinate restano senza pin", () => {
+    const h = createHarness();
+    const service = createTripsService({ db: h.db, dataDir: h.dataDir });
     const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
     const stage = service.createStage(INSTANCE_A, {
       dayId: day.id,
       activityTitle: "Wawel",
       locationAddress: "Wawel 5, Cracovia",
-      lat: 50.0546,
-      lng: 19.9354,
     });
-    expect(
-      await service.geocodeStage(
-        INSTANCE_A,
-        { locationAddress: "Wawel 5, Cracovia" },
-        stage.id,
-      ),
-    ).toBeNull();
-    expect(calls).toBe(0);
-
-    // Indirizzo nuovo → si geocodifica.
-    const moved = await service.geocodeStage(
-      INSTANCE_A,
-      { locationAddress: "Rynek Główny, Cracovia", lat: null, lng: null },
-      stage.id,
-    );
-    expect(moved).toEqual({ lat: 50.0546, lng: 19.9354 });
-    expect(calls).toBe(1);
+    expect(stage).toMatchObject({ lat: null, lng: null, placeId: null });
+    // E il servizio non espone più alcun metodo per geocodificare le tappe.
+    expect((service as unknown as Record<string, unknown>).geocodeStage).toBeUndefined();
   });
 });
 

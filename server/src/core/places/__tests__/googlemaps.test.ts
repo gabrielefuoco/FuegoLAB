@@ -8,7 +8,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { createTtlCache } from "../cache";
-import type { FetchLike } from "../client";
+import type { FetchLike } from "../fetch";
 import {
   GOOGLE_MAPS_BASE_URL,
   GOOGLE_MAPS_TIMEOUT_MS,

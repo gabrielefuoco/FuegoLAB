@@ -24,6 +24,12 @@ export interface TripDay {
   anchorAddress: string | null;
   anchorLat: number | null;
   anchorLng: number | null;
+  /**
+   * `true` = coordinate stimate da Nominatim (ticket 249): pin approssimativo, la UI lo
+   * etichetta «posizione stimata» (ticket 251). `false` = coordinate esatte (scelte a mano
+   * o da Google Maps).
+   */
+  anchorApprox: boolean;
   sortOrder: number;
   createdAt: string;
 }
@@ -40,7 +46,7 @@ export interface TripStage {
   lat: number | null;
   lng: number | null;
   locationAddress: string | null;
-  /** `place_id` Google del posto (Places): `null` per le tappe senza posto risolto. */
+  /** `place_id` Google del posto (da `google_maps_place`): `null` per le tappe senza posto risolto. */
   placeId: string | null;
   /** I sotto-passi della tappa (in Viaggetto: `sub_steps`, json). */
   subSteps: string[];
@@ -77,6 +83,7 @@ export interface CreateTripDayInput {
   anchorAddress?: string | null;
   anchorLat?: number | null;
   anchorLng?: number | null;
+  anchorApprox?: boolean;
   /** Assente = in coda ai giorni esistenti. */
   sortOrder?: number;
 }
@@ -90,6 +97,7 @@ export interface UpdateTripDayInput {
   anchorAddress?: string | null;
   anchorLat?: number | null;
   anchorLng?: number | null;
+  anchorApprox?: boolean;
   sortOrder?: number;
 }
 
@@ -180,6 +188,7 @@ export type TripsOperation =
       anchorAddress?: string | null;
       anchorLat?: number | null;
       anchorLng?: number | null;
+      anchorApprox?: boolean;
     }
   | {
       op: "update_trip_day";
@@ -193,6 +202,7 @@ export type TripsOperation =
       anchorAddress?: string | null;
       anchorLat?: number | null;
       anchorLng?: number | null;
+      anchorApprox?: boolean;
       sortOrder?: number;
     }
   | {

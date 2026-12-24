@@ -15,7 +15,7 @@ import {
   createTtlCache,
   type TtlCache,
 } from "./cache";
-import type { FetchLike } from "./client";
+import type { FetchLike } from "./fetch";
 import {
   PHOTOS_MAX_PER_PLACE,
   extractPhotoUrls,

@@ -1,4 +1,4 @@
-import type { FetchLike } from "./client";
+import type { FetchLike } from "./fetch";
 
 /**
  * Foto dei posti (Core): prova concreta di **scraping Google Maps** senza browser, con
@@ -7,17 +7,13 @@ import type { FetchLike } from "./client";
  *
  * Il percorso verificato (dal container sul mate, dicembre 2026) è in due chiamate:
  *
- * 1. **feature id** del posto, con tre strade possibili (dalla più economica):
+ * 1. **feature id** del posto, con due strade (ticket 249: niente Places API lato server):
  *    a. `placeId` → `GET /maps/place/?q=place_id:<placeId>` (HTML della shell Maps,
  *       nessuna foto dentro): qui si legge il feature id `0x…:0x…`;
  *    b. **query per nome (+ indirizzo)** → `GET /search?tbm=map&q=<query>&hl=en&gl=us`
  *       (~16-40 KB): nella risposta compaiono i feature id `0x…:0x…` del primo
- *       risultato (e dei successivi). Nessuna chiamata Places API, nessuna quota
- *       Demo Key bruciata: è la strada che serve a widget e tappe che hanno solo
- *       nome + indirizzo;
- *    c. solo come ripiego, se la query non ha dato foto e ci sono `lat/lng` validi:
- *       il `placeId` si risolve con il Places API client del Core (`resolvePlaceId`,
- *       iniettato) e si torna al punto (a).
+ *       risultato (e dei successivi): è la strada che serve a widget e tappe che
+ *       hanno solo nome + indirizzo.
  * 2. `GET /maps/preview/place?authuser=0&hl=en&gl=us&pb=…` → JSON protobuf-over-JSON
  *    (`)]}'` davanti) che contiene, in `[6][51][0]`, le foto del posto con URL
  *    `https://lh*.googleusercontent.com/…` scaricabili senza login.
@@ -113,12 +109,6 @@ export interface PlacePhotosOptions {
   /** Tetto tentativi di scraping al giorno (default 100). */
   dailyCap?: number;
   timeoutMs?: number;
-  /** Se manca `placeId`: risolve nome+coordinate in placeId (di solito Places API). */
-  resolvePlaceId?: (input: {
-    name: string;
-    lat: number;
-    lng: number;
-  }) => Promise<string | null>;
   /** Test seam: base URL di Google Maps (default `https://www.google.com`). */
   mapsBaseUrl?: string;
 }
@@ -148,17 +138,6 @@ function localDayKey(ms: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
     d.getDate(),
   ).padStart(2, "0")}`;
-}
-
-function validLatLng(lat: unknown, lng: unknown): lat is number {
-  return (
-    typeof lat === "number" &&
-    typeof lng === "number" &&
-    Number.isFinite(lat) &&
-    Number.isFinite(lng) &&
-    Math.abs(lat) <= 90 &&
-    Math.abs(lng) <= 180
-  );
 }
 
 /**
@@ -254,7 +233,6 @@ export function createPlacePhotosService(
       ? options.timeoutMs
       : PHOTOS_DEFAULT_TIMEOUT_MS;
   const mapsBase = (options.mapsBaseUrl ?? MAPS_BASE_DEFAULT).replace(/\/+$/, "");
-  const resolvePlaceId = options.resolvePlaceId;
 
   interface ListEntry {
     photos: PlacePhoto[];
@@ -366,31 +344,6 @@ export function createPlacePhotosService(
     return extractPhotoUrls(text).slice(0, PHOTOS_MAX_PER_PLACE);
   }
 
-  /** Ripiego con Places: nome+coordinate → placeId → feature id → preview foto. */
-  async function photosViaPlaces(input: PlacePhotoInput): Promise<string[]> {
-    const lat = input.lat;
-    const lng = input.lng;
-    const name = (input.name?.trim() || effectivePhotoQuery(input) || "").trim();
-    if (!name || !resolvePlaceId) return [];
-    if (
-      typeof lat !== "number" ||
-      typeof lng !== "number" ||
-      !validLatLng(lat, lng)
-    ) {
-      return [];
-    }
-    let placeId: string | null = null;
-    try {
-      placeId = (await resolvePlaceId({ name, lat, lng }))?.trim() || null;
-    } catch {
-      return [];
-    }
-    if (!placeId) return [];
-    const featureId = await featureIdFromPlaceId(placeId);
-    if (!featureId) return [];
-    return previewPhotos(featureId);
-  }
-
   async function scrapePhotoUrls(input: PlacePhotoInput): Promise<string[]> {
     const placeId = input.placeId?.trim();
     if (placeId) {
@@ -399,14 +352,12 @@ export function createPlacePhotosService(
     }
     const query = effectivePhotoQuery(input);
     if (!query) return [];
-    // Percorso senza Places API: la query trova i feature id, il preview le foto.
     const featureIds = await featureIdsFromQuery(query);
     for (const featureId of featureIds) {
       const photos = await previewPhotos(featureId);
       if (photos.length > 0) return photos;
     }
-    // Solo se la query non ha dato nulla: ripiego su Places (se ho coordinate).
-    return photosViaPlaces(input);
+    return [];
   }
 
   async function photos(

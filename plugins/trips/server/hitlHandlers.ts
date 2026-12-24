@@ -51,6 +51,7 @@ export const CreateDayOperationSchema = Type.Object({
   anchorAddress: Type.Optional(NullableText),
   anchorLat: Type.Optional(NullableLat),
   anchorLng: Type.Optional(NullableLng),
+  anchorApprox: Type.Optional(Type.Boolean()),
 });
 
 export const UpdateTripDayOperationSchema = Type.Object({
@@ -65,6 +66,7 @@ export const UpdateTripDayOperationSchema = Type.Object({
   anchorAddress: Type.Optional(NullableText),
   anchorLat: Type.Optional(NullableLat),
   anchorLng: Type.Optional(NullableLng),
+  anchorApprox: Type.Optional(Type.Boolean()),
   sortOrder: Type.Optional(Type.Number({ minimum: 0 })),
 });
 

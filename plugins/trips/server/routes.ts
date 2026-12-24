@@ -4,9 +4,13 @@ import type { AppEnv } from "@core/auth/types";
 import { AppError } from "@core/http/errors";
 import { defineRoute } from "@core/http/defineRoute";
 import { requestInstanceId, type InstanceResolver } from "@core/instances";
-import { PlacesError, type Place, type PlacesClient } from "@core/places";
-import { resolvePlacesClient } from "./places";
-import type { TripsService } from "./tripsService";
+import {
+  defaultNominatimClient,
+  type NominatimClient,
+  type NominatimPlace,
+} from "@core/places";
+import type { UpdateTripStageInput } from "../types";
+import { splitNominatimAddress, type TripsService } from "./tripsService";
 
 /**
  * Rotte del plugin Viaggi (ticket 177), montate dal core sotto `/api`: tutto vive in
@@ -22,8 +26,11 @@ import type { TripsService } from "./tripsService";
 export interface TripsRouteDeps {
   service: TripsService;
   resolveInstance: InstanceResolver;
-  /** Servizio Places del Core (ricerca posti del campo Luogo). Assente = quello condiviso. */
-  places?: PlacesClient;
+  /**
+   * Client Nominatim (ticket 245) per la ricerca luoghi del campo Luogo e l'ancora del
+   * giorno. Assente = quello condiviso del Core (stesso rate-limit 1 req/s globale).
+   */
+  nominatim?: NominatimClient;
 }
 
 const IdParams = Type.Object({ id: Type.String({ minLength: 1 }) });
@@ -112,12 +119,7 @@ const DocumentsQuery = Type.Object({
 /** `GET /api/trips/places/search?instance=<id>&q=<testo>`: il testo del campo Luogo. */
 const PlacesSearchQuery = Type.Object({
   q: Type.String({ minLength: 2, maxLength: 120 }),
-  nearLat: Type.Optional(Type.Number({ minimum: -90, maximum: 90 })),
-  nearLng: Type.Optional(Type.Number({ minimum: -180, maximum: 180 })),
 });
-
-/** Raggio della zona preferita (`locationBias`, non esclude nulla): 50 km intorno al punto. */
-const PLACES_NEAR_RADIUS_METERS = 50_000;
 
 const CreateDocumentBody = Type.Object(
   {
@@ -134,53 +136,34 @@ function safeContentType(raw: string): string {
   return /^[\w.+-]+\/[\w.+-]+$/.test(raw) ? raw : "application/octet-stream";
 }
 
-/** Un `Place` del Core → il minimo che serve al campo Luogo (nome, indirizzo, coordinate). */
-function placeSuggestion(place: Place) {
-  return {
-    name: place.name,
-    address: place.address,
-    lat: place.location?.lat ?? null,
-    lng: place.location?.lng ?? null,
-    placeId: place.placeId,
-  };
-}
-
 /**
- * `PlacesError` → risposta HTTP leggibile: 429 se il freno giornaliero è scattato, 503 se
- * manca la chiave. Il messaggio del client è già redatto (nessuna chiave nei log né nel
- * corpo); gli altri errori restano al gestore centrale (500).
+ * Un risultato Nominatim → il minimo che serve al campo Luogo (nome, indirizzo,
+ * coordinate). Niente `placeId`: quello lo dà solo la scheda Google Maps (`google_maps_place`).
  */
-function placesError(err: unknown): unknown {
-  if (err instanceof PlacesError) {
-    if (err.code === "DAILY_CAP_REACHED") {
-      return new AppError(
-        "RATE_LIMITED",
-        "Ricerca posti: limite giornaliero raggiunto, riprova domani",
-        429,
-      );
-    }
-    if (err.code === "MISSING_API_KEY") {
-      return new AppError(
-        "INTERNAL",
-        "Ricerca posti non disponibile: manca la chiave Google Places",
-        503,
-      );
-    }
-  }
-  return err;
+function nominatimSuggestion(place: NominatimPlace) {
+  const name = place.displayName.split(",")[0]?.trim() || place.displayName.trim();
+  return {
+    name,
+    address: place.displayName.trim(),
+    lat: place.lat,
+    lng: place.lon,
+    osmId: place.osmId,
+  };
 }
 
 export function mountTripsRoutes(
   api: Hono<AppEnv>,
-  { service, resolveInstance, places }: TripsRouteDeps,
+  { service, resolveInstance, nominatim }: TripsRouteDeps,
 ): void {
+  const nomi = nominatim ?? defaultNominatimClient;
   const instanceOf = (c: Context<AppEnv>, user: { id: string }) =>
     requestInstanceId(c, user, "trips", resolveInstance);
 
   // ------------------------------------------------------------------- posti
-  // La ricerca del campo Luogo della tappa: un proxy sulla Places API del Core. L'istanza
-  // si risolve come per tutte le altre rotte (senza accesso al viaggio è 404) e il client
-  // è quello condiviso: la quota giornaliera vive lì e non si azzera a ogni richiesta.
+  // La ricerca del campo Luogo della tappa: **Nominatim** (ticket 249), nessuna chiave e
+  // nessun `places.googleapis.com`. L'istanza si risolve come per tutte le altre rotte
+  // (senza accesso al viaggio è 404). Un risultato solo (Nominatim, `limit=1`): il campo
+  // Luogo è un suggerimento, la scheda completa la dà `google_maps_place`.
   defineRoute(api, {
     method: "get",
     path: "/trips/places/search",
@@ -191,29 +174,8 @@ export function mountTripsRoutes(
       if (text.length < 2) {
         throw new AppError("VALIDATION", "Scrivi almeno 2 caratteri per cercare un luogo", 400);
       }
-      const near =
-        query.nearLat !== undefined && query.nearLng !== undefined
-          ? {
-              locationBias: {
-                circle: {
-                  lat: query.nearLat,
-                  lng: query.nearLng,
-                  radiusMeters: PLACES_NEAR_RADIUS_METERS,
-                },
-              },
-            }
-          : {};
-      try {
-        const found = await resolvePlacesClient(places).searchText({
-          query: text,
-          maxResults: 5,
-          languageCode: "it",
-          ...near,
-        });
-        return { results: found.map(placeSuggestion) };
-      } catch (err) {
-        throw placesError(err);
-      }
+      const found = await nomi.geocode(splitNominatimAddress(text));
+      return { results: found ? [nominatimSuggestion(found)] : [] };
     },
   });
 
@@ -231,11 +193,13 @@ export function mountTripsRoutes(
     status: 201,
     handler: async ({ c, user, body }) => {
       const instanceId = instanceOf(c, user);
-      // L'ancora scritta a mano dalla UI si geocodifica come il luogo di una tappa.
+      // L'ancora scritta a mano dalla UI si geocodifica con Nominatim (pin approssimativo).
       const coords = await service.geocodeDayAnchor(instanceId, body);
       return service.createDay(
         instanceId,
-        coords ? { ...body, anchorLat: coords.lat, anchorLng: coords.lng } : body,
+        coords
+          ? { ...body, anchorLat: coords.lat, anchorLng: coords.lng, anchorApprox: coords.approx }
+          : body,
       );
     },
   });
@@ -249,8 +213,11 @@ export function mountTripsRoutes(
       const instanceId = instanceOf(c, user);
       const coords = await service.geocodeDayAnchor(instanceId, body, params.id);
       const patch = coords
-        ? { ...body, anchorLat: coords.lat, anchorLng: coords.lng }
-        : body;
+        ? { ...body, anchorLat: coords.lat, anchorLng: coords.lng, anchorApprox: coords.approx }
+        : body.anchorLat !== undefined || body.anchorLng !== undefined
+          ? // Coordinate mandate a mano (o dalla scheda Google): non sono stimate da OSM.
+            { ...body, anchorApprox: false }
+          : body;
       const updated = service.updateDay(instanceId, params.id, patch);
       if (!updated) throw new AppError("NOT_FOUND", "Giorno non trovato", 404);
       return updated;
@@ -284,17 +251,10 @@ export function mountTripsRoutes(
     status: 201,
     handler: async ({ c, user, body }) => {
       const instanceId = instanceOf(c, user);
-      // Senza coordinate esplicite si geocodifica l'indirizzo (se c'è): se Places non
-      // risponde, la tappa nasce lo stesso senza coordinate.
-      const coords = await service.geocodeStage(instanceId, body);
-      // Il `place_id` del posto scelto dalla UI vince; se non c'è, si usa quello della
-      // geocodifica (Places lo restituisce insieme alle coordinate).
-      const placeId = body.placeId !== undefined ? body.placeId : (coords?.placeId ?? undefined);
-      return service.createStage(instanceId, {
-        ...body,
-        ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
-        ...(placeId !== undefined ? { placeId } : {}),
-      });
+      // Nessuna geocodifica server-side delle tappe (ticket 243/249): coordinate e
+      // `placeId` arrivano solo dalla scheda `google_maps_place` o da chi compila il form.
+      // Senza coordinate la tappa nasce lo stesso, «senza coordinate».
+      return service.createStage(instanceId, body);
     },
   });
 
@@ -305,13 +265,18 @@ export function mountTripsRoutes(
     body: UpdateStageBody,
     handler: async ({ c, user, params, body }) => {
       const instanceId = instanceOf(c, user);
-      const coords = await service.geocodeStage(instanceId, body, params.id);
-      const placeId = body.placeId !== undefined ? body.placeId : (coords?.placeId ?? undefined);
-      const patch = {
-        ...body,
-        ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
-        ...(placeId !== undefined ? { placeId } : {}),
-      };
+      const existing = service.listStages(instanceId).find((stage) => stage.id === params.id);
+      const patch: UpdateTripStageInput = { ...body };
+      // Indirizzo nuovo senza un `placeId` nuovo: quello salvato è la scheda del posto
+      // vecchio e manderebbe il link Google Maps da un'altra parte.
+      if (
+        patch.placeId === undefined &&
+        patch.locationAddress !== undefined &&
+        existing &&
+        (patch.locationAddress?.trim() || null) !== existing.locationAddress
+      ) {
+        patch.placeId = null;
+      }
       const updated = service.updateStage(instanceId, params.id, patch);
       if (!updated) throw new AppError("NOT_FOUND", "Tappa non trovata", 404);
       return updated;

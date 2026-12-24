@@ -70,7 +70,6 @@ function makeHarness(
     photosByFeatureId?: Record<string, string[]>;
     /** La variante large (`w1200-h900-k-no`) fallisce (per il fallback alla 480). */
     largeBroken?: boolean;
-    resolvePlaceId?: PlacePhotosOptions["resolvePlaceId"];
     extra?: Partial<PlacePhotosOptions>;
   } = {},
 ): Harness {
@@ -131,7 +130,6 @@ function makeHarness(
   const options: PlacePhotosOptions = {
     fetchImpl,
     now: () => 1_700_000_000_000,
-    resolvePlaceId: opts.resolvePlaceId,
     ...opts.extra,
   };
   const service = createPlacePhotosService(options);
@@ -202,13 +200,8 @@ describe("places photos: servizio scraping + cache", () => {
   });
 
   test("senza placeId: query (nome+indirizzo) → tbm=map → preview, senza mai chiamare Places", async () => {
-    let resolved = 0;
     const h = makeHarness({
       searchFeatureIds: [FEATURE_ID, "0x1234567890abcdef:0xabcdef1234567890"],
-      resolvePlaceId: async () => {
-        resolved += 1;
-        return "ChIJ-non-usare";
-      },
     });
     const input: PlacePhotoInput = {
       name: "Caffè Centrale",
@@ -218,7 +211,6 @@ describe("places photos: servizio scraping + cache", () => {
     };
     const photos = await h.service.photos(input, 3);
     expect(photos).toHaveLength(3);
-    expect(resolved).toBe(0);
     expect(h.service.stats().used).toBe(1);
     expect(h.calls.map((c) => c.url)).toHaveLength(2);
     expect(h.calls[0]!.url).toContain("/search?tbm=map&q=");
@@ -235,7 +227,6 @@ describe("places photos: servizio scraping + cache", () => {
     const again = await h.service.photos(input, 3);
     expect(again).toEqual(photos);
     expect(h.calls).toHaveLength(2);
-    expect(resolved).toBe(0);
 
     // …e la stessa query scritta in modo diverso (ma normalizzata uguale) è la stessa voce.
     await h.service.photos({ name: "  CAFFÈ   centrale " }, 1);
@@ -256,40 +247,22 @@ describe("places photos: servizio scraping + cache", () => {
     expect(h.service.stats().used).toBe(1);
   });
 
-  test("ripiego su Places solo se la query non dà foto (e ci sono coordinate validi)", async () => {
-    const seen: Array<{ name: string; lat: number; lng: number }> = [];
-    const h = makeHarness({
-      searchStatus: 200,
-      resolvePlaceId: async (input) => {
-        seen.push(input);
-        return "ChIJ-risolto";
-      },
-    });
+  test("ticket 249: la query senza foto non ripiega più su Places (nessun place_id, lista vuota)", async () => {
+    const h = makeHarness({ searchStatus: 200 });
     const input: PlacePhotoInput = {
       name: "Caffè Centrale",
       lat: 48.2086,
       lng: 16.3757,
     };
-    const photos = await h.service.photos(input, 3);
-    expect(photos).toHaveLength(3);
-    expect(seen).toEqual([{ name: "Caffè Centrale", lat: 48.2086, lng: 16.3757 }]);
+    expect(await h.service.photos(input, 3)).toEqual([]);
+    expect(h.calls).toHaveLength(1); // solo /search?tbm=map
     expect(h.calls[0]!.url).toContain("/search?tbm=map");
-    expect(h.calls.some((c) => c.url.includes("place_id:ChIJ-risolto"))).toBe(true);
-    await h.service.photos(input, 3);
-    expect(seen).toHaveLength(1);
-    expect(h.calls).toHaveLength(3); // search + place + preview
+    expect(h.calls.some((c) => c.url.includes("/maps/place/"))).toBe(false);
   });
 
-  test("query senza coordinate che non trova nulla: nessun ripiego Places, lista vuota", async () => {
-    let resolved = 0;
-    const h = makeHarness({
-      resolvePlaceId: async () => {
-        resolved += 1;
-        return "ChIJ-mai";
-      },
-    });
+  test("query senza coordinate che non trova nulla: lista vuota", async () => {
+    const h = makeHarness();
     expect(await h.service.photos({ name: "Posto Inesistente" }, 3)).toEqual([]);
-    expect(resolved).toBe(0);
     expect(h.calls.map((c) => c.url)).toHaveLength(1);
     expect(h.calls[0]!.url).toContain("/search?tbm=map");
     // cache negativa: non ritenta a raffica

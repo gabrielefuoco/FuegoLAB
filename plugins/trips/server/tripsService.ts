@@ -4,7 +4,7 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { db as defaultDb } from "@core/db/client";
 import type { HitlTransaction } from "@core/hitl/handlerTypes";
 import { AppError } from "@core/http/errors";
-import type { PlacesClient } from "@core/places";
+import { geocodeAddress, type NominatimClient } from "@core/places";
 import { isInsideWorkspace, workspaceDirFor } from "@core/workspace/paths";
 import type {
   CreateTripDayInput,
@@ -16,7 +16,6 @@ import type {
   UpdateTripDayInput,
   UpdateTripStageInput,
 } from "../types";
-import { resolvePlacesClient } from "./places";
 import { tripsDays, tripsDocuments, tripsStages } from "./schema";
 
 /**
@@ -33,29 +32,40 @@ import { tripsDays, tripsDocuments, tripsStages } from "./schema";
  */
 export type TripsDatabase = typeof defaultDb;
 
-/** Le coordinate risolte per una tappa (e il `place_id` Google, quando Places lo dà). */
-export interface StageCoordinates {
+/**
+ * Le coordinate di un'ancora risolte da Nominatim: **sempre** approssimative (`approx`),
+ * cioè un pin stimato da OSM e non la scheda esatta di Google Maps.
+ */
+export interface AnchorCoordinates {
   lat: number;
   lng: number;
-  placeId?: string | null;
+  approx: boolean;
 }
 
 /**
- * Geocodifica di un indirizzo: `null` = niente coordinate (chiave Places assente, quota
- * finita, zero risultati). Non lancia mai: una tappa senza coordinate è meglio di un 500.
+ * Geocodifica di un indirizzo (ticket 249): `null` = niente coordinate (zero risultati,
+ * rete giù). Non lancia mai: un'ancora senza coordinate è meglio di un 500.
  */
-export type GeocodeAddress = (
-  query: string,
-  bias?: { lat: number; lng: number } | null,
-) => Promise<StageCoordinates | null>;
+export type GeocodeAddress = (query: string) => Promise<{ lat: number; lng: number } | null>;
 
-/** I campi del luogo di una tappa che servono per capire se c'è da geocodificare. */
-export interface StagePlaceInput {
-  locationAddress?: string | null;
-  lat?: number | null;
-  lng?: number | null;
-  /** Il giorno di destinazione (solo in creazione): serve per l'ancora come bias. */
-  dayId?: string | null;
+/**
+ * L'indirizzo come lo scrive una persona (`Via Roma 1, Tropea`) → i pezzi che Nominatim
+ * vuole separati: via/civico da una parte, città (in lingua originale) dall'altra. Senza
+ * la città la query normalizzata perderebbe il comune.
+ */
+export function splitNominatimAddress(raw: string): { address: string; city?: string } {
+  const [first, ...rest] = raw.split(",");
+  const address = (first ?? "").trim();
+  const city = rest.join(",").trim();
+  return city ? { address, city } : { address: raw.trim() };
+}
+
+/** Il geocoder Nominatim (keyless) su un client iniettato: usato dai tool e dai test. */
+export function nominatimGeocode(client: NominatimClient): GeocodeAddress {
+  return async (query) => {
+    const place = await client.geocode(splitNominatimAddress(query));
+    return place ? { lat: place.lat, lng: place.lon } : null;
+  };
 }
 
 /** I campi dell'ancora di un giorno da geocodificare (UI: indirizzo a mano). */
@@ -71,9 +81,7 @@ export interface TripsServiceDeps {
   dataDir?: string;
   /** Orologio (test): default `new Date()`. */
   now?: () => Date;
-  /** Servizio Places del Core: default quello condiviso per processo (`places.ts`). */
-  places?: PlacesClient;
-  /** Geocodifica iniettabile (test): default `places` + `searchText`. */
+  /** Geocodifica delle ancore iniettabile (test): default Nominatim condiviso (245). */
   geocode?: GeocodeAddress;
 }
 
@@ -92,24 +100,20 @@ export interface TripsService {
 
   listStages(instanceId: string, dayId?: string): TripStage[];
   /**
-   * Le coordinate da salvare per una tappa quando l'utente non ne ha scelte: geocodifica
-   * `locationAddress` con Places. `null` = non c'è niente da risolvere (nessun indirizzo,
-   * coordinate già presenti, indirizzo invariato in una PATCH, o ricerca fallita): la
-   * tappa si salva lo stesso, eventualmente «senza coordinate».
+   * Le coordinate dell'**ancora del giorno** scritta a mano dalla UI (QA giro 3, D6):
+   * geocodifica `anchorAddress` con **Nominatim** (keyless) e torna coordinate `approx`.
+   * `null` = niente da fare (nessun indirizzo, coordinate già presenti, indirizzo invariato
+   * in una PATCH, o ricerca fallita): il giorno si salva lo stesso, senza pin.
+   *
+   * Le **tappe** non si geocodificano qui (ticket 243/249): o hanno coordinate esplicite
+   * (dalla scheda `google_maps_place`) o restano senza pin.
    */
-  geocodeStage(
-    instanceId: string,
-    input: StagePlaceInput,
-    /** Presente in una PATCH: serve a non rifare la ricerca se l'indirizzo non è cambiato. */
-    stageId?: string,
-  ): Promise<StageCoordinates | null>;
-  /** Come geocodeStage, per l'ancora del giorno scritta a mano dalla UI (QA giro 3, D6). */
   geocodeDayAnchor(
     instanceId: string,
     input: DayAnchorInput,
     /** Presente in una PATCH: non rifà la ricerca se l'indirizzo non è cambiato. */
     dayId?: string,
-  ): Promise<StageCoordinates | null>;
+  ): Promise<AnchorCoordinates | null>;
   createStage(instanceId: string, input: CreateTripStageInput): TripStage;
   updateStage(
     instanceId: string,
@@ -210,6 +214,7 @@ function toDayDto(row: typeof tripsDays.$inferSelect): TripDay {
     anchorAddress: row.anchorAddress,
     anchorLat: row.anchorLat,
     anchorLng: row.anchorLng,
+    anchorApprox: row.anchorApprox,
     sortOrder: row.sortOrder,
     createdAt: row.createdAt.toISOString(),
   };
@@ -261,32 +266,15 @@ const INVALID_DOCUMENT_PATH =
   "Percorso del documento non valido: usa un file relativo dentro inbox/ o out/ dell'istanza";
 
 /**
- * La geocodifica di default: **una** `searchText` con `maxResults: 1` sul client Places
- * condiviso (la quota vive dentro il client, quindi non se ne crea uno per richiesta).
- * Qualunque errore — `MISSING_API_KEY`, `DAILY_CAP_REACHED`, rete giù — vale `null`: la
- * tappa nasce comunque e la UI la mostra come «Senza coordinate».
+ * La geocodifica di default (ticket 245/249): **Nominatim**, nessuna chiave, un solo
+ * endpoint OSM. Qualunque errore — zero risultati, rete giù — vale `null`: il giorno nasce
+ * comunque e senza pin.
  */
-function defaultGeocode(places?: PlacesClient): GeocodeAddress {
-  return async (query, bias) => {
+function defaultGeocode(): GeocodeAddress {
+  return async (query) => {
     try {
-      const results = await resolvePlacesClient(places).searchText({
-        query,
-        maxResults: 1,
-        languageCode: "it",
-        // Con l'ancora del giorno come preferenza: «Via Indipendenza 1» senza città
-        // finiva in Puglia invece che a Bologna (QA giro 3, D3).
-        ...(bias
-          ? {
-              locationBias: {
-                circle: { lat: bias.lat, lng: bias.lng, radiusMeters: 60000 },
-              },
-            }
-          : {}),
-      });
-      const location = results[0]?.location;
-      if (!location) return null;
-      const placeId = nullableText(results[0]?.placeId);
-      return { lat: location.lat, lng: location.lng, ...(placeId ? { placeId } : {}) };
+      const place = await geocodeAddress(splitNominatimAddress(query));
+      return place ? { lat: place.lat, lng: place.lon } : null;
     } catch {
       return null;
     }
@@ -297,7 +285,7 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
   let database = deps.db ?? defaultDb;
   const dataDir = deps.dataDir;
   const now = deps.now ?? (() => new Date());
-  const geocode = deps.geocode ?? defaultGeocode(deps.places);
+  const geocode = deps.geocode ?? defaultGeocode();
 
   /** `<dataDir>/workspaces/<instanceId>`, o `null` se l'id non è un segmento valido. */
   function workspaceDirOf(instanceId: string): string | null {
@@ -411,6 +399,7 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
           anchorAddress: nullableText(input.anchorAddress),
           anchorLat: nullableNumber(input.anchorLat),
           anchorLng: nullableNumber(input.anchorLng),
+          anchorApprox: input.anchorApprox ?? false,
           sortOrder: input.sortOrder ?? nextDaySortOrder(instanceId),
           createdAt: now(),
         })
@@ -444,6 +433,7 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
       if (patch.anchorLng !== undefined) {
         updates.anchorLng = nullableNumber(patch.anchorLng);
       }
+      if (patch.anchorApprox !== undefined) updates.anchorApprox = patch.anchorApprox;
       if (patch.sortOrder !== undefined) updates.sortOrder = patch.sortOrder;
 
       if (Object.keys(updates).length === 0) return toDayDto(existing);
@@ -481,68 +471,6 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
         .map(toStageDto);
     },
 
-    async geocodeStage(instanceId, input, stageId) {
-      // Coordinate esplicite (un suggerimento scelto, o una PATCH che le manda): niente ricerca.
-      const givenLat = nullableNumber(input.lat);
-      const givenLng = nullableNumber(input.lng);
-      if (givenLat !== null || givenLng !== null) return null;
-
-      const address = nullableText(input.locationAddress);
-      if (!address) return null;
-
-      if (stageId) {
-        const existing = database
-          .select()
-          .from(tripsStages)
-          .where(and(eq(tripsStages.instanceId, instanceId), eq(tripsStages.id, stageId)))
-          .get();
-        // Tappa inesistente (404 lo dà `updateStage`) o indirizzo invariato con coordinate
-        // già buone: non si consuma quota per una PATCH che non tocca il luogo.
-        if (!existing) return null;
-        if (
-          existing.locationAddress === address &&
-          existing.lat !== null &&
-          existing.lng !== null
-        ) {
-          return null;
-        }
-      }
-
-      // Preferenza geografica: l'ancora del giorno della tappa (se c'è).
-      const dayId = stageId
-        ? database
-            .select({ dayId: tripsStages.dayId })
-            .from(tripsStages)
-            .where(and(eq(tripsStages.instanceId, instanceId), eq(tripsStages.id, stageId)))
-            .get()?.dayId ?? null
-        : nullableText(input.dayId);
-      let bias: { lat: number; lng: number } | null = null;
-      if (dayId) {
-        const day = database
-          .select({ anchorLat: tripsDays.anchorLat, anchorLng: tripsDays.anchorLng })
-          .from(tripsDays)
-          .where(and(eq(tripsDays.instanceId, instanceId), eq(tripsDays.id, dayId)))
-          .get();
-        const aLat = nullableNumber(day?.anchorLat);
-        const aLng = nullableNumber(day?.anchorLng);
-        if (aLat !== null && aLng !== null) bias = { lat: aLat, lng: aLng };
-      }
-
-      let resolved: StageCoordinates | null = null;
-      try {
-        resolved = await geocode(address, bias);
-      } catch {
-        return null;
-      }
-      if (!resolved) return null;
-      const lat = nullableNumber(resolved.lat);
-      const lng = nullableNumber(resolved.lng);
-      if (lat === null || lng === null) return null;
-      if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-      const placeId = nullableText(resolved.placeId);
-      return { lat, lng, ...(placeId ? { placeId } : {}) };
-    },
-
     async geocodeDayAnchor(instanceId, input, dayId) {
       const givenLat = nullableNumber(input.anchorLat);
       const givenLng = nullableNumber(input.anchorLng);
@@ -564,9 +492,9 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
           return null;
         }
       }
-      let resolved: StageCoordinates | null = null;
+      let resolved: { lat: number; lng: number } | null = null;
       try {
-        resolved = await geocode(address, null);
+        resolved = await geocode(address);
       } catch {
         return null;
       }
@@ -575,7 +503,8 @@ export function createTripsService(deps: TripsServiceDeps = {}): TripsService {
       const lng = nullableNumber(resolved.lng);
       if (lat === null || lng === null) return null;
       if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-      return { lat, lng };
+      // Le coordinate dell'ancora vengono da Nominatim: pin approssimativo, sempre.
+      return { lat, lng, approx: true };
     },
 
     createStage(instanceId, input) {

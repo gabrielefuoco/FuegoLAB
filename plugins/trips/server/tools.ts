@@ -1,6 +1,6 @@
 import { Type, type Static } from "typebox";
 import { proposePendingAction, type HitlDatabase } from "@core/hitl/propose";
-import { PlacesError, type Place, type PlacesClient } from "@core/places";
+import { defaultNominatimClient, type NominatimClient } from "@core/places";
 import type {
   CustomToolDefinition,
   ToolContext,
@@ -30,8 +30,11 @@ import {
   MAX_FORECAST_DAYS,
   type FetchLike,
 } from "./lookups";
-import { resolvePlacesClient } from "./places";
-import { createTripsService, type TripsService } from "./tripsService";
+import {
+  createTripsService,
+  splitNominatimAddress,
+  type TripsService,
+} from "./tripsService";
 
 /**
  * I tool del **Pianificatore** (ticket 178): i tool di Viaggetto portati nel plugin Viaggi,
@@ -39,10 +42,12 @@ import { createTripsService, type TripsService } from "./tripsService";
  *
  * Due famiglie, due destini diversi:
  *
- * - **lettura** — eseguono subito: `get_itinerary`, `search_places`,
- *   `find_nearby_places` (servizio Places del Core, niente voti né foto: la maschera dei
- *   campi è quella di `core/places`), `get_weather_forecast` (open-meteo, nessuna chiave),
- *   `fetch_place_details` (Wikipedia in italiano).
+ * - **lettura** — eseguono subito: `get_itinerary`, `get_weather_forecast` (open-meteo,
+ *   nessuna chiave), `fetch_place_details` (Wikipedia in italiano). I **posti** non hanno
+ *   più tool dedicati qui: la pipeline è quella **keyless del Core** (ticket 243/247/248),
+ *   montata per tutti gli agenti — `enrich_places` (Nominatim in blocco), `geocode_place`
+ *   (indirizzo singolo), `google_maps_place` (scheda completa da scraping Maps: coordinate
+ *   esatte, place_id, indirizzi, orari, rating, foto). L'agente compone lui l'ordine.
  * - **modifica** — non scrivono mai: preparano **una proposta HITL** (`trips.itinerary`) con
  *   il piano leggibile. Sono gli stessi nomi di Viaggetto (`add_trip_stage`,
  *   `update_trip_stage`, `delete_trip_stage`, `move_trip_stage`, `create_day`,
@@ -53,16 +58,16 @@ import { createTripsService, type TripsService } from "./tripsService";
  * su Haversine. L'ordine delle tappe lo propone l'agente leggendo le coordinate; per le
  * indicazioni c'è il link a Google Maps che ogni tappa proposta porta con sé (ticket 213).
  *
- * La geocodifica è un effetto **del tool, prima della proposta**: quando il piano arriva
- * all'utente le coordinate ci sono già (o si dice che non ci sono). Ha un tetto per
- * chiamata (`maxGeocodeLookups`) perché la Maps Demo Key ha 100 richieste al giorno e un
- * giro di tool impazzito non deve bruciarle.
+ * **Geografia (ticket 243/249)**: le **tappe** non si geocodificano mai qui — o il
+ * chiamante passa coordinate/`placeId` presi da `google_maps_place`, o la tappa resta
+ * «senza coordinate» e il tool lo dice all'agente. L'**ancora del giorno** (una città,
+ * una zona) si geocodifica con **Nominatim** (`@core/places`, nessuna chiave) e porta
+ * `anchorApprox: true`: pin approssimativo, «posizione stimata» in UI. Il tetto per
+ * chiamata (`maxGeocodeLookups`) limita le ricerche Nominatim di una proposta (1 req/s).
  */
 
 export const TRIPS_TOOL_LABELS: Record<string, string> = {
   get_itinerary: "Leggo l'itinerario...",
-  search_places: "Cerco i posti...",
-  find_nearby_places: "Guardo cosa c'è vicino...",
   get_weather_forecast: "Controllo il meteo...",
   fetch_place_details: "Cerco notizie sul posto...",
   create_day: "Preparo il nuovo giorno...",
@@ -80,7 +85,10 @@ export const TRIPS_TOOL_LABELS: Record<string, string> = {
 /** Nomi dei tool che il Pianificatore si vede montati (allowlist dichiarata nell'agente). */
 export const TRIPS_TOOL_NAMES = Object.keys(TRIPS_TOOL_LABELS);
 
-/** Tetto di ricerche Places per singola proposta (la quota giornaliera è 100). */
+/**
+ * Tetto di geocodifiche Nominatim (ancore dei giorni) per singola proposta: Nominatim
+ * vuole 1 req/s, quindi senza un tetto una proposta grande sarebbe una attesa lunga.
+ */
 export const DEFAULT_MAX_GEOCODE_LOOKUPS = 25;
 
 /** Oltre questa lunghezza una descrizione viene accorciata nel risultato di lettura. */
@@ -88,13 +96,16 @@ const MAX_DESCRIPTION_CHARS = 600;
 
 export interface TripsToolsDeps {
   service?: TripsService;
-  /** Servizio Places del Core (ticket 213). Assente = quello condiviso da env. */
-  places?: PlacesClient;
+  /**
+   * Client Nominatim del Core (ticket 245): ancora dei giorni. Assente = quello condiviso
+   * (stesso rate-limit 1 req/s globale fra tenant e moduli).
+   */
+  nominatim?: NominatimClient;
   /** DB per `proposePendingAction`. Assente = quello di default del Core. */
   database?: HitlDatabase;
   /** `fetch` per meteo e Wikipedia: nei test è finto, niente rete. */
   fetchImpl?: FetchLike;
-  /** Tetto di ricerche Places per chiamata (default `DEFAULT_MAX_GEOCODE_LOOKUPS`). */
+  /** Tetto di geocodifiche Nominatim per chiamata (default `DEFAULT_MAX_GEOCODE_LOOKUPS`). */
   maxGeocodeLookups?: number;
 }
 
@@ -115,41 +126,32 @@ function requireInstanceId(ctx: ToolContext): string {
   return ctx.instanceId;
 }
 
-function errorResult(err: unknown, options: { placesFallback?: boolean } = {}) {
-  if (err instanceof PlacesError) {
-    const quota = isPlacesQuotaError(err);
-    return textResult({
-      status: "error",
-      code: err.code,
-      message: err.message,
-      ...(options.placesFallback === true && quota
-        ? { hint: PLACES_QUOTA_FALLBACK_HINT }
-        : {}),
-    });
-  }
+function errorResult(err: unknown) {
   return textResult({
     status: "error",
     message: err instanceof Error ? err.message : String(err),
   });
 }
 
-/** Quota della Maps Demo Key finita o chiave assente: Places non è utilizzabile adesso. */
-function isPlacesQuotaError(err: PlacesError): boolean {
-  if (err.code === "DAILY_CAP_REACHED" || err.code === "MISSING_API_KEY") return true;
-  return err.code === "HTTP_ERROR" && (err.status === 403 || err.status === 429);
-}
-
 /**
- * Cosa deve fare l'agente quando Places non risponde per quota: il Pianificatore non
- * deve saltare il carosello (le foto arrivano da nome+indirizzo, senza Places).
+ * Cosa deve fare l'agente quando una tappa resta senza coordinate: il server non
+ * geocodifica le tappe (decisione 243), la scheda con coordinate esatte e `place_id` la dà
+ * `google_maps_place`.
  */
-const PLACES_QUOTA_FALLBACK_HINT =
-  "Quota Google Places non disponibile: ripiega su web_search (o sulla ricerca delegata) e " +
-  "costruisci comunque il PlacesCarousel, con lat=0 e lng=0 se non hai le coordinate, " +
-  "mettendo nome e indirizzo completo (con città) in ogni PlaceCard; il link a Google Maps " +
-  "si dà come https://www.google.com/maps/search/?api=1&query=<nome+indirizzo> (URL-encoded; " +
-  "aggiungi &query_place_id=<placeId> se lo conosci) anche senza coordinate. " +
-  "Non scrivere che mancano foto/carosello/mappa.";
+const STAGE_COORDS_HINT =
+  "Nessuna geocodifica automatica delle tappe: se non hai passato lat/lng e placeId, la " +
+  "tappa resta senza coordinate (nessun pin). Chiama google_maps_place (o enrich_places / " +
+  "geocode_place per un indirizzo) e ripeti con lat/lng e placeId: la scheda di Google " +
+  "Maps porta coordinate esatte, place_id, orari, rating e foto.";
+
+/** Aggiunge campi al JSON di un risultato già costruito (senza toccarne il testo). */
+function withExtra(
+  result: { content: Array<{ type: "text"; text: string }>; details: Record<string, unknown> },
+  extra: Record<string, unknown>,
+) {
+  const parsed = JSON.parse(result.content[0]?.text ?? "{}") as Record<string, unknown>;
+  return textResult({ ...parsed, ...extra });
+}
 
 function clip(value: string | null, max = MAX_DESCRIPTION_CHARS): string | null {
   if (value === null) return null;
@@ -167,20 +169,6 @@ function validCoords(lat: number | undefined, lng: number | undefined): boolean 
   );
 }
 
-/** Un `Place` del Core → la forma compatta che vede il modello (senza rating: non c'è). */
-function placeView(place: Place) {
-  return {
-    name: place.name,
-    address: place.address,
-    placeId: place.placeId,
-    lat: place.location?.lat ?? null,
-    lng: place.location?.lng ?? null,
-    primaryType: place.primaryType,
-    openingHours: place.openingHours,
-    mapsUrl: place.mapsUrl,
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Schemi dei parametri
 // ---------------------------------------------------------------------------
@@ -192,41 +180,6 @@ const GetItineraryParamsSchema = Type.Object({
   includeDocuments: Type.Optional(
     Type.Boolean({ description: "Aggiungi i documenti agganciati alle tappe (default false)" }),
   ),
-});
-
-const SearchPlacesParamsSchema = Type.Object({
-  query: Type.String({
-    minLength: 1,
-    description:
-      "Testo libero: «ristoranti a Tropea», il nome di un locale, un indirizzo. Restituisce nome, indirizzo, coordinate, place_id e orari.",
-  }),
-  maxResults: Type.Optional(Type.Number({ minimum: 1, maximum: 10 })),
-  nearLat: Type.Optional(Type.Number({ minimum: -90, maximum: 90 })),
-  nearLng: Type.Optional(Type.Number({ minimum: -180, maximum: 180 })),
-  openNow: Type.Optional(Type.Boolean({ description: "Solo posti aperti adesso" })),
-  includedType: Type.Optional(
-    Type.String({
-      description: 'Un tipo Google Places (es. "restaurant", "museum", "parking").',
-    }),
-  ),
-});
-
-const FindNearbyPlacesParamsSchema = Type.Object({
-  lat: Type.Number({ minimum: -90, maximum: 90 }),
-  lng: Type.Number({ minimum: -180, maximum: 180 }),
-  query: Type.Optional(
-    Type.String({ description: 'Cosa cercare intorno al punto (es. "ristorante pesce")' }),
-  ),
-  includedTypes: Type.Optional(
-    Type.Array(Type.String(), {
-      maxItems: 5,
-      description: 'Tipi Google Places (es. ["restaurant","cafe"]). Alternativo o aggiuntivo a query.',
-    }),
-  ),
-  radiusMeters: Type.Optional(
-    Type.Number({ minimum: 1, maximum: 50000, description: "Raggio in metri (default 1500)" }),
-  ),
-  maxResults: Type.Optional(Type.Number({ minimum: 1, maximum: 10 })),
 });
 
 const GetWeatherForecastParamsSchema = Type.Object({
@@ -291,7 +244,7 @@ const AddTripStageParamsSchema = Type.Object({
   placeId: Type.Optional(
     Type.Union([Type.String(), Type.Null()], {
       description:
-        "place_id Google del posto (quello che dà search_places/find_nearby_places): si salva sulla tappa e finisce nel link Google Maps. Se lo passi non si geocodifica di nuovo.",
+        "place_id Google del posto (quello che dà google_maps_place): si salva sulla tappa e finisce nel link Google Maps. Senza coordinate né placeId la tappa resta senza pin.",
     }),
   ),
   lat: Type.Optional(Type.Union([Type.Number({ minimum: -90, maximum: 90 }), Type.Null()])),
@@ -310,7 +263,7 @@ const UpdateTripStageParamsSchema = Type.Object({
   placeId: Type.Optional(
     Type.Union([Type.String(), Type.Null()], {
       description:
-        "place_id Google del nuovo posto (da search_places): aggiorna quello salvato sulla tappa. Se lo passi non si geocodifica di nuovo.",
+        "place_id Google del nuovo posto (da google_maps_place): aggiorna quello salvato sulla tappa.",
     }),
   ),
   lat: Type.Optional(Type.Union([Type.Number({ minimum: -90, maximum: 90 }), Type.Null()])),
@@ -361,7 +314,7 @@ const ItineraryDaySchema = Type.Object({
       placeId: Type.Optional(
         Type.String({
           description:
-            "place_id Google del posto (da search_places): si salva sulla tappa e finisce nel link Google Maps. Se lo passi non si geocodifica di nuovo.",
+            "place_id Google del posto (da google_maps_place): si salva sulla tappa e finisce nel link Google Maps.",
         }),
       ),
       icon: Type.Optional(Type.String({ description: "Una singola emoji (es. \"🏛️\", \"🍽️\"): NON il nome di un'icona" })),
@@ -406,11 +359,11 @@ export function createTripsTools(
 ): CustomToolDefinition[] {
   const service = deps.service ?? createTripsService();
   const database = deps.database;
-  const client = () => resolvePlacesClient(deps.places);
+  const nomi = deps.nominatim ?? defaultNominatimClient;
 
   // Il tetto di geocodifica vale per la singola chiamata di tool (questo `createTripsTools`
-  // nasce a ogni sessione/turno), non per il processo: la quota giornaliera la difende il
-  // freno del client Places.
+  // nasce a ogni sessione/turno), non per il processo: Nominatim vuole 1 req/s, quindi una
+  // proposta con troppe ancore diventerebbe una attesa lunga.
   const geocodeBudget = {
     left: deps.maxGeocodeLookups ?? DEFAULT_MAX_GEOCODE_LOOKUPS,
   };
@@ -423,42 +376,47 @@ export function createTripsTools(
     return service.listStages(instanceId).find((stage) => stage.id === stageId) ?? null;
   }
 
+  interface GeocodeOutcome {
+    lat: number | null;
+    lng: number | null;
+    /** Indirizzo completo come lo dà Nominatim (`display_name`). */
+    address: string | null;
+    reason?: string;
+  }
+
   /**
-   * Geocodifica un nome/indirizzo con Places (Text Search, 1 risultato). Non lancia mai:
-   * un buco di geocodifica non deve far fallire una proposta — si propone senza coordinate
-   * e si dice all'agente perché.
+   * Geocodifica un nome/indirizzo con **Nominatim** (ticket 245: keyless, 1 req/s). Serve
+   * solo per l'**ancora del giorno**: le tappe non si geocodificano qui. Non lancia mai:
+   * un buco di geocodifica non deve far fallire una proposta — si propone senza pin e si
+   * dice all'agente perché.
    */
-  async function geocode(
-    query: string,
-    near?: { lat: number; lng: number } | null,
-  ): Promise<{ place: Place | null; reason?: string }> {
+  async function geocode(query: string): Promise<GeocodeOutcome> {
     const trimmed = cleanGeocodeQuery(query);
-    if (!trimmed) return { place: null, reason: "testo vuoto da geocodificare" };
+    if (!trimmed) {
+      return { lat: null, lng: null, address: null, reason: "testo vuoto da geocodificare" };
+    }
     if (geocodeBudget.left <= 0) {
       return {
-        place: null,
+        lat: null,
+        lng: null,
+        address: null,
         reason: `tetto di ${deps.maxGeocodeLookups ?? DEFAULT_MAX_GEOCODE_LOOKUPS} geocodifiche per proposta raggiunto`,
       };
     }
     geocodeBudget.left -= 1;
     try {
-      const results = await client().searchText({
-        query: trimmed,
-        maxResults: 1,
-        languageCode: "it",
-        ...(near
-          ? {
-              locationBias: {
-                circle: { lat: near.lat, lng: near.lng, radiusMeters: 30000 },
-              },
-            }
-          : {}),
-      });
-      const place = results[0] ?? null;
-      return place ? { place } : { place: null, reason: "nessun risultato" };
+      const place = await nomi.geocode(splitNominatimAddress(trimmed));
+      if (!place) return { lat: null, lng: null, address: null, reason: "nessun risultato" };
+      return {
+        lat: place.lat,
+        lng: place.lon,
+        address: place.displayName.trim() || trimmed,
+      };
     } catch (err) {
       return {
-        place: null,
+        lat: null,
+        lng: null,
+        address: null,
         reason: err instanceof Error ? err.message : String(err),
       };
     }
@@ -583,104 +541,6 @@ export function createTripsTools(
             };
           }),
         });
-      },
-    },
-
-    {
-      name: "search_places",
-      label: TRIPS_TOOL_LABELS.search_places!,
-      description:
-        "Cerca posti con Google Places (Places API New): restituisce nome, indirizzo, coordinate, place_id, orari e link Google Maps. Nessun voto né recensione (quelli arrivano dalla ricerca delegata).",
-      parameters: SearchPlacesParamsSchema,
-      async execute(_toolCallId: string, params: Static<typeof SearchPlacesParamsSchema>) {
-        const near =
-          params.nearLat !== undefined &&
-          params.nearLng !== undefined &&
-          validCoords(params.nearLat, params.nearLng)
-            ? { lat: params.nearLat, lng: params.nearLng }
-            : null;
-
-        try {
-          const results = await client().searchText({
-            query: params.query,
-            maxResults: params.maxResults ?? 5,
-            languageCode: "it",
-            ...(params.openNow === true ? { openNow: true } : {}),
-            ...(params.includedType ? { includedType: params.includedType } : {}),
-            ...(near
-              ? {
-                  locationBias: {
-                    circle: { lat: near.lat, lng: near.lng, radiusMeters: 30000 },
-                  },
-                }
-              : {}),
-          });
-          return textResult({
-            query: params.query,
-            count: results.length,
-            results: results.map(placeView),
-            // La quota della Maps Demo Key è condivisa (server + browser): si mostra qui,
-            // così l'agente (e chi legge il risultato) sa quando fermarsi.
-            quota: client().quota(),
-          });
-        } catch (err) {
-          return errorResult(err, { placesFallback: true });
-        }
-      },
-    },
-
-    {
-      name: "find_nearby_places",
-      label: TRIPS_TOOL_LABELS.find_nearby_places!,
-      description:
-        "Cerca punti di interesse intorno a coordinate (es. ristoranti, parcheggi, farmacie): con `query` fa una ricerca testuale nella zona, con `includedTypes` usa la ricerca per tipo di Places. Restituisce nome, indirizzo, coordinate, place_id, orari e link Google Maps.",
-      parameters: FindNearbyPlacesParamsSchema,
-      async execute(
-        _toolCallId: string,
-        params: Static<typeof FindNearbyPlacesParamsSchema>,
-      ) {
-        const radiusMeters = params.radiusMeters ?? 1500;
-        const maxResults = params.maxResults ?? 5;
-        const types = (params.includedTypes ?? []).map((type) => type.trim()).filter(Boolean);
-        const query = params.query?.trim();
-
-        if (!query && types.length === 0) {
-          return textResult({
-            status: "error",
-            message: "Serve `query` (testo) oppure `includedTypes` (tipi Google Places).",
-          });
-        }
-
-        try {
-          // Con un testo libero la ricerca giusta è searchText con la zona preferita; la
-          // ricerca per solo tipo è searchNearby (che l'API New non fa a parole).
-          const results = query
-            ? await client().searchText({
-                query,
-                maxResults,
-                languageCode: "it",
-                ...(types[0] ? { includedType: types[0] } : {}),
-                locationBias: {
-                  circle: { lat: params.lat, lng: params.lng, radiusMeters },
-                },
-              })
-            : await client().searchNearby({
-                center: { lat: params.lat, lng: params.lng },
-                radiusMeters,
-                includedTypes: types,
-                maxResults,
-                languageCode: "it",
-              });
-          return textResult({
-            center: { lat: params.lat, lng: params.lng },
-            radiusMeters,
-            count: results.length,
-            results: results.map(placeView),
-            quota: client().quota(),
-          });
-        } catch (err) {
-          return errorResult(err, { placesFallback: true });
-        }
       },
     },
 
@@ -848,7 +708,7 @@ export function createTripsTools(
       name: "add_trip_stage",
       label: TRIPS_TOOL_LABELS.add_trip_stage!,
       description:
-        "Propone di aggiungere una tappa a un giorno (dayId da get_itinerary) e, se indicato, a un orario (timeSlot). Se hai già il posto da search_places/find_nearby_places passa placeId (e lat/lng): niente nuova geocodifica. Altrimenti l'indirizzo o il nome viene geocodificato con Places e il place_id che ne esce si salva sulla tappa. La proposta porta il link a Google Maps (nome+indirizzo+place_id). Non scrive: prepara una card da confermare.",
+        "Propone di aggiungere una tappa a un giorno (dayId da get_itinerary) e, se indicato, a un orario (timeSlot). Le coordinate NON si inventano e il server non geocodifica le tappe: passa lat/lng e placeId presi da google_maps_place (coordinate esatte, place_id, orari). Senza coordinate né placeId la tappa resta senza pin (il risultato te lo dice). La proposta porta il link a Google Maps (nome+indirizzo+place_id). Non scrive: prepara una card da confermare.",
       parameters: AddTripStageParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof AddTripStageParamsSchema>) {
         const instanceId = requireInstanceId(ctx);
@@ -860,11 +720,10 @@ export function createTripsTools(
           });
         }
 
-        let lat = params.lat ?? null;
-        let lng = params.lng ?? null;
-        let locationAddress = params.locationAddress ?? null;
-        let placeId: string | null = params.placeId?.trim() || null;
-        let geocoding: { ok: boolean; reason?: string } | null = null;
+        const lat = params.lat ?? null;
+        const lng = params.lng ?? null;
+        const locationAddress = params.locationAddress ?? null;
+        const placeId: string | null = params.placeId?.trim() || null;
 
         const hasExplicitCoords =
           typeof params.lat === "number" || typeof params.lng === "number";
@@ -873,27 +732,6 @@ export function createTripsTools(
             status: "error",
             message: "lat e lng vanno passate insieme, con valori validi (-90..90, -180..180).",
           });
-        }
-
-        // Con un placeId già noto (da search_places) il posto è risolto: non si geocodifica.
-        if (!hasExplicitCoords && placeId === null) {
-          const query = (params.locationAddress ?? params.activityTitle ?? "").trim();
-          if (query) {
-            const near =
-              typeof day.anchorLat === "number" && typeof day.anchorLng === "number"
-                ? { lat: day.anchorLat, lng: day.anchorLng }
-                : null;
-            const found = await geocode(query, near);
-            if (found.place) {
-              lat = found.place.location?.lat ?? null;
-              lng = found.place.location?.lng ?? null;
-              locationAddress = found.place.address ?? locationAddress ?? found.place.name;
-              placeId = found.place.placeId;
-              geocoding = { ok: lat !== null && lng !== null };
-            } else {
-              geocoding = { ok: false, ...(found.reason ? { reason: found.reason } : {}) };
-            }
-          }
         }
 
         const title = params.activityTitle.trim();
@@ -923,10 +761,14 @@ export function createTripsTools(
           ...(params.sortOrder !== undefined ? { sortOrder: params.sortOrder } : {}),
         };
 
-        return proposePlan({
+        const proposed = proposePlan({
           summary: `Nuova tappa in ${dayLabel(day)}: «${title}»`,
           operations: [operation],
         });
+        if (lat !== null && lng !== null) return proposed;
+        // Tappa senza coordinate: il server non geocodifica (decisione 243) — si dice
+        // all'agente quale tool chiamare per la scheda esatta del posto.
+        return withExtra(proposed, { coordinates: { ok: false, hint: STAGE_COORDS_HINT } });
       },
     },
 
@@ -934,7 +776,7 @@ export function createTripsTools(
       name: "update_trip_stage",
       label: TRIPS_TOOL_LABELS.update_trip_stage!,
       description:
-        "Propone di aggiornare una tappa esistente (titolo, descrizione, orario, icona, indirizzo, placeId, sottopassi, ordine). Se cambi indirizzo o titolo senza passare le coordinate né un placeId, la nuova posizione viene geocodificata con Places (e il place_id che ne esce si salva sulla tappa). Non scrive: prepara una card da confermare.",
+        "Propone di aggiornare una tappa esistente (titolo, descrizione, orario, icona, indirizzo, placeId, sottopassi, ordine). Se cambi l'indirizzo senza passare coordinate né placeId, il posto vecchio non vale più (place_id e coordinate si azzerano) e la tappa resta senza pin finché non chiami google_maps_place e ripassi lat/lng e placeId. Non scrive: prepara una card da confermare.",
       parameters: UpdateTripStageParamsSchema,
       async execute(
         _toolCallId: string,
@@ -958,75 +800,42 @@ export function createTripsTools(
           });
         }
 
-        const day = findDay(instanceId, stage.dayId);
         const title = params.activityTitle?.trim();
         const nextTitle = title ?? stage.activityTitle;
-        const nextAddress =
-          params.locationAddress !== undefined ? params.locationAddress : stage.locationAddress;
 
         let lat: number | null | undefined = hasExplicitCoords ? (params.lat ?? null) : undefined;
         let lng: number | null | undefined = hasExplicitCoords ? (params.lng ?? null) : undefined;
-        let locationAddress = params.locationAddress;
-        let mapsUrl: string | null | undefined;
+        const locationAddress = params.locationAddress;
         // `undefined` = non toccare il place_id salvato; `null` = azzerarlo.
         let placeId: string | null | undefined =
           params.placeId !== undefined ? params.placeId?.trim() || null : undefined;
 
-        const addressChanged =
-          params.locationAddress !== undefined ||
-          (title !== undefined && title !== stage.activityTitle);
         // L'indirizzo è davvero un altro (la PATCH della UI rimanda spesso lo stesso).
         const addressValueChanged =
           params.locationAddress !== undefined &&
           (params.locationAddress?.trim() || null) !== stage.locationAddress;
+        let needsCoordinates = false;
 
-        // Con un placeId esplicito il posto è già risolto: niente geocodifica.
-        if (!hasExplicitCoords && addressChanged && placeId === undefined) {
-          const query = (nextAddress ?? nextTitle).trim();
-          if (query) {
-            const near =
-              day && typeof day.anchorLat === "number" && typeof day.anchorLng === "number"
-                ? { lat: day.anchorLat, lng: day.anchorLng }
-                : null;
-            const found = await geocode(query, near);
-            if (found.place) {
-              lat = found.place.location?.lat ?? null;
-              lng = found.place.location?.lng ?? null;
-              locationAddress = found.place.address ?? nextAddress;
-              placeId = found.place.placeId;
-              mapsUrl = stageMapsUrl({
-                lat: lat ?? null,
-                lng: lng ?? null,
-                placeId: placeId ?? null,
-                locationAddress,
-                activityTitle: nextTitle,
-              });
-            } else {
-              // L'indirizzo è cambiato e il nuovo posto non si trova: il place_id vecchio
-              // non vale più (manderebbe il link sulla scheda sbagliata).
-              placeId = null;
-            }
-          }
+        if (addressValueChanged && !hasExplicitCoords) {
+          // Il server non geocodifica le tappe (decisione 243): il posto vecchio non vale
+          // più, quindi via il place_id salvato e le sue coordinate.
+          if (placeId === undefined) placeId = null;
+          lat = null;
+          lng = null;
+          needsCoordinates = placeId === null;
         } else if (placeId === undefined && addressValueChanged) {
           // Indirizzo nuovo ma nessun place_id nuovo (coordinate esplicite): quello salvato
           // è la scheda del posto vecchio.
           placeId = null;
-        } else if (!hasExplicitCoords && addressValueChanged && placeId) {
-          // placeId esplicito (da search_places) e indirizzo nuovo, senza coordinate: il
-          // posto è risolto, ma le coordinate del vecchio indirizzo non valgono più.
-          lat = null;
-          lng = null;
         }
 
-        if (mapsUrl === undefined) {
-          mapsUrl = stageMapsUrl({
-            lat: lat !== undefined ? lat : stage.lat,
-            lng: lng !== undefined ? lng : stage.lng,
-            placeId: placeId !== undefined ? placeId : stage.placeId,
-            locationAddress: locationAddress !== undefined ? locationAddress : stage.locationAddress,
-            activityTitle: nextTitle,
-          });
-        }
+        const mapsUrl = stageMapsUrl({
+          lat: lat !== undefined ? lat : stage.lat,
+          lng: lng !== undefined ? lng : stage.lng,
+          placeId: placeId !== undefined ? placeId : stage.placeId,
+          locationAddress: locationAddress !== undefined ? locationAddress : stage.locationAddress,
+          activityTitle: nextTitle,
+        });
 
         const operation: TripsOperation = {
           op: "update_trip_stage",
@@ -1061,10 +870,12 @@ export function createTripsTools(
           });
         }
 
-        return proposePlan({
+        const proposed = proposePlan({
           summary: `Aggiorno la tappa «${stage.activityTitle}»`,
           operations: [operation],
         });
+        if (!needsCoordinates) return proposed;
+        return withExtra(proposed, { coordinates: { ok: false, hint: STAGE_COORDS_HINT } });
       },
     },
 
@@ -1150,7 +961,7 @@ export function createTripsTools(
       name: "initialize_day_geography",
       label: TRIPS_TOOL_LABELS.initialize_day_geography!,
       description:
-        "Propone di impostare l'ancora geografica di un giorno (una città o località): cerca il nome con Places e propone indirizzo e coordinate. Da usare prima di aggiungere tappe a un giorno che si svolge altrove rispetto al titolo del viaggio. Non scrive: prepara una card da confermare.",
+        "Propone di impostare l'ancora geografica di un giorno (una città o località): la cerca con Nominatim (keyless) e propone indirizzo e coordinate **approssimative** (pin stimato). Da usare prima di aggiungere tappe a un giorno che si svolge altrove rispetto al titolo del viaggio. Non scrive: prepara una card da confermare.",
       parameters: InitializeDayGeographyParamsSchema,
       async execute(
         _toolCallId: string,
@@ -1166,33 +977,25 @@ export function createTripsTools(
         }
 
         const found = await geocode(params.locationName);
-        if (!found.place) {
+        if (found.lat === null || found.lng === null || !found.address) {
           return textResult({
             status: "error",
             message: `Non ho trovato la località "${params.locationName}" (${found.reason ?? "nessun risultato"}). Chiedi un nome o un indirizzo più preciso.`,
           });
         }
-        const place = found.place;
-        const lat = place.location?.lat ?? null;
-        const lng = place.location?.lng ?? null;
-        const address = place.address ?? place.name ?? params.locationName;
-        if (lat === null || lng === null) {
-          return textResult({
-            status: "error",
-            message: `Places non ha dato coordinate per "${params.locationName}".`,
-          });
-        }
+        const address = found.address;
 
         return proposePlan({
           summary: `Ancora di ${dayLabel(day)}: ${address}`,
           operations: [
             {
               op: "update_trip_day",
-              label: `⚓ Ancora di ${dayLabel(day)}: ${address} (${lat}, ${lng})`,
+              label: `⚓ Ancora di ${dayLabel(day)}: ${address} (${found.lat}, ${found.lng}) — posizione stimata`,
               dayId: day.id,
               anchorAddress: address,
-              anchorLat: lat,
-              anchorLng: lng,
+              anchorLat: found.lat,
+              anchorLng: found.lng,
+              anchorApprox: true,
             },
           ],
         });
@@ -1203,7 +1006,7 @@ export function createTripsTools(
       name: "fix_geocoding_for_day",
       label: TRIPS_TOOL_LABELS.fix_geocoding_for_day!,
       description:
-        "Propone di correggere le coordinate di tutte le tappe di un giorno, geocodificando indirizzo e titolo con Places (usando l'ancora del giorno come preferenza). Usalo quando l'utente dice che le posizioni sulla mappa sono sbagliate. Non scrive: prepara una card da confermare.",
+        "Propone di rifare l'ancora geografica del giorno con Nominatim (pin approssimativo) e ti elenca le tappe ancora senza coordinate: per quelle chiama google_maps_place e poi update_trip_stage con lat/lng e placeId (il server non geocodifica le tappe). Usalo quando l'utente dice che le posizioni sulla mappa sono sbagliate. Non scrive: prepara una card da confermare.",
       parameters: FixGeocodingForDayParamsSchema,
       async execute(
         _toolCallId: string,
@@ -1218,85 +1021,66 @@ export function createTripsTools(
           });
         }
 
-        const stages = service.listStages(instanceId, day.id);
-        if (stages.length === 0) {
-          return textResult({
-            status: "no_changes",
-            message: `Il giorno "${day.title}" non ha tappe da geocodificare.`,
-            updated: 0,
-            failures: [],
-          });
-        }
-
-        const near =
-          typeof day.anchorLat === "number" && typeof day.anchorLng === "number"
-            ? { lat: day.anchorLat, lng: day.anchorLng }
-            : null;
-        const anchorLabel = day.anchorAddress ?? null;
-
         const operations: TripsOperation[] = [];
-        const failures: Array<{ stageId: string; title: string; reason: string }> = [];
+        const stagesNeedingCoordinates: Array<{ stageId: string; title: string; address: string | null }> = [];
 
-        for (const stage of stages) {
-          const raw = (stage.locationAddress ?? stage.activityTitle ?? "").trim();
-          if (!raw) {
-            failures.push({ stageId: stage.id, title: stage.activityTitle, reason: "nessun testo" });
-            continue;
-          }
-          const cleaned = cleanGeocodeQuery(raw);
-          const query =
-            near && anchorLabel && cleaned.length >= 30 ? `${cleaned}, ${anchorLabel}` : cleaned;
-
-          const found = await geocode(query, near);
-          const place = found.place;
-          const lat = place?.location?.lat ?? null;
-          const lng = place?.location?.lng ?? null;
-          if (!place || lat === null || lng === null) {
-            failures.push({
-              stageId: stage.id,
-              title: stage.activityTitle,
-              reason: found.reason ?? "nessun risultato",
+        // 1. L'ancora del giorno: l'unica cosa che Nominatim può ancora risolvere.
+        const anchorQuery = (day.anchorAddress ?? "").trim();
+        let anchorReason: string | null = null;
+        if (anchorQuery) {
+          const found = await geocode(anchorQuery);
+          if (found.lat !== null && found.lng !== null && found.address) {
+            operations.push({
+              op: "update_trip_day",
+              label: `⚓ Ancora di ${dayLabel(day)}: ${found.address} (${found.lat}, ${found.lng}) — posizione stimata`,
+              dayId: day.id,
+              anchorAddress: found.address,
+              anchorLat: found.lat,
+              anchorLng: found.lng,
+              anchorApprox: true,
             });
-            continue;
+          } else {
+            anchorReason = found.reason ?? "nessun risultato";
           }
+        }
 
-          const address = place.address ?? stage.locationAddress ?? place.name;
-          operations.push({
-            op: "update_trip_stage",
-            label: `📍 Coordinate: ${stageLabel({
-              activityTitle: stage.activityTitle,
-              timeSlot: stage.timeSlot,
-              locationAddress: address,
-            })} (${lat}, ${lng})`,
+        // 2. Le tappe: il server non le geocodifica più (ticket 243/249). Si dice
+        // all'agente quali restano senza pin, così chiama `google_maps_place` per ognuna.
+        for (const stage of service.listStages(instanceId, day.id)) {
+          if (stage.lat !== null && stage.lng !== null) continue;
+          stagesNeedingCoordinates.push({
             stageId: stage.id,
-            lat,
-            lng,
-            locationAddress: address,
-            placeId: place.placeId,
-            mapsUrl: stageMapsUrl({
-              lat,
-              lng,
-              placeId: place.placeId,
-              locationAddress: address,
-              activityTitle: stage.activityTitle,
-            }),
+            title: stage.activityTitle,
+            address: stage.locationAddress,
           });
         }
 
+        const stagesNote =
+          stagesNeedingCoordinates.length > 0
+            ? ` ${stagesNeedingCoordinates.length} tappe restano senza coordinate: usa google_maps_place e poi update_trip_stage.`
+            : "";
         if (operations.length === 0) {
           return textResult({
             status: "no_changes",
-            message: `Non sono riuscito a geocodificare nessuna tappa di "${day.title}".`,
+            message:
+              `Nessuna ancora da correggere in "${day.title}"` +
+              (anchorReason ? ` (ancora: ${anchorReason})` : "") +
+              "." +
+              stagesNote,
             updated: 0,
-            failures,
+            stagesNeedingCoordinates,
+            ...(stagesNeedingCoordinates.length > 0 ? { hint: STAGE_COORDS_HINT } : {}),
           });
         }
 
-        const result = proposePlan({
-          summary: `Correggo le coordinate di ${operations.length} tappe di ${dayLabel(day)}${failures.length > 0 ? ` (${failures.length} non trovate)` : ""}`,
+        const proposed = proposePlan({
+          summary: `Ricalcolo l'ancora di ${dayLabel(day)}`,
           operations,
         });
-        return result;
+        return withExtra(proposed, {
+          stagesNeedingCoordinates,
+          ...(stagesNeedingCoordinates.length > 0 ? { hint: STAGE_COORDS_HINT } : {}),
+        });
       },
     },
 
@@ -1304,7 +1088,7 @@ export function createTripsTools(
       name: "generate_full_itinerary",
       label: TRIPS_TOOL_LABELS.generate_full_itinerary!,
       description:
-        "Propone un itinerario intero in blocco: giorni con le loro tappe, geocodificando i nomi con Places (ogni tappa porta il link Google Maps). Con replaceExisting i giorni già presenti vengono eliminati nella stessa proposta. Non scrive: prepara una card da confermare. Limiti: 14 giorni, 15 tappe per giorno, 120 passi.",
+        "Propone un itinerario intero in blocco: giorni con le loro tappe. L'ancora di ogni giorno (anchorName) si geocodifica con Nominatim (pin approssimativo); le tappe NON si geocodificano: passa lat/lng e placeId presi da google_maps_place per ogni tappa che vuoi sulla mappa, altrimenti resta senza coordinate (e il risultato te lo dice). Con replaceExisting i giorni già presenti vengono eliminati nella stessa proposta. Non scrive: prepara una card da confermare. Limiti: 14 giorni, 15 tappe per giorno, 120 passi.",
       parameters: GenerateFullItineraryParamsSchema,
       async execute(
         _toolCallId: string,
@@ -1364,19 +1148,15 @@ export function createTripsTools(
           let anchorLat: number | null = null;
           let anchorLng: number | null = null;
           if (dayInput.anchorName?.trim()) {
-            const found = await geocode(dayInput.anchorName, null);
-            if (found.place) {
-              anchorAddress = found.place.address ?? found.place.name ?? dayInput.anchorName.trim();
-              anchorLat = found.place.location?.lat ?? null;
-              anchorLng = found.place.location?.lng ?? null;
+            const found = await geocode(dayInput.anchorName);
+            if (found.lat !== null && found.lng !== null && found.address) {
+              anchorAddress = found.address;
+              anchorLat = found.lat;
+              anchorLng = found.lng;
             } else if (found.reason) {
               geocodeReasons.push(`ancora "${dayInput.anchorName}": ${found.reason}`);
             }
           }
-          const near =
-            anchorLat !== null && anchorLng !== null
-              ? { lat: anchorLat, lng: anchorLng }
-              : null;
 
           operations.push({
             op: "create_day",
@@ -1388,33 +1168,19 @@ export function createTripsTools(
             ...(dayInput.dayName !== undefined ? { dayName: dayInput.dayName } : {}),
             ...(dayInput.zones !== undefined ? { zones: dayInput.zones } : {}),
             ...(anchorAddress !== null
-              ? { anchorAddress, anchorLat, anchorLng }
+              ? { anchorAddress, anchorLat, anchorLng, anchorApprox: true }
               : {}),
           });
 
           for (const stageInput of dayInput.stages) {
             const stageTitle = stageInput.activityTitle.trim();
-            let lat = stageInput.lat ?? null;
-            let lng = stageInput.lng ?? null;
-            let locationAddress = stageInput.locationAddress ?? null;
-            let placeId: string | null = stageInput.placeId?.trim() || null;
+            const lat = stageInput.lat ?? null;
+            const lng = stageInput.lng ?? null;
+            const locationAddress = stageInput.locationAddress ?? null;
+            const placeId: string | null = stageInput.placeId?.trim() || null;
 
-            const hasExplicitCoords =
-              typeof stageInput.lat === "number" && typeof stageInput.lng === "number";
-            // Un placeId già noto (da search_places) risolve il posto: niente geocodifica.
-            if (!hasExplicitCoords && placeId === null) {
-              const query = (stageInput.locationAddress ?? stageTitle).trim();
-              const found = await geocode(query, near);
-              if (found.place) {
-                lat = found.place.location?.lat ?? null;
-                lng = found.place.location?.lng ?? null;
-                locationAddress = found.place.address ?? locationAddress ?? found.place.name;
-                placeId = found.place.placeId;
-              } else if (found.reason) {
-                geocodeReasons.push(`«${stageTitle}»: ${found.reason}`);
-              }
-            }
-
+            // Le tappe non si geocodificano (decisione 243): coordinate e place_id
+            // arrivano solo da google_maps_place, oppure la tappa resta senza pin.
             const geocoded = lat !== null && lng !== null;
             if (geocoded) geocodedStages += 1;
             else ungeocoded.push(`${title} · ${stageTitle}`);
@@ -1465,14 +1231,13 @@ export function createTripsTools(
         // Il dettaglio della geocodifica mancata non sta nella card (è rumore per chi
         // conferma): sta nel risultato del tool, dove serve all'agente.
         if (ungeocoded.length === 0 && geocodeReasons.length === 0) return result;
-        const parsed = JSON.parse(result.content[0]!.text) as Record<string, unknown>;
-        return textResult({
-          ...parsed,
+        return withExtra(result, {
           geocoding: {
             geocodedStages,
             totalStages: requestedStages,
             ungeocoded,
             ...(geocodeReasons.length > 0 ? { reasons: geocodeReasons.slice(0, 10) } : {}),
+            ...(ungeocoded.length > 0 ? { hint: STAGE_COORDS_HINT } : {}),
           },
         });
       },

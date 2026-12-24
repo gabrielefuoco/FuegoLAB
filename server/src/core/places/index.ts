@@ -1,8 +1,8 @@
 /**
- * Motore geo del Core: Places API (New) con la Maps Demo Key (ticket 213, da smontare) e i
- * link a Google Maps; **store dei POI** + cache TTL (ticket 244) e **Nominatim keyless**
- * (ticket 245), che sono la pipeline senza chiave. Generico — nessuna rotta, nessun tool,
- * nessuna logica del plugin Viaggi: le rotte/tappe e i tool stanno nel plugin (178).
+ * Motore geo del Core, **keyless** (ticket 243, 249): link a Google Maps, **store dei POI**
+ * + cache TTL (244), **Nominatim** (245), **scraper Google Maps** (246) e i tre tool
+ * `enrich_places`/`geocode_place`/`google_maps_place` (247, 248). Nessuna chiave Google,
+ * nessun `places.googleapis.com`. Generico — nessuna logica del plugin Viaggi.
  */
 export {
   DEFAULT_TTL_CACHE_MAX_ENTRIES,
@@ -34,6 +34,7 @@ export {
   type NominatimPlace,
   type NominatimQueryInput,
 } from "./nominatim";
+export type { FetchLike } from "./fetch";
 export {
   GOOGLE_MAPS_BASE_URL,
   GOOGLE_MAPS_MAX_ATTEMPTS,
@@ -80,33 +81,6 @@ export {
   type PlaceStoreOptions,
   type PlaceUpsertInput,
 } from "./store";
-export {
-  MAX_CACHE_TTL_MS,
-  MAX_RESULT_COUNT,
-  PLACES_API_BASE_URL,
-  PLACES_FIELD_MASK,
-  PlacesError,
-  buildSearchNearbyBody,
-  buildSearchTextBody,
-  createPlacesClient,
-  createPlacesClientFromEnv,
-  type CircleArea,
-  type FetchLike,
-  type Place,
-  type PlacesClient,
-  type PlacesClientOptions,
-  type PlacesErrorCode,
-  type PlacesQuota,
-  type SearchNearbyParams,
-  type SearchTextParams,
-  type ViewportArea,
-} from "./client";
-export {
-  DEFAULT_GEO_DAILY_CAP,
-  parsePlacesEnv,
-  type PlacesEnvOptions,
-  type PlacesEnvParseResult,
-} from "./env";
 export {
   dayRouteLink,
   formatLatLng,

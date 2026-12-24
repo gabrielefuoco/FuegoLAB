@@ -13,10 +13,9 @@ import { runPluginMigrations } from "@core/db/pluginMigrations";
 import { errorHandler, jsonError } from "@core/http/errors";
 import { createInstanceResolver } from "@core/instances";
 import {
-  PlacesError,
-  type Place,
-  type PlacesClient,
-  type SearchTextParams,
+  createNominatimClient,
+  type NominatimClient,
+  type NominatimFetch,
 } from "@core/places";
 import { tripsBackendApp, createTripsBackendApp } from "../index";
 import { tripsSchema } from "../schema";
@@ -61,44 +60,47 @@ interface AppHarness {
   putFile: (instanceId: string, relative: string, content?: string) => void;
 }
 
-/** Un posto finto: la forma che `placeSuggestion` proietta per il campo Luogo. */
-function fakePlace(over: Partial<Place> = {}): Place {
+/** Un risultato Nominatim finto (la forma che `parseNominatimResult` legge). */
+function fakeNominatimPlace(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    placeId: "place-wawel",
-    name: "Castello del Wawel",
-    address: "Wawel 5, 31-001 Cracovia, Polonia",
-    location: { lat: 50.0546, lng: 19.9354 },
-    primaryType: "tourist_attraction",
-    openingHours: null,
-    googleMapsUri: "https://maps.google.com/?cid=1",
-    mapsUrl: "https://www.google.com/maps/search/?api=1&query=50.0546,19.9354",
+    lat: "38.6757",
+    lon: "15.8997",
+    display_name: "Tropea, Provincia di Vibo Valentia, Calabria, Italia",
+    osm_type: "relation",
+    osm_id: 12345,
+    address: { town: "Tropea", country: "Italia" },
     ...over,
   };
 }
 
-interface FakePlaces extends PlacesClient {
-  calls: SearchTextParams[];
+interface FakeNominatim {
+  client: NominatimClient;
+  /** Le URL chiamate sul finto Nominatim (nessuna rete vera). */
+  calls: string[];
 }
 
-/** Un `PlacesClient` finto: registra le ricerche e risponde (o fallisce) a comando. */
-function fakePlaces(
-  respond: (params: SearchTextParams) => Promise<Place[]> = async () => [fakePlace()],
-): FakePlaces {
-  const calls: SearchTextParams[] = [];
-  return {
-    calls,
-    async searchText(params) {
-      calls.push(params);
-      return respond(params);
-    },
-    async searchNearby() {
-      return [];
-    },
-    quota: () => ({ day: "2026-01-01", used: 0, cap: 100, remaining: 100 }),
+/**
+ * Un client **Nominatim vero** con `fetch` finto: registra le ricerche e risponde a comando.
+ * `results` = corpo JSON (array) della risposta; default un risultato solo.
+ */
+function fakeNominatim(
+  respond: (url: URL) => unknown[] = () => [fakeNominatimPlace()],
+): FakeNominatim {
+  const calls: string[] = [];
+  const fetchImpl: NominatimFetch = async (input) => {
+    const url = new URL(String(input));
+    calls.push(url.toString());
+    return new Response(JSON.stringify(respond(url)), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
   };
+  // `minIntervalMs: 0`: nessuna attesa reale di 1 s fra due ricerche nel test.
+  const client = createNominatimClient({ fetchImpl, minIntervalMs: 0, sleep: async () => {} });
+  return { client, calls };
 }
 
-function createApp(places?: PlacesClient): AppHarness {
+function createApp(nominatim?: NominatimClient): AppHarness {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pos-trips-routes-"));
   const dataDir = path.join(tempDir, "data");
   const sqlite = new Database(":memory:");
@@ -172,7 +174,7 @@ function createApp(places?: PlacesClient): AppHarness {
     db: db as unknown as TripsDatabase,
     dataDir,
     resolveInstance: createInstanceResolver(db),
-    ...(places ? { places } : {}),
+    ...(nominatim ? { nominatim } : {}),
   });
 
   const app = new Hono<AppEnv>();
@@ -516,57 +518,69 @@ describe("rotte Viaggi: validazione", () => {
   });
 });
 
-describe("rotte Viaggi: ricerca posti (proxy Places) e geocodifica della tappa", () => {
-  async function createDay(app: Hono<AppEnv>): Promise<string> {
+describe("rotte Viaggi: ricerca luoghi (Nominatim) e ancora del giorno", () => {
+  async function createDay(
+    app: Hono<AppEnv>,
+    body: Record<string, unknown> = { title: "Giorno 1" },
+  ): Promise<{ id: string; anchorApprox: boolean; anchorLat: number | null; anchorLng: number | null }> {
     const res = await app.request(`/api/trips/days?instance=${INSTANCE_A}`, {
       method: "POST",
       headers: JSON_A,
-      body: JSON.stringify({ title: "Giorno 1" }),
+      body: JSON.stringify(body),
     });
-    return ((await res.json()) as { id: string }).id;
+    expect(res.status).toBe(201);
+    return (await res.json()) as {
+      id: string;
+      anchorApprox: boolean;
+      anchorLat: number | null;
+      anchorLng: number | null;
+    };
   }
 
-  test("GET /trips/places/search: proiezione minima, maxResults 5, italiano", async () => {
-    const places = fakePlaces(async () => [
-      fakePlace(),
-      fakePlace({ placeId: "place-2", name: "Sukiennice", address: "Rynek Główny, Cracovia" }),
-    ]);
-    const { app } = createApp(places);
+  test("GET /trips/places/search: Nominatim, query normalizzata, un risultato senza placeId", async () => {
+    const nomi = fakeNominatim();
+    const { app } = createApp(nomi.client);
 
     const res = await app.request(
-      `/api/trips/places/search?instance=${INSTANCE_A}&q=${encodeURIComponent("Wawel")}`,
+      `/api/trips/places/search?instance=${INSTANCE_A}&q=${encodeURIComponent("Via Roma 12, Tropea")}`,
       { headers: A },
     );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       results: [
         {
-          name: "Castello del Wawel",
-          address: "Wawel 5, 31-001 Cracovia, Polonia",
-          lat: 50.0546,
-          lng: 19.9354,
-          placeId: "place-wawel",
-        },
-        {
-          name: "Sukiennice",
-          address: "Rynek Główny, Cracovia",
-          lat: 50.0546,
-          lng: 19.9354,
-          placeId: "place-2",
+          name: "Tropea",
+          address: "Tropea, Provincia di Vibo Valentia, Calabria, Italia",
+          lat: 38.6757,
+          lng: 15.8997,
+          osmId: "R12345",
         },
       ],
     });
-    expect(places.calls).toHaveLength(1);
-    expect(places.calls[0]).toMatchObject({
-      query: "Wawel",
-      maxResults: 5,
-      languageCode: "it",
-    });
+    expect(nomi.calls).toHaveLength(1);
+    const url = new URL(nomi.calls[0]!);
+    expect(url.origin + url.pathname).toBe("https://nominatim.openstreetmap.org/search");
+    expect(url.searchParams.get("q")).toBe("Via Roma 12, Tropea");
+    expect(url.searchParams.get("format")).toBe("jsonv2");
+    // Nessuna traccia di Places lato server (ticket 249).
+    expect(nomi.calls.some((call) => call.includes("places.googleapis.com"))).toBe(false);
   });
 
-  test("GET /trips/places/search: q corto o mancante → 400, nessuna chiamata a Places", async () => {
-    const places = fakePlaces();
-    const { app } = createApp(places);
+  test("GET /trips/places/search: nessun risultato → lista vuota, non un errore", async () => {
+    const nomi = fakeNominatim(() => []);
+    const { app } = createApp(nomi.client);
+    const res = await app.request(
+      `/api/trips/places/search?instance=${INSTANCE_A}&q=${encodeURIComponent("Posto Immaginario")}`,
+      { headers: A },
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ results: [] });
+    expect(nomi.calls).toHaveLength(1);
+  });
+
+  test("GET /trips/places/search: q corto o mancante → 400, nessuna chiamata a Nominatim", async () => {
+    const nomi = fakeNominatim();
+    const { app } = createApp(nomi.client);
 
     const short = await app.request(
       `/api/trips/places/search?instance=${INSTANCE_A}&q=a`,
@@ -586,57 +600,29 @@ describe("rotte Viaggi: ricerca posti (proxy Places) e geocodifica della tappa",
       { headers: A },
     );
     expect(missing.status).toBe(400);
-    expect(places.calls).toHaveLength(0);
+    expect(nomi.calls).toHaveLength(0);
   });
 
-  test("GET /trips/places/search: un non-membro non usa il proxy (404)", async () => {
-    const places = fakePlaces();
-    const { app } = createApp(places);
-    const res = await app.request(`/api/trips/places/search?instance=${INSTANCE_A}&q=Wawel`, {
+  test("GET /trips/places/search: un non-membro non usa la ricerca (404)", async () => {
+    const nomi = fakeNominatim();
+    const { app } = createApp(nomi.client);
+    const res = await app.request(`/api/trips/places/search?instance=${INSTANCE_A}&q=Tropea`, {
       headers: B,
     });
     expect(res.status).toBe(404);
-    expect(places.calls).toHaveLength(0);
+    expect(nomi.calls).toHaveLength(0);
   });
 
-  test("GET /trips/places/search: quota finita → 429, chiave assente → 503", async () => {
-    const capped = createApp(
-      fakePlaces(async () => {
-        throw new PlacesError("DAILY_CAP_REACHED", "Places: limite giornaliero raggiunto");
-      }),
-    );
-    const resCap = await capped.app.request(
-      `/api/trips/places/search?instance=${INSTANCE_A}&q=Wawel`,
-      { headers: A },
-    );
-    expect(resCap.status).toBe(429);
-    const capBody = (await resCap.json()) as ErrorBody;
-    expect(capBody.code).toBe("RATE_LIMITED");
-    expect(capBody.message.toLowerCase()).toContain("limite giornaliero");
-
-    const noKey = createApp(
-      fakePlaces(async () => {
-        throw new PlacesError("MISSING_API_KEY", "Places: manca GOOGLE_MAPS_API_KEY");
-      }),
-    );
-    const resKey = await noKey.app.request(
-      `/api/trips/places/search?instance=${INSTANCE_A}&q=Wawel`,
-      { headers: A },
-    );
-    expect(resKey.status).toBe(503);
-    expect(((await resKey.json()) as ErrorBody).code).toBe("INTERNAL");
-  });
-
-  test("tappa con luogo e senza coordinate → il server geocodifica e salva lat/lng", async () => {
-    const places = fakePlaces();
-    const { app } = createApp(places);
-    const dayId = await createDay(app);
+  test("tappa con luogo e senza coordinate → 201 senza pin, nessuna geocodifica server-side", async () => {
+    const nomi = fakeNominatim();
+    const { app } = createApp(nomi.client);
+    const day = await createDay(app);
 
     const res = await app.request(`/api/trips/stages?instance=${INSTANCE_A}`, {
       method: "POST",
       headers: JSON_A,
       body: JSON.stringify({
-        dayId,
+        dayId: day.id,
         activityTitle: "Wawel",
         locationAddress: "Wawel 5, Cracovia",
       }),
@@ -648,163 +634,49 @@ describe("rotte Viaggi: ricerca posti (proxy Places) e geocodifica della tappa",
       locationAddress: string | null;
       placeId: string | null;
     };
-    expect(stage.lat).toBe(50.0546);
-    expect(stage.lng).toBe(19.9354);
-    expect(stage.locationAddress).toBe("Wawel 5, Cracovia");
-    // Il place_id della geocodifica si salva sulla tappa.
-    expect(stage.placeId).toBe("place-wawel");
-    expect(places.calls).toHaveLength(1);
-    expect(places.calls[0]).toMatchObject({
-      query: "Wawel 5, Cracovia",
-      maxResults: 1,
-      languageCode: "it",
-    });
-  });
-
-  test("geocodifica fallita (chiave assente) → la tappa nasce lo stesso, senza coordinate", async () => {
-    const places = fakePlaces(async () => {
-      throw new PlacesError("MISSING_API_KEY", "Places: manca GOOGLE_MAPS_API_KEY");
-    });
-    const { app } = createApp(places);
-    const dayId = await createDay(app);
-
-    const res = await app.request(`/api/trips/stages?instance=${INSTANCE_A}`, {
-      method: "POST",
-      headers: JSON_A,
-      body: JSON.stringify({
-        dayId,
-        activityTitle: "Wawel",
-        locationAddress: "Wawel 5, Cracovia",
-      }),
-    });
-    expect(res.status).toBe(201);
-    const stage = (await res.json()) as { id: string; lat: number | null; lng: number | null; placeId: string | null };
     expect(stage.lat).toBeNull();
     expect(stage.lng).toBeNull();
     expect(stage.placeId).toBeNull();
-
-    // La tappa c'è davvero: la timeline la mostra come «Senza coordinate».
-    const listed = await app.request(`/api/trips/stages?instance=${INSTANCE_A}`, {
-      headers: A,
-    });
-    expect(((await listed.json()) as Array<{ id: string }>).map((s) => s.id)).toEqual([
-      stage.id,
-    ]);
+    expect(stage.locationAddress).toBe("Wawel 5, Cracovia");
+    // Il server non chiama nessun geocoder per le tappe (decisione 243).
+    expect(nomi.calls).toHaveLength(0);
   });
 
-  test("coordinate esplicite → nessuna chiamata a Places", async () => {
-    const places = fakePlaces();
-    const { app } = createApp(places);
-    const dayId = await createDay(app);
+  test("tappa con coordinate e placeId dalla scheda Google Maps: si salvano così come arrivano", async () => {
+    const nomi = fakeNominatim();
+    const { app } = createApp(nomi.client);
+    const day = await createDay(app);
 
-    const res = await app.request(`/api/trips/stages?instance=${INSTANCE_A}`, {
-      method: "POST",
-      headers: JSON_A,
-      body: JSON.stringify({
-        dayId,
-        activityTitle: "Wawel",
-        locationAddress: "Wawel 5, Cracovia",
-        lat: 50.0546,
-        lng: 19.9354,
-      }),
-    });
-    expect(res.status).toBe(201);
-    expect(places.calls).toHaveLength(0);
-  });
-
-  test("PATCH: indirizzo invariato con coordinate → nessuna ricerca; indirizzo nuovo → geocodifica", async () => {
-    const places = fakePlaces();
-    const { app } = createApp(places);
-    const dayId = await createDay(app);
-
-    const created = (await (
-      await app.request(`/api/trips/stages?instance=${INSTANCE_A}`, {
-        method: "POST",
-        headers: JSON_A,
-        body: JSON.stringify({
-          dayId,
-          activityTitle: "Wawel",
-          locationAddress: "Wawel 5, Cracovia",
-          lat: 50.0546,
-          lng: 19.9354,
-        }),
-      })
-    ).json()) as { id: string };
-
-    // Stesso indirizzo, stesse coordinate: la quota non si consuma.
-    const same = await app.request(
-      `/api/trips/stages/${created.id}?instance=${INSTANCE_A}`,
-      {
-        method: "PATCH",
-        headers: JSON_A,
-        body: JSON.stringify({ locationAddress: "Wawel 5, Cracovia", activityTitle: "Wawel!" }),
-      },
-    );
-    expect(same.status).toBe(200);
-    expect(places.calls).toHaveLength(0);
-
-    // Indirizzo nuovo, coordinate azzerate dal form: si geocodifica il nuovo luogo.
-    const moved = await app.request(
-      `/api/trips/stages/${created.id}?instance=${INSTANCE_A}`,
-      {
-        method: "PATCH",
-        headers: JSON_A,
-        body: JSON.stringify({
-          locationAddress: "Rynek Główny, Cracovia",
-          lat: null,
-          lng: null,
-        }),
-      },
-    );
-    expect(moved.status).toBe(200);
-    const stage = (await moved.json()) as {
-      locationAddress: string | null;
-      lat: number | null;
-      lng: number | null;
-    };
-    expect(stage.locationAddress).toBe("Rynek Główny, Cracovia");
-    expect(stage.lat).toBe(50.0546);
-    expect(stage.lng).toBe(19.9354);
-    expect(places.calls).toHaveLength(1);
-    expect(places.calls[0]?.query).toBe("Rynek Główny, Cracovia");
-  });
-
-  test("placeId dal form: si salva, la PATCH lo aggiorna e GET /api/trips/stages lo espone", async () => {
-    const places = fakePlaces();
-    const { app } = createApp(places);
-    const dayId = await createDay(app);
-
-    // La UI ha già scelto il posto dal campo Luogo: manda placeId + coordinate.
     const created = await app.request(`/api/trips/stages?instance=${INSTANCE_A}`, {
       method: "POST",
       headers: JSON_A,
       body: JSON.stringify({
-        dayId,
+        dayId: day.id,
         activityTitle: "Wawel",
         locationAddress: "Wawel 5, 31-001 Cracovia, Polonia",
-        placeId: "place-wawel",
+        placeId: "ChIJ-wawel",
         lat: 50.0546,
         lng: 19.9354,
       }),
     });
     expect(created.status).toBe(201);
     const stage = (await created.json()) as { id: string; placeId: string | null };
-    expect(stage.placeId).toBe("place-wawel");
-    expect(places.calls).toHaveLength(0);
+    expect(stage.placeId).toBe("ChIJ-wawel");
+    expect(nomi.calls).toHaveLength(0);
 
     const listed = await app.request(`/api/trips/stages?instance=${INSTANCE_A}`, { headers: A });
     expect(((await listed.json()) as Array<{ placeId: string | null }>)[0]?.placeId).toBe(
-      "place-wawel",
+      "ChIJ-wawel",
     );
 
     // La PATCH con un placeId nuovo lo sostituisce.
     const patched = await app.request(`/api/trips/stages/${stage.id}?instance=${INSTANCE_A}`, {
       method: "PATCH",
       headers: JSON_A,
-      body: JSON.stringify({ placeId: "place-sukiennice" }),
+      body: JSON.stringify({ placeId: "ChIJ-sukiennice" }),
     });
     expect(patched.status).toBe(200);
-    expect(((await patched.json()) as { placeId: string | null }).placeId).toBe("place-sukiennice");
+    expect(((await patched.json()) as { placeId: string | null }).placeId).toBe("ChIJ-sukiennice");
 
     // E `placeId: null` lo azzera (torna il link testuale nome+indirizzo).
     const cleared = await app.request(`/api/trips/stages/${stage.id}?instance=${INSTANCE_A}`, {
@@ -816,29 +688,119 @@ describe("rotte Viaggi: ricerca posti (proxy Places) e geocodifica della tappa",
     expect(((await cleared.json()) as { placeId: string | null }).placeId).toBeNull();
   });
 
-  test("PATCH: geocodifica fallita sul luogo nuovo → 200, tappa salvata senza coordinate", async () => {
-    const places = fakePlaces(async () => {
-      throw new PlacesError("DAILY_CAP_REACHED", "Places: limite giornaliero raggiunto");
-    });
-    const { app } = createApp(places);
-    const dayId = await createDay(app);
+  test("PATCH: indirizzo nuovo senza placeId → place_id vecchio azzerato, nessuna geocodifica", async () => {
+    const nomi = fakeNominatim();
+    const { app } = createApp(nomi.client);
+    const day = await createDay(app);
 
     const created = (await (
       await app.request(`/api/trips/stages?instance=${INSTANCE_A}`, {
         method: "POST",
         headers: JSON_A,
-        body: JSON.stringify({ dayId, activityTitle: "Wawel" }),
+        body: JSON.stringify({
+          dayId: day.id,
+          activityTitle: "Wawel",
+          locationAddress: "Wawel 5, 31-001 Cracovia, Polonia",
+          placeId: "ChIJ-wawel",
+          lat: 50.0546,
+          lng: 19.9354,
+        }),
       })
     ).json()) as { id: string };
 
-    const res = await app.request(`/api/trips/stages/${created.id}?instance=${INSTANCE_A}`, {
+    // Stesso indirizzo, titolo nuovo: il place_id resta.
+    const same = await app.request(
+      `/api/trips/stages/${created.id}?instance=${INSTANCE_A}`,
+      {
+        method: "PATCH",
+        headers: JSON_A,
+        body: JSON.stringify({ locationAddress: "Wawel 5, 31-001 Cracovia, Polonia", activityTitle: "Wawel!" }),
+      },
+    );
+    expect(same.status).toBe(200);
+    expect(((await same.json()) as { placeId: string | null }).placeId).toBe("ChIJ-wawel");
+    expect(nomi.calls).toHaveLength(0);
+
+    // Indirizzo nuovo e nessun placeId nuovo: quello salvato è la scheda del posto vecchio.
+    const moved = await app.request(
+      `/api/trips/stages/${created.id}?instance=${INSTANCE_A}`,
+      {
+        method: "PATCH",
+        headers: JSON_A,
+        body: JSON.stringify({ locationAddress: "Rynek Główny, Cracovia" }),
+      },
+    );
+    expect(moved.status).toBe(200);
+    const stage = (await moved.json()) as {
+      locationAddress: string | null;
+      placeId: string | null;
+    };
+    expect(stage.locationAddress).toBe("Rynek Główny, Cracovia");
+    expect(stage.placeId).toBeNull();
+    expect(nomi.calls).toHaveLength(0);
+  });
+
+  test("POST /trips/days con anchorAddress: Nominatim e `anchorApprox: true`", async () => {
+    const nomi = fakeNominatim();
+    const { app } = createApp(nomi.client);
+
+    const day = await createDay(app, { title: "Giorno 2", anchorAddress: "Tropea, Vibo Valentia" });
+    expect(day.anchorLat).toBe(38.6757);
+    expect(day.anchorLng).toBe(15.8997);
+    expect(day.anchorApprox).toBe(true);
+    expect(nomi.calls).toHaveLength(1);
+    expect(new URL(nomi.calls[0]!).searchParams.get("q")).toBe("Tropea, Vibo Valentia");
+
+    // Coordinate mandate a mano: nessuna geocodifica, pin esatto (`anchorApprox: false`).
+    const manual = await createDay(app, {
+      title: "Giorno 3",
+      anchorAddress: "Piazza del Colosseo 1, Roma",
+      anchorLat: 41.8902,
+      anchorLng: 12.4922,
+    });
+    expect(manual.anchorApprox).toBe(false);
+    expect(nomi.calls).toHaveLength(1);
+  });
+
+  test("PATCH /trips/days: ancora nuova via Nominatim (approx), coordinate esplicite → approx false", async () => {
+    const nomi = fakeNominatim();
+    const { app } = createApp(nomi.client);
+    const day = await createDay(app);
+
+    const patched = await app.request(`/api/trips/days/${day.id}?instance=${INSTANCE_A}`, {
       method: "PATCH",
       headers: JSON_A,
-      body: JSON.stringify({ locationAddress: "Rynek Główny, Cracovia" }),
+      body: JSON.stringify({ anchorAddress: "Tropea, Vibo Valentia" }),
     });
-    expect(res.status).toBe(200);
-    const stage = (await res.json()) as { lat: number | null; lng: number | null };
-    expect(stage.lat).toBeNull();
-    expect(stage.lng).toBeNull();
+    expect(patched.status).toBe(200);
+    expect(await patched.json()).toMatchObject({
+      anchorLat: 38.6757,
+      anchorLng: 15.8997,
+      anchorApprox: true,
+    });
+    expect(nomi.calls).toHaveLength(1);
+
+    // La stessa ancora rimandata con le stesse coordinate: nessuna nuova chiamata.
+    const same = await app.request(`/api/trips/days/${day.id}?instance=${INSTANCE_A}`, {
+      method: "PATCH",
+      headers: JSON_A,
+      body: JSON.stringify({ anchorAddress: "Tropea, Vibo Valentia", subtitle: "A piedi" }),
+    });
+    expect(same.status).toBe(200);
+    expect(nomi.calls).toHaveLength(1);
+
+    // Coordinate esplicite: il pin non è più stimato.
+    const exact = await app.request(`/api/trips/days/${day.id}?instance=${INSTANCE_A}`, {
+      method: "PATCH",
+      headers: JSON_A,
+      body: JSON.stringify({ anchorAddress: "Piazza del Colosseo 1, Roma", anchorLat: 41.8902, anchorLng: 12.4922 }),
+    });
+    expect(exact.status).toBe(200);
+    expect(await exact.json()).toMatchObject({
+      anchorLat: 41.8902,
+      anchorLng: 12.4922,
+      anchorApprox: false,
+    });
+    expect(nomi.calls).toHaveLength(1);
   });
 });

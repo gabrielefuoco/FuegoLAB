@@ -18,7 +18,7 @@ import {
 import { createHitlRoutes, proposePendingAction, type HitlDatabase } from "@core/hitl";
 import { errorHandler, jsonError } from "@core/http/errors";
 import { createInstanceResolver } from "@core/instances";
-import { createPlacesClient, type PlacesClient } from "@core/places";
+import { createNominatimClient, type NominatimClient } from "@core/places";
 import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
 import { spawnInOwnGroup } from "@fuegolab/shared/process";
 import { PiSessionHost } from "@core/pi/sessionHost";
@@ -33,7 +33,6 @@ import {
   createTripsTools,
   DEFAULT_MAX_GEOCODE_LOOKUPS,
   PLANNER_SYSTEM_PROMPT,
-  resetSharedPlacesClient,
   dayRouteUrl,
   stageMapsUrl,
   TRIPS_ITINERARY_ACTION,
@@ -52,14 +51,14 @@ import { createTripsService } from "../tripsService";
 /**
  * Il Pianificatore del plugin Viaggi (ticket 178), senza rete:
  *
- * - i **tool di lettura** con un Places finto (fetch iniettato nel client vero del Core),
- *   meteo e Wikipedia finti;
+ * - i **tool di lettura** con un Nominatim finto (fetch iniettato nel client vero del Core),
+ *   meteo e Wikipedia finti; la pipeline dei posti è quella keyless del Core (ticket 249):
+ *   niente Places, niente chiave, niente quota;
  * - le **proposte HITL**: il tool propone, un altro membro del viaggio conferma dalla
  *   rotta `/api/actions/:id/confirm`, e solo allora il commit scrive nel DB — con rollback
  *   di tutto il piano se un passo non regge;
  * - il **giro di delega**: il Pianificatore spawna uno slave `agy` (finto processo) con
- *   `effort: "low"`, aspetta il risveglio, legge il report YAML, geocodifica i nomi con
- *   `search_places` e propone le tappe.
+ *   `effort: "low"`, aspetta il risveglio, legge il report YAML e propone le tappe.
  */
 
 const schema = { ...coreSchema, ...tripsSchema };
@@ -74,7 +73,6 @@ const CHAT_B = "chat-b";
 const cleanups: Array<() => void | Promise<void>> = [];
 
 afterEach(async () => {
-  resetSharedPlacesClient();
   while (cleanups.length > 0) await cleanups.pop()!();
 });
 
@@ -93,120 +91,84 @@ function makeFakeUser(id: string): SessionUser {
 }
 
 // ---------------------------------------------------------------------------
-// Servizi finti: Places, meteo, Wikipedia
+// Servizi finti: Nominatim, meteo, Wikipedia
 // ---------------------------------------------------------------------------
 
-interface FakePlace {
-  id: string;
-  name: string;
-  address: string;
+interface FakeGeo {
   lat: number;
-  lng: number;
+  lon: number;
+  displayName: string;
+  osmId: string;
   /** Sottostringa (minuscola) che fa scattare il match nella query. */
   match: string;
-  kind?: string;
-  hours?: string[];
 }
 
-const PLACES: FakePlace[] = [
+const NOMINATIM: FakeGeo[] = [
   {
-    id: "place-colosseo",
-    name: "Colosseo",
-    address: "Piazza del Colosseo 1, Roma",
-    lat: 41.8902,
-    lng: 12.4922,
     match: "colosseo",
-    kind: "tourist_attraction",
-    hours: ["lunedì: 09:00–19:00", "martedì: 09:00–19:00"],
+    lat: 41.8902,
+    lon: 12.4922,
+    displayName: "Colosseo, Piazza del Colosseo, Roma, Lazio, Italia",
+    osmId: "W123",
   },
   {
-    id: "place-tropea",
-    name: "Tropea",
-    address: "Tropea, Vibo Valentia",
-    lat: 38.6757,
-    lng: 15.8997,
     match: "tropea",
-    kind: "locality",
+    lat: 38.6757,
+    lon: 15.8997,
+    displayName: "Tropea, Provincia di Vibo Valentia, Calabria, Italia",
+    osmId: "R12345",
   },
   {
-    id: "place-trattoria",
-    name: "Trattoria da Nino",
-    address: "Via Roma 12, Tropea",
-    lat: 38.6752,
-    lng: 15.8992,
     match: "trattoria da nino",
-    kind: "restaurant",
-    hours: ["mercoledì: 12:30–15:00, 19:30–23:00"],
+    lat: 38.6752,
+    lon: 15.8992,
+    displayName: "Via Roma 12, Tropea, Calabria, Italia",
+    osmId: "N1",
   },
   {
-    id: "place-osteria",
-    name: "Osteria del Pesce",
-    address: "Via Marina 3, Tropea",
-    lat: 38.6763,
-    lng: 15.9001,
     match: "osteria del pesce",
-    kind: "restaurant",
-  },
-  {
-    id: "place-porto",
-    name: "Porto di Tropea",
-    address: "Via Marina 1, Tropea",
-    lat: 38.6771,
-    lng: 15.9008,
-    match: "porto di tropea",
-    kind: "parking",
+    lat: 38.6763,
+    lon: 15.9001,
+    displayName: "Via Marina 3, Tropea, Calabria, Italia",
+    osmId: "N2",
   },
 ];
 
 interface RecordedCall {
   url: string;
-  body: Record<string, unknown> | null;
-  mask: string | null;
-}
-
-function placePayload(place: FakePlace) {
-  return {
-    id: place.id,
-    displayName: { text: place.name },
-    formattedAddress: place.address,
-    location: { latitude: place.lat, longitude: place.lng },
-    primaryType: place.kind ?? null,
-    ...(place.hours ? { regularOpeningHours: { weekdayDescriptions: place.hours } } : {}),
-    googleMapsUri: `https://maps.google.com/?cid=${place.id}`,
-  };
 }
 
 /**
- * Un solo `fetch` finto per tutte le sorgenti esterne (Places, open-meteo, Wikipedia):
- * registra le chiamate e non apre mai un socket.
+ * Un solo `fetch` finto per tutte le sorgenti esterne (Nominatim, open-meteo, Wikipedia):
+ * registra le chiamate e non apre mai un socket. Nessuna sorgente Google: la pipeline dei
+ * posti è keyless (ticket 249).
  */
 function createFakeFetch() {
   const calls: RecordedCall[] = [];
 
-  const fetchImpl: FetchLike = async (input, init) => {
+  const fetchImpl: FetchLike = async (input) => {
     const url = String(input);
-    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
-    const mask =
-      init?.headers instanceof Headers
-        ? init.headers.get("X-Goog-FieldMask")
-        : ((init?.headers as Record<string, string> | undefined)?.["X-Goog-FieldMask"] ?? null);
-    calls.push({ url, body, mask });
+    calls.push({ url });
 
-    if (url.includes("places.googleapis.com")) {
-      const method = url.endsWith(":searchNearby") ? "searchNearby" : "searchText";
-      const query = String(body?.textQuery ?? "").toLowerCase();
-      let found: FakePlace[];
-      if (method === "searchNearby") {
-        const types = Array.isArray(body?.includedTypes) ? (body!.includedTypes as string[]) : [];
-        found = PLACES.filter((place) => place.kind && types.includes(place.kind));
-      } else {
-        // Match più lungo prima: «Trattoria da Nino» non deve finire su «Tropea».
-        const matched = PLACES.filter((place) => query.includes(place.match)).sort(
-          (a, b) => b.match.length - a.match.length,
-        );
-        found = matched.slice(0, 1);
-      }
-      return new Response(JSON.stringify({ places: found.map(placePayload) }), {
+    if (url.includes("nominatim.openstreetmap.org")) {
+      const query = (new URL(url).searchParams.get("q") ?? "").toLowerCase();
+      // Match più lungo prima: «Trattoria da Nino» non deve finire su «Tropea».
+      const found = NOMINATIM.filter((entry) => query.includes(entry.match)).sort(
+        (a, b) => b.match.length - a.match.length,
+      )[0];
+      const body = found
+        ? [
+            {
+              lat: String(found.lat),
+              lon: String(found.lon),
+              display_name: found.displayName,
+              osm_type: found.osmId.startsWith("N") ? "node" : "relation",
+              osm_id: Number(found.osmId.slice(1)),
+              address: {},
+            },
+          ]
+        : [];
+      return new Response(JSON.stringify(body), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
@@ -267,7 +229,7 @@ interface Harness {
   dataDir: string;
   calls: RecordedCall[];
   fetchImpl: FetchLike;
-  places: PlacesClient;
+  nominatim: NominatimClient;
   app: Hono<AppEnv>;
   appDef: ReturnType<typeof createTripsBackendApp>;
   /** Chiama un tool del Pianificatore e torna il JSON del risultato. */
@@ -290,9 +252,7 @@ interface Harness {
 }
 
 interface HarnessOptions {
-  apiKey?: string;
   maxGeocodeLookups?: number;
-  dailyCap?: number;
 }
 
 function createHarness(options: HarnessOptions = {}): Harness {
@@ -374,16 +334,17 @@ function createHarness(options: HarnessOptions = {}): Harness {
     .run();
 
   const fake = createFakeFetch();
-  const places = createPlacesClient({
-    apiKey: options.apiKey ?? "test-maps-demo-key",
-    dailyCap: options.dailyCap ?? 100,
+  // Client Nominatim **vero** con `fetch` finto: nessuna rete, nessuna attesa di 1 s.
+  const nominatim = createNominatimClient({
     fetchImpl: fake.fetchImpl,
+    minIntervalMs: 0,
+    sleep: async () => {},
   });
 
   const appDef = createTripsBackendApp({
     db: db as unknown as TripsDatabase,
     dataDir,
-    places,
+    nominatim,
     fetchImpl: fake.fetchImpl,
     resolveInstance: createInstanceResolver(db),
     ...(options.maxGeocodeLookups !== undefined
@@ -481,7 +442,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     dataDir,
     calls: fake.calls,
     fetchImpl: fake.fetchImpl,
-    places,
+    nominatim,
     app,
     appDef,
     call,
@@ -620,8 +581,6 @@ describe("Pianificatore: il plugin espone i tool giusti", () => {
     // I tool di lettura e di proposta del ticket ci sono tutti…
     for (const name of [
       "get_itinerary",
-      "search_places",
-      "find_nearby_places",
       "get_weather_forecast",
       "fetch_place_details",
       "add_trip_stage",
@@ -637,9 +596,14 @@ describe("Pianificatore: il plugin espone i tool giusti", () => {
     ]) {
       expect(TRIPS_TOOL_NAMES).toContain(name);
     }
-    // …e i due tool di routing/TSP **non** esistono più.
+    // …e i due tool di routing/TSP **non** esistono più, né i tool Places (ticket 249):
+    // la ricerca posti è quella keyless del Core, montata per tutti gli agenti.
     expect(TRIPS_TOOL_NAMES).not.toContain("calculate_route");
     expect(TRIPS_TOOL_NAMES).not.toContain("optimize_day_route");
+    expect(TRIPS_TOOL_NAMES).not.toContain("search_places");
+    expect(TRIPS_TOOL_NAMES).not.toContain("find_nearby_places");
+    expect(Object.keys(TRIPS_TOOL_LABELS)).not.toContain("search_places");
+    expect(Object.keys(TRIPS_TOOL_LABELS)).not.toContain("find_nearby_places");
 
     // L'handler HITL unico per l'itinerario è dichiarato.
     expect(tripsBackendApp.hitlHandlers[TRIPS_ITINERARY_ACTION]).toBeDefined();
@@ -669,7 +633,19 @@ describe("Pianificatore: il plugin espone i tool giusti", () => {
     expect(PLANNER_SYSTEM_PROMPT).toContain("nome, voto, indirizzo");
     expect(PLANNER_SYSTEM_PROMPT).toContain("slave_wait");
     expect(PLANNER_SYSTEM_PROMPT).toContain("slave_show");
-    expect(PLANNER_SYSTEM_PROMPT).toContain("search_places");
+    // Pipeline posti keyless (ticket 243/249): i tre tool del Core e la lingua originale.
+    expect(PLANNER_SYSTEM_PROMPT).toContain("enrich_places");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("geocode_place");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("google_maps_place");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("lingua originale");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("nessun limite fisso");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("placeId");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("posizione stimata");
+    // Niente più Places, Demo Key né quota.
+    expect(PLANNER_SYSTEM_PROMPT).not.toContain("search_places");
+    expect(PLANNER_SYSTEM_PROMPT).not.toContain("find_nearby_places");
+    expect(PLANNER_SYSTEM_PROMPT).not.toContain("Demo Key");
+    expect(PLANNER_SYSTEM_PROMPT).not.toContain("quota");
     expect(PLANNER_SYSTEM_PROMPT).toContain("Google Maps");
     expect(PLANNER_SYSTEM_PROMPT).toContain("calculate_route");
     expect(PLANNER_SYSTEM_PROMPT.toLowerCase()).toContain("proponi, non imporre");
@@ -706,20 +682,21 @@ describe("Pianificatore: il plugin espone i tool giusti", () => {
     expect(PLANNER_SYSTEM_PROMPT).toContain("timeSlot");
   });
 
-  test("il system prompt non fa saltare il carosello: coordinate 0, ripiego web e link Google Maps", () => {
+  test("il system prompt non fa saltare il carosello: coordinate 0, link Google Maps, niente attribuzione", () => {
     // Le coordinate non sono un prerequisito del widget.
     expect(PLANNER_SYSTEM_PROMPT).toContain("lat=0");
     expect(PLANNER_SYSTEM_PROMPT).toContain("lng=0");
     expect(PLANNER_SYSTEM_PROMPT).toContain("Non saltare mai il widget");
     expect(PLANNER_SYSTEM_PROMPT).toContain("indirizzo completo (con città)");
-    // Se Places è a secco: ricerca web e carosello lo stesso.
-    expect(PLANNER_SYSTEM_PROMPT).toContain("web_search");
     expect(PLANNER_SYSTEM_PROMPT).toContain(
       "https://www.google.com/maps/search/?api=1&query=<nome+indirizzo>",
     );
-    // Le foto arrivano da nome+indirizzo, non da Places.
+    // Rating, foto e orari arrivano da google_maps_place, senza attribuzione.
+    expect(PLANNER_SYSTEM_PROMPT).toContain("senza attribuzione");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("rating");
+    // Le foto arrivano da nome+indirizzo (rotta lazy), non da Places.
     expect(PLANNER_SYSTEM_PROMPT).toContain("nome + indirizzo");
-    expect(PLANNER_SYSTEM_PROMPT).not.toContain("senza quota Places non ho coordinate");
+    expect(PLANNER_SYSTEM_PROMPT).not.toContain("senza quota Places");
   });
 });
 
@@ -776,112 +753,6 @@ describe("Pianificatore: tool di lettura con servizi finti", () => {
     expect(h.calls.length).toBe(0);
   });
 
-  test("search_places: Places del Core con fetch finto, nomi/indirizzi/coordinate/orari e link Maps", async () => {
-    const h = createHarness();
-    const result = await h.call("search_places", {
-      query: "Trattoria da Nino, Tropea",
-      nearLat: 38.6757,
-      nearLng: 15.8997,
-    });
-
-    expect(result.count).toBe(1);
-    const place = result.results[0];
-    expect(place).toMatchObject({
-      name: "Trattoria da Nino",
-      address: "Via Roma 12, Tropea",
-      placeId: "place-trattoria",
-      lat: 38.6752,
-      lng: 15.8992,
-    });
-    expect(place.openingHours).toEqual(["mercoledì: 12:30–15:00, 19:30–23:00"]);
-    expect(place.mapsUrl).toContain("query_place_id=place-trattoria");
-    // Niente voto: la maschera dei campi del Core non lo chiede (UGC fuori dalla Demo Key).
-    expect(place.rating).toBeUndefined();
-    const call = h.calls.find((entry) => entry.url.includes("places.googleapis.com"));
-    expect(call?.url).toContain("places:searchText");
-    expect(call?.body).toMatchObject({ textQuery: "Trattoria da Nino, Tropea", pageSize: 5, languageCode: "it" });
-    expect(call?.mask).not.toContain("rating");
-    expect(call?.mask).not.toContain("userRatingCount");
-    expect(call?.body?.locationBias).toMatchObject({
-      circle: { center: { latitude: 38.6757, longitude: 15.8997 } },
-    });
-  });
-
-  test("search_places senza chiave Google: errore tipizzato, nessuna rete", async () => {
-    const h = createHarness({ apiKey: "" });
-    const result = await h.call("search_places", { query: "Colosseo" });
-    expect(result.status).toBe("error");
-    expect(result.code).toBe("MISSING_API_KEY");
-    expect(result.message).toContain("GOOGLE_MAPS_API_KEY");
-    // Il messaggio di quota dice all'agente cosa fare: web_search + PlacesCarousel
-    // con coordinate 0 e link Google Maps per nome+indirizzo.
-    expect(result.hint).toContain("web_search");
-    expect(result.hint).toContain("PlacesCarousel");
-    expect(result.hint).toContain("lat=0");
-    expect(result.hint).toContain("lng=0");
-    expect(result.hint).toContain("https://www.google.com/maps/search/?api=1&query=");
-    expect(h.calls.length).toBe(0);
-
-    // E il freno giornaliero del Core risponde prima di Google.
-    const limited = createHarness({ dailyCap: 2 });
-    await limited.call("search_places", { query: "Colosseo" });
-    await limited.call("search_places", { query: "Tropea" });
-    const capped = await limited.call("search_places", { query: "Porto di Tropea" });
-    expect(capped.code).toBe("DAILY_CAP_REACHED");
-    expect(capped.hint).toContain("web_search");
-    expect(limited.calls.length).toBe(2);
-
-    // Anche find_nearby_places suggerisce il ripiego.
-    const nearby = await limited.call("find_nearby_places", {
-      lat: 38.6757,
-      lng: 15.8997,
-      includedTypes: ["restaurant"],
-    });
-    expect(nearby.code).toBe("DAILY_CAP_REACHED");
-    expect(nearby.hint).toContain("PlacesCarousel");
-  });
-
-  test("find_nearby_places: con testo usa searchText sulla zona, con i tipi usa searchNearby", async () => {
-    const h = createHarness();
-    const byText = await h.call("find_nearby_places", {
-      lat: 38.6757,
-      lng: 15.8997,
-      query: "Osteria del Pesce",
-      radiusMeters: 800,
-    });
-    expect(byText.count).toBe(1);
-    expect(byText.results[0].name).toBe("Osteria del Pesce");
-    expect(byText.radiusMeters).toBe(800);
-    const textCall = h.calls.find((entry) => entry.url.includes("places:searchText"));
-    expect(textCall?.body).toMatchObject({
-      textQuery: "Osteria del Pesce",
-      locationBias: { circle: { center: { latitude: 38.6757, longitude: 15.8997 }, radius: 800 } },
-    });
-
-    const byType = await h.call("find_nearby_places", {
-      lat: 38.6757,
-      lng: 15.8997,
-      includedTypes: ["restaurant"],
-      maxResults: 3,
-    });
-    expect(byType.count).toBe(2);
-    expect(byType.results.map((place: any) => place.name)).toEqual([
-      "Trattoria da Nino",
-      "Osteria del Pesce",
-    ]);
-    const nearbyCall = h.calls.find((entry) => entry.url.includes("places:searchNearby"));
-    expect(nearbyCall?.body).toMatchObject({
-      maxResultCount: 3,
-      includedTypes: ["restaurant"],
-      locationRestriction: {
-        circle: { center: { latitude: 38.6757, longitude: 15.8997 }, radius: 1500 },
-      },
-    });
-
-    const missing = await h.call("find_nearby_places", { lat: 38.6757, lng: 15.8997 });
-    expect(missing.status).toBe("error");
-  });
-
   test("get_weather_forecast: open-meteo senza chiave, giorni normalizzati", async () => {
     const h = createHarness();
     const forecast = await h.call("get_weather_forecast", { lat: 38.6757, lng: 15.8997, days: 3 });
@@ -926,10 +797,15 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     const service = createTripsService({ db: h.db, dataDir: h.dataDir });
     const day = service.createDay(INSTANCE_A, { title: "Giorno 2", zones: "Tropea" });
 
+    // Coordinate e place_id arrivano dalla scheda `google_maps_place` (ticket 248): il tool
+    // non geocodifica, salva quello che gli passi.
     const result = await h.call("add_trip_stage", {
       dayId: day.id,
       activityTitle: "Cena sul mare",
-      locationAddress: "Trattoria da Nino, Tropea",
+      locationAddress: "Trattoria da Nino, Via Roma 12, Tropea",
+      placeId: "place-trattoria",
+      lat: 38.6752,
+      lng: 15.8992,
       timeSlot: "20:30",
       description: "Pesce fresco sul porto",
     });
@@ -939,6 +815,8 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     // NIENTE è stato scritto nel DB prima della conferma.
     expect(service.listStages(INSTANCE_A, day.id)).toEqual([]);
     expect(h.emitted.length).toBe(1);
+    // Nessuna rete: il server non chiama nessun geocoder per le tappe.
+    expect(h.calls.length).toBe(0);
 
     const payload = payloadOf(h, result.createdActionId);
     expect(payload.summary).toContain("Cena sul mare");
@@ -948,17 +826,16 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     expect(op.label).toContain("«Cena sul mare»");
     expect(op.label).toContain("20:30");
     if (op.op !== "add_trip_stage") throw new Error("op sbagliata");
-    // Geocodificata con Places: coordinate vere, indirizzo dal risultato, link a Google Maps.
     expect(op).toMatchObject({
       dayId: day.id,
       lat: 38.6752,
       lng: 15.8992,
-      locationAddress: "Via Roma 12, Tropea",
+      locationAddress: "Trattoria da Nino, Via Roma 12, Tropea",
     });
     expect(op.mapsUrl).toContain("https://www.google.com/maps/search/?api=1");
     // Nome + indirizzo + place_id: la scheda esatta del posto.
     expect(decodeURIComponent(op.mapsUrl ?? "")).toContain(
-      "query=Cena sul mare, Via Roma 12, Tropea",
+      "query=Cena sul mare, Trattoria da Nino, Via Roma 12, Tropea",
     );
     expect(op.mapsUrl).toContain("query_place_id=place-trattoria");
     expect(op.placeId).toBe("place-trattoria");
@@ -983,8 +860,8 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
       description: "Pesce fresco sul porto",
       lat: 38.6752,
       lng: 15.8992,
-      locationAddress: "Via Roma 12, Tropea",
-      // Il place_id della geocodifica è arrivato fino al DB.
+      locationAddress: "Trattoria da Nino, Via Roma 12, Tropea",
+      // Il place_id della scheda Google è arrivato fino al DB.
       placeId: "place-trattoria",
     });
 
@@ -1042,7 +919,7 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     const service = createTripsService({ db: h.db, dataDir: h.dataDir });
     const day = service.createDay(INSTANCE_A, { title: "Giorno 1", zones: "Tropea" });
 
-    // Il posto arriva già risolto da search_places: placeId + coordinate, zero ricerche.
+    // Il posto arriva già risolto da google_maps_place: placeId + coordinate, zero ricerche.
     const result = await h.call("add_trip_stage", {
       dayId: day.id,
       activityTitle: "Trattoria da Nino",
@@ -1081,36 +958,30 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
       placeId: "place-trattoria",
     });
 
-    // Senza placeId (né coordinate) si geocodifica: il place_id viene da Places.
-    const geocoded = await h.call("add_trip_stage", {
-      dayId: day.id,
-      activityTitle: "Osteria del Pesce",
-      locationAddress: "Osteria del Pesce",
-    });
-    expect(h.calls.length).toBe(1);
-    const geocodedOp = payloadOf(h, geocoded.createdActionId).operations[0]!;
-    if (geocodedOp.op !== "add_trip_stage") throw new Error("op sbagliata");
-    expect(geocodedOp.placeId).toBe("place-osteria");
-    await proposeAndConfirm(h, geocoded.createdActionId);
-    expect(service.listStages(INSTANCE_A, day.id).find((s) => s.activityTitle === "Osteria del Pesce"))
-      .toMatchObject({ placeId: "place-osteria" });
-
-    // Senza placeId e senza posto trovato: `placeId` resta null.
+    // Senza placeId e senza coordinate il server non geocodifica (decisione 243): la tappa
+    // resta senza pin e il risultato invita l'agente a chiamare google_maps_place.
+    h.turn("turn-senza-coord");
     const unknown = await h.call("add_trip_stage", {
       dayId: day.id,
-      activityTitle: "Museo Immaginario",
-      locationAddress: "Museo Immaginario",
+      activityTitle: "Osteria del Pesce",
+      locationAddress: "Osteria del Pesce, Via Marina 3, Tropea",
     });
+    expect(h.calls.length).toBe(0);
+    expect(unknown.coordinates).toMatchObject({ ok: false });
+    expect(unknown.coordinates.hint).toContain("google_maps_place");
     const unknownOp = payloadOf(h, unknown.createdActionId).operations[0]!;
     if (unknownOp.op !== "add_trip_stage") throw new Error("op sbagliata");
     expect(unknownOp.placeId).toBeNull();
+    expect(unknownOp.lat).toBeNull();
+    expect(unknownOp.lng).toBeNull();
+    expect(unknownOp.label).toContain("senza coordinate");
     await proposeAndConfirm(h, unknown.createdActionId);
     expect(
-      service.listStages(INSTANCE_A, day.id).find((s) => s.activityTitle === "Museo Immaginario"),
-    ).toMatchObject({ placeId: null });
+      service.listStages(INSTANCE_A, day.id).find((s) => s.activityTitle === "Osteria del Pesce"),
+    ).toMatchObject({ placeId: null, lat: null, lng: null });
   });
 
-  test("update_trip_stage: indirizzo nuovo → place_id aggiornato; posto introvabile → place_id azzerato", async () => {
+  test("update_trip_stage: indirizzo nuovo → place_id e coordinate azzerati (poi google_maps_place); placeId esplicito → salvo", async () => {
     const h = createHarness();
     const service = createTripsService({ db: h.db, dataDir: h.dataDir });
     const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
@@ -1123,37 +994,34 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
       lng: 15.8992,
     });
 
+    // Indirizzo nuovo senza coordinate né placeId: il posto vecchio non vale più (il
+    // place_id manderebbe sulla scheda sbagliata) e il server non geocodifica le tappe.
     const updated = await h.call("update_trip_stage", {
       stageId: stage.id,
       locationAddress: "Osteria del Pesce",
     });
+    expect(h.calls.length).toBe(0);
+    expect(updated.coordinates).toMatchObject({ ok: false });
+    expect(updated.coordinates.hint).toContain("google_maps_place");
     const op = payloadOf(h, updated.createdActionId).operations[0]!;
     if (op.op !== "update_trip_stage") throw new Error("op sbagliata");
-    expect(op).toMatchObject({ placeId: "place-osteria", lat: 38.6763, lng: 15.9001 });
-    expect(op.mapsUrl).toContain("query_place_id=place-osteria");
+    expect(op).toMatchObject({ placeId: null, lat: null, lng: null });
     await proposeAndConfirm(h, updated.createdActionId);
-    expect(service.listStages(INSTANCE_A, day.id)[0]).toMatchObject({ placeId: "place-osteria" });
-
-    // Il nuovo indirizzo non si trova: il place_id vecchio manderebbe sulla scheda sbagliata.
-    const lost = await h.call("update_trip_stage", {
-      stageId: stage.id,
-      locationAddress: "Bottega sconosciuta",
-    });
-    const lostOp = payloadOf(h, lost.createdActionId).operations[0]!;
-    if (lostOp.op !== "update_trip_stage") throw new Error("op sbagliata");
-    expect(lostOp.placeId).toBeNull();
-    await proposeAndConfirm(h, lost.createdActionId);
     expect(service.listStages(INSTANCE_A, day.id)[0]).toMatchObject({
       placeId: null,
-      locationAddress: "Bottega sconosciuta",
+      lat: null,
+      lng: null,
+      locationAddress: "Osteria del Pesce",
     });
 
-    // placeId esplicito (da search_places): si salva quello, senza geocodificare.
+    // placeId + coordinate dalla scheda google_maps_place: si salvano quelli, zero rete.
     const callsBefore = h.calls.length;
     const explicit = await h.call("update_trip_stage", {
       stageId: stage.id,
       locationAddress: "Via Roma 12, Tropea",
       placeId: "place-trattoria",
+      lat: 38.6752,
+      lng: 15.8992,
     });
     expect(h.calls.length).toBe(callsBefore);
     const explicitOp = payloadOf(h, explicit.createdActionId).operations[0]!;
@@ -1162,6 +1030,8 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     await proposeAndConfirm(h, explicit.createdActionId);
     expect(service.listStages(INSTANCE_A, day.id)[0]).toMatchObject({
       placeId: "place-trattoria",
+      lat: 38.6752,
+      lng: 15.8992,
     });
 
     // Cambiare solo l'orario non tocca il place_id (l'operazione non lo nomina).
@@ -1195,7 +1065,7 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     });
   });
 
-  test("add_trip_stage con coordinate esplicite non chiama Places; senza risultati propone senza coordinate", async () => {
+  test("add_trip_stage senza coordinate né placeId: nessuna geocodifica, tappa senza pin e invito a google_maps_place", async () => {
     const h = createHarness();
     const service = createTripsService({ db: h.db, dataDir: h.dataDir });
     const day = service.createDay(INSTANCE_A, { title: "Giorno 1" });
@@ -1209,13 +1079,17 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     expect(h.calls.length).toBe(0);
     const explicitOp = payloadOf(h, explicit.createdActionId).operations[0]!;
     expect(explicitOp.op === "add_trip_stage" && explicitOp.lat).toBe(38.6771);
+    expect(explicit.coordinates).toBeUndefined();
 
     const unknown = await h.call("add_trip_stage", {
       dayId: day.id,
       activityTitle: "Museo Immaginario",
       locationAddress: "Museo Immaginario",
     });
-    expect(h.calls.length).toBe(1);
+    // Nessuna rete: il server non geocodifica le tappe (ticket 243/249).
+    expect(h.calls.length).toBe(0);
+    expect(unknown.coordinates).toMatchObject({ ok: false });
+    expect(unknown.coordinates.hint).toContain("google_maps_place");
     const op = payloadOf(h, unknown.createdActionId).operations[0]!;
     if (op.op !== "add_trip_stage") throw new Error("op sbagliata");
     expect(op.lat).toBeNull();
@@ -1282,22 +1156,39 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     const noChange = await h.call("update_trip_day", { dayId: day1.id });
     expect(noChange.status).toBe("error");
 
-    // update_trip_stage: cambiando l'indirizzo si ri-geocodifica
+    // update_trip_stage: cambiando l'indirizzo il posto vecchio non vale più (nessuna
+    // geocodifica); con coordinate esplicite la tappa entra con il suo pin.
     const before = h.calls.length;
     const updatedStage = await h.call("update_trip_stage", {
       stageId: stage.id,
       locationAddress: "Colosseo, Roma",
       timeSlot: "10:00",
     });
-    expect(h.calls.length).toBe(before + 1);
+    expect(h.calls.length).toBe(before);
+    expect(updatedStage.coordinates).toMatchObject({ ok: false });
     const updOp = payloadOf(h, updatedStage.createdActionId).operations[0]!;
     if (updOp.op !== "update_trip_stage") throw new Error("op sbagliata");
-    expect(updOp).toMatchObject({ lat: 41.8902, lng: 12.4922, locationAddress: "Piazza del Colosseo 1, Roma" });
+    expect(updOp).toMatchObject({ lat: null, lng: null, locationAddress: "Colosseo, Roma" });
     await proposeAndConfirm(h, updatedStage.createdActionId);
+    expect(service.listStages(INSTANCE_A, day1.id)[0]).toMatchObject({
+      lat: null,
+      lng: null,
+      timeSlot: "10:00",
+    });
+
+    // Le coordinate della scheda google_maps_place arrivano sulle tappe.
+    const pinned = await h.call("update_trip_stage", {
+      stageId: stage.id,
+      locationAddress: "Piazza del Colosseo 1, Roma",
+      placeId: "place-colosseo",
+      lat: 41.8902,
+      lng: 12.4922,
+    });
+    await proposeAndConfirm(h, pinned.createdActionId);
     expect(service.listStages(INSTANCE_A, day1.id)[0]).toMatchObject({
       lat: 41.8902,
       lng: 12.4922,
-      timeSlot: "10:00",
+      placeId: "place-colosseo",
     });
 
     // move_trip_stage → conferma: la tappa cambia giorno
@@ -1322,7 +1213,7 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     expect(service.listDays(INSTANCE_A).map((d) => d.title)).toEqual(["Giorno 1", "Giorno 3"]);
   });
 
-  test("initialize_day_geography: l'ancora del giorno arriva da Places e finisce nel DB alla conferma", async () => {
+  test("initialize_day_geography: l'ancora arriva da Nominatim, con `anchorApprox: true` fino al DB", async () => {
     const h = createHarness();
     const service = createTripsService({ db: h.db, dataDir: h.dataDir });
     const day = service.createDay(INSTANCE_A, { title: "Giorno 2" });
@@ -1334,16 +1225,24 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     const op = payloadOf(h, result.createdActionId).operations[0]!;
     if (op.op !== "update_trip_day") throw new Error("op sbagliata");
     expect(op).toMatchObject({
-      anchorAddress: "Tropea, Vibo Valentia",
+      anchorAddress: "Tropea, Provincia di Vibo Valentia, Calabria, Italia",
       anchorLat: 38.6757,
       anchorLng: 15.8997,
+      // Pin approssimativo: la UI lo etichetta «posizione stimata» (ticket 251).
+      anchorApprox: true,
     });
     expect(op.label).toContain("Ancora");
+    expect(op.label).toContain("posizione stimata");
+    // Nominatim openstreetmap, nessuna chiamata a Google.
+    expect(h.calls.some((call) => call.url.includes("nominatim.openstreetmap.org"))).toBe(true);
+    expect(h.calls.some((call) => call.url.includes("places.googleapis.com"))).toBe(false);
+
     await proposeAndConfirm(h, result.createdActionId);
     expect(service.listDays(INSTANCE_A)[0]).toMatchObject({
-      anchorAddress: "Tropea, Vibo Valentia",
+      anchorAddress: "Tropea, Provincia di Vibo Valentia, Calabria, Italia",
       anchorLat: 38.6757,
       anchorLng: 15.8997,
+      anchorApprox: true,
     });
 
     const missing = await h.call("initialize_day_geography", {
@@ -1354,7 +1253,7 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     expect(missing.message).toContain("Atlantide");
   });
 
-  test("fix_geocoding_for_day: corregge le tappe del giorno, dichiara quelle che non trova", async () => {
+  test("fix_geocoding_for_day: ricalcola l'ancora (Nominatim) ed elenca le tappe senza coordinate", async () => {
     const h = createHarness();
     const service = createTripsService({ db: h.db, dataDir: h.dataDir });
     const day = service.createDay(INSTANCE_A, {
@@ -1363,12 +1262,14 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
       anchorLat: 38.6757,
       anchorLng: 15.8997,
     });
-    const wrong = service.createStage(INSTANCE_A, {
+    // Tappa con coordinate esatte (dalla scheda google_maps_place): non si tocca.
+    service.createStage(INSTANCE_A, {
       dayId: day.id,
       activityTitle: "Visita al Colosseo",
-      locationAddress: "Colosseo",
-      lat: 5.1, // coordinate sbagliate (equatore)
-      lng: 5.1,
+      locationAddress: "Piazza del Colosseo 1, Roma",
+      lat: 41.8902,
+      lng: 12.4922,
+      placeId: "place-colosseo",
     });
     const osteria = service.createStage(INSTANCE_A, {
       dayId: day.id,
@@ -1383,31 +1284,39 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
 
     const result = await h.call("fix_geocoding_for_day", { dayId: day.id });
     expect(result.status).toBe("pending_user_confirmation");
-    expect(result.geocoding).toBeUndefined();
     const ops = payloadOf(h, result.createdActionId).operations;
-    expect(ops).toHaveLength(2);
-    for (const op of ops) expect(op.op).toBe("update_trip_stage");
-    const fixColosseo = ops.find((op) => op.op === "update_trip_stage" && op.stageId === wrong.id);
-    expect(fixColosseo).toMatchObject({ lat: 41.8902, lng: 12.4922 });
-    const fixOsteria = ops.find((op) => op.op === "update_trip_stage" && op.stageId === osteria.id);
-    expect(fixOsteria).toMatchObject({ lat: 38.6763, lng: 15.9001 });
-    if (fixOsteria && fixOsteria.op === "update_trip_stage") {
-      expect(fixOsteria.mapsUrl).toContain("query_place_id=place-osteria");
-      expect(fixOsteria.placeId).toBe("place-osteria");
-    }
-    // La tappa introvabile resta com'era.
-    expect(ops.some((op) => op.op === "update_trip_stage" && op.stageId === lost.id)).toBe(false);
+    // Una sola operazione: l'ancora del giorno, ricalcolata da Nominatim (approx).
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toMatchObject({
+      op: "update_trip_day",
+      dayId: day.id,
+      anchorLat: 38.6757,
+      anchorLng: 15.8997,
+      anchorApprox: true,
+    });
+    // Le tappe senza pin sono dichiarate all'agente, con l'invito a google_maps_place:
+    // il server non geocodifica più le tappe (ticket 243/249).
+    expect(result.stagesNeedingCoordinates.map((entry: any) => entry.stageId)).toEqual([
+      osteria.id,
+      lost.id,
+    ]);
+    expect(result.hint).toContain("google_maps_place");
+    expect(h.calls.some((call) => call.url.includes("nominatim.openstreetmap.org"))).toBe(true);
 
     await proposeAndConfirm(h, result.createdActionId);
+    expect(service.listDays(INSTANCE_A)[0]).toMatchObject({
+      anchorAddress: "Tropea, Provincia di Vibo Valentia, Calabria, Italia",
+      anchorLat: 38.6757,
+      anchorLng: 15.8997,
+      anchorApprox: true,
+    });
+    // Le tappe restano come sono: senza coordinate finché non arriva google_maps_place.
     const stages = service.listStages(INSTANCE_A, day.id);
-    expect(stages.find((s) => s.id === wrong.id)).toMatchObject({ lat: 41.8902, lng: 12.4922 });
-    // La correzione porta anche il place_id: la scheda del posto è quella giusta.
-    expect(stages.find((s) => s.id === wrong.id)).toMatchObject({ placeId: "place-colosseo" });
-    expect(stages.find((s) => s.id === osteria.id)).toMatchObject({ placeId: "place-osteria" });
-    expect(stages.find((s) => s.id === lost.id)).toMatchObject({ lat: null, lng: null, placeId: null });
+    expect(stages.find((s) => s.id === osteria.id)).toMatchObject({ lat: null, lng: null });
+    expect(stages.find((s) => s.id === lost.id)).toMatchObject({ lat: null, lng: null });
   });
 
-  test("generate_full_itinerary: giorni+tappe in una proposta, dayKey risolti al commit, tetto di geocodifica", async () => {
+  test("generate_full_itinerary: giorni+tappe in una proposta, ancora Nominatim, dayKey risolti al commit", async () => {
     const h = createHarness();
     const service = createTripsService({ db: h.db, dataDir: h.dataDir });
     const existing = service.createDay(INSTANCE_A, { title: "Vecchio giorno" });
@@ -1420,14 +1329,29 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
           dayName: "Mercoledì",
           anchorName: "Tropea",
           stages: [
-            { activityTitle: "Colosseo", timeSlot: "09:00", locationAddress: "Colosseo, Roma" },
+            {
+              activityTitle: "Colosseo",
+              timeSlot: "09:00",
+              locationAddress: "Piazza del Colosseo 1, Roma",
+              // Coordinate e place_id come li dà google_maps_place.
+              placeId: "place-colosseo",
+              lat: 41.8902,
+              lng: 12.4922,
+            },
             { activityTitle: "Museo Immaginario", locationAddress: "Museo Immaginario" },
           ],
         },
         {
           title: "Giorno 2",
           stages: [
-            { activityTitle: "Pranzo", locationAddress: "Trattoria da Nino, Tropea", timeSlot: "13:00" },
+            {
+              activityTitle: "Pranzo",
+              locationAddress: "Via Roma 12, Tropea",
+              placeId: "place-trattoria",
+              lat: 38.6752,
+              lng: 15.8992,
+              timeSlot: "13:00",
+            },
           ],
         },
       ],
@@ -1446,7 +1370,14 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     ]);
     const firstDay = payload.operations[0]!;
     if (firstDay.op !== "create_day") throw new Error("op sbagliata");
-    expect(firstDay).toMatchObject({ key: "g1", title: "Giorno 1", anchorAddress: "Tropea, Vibo Valentia" });
+    expect(firstDay).toMatchObject({
+      key: "g1",
+      title: "Giorno 1",
+      anchorAddress: "Tropea, Provincia di Vibo Valentia, Calabria, Italia",
+      anchorLat: 38.6757,
+      anchorLng: 15.8997,
+      anchorApprox: true,
+    });
     // Le tappe citano il giorno con `dayKey`: al commit diventerà l'id vero.
     const stageOps = payload.operations.filter((op) => op.op === "add_trip_stage");
     expect(stageOps.map((op) => (op.op === "add_trip_stage" ? op.dayKey : null))).toEqual([
@@ -1461,9 +1392,10 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     const imaginary = stageOps[1]!;
     if (imaginary.op !== "add_trip_stage") throw new Error("op sbagliata");
     expect(imaginary.lat).toBeNull();
-    // Il dettaglio della geocodifica mancata sta nel risultato del tool, non nella card.
+    // Il dettaglio delle tappe senza pin sta nel risultato del tool, non nella card.
     expect(result.geocoding).toMatchObject({ geocodedStages: 2, totalStages: 3 });
     expect(result.geocoding.ungeocoded).toEqual(["Giorno 1 · Museo Immaginario"]);
+    expect(result.geocoding.hint).toContain("google_maps_place");
 
     // Nessun giorno nuovo prima della conferma.
     expect(service.listDays(INSTANCE_A)).toHaveLength(1);
@@ -1497,27 +1429,26 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     await proposeAndConfirm(h, replaced.createdActionId);
     expect(service.listDays(INSTANCE_A).map((d) => d.title)).toEqual(["Giorno unico"]);
 
-    // Tetto di geocodifica: con 2 ricerche disponibili, il resto resta senza coordinate
-    // (e lo si dice), invece di bruciare la quota giornaliera della Demo Key.
-    const small = createHarness({ maxGeocodeLookups: 2 });
+    // Tetto di geocodifica: le ricerche Nominatim delle ancore si fermano al budget (1
+    // req/s: senza tetto una proposta grande sarebbe una attesa lunga) e il motivo è detto.
+    const small = createHarness({ maxGeocodeLookups: 1 });
     const smallService = createTripsService({ db: small.db, dataDir: small.dataDir });
     smallService.createDay(INSTANCE_A, { title: "Base" });
     const budgeted = await small.call("generate_full_itinerary", {
       itinerary: [
-        {
-          title: "Giorno 1",
-          stages: [
-            { activityTitle: "A", locationAddress: "Colosseo" },
-            { activityTitle: "B", locationAddress: "Tropea" },
-            { activityTitle: "C", locationAddress: "Osteria del Pesce" },
-            { activityTitle: "D", locationAddress: "Trattoria da Nino" },
-          ],
-        },
+        { title: "Giorno 1", anchorName: "Tropea", stages: [{ activityTitle: "A" }] },
+        { title: "Giorno 2", anchorName: "Colosseo", stages: [{ activityTitle: "B" }] },
       ],
     });
-    expect(budgeted.geocoding.geocodedStages).toBe(2);
-    expect(budgeted.geocoding.ungeocoded).toHaveLength(2);
-    expect(small.calls.filter((c) => c.url.includes("places.googleapis.com"))).toHaveLength(2);
+    const budgetOps = payloadOf(small, budgeted.createdActionId).operations;
+    const day1Ops = budgetOps.find((op) => op.op === "create_day" && op.title === "Giorno 1")!;
+    const day2Ops = budgetOps.find((op) => op.op === "create_day" && op.title === "Giorno 2")!;
+    if (day1Ops.op !== "create_day" || day2Ops.op !== "create_day") throw new Error("op sbagliata");
+    expect(day1Ops).toMatchObject({ anchorLat: 38.6757, anchorApprox: true });
+    expect(day2Ops.anchorLat).toBeUndefined();
+    expect(budgeted.geocoding.reasons?.join(" ")).toContain("tetto di 1");
+    expect(small.calls.filter((c) => c.url.includes("nominatim.openstreetmap.org"))).toHaveLength(1);
+    expect(small.calls.some((c) => c.url.includes("places.googleapis.com"))).toBe(false);
     expect(DEFAULT_MAX_GEOCODE_LOOKUPS).toBe(25);
   });
 
@@ -1544,7 +1475,8 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
       ],
     });
     expect(result.status).toBe("pending_user_confirmation");
-    expect(h.calls.filter((call) => call.url.includes("places.googleapis.com"))).toHaveLength(0);
+    // Nessuna geocodifica: né Places né Nominatim (il posto arriva già risolto).
+    expect(h.calls).toHaveLength(0);
 
     const ops = payloadOf(h, result.createdActionId).operations.filter(
       (op) => op.op === "add_trip_stage",
@@ -1906,9 +1838,11 @@ describe("Pianificatore: delega a uno slave agy per «dove mangio in via X?»", 
     expect((planner as { toolNames?: string[] }).toolNames).toContain("slave_spawn");
     expect((planner as { toolNames?: string[] }).toolNames).toContain("slave_wait");
     expect((planner as { toolNames?: string[] }).toolNames).toContain("slave_show");
-    // I tool del plugin restano dove sono.
-    expect((planner as { toolNames?: string[] }).toolNames).toContain("search_places");
+    // I tool del plugin restano dove sono, senza i vecchi tool Places (ticket 249):
+    // enrich_places/geocode_place/google_maps_place sono tool del Core, per tutti.
     expect((planner as { toolNames?: string[] }).toolNames).toContain("add_trip_stage");
+    expect((planner as { toolNames?: string[] }).toolNames).not.toContain("search_places");
+    expect((planner as { toolNames?: string[] }).toolNames).not.toContain("find_nearby_places");
     // Senza la dichiarazione nessun tool slave viene montato.
     const withoutSlaves = withSlaveTools(
       {
@@ -1924,7 +1858,7 @@ describe("Pianificatore: delega a uno slave agy per «dove mangio in via X?»", 
     );
   });
 
-  test("spawn agy effort low → attesa → report YAML → search_places → proposte → conferma", async () => {
+  test("spawn agy effort low → attesa → report YAML → schede Google Maps → proposte → conferma", async () => {
     const { h, launches, tools } = await createDelegationHarness();
     const service = createTripsService({ db: h.db, dataDir: h.dataDir });
     const day = service.createDay(INSTANCE_A, { title: "Giorno 1", zones: "Tropea" });
@@ -1960,29 +1894,38 @@ describe("Pianificatore: delega a uno slave agy per «dove mangio in via X?»", 
     expect(show).toContain("Trattoria da Nino");
     expect(show).toContain("Osteria del Pesce");
 
-    // 4. Dal report il Pianificatore prende i nomi e li geocodifica con search_places.
+    // 4. Dal report il Pianificatore prende i nomi e ne fa le schede con google_maps_place
+    // (tool del Core, qui simulato): coordinate esatte, place_id, indirizzo.
     const recommendations = parseReportYaml(show);
     expect(recommendations).toEqual([
       { nome: "Trattoria da Nino", voto: 4.6, indirizzo: "Via Roma 12, Tropea" },
       { nome: "Osteria del Pesce", voto: 4.3, indirizzo: "Via Marina 3, Tropea" },
     ]);
+    const schede: Record<string, { placeId: string; lat: number; lng: number; address: string }> = {
+      "Trattoria da Nino": {
+        placeId: "ChIJ-trattoria",
+        lat: 38.6752,
+        lng: 15.8992,
+        address: "Via Roma 12, Tropea",
+      },
+      "Osteria del Pesce": {
+        placeId: "ChIJ-osteria",
+        lat: 38.6763,
+        lng: 15.9001,
+        address: "Via Marina 3, Tropea",
+      },
+    };
 
     const actionIds: string[] = [];
     for (const recommendation of recommendations) {
-      const found = await h.call("search_places", {
-        query: `${recommendation.nome}, Tropea`,
-        nearLat: 38.6757,
-        nearLng: 15.8997,
-      });
-      expect(found.count).toBe(1);
-      const place = found.results[0];
-      expect(place.name).toBe(recommendation.nome);
-
+      const scheda = schede[recommendation.nome]!;
       const proposed = await h.call("add_trip_stage", {
         dayId: day.id,
         activityTitle: recommendation.nome,
-        // Il nome del report, non l'indirizzo: la geocodifica (e il place_id) la dà Places.
-        locationAddress: recommendation.nome,
+        locationAddress: scheda.address,
+        placeId: scheda.placeId,
+        lat: scheda.lat,
+        lng: scheda.lng,
         timeSlot: "20:00",
         description: `Consigliato dallo slave: voto ${recommendation.voto}.`,
       });
@@ -1990,13 +1933,15 @@ describe("Pianificatore: delega a uno slave agy per «dove mangio in via X?»", 
       actionIds.push(proposed.createdActionId);
     }
     expect(actionIds).toHaveLength(2);
+    // Nessuna ricerca Places/Nominatim dai tool di modifica: i dati li porta la scheda.
+    expect(h.calls.some((call) => call.url.includes("places.googleapis.com"))).toBe(false);
 
-    // 5. Ogni tappa proposta porta il link a Google Maps e le coordinate di Places.
+    // 5. Ogni tappa proposta porta il link a Google Maps e le coordinate della scheda.
     const firstPayload = payloadOf(h, actionIds[0]!);
     const firstOp = firstPayload.operations[0]!;
     if (firstOp.op !== "add_trip_stage") throw new Error("op sbagliata");
     expect(firstOp).toMatchObject({ lat: 38.6752, lng: 15.8992, locationAddress: "Via Roma 12, Tropea" });
-    expect(firstOp.mapsUrl).toContain("query_place_id=place-trattoria");
+    expect(firstOp.mapsUrl).toContain("query_place_id=ChIJ-trattoria");
 
     // 6. La conferma di un altro membro fa entrare le tappe nel viaggio, per tutti.
     for (const actionId of actionIds) await proposeAndConfirm(h, actionId);

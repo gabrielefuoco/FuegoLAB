@@ -27,6 +27,8 @@ export const tripsDays = sqliteTable(
     anchorAddress: text("anchor_address"),
     anchorLat: real("anchor_lat"),
     anchorLng: real("anchor_lng"),
+    // `true` = coordinate stimate da Nominatim (pin approssimativo, «posizione stimata»).
+    anchorApprox: integer("anchor_approx", { mode: "boolean" }).notNull().default(false),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
@@ -53,7 +55,7 @@ export const tripsStages = sqliteTable(
     lat: real("lat"),
     lng: real("lng"),
     locationAddress: text("location_address"),
-    // `place_id` Google (Places): identifica la scheda esatta del posto nel link Maps.
+    // `place_id` Google (da `google_maps_place`): identifica la scheda esatta del posto nel link Maps.
     placeId: text("place_id"),
     // Array di stringhe in JSON, come `books.authors_json`: il servizio lo legge e scrive.
     subStepsJson: text("sub_steps_json").notNull().default("[]"),

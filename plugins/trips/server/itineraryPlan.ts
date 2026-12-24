@@ -47,7 +47,7 @@ function pointOf(entry: { lat?: number | null; lng?: number | null }): MapPoint 
 
 /**
  * Il testo su cui cercare il posto: titolo + indirizzo, senza duplicarli quando uno dei
- * due contiene già l'altro (l'indirizzo di Places spesso ripete il nome: «Colosseo,
+ * due contiene già l'altro (l'indirizzo di Google Maps spesso ripete il nome: «Colosseo,
  * Piazza del Colosseo 1, Roma» → si tiene il più completo).
  */
 function placeText(
@@ -213,6 +213,9 @@ export function applyTripsItinerary(
           anchorAddress: operation.anchorAddress ?? null,
           anchorLat: finiteOrNull(operation.anchorLat) ?? null,
           anchorLng: finiteOrNull(operation.anchorLng) ?? null,
+          ...(operation.anchorApprox !== undefined
+            ? { anchorApprox: operation.anchorApprox }
+            : {}),
         });
         result.createdDayIds.push(day.id);
         if (operation.key) dayKeys.set(operation.key, day.id);
@@ -232,6 +235,7 @@ export function applyTripsItinerary(
         if (operation.anchorLng !== undefined) {
           patch.anchorLng = finiteOrNull(operation.anchorLng) ?? null;
         }
+        if (operation.anchorApprox !== undefined) patch.anchorApprox = operation.anchorApprox;
         if (operation.sortOrder !== undefined) patch.sortOrder = operation.sortOrder;
 
         const updated = service.updateDay(instanceId, operation.dayId, patch);

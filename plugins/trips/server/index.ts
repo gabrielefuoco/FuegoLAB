@@ -7,7 +7,7 @@ import {
   createInstanceResolver,
   type InstanceResolver,
 } from "@core/instances";
-import type { PlacesClient } from "@core/places";
+import type { NominatimClient } from "@core/places";
 import {
   defineBackendApp,
   type RegisteredBackendApp,
@@ -20,7 +20,11 @@ import { PLANNER_SYSTEM_PROMPT } from "./prompt";
 import { mountTripsRoutes } from "./routes";
 import { tripsSchema } from "./schema";
 import { createTripsTools, TRIPS_TOOL_LABELS, TRIPS_TOOL_NAMES } from "./tools";
-import { createTripsService, type TripsDatabase } from "./tripsService";
+import {
+  createTripsService,
+  nominatimGeocode,
+  type TripsDatabase,
+} from "./tripsService";
 
 /**
  * Plugin Viaggi (ticket 177): il dominio di Viaggetto dentro FuegoLAB.
@@ -34,22 +38,26 @@ import { createTripsService, type TripsDatabase } from "./tripsService";
  * plugin, che rifiuta letture e scritture fuori dalle tabelle `trips_*`.
  *
  * Ticket 178: il **Pianificatore** ha i suoi tool — letture che eseguono (itinerario,
- * Places, meteo, Wikipedia) e modifiche che diventano **proposte HITL** `trips.itinerary`
- * (handler unico, commit transazionale). Niente routing né ottimizzatore: l'ordine delle
- * tappe lo propone l'agente leggendo le coordinate, le indicazioni le dà il link a Google
- * Maps che ogni tappa porta con sé. `policy.slaveTools: true`: per «dove mangio in via X»
- * delega a uno slave `agy` e poi geocodifica i nomi con Places.
+ * meteo, Wikipedia) e modifiche che diventano **proposte HITL** `trips.itinerary`
+ * (handler unico, commit transazionale). I posti passano dalla pipeline keyless del Core
+ * (ticket 243/249): `enrich_places`, `geocode_place`, `google_maps_place`. Niente routing
+ * né ottimizzatore: l'ordine delle tappe lo propone l'agente leggendo le coordinate, le
+ * indicazioni le dà il link a Google Maps che ogni tappa porta con sé.
+ * `policy.slaveTools: true`: per «dove mangio in via X» delega a uno slave `agy`.
  */
 export interface CreateTripsBackendAppOptions {
   db?: TripsDatabase;
   /** Cartella dati (dove stanno i workspace delle istanze). Default: `DATA_DIR`. */
   dataDir?: string;
   resolveInstance?: InstanceResolver;
-  /** Servizio Places del Core (ticket 213). Assente = quello condiviso, da env. */
-  places?: PlacesClient;
+  /**
+   * Client Nominatim (ticket 245): ancore dei giorni, ricerca luoghi del campo Luogo e
+   * `initialize_day_geography`. Assente = quello condiviso del Core (1 req/s globale).
+   */
+  nominatim?: NominatimClient;
   /** `fetch` per meteo e Wikipedia: nei test è finto, niente rete. */
   fetchImpl?: FetchLike;
-  /** Tetto di ricerche Places per singola proposta (default 25). */
+  /** Tetto di geocodifiche Nominatim (ancore) per singola proposta (default 25). */
   maxGeocodeLookups?: number;
 }
 
@@ -59,7 +67,7 @@ export function createTripsBackendApp(
   const service = createTripsService({
     db: options.db,
     dataDir: options.dataDir,
-    ...(options.places ? { places: options.places } : {}),
+    ...(options.nominatim ? { geocode: nominatimGeocode(options.nominatim) } : {}),
   });
   const resolveInstance =
     options.resolveInstance ?? createInstanceResolver(options.db ?? defaultDb);
@@ -76,14 +84,14 @@ export function createTripsBackendApp(
     // Legge i file del workspace (documenti, biglietti) e le skill, ma non esegue comandi.
     toolbox: { workspace: true, sandbox: false, skills: "readonly" },
     // Delegare è un permesso per-agente (ticket 216): il Pianificatore manda uno slave agy
-    // a cercare dove si mangia, poi geocodifica lui i nomi con Places.
+    // a cercare dove si mangia, poi ne cura la scheda con i tool del Core.
     policy: { slaveTools: true },
     toolLabels: TRIPS_TOOL_LABELS,
     createTools: (ctx) =>
       createTripsTools(ctx, {
         service,
         database,
-        ...(options.places ? { places: options.places } : {}),
+        ...(options.nominatim ? { nominatim: options.nominatim } : {}),
         ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
         ...(options.maxGeocodeLookups !== undefined
           ? { maxGeocodeLookups: options.maxGeocodeLookups }
@@ -102,7 +110,7 @@ export function createTripsBackendApp(
       mountTripsRoutes(api, {
         service,
         resolveInstance,
-        ...(options.places ? { places: options.places } : {}),
+        ...(options.nominatim ? { nominatim: options.nominatim } : {}),
       });
     },
   });
@@ -113,11 +121,12 @@ export const tripsBackendApp: RegisteredBackendApp = createTripsBackendApp();
 export {
   createTripsService,
   DOCUMENT_DIRS,
+  nominatimGeocode,
   normalizeDocumentFile,
+  splitNominatimAddress,
+  type AnchorCoordinates,
   type GeocodeAddress,
   type ResolvedDocumentFile,
-  type StageCoordinates,
-  type StagePlaceInput,
   type TripsDatabase,
   type TripsService,
   type TripsServiceDeps,
@@ -165,10 +174,6 @@ export {
   TRIPS_TOOL_NAMES,
   type TripsToolsDeps,
 } from "./tools";
-export {
-  resetSharedPlacesClient,
-  resolvePlacesClient,
-} from "./places";
 
 export type {
   CreateTripDayInput,

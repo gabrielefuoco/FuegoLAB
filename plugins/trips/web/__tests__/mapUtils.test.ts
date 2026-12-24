@@ -33,6 +33,7 @@ function makeDay(over: Partial<TripDay> = {}): TripDay {
     anchorAddress: null,
     anchorLat: null,
     anchorLng: null,
+    anchorApprox: false,
     sortOrder: 0,
     createdAt: "2026-12-01T10:00:00.000Z",
     ...over,
