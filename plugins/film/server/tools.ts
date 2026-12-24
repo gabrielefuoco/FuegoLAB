@@ -1,6 +1,7 @@
 import { Type, type Static } from "typebox";
 import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
 import {
+  listPendingActionsByType,
   proposePendingAction,
   type HitlDatabase,
 } from "@core/hitl/propose";
@@ -2040,7 +2041,7 @@ export function createTools(
       name: "proponi_voti",
       label: FILM_TOOL_LABELS.proponi_voti!,
       description:
-        "Legge i semi del profilo attivo (`GET /api/agent/v1/seeds`), seleziona fino a 5 titoli visti e non ancora votati (segnale più forte `watched`, i più recenti), arricchisce poster e anno e crea una card HITL `film.voti` con Amato / Piaciuto / Non mi è piaciuto / Salta. Ogni titolo porta il medium (`movie`|`series`): usa `medium` esplicito se lo conosci, altrimenti il tool verifica il titolo del seme sui due medium e rifiuta con `medium_ambiguo` se non è determinabile. Non scrive alcun segnale finché l'utente non conferma.",
+        "Legge i semi del profilo attivo (`GET /api/agent/v1/seeds`), seleziona fino a 5 titoli visti e non ancora votati (segnale più forte `watched`, i più recenti) che non siano già in un post `film.voti` aperto dello stesso profilo, arricchisce poster e anno e crea una card HITL `film.voti` con Amato / Piaciuto / Non mi è piaciuto / Salta. Ogni titolo porta il medium (`movie`|`series`): usa `medium` esplicito se lo conosci, altrimenti il tool verifica il titolo del seme sui due medium e rifiuta con `medium_ambiguo` se non è determinabile. Non scrive alcun segnale finché l'utente non conferma.",
       parameters: ProposeVotesParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ProposeVotesParamsSchema>) {
         const instanceId = ctx.instanceId;
@@ -2079,9 +2080,54 @@ export function createTools(
               return a.idx - b.idx;
             });
 
+          // Titoli già in un altro post voti aperto dello stesso profilo: si escludono
+          // prima di scegliere i più recenti, così più run senza utente accumulano card
+          // con titoli disgiunti invece di riproporre sempre i primi 5. Il turno corrente
+          // resta fuori dall'esclusione: lì la deduplica per chiave (filmVotesDedupeKey)
+          // decide, come prima (es. una richiesta con `quanti` più piccolo nello stesso turno).
+          const profileKey = profileId ?? "active";
+          const openIds = new Set<number>();
+          const openRows = listPendingActionsByType(
+            {
+              appId: ctx.appId,
+              actionType: FILM_VOTES_ACTION_TYPE,
+              userId: ctx.userId,
+              instanceId: ctx.chatInstanceId ?? null,
+            },
+            { database: deps.database },
+          );
+          for (const row of openRows) {
+            if (row.chatId === ctx.chatId && row.turnId === ctx.turnId) continue;
+            let cardPayload: unknown;
+            try {
+              cardPayload = JSON.parse(row.payloadJson);
+            } catch {
+              continue;
+            }
+            const card = asRecord(cardPayload);
+            const cardProfile = asString(card.profileId) ?? "active";
+            if (cardProfile !== profileKey) continue;
+            for (const rawItem of Array.isArray(card.items) ? card.items : []) {
+              const item = asRecord(rawItem);
+              const id = item.tmdbId;
+              if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
+                openIds.add(id);
+              }
+            }
+          }
+
+          const excludedIds = new Set<number>();
+          const freshWatched = watched.filter(({ seed }) => {
+            const tmdbId = seed.tmdbId as number;
+            if (!openIds.has(tmdbId)) return true;
+            excludedIds.add(tmdbId);
+            return false;
+          });
+          const excludedCount = excludedIds.size;
+
           const uniqueSeeds: Array<Record<string, unknown>> = [];
           const seenIds = new Set<number>();
-          for (const { seed } of watched) {
+          for (const { seed } of freshWatched) {
             const tmdbId = seed.tmdbId as number;
             if (seenIds.has(tmdbId)) continue;
             seenIds.add(tmdbId);
@@ -2094,7 +2140,11 @@ export function createTools(
               status: "ok",
               proposed: false,
               count: 0,
-              message: "Nessun titolo visto senza voto.",
+              excludedCount,
+              message:
+                excludedCount > 0
+                  ? `Nessun titolo nuovo da votare: ${excludedCount} ${excludedCount === 1 ? "titolo è già" : "titoli sono già"} in un post voti aperto.`
+                  : "Nessun titolo visto senza voto.",
             });
           }
 
@@ -2149,13 +2199,14 @@ export function createTools(
             createdActionId: action.id,
             deduplicated,
             count: items.length,
+            excludedCount,
             items: items.map(({ tmdbId, titolo, anno, medium }) => ({
               tmdbId,
               titolo,
               anno,
               ...(medium ? { medium } : {}),
             })),
-            summary: `Card dei voti inviata con ${items.length} ${items.length === 1 ? "titolo visto senza voto" : "titoli visti senza voto"}. Nessun segnale è stato scritto finché l'utente non conferma.`,
+            summary: `Card dei voti inviata con ${items.length} ${items.length === 1 ? "titolo visto senza voto" : "titoli visti senza voto"}${excludedCount > 0 ? ` (${excludedCount} già in un post voti aperto)` : ""}. Nessun segnale è stato scritto finché l'utente non conferma.`,
           });
         } catch (err) {
           return errorResult(err);

@@ -38,6 +38,7 @@ import type { HitlActionContext } from "./handlerTypes";
 import { wakeHitlWaitersForActions, type HitlWakeDeps } from "./waits";
 import {
   cleanupPendingActionsForChat,
+  listPendingActionsByType,
   proposePendingAction,
   toPendingActionDto,
   validatePayloadWithSchema,
@@ -50,6 +51,7 @@ import {
 
 export {
   cleanupPendingActionsForChat,
+  listPendingActionsByType,
   proposePendingAction,
   toPendingActionDto,
   validatePayloadWithSchema,
