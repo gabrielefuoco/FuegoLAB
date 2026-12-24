@@ -19,6 +19,7 @@ import {
   FilmApiError,
   fetchFilmCure,
   fetchFilmExplore,
+  fetchFilmInstall,
   fetchFilmProfiles,
   fetchFilmRows,
   fetchFilmSnapshots,
@@ -35,6 +36,7 @@ import {
   type FilmExploreDto,
   type FilmExploreEntryDto,
   type FilmHydratedRowDto,
+  type FilmInstallDto,
   type FilmProfilesDto,
   type FilmRowsDto,
   type FilmSnapshotsDto,
@@ -56,9 +58,12 @@ import {
 import {
   CompactProfileSelector,
   CompileBannerView,
+  ConnectionStatusCard,
   HomeAlertsBanner,
+  InstallCard,
   ProfileSwitcherCard,
   RowsSection,
+  StateBannerCard,
   type CompileBannerState,
 } from "./FilmHomeSections";
 import { OnboardingForm } from "./OnboardingForm";
@@ -297,6 +302,15 @@ export function FilmPanelView({
             instanceId={instanceId}
             userId={userId}
             status={status}
+            statusRefreshing={statusQuery.isFetching}
+            statusError={
+              statusQuery.isError
+                ? statusQuery.error instanceof Error
+                  ? statusQuery.error.message
+                  : t("film.statusErrorTitle")
+                : null
+            }
+            onRefreshStatus={refreshStatus}
             isOwner={isOwner}
             disconnecting={disconnecting}
             onDisconnect={() => void handleDisconnect()}
@@ -311,6 +325,9 @@ interface ConnectedViewProps {
   instanceId: string;
   userId: string;
   status: FilmStatusDto;
+  statusRefreshing: boolean;
+  statusError: string | null;
+  onRefreshStatus: () => void;
   isOwner: boolean;
   disconnecting: boolean;
   onDisconnect: () => void;
@@ -320,6 +337,9 @@ function ConnectedView({
   instanceId,
   userId,
   status,
+  statusRefreshing,
+  statusError,
+  onRefreshStatus,
   isOwner,
   disconnecting,
   onDisconnect,
@@ -327,6 +347,7 @@ function ConnectedView({
   const queryClient = useQueryClient();
   const keys = filmKeys(userId, instanceId);
   const [activeTab, setActiveTab] = useState<FilmPanelTab>("home");
+  const [installOpen, setInstallOpen] = useState(false);
 
   const [optimisticRows, setOptimisticRows] = useState<FilmHydratedRowDto[] | null>(
     null,
@@ -389,6 +410,13 @@ function ConnectedView({
     queryKey: keys.explore,
     queryFn: () => fetchFilmExplore(instanceId),
     enabled: activeTab === "esplora",
+    ...volatileQueryOptions,
+  });
+
+  const installQuery = useQuery<FilmInstallDto>({
+    queryKey: keys.install,
+    queryFn: () => fetchFilmInstall(instanceId),
+    enabled: activeTab === "impostazioni" && installOpen,
     ...volatileQueryOptions,
   });
 
@@ -955,22 +983,6 @@ function ConnectedView({
             onMove={handleMoveRow}
             onRetry={() => void rowsQuery.refetch({ cancelRefetch: false })}
           />
-
-          <SnapshotsSection
-            query={snapshotsQuery}
-            restoringId={
-              restoreSnapshotMutation.isPending
-                ? restoreSnapshotMutation.variables ?? null
-                : null
-            }
-            restoreError={restoreError}
-            restoreNotice={restoreNotice}
-            onRestore={(snapshot) => {
-              if (restoreSnapshotMutation.isPending) return;
-              restoreSnapshotMutation.mutate(snapshot.id);
-            }}
-            onRetry={() => void snapshotsQuery.refetch({ cancelRefetch: false })}
-          />
         </div>
       ) : activeTab === "esplora" ? (
         <div
@@ -1014,11 +1026,6 @@ function ConnectedView({
             }
             error={profileActions.switchError}
             notice={profileActions.profileNotice}
-            onSelect={(profileId) => {
-              if (profileActions.activateMutation.isPending) return;
-              if (profileId === activeProfileId) return;
-              profileActions.activateMutation.mutate(profileId);
-            }}
             onOpenCreate={() => {
               profileActions.setCreateProfileError(null);
               profileActions.setCreateDialogOpen(true);
@@ -1072,32 +1079,60 @@ function ConnectedView({
             onConfirm={profileActions.handleDeleteProfile}
           />
 
-          <div className="space-y-2 border-t border-subtle pt-4">
-            <h3 className="text-body font-medium text-primary">
-              {t("film.settingsTitle")}
-            </h3>
-            <p className="text-meta text-secondary">
-              {t("film.settingsPlaceholder")}
-            </p>
-          </div>
+          <ConnectionStatusCard
+            status={status}
+            refreshing={statusRefreshing}
+            error={statusError}
+            onRefresh={onRefreshStatus}
+          />
+
+          <StateBannerCard
+            query={stateQuery}
+            compileBanner={compileBanner}
+            curaNoticeError={curaNoticeError}
+            onRetry={() => void stateQuery.refetch({ cancelRefetch: false })}
+          />
+
+          <SnapshotsSection
+            query={snapshotsQuery}
+            restoringId={
+              restoreSnapshotMutation.isPending
+                ? restoreSnapshotMutation.variables ?? null
+                : null
+            }
+            restoreError={restoreError}
+            restoreNotice={restoreNotice}
+            onRestore={(snapshot) => {
+              if (restoreSnapshotMutation.isPending) return;
+              restoreSnapshotMutation.mutate(snapshot.id);
+            }}
+            onRetry={() => void snapshotsQuery.refetch({ cancelRefetch: false })}
+          />
+
+          <InstallCard
+            open={installOpen}
+            query={installQuery}
+            onToggle={() => setInstallOpen((prev) => !prev)}
+            onRetry={() => void installQuery.refetch({ cancelRefetch: false })}
+          />
+
+          {isOwner ? (
+            <section className="flex justify-end border-t border-subtle pt-4">
+              <Button
+                variant="secondary"
+                size="sm"
+                leadingIcon={<LogOut className="h-3.5 w-3.5" />}
+                loading={disconnecting}
+                onClick={onDisconnect}
+              >
+                {disconnecting
+                  ? t("film.disconnectLoading")
+                  : t("film.disconnectButton")}
+              </Button>
+            </section>
+          ) : null}
         </div>
       )}
-
-      {isOwner ? (
-        <div className="flex justify-end pt-1">
-          <Button
-            variant="secondary"
-            size="sm"
-            leadingIcon={<LogOut className="h-3.5 w-3.5" />}
-            loading={disconnecting}
-            onClick={onDisconnect}
-          >
-            {disconnecting
-              ? t("film.disconnectLoading")
-              : t("film.disconnectButton")}
-          </Button>
-        </div>
-      ) : null}
     </div>
   );
 }

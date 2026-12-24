@@ -366,6 +366,10 @@ describe("FilmPanelView", () => {
     });
     await flush(30);
 
+    // Disconnetti vive dentro la tab Impostazioni, non in Home.
+    expect(findButton(container, "Disconnetti")).not.toBeDefined();
+    await openSettingsTab(container);
+
     const btn = findButton(container, "Disconnetti");
     expect(btn).toBeDefined();
     act(() => btn!.click());
@@ -1327,8 +1331,12 @@ describe("FilmPanelView", () => {
     );
     await flush(80);
 
-    expect(container.textContent).toContain("Istantanee");
+    // La Home mostra la riga attuale ma non le istantanee (vivono in Impostazioni).
     expect(container.textContent).toContain("Home attuale");
+    expect(container.querySelector('[data-testid="film-snapshots-section"]')).toBeNull();
+    await openSettingsTab(container);
+
+    expect(container.textContent).toContain("Istantanee");
     expect(container.textContent).toContain("Timeout motore");
     expect(
       container.querySelector('[data-snapshot-id="ist_2"]')?.getAttribute("data-snapshot-live"),
@@ -1344,12 +1352,20 @@ describe("FilmPanelView", () => {
 
     expect(activated).toEqual(["ist_1"]);
     expect(container.textContent).toContain("Istantanea ripristinata");
-    expect(container.textContent).toContain("Home precedente");
     expect(
       container.querySelector('[data-snapshot-id="ist_1"]')?.getAttribute("data-snapshot-live"),
     ).toBe("true");
 
-    // Prova ad attivare ist_err → errore leggibile
+    // Tornando in Home la riga è aggiornata alla home precedente.
+    const homeTab = [...container.querySelectorAll('[role="tab"]')].find((el) =>
+      el.textContent?.includes("Home"),
+    ) as HTMLButtonElement;
+    act(() => homeTab.click());
+    await flush(40);
+    expect(container.textContent).toContain("Home precedente");
+
+    // Torna in Impostazioni e prova ad attivare ist_err → errore leggibile
+    await openSettingsTab(container);
     const restoreErr = findButton(
       container.querySelector('[data-snapshot-id="ist_err"]') as HTMLElement,
       "Torna a questa",
@@ -2643,7 +2659,8 @@ describe("FilmPanelView — struttura tre tab, scroll e header unico (ticket 07)
     await flush(40);
     const settingsPanel = container.querySelector("#film-panel-impostazioni");
     expect(settingsPanel).not.toBeNull();
-    expect(settingsPanel!.textContent).toContain("Impostazioni");
+    expect(settingsPanel!.querySelector('[data-testid="film-connection-status"]')).not.toBeNull();
+    expect(settingsPanel!.querySelector('[data-testid="film-snapshots-section"]')).not.toBeNull();
 
     // Tornando a Home il selettore profilo compatto e il pannello Home restano visibili senza refetch Esplora.
     act(() => tabs[0]!.click());
@@ -2864,5 +2881,231 @@ describe("FilmPanelView — Home minimale (ticket 08)", () => {
     expect(alerts).not.toBeNull();
     expect(alerts!.textContent).toContain("Motore non raggiungibile");
     expect(alerts!.textContent).toContain("1 nuovo segnale");
+  });
+});
+
+describe("FilmPanelView — tab Impostazioni (ticket 10)", () => {
+  test("mostra profili, collegamento con Aggiorna, compilazione/cura, istantanee, Installa in Stremio (lazy) e Disconnetti", async () => {
+    let statusCalls = 0;
+    let statusFailNext = false;
+    let installCalls = 0;
+    let disconnectCalls = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url.startsWith("/api/film/status?")) {
+        statusCalls += 1;
+        if (statusFailNext) {
+          return json({ message: "Timeout verifica stato YACA." }, 503);
+        }
+        return json({
+          connected: true,
+          status: "ok",
+          profiles: [
+            { id: "p_gen", name: "Principale", tipo: "generale", emoji: "🎬", attivo: true },
+            { id: "p_ani", name: "Anime", tipo: "anime", attivo: false },
+          ],
+          activeProfileId: "p_gen",
+          baseUrl: "https://yaca.example.test",
+        });
+      }
+      if (url.startsWith("/api/film/profili?") && method === "GET") {
+        return json({
+          profiles: [
+            { id: "p_gen", name: "Principale", tipo: "generale", emoji: "🎬", attivo: true },
+            { id: "p_ani", name: "Anime", tipo: "anime", attivo: false },
+          ],
+          activeProfileId: "p_gen",
+        });
+      }
+      if (url.startsWith("/api/film/state?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+          profilo: { id: "p_gen", nome: "Principale", tipo: "generale", attivo: true },
+          semi: { totale: 4, loved: 2, liked: 2, watched: 0, libreria: 0 },
+          righe: [],
+          cura: { versione: 3, operazioni: 2, aggiornataIl: "2026-12-20T10:00:00Z" },
+          compilata: { il: "2026-12-20T10:05:00Z", durataMs: 1200, esito: "ok" },
+          segnaliDopo: 2,
+        });
+      }
+      if (url.startsWith("/api/film/rows?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+          righe: [],
+          totaleRighe: 0,
+          troncato: false,
+        });
+      }
+      if (url.startsWith("/api/film/cure?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profileId: "p_gen",
+          versione: 3,
+          operazioni: [],
+          aggiornataIl: "2026-12-20T10:00:00Z",
+        });
+      }
+      if (url.startsWith("/api/film/istantanee?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+          profileId: "p_gen",
+          istantanee: [
+            {
+              id: "ist_1",
+              creataIl: "2026-12-20T10:05:00Z",
+              durataMs: 1200,
+              esito: "ok",
+              viva: true,
+              righe: [],
+            },
+          ],
+        });
+      }
+      if (url.startsWith("/api/film/install?")) {
+        installCalls += 1;
+        return json({
+          ready: true,
+          manifestUrl: "https://yaca.example.test/stremio/u1/manifest.json",
+          userId: "u1",
+          addonUuid: "uuid-1",
+          configVersion: "v3",
+          activeProfileId: "p_gen",
+          hostUrl: "https://yaca.example.test",
+          hostUrlSource: "yaca",
+          missing: [],
+        });
+      }
+      if (url.startsWith("/api/film/disconnect?") && method === "POST") {
+        disconnectCalls += 1;
+        return json({ revoked: true });
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(60);
+
+    // In Home non devono apparire sezioni di Impostazioni né partire /install.
+    expect(container.querySelector('[data-testid="film-connection-status"]')).toBeNull();
+    expect(container.querySelector('[data-testid="film-state-banner"]')).toBeNull();
+    expect(container.querySelector('[data-testid="film-snapshots-section"]')).toBeNull();
+    expect(findButton(container, "Disconnetti")).not.toBeDefined();
+    expect(installCalls).toBe(0);
+
+    await openSettingsTab(container);
+    const settings = container.querySelector("#film-panel-impostazioni") as HTMLElement;
+    expect(settings).not.toBeNull();
+
+    // Profili con emoji, tipo sobrio e «Attivo».
+    expect(settings.textContent).toContain("🎬");
+    expect(settings.textContent).toContain("Principale");
+    expect(settings.textContent).toContain("generale");
+    expect(settings.textContent).toContain("Attivo");
+    expect(settings.textContent).toContain("Anime");
+    expect(settings.textContent).toContain("anime");
+
+    // Collegamento: stato, server e Aggiorna.
+    const conn = settings.querySelector('[data-testid="film-connection-status"]') as HTMLElement;
+    expect(conn.textContent).toContain("Collegato");
+    expect(conn.textContent).toContain("https://yaca.example.test");
+    const statusCallsBefore = statusCalls;
+    statusFailNext = true;
+    act(() => findButton(conn, "Aggiorna")!.click());
+    await waitFor(() => conn.textContent?.includes("Timeout verifica stato YACA.") ?? false);
+    expect(statusCalls > statusCallsBefore).toBe(true);
+    expect(conn.textContent).toContain("Timeout verifica stato YACA.");
+
+    // Stato home/compilazione + istantanee.
+    const stateBanner = settings.querySelector('[data-testid="film-state-banner"]') as HTMLElement;
+    expect(stateBanner.textContent).toContain("v3");
+    expect(stateBanner.textContent).toContain("2 operazioni");
+    expect(stateBanner.textContent).toContain("Segnali dopo: 2");
+    expect(settings.querySelector('[data-testid="film-snapshots-section"]')).not.toBeNull();
+
+    // Installa in Stremio: carica URL solo all'apertura.
+    expect(installCalls).toBe(0);
+    act(() => findButton(settings, "Installa in Stremio")!.click());
+    await waitFor(
+      () =>
+        settings.textContent?.includes(
+          "https://yaca.example.test/stremio/u1/manifest.json",
+        ) ?? false,
+    );
+    expect(installCalls).toBe(1);
+    expect(
+      settings.querySelector('button[aria-label="Copia URL manifest Stremio"]'),
+    ).not.toBeNull();
+
+    // Disconnetti chiama POST /api/film/disconnect.
+    act(() => findButton(settings, "Disconnetti")!.click());
+    await flush(60);
+    expect(disconnectCalls).toBe(1);
+  });
+
+  test("membro non titolare non vede Disconnetti in Impostazioni", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/film/status?")) {
+        return json({
+          connected: true,
+          status: "ok",
+          profiles: [{ id: "p1", name: "Famiglia", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+          baseUrl: "https://yaca.example.test",
+        });
+      }
+      if (url.startsWith("/api/film/profili?")) {
+        return json({
+          profiles: [{ id: "p1", name: "Famiglia", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+        });
+      }
+      if (url.startsWith("/api/film/state?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profilo: { id: "p1", nome: "Famiglia", tipo: "generale", attivo: true },
+          semi: { totale: 0, loved: 0, liked: 0, watched: 0, libreria: 0 },
+          righe: [],
+          cura: { versione: 0, operazioni: 0, aggiornataIl: null },
+          compilata: null,
+          segnaliDopo: 0,
+        });
+      }
+      if (url.startsWith("/api/film/rows?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          righe: [],
+          totaleRighe: 0,
+          troncato: false,
+        });
+      }
+      if (url.startsWith("/api/film/cure?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profileId: "p1",
+          versione: 0,
+          operazioni: [],
+          aggiornataIl: null,
+        });
+      }
+      if (url.startsWith("/api/film/istantanee?")) {
+        return json({ profileId: "p1", istantanee: [] });
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="member" />,
+    );
+    await flush(60);
+    await openSettingsTab(container);
+
+    expect(container.querySelector('[data-testid="film-connection-status"]')).not.toBeNull();
+    expect(findButton(container, "Disconnetti")).not.toBeDefined();
   });
 });

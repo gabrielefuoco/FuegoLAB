@@ -9,6 +9,7 @@ import {
   Loader2,
   Pencil,
   Plus,
+  RefreshCw,
   Settings,
   Trash2,
   UserRound,
@@ -20,6 +21,7 @@ import {
   CopyButton,
   ErrorBanner,
   IconButton,
+  ListRow,
   QueryRetryState,
   ResponsiveSheet,
 } from "@/core/ui";
@@ -29,11 +31,11 @@ import type {
   FilmProfileDto,
   FilmRowsDto,
   FilmStateDto,
+  FilmStatusDto,
 } from "./api";
 import {
   formatItalianDateTime,
   yacaProfileTypeLabel,
-  yacaTypeTone,
 } from "./format";
 import { RowCard } from "./RowCard";
 
@@ -289,32 +291,36 @@ export function HomeAlertsBanner({
 export interface ProfileSwitcherCardProps {
   profiles: FilmProfileDto[];
   activeProfileId: string | null;
-  switchingId: string | null;
+  switchingId?: string | null;
   error: string | null;
   notice: string | null;
-  onSelect: (profileId: string) => void;
+  onSelect?: (profileId: string) => void;
   onOpenCreate: () => void;
   onOpenRename: (profile: FilmProfileDto) => void;
   onOpenDelete: (profile: FilmProfileDto) => void;
 }
 
+/**
+ * Elenco sobrio dei profili-persona per la tab Impostazioni (ticket 10).
+ * Usa `ListRow` come Libri/Viaggi: emoji + nome, tipo in sottotitolo e «Attivo» discreto.
+ * L'attivazione resta nel selettore compatto in Home; qui si gestiscono crea/rinomina/elimina.
+ */
 export function ProfileSwitcherCard({
   profiles,
   activeProfileId,
-  switchingId,
+  switchingId = null,
   error,
   notice,
-  onSelect,
   onOpenCreate,
   onOpenRename,
   onOpenDelete,
 }: ProfileSwitcherCardProps) {
   return (
-    <section className="space-y-2.5">
+    <section className="space-y-2.5" aria-label={t("film.profilesTitle")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-meta font-medium text-primary">
           <UserRound className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-          <span>{t("film.profilesTitle")}</span>
+          <h3>{t("film.profilesTitle")}</h3>
         </div>
         <div className="flex items-center gap-2">
           {switchingId ? (
@@ -352,77 +358,138 @@ export function ProfileSwitcherCard({
       {profiles.length === 0 ? (
         <p className="text-meta text-secondary">{t("film.profilesEmpty")}</p>
       ) : (
-        <ul className="divide-y divide-subtle" aria-label={t("film.profilesTitle")}>
-          {profiles.map((profile) => {
+        <ul
+          className="overflow-hidden rounded-control border border-subtle bg-surface"
+          aria-label={t("film.profilesTitle")}
+        >
+          {profiles.map((profile, index) => {
             const isActive =
               activeProfileId !== null
                 ? profile.id === activeProfileId
                 : profile.attivo;
-            const isSwitching = switchingId === profile.id;
+            const typeLabel = yacaProfileTypeLabel(profile.tipo);
             return (
               <li
                 key={profile.id}
                 data-profile-id={profile.id}
                 data-active={isActive ? "true" : "false"}
-                className="flex items-center gap-1.5 py-1.5 first:pt-0 last:pb-0"
               >
-                <button
-                  type="button"
-                  aria-pressed={isActive}
-                  disabled={switchingId !== null}
-                  onClick={() => onSelect(profile.id)}
+                <ListRow
                   className={
-                    isActive
-                      ? "flex min-w-0 flex-1 cursor-default items-center justify-between gap-2 rounded-control bg-accent-soft px-2.5 py-2 text-left transition-colors"
-                      : "flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-control px-2.5 py-2 text-left transition-colors hover:bg-elevated disabled:cursor-wait disabled:opacity-60"
+                    index === profiles.length - 1
+                      ? "border-b-0 px-3 py-2.5"
+                      : "px-3 py-2.5"
                   }
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    {profile.emoji ? (
-                      <span aria-hidden="true" className="shrink-0 text-body">
+                  leading={
+                    profile.emoji ? (
+                      <span aria-hidden="true" className="text-body">
                         {profile.emoji}
                       </span>
-                    ) : null}
-                    <span className="truncate text-meta font-medium text-primary">
-                      {profile.name}
+                    ) : (
+                      <UserRound
+                        className="h-4 w-4 text-muted"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                    )
+                  }
+                  title={profile.name}
+                  subtitle={
+                    <span className="inline-flex items-center gap-1.5 text-data text-muted">
+                      <span>{typeLabel}</span>
+                      {isActive ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-medium text-accent">
+                            {t("film.profileActive")}
+                          </span>
+                        </>
+                      ) : null}
                     </span>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <Chip size="sm" tone={yacaTypeTone(profile.tipo)}>
-                      {yacaProfileTypeLabel(profile.tipo)}
-                    </Chip>
-                    {isActive ? (
-                      <Chip size="sm" tone="accent">
-                        {t("film.profileActive")}
-                      </Chip>
-                    ) : isSwitching ? (
-                      <span className="text-micro text-muted">…</span>
-                    ) : null}
-                  </div>
-                </button>
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  disabled={switchingId !== null}
-                  aria-label={t("film.profileRenameButtonLabel", { nome: profile.name })}
-                  onClick={() => onOpenRename(profile)}
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </IconButton>
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  disabled={switchingId !== null}
-                  aria-label={t("film.profileDeleteButtonLabel", { nome: profile.name })}
-                  onClick={() => onOpenDelete(profile)}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </IconButton>
+                  }
+                  trailing={
+                    <div className="flex items-center gap-1">
+                      <IconButton
+                        size="sm"
+                        variant="ghost"
+                        disabled={switchingId !== null}
+                        aria-label={t("film.profileRenameButtonLabel", {
+                          nome: profile.name,
+                        })}
+                        onClick={() => onOpenRename(profile)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </IconButton>
+                      <IconButton
+                        size="sm"
+                        variant="ghost"
+                        disabled={switchingId !== null}
+                        aria-label={t("film.profileDeleteButtonLabel", {
+                          nome: profile.name,
+                        })}
+                        onClick={() => onOpenDelete(profile)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </IconButton>
+                    </div>
+                  }
+                />
               </li>
             );
           })}
         </ul>
       )}
+    </section>
+  );
+}
+
+export interface ConnectionStatusCardProps {
+  status: FilmStatusDto;
+  refreshing: boolean;
+  error: string | null;
+  onRefresh: () => void;
+}
+
+/**
+ * Stato del collegamento YACA nella tab Impostazioni (ticket 10).
+ * Espone solo stato, indirizzo server in `text-data` e azione «Aggiorna»: mai token o credenziali.
+ */
+export function ConnectionStatusCard({
+  status,
+  refreshing,
+  error,
+  onRefresh,
+}: ConnectionStatusCardProps) {
+  const displayError = error ?? status.error ?? null;
+  return (
+    <section
+      data-testid="film-connection-status"
+      aria-label={t("film.serverLabel")}
+      className="space-y-2.5 border-t border-subtle pt-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Chip size="sm" tone="accent">
+          {t("film.connectedBadge")}
+        </Chip>
+        <Button
+          variant="secondary"
+          size="sm"
+          leadingIcon={<RefreshCw className="h-3.5 w-3.5" />}
+          loading={refreshing}
+          onClick={onRefresh}
+        >
+          {t("film.refreshButton")}
+        </Button>
+      </div>
+
+      <div className="flex min-w-0 items-center gap-2 text-micro text-secondary">
+        <span className="shrink-0">{t("film.serverLabel")}:</span>
+        <span className="min-w-0 flex-1 truncate text-data text-primary">
+          {status.baseUrl}
+        </span>
+      </div>
+
+      {displayError ? <ErrorBanner message={displayError} /> : null}
     </section>
   );
 }
