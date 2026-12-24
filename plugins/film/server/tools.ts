@@ -50,6 +50,7 @@ import {
   findMissingCureRowIds,
   verifyRequestedOrder,
 } from "./cureValidation";
+import { translateYacaCureError } from "./errorTranslation";
 import {
   createFilmTopicInvalidator,
   filmCureTopics,
@@ -1924,10 +1925,7 @@ export function createTools(
           if (params.profileId?.trim()) body.profileId = params.profileId.trim();
 
           const payload = asRecord(
-            await yaca.requestForInstance(instanceId, "/api/agent/v1/explain", {
-              method: "POST",
-              body: JSON.stringify(body),
-            }),
+            await yaca.explainForInstance(instanceId, body),
           );
           const rawContrib = Array.isArray(payload.contributi) ? payload.contributi : [];
           return {
@@ -1958,9 +1956,7 @@ export function createTools(
             profileId: params.profileId,
           });
           const payload = asRecord(
-            await yaca.requestForInstance(instanceId, `/api/agent/v1/neighbors${qs}`, {
-              method: "GET",
-            }),
+            await yaca.neighborsForInstance(instanceId, qs),
           );
           const rawTitoli = Array.isArray(payload.titoli) ? payload.titoli : [];
           return {
@@ -2169,12 +2165,35 @@ export function createTools(
           }
           if (profileId) cureBody.profileId = profileId;
 
-          const curePayload = asRecord(
-            await yaca.requestForInstance(instanceId, "/api/agent/v1/cure", {
-              method: "PUT",
-              body: JSON.stringify(cureBody),
-            }),
-          );
+          let curePayload: Record<string, unknown>;
+          try {
+            curePayload = asRecord(
+              await yaca.requestForInstance(instanceId, "/api/agent/v1/cure", {
+                method: "PUT",
+                body: JSON.stringify(cureBody),
+              }),
+            );
+          } catch (err) {
+            if (err instanceof YacaApiError && err.status === 400) {
+              const translated = translateYacaCureError(
+                err,
+                params.operazioni,
+                beforeById,
+              );
+              if (translated.translated) {
+                const hint = hintForYacaError(err);
+                return {
+                  status: "error",
+                  code: err.code,
+                  httpStatus: err.status,
+                  message: translated.message,
+                  ...(translated.conflitti ? { conflitti: translated.conflitti } : {}),
+                  ...(hint ? { hint } : {}),
+                };
+              }
+            }
+            throw err;
+          }
           const savedCure = compactCureResponse(curePayload);
           const cureOut = completo ? savedCure : compactCureSummary(savedCure);
           // La cura è cambiata: le proposte spontanee pendenti sullo stesso profilo non
