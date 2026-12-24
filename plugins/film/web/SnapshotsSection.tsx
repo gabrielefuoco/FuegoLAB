@@ -42,7 +42,7 @@ export function SnapshotsSection({
     <section
       data-testid="film-snapshots-section"
       aria-label={t("film.snapshotsTitle")}
-      className="space-y-3 rounded-card bg-surface p-4 shadow-soft ring-1 ring-subtle"
+      className="space-y-3 border-t border-subtle pt-4"
     >
       <div className="flex items-center gap-1.5 text-meta font-medium text-primary">
         <History className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
@@ -53,7 +53,7 @@ export function SnapshotsSection({
       {restoreNotice ? (
         <div
           role="status"
-          className="rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-primary"
+          className="border-l-2 border-accent pl-3 py-0.5 text-micro text-primary"
         >
           {restoreNotice}
         </div>
@@ -83,7 +83,7 @@ export function SnapshotsSection({
       ) : null}
 
       {query.data && query.data.istantanee.length > 0 ? (
-        <ul className="space-y-2">
+        <ul className="divide-y divide-subtle">
           {query.data.istantanee.map((snapshot) => {
             const isRestoring = restoringId === snapshot.id;
             const rowsLabel =
@@ -95,11 +95,11 @@ export function SnapshotsSection({
                 key={snapshot.id}
                 data-snapshot-id={snapshot.id}
                 data-snapshot-live={snapshot.viva ? "true" : "false"}
-                className="space-y-1.5 rounded-control border border-subtle bg-elevated px-3 py-2.5"
+                className="space-y-1.5 py-2.5 first:pt-0 last:pb-0"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <span className="text-micro font-medium text-primary tabular-nums">
+                    <span className="text-data font-medium text-primary tabular-nums">
                       {formatSnapshotDate(snapshot.creataIl)}
                     </span>
                     <Chip

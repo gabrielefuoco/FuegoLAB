@@ -65,7 +65,7 @@ function DeleteProfileBody({
         ) : null}
       </div>
 
-      <div className="rounded-control border border-subtle bg-canvas px-3 py-2.5 text-meta">
+      <div className="border-t border-subtle pt-2.5 text-meta">
         <div className="mb-1.5 flex items-center gap-1.5 font-medium text-primary">
           <AlertTriangle
             className="h-3.5 w-3.5 shrink-0 text-danger"
@@ -307,7 +307,7 @@ function FilmVotesBody({
                   {item.titolo}
                 </span>
                 {item.anno ? (
-                  <span className="text-micro text-muted">{item.anno}</span>
+                  <span className="text-data text-muted tabular-nums">{item.anno}</span>
                 ) : null}
               </div>
               <VoteChoiceRadioGroup
@@ -680,7 +680,7 @@ function FilmProposalBody({
             <span
               data-testid="hitl-film-proposta-name-counter"
               className={cn(
-                "text-micro tabular-nums",
+                "text-data tabular-nums",
                 nameTooLong ? "font-medium text-danger" : "text-muted",
               )}
             >
@@ -717,7 +717,7 @@ function FilmProposalBody({
           <span className="text-micro font-medium text-primary">
             {t("film.hitlProposalSeedsLabel")}
           </span>
-          <span className="text-micro tabular-nums text-muted">
+          <span className="text-data tabular-nums text-muted">
             {t("film.hitlProposalSeedsCounter", {
               count: semi.length,
               max: PROPOSAL_MAX_SEEDS,
@@ -859,7 +859,7 @@ function FilmProposalBody({
                         {item.titolo}
                       </span>
                       {item.anno ? (
-                        <span className="shrink-0 text-micro text-muted">
+                        <span className="shrink-0 text-data text-muted tabular-nums">
                           {item.anno}
                         </span>
                       ) : null}

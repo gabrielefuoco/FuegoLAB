@@ -221,9 +221,9 @@ export function ExploreSection({
 
   if (query.isLoading && !displayedData) {
     return (
-      <div className="rounded-card bg-surface p-4 text-meta text-secondary shadow-soft ring-1 ring-subtle">
+      <p className="py-2 text-meta text-secondary">
         {t("film.exploreLoading")}
-      </div>
+      </p>
     );
   }
 
@@ -259,7 +259,7 @@ export function ExploreSection({
       {visibleGroups.length === 0 ? (
         <div
           data-testid="film-explore-empty"
-          className="rounded-card bg-surface p-5 shadow-soft ring-1 ring-subtle"
+          className="border-t border-subtle py-4"
         >
           <div className="flex items-start gap-3">
             <Compass
@@ -284,18 +284,18 @@ export function ExploreSection({
               key={groupKey}
               data-explore-group={groupKey}
               aria-label={groupTitle(groupKey)}
-              className="space-y-2.5"
+              className="space-y-2 border-t border-subtle pt-4 first:border-t-0 first:pt-0"
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-meta font-medium text-primary">
                   {groupTitle(groupKey)}
                 </h3>
-                <span className="text-micro text-muted tabular-nums">
+                <span className="text-data text-muted tabular-nums">
                   {entries.length}
                 </span>
               </div>
 
-              <div className="space-y-2.5">
+              <div className="divide-y divide-subtle">
                 {entries.map((entry) => {
                   const activeIndex = activeIndexById.get(entry.id);
                   const isFirstActive = activeIndex === 0;
@@ -313,13 +313,13 @@ export function ExploreSection({
                       data-explore-order={
                         activeIndex !== undefined ? activeIndex : undefined
                       }
-                      className="space-y-2.5 rounded-card bg-surface p-3.5 shadow-soft ring-1 ring-subtle"
+                      className="space-y-2.5 py-3.5 first:pt-1 last:pb-0"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             {activeIndex !== undefined ? (
-                              <span className="text-micro font-medium tabular-nums text-muted">
+                              <span className="text-data font-medium tabular-nums text-muted">
                                 {t("film.exploreOrderLabel", { pos: activeIndex + 1 })}
                               </span>
                             ) : null}
@@ -450,7 +450,7 @@ function ExplorePreviewBody({
 }) {
   if (!state || state.status === "loading") {
     return (
-      <div className="flex items-center gap-2 rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-secondary">
+      <div className="flex items-center gap-2 py-1 text-micro text-secondary">
         <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" aria-hidden="true" />
         <span>{t("film.explorePreviewLoading")}</span>
       </div>
@@ -477,19 +477,19 @@ function ExplorePreviewBody({
     return (
       <div
         data-testid="film-explore-preview-empty"
-        className="space-y-1.5 rounded-control border border-subtle bg-elevated px-3 py-2.5 text-micro text-secondary"
+        className="space-y-1 border-l-2 border-subtle pl-3 py-1 text-micro text-secondary"
       >
         <p className="font-medium text-primary">
           {t("film.explorePreviewEmpty")}
         </p>
-        <p className="tabular-nums">
+        <p className="text-data tabular-nums">
           {t("film.explorePreviewDiagnosis", {
             candidati: diagnosi.candidati,
             entrati: diagnosi.entrati,
           })}
         </p>
         {tagliatiEntries.length > 0 ? (
-          <p className="tabular-nums">
+          <p className="text-data tabular-nums">
             {t("film.explorePreviewFilteredOut")}:{" "}
             {tagliatiEntries
               .map(([key, count]) => `${tagliatiLabel(key)}: ${count}`)
@@ -526,12 +526,12 @@ function ExplorePreviewBody({
               {card.titolo ?? t("film.rowUntitled")}
             </p>
             {card.anno ? (
-              <p className="text-micro text-muted tabular-nums">{card.anno}</p>
+              <p className="text-data text-muted tabular-nums">{card.anno}</p>
             ) : null}
           </div>
         ))}
       </div>
-      <p className="text-micro text-muted tabular-nums">
+      <p className="text-data text-muted tabular-nums">
         {t("film.explorePreviewDiagnosis", {
           candidati: diagnosi.candidati,
           entrati: diagnosi.entrati,

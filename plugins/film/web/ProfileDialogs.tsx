@@ -317,7 +317,7 @@ export function DeleteProfileDialog({
 
         {profile ? (
           <div className="mt-3 space-y-3">
-            <div className="flex flex-wrap items-center gap-2 rounded-control border border-subtle bg-elevated px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2 py-1">
               {profile.emoji ? (
                 <span aria-hidden="true" className="text-body">
                   {profile.emoji}
@@ -339,7 +339,7 @@ export function DeleteProfileDialog({
               ) : null}
             </div>
 
-            <div className="rounded-control border border-subtle bg-canvas px-3 py-2.5 text-meta">
+            <div className="border-t border-subtle pt-3 text-meta">
               <p className="mb-1.5 font-medium text-primary">
                 {t("film.profileDeleteLossesIntro")}
               </p>

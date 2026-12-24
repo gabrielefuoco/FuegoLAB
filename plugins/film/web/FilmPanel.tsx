@@ -254,7 +254,7 @@ export function FilmPanelView({
         {notice ? (
           <div
             role="status"
-            className="rounded-card border border-subtle bg-surface px-3 py-2 text-micro text-secondary"
+            className="border-l-2 border-accent pl-3 py-0.5 text-micro text-secondary"
           >
             {notice}
           </div>
@@ -263,9 +263,9 @@ export function FilmPanelView({
         {disconnectError ? <ErrorBanner message={disconnectError} /> : null}
 
         {statusQuery.isLoading && !status ? (
-          <div className="rounded-card bg-surface p-4 text-meta text-secondary shadow-soft ring-1 ring-subtle">
+          <p className="py-2 text-meta text-secondary">
             {t("film.statusLoading")}
-          </div>
+          </p>
         ) : null}
 
         {statusQuery.isError && !status ? (
@@ -280,7 +280,7 @@ export function FilmPanelView({
         ) : null}
 
         {status?.status === "error" ? (
-          <div className="space-y-3 rounded-card bg-surface p-4 shadow-soft ring-1 ring-subtle">
+          <div className="space-y-3 border-t border-subtle pt-4">
             <ErrorBanner
               message={status.error ?? t("film.statusErrorTitle")}
             />
@@ -333,9 +333,9 @@ export function FilmPanelView({
               }}
             />
           ) : (
-            <div className="rounded-card bg-surface p-4 text-meta text-secondary shadow-soft ring-1 ring-subtle">
+            <p className="py-2 text-meta text-secondary">
               {t("film.memberReadOnly")}
-            </div>
+            </p>
           )
         ) : null}
 
@@ -409,7 +409,7 @@ function OnboardingForm({ instanceId, onConnected }: OnboardingFormProps) {
   return (
     <form
       onSubmit={(e) => void handleSubmit(e)}
-      className="space-y-4 rounded-card bg-surface p-4 shadow-soft ring-1 ring-subtle"
+      className="space-y-4"
       noValidate
     >
       <div className="space-y-1">
@@ -1287,31 +1287,29 @@ function ConnectedView({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-card bg-surface p-3 shadow-soft ring-1 ring-subtle">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <Chip size="sm" tone="accent">
-              <span
-                className="h-1.5 w-1.5 shrink-0 rounded-badge bg-current"
-                aria-hidden="true"
-              />
-              {t("film.connectedBadge")}
-            </Chip>
-            <span className="truncate text-micro text-muted">
-              {t("film.serverLabel")}: {status.baseUrl}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Button
-              variant="secondary"
-              size="sm"
-              leadingIcon={<RefreshCw className="h-3.5 w-3.5" />}
-              loading={anyRefreshing}
-              onClick={handleRefreshAll}
-            >
-              {t("film.refreshButton")}
-            </Button>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <Chip size="sm" tone="accent">
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-badge bg-current"
+              aria-hidden="true"
+            />
+            {t("film.connectedBadge")}
+          </Chip>
+          <span className="truncate text-micro text-muted">
+            {t("film.serverLabel")}: {status.baseUrl}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            leadingIcon={<RefreshCw className="h-3.5 w-3.5" />}
+            loading={anyRefreshing}
+            onClick={handleRefreshAll}
+          >
+            {t("film.refreshButton")}
+          </Button>
         </div>
       </div>
 
@@ -1473,7 +1471,7 @@ function ConnectedView({
             actionError={exploreActionError}
             compileBannerNode={
               compileBanner.phase !== "idle" ? (
-                <div className="rounded-card bg-surface p-3 shadow-soft ring-1 ring-subtle">
+                <div className="pb-1">
                   <CompileBannerView compileBanner={compileBanner} />
                 </div>
               ) : null
@@ -1528,8 +1526,8 @@ function ProfileSwitcherCard({
   onOpenDelete,
 }: ProfileSwitcherCardProps) {
   return (
-    <div className="rounded-card bg-surface p-4 shadow-soft ring-1 ring-subtle">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <section className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-meta font-medium text-primary">
           <UserRound className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
           <span>{t("film.profilesTitle")}</span>
@@ -1555,14 +1553,14 @@ function ProfileSwitcherCard({
       {notice ? (
         <div
           role="status"
-          className="mb-3 rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-secondary"
+          className="border-l-2 border-accent pl-3 py-0.5 text-micro text-secondary"
         >
           {notice}
         </div>
       ) : null}
 
       {error ? (
-        <div className="mb-3">
+        <div>
           <ErrorBanner message={error} />
         </div>
       ) : null}
@@ -1570,7 +1568,7 @@ function ProfileSwitcherCard({
       {profiles.length === 0 ? (
         <p className="text-meta text-secondary">{t("film.profilesEmpty")}</p>
       ) : (
-        <ul className="space-y-2" aria-label={t("film.profilesTitle")}>
+        <ul className="divide-y divide-subtle" aria-label={t("film.profilesTitle")}>
           {profiles.map((profile) => {
             const isActive =
               activeProfileId !== null
@@ -1582,7 +1580,7 @@ function ProfileSwitcherCard({
                 key={profile.id}
                 data-profile-id={profile.id}
                 data-active={isActive ? "true" : "false"}
-                className="flex items-center gap-1.5"
+                className="flex items-center gap-1.5 py-1.5 first:pt-0 last:pb-0"
               >
                 <button
                   type="button"
@@ -1591,8 +1589,8 @@ function ProfileSwitcherCard({
                   onClick={() => onSelect(profile.id)}
                   className={
                     isActive
-                      ? "flex min-w-0 flex-1 cursor-default items-center justify-between gap-2 rounded-control border border-accent bg-elevated px-3 py-2 text-left transition-colors"
-                      : "flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-control border border-subtle bg-elevated px-3 py-2 text-left transition-colors hover:border-strong hover:bg-surface disabled:cursor-wait disabled:opacity-60"
+                      ? "flex min-w-0 flex-1 cursor-default items-center justify-between gap-2 rounded-control bg-accent-soft px-2.5 py-2 text-left transition-colors"
+                      : "flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-control px-2.5 py-2 text-left transition-colors hover:bg-elevated disabled:cursor-wait disabled:opacity-60"
                   }
                 >
                   <div className="flex min-w-0 items-center gap-2">
@@ -1641,7 +1639,7 @@ function ProfileSwitcherCard({
           })}
         </ul>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -1658,9 +1656,9 @@ function StateBannerCard({
 }) {
   if (query.isLoading && !query.data) {
     return (
-      <div className="rounded-card bg-surface px-4 py-3 text-meta text-secondary shadow-soft ring-1 ring-subtle">
+      <p className="border-t border-subtle pt-3 text-meta text-secondary">
         {t("film.stateLoading")}
-      </div>
+      </p>
     );
   }
   if (query.isError && !query.data) {
@@ -1685,26 +1683,32 @@ function StateBannerCard({
   const signalsAfter = state.segnaliDopo;
 
   return (
-    <div
+    <section
       data-testid="film-state-banner"
-      className="space-y-2.5 rounded-card bg-surface p-4 shadow-soft ring-1 ring-subtle"
+      className="space-y-2.5 border-t border-subtle pt-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-meta font-medium text-primary">
           {t("film.stateTitle")}
         </span>
         <Chip size="sm" tone="neutral">
-          {t("film.curaVersionLabel")} v{state.cura.versione} ·{" "}
-          {state.cura.operazioni} {opsLabel}
+          {t("film.curaVersionLabel")}{" "}
+          <span className="text-data tabular-nums">v{state.cura.versione}</span> ·{" "}
+          <span className="text-data tabular-nums">{state.cura.operazioni}</span>{" "}
+          {opsLabel}
         </Chip>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-micro text-secondary">
         <span>
           {t("film.compiledLabel")}:{" "}
-          {state.compilata?.il
-            ? formatItalianDateTime(state.compilata.il)
-            : t("film.notCompiledYet")}
+          {state.compilata?.il ? (
+            <span className="text-data text-primary tabular-nums">
+              {formatItalianDateTime(state.compilata.il)}
+            </span>
+          ) : (
+            t("film.notCompiledYet")
+          )}
         </span>
         {state.compilata ? (
           <Chip
@@ -1716,8 +1720,11 @@ function StateBannerCard({
               : t("film.compileError")}
           </Chip>
         ) : null}
-        <span className="tabular-nums">
-          {t("film.signalsAfterLabel")}: {signalsAfter}
+        <span>
+          {t("film.signalsAfterLabel")}:{" "}
+          <span className="text-data text-primary tabular-nums">
+            {signalsAfter}
+          </span>
         </span>
       </div>
 
@@ -1734,7 +1741,7 @@ function StateBannerCard({
       {signalsAfter > 0 ? (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-primary"
+          className="flex items-start gap-2 border-l-2 border-accent pl-3 py-0.5 text-micro text-primary"
         >
           <AlertTriangle
             className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent"
@@ -1747,7 +1754,7 @@ function StateBannerCard({
           </span>
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }
 
@@ -1761,7 +1768,7 @@ function CompileBannerView({
       <div
         role="status"
         data-testid="film-compile-banner"
-        className="rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-secondary"
+        className="border-l-2 border-subtle pl-3 py-0.5 text-micro text-secondary"
       >
         {t("film.compilePendingNotice")}
       </div>
@@ -1772,7 +1779,7 @@ function CompileBannerView({
       <div
         role="status"
         data-testid="film-compile-banner"
-        className="flex items-center gap-2 rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-primary"
+        className="flex items-center gap-2 border-l-2 border-accent pl-3 py-0.5 text-micro text-primary"
       >
         <Loader2
           className="h-3.5 w-3.5 shrink-0 animate-spin text-accent"
@@ -1787,7 +1794,7 @@ function CompileBannerView({
       <div
         role="status"
         data-testid="film-compile-banner"
-        className="rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-primary"
+        className="border-l-2 border-accent pl-3 py-0.5 text-micro text-primary"
       >
         {compileBanner.durataMs !== undefined
           ? t("film.compileSuccessWithDuration", {
@@ -1804,7 +1811,7 @@ function CompileBannerView({
       <div
         role="status"
         data-testid="film-compile-banner"
-        className="flex items-start gap-2 rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-primary"
+        className="flex items-start gap-2 border-l-2 border-accent pl-3 py-0.5 text-micro text-primary"
       >
         <AlertTriangle
           className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent"
@@ -1839,7 +1846,7 @@ function InstallCard({
   onRetry: () => void;
 }) {
   return (
-    <div className="rounded-card bg-surface p-4 shadow-soft ring-1 ring-subtle">
+    <section className="border-t border-subtle pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button
           variant="secondary"
@@ -1852,7 +1859,7 @@ function InstallCard({
       </div>
 
       {open ? (
-        <div className="mt-3 space-y-2 border-t border-subtle pt-3">
+        <div className="mt-3 space-y-2 pt-1">
           {query.isLoading && !query.data ? (
             <p className="text-micro text-secondary">
               {t("film.installLoading")}
@@ -1873,7 +1880,7 @@ function InstallCard({
               <p className="text-micro text-secondary">
                 {t("film.installHint")}
               </p>
-              <div className="flex items-center gap-2 rounded-control border border-subtle bg-elevated px-2.5 py-1.5">
+              <div className="flex items-center gap-2 rounded-control bg-elevated px-2.5 py-1.5">
                 <code className="min-w-0 flex-1 truncate text-data text-primary">
                   {query.data.manifestUrl}
                 </code>
@@ -1893,7 +1900,7 @@ function InstallCard({
           ) : null}
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }
 
@@ -1922,9 +1929,9 @@ function RowsSection({
 }) {
   if (query.isLoading && !query.data) {
     return (
-      <div className="rounded-card bg-surface p-4 text-meta text-secondary shadow-soft ring-1 ring-subtle">
+      <p className="border-t border-subtle pt-4 text-meta text-secondary">
         {t("film.rowsLoading")}
-      </div>
+      </p>
     );
   }
   if (query.isError && !query.data) {
@@ -1950,7 +1957,7 @@ function RowsSection({
     return (
       <div
         data-testid="film-empty-snapshot"
-        className="rounded-card bg-surface p-5 shadow-soft ring-1 ring-subtle"
+        className="border-t border-subtle pt-4"
       >
         <div className="flex items-start gap-3">
           <Film
@@ -1973,7 +1980,10 @@ function RowsSection({
   }
 
   return (
-    <section className="space-y-3" aria-label={t("film.rowsTitle")}>
+    <section
+      className="space-y-2 border-t border-subtle pt-4"
+      aria-label={t("film.rowsTitle")}
+    >
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-meta font-medium text-primary">
           {t("film.rowsTitle")}
@@ -1988,20 +1998,22 @@ function RowsSection({
         ) : null}
       </div>
 
-      {rows.map((row, index) => (
-        <RowCard
-          key={row.rowId}
-          row={row}
-          isFirst={index === 0}
-          isLast={index === rows.length - 1}
-          canEdit={canEdit}
-          renameError={renameErrors[row.rowId] ?? null}
-          onClearRenameError={() => onClearRenameError(row.rowId)}
-          onToggle={onToggle}
-          onRename={onRename}
-          onMove={onMove}
-        />
-      ))}
+      <div className="divide-y divide-subtle">
+        {rows.map((row, index) => (
+          <RowCard
+            key={row.rowId}
+            row={row}
+            isFirst={index === 0}
+            isLast={index === rows.length - 1}
+            canEdit={canEdit}
+            renameError={renameErrors[row.rowId] ?? null}
+            onClearRenameError={() => onClearRenameError(row.rowId)}
+            onToggle={onToggle}
+            onRename={onRename}
+            onMove={onMove}
+          />
+        ))}
+      </div>
     </section>
   );
 }

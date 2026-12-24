@@ -102,7 +102,7 @@ export function RowCard({
       data-row-id={row.rowId}
       data-row-order={row.ordine}
       data-row-state={row.stato}
-      className="space-y-2.5 rounded-card bg-surface p-3.5 shadow-soft ring-1 ring-subtle"
+      className="space-y-2.5 py-4 first:pt-0 last:pb-0"
     >
       <div className="space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -252,12 +252,12 @@ export function RowCard({
 
       <div className={isOn ? undefined : "opacity-55"}>
         {row.cardErrore ? (
-          <div className="rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-secondary">
+          <p className="border-l-2 border-subtle pl-3 py-0.5 text-micro text-secondary">
             <span className="font-medium text-primary">
               {t("film.rowPreviewErrorPrefix")}
             </span>{" "}
             {row.cardErrore}
-          </div>
+          </p>
         ) : row.card.length === 0 ? (
           <p className="text-micro text-muted">{t("film.rowEmptyCards")}</p>
         ) : row.cardSorgente === "titoli" ? (
@@ -269,7 +269,7 @@ export function RowCard({
               {row.card.map((card) => (
                 <li
                   key={card.id}
-                  className="rounded-control border border-subtle bg-elevated px-2.5 py-1 text-micro text-primary"
+                  className="rounded-badge bg-elevated px-2 py-0.5 text-micro text-primary"
                 >
                   {card.titolo ??
                     (card.tmdbId !== undefined
@@ -304,7 +304,7 @@ export function RowCard({
                   {card.titolo ?? t("film.rowUntitled")}
                 </p>
                 {card.anno ? (
-                  <p className="text-micro text-muted tabular-nums">
+                  <p className="text-data text-muted tabular-nums">
                     {card.anno}
                   </p>
                 ) : null}
