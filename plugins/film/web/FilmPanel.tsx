@@ -1,37 +1,24 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+﻿import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle,
   Clapperboard,
   Compass,
-  ExternalLink,
-  Film,
   Home,
-  Link2,
-  Loader2,
   LogOut,
-  Pencil,
-  Plus,
   RefreshCw,
-  Trash2,
-  UserRound,
 } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { useCurrentUserId, volatileQueryOptions } from "@/core/data";
 import {
   Button,
   Chip,
-  CopyButton,
   ErrorBanner,
-  FieldInput,
-  IconButton,
   QueryRetryState,
   SectionHeader,
   UnderlineTabs,
 } from "@/core/ui";
 import {
   FilmApiError,
-  deleteFilmProfile,
   fetchFilmCure,
   fetchFilmExplore,
   fetchFilmInstall,
@@ -41,29 +28,22 @@ import {
   fetchFilmState,
   fetchFilmStatus,
   filmKeys,
-  patchRenameFilmProfile,
-  postActivateFilmProfile,
   postActivateFilmSnapshot,
-  postCreateFilmProfile,
   postFilmCompile,
   postFilmDisconnect,
   postFilmExploreOrder,
   postFilmExploreToggle,
-  postFilmOnboarding,
   putFilmCure,
   type FilmCureDto,
   type FilmExploreDto,
   type FilmExploreEntryDto,
   type FilmHydratedRowDto,
   type FilmInstallDto,
-  type FilmProfileDto,
   type FilmProfilesDto,
   type FilmRowsDto,
-  type FilmSnapshotDto,
   type FilmSnapshotsDto,
   type FilmStateDto,
   type FilmStatusDto,
-  type YacaProfileTipo,
 } from "./api";
 import {
   conNome,
@@ -78,51 +58,28 @@ import {
   getOrderedActiveEntries,
 } from "./ExploreSection";
 import {
+  CompileBannerView,
+  InstallCard,
+  ProfileSwitcherCard,
+  RowsSection,
+  StateBannerCard,
+  type CompileBannerState,
+} from "./FilmHomeSections";
+import { OnboardingForm } from "./OnboardingForm";
+import {
   CreateProfileDialog,
   DeleteProfileDialog,
   RenameProfileDialog,
 } from "./ProfileDialogs";
-import { RowCard } from "./RowCard";
 import { SnapshotsSection } from "./SnapshotsSection";
 import { useActiveFilmInstance } from "./useActiveFilmInstance";
+import { useFilmProfileActions } from "./useFilmProfileActions";
+import { useSerializedWriteQueue } from "./useSerializedWriteQueue";
 
 /** Pausa dall'ultima modifica della cura prima di far partire `POST /compile`. */
 export const COMPILE_DEBOUNCE_MS = 2000;
 
-type CompileBannerState =
-  | { phase: "idle" }
-  | { phase: "pending" }
-  | { phase: "compiling" }
-  | { phase: "ok"; durataMs?: number }
-  | { phase: "conflict"; message: string }
-  | { phase: "error"; message: string };
-
 type FilmPanelTab = "home" | "esplora";
-
-function formatItalianDateTime(iso: string | null): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  try {
-    return new Intl.DateTimeFormat("it-IT", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(date);
-  } catch {
-    return date.toLocaleString("it-IT");
-  }
-}
-
-function tipoLabel(tipo: YacaProfileTipo): string {
-  if (tipo === "anime") return t("film.profileTypeAnime");
-  if (tipo === "bambini") return t("film.profileTypeBambini");
-  return t("film.profileTypeGenerale");
-}
-
-function tipoTone(tipo: YacaProfileTipo): "accent" | "neutral" {
-  if (tipo === "anime") return "accent";
-  return "neutral";
-}
 
 export interface FilmPanelProps {
   instanceId?: string | null;
@@ -356,109 +313,6 @@ export function FilmPanelView({
   );
 }
 
-interface OnboardingFormProps {
-  instanceId: string;
-  onConnected: (result: {
-    profiles: FilmProfileDto[];
-    activeProfileId: string | null;
-  }) => Promise<void>;
-}
-
-function OnboardingForm({ instanceId, onConnected }: OnboardingFormProps) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (submitting) return;
-
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail || !password) {
-      setError(t("film.connectValidationError"));
-      return;
-    }
-
-    setSubmitting(true);
-    setError(null);
-    const currentPassword = password;
-    setPassword("");
-
-    try {
-      const response = await postFilmOnboarding(instanceId, {
-        email: trimmedEmail,
-        password: currentPassword,
-      });
-
-      await onConnected({
-        profiles: response.profiles,
-        activeProfileId: response.activeProfileId,
-      });
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : t("film.apiConnectError"),
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <form
-      onSubmit={(e) => void handleSubmit(e)}
-      className="space-y-4"
-      noValidate
-    >
-      <div className="space-y-1">
-        <div className="flex items-center gap-1.5 text-meta font-medium text-primary">
-          <Link2 className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-          <span>{t("film.connectTitle")}</span>
-        </div>
-        <p className="text-micro text-secondary">
-          {t("film.connectSubtitle")}
-        </p>
-      </div>
-
-      <div className="space-y-3">
-        <FieldInput
-          type="email"
-          name="email"
-          autoComplete="username"
-          label={t("film.emailLabel")}
-          placeholder={t("film.emailPlaceholder")}
-          value={email}
-          disabled={submitting}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-        <FieldInput
-          type="password"
-          name="password"
-          autoComplete="current-password"
-          label={t("film.passwordLabel")}
-          placeholder={t("film.passwordPlaceholder")}
-          value={password}
-          disabled={submitting}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-      </div>
-
-      {error ? <ErrorBanner message={error} /> : null}
-
-      <Button
-        type="submit"
-        variant="primary"
-        size="sm"
-        loading={submitting}
-      >
-        {submitting ? t("film.connectLoading") : t("film.connectSubmit")}
-      </Button>
-    </form>
-  );
-}
-
 interface ConnectedViewProps {
   instanceId: string;
   userId: string;
@@ -484,17 +338,6 @@ function ConnectedView({
   const keys = filmKeys(userId, instanceId);
   const [activeTab, setActiveTab] = useState<FilmPanelTab>("home");
   const [installOpen, setInstallOpen] = useState(false);
-  const [switchError, setSwitchError] = useState<string | null>(null);
-  const [profileNotice, setProfileNotice] = useState<string | null>(null);
-  const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [createProfileError, setCreateProfileError] = useState<string | null>(null);
-  const [createProfilePending, setCreateProfilePending] = useState(false);
-  const [renamingProfile, setRenamingProfile] = useState<FilmProfileDto | null>(null);
-  const [renameProfileError, setRenameProfileError] = useState<string | null>(null);
-  const [renameProfilePending, setRenameProfilePending] = useState(false);
-  const [deletingProfile, setDeletingProfile] = useState<FilmProfileDto | null>(null);
-  const [deleteProfileError, setDeleteProfileError] = useState<string | null>(null);
-  const [deleteProfilePending, setDeleteProfilePending] = useState(false);
 
   const [optimisticRows, setOptimisticRows] = useState<FilmHydratedRowDto[] | null>(
     null,
@@ -517,12 +360,8 @@ function ConnectedView({
   );
   const optimisticRowsRef = useRef<FilmHydratedRowDto[] | null>(null);
   const optimisticExploreRef = useRef<FilmExploreDto | null>(null);
-  const inFlightWritesRef = useRef(0);
-  const inFlightExploreWritesRef = useRef(0);
-  const writeChainRef = useRef<Promise<void>>(Promise.resolve());
-  const exploreWriteChainRef = useRef<Promise<void>>(Promise.resolve());
-  const writeEpochRef = useRef(0);
-  const exploreWriteEpochRef = useRef(0);
+  const cureWriteQueue = useSerializedWriteQueue();
+  const exploreWriteQueue = useSerializedWriteQueue();
   const compileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const profileEpochRef = useRef(0);
   const mountedRef = useRef(true);
@@ -589,13 +428,13 @@ function ConnectedView({
   // Allinea il riferimento locale della cura con il server solo quando non ci sono
   // scritture in volo, così un refetch in background non sovrascrive la versione locale.
   useEffect(() => {
-    if (cureQuery.data && inFlightWritesRef.current === 0) {
+    if (cureQuery.data && cureWriteQueue.getInFlight() === 0) {
       cureStateRef.current = {
         operazioni: cureQuery.data.operazioni,
         versione: cureQuery.data.versione,
       };
     }
-  }, [cureQuery.data]);
+  }, [cureQuery.data, cureWriteQueue]);
 
   const activeProfileId =
     profilesQuery.data?.activeProfileId ?? status.activeProfileId;
@@ -623,11 +462,9 @@ function ConnectedView({
 
   const resetEditingState = useCallback(() => {
     clearCompileTimer();
-    writeEpochRef.current += 1;
-    exploreWriteEpochRef.current += 1;
+    cureWriteQueue.reset();
+    exploreWriteQueue.reset();
     profileEpochRef.current += 1;
-    inFlightWritesRef.current = 0;
-    inFlightExploreWritesRef.current = 0;
     cureStateRef.current = null;
     applyOptimisticRows(null);
     applyOptimisticExplore(null);
@@ -638,7 +475,13 @@ function ConnectedView({
     setCompileBanner({ phase: "idle" });
     setRestoreError(null);
     setRestoreNotice(null);
-  }, [applyOptimisticExplore, applyOptimisticRows, clearCompileTimer]);
+  }, [
+    applyOptimisticExplore,
+    applyOptimisticRows,
+    clearCompileTimer,
+    cureWriteQueue,
+    exploreWriteQueue,
+  ]);
 
   const runCompile = useCallback(async () => {
     const epochAtStart = profileEpochRef.current;
@@ -659,7 +502,7 @@ function ConnectedView({
       ]);
       if (mountedRef.current && profileEpochRef.current === epochAtStart) {
         applyOptimisticRows(null);
-        if (inFlightExploreWritesRef.current === 0) {
+        if (exploreWriteQueue.getInFlight() === 0) {
           applyOptimisticExplore(null);
         }
       }
@@ -685,7 +528,7 @@ function ConnectedView({
       // In caso di fallimento la viva precedente resta attiva: ricarichiamo stato e righe
       // reali invece di mantenere uno stato ottimista non compilato.
       applyOptimisticRows(null);
-      if (inFlightExploreWritesRef.current === 0) {
+      if (exploreWriteQueue.getInFlight() === 0) {
         applyOptimisticExplore(null);
       }
       await Promise.all([
@@ -700,6 +543,7 @@ function ConnectedView({
     applyOptimisticExplore,
     applyOptimisticRows,
     clearCompileTimer,
+    exploreWriteQueue,
     instanceId,
     keys,
     queryClient,
@@ -734,16 +578,10 @@ function ConnectedView({
       setRestoreNotice(null);
       applyOptimisticRows(applyOptimistic(baseRows));
 
-      const epochAtEnqueue = writeEpochRef.current;
       const profileEpochAtEnqueue = profileEpochRef.current;
-      inFlightWritesRef.current += 1;
 
-      const task = writeChainRef.current.then(async (): Promise<boolean> => {
-        if (
-          !mountedRef.current ||
-          writeEpochRef.current !== epochAtEnqueue ||
-          profileEpochRef.current !== profileEpochAtEnqueue
-        ) {
+      return cureWriteQueue.enqueue(async (ctx): Promise<boolean> => {
+        if (!mountedRef.current || profileEpochRef.current !== profileEpochAtEnqueue) {
           return false;
         }
 
@@ -818,7 +656,7 @@ function ConnectedView({
           ) {
             return false;
           }
-          writeEpochRef.current += 1;
+          ctx.invalidate();
           applyOptimisticRows(null);
           if (
             err instanceof FilmApiError &&
@@ -846,20 +684,13 @@ function ConnectedView({
             }
           }
           return false;
-        } finally {
-          inFlightWritesRef.current = Math.max(0, inFlightWritesRef.current - 1);
         }
-      });
-
-      writeChainRef.current = task.then(
-        () => undefined,
-        () => undefined,
-      );
-      return task;
+      }, false);
     },
     [
       applyOptimisticRows,
       clearCompileTimer,
+      cureWriteQueue,
       instanceId,
       keys,
       queryClient,
@@ -930,16 +761,10 @@ function ConnectedView({
       setExploreActionError(null);
       applyOptimisticExplore(optimisticNext);
 
-      const epochAtEnqueue = exploreWriteEpochRef.current;
       const profileEpochAtEnqueue = profileEpochRef.current;
-      inFlightExploreWritesRef.current += 1;
 
-      const task = exploreWriteChainRef.current.then(async () => {
-        if (
-          !mountedRef.current ||
-          exploreWriteEpochRef.current !== epochAtEnqueue ||
-          profileEpochRef.current !== profileEpochAtEnqueue
-        ) {
+      void exploreWriteQueue.enqueue(async (ctx) => {
+        if (!mountedRef.current || profileEpochRef.current !== profileEpochAtEnqueue) {
           return;
         }
         try {
@@ -958,7 +783,7 @@ function ConnectedView({
               configVersion: result.configVersion ?? base.configVersion,
             };
             queryClient.setQueryData<FilmExploreDto>(keys.explore, updated);
-            if (inFlightExploreWritesRef.current === 1) {
+            if (ctx.inFlightCount() === 1) {
               applyOptimisticExplore(null);
             }
           }
@@ -970,28 +795,19 @@ function ConnectedView({
           ) {
             return;
           }
-          exploreWriteEpochRef.current += 1;
+          ctx.invalidate();
           applyOptimisticExplore(null);
           setExploreActionError(
             err instanceof Error ? err.message : t("film.exploreSaveError"),
           );
           await queryClient.invalidateQueries({ queryKey: keys.explore });
-        } finally {
-          inFlightExploreWritesRef.current = Math.max(
-            0,
-            inFlightExploreWritesRef.current - 1,
-          );
         }
-      });
-
-      exploreWriteChainRef.current = task.then(
-        () => undefined,
-        () => undefined,
-      );
+      }, undefined);
     },
     [
       applyOptimisticExplore,
       exploreQuery.data,
+      exploreWriteQueue,
       keys.explore,
       queryClient,
       scheduleCompile,
@@ -1042,44 +858,11 @@ function ConnectedView({
     [enqueueExploreWrite, exploreQuery.data, instanceId],
   );
 
-  const activateMutation = useMutation({
-    mutationFn: (profileId: string) =>
-      postActivateFilmProfile(instanceId, profileId),
-    onMutate: () => {
-      setSwitchError(null);
-      setProfileNotice(null);
-      resetEditingState();
-    },
-    onSuccess: async (updated) => {
-      queryClient.setQueryData<FilmProfilesDto>(keys.profiles, {
-        profiles: updated.profiles,
-        activeProfileId: updated.activeProfileId,
-      });
-      queryClient.setQueryData<FilmStatusDto>(keys.status, (prev) =>
-        prev
-          ? {
-              ...prev,
-              profiles: updated.profiles,
-              activeProfileId: updated.activeProfileId,
-            }
-          : prev,
-      );
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: keys.status }),
-        queryClient.invalidateQueries({ queryKey: keys.profiles }),
-        queryClient.invalidateQueries({ queryKey: keys.state }),
-        queryClient.invalidateQueries({ queryKey: keys.rows }),
-        queryClient.invalidateQueries({ queryKey: keys.cure }),
-        queryClient.invalidateQueries({ queryKey: keys.snapshots }),
-        queryClient.invalidateQueries({ queryKey: keys.explore }),
-        queryClient.invalidateQueries({ queryKey: keys.install }),
-      ]);
-    },
-    onError: (err) => {
-      setSwitchError(
-        err instanceof Error ? err.message : t("film.profileSwitchError"),
-      );
-    },
+  const profileActions = useFilmProfileActions({
+    instanceId,
+    userId,
+    activeProfileId,
+    onActiveProfileChanging: resetEditingState,
   });
 
   const restoreSnapshotMutation = useMutation({
@@ -1110,148 +893,8 @@ function ConnectedView({
     },
   });
 
-  const handleCreateProfile = useCallback(
-    async (values: { nome: string; emoji?: string }): Promise<boolean> => {
-      setCreateProfilePending(true);
-      setCreateProfileError(null);
-      setProfileNotice(null);
-      try {
-        const result = await postCreateFilmProfile(instanceId, values);
-        queryClient.setQueryData<FilmProfilesDto>(keys.profiles, {
-          profiles: result.profiles,
-          activeProfileId: result.activeProfileId,
-        });
-        queryClient.setQueryData<FilmStatusDto>(keys.status, (prev) =>
-          prev
-            ? {
-                ...prev,
-                profiles: result.profiles,
-                activeProfileId: result.activeProfileId,
-              }
-            : prev,
-        );
-        setProfileNotice(
-          t("film.profileCreatedNotice", {
-            nome: result.profilo?.name ?? values.nome,
-          }),
-        );
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: keys.status }),
-          queryClient.invalidateQueries({ queryKey: keys.profiles }),
-        ]);
-        return true;
-      } catch (err) {
-        setCreateProfileError(
-          err instanceof Error ? err.message : t("film.profileCreateError"),
-        );
-        return false;
-      } finally {
-        setCreateProfilePending(false);
-      }
-    },
-    [instanceId, keys.profiles, keys.status, queryClient],
-  );
-
-  const handleRenameProfile = useCallback(
-    async (profileId: string, nome: string): Promise<boolean> => {
-      setRenameProfilePending(true);
-      setRenameProfileError(null);
-      setProfileNotice(null);
-      try {
-        const result = await patchRenameFilmProfile(instanceId, profileId, {
-          nome,
-        });
-        queryClient.setQueryData<FilmProfilesDto>(keys.profiles, {
-          profiles: result.profiles,
-          activeProfileId: result.activeProfileId,
-        });
-        queryClient.setQueryData<FilmStatusDto>(keys.status, (prev) =>
-          prev
-            ? {
-                ...prev,
-                profiles: result.profiles,
-                activeProfileId: result.activeProfileId,
-              }
-            : prev,
-        );
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: keys.status }),
-          queryClient.invalidateQueries({ queryKey: keys.profiles }),
-          queryClient.invalidateQueries({ queryKey: keys.state }),
-        ]);
-        return true;
-      } catch (err) {
-        setRenameProfileError(
-          err instanceof Error ? err.message : t("film.profileRenameError"),
-        );
-        return false;
-      } finally {
-        setRenameProfilePending(false);
-      }
-    },
-    [instanceId, keys.profiles, keys.state, keys.status, queryClient],
-  );
-
-  const handleDeleteProfile = useCallback(
-    async (profileId: string): Promise<boolean> => {
-      const targetName =
-        deletingProfile?.id === profileId ? deletingProfile.name : profileId;
-      const wasActive =
-        activeProfileId !== null
-          ? profileId === activeProfileId
-          : Boolean(deletingProfile?.attivo);
-      setDeleteProfilePending(true);
-      setDeleteProfileError(null);
-      setProfileNotice(null);
-      try {
-        const result = await deleteFilmProfile(instanceId, profileId);
-        if (wasActive) resetEditingState();
-        queryClient.setQueryData<FilmProfilesDto>(keys.profiles, {
-          profiles: result.profiles,
-          activeProfileId: result.activeProfileId,
-        });
-        queryClient.setQueryData<FilmStatusDto>(keys.status, (prev) =>
-          prev
-            ? {
-                ...prev,
-                profiles: result.profiles,
-                activeProfileId: result.activeProfileId,
-              }
-            : prev,
-        );
-        setProfileNotice(t("film.profileDeletedNotice", { nome: targetName }));
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: keys.status }),
-          queryClient.invalidateQueries({ queryKey: keys.profiles }),
-          queryClient.invalidateQueries({ queryKey: keys.state }),
-          queryClient.invalidateQueries({ queryKey: keys.rows }),
-          queryClient.invalidateQueries({ queryKey: keys.cure }),
-          queryClient.invalidateQueries({ queryKey: keys.snapshots }),
-          queryClient.invalidateQueries({ queryKey: keys.explore }),
-          queryClient.invalidateQueries({ queryKey: keys.install }),
-        ]);
-        return true;
-      } catch (err) {
-        setDeleteProfileError(
-          err instanceof Error ? err.message : t("film.profileDeleteError"),
-        );
-        return false;
-      } finally {
-        setDeleteProfilePending(false);
-      }
-    },
-    [
-      activeProfileId,
-      deletingProfile,
-      instanceId,
-      keys,
-      queryClient,
-      resetEditingState,
-    ],
-  );
-
   const handleRefreshAll = () => {
-    setSwitchError(null);
+    profileActions.setSwitchError(null);
     setCuraNoticeError(null);
     setExploreActionError(null);
     setRestoreError(null);
@@ -1333,66 +976,68 @@ function ConnectedView({
             profiles={profiles}
             activeProfileId={activeProfileId}
             switchingId={
-              activateMutation.isPending ? activateMutation.variables ?? null : null
+              profileActions.activateMutation.isPending
+                ? profileActions.activateMutation.variables ?? null
+                : null
             }
-            error={switchError}
-            notice={profileNotice}
+            error={profileActions.switchError}
+            notice={profileActions.profileNotice}
             onSelect={(profileId) => {
-              if (activateMutation.isPending) return;
+              if (profileActions.activateMutation.isPending) return;
               if (profileId === activeProfileId) return;
-              activateMutation.mutate(profileId);
+              profileActions.activateMutation.mutate(profileId);
             }}
             onOpenCreate={() => {
-              setCreateProfileError(null);
-              setCreateDialogOpen(true);
+              profileActions.setCreateProfileError(null);
+              profileActions.setCreateDialogOpen(true);
             }}
             onOpenRename={(profile) => {
-              setRenameProfileError(null);
-              setRenamingProfile(profile);
+              profileActions.setRenameProfileError(null);
+              profileActions.setRenamingProfile(profile);
             }}
             onOpenDelete={(profile) => {
-              setDeleteProfileError(null);
-              setDeletingProfile(profile);
+              profileActions.setDeleteProfileError(null);
+              profileActions.setDeletingProfile(profile);
             }}
           />
 
           <CreateProfileDialog
-            open={createDialogOpen}
-            submitting={createProfilePending}
-            error={createProfileError}
+            open={profileActions.createDialogOpen}
+            submitting={profileActions.createProfilePending}
+            error={profileActions.createProfileError}
             onClose={() => {
-              setCreateDialogOpen(false);
-              setCreateProfileError(null);
+              profileActions.setCreateDialogOpen(false);
+              profileActions.setCreateProfileError(null);
             }}
-            onSubmit={handleCreateProfile}
+            onSubmit={profileActions.handleCreateProfile}
           />
 
           <RenameProfileDialog
-            profile={renamingProfile}
-            submitting={renameProfilePending}
-            error={renameProfileError}
+            profile={profileActions.renamingProfile}
+            submitting={profileActions.renameProfilePending}
+            error={profileActions.renameProfileError}
             onClose={() => {
-              setRenamingProfile(null);
-              setRenameProfileError(null);
+              profileActions.setRenamingProfile(null);
+              profileActions.setRenameProfileError(null);
             }}
-            onSubmit={handleRenameProfile}
+            onSubmit={profileActions.handleRenameProfile}
           />
 
           <DeleteProfileDialog
-            profile={deletingProfile}
+            profile={profileActions.deletingProfile}
             isActive={
-              deletingProfile !== null &&
+              profileActions.deletingProfile !== null &&
               (activeProfileId !== null
-                ? deletingProfile.id === activeProfileId
-                : deletingProfile.attivo)
+                ? profileActions.deletingProfile.id === activeProfileId
+                : profileActions.deletingProfile.attivo)
             }
-            submitting={deleteProfilePending}
-            error={deleteProfileError}
+            submitting={profileActions.deleteProfilePending}
+            error={profileActions.deleteProfileError}
             onClose={() => {
-              setDeletingProfile(null);
-              setDeleteProfileError(null);
+              profileActions.setDeletingProfile(null);
+              profileActions.setDeleteProfileError(null);
             }}
-            onConfirm={handleDeleteProfile}
+            onConfirm={profileActions.handleDeleteProfile}
           />
 
           <StateBannerCard
@@ -1502,518 +1147,3 @@ function ConnectedView({
   );
 }
 
-interface ProfileSwitcherCardProps {
-  profiles: FilmProfileDto[];
-  activeProfileId: string | null;
-  switchingId: string | null;
-  error: string | null;
-  notice: string | null;
-  onSelect: (profileId: string) => void;
-  onOpenCreate: () => void;
-  onOpenRename: (profile: FilmProfileDto) => void;
-  onOpenDelete: (profile: FilmProfileDto) => void;
-}
-
-function ProfileSwitcherCard({
-  profiles,
-  activeProfileId,
-  switchingId,
-  error,
-  notice,
-  onSelect,
-  onOpenCreate,
-  onOpenRename,
-  onOpenDelete,
-}: ProfileSwitcherCardProps) {
-  return (
-    <section className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-meta font-medium text-primary">
-          <UserRound className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-          <span>{t("film.profilesTitle")}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          {switchingId ? (
-            <span className="text-micro text-muted">
-              {t("film.profileSwitching")}
-            </span>
-          ) : null}
-          <Button
-            variant="secondary"
-            size="sm"
-            leadingIcon={<Plus className="h-3.5 w-3.5" />}
-            disabled={switchingId !== null}
-            onClick={onOpenCreate}
-          >
-            {t("film.profileNewButton")}
-          </Button>
-        </div>
-      </div>
-
-      {notice ? (
-        <div
-          role="status"
-          className="border-l-2 border-accent pl-3 py-0.5 text-micro text-secondary"
-        >
-          {notice}
-        </div>
-      ) : null}
-
-      {error ? (
-        <div>
-          <ErrorBanner message={error} />
-        </div>
-      ) : null}
-
-      {profiles.length === 0 ? (
-        <p className="text-meta text-secondary">{t("film.profilesEmpty")}</p>
-      ) : (
-        <ul className="divide-y divide-subtle" aria-label={t("film.profilesTitle")}>
-          {profiles.map((profile) => {
-            const isActive =
-              activeProfileId !== null
-                ? profile.id === activeProfileId
-                : profile.attivo;
-            const isSwitching = switchingId === profile.id;
-            return (
-              <li
-                key={profile.id}
-                data-profile-id={profile.id}
-                data-active={isActive ? "true" : "false"}
-                className="flex items-center gap-1.5 py-1.5 first:pt-0 last:pb-0"
-              >
-                <button
-                  type="button"
-                  aria-pressed={isActive}
-                  disabled={switchingId !== null}
-                  onClick={() => onSelect(profile.id)}
-                  className={
-                    isActive
-                      ? "flex min-w-0 flex-1 cursor-default items-center justify-between gap-2 rounded-control bg-accent-soft px-2.5 py-2 text-left transition-colors"
-                      : "flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-control px-2.5 py-2 text-left transition-colors hover:bg-elevated disabled:cursor-wait disabled:opacity-60"
-                  }
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    {profile.emoji ? (
-                      <span aria-hidden="true" className="shrink-0 text-body">
-                        {profile.emoji}
-                      </span>
-                    ) : null}
-                    <span className="truncate text-meta font-medium text-primary">
-                      {profile.name}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <Chip size="sm" tone={tipoTone(profile.tipo)}>
-                      {tipoLabel(profile.tipo)}
-                    </Chip>
-                    {isActive ? (
-                      <Chip size="sm" tone="accent">
-                        {t("film.profileActive")}
-                      </Chip>
-                    ) : isSwitching ? (
-                      <span className="text-micro text-muted">…</span>
-                    ) : null}
-                  </div>
-                </button>
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  disabled={switchingId !== null}
-                  aria-label={t("film.profileRenameButtonLabel", { nome: profile.name })}
-                  onClick={() => onOpenRename(profile)}
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </IconButton>
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  disabled={switchingId !== null}
-                  aria-label={t("film.profileDeleteButtonLabel", { nome: profile.name })}
-                  onClick={() => onOpenDelete(profile)}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </IconButton>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function StateBannerCard({
-  query,
-  compileBanner,
-  curaNoticeError,
-  onRetry,
-}: {
-  query: ReturnType<typeof useQuery<FilmStateDto>>;
-  compileBanner: CompileBannerState;
-  curaNoticeError: string | null;
-  onRetry: () => void;
-}) {
-  if (query.isLoading && !query.data) {
-    return (
-      <p className="border-t border-subtle pt-3 text-meta text-secondary">
-        {t("film.stateLoading")}
-      </p>
-    );
-  }
-  if (query.isError && !query.data) {
-    return (
-      <QueryRetryState
-        message={
-          query.error instanceof Error
-            ? query.error.message
-            : t("film.stateError")
-        }
-        onRetry={onRetry}
-      />
-    );
-  }
-  const state = query.data;
-  if (!state) return null;
-
-  const opsLabel =
-    state.cura.operazioni === 1
-      ? t("film.curaOperationsSingular")
-      : t("film.curaOperationsPlural");
-  const signalsAfter = state.segnaliDopo;
-
-  return (
-    <section
-      data-testid="film-state-banner"
-      className="space-y-2.5 border-t border-subtle pt-4"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-meta font-medium text-primary">
-          {t("film.stateTitle")}
-        </span>
-        <Chip size="sm" tone="neutral">
-          {t("film.curaVersionLabel")}{" "}
-          <span className="text-data tabular-nums">v{state.cura.versione}</span> ·{" "}
-          <span className="text-data tabular-nums">{state.cura.operazioni}</span>{" "}
-          {opsLabel}
-        </Chip>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-micro text-secondary">
-        <span>
-          {t("film.compiledLabel")}:{" "}
-          {state.compilata?.il ? (
-            <span className="text-data text-primary tabular-nums">
-              {formatItalianDateTime(state.compilata.il)}
-            </span>
-          ) : (
-            t("film.notCompiledYet")
-          )}
-        </span>
-        {state.compilata ? (
-          <Chip
-            size="sm"
-            tone={state.compilata.esito === "ok" ? "accent" : "neutral"}
-          >
-            {state.compilata.esito === "ok"
-              ? t("film.compileOk")
-              : t("film.compileError")}
-          </Chip>
-        ) : null}
-        <span>
-          {t("film.signalsAfterLabel")}:{" "}
-          <span className="text-data text-primary tabular-nums">
-            {signalsAfter}
-          </span>
-        </span>
-      </div>
-
-      {curaNoticeError ? <ErrorBanner message={curaNoticeError} /> : null}
-
-      <CompileBannerView compileBanner={compileBanner} />
-
-      {compileBanner.phase !== "error" &&
-      state.compilata?.esito === "errore" &&
-      state.compilata.errore?.message ? (
-        <ErrorBanner message={state.compilata.errore.message} />
-      ) : null}
-
-      {signalsAfter > 0 ? (
-        <div
-          role="status"
-          className="flex items-start gap-2 border-l-2 border-accent pl-3 py-0.5 text-micro text-primary"
-        >
-          <AlertTriangle
-            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent"
-            aria-hidden="true"
-          />
-          <span>
-            {signalsAfter === 1
-              ? t("film.signalsAfterWarningSingular")
-              : t("film.signalsAfterWarningPlural", { count: signalsAfter })}
-          </span>
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
-function CompileBannerView({
-  compileBanner,
-}: {
-  compileBanner: CompileBannerState;
-}) {
-  if (compileBanner.phase === "pending") {
-    return (
-      <div
-        role="status"
-        data-testid="film-compile-banner"
-        className="border-l-2 border-subtle pl-3 py-0.5 text-micro text-secondary"
-      >
-        {t("film.compilePendingNotice")}
-      </div>
-    );
-  }
-  if (compileBanner.phase === "compiling") {
-    return (
-      <div
-        role="status"
-        data-testid="film-compile-banner"
-        className="flex items-center gap-2 border-l-2 border-accent pl-3 py-0.5 text-micro text-primary"
-      >
-        <Loader2
-          className="h-3.5 w-3.5 shrink-0 animate-spin text-accent"
-          aria-hidden="true"
-        />
-        <span>{t("film.compileInProgressNotice")}</span>
-      </div>
-    );
-  }
-  if (compileBanner.phase === "ok") {
-    return (
-      <div
-        role="status"
-        data-testid="film-compile-banner"
-        className="border-l-2 border-accent pl-3 py-0.5 text-micro text-primary"
-      >
-        {compileBanner.durataMs !== undefined
-          ? t("film.compileSuccessWithDuration", {
-              seconds: (compileBanner.durataMs / 1000)
-                .toFixed(1)
-                .replace(".", ","),
-            })
-          : t("film.compileSuccessNotice")}
-      </div>
-    );
-  }
-  if (compileBanner.phase === "conflict") {
-    return (
-      <div
-        role="status"
-        data-testid="film-compile-banner"
-        className="flex items-start gap-2 border-l-2 border-accent pl-3 py-0.5 text-micro text-primary"
-      >
-        <AlertTriangle
-          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent"
-          aria-hidden="true"
-        />
-        <span>{compileBanner.message}</span>
-      </div>
-    );
-  }
-  if (compileBanner.phase === "error") {
-    return (
-      <div data-testid="film-compile-banner" className="space-y-1">
-        <ErrorBanner message={compileBanner.message} />
-        <p className="text-micro text-secondary">
-          {t("film.compileFailedKeepLive")}
-        </p>
-      </div>
-    );
-  }
-  return null;
-}
-
-function InstallCard({
-  open,
-  query,
-  onToggle,
-  onRetry,
-}: {
-  open: boolean;
-  query: ReturnType<typeof useQuery<FilmInstallDto>>;
-  onToggle: () => void;
-  onRetry: () => void;
-}) {
-  return (
-    <section className="border-t border-subtle pt-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          leadingIcon={<ExternalLink className="h-3.5 w-3.5" />}
-          onClick={onToggle}
-        >
-          {open ? t("film.installHideButton") : t("film.installButton")}
-        </Button>
-      </div>
-
-      {open ? (
-        <div className="mt-3 space-y-2 pt-1">
-          {query.isLoading && !query.data ? (
-            <p className="text-micro text-secondary">
-              {t("film.installLoading")}
-            </p>
-          ) : null}
-          {query.isError && !query.data ? (
-            <QueryRetryState
-              message={
-                query.error instanceof Error
-                  ? query.error.message
-                  : t("film.installError")
-              }
-              onRetry={onRetry}
-            />
-          ) : null}
-          {query.data && query.data.ready && query.data.manifestUrl ? (
-            <>
-              <p className="text-micro text-secondary">
-                {t("film.installHint")}
-              </p>
-              <div className="flex items-center gap-2 rounded-control bg-elevated px-2.5 py-1.5">
-                <code className="min-w-0 flex-1 truncate text-data text-primary">
-                  {query.data.manifestUrl}
-                </code>
-                <CopyButton
-                  text={query.data.manifestUrl}
-                  label={t("film.installCopyLabel")}
-                />
-              </div>
-            </>
-          ) : null}
-          {query.data && !query.data.ready ? (
-            <ErrorBanner
-              message={
-                query.data.message ?? t("film.installError")
-              }
-            />
-          ) : null}
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
-function RowsSection({
-  state,
-  query,
-  rows,
-  canEdit,
-  renameErrors,
-  onClearRenameError,
-  onToggle,
-  onRename,
-  onMove,
-  onRetry,
-}: {
-  state?: FilmStateDto;
-  query: ReturnType<typeof useQuery<FilmRowsDto>>;
-  rows: FilmHydratedRowDto[];
-  canEdit: boolean;
-  renameErrors: Record<string, string>;
-  onClearRenameError: (rowId: string) => void;
-  onToggle: (rowId: string, nextOn: boolean) => void;
-  onRename: (rowId: string, nextName: string) => Promise<boolean>;
-  onMove: (rowId: string, direction: "su" | "giu") => void;
-  onRetry: () => void;
-}) {
-  if (query.isLoading && !query.data) {
-    return (
-      <p className="border-t border-subtle pt-4 text-meta text-secondary">
-        {t("film.rowsLoading")}
-      </p>
-    );
-  }
-  if (query.isError && !query.data) {
-    return (
-      <QueryRetryState
-        message={
-          query.error instanceof Error
-            ? query.error.message
-            : t("film.rowsError")
-        }
-        onRetry={onRetry}
-      />
-    );
-  }
-
-  const data = query.data;
-  if (!data) return null;
-
-  const hasSnapshot = Boolean(
-    data.versioni.istantanea || state?.versioni.istantanea,
-  );
-  if (rows.length === 0) {
-    return (
-      <div
-        data-testid="film-empty-snapshot"
-        className="border-t border-subtle pt-4"
-      >
-        <div className="flex items-start gap-3">
-          <Film
-            className="mt-0.5 h-5 w-5 shrink-0 text-muted"
-            aria-hidden="true"
-          />
-          <div className="space-y-1">
-            <p className="text-body font-medium text-primary">
-              {hasSnapshot
-                ? t("film.rowEmptyCards")
-                : t("film.rowsEmptyTitle")}
-            </p>
-            <p className="text-meta text-secondary">
-              {t("film.rowsEmptyBody")}
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <section
-      className="space-y-2 border-t border-subtle pt-4"
-      aria-label={t("film.rowsTitle")}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-meta font-medium text-primary">
-          {t("film.rowsTitle")}
-        </h3>
-        {data.troncato ? (
-          <span className="text-micro text-muted">
-            {t("film.rowsTruncatedNotice", {
-              shown: rows.length,
-              total: data.totaleRighe,
-            })}
-          </span>
-        ) : null}
-      </div>
-
-      <div className="divide-y divide-subtle">
-        {rows.map((row, index) => (
-          <RowCard
-            key={row.rowId}
-            row={row}
-            isFirst={index === 0}
-            isLast={index === rows.length - 1}
-            canEdit={canEdit}
-            renameError={renameErrors[row.rowId] ?? null}
-            onClearRenameError={() => onClearRenameError(row.rowId)}
-            onToggle={onToggle}
-            onRename={onRename}
-            onMove={onMove}
-          />
-        ))}
-      </div>
-    </section>
-  );
-}

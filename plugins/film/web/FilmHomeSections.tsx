@@ -1,0 +1,557 @@
+import type { useQuery } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  ExternalLink,
+  Film,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+  UserRound,
+} from "lucide-react";
+import { t } from "@/core/i18n/strings.it";
+import {
+  Button,
+  Chip,
+  CopyButton,
+  ErrorBanner,
+  IconButton,
+  QueryRetryState,
+} from "@/core/ui";
+import type {
+  FilmHydratedRowDto,
+  FilmInstallDto,
+  FilmProfileDto,
+  FilmRowsDto,
+  FilmStateDto,
+} from "./api";
+import {
+  formatItalianDateTime,
+  yacaProfileTypeLabel,
+  yacaTypeTone,
+} from "./format";
+import { RowCard } from "./RowCard";
+
+export type CompileBannerState =
+  | { phase: "idle" }
+  | { phase: "pending" }
+  | { phase: "compiling" }
+  | { phase: "ok"; durataMs?: number }
+  | { phase: "conflict"; message: string }
+  | { phase: "error"; message: string };
+
+export interface ProfileSwitcherCardProps {
+  profiles: FilmProfileDto[];
+  activeProfileId: string | null;
+  switchingId: string | null;
+  error: string | null;
+  notice: string | null;
+  onSelect: (profileId: string) => void;
+  onOpenCreate: () => void;
+  onOpenRename: (profile: FilmProfileDto) => void;
+  onOpenDelete: (profile: FilmProfileDto) => void;
+}
+
+export function ProfileSwitcherCard({
+  profiles,
+  activeProfileId,
+  switchingId,
+  error,
+  notice,
+  onSelect,
+  onOpenCreate,
+  onOpenRename,
+  onOpenDelete,
+}: ProfileSwitcherCardProps) {
+  return (
+    <section className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-meta font-medium text-primary">
+          <UserRound className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+          <span>{t("film.profilesTitle")}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          {switchingId ? (
+            <span className="text-micro text-muted">
+              {t("film.profileSwitching")}
+            </span>
+          ) : null}
+          <Button
+            variant="secondary"
+            size="sm"
+            leadingIcon={<Plus className="h-3.5 w-3.5" />}
+            disabled={switchingId !== null}
+            onClick={onOpenCreate}
+          >
+            {t("film.profileNewButton")}
+          </Button>
+        </div>
+      </div>
+
+      {notice ? (
+        <div
+          role="status"
+          className="border-l-2 border-accent pl-3 py-0.5 text-micro text-secondary"
+        >
+          {notice}
+        </div>
+      ) : null}
+
+      {error ? (
+        <div>
+          <ErrorBanner message={error} />
+        </div>
+      ) : null}
+
+      {profiles.length === 0 ? (
+        <p className="text-meta text-secondary">{t("film.profilesEmpty")}</p>
+      ) : (
+        <ul className="divide-y divide-subtle" aria-label={t("film.profilesTitle")}>
+          {profiles.map((profile) => {
+            const isActive =
+              activeProfileId !== null
+                ? profile.id === activeProfileId
+                : profile.attivo;
+            const isSwitching = switchingId === profile.id;
+            return (
+              <li
+                key={profile.id}
+                data-profile-id={profile.id}
+                data-active={isActive ? "true" : "false"}
+                className="flex items-center gap-1.5 py-1.5 first:pt-0 last:pb-0"
+              >
+                <button
+                  type="button"
+                  aria-pressed={isActive}
+                  disabled={switchingId !== null}
+                  onClick={() => onSelect(profile.id)}
+                  className={
+                    isActive
+                      ? "flex min-w-0 flex-1 cursor-default items-center justify-between gap-2 rounded-control bg-accent-soft px-2.5 py-2 text-left transition-colors"
+                      : "flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-control px-2.5 py-2 text-left transition-colors hover:bg-elevated disabled:cursor-wait disabled:opacity-60"
+                  }
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    {profile.emoji ? (
+                      <span aria-hidden="true" className="shrink-0 text-body">
+                        {profile.emoji}
+                      </span>
+                    ) : null}
+                    <span className="truncate text-meta font-medium text-primary">
+                      {profile.name}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Chip size="sm" tone={yacaTypeTone(profile.tipo)}>
+                      {yacaProfileTypeLabel(profile.tipo)}
+                    </Chip>
+                    {isActive ? (
+                      <Chip size="sm" tone="accent">
+                        {t("film.profileActive")}
+                      </Chip>
+                    ) : isSwitching ? (
+                      <span className="text-micro text-muted">…</span>
+                    ) : null}
+                  </div>
+                </button>
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  disabled={switchingId !== null}
+                  aria-label={t("film.profileRenameButtonLabel", { nome: profile.name })}
+                  onClick={() => onOpenRename(profile)}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </IconButton>
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  disabled={switchingId !== null}
+                  aria-label={t("film.profileDeleteButtonLabel", { nome: profile.name })}
+                  onClick={() => onOpenDelete(profile)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </IconButton>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export function StateBannerCard({
+  query,
+  compileBanner,
+  curaNoticeError,
+  onRetry,
+}: {
+  query: ReturnType<typeof useQuery<FilmStateDto>>;
+  compileBanner: CompileBannerState;
+  curaNoticeError: string | null;
+  onRetry: () => void;
+}) {
+  if (query.isLoading && !query.data) {
+    return (
+      <p className="border-t border-subtle pt-3 text-meta text-secondary">
+        {t("film.stateLoading")}
+      </p>
+    );
+  }
+  if (query.isError && !query.data) {
+    return (
+      <QueryRetryState
+        message={
+          query.error instanceof Error
+            ? query.error.message
+            : t("film.stateError")
+        }
+        onRetry={onRetry}
+      />
+    );
+  }
+  const state = query.data;
+  if (!state) return null;
+
+  const opsLabel =
+    state.cura.operazioni === 1
+      ? t("film.curaOperationsSingular")
+      : t("film.curaOperationsPlural");
+  const signalsAfter = state.segnaliDopo;
+
+  return (
+    <section
+      data-testid="film-state-banner"
+      className="space-y-2.5 border-t border-subtle pt-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-meta font-medium text-primary">
+          {t("film.stateTitle")}
+        </span>
+        <Chip size="sm" tone="neutral">
+          {t("film.curaVersionLabel")}{" "}
+          <span className="text-data tabular-nums">v{state.cura.versione}</span> ·{" "}
+          <span className="text-data tabular-nums">{state.cura.operazioni}</span>{" "}
+          {opsLabel}
+        </Chip>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-micro text-secondary">
+        <span>
+          {t("film.compiledLabel")}:{" "}
+          {state.compilata?.il ? (
+            <span className="text-data text-primary tabular-nums">
+              {formatItalianDateTime(state.compilata.il)}
+            </span>
+          ) : (
+            t("film.notCompiledYet")
+          )}
+        </span>
+        {state.compilata ? (
+          <Chip
+            size="sm"
+            tone={state.compilata.esito === "ok" ? "accent" : "neutral"}
+          >
+            {state.compilata.esito === "ok"
+              ? t("film.compileOk")
+              : t("film.compileError")}
+          </Chip>
+        ) : null}
+        <span>
+          {t("film.signalsAfterLabel")}:{" "}
+          <span className="text-data text-primary tabular-nums">
+            {signalsAfter}
+          </span>
+        </span>
+      </div>
+
+      {curaNoticeError ? <ErrorBanner message={curaNoticeError} /> : null}
+
+      <CompileBannerView compileBanner={compileBanner} />
+
+      {compileBanner.phase !== "error" &&
+      state.compilata?.esito === "errore" &&
+      state.compilata.errore?.message ? (
+        <ErrorBanner message={state.compilata.errore.message} />
+      ) : null}
+
+      {signalsAfter > 0 ? (
+        <div
+          role="status"
+          className="flex items-start gap-2 border-l-2 border-accent pl-3 py-0.5 text-micro text-primary"
+        >
+          <AlertTriangle
+            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent"
+            aria-hidden="true"
+          />
+          <span>
+            {signalsAfter === 1
+              ? t("film.signalsAfterWarningSingular")
+              : t("film.signalsAfterWarningPlural", { count: signalsAfter })}
+          </span>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+export function CompileBannerView({
+  compileBanner,
+}: {
+  compileBanner: CompileBannerState;
+}) {
+  if (compileBanner.phase === "pending") {
+    return (
+      <div
+        role="status"
+        data-testid="film-compile-banner"
+        className="border-l-2 border-subtle pl-3 py-0.5 text-micro text-secondary"
+      >
+        {t("film.compilePendingNotice")}
+      </div>
+    );
+  }
+  if (compileBanner.phase === "compiling") {
+    return (
+      <div
+        role="status"
+        data-testid="film-compile-banner"
+        className="flex items-center gap-2 border-l-2 border-accent pl-3 py-0.5 text-micro text-primary"
+      >
+        <Loader2
+          className="h-3.5 w-3.5 shrink-0 animate-spin text-accent"
+          aria-hidden="true"
+        />
+        <span>{t("film.compileInProgressNotice")}</span>
+      </div>
+    );
+  }
+  if (compileBanner.phase === "ok") {
+    return (
+      <div
+        role="status"
+        data-testid="film-compile-banner"
+        className="border-l-2 border-accent pl-3 py-0.5 text-micro text-primary"
+      >
+        {compileBanner.durataMs !== undefined
+          ? t("film.compileSuccessWithDuration", {
+              seconds: (compileBanner.durataMs / 1000)
+                .toFixed(1)
+                .replace(".", ","),
+            })
+          : t("film.compileSuccessNotice")}
+      </div>
+    );
+  }
+  if (compileBanner.phase === "conflict") {
+    return (
+      <div
+        role="status"
+        data-testid="film-compile-banner"
+        className="flex items-start gap-2 border-l-2 border-accent pl-3 py-0.5 text-micro text-primary"
+      >
+        <AlertTriangle
+          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent"
+          aria-hidden="true"
+        />
+        <span>{compileBanner.message}</span>
+      </div>
+    );
+  }
+  if (compileBanner.phase === "error") {
+    return (
+      <div data-testid="film-compile-banner" className="space-y-1">
+        <ErrorBanner message={compileBanner.message} />
+        <p className="text-micro text-secondary">
+          {t("film.compileFailedKeepLive")}
+        </p>
+      </div>
+    );
+  }
+  return null;
+}
+
+export function InstallCard({
+  open,
+  query,
+  onToggle,
+  onRetry,
+}: {
+  open: boolean;
+  query: ReturnType<typeof useQuery<FilmInstallDto>>;
+  onToggle: () => void;
+  onRetry: () => void;
+}) {
+  return (
+    <section className="border-t border-subtle pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          leadingIcon={<ExternalLink className="h-3.5 w-3.5" />}
+          onClick={onToggle}
+        >
+          {open ? t("film.installHideButton") : t("film.installButton")}
+        </Button>
+      </div>
+
+      {open ? (
+        <div className="mt-3 space-y-2 pt-1">
+          {query.isLoading && !query.data ? (
+            <p className="text-micro text-secondary">
+              {t("film.installLoading")}
+            </p>
+          ) : null}
+          {query.isError && !query.data ? (
+            <QueryRetryState
+              message={
+                query.error instanceof Error
+                  ? query.error.message
+                  : t("film.installError")
+              }
+              onRetry={onRetry}
+            />
+          ) : null}
+          {query.data && query.data.ready && query.data.manifestUrl ? (
+            <>
+              <p className="text-micro text-secondary">
+                {t("film.installHint")}
+              </p>
+              <div className="flex items-center gap-2 rounded-control bg-elevated px-2.5 py-1.5">
+                <code className="min-w-0 flex-1 truncate text-data text-primary">
+                  {query.data.manifestUrl}
+                </code>
+                <CopyButton
+                  text={query.data.manifestUrl}
+                  label={t("film.installCopyLabel")}
+                />
+              </div>
+            </>
+          ) : null}
+          {query.data && !query.data.ready ? (
+            <ErrorBanner
+              message={
+                query.data.message ?? t("film.installError")
+              }
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+export function RowsSection({
+  state,
+  query,
+  rows,
+  canEdit,
+  renameErrors,
+  onClearRenameError,
+  onToggle,
+  onRename,
+  onMove,
+  onRetry,
+}: {
+  state?: FilmStateDto;
+  query: ReturnType<typeof useQuery<FilmRowsDto>>;
+  rows: FilmHydratedRowDto[];
+  canEdit: boolean;
+  renameErrors: Record<string, string>;
+  onClearRenameError: (rowId: string) => void;
+  onToggle: (rowId: string, nextOn: boolean) => void;
+  onRename: (rowId: string, nextName: string) => Promise<boolean>;
+  onMove: (rowId: string, direction: "su" | "giu") => void;
+  onRetry: () => void;
+}) {
+  if (query.isLoading && !query.data) {
+    return (
+      <p className="border-t border-subtle pt-4 text-meta text-secondary">
+        {t("film.rowsLoading")}
+      </p>
+    );
+  }
+  if (query.isError && !query.data) {
+    return (
+      <QueryRetryState
+        message={
+          query.error instanceof Error
+            ? query.error.message
+            : t("film.rowsError")
+        }
+        onRetry={onRetry}
+      />
+    );
+  }
+
+  const data = query.data;
+  if (!data) return null;
+
+  const hasSnapshot = Boolean(
+    data.versioni.istantanea || state?.versioni.istantanea,
+  );
+  if (rows.length === 0) {
+    return (
+      <div
+        data-testid="film-empty-snapshot"
+        className="border-t border-subtle pt-4"
+      >
+        <div className="flex items-start gap-3">
+          <Film
+            className="mt-0.5 h-5 w-5 shrink-0 text-muted"
+            aria-hidden="true"
+          />
+          <div className="space-y-1">
+            <p className="text-body font-medium text-primary">
+              {hasSnapshot
+                ? t("film.rowEmptyCards")
+                : t("film.rowsEmptyTitle")}
+            </p>
+            <p className="text-meta text-secondary">
+              {t("film.rowsEmptyBody")}
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <section
+      className="space-y-2 border-t border-subtle pt-4"
+      aria-label={t("film.rowsTitle")}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-meta font-medium text-primary">
+          {t("film.rowsTitle")}
+        </h3>
+        {data.troncato ? (
+          <span className="text-micro text-muted">
+            {t("film.rowsTruncatedNotice", {
+              shown: rows.length,
+              total: data.totaleRighe,
+            })}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="divide-y divide-subtle">
+        {rows.map((row, index) => (
+          <RowCard
+            key={row.rowId}
+            row={row}
+            isFirst={index === 0}
+            isLast={index === rows.length - 1}
+            canEdit={canEdit}
+            renameError={renameErrors[row.rowId] ?? null}
+            onClearRenameError={() => onClearRenameError(row.rowId)}
+            onToggle={onToggle}
+            onRename={onRename}
+            onMove={onMove}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}

@@ -18,16 +18,11 @@ import {
   DialogTitle,
 } from "@/core/ui/shadcn/dialog";
 import { t } from "@/core/i18n/strings.it";
-import type { FilmProfileDto, YacaProfileTipo } from "./api";
+import type { FilmProfileDto } from "./api";
+import { yacaProfileTypeLabel } from "./format";
 
 const PROFILE_NAME_MAX = 40;
 const PROFILE_EMOJI_MAX = 8;
-
-function tipoLabel(tipo: YacaProfileTipo): string {
-  if (tipo === "anime") return t("film.profileTypeAnime");
-  if (tipo === "bambini") return t("film.profileTypeBambini");
-  return t("film.profileTypeGenerale");
-}
 
 function profileDeleteLosses(): string[] {
   return [
@@ -330,7 +325,7 @@ export function DeleteProfileDialog({
                 size="sm"
                 tone={profile.tipo === "anime" ? "accent" : "neutral"}
               >
-                {tipoLabel(profile.tipo)}
+                {yacaProfileTypeLabel(profile.tipo)}
               </Chip>
               {isActive ? (
                 <Chip size="sm" tone="accent">

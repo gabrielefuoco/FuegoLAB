@@ -3,20 +3,7 @@ import type { useQuery } from "@tanstack/react-query";
 import { t } from "@/core/i18n/strings.it";
 import { Button, Chip, ErrorBanner, QueryRetryState } from "@/core/ui";
 import type { FilmSnapshotDto, FilmSnapshotsDto } from "./api";
-
-function formatSnapshotDate(iso: string | null): string {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  try {
-    return new Intl.DateTimeFormat("it-IT", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(date);
-  } catch {
-    return date.toLocaleString("it-IT");
-  }
-}
+import { formatItalianDateTime } from "./format";
 
 export interface SnapshotsSectionProps {
   query: ReturnType<typeof useQuery<FilmSnapshotsDto>>;
@@ -100,7 +87,7 @@ export function SnapshotsSection({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     <span className="text-data font-medium text-primary tabular-nums">
-                      {formatSnapshotDate(snapshot.creataIl)}
+                      {formatItalianDateTime(snapshot.creataIl, "—")}
                     </span>
                     <Chip
                       size="sm"

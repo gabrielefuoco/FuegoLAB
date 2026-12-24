@@ -9,9 +9,9 @@ import {
   type FilmExploreEntryDto,
   type FilmExploreFonte,
   type FilmExploreGroupKey,
-  type FilmExploreTipo,
   type FilmPreviewResponseDto,
 } from "./api";
+import { yacaTypeTone } from "./format";
 
 export const EXPLORE_GROUP_ORDER: readonly FilmExploreGroupKey[] = [
   "suggerimenti",
@@ -63,11 +63,6 @@ function tagliatiLabel(key: string): string {
     default:
       return key;
   }
-}
-
-function tipoTone(tipo: FilmExploreTipo): "accent" | "neutral" {
-  if (tipo === "anime" || tipo === "bambini") return "accent";
-  return "neutral";
 }
 
 /**
@@ -329,7 +324,7 @@ export function ExploreSection({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <Chip size="sm" tone={tipoTone(entry.tipo)}>
+                            <Chip size="sm" tone={yacaTypeTone(entry.tipo)}>
                               {entry.tipo}
                             </Chip>
                             <Chip size="sm" tone="neutral">

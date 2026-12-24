@@ -6,6 +6,7 @@ import type { HitlCardBodyProps, HitlRendererEntry } from "@/core/hitl/types";
 import { t } from "@/core/i18n/strings.it";
 import { Button, Chip, FieldInput, cn } from "@/core/ui";
 import { searchFilmTitles, type FilmTitleSearchItemDto } from "../api";
+import { optionalYacaProfileTypeLabel } from "../format";
 import { CURA_MAX_ROWS, CURA_ROW_NAME_MAX } from "../../shared/cureEditing";
 
 export interface FilmDeleteProfileHitlPayload {
@@ -15,13 +16,6 @@ export interface FilmDeleteProfileHitlPayload {
   emoji?: string;
   attivo?: boolean;
   losses: string[];
-}
-
-function tipoLabel(tipo?: FilmDeleteProfileHitlPayload["tipo"]): string | null {
-  if (tipo === "anime") return t("film.profileTypeAnime");
-  if (tipo === "bambini") return t("film.profileTypeBambini");
-  if (tipo === "generale") return t("film.profileTypeGenerale");
-  return null;
 }
 
 function defaultProfileDeleteLosses(): string[] {
@@ -36,7 +30,7 @@ function defaultProfileDeleteLosses(): string[] {
 function DeleteProfileBody({
   draft,
 }: HitlCardBodyProps<FilmDeleteProfileHitlPayload>) {
-  const tipo = tipoLabel(draft.tipo);
+  const tipo = optionalYacaProfileTypeLabel(draft.tipo);
   const losses =
     Array.isArray(draft.losses) && draft.losses.length > 0
       ? draft.losses
