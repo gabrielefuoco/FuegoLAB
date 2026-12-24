@@ -29,6 +29,7 @@ import { createFilmHitlHandlers } from "./hitlHandlers";
 import {
   createFilmTopicInvalidator,
   filmInvalidationDatabases,
+  type FilmTopicInvalidator,
 } from "./invalidation";
 import { YACA_SYSTEM_PROMPT } from "./prompt";
 import { mountFilmRoutes } from "./routes";
@@ -100,13 +101,20 @@ export function createFilmBackendApp(
 
   // Gli handler servono due volte: al Core (per la natura e i topic delle card) e
   // all'invalidazione delle azioni dirette (per leggere i topic dichiarati dal payload).
-  const hitlHandlers = createFilmHitlHandlers({ yaca });
+  // Il riferimento all'invalidatore è tardivo perché l'invalidatore stesso legge i topic
+  // dagli handler: le due cose si costruiscono una dopo l'altra senza ciclo.
+  let invalidateTopicsRef: FilmTopicInvalidator | undefined;
+  const hitlHandlers = createFilmHitlHandlers({
+    yaca,
+    invalidateTopics: (input) => invalidateTopicsRef?.(input) ?? 0,
+  });
   // Le azioni dirette (tool e rotte del pannello) passano da qui: stesso giro di topic,
   // così una scrittura riuscita scade le card che descrivevano lo stato di prima.
   const invalidateTopics = createFilmTopicInvalidator({
     databases: filmInvalidationDatabases(options.db),
     hitlHandlers,
   });
+  invalidateTopicsRef = invalidateTopics;
 
   const yacaAgent: BackendAgentDefinition = {
     id: "yaca",

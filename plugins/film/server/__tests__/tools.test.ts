@@ -1018,6 +1018,43 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
     expect(removed.data.rimosso).toBe(true);
   });
 
+  /**
+   * Regressione del collaudo utente film-v2: senza `at` YACA salva il segnale dell'agente
+   * con data nulla, `GET /state` tiene `segnaliDopo` a 0 e la routine notturna non
+   * ricompila la home. Il tool data il fatto «adesso» quando l'utente non ha detto quando.
+   */
+  test("segna_gusto senza `at` data il segnale adesso (così YACA lo conta in segnaliDopo)", async () => {
+    const h = createHarness({
+      handler: () =>
+        jsonResponse({
+          profileId: "p_gen",
+          tmdbId: 603,
+          tipo: "watched",
+          source: "agent",
+          at: new Date().toISOString(),
+        }),
+    });
+
+    const before = Date.now();
+    const res = await h.run("segna_gusto", {
+      tmdbId: 603,
+      tipo: "watched",
+      medium: "movie",
+    });
+    const after = Date.now();
+    expect(res.data.source).toBe("agent");
+
+    const writeCall = h.calls.find(
+      (c) => c.method === "POST" && c.path === "/api/agent/v1/signals",
+    );
+    const at = (writeCall?.body as { at?: unknown })?.at;
+    expect(typeof at).toBe("string");
+    const stamp = Date.parse(String(at));
+    expect(Number.isFinite(stamp)).toBe(true);
+    expect(stamp).toBeGreaterThanOrEqual(before - 1000);
+    expect(stamp).toBeLessThanOrEqual(after + 1000);
+  });
+
   test("errori 401/404/409/503, timeout e segreto mancante sui tool di scrittura sono sempre leggibili", async () => {
     for (const [httpStatus, code, message, expectedStatus] of [
       [401, "non_autenticato", "Token scaduto", 401],

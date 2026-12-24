@@ -763,6 +763,156 @@ describe("plugin film — cura.svuota è una card di conferma", () => {
       sqlite.close();
     }
   });
+
+  /**
+   * Regressione del collaudo utente film-v2: svuotare la cura **scrive** la cura, quindi è a
+   * tutti gli effetti un'azione diretta riuscita. Senza invalidazione la proposta spontanea
+   * sulla stessa cura restava `pending` a parlare di righe che non esistono più.
+   */
+  test("confermare film.svuota_cura invalida le proposte sulla stessa cura (non i voti né le altre cure)", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const propostaAttivo = propose(db, {
+        actionType: FILM_PROPOSAL_ACTION_TYPE,
+        payload: propostaPayload(),
+      });
+      const propostaAltro = propose(db, {
+        actionType: FILM_PROPOSAL_ACTION_TYPE,
+        payload: propostaPayload("p_ani"),
+      });
+      const voti = propose(db, {
+        actionType: FILM_VOTES_ACTION_TYPE,
+        payload: votiPayload(),
+      });
+
+      const { fetchImpl } = makeFetchRecorder((call) => {
+        if (call.method === "GET" && call.path.startsWith("/api/agent/v1/cure")) {
+          return jsonResponse({ versione: 7, operazioni: [] });
+        }
+        if (call.method === "PUT" && call.path.startsWith("/api/agent/v1/cure")) {
+          return jsonResponse({ versione: 8, operazioni: [{ op: "cura.svuota" }] });
+        }
+        if (call.method === "POST" && call.path.startsWith("/api/agent/v1/compile")) {
+          return jsonResponse({ id: "ist_svuota", righe: [] });
+        }
+        return jsonResponse({}, 404);
+      });
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        fetchImpl,
+        getSecret: () => "tok-mappa",
+      });
+      // Il backend vero: handler + invalidatore legati come in produzione.
+      const app = createFilmBackendApp({
+        db,
+        getSecret: () => "tok-mappa",
+        yaca: { baseUrl: "https://yaca.test", fetchImpl },
+      });
+      const getApp = (appId: string) => (appId === "film" ? app : undefined);
+      const tools = createTools(makeCtx(), { yaca, database: db as never });
+      const scrivi = tools.find((t) => t.name === "scrivi_cura")!;
+
+      const card = await scrivi.execute(
+        "call-1",
+        { operazioni: [{ op: "cura.svuota" }] },
+        undefined,
+        undefined,
+        {} as never,
+      );
+      const actionId = String(
+        (
+          JSON.parse(
+            (card.content[0] as { text: string }).text,
+          ) as Record<string, unknown>
+        ).createdActionId,
+      );
+      const confirmed = await confirmAction(
+        { userId: "user-1", actionId, editedPayload: { title: "Svuota la cura" } },
+        { database: db as never, getApp },
+      );
+      expect(confirmed.status).toBe("confirmed");
+
+      expect(statusOf(db, propostaAttivo)).toBe("expired");
+      // Un altro profilo ha un'altra chiave: la sua proposta resta lì.
+      expect(statusOf(db, propostaAltro)).toBe("pending");
+      // I voti sono un `post` senza topic: non si toccano mai.
+      expect(statusOf(db, voti)).toBe("pending");
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  /**
+   * Stessa regressione per l'eliminazione di un profilo: `plan` cancella davvero su YACA e
+   * la cura di quel profilo sparisce con lui, quindi le proposte che la descrivevano non
+   * hanno più nulla su cui essere applicate.
+   */
+  test("confermare film.elimina_profilo invalida le proposte di quel profilo e della sua cura", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const propostaProfilo = propose(db, {
+        actionType: FILM_PROPOSAL_ACTION_TYPE,
+        payload: propostaPayload("p_gen"),
+      });
+      const propostaAltro = propose(db, {
+        actionType: FILM_PROPOSAL_ACTION_TYPE,
+        payload: propostaPayload("p_ani"),
+      });
+      const votiProfilo = propose(db, {
+        actionType: FILM_VOTES_ACTION_TYPE,
+        payload: votiPayload("p_gen"),
+      });
+
+      const { fetchImpl } = makeFetchRecorder((call) => {
+        if (
+          call.method === "DELETE" &&
+          call.path.startsWith("/api/profilo/profili/p_gen")
+        ) {
+          return jsonResponse({
+            profiloEliminato: "p_gen",
+            activeProfileId: "p_ani",
+            profiles: [{ id: "p_ani", name: "Anime", tipo: "anime" }],
+            configVersion: 2,
+            manifestChanged: false,
+          });
+        }
+        return jsonResponse({}, 404);
+      });
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        fetchImpl,
+        getSecret: () => "tok-mappa",
+      });
+      const app = createFilmBackendApp({
+        db,
+        getSecret: () => "tok-mappa",
+        yaca: { baseUrl: "https://yaca.test", fetchImpl },
+      });
+      const getApp = (appId: string) => (appId === "film" ? app : undefined);
+
+      const deletePayload = {
+        profileId: "p_gen",
+        name: "Generale",
+        losses: ["Cronologia di visione di questo profilo"],
+      };
+      const actionId = propose(db, {
+        actionType: FILM_DELETE_PROFILE_ACTION_TYPE,
+        payload: deletePayload,
+        turnId: "turn-2",
+      });
+      const confirmed = await confirmAction(
+        { userId: "user-1", actionId, editedPayload: deletePayload },
+        { database: db as never, getApp },
+      );
+      expect(confirmed.status).toBe("confirmed");
+
+      expect(statusOf(db, propostaProfilo)).toBe("expired");
+      expect(statusOf(db, propostaAltro)).toBe("pending");
+      expect(statusOf(db, votiProfilo)).toBe("pending");
+    } finally {
+      sqlite.close();
+    }
+  });
 });
 
 describe("plugin film — hitl_wait su un post e prompt della mappa HITL", () => {

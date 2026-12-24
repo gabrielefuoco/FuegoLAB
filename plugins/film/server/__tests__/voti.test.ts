@@ -485,11 +485,18 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
       const signalCalls = calls.filter(
         (c) => c.method === "POST" && c.path === "/api/agent/v1/signals",
       );
-      expect(signalCalls.map((c) => c.body)).toEqual([
+      expect(signalCalls.map((c) => ({ tmdbId: (c.body as any).tmdbId, tipo: (c.body as any).tipo }))).toEqual([
         { tmdbId: 11, tipo: "loved" },
         { tmdbId: 13, tipo: "negative" },
         { tmdbId: 14, tipo: "liked" },
       ]);
+      // Ogni segnale porta la data del fatto: senza `at` YACA lo salva senza data,
+      // `GET /state` tiene `segnaliDopo` a 0 e la routine notturna non ricompila.
+      for (const call of signalCalls) {
+        const at = (call.body as { at?: unknown }).at;
+        expect(typeof at).toBe("string");
+        expect(Number.isFinite(Date.parse(String(at)))).toBe(true);
+      }
       // Mai auto-compilazione dalla card dei voti.
       expect(calls.some((c) => c.path.includes("/compile"))).toBe(false);
 

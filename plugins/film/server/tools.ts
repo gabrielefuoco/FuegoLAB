@@ -1819,8 +1819,11 @@ export function createTools(
           const body: Record<string, unknown> = {
             tmdbId: params.tmdbId,
             tipo: params.tipo,
+            // La data del fatto: se l'utente non l'ha detta è adesso. Senza `at` YACA
+            // salva il segnale senza data (`at: null`), `GET /state` tiene `segnaliDopo`
+            // a 0 e la routine notturna non ricompila la home.
+            at: params.at?.trim() || new Date().toISOString(),
           };
-          if (params.at?.trim()) body.at = params.at.trim();
           if (params.profileId?.trim()) body.profileId = params.profileId.trim();
 
           return await yaca.requestForInstance(instanceId, "/api/agent/v1/signals", {

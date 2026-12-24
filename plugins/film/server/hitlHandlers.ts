@@ -18,7 +18,9 @@ import {
 } from "../shared/cureEditing";
 import {
   filmCureTopic,
+  filmCureTopics,
   filmProfileDeleteTopics,
+  type FilmTopicInvalidator,
 } from "./invalidation";
 import { YacaApiError, type YacaClient } from "./yacaClient";
 
@@ -861,12 +863,22 @@ export function filmEmptyCureDedupeKey(payload: {
 
 export interface FilmHitlHandlersOptions {
   yaca: YacaClient;
+  /**
+   * Invalidazione per topic (ticket film-v2/02): le card `confirm` che **scrivono** la cura
+   * (svuotamento, eliminazione profilo) sono a tutti gli effetti azioni dirette riuscite —
+   * a cose fatte passano qui i propri topic, così le card che descrivevano lo stato di
+   * prima (es. una proposta spontanea sulla stessa cura) diventano `expired` invece di
+   * restare lì a parlare di righe che non esistono più.
+   *
+   * Assente = nessuna invalidazione (utile ai test che guardano solo la ricevuta).
+   */
+  invalidateTopics?: FilmTopicInvalidator;
 }
 
 export function createFilmHitlHandlers(
   options: FilmHitlHandlersOptions,
 ): Record<string, HitlHandler> {
-  const { yaca } = options;
+  const { yaca, invalidateTopics } = options;
 
   return {
     [FILM_DELETE_PROFILE_ACTION_TYPE]: defineHitlHandler({
@@ -906,6 +918,16 @@ export function createFilmHitlHandlers(
           manifestChanged: plan.manifestChanged,
           message: `Profilo "${plan.name}" eliminato insieme a cronologia, gusti, cura e istantanee.`,
         };
+      },
+
+      // `plan` ha già cancellato il profilo su YACA: la scrittura è riuscita, quindi le
+      // card che parlavano di quel profilo o della sua cura non descrivono più nulla.
+      afterCommit(_result, _plan, ctx): void {
+        invalidateTopics?.({
+          userId: ctx.userId,
+          instanceId: ctx.instanceId,
+          topics: filmProfileDeleteTopics(ctx.editedPayload.profileId),
+        });
       },
     }),
 
@@ -1009,6 +1031,17 @@ export function createFilmHitlHandlers(
       commit(_tx, plan): FilmEmptyCureResult {
         return plan;
       },
+
+      // La cura è stata scritta (anche quando la compilazione fallisce: il PUT è riuscito):
+      // le proposte che descrivevano le righe di prima non valgono più — stessa regola di
+      // `scrivi_cura` e del pannello (topic `film:cure:<profilo>`).
+      afterCommit(_result, _plan, ctx): void {
+        invalidateTopics?.({
+          userId: ctx.userId,
+          instanceId: ctx.instanceId,
+          topics: filmCureTopics(ctx.editedPayload.profileId ?? null),
+        });
+      },
     }),
 
     [FILM_VOTES_ACTION_TYPE]: defineHitlHandler({
@@ -1055,6 +1088,10 @@ export function createFilmHitlHandlers(
           const body: Record<string, unknown> = {
             tmdbId: item.tmdbId,
             tipo: item.choice,
+            // La data del fatto: YACA la usa per il peso del seme e per `segnaliDopo`
+            // (`GET /state`): senza `at` un segnale dell'agente non conta come «nuovo»
+            // e la routine notturna non se ne accorge.
+            at: new Date().toISOString(),
           };
           if (payload.profileId?.trim()) {
             body.profileId = payload.profileId.trim();
