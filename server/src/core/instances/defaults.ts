@@ -23,10 +23,11 @@ export interface DefaultInstanceDefinition {
   readonly name: string;
   readonly agents: readonly { readonly agentId: string; readonly sort: number }[];
   /**
-   * La routine di default dell'istanza (ticket 186): la **stessa** che il plugin dichiara
-   * nel suo contratto (`briefingBackendApp.defaultRoutine`), qui in copia server-side perché
-   * `ensureDefaultInstance` non importa il registro dei plugin (ciclo). Il test
-   * `routines/__tests__/defaults.test.ts` verifica che le due non divergano.
+   * La routine di default dell'istanza (ticket 186): la stessa che il plugin dichiara
+   * in `defineBackendApp({ defaultRoutine })`. Per i plugin registrati da `createCore`
+   * arriva tramite `registerPluginDefaultInstances` senza `beforeRun`; per il catalogo
+   * storico (Briefing) resta la copia server-side perché `ensureDefaultInstance` non
+   * importa il registro dei plugin (evita cicli).
    */
   readonly routine?: Omit<PluginDefaultRoutine, "beforeRun">;
 }
@@ -70,12 +71,14 @@ export const DEFAULT_INSTANCE_DEFINITIONS: readonly DefaultInstanceDefinition[] 
 
 /**
  * Dichiarazione di un'istanza di default fatta da un **plugin** (ticket 180):
- * `defineBackendApp({ defaultInstanceName: "…" })` più gli agenti dichiarati.
+ * `defineBackendApp({ defaultInstanceName: "…", defaultRoutine?: … })` più gli agenti
+ * dichiarati.
  */
 export interface PluginDefaultInstanceDeclaration {
   readonly id: string;
   readonly defaultInstanceName?: string;
   readonly agents: Record<string, unknown>;
+  readonly defaultRoutine?: PluginDefaultRoutine;
 }
 
 /**
@@ -117,11 +120,25 @@ export function registerPluginDefaultInstances(
 
   const byApp = new Map(pluginDefaultsByDb.get(db) ?? []);
   for (const entry of declared) {
+    // Copiamo solo i dati dichiarativi escludendo `beforeRun`: è un callback non
+    // serializzabile legato all'istanza viva dell'app (`scheduler.ts` lo legge da
+    // `getApp(appId)?.defaultRoutine` al momento dell'esecuzione).
+    const routine: DefaultInstanceDefinition["routine"] = entry.defaultRoutine
+      ? {
+          agentId: entry.defaultRoutine.agentId,
+          name: entry.defaultRoutine.name,
+          instruction: entry.defaultRoutine.instruction,
+          triggerKind: entry.defaultRoutine.triggerKind,
+          cron: entry.defaultRoutine.cron,
+          timezone: entry.defaultRoutine.timezone,
+        }
+      : undefined;
     byApp.set(entry.id, {
       appId: entry.id,
       name: entry.defaultInstanceName.trim(),
       // L'ordine degli agenti è quello di dichiarazione (il record `agents`).
       agents: Object.keys(entry.agents).map((agentId, sort) => ({ agentId, sort })),
+      ...(routine ? { routine } : {}),
     });
   }
   pluginDefaultsByDb.set(db, byApp);

@@ -3,9 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "bun:test";
 import { createCore } from "../../core";
-import { user as userTable } from "../../db/schema";
+import { routines, user as userTable } from "../../db/schema";
 import { parseEnv } from "../../env";
 import { defineBackendApp } from "../../registry/defineBackendApp";
+import type { PluginDefaultRoutine } from "../../registry/types";
+import { defaultRoutineId } from "../../routines/defaults";
 import { createTempTestDb } from "../../testing/db";
 import {
   DEFAULT_INSTANCE_DEFINITIONS,
@@ -75,11 +77,15 @@ describe("istanze di default dichiarate dalle app", () => {
 });
 
 describe("istanza di default dichiarata da un plugin nuovo (ticket 180)", () => {
-  const makePlugin = (defaultInstanceName?: string) =>
+  const makePlugin = (
+    defaultInstanceName?: string,
+    defaultRoutine?: PluginDefaultRoutine,
+  ) =>
     defineBackendApp({
       id: "journal",
       capabilities: { tablePrefix: "journal_", routePrefix: "/journal" },
       ...(defaultInstanceName !== undefined ? { defaultInstanceName } : {}),
+      ...(defaultRoutine !== undefined ? { defaultRoutine } : {}),
       agents: {
         writer: {
           id: "writer",
@@ -97,6 +103,16 @@ describe("istanza di default dichiarata da un plugin nuovo (ticket 180)", () => 
       hitlHandlers: {},
       mountRoutes: () => {},
     });
+
+  const JOURNAL_ROUTINE: PluginDefaultRoutine = {
+    agentId: "writer",
+    name: "Riepilogo serale",
+    instruction: "Riassumi il diario di oggi",
+    triggerKind: "schedule",
+    cron: "0 21 * * *",
+    timezone: "Europe/Rome",
+    beforeRun: () => {},
+  };
 
   test("defineBackendApp valida defaultInstanceName e lo espone sulla dichiarazione", () => {
     const app = makePlugin("Il mio diario");
@@ -166,6 +182,84 @@ describe("istanza di default dichiarata da un plugin nuovo (ticket 180)", () => 
       expect(
         resolve({ appId: "journal", userId: "user-a", requested: null }),
       ).toBe("inst-journal-user-a");
+
+      // Plugin senza `defaultRoutine`: nessuna routine creata.
+      expect(harness.db.select().from(routines).all()).toHaveLength(0);
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  test("plugin con defaultRoutine: la routine nasce con ensureDefaultInstance senza beforeRun", () => {
+    const harness = createTempTestDb();
+    try {
+      harness.seedUsers([
+        { id: "user-a", name: "Alice", email: "alice@example.com" },
+      ]);
+
+      registerPluginDefaultInstances(harness.db, [
+        makePlugin("Il mio diario", JOURNAL_ROUTINE),
+      ]);
+
+      const stored = defaultInstanceForApp("journal", harness.db);
+      expect(stored?.routine).toEqual({
+        agentId: "writer",
+        name: "Riepilogo serale",
+        instruction: "Riassumi il diario di oggi",
+        triggerKind: "schedule",
+        cron: "0 21 * * *",
+        timezone: "Europe/Rome",
+      });
+      // `beforeRun` è un callback non serializzabile e non deve restare nel catalogo in memoria.
+      expect("beforeRun" in (stored?.routine ?? {})).toBe(false);
+
+      const now = new Date("2026-12-15T10:00:00.000Z");
+      const created = ensureDefaultInstance(harness.db, {
+        userId: "user-a",
+        appId: "journal",
+        now,
+      });
+      expect(created?.id).toBe("inst-journal-user-a");
+
+      const rows = harness.db.select().from(routines).all();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        id: defaultRoutineId("inst-journal-user-a"),
+        instanceId: "inst-journal-user-a",
+        appId: "journal",
+        agentId: "writer",
+        name: "Riepilogo serale",
+        instruction: "Riassumi il diario di oggi",
+        triggerKind: "schedule",
+        cron: "0 21 * * *",
+        timezone: "Europe/Rome",
+      });
+
+      // Idempotenza: richiamare ensureDefaultInstance non duplica la routine.
+      ensureDefaultInstance(harness.db, {
+        userId: "user-a",
+        appId: "journal",
+        now,
+      });
+      expect(harness.db.select().from(routines).all()).toHaveLength(1);
+
+      // Il default storico di Briefing continua a nascere normalmente.
+      ensureDefaultInstance(harness.db, {
+        userId: "user-a",
+        appId: "briefing",
+        now,
+      });
+      const briefingRoutine = harness.db
+        .select()
+        .from(routines)
+        .all()
+        .find((row) => row.appId === "briefing");
+      expect(briefingRoutine).toMatchObject({
+        id: defaultRoutineId("inst-briefing-user-a"),
+        agentId: "curator",
+        cron: "0 6 * * *",
+        timezone: "Europe/Rome",
+      });
     } finally {
       harness.cleanup();
     }
@@ -193,7 +287,7 @@ describe("istanza di default dichiarata da un plugin nuovo (ticket 180)", () => 
       throw new Error(`Env di test non valido: ${parsed.errors.join(" | ")}`);
     }
 
-    const app = makePlugin("Il mio diario");
+    const app = makePlugin("Il mio diario", JOURNAL_ROUTINE);
     const core = createCore({
       env: parsed.value,
       plugins: [{ declaration: app, create: () => app }],
@@ -229,6 +323,15 @@ describe("istanza di default dichiarata da un plugin nuovo (ticket 180)", () => 
         id: "inst-journal-user-a",
         name: "Il mio diario",
         appId: "journal",
+      });
+      const rows = core.db.select().from(routines).all();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        id: defaultRoutineId("inst-journal-user-a"),
+        appId: "journal",
+        agentId: "writer",
+        cron: "0 21 * * *",
+        timezone: "Europe/Rome",
       });
     } finally {
       await core.shutdown();
