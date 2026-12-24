@@ -25,6 +25,10 @@ export const DEFAULT_STREMIO_LOGIN_URL = "https://api.strem.io/api/login";
 export const DEFAULT_YACA_TIMEOUT_MS = 10_000;
 /** Timeout dedicato a `POST /compile` (coerente con il limite YACA di 20 s). */
 export const DEFAULT_YACA_COMPILE_TIMEOUT_MS = 25_000;
+/** Timeout dedicato a `vicini` e `spiega` (interrogano il grafo PPR e possono superare i 10 s). */
+export const DEFAULT_YACA_GRAPH_TIMEOUT_MS = 30_000;
+/** Tetto di concorrenza interna per le chiamate pesanti al grafo (`vicini`/`spiega`). */
+export const DEFAULT_YACA_GRAPH_CONCURRENCY = 2;
 /** Etichetta del token inviata a YACA (`/api/agent/v1/auth` limita a 80 caratteri). */
 const YACA_TOKEN_LABEL_MAX = 80;
 export const FILM_TOKEN_SECRET_KEY = "token";
@@ -320,6 +324,8 @@ export interface YacaClientOptions {
   baseUrl?: string;
   stremioLoginUrl?: string;
   timeoutMs?: number;
+  graphTimeoutMs?: number;
+  graphConcurrency?: number;
   fetchImpl?: typeof fetch;
   getSecret?: PluginSecretReader;
 }
@@ -769,10 +775,43 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
+/**
+ * Semaforo FIFO per limitare le chiamate concorrenti verso endpoint pesanti del grafo
+ * (`vicini`/`spiega`): il timeout della singola richiesta parte solo allo sblocco dello
+ * slot, evitando falsi 503 dovuti alla sola attesa in coda.
+ */
+function createSemaphore(limit: number) {
+  const max = Math.max(1, Math.floor(limit));
+  let active = 0;
+  const queue: Array<() => void> = [];
+  return async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (active >= max) {
+      await new Promise<void>((resolve) => queue.push(resolve));
+    }
+    active++;
+    try {
+      return await fn();
+    } finally {
+      active--;
+      const next = queue.shift();
+      if (next) next();
+    }
+  };
+}
+
 export function createYacaClient(options: YacaClientOptions = {}) {
   const baseUrl = resolveYacaBaseUrl(options.baseUrl);
   const stremioLoginUrl = options.stremioLoginUrl ?? DEFAULT_STREMIO_LOGIN_URL;
   const timeoutMs = options.timeoutMs ?? DEFAULT_YACA_TIMEOUT_MS;
+  const graphTimeoutMs =
+    options.graphTimeoutMs !== undefined
+      ? options.graphTimeoutMs
+      : options.timeoutMs !== undefined
+        ? options.timeoutMs
+        : DEFAULT_YACA_GRAPH_TIMEOUT_MS;
+  const runGraphCall = createSemaphore(
+    options.graphConcurrency ?? DEFAULT_YACA_GRAPH_CONCURRENCY,
+  );
   const fetchImpl = options.fetchImpl ?? fetch;
 
   /**
@@ -1123,6 +1162,37 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       instanceId,
       `/api/agent/v1/cure${profileQuerySuffix(profileId)}`,
       { method: "PUT", body: JSON.stringify(body) },
+    );
+
+  /**
+   * Interroga `POST /api/agent/v1/explain` con timeout da grafo (30 s di default)
+   * e semaforo interno di concorrenza per non saturare il motore PPR.
+   */
+  const explainForInstance = async (
+    instanceId: string,
+    body: Record<string, unknown>,
+  ): Promise<unknown> =>
+    runGraphCall(() =>
+      requestForInstance(instanceId, "/api/agent/v1/explain", {
+        method: "POST",
+        timeoutMs: graphTimeoutMs,
+        body: JSON.stringify(body),
+      }),
+    );
+
+  /**
+   * Interroga `GET /api/agent/v1/neighbors` con timeout da grafo (30 s di default)
+   * e semaforo interno di concorrenza così chiamate parallele non vanno in 503 timeout.
+   */
+  const neighborsForInstance = async (
+    instanceId: string,
+    queryString = "",
+  ): Promise<unknown> =>
+    runGraphCall(() =>
+      requestForInstance(instanceId, `/api/agent/v1/neighbors${queryString}`, {
+        method: "GET",
+        timeoutMs: graphTimeoutMs,
+      }),
     );
 
   /** Avvia una compilazione sincrona (`POST /api/agent/v1/compile`). */
@@ -1822,6 +1892,8 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     getInstallInfoForInstance,
     getCureForInstance,
     putCureForInstance,
+    explainForInstance,
+    neighborsForInstance,
     compileForInstance,
     getSnapshotsForInstance,
     activateSnapshotForInstance,
