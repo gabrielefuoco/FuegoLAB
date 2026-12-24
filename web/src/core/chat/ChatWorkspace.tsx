@@ -806,7 +806,11 @@ export function ChatWorkspace({
   // finestra, notifica) cambia lo stato sul server e il polling rilegge la pagina (QA2 B5).
   const vistiStatiAzioniRef = useRef<Map<string, PendingAction["status"]>>(new Map());
   useEffect(() => {
-    if (!serverActions) return;
+    if (!serverActions) {
+      // Chat nuova o pagina non ancora in cache: niente azioni fantasma della chat precedente.
+      setActionsByTurn({});
+      return;
+    }
     let statoCambiato = false;
     for (const action of serverActions) {
       const prima = vistiStatiAzioniRef.current.get(action.id);
@@ -816,7 +820,7 @@ export function ChatWorkspace({
     setActionsByTurn(groupActionsByTurn(serverActions));
     // Il `pendingCount` della lista chat è dell'altra porta: si riallinea anche lui.
     if (statoCambiato) void queryClient.invalidateQueries({ queryKey: chatsKey });
-  }, [serverActions, queryClient, chatsKey]);
+  }, [activeChatId, serverActions, queryClient, chatsKey]);
 
   // Cambio chat: si torna agganciati al fondo (si apre una conversazione nuova).
   useEffect(() => {
@@ -828,9 +832,13 @@ export function ChatWorkspace({
   // `filter` e non `[]`: creando una chat e scrivendo subito, `setActiveChatId` e la bolla
   // ottimistica finiscono nello stesso batch, e svuotare qui cancellerebbe il messaggio
   // appena scritto (che il server non ha ancora, quindi non tornerebbe fino a fine turno).
+  //
+  // `actionsByTurn` NON si azzera qui: questo effetto girava **dopo** la sync da
+  // `serverActions`, quindi tornando su una chat già in cache svuotava le azioni appena
+  // sincronizzate e nascondeva le card HITL finché non arrivava un refetch o un reload.
+  // L'azzeramento vive nell'effetto sopra, solo quando `!serverActions`.
   useEffect(() => {
     setLocalMessages((prev) => prev.filter((m) => m.chatId === activeChatId));
-    setActionsByTurn({});
   }, [activeChatId]);
 
   // Errore di lettura: 401 → login, il resto → toast **una volta**, non a ogni render.
