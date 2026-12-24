@@ -16,6 +16,7 @@ import {
   Trash2,
   UserRound,
 } from "lucide-react";
+import { t } from "@/core/i18n/strings.it";
 import { useCurrentUserId, volatileQueryOptions } from "@/core/data";
 import {
   deleteInstanceSecret,
@@ -87,7 +88,6 @@ import {
 } from "./ProfileDialogs";
 import { RowCard } from "./RowCard";
 import { SnapshotsSection } from "./SnapshotsSection";
-import { FILM_STRINGS } from "./strings";
 import { useActiveFilmInstance } from "./useActiveFilmInstance";
 
 const TOKEN_SECRET_KEY = "token";
@@ -119,9 +119,9 @@ function formatItalianDateTime(iso: string | null): string {
 }
 
 function tipoLabel(tipo: YacaProfileTipo): string {
-  if (tipo === "anime") return FILM_STRINGS.profileTypeAnime;
-  if (tipo === "bambini") return FILM_STRINGS.profileTypeBambini;
-  return FILM_STRINGS.profileTypeGenerale;
+  if (tipo === "anime") return t("film.profileTypeAnime");
+  if (tipo === "bambini") return t("film.profileTypeBambini");
+  return t("film.profileTypeGenerale");
 }
 
 function tipoTone(tipo: YacaProfileTipo): "accent" | "neutral" {
@@ -174,14 +174,14 @@ function FilmPanelContent({
   if (loading) {
     return (
       <div className="space-y-2 px-4 py-5 text-meta text-secondary">
-        {FILM_STRINGS.instanceLoading}
+        {t("film.instanceLoading")}
       </div>
     );
   }
   if (!instanceId) {
     return (
       <div className="space-y-2 px-4 py-5 text-meta text-secondary">
-        {FILM_STRINGS.noInstance}
+        {t("film.noInstance")}
       </div>
     );
   }
@@ -235,10 +235,10 @@ export function FilmPanelView({
     try {
       const res = await postFilmDisconnect(instanceId);
       if (!res.revoked) {
-        remoteWarning = res.warning ?? FILM_STRINGS.disconnectFallbackWarning;
+        remoteWarning = res.warning ?? t("film.disconnectFallbackWarning");
       }
     } catch {
-      remoteWarning = FILM_STRINGS.disconnectFallbackWarning;
+      remoteWarning = t("film.disconnectFallbackWarning");
     }
 
     // Il segreto locale si cancella comunque: se YACA è giù l'utente non resta bloccato.
@@ -248,7 +248,7 @@ export function FilmPanelView({
       await queryClient.invalidateQueries({ queryKey: keys.status });
     } catch (err) {
       setDisconnectError(
-        err instanceof Error ? err.message : FILM_STRINGS.disconnectError,
+        err instanceof Error ? err.message : t("film.disconnectError"),
       );
     } finally {
       setDisconnecting(false);
@@ -260,7 +260,7 @@ export function FilmPanelView({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-canvas">
       <SectionHeader
-        title={instanceName ? `${FILM_STRINGS.appName} · ${instanceName}` : FILM_STRINGS.appName}
+        title={instanceName ? `${t("film.appName")} · ${instanceName}` : t("film.appName")}
         icon={<Clapperboard className="h-3.5 w-3.5" aria-hidden="true" />}
       />
 
@@ -278,7 +278,7 @@ export function FilmPanelView({
 
         {statusQuery.isLoading && !status ? (
           <div className="rounded-card bg-surface p-4 text-meta text-secondary shadow-soft ring-1 ring-subtle">
-            {FILM_STRINGS.statusLoading}
+            {t("film.statusLoading")}
           </div>
         ) : null}
 
@@ -287,7 +287,7 @@ export function FilmPanelView({
             message={
               statusQuery.error instanceof Error
                 ? statusQuery.error.message
-                : FILM_STRINGS.statusErrorTitle
+                : t("film.statusErrorTitle")
             }
             onRetry={refreshStatus}
           />
@@ -296,10 +296,10 @@ export function FilmPanelView({
         {status?.status === "error" ? (
           <div className="space-y-3 rounded-card bg-surface p-4 shadow-soft ring-1 ring-subtle">
             <ErrorBanner
-              message={status.error ?? FILM_STRINGS.statusErrorTitle}
+              message={status.error ?? t("film.statusErrorTitle")}
             />
             <p className="text-micro text-secondary">
-              {FILM_STRINGS.reconnectHint}
+              {t("film.reconnectHint")}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -309,7 +309,7 @@ export function FilmPanelView({
                 loading={statusQuery.isFetching}
                 onClick={refreshStatus}
               >
-                {FILM_STRINGS.retryButton}
+                {t("film.retryButton")}
               </Button>
               {isOwner ? (
                 <Button
@@ -320,8 +320,8 @@ export function FilmPanelView({
                   onClick={() => void handleDisconnect()}
                 >
                   {disconnecting
-                    ? FILM_STRINGS.disconnectLoading
-                    : FILM_STRINGS.disconnectButton}
+                    ? t("film.disconnectLoading")
+                    : t("film.disconnectButton")}
                 </Button>
               ) : null}
             </div>
@@ -348,7 +348,7 @@ export function FilmPanelView({
             />
           ) : (
             <div className="rounded-card bg-surface p-4 text-meta text-secondary shadow-soft ring-1 ring-subtle">
-              {FILM_STRINGS.memberReadOnly}
+              {t("film.memberReadOnly")}
             </div>
           )
         ) : null}
@@ -390,7 +390,7 @@ function OnboardingForm({ instanceId, onConnected }: OnboardingFormProps) {
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !password) {
-      setError(FILM_STRINGS.connectValidationError);
+      setError(t("film.connectValidationError"));
       return;
     }
 
@@ -412,7 +412,7 @@ function OnboardingForm({ instanceId, onConnected }: OnboardingFormProps) {
       } catch (secretErr) {
         const detail =
           secretErr instanceof Error ? ` ${secretErr.message}` : "";
-        setError(`${FILM_STRINGS.connectSaveSecretError}${detail}`);
+        setError(`${t("film.connectSaveSecretError")}${detail}`);
         return;
       }
 
@@ -424,7 +424,7 @@ function OnboardingForm({ instanceId, onConnected }: OnboardingFormProps) {
       setError(
         err instanceof Error
           ? err.message
-          : "Impossibile collegare l'account YACA.",
+          : t("film.apiConnectError"),
       );
     } finally {
       setSubmitting(false);
@@ -440,10 +440,10 @@ function OnboardingForm({ instanceId, onConnected }: OnboardingFormProps) {
       <div className="space-y-1">
         <div className="flex items-center gap-1.5 text-meta font-medium text-primary">
           <Link2 className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-          <span>{FILM_STRINGS.connectTitle}</span>
+          <span>{t("film.connectTitle")}</span>
         </div>
         <p className="text-micro text-secondary">
-          {FILM_STRINGS.connectSubtitle}
+          {t("film.connectSubtitle")}
         </p>
       </div>
 
@@ -452,8 +452,8 @@ function OnboardingForm({ instanceId, onConnected }: OnboardingFormProps) {
           type="email"
           name="email"
           autoComplete="username"
-          label={FILM_STRINGS.emailLabel}
-          placeholder={FILM_STRINGS.emailPlaceholder}
+          label={t("film.emailLabel")}
+          placeholder={t("film.emailPlaceholder")}
           value={email}
           disabled={submitting}
           onChange={(e) => setEmail(e.target.value)}
@@ -462,8 +462,8 @@ function OnboardingForm({ instanceId, onConnected }: OnboardingFormProps) {
           type="password"
           name="password"
           autoComplete="current-password"
-          label={FILM_STRINGS.passwordLabel}
-          placeholder={FILM_STRINGS.passwordPlaceholder}
+          label={t("film.passwordLabel")}
+          placeholder={t("film.passwordPlaceholder")}
           value={password}
           disabled={submitting}
           onChange={(e) => setPassword(e.target.value)}
@@ -478,7 +478,7 @@ function OnboardingForm({ instanceId, onConnected }: OnboardingFormProps) {
         size="sm"
         loading={submitting}
       >
-        {submitting ? FILM_STRINGS.connectLoading : FILM_STRINGS.connectSubmit}
+        {submitting ? t("film.connectLoading") : t("film.connectSubmit")}
       </Button>
     </form>
   );
@@ -696,7 +696,7 @@ function ConnectedView({
       ) {
         setCompileBanner({
           phase: "conflict",
-          message: FILM_STRINGS.compileConflictNotice,
+          message: t("film.compileConflictNotice"),
         });
       } else {
         setCompileBanner({
@@ -704,7 +704,7 @@ function ConnectedView({
           message:
             err instanceof Error
               ? err.message
-              : "Impossibile compilare la home su YACA.",
+              : t("film.apiCompileError"),
         });
       }
       // In caso di fallimento la viva precedente resta attiva: ricarichiamo stato e righe
@@ -751,7 +751,7 @@ function ConnectedView({
     ): Promise<boolean> => {
       const baseRows = optimisticRowsRef.current ?? rowsQuery.data?.righe ?? [];
       if (!cureStateRef.current) {
-        setCuraNoticeError(FILM_STRINGS.curaLoadError);
+        setCuraNoticeError(t("film.curaLoadError"));
         return Promise.resolve(false);
       }
 
@@ -783,7 +783,7 @@ function ConnectedView({
           nextOps = buildOps(current.operazioni);
         } catch (err) {
           const message =
-            err instanceof Error ? err.message : FILM_STRINGS.curaSaveError;
+            err instanceof Error ? err.message : t("film.curaSaveError");
           applyOptimisticRows(null);
           if (options?.rowIdForError) {
             setRowRenameErrors((prev) => ({
@@ -852,7 +852,7 @@ function ConnectedView({
           ) {
             clearCompileTimer();
             setCompileBanner({ phase: "idle" });
-            setCuraNoticeError(FILM_STRINGS.curaConflictError);
+            setCuraNoticeError(t("film.curaConflictError"));
             await Promise.all([
               queryClient.invalidateQueries({ queryKey: keys.cure }),
               queryClient.invalidateQueries({ queryKey: keys.state }),
@@ -860,7 +860,7 @@ function ConnectedView({
             ]);
           } else {
             const message =
-              err instanceof Error ? err.message : FILM_STRINGS.curaSaveError;
+              err instanceof Error ? err.message : t("film.curaSaveError");
             if (options?.rowIdForError) {
               setRowRenameErrors((prev) => ({
                 ...prev,
@@ -998,7 +998,7 @@ function ConnectedView({
           exploreWriteEpochRef.current += 1;
           applyOptimisticExplore(null);
           setExploreActionError(
-            err instanceof Error ? err.message : FILM_STRINGS.exploreSaveError,
+            err instanceof Error ? err.message : t("film.exploreSaveError"),
           );
           await queryClient.invalidateQueries({ queryKey: keys.explore });
         } finally {
@@ -1102,7 +1102,7 @@ function ConnectedView({
     },
     onError: (err) => {
       setSwitchError(
-        err instanceof Error ? err.message : FILM_STRINGS.profileSwitchError,
+        err instanceof Error ? err.message : t("film.profileSwitchError"),
       );
     },
   });
@@ -1118,7 +1118,7 @@ function ConnectedView({
       clearCompileTimer();
       applyOptimisticRows(null);
       setCompileBanner({ phase: "idle" });
-      setRestoreNotice(FILM_STRINGS.snapshotRestoreSuccess);
+      setRestoreNotice(t("film.snapshotRestoreSuccess"));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: keys.state }),
         queryClient.invalidateQueries({ queryKey: keys.rows }),
@@ -1130,7 +1130,7 @@ function ConnectedView({
       setRestoreError(
         err instanceof Error
           ? err.message
-          : FILM_STRINGS.snapshotRestoreError,
+          : t("film.snapshotRestoreError"),
       );
     },
   });
@@ -1156,7 +1156,9 @@ function ConnectedView({
             : prev,
         );
         setProfileNotice(
-          FILM_STRINGS.profileCreatedNotice(result.profilo?.name ?? values.nome),
+          t("film.profileCreatedNotice", {
+            nome: result.profilo?.name ?? values.nome,
+          }),
         );
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: keys.status }),
@@ -1165,7 +1167,7 @@ function ConnectedView({
         return true;
       } catch (err) {
         setCreateProfileError(
-          err instanceof Error ? err.message : FILM_STRINGS.profileCreateError,
+          err instanceof Error ? err.message : t("film.profileCreateError"),
         );
         return false;
       } finally {
@@ -1205,7 +1207,7 @@ function ConnectedView({
         return true;
       } catch (err) {
         setRenameProfileError(
-          err instanceof Error ? err.message : FILM_STRINGS.profileRenameError,
+          err instanceof Error ? err.message : t("film.profileRenameError"),
         );
         return false;
       } finally {
@@ -1242,7 +1244,7 @@ function ConnectedView({
               }
             : prev,
         );
-        setProfileNotice(FILM_STRINGS.profileDeletedNotice(targetName));
+        setProfileNotice(t("film.profileDeletedNotice", { nome: targetName }));
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: keys.status }),
           queryClient.invalidateQueries({ queryKey: keys.profiles }),
@@ -1256,7 +1258,7 @@ function ConnectedView({
         return true;
       } catch (err) {
         setDeleteProfileError(
-          err instanceof Error ? err.message : FILM_STRINGS.profileDeleteError,
+          err instanceof Error ? err.message : t("film.profileDeleteError"),
         );
         return false;
       } finally {
@@ -1304,8 +1306,8 @@ function ConnectedView({
   const canEditRows = Boolean(cureQuery.data) && !restoreSnapshotMutation.isPending;
 
   const tabItems = [
-    { id: "home" as const, label: FILM_STRINGS.tabHome, icon: Home },
-    { id: "esplora" as const, label: FILM_STRINGS.tabEsplora, icon: Compass },
+    { id: "home" as const, label: t("film.tabHome"), icon: Home },
+    { id: "esplora" as const, label: t("film.tabEsplora"), icon: Compass },
   ];
 
   return (
@@ -1318,10 +1320,10 @@ function ConnectedView({
                 className="h-1.5 w-1.5 shrink-0 rounded-badge bg-current"
                 aria-hidden="true"
               />
-              {FILM_STRINGS.connectedBadge}
+              {t("film.connectedBadge")}
             </Chip>
             <span className="truncate text-micro text-muted">
-              {FILM_STRINGS.serverLabel}: {status.baseUrl}
+              {t("film.serverLabel")}: {status.baseUrl}
             </span>
           </div>
           <div className="flex items-center gap-1.5">
@@ -1332,7 +1334,7 @@ function ConnectedView({
               loading={anyRefreshing}
               onClick={handleRefreshAll}
             >
-              {FILM_STRINGS.refreshButton}
+              {t("film.refreshButton")}
             </Button>
           </div>
         </div>
@@ -1342,7 +1344,7 @@ function ConnectedView({
         items={tabItems}
         value={activeTab}
         onChange={setActiveTab}
-        ariaLabel={FILM_STRINGS.tabsAriaLabel}
+        ariaLabel={t("film.tabsAriaLabel")}
         tabId={(id) => `film-tab-${id}`}
         panelId={(id) => `film-panel-${id}`}
       />
@@ -1439,7 +1441,7 @@ function ConnectedView({
               message={
                 cureQuery.error instanceof Error
                   ? cureQuery.error.message
-                  : FILM_STRINGS.curaLoadError
+                  : t("film.curaLoadError")
               }
               onRetry={() => void cureQuery.refetch({ cancelRefetch: false })}
             />
@@ -1518,8 +1520,8 @@ function ConnectedView({
             onClick={onDisconnect}
           >
             {disconnecting
-              ? FILM_STRINGS.disconnectLoading
-              : FILM_STRINGS.disconnectButton}
+              ? t("film.disconnectLoading")
+              : t("film.disconnectButton")}
           </Button>
         </div>
       ) : null}
@@ -1555,12 +1557,12 @@ function ProfileSwitcherCard({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-meta font-medium text-primary">
           <UserRound className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-          <span>{FILM_STRINGS.profilesTitle}</span>
+          <span>{t("film.profilesTitle")}</span>
         </div>
         <div className="flex items-center gap-2">
           {switchingId ? (
             <span className="text-micro text-muted">
-              {FILM_STRINGS.profileSwitching}
+              {t("film.profileSwitching")}
             </span>
           ) : null}
           <Button
@@ -1570,7 +1572,7 @@ function ProfileSwitcherCard({
             disabled={switchingId !== null}
             onClick={onOpenCreate}
           >
-            {FILM_STRINGS.profileNewButton}
+            {t("film.profileNewButton")}
           </Button>
         </div>
       </div>
@@ -1591,9 +1593,9 @@ function ProfileSwitcherCard({
       ) : null}
 
       {profiles.length === 0 ? (
-        <p className="text-meta text-secondary">{FILM_STRINGS.profilesEmpty}</p>
+        <p className="text-meta text-secondary">{t("film.profilesEmpty")}</p>
       ) : (
-        <ul className="space-y-2" aria-label={FILM_STRINGS.profilesTitle}>
+        <ul className="space-y-2" aria-label={t("film.profilesTitle")}>
           {profiles.map((profile) => {
             const isActive =
               activeProfileId !== null
@@ -1634,7 +1636,7 @@ function ProfileSwitcherCard({
                     </Chip>
                     {isActive ? (
                       <Chip size="sm" tone="accent">
-                        {FILM_STRINGS.profileActive}
+                        {t("film.profileActive")}
                       </Chip>
                     ) : isSwitching ? (
                       <span className="text-micro text-muted">…</span>
@@ -1645,7 +1647,7 @@ function ProfileSwitcherCard({
                   size="sm"
                   variant="ghost"
                   disabled={switchingId !== null}
-                  aria-label={FILM_STRINGS.profileRenameButtonLabel(profile.name)}
+                  aria-label={t("film.profileRenameButtonLabel", { nome: profile.name })}
                   onClick={() => onOpenRename(profile)}
                 >
                   <Pencil className="h-3.5 w-3.5" />
@@ -1654,7 +1656,7 @@ function ProfileSwitcherCard({
                   size="sm"
                   variant="ghost"
                   disabled={switchingId !== null}
-                  aria-label={FILM_STRINGS.profileDeleteButtonLabel(profile.name)}
+                  aria-label={t("film.profileDeleteButtonLabel", { nome: profile.name })}
                   onClick={() => onOpenDelete(profile)}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -1682,7 +1684,7 @@ function StateBannerCard({
   if (query.isLoading && !query.data) {
     return (
       <div className="rounded-card bg-surface px-4 py-3 text-meta text-secondary shadow-soft ring-1 ring-subtle">
-        {FILM_STRINGS.stateLoading}
+        {t("film.stateLoading")}
       </div>
     );
   }
@@ -1692,7 +1694,7 @@ function StateBannerCard({
         message={
           query.error instanceof Error
             ? query.error.message
-            : FILM_STRINGS.stateError
+            : t("film.stateError")
         }
         onRetry={onRetry}
       />
@@ -1703,8 +1705,8 @@ function StateBannerCard({
 
   const opsLabel =
     state.cura.operazioni === 1
-      ? FILM_STRINGS.curaOperationsSingular
-      : FILM_STRINGS.curaOperationsPlural;
+      ? t("film.curaOperationsSingular")
+      : t("film.curaOperationsPlural");
   const signalsAfter = state.segnaliDopo;
 
   return (
@@ -1714,20 +1716,20 @@ function StateBannerCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-meta font-medium text-primary">
-          {FILM_STRINGS.stateTitle}
+          {t("film.stateTitle")}
         </span>
         <Chip size="sm" tone="neutral">
-          {FILM_STRINGS.curaVersionLabel} v{state.cura.versione} ·{" "}
+          {t("film.curaVersionLabel")} v{state.cura.versione} ·{" "}
           {state.cura.operazioni} {opsLabel}
         </Chip>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-micro text-secondary">
         <span>
-          {FILM_STRINGS.compiledLabel}:{" "}
+          {t("film.compiledLabel")}:{" "}
           {state.compilata?.il
             ? formatItalianDateTime(state.compilata.il)
-            : FILM_STRINGS.notCompiledYet}
+            : t("film.notCompiledYet")}
         </span>
         {state.compilata ? (
           <Chip
@@ -1735,12 +1737,12 @@ function StateBannerCard({
             tone={state.compilata.esito === "ok" ? "accent" : "neutral"}
           >
             {state.compilata.esito === "ok"
-              ? FILM_STRINGS.compileOk
-              : FILM_STRINGS.compileError}
+              ? t("film.compileOk")
+              : t("film.compileError")}
           </Chip>
         ) : null}
         <span className="tabular-nums">
-          {FILM_STRINGS.signalsAfterLabel}: {signalsAfter}
+          {t("film.signalsAfterLabel")}: {signalsAfter}
         </span>
       </div>
 
@@ -1765,8 +1767,8 @@ function StateBannerCard({
           />
           <span>
             {signalsAfter === 1
-              ? FILM_STRINGS.signalsAfterWarningSingular
-              : FILM_STRINGS.signalsAfterWarningPlural(signalsAfter)}
+              ? t("film.signalsAfterWarningSingular")
+              : t("film.signalsAfterWarningPlural", { count: signalsAfter })}
           </span>
         </div>
       ) : null}
@@ -1786,7 +1788,7 @@ function CompileBannerView({
         data-testid="film-compile-banner"
         className="rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-secondary"
       >
-        {FILM_STRINGS.compilePendingNotice}
+        {t("film.compilePendingNotice")}
       </div>
     );
   }
@@ -1801,7 +1803,7 @@ function CompileBannerView({
           className="h-3.5 w-3.5 shrink-0 animate-spin text-accent"
           aria-hidden="true"
         />
-        <span>{FILM_STRINGS.compileInProgressNotice}</span>
+        <span>{t("film.compileInProgressNotice")}</span>
       </div>
     );
   }
@@ -1813,8 +1815,12 @@ function CompileBannerView({
         className="rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-primary"
       >
         {compileBanner.durataMs !== undefined
-          ? FILM_STRINGS.compileSuccessWithDuration(compileBanner.durataMs)
-          : FILM_STRINGS.compileSuccessNotice}
+          ? t("film.compileSuccessWithDuration", {
+              seconds: (compileBanner.durataMs / 1000)
+                .toFixed(1)
+                .replace(".", ","),
+            })
+          : t("film.compileSuccessNotice")}
       </div>
     );
   }
@@ -1838,7 +1844,7 @@ function CompileBannerView({
       <div data-testid="film-compile-banner" className="space-y-1">
         <ErrorBanner message={compileBanner.message} />
         <p className="text-micro text-secondary">
-          {FILM_STRINGS.compileFailedKeepLive}
+          {t("film.compileFailedKeepLive")}
         </p>
       </div>
     );
@@ -1866,7 +1872,7 @@ function InstallCard({
           leadingIcon={<ExternalLink className="h-3.5 w-3.5" />}
           onClick={onToggle}
         >
-          {open ? FILM_STRINGS.installHideButton : FILM_STRINGS.installButton}
+          {open ? t("film.installHideButton") : t("film.installButton")}
         </Button>
       </div>
 
@@ -1874,7 +1880,7 @@ function InstallCard({
         <div className="mt-3 space-y-2 border-t border-subtle pt-3">
           {query.isLoading && !query.data ? (
             <p className="text-micro text-secondary">
-              {FILM_STRINGS.installLoading}
+              {t("film.installLoading")}
             </p>
           ) : null}
           {query.isError && !query.data ? (
@@ -1882,7 +1888,7 @@ function InstallCard({
               message={
                 query.error instanceof Error
                   ? query.error.message
-                  : FILM_STRINGS.installError
+                  : t("film.installError")
               }
               onRetry={onRetry}
             />
@@ -1890,7 +1896,7 @@ function InstallCard({
           {query.data && query.data.ready && query.data.manifestUrl ? (
             <>
               <p className="text-micro text-secondary">
-                {FILM_STRINGS.installHint}
+                {t("film.installHint")}
               </p>
               <div className="flex items-center gap-2 rounded-control border border-subtle bg-elevated px-2.5 py-1.5">
                 <code className="min-w-0 flex-1 truncate text-data text-primary">
@@ -1898,7 +1904,7 @@ function InstallCard({
                 </code>
                 <CopyButton
                   text={query.data.manifestUrl}
-                  label={FILM_STRINGS.installCopyLabel}
+                  label={t("film.installCopyLabel")}
                 />
               </div>
             </>
@@ -1906,7 +1912,7 @@ function InstallCard({
           {query.data && !query.data.ready ? (
             <ErrorBanner
               message={
-                query.data.message ?? FILM_STRINGS.installError
+                query.data.message ?? t("film.installError")
               }
             />
           ) : null}
@@ -1942,7 +1948,7 @@ function RowsSection({
   if (query.isLoading && !query.data) {
     return (
       <div className="rounded-card bg-surface p-4 text-meta text-secondary shadow-soft ring-1 ring-subtle">
-        {FILM_STRINGS.rowsLoading}
+        {t("film.rowsLoading")}
       </div>
     );
   }
@@ -1952,7 +1958,7 @@ function RowsSection({
         message={
           query.error instanceof Error
             ? query.error.message
-            : FILM_STRINGS.rowsError
+            : t("film.rowsError")
         }
         onRetry={onRetry}
       />
@@ -1979,11 +1985,11 @@ function RowsSection({
           <div className="space-y-1">
             <p className="text-body font-medium text-primary">
               {hasSnapshot
-                ? FILM_STRINGS.rowEmptyCards
-                : FILM_STRINGS.rowsEmptyTitle}
+                ? t("film.rowEmptyCards")
+                : t("film.rowsEmptyTitle")}
             </p>
             <p className="text-meta text-secondary">
-              {FILM_STRINGS.rowsEmptyBody}
+              {t("film.rowsEmptyBody")}
             </p>
           </div>
         </div>
@@ -1992,14 +1998,17 @@ function RowsSection({
   }
 
   return (
-    <section className="space-y-3" aria-label={FILM_STRINGS.rowsTitle}>
+    <section className="space-y-3" aria-label={t("film.rowsTitle")}>
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-meta font-medium text-primary">
-          {FILM_STRINGS.rowsTitle}
+          {t("film.rowsTitle")}
         </h3>
         {data.troncato ? (
           <span className="text-micro text-muted">
-            {FILM_STRINGS.rowsTruncatedNotice(rows.length, data.totaleRighe)}
+            {t("film.rowsTruncatedNotice", {
+              shown: rows.length,
+              total: data.totaleRighe,
+            })}
           </span>
         ) : null}
       </div>

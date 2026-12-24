@@ -1,8 +1,8 @@
+import { t } from "@/core/i18n/strings.it";
 import { AppWorkspace } from "@/core/layout/AppWorkspace";
 import { FilmPanel } from "./FilmPanel";
 import { filmHitlRenderers } from "./hitl/filmHitlRenderers";
 import { filmManifest } from "./manifest";
-import { FILM_STRINGS } from "./strings";
 
 /**
  * Cornice dell'app YACA (`film`): riusa `AppWorkspace` del Core con il pannello
@@ -14,7 +14,7 @@ export default function FilmApp() {
       manifest={filmManifest}
       hitlRenderers={filmHitlRenderers}
       panel={{
-        label: FILM_STRINGS.panelLabel,
+        label: t("film.panelLabel"),
         content: <FilmPanel />,
       }}
     />

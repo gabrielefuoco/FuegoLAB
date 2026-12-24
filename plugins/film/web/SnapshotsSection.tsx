@@ -1,8 +1,8 @@
 import { History, RotateCcw } from "lucide-react";
 import type { useQuery } from "@tanstack/react-query";
+import { t } from "@/core/i18n/strings.it";
 import { Button, Chip, ErrorBanner, QueryRetryState } from "@/core/ui";
 import type { FilmSnapshotDto, FilmSnapshotsDto } from "./api";
-import { FILM_STRINGS } from "./strings";
 
 function formatSnapshotDate(iso: string | null): string {
   if (!iso) return "—";
@@ -41,12 +41,12 @@ export function SnapshotsSection({
   return (
     <section
       data-testid="film-snapshots-section"
-      aria-label={FILM_STRINGS.snapshotsTitle}
+      aria-label={t("film.snapshotsTitle")}
       className="space-y-3 rounded-card bg-surface p-4 shadow-soft ring-1 ring-subtle"
     >
       <div className="flex items-center gap-1.5 text-meta font-medium text-primary">
         <History className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-        <h3>{FILM_STRINGS.snapshotsTitle}</h3>
+        <h3>{t("film.snapshotsTitle")}</h3>
       </div>
 
       {restoreError ? <ErrorBanner message={restoreError} /> : null}
@@ -61,7 +61,7 @@ export function SnapshotsSection({
 
       {query.isLoading && !query.data ? (
         <p className="text-micro text-secondary">
-          {FILM_STRINGS.snapshotsLoading}
+          {t("film.snapshotsLoading")}
         </p>
       ) : null}
 
@@ -70,7 +70,7 @@ export function SnapshotsSection({
           message={
             query.error instanceof Error
               ? query.error.message
-              : FILM_STRINGS.snapshotsError
+              : t("film.snapshotsError")
           }
           onRetry={onRetry}
         />
@@ -78,7 +78,7 @@ export function SnapshotsSection({
 
       {query.data && query.data.istantanee.length === 0 ? (
         <p className="text-micro text-secondary">
-          {FILM_STRINGS.snapshotsEmpty}
+          {t("film.snapshotsEmpty")}
         </p>
       ) : null}
 
@@ -88,8 +88,8 @@ export function SnapshotsSection({
             const isRestoring = restoringId === snapshot.id;
             const rowsLabel =
               snapshot.righe.length === 1
-                ? FILM_STRINGS.snapshotRowsSingular
-                : FILM_STRINGS.snapshotRowsPlural(snapshot.righe.length);
+                ? t("film.snapshotRowsSingular")
+                : t("film.snapshotRowsPlural", { count: snapshot.righe.length });
             return (
               <li
                 key={snapshot.id}
@@ -107,12 +107,12 @@ export function SnapshotsSection({
                       tone={snapshot.esito === "ok" ? "accent" : "danger"}
                     >
                       {snapshot.esito === "ok"
-                        ? FILM_STRINGS.snapshotOkBadge
-                        : FILM_STRINGS.snapshotErrorBadge}
+                        ? t("film.snapshotOkBadge")
+                        : t("film.snapshotErrorBadge")}
                     </Chip>
                     {snapshot.viva ? (
                       <Chip size="sm" tone="accent">
-                        {FILM_STRINGS.snapshotLiveBadge}
+                        {t("film.snapshotLiveBadge")}
                       </Chip>
                     ) : null}
                     <span className="text-micro text-muted">{rowsLabel}</span>
@@ -128,8 +128,8 @@ export function SnapshotsSection({
                       onClick={() => onRestore(snapshot)}
                     >
                       {isRestoring
-                        ? FILM_STRINGS.snapshotRestoring
-                        : FILM_STRINGS.snapshotRestoreButton}
+                        ? t("film.snapshotRestoring")
+                        : t("film.snapshotRestoreButton")}
                     </Button>
                   ) : null}
                 </div>

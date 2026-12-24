@@ -1,4 +1,5 @@
 import { readErrorMessage } from "@/core/http/errorMessage";
+import { t } from "@/core/i18n/strings.it";
 import type { CuraOperazione } from "./cureEditing";
 
 /**
@@ -296,7 +297,7 @@ export async function fetchFilmStatus(instanceId: string): Promise<FilmStatusDto
     credentials: "include",
   });
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile leggere lo stato di YACA.");
+    throw await readApiError(res, t("film.apiStatusError"));
   }
   return (await res.json()) as FilmStatusDto;
 }
@@ -312,7 +313,7 @@ export async function postFilmOnboarding(
     body: JSON.stringify(credentials),
   });
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile collegare l'account YACA.");
+    throw await readApiError(res, t("film.apiConnectError"));
   }
   return (await res.json()) as FilmOnboardingResponse;
 }
@@ -325,7 +326,7 @@ export async function postFilmDisconnect(
     credentials: "include",
   });
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile revocare il collegamento YACA.");
+    throw await readApiError(res, t("film.apiDisconnectError"));
   }
   return (await res.json()) as FilmDisconnectResponse;
 }
@@ -345,7 +346,7 @@ export async function fetchFilmState(
     { credentials: "include" },
   );
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile leggere lo stato del profilo YACA.");
+    throw await readApiError(res, t("film.apiStateError"));
   }
   return (await res.json()) as FilmStateDto;
 }
@@ -359,7 +360,7 @@ export async function fetchFilmRows(
     { credentials: "include" },
   );
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile leggere le righe della home.");
+    throw await readApiError(res, t("film.apiRowsError"));
   }
   return (await res.json()) as FilmRowsDto;
 }
@@ -371,7 +372,7 @@ export async function fetchFilmProfiles(
     credentials: "include",
   });
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile leggere i profili YACA.");
+    throw await readApiError(res, t("film.apiProfilesError"));
   }
   return (await res.json()) as FilmProfilesDto;
 }
@@ -387,7 +388,7 @@ export async function postActivateFilmProfile(
     body: JSON.stringify({ profileId }),
   });
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile attivare il profilo selezionato.");
+    throw await readApiError(res, t("film.apiActivateProfileError"));
   }
   return (await res.json()) as FilmActivateProfileResponse;
 }
@@ -407,7 +408,7 @@ export async function postCreateFilmProfile(
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile creare il profilo.");
+    throw await readApiError(res, t("film.profileCreateError"));
   }
   return (await res.json()) as FilmProfileMutationResponse;
 }
@@ -427,7 +428,7 @@ export async function patchRenameFilmProfile(
     },
   );
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile rinominare il profilo.");
+    throw await readApiError(res, t("film.profileRenameError"));
   }
   return (await res.json()) as FilmProfileMutationResponse;
 }
@@ -444,7 +445,7 @@ export async function deleteFilmProfile(
     },
   );
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile eliminare il profilo.");
+    throw await readApiError(res, t("film.profileDeleteError"));
   }
   return (await res.json()) as FilmDeleteProfileResponse;
 }
@@ -456,7 +457,7 @@ export async function fetchFilmInstall(
     credentials: "include",
   });
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile recuperare l'URL del manifest Stremio.");
+    throw await readApiError(res, t("film.installError"));
   }
   return (await res.json()) as FilmInstallDto;
 }
@@ -470,7 +471,7 @@ export async function fetchFilmCure(
     { credentials: "include" },
   );
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile leggere la cura del profilo.");
+    throw await readApiError(res, t("film.apiCureLoadError"));
   }
   return (await res.json()) as FilmCureDto;
 }
@@ -499,7 +500,7 @@ export async function putFilmCure(
     },
   );
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile salvare la cura su YACA.");
+    throw await readApiError(res, t("film.apiCureSaveError"));
   }
   return (await res.json()) as FilmCureDto;
 }
@@ -519,7 +520,7 @@ export async function postFilmCompile(
     },
   );
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile compilare la home su YACA.");
+    throw await readApiError(res, t("film.apiCompileError"));
   }
   return (await res.json()) as FilmCompileResponseDto;
 }
@@ -533,7 +534,7 @@ export async function fetchFilmSnapshots(
     { credentials: "include" },
   );
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile leggere le istantanee salvate.");
+    throw await readApiError(res, t("film.apiSnapshotsError"));
   }
   return (await res.json()) as FilmSnapshotsDto;
 }
@@ -554,7 +555,7 @@ export async function postActivateFilmSnapshot(
     },
   );
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile ripristinare l'istantanea selezionata.");
+    throw await readApiError(res, t("film.apiSnapshotRestoreError"));
   }
   return (await res.json()) as FilmCompileResponseDto;
 }
@@ -568,7 +569,7 @@ export async function fetchFilmExplore(
     { credentials: "include" },
   );
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile caricare i cataloghi del profilo.");
+    throw await readApiError(res, t("film.exploreError"));
   }
   return (await res.json()) as FilmExploreDto;
 }
@@ -592,7 +593,7 @@ export async function postFilmExploreToggle(
     },
   );
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile aggiornare lo stato del catalogo.");
+    throw await readApiError(res, t("film.apiExploreToggleError"));
   }
   return (await res.json()) as FilmExploreToggleResponseDto;
 }
@@ -615,7 +616,7 @@ export async function postFilmExploreOrder(
     },
   );
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile riordinare i cataloghi.");
+    throw await readApiError(res, t("film.apiExploreOrderError"));
   }
   return (await res.json()) as FilmExploreOrderResponseDto;
 }
@@ -639,7 +640,7 @@ export async function postFilmPreview(
     },
   );
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile caricare l'anteprima del catalogo.");
+    throw await readApiError(res, t("film.explorePreviewError"));
   }
   return (await res.json()) as FilmPreviewResponseDto;
 }
@@ -666,7 +667,7 @@ export async function searchFilmTitles(
     credentials: "include",
   });
   if (!res.ok) {
-    throw await readApiError(res, "Impossibile cercare titoli su YACA.");
+    throw await readApiError(res, t("film.apiSearchError"));
   }
   const data = (await res.json()) as { results?: FilmTitleSearchItemDto[] };
   return Array.isArray(data.results) ? data.results : [];

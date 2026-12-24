@@ -19,6 +19,18 @@ describe("strings.it catalog (pure)", () => {
     expect(t("books.changeEdition", { count: 2 })).toBe("Cambia edizione (2)");
   });
 
+  test("il namespace film è presente nel catalogo e risolve template con segnaposti (D20)", () => {
+    expect(STRINGS_IT.film).toBeDefined();
+    expect(t("film.appName")).toBe("YACA");
+    expect(t("film.defaultInstanceName")).toBe("Cinema");
+    expect(t("film.snapshotRowsPlural", { count: 4 })).toBe("4 righe");
+    expect(t("film.rowsTruncatedNotice", { shown: 10, total: 24 })).toBe(
+      "Mostrate le prime 10 righe su 24.",
+    );
+    expect(t("film.tagliatiIta")).toBe("Solo ITA");
+    expect(t("film.apiConnectError")).toBe("Impossibile collegare l'account YACA.");
+  });
+
   test("chiave mancante restituisce fallback visibile senza lanciare eccezioni", () => {
     expect(lookupString(STRINGS_IT, "chat.nonEsiste")).toBe(
       "[chat.nonEsiste]",

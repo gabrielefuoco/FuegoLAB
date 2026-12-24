@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Compass, Loader2 } from "lucide-react";
+import { t } from "@/core/i18n/strings.it";
 import { Button, Chip, ErrorBanner, IconButton, QueryRetryState } from "@/core/ui";
 import {
   postFilmPreview,
@@ -11,7 +12,6 @@ import {
   type FilmExploreTipo,
   type FilmPreviewResponseDto,
 } from "./api";
-import { FILM_STRINGS } from "./strings";
 
 export const EXPLORE_GROUP_ORDER: readonly FilmExploreGroupKey[] = [
   "suggerimenti",
@@ -23,26 +23,45 @@ export const EXPLORE_GROUP_ORDER: readonly FilmExploreGroupKey[] = [
 function groupTitle(key: FilmExploreGroupKey): string {
   switch (key) {
     case "suggerimenti":
-      return FILM_STRINGS.exploreGroupSuggerimenti;
+      return t("film.exploreGroupSuggerimenti");
     case "watchlist":
-      return FILM_STRINGS.exploreGroupWatchlist;
+      return t("film.exploreGroupWatchlist");
     case "creazioni":
-      return FILM_STRINGS.exploreGroupCreazioni;
+      return t("film.exploreGroupCreazioni");
     case "tutti":
-      return FILM_STRINGS.exploreGroupTutti;
+      return t("film.exploreGroupTutti");
   }
 }
 
 function fonteLabel(fonte: FilmExploreFonte): string {
   switch (fonte) {
     case "grafo":
-      return FILM_STRINGS.exploreFonteGrafo;
+      return t("film.exploreFonteGrafo");
     case "watchlist":
-      return FILM_STRINGS.exploreFonteWatchlist;
+      return t("film.exploreFonteWatchlist");
     case "creazione":
-      return FILM_STRINGS.exploreFonteCreazione;
+      return t("film.exploreFonteCreazione");
     case "preset":
-      return FILM_STRINGS.exploreFontePreset;
+      return t("film.exploreFontePreset");
+  }
+}
+
+function tagliatiLabel(key: string): string {
+  switch (key) {
+    case "ita":
+      return t("film.tagliatiIta");
+    case "kids":
+      return t("film.tagliatiKids");
+    case "genere":
+      return t("film.tagliatiGenere");
+    case "gia_visto":
+      return t("film.tagliatiGiaVisto");
+    case "qualita":
+      return t("film.tagliatiQualita");
+    case "collezioni":
+      return t("film.tagliatiCollezioni");
+    default:
+      return key;
   }
 }
 
@@ -181,7 +200,7 @@ export function ExploreSection({
         [entry.id]: {
           status: "error",
           message:
-            err instanceof Error ? err.message : FILM_STRINGS.explorePreviewError,
+            err instanceof Error ? err.message : t("film.explorePreviewError"),
         },
       }));
     }
@@ -203,7 +222,7 @@ export function ExploreSection({
   if (query.isLoading && !displayedData) {
     return (
       <div className="rounded-card bg-surface p-4 text-meta text-secondary shadow-soft ring-1 ring-subtle">
-        {FILM_STRINGS.exploreLoading}
+        {t("film.exploreLoading")}
       </div>
     );
   }
@@ -214,7 +233,7 @@ export function ExploreSection({
         message={
           query.error instanceof Error
             ? query.error.message
-            : FILM_STRINGS.exploreError
+            : t("film.exploreError")
         }
         onRetry={onRetry}
       />
@@ -249,10 +268,10 @@ export function ExploreSection({
             />
             <div className="space-y-1">
               <p className="text-body font-medium text-primary">
-                {FILM_STRINGS.exploreEmptyTitle}
+                {t("film.exploreEmptyTitle")}
               </p>
               <p className="text-meta text-secondary">
-                {FILM_STRINGS.exploreEmptyBody}
+                {t("film.exploreEmptyBody")}
               </p>
             </div>
           </div>
@@ -301,7 +320,7 @@ export function ExploreSection({
                           <div className="flex flex-wrap items-center gap-1.5">
                             {activeIndex !== undefined ? (
                               <span className="text-micro font-medium tabular-nums text-muted">
-                                {FILM_STRINGS.exploreOrderLabel(activeIndex + 1)}
+                                {t("film.exploreOrderLabel", { pos: activeIndex + 1 })}
                               </span>
                             ) : null}
                             <h4 className="min-w-0 truncate text-body font-medium text-primary">
@@ -321,12 +340,12 @@ export function ExploreSection({
                               tone={entry.attivo ? "accent" : "neutral"}
                             >
                               {entry.attivo
-                                ? FILM_STRINGS.exploreActiveBadge
-                                : FILM_STRINGS.exploreInactiveBadge}
+                                ? t("film.exploreActiveBadge")
+                                : t("film.exploreInactiveBadge")}
                             </Chip>
                             {entry.fonte === "grafo" && entry.nomeFonte ? (
                               <span className="text-micro text-muted">
-                                {FILM_STRINGS.exploreGraphSourceLabel(entry.nomeFonte)}
+                                {t("film.exploreGraphSourceLabel", { fonte: entry.nomeFonte })}
                               </span>
                             ) : null}
                           </div>
@@ -339,8 +358,8 @@ export function ExploreSection({
                             aria-checked={entry.attivo}
                             aria-label={
                               entry.attivo
-                                ? FILM_STRINGS.exploreToggleOnLabel(entry.nome)
-                                : FILM_STRINGS.exploreToggleOffLabel(entry.nome)
+                                ? t("film.exploreToggleOnLabel", { nome: entry.nome })
+                                : t("film.exploreToggleOffLabel", { nome: entry.nome })
                             }
                             onClick={() => onToggle(entry, !entry.attivo)}
                             className={
@@ -364,7 +383,7 @@ export function ExploreSection({
                               <IconButton
                                 variant="ghost"
                                 size="sm"
-                                aria-label={FILM_STRINGS.exploreMoveUpLabel(entry.nome)}
+                                aria-label={t("film.exploreMoveUpLabel", { nome: entry.nome })}
                                 disabled={isFirstActive}
                                 onClick={() => onMove(entry.id, "su")}
                               >
@@ -373,7 +392,7 @@ export function ExploreSection({
                               <IconButton
                                 variant="ghost"
                                 size="sm"
-                                aria-label={FILM_STRINGS.exploreMoveDownLabel(entry.nome)}
+                                aria-label={t("film.exploreMoveDownLabel", { nome: entry.nome })}
                                 disabled={isLastActive}
                                 onClick={() => onMove(entry.id, "giu")}
                               >
@@ -399,8 +418,8 @@ export function ExploreSection({
                           onClick={() => handleTogglePreview(entry)}
                         >
                           {isExpanded
-                            ? FILM_STRINGS.explorePreviewHideButton
-                            : FILM_STRINGS.explorePreviewButton}
+                            ? t("film.explorePreviewHideButton")
+                            : t("film.explorePreviewButton")}
                         </Button>
                       </div>
 
@@ -433,7 +452,7 @@ function ExplorePreviewBody({
     return (
       <div className="flex items-center gap-2 rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-secondary">
         <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" aria-hidden="true" />
-        <span>{FILM_STRINGS.explorePreviewLoading}</span>
+        <span>{t("film.explorePreviewLoading")}</span>
       </div>
     );
   }
@@ -443,7 +462,7 @@ function ExplorePreviewBody({
       <div className="space-y-2">
         <ErrorBanner message={state.message} />
         <Button variant="secondary" size="sm" onClick={onRetry}>
-          {FILM_STRINGS.retryButton}
+          {t("film.retryButton")}
         </Button>
       </div>
     );
@@ -461,19 +480,19 @@ function ExplorePreviewBody({
         className="space-y-1.5 rounded-control border border-subtle bg-elevated px-3 py-2.5 text-micro text-secondary"
       >
         <p className="font-medium text-primary">
-          {FILM_STRINGS.explorePreviewEmpty}
+          {t("film.explorePreviewEmpty")}
         </p>
         <p className="tabular-nums">
-          {FILM_STRINGS.explorePreviewDiagnosis(diagnosi.candidati, diagnosi.entrati)}
+          {t("film.explorePreviewDiagnosis", {
+            candidati: diagnosi.candidati,
+            entrati: diagnosi.entrati,
+          })}
         </p>
         {tagliatiEntries.length > 0 ? (
           <p className="tabular-nums">
-            {FILM_STRINGS.explorePreviewFilteredOut}:{" "}
+            {t("film.explorePreviewFilteredOut")}:{" "}
             {tagliatiEntries
-              .map(
-                ([key, count]) =>
-                  `${FILM_STRINGS.exploreTagliatiLabels[key] ?? key}: ${count}`,
-              )
+              .map(([key, count]) => `${tagliatiLabel(key)}: ${count}`)
               .join(" · ")}
           </p>
         ) : null}
@@ -490,13 +509,13 @@ function ExplorePreviewBody({
               {card.poster ? (
                 <img
                   src={card.poster}
-                  alt={card.titolo ?? FILM_STRINGS.rowUntitled}
+                  alt={card.titolo ?? t("film.rowUntitled")}
                   loading="lazy"
                   className="h-full w-full object-cover"
                 />
               ) : (
                 <div className="flex h-full w-full items-center justify-center px-1 text-center text-micro text-muted">
-                  {FILM_STRINGS.rowNoPosterFallback}
+                  {t("film.rowNoPosterFallback")}
                 </div>
               )}
             </div>
@@ -504,7 +523,7 @@ function ExplorePreviewBody({
               className="line-clamp-2 text-micro font-medium leading-tight text-primary"
               title={card.titolo ?? undefined}
             >
-              {card.titolo ?? FILM_STRINGS.rowUntitled}
+              {card.titolo ?? t("film.rowUntitled")}
             </p>
             {card.anno ? (
               <p className="text-micro text-muted tabular-nums">{card.anno}</p>
@@ -513,7 +532,10 @@ function ExplorePreviewBody({
         ))}
       </div>
       <p className="text-micro text-muted tabular-nums">
-        {FILM_STRINGS.explorePreviewDiagnosis(diagnosi.candidati, diagnosi.entrati)}
+        {t("film.explorePreviewDiagnosis", {
+          candidati: diagnosi.candidati,
+          entrati: diagnosi.entrati,
+        })}
       </p>
     </div>
   );

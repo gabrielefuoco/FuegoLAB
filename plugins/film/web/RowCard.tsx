@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, Check, Pencil, X } from "lucide-react";
+import { t } from "@/core/i18n/strings.it";
 import { Button, Chip, ErrorBanner, IconButton } from "@/core/ui";
 import type { FilmHydratedRowDto } from "./api";
 import { CURA_ROW_NAME_MAX, CureEditError, validaNomeRiga } from "./cureEditing";
-import { FILM_STRINGS } from "./strings";
 
 export interface RowCardProps {
   row: FilmHydratedRowDto;
@@ -72,7 +72,7 @@ export function RowCard({
       setLocalError(
         err instanceof CureEditError
           ? err.message
-          : `Il nome non può superare i ${CURA_ROW_NAME_MAX} caratteri.`,
+          : t("film.hitlProposalNameTooLong", { max: CURA_ROW_NAME_MAX }),
       );
       return;
     }
@@ -115,7 +115,7 @@ export function RowCard({
               <div className="flex items-center gap-1.5">
                 <input
                   type="text"
-                  aria-label={FILM_STRINGS.rowRenameInputLabel}
+                  aria-label={t("film.rowRenameInputLabel")}
                   value={draftName}
                   disabled={savingName}
                   autoFocus
@@ -150,7 +150,7 @@ export function RowCard({
                   loading={savingName}
                   leadingIcon={<Check className="h-3.5 w-3.5" />}
                 >
-                  {FILM_STRINGS.rowRenameSave}
+                  {t("film.rowRenameSave")}
                 </Button>
                 <Button
                   type="button"
@@ -160,7 +160,7 @@ export function RowCard({
                   leadingIcon={<X className="h-3.5 w-3.5" />}
                   onClick={cancelRename}
                 >
-                  {FILM_STRINGS.rowRenameCancel}
+                  {t("film.rowRenameCancel")}
                 </Button>
               </div>
             </form>
@@ -178,7 +178,7 @@ export function RowCard({
               <IconButton
                 variant="ghost"
                 size="sm"
-                aria-label={FILM_STRINGS.rowRenameButtonLabel(row.nome)}
+                aria-label={t("film.rowRenameButtonLabel", { nome: row.nome })}
                 disabled={!canEdit}
                 onClick={startRename}
               >
@@ -189,12 +189,12 @@ export function RowCard({
 
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             <Chip size="sm" tone={isOn ? "accent" : "neutral"}>
-              {isOn ? FILM_STRINGS.rowOnBadge : FILM_STRINGS.rowOffBadge}
+              {isOn ? t("film.rowOnBadge") : t("film.rowOffBadge")}
             </Chip>
             <Chip size="sm" tone="neutral">
               {row.origine === "agente"
-                ? FILM_STRINGS.rowOriginAgent
-                : FILM_STRINGS.rowOriginEngine}
+                ? t("film.rowOriginAgent")
+                : t("film.rowOriginEngine")}
             </Chip>
 
             <button
@@ -203,8 +203,8 @@ export function RowCard({
               aria-checked={isOn}
               aria-label={
                 isOn
-                  ? FILM_STRINGS.rowToggleOnLabel(row.nome)
-                  : FILM_STRINGS.rowToggleOffLabel(row.nome)
+                  ? t("film.rowToggleOnLabel", { nome: row.nome })
+                  : t("film.rowToggleOffLabel", { nome: row.nome })
               }
               disabled={!canEdit}
               onClick={() => onToggle(row.rowId, !isOn)}
@@ -228,7 +228,7 @@ export function RowCard({
               <IconButton
                 variant="ghost"
                 size="sm"
-                aria-label={FILM_STRINGS.rowMoveUpLabel(row.nome)}
+                aria-label={t("film.rowMoveUpLabel", { nome: row.nome })}
                 disabled={!canEdit || isFirst}
                 onClick={() => onMove(row.rowId, "su")}
               >
@@ -237,7 +237,7 @@ export function RowCard({
               <IconButton
                 variant="ghost"
                 size="sm"
-                aria-label={FILM_STRINGS.rowMoveDownLabel(row.nome)}
+                aria-label={t("film.rowMoveDownLabel", { nome: row.nome })}
                 disabled={!canEdit || isLast}
                 onClick={() => onMove(row.rowId, "giu")}
               >
@@ -254,12 +254,12 @@ export function RowCard({
         {row.cardErrore ? (
           <div className="rounded-control border border-subtle bg-elevated px-3 py-2 text-micro text-secondary">
             <span className="font-medium text-primary">
-              {FILM_STRINGS.rowPreviewErrorPrefix}
+              {t("film.rowPreviewErrorPrefix")}
             </span>{" "}
             {row.cardErrore}
           </div>
         ) : row.card.length === 0 ? (
-          <p className="text-micro text-muted">{FILM_STRINGS.rowEmptyCards}</p>
+          <p className="text-micro text-muted">{t("film.rowEmptyCards")}</p>
         ) : row.cardSorgente === "titoli" ? (
           <div className="space-y-2">
             {row.cardNota ? (
@@ -287,13 +287,13 @@ export function RowCard({
                   {card.poster ? (
                     <img
                       src={card.poster}
-                      alt={card.titolo ?? FILM_STRINGS.rowUntitled}
+                      alt={card.titolo ?? t("film.rowUntitled")}
                       loading="lazy"
                       className="h-full w-full object-cover"
                     />
                   ) : (
                     <div className="flex h-full w-full items-center justify-center px-1 text-center text-micro text-muted">
-                      {FILM_STRINGS.rowNoPosterFallback}
+                      {t("film.rowNoPosterFallback")}
                     </div>
                   )}
                 </div>
@@ -301,7 +301,7 @@ export function RowCard({
                   className="line-clamp-2 text-micro font-medium leading-tight text-primary"
                   title={card.titolo ?? undefined}
                 >
-                  {card.titolo ?? FILM_STRINGS.rowUntitled}
+                  {card.titolo ?? t("film.rowUntitled")}
                 </p>
                 {card.anno ? (
                   <p className="text-micro text-muted tabular-nums">

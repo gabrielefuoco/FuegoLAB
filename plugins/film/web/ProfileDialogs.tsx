@@ -17,16 +17,25 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/core/ui/shadcn/dialog";
+import { t } from "@/core/i18n/strings.it";
 import type { FilmProfileDto, YacaProfileTipo } from "./api";
-import { FILM_STRINGS } from "./strings";
 
 const PROFILE_NAME_MAX = 40;
 const PROFILE_EMOJI_MAX = 8;
 
 function tipoLabel(tipo: YacaProfileTipo): string {
-  if (tipo === "anime") return FILM_STRINGS.profileTypeAnime;
-  if (tipo === "bambini") return FILM_STRINGS.profileTypeBambini;
-  return FILM_STRINGS.profileTypeGenerale;
+  if (tipo === "anime") return t("film.profileTypeAnime");
+  if (tipo === "bambini") return t("film.profileTypeBambini");
+  return t("film.profileTypeGenerale");
+}
+
+function profileDeleteLosses(): string[] {
+  return [
+    t("film.profileDeleteLossHistory"),
+    t("film.profileDeleteLossTaste"),
+    t("film.profileDeleteLossCure"),
+    t("film.profileDeleteLossSnapshots"),
+  ];
 }
 
 export interface CreateProfileDialogProps {
@@ -62,11 +71,11 @@ export function CreateProfileDialog({
     if (submitting) return;
     const trimmed = nome.trim();
     if (!trimmed) {
-      setLocalError(FILM_STRINGS.profileNameRequiredError);
+      setLocalError(t("film.profileNameRequiredError"));
       return;
     }
     if (trimmed.length > PROFILE_NAME_MAX) {
-      setLocalError(FILM_STRINGS.profileNameMaxLengthError);
+      setLocalError(t("film.profileNameMaxLengthError"));
       return;
     }
     setLocalError(null);
@@ -90,9 +99,9 @@ export function CreateProfileDialog({
       <DialogContent size="sm" data-testid="film-create-profile-dialog">
         <DialogHeader>
           <div className="space-y-1">
-            <DialogTitle>{FILM_STRINGS.profileCreateTitle}</DialogTitle>
+            <DialogTitle>{t("film.profileCreateTitle")}</DialogTitle>
             <DialogDescription>
-              {FILM_STRINGS.profileCreateSubtitle}
+              {t("film.profileCreateSubtitle")}
             </DialogDescription>
           </div>
         </DialogHeader>
@@ -100,8 +109,8 @@ export function CreateProfileDialog({
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3" noValidate>
           <FieldInput
             name="profileName"
-            label={FILM_STRINGS.profileNameLabel}
-            placeholder={FILM_STRINGS.profileNamePlaceholder}
+            label={t("film.profileNameLabel")}
+            placeholder={t("film.profileNamePlaceholder")}
             value={nome}
             maxLength={PROFILE_NAME_MAX + 5}
             disabled={submitting}
@@ -113,8 +122,8 @@ export function CreateProfileDialog({
           />
           <FieldInput
             name="profileEmoji"
-            label={FILM_STRINGS.profileEmojiLabel}
-            placeholder={FILM_STRINGS.profileEmojiPlaceholder}
+            label={t("film.profileEmojiLabel")}
+            placeholder={t("film.profileEmojiPlaceholder")}
             value={emoji}
             maxLength={PROFILE_EMOJI_MAX}
             disabled={submitting}
@@ -131,7 +140,7 @@ export function CreateProfileDialog({
               disabled={submitting}
               onClick={onClose}
             >
-              {FILM_STRINGS.profileCancel}
+              {t("film.profileCancel")}
             </Button>
             <Button
               type="submit"
@@ -140,8 +149,8 @@ export function CreateProfileDialog({
               loading={submitting}
             >
               {submitting
-                ? FILM_STRINGS.profileCreateLoading
-                : FILM_STRINGS.profileCreateSubmit}
+                ? t("film.profileCreateLoading")
+                : t("film.profileCreateSubmit")}
             </Button>
           </DialogFooter>
         </form>
@@ -181,11 +190,11 @@ export function RenameProfileDialog({
     if (!profile || submitting) return;
     const trimmed = nome.trim();
     if (!trimmed) {
-      setLocalError(FILM_STRINGS.profileNameRequiredError);
+      setLocalError(t("film.profileNameRequiredError"));
       return;
     }
     if (trimmed.length > PROFILE_NAME_MAX) {
-      setLocalError(FILM_STRINGS.profileNameMaxLengthError);
+      setLocalError(t("film.profileNameMaxLengthError"));
       return;
     }
     setLocalError(null);
@@ -205,9 +214,9 @@ export function RenameProfileDialog({
       <DialogContent size="sm" data-testid="film-rename-profile-dialog">
         <DialogHeader>
           <div className="space-y-1">
-            <DialogTitle>{FILM_STRINGS.profileRenameTitle}</DialogTitle>
+            <DialogTitle>{t("film.profileRenameTitle")}</DialogTitle>
             <DialogDescription>
-              {FILM_STRINGS.profileRenameSubtitle}
+              {t("film.profileRenameSubtitle")}
             </DialogDescription>
           </div>
         </DialogHeader>
@@ -215,7 +224,7 @@ export function RenameProfileDialog({
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3" noValidate>
           <FieldInput
             name="renameProfileName"
-            label={FILM_STRINGS.profileNameLabel}
+            label={t("film.profileNameLabel")}
             value={nome}
             maxLength={PROFILE_NAME_MAX + 5}
             disabled={submitting}
@@ -236,7 +245,7 @@ export function RenameProfileDialog({
               disabled={submitting}
               onClick={onClose}
             >
-              {FILM_STRINGS.profileCancel}
+              {t("film.profileCancel")}
             </Button>
             <Button
               type="submit"
@@ -245,8 +254,8 @@ export function RenameProfileDialog({
               loading={submitting}
             >
               {submitting
-                ? FILM_STRINGS.profileRenameLoading
-                : FILM_STRINGS.profileRenameSubmit}
+                ? t("film.profileRenameLoading")
+                : t("film.profileRenameSubmit")}
             </Button>
           </DialogFooter>
         </form>
@@ -297,11 +306,11 @@ export function DeleteProfileDialog({
               className="h-4 w-4 shrink-0 text-danger"
               aria-hidden="true"
             />
-            <AlertDialogTitle>{FILM_STRINGS.profileDeleteTitle}</AlertDialogTitle>
+            <AlertDialogTitle>{t("film.profileDeleteTitle")}</AlertDialogTitle>
           </div>
           {profile ? (
             <AlertDialogDescription>
-              {FILM_STRINGS.profileDeleteWarning(profile.name)}
+              {t("film.profileDeleteWarning", { nome: profile.name })}
             </AlertDialogDescription>
           ) : null}
         </AlertDialogHeader>
@@ -325,17 +334,17 @@ export function DeleteProfileDialog({
               </Chip>
               {isActive ? (
                 <Chip size="sm" tone="accent">
-                  {FILM_STRINGS.profileActive}
+                  {t("film.profileActive")}
                 </Chip>
               ) : null}
             </div>
 
             <div className="rounded-control border border-subtle bg-canvas px-3 py-2.5 text-meta">
               <p className="mb-1.5 font-medium text-primary">
-                {FILM_STRINGS.profileDeleteLossesIntro}
+                {t("film.profileDeleteLossesIntro")}
               </p>
               <ul className="list-disc space-y-1 pl-5 text-secondary">
-                {FILM_STRINGS.profileDeleteLosses.map((loss) => (
+                {profileDeleteLosses().map((loss) => (
                   <li key={loss}>{loss}</li>
                 ))}
               </ul>
@@ -343,7 +352,7 @@ export function DeleteProfileDialog({
 
             {isActive ? (
               <p className="text-micro text-secondary">
-                {FILM_STRINGS.profileDeleteActiveNote}
+                {t("film.profileDeleteActiveNote")}
               </p>
             ) : null}
 
@@ -353,15 +362,15 @@ export function DeleteProfileDialog({
 
         <AlertDialogFooter>
           <AlertDialogCancel disabled={submitting} onClick={onClose}>
-            {FILM_STRINGS.profileCancel}
+            {t("film.profileCancel")}
           </AlertDialogCancel>
           <AlertDialogAction
             loading={submitting}
             onClick={() => void handleConfirm()}
           >
             {submitting
-              ? FILM_STRINGS.profileDeleteLoading
-              : FILM_STRINGS.profileDeleteConfirm}
+              ? t("film.profileDeleteLoading")
+              : t("film.profileDeleteConfirm")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

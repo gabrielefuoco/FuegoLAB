@@ -2,9 +2,9 @@ import { lazy } from "react";
 import { Clapperboard } from "lucide-react";
 import { definePlugin } from "@fuegolab/shared/plugin-validation";
 import type { FrontendAppManifest } from "@/core/registry/types";
+import { t } from "@/core/i18n/strings.it";
 import { filmCapabilities } from "../capabilities";
 import { filmHitlRenderers } from "./hitl/filmHitlRenderers";
-import { FILM_STRINGS } from "./strings";
 
 /**
  * Manifest web del plugin YACA (`film`).
@@ -14,15 +14,15 @@ import { FILM_STRINGS } from "./strings";
  */
 export const filmManifest: FrontendAppManifest = definePlugin({
   id: "film",
-  name: FILM_STRINGS.appName,
-  tagline: FILM_STRINGS.appTagline,
+  name: t("film.appName"),
+  tagline: t("film.appTagline"),
   basePath: "/film",
   icon: Clapperboard,
   category: "vita",
   layout: "focus",
   hasPanel: true,
   frame: "core",
-  defaultInstanceName: FILM_STRINGS.defaultInstanceName,
+  defaultInstanceName: t("film.defaultInstanceName"),
   agents: [
     {
       id: "yaca",
@@ -30,12 +30,12 @@ export const filmManifest: FrontendAppManifest = definePlugin({
       // seminata nel workspace dal Core e letta dal modello col tool `read`.
       workspace: true,
       icon: Clapperboard,
-      name: FILM_STRINGS.agentName,
-      description: FILM_STRINGS.agentDescription,
+      name: t("film.agentName"),
+      description: t("film.agentDescription"),
       starters: [
-        FILM_STRINGS.starter1,
-        FILM_STRINGS.starter2,
-        FILM_STRINGS.starter3,
+        t("film.starter1"),
+        t("film.starter2"),
+        t("film.starter3"),
       ],
     },
   ],

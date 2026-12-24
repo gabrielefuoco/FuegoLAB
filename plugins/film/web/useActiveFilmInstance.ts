@@ -1,7 +1,7 @@
+import { t } from "@/core/i18n/strings.it";
 import { useActiveInstance } from "@/core/instances";
-import { FILM_STRINGS } from "./strings";
 
 /** Quale istanza YACA (`film`) si sta guardando: stessa regola condivisa del guscio. */
 export function useActiveFilmInstance() {
-  return useActiveInstance("film", "/film", [FILM_STRINGS.panelLabel]);
+  return useActiveInstance("film", "/film", [t("film.panelLabel")]);
 }
