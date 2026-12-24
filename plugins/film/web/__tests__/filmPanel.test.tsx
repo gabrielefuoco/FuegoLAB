@@ -67,6 +67,57 @@ function findButton(container: HTMLElement, label: string): HTMLButtonElement | 
   );
 }
 
+async function openProfileSheet(container: HTMLElement): Promise<HTMLElement> {
+  const trigger = container.querySelector(
+    '[data-testid="film-profile-selector"]',
+  ) as HTMLButtonElement | null;
+  if (!trigger) throw new Error("Selettore profilo compatto non trovato");
+  act(() => trigger.click());
+  await flush(40);
+  const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement | null;
+  if (!dialog) throw new Error("Foglio cambio profilo non aperto");
+  return dialog;
+}
+
+async function openRowMenu(
+  container: HTMLElement,
+  rowName: string,
+): Promise<HTMLElement> {
+  const trigger = container.querySelector(
+    `button[aria-label='Azioni riga "${rowName}"']`,
+  ) as HTMLButtonElement | null;
+  if (!trigger) throw new Error(`Trigger menu ⋯ non trovato per "${rowName}"`);
+  act(() => {
+    trigger.focus();
+    trigger.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+  });
+  await flush(40);
+  const menu = document.body.querySelector('[role="menu"]') as HTMLElement | null;
+  if (!menu) throw new Error(`Menu ⋯ non aperto per "${rowName}"`);
+  return menu;
+}
+
+function clickMenuItem(menu: HTMLElement, label: string) {
+  const item = [...menu.querySelectorAll('[role="menuitem"]')].find((el) =>
+    el.textContent?.includes(label),
+  ) as HTMLElement | undefined;
+  if (!item) throw new Error(`Voce menu "${label}" non trovata`);
+  act(() => {
+    item.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+}
+
+async function openSettingsTab(container: HTMLElement) {
+  const settingsTab = [...container.querySelectorAll('[role="tab"]')].find((el) =>
+    el.textContent?.includes("Impostazioni"),
+  ) as HTMLButtonElement | undefined;
+  if (!settingsTab) throw new Error("Tab Impostazioni non trovato");
+  act(() => settingsTab.click());
+  await flush(40);
+}
+
 afterEach(() => {
   act(() => radice?.unmount());
   radice = null;
@@ -167,11 +218,14 @@ describe("FilmPanelView", () => {
       requests.some((req) => req.url.includes("/secrets/")),
     ).toBe(false);
 
-    expect(container.textContent).toContain("Collegato");
-    expect(container.textContent).toContain("Generale");
+    expect(container.textContent).not.toContain("Collegato");
     expect(container.textContent).toContain("Anime");
     expect(container.textContent).toContain("anime");
-    expect(container.querySelector('[data-profile-id="p_ani"]')?.getAttribute("data-active")).toBe(
+
+    const sheet = await openProfileSheet(container);
+    expect(sheet.textContent).toContain("Generale");
+    expect(sheet.textContent).toContain("Anime");
+    expect(sheet.querySelector('[data-profile-id="p_ani"]')?.getAttribute("data-active")).toBe(
       "true",
     );
   });
@@ -292,17 +346,25 @@ describe("FilmPanelView", () => {
     );
     await flush();
 
-    expect(container.textContent).toContain("Principale");
-    expect(container.textContent).toContain("generale");
     expect(container.textContent).toContain("Piccoli");
     expect(container.textContent).toContain("bambini");
-    expect(container.textContent).toContain("Attivo");
-    expect(container.querySelector('[data-profile-id="p1"]')?.getAttribute("data-active")).toBe(
+    expect(container.textContent).not.toContain("Collegato");
+
+    const sheet = await openProfileSheet(container);
+    expect(sheet.textContent).toContain("Principale");
+    expect(sheet.textContent).toContain("generale");
+    expect(sheet.textContent).toContain("Piccoli");
+    expect(sheet.textContent).toContain("bambini");
+    expect(sheet.querySelector('[data-profile-id="p1"]')?.getAttribute("data-active")).toBe(
       "false",
     );
-    expect(container.querySelector('[data-profile-id="p2"]')?.getAttribute("data-active")).toBe(
+    expect(sheet.querySelector('[data-profile-id="p2"]')?.getAttribute("data-active")).toBe(
       "true",
     );
+    act(() => {
+      (sheet.querySelector('button[aria-label="Chiudi"]') as HTMLButtonElement | null)?.click();
+    });
+    await flush(30);
 
     const btn = findButton(container, "Disconnetti");
     expect(btn).toBeDefined();
@@ -411,8 +473,11 @@ describe("FilmPanelView", () => {
 
     expect(container.querySelector('[data-testid="film-empty-snapshot"]')).not.toBeNull();
     expect(container.textContent).toContain("Nessuna istantanea viva");
-    expect(container.textContent).toContain("Mai compilata");
-    expect(container.textContent).toContain("Cura v0");
+    // Home minimale: niente stato/date/versione cura quando non ci sono avvisi eccezionali.
+    expect(container.querySelector('[data-testid="film-state-banner"]')).toBeNull();
+    expect(container.querySelector('[data-testid="film-home-alerts"]')).toBeNull();
+    expect(container.textContent).not.toContain("Mai compilata");
+    expect(container.textContent).not.toContain("Cura v0");
   });
 
   test("home con righe, poster da YACA, fallback errore riga, banner segnaliDopo, switch profilo e Installa in Stremio", async () => {
@@ -613,13 +678,16 @@ describe("FilmPanelView", () => {
     );
     await flush(60);
 
-    // Banner stato con versione cura, esito e avviso segnaliDopo
-    expect(container.textContent).toContain("Cura v3");
-    expect(container.textContent).toContain("ok");
-    expect(container.textContent).toContain("Segnali dopo: 2");
+    // Home minimale: nessun banner stato/versione cura/server; solo l'avviso eccezionale segnaliDopo
+    expect(container.querySelector('[data-testid="film-state-banner"]')).toBeNull();
+    expect(container.textContent).not.toContain("Cura v3");
+    expect(container.textContent).not.toContain("Segnali dopo: 2");
+    expect(container.textContent).not.toContain("Collegato");
+    expect(container.textContent).not.toContain("Server:");
+    expect(container.textContent).not.toContain("Installa in Stremio");
     expect(container.textContent).toContain("2 nuovi segnali");
 
-    // Righe ordinate con poster, fallback errore singola riga e fallback catalog_id null
+    // Righe ordinate con poster (solo titolo, niente anno), fallback errore e fallback catalog_id null
     const rowNodes = [...container.querySelectorAll("[data-row-id]")];
     expect(rowNodes.map((n) => n.getAttribute("data-row-id"))).toEqual([
       "r_1",
@@ -628,21 +696,19 @@ describe("FilmPanelView", () => {
     ]);
     const posterImg = container.querySelector('img[alt="Matrix"]') as HTMLImageElement | null;
     expect(posterImg?.getAttribute("src")).toBe("https://yaca.test/posters/matrix.jpg");
-    expect(container.textContent).toContain("1999");
+    expect(container.textContent).not.toContain("1999");
+    expect(container.textContent).not.toContain("Accesa");
+    expect(container.textContent).not.toContain("Spenta");
+    expect(container.textContent).not.toContain("Motore");
+    expect(container.textContent).not.toContain("Agente");
     expect(container.textContent).toContain("Timeout anteprima");
     expect(container.textContent).toContain("TMDB 604");
 
-    // Installa in Stremio mostra URL del manifest
-    const installBtn = findButton(container, "Installa in Stremio");
-    expect(installBtn).toBeDefined();
-    act(() => installBtn!.click());
-    await flush(60);
-    expect(container.textContent).toContain("https://yaca.test/usr_1/v2/manifest.json");
-
-    // Switch profilo chiama POST /api/film/profili/attiva e ricarica Home
+    // Switch profilo via selettore compatto chiama POST /api/film/profili/attiva e ricarica Home
     const prevStateCalls = stateFetchCount;
     const prevRowsCalls = rowsFetchCount;
-    const animeBtn = container.querySelector('[data-profile-id="p2"] button') as HTMLButtonElement;
+    const sheet = await openProfileSheet(container);
+    const animeBtn = sheet.querySelector('[data-profile-id="p2"] button') as HTMLButtonElement;
     act(() => animeBtn.click());
     await flush(80);
 
@@ -650,12 +716,12 @@ describe("FilmPanelView", () => {
     expect(switchCalls[0]?.body).toEqual({ profileId: "p2" });
     expect(stateFetchCount > prevStateCalls).toBe(true);
     expect(rowsFetchCount > prevRowsCalls).toBe(true);
-    expect(container.querySelector('[data-profile-id="p2"]')?.getAttribute("data-active")).toBe(
-      "true",
-    );
+    expect(
+      container.querySelector('[data-testid="film-profile-selector"]')?.textContent,
+    ).toContain("Anime");
     expect(container.textContent).toContain("Anime della sera");
     expect(container.textContent).toContain("La città incantata");
-    expect(container.textContent).toContain("Cura v5");
+    expect(container.querySelector('[data-testid="film-home-alerts"]')).toBeNull();
 
     // Tab Esplora carica i cataloghi del profilo attivo
     const esploraTab = [...container.querySelectorAll('[role="tab"]')].find((el) =>
@@ -882,11 +948,9 @@ describe("FilmPanelView", () => {
         container.querySelector('[data-row-id="r_1"]')?.getAttribute("data-row-state"),
       ).toBe("spenta");
 
-      // 2) Subito dopo, sposta r_2 in su → riordina e resetta il debounce!
-      const moveUpBtn = container.querySelector(
-        'button[aria-label=\'Sposta "Thriller" in su\']',
-      ) as HTMLButtonElement;
-      act(() => moveUpBtn.click());
+      // 2) Subito dopo, apre il menu ⋯ di r_2 e clicca «Sposta su» → riordina e resetta il debounce!
+      const moveMenu = await openRowMenu(container, "Thriller");
+      clickMenuItem(moveMenu, "Sposta su");
       await flush(60);
 
       // Due PUT serializzate con expectedVersion incrementale (2 poi 3)
@@ -924,11 +988,9 @@ describe("FilmPanelView", () => {
       expect(compileCount).toBe(1);
       expect(container.textContent).toContain("Compilazione completata");
 
-      // 3) Rinomina inline: >32 caratteri rifiutato lato client, poi errore server mostrato, poi successo
-      const renameBtn = container.querySelector(
-        'button[aria-label=\'Rinomina riga "Sci-fi"\']',
-      ) as HTMLButtonElement;
-      act(() => renameBtn.click());
+      // 3) Rinomina inline dal menu ⋯: >32 caratteri rifiutato lato client, poi errore server mostrato, poi successo
+      const renameMenu = await openRowMenu(container, "Sci-fi");
+      clickMenuItem(renameMenu, "Rinomina");
       await flush(20);
 
       const nameInput = container.querySelector(
@@ -1920,6 +1982,7 @@ describe("FilmPanelView — gestione profili-persona (ticket 12)", () => {
       <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
     );
     await flush(60);
+    await openSettingsTab(container);
 
     const openBtn = findButton(container, "Nuovo profilo");
     expect(openBtn).toBeDefined();
@@ -2030,6 +2093,7 @@ describe("FilmPanelView — gestione profili-persona (ticket 12)", () => {
       <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
     );
     await flush(60);
+    await openSettingsTab(container);
 
     const renameBtn = container.querySelector(
       'button[aria-label=\'Rinomina profilo "Anime"\']',
@@ -2138,6 +2202,7 @@ describe("FilmPanelView — gestione profili-persona (ticket 12)", () => {
       <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
     );
     await flush(60);
+    await openSettingsTab(container);
 
     // Apri e annulla
     act(() =>
@@ -2358,12 +2423,7 @@ describe("FilmPanelView — struttura tre tab, scroll e header unico (ticket 07)
     // Query Esplora non parte finché il tab non è attivo.
     expect(exploreCalls).toBe(0);
 
-    // Stato locale della Home (es. «Installa in Stremio» aperto) sopravvive al cambio tab.
-    const installBtn = findButton(container, "Installa in Stremio")!;
-    act(() => installBtn.click());
-    await flush(60);
-    expect(container.textContent).toContain("https://yaca.test/usr_1/v1/manifest.json");
-
+    // Cambio profilo aperto in Home sopravvive? Verifica cambio tab pulito verso Esplora/Impostazioni/Home.
     act(() => tabs[1]!.click());
     await flush(60);
     expect(container.querySelector("#film-panel-esplora")).not.toBeNull();
@@ -2375,10 +2435,224 @@ describe("FilmPanelView — struttura tre tab, scroll e header unico (ticket 07)
     expect(settingsPanel).not.toBeNull();
     expect(settingsPanel!.textContent).toContain("Impostazioni");
 
-    // Tornando a Home lo stato aperto resta invariato.
+    // Tornando a Home il selettore profilo compatto e il pannello Home restano visibili senza refetch Esplora.
     act(() => tabs[0]!.click());
     await flush(40);
     expect(container.querySelector("#film-panel-home")).not.toBeNull();
-    expect(container.textContent).toContain("https://yaca.test/usr_1/v1/manifest.json");
+    expect(container.querySelector('[data-testid="film-profile-selector"]')).not.toBeNull();
+    expect(exploreCalls).toBe(1);
+  });
+});
+
+describe("FilmPanelView — Home minimale (ticket 08)", () => {
+  test("selettore profilo compatto mostra emoji/nome/tipo, permette cambio e rimanda a Impostazioni", async () => {
+    const switchCalls: unknown[] = [];
+    let activeProfileId = "p1";
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url.startsWith("/api/film/status?")) {
+        return json({
+          connected: true,
+          status: "ok",
+          profiles: [
+            { id: "p1", name: "Cinema", emoji: "🍿", tipo: "generale", attivo: activeProfileId === "p1" },
+            { id: "p2", name: "Anime", tipo: "anime", attivo: activeProfileId === "p2" },
+          ],
+          activeProfileId,
+          baseUrl: "https://yaca.test",
+        });
+      }
+      if (url.startsWith("/api/film/profili?") && method === "GET") {
+        return json({
+          profiles: [
+            { id: "p1", name: "Cinema", emoji: "🍿", tipo: "generale", attivo: activeProfileId === "p1" },
+            { id: "p2", name: "Anime", tipo: "anime", attivo: activeProfileId === "p2" },
+          ],
+          activeProfileId,
+        });
+      }
+      if (url.startsWith("/api/film/profili/attiva?") && method === "POST") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { profileId: string };
+        switchCalls.push(body);
+        activeProfileId = body.profileId;
+        return json({
+          profiles: [
+            { id: "p1", name: "Cinema", emoji: "🍿", tipo: "generale", attivo: activeProfileId === "p1" },
+            { id: "p2", name: "Anime", tipo: "anime", attivo: activeProfileId === "p2" },
+          ],
+          activeProfileId,
+        });
+      }
+      if (url.startsWith("/api/film/state?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+          profilo: { id: activeProfileId, nome: "Cinema", tipo: "generale", attivo: true },
+          semi: { totale: 0, loved: 0, liked: 0, watched: 0, libreria: 0 },
+          righe: [],
+          cura: { versione: 1, operazioni: 0, aggiornataIl: null },
+          compilata: { il: "2026-12-20T10:00:00Z", durataMs: 500, esito: "ok" },
+          segnaliDopo: 0,
+        });
+      }
+      if (url.startsWith("/api/film/rows?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+          totaleRighe: 0,
+          troncato: false,
+          righe: [],
+        });
+      }
+      if (url.startsWith("/api/film/cure?")) {
+        return json({ profileId: activeProfileId, versione: 1, operazioni: [], aggiornataIl: null });
+      }
+      if (url.startsWith("/api/film/istantanee?")) {
+        return json({ profileId: activeProfileId, istantanee: [] });
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(60);
+
+    const selector = container.querySelector(
+      '[data-testid="film-profile-selector"]',
+    ) as HTMLButtonElement;
+    expect(selector.textContent).toContain("🍿");
+    expect(selector.textContent).toContain("Cinema");
+    expect(selector.textContent).toContain("generale");
+    expect(selector.className).toContain("min-h-[44px]");
+
+    // Cambio profilo tramite sheet
+    let sheet = await openProfileSheet(container);
+    act(() => {
+      (sheet.querySelector('[data-profile-id="p2"] button') as HTMLButtonElement).click();
+    });
+    await flush(60);
+    expect(switchCalls).toEqual([{ profileId: "p2" }]);
+    expect(selector.textContent).toContain("Anime");
+    expect(selector.textContent).toContain("anime");
+
+    // Voce «Gestisci profili» porta alla tab Impostazioni
+    sheet = await openProfileSheet(container);
+    const manageBtn = findButton(sheet, "Gestisci profili");
+    expect(manageBtn).toBeDefined();
+    act(() => manageBtn!.click());
+    await flush(40);
+    expect(container.querySelector("#film-panel-impostazioni")).not.toBeNull();
+    expect(findButton(container, "Nuovo profilo")).toBeDefined();
+  });
+
+  test("riga minimale: tap target ≥44px su ⋯, niente chip Accesa/Motore, poster solo titolo, avviso solo quando serve", async () => {
+    let lastCompileError: { message: string } | null = null;
+    let segnaliDopo = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/film/status?")) {
+        return json({
+          connected: true,
+          status: "ok",
+          profiles: [{ id: "p1", name: "Principale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+          baseUrl: "https://yaca.test",
+        });
+      }
+      if (url.startsWith("/api/film/profili?")) {
+        return json({
+          profiles: [{ id: "p1", name: "Principale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+        });
+      }
+      if (url.startsWith("/api/film/state?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+          profilo: { id: "p1", nome: "Principale", tipo: "generale", attivo: true },
+          semi: { totale: 1, loved: 1, liked: 0, watched: 0, libreria: 0 },
+          righe: [],
+          cura: { versione: 2, operazioni: 1, aggiornataIl: null },
+          compilata: lastCompileError
+            ? { il: "2026-12-20T10:00:00Z", durataMs: 500, esito: "errore", errore: lastCompileError }
+            : { il: "2026-12-20T10:00:00Z", durataMs: 500, esito: "ok" },
+          segnaliDopo,
+        });
+      }
+      if (url.startsWith("/api/film/rows?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+          totaleRighe: 1,
+          troncato: false,
+          righe: [
+            {
+              rowId: "r_off",
+              catalog_id: "yaca_r_off_movie",
+              nome: "Riga spenta",
+              ordine: 1,
+              origine: "motore",
+              stato: "spenta",
+              medium: "movie",
+              semi: [],
+              cardSorgente: "anteprima",
+              card: [
+                {
+                  id: "tmdb:movie:1",
+                  titolo: "Inception",
+                  anno: 2010,
+                  poster: "https://yaca.test/posters/inception.jpg",
+                },
+              ],
+            },
+          ],
+        });
+      }
+      if (url.startsWith("/api/film/cure?")) {
+        return json({ profileId: "p1", versione: 2, operazioni: [], aggiornataIl: null });
+      }
+      if (url.startsWith("/api/film/istantanee?")) {
+        return json({ profileId: "p1", istantanee: [] });
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(60);
+
+    // Nessun avviso quando esito ok e segnaliDopo === 0
+    expect(container.querySelector('[data-testid="film-home-alerts"]')).toBeNull();
+    expect(container.querySelector('[data-testid="film-state-banner"]')).toBeNull();
+
+    // Tap target ≥44px sul trigger ⋯ e niente chip Accesa/Motore
+    const menuTrigger = container.querySelector(
+      'button[aria-label=\'Azioni riga "Riga spenta"\']',
+    ) as HTMLButtonElement;
+    expect(menuTrigger).not.toBeNull();
+    expect(menuTrigger.className).toContain("min-h-[44px]");
+    expect(menuTrigger.className).toContain("min-w-[44px]");
+
+    // Poster: solo titolo, niente anno; riga spenta con opacity-55
+    expect(container.textContent).toContain("Inception");
+    expect(container.textContent).not.toContain("2010");
+    expect(container.querySelector('[data-row-id="r_off"]')?.innerHTML).toContain("opacity-55");
+
+    // Smonta e rimonta con errore compilazione e segnali nuovi → avvisi eccezionali visibili
+    act(() => radice?.unmount());
+    radice = null;
+    document.body.innerHTML = "";
+    lastCompileError = { message: "Motore non raggiungibile" };
+    segnaliDopo = 1;
+
+    const containerWithAlert = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(60);
+    const alerts = containerWithAlert.querySelector('[data-testid="film-home-alerts"]');
+    expect(alerts).not.toBeNull();
+    expect(alerts!.textContent).toContain("Motore non raggiungibile");
+    expect(alerts!.textContent).toContain("1 nuovo segnale");
   });
 });

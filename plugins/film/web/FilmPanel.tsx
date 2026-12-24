@@ -11,9 +11,7 @@ import { t } from "@/core/i18n/strings.it";
 import { useCurrentUserId, volatileQueryOptions } from "@/core/data";
 import {
   Button,
-  Chip,
   ErrorBanner,
-  IconButton,
   QueryRetryState,
   UnderlineTabs,
 } from "@/core/ui";
@@ -21,7 +19,6 @@ import {
   FilmApiError,
   fetchFilmCure,
   fetchFilmExplore,
-  fetchFilmInstall,
   fetchFilmProfiles,
   fetchFilmRows,
   fetchFilmSnapshots,
@@ -38,7 +35,6 @@ import {
   type FilmExploreDto,
   type FilmExploreEntryDto,
   type FilmHydratedRowDto,
-  type FilmInstallDto,
   type FilmProfilesDto,
   type FilmRowsDto,
   type FilmSnapshotsDto,
@@ -58,11 +54,11 @@ import {
   getOrderedActiveEntries,
 } from "./ExploreSection";
 import {
+  CompactProfileSelector,
   CompileBannerView,
-  InstallCard,
+  HomeAlertsBanner,
   ProfileSwitcherCard,
   RowsSection,
-  StateBannerCard,
   type CompileBannerState,
 } from "./FilmHomeSections";
 import { OnboardingForm } from "./OnboardingForm";
@@ -302,9 +298,7 @@ export function FilmPanelView({
             userId={userId}
             status={status}
             isOwner={isOwner}
-            refreshing={statusQuery.isFetching}
             disconnecting={disconnecting}
-            onRefresh={refreshStatus}
             onDisconnect={() => void handleDisconnect()}
           />
         ) : null}
@@ -318,9 +312,7 @@ interface ConnectedViewProps {
   userId: string;
   status: FilmStatusDto;
   isOwner: boolean;
-  refreshing: boolean;
   disconnecting: boolean;
-  onRefresh: () => void;
   onDisconnect: () => void;
 }
 
@@ -329,15 +321,12 @@ function ConnectedView({
   userId,
   status,
   isOwner,
-  refreshing,
   disconnecting,
-  onRefresh,
   onDisconnect,
 }: ConnectedViewProps) {
   const queryClient = useQueryClient();
   const keys = filmKeys(userId, instanceId);
   const [activeTab, setActiveTab] = useState<FilmPanelTab>("home");
-  const [installOpen, setInstallOpen] = useState(false);
 
   const [optimisticRows, setOptimisticRows] = useState<FilmHydratedRowDto[] | null>(
     null,
@@ -400,13 +389,6 @@ function ConnectedView({
     queryKey: keys.explore,
     queryFn: () => fetchFilmExplore(instanceId),
     enabled: activeTab === "esplora",
-    ...volatileQueryOptions,
-  });
-
-  const installQuery = useQuery<FilmInstallDto>({
-    queryKey: keys.install,
-    queryFn: () => fetchFilmInstall(instanceId),
-    enabled: installOpen,
     ...volatileQueryOptions,
   });
 
@@ -893,34 +875,6 @@ function ConnectedView({
     },
   });
 
-  const handleRefreshAll = () => {
-    profileActions.setSwitchError(null);
-    setCuraNoticeError(null);
-    setExploreActionError(null);
-    setRestoreError(null);
-    setExploreResetNonce((n) => n + 1);
-    onRefresh();
-    void Promise.all([
-      queryClient.invalidateQueries({ queryKey: keys.profiles }),
-      queryClient.invalidateQueries({ queryKey: keys.state }),
-      queryClient.invalidateQueries({ queryKey: keys.rows }),
-      queryClient.invalidateQueries({ queryKey: keys.cure }),
-      queryClient.invalidateQueries({ queryKey: keys.snapshots }),
-      queryClient.invalidateQueries({ queryKey: keys.explore }),
-      ...(installOpen
-        ? [queryClient.invalidateQueries({ queryKey: keys.install })]
-        : []),
-    ]);
-  };
-
-  const anyRefreshing =
-    refreshing ||
-    stateQuery.isFetching ||
-    rowsQuery.isFetching ||
-    cureQuery.isFetching ||
-    snapshotsQuery.isFetching ||
-    exploreQuery.isFetching;
-
   const canEditRows = Boolean(cureQuery.data) && !restoreSnapshotMutation.isPending;
 
   const tabItems = [
@@ -931,38 +885,6 @@ function ConnectedView({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2 pb-1">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <Chip size="sm" tone="accent" className="shrink-0">
-            <span
-              className="h-1.5 w-1.5 shrink-0 rounded-badge bg-current"
-              aria-hidden="true"
-            />
-            {t("film.connectedBadge")}
-          </Chip>
-          <span
-            className="min-w-0 truncate text-micro text-muted"
-            title={`${t("film.serverLabel")}: ${status.baseUrl}`}
-          >
-            {t("film.serverLabel")}: {status.baseUrl}
-          </span>
-        </div>
-        <IconButton
-          variant="bare"
-          size="sm"
-          aria-label={t("film.refreshButton")}
-          title={t("film.refreshButton")}
-          disabled={anyRefreshing}
-          onClick={handleRefreshAll}
-        >
-          <RefreshCw
-            className={anyRefreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"}
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        </IconButton>
-      </div>
-
       <UnderlineTabs
         items={tabItems}
         value={activeTab}
@@ -979,7 +901,7 @@ function ConnectedView({
           aria-labelledby="film-tab-home"
           className="space-y-4"
         >
-          <ProfileSwitcherCard
+          <CompactProfileSelector
             profiles={profiles}
             activeProfileId={activeProfileId}
             switchingId={
@@ -994,71 +916,13 @@ function ConnectedView({
               if (profileId === activeProfileId) return;
               profileActions.activateMutation.mutate(profileId);
             }}
-            onOpenCreate={() => {
-              profileActions.setCreateProfileError(null);
-              profileActions.setCreateDialogOpen(true);
-            }}
-            onOpenRename={(profile) => {
-              profileActions.setRenameProfileError(null);
-              profileActions.setRenamingProfile(profile);
-            }}
-            onOpenDelete={(profile) => {
-              profileActions.setDeleteProfileError(null);
-              profileActions.setDeletingProfile(profile);
-            }}
+            onManageProfiles={() => setActiveTab("impostazioni")}
           />
 
-          <CreateProfileDialog
-            open={profileActions.createDialogOpen}
-            submitting={profileActions.createProfilePending}
-            error={profileActions.createProfileError}
-            onClose={() => {
-              profileActions.setCreateDialogOpen(false);
-              profileActions.setCreateProfileError(null);
-            }}
-            onSubmit={profileActions.handleCreateProfile}
-          />
-
-          <RenameProfileDialog
-            profile={profileActions.renamingProfile}
-            submitting={profileActions.renameProfilePending}
-            error={profileActions.renameProfileError}
-            onClose={() => {
-              profileActions.setRenamingProfile(null);
-              profileActions.setRenameProfileError(null);
-            }}
-            onSubmit={profileActions.handleRenameProfile}
-          />
-
-          <DeleteProfileDialog
-            profile={profileActions.deletingProfile}
-            isActive={
-              profileActions.deletingProfile !== null &&
-              (activeProfileId !== null
-                ? profileActions.deletingProfile.id === activeProfileId
-                : profileActions.deletingProfile.attivo)
-            }
-            submitting={profileActions.deleteProfilePending}
-            error={profileActions.deleteProfileError}
-            onClose={() => {
-              profileActions.setDeletingProfile(null);
-              profileActions.setDeleteProfileError(null);
-            }}
-            onConfirm={profileActions.handleDeleteProfile}
-          />
-
-          <StateBannerCard
-            query={stateQuery}
+          <HomeAlertsBanner
+            state={stateQuery.data}
             compileBanner={compileBanner}
             curaNoticeError={curaNoticeError}
-            onRetry={() => void stateQuery.refetch({ cancelRefetch: false })}
-          />
-
-          <InstallCard
-            open={installOpen}
-            query={installQuery}
-            onToggle={() => setInstallOpen((prev) => !prev)}
-            onRetry={() => void installQuery.refetch({ cancelRefetch: false })}
           />
 
           {cureQuery.isError && !cureQuery.data ? (
@@ -1138,14 +1002,84 @@ function ConnectedView({
           role="tabpanel"
           id="film-panel-impostazioni"
           aria-labelledby="film-tab-impostazioni"
-          className="space-y-3"
+          className="space-y-4"
         >
-          <h3 className="text-body font-medium text-primary">
-            {t("film.settingsTitle")}
-          </h3>
-          <p className="text-meta text-secondary">
-            {t("film.settingsPlaceholder")}
-          </p>
+          <ProfileSwitcherCard
+            profiles={profiles}
+            activeProfileId={activeProfileId}
+            switchingId={
+              profileActions.activateMutation.isPending
+                ? profileActions.activateMutation.variables ?? null
+                : null
+            }
+            error={profileActions.switchError}
+            notice={profileActions.profileNotice}
+            onSelect={(profileId) => {
+              if (profileActions.activateMutation.isPending) return;
+              if (profileId === activeProfileId) return;
+              profileActions.activateMutation.mutate(profileId);
+            }}
+            onOpenCreate={() => {
+              profileActions.setCreateProfileError(null);
+              profileActions.setCreateDialogOpen(true);
+            }}
+            onOpenRename={(profile) => {
+              profileActions.setRenameProfileError(null);
+              profileActions.setRenamingProfile(profile);
+            }}
+            onOpenDelete={(profile) => {
+              profileActions.setDeleteProfileError(null);
+              profileActions.setDeletingProfile(profile);
+            }}
+          />
+
+          <CreateProfileDialog
+            open={profileActions.createDialogOpen}
+            submitting={profileActions.createProfilePending}
+            error={profileActions.createProfileError}
+            onClose={() => {
+              profileActions.setCreateDialogOpen(false);
+              profileActions.setCreateProfileError(null);
+            }}
+            onSubmit={profileActions.handleCreateProfile}
+          />
+
+          <RenameProfileDialog
+            profile={profileActions.renamingProfile}
+            submitting={profileActions.renameProfilePending}
+            error={profileActions.renameProfileError}
+            onClose={() => {
+              profileActions.setRenamingProfile(null);
+              profileActions.setRenameProfileError(null);
+            }}
+            onSubmit={profileActions.handleRenameProfile}
+          />
+
+          <DeleteProfileDialog
+            profile={profileActions.deletingProfile}
+            isActive={
+              profileActions.deletingProfile !== null &&
+              (activeProfileId !== null
+                ? profileActions.deletingProfile.id === activeProfileId
+                : profileActions.deletingProfile.attivo)
+            }
+            submitting={profileActions.deleteProfilePending}
+            error={profileActions.deleteProfileError}
+            onClose={() => {
+              profileActions.setDeletingProfile(null);
+              profileActions.setDeleteProfileError(null);
+            }}
+            onConfirm={profileActions.handleDeleteProfile}
+          />
+
+          <div className="space-y-2 border-t border-subtle pt-4">
+            <h3 className="text-body font-medium text-primary">
+              {t("film.settingsTitle")}
+            </h3>
+            <p className="text-meta text-secondary">
+              {t("film.settingsPlaceholder")}
+            </p>
+          </div>
         </div>
       )}
 

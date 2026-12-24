@@ -1,11 +1,15 @@
+import { useState } from "react";
 import type { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Check,
+  ChevronDown,
   ExternalLink,
   Film,
   Loader2,
   Pencil,
   Plus,
+  Settings,
   Trash2,
   UserRound,
 } from "lucide-react";
@@ -17,6 +21,7 @@ import {
   ErrorBanner,
   IconButton,
   QueryRetryState,
+  ResponsiveSheet,
 } from "@/core/ui";
 import type {
   FilmHydratedRowDto,
@@ -39,6 +44,247 @@ export type CompileBannerState =
   | { phase: "ok"; durataMs?: number }
   | { phase: "conflict"; message: string }
   | { phase: "error"; message: string };
+
+export interface CompactProfileSelectorProps {
+  profiles: FilmProfileDto[];
+  activeProfileId: string | null;
+  switchingId: string | null;
+  error: string | null;
+  notice: string | null;
+  onSelect: (profileId: string) => void;
+  onManageProfiles: () => void;
+}
+
+/**
+ * Selettore profilo compatto per la Home minimale (ticket 08).
+ * Mostra solo il profilo attivo (emoji opzionale + nome + tipo in `text-data`);
+ * il tap apre un foglio responsivo per cambiare profilo o andare a Impostazioni.
+ */
+export function CompactProfileSelector({
+  profiles,
+  activeProfileId,
+  switchingId,
+  error,
+  notice,
+  onSelect,
+  onManageProfiles,
+}: CompactProfileSelectorProps) {
+  const [open, setOpen] = useState(false);
+
+  const activeProfile =
+    profiles.find((p) =>
+      activeProfileId !== null ? p.id === activeProfileId : p.attivo,
+    ) ??
+    profiles[0] ??
+    null;
+
+  return (
+    <section className="space-y-2">
+      <button
+        type="button"
+        data-testid="film-profile-selector"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={t("film.profileSelectorAria")}
+        disabled={switchingId !== null}
+        onClick={() => setOpen(true)}
+        className="tap-target flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-subtle bg-surface px-3 py-2 text-left transition-colors hover:bg-elevated disabled:cursor-wait disabled:opacity-60"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          {activeProfile?.emoji ? (
+            <span aria-hidden="true" className="shrink-0 text-body">
+              {activeProfile.emoji}
+            </span>
+          ) : (
+            <UserRound
+              className="h-4 w-4 shrink-0 text-muted"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          )}
+          <span className="truncate text-body font-medium text-primary">
+            {activeProfile ? activeProfile.name : t("film.profilesEmpty")}
+          </span>
+          {activeProfile ? (
+            <span className="shrink-0 text-data text-muted">
+              {yacaProfileTypeLabel(activeProfile.tipo)}
+            </span>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {switchingId ? (
+            <Loader2
+              className="h-3.5 w-3.5 animate-spin text-muted"
+              aria-hidden="true"
+            />
+          ) : null}
+          <ChevronDown
+            className="h-4 w-4 text-muted"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+        </div>
+      </button>
+
+      {switchingId ? (
+        <p role="status" className="text-micro text-muted">
+          {t("film.profileSwitching")}
+        </p>
+      ) : null}
+
+      {notice ? (
+        <div
+          role="status"
+          className="border-l-2 border-accent pl-3 py-0.5 text-micro text-secondary"
+        >
+          {notice}
+        </div>
+      ) : null}
+
+      {error ? <ErrorBanner message={error} /> : null}
+
+      <ResponsiveSheet
+        open={open}
+        onClose={() => setOpen(false)}
+        title={t("film.profileSelectorTitle")}
+        footer={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="min-h-[44px] w-full justify-start"
+            leadingIcon={<Settings className="h-4 w-4" strokeWidth={1.5} />}
+            onClick={() => {
+              setOpen(false);
+              onManageProfiles();
+            }}
+          >
+            {t("film.profileManageButton")}
+          </Button>
+        }
+      >
+        {profiles.length === 0 ? (
+          <p className="py-2 text-meta text-secondary">
+            {t("film.profilesEmpty")}
+          </p>
+        ) : (
+          <ul
+            className="divide-y divide-subtle"
+            aria-label={t("film.profilesTitle")}
+          >
+            {profiles.map((profile) => {
+              const isActive =
+                activeProfileId !== null
+                  ? profile.id === activeProfileId
+                  : profile.attivo;
+              return (
+                <li
+                  key={profile.id}
+                  data-profile-id={profile.id}
+                  data-active={isActive ? "true" : "false"}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={isActive}
+                    disabled={switchingId !== null}
+                    onClick={() => {
+                      setOpen(false);
+                      onSelect(profile.id);
+                    }}
+                    className={
+                      isActive
+                        ? "tap-target flex min-h-[44px] w-full cursor-default items-center justify-between gap-2 rounded-control bg-accent-soft px-3 py-2 text-left transition-colors"
+                        : "tap-target flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-control px-3 py-2 text-left transition-colors hover:bg-elevated disabled:cursor-wait disabled:opacity-60"
+                    }
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      {profile.emoji ? (
+                        <span aria-hidden="true" className="shrink-0 text-body">
+                          {profile.emoji}
+                        </span>
+                      ) : null}
+                      <span className="truncate text-body font-medium text-primary">
+                        {profile.name}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="text-data text-muted">
+                        {yacaProfileTypeLabel(profile.tipo)}
+                      </span>
+                      {isActive ? (
+                        <Check
+                          className="h-4 w-4 text-accent"
+                          strokeWidth={1.75}
+                          aria-label={t("film.profileActive")}
+                        />
+                      ) : null}
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </ResponsiveSheet>
+    </section>
+  );
+}
+
+/**
+ * Solo gli avvisi eccezionali della Home (compilazione in corso/esito/errore,
+ * errori cura e segnali nuovi). Quando tutto è normale non rende alcun ingombro.
+ */
+export function HomeAlertsBanner({
+  state,
+  compileBanner,
+  curaNoticeError,
+}: {
+  state?: FilmStateDto;
+  compileBanner: CompileBannerState;
+  curaNoticeError: string | null;
+}) {
+  const signalsAfter = state?.segnaliDopo ?? 0;
+  const lastCompileError =
+    compileBanner.phase !== "error" &&
+    state?.compilata?.esito === "errore" &&
+    state.compilata.errore?.message
+      ? state.compilata.errore.message
+      : null;
+
+  const hasAlerts =
+    Boolean(curaNoticeError) ||
+    compileBanner.phase !== "idle" ||
+    Boolean(lastCompileError) ||
+    signalsAfter > 0;
+
+  if (!hasAlerts) return null;
+
+  return (
+    <div data-testid="film-home-alerts" className="space-y-2">
+      {curaNoticeError ? <ErrorBanner message={curaNoticeError} /> : null}
+
+      <CompileBannerView compileBanner={compileBanner} />
+
+      {lastCompileError ? <ErrorBanner message={lastCompileError} /> : null}
+
+      {signalsAfter > 0 ? (
+        <div
+          role="status"
+          className="flex items-start gap-2 border-l-2 border-accent pl-3 py-0.5 text-micro text-primary"
+        >
+          <AlertTriangle
+            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent"
+            aria-hidden="true"
+          />
+          <span>
+            {signalsAfter === 1
+              ? t("film.signalsAfterWarningSingular")
+              : t("film.signalsAfterWarningPlural", { count: signalsAfter })}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export interface ProfileSwitcherCardProps {
   profiles: FilmProfileDto[];
