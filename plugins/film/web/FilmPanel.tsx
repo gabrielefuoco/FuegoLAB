@@ -1,11 +1,11 @@
 ﻿import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Clapperboard,
   Compass,
   Home,
   LogOut,
   RefreshCw,
+  Settings,
 } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { useCurrentUserId, volatileQueryOptions } from "@/core/data";
@@ -15,7 +15,6 @@ import {
   ErrorBanner,
   IconButton,
   QueryRetryState,
-  SectionHeader,
   UnderlineTabs,
 } from "@/core/ui";
 import {
@@ -80,7 +79,7 @@ import { useSerializedWriteQueue } from "./useSerializedWriteQueue";
 /** Pausa dall'ultima modifica della cura prima di far partire `POST /compile`. */
 export const COMPILE_DEBOUNCE_MS = 2000;
 
-type FilmPanelTab = "home" | "esplora";
+type FilmPanelTab = "home" | "esplora" | "impostazioni";
 
 export interface FilmPanelProps {
   instanceId?: string | null;
@@ -155,7 +154,6 @@ export interface FilmPanelViewProps {
 
 export function FilmPanelView({
   instanceId,
-  instanceName = null,
   role = null,
 }: FilmPanelViewProps) {
   const userId = useCurrentUserId();
@@ -201,13 +199,14 @@ export function FilmPanelView({
 
   const status = statusQuery.data;
 
+  // Radice scorrevole allineata a Libri/Viaggi (`scroll-slim ... overflow-y-auto`):
+  // il wrapper interno a flusso blocco impedisce al flex parent di comprimere le sezioni.
+  // Niente `SectionHeader` interno perché il `PanelHeader` del Core mostra già «YACA».
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-canvas">
-      <SectionHeader
-        title={instanceName ? `${t("film.appName")} · ${instanceName}` : t("film.appName")}
-        icon={<Clapperboard className="h-3.5 w-3.5" aria-hidden="true" />}
-      />
-
+    <div
+      data-testid="film-panel-scroll"
+      className="scroll-slim min-h-0 flex-1 overflow-y-auto bg-canvas"
+    >
       <div className="space-y-4 px-4 py-4">
         {notice ? (
           <div
@@ -927,6 +926,7 @@ function ConnectedView({
   const tabItems = [
     { id: "home" as const, label: t("film.tabHome"), icon: Home },
     { id: "esplora" as const, label: t("film.tabEsplora"), icon: Compass },
+    { id: "impostazioni" as const, label: t("film.tabImpostazioni"), icon: Settings },
   ];
 
   return (
@@ -1108,7 +1108,7 @@ function ConnectedView({
             onRetry={() => void snapshotsQuery.refetch({ cancelRefetch: false })}
           />
         </div>
-      ) : (
+      ) : activeTab === "esplora" ? (
         <div
           role="tabpanel"
           id="film-panel-esplora"
@@ -1132,6 +1132,20 @@ function ConnectedView({
             onMove={handleMoveExplore}
             onRetry={() => void exploreQuery.refetch({ cancelRefetch: false })}
           />
+        </div>
+      ) : (
+        <div
+          role="tabpanel"
+          id="film-panel-impostazioni"
+          aria-labelledby="film-tab-impostazioni"
+          className="space-y-3"
+        >
+          <h3 className="text-body font-medium text-primary">
+            {t("film.settingsTitle")}
+          </h3>
+          <p className="text-meta text-secondary">
+            {t("film.settingsPlaceholder")}
+          </p>
         </div>
       )}
 
