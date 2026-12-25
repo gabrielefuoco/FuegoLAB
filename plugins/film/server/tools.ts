@@ -1,5 +1,8 @@
+import fs from "node:fs";
+import path from "node:path";
 import { Type, type Static } from "typebox";
 import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
+import { workspaceDirFor } from "@core/workspace/paths";
 import {
   listPendingActionsByType,
   proposePendingAction,
@@ -1085,10 +1088,154 @@ export interface FilmToolsDeps {
    */
   invalidateTopics?: FilmTopicInvalidator;
   /**
+   * Workspace dell'istanza (usato nei test per verificare `persone/<slug>/*.md`
+   * senza dipendere da `DATA_DIR`). Default: `workspaceDirFor(instanceId)`.
+   */
+  workspaceDir?: string;
+  /**
    * Attese (ms) tra i retry di auto-compilazione su `409 compilazione_in_corso`.
    * Default `[350, 700]` (max 3 tentativi totali, ~1 s). Sovrascrivibile nei test.
    */
   compileRetryDelaysMs?: readonly number[];
+}
+
+const MAX_VOTE_EXAMPLES = 5;
+
+/**
+ * Normalizza il nome del profilo attivo nello slug usato per `persone/<slug>/`:
+ * minuscolo, senza accenti, spazi e caratteri non alfanumerici → `-`.
+ */
+export function slugProfilo(nome: string): string {
+  const slug = nome
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || "profilo";
+}
+
+function isRegularFile(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Restituisce solo slug, path relativi al workspace ed esistenza dei documenti del profilo:
+ * nessun contenuto viene letto né iniettato nello stato.
+ */
+function resolveProfileDocuments(
+  workspaceDir: string,
+  profileName: string,
+): {
+  slug: string;
+  gusti: { path: string; esiste: boolean };
+  scelte: { path: string; esiste: boolean };
+} {
+  const slug = slugProfilo(profileName);
+  const gustiRel = `persone/${slug}/gusti.md`;
+  const scelteRel = `persone/${slug}/scelte.md`;
+  return {
+    slug,
+    gusti: {
+      path: gustiRel,
+      esiste: isRegularFile(path.join(workspaceDir, "persone", slug, "gusti.md")),
+    },
+    scelte: {
+      path: scelteRel,
+      esiste: isRegularFile(path.join(workspaceDir, "persone", slug, "scelte.md")),
+    },
+  };
+}
+
+/**
+ * Seleziona i semi visti (`watched`) non ancora votati escludendo quelli già presenti
+ * in un post `film.voti` aperto dello stesso profilo (tranne il turno corrente, gestito
+ * dalla deduplica per chiave in `proponi_voti`). Usato sia da `stato` sia da `proponi_voti`.
+ */
+function collectUnvotedWatchedSeeds(
+  rawSeeds: unknown,
+  params: {
+    profileId: string | undefined;
+    ctx: ToolContext;
+    database?: HitlDatabase;
+  },
+): { seeds: YacaSeed[]; excludedCount: number } {
+  const seeded = normalizeYacaSeeds(Array.isArray(rawSeeds) ? rawSeeds : []);
+
+  // `/seeds` riporta il segnale più forte per `tmdbId`: `watched` significa visto e non ancora votato.
+  const watched = seeded
+    .map((seed, idx) => ({ seed, idx }))
+    .filter(({ seed }) => seed.tipo === "watched" && seed.tmdbId > 0)
+    .sort((a, b) => {
+      const ta = typeof a.seed.at === "string" ? Date.parse(a.seed.at) : Number.NaN;
+      const tb = typeof b.seed.at === "string" ? Date.parse(b.seed.at) : Number.NaN;
+      const aValid = Number.isFinite(ta);
+      const bValid = Number.isFinite(tb);
+      if (aValid && bValid && ta !== tb) return tb - ta;
+      if (aValid !== bValid) return aValid ? -1 : 1;
+      return a.idx - b.idx;
+    });
+
+  // Titoli già in un altro post voti aperto dello stesso profilo: si escludono
+  // prima di scegliere i più recenti, così più run senza utente accumulano card
+  // con titoli disgiunti invece di riproporre sempre i primi 5. Il turno corrente
+  // resta fuori dall'esclusione: lì la deduplica per chiave (filmVotesDedupeKey)
+  // decide, come prima (es. una richiesta con `quanti` più piccolo nello stesso turno).
+  const profileKey = params.profileId ?? "active";
+  const openIds = new Set<number>();
+  const openRows = listPendingActionsByType(
+    {
+      appId: params.ctx.appId,
+      actionType: FILM_VOTES_ACTION_TYPE,
+      userId: params.ctx.userId,
+      instanceId: params.ctx.chatInstanceId ?? null,
+    },
+    { database: params.database },
+  );
+  for (const row of openRows) {
+    if (row.chatId === params.ctx.chatId && row.turnId === params.ctx.turnId) continue;
+    let cardPayload: unknown;
+    try {
+      cardPayload = JSON.parse(row.payloadJson);
+    } catch {
+      continue;
+    }
+    const card = asRecord(cardPayload);
+    const cardProfile = asString(card.profileId) ?? "active";
+    if (cardProfile !== profileKey) continue;
+    for (const rawItem of Array.isArray(card.items) ? card.items : []) {
+      const item = asRecord(rawItem);
+      const id = item.tmdbId;
+      if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
+        openIds.add(id);
+      }
+    }
+  }
+
+  const excludedIds = new Set<number>();
+  const freshWatched = watched.filter(({ seed }) => {
+    const tmdbId = seed.tmdbId as number;
+    if (!openIds.has(tmdbId)) return true;
+    excludedIds.add(tmdbId);
+    return false;
+  });
+
+  const uniqueSeeds: YacaSeed[] = [];
+  const seenIds = new Set<string>();
+  for (const { seed } of freshWatched) {
+    // Identità canonica: `movie:1420` e `tv:1420` sono due titoli distinti.
+    const identita = seed.chiave ?? `#${seed.tmdbId}`;
+    if (seenIds.has(identita)) continue;
+    seenIds.add(identita);
+    uniqueSeeds.push(seed);
+  }
+
+  return { seeds: uniqueSeeds, excludedCount: excludedIds.size };
 }
 
 /** Backoff breve per i retry automatici su `409 compilazione_in_corso` (ticket film-v3/03). */
@@ -2467,14 +2614,56 @@ export function createTools(
       name: "stato",
       label: FILM_TOOL_LABELS.stato!,
       description:
-        "Legge lo stato compatto del profilo attivo (o di `profileId`): profilo (id, nome, tipo, attivo), conteggi dei semi, elenco sintetico delle righe con conteggio semi e stato, versione della cura, esito dell'ultima compilazione, `segnaliDopo` e versioni del grafo.",
+        "Legge lo stato compatto del profilo attivo (o di `profileId`): profilo (id, nome, tipo, attivo), conteggi dei semi, elenco sintetico delle righe con conteggio semi e stato, versione della cura, esito dell'ultima compilazione, `segnaliDopo`, versioni del grafo, `documenti` (slug, path ed esistenza di `gusti.md` e `scelte.md`, senza contenuto) e `voti` (`vistiSenzaVoto` ed `esempi`, esclusi i titoli già in un post voti aperto).",
       parameters: StateParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof StateParamsSchema>) {
         return runCall(async (instanceId) => {
-          const qs = buildQuery({ profileId: params.profileId });
-          return await yaca.requestForInstance(instanceId, `/api/agent/v1/state${qs}`, {
-            method: "GET",
-          });
+          const profileId = params.profileId?.trim() || undefined;
+          const qs = buildQuery({ profileId });
+          const statePayload = asRecord(
+            await yaca.requestForInstance(instanceId, `/api/agent/v1/state${qs}`, {
+              method: "GET",
+            }),
+          );
+          const profileName = asString(asRecord(statePayload.profilo).nome);
+          const documenti = profileName
+            ? resolveProfileDocuments(
+                deps.workspaceDir ?? workspaceDirFor(instanceId),
+                profileName,
+              )
+            : undefined;
+
+          // Conteggio dei titoli visti senza voto con la stessa logica di `proponi_voti`.
+          // Best-effort: se `/seeds` non è disponibile non blocca lo stato del profilo.
+          let voti: { vistiSenzaVoto: number; esempi: string[] } | undefined;
+          try {
+            const seedsPayload = asRecord(
+              await yaca.requestForInstance(instanceId, `/api/agent/v1/seeds${qs}`, {
+                method: "GET",
+              }),
+            );
+            if (Array.isArray(seedsPayload.semi)) {
+              const { seeds } = collectUnvotedWatchedSeeds(seedsPayload.semi, {
+                profileId,
+                ctx,
+                database: deps.database,
+              });
+              voti = {
+                vistiSenzaVoto: seeds.length,
+                esempi: seeds
+                  .slice(0, MAX_VOTE_EXAMPLES)
+                  .map((seed) => seed.titolo ?? seed.chiave ?? String(seed.tmdbId)),
+              };
+            }
+          } catch {
+            // Nessun blocco su `stato` se `/seeds` fallisce momentaneamente.
+          }
+
+          return {
+            ...statePayload,
+            ...(documenti ? { documenti } : {}),
+            ...(voti ? { voti } : {}),
+          };
         });
       },
     },
@@ -3596,80 +3785,15 @@ export function createTools(
               method: "GET",
             }),
           );
-          const rawSeeds = Array.isArray(payload.semi) ? payload.semi : [];
-          // I semi di YACA portano `medium` e `chiave`: normalizzarli qui evita di
-          // scartarli (era il buco che costringeva alla verifica incrociata sul titolo).
-          const seeded = normalizeYacaSeeds(rawSeeds);
-
-          // `/seeds` riporta il segnale più forte per `tmdbId`: `watched` significa visto e non ancora votato.
-          const watched = seeded
-            .map((seed, idx) => ({ seed, idx }))
-            .filter(({ seed }) => seed.tipo === "watched" && seed.tmdbId > 0)
-            .sort((a, b) => {
-              const ta = typeof a.seed.at === "string" ? Date.parse(a.seed.at) : Number.NaN;
-              const tb = typeof b.seed.at === "string" ? Date.parse(b.seed.at) : Number.NaN;
-              const aValid = Number.isFinite(ta);
-              const bValid = Number.isFinite(tb);
-              if (aValid && bValid && ta !== tb) return tb - ta;
-              if (aValid !== bValid) return aValid ? -1 : 1;
-              return a.idx - b.idx;
-            });
-
-          // Titoli già in un altro post voti aperto dello stesso profilo: si escludono
-          // prima di scegliere i più recenti, così più run senza utente accumulano card
-          // con titoli disgiunti invece di riproporre sempre i primi 5. Il turno corrente
-          // resta fuori dall'esclusione: lì la deduplica per chiave (filmVotesDedupeKey)
-          // decide, come prima (es. una richiesta con `quanti` più piccolo nello stesso turno).
-          const profileKey = profileId ?? "active";
-          const openIds = new Set<number>();
-          const openRows = listPendingActionsByType(
+          const { seeds: allUniqueSeeds, excludedCount } = collectUnvotedWatchedSeeds(
+            payload.semi,
             {
-              appId: ctx.appId,
-              actionType: FILM_VOTES_ACTION_TYPE,
-              userId: ctx.userId,
-              instanceId: ctx.chatInstanceId ?? null,
+              profileId,
+              ctx,
+              database: deps.database,
             },
-            { database: deps.database },
           );
-          for (const row of openRows) {
-            if (row.chatId === ctx.chatId && row.turnId === ctx.turnId) continue;
-            let cardPayload: unknown;
-            try {
-              cardPayload = JSON.parse(row.payloadJson);
-            } catch {
-              continue;
-            }
-            const card = asRecord(cardPayload);
-            const cardProfile = asString(card.profileId) ?? "active";
-            if (cardProfile !== profileKey) continue;
-            for (const rawItem of Array.isArray(card.items) ? card.items : []) {
-              const item = asRecord(rawItem);
-              const id = item.tmdbId;
-              if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
-                openIds.add(id);
-              }
-            }
-          }
-
-          const excludedIds = new Set<number>();
-          const freshWatched = watched.filter(({ seed }) => {
-            const tmdbId = seed.tmdbId as number;
-            if (!openIds.has(tmdbId)) return true;
-            excludedIds.add(tmdbId);
-            return false;
-          });
-          const excludedCount = excludedIds.size;
-
-          const uniqueSeeds: YacaSeed[] = [];
-          const seenIds = new Set<string>();
-          for (const { seed } of freshWatched) {
-            // Identità canonica: `movie:1420` e `tv:1420` sono due titoli distinti.
-            const identita = seed.chiave ?? `#${seed.tmdbId}`;
-            if (seenIds.has(identita)) continue;
-            seenIds.add(identita);
-            uniqueSeeds.push(seed);
-            if (uniqueSeeds.length >= quanti) break;
-          }
+          const uniqueSeeds = allUniqueSeeds.slice(0, quanti);
 
           if (uniqueSeeds.length === 0) {
             return textResult({
