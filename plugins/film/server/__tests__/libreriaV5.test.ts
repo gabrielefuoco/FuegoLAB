@@ -364,8 +364,13 @@ describe("ticket 09 (v5) — libreria.override e stato.libreriaSospette", () => 
     });
 
     const resWith = await hWith.run("stato");
+    expect(resWith.risoluzioniSospette).toBeUndefined();
     expect(resWith.libreriaSospette).toEqual({
       totale: 2,
+      perMotivo: {
+        "id-non-risolto": 1,
+        "titolo-ambiguo": 1,
+      },
       esempi: [
         {
           itemId: "tv:12477",
@@ -379,10 +384,6 @@ describe("ticket 09 (v5) — libreria.override e stato.libreriaSospette", () => 
           itemId: "tv:295778",
           titolo: "Scrubs",
           motivo: "titolo-ambiguo",
-          alternative: [
-            { itemId: "tv:295778", tmdbId: 295778, medium: "tv", name: "Scrubs", year: "2026" },
-            { itemId: "tv:4556", tmdbId: 4556, medium: "tv", name: "Scrubs", year: "2001" },
-          ],
           ignorato: true,
         },
       ],
@@ -390,7 +391,7 @@ describe("ticket 09 (v5) — libreria.override e stato.libreriaSospette", () => 
 
     const hWithout = createHarness();
     const resWithout = await hWithout.run("stato");
-    expect(resWithout.libreriaSospette).toEqual({ totale: 0, esempi: [] });
+    expect(resWithout.libreriaSospette).toEqual({ totale: 0, perMotivo: {}, esempi: [] });
   });
 });
 
