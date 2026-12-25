@@ -9,6 +9,14 @@ import {
   parseChiaveSeme,
   type SemeMedium,
 } from "../shared/cureEditing";
+import {
+  DEFAULT_YACA_READ_CACHE_TTL_MS,
+  buildReadCacheKey,
+  createReadCache,
+  isCacheableReadPath,
+  isWriteInvalidatingRequest,
+} from "./readCache";
+export { DEFAULT_YACA_READ_CACHE_TTL_MS } from "./readCache";
 
 /**
  * Client HTTP verso l'API YACA e il login Stremio (ticket 01).
@@ -33,6 +41,12 @@ export const DEFAULT_YACA_SEARCH_TIMEOUT_MS = 30_000;
 export const DEFAULT_YACA_SEARCH_RETRY_DELAYS_MS: readonly number[] = [350, 700];
 /** Tetto di concorrenza interna per le chiamate pesanti al grafo (`vicini`/`spiega`/`cerca`). */
 export const DEFAULT_YACA_GRAPH_CONCURRENCY = 2;
+/** Timeout dedicato alle letture pesanti verso YACA (`stato`/`semi`/`righe`/`cura`/`libreria`/`dettaglio`). */
+export const DEFAULT_YACA_READ_TIMEOUT_MS = 30_000;
+/** Backoff breve per i retry di lettura su timeout/502/503/504 (max 3 tentativi). */
+export const DEFAULT_YACA_READ_RETRY_DELAYS_MS: readonly number[] = [350, 700];
+/** Tetto di concorrenza condiviso per le letture e le chiamate pesanti verso YACA. */
+export const DEFAULT_YACA_READ_CONCURRENCY = DEFAULT_YACA_GRAPH_CONCURRENCY;
 /** Etichetta del token inviata a YACA (`/api/agent/v1/auth` limita a 80 caratteri). */
 const YACA_TOKEN_LABEL_MAX = 80;
 export const FILM_TOKEN_SECRET_KEY = "token";
@@ -503,6 +517,12 @@ export interface YacaClientOptions {
   searchTimeoutMs?: number;
   searchRetryDelaysMs?: readonly number[];
   graphConcurrency?: number;
+  readTimeoutMs?: number;
+  readRetryDelaysMs?: readonly number[];
+  readConcurrency?: number;
+  readCacheTtlMs?: number;
+  readCacheMaxEntries?: number;
+  now?: () => number;
   fetchImpl?: typeof fetch;
   getSecret?: PluginSecretReader;
 }
@@ -617,6 +637,17 @@ function isAbortError(err: unknown): boolean {
   return (
     err instanceof Error &&
     (err.name === "AbortError" || err.name === "TimeoutError")
+  );
+}
+
+/** True per errori transitori di lettura su cui ha senso un retry breve (mai 4xx né 500). */
+function isTransientReadError(err: unknown): boolean {
+  return (
+    err instanceof YacaApiError &&
+    (err.kind === "timeout" ||
+      err.httpStatus === 502 ||
+      err.httpStatus === 503 ||
+      err.httpStatus === 504)
   );
 }
 
@@ -1428,10 +1459,57 @@ export function createYacaClient(options: YacaClientOptions = {}) {
         : DEFAULT_YACA_SEARCH_TIMEOUT_MS;
   const searchRetryDelaysMs =
     options.searchRetryDelaysMs ?? DEFAULT_YACA_SEARCH_RETRY_DELAYS_MS;
-  const runGraphCall = createSemaphore(
-    options.graphConcurrency ?? DEFAULT_YACA_GRAPH_CONCURRENCY,
+  const readTimeoutMs =
+    options.readTimeoutMs !== undefined
+      ? options.readTimeoutMs
+      : options.timeoutMs !== undefined
+        ? options.timeoutMs
+        : DEFAULT_YACA_READ_TIMEOUT_MS;
+  const readRetryDelaysMs =
+    options.readRetryDelaysMs ??
+    options.searchRetryDelaysMs ??
+    DEFAULT_YACA_READ_RETRY_DELAYS_MS;
+  // Unico semaforo condiviso tra letture e chiamate pesanti al grafo così non si
+  // satura YACA con richieste concorrenti provenienti dallo stesso turno o dal pannello.
+  const runReadCall = createSemaphore(
+    options.readConcurrency ??
+      options.graphConcurrency ??
+      DEFAULT_YACA_READ_CONCURRENCY,
   );
+  const runGraphCall = runReadCall;
+  const readCache = createReadCache({
+    ttlMs: options.readCacheTtlMs ?? DEFAULT_YACA_READ_CACHE_TTL_MS,
+    maxEntries: options.readCacheMaxEntries,
+    now: options.now,
+  });
   const fetchImpl = options.fetchImpl ?? fetch;
+
+  /**
+   * Esegue una lettura attraverso il semaforo condiviso e ritenta solo su errori
+   * transitori (timeout/502/503/504). Lo slot viene rilasciato durante il backoff così
+   * le altre richieste in coda non restano bloccate.
+   */
+  const executeReadWithRetry = async <T>(
+    fn: () => Promise<T>,
+    retryDelaysMs: readonly number[] = readRetryDelaysMs,
+  ): Promise<{ payload: T; tentativi: number }> => {
+    const maxAttempts = Math.max(1, retryDelaysMs.length + 1);
+    let tentativi = 0;
+    while (true) {
+      tentativi += 1;
+      try {
+        const payload = await runReadCall(fn);
+        return { payload, tentativi };
+      } catch (err) {
+        if (isTransientReadError(err) && tentativi < maxAttempts) {
+          const delay = retryDelaysMs[tentativi - 1] ?? 0;
+          if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+          continue;
+        }
+        throw err;
+      }
+    }
+  };
 
   /**
    * Legge il token Bearer dal segreto dell'istanza senza lanciare: separa il caso
@@ -1622,36 +1700,40 @@ export function createYacaClient(options: YacaClientOptions = {}) {
    * differire da `baseUrl`). Riusa timeout e normalizzazione degli errori di `requestJson`.
    */
   const fetchPublicJson = async (url: string): Promise<unknown> => {
-    const res = await fetchWithTimeout(
-      fetchImpl,
-      url,
-      {
-        method: "GET",
-        headers: { accept: "application/json" },
-      },
-      timeoutMs,
-      "YACA",
-    );
+    const { payload } = await executeReadWithRetry(async () => {
+      const res = await fetchWithTimeout(
+        fetchImpl,
+        url,
+        {
+          method: "GET",
+          headers: { accept: "application/json" },
+        },
+        readTimeoutMs,
+        "YACA",
+      );
 
-    const payload = await safeReadJson(res);
-    if (!res.ok) {
-      const parsedErr = parseRemoteError(payload);
-      if (res.status >= 500) {
+      const body = await safeReadJson(res);
+      if (!res.ok) {
+        const parsedErr = parseRemoteError(body);
+        if (res.status >= 500) {
+          throw new YacaApiError({
+            code: parsedErr.code ?? "motore_giu",
+            message: parsedErr.message ?? "YACA ha risposto con un errore interno.",
+            status: 503,
+            kind: "unreachable",
+            httpStatus: res.status,
+          });
+        }
         throw new YacaApiError({
-          code: parsedErr.code ?? "motore_giu",
-          message: parsedErr.message ?? "YACA ha risposto con un errore interno.",
-          status: 503,
-          kind: "unreachable",
-          httpStatus: res.status,
+          code: parsedErr.code ?? (res.status === 404 ? "non_trovato" : "errore_yaca"),
+          message: parsedErr.message ?? `Errore YACA (HTTP ${res.status}).`,
+          status: res.status,
+          kind: "http",
         });
       }
-      throw new YacaApiError({
-        code: parsedErr.code ?? (res.status === 404 ? "non_trovato" : "errore_yaca"),
-        message: parsedErr.message ?? `Errore YACA (HTTP ${res.status}).`,
-        status: res.status,
-        kind: "http",
-      });
-    }
+
+      return body;
+    });
 
     return payload;
   };
@@ -1734,11 +1816,8 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     });
   };
 
-  /**
-   * Wrapper comodo per i ticket 02+: legge il Bearer dal segreto dell'istanza e chiama
-   * una rotta di YACA. Lancia `YacaApiError` se il segreto manca o non è leggibile.
-   */
-  const requestForInstance = async (
+  /** Variante interna senza semaforo/retry/cache: evita rientri nel semaforo da `vicini`/`spiega`/`cerca`. */
+  const requestForInstanceRaw = async (
     instanceId: string,
     pathname: string,
     init: RequestInit & { timeoutMs?: number } = {},
@@ -1753,6 +1832,92 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       });
     }
     return requestJson(pathname, { ...init, token: read.token });
+  };
+
+  /**
+   * Wrapper unico per le chiamate verso YACA legate a un'istanza:
+   * - Lettura GET: timeout 30 s, semaforo condiviso e retry breve su timeout/502/503/504;
+   *   cache in memoria breve + single-flight per gli endpoint costosi autorizzati.
+   * - `POST /api/configurazione/anteprima`: trattata come lettura (non invalida la cache).
+   * - Scritture/compilazioni riuscite: invalidano esplicitamente tutta la cache letture
+   *   dell'istanza così nessun dato resta stantio.
+   */
+  const requestForInstance = async (
+    instanceId: string,
+    pathname: string,
+    init: RequestInit & { timeoutMs?: number } = {},
+  ): Promise<unknown> => {
+    const method = (init.method ?? "GET").toUpperCase();
+
+    if (method === "GET") {
+      // Verifica il segreto prima di toccare cache o single-flight così l'assenza del
+      // token fallisce sempre subito e non condivide errori in cache.
+      const read = readToken(instanceId);
+      if (!read.ok) {
+        throw new YacaApiError({
+          code: read.code,
+          message: read.message,
+          status: read.reason === "missing" ? 409 : 500,
+          kind: read.reason === "missing" ? "secret_missing" : "secret_unavailable",
+        });
+      }
+      const reqInit = {
+        ...init,
+        token: read.token,
+        timeoutMs: init.timeoutMs ?? readTimeoutMs,
+      };
+      const load = async () => {
+        const { payload } = await executeReadWithRetry(() =>
+          requestJson(pathname, reqInit),
+        );
+        return payload;
+      };
+      if (isCacheableReadPath(pathname)) {
+        return readCache.getOrLoad(
+          instanceId,
+          buildReadCacheKey(instanceId, pathname),
+          load,
+        );
+      }
+      return load();
+    }
+
+    const pathOnly = pathname.split("?", 1)[0];
+    if (method === "POST" && pathOnly === "/api/configurazione/anteprima") {
+      const read = readToken(instanceId);
+      if (!read.ok) {
+        throw new YacaApiError({
+          code: read.code,
+          message: read.message,
+          status: read.reason === "missing" ? 409 : 500,
+          kind: read.reason === "missing" ? "secret_missing" : "secret_unavailable",
+        });
+      }
+      const { payload } = await executeReadWithRetry(() =>
+        requestJson(pathname, {
+          ...init,
+          token: read.token,
+          timeoutMs: init.timeoutMs ?? readTimeoutMs,
+        }),
+      );
+      return payload;
+    }
+
+    if (isWriteInvalidatingRequest(method, pathname)) {
+      try {
+        const result = await requestForInstanceRaw(instanceId, pathname, init);
+        readCache.invalidateInstance(instanceId);
+        return result;
+      } catch (err) {
+        // Su 409 (es. `conflitto_versione`) lo stato remoto è già cambiato:
+        // invalidiamo subito così il rileggi+ritenta non usa la voce stantia.
+        if (err instanceof YacaApiError && err.status === 409) {
+          readCache.invalidateInstance(instanceId);
+        }
+        throw err;
+      }
+    }
+    return requestForInstanceRaw(instanceId, pathname, init);
   };
 
   /**
@@ -1795,7 +1960,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     body: Record<string, unknown>,
   ): Promise<unknown> =>
     runGraphCall(() =>
-      requestForInstance(instanceId, "/api/agent/v1/explain", {
+      requestForInstanceRaw(instanceId, "/api/agent/v1/explain", {
         method: "POST",
         timeoutMs: graphTimeoutMs,
         body: JSON.stringify(body),
@@ -1811,7 +1976,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     queryString = "",
   ): Promise<unknown> =>
     runGraphCall(() =>
-      requestForInstance(instanceId, `/api/agent/v1/neighbors${queryString}`, {
+      requestForInstanceRaw(instanceId, `/api/agent/v1/neighbors${queryString}`, {
         method: "GET",
         timeoutMs: graphTimeoutMs,
       }),
@@ -1825,35 +1990,15 @@ export function createYacaClient(options: YacaClientOptions = {}) {
   const searchForInstance = async (
     instanceId: string,
     queryString = "",
-  ): Promise<{ payload: unknown; tentativi: number }> => {
-    const maxAttempts = Math.max(1, searchRetryDelaysMs.length + 1);
-    let tentativi = 0;
-    while (true) {
-      tentativi += 1;
-      try {
-        const payload = await runGraphCall(() =>
-          requestForInstance(instanceId, `/api/ricerca${queryString}`, {
-            method: "GET",
-            timeoutMs: searchTimeoutMs,
-          }),
-        );
-        return { payload, tentativi };
-      } catch (err) {
-        const isRetryable =
-          err instanceof YacaApiError &&
-          (err.kind === "timeout" ||
-            err.httpStatus === 502 ||
-            err.httpStatus === 503 ||
-            err.httpStatus === 504);
-        if (isRetryable && tentativi < maxAttempts) {
-          const delay = searchRetryDelaysMs[tentativi - 1] ?? 0;
-          if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
-          continue;
-        }
-        throw err;
-      }
-    }
-  };
+  ): Promise<{ payload: unknown; tentativi: number }> =>
+    executeReadWithRetry(
+      () =>
+        requestForInstanceRaw(instanceId, `/api/ricerca${queryString}`, {
+          method: "GET",
+          timeoutMs: searchTimeoutMs,
+        }),
+      searchRetryDelaysMs,
+    );
 
   /** Avvia una compilazione sincrona (`POST /api/agent/v1/compile`). */
   const compileForInstance = async (
@@ -2116,11 +2261,14 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     const trimmedProfile = params.profileId?.trim();
     if (trimmedProfile) bodyPayload.profileId = trimmedProfile;
 
-    const previewPayload = await requestJson("/api/configurazione/anteprima", {
-      method: "POST",
-      token,
-      body: JSON.stringify(bodyPayload),
-    });
+    const { payload: previewPayload } = await executeReadWithRetry(() =>
+      requestJson("/api/configurazione/anteprima", {
+        method: "POST",
+        token,
+        timeoutMs: readTimeoutMs,
+        body: JSON.stringify(bodyPayload),
+      }),
+    );
     return normalizePreviewPayload(previewPayload, {
       catalogId: params.id ?? params.rowId ?? "",
       fallbackType: params.type,
@@ -2330,9 +2478,10 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       });
     }
 
-    const payload = await requestJson(
+    const payload = await requestForInstance(
+      instanceId,
       `/api/agent/v1/rows${profileQuerySuffix(profileId)}`,
-      { method: "GET", token: read.token },
+      { method: "GET" },
     );
     const rec = asRecord(payload);
     const versioni = normalizeVersioni(rec.versioni);
@@ -3097,6 +3246,10 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     createStremioLibrarySnapshotForInstance,
     listStremioLibrarySnapshotsForInstance,
     restoreStremioLibrarySnapshotForInstance,
+    invalidateReadCache: (instanceId?: string) => {
+      if (instanceId) readCache.invalidateInstance(instanceId);
+      else readCache.invalidateAll();
+    },
   };
 }
 

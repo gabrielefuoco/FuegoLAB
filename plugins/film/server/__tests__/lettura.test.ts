@@ -326,7 +326,9 @@ describe("ticket 05 — anteprima per rowId, errori espliciti, coerenza catalogh
     expect((movieRes.cards as Array<{ type: string }>)[0]?.type).toBe("movie");
 
     const seriesRes = await h.run("anteprima", { rowId: "r_crime" });
-    expect(h.calls[3]).toMatchObject({
+    // La seconda `anteprima` riutilizza `/api/agent/v1/rows` dalla cache breve (niente doppia GET).
+    expect(h.calls.filter((c) => c.method === "GET" && c.path === "/api/agent/v1/rows")).toHaveLength(1);
+    expect(h.calls[2]).toMatchObject({
       method: "POST",
       path: "/api/configurazione/anteprima",
       body: { id: "yaca_r_crime_series", type: "series" },
