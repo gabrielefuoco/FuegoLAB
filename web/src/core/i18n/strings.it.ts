@@ -1653,6 +1653,31 @@ export const STRINGS_IT = {
       "Confermando, tutte le righe personalizzate vengono rimosse: la home torna «tutto automatico» e viene ricompilata.",
     hitlEmptyCureReceiptDone: "Cura svuotata e home ricompilata",
     hitlEmptyCureReceiptKept: "Cura invariata: nessuna modifica",
+    hitlStremioReason: "Motivo: {motivo}",
+    hitlRemoveStremioItemHeader: "Rimuovi da libreria Stremio",
+    hitlRemoveStremioItemIntro:
+      "Confermando, l'item viene marcato come rimosso su Stremio:",
+    hitlRemoveStremioItemAction:
+      "Tombstone su Stremio (removed: true), soft-delete locale ed esclusione dai semi.",
+    hitlRemoveStremioItemReceiptDone: "Item rimosso da Stremio: {item}",
+    hitlRemoveStremioItemReceiptKept: "Item mantenuto su Stremio: {item}",
+    hitlRepairStremioHeader: "Ripara libreria Stremio",
+    hitlRepairStremioCount: "{count} item riparabili",
+    hitlRepairStremioUnfixable: "{count} non riparabili",
+    hitlRepairStremioIntro:
+      "Confermando, YACA salverà prima uno snapshot e poi correggerà date e campi incoerenti degli item elencati.",
+    hitlRepairStremioTruncated:
+      "Anteprima parziale: verranno riparati tutti gli item indicati nel conteggio.",
+    hitlRepairStremioReceiptDone: "Libreria Stremio riparata ({count} item)",
+    hitlRepairStremioReceiptKept: "Riparazione annullata: nessuna modifica",
+    hitlRestoreStremioHeader: "Ripristina libreria Stremio",
+    hitlRestoreStremioItems: "{count} item",
+    hitlRestoreStremioCause: "Causa snapshot: {causa}",
+    hitlRestoreStremioCreatedAt: "Creato il: {data}",
+    hitlRestoreStremioIntro:
+      "Confermando, la libreria Stremio verrà riportata allo snapshot scelto (gli item aggiunti dopo diventeranno tombstone).",
+    hitlRestoreStremioReceiptDone: "Libreria Stremio ripristinata: {id}",
+    hitlRestoreStremioReceiptKept: "Ripristino annullato: {id}",
     /** Etichetta del medium nelle card HITL («Serie · Titolo» / «Film · Titolo»). */
     mediumMovie: "Film",
     mediumSeries: "Serie",

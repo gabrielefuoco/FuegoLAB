@@ -199,6 +199,12 @@ const EXPECTED_TOOLS = [
   ...CATALOG_LIBRARY_TOOLS,
   "addon_stremio",
   "aggiorna_yaca",
+  "libreria_stremio",
+  "correggi_item_stremio",
+  "rimuovi_item_stremio",
+  "ripara_libreria_stremio",
+  "snapshot_libreria_stremio",
+  "ripristina_libreria_stremio",
 ] as const;
 
 describe("plugin film — registrazione agente e prompt (ticket 03–04, 08, 12–13)", () => {

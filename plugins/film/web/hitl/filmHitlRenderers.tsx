@@ -1451,6 +1451,218 @@ const proposalRenderer: HitlRendererEntry<FilmProposalHitlPayload> = {
   ReceiptRow: FilmProposalReceipt,
 };
 
+export interface FilmRemoveStremioItemHitlPayload {
+  title?: string;
+  chiave: string;
+  name?: string;
+  type?: string;
+  motivo?: string;
+  profileId?: string;
+  azione?: string;
+}
+
+function RemoveStremioItemBody({
+  draft,
+}: HitlCardBodyProps<FilmRemoveStremioItemHitlPayload>) {
+  const label = draft.name?.trim() || draft.chiave;
+  return (
+    <div className="space-y-2.5" data-testid="hitl-film-rimuovi-item-stremio">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-body font-semibold text-primary">{label}</span>
+        <Chip size="sm" tone="neutral">
+          {draft.chiave}
+        </Chip>
+        {draft.type ? (
+          <Chip size="sm" tone="neutral">
+            {draft.type}
+          </Chip>
+        ) : null}
+      </div>
+      {draft.motivo ? (
+        <p className="text-meta text-secondary">
+          {t("film.hitlStremioReason", { motivo: draft.motivo })}
+        </p>
+      ) : null}
+      <div className="border-t border-subtle pt-2 text-meta text-secondary">
+        <div className="mb-1 flex items-center gap-1.5 font-medium text-primary">
+          <AlertTriangle
+            className="h-3.5 w-3.5 shrink-0 text-danger"
+            aria-hidden="true"
+          />
+          <span>{t("film.hitlRemoveStremioItemIntro")}</span>
+        </div>
+        <p>{draft.azione || t("film.hitlRemoveStremioItemAction")}</p>
+      </div>
+    </div>
+  );
+}
+
+function RemoveStremioItemReceipt({
+  action,
+}: {
+  action: PendingAction<FilmRemoveStremioItemHitlPayload>;
+}) {
+  const label = action.payload.name?.trim() || action.payload.chiave;
+  return (
+    <HitlReceiptRow
+      status={action.status}
+      tone="danger"
+      title={t("film.hitlRemoveStremioItemReceiptDone", { item: label })}
+      rejectedTitle={t("film.hitlRemoveStremioItemReceiptKept", { item: label })}
+      strikeRejected={false}
+      rejectedLabel={null}
+    />
+  );
+}
+
+export interface FilmRepairStremioLibraryHitlPayload {
+  title?: string;
+  riparabili: number;
+  nonRiparabili?: number;
+  modifiche?: Array<{ id: string; campi: string[] }>;
+  troncato?: boolean;
+  motivo?: string;
+}
+
+function RepairStremioLibraryBody({
+  draft,
+}: HitlCardBodyProps<FilmRepairStremioLibraryHitlPayload>) {
+  const modifiche = Array.isArray(draft.modifiche) ? draft.modifiche : [];
+  return (
+    <div className="space-y-2.5" data-testid="hitl-film-ripara-libreria-stremio">
+      <div className="flex flex-wrap items-center gap-2">
+        <Chip size="sm" tone="accent">
+          {t("film.hitlRepairStremioCount", { count: String(draft.riparabili) })}
+        </Chip>
+        {draft.nonRiparabili ? (
+          <Chip size="sm" tone="neutral">
+            {t("film.hitlRepairStremioUnfixable", {
+              count: String(draft.nonRiparabili),
+            })}
+          </Chip>
+        ) : null}
+      </div>
+      {draft.motivo ? (
+        <p className="text-meta text-secondary">
+          {t("film.hitlStremioReason", { motivo: draft.motivo })}
+        </p>
+      ) : null}
+      <p className="text-meta text-secondary">
+        {t("film.hitlRepairStremioIntro")}
+      </p>
+      {modifiche.length > 0 ? (
+        <ul className="max-h-40 space-y-1 overflow-y-auto border-t border-subtle pt-2 text-micro text-secondary">
+          {modifiche.map((entry) => (
+            <li key={entry.id} className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-primary">{entry.id}</span>
+              <span>— {entry.campi.join(", ")}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {draft.troncato ? (
+        <p className="text-micro text-secondary">
+          {t("film.hitlRepairStremioTruncated")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function RepairStremioLibraryReceipt({
+  action,
+}: {
+  action: PendingAction<FilmRepairStremioLibraryHitlPayload>;
+}) {
+  return (
+    <HitlReceiptRow
+      status={action.status}
+      tone="accent"
+      title={t("film.hitlRepairStremioReceiptDone", {
+        count: String(action.payload.riparabili),
+      })}
+      rejectedTitle={t("film.hitlRepairStremioReceiptKept")}
+      strikeRejected={false}
+      rejectedLabel={null}
+    />
+  );
+}
+
+export interface FilmRestoreStremioLibraryHitlPayload {
+  title?: string;
+  snapshotId: string;
+  causa?: string;
+  creatoIl?: string;
+  totaleItems?: number;
+  motivo?: string;
+}
+
+function RestoreStremioLibraryBody({
+  draft,
+}: HitlCardBodyProps<FilmRestoreStremioLibraryHitlPayload>) {
+  return (
+    <div className="space-y-2.5" data-testid="hitl-film-ripristina-libreria-stremio">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono text-body font-semibold text-primary">
+          {draft.snapshotId}
+        </span>
+        {draft.totaleItems !== undefined ? (
+          <Chip size="sm" tone="neutral">
+            {t("film.hitlRestoreStremioItems", {
+              count: String(draft.totaleItems),
+            })}
+          </Chip>
+        ) : null}
+      </div>
+      {draft.causa ? (
+        <p className="text-meta text-secondary">
+          {t("film.hitlRestoreStremioCause", { causa: draft.causa })}
+        </p>
+      ) : null}
+      {draft.creatoIl ? (
+        <p className="text-micro text-secondary">
+          {t("film.hitlRestoreStremioCreatedAt", { data: draft.creatoIl })}
+        </p>
+      ) : null}
+      {draft.motivo ? (
+        <p className="text-meta text-secondary">
+          {t("film.hitlStremioReason", { motivo: draft.motivo })}
+        </p>
+      ) : null}
+      <div className="border-t border-subtle pt-2 text-meta text-secondary">
+        <div className="mb-1 flex items-center gap-1.5 font-medium text-primary">
+          <AlertTriangle
+            className="h-3.5 w-3.5 shrink-0 text-danger"
+            aria-hidden="true"
+          />
+          <span>{t("film.hitlRestoreStremioIntro")}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RestoreStremioLibraryReceipt({
+  action,
+}: {
+  action: PendingAction<FilmRestoreStremioLibraryHitlPayload>;
+}) {
+  return (
+    <HitlReceiptRow
+      status={action.status}
+      tone="danger"
+      title={t("film.hitlRestoreStremioReceiptDone", {
+        id: action.payload.snapshotId,
+      })}
+      rejectedTitle={t("film.hitlRestoreStremioReceiptKept", {
+        id: action.payload.snapshotId,
+      })}
+      strikeRejected={false}
+      rejectedLabel={null}
+    />
+  );
+}
+
 const emptyCureRenderer: HitlRendererEntry<FilmEmptyCureHitlPayload> = {
   getHeader: () => ({
     label: t("film.hitlEmptyCureHeader"),
@@ -1460,10 +1672,40 @@ const emptyCureRenderer: HitlRendererEntry<FilmEmptyCureHitlPayload> = {
   ReceiptRow: EmptyCureReceipt,
 };
 
+const removeStremioItemRenderer: HitlRendererEntry<FilmRemoveStremioItemHitlPayload> = {
+  getHeader: () => ({
+    label: t("film.hitlRemoveStremioItemHeader"),
+    tone: "danger",
+  }),
+  CardBody: RemoveStremioItemBody,
+  ReceiptRow: RemoveStremioItemReceipt,
+};
+
+const repairStremioLibraryRenderer: HitlRendererEntry<FilmRepairStremioLibraryHitlPayload> = {
+  getHeader: () => ({
+    label: t("film.hitlRepairStremioHeader"),
+    tone: "accent",
+  }),
+  CardBody: RepairStremioLibraryBody,
+  ReceiptRow: RepairStremioLibraryReceipt,
+};
+
+const restoreStremioLibraryRenderer: HitlRendererEntry<FilmRestoreStremioLibraryHitlPayload> = {
+  getHeader: () => ({
+    label: t("film.hitlRestoreStremioHeader"),
+    tone: "danger",
+  }),
+  CardBody: RestoreStremioLibraryBody,
+  ReceiptRow: RestoreStremioLibraryReceipt,
+};
+
 export const filmHitlRenderers: Record<string, HitlRendererEntry<any>> = {
   "film.elimina_profilo": deleteProfileRenderer,
   "film.cambia_tipo_profilo": changeProfileTypeRenderer,
   "film.voti": votesRenderer,
   "film.proposta": proposalRenderer,
   "film.svuota_cura": emptyCureRenderer,
+  "film.rimuovi_item_stremio": removeStremioItemRenderer,
+  "film.ripara_libreria_stremio": repairStremioLibraryRenderer,
+  "film.ripristina_libreria_stremio": restoreStremioLibraryRenderer,
 };

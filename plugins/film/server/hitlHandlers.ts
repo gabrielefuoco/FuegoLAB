@@ -62,6 +62,9 @@ export const FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE = "film.cambia_tipo_profilo";
 export const FILM_VOTES_ACTION_TYPE = "film.voti";
 export const FILM_PROPOSAL_ACTION_TYPE = "film.proposta";
 export const FILM_EMPTY_CURE_ACTION_TYPE = "film.svuota_cura";
+export const FILM_REMOVE_STREMIO_ITEM_ACTION_TYPE = "film.rimuovi_item_stremio";
+export const FILM_REPAIR_STREMIO_LIBRARY_ACTION_TYPE = "film.ripara_libreria_stremio";
+export const FILM_RESTORE_STREMIO_LIBRARY_ACTION_TYPE = "film.ripristina_libreria_stremio";
 export const FILM_VOTES_MAX_ITEMS = 5;
 export const FILM_PROPOSAL_MAX_SEEDS = 20;
 export const AGENT_ROW_ID_REGEX = /^r_[A-Za-z0-9_-]{1,64}$/;
@@ -1235,6 +1238,158 @@ export function filmEmptyCureDedupeKey(payload: {
   ]);
 }
 
+// ---- Card HITL `confirm` per la libreria Stremio (YACA v6 §4.17 §2) ----
+
+export const STREMIO_REPAIR_PREVIEW_MAX_ITEMS = 25;
+
+/** Payload sanificato di `film.rimuovi_item_stremio` (nessun URL/token/authKey). */
+export const FilmRemoveStremioItemPayloadSchema = Type.Object(
+  {
+    title: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+    chiave: Type.String({ minLength: 1, maxLength: 128 }),
+    name: Type.Optional(Type.String({ maxLength: 200 })),
+    type: Type.Optional(Type.String({ maxLength: 32 })),
+    motivo: Type.Optional(Type.String({ maxLength: 240 })),
+    profileId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+    azione: Type.Optional(Type.String({ maxLength: 240 })),
+  },
+  { additionalProperties: false },
+);
+
+export type FilmRemoveStremioItemPayload = Static<
+  typeof FilmRemoveStremioItemPayloadSchema
+>;
+
+export interface FilmRemoveStremioItemResult {
+  chiave: string;
+  name: string | null;
+  rimosso: boolean;
+  snapshot: string | null;
+  message: string;
+}
+
+export function filmRemoveStremioItemDedupeKey(payload: {
+  chiave?: string | null;
+  profileId?: string | null;
+}): string | null {
+  const chiave = payload.chiave?.trim();
+  if (!chiave) return null;
+  return buildDedupeKey([
+    "film-rimuovi-item-stremio",
+    payload.profileId?.trim() || "active",
+    chiave,
+  ]);
+}
+
+export const FilmStremioRepairItemSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1, maxLength: 128 }),
+    campi: Type.Array(Type.String({ minLength: 1, maxLength: 64 }), {
+      maxItems: 20,
+    }),
+  },
+  { additionalProperties: false },
+);
+
+/** Payload sanificato di `film.ripara_libreria_stremio` (nessun URL/token/authKey). */
+export const FilmRepairStremioLibraryPayloadSchema = Type.Object(
+  {
+    title: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+    riparabili: Type.Integer({ minimum: 0 }),
+    nonRiparabili: Type.Optional(Type.Integer({ minimum: 0 })),
+    modifiche: Type.Optional(
+      Type.Array(FilmStremioRepairItemSchema, {
+        maxItems: STREMIO_REPAIR_PREVIEW_MAX_ITEMS,
+      }),
+    ),
+    troncato: Type.Optional(Type.Boolean()),
+    motivo: Type.Optional(Type.String({ maxLength: 240 })),
+  },
+  { additionalProperties: false },
+);
+
+export type FilmRepairStremioLibraryPayload = Static<
+  typeof FilmRepairStremioLibraryPayloadSchema
+>;
+
+export interface FilmRepairStremioLibraryResult {
+  riparabili: number;
+  riparati: number;
+  nonRiparabili: number;
+  modifiche: Array<{ id: string; campi: string[] }>;
+  snapshot: string | null;
+  message: string;
+}
+
+export function filmRepairStremioLibraryDedupeKey(payload: {
+  riparabili?: number;
+}): string | null {
+  if (typeof payload.riparabili !== "number" || payload.riparabili <= 0) {
+    return null;
+  }
+  return buildDedupeKey([
+    "film-ripara-libreria-stremio",
+    String(payload.riparabili),
+  ]);
+}
+
+/** Payload sanificato di `film.ripristina_libreria_stremio` (mai `dati`/URL/token). */
+export const FilmRestoreStremioLibraryPayloadSchema = Type.Object(
+  {
+    title: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+    snapshotId: Type.String({ minLength: 1, maxLength: 128 }),
+    causa: Type.Optional(Type.String({ maxLength: 160 })),
+    creatoIl: Type.Optional(Type.String({ maxLength: 64 })),
+    totaleItems: Type.Optional(Type.Integer({ minimum: 0 })),
+    motivo: Type.Optional(Type.String({ maxLength: 240 })),
+  },
+  { additionalProperties: false },
+);
+
+export type FilmRestoreStremioLibraryPayload = Static<
+  typeof FilmRestoreStremioLibraryPayloadSchema
+>;
+
+export interface FilmRestoreStremioLibraryResult {
+  snapshotId: string;
+  ripristinato: boolean;
+  snapshot: string | null;
+  message: string;
+}
+
+export function filmRestoreStremioLibraryDedupeKey(payload: {
+  snapshotId?: string | null;
+}): string | null {
+  const id = payload.snapshotId?.trim();
+  if (!id) return null;
+  return buildDedupeKey(["film-ripristina-libreria-stremio", id]);
+}
+
+function mapYacaStremioError(err: unknown, fallbackMessage: string): Error {
+  if (!(err instanceof YacaApiError)) {
+    return err instanceof Error
+      ? new AppError("AGENT_ERROR", `${fallbackMessage}: ${err.message}`, 502)
+      : new AppError("AGENT_ERROR", fallbackMessage, 502);
+  }
+  if (err.status === 400) {
+    return new AppError("VALIDATION", err.message, 400);
+  }
+  if (err.status === 404) {
+    return new AppError("NOT_FOUND", err.message, 404);
+  }
+  if (err.status === 409) {
+    return new HitlConflictError(err.message, { reason: err.message });
+  }
+  return new AppError("AGENT_ERROR", err.message, 502);
+}
+
+function pickSnapshotId(raw: unknown): string | null {
+  if (typeof raw === "string" && raw.trim()) return raw.trim();
+  const rec = asRecord(raw);
+  const id = rec.id ?? rec._id;
+  return typeof id === "string" && id.trim() ? id.trim() : null;
+}
+
 export interface FilmHitlHandlersOptions {
   yaca: YacaClient;
   /**
@@ -1856,6 +2011,170 @@ export function createFilmHitlHandlers(
           userId: ctx.userId,
           instanceId: ctx.instanceId,
           topics: filmCureTopics(ctx.editedPayload.profileId ?? null),
+        });
+      },
+    }),
+
+    [FILM_REMOVE_STREMIO_ITEM_ACTION_TYPE]: defineHitlHandler({
+      // Distruttivo: tombstone su Stremio + soft-delete locale + esclusione semi.
+      nature: "confirm",
+      payloadSchema: FilmRemoveStremioItemPayloadSchema,
+      computeDedupeKey: filmRemoveStremioItemDedupeKey,
+      topics: (payload) => filmCureTopics(payload.profileId),
+
+      async plan(payload, ctx): Promise<FilmRemoveStremioItemResult> {
+        const chiave = payload.chiave.trim();
+        const profileId = payload.profileId?.trim() || undefined;
+        try {
+          const res = asRecord(
+            await yaca.removeStremioLibraryItemForInstance(ctx.instanceId, chiave, {
+              dryRun: false,
+              ...(profileId ? { profileId } : {}),
+            }),
+          );
+          const snapshot = pickSnapshotId(res.snapshot);
+          const label = payload.name?.trim() || chiave;
+          return {
+            chiave,
+            name: payload.name?.trim() || null,
+            rimosso: true,
+            snapshot,
+            message: `Item "${label}" rimosso dalla libreria Stremio (tombstone) e dai semi del profilo.`,
+          };
+        } catch (err) {
+          throw mapYacaStremioError(
+            err,
+            "Impossibile rimuovere l'item dalla libreria Stremio",
+          );
+        }
+      },
+
+      commit(_tx, plan): FilmRemoveStremioItemResult {
+        return plan;
+      },
+
+      afterCommit(_result, _plan, ctx): void {
+        invalidateTopics?.({
+          userId: ctx.userId,
+          instanceId: ctx.instanceId,
+          topics: filmCureTopics(ctx.editedPayload.profileId ?? null),
+        });
+      },
+    }),
+
+    [FILM_REPAIR_STREMIO_LIBRARY_ACTION_TYPE]: defineHitlHandler({
+      // Scrittura batch sul Datastore Stremio: si propone dopo dryRun e si aspetta conferma.
+      nature: "confirm",
+      payloadSchema: FilmRepairStremioLibraryPayloadSchema,
+      computeDedupeKey: filmRepairStremioLibraryDedupeKey,
+      topics: () => filmCureTopics(null),
+
+      async plan(_payload, ctx): Promise<FilmRepairStremioLibraryResult> {
+        try {
+          const res = asRecord(
+            await yaca.repairStremioLibraryForInstance(ctx.instanceId, {
+              dryRun: false,
+            }),
+          );
+          const rawModifiche = Array.isArray(res.modifiche) ? res.modifiche : [];
+          const modifiche = rawModifiche
+            .slice(0, STREMIO_REPAIR_PREVIEW_MAX_ITEMS)
+            .map((entry) => {
+              const rec = asRecord(entry);
+              const id = typeof rec.id === "string" ? rec.id.trim() : "";
+              const campi = Array.isArray(rec.campi)
+                ? rec.campi.filter((c): c is string => typeof c === "string")
+                : [];
+              return id ? { id, campi } : null;
+            })
+            .filter((entry): entry is { id: string; campi: string[] } => entry !== null);
+          const riparabili =
+            typeof res.riparabili === "number" && Number.isFinite(res.riparabili)
+              ? res.riparabili
+              : rawModifiche.length;
+          const riparazioniEffettuate =
+            typeof res.riparati === "number" && Number.isFinite(res.riparati)
+              ? res.riparati
+              : riparabili;
+          const nonRiparabili =
+            typeof res.nonRiparabili === "number" && Number.isFinite(res.nonRiparabili)
+              ? res.nonRiparabili
+              : Array.isArray(res.nonRiparabili)
+                ? res.nonRiparabili.length
+                : 0;
+          const snapshot = pickSnapshotId(res.snapshot);
+          return {
+            riparabili,
+            riparati: riparazioniEffettuate,
+            nonRiparabili,
+            modifiche,
+            snapshot,
+            message:
+              riparazioniEffettuate === 0
+                ? "Nessun item da riparare nella libreria Stremio."
+                : `Libreria Stremio riparata: ${riparazioniEffettuate} item aggiornati.`,
+          };
+        } catch (err) {
+          throw mapYacaStremioError(
+            err,
+            "Impossibile riparare la libreria Stremio",
+          );
+        }
+      },
+
+      commit(_tx, plan): FilmRepairStremioLibraryResult {
+        return plan;
+      },
+
+      afterCommit(_result, _plan, ctx): void {
+        invalidateTopics?.({
+          userId: ctx.userId,
+          instanceId: ctx.instanceId,
+          topics: filmCureTopics(null),
+        });
+      },
+    }),
+
+    [FILM_RESTORE_STREMIO_LIBRARY_ACTION_TYPE]: defineHitlHandler({
+      // Ripristino dell'intera libreria Stremio: distruttivo, sempre dietro card `confirm`.
+      nature: "confirm",
+      payloadSchema: FilmRestoreStremioLibraryPayloadSchema,
+      computeDedupeKey: filmRestoreStremioLibraryDedupeKey,
+      topics: () => filmCureTopics(null),
+
+      async plan(payload, ctx): Promise<FilmRestoreStremioLibraryResult> {
+        const snapshotId = payload.snapshotId.trim();
+        try {
+          const res = asRecord(
+            await yaca.restoreStremioLibrarySnapshotForInstance(
+              ctx.instanceId,
+              snapshotId,
+            ),
+          );
+          const snapshot = pickSnapshotId(res.snapshot);
+          return {
+            snapshotId,
+            ripristinato: true,
+            snapshot,
+            message: `Libreria Stremio ripristinata allo snapshot ${snapshotId}.`,
+          };
+        } catch (err) {
+          throw mapYacaStremioError(
+            err,
+            "Impossibile ripristinare lo snapshot della libreria Stremio",
+          );
+        }
+      },
+
+      commit(_tx, plan): FilmRestoreStremioLibraryResult {
+        return plan;
+      },
+
+      afterCommit(_result, _plan, ctx): void {
+        invalidateTopics?.({
+          userId: ctx.userId,
+          instanceId: ctx.instanceId,
+          topics: filmCureTopics(null),
         });
       },
     }),
