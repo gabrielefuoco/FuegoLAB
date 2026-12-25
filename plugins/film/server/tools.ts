@@ -5,6 +5,7 @@ import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
 import { workspaceDirFor } from "@core/workspace/paths";
 import {
   listPendingActionsByType,
+  listResolvedActionsByType,
   proposePendingAction,
   type HitlDatabase,
 } from "@core/hitl/propose";
@@ -128,6 +129,7 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   addon_profilo_stremio: "Gestisco gli addon del sotto-profilo...",
   collega_profilo_stremio: "Collego il profilo a Stremio...",
   duplica_profilo: "Duplico il profilo...",
+  visti_non_votati: "Elenco i titoli visti non votati...",
   proponi_voti: "Preparo la card dei voti...",
   cataloghi: "Leggo i cataloghi del profilo...",
   valuta_cataloghi: "Valuto la qualità dei cataloghi...",
@@ -1010,6 +1012,23 @@ const DeleteProfileParamsSchema = Type.Object({
   }),
 });
 
+const UnvotedWatchedParamsSchema = Type.Object({
+  profileId: OptionalProfileId,
+  limit: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: MAX_SEEDS_LIMIT,
+      description: `Numero massimo di titoli da restituire (1-${MAX_SEEDS_LIMIT}, default ${DEFAULT_SEEDS_LIMIT}).`,
+    }),
+  ),
+  ignoraSaltati: Type.Optional(
+    Type.Boolean({
+      description:
+        "Se true (default), esclude i titoli già saltati in precedenti card `film.voti`. Imposta false solo su richiesta esplicita per includerli marcati con `saltato: true`.",
+    }),
+  ),
+});
+
 const ProposeVotesParamsSchema = Type.Object({
   quanti: Type.Optional(
     Type.Integer({
@@ -1022,6 +1041,12 @@ const ProposeVotesParamsSchema = Type.Object({
     Type.Union([Type.Literal("movie"), Type.Literal("series")], {
       description:
         "Medium esplicito dei titoli della card: se lo dichiari non serve la verifica incrociata (utile dopo un rifiuto medium_ambiguo).",
+    }),
+  ),
+  ignoraSaltati: Type.Optional(
+    Type.Boolean({
+      description:
+        "Se true (default), esclude i titoli già saltati in precedenti card `film.voti`. Imposta false solo su richiesta esplicita per riproporli.",
     }),
   ),
   profileId: OptionalProfileId,
@@ -1895,6 +1920,96 @@ function filterIgnoredSeeds(seeds: YacaSeed[], ignorati: readonly YacaIgnorato[]
   });
 }
 
+interface SkippedVoteSeeds {
+  /** Chiavi canoniche (`movie:<id>` / `tv:<id>`) dei titoli saltati. */
+  keys: Set<string>;
+  /** `tmdbId` nudi provenienti da card legacy senza `medium`. */
+  ids: Set<number>;
+}
+
+/**
+ * Legge gli esiti `saltato` (con scelta utente `salta`) dalle azioni `film.voti` risolte
+ * (`confirmed`) nello stesso perimetro profilo/istanza. Memoria persistente senza finestra
+ * temporale: il risultato viene calcolato una sola volta per chiamata al tool.
+ */
+function collectSkippedVoteSeeds(params: {
+  profileId: string | undefined;
+  ctx: ToolContext;
+  database?: HitlDatabase;
+}): SkippedVoteSeeds {
+  const keys = new Set<string>();
+  const ids = new Set<number>();
+  const profileKey = params.profileId ?? "active";
+  const resolvedRows = listResolvedActionsByType(
+    {
+      appId: params.ctx.appId,
+      actionType: FILM_VOTES_ACTION_TYPE,
+      userId: params.ctx.userId,
+      instanceId: params.ctx.chatInstanceId ?? null,
+    },
+    { database: params.database },
+  );
+
+  for (const row of resolvedRows) {
+    if (!row.resultJson) continue;
+    let cardPayload: unknown;
+    let resultPayload: unknown;
+    try {
+      cardPayload = JSON.parse(row.payloadJson);
+      resultPayload = JSON.parse(row.resultJson);
+    } catch {
+      continue;
+    }
+    const card = asRecord(cardPayload);
+    const cardProfile = asString(card.profileId) ?? "active";
+    if (cardProfile !== profileKey) continue;
+
+    const cardItems = Array.isArray(card.items) ? card.items : [];
+    const result = asRecord(resultPayload);
+    const outcomes = Array.isArray(result.outcomes) ? result.outcomes : [];
+
+    for (let i = 0; i < outcomes.length; i += 1) {
+      const outcome = asRecord(outcomes[i]);
+      if (outcome.status !== "saltato") continue;
+      // Distingue il "Salta" dell'utente da uno skip tecnico per duplicato nella stessa card.
+      if (outcome.choice !== "salta") continue;
+
+      const tmdbId = outcome.tmdbId;
+      if (typeof tmdbId !== "number" || !Number.isSafeInteger(tmdbId) || tmdbId <= 0) {
+        continue;
+      }
+
+      // Recupera il medium dalla card (indice corrispondente o fallback per tmdbId),
+      // perché `FilmVoteOutcome` non sempre serializza `medium`.
+      const itemByIndex = asRecord(cardItems[i]);
+      const matchedItem =
+        itemByIndex.tmdbId === tmdbId
+          ? itemByIndex
+          : asRecord(
+              cardItems.find((entry) => asRecord(entry).tmdbId === tmdbId),
+            );
+      const medium =
+        normalizeFilmMedium(outcome.medium) ??
+        normalizeFilmMedium(matchedItem.medium);
+      if (medium) {
+        keys.add(chiaveSeme(medium, tmdbId).toLowerCase());
+      } else {
+        ids.add(tmdbId);
+      }
+    }
+  }
+
+  return { keys, ids };
+}
+
+function isSeedSkipped(seed: YacaSeed, skipped: SkippedVoteSeeds): boolean {
+  if (skipped.ids.has(seed.tmdbId)) return true;
+  const key =
+    seed.chiave ?? (seed.medium ? chiaveSeme(seed.medium, seed.tmdbId) : undefined);
+  if (key && skipped.keys.has(key.toLowerCase())) return true;
+  return false;
+}
+
 function collectUnvotedWatchedSeeds(
   rawSeeds: unknown,
   params: {
@@ -1902,8 +2017,18 @@ function collectUnvotedWatchedSeeds(
     ctx: ToolContext;
     database?: HitlDatabase;
     ignorati?: unknown;
+    ignoraSaltati?: boolean;
+    escludiAperti?: boolean;
   },
-): { seeds: YacaSeed[]; excludedCount: number } {
+): {
+  seeds: YacaSeed[];
+  skipped: SkippedVoteSeeds;
+  excludedCount: number;
+  skippedCount: number;
+  esclusiSaltati: number;
+} {
+  const ignoraSaltati = params.ignoraSaltati ?? true;
+  const escludiAperti = params.escludiAperti ?? true;
   const ignorati = normalizeYacaIgnorati(params.ignorati);
   const seeded = filterIgnoredSeeds(
     normalizeYacaSeeds(Array.isArray(rawSeeds) ? rawSeeds : []),
@@ -1924,6 +2049,16 @@ function collectUnvotedWatchedSeeds(
       return a.idx - b.idx;
     });
 
+  // Deduplica canonica prima dei filtri: `movie:1420` e `tv:1420` restano due titoli distinti.
+  const dedupedWatched: YacaSeed[] = [];
+  const seenIds = new Set<string>();
+  for (const { seed } of watched) {
+    const identita = seed.chiave ?? `#${seed.tmdbId}`;
+    if (seenIds.has(identita)) continue;
+    seenIds.add(identita);
+    dedupedWatched.push(seed);
+  }
+
   // Titoli già in un altro post voti aperto dello stesso profilo: si escludono
   // prima di scegliere i più recenti, così più run senza utente accumulano card
   // con titoli disgiunti invece di riproporre sempre i primi 5. Il turno corrente
@@ -1931,54 +2066,64 @@ function collectUnvotedWatchedSeeds(
   // decide, come prima (es. una richiesta con `quanti` più piccolo nello stesso turno).
   const profileKey = params.profileId ?? "active";
   const openIds = new Set<number>();
-  const openRows = listPendingActionsByType(
-    {
-      appId: params.ctx.appId,
-      actionType: FILM_VOTES_ACTION_TYPE,
-      userId: params.ctx.userId,
-      instanceId: params.ctx.chatInstanceId ?? null,
-    },
-    { database: params.database },
-  );
-  for (const row of openRows) {
-    if (row.chatId === params.ctx.chatId && row.turnId === params.ctx.turnId) continue;
-    let cardPayload: unknown;
-    try {
-      cardPayload = JSON.parse(row.payloadJson);
-    } catch {
-      continue;
-    }
-    const card = asRecord(cardPayload);
-    const cardProfile = asString(card.profileId) ?? "active";
-    if (cardProfile !== profileKey) continue;
-    for (const rawItem of Array.isArray(card.items) ? card.items : []) {
-      const item = asRecord(rawItem);
-      const id = item.tmdbId;
-      if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
-        openIds.add(id);
+  if (escludiAperti) {
+    const openRows = listPendingActionsByType(
+      {
+        appId: params.ctx.appId,
+        actionType: FILM_VOTES_ACTION_TYPE,
+        userId: params.ctx.userId,
+        instanceId: params.ctx.chatInstanceId ?? null,
+      },
+      { database: params.database },
+    );
+    for (const row of openRows) {
+      if (row.chatId === params.ctx.chatId && row.turnId === params.ctx.turnId) continue;
+      let cardPayload: unknown;
+      try {
+        cardPayload = JSON.parse(row.payloadJson);
+      } catch {
+        continue;
+      }
+      const card = asRecord(cardPayload);
+      const cardProfile = asString(card.profileId) ?? "active";
+      if (cardProfile !== profileKey) continue;
+      for (const rawItem of Array.isArray(card.items) ? card.items : []) {
+        const item = asRecord(rawItem);
+        const id = item.tmdbId;
+        if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
+          openIds.add(id);
+        }
       }
     }
   }
 
-  const excludedIds = new Set<number>();
-  const freshWatched = watched.filter(({ seed }) => {
-    const tmdbId = seed.tmdbId as number;
-    if (!openIds.has(tmdbId)) return true;
-    excludedIds.add(tmdbId);
-    return false;
+  const skipped = collectSkippedVoteSeeds({
+    profileId: params.profileId,
+    ctx: params.ctx,
+    database: params.database,
   });
 
-  const uniqueSeeds: YacaSeed[] = [];
-  const seenIds = new Set<string>();
-  for (const { seed } of freshWatched) {
-    // Identità canonica: `movie:1420` e `tv:1420` sono due titoli distinti.
-    const identita = seed.chiave ?? `#${seed.tmdbId}`;
-    if (seenIds.has(identita)) continue;
-    seenIds.add(identita);
-    uniqueSeeds.push(seed);
+  const seeds: YacaSeed[] = [];
+  let excludedCount = 0;
+  let skippedCount = 0;
+  let esclusiSaltati = 0;
+
+  for (const seed of dedupedWatched) {
+    if (escludiAperti && openIds.has(seed.tmdbId)) {
+      excludedCount += 1;
+      continue;
+    }
+    if (isSeedSkipped(seed, skipped)) {
+      skippedCount += 1;
+      if (ignoraSaltati) {
+        esclusiSaltati += 1;
+        continue;
+      }
+    }
+    seeds.push(seed);
   }
 
-  return { seeds: uniqueSeeds, excludedCount: excludedIds.size };
+  return { seeds, skipped, excludedCount, skippedCount, esclusiSaltati };
 }
 
 /** Backoff breve per i retry automatici su `409 compilazione_in_corso` (ticket film-v3/03). */
@@ -4413,7 +4558,7 @@ export function createTools(
       name: "stato",
       label: FILM_TOOL_LABELS.stato!,
       description:
-        "Legge lo stato compatto del profilo attivo (o di `profileId`): profilo (id, nome, tipo, attivo), conteggi dei semi, `ignorati` (lista di `{ chiave, titolo, motivo, il }`, max 20 con `ignoratiTotale`), `libreriaSospette` (`{ totale, errori?, perMotivo, esempi }` con al massimo 3 esempi compatti e conteggio per motivo, senza duplicare `risoluzioniSospette`; per il dettaglio completo usa `libreria` o `libreria_stremio`), elenco sintetico delle righe con conteggio semi e stato, versione della cura, esito dell'ultima compilazione, `segnaliDopo`, versioni del grafo, `documenti` (`{ slug, file: [{ path, kind? }], totale, troncato }`: elenco ricorsivo dei file sotto `persone/<slug>/`, max 20, solo path/esistenza e mai contenuto) e `voti` (`vistiSenzaVoto` ed `esempi`, esclusi i titoli già in un post voti aperto o ignorati).",
+        "Legge lo stato compatto del profilo attivo (o di `profileId`): profilo (id, nome, tipo, attivo), conteggi dei semi, `ignorati` (lista di `{ chiave, titolo, motivo, il }`, max 20 con `ignoratiTotale`), `libreriaSospette` (`{ totale, errori?, perMotivo, esempi }` con al massimo 3 esempi compatti e conteggio per motivo, senza duplicare `risoluzioniSospette`; per il dettaglio completo usa `libreria` o `libreria_stremio`), elenco sintetico delle righe con conteggio semi e stato, versione della cura, esito dell'ultima compilazione, `segnaliDopo`, versioni del grafo, `documenti` (`{ slug, file: [{ path, kind? }], totale, troncato }`: elenco ricorsivo dei file sotto `persone/<slug>/`, max 20, solo path/esistenza e mai contenuto) e `voti` (`vistiSenzaVoto`, `saltati` ed `esempi`, esclusi i titoli già in un post voti aperto, saltati o ignorati).",
       parameters: StateParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof StateParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -4441,7 +4586,7 @@ export function createTools(
             : undefined;
 
           // Conteggio dei titoli visti senza voto con la stessa logica di `proponi_voti`.
-          let voti: { vistiSenzaVoto: number; esempi: string[] } | undefined;
+          let voti: { vistiSenzaVoto: number; saltati: number; esempi: string[] } | undefined;
           let ignoratiFromSeeds: YacaIgnorato[] | undefined;
           if (seedsRaw !== null) {
             try {
@@ -4450,14 +4595,16 @@ export function createTools(
                 ignoratiFromSeeds = normalizeYacaIgnorati(seedsPayload.ignorati);
               }
               if (Array.isArray(seedsPayload.semi)) {
-                const { seeds } = collectUnvotedWatchedSeeds(seedsPayload.semi, {
+                const { seeds, skippedCount } = collectUnvotedWatchedSeeds(seedsPayload.semi, {
                   profileId,
                   ctx,
                   database: deps.database,
                   ignorati: ignoratiFromSeeds ?? statePayload.ignorati,
+                  ignoraSaltati: true,
                 });
                 voti = {
                   vistiSenzaVoto: seeds.length,
+                  saltati: skippedCount,
                   esempi: seeds
                     .slice(0, MAX_VOTE_EXAMPLES)
                     .map((seed) => seed.titolo ?? seed.chiave ?? String(seed.tmdbId)),
@@ -6868,16 +7015,100 @@ export function createTools(
     },
 
     {
+      name: "visti_non_votati",
+      label: FILM_TOOL_LABELS.visti_non_votati!,
+      description:
+        "Elenca i titoli visti (`watched`) ma non ancora votati (né `loved`/`liked`/`negative`) del profilo attivo (`GET /api/agent/v1/seeds`). Ogni voce riporta `{ chiave, tmdbId, medium, titolo, anno?, saltato? }`, con `totale` e `troncato`. Di default `ignoraSaltati` è `true` (esclude i titoli già saltati nelle card `film.voti` risolte); con `ignoraSaltati: false` li include marcati con `saltato: true`.",
+      parameters: UnvotedWatchedParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof UnvotedWatchedParamsSchema>) {
+        return runCall(async (instanceId) => {
+          const profileId = params.profileId?.trim() || undefined;
+          const limit = clampInt(params.limit, DEFAULT_SEEDS_LIMIT, 1, MAX_SEEDS_LIMIT);
+          const ignoraSaltati = params.ignoraSaltati ?? true;
+          const qs = buildQuery({ profileId });
+          const payload = asRecord(
+            await yaca.requestForInstance(instanceId, `/api/agent/v1/seeds${qs}`, {
+              method: "GET",
+            }),
+          );
+
+          // Recupera eventuale `anno` dai semi grezzi senza chiamate HTTP aggiuntive.
+          const yearByKey = new Map<string, string>();
+          if (Array.isArray(payload.semi)) {
+            for (const entry of payload.semi) {
+              const rec = asRecord(entry);
+              const rawAnno = rec.anno;
+              const anno =
+                typeof rawAnno === "string" && rawAnno.trim().length > 0
+                  ? rawAnno.trim()
+                  : typeof rawAnno === "number" && Number.isFinite(rawAnno)
+                    ? String(rawAnno)
+                    : undefined;
+              if (!anno) continue;
+              const rawChiave = asString(rec.chiave);
+              if (rawChiave) {
+                yearByKey.set(rawChiave.toLowerCase(), anno);
+              } else if (typeof rec.tmdbId === "number" && rec.tmdbId > 0) {
+                yearByKey.set(`#${rec.tmdbId}`, anno);
+              }
+            }
+          }
+
+          const { seeds, skipped, esclusiSaltati } = collectUnvotedWatchedSeeds(
+            payload.semi,
+            {
+              profileId,
+              ctx,
+              database: deps.database,
+              ignorati: payload.ignorati,
+              ignoraSaltati,
+              escludiAperti: false,
+            },
+          );
+
+          const totale = seeds.length;
+          const page = seeds.slice(0, limit);
+          const titoli = page.map((seed) => {
+            const chiave =
+              seed.chiave ??
+              (seed.medium ? chiaveSeme(seed.medium, seed.tmdbId) : String(seed.tmdbId));
+            const anno =
+              yearByKey.get(chiave.toLowerCase()) ?? yearByKey.get(`#${seed.tmdbId}`);
+            const saltato = isSeedSkipped(seed, skipped);
+            return {
+              chiave,
+              tmdbId: seed.tmdbId,
+              ...(seed.medium ? { medium: seed.medium } : {}),
+              titolo: seed.titolo ?? chiave,
+              ...(anno ? { anno } : {}),
+              ...(saltato ? { saltato: true } : {}),
+            };
+          });
+
+          return {
+            titoli,
+            totale,
+            limit,
+            troncato: totale > page.length,
+            ignoraSaltati,
+            esclusiSaltati,
+          };
+        });
+      },
+    },
+
+    {
       name: "proponi_voti",
       label: FILM_TOOL_LABELS.proponi_voti!,
       description:
-        "Legge i semi del profilo attivo (`GET /api/agent/v1/seeds`), seleziona fino a 5 titoli visti e non ancora votati (segnale più forte `watched`, i più recenti) che non siano già in un post `film.voti` aperto dello stesso profilo, arricchisce poster e anno e crea una card HITL `film.voti` con Amato / Piaciuto / Non mi è piaciuto / Salta. Ogni titolo porta il medium (`movie`|`series`) preso dal seme (`medium`/`chiave`): alla conferma il segnale viene scritto con la chiave tipizzata (`tv:1420`) e, se almeno un voto viene registrato, la home viene ricompilata da sola. Solo se il seme non dichiara il medium il tool fa la verifica incrociata sul titolo e rifiuta con `medium_ambiguo` quando non è determinabile. Non scrive alcun segnale né compila finché l'utente non conferma.",
+        "Legge i semi del profilo attivo (`GET /api/agent/v1/seeds`), seleziona fino a 5 titoli visti e non ancora votati (segnale più forte `watched`, i più recenti) che non siano già in un post `film.voti` aperto dello stesso profilo e (di default `ignoraSaltati: true`) che non siano stati saltati in precedenti card `film.voti` risolte, arricchisce poster e anno e crea una card HITL `film.voti` con Amato / Piaciuto / Non mi è piaciuto / Salta. Restituisce `excludedCount` (già in un post aperto) ed `esclusiSaltati` (esclusi perché saltati). Ogni titolo porta il medium (`movie`|`series`) preso dal seme (`medium`/`chiave`): alla conferma il segnale viene scritto con la chiave tipizzata (`tv:1420`) e, se almeno un voto viene registrato, la home viene ricompilata da sola. Solo se il seme non dichiara il medium il tool fa la verifica incrociata sul titolo e rifiuta con `medium_ambiguo` quando non è determinabile. Non scrive alcun segnale né compila finché l'utente non conferma.",
       parameters: ProposeVotesParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ProposeVotesParamsSchema>) {
         const instanceId = ctx.instanceId;
         if (!instanceId) return missingInstanceResult();
         const quanti = clampInt(params.quanti, FILM_VOTES_MAX_ITEMS, 1, FILM_VOTES_MAX_ITEMS);
         const profileId = params.profileId?.trim() || undefined;
+        const ignoraSaltati = params.ignoraSaltati ?? true;
 
         try {
           const qs = buildQuery({ profileId });
@@ -6886,26 +7117,43 @@ export function createTools(
               method: "GET",
             }),
           );
-          const { seeds: allUniqueSeeds, excludedCount } = collectUnvotedWatchedSeeds(
+          const {
+            seeds: allUniqueSeeds,
+            excludedCount,
+            esclusiSaltati,
+          } = collectUnvotedWatchedSeeds(
             payload.semi,
             {
               profileId,
               ctx,
               database: deps.database,
               ignorati: payload.ignorati,
+              ignoraSaltati,
             },
           );
           const uniqueSeeds = allUniqueSeeds.slice(0, quanti);
 
           if (uniqueSeeds.length === 0) {
+            const reasons: string[] = [];
+            if (excludedCount > 0) {
+              reasons.push(
+                `${excludedCount} ${excludedCount === 1 ? "titolo è già" : "titoli sono già"} in un post voti aperto`,
+              );
+            }
+            if (esclusiSaltati > 0) {
+              reasons.push(
+                `${esclusiSaltati} ${esclusiSaltati === 1 ? "titolo è già stato saltato" : "titoli sono già stati saltati"}`,
+              );
+            }
             return textResult({
               status: "ok",
               proposed: false,
               count: 0,
               excludedCount,
+              esclusiSaltati,
               message:
-                excludedCount > 0
-                  ? `Nessun titolo nuovo da votare: ${excludedCount} ${excludedCount === 1 ? "titolo è già" : "titoli sono già"} in un post voti aperto.`
+                reasons.length > 0
+                  ? `Nessun titolo nuovo da votare: ${reasons.join(" e ")}.`
                   : "Nessun titolo visto senza voto.",
             });
           }
@@ -6957,19 +7205,25 @@ export function createTools(
             filmVotesDedupeKey(hitlPayload),
           );
 
+          const noteParts: string[] = [];
+          if (excludedCount > 0) noteParts.push(`${excludedCount} già in un post voti aperto`);
+          if (esclusiSaltati > 0) noteParts.push(`${esclusiSaltati} già saltati`);
+          const noteSuffix = noteParts.length > 0 ? ` (${noteParts.join(", ")})` : "";
+
           return textResult({
             status: "pending_user_confirmation",
             createdActionId: action.id,
             deduplicated,
             count: items.length,
             excludedCount,
+            esclusiSaltati,
             items: items.map(({ tmdbId, titolo, anno, medium }) => ({
               tmdbId,
               titolo,
               anno,
               ...(medium ? { medium } : {}),
             })),
-            summary: `Card dei voti inviata con ${items.length} ${items.length === 1 ? "titolo visto senza voto" : "titoli visti senza voto"}${excludedCount > 0 ? ` (${excludedCount} già in un post voti aperto)` : ""}. Nessun segnale è stato scritto finché l'utente non conferma.`,
+            summary: `Card dei voti inviata con ${items.length} ${items.length === 1 ? "titolo visto senza voto" : "titoli visti senza voto"}${noteSuffix}. Nessun segnale è stato scritto finché l'utente non conferma.`,
           });
         } catch (err) {
           return errorResult(err);

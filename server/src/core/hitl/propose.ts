@@ -255,6 +255,42 @@ export function listPendingActionsByType(
 }
 
 /**
+ * Le proposte già risolte (`confirmed`) di un tipo, nello stesso perimetro di
+ * `listPendingActionsByType`: l'**istanza** della chat (tutte le chat e tutti i membri)
+ * oppure, per le chat storiche senza istanza, il solo autore. Nessuna finestra temporale:
+ * funge da memoria persistente degli esiti (es. i titoli saltati in `film.voti`).
+ */
+export function listResolvedActionsByType(
+  params: {
+    appId: string;
+    actionType: string;
+    userId: string;
+    instanceId?: string | null;
+  },
+  deps: { database?: HitlDatabase } = {},
+): PendingActionRow[] {
+  const database = deps.database ?? db;
+  const scope = params.instanceId
+    ? eq(pendingActions.instanceId, params.instanceId)
+    : and(
+        isNull(pendingActions.instanceId),
+        eq(pendingActions.userId, params.userId),
+      );
+  return database
+    .select()
+    .from(pendingActions)
+    .where(
+      and(
+        eq(pendingActions.appId, params.appId),
+        eq(pendingActions.actionType, params.actionType),
+        eq(pendingActions.status, "confirmed"),
+        scope,
+      ),
+    )
+    .all();
+}
+
+/**
  * Explicit cleanup hook for chat deletion (complements the DB `ON DELETE CASCADE`
  * FK on `pending_actions.chat_id`). Returns the number of deleted rows.
  */
