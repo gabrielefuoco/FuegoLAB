@@ -290,8 +290,9 @@ describe("plugin film — tool di lettura verso YACA (ticket 03)", () => {
     expect(r1.data).toMatchObject(statePayload);
     expect(r1.data.documenti).toEqual({
       slug: "generale",
-      gusti: { path: "persone/generale/gusti.md", esiste: false },
-      scelte: { path: "persone/generale/scelte.md", esiste: false },
+      file: [],
+      totale: 0,
+      troncato: false,
     });
     expect(h.calls[0]?.method).toBe("GET");
     expect(h.calls[0]?.path).toBe("/api/agent/v1/state");
