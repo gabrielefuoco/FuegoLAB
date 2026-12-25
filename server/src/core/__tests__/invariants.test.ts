@@ -1107,6 +1107,7 @@ describe("11 Invarianti Core + App Libri (M0)", () => {
           "geocode_place",
           "google_maps_place",
           "write",
+          "append_file",
           "move_file",
           "delete_file",
           "deliver_file",
