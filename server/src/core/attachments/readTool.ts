@@ -58,6 +58,82 @@ export function isInsideUserAttachments(
  * riusato così com'è: qui aggiungiamo solo il confinamento che al SDK manca.
  */
 /**
+ * Estrae `<nome>/<resto>` da un path che contiene `skills/<nome>/<resto>`.
+ * Rifiuta `..` o segmenti `.` così il fallback non può trasformarsi in una risalita.
+ */
+function extractSkillRelativePath(inputPath: string): string | null {
+  const normalized = inputPath.replace(/\\/g, "/");
+  const match = /(?:^|\/)skills\/([^/]+\/.+)$/.exec(normalized);
+  if (!match) return null;
+  const parts = match[1].split("/").filter(Boolean);
+  if (parts.length < 2) return null;
+  if (parts.some((p) => p === ".." || p === ".")) return null;
+  return parts.join("/");
+}
+
+/**
+ * Elenca i file `SKILL.md` realmente presenti nelle radici delle skill dell'istanza.
+ */
+function listAvailableSkillPaths(skillRoots: string[]): string[] {
+  const found: string[] = [];
+  for (const root of skillRoots) {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const skillMd = path.join(root, entry.name, "SKILL.md");
+      if (fs.existsSync(skillMd)) {
+        found.push(skillMd);
+      }
+    }
+  }
+  return found.sort();
+}
+
+/**
+ * Cerca `<nome>/<resto>` nelle radici delle skill (propria + `_shared`), restando
+ * dentro il confine reale di ciascuna radice.
+ */
+function resolveSkillFallback(
+  skillRel: string,
+  skillRoots: string[],
+): string | null {
+  const parts = skillRel.split("/");
+  for (const root of skillRoots) {
+    const candidate = path.join(root, ...parts);
+    if (!isInsideWorkspace(root, candidate)) continue;
+    if (!fs.existsSync(candidate)) continue;
+    try {
+      assertRealPathUnder(root, candidate);
+    } catch {
+      continue;
+    }
+    return candidate;
+  }
+  return null;
+}
+
+/**
+ * Messaggio di errore quando un path `skills/<nome>/<resto>` non esiste in nessuna
+ * radice delle skill: elenca i path reali così il modello può correggersi subito.
+ */
+function missingSkillError(requested: string, skillRoots: string[]): Error {
+  const available = listAvailableSkillPaths(skillRoots);
+  if (available.length === 0) {
+    return new Error(
+      `Skill non trovata ("${requested}"). Non ci sono skill disponibili per questa istanza.`,
+    );
+  }
+  return new Error(
+    `Skill non trovata ("${requested}"). Skill disponibili:\n${available.map((p) => `- ${p}`).join("\n")}`,
+  );
+}
+
+/**
  * Un path relativo può stare nel workspace (`inbox/x.csv`), nella vecchia cartella degli
  * allegati (`allegati/<user>/x.csv`) o in una delle radici delle skill (`skills/…`): si
  * prova prima dove il file esiste davvero, perché passare un relativo a Pi lo farebbe
@@ -122,7 +198,7 @@ function unreadableNotice(filePath: string): string | null {
       ...base,
       name: READ_TOOL,
       label: CORE_TOOL_LABELS[READ_TOOL],
-      description: `${base.description} Puoi leggere solo i file allegati dall'utente, indicati nell'elenco degli allegati.`,
+      description: `${base.description} Puoi leggere gli allegati dell'utente, i file del workspace (es. \`persone/...\`, \`out/...\`) e le skill (\`skills/<nome>/SKILL.md\`), con percorsi relativi o assoluti.`,
       async execute(...args: Parameters<NonNullable<typeof base.execute>>) {
         const [toolCallId, input, signal, onUpdate, ctx] = args;
         const requested = (input as { path?: string } | null)?.path;
@@ -162,7 +238,54 @@ function unreadableNotice(filePath: string): string | null {
             : undefined;
         const fromSkills = skillsRootOf !== undefined;
 
+        // Se il modello sbaglia il prefisso di una skill (es. `<workspace>/skills/artefatti/SKILL.md`
+        // invece di `<_shared>/skills/artefatti/SKILL.md`, o un path relativo `skills/manca/SKILL.md`),
+        // cerchiamo `<nome>/<resto>` solo dentro `skillRoots` senza allargare il confine.
+        const skillFallbackKey =
+          typeof requested === "string" && skillRoots.length > 0
+            ? extractSkillRelativePath(requested)
+            : null;
+
+        const readSkillFallback = async (key: string) => {
+          const recovered = resolveSkillFallback(key, skillRoots);
+          if (recovered === null) {
+            throw missingSkillError(String(requested ?? ""), skillRoots);
+          }
+          const notice = unreadableNotice(recovered);
+          if (notice) {
+            return {
+              content: [{ type: "text" as const, text: notice }],
+              details: {},
+            };
+          }
+          const result = await base.execute!(
+            toolCallId,
+            { ...(input as object), path: recovered },
+            signal,
+            onUpdate,
+            ctx,
+          );
+          const note = `[Nota: "${requested}" non esiste; letto dal percorso corretto "${recovered}".]`;
+          const firstTextIndex = result.content.findIndex(
+            (block): block is { type: "text"; text: string } =>
+              block.type === "text" && typeof block.text === "string",
+          );
+          if (firstTextIndex >= 0) {
+            const updated = [...result.content];
+            const first = updated[firstTextIndex] as { type: "text"; text: string };
+            updated[firstTextIndex] = { ...first, text: `${note}\n\n${first.text}` };
+            return { ...result, content: updated };
+          }
+          return {
+            ...result,
+            content: [{ type: "text" as const, text: note }, ...result.content],
+          };
+        };
+
         if (!fromAttachments && !fromWorkspace && !fromSkills) {
+          if (skillFallbackKey !== null) {
+            return readSkillFallback(skillFallbackKey);
+          }
           throw new PathOutsideAttachments(String(requested ?? ""));
         }
 
@@ -186,8 +309,11 @@ function unreadableNotice(filePath: string): string | null {
         // Una cartella non è un file: `EISDIR: illegal operation on a directory, read`
         // non dice né cosa è successo né cosa fare (collaudo dal vivo, 2026-12-17).
         const targetPath = String(translated ?? requested ?? "");
+        let targetExists = false;
         try {
-          if (fs.statSync(targetPath).isDirectory()) {
+          const stat = fs.statSync(targetPath);
+          targetExists = true;
+          if (stat.isDirectory()) {
             const shown =
               typeof requested === "string" && requested.trim()
                 ? requested.trim()
@@ -203,7 +329,12 @@ function unreadableNotice(filePath: string): string | null {
             };
           }
         } catch {
-          // File inesistente o altro: l'errore lo dà il lettore di Pi, con il suo messaggio.
+          // File inesistente o altro: se era un path di skill proviamo il fallback sotto,
+          // altrimenti lasciamo il messaggio del lettore di Pi.
+        }
+
+        if (!targetExists && skillFallbackKey !== null) {
+          return readSkillFallback(skillFallbackKey);
         }
 
         // Un formato che il lettore non conosce non va decodificato come testo.

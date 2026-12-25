@@ -128,4 +128,50 @@ describe("read: la skill condivisa e quella dell'Insegnante si leggono (ticket 2
     expect(fs.existsSync(sharedSkillsDir(dataDir))).toBe(true);
     expect(await read(tool, "skills/artefatti/SKILL.md")).toContain("artefatti");
   });
+
+  test("descrizione del tool: dichiara allegati, workspace e skill (relativi o assoluti)", () => {
+    const { tool } = setup();
+    expect(tool.description).not.toContain("Puoi leggere solo i file allegati");
+    expect(tool.description).toContain("allegati");
+    expect(tool.description).toContain("persone/...");
+    expect(tool.description).toContain("out/...");
+    expect(tool.description).toContain("skills/<nome>/SKILL.md");
+    expect(tool.description).toContain("relativi o assoluti");
+  });
+
+  test("prefisso sbagliato di una skill: recupera dalla radice corretta con nota", async () => {
+    const { dataDir, workspaceDir, tool } = setup();
+    const expected = path.join(sharedSkillsDir(dataDir), ARTEFATTI_SKILL_DIRNAME, "SKILL.md");
+
+    // Errore tipico: skill condivisa cercata dentro il workspace dell'istanza.
+    const wrongInWorkspace = path.join(workspaceDir, "skills", ARTEFATTI_SKILL_DIRNAME, "SKILL.md");
+    const recovered1 = await read(tool, wrongInWorkspace);
+    expect(recovered1).toContain(wrongInWorkspace);
+    expect(recovered1).toContain(expected);
+    expect(recovered1).toContain("Il giro è sempre lo stesso");
+
+    // Errore tipico con prefisso assoluto del container/altra istanza.
+    const wrongAbsolute = "/app/data/workspaces/inst-film-xyz/skills/artefatti/SKILL.md";
+    const recovered2 = await read(tool, wrongAbsolute);
+    expect(recovered2).toContain(wrongAbsolute);
+    expect(recovered2).toContain(expected);
+    expect(recovered2).toContain("save_artifact");
+  });
+
+  test("skill inesistente: l'errore elenca i path reali delle skill disponibili", async () => {
+    const { dataDir, workspaceDir, tool } = setup();
+    const studioSkill = path.join(workspaceDir, "skills", "studio", "SKILL.md");
+    const artefattiSkill = path.join(
+      sharedSkillsDir(dataDir),
+      ARTEFATTI_SKILL_DIRNAME,
+      "SKILL.md",
+    );
+
+    await expect(read(tool, "skills/inesistente/SKILL.md")).rejects.toThrow(
+      new RegExp(studioSkill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+    );
+    await expect(
+      read(tool, path.join(workspaceDir, "skills", "inesistente", "SKILL.md")),
+    ).rejects.toThrow(new RegExp(artefattiSkill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  });
 });
