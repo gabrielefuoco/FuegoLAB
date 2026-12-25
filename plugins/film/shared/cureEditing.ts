@@ -9,7 +9,7 @@
 
 export const CURA_ROW_NAME_MAX = 32;
 export const CURA_MAX_ROWS = 24;
-export const CURA_MAX_OPS = 30;
+export const CURA_MAX_OPS = 60;
 export const CURA_MAX_SEEDS_PER_ROW = 20;
 
 /**
@@ -728,7 +728,7 @@ function removeAgentRowOps(
  * Applica un delta strutturato alla cura corrente preservando tutte le operazioni non toccate.
  *
  * Perché: evita che l'agente debba riscrivere 18–23 operazioni a ogni ritocco (riducendo il
- * rischio di perdere righe esistenti). Il controllo sul limite di 30 operazioni avviene solo
+ * rischio di perdere righe esistenti). Il controllo sul limite di 60 operazioni avviene solo
  * alla fine, così rimuovere una riga e aggiungerne un'altra nello stesso delta resta valido.
  */
 export function applicaDeltaCura(
