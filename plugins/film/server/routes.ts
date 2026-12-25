@@ -438,7 +438,7 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
       return respondYacaError(
         c,
         err,
-        "Impossibile leggere le righe dell'istantanea viva.",
+        "Impossibile leggere le righe della home.",
       );
     }
   });
@@ -788,7 +788,7 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
     }
   });
 
-  // --- Rotte proxy Home scrivibile e istantanee (ticket 09) ---
+  // --- Rotte proxy Home scrivibile (ticket 09) ---
   // Nessuna logica di merge lato server: la composizione delle operazioni vive in shared/cureEditing.ts.
 
   // GET /api/film/cure?instance=&profileId=
@@ -838,7 +838,7 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
 
     try {
       const effectiveProfileId = queryProfileId ?? bodyProfileId;
-      // Pre-validazione dei rowId citati contro l'istantanea viva (ticket film-v3/07):
+      // Pre-validazione dei rowId citati contro le righe correnti (ticket film-v3/07):
       // usa la GET leggera `/api/agent/v1/rows` (senza idratare poster/anteprime).
       const { referenced } = collectCureRowIds(body.operazioni);
       if (referenced.length > 0) {
@@ -942,76 +942,6 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
         c,
         err,
         "Impossibile compilare la home su YACA.",
-      );
-    }
-  });
-
-  // GET /api/film/istantanee?instance=&profileId=
-  api.get("/film/istantanee", async (c) => {
-    const user = c.get("user");
-    const instanceId = requestInstanceId(c, user, "film", resolveInstance);
-    try {
-      const snapshots = await yaca.getSnapshotsForInstance(
-        instanceId,
-        readProfileIdQuery(c),
-      );
-      return c.json(snapshots);
-    } catch (err) {
-      return respondYacaError(
-        c,
-        err,
-        "Impossibile leggere la cronologia delle istantanee.",
-      );
-    }
-  });
-
-  // POST /api/film/istantanee/:id/attiva?instance=&profileId=
-  api.post("/film/istantanee/:id/attiva", async (c) => {
-    const user = c.get("user");
-    const instanceId = requestInstanceId(c, user, "film", resolveInstance);
-    const snapshotId = c.req.param("id")?.trim();
-    if (!snapshotId) {
-      return jsonError(
-        c,
-        "VALIDATION",
-        "Indica l'id dell'istantanea da attivare.",
-        400,
-      );
-    }
-
-    const parsed = await readOptionalObjectBody(c);
-    if (!parsed.ok || !Value.Check(OptionalProfileBodySchema, parsed.value)) {
-      return jsonError(
-        c,
-        "VALIDATION",
-        "Corpo attivazione non valido: lascia vuoto oppure indica `profileId`.",
-        400,
-      );
-    }
-
-    const queryProfileId = readProfileIdQuery(c);
-    const bodyProfileId =
-      typeof parsed.value.profileId === "string"
-        ? parsed.value.profileId.trim() || undefined
-        : undefined;
-    const forwardBody: Record<string, unknown> = {};
-    if (!queryProfileId && bodyProfileId) {
-      forwardBody.profileId = bodyProfileId;
-    }
-
-    try {
-      const activated = await yaca.activateSnapshotForInstance(
-        instanceId,
-        snapshotId,
-        forwardBody,
-        queryProfileId,
-      );
-      return c.json(activated);
-    } catch (err) {
-      return respondYacaError(
-        c,
-        err,
-        "Impossibile attivare l'istantanea selezionata.",
       );
     }
   });

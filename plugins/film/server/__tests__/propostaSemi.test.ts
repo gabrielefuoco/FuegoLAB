@@ -356,7 +356,7 @@ describe("film-v5/03 — proponi_modifica tipo semi e handler film.proposta", ()
       const result = confirmed.result as FilmProposalResult;
       expect(result.status).toBe("ok");
       expect(result.esito).toBe("ok");
-      expect(result.istantaneaId).toBe("ist_semi_motore");
+      expect(result.compilazione.esito).toBe("ok");
       expect(result.righeCambiate).toEqual([
         { rowId: "cat_scifi", nome: "Film · Fantascienza", azione: "aggiornata" },
       ]);
@@ -494,7 +494,7 @@ describe("film-v5/03 — proponi_modifica tipo semi e handler film.proposta", ()
       expect(result.status).toBe("ok");
       expect(result.esito).toBe("ok");
       expect(result.curaVersione).toBe(4);
-      expect(result.istantaneaId).toBe("ist_semi_agente");
+      expect(result.compilazione.esito).toBe("ok");
       expect(result.aggiungi).toEqual(["movie:155"]);
       expect(result.togli).toEqual(["tv:1420"]);
     } finally {

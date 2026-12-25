@@ -88,7 +88,6 @@ export interface FilmDisconnectResponse {
 export interface FilmVersioniDto {
   artefatto: string | null;
   ricetta: string | null;
-  istantanea?: string | null;
 }
 
 export interface FilmStateDto {
@@ -248,33 +247,6 @@ export interface FilmCompileResponseDto {
   creataIl: string;
   durataMs: number;
   righe: unknown[];
-}
-
-export interface FilmSnapshotRowSummaryDto {
-  rowId: string;
-  nome: string;
-  ordine: number;
-  origine: "motore" | "agente";
-  stato: "accesa" | "spenta";
-  medium: "movie" | "series";
-  semi: number;
-  titoli: number;
-}
-
-export interface FilmSnapshotDto {
-  id: string;
-  creataIl: string | null;
-  durataMs: number;
-  esito: "ok" | "errore";
-  viva: boolean;
-  errore?: { code?: string; message?: string };
-  righe: FilmSnapshotRowSummaryDto[];
-}
-
-export interface FilmSnapshotsDto {
-  versioni: FilmVersioniDto;
-  profileId: string;
-  istantanee: FilmSnapshotDto[];
 }
 
 export type FilmExploreGroupKey =
@@ -624,29 +596,6 @@ export async function postFilmCompile(
   );
 }
 
-export async function fetchFilmSnapshots(
-  instanceId: string,
-  profileId?: string | null,
-): Promise<FilmSnapshotsDto> {
-  return richiesta<FilmSnapshotsDto>(
-    `/api/film/istantanee?${instanceAndProfileQuery(instanceId, profileId)}`,
-    t("film.apiSnapshotsError"),
-  );
-}
-
-export async function postActivateFilmSnapshot(
-  instanceId: string,
-  snapshotId: string,
-  profileId?: string | null,
-): Promise<FilmCompileResponseDto> {
-  const trimmedProfile = profileId?.trim();
-  return richiesta<FilmCompileResponseDto>(
-    `/api/film/istantanee/${encodeURIComponent(snapshotId)}/attiva?${instanceAndProfileQuery(instanceId, trimmedProfile)}`,
-    t("film.apiSnapshotRestoreError"),
-    { method: "POST", body: trimmedProfile ? { profileId: trimmedProfile } : {} },
-  );
-}
-
 export async function fetchFilmExplore(
   instanceId: string,
   profileId?: string | null,
@@ -749,7 +698,6 @@ export function filmKeys(userId: string, instanceId: string) {
     state: ["film", userId, "state", instanceId] as const,
     rows: ["film", userId, "rows", instanceId] as const,
     cure: ["film", userId, "cure", instanceId] as const,
-    snapshots: ["film", userId, "istantanee", instanceId] as const,
     explore: ["film", userId, "esplora", instanceId] as const,
     install: ["film", userId, "install", instanceId] as const,
     stremioAddons: ["film", userId, "stremioAddon", instanceId] as const,

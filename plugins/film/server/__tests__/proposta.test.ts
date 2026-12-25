@@ -546,7 +546,7 @@ describe("ticket 08 — proponi_modifica, handler film.proposta e rotta /api/fil
       expect(result.semi).toEqual([603, 155]);
       expect(result.posizione).toBe(1);
       expect(result.curaVersione).toBe(5);
-      expect(result.istantaneaId).toBe("ist_nuova");
+      expect(result.compilazione.esito).toBe("ok");
       expect(compileCount).toBe(1);
 
       expect(putBody).toEqual({
@@ -1597,7 +1597,7 @@ describe("ticket 08 — proponi_modifica, handler film.proposta e rotta /api/fil
       expect(result.status).toBe("ok");
       expect(result.tipo).toBe("unisci");
       expect(result.nome).toBe("Cult unificati");
-      expect(result.istantaneaId).toBe("ist_uni_1");
+      expect(result.compilazione.esito).toBe("ok");
       expect(result.message).toMatch(/Righe unite in "Cult unificati"/);
       expect(writeCalls).toHaveLength(2);
       expect(writeCalls[0]!.body).toEqual({

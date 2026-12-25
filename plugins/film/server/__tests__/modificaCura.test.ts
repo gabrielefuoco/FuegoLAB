@@ -201,7 +201,7 @@ describe("film-v4/03 — modifica_cura (delta, conflitti, limite, semiMotore)", 
     expect(res.data.status).toBe("ok");
     expect(res.data.ritentativi).toBe(0);
     expect(res.data.curaVersione).toBe(6);
-    expect(res.data.istantaneaId).toBe("ist_delta_1");
+    expect(res.data.istantaneaId).toBeUndefined();
     expect(putBody?.expectedVersion).toBe(5);
 
     const savedOps = putBody?.operazioni as CuraOperazione[];

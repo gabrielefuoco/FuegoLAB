@@ -30,7 +30,6 @@ function defaultProfileDeleteLosses(): string[] {
     t("film.profileDeleteLossHistory"),
     t("film.profileDeleteLossTaste"),
     t("film.profileDeleteLossCure"),
-    t("film.profileDeleteLossSnapshots"),
   ];
 }
 
@@ -615,7 +614,6 @@ export interface FilmVotesHitlResult {
   segnaliDopoAumentato: boolean;
   compilazione?: {
     esito: "ok" | "errore" | "saltata";
-    istantaneaId?: string | null;
     durataMs?: number | null;
     tentativi?: number;
     errore?: string;
@@ -949,7 +947,6 @@ export interface FilmProposalHitlResult {
   togli?: SemeCura[];
   posizione: number | null;
   curaVersione: number | null;
-  istantaneaId: string | null;
   righeCambiate?: unknown[];
   compilazione: {
     esito: "ok" | "errore";

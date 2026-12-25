@@ -766,7 +766,6 @@ describe("plugin film — cura.svuota è una card di conferma", () => {
       expect(confirmed.result).toMatchObject({
         status: "ok",
         curaVersione: 8,
-        istantaneaId: "ist_svuota",
       });
       expect(calls.map((c) => `${c.method} ${new URL(c.url).pathname}`)).toEqual([
         "GET /api/agent/v1/cure",

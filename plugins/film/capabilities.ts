@@ -29,7 +29,7 @@ export const filmCapabilities: PluginCapabilities = {
         name: "riga",
         route: "/film/riga",
         description:
-          "Poster di una riga dell'istantanea viva: `Query(\"riga\", { rowId })`. Restituisce " +
+          "Poster di una riga corrente della home: `Query(\"riga\", { rowId })`. Restituisce " +
           "`{ rowId, nome, ordine, medium, origine, titoli }` dove `titoli` è un array di " +
           "`{ tmdbId, titolo, poster, anno }` (`tmdbId`, `titolo`, `poster` e `anno` possono essere `null`).",
       },

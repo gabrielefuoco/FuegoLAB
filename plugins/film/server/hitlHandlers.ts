@@ -51,7 +51,7 @@ import {
  *   `confirm` — l'agente propone, aspetta (`hitl_wait`) e la card scade se il profilo cambia
  *   (topic `film:profilo:<id>` + `film:cure:<id>`).
  * - `film.cambia_tipo_profilo` (film-v3/09): cambio tipo profilo (`generale | anime | bambini`),
- *   `confirm` — YACA elimina le istantanee del profilo lasciando la cura, quindi si propone e
+ *   `confirm` — si propone e si aspetta la decisione esplicita dell'utente (la cura resta).
  *   si aspetta (`hitl_wait`; topic `film:profilo:<id>` + `film:cure:<id>`).
  * - `film.svuota_cura` (ticket film-v2/04): reset della cura (`cura.svuota`), `confirm` —
  *   azzerare la home è distruttivo, si propone e si aspetta (topic `film:cure:<profilo>`).
@@ -199,7 +199,6 @@ export interface FilmProposalResult {
   togli?: SemeCura[];
   posizione: number | null;
   curaVersione: number | null;
-  istantaneaId: string | null;
   righeCambiate?: unknown[];
   compilazione: FilmProposalCompileSummary;
   message: string;
@@ -951,7 +950,6 @@ export interface FilmVoteOutcome {
 
 export interface FilmVotesCompileSummary {
   esito: "ok" | "errore" | "saltata";
-  istantaneaId?: string | null;
   durataMs?: number | null;
   tentativi?: number;
   errore?: string;
@@ -1093,13 +1091,12 @@ function buildVotesSummaryMessage(counts: {
 
 /**
  * Elenco esplicito di ciò che YACA rimuove insieme al profilo (`src/profile/anagrafica.js`):
- * `WatchHistory`, `TasteProfile`, `Cura` e `Istantanea`.
+ * `WatchHistory`, `TasteProfile` e `Cura`.
  */
 export const PROFILE_DELETE_LOSSES: readonly string[] = [
   "Cronologia di visione di questo profilo",
   "Profilo dei gusti e preferenze apprese",
   "Cura del profilo (righe, nomi, ordine e righe personalizzate)",
-  "Istantanee compilate della home",
 ];
 
 export const FilmDeleteProfilePayloadSchema = Type.Object({
@@ -1234,7 +1231,6 @@ export type FilmEmptyCurePayload = Static<typeof FilmEmptyCurePayloadSchema>;
 export interface FilmEmptyCureResult {
   status: "ok" | "partial";
   curaVersione: number | null;
-  istantaneaId: string | null;
   compilazione: FilmProposalCompileSummary;
   message: string;
 }
@@ -1666,7 +1662,7 @@ export function createFilmHitlHandlers(
           remainingProfiles: plan.remainingProfiles,
           configVersion: plan.configVersion,
           manifestChanged: plan.manifestChanged,
-          message: `Profilo "${plan.name}" eliminato insieme a cronologia, gusti, cura e istantanee.`,
+          message: `Profilo "${plan.name}" eliminato insieme a cronologia, gusti e cura.`,
         };
       },
 
@@ -1682,7 +1678,7 @@ export function createFilmHitlHandlers(
     }),
 
     [FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE]: defineHitlHandler({
-      // Cambiare tipo elimina tutte le istantanee del profilo (la cura resta): si propone
+      // Cambiare tipo rigenera la home con le regole del nuovo tipo (la cura resta): si propone
       // e si aspetta la decisione esplicita dell'utente.
       nature: "confirm",
       payloadSchema: FilmChangeProfileTypePayloadSchema,
@@ -1712,7 +1708,7 @@ export function createFilmHitlHandlers(
             activeProfileId: updated.activeProfileId,
             configVersion: updated.configVersion,
             manifestChanged: updated.manifestChanged,
-            message: `Tipo del profilo "${updated.profilo?.name ?? payload.name}" cambiato in "${resolvedType}". Le istantanee precedenti sono state eliminate; la cura è rimasta invariata.`,
+            message: `Tipo del profilo "${updated.profilo?.name ?? payload.name}" cambiato in "${resolvedType}". La cura è rimasta invariata.`,
           };
         } catch (err) {
           throw mapYacaDeleteError(err);
@@ -1781,24 +1777,19 @@ export function createFilmHitlHandlers(
         }
 
         // 3) Auto-compilazione come `film.proposta`: senza `compile` la home resterebbe
-        //    all'istantanea precedente e lo svuotamento non si vedrebbe.
+        //    alla versione precedente e lo svuotamento non si vedrebbe.
         const compileBody = profileId ? { profileId } : undefined;
         try {
           const compiled = asRecord(
             await yaca.compileForInstance(ctx.instanceId, compileBody, profileId),
           );
-          const istantaneaId =
-            typeof compiled.id === "string" && compiled.id.trim()
-              ? compiled.id.trim()
-              : null;
           const rawRows = Array.isArray(compiled.righe) ? compiled.righe : [];
           return {
             status: "ok",
             curaVersione: savedVersion,
-            istantaneaId,
             compilazione: {
               esito: "ok",
-              id: istantaneaId,
+              id: null,
               creataIl:
                 typeof compiled.creataIl === "string" ? compiled.creataIl : null,
               durataMs:
@@ -1812,7 +1803,6 @@ export function createFilmHitlHandlers(
           return {
             status: "partial",
             curaVersione: savedVersion,
-            istantaneaId: null,
             compilazione: {
               esito: "errore",
               code: yacaErr?.code ?? "errore_compilazione",
@@ -1960,13 +1950,8 @@ export function createFilmHitlHandlers(
           );
           if (compileAttempt.ok) {
             const compiled = compileAttempt.payload;
-            const istantaneaId =
-              typeof compiled.id === "string" && compiled.id.trim()
-                ? compiled.id.trim()
-                : null;
             compilazione = {
               esito: "ok",
-              istantaneaId,
               durataMs:
                 typeof compiled.durataMs === "number" ? compiled.durataMs : null,
               tentativi: compileAttempt.tentativi,
@@ -2148,10 +2133,6 @@ export function createFilmHitlHandlers(
 
         if (compiledResult.ok) {
           const compiled = compiledResult.payload;
-          const istantaneaId =
-            typeof compiled.id === "string" && compiled.id.trim()
-              ? compiled.id.trim()
-              : null;
           const rawRows = Array.isArray(compiled.righe) ? compiled.righe : [];
           const righeCambiate = Array.isArray(compiled.righeCambiate)
             ? compiled.righeCambiate
@@ -2166,11 +2147,10 @@ export function createFilmHitlHandlers(
             ...deltaFields,
             posizione: composed.resolvedPosition,
             curaVersione: savedVersion,
-            istantaneaId,
             ...(righeCambiate !== undefined ? { righeCambiate } : {}),
             compilazione: {
               esito: "ok",
-              id: istantaneaId,
+              id: null,
               creataIl:
                 typeof compiled.creataIl === "string" ? compiled.creataIl : null,
               durataMs:
@@ -2199,7 +2179,6 @@ export function createFilmHitlHandlers(
           ...deltaFields,
           posizione: composed.resolvedPosition,
           curaVersione: savedVersion,
-          istantaneaId: null,
           compilazione: {
             esito: "errore",
             code: yacaErr?.code ?? "errore_compilazione",

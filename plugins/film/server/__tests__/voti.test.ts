@@ -485,7 +485,6 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
       expect(result.segnaliDopoAumentato).toBe(true);
       expect(result.compilazione).toEqual({
         esito: "ok",
-        istantaneaId: "snap-voti-1",
         durataMs: 420,
         tentativi: 1,
       });
@@ -1256,7 +1255,6 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
       expect(retryResult.segnaliDopo).toBe(1);
       expect(retryResult.compilazione).toEqual({
         esito: "ok",
-        istantaneaId: "snap-retry-1",
         durataMs: 310,
         tentativi: 2,
       });

@@ -295,9 +295,8 @@ describe("HITL film.proposta — tipo semi (film-v5/03)", () => {
       togli: ["movie:872585"],
       posizione: null,
       curaVersione: 8,
-      istantaneaId: "ist_semi_1",
       righeCambiate: [{ rowId: "cat_scifi", azione: "aggiornata" }],
-      compilazione: { esito: "ok", id: "ist_semi_1" },
+      compilazione: { esito: "ok" },
       message: 'Semi di "Film · Fantascienza" aggiornati e home compilata.',
     };
     const receiptContainer = monta(

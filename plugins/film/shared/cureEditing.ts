@@ -1010,7 +1010,7 @@ export function applicaDeltaCura(
     if (origin === undefined) {
       throw new CureEditError(
         "delta_row_non_trovata",
-        `La riga "${cleanId}" non esiste nella cura né nell'istantanea viva: rileggi \`righe\` e \`cura\`.`,
+        `La riga "${cleanId}" non esiste nella cura né nelle righe correnti: rileggi \`righe\` e \`cura\`.`,
       );
     }
 
@@ -1097,7 +1097,7 @@ export function applicaDeltaCura(
     if (origin === undefined) {
       throw new CureEditError(
         "delta_row_non_trovata",
-        `La riga "${cleanId}" non esiste nella cura né nell'istantanea viva: rileggi \`righe\` e \`cura\`.`,
+        `La riga "${cleanId}" non esiste nella cura né nelle righe correnti: rileggi \`righe\` e \`cura\`.`,
       );
     }
     if (origin === "motore") {
@@ -1138,7 +1138,7 @@ export function applicaDeltaCura(
       if (origin === undefined && !existingNascondi) {
         throw new CureEditError(
           "delta_row_non_trovata",
-          `La riga "${cleanId}" non esiste nella cura né nell'istantanea viva: rileggi \`righe\` e \`cura\`.`,
+          `La riga "${cleanId}" non esiste nella cura né nelle righe correnti: rileggi \`righe\` e \`cura\`.`,
         );
       }
       ops = upsertOp(
@@ -1158,7 +1158,7 @@ export function applicaDeltaCura(
         } else {
           throw new CureEditError(
             "delta_row_non_trovata",
-            `La riga "${cleanId}" non esiste nella cura né nell'istantanea viva: rileggi \`righe\` e \`cura\`.`,
+            `La riga "${cleanId}" non esiste nella cura né nelle righe correnti: rileggi \`righe\` e \`cura\`.`,
           );
         }
       } else {

@@ -40,7 +40,7 @@ function normalizeSeedKey(raw: unknown): string | null {
 }
 
 /**
- * Costruisce la mappa `rowId -> nome` combinando l'istantanea viva (se disponibile)
+ * Costruisce la mappa `rowId -> nome` combinando le righe correnti (se disponibili)
  * e le operazioni dichiarate nella richiesta corrente.
  */
 export function buildRowNameMap(

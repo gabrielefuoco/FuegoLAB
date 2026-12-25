@@ -29,7 +29,6 @@ function profileDeleteLosses(): string[] {
     t("film.profileDeleteLossHistory"),
     t("film.profileDeleteLossTaste"),
     t("film.profileDeleteLossCure"),
-    t("film.profileDeleteLossSnapshots"),
   ];
 }
 
@@ -271,7 +270,7 @@ export interface DeleteProfileDialogProps {
 /**
  * Dialogo di conferma seria per l'eliminazione di un profilo-persona.
  * Elenca esplicitamente i dati YACA che vengono rimossi (`WatchHistory`, `TasteProfile`,
- * `Cura`, `Istantanea`) e non si chiude cliccando fuori.
+ * `Cura`) e non si chiude cliccando fuori.
  */
 export function DeleteProfileDialog({
   profile,
