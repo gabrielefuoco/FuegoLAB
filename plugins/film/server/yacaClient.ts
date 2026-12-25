@@ -310,6 +310,8 @@ export interface YacaHydratedRow {
   semiChiavi: string[];
   /** Flag esposto da YACA v5: `true` se la riga ha titoli con cui costruire l'anteprima. */
   anteprimabile?: boolean;
+  /** Flag esposto da YACA v8 con `?nascoste=1`: `true` se la riga è nascosta con `riga.nascondi`. */
+  nascosta?: boolean;
   card: YacaPreviewCard[];
   cardSorgente: "anteprima" | "titoli" | "vuota";
   cardNota?: string;
@@ -2538,6 +2540,8 @@ export function createYacaClient(options: YacaClientOptions = {}) {
         const semiChiavi = normalizzaSemiChiavi({ ...raw, semi });
         const anteprimabile =
           typeof raw.anteprimabile === "boolean" ? raw.anteprimabile : undefined;
+        const nascosta =
+          typeof raw.nascosta === "boolean" ? raw.nascosta : undefined;
         const rawTitoli = Array.isArray(raw.titoli) ? raw.titoli : [];
 
         const buildTitleCards = (): YacaPreviewCard[] =>
@@ -2577,6 +2581,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
               semi,
               semiChiavi,
               ...(anteprimabile !== undefined ? { anteprimabile } : {}),
+              ...(nascosta !== undefined ? { nascosta } : {}),
               card,
               cardSorgente: card.length > 0 ? "titoli" : "vuota",
               cardNota:
@@ -2613,6 +2618,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
               semi,
               semiChiavi,
               ...(anteprimabile !== undefined ? { anteprimabile } : {}),
+              ...(nascosta !== undefined ? { nascosta } : {}),
               card: preview.cards,
               cardSorgente: "anteprima",
               cardNota: preview.spenta
@@ -2637,6 +2643,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
             semi,
             semiChiavi,
             ...(anteprimabile !== undefined ? { anteprimabile } : {}),
+            ...(nascosta !== undefined ? { nascosta } : {}),
             card,
             cardSorgente: card.length > 0 ? "titoli" : "vuota",
             cardNota:
@@ -2661,6 +2668,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
             semi,
             semiChiavi,
             ...(anteprimabile !== undefined ? { anteprimabile } : {}),
+            ...(nascosta !== undefined ? { nascosta } : {}),
             card: preview.cards,
             cardSorgente: "anteprima",
             ...(preview.spenta
@@ -2683,6 +2691,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
             semi,
             semiChiavi,
             ...(anteprimabile !== undefined ? { anteprimabile } : {}),
+            ...(nascosta !== undefined ? { nascosta } : {}),
             card: [],
             cardSorgente: "vuota",
             cardErrore: message,
