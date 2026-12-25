@@ -3108,4 +3108,122 @@ describe("FilmPanelView — tab Impostazioni (ticket 10)", () => {
     expect(container.querySelector('[data-testid="film-connection-status"]')).not.toBeNull();
     expect(findButton(container, "Disconnetti")).not.toBeDefined();
   });
+
+  test("riga spenta mostra nota pulita senza banner d'errore tecnico Catalogo sconosciuto", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/film/status?")) {
+        return json({
+          connected: true,
+          status: "ok",
+          profiles: [{ id: "p1", name: "Generale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+          baseUrl: "https://yaca.test",
+        });
+      }
+      if (url.startsWith("/api/film/profili?")) {
+        return json({
+          profiles: [{ id: "p1", name: "Generale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+        });
+      }
+      if (url.startsWith("/api/film/state?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+          profilo: { id: "p1", nome: "Generale", tipo: "generale", attivo: true },
+          semi: { totale: 1, loved: 1, liked: 0, watched: 0, libreria: 0 },
+          righe: [],
+          cura: { versione: 1, operazioni: 1, aggiornataIl: null },
+          compilata: { il: "2026-12-25T10:00:00.000Z", durataMs: 500, esito: "ok" },
+          segnaliDopo: 0,
+        });
+      }
+      if (url.startsWith("/api/film/rows?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+          totaleRighe: 3,
+          troncato: false,
+          righe: [
+            {
+              rowId: "r_accesa",
+              catalog_id: "yaca_accesa",
+              nome: "Sci-fi",
+              ordine: 1,
+              origine: "motore",
+              stato: "accesa",
+              medium: "movie",
+              semi: [603],
+              cardSorgente: "anteprima",
+              card: [
+                {
+                  id: "tt0133093",
+                  titolo: "Matrix",
+                  anno: "1999",
+                  poster: "https://yaca.test/posters/matrix.jpg",
+                  type: "movie",
+                },
+              ],
+            },
+            {
+              rowId: "r_spenta_titoli",
+              catalog_id: "yaca_spenta_1",
+              nome: "Noir spenta",
+              ordine: 2,
+              origine: "motore",
+              stato: "spenta",
+              medium: "movie",
+              semi: [27205],
+              cardSorgente: "titoli",
+              cardNota: "Riga spenta: titoli senza poster",
+              card: [
+                {
+                  id: "movie:27205",
+                  titolo: "Inception",
+                  anno: "",
+                  poster: null,
+                  type: "movie",
+                  tmdbId: 27205,
+                },
+              ],
+            },
+            {
+              rowId: "r_spenta_vuota",
+              catalog_id: "yaca_spenta_2",
+              nome: "Western spenta",
+              ordine: 3,
+              origine: "motore",
+              stato: "spenta",
+              medium: "movie",
+              semi: [],
+              cardSorgente: "vuota",
+              cardErrore: "Catalogo sconosciuto: yaca_spenta_2",
+              card: [],
+            },
+          ],
+        });
+      }
+      if (url.startsWith("/api/film/cure?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profileId: "p1",
+          versione: 1,
+          operazioni: [],
+          aggiornataIl: null,
+        });
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(60);
+
+    expect(container.querySelector('img[alt="Matrix"]')).not.toBeNull();
+    expect(container.textContent).toContain("Riga spenta: titoli senza poster");
+    expect(container.textContent).toContain("Inception");
+    expect(container.textContent).toContain("Riga spenta: anteprima non disponibile.");
+    expect(container.textContent).not.toContain("Anteprima non disponibile:");
+    expect(container.textContent).not.toContain("Catalogo sconosciuto");
+  });
 });

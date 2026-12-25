@@ -54,6 +54,8 @@ export interface FilmRowWidget {
   ordine: number;
   medium: FilmMedium;
   origine: "motore" | "agente";
+  stato?: "accesa" | "spenta";
+  nota?: string;
   titoli: FilmRowTitle[];
 }
 
@@ -512,12 +514,27 @@ export function createFilmDetailService(options: FilmDetailServiceOptions) {
       });
     }
 
+    if (found.stato === "spenta" && found.card.length === 0) {
+      throw new YacaApiError({
+        code: "riga_spenta",
+        message: `La riga "${found.nome}" è spenta: anteprima non disponibile.`,
+        status: 409,
+        kind: "http",
+      });
+    }
+
     return {
       rowId: found.rowId,
       nome: found.nome,
       ordine: found.ordine,
       medium: found.medium,
       origine: found.origine,
+      ...(found.stato === "spenta"
+        ? {
+            stato: "spenta" as const,
+            ...(found.cardNota ? { nota: found.cardNota } : {}),
+          }
+        : {}),
       titoli: found.card.map((card) => ({
         tmdbId: extractTmdbIdFromCard(card),
         titolo: card.titolo,
