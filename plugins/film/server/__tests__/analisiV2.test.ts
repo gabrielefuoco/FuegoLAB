@@ -256,6 +256,7 @@ describe("plugin film — analizza_home v2 (ticket v4/05)", () => {
       coppieTitoliComuni: 1,
       semiScoperti: 0,
       esclusiDaVincolo: 0,
+      violazioniVincolo: 0,
     });
     expect(data.coppieTitoliComuni[0]).toMatchObject({
       titoliComuni: 6,

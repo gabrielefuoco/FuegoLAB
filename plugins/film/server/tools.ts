@@ -245,6 +245,17 @@ const RowsParamsSchema = Type.Object({
       description: `Alias retrocompatibile di \`titoliMax\` (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}). Usa 0 per avere solo nomi e conteggi.`,
     }),
   ),
+  dettagliSemi: Type.Optional(
+    Type.Boolean({
+      description:
+        "Se true richiede `?dettagli=1` a YACA (fallback batch `POST /api/agent/v1/semi/dettagli` se assente) e include per ogni riga `anime` (conteggio semi anime) e `semiDettagli: [{ chiave, titolo, generi, anno, anime }]`. Default false.",
+    }),
+  ),
+  dettagli: Type.Optional(
+    Type.Boolean({
+      description: "Alias di `dettagliSemi`.",
+    }),
+  ),
 });
 
 const CureParamsSchema = Type.Object({
@@ -424,14 +435,14 @@ const AnalyzeHomeParamsSchema = Type.Object({
     Type.Array(Type.String({ minLength: 1, maxLength: 120 }), {
       maxItems: 20,
       description:
-        "Vincoli testuali letti da `gusti.md` (es. `[\"no anime\"]`, `[\"senza anime\"]`). I semi che violano un vincolo riconosciuto non compaiono in `semiScoperti` ma in `esclusiDaVincolo` con il motivo.",
+        "Vincoli testuali letti da `gusti.md` (es. `[\"no anime\"]`, `[\"senza anime\"]`). Controlla sia i semi di tutte le righe analizzate (segnalando `violazioniVincolo`) sia i semi scoperti (spostati in `esclusiDaVincolo`).",
     }),
   ),
   escludiSemi: Type.Optional(
     Type.Array(Type.String({ minLength: 1, maxLength: 64 }), {
       maxItems: 100,
       description:
-        "Chiavi tipizzate (`movie:<id>` o `tv:<id>`) di semi da escludere sempre da `semiScoperti`, riportati in `esclusiDaVincolo` con il motivo.",
+        "Chiavi tipizzate (`movie:<id>` o `tv:<id>`) di semi da segnalare sempre in `violazioniVincolo` se presenti nelle righe e da escludere da `semiScoperti` (in `esclusiDaVincolo`).",
     }),
   ),
   dettagliSemi: Type.Optional(
@@ -1618,6 +1629,51 @@ function errorResult(err: unknown) {
   return textResult(toErrorInfo(err));
 }
 
+interface CompactRowSeedDetail {
+  chiave: string;
+  titolo: string | null;
+  generi: string[];
+  anno: string | null;
+  anime: boolean;
+}
+
+function normalizeAnnoString(raw: unknown): string | null {
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return String(Math.trunc(raw));
+  }
+  return asString(raw) ?? null;
+}
+
+function compactRowSeedDetail(
+  raw: unknown,
+  fallbackMedium: FilmMedium | null,
+): CompactRowSeedDetail | null {
+  const key = canonicalTitleKey(raw, fallbackMedium);
+  if (!key) return null;
+  const d = asRecord(raw);
+  const generi = extractStringList(d.generi ?? d.genres);
+  const originalLang = asString(d.original_language ?? d.linguaOriginale)?.toLowerCase();
+  const isJaAnimation =
+    originalLang === "ja" &&
+    generi.some((g) => {
+      const lower = g.trim().toLowerCase();
+      return lower === "animation" || lower === "animazione";
+    });
+  const anime =
+    typeof d.anime === "boolean"
+      ? d.anime
+      : typeof d._isAnime === "boolean"
+        ? d._isAnime
+        : hasAnimeGenre(generi) || isJaAnimation;
+  return {
+    chiave: key,
+    titolo: titleDisplayName(d) ?? null,
+    generi,
+    anno: normalizeAnnoString(d.anno ?? d.year ?? d.releaseInfo),
+    anime,
+  };
+}
+
 function compactRow(entry: unknown, maxTitoli: number) {
   const row = asRecord(entry);
   const rawTitoli = Array.isArray(row.titoli) ? row.titoli : [];
@@ -1874,6 +1930,7 @@ function analyzeHomeSnapshot(
     sogliaSovrapposizioneSemi: number;
     esclusiKeys?: Set<string>;
     animeEsclusi?: Map<string, string>;
+    seedDetailTitles?: Map<string, string>;
   },
 ) {
   const seedTitles = new Map<string, string>();
@@ -2126,6 +2183,54 @@ function analyzeHomeSnapshot(
 
   const esclusiKeys = options.esclusiKeys ?? new Set<string>();
   const animeEsclusi = options.animeEsclusi ?? new Map<string, string>();
+  const seedDetailTitles = options.seedDetailTitles ?? new Map<string, string>();
+
+  // 5. Violazioni dei vincoli (`vincoli` / `escludiSemi`) dentro tutte le righe analizzate.
+  // Non duplica i `semiScoperti` (qui controlliamo solo i semi effettivamente dentro le righe).
+  const violazioniVincolo: Array<{
+    rowId: string;
+    nome: string;
+    stato: string;
+    titoli: Array<{ chiave: string; titolo: string | null; motivo: string }>;
+  }> = [];
+  let totaleViolazioniVincolo = 0;
+
+  if (esclusiKeys.size > 0 || animeEsclusi.size > 0) {
+    for (const row of analyzedRows) {
+      const titoliViolati: Array<{ chiave: string; titolo: string | null; motivo: string }> = [];
+      for (const key of row.semiSet) {
+        const keyLower = key.toLowerCase();
+        const parsed = parseChiaveSeme(key);
+        const isManualExcluded =
+          esclusiKeys.has(keyLower) ||
+          (parsed !== null && esclusiKeys.has(String(parsed.tmdbId)));
+        const animeReason =
+          animeEsclusi.get(keyLower) ??
+          (parsed !== null ? animeEsclusi.get(`#${parsed.tmdbId}`) : undefined);
+        if (!isManualExcluded && !animeReason) continue;
+        const titolo =
+          seedDetailTitles.get(keyLower) ??
+          seedTitles.get(key) ??
+          row.titoliLabel.get(key) ??
+          null;
+        titoliViolati.push({
+          chiave: key,
+          titolo,
+          motivo: isManualExcluded ? "escludiSemi" : animeReason!,
+        });
+      }
+      if (titoliViolati.length > 0) {
+        totaleViolazioniVincolo += titoliViolati.length;
+        violazioniVincolo.push({
+          rowId: row.rowId,
+          nome: row.nome,
+          stato: row.stato,
+          titoli: titoliViolati,
+        });
+      }
+    }
+  }
+
   const esclusiDaVincoloAll: Array<{
     tmdbId: number;
     chiave?: string;
@@ -2196,6 +2301,7 @@ function analyzeHomeSnapshot(
     maxRank = Math.max(maxRank, SEVERITY_RANK[item.gravita]);
   }
   for (const item of semiScopertiAll) maxRank = Math.max(maxRank, SEVERITY_RANK[item.gravita]);
+  if (totaleViolazioniVincolo > 0) maxRank = Math.max(maxRank, SEVERITY_RANK.alta);
   const gravitaMassima: AnalysisSeverity | "nessuna" =
     maxRank === 3 ? "alta" : maxRank === 2 ? "media" : maxRank === 1 ? "bassa" : "nessuna";
 
@@ -2220,6 +2326,7 @@ function analyzeHomeSnapshot(
       righeVuoteOQuasi: righeVuoteAll.length,
       semiScoperti: semiScopertiAll.length,
       esclusiDaVincolo: esclusiDaVincoloAll.length,
+      violazioniVincolo: totaleViolazioniVincolo,
       coppieSemiAgente: coppieSemiAgenteAll.length,
       gravitaMassima,
       soglie: {
@@ -2237,12 +2344,14 @@ function analyzeHomeSnapshot(
       coppieTitoliComuni: coppieTitoliComuniAll.length,
       semiScoperti: semiScopertiAll.length,
       esclusiDaVincolo: esclusiDaVincoloAll.length,
+      violazioniVincolo: totaleViolazioniVincolo,
     },
     righeVuote: righeVuoteAll,
     coppieSemiAgente,
     coppieTitoliComuni,
     semiScoperti,
     esclusiDaVincolo,
+    violazioniVincolo,
     ...(gravitaMassima === "nessuna"
       ? { nota: "Nessuna sovrapposizione, riga vuota o seme scoperto rilevato." }
       : {}),
@@ -3359,7 +3468,7 @@ export function createTools(
       name: "righe",
       label: FILM_TOOL_LABELS.righe!,
       description:
-        `Legge le righe dell'istantanea viva con i titoli dentro: \`rowId\`, \`nome\`, \`ordine\`, \`origine\` (motore|agente), \`stato\` (accesa|spenta), \`medium\`, \`semi\` (tmdbId), \`semiChiavi\` (chiavi canoniche allineate a \`semi\`: \`movie:<id>\` | \`tv:<id>\`, da passare a \`proponi_modifica\` e \`scrivi_cura\`), \`totaleTitoli\` e i \`titoli\`. Usa \`titoliMax\` (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}; 0 = solo nomi e conteggi; alias retrocompatibile \`maxTitoliPerRiga\`).`,
+        `Legge le righe dell'istantanea viva con i titoli dentro: \`rowId\`, \`nome\`, \`ordine\`, \`origine\` (motore|agente), \`stato\` (accesa|spenta), \`medium\`, \`semi\` (tmdbId), \`semiChiavi\` (chiavi canoniche allineate a \`semi\`: \`movie:<id>\` | \`tv:<id>\`, da passare a \`proponi_modifica\` e \`scrivi_cura\`), \`totaleTitoli\`, \`titoliTroncati\` e i \`titoli\`. Usa \`titoliMax\` (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}; 0 = solo nomi e conteggi; alias retrocompatibile \`maxTitoliPerRiga\`). Con \`dettagliSemi: true\` (o \`dettagli: true\`) passa \`?dettagli=1\` a YACA (fallback batch \`POST /api/agent/v1/semi/dettagli\` se assente) e riporta per ogni riga \`anime\` (conteggio semi anime) e \`semiDettagli: [{ chiave, titolo, generi, anno, anime }]\`.`,
       parameters: RowsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof RowsParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -3369,14 +3478,72 @@ export function createTools(
             0,
             MAX_TITLES_LIMIT,
           );
-          const qs = buildQuery({ profileId: params.profileId });
+          const wantDetails = params.dettagliSemi === true || params.dettagli === true;
+          const qs = buildQuery({
+            profileId: params.profileId,
+            ...(wantDetails ? { dettagli: "1" } : {}),
+          });
           const payload = asRecord(
             await yaca.requestForInstance(instanceId, `/api/agent/v1/rows${qs}`, {
               method: "GET",
             }),
           );
           const rawRows = Array.isArray(payload.righe) ? payload.righe : [];
-          const righe = rawRows.slice(0, MAX_ROWS).map((entry) => compactRow(entry, maxTitoli));
+          const slicedRows = rawRows.slice(0, MAX_ROWS);
+
+          let fallbackBatchMap = new Map<string, CompactRowSeedDetail>();
+          if (wantDetails) {
+            const missingKeys: string[] = [];
+            for (const entry of slicedRows) {
+              const row = asRecord(entry);
+              if (Array.isArray(row.semiDettagli)) continue;
+              for (const k of normalizzaSemiChiavi(row)) {
+                if (k) missingKeys.push(k);
+              }
+            }
+            if (missingKeys.length > 0) {
+              try {
+                const items = await yaca.getSeedDetailsBatchForInstance(instanceId, missingKeys);
+                fallbackBatchMap = new Map(
+                  items.map((item) => [
+                    item.chiave.toLowerCase(),
+                    {
+                      chiave: item.chiave,
+                      titolo: item.titolo,
+                      generi: item.generi,
+                      anno: item.anno,
+                      anime: item.anime || hasAnimeGenre(item.generi),
+                    },
+                  ]),
+                );
+              } catch {
+                // Fallback silenzioso: le righe restano leggibili anche senza batch dettagli.
+              }
+            }
+          }
+
+          const righe = slicedRows.map((entry) => {
+            const base = compactRow(entry, maxTitoli);
+            if (!wantDetails) return base;
+            const row = asRecord(entry);
+            const fallbackMedium = normalizeFilmMedium(row.medium);
+            let semiDettagli: CompactRowSeedDetail[];
+            if (Array.isArray(row.semiDettagli)) {
+              semiDettagli = row.semiDettagli
+                .map((item) => compactRowSeedDetail(item, fallbackMedium))
+                .filter((item): item is CompactRowSeedDetail => item !== null);
+            } else {
+              semiDettagli = base.semiChiavi
+                .map((key) => fallbackBatchMap.get(key.toLowerCase()) ?? null)
+                .filter((item): item is CompactRowSeedDetail => item !== null);
+            }
+            const anime = semiDettagli.filter((item) => item.anime).length;
+            return {
+              ...base,
+              anime,
+              semiDettagli,
+            };
+          });
           return {
             ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
             totaleRighe: rawRows.length,
@@ -3739,7 +3906,7 @@ export function createTools(
       name: "analizza_home",
       label: FILM_TOOL_LABELS.analizza_home!,
       description:
-        "Analizza in locale la qualità dell'istantanea viva (`GET /api/agent/v1/rows` con `semiChiavi` tipizzate e `GET /api/agent/v1/seeds`) per individuare: righe vuote o quasi, righe dell'agente con set di semi identici/sottoinsiemi/sovrapposti, coppie di righe con titoli in comune (conteggio e 2–3 esempi) e semi positivi del profilo scoperti. Accetta `vincoli` (es. `[\"no anime\"]` letti da `gusti.md`) ed `escludiSemi` (chiavi `movie:<id>`/`tv:<id>`): i semi esclusi vanno in `esclusiDaVincolo` invece di `semiScoperti`. Con `dettagliSemi: true` restituisce per ogni riga i semi con `{ chiave, titolo, anno, generi, medium, anime? }`: usa in blocco `POST /api/agent/v1/semi/dettagli` (chunk ≤100 chiavi) e ricade sulla cache locale di `detail` solo per i mancanti (max 60 fallback, concorrenza limitata). Ogni lista troncata riporta `troncato`/`totale`. Chiamalo prima di creare nuove righe, per l'audit di coerenza e dopo `compila`.",
+        "Analizza in locale la qualità dell'istantanea viva (`GET /api/agent/v1/rows` con `semiChiavi` tipizzate e `GET /api/agent/v1/seeds`) per individuare: righe vuote o quasi, righe dell'agente con set di semi identici/sottoinsiemi/sovrapposti, coppie di righe con titoli in comune (conteggio e 2–3 esempi) e semi positivi del profilo scoperti. Accetta `vincoli` (es. `[\"no anime\"]` letti da `gusti.md`) ed `escludiSemi` (chiavi `movie:<id>`/`tv:<id>`): controlla i semi di tutte le righe analizzate (accese; spente solo con `includiSpente`) segnalando `violazioniVincolo: [{ rowId, nome, stato, titoli: [{ chiave, titolo, motivo }] }]` (con `totali.violazioniVincolo`), e sposta i semi scoperti esclusi in `esclusiDaVincolo` senza duplicare `semiScoperti`. Con `dettagliSemi: true` restituisce per ogni riga i semi con `{ chiave, titolo, anno, generi, medium, anime? }`: usa in blocco `POST /api/agent/v1/semi/dettagli` (chunk ≤100 chiavi) e ricade sulla cache locale di `detail` solo per i mancanti (max 60 fallback, concorrenza limitata). Ogni lista troncata riporta `troncato`/`totale`. Chiamalo prima di creare nuove righe, per l'audit di coerenza e dopo `compila`.",
       parameters: AnalyzeHomeParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof AnalyzeHomeParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -3830,13 +3997,21 @@ export function createTools(
             }
           };
 
-          // Riconoscimento anime per il vincolo «no anime» sui semi positivi scoperti:
-          // prima usa i metadati locali (`anime` / `generi`), poi `POST /semi/dettagli`
-          // in blocco, e solo per eventuali mancanti il dettaglio cached.
+          // Riconoscimento anime per il vincolo «no anime» sia sui semi positivi scoperti
+          // sia dentro tutte le righe analizzate (accese; spente solo con `includiSpente`):
+          // prima usa `POST /semi/dettagli` in blocco, poi metadati locali (`anime`/`generi`),
+          // e solo per eventuali mancanti il dettaglio cached.
           const animeEsclusi = new Map<string, string>();
+          const seedDetailTitles = new Map<string, string>();
+          for (const [k, meta] of rawMeta.entries()) {
+            if (meta.titolo) seedDetailTitles.set(k.toLowerCase(), meta.titolo);
+          }
+
           if (noAnimeConstraint !== null) {
             const coveredKeys = new Set<string>();
             const coveredTmdbIds = new Set<number>();
+            const rowSeedCandidates: Array<{ key: string; tmdbId: number; medium: FilmMedium }> = [];
+            const seenRowCheck = new Set<string>();
             for (const entry of rawRows) {
               const row = asRecord(entry);
               const stato = asString(row.stato) ?? "accesa";
@@ -3845,11 +4020,16 @@ export function createTools(
                 if (!k) continue;
                 coveredKeys.add(k);
                 const parsed = parseChiaveSeme(k);
-                if (parsed) coveredTmdbIds.add(parsed.tmdbId);
+                if (!parsed) continue;
+                coveredTmdbIds.add(parsed.tmdbId);
+                const keyLower = k.toLowerCase();
+                if (seenRowCheck.has(keyLower)) continue;
+                seenRowCheck.add(keyLower);
+                rowSeedCandidates.push({ key: keyLower, tmdbId: parsed.tmdbId, medium: parsed.medium });
               }
             }
 
-            const pendingCandidates: Array<{ key: string; tmdbId: number; medium: FilmMedium }> = [];
+            const uncoveredCandidates: Array<{ key: string; tmdbId: number; medium: FilmMedium }> = [];
             const seenCheck = new Set<string>();
             for (const seed of seeds) {
               if (seed.tipo === "negative") continue;
@@ -3861,36 +4041,43 @@ export function createTools(
               if (esclusiKeys.has(key.toLowerCase()) || esclusiKeys.has(String(seed.tmdbId))) {
                 continue;
               }
-              const meta = rawMeta.get(key);
-              if (meta?.anime === true || (meta && hasAnimeGenre(meta.generi))) {
-                animeEsclusi.set(key.toLowerCase(), `vincolo: ${noAnimeConstraint}`);
-                continue;
-              }
-              if (meta?.anime === false) continue;
               const parsed = seed.chiave ? parseChiaveSeme(seed.chiave) : null;
               const medium: FilmMedium | null =
                 parsed?.medium ?? normalizeFilmMedium(seed.medium);
               if (!medium || seenCheck.has(key)) continue;
               seenCheck.add(key);
-              pendingCandidates.push({ key: key.toLowerCase(), tmdbId: seed.tmdbId, medium });
+              uncoveredCandidates.push({ key: key.toLowerCase(), tmdbId: seed.tmdbId, medium });
             }
 
-            // Se è richiesto anche `dettagliSemi`, uniamo le chiavi delle righe in una sola batch call.
-            const keysForBatch = pendingCandidates.map((item) => item.key);
+            const allCandidates: Array<{ key: string; tmdbId: number; medium: FilmMedium }> = [];
+            const allCandidateKeys = new Set<string>();
+            for (const item of [...rowSeedCandidates, ...uncoveredCandidates]) {
+              if (allCandidateKeys.has(item.key)) continue;
+              allCandidateKeys.add(item.key);
+              const meta = rawMeta.get(item.key);
+              if (meta?.anime === true || (meta && hasAnimeGenre(meta.generi))) {
+                animeEsclusi.set(item.key, `vincolo: ${noAnimeConstraint}`);
+                continue;
+              }
+              if (meta?.anime === false) continue;
+              allCandidates.push(item);
+            }
+
+            // Chiamata batch unica (`POST /semi/dettagli`) per i semi delle righe + scoperti.
+            const keysForBatch = allCandidates.map((item) => item.key);
             if (params.dettagliSemi === true) {
-              for (const entry of rawRows) {
-                const row = asRecord(entry);
-                const stato = asString(row.stato) ?? "accesa";
-                if (!includiSpente && stato === "spenta") continue;
-                for (const k of normalizzaSemiChiavi(row)) {
-                  if (k) keysForBatch.push(k);
-                }
+              for (const item of rowSeedCandidates) {
+                keysForBatch.push(item.key);
               }
             }
             await loadBatchSeedDetails(keysForBatch);
 
+            for (const [k, item] of batchDetailsMap.entries()) {
+              if (item.titolo) seedDetailTitles.set(k.toLowerCase(), item.titolo);
+            }
+
             const toCheck: Array<{ key: string; tmdbId: number; medium: FilmMedium }> = [];
-            for (const item of pendingCandidates) {
+            for (const item of allCandidates) {
               const batched = batchDetailsMap.get(item.key);
               if (batched) {
                 if (batched.anime === true || hasAnimeGenre(batched.generi)) {
@@ -3912,6 +4099,7 @@ export function createTools(
               }),
             );
             for (const { item, detail: fetched } of checked) {
+              if (fetched?.titolo) seedDetailTitles.set(item.key, fetched.titolo);
               if (fetched && (fetched.anime === true || hasAnimeGenre(fetched.generi))) {
                 animeEsclusi.set(item.key, `vincolo: ${noAnimeConstraint}`);
               }
@@ -3925,6 +4113,7 @@ export function createTools(
             sogliaSovrapposizioneSemi,
             esclusiKeys,
             animeEsclusi,
+            seedDetailTitles,
           });
 
           let dettagliSemi:
