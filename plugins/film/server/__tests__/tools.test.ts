@@ -22,12 +22,8 @@ import {
 } from "@core/secrets/errors";
 import type { PluginSecretReader } from "@core/secrets/service";
 import {
-  FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE,
-  FILM_DELETE_PROFILE_ACTION_TYPE,
-  FILM_PROPOSAL_ACTION_TYPE,
   FILM_TOOL_LABELS,
   FILM_VOTES_ACTION_TYPE,
-  PROFILE_DELETE_LOSSES,
   YACA_SYSTEM_PROMPT,
   createFilmBackendApp,
   createTools,
@@ -200,7 +196,6 @@ const EXPECTED_TOOLS = [
   ...WRITE_TOOLS,
   ...PROFILE_TOOLS,
   "proponi_voti",
-  "proponi_modifica",
   ...CATALOG_LIBRARY_TOOLS,
   "addon_stremio",
   "aggiorna_yaca",
@@ -228,10 +223,9 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04, 08, 12�
       sandbox: false,
       skills: "readonly",
     });
-    expect(Object.keys(app.hitlHandlers)).toContain(FILM_DELETE_PROFILE_ACTION_TYPE);
-    expect(Object.keys(app.hitlHandlers)).toContain(FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE);
-    expect(Object.keys(app.hitlHandlers)).toContain(FILM_VOTES_ACTION_TYPE);
-    expect(Object.keys(app.hitlHandlers)).toContain(FILM_PROPOSAL_ACTION_TYPE);
+    expect(
+      Object.keys(app.hitlHandlers).filter((k) => k.startsWith("film.")),
+    ).toEqual([FILM_VOTES_ACTION_TYPE]);
 
     const tools = agent!.createTools(makeCtx());
     expect(tools.map((t) => t.name)).toEqual([...EXPECTED_TOOLS]);
@@ -242,13 +236,15 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04, 08, 12�
     }
   });
 
-  test("prompt nomina tutti i tool, la procedura di cura, i limiti, i segnali e la card obbligatoria per elimina_profilo", () => {
+  test("prompt nomina tutti i tool, la procedura di cura, i limiti, i segnali e l'unica card film.voti", () => {
     for (const name of EXPECTED_TOOLS) {
       expect(YACA_SYSTEM_PROMPT).toContain(name);
     }
     expect(YACA_SYSTEM_PROMPT).toMatch(/profilo attivo/i);
     expect(YACA_SYSTEM_PROMPT).not.toMatch(/sola lettura/i);
     expect(YACA_SYSTEM_PROMPT).not.toMatch(/non hai tool di scrittura/i);
+    expect(YACA_SYSTEM_PROMPT).not.toContain("proponi_modifica");
+    expect(YACA_SYSTEM_PROMPT).not.toContain("hitl_wait");
     expect(YACA_SYSTEM_PROMPT).toMatch(/24 righe/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/32 caratteri/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/20 semi/i);
@@ -256,7 +252,7 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04, 08, 12�
     expect(YACA_SYSTEM_PROMPT).toMatch(/loved.*4.*liked.*3.*watched.*2.*library.*1.*negative.*0/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/curiosità/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/richiesta esplicita/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/card.*conferma|conferma.*card/i);
+    expect(YACA_SYSTEM_PROMPT).toContain("film.voti");
     expect(YACA_SYSTEM_PROMPT).toMatch(/cambia_tipo_profilo/);
     expect(YACA_SYSTEM_PROMPT).not.toMatch(/torna_istantanea/);
     expect(YACA_SYSTEM_PROMPT).not.toMatch(/\bistantanee\b/i);
@@ -265,7 +261,7 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04, 08, 12�
     expect(YACA_SYSTEM_PROMPT).toMatch(/GET \/api\/profilo\/libreria\/visti/);
     expect(YACA_SYSTEM_PROMPT).toMatch(/conferma:\s*true/);
     expect(YACA_SYSTEM_PROMPT).not.toMatch(/Non hai tool per cataloghi/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/iniziativa spontanea/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/iniziative spontanee/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/non annunciare come già fatto/i);
   });
 });
@@ -796,7 +792,7 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
             ],
           });
         }
-        if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+        if (call.method === "POST" && call.path.startsWith("/api/agent/v1/compile")) {
           return jsonResponse({
             versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_new" },
             id: "ist_new",
@@ -880,7 +876,7 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
               operazioni: [{ op: "riga.rinomina", rowId: "r_1", nome: "Nuovo nome" }],
             });
           }
-          if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+          if (call.method === "POST" && call.path.startsWith("/api/agent/v1/compile")) {
             return jsonResponse({ error: { code, message } }, httpStatus);
           }
           return jsonResponse({}, 404);
@@ -1372,21 +1368,12 @@ describe("plugin film — tool profili-persona e HITL (ticket 12)", () => {
     ]);
   });
 
-  test("cambia_tipo_profilo propone card confirm, rifiuta errori, applica PATCH alla conferma e niente all'annulla", async () => {
-    const { db, sqlite } = createHitlDb();
-    try {
-      const calls: RecordedCall[] = [];
-      let patchError: { status: number; code: string; message: string } | null = null;
-      const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = typeof input === "string" ? input : input.toString();
-        const parsed = new URL(url);
-        const call: RecordedCall = {
-          url,
-          path: `${parsed.pathname}${parsed.search}`,
-          method: init?.method ?? "GET",
-          auth: new Headers(init?.headers).get("Authorization"),
-          body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
-        };
+  test("cambia_tipo_profilo esegue PATCH diretto, compila automaticamente la home e gestisce errori", async () => {
+    const calls: RecordedCall[] = [];
+    let patchError: { status: number; code: string; message: string } | null = null;
+    let compileError: { status: number; code: string; message: string } | null = null;
+    const h = createHarness({
+      handler: (call) => {
         calls.push(call);
         if (call.method === "GET" && call.path === "/api/profilo/profili") {
           return jsonResponse({
@@ -1415,136 +1402,81 @@ describe("plugin film — tool profili-persona e HITL (ticket 12)", () => {
             manifestChanged: true,
           });
         }
+        if (call.method === "POST" && call.path.startsWith("/api/agent/v1/compile")) {
+          if (compileError) {
+            return jsonResponse(
+              { error: { code: compileError.code, message: compileError.message } },
+              compileError.status,
+            );
+          }
+          return jsonResponse({
+            durataMs: 42,
+            righe: [{ rowId: "r1", nome: "Cartoni" }],
+          });
+        }
         return jsonResponse({}, 404);
-      }) as unknown as typeof fetch;
+      },
+    });
 
-      const yaca = createYacaClient({
-        baseUrl: "https://yaca.test",
-        fetchImpl,
-        getSecret: () => "tok-tipo",
-      });
-      const app = createFilmBackendApp({
-        db,
-        getSecret: () => "tok-tipo",
-        yaca: { baseUrl: "https://yaca.test", fetchImpl },
-      });
-      const getApp = (id: string) => (id === "film" ? app : undefined);
-      const emitted: Array<{ id: string; actionType: string; payload: unknown }> = [];
-      const makeTool = (turnId: string) =>
-        createTools(
-          makeCtx({
-            turnId,
-            emitHitlProposed: (action) =>
-              emitted.push({
-                id: action.id,
-                actionType: action.actionType,
-                payload: action.payload,
-              }),
-          }),
-          { yaca, database: db },
-        ).find((t) => t.name === "cambia_tipo_profilo")!;
+    // Validazioni locali senza PATCH
+    const badType = await h.run("cambia_tipo_profilo", { profileId: "p_ani", tipo: "sci-fi" });
+    expect(badType.data.status).toBe("error");
+    expect(badType.data.code).toBe("richiesta_non_valida");
 
-      const parse = (res: { content: Array<{ type: string; text?: string }> }) =>
-        JSON.parse((res.content[0] as { text: string }).text) as Record<string, unknown>;
+    const missing = await h.run("cambia_tipo_profilo", { profileId: "p_ghost", tipo: "bambini" });
+    expect(missing.data.status).toBe("error");
+    expect(missing.data.code).toBe("non_trovato");
 
-      // Errori senza aprire card: tipo non valido, profilo inesistente, stesso tipo
-      const badType = parse(
-        await makeTool("t1").execute("c1", { profileId: "p_ani", tipo: "sci-fi" } as any, undefined, undefined, {} as any),
-      );
-      expect(badType.status).toBe("error");
-      expect(badType.code).toBe("richiesta_non_valida");
+    const unchanged = await h.run("cambia_tipo_profilo", { profileId: "p_ani", tipo: "anime" });
+    expect(unchanged.data.status).toBe("ok");
+    expect(unchanged.data.changed).toBe(false);
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
 
-      const missing = parse(
-        await makeTool("t1").execute("c2", { profileId: "p_ghost", tipo: "bambini" }, undefined, undefined, {} as any),
-      );
-      expect(missing.status).toBe("error");
-      expect(missing.code).toBe("non_trovato");
+    // Errore 400 leggibile da YACA
+    patchError = {
+      status: 400,
+      code: "richiesta_non_valida",
+      message: "Impossibile cambiare tipo.",
+    };
+    const errRes = await h.run("cambia_tipo_profilo", { profileId: "p_ani", tipo: "bambini" });
+    expect(errRes.data.status).toBe("error");
+    expect(String(errRes.data.message)).toMatch(/Impossibile cambiare tipo/i);
 
-      const unchanged = parse(
-        await makeTool("t1").execute("c3", { profileId: "p_ani", tipo: "anime" }, undefined, undefined, {} as any),
-      );
-      expect(unchanged.status).toBe("ok");
-      expect(unchanged.changed).toBe(false);
-      expect(emitted).toHaveLength(0);
+    // Cambio tipo riuscito -> PATCH + POST /compile automatico
+    patchError = null;
+    const ok = await h.run("cambia_tipo_profilo", { profileId: "p_ani", tipo: "bambini" });
+    expect(ok.data.status).toBe("ok");
+    expect(ok.data.changed).toBe(true);
+    expect(ok.data).toMatchObject({
+      profileId: "p_ani",
+      tipoPrecedente: "anime",
+      tipo: "bambini",
+      configVersion: "v9",
+      manifestChanged: true,
+      compilazione: { esito: "ok", durataMs: 42, totaleRighe: 1 },
+    });
+    const lastPatch = calls.filter((c) => c.method === "PATCH").pop();
+    expect(lastPatch?.path).toBe("/api/profilo/profili/p_ani");
+    expect(lastPatch?.body).toEqual({ tipo: "bambini" });
+    const lastCompile = calls.filter((c) => c.path.startsWith("/api/agent/v1/compile")).pop();
+    expect(lastCompile?.body).toEqual({ profileId: "p_ani" });
 
-      // Proposta valida: nessuna PATCH prima della conferma
-      const proposed = parse(
-        await makeTool("t1").execute("c4", { profileId: "p_ani", tipo: "bambini" }, undefined, undefined, {} as any),
-      );
-      expect(proposed.status).toBe("pending_user_confirmation");
-      expect(String(proposed.summary)).toMatch(/cura resta invariata/i);
-      expect(emitted).toHaveLength(1);
-      expect(emitted[0]!.actionType).toBe(FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE);
-      expect(calls.some((c) => c.method === "PATCH")).toBe(false);
-
-      // Annulla: zero PATCH
-      const rejected = await rejectAction(
-        { userId: "user-1", actionId: emitted[0]!.id },
-        { database: db, getApp },
-      );
-      expect(rejected.status).toBe("rejected");
-      expect(calls.some((c) => c.method === "PATCH")).toBe(false);
-
-      // Nuovo turno: errore 400 leggibile da YACA (es. ultimo profilo / richiesta non valida)
-      await makeTool("t2").execute("c5", { profileId: "p_ani", tipo: "bambini" }, undefined, undefined, {} as any);
-      patchError = {
-        status: 400,
-        code: "richiesta_non_valida",
-        message: "Impossibile cambiare tipo dell'ultimo profilo.",
-      };
-      await expect(
-        confirmAction(
-          { userId: "user-1", actionId: emitted[1]!.id, editedPayload: emitted[1]!.payload },
-          { database: db, getApp },
-        ),
-      ).rejects.toThrow(/ultimo profilo/i);
-
-      // Conferma riuscita -> PATCH { tipo: "bambini" }
-      patchError = null;
-      const confirmed = await confirmAction(
-        {
-          userId: "user-1",
-          actionId: emitted[1]!.id,
-          editedPayload: emitted[1]!.payload,
-          requestId: "req-tipo-ok",
-        },
-        { database: db, getApp },
-      );
-      expect(confirmed.status).toBe("confirmed");
-      expect(confirmed.result).toMatchObject({
-        profileId: "p_ani",
-        tipoPrecedente: "anime",
-        tipo: "bambini",
-        configVersion: "v9",
-        manifestChanged: true,
-      });
-      const lastPatch = calls.filter((c) => c.method === "PATCH").pop();
-      expect(lastPatch?.path).toBe("/api/profilo/profili/p_ani");
-      expect(lastPatch?.body).toEqual({ tipo: "bambini" });
-    } finally {
-      sqlite.close();
-    }
+    // Se la compilazione fallisce dopo il PATCH, torna status "partial"
+    compileError = {
+      status: 503,
+      code: "motore_giu",
+      message: "Motore temporaneamente non disponibile",
+    };
+    const partial = await h.run("cambia_tipo_profilo", { profileId: "p_ani", tipo: "bambini" });
+    expect(partial.data.status).toBe("partial");
+    expect(partial.data.changed).toBe(true);
+    expect((partial.data.compilazione as Record<string, unknown>).esito).toBe("errore");
   });
 
-  test("elimina_profilo propone la card HITL, NON chiama DELETE e conferma/rifiuto passano dall'handler", async () => {
-    const { db, sqlite } = createHitlDb();
-    try {
-      const calls: RecordedCall[] = [];
-      let deleteError: { status: number; code: string; message: string } | null = null;
-      const emitted: Array<{ id: string; actionType: string; payload: unknown }> = [];
-
-      const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = typeof input === "string" ? input : input.toString();
-        const parsed = new URL(url);
-        calls.push({
-          url,
-          path: parsed.pathname,
-          method: init?.method ?? "GET",
-          auth: new Headers(init?.headers).get("Authorization"),
-          body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
-        });
-
-        if (init?.method === "GET" && parsed.pathname === "/api/profilo/profili") {
+  test("elimina_profilo esegue DELETE diretto su richiesta e rifiuta profilo inesistente", async () => {
+    const h = createHarness({
+      handler: (call) => {
+        if (call.method === "GET" && call.path === "/api/profilo/profili") {
           return jsonResponse({
             profili: [
               { id: "p_gen", nome: "Generale", tipo: "generale", attivo: true },
@@ -1553,13 +1485,7 @@ describe("plugin film — tool profili-persona e HITL (ticket 12)", () => {
             attivo: "p_gen",
           });
         }
-        if (init?.method === "DELETE" && parsed.pathname === "/api/profilo/profili/p_ani") {
-          if (deleteError) {
-            return jsonResponse(
-              { error: { code: deleteError.code, message: deleteError.message } },
-              deleteError.status,
-            );
-          }
+        if (call.method === "DELETE" && call.path === "/api/profilo/profili/p_ani") {
           return jsonResponse({
             profili: [{ id: "p_gen", nome: "Generale", tipo: "generale", attivo: true }],
             attivo: "p_gen",
@@ -1569,144 +1495,61 @@ describe("plugin film — tool profili-persona e HITL (ticket 12)", () => {
           });
         }
         return jsonResponse({}, 404);
-      }) as unknown as typeof fetch;
+      },
+    });
 
-      const yaca = createYacaClient({
-        baseUrl: "https://yaca.test",
-        fetchImpl,
-        getSecret: () => "tok-hitl-12",
-      });
-      const app = createFilmBackendApp({
-        db,
-        getSecret: () => "tok-hitl-12",
-        yaca: { baseUrl: "https://yaca.test", fetchImpl },
-      });
+    const missing = await h.run("elimina_profilo", { profileId: "p_ghost" });
+    expect(missing.data.status).toBe("error");
+    expect(missing.data.code).toBe("non_trovato");
 
-      const tools = createTools(
-        makeCtx({
-          emitHitlProposed: (action) => {
-            emitted.push({
-              id: action.id,
-              actionType: action.actionType,
-              payload: action.payload,
-            });
-          },
-        }),
-        { yaca, database: db },
-      );
-      const deleteTool = tools.find((t) => t.name === "elimina_profilo")!;
-
-      const proposed = await deleteTool.execute(
-        "call-del-1",
-        { profileId: "p_ani" },
-        undefined,
-        undefined,
-        {} as any,
-      );
-      const proposedData = JSON.parse(
-        (proposed.content[0] as { text: string }).text,
-      ) as Record<string, unknown>;
-
-      expect(proposedData.status).toBe("pending_user_confirmation");
-      expect(proposedData.deduplicated).toBe(false);
-      expect(proposedData.losses).toEqual([...PROFILE_DELETE_LOSSES]);
-      expect(emitted).toHaveLength(1);
-      expect(emitted[0]?.actionType).toBe(FILM_DELETE_PROFILE_ACTION_TYPE);
-      expect(calls.some((c) => c.method === "DELETE")).toBe(false);
-
-      // Deduplica: seconda chiamata nello stesso turno non crea una seconda card.
-      const deduped = await deleteTool.execute(
-        "call-del-2",
-        { profileId: "p_ani" },
-        undefined,
-        undefined,
-        {} as any,
-      );
-      const dedupedData = JSON.parse(
-        (deduped.content[0] as { text: string }).text,
-      ) as Record<string, unknown>;
-      expect(dedupedData.deduplicated).toBe(true);
-      expect(emitted).toHaveLength(1);
-
-      // Rifiuto: nessun DELETE verso YACA.
-      const rejected = await rejectAction(
-        { userId: "user-1", actionId: String(proposedData.createdActionId) },
-        { database: db, getApp: () => app },
-      );
-      expect(rejected.status).toBe("rejected");
-      expect(calls.some((c) => c.method === "DELETE")).toBe(false);
-
-      // Nuova proposta nel turno 2 → errore ultimo profilo lasciato pending e leggibile.
-      const toolsTurn2 = createTools(
-        makeCtx({ turnId: "turn-2" }),
-        { yaca, database: db },
-      );
-      const deleteTool2 = toolsTurn2.find((t) => t.name === "elimina_profilo")!;
-      const prop2 = JSON.parse(
-        (
-          (
-            await deleteTool2.execute(
-              "call-del-3",
-              { profileId: "p_ani" },
-              undefined,
-              undefined,
-              {} as any,
-            )
-          ).content[0] as { text: string }
-        ).text,
-      ) as Record<string, unknown>;
-
-      const prop2Payload = {
-        profileId: "p_ani",
-        name: "Anime",
-        tipo: "anime" as const,
-        emoji: "🎌",
-        attivo: false,
-        losses: [...PROFILE_DELETE_LOSSES],
-      };
-
-      deleteError = {
-        status: 400,
-        code: "richiesta_non_valida",
-        message: "L'ultimo profilo dell'account non si elimina: l'account resterebbe senza profilo.",
-      };
-      await expect(
-        confirmAction(
-          {
-            userId: "user-1",
-            actionId: String(prop2.createdActionId),
-            editedPayload: prop2Payload,
-          },
-          { database: db, getApp: () => app },
-        ),
-      ).rejects.toThrow(/ultimo profilo/i);
-
-      // Quando YACA accetta: chiama DELETE con l'id giusto e salva la ricevuta.
-      deleteError = null;
-      const confirmed = await confirmAction(
-        {
-          userId: "user-1",
-          actionId: String(prop2.createdActionId),
-          editedPayload: prop2Payload,
-        },
-        { database: db, getApp: () => app },
-      );
-      expect(confirmed.status).toBe("confirmed");
-      expect(confirmed.result).toMatchObject({
-        deletedProfileId: "p_ani",
-        name: "Anime",
-        activeProfileId: "p_gen",
-        remainingProfiles: 1,
-      });
-      const deleteCalls = calls.filter((c) => c.method === "DELETE");
-      expect(deleteCalls).toHaveLength(2);
-      expect(deleteCalls[0]?.path).toBe("/api/profilo/profili/p_ani");
-    } finally {
-      sqlite.close();
-    }
+    const ok = await h.run("elimina_profilo", { profileId: "p_ani" });
+    expect(ok.data.status).toBe("ok");
+    expect(ok.data).toMatchObject({
+      deletedProfileId: "p_ani",
+      name: "Anime",
+      activeProfileId: "p_gen",
+      remainingProfiles: 1,
+    });
+    const deleteCalls = h.calls.filter((c) => c.method === "DELETE");
+    expect(deleteCalls).toHaveLength(1);
+    expect(deleteCalls[0]?.path).toBe("/api/profilo/profili/p_ani");
   });
 
-  test("elimina_profilo rifiuta l'ultimo profilo rimasto senza aprire card HITL", async () => {
+  test("scrivi_cura con cura.svuota esegue PUT e compile direttamente senza card HITL", async () => {
+    const emitted: unknown[] = [];
+    const h = createHarness({
+      ctx: { emitHitlProposed: (action) => emitted.push(action) },
+      handler: (call) => {
+        if (call.method === "PUT" && call.path === "/api/agent/v1/cure") {
+          return jsonResponse({ versione: 4, operazioni: [{ op: "cura.svuota" }] });
+        }
+        if (call.method === "POST" && call.path.startsWith("/api/agent/v1/compile")) {
+          return jsonResponse({ durataMs: 15, righe: [] });
+        }
+        return jsonResponse({}, 404);
+      },
+    });
+
+    const mixed = await h.run("scrivi_cura", {
+      operazioni: [
+        { op: "cura.svuota" },
+        { op: "riga.rinomina", rowId: "r_1", nome: "Test" },
+      ],
+    });
+    expect(mixed.data.status).toBe("error");
+    expect(mixed.data.code).toBe("richiesta_non_valida");
+    expect(emitted).toHaveLength(0);
+
+    const ok = await h.run("scrivi_cura", {
+      operazioni: [{ op: "cura.svuota" }],
+    });
+    expect(ok.data.status).toBe("ok");
+    expect(emitted).toHaveLength(0);
+    expect(h.calls.some((c) => c.method === "PUT" && c.path === "/api/agent/v1/cure")).toBe(true);
+    expect(h.calls.some((c) => c.method === "POST" && c.path === "/api/agent/v1/compile")).toBe(true);
+  });
+
+  test("elimina_profilo rifiuta l'ultimo profilo rimasto senza chiamare DELETE", async () => {
     const emitted: unknown[] = [];
     const h = createHarness({
       ctx: { emitHitlProposed: (action) => emitted.push(action) },

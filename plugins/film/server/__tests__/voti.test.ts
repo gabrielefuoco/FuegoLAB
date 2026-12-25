@@ -703,8 +703,7 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
       expect(instruction).toContain("proponi_voti");
       expect(instruction).toMatch(/fino a 5/);
       expect(instruction).toMatch(/scelte\.md/);
-      expect(instruction).toMatch(/non usare mai card `confirm`/i);
-      expect(instruction).toContain("hitl_wait");
+      expect(instruction).toMatch(/non chiamare mai `hitl_wait`/i);
       expect(instruction).toMatch(/tutto tranquillo/i);
 
       // Modifica e pausa dalla UI Routine: ensure successivo non sovrascrive le scelte utente.
@@ -731,7 +730,6 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
       expect(YACA_SYSTEM_PROMPT).toContain("proponi_voti");
       expect(YACA_SYSTEM_PROMPT).toMatch(/Routine notturna/i);
       expect(YACA_SYSTEM_PROMPT).toMatch(/mano libera sulla cura/i);
-      expect(YACA_SYSTEM_PROMPT).toMatch(/non usare mai card `confirm`/i);
       expect(YACA_SYSTEM_PROMPT).toMatch(/azioni autonome della routine/i);
       expect(YACA_SYSTEM_PROMPT).toMatch(/tutto tranquillo/i);
     } finally {

@@ -2,10 +2,10 @@
  * Test offline della libreria Stremio via Datastore (ticket 03 / YACA v6 §4.17 §2):
  * - lettura sanificata (`soloSospetti`, paginazione, `diagnostica`, `meta`) senza leak;
  * - correzione puntuale `tv:12477` -> `movie:12477` (azione diretta + invalidazione topic);
- * - rimozione: dryRun -> card HITL `confirm` `film.rimuovi_item_stremio` -> conferma / annulla;
- * - riparazione: dryRun default, 0 riparabili senza card, dryRun=false -> card confirm -> conferma;
- * - snapshot crea/elenca (senza esporre `dati`) e ripristino dietro card confirm;
- * - prompt: distinzione tra libreria Stremio e `/api/profilo/libreria` + regole conferma.
+ * - rimozione: azione diretta (con `dryRun: true` opzionale per anteprima);
+ * - riparazione: esegue di default (`dryRun: true` opzionale per anteprima);
+ * - snapshot crea/elenca (senza esporre `dati`) e ripristino diretto;
+ * - prompt: distinzione tra libreria Stremio e `/api/profilo/libreria` + azioni dirette.
  */
 import path from "node:path";
 import { Database } from "bun:sqlite";
@@ -13,16 +13,9 @@ import { describe, expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import * as coreSchema from "@core/db/schema";
-import { hitlNatureOf, hitlTopicsOf } from "@core/hitl/nature";
-import { confirmAction, rejectAction } from "@core/hitl/service";
 import type { ToolContext } from "@core/registry/types";
 import {
-  FILM_REMOVE_STREMIO_ITEM_ACTION_TYPE,
-  FILM_REPAIR_STREMIO_LIBRARY_ACTION_TYPE,
-  FILM_RESTORE_STREMIO_LIBRARY_ACTION_TYPE,
   YACA_SYSTEM_PROMPT,
-  createFilmHitlHandlers,
-  createFilmTopicInvalidator,
   createTools,
   createYacaClient,
 } from "../index";
@@ -153,21 +146,9 @@ function setupHarness(
     }) as typeof fetch,
   });
 
-  let invalidateRef: ReturnType<typeof createFilmTopicInvalidator> | undefined;
-  const hitlHandlers = createFilmHitlHandlers({
-    yaca,
-    invalidateTopics: (input) => invalidateRef?.(input) ?? 0,
-  });
-  const invalidateTopics = createFilmTopicInvalidator({
-    databases: [() => db],
-    hitlHandlers,
-  });
-  invalidateRef = invalidateTopics;
-
   const tools = createTools(makeCtx(), {
     yaca,
     database: db,
-    invalidateTopics,
   });
   const toolByName = (name: string) => {
     const found = tools.find((tool) => tool.name === name);
@@ -183,10 +164,8 @@ function setupHarness(
         content: Array<{ type: string; text?: string }>;
       }>)("tc-" + name, params),
     );
-  const getApp = (appId: string) =>
-    (appId === "film" ? { hitlHandlers } : undefined) as never;
 
-  return { db, sqlite, calls, toolByName, callTool, hitlHandlers, getApp };
+  return { db, sqlite, calls, toolByName, callTool };
 }
 
 describe("libreria Stremio via Datastore (YACA v6 §4.17 §2)", () => {
@@ -332,7 +311,7 @@ describe("libreria Stremio via Datastore (YACA v6 §4.17 §2)", () => {
     harness.sqlite.close();
   });
 
-  test("rimuovi_item_stremio fa dryRun, apre card confirm e scrive solo dopo conferma", async () => {
+  test("rimuovi_item_stremio esegue DELETE diretto e supporta dryRun opzionale", async () => {
     const harness = setupHarness((call) => {
       if (
         call.method === "DELETE" &&
@@ -359,61 +338,30 @@ describe("libreria Stremio via Datastore (YACA v6 §4.17 §2)", () => {
       return jsonResponse({}, 404);
     });
 
-    expect(
-      hitlNatureOf(harness.getApp, "film", FILM_REMOVE_STREMIO_ITEM_ACTION_TYPE),
-    ).toBe("confirm");
-    expect(
-      hitlTopicsOf(
-        harness.getApp,
-        "film",
-        FILM_REMOVE_STREMIO_ITEM_ACTION_TYPE,
-        JSON.stringify({ chiave: "tv:12477", profileId: "p_gen" }),
-      ),
-    ).toEqual(["film:cure:p_gen"]);
-
-    const proposed = await harness.callTool("rimuovi_item_stremio", {
+    const preview = await harness.callTool("rimuovi_item_stremio", {
       chiave: "tv:12477",
-      motivo: "Match sbagliato",
+      dryRun: true,
       profileId: "p_gen",
     });
-    expect(proposed.status).toBe("pending_user_confirmation");
-    expect(harness.calls).toHaveLength(1);
+    expect(preview.status).toBe("preview");
+    expect(preview.dryRun).toBe(true);
     expect(harness.calls[0]?.body).toEqual({ dryRun: true, profileId: "p_gen" });
-    expectNoSecrets(proposed);
+    expectNoSecrets(preview);
 
-    const confirmed = await confirmAction(
-      {
-        userId: "user-1",
-        actionId: proposed.createdActionId,
-        editedPayload: {
-          chiave: "tv:12477",
-          name: "Fourth Reading",
-          type: "series",
-          motivo: "Match sbagliato",
-          profileId: "p_gen",
-        },
-      },
-      { database: harness.db as never, getApp: harness.getApp },
-    );
-    expect(confirmed.status).toBe("confirmed");
-    expect(harness.calls).toHaveLength(2);
-    expect(harness.calls[1]?.body).toEqual({ dryRun: false, profileId: "p_gen" });
-
-    // Annullamento: non deve partire nessuna DELETE reale.
-    const proposed2 = await harness.callTool("rimuovi_item_stremio", {
+    const removed = await harness.callTool("rimuovi_item_stremio", {
       chiave: "tv:12477",
       profileId: "p_gen",
     });
-    const rejected = await rejectAction(
-      { userId: "user-1", actionId: proposed2.createdActionId },
-      { database: harness.db as never, getApp: harness.getApp },
-    );
-    expect(rejected.status).toBe("rejected");
-    expect(harness.calls).toHaveLength(3); // solo dryRun di proposed2
+    expect(removed.status).toBe("ok");
+    expect(removed.dryRun).toBe(false);
+    expect(removed.rimosso).toBe(true);
+    expect(removed.snapshot).toBe("snap-del-1");
+    expect(harness.calls[1]?.body).toEqual({ dryRun: false, profileId: "p_gen" });
+    expectNoSecrets(removed);
     harness.sqlite.close();
   });
 
-  test("ripara_libreria_stremio usa dryRun di default e apre card confirm quando dryRun=false", async () => {
+  test("ripara_libreria_stremio esegue di default e supporta dryRun: true per anteprima", async () => {
     let repairable = 2;
     const harness = setupHarness((call) => {
       if (
@@ -436,48 +384,36 @@ describe("libreria Stremio via Datastore (YACA v6 §4.17 §2)", () => {
           });
         }
         return jsonResponse({
-          riparabili: 2,
-          riparati: 2,
+          riparabili: repairable,
+          riparati: repairable,
           nonRiparabili: 1,
-          modifiche: [
-            { id: "tmdb:100", campi: ["_ctime", "_mtime"] },
-            { id: "tmdb:200", campi: ["state.timeOffset"] },
-          ],
+          modifiche:
+            repairable > 0
+              ? [
+                  { id: "tmdb:100", campi: ["_ctime", "_mtime"] },
+                  { id: "tmdb:200", campi: ["state.timeOffset"] },
+                ]
+              : [],
           snapshot: { id: "snap-rep-1" },
         });
       }
       return jsonResponse({}, 404);
     });
 
-    const preview = await harness.callTool("ripara_libreria_stremio", {});
+    const preview = await harness.callTool("ripara_libreria_stremio", {
+      dryRun: true,
+    });
     expect(preview.status).toBe("preview");
     expect(preview.dryRun).toBe(true);
     expect(preview.riparabili).toBe(2);
     expect(preview.modifiche).toHaveLength(2);
     expectNoSecrets(preview);
 
-    const proposed = await harness.callTool("ripara_libreria_stremio", {
-      dryRun: false,
-      motivo: "Date corrotte su 2 item",
-    });
-    expect(proposed.status).toBe("pending_user_confirmation");
-    expect(
-      hitlNatureOf(harness.getApp, "film", FILM_REPAIR_STREMIO_LIBRARY_ACTION_TYPE),
-    ).toBe("confirm");
-
-    const confirmed = await confirmAction(
-      {
-        userId: "user-1",
-        actionId: proposed.createdActionId,
-        editedPayload: {
-          riparabili: 2,
-          nonRiparabili: 1,
-          motivo: "Date corrotte su 2 item",
-        },
-      },
-      { database: harness.db as never, getApp: harness.getApp },
-    );
-    expect(confirmed.status).toBe("confirmed");
+    const executed = await harness.callTool("ripara_libreria_stremio", {});
+    expect(executed.status).toBe("ok");
+    expect(executed.dryRun).toBe(false);
+    expect(executed.riparati).toBe(2);
+    expect(executed.snapshot).toBe("snap-rep-1");
     expect(
       harness.calls.some(
         (c) =>
@@ -485,19 +421,16 @@ describe("libreria Stremio via Datastore (YACA v6 §4.17 §2)", () => {
           (c.body as { dryRun?: boolean }).dryRun === false,
       ),
     ).toBe(true);
+    expectNoSecrets(executed);
 
-    // Con 0 riparabili non apre alcuna card.
     repairable = 0;
-    const noop = await harness.callTool("ripara_libreria_stremio", {
-      dryRun: false,
-    });
+    const noop = await harness.callTool("ripara_libreria_stremio", {});
     expect(noop.status).toBe("ok");
-    expect(noop.changed).toBe(false);
-    expect(noop.riparabili).toBe(0);
+    expect(noop.riparati).toBe(0);
     harness.sqlite.close();
   });
 
-  test("snapshot_libreria_stremio e ripristina_libreria_stremio (confirm, nessun dati/leak)", async () => {
+  test("snapshot_libreria_stremio e ripristina_libreria_stremio (diretto, nessun dati/leak)", async () => {
     const harness = setupHarness((call) => {
       if (
         call.method === "POST" &&
@@ -557,32 +490,14 @@ describe("libreria Stremio via Datastore (YACA v6 §4.17 §2)", () => {
     expect(listed.snapshots).toHaveLength(1);
     expectNoSecrets(listed);
 
-    expect(
-      hitlNatureOf(harness.getApp, "film", FILM_RESTORE_STREMIO_LIBRARY_ACTION_TYPE),
-    ).toBe("confirm");
-
-    const proposed = await harness.callTool("ripristina_libreria_stremio", {
+    const restored = await harness.callTool("ripristina_libreria_stremio", {
       snapshotId: "snap-1",
       motivo: "Ripristino dopo test",
     });
-    expect(proposed.status).toBe("pending_user_confirmation");
-    expect(proposed.totaleItems).toBe(120);
-    expectNoSecrets(proposed);
-
-    const confirmed = await confirmAction(
-      {
-        userId: "user-1",
-        actionId: proposed.createdActionId,
-        editedPayload: {
-          snapshotId: "snap-1",
-          causa: "backup-pre-pulizia",
-          totaleItems: 120,
-          motivo: "Ripristino dopo test",
-        },
-      },
-      { database: harness.db as never, getApp: harness.getApp },
-    );
-    expect(confirmed.status).toBe("confirmed");
+    expect(restored.status).toBe("ok");
+    expect(restored.ripristinato).toBe(true);
+    expect(restored.snapshot).toBe("snap-pre-restore-1");
+    expectNoSecrets(restored);
     expect(
       harness.calls.some(
         (c) =>
@@ -609,7 +524,7 @@ describe("libreria Stremio via Datastore (YACA v6 §4.17 §2)", () => {
     harness.sqlite.close();
   });
 
-  test("il prompt distingue libreria Stremio da vista YACA ed elenca i tool con la regola confirm", () => {
+  test("il prompt distingue libreria Stremio da vista YACA ed elenca i tool come azioni dirette", () => {
     expect(YACA_SYSTEM_PROMPT).toContain("libreria_stremio");
     expect(YACA_SYSTEM_PROMPT).toContain("correggi_item_stremio");
     expect(YACA_SYSTEM_PROMPT).toContain("rimuovi_item_stremio");
@@ -617,8 +532,6 @@ describe("libreria Stremio via Datastore (YACA v6 §4.17 §2)", () => {
     expect(YACA_SYSTEM_PROMPT).toContain("snapshot_libreria_stremio");
     expect(YACA_SYSTEM_PROMPT).toContain("ripristina_libreria_stremio");
     expect(YACA_SYSTEM_PROMPT).toContain("/api/profilo/libreria");
-    expect(YACA_SYSTEM_PROMPT).toContain(
-      "Nessuna scrittura sulla libreria Stremio senza richiesta esplicita o conferma",
-    );
+    expect(YACA_SYSTEM_PROMPT).toMatch(/solo su richiesta esplicita/i);
   });
 });

@@ -181,45 +181,7 @@ describe("UI sotto-profili Stremio (ticket film-v6/04)", () => {
     ).toBeNull();
   });
 
-  test("film.addon_profilo_stremio usa i18n, chip e sanitizza eventuali URL", () => {
-    const renderer = filmHitlRenderers["film.addon_profilo_stremio"]!;
-    const Body = renderer.CardBody;
-    const Receipt = renderer.ReceiptRow;
-    const payload = {
-      title: "",
-      stremioProfiloId: "sub_kids",
-      profiloNome: "Bambini",
-      azione: "modifica" as const,
-      id: "toastflix.addon.it",
-      host: "https://secret-token@toastflix.example.com/manifest.json",
-      motivo: "Disattiva su https://secret.example.com/abc",
-    };
-    const bodyEl = monta(
-      <Body
-        action={{ id: "a1", actionType: "film.addon_profilo_stremio", status: "pending", payload } as PendingAction}
-        draft={payload}
-        onDraftChange={() => {}}
-        disabled={false}
-      />,
-    );
-    expect(
-      bodyEl.querySelector('[data-testid="hitl-film-addon-profilo-stremio"]'),
-    ).not.toBeNull();
-    expect(bodyEl.textContent).toContain("toastflix.example.com");
-    expect(bodyEl.textContent).not.toContain("manifest.json");
-    expect(bodyEl.textContent).not.toContain("secret-token");
-    expect(bodyEl.textContent).toContain("[url-nascosto]");
-    expect(renderer.getHeader(payload).label).toBe("Addon sotto-profilo Stremio");
-
-    document.body.innerHTML = "";
-    const receiptEl = monta(
-      <Receipt
-        action={{ id: "a1", actionType: "film.addon_profilo_stremio", status: "rejected", payload } as PendingAction}
-      />,
-    );
-    expect(
-      receiptEl.querySelector('[data-testid="hitl-film-addon-profilo-stremio-receipt"]'),
-    ).not.toBeNull();
-    expect(receiptEl.textContent).toContain('Modifica addon annullata per "Bambini"');
+  test("l'unica card HITL esposta dal plugin è film.voti", () => {
+    expect(Object.keys(filmHitlRenderers)).toEqual(["film.voti"]);
   });
 });

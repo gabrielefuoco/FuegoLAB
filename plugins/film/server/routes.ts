@@ -21,12 +21,6 @@ import {
   verifyRequestedOrder,
 } from "./cureValidation";
 import {
-  filmCureTopics,
-  filmProfileDeleteTopics,
-  filmProfileRenameTopics,
-  type FilmTopicInvalidator,
-} from "./invalidation";
-import {
   FILM_TOKEN_SECRET_KEY,
   YACA_PROFILE_EMOJI_MAX,
   YACA_PROFILE_NAME_MAX,
@@ -148,13 +142,6 @@ export interface FilmRoutesDeps {
   deleteSecret?: PluginSecretDeleter;
   yaca: YacaClient;
   detail: FilmDetailService;
-  /**
-   * Invalida le card HITL del plugin i cui topic sono toccati da una scrittura riuscita
-   * (ticket film-v2/04): senza, una proposta pendente continuerebbe a descrivere una cura
-   * o un profilo che il pannello ha già cambiato. Best-effort: non fa mai fallire la rotta.
-   * Assente nei test che montano solo letture.
-   */
-  invalidateTopics?: FilmTopicInvalidator;
 }
 
 /**
@@ -163,7 +150,6 @@ export interface FilmRoutesDeps {
  */
 export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
   const { resolveInstance, getRole, setSecret, deleteSecret, yaca, detail } = deps;
-  const { invalidateTopics } = deps;
 
   const readBody = async (c: Parameters<typeof jsonError>[0]) => {
     try {
@@ -534,13 +520,6 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
       const updated = await yaca.renameProfileForInstance(instanceId, profileId, {
         nome,
       });
-      // Il nome del profilo è cambiato: le card che lo descrivevano col nome vecchio non
-      // sono più attuali (la cura invece non cambia: non si invalida nulla di suo).
-      invalidateTopics?.({
-        userId: user.id,
-        instanceId,
-        topics: filmProfileRenameTopics(profileId),
-      });
       return c.json(updated);
     } catch (err) {
       return respondYacaError(
@@ -561,12 +540,6 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
     }
     try {
       const deleted = await yaca.deleteProfileForInstance(instanceId, profileId);
-      // Il profilo sparisce con la sua cura: si invalidano entrambi i topic.
-      invalidateTopics?.({
-        userId: user.id,
-        instanceId,
-        topics: filmProfileDeleteTopics(profileId),
-      });
       return c.json(deleted);
     } catch (err) {
       return respondYacaError(
@@ -627,11 +600,6 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
         profileId,
         stremioProfiloId,
       );
-      invalidateTopics?.({
-        userId: user.id,
-        instanceId,
-        topics: filmProfileRenameTopics(profileId),
-      });
       return c.json(linked);
     } catch (err) {
       return respondYacaError(
@@ -869,15 +837,6 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
         forwardBody,
         queryProfileId,
       );
-      // Cura cambiata dal pannello: le proposte HITL pendenti sulla stessa cura (stesso
-      // profilo, o l'alias `active` se la richiesta non indica `profileId`) non descrivono
-      // più la home reale. Solo dopo la scrittura riuscita.
-      invalidateTopics?.({
-        userId: user.id,
-        instanceId,
-        topics: filmCureTopics(queryProfileId ?? bodyProfileId),
-      });
-
       const requestedOrder = extractRequestedOrder(body.operazioni);
       if (requestedOrder !== null && saved && typeof saved === "object" && !Array.isArray(saved)) {
         const savedRecord = saved as Record<string, unknown>;
@@ -1087,7 +1046,7 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
   });
 
   // GET /api/film/ricerca?q=<testo>&limit=<n>&instance=
-  // Ricerca leggera titoli usata dalla card HITL `film.proposta` per aggiungere chip semi.
+  // Ricerca leggera titoli verso YACA.
   api.get("/film/ricerca", async (c) => {
     const user = c.get("user");
     const instanceId = requestInstanceId(c, user, "film", resolveInstance);

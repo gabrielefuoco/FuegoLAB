@@ -26,11 +26,6 @@ import {
   type FilmDetailServiceOptions,
 } from "./detail";
 import { createFilmHitlHandlers } from "./hitlHandlers";
-import {
-  createFilmTopicInvalidator,
-  filmInvalidationDatabases,
-  type FilmTopicInvalidator,
-} from "./invalidation";
 import { YACA_SYSTEM_PROMPT } from "./prompt";
 import { mountFilmRoutes } from "./routes";
 import { FILM_TOOL_LABELS, createTools } from "./tools";
@@ -56,7 +51,7 @@ export const FILM_DEFAULT_ROUTINE: PluginDefaultRoutine = {
     '(b) Hai mano libera sulla cura: riordina, rinomina o sistema le righe quando è chiaramente utile (azioni dirette, annota in `scelte.md`); non fare cambi cosmetici a ogni giro. ' +
     '(c) Crea il post dei voti con `proponi_voti` per i titoli visti e non ancora votati che non sono già in un post voti aperto (fino a 5 titoli): è una card `post`, quindi non chiamare `hitl_wait`. ' +
     '(d) Se non c\'è nulla da fare rispondi in una riga che è tutto tranquillo, senza proporre nulla. ' +
-    'Nella routine non usare mai card `confirm` né `hitl_wait`: non c\'è nessuno ad aspettare.',
+    'Nella routine non chiamare mai `hitl_wait`: `proponi_voti` è una card `post`.',
   triggerKind: "schedule",
   cron: "0 3 * * *",
   timezone: "Europe/Rome",
@@ -99,22 +94,7 @@ export function createFilmBackendApp(
     ...(options.detail ?? {}),
   });
 
-  // Gli handler servono due volte: al Core (per la natura e i topic delle card) e
-  // all'invalidazione delle azioni dirette (per leggere i topic dichiarati dal payload).
-  // Il riferimento all'invalidatore è tardivo perché l'invalidatore stesso legge i topic
-  // dagli handler: le due cose si costruiscono una dopo l'altra senza ciclo.
-  let invalidateTopicsRef: FilmTopicInvalidator | undefined;
-  const hitlHandlers = createFilmHitlHandlers({
-    yaca,
-    invalidateTopics: (input) => invalidateTopicsRef?.(input) ?? 0,
-  });
-  // Le azioni dirette (tool e rotte del pannello) passano da qui: stesso giro di topic,
-  // così una scrittura riuscita scade le card che descrivevano lo stato di prima.
-  const invalidateTopics = createFilmTopicInvalidator({
-    databases: filmInvalidationDatabases(options.db),
-    hitlHandlers,
-  });
-  invalidateTopicsRef = invalidateTopics;
+  const hitlHandlers = createFilmHitlHandlers({ yaca });
 
   const yacaAgent: BackendAgentDefinition = {
     id: "yaca",
@@ -128,7 +108,7 @@ export function createFilmBackendApp(
     // in `persone/<profilo>/` come artefatti; `inbox/` e `skills/` restano in sola lettura.
     policy: { writableDirs: ["notes", "scripts", "out", "persone"] },
     toolLabels: FILM_TOOL_LABELS,
-    createTools: (ctx) => createTools(ctx, { yaca, detail, invalidateTopics }),
+    createTools: (ctx) => createTools(ctx, { yaca, detail }),
   };
 
   return defineBackendApp({
@@ -147,7 +127,6 @@ export function createFilmBackendApp(
         deleteSecret,
         yaca,
         detail,
-        invalidateTopics,
       });
     },
   });
@@ -259,88 +238,24 @@ export {
   type FilmTrailer,
 } from "./detail";
 export {
-  AGENT_ROW_ID_REGEX,
-  FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE,
-  FILM_DELETE_PROFILE_ACTION_TYPE,
-  FILM_EMPTY_CURE_ACTION_TYPE,
-  FILM_PROPOSAL_ACTION_TYPE,
-  FILM_PROPOSAL_MAX_SEEDS,
-  FILM_PROPOSAL_TYPES,
-  FILM_REMOVE_STREMIO_ITEM_ACTION_TYPE,
-  FILM_REPAIR_STREMIO_LIBRARY_ACTION_TYPE,
-  FILM_RESTORE_STREMIO_LIBRARY_ACTION_TYPE,
-  FILM_STREMIO_ADDON_ACTIONS,
-  FILM_STREMIO_ADDON_ACTION_TYPE,
-  FILM_STREMIO_PROFILE_ADDON_ACTION_TYPE,
   FILM_VOTES_ACTION_TYPE,
   FILM_VOTES_MAX_ITEMS,
   FILM_VOTE_CHOICES,
-  PROFILE_DELETE_LOSSES,
-  STREMIO_REPAIR_PREVIEW_MAX_ITEMS,
-  FilmChangeProfileTypePayloadSchema,
-  FilmEmptyCurePayloadSchema,
-  FilmRemoveStremioItemPayloadSchema,
-  FilmRepairStremioLibraryPayloadSchema,
-  FilmRestoreStremioLibraryPayloadSchema,
-  FilmStremioAddonPayloadSchema,
-  FilmStremioProfileAddonPayloadSchema,
+  FilmMediumSchema,
+  FilmVoteChoiceSchema,
+  FilmVoteItemSchema,
+  FilmVotesPayloadSchema,
   createFilmHitlHandlers,
-  filmChangeProfileTypeDedupeKey,
-  filmDeleteProfileDedupeKey,
-  filmEmptyCureDedupeKey,
-  filmProposalDedupeKey,
-  filmRemoveStremioItemDedupeKey,
-  filmRepairStremioLibraryDedupeKey,
-  filmRestoreStremioLibraryDedupeKey,
-  filmStremioAddonDedupeKey,
-  filmStremioProfileAddonDedupeKey,
   filmVotesDedupeKey,
-  type FilmChangeProfileTypePayload,
-  type FilmChangeProfileTypeResult,
-  type FilmDeleteProfilePayload,
-  type FilmDeleteProfileResult,
-  type FilmEmptyCurePayload,
-  type FilmEmptyCureResult,
   type FilmHitlHandlersOptions,
-  type FilmProposalCompileSummary,
-  type FilmProposalPayload,
-  type FilmProposalResult,
-  type FilmProposalSeed,
-  type FilmProposalType,
-  type FilmRemoveStremioItemPayload,
-  type FilmRemoveStremioItemResult,
-  type FilmRepairStremioLibraryPayload,
-  type FilmRepairStremioLibraryResult,
-  type FilmRestoreStremioLibraryPayload,
-  type FilmRestoreStremioLibraryResult,
-  type FilmStremioAddonAction,
-  type FilmStremioAddonPayload,
-  type FilmStremioAddonResult,
-  type FilmStremioProfileAddonPayload,
-  type FilmStremioProfileAddonResult,
   type FilmVoteChoice,
   type FilmVoteItem,
   type FilmVoteOutcome,
   type FilmVoteOutcomeStatus,
+  type FilmVotesCompileSummary,
   type FilmVotesPayload,
   type FilmVotesResult,
 } from "./hitlHandlers";
-export {
-  FILM_APP_ID,
-  createFilmTopicInvalidator,
-  filmCureTopic,
-  filmCureTopics,
-  filmInvalidationDatabases,
-  filmProfileDeleteTopics,
-  filmProfileRenameTopics,
-  filmProfileTopic,
-  filmProfileTypeChangeTopics,
-  filmStremioAddonTopic,
-  filmStremioAddonTopics,
-  type FilmTopicInvalidator,
-  type FilmTopicInvalidatorInput,
-  type FilmTopicInvalidatorOptions,
-} from "./invalidation";
 export { FILM_TOOL_LABELS, createTools, type FilmToolsDeps } from "./tools";
 export { YACA_SYSTEM_PROMPT } from "./prompt";
 export default filmBackendApp;

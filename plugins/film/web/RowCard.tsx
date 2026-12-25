@@ -82,7 +82,7 @@ export function RowCard({
       setLocalError(
         err instanceof CureEditError
           ? err.message
-          : t("film.hitlProposalNameTooLong", { max: CURA_ROW_NAME_MAX }),
+          : t("film.rowRenameTooLong", { max: CURA_ROW_NAME_MAX }),
       );
       return;
     }
