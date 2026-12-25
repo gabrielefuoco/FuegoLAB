@@ -271,6 +271,95 @@ describe("HITL film.voti (ticket 07)", () => {
       "Voti annullati: nessun segnale scritto",
     );
   });
+
+  test("ricevuta mostra stato di compilazione ok, errore o saltata", () => {
+    const ReceiptRow = filmHitlRenderers["film.voti"]!.ReceiptRow;
+
+    const okContainer = monta(
+      <ReceiptRow
+        action={makeAction({
+          status: "confirmed",
+          result: {
+            status: "ok",
+            writtenCount: 2,
+            skippedCount: 0,
+            errorCount: 0,
+            segnaliScritti: 2,
+            segnaliDopo: 2,
+            segnaliDopoAumentato: true,
+            compilazione: {
+              esito: "ok",
+              istantaneaId: "snap-1",
+              durataMs: 320,
+              tentativi: 1,
+            },
+            message: "2 segnali registrati. Home ricompilata.",
+            outcomes: [],
+          } satisfies FilmVotesHitlResult,
+        })}
+      />,
+    );
+    expect(okContainer.textContent).toContain("Home ricompilata");
+    expect(okContainer.textContent).toContain("Nuovi segnali prima della compilazione: 2");
+    expect(
+      okContainer.querySelector('[data-testid="hitl-film-voti-compile-status"]'),
+    ).not.toBeNull();
+
+    act(() => radice?.unmount());
+    radice = null;
+
+    const errContainer = monta(
+      <ReceiptRow
+        action={makeAction({
+          status: "confirmed",
+          result: {
+            status: "partial",
+            writtenCount: 1,
+            skippedCount: 0,
+            errorCount: 0,
+            segnaliScritti: 1,
+            segnaliDopoAumentato: true,
+            compilazione: {
+              esito: "errore",
+              tentativi: 3,
+              errore: "Motore non disponibile.",
+            },
+            message:
+              "1 segnale registrato. Voti salvati, ma compilazione fallita: Motore non disponibile.",
+            outcomes: [],
+          } satisfies FilmVotesHitlResult,
+        })}
+      />,
+    );
+    expect(errContainer.textContent).toContain("Compilazione non riuscita");
+    expect(errContainer.textContent).toContain("Motore non disponibile.");
+
+    act(() => radice?.unmount());
+    radice = null;
+
+    const skippedContainer = monta(
+      <ReceiptRow
+        action={makeAction({
+          status: "confirmed",
+          result: {
+            status: "ok",
+            writtenCount: 0,
+            skippedCount: 2,
+            errorCount: 0,
+            segnaliScritti: 0,
+            segnaliDopoAumentato: false,
+            compilazione: { esito: "saltata" },
+            message: "2 saltati.",
+            outcomes: [],
+          } satisfies FilmVotesHitlResult,
+        })}
+      />,
+    );
+    expect(skippedContainer.textContent).toContain("2 saltati.");
+    expect(
+      skippedContainer.querySelector('[data-testid="hitl-film-voti-compile-status"]'),
+    ).toBeNull();
+  });
 });
 
 describe("HITL film.voti — medium esplicito (ticket 05)", () => {

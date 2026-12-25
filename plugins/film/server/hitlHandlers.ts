@@ -768,12 +768,24 @@ export interface FilmVoteOutcome {
   message: string;
 }
 
+export interface FilmVotesCompileSummary {
+  esito: "ok" | "errore" | "saltata";
+  istantaneaId?: string | null;
+  durataMs?: number | null;
+  tentativi?: number;
+  errore?: string;
+}
+
 export interface FilmVotesResult {
+  status: "ok" | "partial";
   outcomes: FilmVoteOutcome[];
   writtenCount: number;
   skippedCount: number;
   errorCount: number;
+  segnaliScritti: number;
+  segnaliDopo?: number;
   segnaliDopoAumentato: boolean;
+  compilazione: FilmVotesCompileSummary;
   message: string;
 }
 
@@ -823,10 +835,53 @@ function voteErrorInfo(err: unknown): { code: string; message: string } {
   };
 }
 
+const VOTES_COMPILE_RETRY_DELAYS_MS: readonly number[] = [350, 700];
+
+function isCompileInProgressError(err: unknown): boolean {
+  return (
+    err instanceof YacaApiError &&
+    err.status === 409 &&
+    err.code === "compilazione_in_corso"
+  );
+}
+
+/**
+ * Ritenta `POST /compile` solo su `409 compilazione_in_corso` con backoff breve: una
+ * compilazione precedente può liberarsi entro ~1 s, evitando falsi errori subito dopo
+ * la scrittura dei voti. Qualsiasi altro errore risale subito.
+ */
+async function compileVotesWithRetry(
+  runCompile: () => Promise<unknown>,
+  delaysMs: readonly number[] = VOTES_COMPILE_RETRY_DELAYS_MS,
+): Promise<
+  | { ok: true; payload: Record<string, unknown>; tentativi: number }
+  | { ok: false; error: unknown; tentativi: number }
+> {
+  const maxAttempts = 1 + delaysMs.length;
+  let tentativi = 0;
+  while (true) {
+    tentativi += 1;
+    try {
+      const payload = asRecord(await runCompile());
+      return { ok: true, payload, tentativi };
+    } catch (err) {
+      if (isCompileInProgressError(err) && tentativi < maxAttempts) {
+        const delay = delaysMs[tentativi - 1] ?? 0;
+        if (delay > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delay));
+        }
+        continue;
+      }
+      return { ok: false, error: err, tentativi };
+    }
+  }
+}
+
 function buildVotesSummaryMessage(counts: {
   writtenCount: number;
   skippedCount: number;
   errorCount: number;
+  compilazione: FilmVotesCompileSummary;
 }): string {
   const parts: string[] = [];
   if (counts.writtenCount > 0) {
@@ -852,8 +907,13 @@ function buildVotesSummaryMessage(counts: {
   }
 
   const base = parts.length > 0 ? `${parts.join(", ")}.` : "Nessun segnale scritto.";
-  if (counts.writtenCount > 0) {
-    return `${base} segnaliDopo è aumentato: la ricompilazione la decidi tu o la routine settimanale.`;
+  if (counts.compilazione.esito === "ok") {
+    return `${base} Home ricompilata.`;
+  }
+  if (counts.compilazione.esito === "errore") {
+    return counts.compilazione.errore
+      ? `${base} Voti salvati, ma compilazione fallita: ${counts.compilazione.errore}`
+      : `${base} Voti salvati, ma compilazione fallita: la home precedente resta online.`;
   }
   return base;
 }
@@ -1341,16 +1401,75 @@ export function createFilmHitlHandlers(
           }
         }
 
+        const profileId = payload.profileId?.trim() || undefined;
+        let segnaliDopo: number | undefined;
+        let compilazione: FilmVotesCompileSummary = { esito: "saltata" };
+
+        if (writtenCount > 0) {
+          // Lettura best-effort di `segnaliDopo` prima della compilazione: se `/state`
+          // non risponde, i voti restano comunque registrati e la compilazione parte lo stesso.
+          try {
+            const state = await yaca.getStateForInstance(ctx.instanceId, profileId);
+            if (typeof state.segnaliDopo === "number" && Number.isFinite(state.segnaliDopo)) {
+              segnaliDopo = state.segnaliDopo;
+            }
+          } catch {
+            segnaliDopo = undefined;
+          }
+
+          // Auto-compilazione con retry breve su `409 compilazione_in_corso`: se fallisce
+          // i segnali restano scritti e l'esito lo dichiara chiaramente (`status: "partial"`).
+          const compileBody = profileId ? { profileId } : undefined;
+          const compileAttempt = await compileVotesWithRetry(() =>
+            yaca.compileForInstance(ctx.instanceId, compileBody, profileId),
+          );
+          if (compileAttempt.ok) {
+            const compiled = compileAttempt.payload;
+            const istantaneaId =
+              typeof compiled.id === "string" && compiled.id.trim()
+                ? compiled.id.trim()
+                : null;
+            compilazione = {
+              esito: "ok",
+              istantaneaId,
+              durataMs:
+                typeof compiled.durataMs === "number" ? compiled.durataMs : null,
+              tentativi: compileAttempt.tentativi,
+            };
+          } else {
+            const err = compileAttempt.error;
+            const errore =
+              err instanceof YacaApiError
+                ? err.message
+                : err instanceof Error
+                  ? err.message
+                  : "Errore imprevisto durante la compilazione.";
+            compilazione = {
+              esito: "errore",
+              tentativi: compileAttempt.tentativi,
+              errore,
+            };
+          }
+        }
+
+        const status: "ok" | "partial" =
+          compilazione.esito === "errore" || errorCount > 0 ? "partial" : "ok";
+
         return {
+          status,
           outcomes,
           writtenCount,
           skippedCount,
           errorCount,
+          segnaliScritti: writtenCount,
+          ...(segnaliDopo !== undefined ? { segnaliDopo } : {}),
           segnaliDopoAumentato: writtenCount > 0,
+          compilazione,
           message: buildVotesSummaryMessage({
             writtenCount,
             skippedCount,
             errorCount,
+            compilazione,
           }),
         };
       },

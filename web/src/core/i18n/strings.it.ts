@@ -1670,8 +1670,13 @@ export const STRINGS_IT = {
     hitlVotesOutcomeWritten: "Scritto: {label}",
     hitlVotesOutcomeSkipped: "Saltato",
     hitlVotesOutcomeError: "Errore",
+    hitlVotesCompileOkBadge: "Home ricompilata",
+    hitlVotesCompileErrorBadge: "Compilazione non riuscita",
+    hitlVotesCompileErrorFallback:
+      "I voti restano salvati; la home precedente resta online.",
+    hitlVotesSignalsAfterCount: "Nuovi segnali prima della compilazione: {count}",
     hitlVotesSignalsAfterNote:
-      "Ci sono nuovi segnali dopo l'ultima compilazione: puoi ricompilare dalla chat o aspettare la routine settimanale.",
+      "Alla conferma di almeno un voto la home viene ricompilata automaticamente.",
     hitlProposalHeaderCreateNamed: "Nuova riga \"{nome}\"",
     hitlProposalHeaderCreate: "Nuova riga",
     hitlProposalHeaderRenameNamed: "Rinomina \"{nome}\"",
