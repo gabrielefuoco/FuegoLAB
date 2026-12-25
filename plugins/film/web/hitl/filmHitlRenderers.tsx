@@ -264,11 +264,21 @@ export interface FilmVoteOutcomeHitl {
 }
 
 export interface FilmVotesHitlResult {
+  status?: "ok" | "partial";
   outcomes: FilmVoteOutcomeHitl[];
   writtenCount: number;
   skippedCount: number;
   errorCount: number;
+  segnaliScritti?: number;
+  segnaliDopo?: number;
   segnaliDopoAumentato: boolean;
+  compilazione?: {
+    esito: "ok" | "errore" | "saltata";
+    istantaneaId?: string | null;
+    durataMs?: number | null;
+    tentativi?: number;
+    errore?: string;
+  };
   message: string;
 }
 
@@ -462,18 +472,55 @@ function FilmVotesReceipt({
 }) {
   const result = action.result as FilmVotesHitlResult | null | undefined;
   const outcomes = Array.isArray(result?.outcomes) ? result.outcomes : [];
+  const compilazione = result?.compilazione;
+  const hasError = Boolean(
+    result &&
+      (result.errorCount > 0 ||
+        result.status === "partial" ||
+        compilazione?.esito === "errore"),
+  );
   const confirmedTitle = result?.message || t("film.hitlVotesReceiptDefault");
 
   return (
     <div className="space-y-2" data-testid="hitl-film-voti-receipt">
       <HitlReceiptRow
         status={action.status}
-        tone={result && result.errorCount > 0 ? "danger" : "accent"}
+        tone={hasError ? "danger" : "accent"}
         title={confirmedTitle}
         rejectedTitle={t("film.hitlVotesReceiptRejected")}
         strikeRejected={false}
         rejectedLabel={null}
       />
+      {action.status === "confirmed" && compilazione?.esito === "ok" ? (
+        <div
+          className="flex flex-wrap items-center gap-1.5 pl-1 text-micro text-secondary"
+          data-testid="hitl-film-voti-compile-status"
+        >
+          <Chip size="sm" tone="accent">
+            {t("film.hitlVotesCompileOkBadge")}
+          </Chip>
+          {typeof result?.segnaliDopo === "number" ? (
+            <span>
+              {t("film.hitlVotesSignalsAfterCount", {
+                count: result.segnaliDopo,
+              })}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {action.status === "confirmed" && compilazione?.esito === "errore" ? (
+        <div
+          className="flex flex-wrap items-center gap-1.5 pl-1 text-micro"
+          data-testid="hitl-film-voti-compile-status"
+        >
+          <Chip size="sm" tone="danger">
+            {t("film.hitlVotesCompileErrorBadge")}
+          </Chip>
+          <span className="text-danger">
+            {compilazione.errore || t("film.hitlVotesCompileErrorFallback")}
+          </span>
+        </div>
+      ) : null}
       {action.status === "confirmed" && outcomes.length > 0 ? (
         <ul className="space-y-1 pl-1 text-micro text-secondary">
           {outcomes.map((outcome, idx) => (

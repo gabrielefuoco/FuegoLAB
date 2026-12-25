@@ -377,7 +377,7 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
     }
   });
 
-  test("conferma film.voti scrive solo scelte non saltate, gestisce errori parziali, idempotenza e non compila", async () => {
+  test("conferma film.voti scrive solo scelte non saltate, legge segnaliDopo, compila la home e resta idempotente", async () => {
     const { db, sqlite } = createHitlDb();
     try {
       const emitted: Array<{ id: string; payload: FilmVotesPayload }> = [];
@@ -417,6 +417,12 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
             source: "agent",
             at: null,
           });
+        }
+        if (call.method === "GET" && call.path === "/api/agent/v1/state") {
+          return jsonResponse({ segnaliDopo: 2 });
+        }
+        if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+          return jsonResponse({ id: "snap-voti-1", durataMs: 420, righe: [] });
         }
         return jsonResponse({}, 404);
       });
@@ -470,11 +476,21 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
 
       expect(confirmed.status).toBe("confirmed");
       const result = confirmed.result as FilmVotesResult;
+      expect(result.status).toBe("partial");
       expect(result.writtenCount).toBe(2);
+      expect(result.segnaliScritti).toBe(2);
       expect(result.skippedCount).toBe(1);
       expect(result.errorCount).toBe(1);
+      expect(result.segnaliDopo).toBe(2);
       expect(result.segnaliDopoAumentato).toBe(true);
-      expect(result.message).toContain("segnaliDopo");
+      expect(result.compilazione).toEqual({
+        esito: "ok",
+        istantaneaId: "snap-voti-1",
+        durataMs: 420,
+        tentativi: 1,
+      });
+      expect(result.message).toContain("2 segnali registrati");
+      expect(result.message).toContain("Home ricompilata");
       expect(result.outcomes.map((o) => ({ tmdbId: o.tmdbId, status: o.status, choice: o.choice }))).toEqual([
         { tmdbId: 11, status: "scritto", choice: "loved" },
         { tmdbId: 12, status: "saltato", choice: "salta" },
@@ -498,8 +514,10 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         expect(typeof at).toBe("string");
         expect(Number.isFinite(Date.parse(String(at)))).toBe(true);
       }
-      // Mai auto-compilazione dalla card dei voti.
-      expect(calls.some((c) => c.path.includes("/compile"))).toBe(false);
+      // Auto-compilazione lanciata una sola volta dopo la scrittura dei segnali.
+      expect(
+        calls.filter((c) => c.method === "POST" && c.path === "/api/agent/v1/compile"),
+      ).toHaveLength(1);
 
       // Idempotenza: ritentare con la stessa requestId non ripete le chiamate a YACA.
       const replayed = await confirmAction(
@@ -518,6 +536,9 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
       expect(
         calls.filter((c) => c.method === "POST" && c.path === "/api/agent/v1/signals"),
       ).toHaveLength(3);
+      expect(
+        calls.filter((c) => c.method === "POST" && c.path === "/api/agent/v1/compile"),
+      ).toHaveLength(1);
     } finally {
       sqlite.close();
     }
@@ -626,7 +647,11 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
       expect(downResult.errorCount).toBe(1);
       expect(downResult.skippedCount).toBe(1);
       expect(downResult.writtenCount).toBe(0);
+      expect(downResult.segnaliScritti).toBe(0);
       expect(downResult.segnaliDopoAumentato).toBe(false);
+      expect(downResult.compilazione).toEqual({ esito: "saltata" });
+      expect(downResult.status).toBe("partial");
+      expect(calls.some((c) => c.path.includes("/compile"))).toBe(false);
       // Un solo tentativo verso YACA nonostante il duplicato.
       expect(
         calls.filter((c) => c.method === "POST" && c.path === "/api/agent/v1/signals"),
@@ -1064,6 +1089,221 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
       expect(third.excludedCount).toBe(7);
       expect(String(third.message).toLowerCase()).toContain("nessun titolo nuovo da votare");
       expect(emitted).toHaveLength(2);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("conferma film.voti con tutti i titoli saltati non chiama compile e restituisce compilazione saltata", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const emitted: Array<{ id: string; payload: FilmVotesPayload }> = [];
+      const { calls, fetchImpl } = makeFetchRecorder((call) => {
+        if (call.method === "GET" && call.path === "/api/agent/v1/seeds") {
+          return jsonResponse({
+            semi: [
+              { tmdbId: 51, medium: "movie", titolo: "Film 51", tipo: "watched", at: "2026-12-20T10:00:00.000Z" },
+              { tmdbId: 52, medium: "movie", titolo: "Film 52", tipo: "watched", at: "2026-12-19T10:00:00.000Z" },
+            ],
+          });
+        }
+        if (call.method === "GET" && call.path === "/api/profilo") {
+          return jsonResponse({ userId: "usr-1", hostUrl: "https://yaca.test" });
+        }
+        return jsonResponse({}, 404);
+      });
+
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        fetchImpl,
+        getSecret: () => "tok-voti",
+      });
+      const app = createFilmBackendApp({
+        db,
+        getSecret: () => "tok-voti",
+        yaca: { baseUrl: "https://yaca.test", fetchImpl },
+      });
+      const tools = createTools(
+        makeCtx({
+          emitHitlProposed: (action) =>
+            emitted.push({ id: action.id, payload: action.payload as FilmVotesPayload }),
+        }),
+        { yaca, database: db },
+      );
+
+      await tools.find((t) => t.name === "proponi_voti")!.execute(
+        "call-skip",
+        {},
+        undefined,
+        undefined,
+        {} as any,
+      );
+      const confirmed = await confirmAction(
+        {
+          userId: "user-1",
+          actionId: emitted[0]!.id,
+          editedPayload: emitted[0]!.payload, // tutti "salta"
+          requestId: "req-skip-1",
+        },
+        { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+      );
+
+      expect(confirmed.status).toBe("confirmed");
+      const result = confirmed.result as FilmVotesResult;
+      expect(result.status).toBe("ok");
+      expect(result.writtenCount).toBe(0);
+      expect(result.segnaliScritti).toBe(0);
+      expect(result.skippedCount).toBe(2);
+      expect(result.errorCount).toBe(0);
+      expect(result.compilazione).toEqual({ esito: "saltata" });
+      expect(calls.some((c) => c.path.includes("/signals"))).toBe(false);
+      expect(calls.some((c) => c.path.includes("/state"))).toBe(false);
+      expect(calls.some((c) => c.path.includes("/compile"))).toBe(false);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("conferma film.voti ritenta su 409 compilazione_in_corso e dichiara errore se la compile fallisce", async () => {
+    const { db, sqlite } = createHitlDb();
+    try {
+      const emitted: Array<{ id: string; payload: FilmVotesPayload }> = [];
+      let compileMode: "retry_ok" | "fail" = "retry_ok";
+      let compileCalls = 0;
+
+      const { calls, fetchImpl } = makeFetchRecorder((call) => {
+        if (call.method === "GET" && call.path === "/api/agent/v1/seeds") {
+          return jsonResponse({
+            semi: [
+              { tmdbId: 61, medium: "movie", titolo: "Film 61", tipo: "watched", at: "2026-12-20T10:00:00.000Z" },
+            ],
+          });
+        }
+        if (call.method === "GET" && call.path === "/api/profilo") {
+          return jsonResponse({ userId: "usr-1", hostUrl: "https://yaca.test" });
+        }
+        if (call.method === "POST" && call.path === "/api/agent/v1/signals") {
+          return jsonResponse({ ok: true });
+        }
+        if (call.method === "GET" && call.path === "/api/agent/v1/state") {
+          if (compileMode === "fail") {
+            return jsonResponse({ error: { code: "motore_giu", message: "State giù" } }, 503);
+          }
+          return jsonResponse({ segnaliDopo: 1 });
+        }
+        if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+          compileCalls += 1;
+          if (compileMode === "retry_ok" && compileCalls === 1) {
+            return jsonResponse(
+              { error: { code: "compilazione_in_corso", message: "Già in corso" } },
+              409,
+            );
+          }
+          if (compileMode === "fail") {
+            return jsonResponse(
+              { error: { code: "motore_giu", message: "Motore non disponibile." } },
+              503,
+            );
+          }
+          return jsonResponse({ id: "snap-retry-1", durataMs: 310, righe: [] });
+        }
+        return jsonResponse({}, 404);
+      });
+
+      const yaca = createYacaClient({
+        baseUrl: "https://yaca.test",
+        fetchImpl,
+        getSecret: () => "tok-voti",
+      });
+      const app = createFilmBackendApp({
+        db,
+        getSecret: () => "tok-voti",
+        yaca: { baseUrl: "https://yaca.test", fetchImpl },
+      });
+
+      // 1) 409 compilazione_in_corso poi 200 → ok con tentativi: 2.
+      const tools1 = createTools(
+        makeCtx({
+          turnId: "turn-retry",
+          emitHitlProposed: (action) =>
+            emitted.push({ id: action.id, payload: action.payload as FilmVotesPayload }),
+        }),
+        { yaca, database: db },
+      );
+      await tools1.find((t) => t.name === "proponi_voti")!.execute(
+        "call-retry",
+        {},
+        undefined,
+        undefined,
+        {} as any,
+      );
+      const retryConfirmed = await confirmAction(
+        {
+          userId: "user-1",
+          actionId: emitted[0]!.id,
+          editedPayload: {
+            ...emitted[0]!.payload,
+            items: [{ ...emitted[0]!.payload.items[0]!, choice: "loved" }],
+          },
+          requestId: "req-retry-1",
+        },
+        { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+      );
+      const retryResult = retryConfirmed.result as FilmVotesResult;
+      expect(retryResult.status).toBe("ok");
+      expect(retryResult.writtenCount).toBe(1);
+      expect(retryResult.segnaliScritti).toBe(1);
+      expect(retryResult.segnaliDopo).toBe(1);
+      expect(retryResult.compilazione).toEqual({
+        esito: "ok",
+        istantaneaId: "snap-retry-1",
+        durataMs: 310,
+        tentativi: 2,
+      });
+
+      // 2) Compile fallita (e /state non leggibile): i voti restano scritti e status è partial.
+      compileMode = "fail";
+      const tools2 = createTools(
+        makeCtx({
+          turnId: "turn-fail",
+          emitHitlProposed: (action) =>
+            emitted.push({ id: action.id, payload: action.payload as FilmVotesPayload }),
+        }),
+        { yaca, database: db },
+      );
+      await tools2.find((t) => t.name === "proponi_voti")!.execute(
+        "call-fail",
+        {},
+        undefined,
+        undefined,
+        {} as any,
+      );
+      const failConfirmed = await confirmAction(
+        {
+          userId: "user-1",
+          actionId: emitted[1]!.id,
+          editedPayload: {
+            ...emitted[1]!.payload,
+            items: [{ ...emitted[1]!.payload.items[0]!, choice: "liked" }],
+          },
+          requestId: "req-fail-1",
+        },
+        { database: db, getApp: (id) => (id === "film" ? app : undefined) },
+      );
+      const failResult = failConfirmed.result as FilmVotesResult;
+      expect(failResult.status).toBe("partial");
+      expect(failResult.writtenCount).toBe(1);
+      expect(failResult.segnaliScritti).toBe(1);
+      expect(failResult.segnaliDopo).toBeUndefined();
+      expect(failResult.compilazione).toEqual({
+        esito: "errore",
+        tentativi: 1,
+        errore: "Motore non disponibile.",
+      });
+      expect(failResult.message).toContain("Voti salvati, ma compilazione fallita");
+      expect(
+        calls.filter((c) => c.method === "POST" && c.path === "/api/agent/v1/signals"),
+      ).toHaveLength(2);
     } finally {
       sqlite.close();
     }
