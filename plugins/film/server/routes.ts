@@ -300,6 +300,7 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
         buildYacaTokenLabel(instanceId),
       );
       setSecret(instanceId, FILM_TOKEN_SECRET_KEY, auth.token, user.id);
+      yaca.invalidateReadCache(instanceId);
       return c.json({
         connected: true,
         profiles: auth.profiles,
@@ -383,6 +384,7 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
     }
 
     deleteSecret(instanceId, FILM_TOKEN_SECRET_KEY);
+    yaca.invalidateReadCache(instanceId);
     return c.json({
       revoked,
       ...(warning ? { warning } : {}),

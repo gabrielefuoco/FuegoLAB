@@ -56,8 +56,12 @@ export const FILM_MAX_ROWS = 24;
 export const FILM_PREVIEW_MAX_CARDS = 20;
 /** Tetto massimo di chiavi per singola chiamata a `POST /api/agent/v1/semi/dettagli` (contratto YACA v4). */
 export const YACA_SEED_DETAILS_BATCH_MAX = 100;
-/** Concorrenza massima per le anteprime catalogo verso YACA. */
-const FILM_PREVIEW_CONCURRENCY = 4;
+/** Concorrenza massima di default per le anteprime catalogo verso YACA. */
+export const DEFAULT_YACA_PREVIEW_CONCURRENCY = 8;
+/** TTL di default della cache anteprime per riga (strategia stale-while-revalidate). */
+export const DEFAULT_YACA_PREVIEW_CACHE_TTL_MS = 60_000;
+/** Numero massimo di voci nella cache anteprime in memoria. */
+export const DEFAULT_YACA_PREVIEW_CACHE_MAX_ENTRIES = 200;
 
 export const YACA_PROFILE_TYPES = ["generale", "anime", "bambini"] as const;
 export type YacaProfileTipo = (typeof YACA_PROFILE_TYPES)[number];
@@ -542,6 +546,9 @@ export interface YacaClientOptions {
   readConcurrency?: number;
   readCacheTtlMs?: number;
   readCacheMaxEntries?: number;
+  previewCacheTtlMs?: number;
+  previewCacheMaxEntries?: number;
+  previewConcurrency?: number;
   now?: () => number;
   fetchImpl?: typeof fetch;
   getSecret?: PluginSecretReader;
@@ -1518,6 +1525,18 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       DEFAULT_YACA_READ_CONCURRENCY,
   );
   const runGraphCall = runReadCall;
+  // Semaforo dedicato alle anteprime: evita che il limite stretto di `readConcurrency`
+  // (pensato per grafo/`state`/`seeds`) strozzi la prima idratazione parallela delle righe.
+  const previewConcurrency = Math.max(
+    1,
+    Math.floor(options.previewConcurrency ?? DEFAULT_YACA_PREVIEW_CONCURRENCY),
+  );
+  const runPreviewCall = createSemaphore(previewConcurrency);
+  const previewCacheTtlMs =
+    options.previewCacheTtlMs ?? DEFAULT_YACA_PREVIEW_CACHE_TTL_MS;
+  const previewCacheMaxEntries =
+    options.previewCacheMaxEntries ?? DEFAULT_YACA_PREVIEW_CACHE_MAX_ENTRIES;
+  const nowFn = options.now ?? (() => Date.now());
   const readCache = createReadCache({
     ttlMs: options.readCacheTtlMs ?? DEFAULT_YACA_READ_CACHE_TTL_MS,
     maxEntries: options.readCacheMaxEntries,
@@ -1525,12 +1544,92 @@ export function createYacaClient(options: YacaClientOptions = {}) {
   });
   const fetchImpl = options.fetchImpl ?? fetch;
 
+  // Cache anteprime per riga con strategia SWR + single-flight e generazione per istanza.
+  // È separata da `readCache` perché NON va svuotata a ogni scrittura generica: si rinnova
+  // via TTL/SWR in background e si svuota esplicitamente solo su `invalidateReadCache` /
+  // `invalidatePreviewCache` (es. cambio segreto o disconnect).
+  interface PreviewCacheEntry {
+    instanceId: string;
+    value: YacaPreviewResult;
+    expiresAt: number;
+  }
+  interface PreviewInFlightEntry {
+    instanceId: string;
+    promise: Promise<YacaPreviewResult>;
+  }
+  const previewCache = new Map<string, PreviewCacheEntry>();
+  const previewInFlight = new Map<string, PreviewInFlightEntry>();
+  const previewGenerations = new Map<string, number>();
+
+  const currentPreviewGen = (instanceId: string): number =>
+    previewGenerations.get(instanceId) ?? 0;
+
+  const clonePreview = (value: YacaPreviewResult): YacaPreviewResult => {
+    try {
+      return structuredClone(value);
+    } catch {
+      return value;
+    }
+  };
+
+  const buildPreviewCacheKey = (
+    instanceId: string,
+    params: { id?: string; rowId?: string; type: "movie" | "series"; profileId?: string },
+  ): string => {
+    const profileKey = params.profileId?.trim() || "active";
+    const rowKey = params.id ? `id:${params.id}` : `row:${params.rowId ?? ""}`;
+    return `${instanceId}\0${profileKey}\0${rowKey}\0${params.type}`;
+  };
+
+  const writePreviewCache = (
+    instanceId: string,
+    key: string,
+    value: YacaPreviewResult,
+  ): void => {
+    if (previewCacheTtlMs <= 0 || previewCacheMaxEntries <= 0) return;
+    if (previewCache.has(key)) previewCache.delete(key);
+    while (previewCache.size >= previewCacheMaxEntries) {
+      const oldestKey = previewCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      previewCache.delete(oldestKey);
+    }
+    previewCache.set(key, {
+      instanceId,
+      value: clonePreview(value),
+      expiresAt: nowFn() + previewCacheTtlMs,
+    });
+  };
+
+  const invalidatePreviewCache = (instanceId?: string): void => {
+    if (instanceId) {
+      previewGenerations.set(instanceId, currentPreviewGen(instanceId) + 1);
+      for (const [key, entry] of previewCache) {
+        if (entry.instanceId === instanceId) previewCache.delete(key);
+      }
+      for (const [key, entry] of previewInFlight) {
+        if (entry.instanceId === instanceId) previewInFlight.delete(key);
+      }
+      return;
+    }
+    const ids = new Set([
+      ...previewGenerations.keys(),
+      ...[...previewCache.values()].map((e) => e.instanceId),
+      ...[...previewInFlight.values()].map((e) => e.instanceId),
+    ]);
+    for (const id of ids) {
+      previewGenerations.set(id, currentPreviewGen(id) + 1);
+    }
+    previewCache.clear();
+    previewInFlight.clear();
+  };
+
   /**
-   * Esegue una lettura attraverso il semaforo condiviso e ritenta solo su errori
+   * Esegue una lettura attraverso un semaforo specifico e ritenta solo su errori
    * transitori (timeout/502/503/504). Lo slot viene rilasciato durante il backoff così
    * le altre richieste in coda non restano bloccate.
    */
-  const executeReadWithRetry = async <T>(
+  const executeReadWithRetryOn = async <T>(
+    runCall: <R>(fn: () => Promise<R>) => Promise<R>,
     fn: () => Promise<T>,
     retryDelaysMs: readonly number[] = readRetryDelaysMs,
   ): Promise<{ payload: T; tentativi: number }> => {
@@ -1539,7 +1638,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     while (true) {
       tentativi += 1;
       try {
-        const payload = await runReadCall(fn);
+        const payload = await runCall(fn);
         return { payload, tentativi };
       } catch (err) {
         if (isTransientReadError(err) && tentativi < maxAttempts) {
@@ -1551,6 +1650,12 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       }
     }
   };
+
+  const executeReadWithRetry = <T>(
+    fn: () => Promise<T>,
+    retryDelaysMs: readonly number[] = readRetryDelaysMs,
+  ): Promise<{ payload: T; tentativi: number }> =>
+    executeReadWithRetryOn(runReadCall, fn, retryDelaysMs);
 
   /**
    * Legge il token Bearer dal segreto dell'istanza senza lanciare: separa il caso
@@ -2302,19 +2407,88 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     const trimmedProfile = params.profileId?.trim();
     if (trimmedProfile) bodyPayload.profileId = trimmedProfile;
 
-    const { payload: previewPayload } = await executeReadWithRetry(() =>
-      requestJson("/api/configurazione/anteprima", {
-        method: "POST",
-        token,
-        timeoutMs: readTimeoutMs,
-        body: JSON.stringify(bodyPayload),
-      }),
+    const { payload: previewPayload } = await executeReadWithRetryOn(
+      runPreviewCall,
+      () =>
+        requestJson("/api/configurazione/anteprima", {
+          method: "POST",
+          token,
+          timeoutMs: readTimeoutMs,
+          body: JSON.stringify(bodyPayload),
+        }),
     );
     return normalizePreviewPayload(previewPayload, {
       catalogId: params.id ?? params.rowId ?? "",
       fallbackType: params.type,
       baseUrl,
     });
+  };
+
+  /**
+   * Avvia il fetch di un'anteprima tracciandolo come single-flight. Se nel frattempo
+   * l'istanza viene invalidata, l'esito in volo non ripopola la cache.
+   */
+  const startPreviewFetch = (
+    instanceId: string,
+    key: string,
+    token: string,
+    params: { id?: string; rowId?: string; type: "movie" | "series"; profileId?: string },
+  ): Promise<YacaPreviewResult> => {
+    const existing = previewInFlight.get(key);
+    if (existing) return existing.promise;
+
+    const startGen = currentPreviewGen(instanceId);
+    const promise = getPreviewWithToken(token, params).then(
+      (result) => {
+        if (previewInFlight.get(key) === entry) previewInFlight.delete(key);
+        if (currentPreviewGen(instanceId) === startGen) {
+          writePreviewCache(instanceId, key, result);
+        }
+        return result;
+      },
+      (err) => {
+        if (previewInFlight.get(key) === entry) previewInFlight.delete(key);
+        throw err;
+      },
+    );
+    const entry: PreviewInFlightEntry = { instanceId, promise };
+    previewInFlight.set(key, entry);
+    return promise;
+  };
+
+  /**
+   * Restituisce l'anteprima con strategia stale-while-revalidate:
+   * - Voce valida: restituita subito senza chiamare YACA.
+   * - Voce scaduta: restituita subito e rinnovata in background (single-flight).
+   * - Assente: fetch sincrono condiviso tra eventuali chiamanti concorrenti.
+   */
+  const getPreviewCached = async (
+    instanceId: string,
+    token: string,
+    params: { id?: string; rowId?: string; type: "movie" | "series"; profileId?: string },
+  ): Promise<YacaPreviewResult> => {
+    if (previewCacheTtlMs <= 0) {
+      return getPreviewWithToken(token, params);
+    }
+    const key = buildPreviewCacheKey(instanceId, params);
+    const cached = previewCache.get(key);
+    if (cached) {
+      // Aggiorna la posizione LRU in fondo alla Map.
+      previewCache.delete(key);
+      previewCache.set(key, cached);
+      if (cached.expiresAt <= nowFn()) {
+        // SWR: rinnova in background senza bloccare il chiamante.
+        if (!previewInFlight.has(key)) {
+          startPreviewFetch(instanceId, key, token, params).catch(() => {
+            // Un refresh fallito non deve generare unhandled rejection né cancellare lo stale.
+          });
+        }
+      }
+      return clonePreview(cached.value);
+    }
+
+    const result = await startPreviewFetch(instanceId, key, token, params);
+    return clonePreview(result);
   };
 
   /** Anteprima catalogo per una istanza (`POST /api/configurazione/anteprima`). */
@@ -2530,7 +2704,8 @@ export function createYacaClient(options: YacaClientOptions = {}) {
    * poster/titoli/anno via `POST /api/configurazione/anteprima`.
    *
    * - Rispetta `ordine` e limita a `FILM_MAX_ROWS` (24) per proteggere la latenza.
-   * - Chiama le anteprime con concorrenza limitata (`FILM_PREVIEW_CONCURRENCY`).
+   * - Chiama le anteprime con concorrenza limitata (`previewConcurrency`, default 8)
+   *   e cache SWR per riga (`previewCacheTtlMs`, default 60 s).
    * - Se una riga non ha `catalog_id`, espone i soli `titoli` senza poster e lo dichiara.
    * - Se una singola anteprima fallisce, le altre righe restano intatte (`card: []` + `cardErrore`).
    */
@@ -2568,7 +2743,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
 
     const righe = await mapWithConcurrency(
       capped,
-      FILM_PREVIEW_CONCURRENCY,
+      previewConcurrency,
       async ({ raw, idx }): Promise<YacaHydratedRow> => {
         const rowId = asNonEmptyString(raw.rowId) ?? `row-${idx}`;
         const catalogId = asNonEmptyString(raw.catalog_id);
@@ -2644,7 +2819,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
           }
 
           try {
-            const preview = await getPreviewWithToken(read.token, {
+            const preview = await getPreviewCached(instanceId, read.token, {
               ...(catalogId ? { id: catalogId } : { rowId }),
               type: medium,
               profileId,
@@ -2697,7 +2872,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
         }
 
         try {
-          const preview = await getPreviewWithToken(read.token, {
+          const preview = await getPreviewCached(instanceId, read.token, {
             id: catalogId,
             type: medium,
             profileId,
@@ -3323,9 +3498,15 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     createStremioLibrarySnapshotForInstance,
     listStremioLibrarySnapshotsForInstance,
     restoreStremioLibrarySnapshotForInstance,
+    invalidatePreviewCache,
     invalidateReadCache: (instanceId?: string) => {
-      if (instanceId) readCache.invalidateInstance(instanceId);
-      else readCache.invalidateAll();
+      if (instanceId) {
+        readCache.invalidateInstance(instanceId);
+        invalidatePreviewCache(instanceId);
+      } else {
+        readCache.invalidateAll();
+        invalidatePreviewCache();
+      }
     },
   };
 }
