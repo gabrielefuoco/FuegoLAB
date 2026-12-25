@@ -181,9 +181,12 @@ describe("ticket film-v5/01 — righe spente: anteprima pulita", () => {
     const previewCalls = h.calls.filter(
       (c) => c.path === "/api/configurazione/anteprima",
     );
-    // Deve chiamare /anteprima SOLO per la riga accesa.
-    expect(previewCalls).toHaveLength(1);
-    expect((previewCalls[0]?.body as { id?: string }).id).toBe("yaca_m_accesa");
+    // In YACA v5 si prova /anteprima per la riga accesa e per la riga spenta con titoli
+    // salvati (non per quella spenta e vuota); se YACA risponde 404/409 si fa fallback.
+    expect(previewCalls.map((c) => (c.body as { id?: string }).id)).toEqual([
+      "yaca_m_accesa",
+      "yaca_m_spenta_1",
+    ]);
 
     const accesa = rows.righe.find((r) => r.rowId === "m_accesa")!;
     expect(accesa.cardSorgente).toBe("anteprima");

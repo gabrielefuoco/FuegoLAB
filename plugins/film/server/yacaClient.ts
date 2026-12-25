@@ -184,6 +184,7 @@ export interface YacaPreviewCard {
   durata?: number | null;
   voto?: number;
   tmdbId?: number;
+  anime?: boolean;
 }
 
 export interface YacaHydratedRow {
@@ -201,6 +202,8 @@ export interface YacaHydratedRow {
    * medium della riga con `chiaveDaMedium` (stesso ripiego dichiarato di YACA).
    */
   semiChiavi: string[];
+  /** Flag esposto da YACA v5: `true` se la riga ha titoli con cui costruire l'anteprima. */
+  anteprimabile?: boolean;
   card: YacaPreviewCard[];
   cardSorgente: "anteprima" | "titoli" | "vuota";
   cardNota?: string;
@@ -775,6 +778,7 @@ function normalizePreviewPayload(
         ...(typeof c.badgeIta === "boolean" ? { badgeIta: c.badgeIta } : {}),
         ...(durata !== null ? { durata } : {}),
         ...(voto !== undefined ? { voto } : {}),
+        ...(typeof c.anime === "boolean" ? { anime: c.anime } : {}),
       };
     });
 
@@ -1620,12 +1624,13 @@ export function createYacaClient(options: YacaClientOptions = {}) {
    */
   const getPreviewWithToken = async (
     token: string,
-    params: { id: string; type: "movie" | "series"; profileId?: string },
+    params: { id?: string; rowId?: string; type: "movie" | "series"; profileId?: string },
   ): Promise<YacaPreviewResult> => {
     const bodyPayload: Record<string, unknown> = {
-      id: params.id,
       type: params.type,
     };
+    if (params.id) bodyPayload.id = params.id;
+    if (params.rowId) bodyPayload.rowId = params.rowId;
     const trimmedProfile = params.profileId?.trim();
     if (trimmedProfile) bodyPayload.profileId = trimmedProfile;
 
@@ -1635,7 +1640,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       body: JSON.stringify(bodyPayload),
     });
     return normalizePreviewPayload(previewPayload, {
-      catalogId: params.id,
+      catalogId: params.id ?? params.rowId ?? "",
       fallbackType: params.type,
       baseUrl,
     });
@@ -1644,7 +1649,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
   /** Anteprima catalogo per una istanza (`POST /api/configurazione/anteprima`). */
   const getPreviewForInstance = async (
     instanceId: string,
-    params: { id: string; type: "movie" | "series"; profileId?: string },
+    params: { id: string; rowId?: string; type: "movie" | "series"; profileId?: string },
   ): Promise<YacaPreviewResult> => {
     const read = readToken(instanceId);
     if (!read.ok) {
@@ -1877,6 +1882,8 @@ export function createYacaClient(options: YacaClientOptions = {}) {
         // `semiChiavi` (autoritativa quando c'è) viaggia con la riga fino al DTO: senza,
         // il pannello e i tool non sanno distinguere movie:1420 da tv:1420.
         const semiChiavi = normalizzaSemiChiavi({ ...raw, semi });
+        const anteprimabile =
+          typeof raw.anteprimabile === "boolean" ? raw.anteprimabile : undefined;
         const rawTitoli = Array.isArray(raw.titoli) ? raw.titoli : [];
 
         const buildTitleCards = (): YacaPreviewCard[] =>
@@ -1898,27 +1905,69 @@ export function createYacaClient(options: YacaClientOptions = {}) {
             };
           });
 
-        // Una riga spenta non viene interrogata via /api/configurazione/anteprima:
-        // evitiamo 404 tecnici («Catalogo sconosciuto: ...») e usiamo i titoli salvati.
+        // YACA v5 espone l'anteprima vera delle righe spente con titoli salvati
+        // (`anteprimabile: true` -> 200 { spenta: true, cards con anime }).
+        // Se `anteprimabile: false` (o assente senza titoli), evitiamo 409 inutili e
+        // usiamo subito i titoli salvati; su 409 `riga_spenta`/errore degradazione pulita.
         if (stato === "spenta") {
-          const card = buildTitleCards();
-          return {
-            rowId,
-            catalog_id: catalogId,
-            nome,
-            ordine,
-            origine,
-            stato,
-            medium,
-            semi,
-            semiChiavi,
-            card,
-            cardSorgente: card.length > 0 ? "titoli" : "vuota",
-            cardNota:
-              card.length > 0
-                ? "Riga spenta: titoli senza poster"
-                : "Riga spenta: anteprima non disponibile",
+          const fallbackSpenta = (): YacaHydratedRow => {
+            const card = buildTitleCards();
+            return {
+              rowId,
+              catalog_id: catalogId,
+              nome,
+              ordine,
+              origine,
+              stato,
+              medium,
+              semi,
+              semiChiavi,
+              ...(anteprimabile !== undefined ? { anteprimabile } : {}),
+              card,
+              cardSorgente: card.length > 0 ? "titoli" : "vuota",
+              cardNota:
+                card.length > 0
+                  ? "Riga spenta: titoli senza poster"
+                  : "Riga spenta: anteprima non disponibile",
+            };
           };
+
+          const shouldTryPreview =
+            anteprimabile === true ||
+            (anteprimabile === undefined && rawTitoli.length > 0);
+          if (!shouldTryPreview) {
+            return fallbackSpenta();
+          }
+
+          try {
+            const preview = await getPreviewWithToken(read.token, {
+              ...(catalogId ? { id: catalogId } : { rowId }),
+              type: medium,
+              profileId,
+            });
+            if (preview.cards.length === 0) {
+              return fallbackSpenta();
+            }
+            return {
+              rowId,
+              catalog_id: catalogId,
+              nome,
+              ordine,
+              origine,
+              stato,
+              medium,
+              semi,
+              semiChiavi,
+              ...(anteprimabile !== undefined ? { anteprimabile } : {}),
+              card: preview.cards,
+              cardSorgente: "anteprima",
+              cardNota: preview.spenta
+                ? "Riga spenta: anteprima da titoli salvati."
+                : "Riga spenta: anteprima fornita da YACA.",
+            };
+          } catch {
+            return fallbackSpenta();
+          }
         }
 
         if (!catalogId) {
@@ -1933,6 +1982,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
             medium,
             semi,
             semiChiavi,
+            ...(anteprimabile !== undefined ? { anteprimabile } : {}),
             card,
             cardSorgente: card.length > 0 ? "titoli" : "vuota",
             cardNota:
@@ -1956,10 +2006,11 @@ export function createYacaClient(options: YacaClientOptions = {}) {
             medium,
             semi,
             semiChiavi,
+            ...(anteprimabile !== undefined ? { anteprimabile } : {}),
             card: preview.cards,
             cardSorgente: "anteprima",
             ...(preview.spenta
-              ? { cardNota: "Riga spenta: anteprima fornita da YACA." }
+              ? { cardNota: "Riga spenta: anteprima da titoli salvati." }
               : {}),
           };
         } catch (err) {
@@ -1977,6 +2028,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
             medium,
             semi,
             semiChiavi,
+            ...(anteprimabile !== undefined ? { anteprimabile } : {}),
             card: [],
             cardSorgente: "vuota",
             cardErrore: message,

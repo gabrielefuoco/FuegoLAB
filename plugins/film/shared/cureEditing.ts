@@ -87,6 +87,12 @@ export type CuraOpTogli = {
   rowId: string;
 };
 
+export type CuraOpNascondi = {
+  op: "riga.nascondi";
+  rowId: string;
+  nascosto?: boolean;
+};
+
 export type CuraOpSemi = {
   op: "riga.semi";
   rowId: string;
@@ -131,6 +137,7 @@ export type CuraOperazione =
   | CuraOpOrdina
   | CuraOpAggiungi
   | CuraOpTogli
+  | CuraOpNascondi
   | CuraOpSemi
   | CuraOpSemiMotore
   | CuraOpSposta
@@ -143,6 +150,8 @@ export type CureEditErrorCode =
   | "nome_vuoto"
   | "nome_troppo_lungo"
   | "stato_invalido"
+  | "nascondi_solo_motore"
+  | "nascondi_riga_accesa"
   | "ordine_vuoto"
   | "ordine_duplicato"
   | "ordine_id_sconosciuto"
@@ -303,6 +312,32 @@ export function conStato(
   }
 
   if (!replaced) result.push(nextOp);
+  assertOpsLimit(result);
+  return result;
+}
+
+/**
+ * Aggiorna o aggiunge `riga.nascondi` per una riga del motore spenta, preservando tutte
+ * le altre operazioni (12ª op YACA v5, reversibile con `nascosto: false`).
+ */
+export function conNascondi(
+  ops: readonly CuraOperazione[],
+  rowId: string,
+  nascosto = true,
+): CuraOperazione[] {
+  const cleanId = normalizeRowId(rowId);
+  if (typeof nascosto !== "boolean") {
+    throw new CureEditError(
+      "stato_invalido",
+      "Il campo `nascosto` deve essere booleano (true/false).",
+    );
+  }
+  const nextOp: CuraOpNascondi = { op: "riga.nascondi", rowId: cleanId, nascosto };
+  const result = upsertOp(
+    stripReset(ops),
+    nextOp,
+    (item) => item.op === "riga.nascondi" && item.rowId === cleanId,
+  );
   assertOpsLimit(result);
   return result;
 }
@@ -740,6 +775,10 @@ export interface CuraDeltaInput {
   rimuoviRiga?: {
     rowId: string;
   };
+  nascondiRiga?: {
+    rowId: string;
+    nascosto?: boolean;
+  };
   ordina?: string[];
   operazioni?: CuraOperazione[];
 }
@@ -838,6 +877,13 @@ function cloneOp(op: CuraOperazione): CuraOperazione {
   if (op.op === "riga.separa") {
     return { op: "riga.separa", rowId: op.rowId, nome: op.nome, semi: [...op.semi] };
   }
+  if (op.op === "riga.nascondi") {
+    return {
+      op: "riga.nascondi",
+      rowId: op.rowId,
+      ...(op.nascosto !== undefined ? { nascosto: op.nascosto } : {}),
+    };
+  }
   return { ...op };
 }
 
@@ -858,6 +904,7 @@ function removeAgentRowOps(
         item.op === "riga.semi" ||
         item.op === "riga.semiMotore" ||
         item.op === "riga.togli" ||
+        item.op === "riga.nascondi" ||
         item.op === "riga.separa") &&
       item.rowId === rowId
     ) {
@@ -898,12 +945,13 @@ export function applicaDeltaCura(
     delta.aggiungiRiga === undefined &&
     delta.modificaRiga === undefined &&
     delta.rimuoviRiga === undefined &&
+    delta.nascondiRiga === undefined &&
     delta.ordina === undefined &&
     !hasRawOps
   ) {
     throw new CureEditError(
       "delta_vuoto",
-      "Indica almeno una modifica: `aggiungiRiga`, `modificaRiga`, `rimuoviRiga`, `ordina` o `operazioni`.",
+      "Indica almeno una modifica: `aggiungiRiga`, `modificaRiga`, `rimuoviRiga`, `nascondiRiga`, `ordina` o `operazioni`.",
     );
   }
 
@@ -1065,6 +1113,80 @@ export function applicaDeltaCura(
     }
   }
 
+  if (delta.nascondiRiga) {
+    const cleanId = normalizeRowId(delta.nascondiRiga.rowId);
+    const nascosto = delta.nascondiRiga.nascosto ?? true;
+    if (typeof nascosto !== "boolean") {
+      throw new CureEditError(
+        "stato_invalido",
+        "Il campo `nascosto` deve essere booleano (true/false).",
+      );
+    }
+    const origin = resolveOrigin(cleanId);
+    const existingNascondi = ops.find(
+      (item): item is CuraOpNascondi =>
+        item.op === "riga.nascondi" && item.rowId === cleanId,
+    );
+    if (origin === "agente") {
+      throw new CureEditError(
+        "nascondi_solo_motore",
+        `La riga "${cleanId}" è dell'agente: \`riga.nascondi\` vale solo per le righe del motore. Usa \`rimuoviRiga\` o \`riga.togli\`.`,
+      );
+    }
+    if (!nascosto) {
+      // Una riga già nascosta esce da `/rows`: la troviamo nella cura corrente.
+      if (origin === undefined && !existingNascondi) {
+        throw new CureEditError(
+          "delta_row_non_trovata",
+          `La riga "${cleanId}" non esiste nella cura né nell'istantanea viva: rileggi \`righe\` e \`cura\`.`,
+        );
+      }
+      ops = upsertOp(
+        ops,
+        { op: "riga.nascondi", rowId: cleanId, nascosto: false },
+        (item) => item.op === "riga.nascondi" && item.rowId === cleanId,
+      );
+    } else {
+      if (origin === undefined) {
+        if (existingNascondi && existingNascondi.nascosto !== false) {
+          // Idempotente: riga motore già nascosta nella cura precedente.
+          ops = upsertOp(
+            ops,
+            { op: "riga.nascondi", rowId: cleanId, nascosto: true },
+            (item) => item.op === "riga.nascondi" && item.rowId === cleanId,
+          );
+        } else {
+          throw new CureEditError(
+            "delta_row_non_trovata",
+            `La riga "${cleanId}" non esiste nella cura né nell'istantanea viva: rileggi \`righe\` e \`cura\`.`,
+          );
+        }
+      } else {
+        // Verifica lo stato effettivo (tenendo conto di eventuali `riga.stato`/`riga.togli` già in cura).
+        let effectiveState: "accesa" | "spenta" =
+          liveRowsById.get(cleanId)?.stato === "spenta" ? "spenta" : "accesa";
+        for (const item of ops) {
+          if (item.op === "riga.stato" && item.rowId === cleanId) {
+            effectiveState = item.acceso ? "accesa" : "spenta";
+          } else if (item.op === "riga.togli" && item.rowId === cleanId) {
+            effectiveState = "spenta";
+          }
+        }
+        if (effectiveState !== "spenta") {
+          throw new CureEditError(
+            "nascondi_riga_accesa",
+            `La riga del motore "${cleanId}" è accesa: spegnila prima con \`riga.stato\` ({ rowId: "${cleanId}", acceso: false }) prima di nasconderla.`,
+          );
+        }
+        ops = upsertOp(
+          ops,
+          { op: "riga.nascondi", rowId: cleanId, nascosto: true },
+          (item) => item.op === "riga.nascondi" && item.rowId === cleanId,
+        );
+      }
+    }
+  }
+
   if (hasRawOps) {
     for (const rawOp of delta.operazioni!) {
       const op = cloneOp(rawOp);
@@ -1103,6 +1225,24 @@ export function applicaDeltaCura(
           ops,
           op,
           (item) => item.op === "riga.togli" && item.rowId === op.rowId,
+        );
+      } else if (op.op === "riga.nascondi") {
+        const cleanId = normalizeRowId(op.rowId);
+        if (op.nascosto !== undefined && typeof op.nascosto !== "boolean") {
+          throw new CureEditError(
+            "stato_invalido",
+            "Il campo `nascosto` deve essere booleano (true/false).",
+          );
+        }
+        const nextNascondi: CuraOpNascondi = {
+          op: "riga.nascondi",
+          rowId: cleanId,
+          ...(op.nascosto !== undefined ? { nascosto: op.nascosto } : {}),
+        };
+        ops = upsertOp(
+          ops,
+          nextNascondi,
+          (item) => item.op === "riga.nascondi" && item.rowId === cleanId,
         );
       } else if (op.op === "riga.aggiungi") {
         if (op.rowId) {
