@@ -10,9 +10,12 @@ import {
   CURA_MAX_ROWS,
   CURA_ROW_NAME_MAX,
   CureEditError,
+  anteprimaSemiRiga,
   chiaveSeme,
   conNome,
   conOrdine,
+  conSemi,
+  conSemiMotore,
   conStato,
   conUnisci,
   validaNomeRiga,
@@ -70,6 +73,7 @@ export const FILM_PROPOSAL_TYPES = [
   "ordina",
   "separa",
   "unisci",
+  "semi",
 ] as const;
 
 export type FilmProposalType = (typeof FILM_PROPOSAL_TYPES)[number];
@@ -117,6 +121,7 @@ export const FilmProposalPayloadSchema = Type.Object(
       Type.Literal("ordina"),
       Type.Literal("separa"),
       Type.Literal("unisci"),
+      Type.Literal("semi"),
     ]),
     rowId: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
     /** Coppia di rowId per `tipo: "unisci"` (validazione stretta in `plan()`). */
@@ -147,6 +152,10 @@ export const FilmProposalPayloadSchema = Type.Object(
      * permettere di togliere e riaggiungere chip scegliendo tra i semi reali della riga).
      */
     semiRiga: Type.Optional(Type.Array(FilmProposalSeedSchema, { maxItems: 40 })),
+    /** Semi da aggiungere per `tipo: "semi"` (validati e normalizzati in `plan()`). */
+    aggiungi: Type.Optional(Type.Array(FilmProposalSeedSchema, { maxItems: 40 })),
+    /** Semi da togliere per `tipo: "semi"` (validati e normalizzati in `plan()`). */
+    togli: Type.Optional(Type.Array(FilmProposalSeedSchema, { maxItems: 40 })),
     profileId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
   },
   { additionalProperties: false },
@@ -167,21 +176,25 @@ export interface FilmProposalCompileSummary {
 
 export interface FilmProposalResult {
   status: "ok" | "partial";
+  esito?: "ok" | "errore";
   tipo: FilmProposalType;
   rowId: string | null;
   nome: string;
   semi: SemeCura[];
+  aggiungi?: SemeCura[];
+  togli?: SemeCura[];
   posizione: number | null;
   curaVersione: number | null;
   istantaneaId: string | null;
+  righeCambiate?: unknown[];
   compilazione: FilmProposalCompileSummary;
   message: string;
 }
 
 /**
  * Deduplica proposte equivalenti nello stesso turno (tipo + riga + nome normalizzato +
- * stato + posizione + insieme ordinato di semi). L'identità dei semi è canonica:
- * `movie:1420` e `tv:1420` sono due semi distinti.
+ * stato + posizione + insieme ordinato di semi e, per `semi`, delta aggiungi/togli).
+ * L'identità dei semi è canonica: `movie:1420` e `tv:1420` sono due semi distinti.
  */
 export function filmProposalDedupeKey(payload: {
   profileId?: string | null;
@@ -192,13 +205,23 @@ export function filmProposalDedupeKey(payload: {
   acceso?: boolean;
   posizione?: number;
   semi?: ReadonlyArray<{ tmdbId: number; medium?: FilmMedium }>;
+  aggiungi?: ReadonlyArray<{ tmdbId: number; medium?: FilmMedium }>;
+  togli?: ReadonlyArray<{ tmdbId: number; medium?: FilmMedium }>;
 }): string | null {
   if (!payload.tipo) return null;
-  const seedKey = (payload.semi ?? [])
-    .map((s) => (s.medium ? chiaveSeme(s.medium, s.tmdbId) : String(s.tmdbId)))
-    .filter((key) => key.length > 0)
-    .sort()
-    .join(",");
+  const encodeSeedList = (
+    list: ReadonlyArray<{ tmdbId: number; medium?: FilmMedium }> | undefined,
+  ) =>
+    (list ?? [])
+      .map((s) => (s.medium ? chiaveSeme(s.medium, s.tmdbId) : String(s.tmdbId)))
+      .filter((key) => key.length > 0)
+      .sort()
+      .join(",");
+  const seedKey = encodeSeedList(payload.semi);
+  const deltaKey =
+    payload.tipo === "semi"
+      ? `+[${encodeSeedList(payload.aggiungi)}]-[${encodeSeedList(payload.togli)}]`
+      : null;
   const rowKey =
     payload.tipo === "unisci" && Array.isArray(payload.righe) && payload.righe.length > 0
       ? payload.righe.map((r) => r.trim()).join("+")
@@ -212,6 +235,7 @@ export function filmProposalDedupeKey(payload: {
     payload.acceso === undefined ? "na" : payload.acceso ? "on" : "off",
     payload.posizione === undefined ? "auto" : String(payload.posizione),
     seedKey || "none",
+    ...(deltaKey ? [deltaKey] : []),
   ]);
 }
 
@@ -455,9 +479,63 @@ function buildProposalSuccessMessage(
   if (tipo === "unisci") {
     return `Righe unite in "${nome}" e home compilata.`;
   }
+  if (tipo === "semi") {
+    return `Semi di "${nome}" aggiornati e home compilata.`;
+  }
   return posizione !== undefined
     ? `Riga "${nome}" spostata in posizione ${posizione} e home compilata.`
     : `Ordine di "${nome}" aggiornato e home compilata.`;
+}
+
+function toTypedOrBareSeed(seed: {
+  tmdbId: number;
+  medium?: FilmMedium;
+}): SemeCura {
+  return seed.medium ? chiaveSeme(seed.medium, seed.tmdbId) : seed.tmdbId;
+}
+
+function isVersionConflictError(err: unknown): err is YacaApiError {
+  return (
+    err instanceof YacaApiError &&
+    err.status === 409 &&
+    err.code === "conflitto_versione"
+  );
+}
+
+function isCompileInProgressError(err: unknown): boolean {
+  return (
+    err instanceof YacaApiError &&
+    err.status === 409 &&
+    err.code === "compilazione_in_corso"
+  );
+}
+
+const DEFAULT_PROPOSAL_COMPILE_RETRY_DELAYS_MS: readonly number[] = [250, 750];
+
+async function compileProposalWithRetry(
+  runCompile: () => Promise<unknown>,
+  delaysMs: readonly number[],
+): Promise<
+  | { ok: true; payload: Record<string, unknown> }
+  | { ok: false; error: unknown }
+> {
+  const maxAttempts = 1 + delaysMs.length;
+  let attempt = 0;
+  while (true) {
+    attempt += 1;
+    try {
+      return { ok: true, payload: asRecord(await runCompile()) };
+    } catch (err) {
+      if (isCompileInProgressError(err) && attempt < maxAttempts) {
+        const delay = delaysMs[attempt - 1] ?? 0;
+        if (delay > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delay));
+        }
+        continue;
+      }
+      return { ok: false, error: err };
+    }
+  }
 }
 
 function composeProposalOperations(
@@ -468,6 +546,8 @@ function composeProposalOperations(
   resolvedRowId: string | null;
   resolvedName: string;
   resolvedSeeds: SemeCura[];
+  resolvedAggiungi?: SemeCura[];
+  resolvedTogli?: SemeCura[];
   resolvedPosition: number | null;
 } {
   let ops: CuraOperazione[] = [...currentOps];
@@ -672,6 +752,93 @@ function composeProposalOperations(
       resolvedRowId: rawRowId,
       resolvedName,
       resolvedSeeds: semi,
+      resolvedPosition: null,
+    };
+  }
+
+  if (payload.tipo === "semi") {
+    const rawAggiungi = Array.isArray(payload.aggiungi) ? payload.aggiungi : [];
+    const rawTogli = Array.isArray(payload.togli) ? payload.togli : [];
+    if (rawAggiungi.length === 0 && rawTogli.length === 0) {
+      throw new AppError(
+        "VALIDATION",
+        "Indica almeno un seme da aggiungere o da togliere.",
+        400,
+      );
+    }
+
+    // In assenza di `riga.aggiungi` nella cura e di `origine: "agente"` esplicito,
+    // trattiamo la riga come motore (fail-safe: mai numeri nudi su una riga del motore).
+    const isMotore = !hasAgentRow && payload.origine !== "agente";
+    if (isMotore) {
+      for (const [label, list] of [
+        ["aggiungi", rawAggiungi],
+        ["togli", rawTogli],
+      ] as const) {
+        for (const seed of list) {
+          if (seed.medium !== "movie" && seed.medium !== "series") {
+            throw new AppError(
+              "VALIDATION",
+              `Sulle righe del motore i semi in \`${label}\` richiedono una chiave tipizzata (\`movie:<id>\` o \`tv:<id>\`), mai numeri nudi (seme TMDB ${String(seed?.tmdbId)}).`,
+              400,
+            );
+          }
+        }
+      }
+    }
+
+    const aggiungiKeys = rawAggiungi.map(toTypedOrBareSeed);
+    const togliKeys = rawTogli.map(toTypedOrBareSeed);
+
+    if (Array.isArray(payload.semi) && payload.semi.length > 0) {
+      const resulting = anteprimaSemiRiga(payload.semi, rawAggiungi, rawTogli);
+      if (resulting.length === 0) {
+        throw new AppError(
+          "VALIDATION",
+          "La riga deve mantenere almeno 1 seme.",
+          400,
+        );
+      }
+      if (resulting.length > FILM_PROPOSAL_MAX_SEEDS) {
+        throw new AppError(
+          "VALIDATION",
+          `Una riga può contenere al massimo ${FILM_PROPOSAL_MAX_SEEDS} semi.`,
+          400,
+        );
+      }
+      resolvedSeeds = resulting.map(toTypedOrBareSeed);
+    } else if (aggiungiKeys.length > FILM_PROPOSAL_MAX_SEEDS) {
+      throw new AppError(
+        "VALIDATION",
+        `Una riga può contenere al massimo ${FILM_PROPOSAL_MAX_SEEDS} semi.`,
+        400,
+      );
+    }
+
+    if (isMotore) {
+      ops = applyCureEdit(() =>
+        conSemiMotore(ops, rawRowId, {
+          aggiungi: aggiungiKeys as string[],
+          togli: togliKeys as string[],
+        }),
+      );
+    } else {
+      ops = applyCureEdit(() =>
+        conSemi(ops, rawRowId, {
+          aggiungi: aggiungiKeys,
+          togli: togliKeys,
+        }),
+      );
+    }
+
+    resolvedName = payload.nomeAttuale?.trim() || payload.nome.trim() || rawRowId;
+    return {
+      operazioni: ops,
+      resolvedRowId: rawRowId,
+      resolvedName,
+      resolvedSeeds,
+      resolvedAggiungi: aggiungiKeys,
+      resolvedTogli: togliKeys,
       resolvedPosition: null,
     };
   }
@@ -1088,12 +1255,18 @@ export interface FilmHitlHandlersOptions {
    * Assente = nessuna invalidazione (utile ai test che guardano solo la ricevuta).
    */
   invalidateTopics?: FilmTopicInvalidator;
+  /** Ritardi (ms) per i retry della compilazione su `409 compilazione_in_corso`. */
+  compileRetryDelaysMs?: readonly number[];
 }
 
 export function createFilmHitlHandlers(
   options: FilmHitlHandlersOptions,
 ): Record<string, HitlHandler> {
-  const { yaca, invalidateTopics } = options;
+  const {
+    yaca,
+    invalidateTopics,
+    compileRetryDelaysMs = DEFAULT_PROPOSAL_COMPILE_RETRY_DELAYS_MS,
+  } = options;
 
   return {
     [FILM_DELETE_PROFILE_ACTION_TYPE]: defineHitlHandler({
@@ -1490,93 +1663,149 @@ export function createFilmHitlHandlers(
       async plan(payload, ctx): Promise<FilmProposalResult> {
         const profileId = payload.profileId?.trim() || undefined;
 
-        // 1) Lettura della cura corrente (necessaria per preservare operazioni esistenti
-        // e passare `expectedVersion`, evitando di sovrascrivere modifiche concorrenti).
-        let currentOps: CuraOperazione[] = [];
-        let expectedVersion = 0;
-        try {
+        const readCureState = async (): Promise<{
+          currentOps: CuraOperazione[];
+          expectedVersion: number;
+        }> => {
           const curePayload = asRecord(
             await yaca.getCureForInstance(ctx.instanceId, profileId),
           );
-          if (Array.isArray(curePayload.operazioni)) {
-            currentOps = curePayload.operazioni as CuraOperazione[];
-          }
-          if (
+          const currentOps = Array.isArray(curePayload.operazioni)
+            ? (curePayload.operazioni as CuraOperazione[])
+            : [];
+          const expectedVersion =
             typeof curePayload.versione === "number" &&
             Number.isInteger(curePayload.versione) &&
             curePayload.versione >= 0
-          ) {
-            expectedVersion = curePayload.versione;
-          }
+              ? curePayload.versione
+              : 0;
+          return { currentOps, expectedVersion };
+        };
+
+        const putCure = async (
+          operazioni: CuraOperazione[],
+          expectedVersion: number,
+        ) => {
+          const putBody: Record<string, unknown> = {
+            operazioni,
+            expectedVersion,
+          };
+          if (profileId) putBody.profileId = profileId;
+          return asRecord(
+            await yaca.putCureForInstance(ctx.instanceId, putBody, profileId),
+          );
+        };
+
+        // 1) Lettura della cura corrente (necessaria per preservare operazioni esistenti
+        // e passare `expectedVersion`, evitando di sovrascrivere modifiche concorrenti).
+        let state: { currentOps: CuraOperazione[]; expectedVersion: number };
+        try {
+          state = await readCureState();
         } catch (err) {
           throw mapYacaProposalError(err);
         }
 
         // 2) Composizione e rivalidazione dei valori eventualmente modificati nella card.
-        const composed = composeProposalOperations(currentOps, payload);
+        let composed = composeProposalOperations(state.currentOps, payload);
 
-        // 3) Scrittura della cura (`PUT /api/agent/v1/cure`). Se fallisce qui (400/409/503)
-        // la proposta resta `pending` con messaggio leggibile e nessuna applicazione parziale.
-        const putBody: Record<string, unknown> = {
-          operazioni: composed.operazioni,
-          expectedVersion,
-        };
-        if (profileId) putBody.profileId = profileId;
-
-        let savedVersion: number | null = null;
-        let savedRowId = composed.resolvedRowId;
+        // 3) Scrittura della cura (`PUT /api/agent/v1/cure`), con un retry su
+        // `409 conflitto_versione` se la versione nel frattempo è avanzata. Se fallisce
+        // comunque (400/409/503) la proposta resta `pending` con messaggio leggibile.
+        let savedCure: Record<string, unknown>;
         try {
-          const savedCure = asRecord(
-            await yaca.putCureForInstance(ctx.instanceId, putBody, profileId),
-          );
-          if (
-            typeof savedCure.versione === "number" &&
-            Number.isInteger(savedCure.versione)
-          ) {
-            savedVersion = savedCure.versione;
-          }
-          if (!savedRowId && Array.isArray(savedCure.operazioni)) {
-            const added = [
-              ...(savedCure.operazioni as Array<Record<string, unknown>>),
-            ]
-              .reverse()
-              .find(
-                (op) =>
-                  op.op === "riga.aggiungi" &&
-                  typeof op.nome === "string" &&
-                  op.nome.trim() === composed.resolvedName &&
-                  typeof op.rowId === "string",
-              );
-            if (added && typeof added.rowId === "string") {
-              savedRowId = added.rowId;
-            }
-          }
+          savedCure = await putCure(composed.operazioni, state.expectedVersion);
         } catch (err) {
-          throw mapYacaProposalError(err);
+          if (isVersionConflictError(err)) {
+            let fresh: { currentOps: CuraOperazione[]; expectedVersion: number };
+            try {
+              fresh = await readCureState();
+            } catch (readErr) {
+              throw mapYacaProposalError(readErr);
+            }
+            if (fresh.expectedVersion === state.expectedVersion) {
+              throw mapYacaProposalError(err);
+            }
+            composed = composeProposalOperations(fresh.currentOps, payload);
+            try {
+              savedCure = await putCure(
+                composed.operazioni,
+                fresh.expectedVersion,
+              );
+            } catch (retryErr) {
+              throw mapYacaProposalError(retryErr);
+            }
+          } else {
+            throw mapYacaProposalError(err);
+          }
         }
 
-        // 4) Auto-compilazione (`POST /api/agent/v1/compile`). Se fallisce dopo un PUT
-        // riuscito non lanciamo errore: dichiariamo `status: "partial"` così l'utente sa
-        // che la cura è già salvata e la home precedente resta online.
+        const savedVersion =
+          typeof savedCure.versione === "number" &&
+          Number.isInteger(savedCure.versione)
+            ? savedCure.versione
+            : null;
+        let savedRowId = composed.resolvedRowId;
+        if (!savedRowId && Array.isArray(savedCure.operazioni)) {
+          const added = [
+            ...(savedCure.operazioni as Array<Record<string, unknown>>),
+          ]
+            .reverse()
+            .find(
+              (op) =>
+                op.op === "riga.aggiungi" &&
+                typeof op.nome === "string" &&
+                op.nome.trim() === composed.resolvedName &&
+                typeof op.rowId === "string",
+            );
+          if (added && typeof added.rowId === "string") {
+            savedRowId = added.rowId;
+          }
+        }
+
+        // 4) Auto-compilazione (`POST /api/agent/v1/compile`) con retry su
+        // `409 compilazione_in_corso`. Se fallisce dopo un PUT riuscito non lanciamo
+        // errore: dichiariamo `status: "partial"` così l'utente sa che la cura è già
+        // salvata e la home precedente resta online.
         const compileBody = profileId ? { profileId } : undefined;
-        try {
-          const compiled = asRecord(
-            await yaca.compileForInstance(ctx.instanceId, compileBody, profileId),
-          );
+        const compiledResult = await compileProposalWithRetry(
+          () =>
+            yaca.compileForInstance(ctx.instanceId, compileBody, profileId),
+          compileRetryDelaysMs,
+        );
+        const deltaFields =
+          payload.tipo === "semi"
+            ? {
+                ...(composed.resolvedAggiungi
+                  ? { aggiungi: composed.resolvedAggiungi }
+                  : {}),
+                ...(composed.resolvedTogli
+                  ? { togli: composed.resolvedTogli }
+                  : {}),
+              }
+            : {};
+
+        if (compiledResult.ok) {
+          const compiled = compiledResult.payload;
           const istantaneaId =
             typeof compiled.id === "string" && compiled.id.trim()
               ? compiled.id.trim()
               : null;
           const rawRows = Array.isArray(compiled.righe) ? compiled.righe : [];
+          const righeCambiate = Array.isArray(compiled.righeCambiate)
+            ? compiled.righeCambiate
+            : undefined;
           return {
             status: "ok",
+            esito: "ok",
             tipo: payload.tipo,
             rowId: savedRowId,
             nome: composed.resolvedName,
             semi: composed.resolvedSeeds,
+            ...deltaFields,
             posizione: composed.resolvedPosition,
             curaVersione: savedVersion,
             istantaneaId,
+            ...(righeCambiate !== undefined ? { righeCambiate } : {}),
             compilazione: {
               esito: "ok",
               id: istantaneaId,
@@ -1593,36 +1822,49 @@ export function createFilmHitlHandlers(
               composed.resolvedPosition ?? undefined,
             ),
           };
-        } catch (compileErr) {
-          const yacaErr =
-            compileErr instanceof YacaApiError ? compileErr : null;
-          return {
-            status: "partial",
-            tipo: payload.tipo,
-            rowId: savedRowId,
-            nome: composed.resolvedName,
-            semi: composed.resolvedSeeds,
-            posizione: composed.resolvedPosition,
-            curaVersione: savedVersion,
-            istantaneaId: null,
-            compilazione: {
-              esito: "errore",
-              code: yacaErr?.code ?? "errore_compilazione",
-              ...(yacaErr ? { httpStatus: yacaErr.status } : {}),
-              message:
-                yacaErr?.message ??
-                (compileErr instanceof Error
-                  ? compileErr.message
-                  : "Errore imprevisto durante la compilazione."),
-            },
-            message:
-              "Cura salvata, compilazione fallita: la home precedente resta online.",
-          };
         }
+
+        const compileErr = compiledResult.error;
+        const yacaErr =
+          compileErr instanceof YacaApiError ? compileErr : null;
+        return {
+          status: "partial",
+          esito: "errore",
+          tipo: payload.tipo,
+          rowId: savedRowId,
+          nome: composed.resolvedName,
+          semi: composed.resolvedSeeds,
+          ...deltaFields,
+          posizione: composed.resolvedPosition,
+          curaVersione: savedVersion,
+          istantaneaId: null,
+          compilazione: {
+            esito: "errore",
+            code: yacaErr?.code ?? "errore_compilazione",
+            ...(yacaErr ? { httpStatus: yacaErr.status } : {}),
+            message:
+              yacaErr?.message ??
+              (compileErr instanceof Error
+                ? compileErr.message
+                : "Errore imprevisto durante la compilazione."),
+          },
+          message:
+            "Cura salvata, compilazione fallita: la home precedente resta online.",
+        };
       },
 
       commit(_tx, plan): FilmProposalResult {
         return plan;
+      },
+
+      // La cura è stata scritta: eventuali altre proposte pendenti sullo stesso profilo
+      // non descrivono più la home reale e vanno invalidate.
+      afterCommit(_result, _plan, ctx): void {
+        invalidateTopics?.({
+          userId: ctx.userId,
+          instanceId: ctx.instanceId,
+          topics: filmCureTopics(ctx.editedPayload.profileId ?? null),
+        });
       },
     }),
   };

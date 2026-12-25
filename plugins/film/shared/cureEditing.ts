@@ -154,6 +154,10 @@ export type CureEditErrorCode =
   | "seme_chiave_invalida"
   | "semi_motore_limite"
   | "semi_motore_duplicato"
+  | "semi_vuoto"
+  | "semi_limite"
+  | "semi_duplicato"
+  | "seme_invalido"
   | "delta_vuoto"
   | "delta_row_gia_esistente"
   | "delta_row_non_trovata"
@@ -426,6 +430,38 @@ export function unisciSemiAnteprima<
   return out;
 }
 
+function stessoSemeAnteprima(
+  a: { tmdbId: number; medium?: SemeMedium | null },
+  b: { tmdbId: number; medium?: SemeMedium | null },
+): boolean {
+  if (a.medium && b.medium) {
+    return a.medium === b.medium && a.tmdbId === b.tmdbId;
+  }
+  return a.tmdbId === b.tmdbId;
+}
+
+/**
+ * Calcola l'elenco risultante dei semi di una riga dopo un delta `aggiungi`/`togli`
+ * preservando l'ordine dei semi rimasti e accodando quelli aggiunti senza duplicati.
+ */
+export function anteprimaSemiRiga<
+  T extends { tmdbId: number; medium?: SemeMedium | null },
+>(
+  semiAttuali: readonly T[],
+  aggiungi: readonly T[],
+  togli: readonly T[],
+): T[] {
+  const rimasti = semiAttuali.filter(
+    (seed) => !togli.some((rem) => stessoSemeAnteprima(seed, rem)),
+  );
+  const out = [...rimasti];
+  for (const add of aggiungi) {
+    if (out.some((existing) => stessoSemeAnteprima(existing, add))) continue;
+    out.push(add);
+  }
+  return out;
+}
+
 /**
  * Aggiunge o aggiorna `riga.unisci` per fondere due righe diverse nella prima con il nuovo
  * nome (validato con trim e limite di 32 caratteri), preservando le altre operazioni.
@@ -547,6 +583,127 @@ function buildSemiMotoreOp(
     ...(aggiungi.length > 0 ? { aggiungi } : {}),
     ...(togli.length > 0 ? { togli } : {}),
   };
+}
+
+function normalizeAgentSeedList(
+  rawList: readonly unknown[] | undefined,
+  field: "aggiungi" | "togli",
+): SemeCura[] {
+  if (rawList === undefined) return [];
+  if (!Array.isArray(rawList)) {
+    throw new CureEditError(
+      "seme_invalido",
+      `Il campo \`${field}\` di \`riga.semi\` deve essere una lista di semi.`,
+    );
+  }
+  if (rawList.length > CURA_MAX_SEEDS_PER_ROW) {
+    throw new CureEditError(
+      "semi_limite",
+      `Il campo \`${field}\` di \`riga.semi\` supera il limite di ${CURA_MAX_SEEDS_PER_ROW} semi.`,
+    );
+  }
+  const seenKeys = new Set<string>();
+  const bareIds = new Set<number>();
+  const out: SemeCura[] = [];
+  for (const item of rawList) {
+    if (typeof item === "number") {
+      if (!Number.isSafeInteger(item) || item <= 0) {
+        throw new CureEditError(
+          "seme_invalido",
+          `Seme non valido in \`riga.semi.${field}\`: "${String(item)}".`,
+        );
+      }
+      if (
+        bareIds.has(item) ||
+        seenKeys.has(chiaveSeme("movie", item)) ||
+        seenKeys.has(chiaveSeme("series", item))
+      ) {
+        throw new CureEditError(
+          "semi_duplicato",
+          `Il seme TMDB ${item} compare più di una volta in \`${field}\`.`,
+        );
+      }
+      bareIds.add(item);
+      out.push(item);
+      continue;
+    }
+    const parsed = parseChiaveSeme(item);
+    if (!parsed) {
+      throw new CureEditError(
+        "seme_invalido",
+        `Seme non valido in \`riga.semi.${field}\`: "${String(item)}". Usa un tmdbId positivo o una chiave \`movie:<id>\` | \`tv:<id>\`.`,
+      );
+    }
+    const key = chiaveSeme(parsed.medium, parsed.tmdbId);
+    if (seenKeys.has(key) || bareIds.has(parsed.tmdbId)) {
+      throw new CureEditError(
+        "semi_duplicato",
+        `Il seme "${key}" compare più di una volta in \`${field}\`.`,
+      );
+    }
+    seenKeys.add(key);
+    out.push(key);
+  }
+  return out;
+}
+
+function buildSemiOp(
+  rowId: string,
+  patch: { aggiungi?: readonly unknown[]; togli?: readonly unknown[] },
+): CuraOpSemi {
+  const cleanId = normalizeRowId(rowId);
+  const aggiungi = normalizeAgentSeedList(patch.aggiungi, "aggiungi");
+  const togli = normalizeAgentSeedList(patch.togli, "togli");
+  if (aggiungi.length === 0 && togli.length === 0) {
+    throw new CureEditError(
+      "semi_vuoto",
+      "`riga.semi` richiede almeno un seme in `aggiungi` o `togli`.",
+    );
+  }
+  const addSet = new Set(aggiungi.map((s) => String(s)));
+  const addBareIds = new Set(
+    aggiungi.filter((s): s is number => typeof s === "number"),
+  );
+  const addNumericIds = new Set(
+    aggiungi.map((s) => (typeof s === "number" ? s : parseChiaveSeme(s)!.tmdbId)),
+  );
+  for (const item of togli) {
+    const id = typeof item === "number" ? item : parseChiaveSeme(item)!.tmdbId;
+    if (
+      addSet.has(String(item)) ||
+      (typeof item === "number" ? addNumericIds.has(id) : addBareIds.has(id))
+    ) {
+      throw new CureEditError(
+        "semi_duplicato",
+        `Il seme "${String(item)}" non può comparire sia in \`aggiungi\` sia in \`togli\`.`,
+      );
+    }
+  }
+  return {
+    op: "riga.semi",
+    rowId: cleanId,
+    ...(aggiungi.length > 0 ? { aggiungi } : {}),
+    ...(togli.length > 0 ? { togli } : {}),
+  };
+}
+
+/**
+ * Aggiunge o aggiorna `riga.semi` per una riga dell'agente (chiavi tipizzate o tmdbId
+ * nudi retrocompatibili), preservando tutte le altre operazioni.
+ */
+export function conSemi(
+  ops: readonly CuraOperazione[],
+  rowId: string,
+  patch: { aggiungi?: readonly SemeCura[]; togli?: readonly SemeCura[] },
+): CuraOperazione[] {
+  const nextOp = buildSemiOp(rowId, patch);
+  const result = upsertOp(
+    stripReset(ops),
+    nextOp,
+    (item) => item.op === "riga.semi" && item.rowId === nextOp.rowId,
+  );
+  assertOpsLimit(result);
+  return result;
 }
 
 /**
