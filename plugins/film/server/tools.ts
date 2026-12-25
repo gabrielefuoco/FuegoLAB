@@ -63,6 +63,7 @@ import {
   extractRequestedOrder,
   findMissingCureRowIds,
   validateSemiMotoreOps,
+  verifyEngineRowsAfterCompile,
   verifyRequestedOrder,
 } from "./cureValidation";
 import { translateYacaCureError } from "./errorTranslation";
@@ -4047,11 +4048,21 @@ export function createTools(
                 )
               : null;
           const orderFailed = orderCheck !== null && !orderCheck.ok;
+          const engineCheck = verifyEngineRowsAfterCompile({
+            operazioni: finalOps,
+            beforeById,
+            compilePayload,
+          });
+          const warnings: string[] = [];
+          if (orderFailed && orderCheck.avviso) warnings.push(orderCheck.avviso);
+          if (engineCheck.avviso) warnings.push(engineCheck.avviso);
+          const hasWarnings = orderFailed || engineCheck.hasIssues;
+          const warningMessage = warnings.length > 0 ? warnings.join(" ") : undefined;
 
           if (completo) {
             return {
-              status: orderFailed ? "partial" : "ok",
-              ...(orderFailed ? { message: orderCheck.avviso } : {}),
+              status: hasWarnings ? "partial" : "ok",
+              ...(warningMessage ? { message: warningMessage } : {}),
               ...(compilePayload.versioni !== undefined
                 ? { versioni: compilePayload.versioni }
                 : {}),
@@ -4059,6 +4070,10 @@ export function createTools(
               ritentativi,
               tentativi: compiled.tentativi,
               cura: savedCure,
+              righeMotore: engineCheck.righeMotore,
+              ...(warnings.length > 0
+                ? { avviso: engineCheck.avviso ?? orderCheck?.avviso, avvisi: warnings }
+                : {}),
               compilazione: {
                 esito: "ok",
                 tentativi: compiled.tentativi,
@@ -4072,7 +4087,6 @@ export function createTools(
                           idSpariti: orderCheck.idSpariti,
                           ordineRichiesto: orderCheck.ordineRichiesto,
                           ordineEffettivo: orderCheck.ordineEffettivo,
-                          avviso: orderCheck.avviso,
                         }
                       : {}),
                   }
@@ -4085,9 +4099,9 @@ export function createTools(
             beforeById,
           });
           return {
-            status: orderFailed ? "partial" : "ok",
-            esito: orderFailed ? "partial" : "ok",
-            ...(orderFailed ? { message: orderCheck.avviso } : {}),
+            status: hasWarnings ? "partial" : "ok",
+            esito: hasWarnings ? "partial" : "ok",
+            ...(warningMessage ? { message: warningMessage } : {}),
             ...(compileDelta.versioni !== undefined ? { versioni: compileDelta.versioni } : {}),
             curaVersione: savedCure.versione,
             ritentativi,
@@ -4104,6 +4118,10 @@ export function createTools(
             ...("righeCambiate" in compileDelta
               ? { righeCambiate: compileDelta.righeCambiate }
               : { righe: compileDelta.righe }),
+            righeMotore: engineCheck.righeMotore,
+            ...(warnings.length > 0
+              ? { avviso: engineCheck.avviso ?? orderCheck?.avviso, avvisi: warnings }
+              : {}),
             compilazione: {
               esito: "ok",
               istantaneaId: compileDelta.istantaneaId,
@@ -4119,7 +4137,6 @@ export function createTools(
                         idSpariti: orderCheck.idSpariti,
                         ordineRichiesto: orderCheck.ordineRichiesto,
                         ordineEffettivo: orderCheck.ordineEffettivo,
-                        avviso: orderCheck.avviso,
                       }
                     : {}),
                 }
@@ -4295,17 +4312,31 @@ export function createTools(
                 )
               : null;
           const orderFailed = orderCheck !== null && !orderCheck.ok;
+          const engineCheck = verifyEngineRowsAfterCompile({
+            operazioni: params.operazioni,
+            beforeById,
+            compilePayload,
+          });
+          const warnings: string[] = [];
+          if (orderFailed && orderCheck.avviso) warnings.push(orderCheck.avviso);
+          if (engineCheck.avviso) warnings.push(engineCheck.avviso);
+          const hasWarnings = orderFailed || engineCheck.hasIssues;
+          const warningMessage = warnings.length > 0 ? warnings.join(" ") : undefined;
 
           if (completo) {
             return {
-              status: orderFailed ? "partial" : "ok",
-              ...(orderFailed ? { message: orderCheck.avviso } : {}),
+              status: hasWarnings ? "partial" : "ok",
+              ...(warningMessage ? { message: warningMessage } : {}),
               ...(compilePayload.versioni !== undefined
                 ? { versioni: compilePayload.versioni }
                 : {}),
               curaVersione: savedCure.versione,
               tentativi: compiled.tentativi,
               cura: savedCure,
+              righeMotore: engineCheck.righeMotore,
+              ...(warnings.length > 0
+                ? { avviso: engineCheck.avviso ?? orderCheck?.avviso, avvisi: warnings }
+                : {}),
               compilazione: {
                 esito: "ok",
                 tentativi: compiled.tentativi,
@@ -4319,7 +4350,6 @@ export function createTools(
                           idSpariti: orderCheck.idSpariti,
                           ordineRichiesto: orderCheck.ordineRichiesto,
                           ordineEffettivo: orderCheck.ordineEffettivo,
-                          avviso: orderCheck.avviso,
                         }
                       : {}),
                   }
@@ -4332,9 +4362,9 @@ export function createTools(
             beforeById,
           });
           return {
-            status: orderFailed ? "partial" : "ok",
-            esito: orderFailed ? "partial" : "ok",
-            ...(orderFailed ? { message: orderCheck.avviso } : {}),
+            status: hasWarnings ? "partial" : "ok",
+            esito: hasWarnings ? "partial" : "ok",
+            ...(warningMessage ? { message: warningMessage } : {}),
             ...(delta.versioni !== undefined ? { versioni: delta.versioni } : {}),
             curaVersione: savedCure.versione,
             cura: cureOut,
@@ -4348,6 +4378,10 @@ export function createTools(
             ...("righeCambiate" in delta
               ? { righeCambiate: delta.righeCambiate }
               : { righe: delta.righe }),
+            righeMotore: engineCheck.righeMotore,
+            ...(warnings.length > 0
+              ? { avviso: engineCheck.avviso ?? orderCheck?.avviso, avvisi: warnings }
+              : {}),
             compilazione: {
               esito: "ok",
               istantaneaId: delta.istantaneaId,
@@ -4363,7 +4397,6 @@ export function createTools(
                         idSpariti: orderCheck.idSpariti,
                         ordineRichiesto: orderCheck.ordineRichiesto,
                         ordineEffettivo: orderCheck.ordineEffettivo,
-                        avviso: orderCheck.avviso,
                       }
                     : {}),
                 }
@@ -4382,15 +4415,58 @@ export function createTools(
       async execute(_toolCallId: string, params: Static<typeof CompileParamsSchema>) {
         return runCall(async (instanceId) => {
           const profileId = params.profileId?.trim() || undefined;
+          // Lettura best-effort dell'istantanea precedente per calcolare `righeMotore`
+          // senza bloccare la compilazione se `/rows` non è disponibile.
+          let beforeById: Map<string, Record<string, unknown>> | undefined;
+          try {
+            const rowsQs = buildQuery({ profileId });
+            const liveRowsPayload = await yaca.requestForInstance(
+              instanceId,
+              `/api/agent/v1/rows${rowsQs}`,
+              { method: "GET" },
+            );
+            beforeById = extractLiveRowIds(liveRowsPayload).rowsById;
+          } catch {
+            beforeById = undefined;
+          }
           const init: RequestInit = profileId
             ? { method: "POST", body: JSON.stringify({ profileId }) }
             : { method: "POST" };
           const payload = asRecord(
             await yaca.requestForInstance(instanceId, "/api/agent/v1/compile", init),
           );
-          return params.completo === true
-            ? compactCompileResponse(payload)
-            : compactCompileDelta(payload);
+          const engineCheck = verifyEngineRowsAfterCompile({
+            beforeById,
+            compilePayload: payload,
+          });
+          const warnings = engineCheck.avviso ? [engineCheck.avviso] : [];
+          if (params.completo === true) {
+            return {
+              ...compactCompileResponse(payload),
+              status: engineCheck.hasIssues ? "partial" : "ok",
+              ...(engineCheck.avviso
+                ? {
+                    message: engineCheck.avviso,
+                    avviso: engineCheck.avviso,
+                    avvisi: warnings,
+                  }
+                : {}),
+              righeMotore: engineCheck.righeMotore,
+            };
+          }
+          return {
+            ...compactCompileDelta(payload),
+            status: engineCheck.hasIssues ? "partial" : "ok",
+            esito: engineCheck.hasIssues ? "partial" : "ok",
+            ...(engineCheck.avviso
+              ? {
+                  message: engineCheck.avviso,
+                  avviso: engineCheck.avviso,
+                  avvisi: warnings,
+                }
+              : {}),
+            righeMotore: engineCheck.righeMotore,
+          };
         });
       },
     },

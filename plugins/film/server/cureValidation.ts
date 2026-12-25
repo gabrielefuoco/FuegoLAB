@@ -304,3 +304,490 @@ export function verifyRequestedOrder(
     avviso: `Verifica ordine fallita (${parts.join("; ")}). Rileggi \`righe\` per lo stato reale.`,
   };
 }
+
+export interface EngineRowRef {
+  rowId: string;
+  nome: string;
+  medium: string | null;
+  stato: string | null;
+  ordine: number | null;
+  sostituitaDa?: string;
+}
+
+export interface EngineRowUnmet {
+  rowIdRichiesto: string;
+  nome: string;
+  richiesta: "spenta" | "rinomina" | "ordine";
+  esito: string;
+  rowIdNuovo?: string;
+  nomeRichiesto?: string;
+  nomeEffettivo?: string;
+}
+
+export interface EngineRowsSummary {
+  aggiunte: EngineRowRef[];
+  rimosse: EngineRowRef[];
+  riattivate: EngineRowRef[];
+  nonRispettate: EngineRowUnmet[];
+}
+
+export interface EngineRowVerification {
+  righeMotore: EngineRowsSummary;
+  hasIssues: boolean;
+  avviso?: string;
+}
+
+function normalizeThemeName(raw: unknown): string {
+  return typeof raw === "string"
+    ? raw.trim().toLowerCase().replace(/\s+/g, " ")
+    : "";
+}
+
+function normalizeRowMedium(raw: unknown): "movie" | "series" | null {
+  if (raw === "movie") return "movie";
+  if (raw === "series" || raw === "tv") return "series";
+  return null;
+}
+
+function extractRowSeedKeys(row: Record<string, unknown>): Set<string> {
+  const keys = new Set<string>();
+  const rowMedium = normalizeRowMedium(row.medium);
+  const prefix = rowMedium === "series" ? "tv" : "movie";
+
+  if (Array.isArray(row.semiChiavi)) {
+    for (const item of row.semiChiavi) {
+      const parsed = parseChiaveSeme(item);
+      if (parsed) keys.add(`${parsed.medium === "series" ? "tv" : "movie"}:${parsed.tmdbId}`);
+    }
+  }
+  if (Array.isArray(row.semi)) {
+    for (const item of row.semi) {
+      const parsed = parseChiaveSeme(item);
+      if (parsed) {
+        keys.add(`${parsed.medium === "series" ? "tv" : "movie"}:${parsed.tmdbId}`);
+      } else if (typeof item === "number" && Number.isSafeInteger(item) && item > 0) {
+        keys.add(`${prefix}:${item}`);
+      }
+    }
+  }
+  return keys;
+}
+
+function toEngineRowRef(row: Record<string, unknown>, fallbackId?: string): EngineRowRef {
+  const rowId = asNonEmptyString(row.rowId) ?? fallbackId ?? "";
+  return {
+    rowId,
+    nome: asNonEmptyString(row.nome) ?? rowId,
+    medium: normalizeRowMedium(row.medium),
+    stato: asNonEmptyString(row.stato),
+    ordine: typeof row.ordine === "number" && Number.isFinite(row.ordine) ? row.ordine : null,
+  };
+}
+
+function isSameThemeEngineRow(
+  beforeRow: Record<string, unknown>,
+  afterRow: Record<string, unknown>,
+): boolean {
+  const beforeMedium = normalizeRowMedium(beforeRow.medium);
+  const afterMedium = normalizeRowMedium(afterRow.medium);
+  if (beforeMedium !== null && afterMedium !== null && beforeMedium !== afterMedium) {
+    return false;
+  }
+
+  const beforeName = normalizeThemeName(beforeRow.nome);
+  const afterName = normalizeThemeName(afterRow.nome);
+  if (beforeName && afterName && beforeName === afterName) {
+    return true;
+  }
+
+  const beforeSeeds = extractRowSeedKeys(beforeRow);
+  if (beforeSeeds.size === 0) return false;
+  const afterSeeds = extractRowSeedKeys(afterRow);
+  for (const key of beforeSeeds) {
+    if (afterSeeds.has(key)) return true;
+  }
+  return false;
+}
+
+function extractMigrations(payload: Record<string, unknown>): Map<string, string> {
+  const map = new Map<string, string>();
+  const raw = payload.migrazioniRighe;
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      const rec = asRecord(entry);
+      const oldId =
+        asNonEmptyString(rec.da) ??
+        asNonEmptyString(rec.from) ??
+        asNonEmptyString(rec.oldRowId) ??
+        asNonEmptyString(rec.rowIdVecchio) ??
+        asNonEmptyString(rec.rowId);
+      const newId =
+        asNonEmptyString(rec.a) ??
+        asNonEmptyString(rec.to) ??
+        asNonEmptyString(rec.newRowId) ??
+        asNonEmptyString(rec.rowIdNuovo) ??
+        asNonEmptyString(rec.nuovoRowId);
+      if (oldId && newId && oldId !== newId) {
+        map.set(oldId, newId);
+      }
+    }
+  } else if (raw && typeof raw === "object") {
+    for (const [oldIdRaw, value] of Object.entries(raw as Record<string, unknown>)) {
+      const oldId = oldIdRaw.trim();
+      if (!oldId) continue;
+      if (typeof value === "string" && value.trim() && value.trim() !== oldId) {
+        map.set(oldId, value.trim());
+      } else if (value && typeof value === "object") {
+        const rec = asRecord(value);
+        const newId =
+          asNonEmptyString(rec.rowId) ??
+          asNonEmptyString(rec.newRowId) ??
+          asNonEmptyString(rec.rowIdNuovo) ??
+          asNonEmptyString(rec.a);
+        if (newId && newId !== oldId) map.set(oldId, newId);
+      }
+    }
+  }
+  return map;
+}
+
+function extractOrphanIds(payload: Record<string, unknown>): Map<string, string | null> {
+  const orphans = new Map<string, string | null>();
+  const raw = payload.righeOrfane;
+  if (!Array.isArray(raw)) return orphans;
+  for (const entry of raw) {
+    if (typeof entry === "string" && entry.trim()) {
+      orphans.set(entry.trim(), null);
+    } else if (entry && typeof entry === "object") {
+      const rec = asRecord(entry);
+      const rowId = asNonEmptyString(rec.rowId) ?? asNonEmptyString(rec.id);
+      if (rowId) orphans.set(rowId, asNonEmptyString(rec.nome));
+    }
+  }
+  return orphans;
+}
+
+/**
+ * Verifica che le richieste su righe del motore (spegnimento, rinomina, ordine) siano
+ * state rispettate dopo la compilazione e calcola il riepilogo `righeMotore`.
+ *
+ * Perché: la compilazione di YACA può rigenerare i cluster del motore con id nuovi,
+ * riportando accese righe spente o facendo sparire rinomine e ordinamenti. Usa sia i
+ * campi espliciti di YACA (`migrazioniRighe`, `righeOrfane`) sia il confronto tra
+ * istantanea prima/dopo (stesso medium e nome uguale o semi in comune).
+ */
+export function verifyEngineRowsAfterCompile(params: {
+  operazioni?: readonly unknown[];
+  beforeById?: ReadonlyMap<string, Record<string, unknown>>;
+  compilePayload: Record<string, unknown>;
+}): EngineRowVerification {
+  const { operazioni = [], beforeById, compilePayload } = params;
+  const rawAfter = Array.isArray(compilePayload.righe) ? compilePayload.righe : [];
+  const afterAllIds = new Set<string>();
+  const afterEngineById = new Map<string, Record<string, unknown>>();
+  for (const entry of rawAfter) {
+    const row = asRecord(entry);
+    const id = asNonEmptyString(row.rowId);
+    if (!id) continue;
+    afterAllIds.add(id);
+    if (row.origine === "motore") {
+      afterEngineById.set(id, row);
+    }
+  }
+
+  const beforeEngineById = new Map<string, Record<string, unknown>>();
+  if (beforeById) {
+    for (const [id, row] of beforeById.entries()) {
+      if (row.origine === "motore") {
+        beforeEngineById.set(id, row);
+      }
+    }
+  }
+
+  const migrations = extractMigrations(compilePayload);
+  const orphanIds = extractOrphanIds(compilePayload);
+
+  // Raccoglie le intenzioni esplicite sulle righe nella richiesta corrente.
+  const explicitlyTurnedOnIds = new Set<string>();
+  const requestedOffIds = new Set<string>();
+  const requestedRenames = new Map<string, string>();
+  for (const rawOp of operazioni) {
+    const op = asRecord(rawOp);
+    const kind = asNonEmptyString(op.op);
+    if (kind === "riga.stato") {
+      const rowId = asNonEmptyString(op.rowId);
+      if (!rowId) continue;
+      if (op.acceso === false) {
+        requestedOffIds.add(rowId);
+        explicitlyTurnedOnIds.delete(rowId);
+      } else if (op.acceso === true) {
+        explicitlyTurnedOnIds.add(rowId);
+        requestedOffIds.delete(rowId);
+      }
+    } else if (kind === "riga.togli") {
+      const rowId = asNonEmptyString(op.rowId);
+      if (rowId) requestedOffIds.add(rowId);
+    } else if (kind === "riga.rinomina") {
+      const rowId = asNonEmptyString(op.rowId);
+      const nome = asNonEmptyString(op.nome);
+      if (rowId && nome) requestedRenames.set(rowId, nome);
+    }
+  }
+  const requestedOrder = extractRequestedOrder(operazioni);
+
+  const aggiunte: EngineRowRef[] = [];
+  const addedEngineById = new Map<string, Record<string, unknown>>();
+  if (beforeById) {
+    for (const [id, row] of afterEngineById.entries()) {
+      if (!beforeEngineById.has(id)) {
+        aggiunte.push(toEngineRowRef(row, id));
+        addedEngineById.set(id, row);
+      }
+    }
+  } else {
+    for (const newId of migrations.values()) {
+      const row = afterEngineById.get(newId);
+      if (row && !addedEngineById.has(newId)) {
+        aggiunte.push(toEngineRowRef(row, newId));
+        addedEngineById.set(newId, row);
+      }
+    }
+  }
+
+  const rimosse: EngineRowRef[] = [];
+  const removedRefById = new Map<string, EngineRowRef>();
+  if (beforeById) {
+    for (const [id, row] of beforeEngineById.entries()) {
+      if (!afterEngineById.has(id)) {
+        const ref = toEngineRowRef(row, id);
+        rimosse.push(ref);
+        removedRefById.set(id, ref);
+      }
+    }
+  }
+  for (const [orphanId, orphanNome] of orphanIds.entries()) {
+    if (!removedRefById.has(orphanId) && !afterEngineById.has(orphanId)) {
+      const beforeRow = beforeEngineById.get(orphanId);
+      const ref = beforeRow
+        ? toEngineRowRef(beforeRow, orphanId)
+        : {
+            rowId: orphanId,
+            nome: orphanNome ?? orphanId,
+            medium: null,
+            stato: null,
+            ordine: null,
+          };
+      rimosse.push(ref);
+      removedRefById.set(orphanId, ref);
+    }
+  }
+
+  const riattivate: EngineRowRef[] = [];
+  if (beforeById) {
+    for (const [id, beforeRow] of beforeEngineById.entries()) {
+      const afterRow = afterEngineById.get(id);
+      if (!afterRow) continue;
+      if (
+        beforeRow.stato === "spenta" &&
+        afterRow.stato === "accesa" &&
+        !explicitlyTurnedOnIds.has(id)
+      ) {
+        riattivate.push(toEngineRowRef(afterRow, id));
+      }
+    }
+  }
+
+  const findReplacement = (oldId: string): Record<string, unknown> | null => {
+    const migratedId = migrations.get(oldId);
+    if (migratedId) {
+      const migratedRow = afterEngineById.get(migratedId);
+      if (migratedRow) return migratedRow;
+    }
+    const beforeRow = beforeEngineById.get(oldId);
+    if (!beforeRow) return null;
+    for (const candidate of addedEngineById.values()) {
+      if (isSameThemeEngineRow(beforeRow, candidate)) {
+        return candidate;
+      }
+    }
+    return null;
+  };
+
+  const nonRispettate: EngineRowUnmet[] = [];
+  const seenUnmet = new Set<string>();
+  const pushUnmet = (item: EngineRowUnmet) => {
+    const key = `${item.rowIdRichiesto}:${item.richiesta}`;
+    if (seenUnmet.has(key)) return;
+    seenUnmet.add(key);
+    nonRispettate.push(item);
+  };
+
+  const isEngineTarget = (rowId: string): boolean =>
+    beforeEngineById.has(rowId) ||
+    afterEngineById.has(rowId) ||
+    orphanIds.has(rowId) ||
+    migrations.has(rowId);
+
+  const labelFor = (rowId: string): string =>
+    asNonEmptyString(beforeEngineById.get(rowId)?.nome) ??
+    asNonEmptyString(afterEngineById.get(rowId)?.nome) ??
+    orphanIds.get(rowId) ??
+    rowId;
+
+  // 1. Spegnimenti espliciti su righe motore.
+  for (const rowId of requestedOffIds) {
+    if (!isEngineTarget(rowId)) continue;
+    const afterRow = afterEngineById.get(rowId);
+    if (afterRow) {
+      if (afterRow.stato === "accesa") {
+        pushUnmet({
+          rowIdRichiesto: rowId,
+          nome: labelFor(rowId),
+          richiesta: "spenta",
+          esito: "la riga motore è rimasta accesa",
+        });
+      }
+      continue;
+    }
+    const replacement = findReplacement(rowId);
+    if (replacement) {
+      const newId = asNonEmptyString(replacement.rowId) ?? "";
+      const ref = removedRefById.get(rowId);
+      if (ref && newId) ref.sostituitaDa = newId;
+      if (replacement.stato !== "spenta") {
+        pushUnmet({
+          rowIdRichiesto: rowId,
+          nome: labelFor(rowId),
+          richiesta: "spenta",
+          esito: `riga motore rigenerata con nuovo id "${newId}" e rimasta accesa`,
+          ...(newId ? { rowIdNuovo: newId } : {}),
+        });
+      }
+    } else if (orphanIds.has(rowId)) {
+      pushUnmet({
+        rowIdRichiesto: rowId,
+        nome: labelFor(rowId),
+        richiesta: "spenta",
+        esito: "id motore orfano (sparito dopo la compilazione)",
+      });
+    }
+  }
+
+  // 2. Righe motore già spente rigenerate accese (copre anche `compila` senza delta).
+  for (const [oldId, beforeRow] of beforeEngineById.entries()) {
+    if (requestedOffIds.has(oldId)) continue;
+    if (beforeRow.stato !== "spenta" || afterEngineById.has(oldId)) continue;
+    const replacement = findReplacement(oldId);
+    if (!replacement) continue;
+    const newId = asNonEmptyString(replacement.rowId) ?? "";
+    const ref = removedRefById.get(oldId);
+    if (ref && newId) ref.sostituitaDa = newId;
+    if (replacement.stato === "accesa") {
+      pushUnmet({
+        rowIdRichiesto: oldId,
+        nome: labelFor(oldId),
+        richiesta: "spenta",
+        esito: `riga motore spenta rigenerata con nuovo id "${newId}" e tornata accesa`,
+        ...(newId ? { rowIdNuovo: newId } : {}),
+      });
+    }
+  }
+
+  // 3. Rinomine richieste su righe motore.
+  for (const [rowId, reqNome] of requestedRenames.entries()) {
+    if (!isEngineTarget(rowId)) continue;
+    const afterRow = afterEngineById.get(rowId);
+    if (afterRow) {
+      const actualNome = asNonEmptyString(afterRow.nome) ?? "";
+      if (normalizeThemeName(actualNome) !== normalizeThemeName(reqNome)) {
+        pushUnmet({
+          rowIdRichiesto: rowId,
+          nome: labelFor(rowId),
+          richiesta: "rinomina",
+          esito: `nome rimasto "${actualNome}" invece di "${reqNome}"`,
+          nomeRichiesto: reqNome,
+          nomeEffettivo: actualNome,
+        });
+      }
+      continue;
+    }
+    const replacement = findReplacement(rowId);
+    if (replacement) {
+      const newId = asNonEmptyString(replacement.rowId) ?? "";
+      const ref = removedRefById.get(rowId);
+      if (ref && newId) ref.sostituitaDa = newId;
+      const actualNome = asNonEmptyString(replacement.nome) ?? "";
+      if (normalizeThemeName(actualNome) !== normalizeThemeName(reqNome)) {
+        pushUnmet({
+          rowIdRichiesto: rowId,
+          nome: labelFor(rowId),
+          richiesta: "rinomina",
+          esito: `riga motore rigenerata con nuovo id "${newId}" e nome "${actualNome}" invece di "${reqNome}"`,
+          ...(newId ? { rowIdNuovo: newId } : {}),
+          nomeRichiesto: reqNome,
+          nomeEffettivo: actualNome,
+        });
+      }
+    } else {
+      pushUnmet({
+        rowIdRichiesto: rowId,
+        nome: labelFor(rowId),
+        richiesta: "rinomina",
+        esito: `id motore sparito: rinomina "${reqNome}" persa`,
+        nomeRichiesto: reqNome,
+      });
+    }
+  }
+
+  // 4. Ordine richiesto con id motore sparito dopo la compilazione.
+  if (requestedOrder !== null) {
+    for (const rowId of requestedOrder) {
+      if (afterAllIds.has(rowId) || !isEngineTarget(rowId)) continue;
+      const replacement = findReplacement(rowId);
+      const newId = replacement ? asNonEmptyString(replacement.rowId) : null;
+      if (newId) {
+        const ref = removedRefById.get(rowId);
+        if (ref) ref.sostituitaDa = newId;
+      }
+      pushUnmet({
+        rowIdRichiesto: rowId,
+        nome: labelFor(rowId),
+        richiesta: "ordine",
+        esito: newId
+          ? `id motore sparito e rigenerato come "${newId}"`
+          : "id motore sparito dopo la compilazione",
+        ...(newId ? { rowIdNuovo: newId } : {}),
+      });
+    }
+  }
+
+  const righeMotore: EngineRowsSummary = {
+    aggiunte,
+    rimosse,
+    riattivate,
+    nonRispettate,
+  };
+
+  const hasIssues = nonRispettate.length > 0 || riattivate.length > 0;
+  if (!hasIssues) {
+    return { righeMotore, hasIssues: false };
+  }
+
+  const details: string[] = [];
+  if (nonRispettate.length > 0) {
+    details.push(
+      `${nonRispettate.length} richiest${nonRispettate.length === 1 ? "a" : "e"} su righe motore non rispettate (${nonRispettate.map((u) => `${u.rowIdRichiesto}: ${u.richiesta}`).join(", ")})`,
+    );
+  }
+  if (riattivate.length > 0) {
+    details.push(
+      `${riattivate.length} rig${riattivate.length === 1 ? "a" : "he"} motore riattivate (${riattivate.map((r) => r.rowId).join(", ")})`,
+    );
+  }
+
+  return {
+    righeMotore,
+    hasIssues: true,
+    avviso: `Attenzione righe motore: ${details.join("; ")}. Rileggi \`righe\` e riapplica le modifiche una sola volta con gli id nuovi, senza annunciare come fatto ciò che non lo è.`,
+  };
+}
