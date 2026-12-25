@@ -27,7 +27,11 @@ export const DEFAULT_YACA_TIMEOUT_MS = 10_000;
 export const DEFAULT_YACA_COMPILE_TIMEOUT_MS = 25_000;
 /** Timeout dedicato a `vicini` e `spiega` (interrogano il grafo PPR e possono superare i 10 s). */
 export const DEFAULT_YACA_GRAPH_TIMEOUT_MS = 30_000;
-/** Tetto di concorrenza interna per le chiamate pesanti al grafo (`vicini`/`spiega`). */
+/** Timeout dedicato a `cerca` (allineato a `vicini`/`spiega` per evitare 503 timeout nei batch paralleli). */
+export const DEFAULT_YACA_SEARCH_TIMEOUT_MS = 30_000;
+/** Backoff breve per i retry di `cerca` su timeout/502/503/504 (max 3 tentativi). */
+export const DEFAULT_YACA_SEARCH_RETRY_DELAYS_MS: readonly number[] = [350, 700];
+/** Tetto di concorrenza interna per le chiamate pesanti al grafo (`vicini`/`spiega`/`cerca`). */
 export const DEFAULT_YACA_GRAPH_CONCURRENCY = 2;
 /** Etichetta del token inviata a YACA (`/api/agent/v1/auth` limita a 80 caratteri). */
 const YACA_TOKEN_LABEL_MAX = 80;
@@ -305,18 +309,24 @@ export class YacaApiError extends Error {
   readonly code: string;
   readonly status: number;
   readonly kind: YacaErrorKind;
+  /** Status HTTP reale ricevuto dal server (distingue 500 da 502/503/504 nei retry). */
+  readonly httpStatus?: number;
 
   constructor(options: {
     code: string;
     message: string;
     status: number;
     kind: YacaErrorKind;
+    httpStatus?: number;
   }) {
     super(options.message);
     this.name = "YacaApiError";
     this.code = options.code;
     this.status = options.status;
     this.kind = options.kind;
+    if (options.httpStatus !== undefined) {
+      this.httpStatus = options.httpStatus;
+    }
   }
 }
 
@@ -325,6 +335,8 @@ export interface YacaClientOptions {
   stremioLoginUrl?: string;
   timeoutMs?: number;
   graphTimeoutMs?: number;
+  searchTimeoutMs?: number;
+  searchRetryDelaysMs?: readonly number[];
   graphConcurrency?: number;
   fetchImpl?: typeof fetch;
   getSecret?: PluginSecretReader;
@@ -809,6 +821,14 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       : options.timeoutMs !== undefined
         ? options.timeoutMs
         : DEFAULT_YACA_GRAPH_TIMEOUT_MS;
+  const searchTimeoutMs =
+    options.searchTimeoutMs !== undefined
+      ? options.searchTimeoutMs
+      : options.timeoutMs !== undefined
+        ? options.timeoutMs
+        : DEFAULT_YACA_SEARCH_TIMEOUT_MS;
+  const searchRetryDelaysMs =
+    options.searchRetryDelaysMs ?? DEFAULT_YACA_SEARCH_RETRY_DELAYS_MS;
   const runGraphCall = createSemaphore(
     options.graphConcurrency ?? DEFAULT_YACA_GRAPH_CONCURRENCY,
   );
@@ -982,6 +1002,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
           message: parsedErr.message ?? "YACA ha risposto con un errore interno.",
           status: 503,
           kind: "unreachable",
+          httpStatus: res.status,
         });
       }
       throw new YacaApiError({
@@ -1021,6 +1042,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
           message: parsedErr.message ?? "YACA ha risposto con un errore interno.",
           status: 503,
           kind: "unreachable",
+          httpStatus: res.status,
         });
       }
       throw new YacaApiError({
@@ -1194,6 +1216,44 @@ export function createYacaClient(options: YacaClientOptions = {}) {
         timeoutMs: graphTimeoutMs,
       }),
     );
+
+  /**
+   * Interroga `GET /api/ricerca` con timeout 30 s, lo stesso semaforo di concorrenza di
+   * `vicini`/`spiega` e retry breve su timeout/502/503/504. Lo slot del semaforo viene
+   * rilasciato durante il backoff così le altre richieste in coda non restano bloccate.
+   */
+  const searchForInstance = async (
+    instanceId: string,
+    queryString = "",
+  ): Promise<{ payload: unknown; tentativi: number }> => {
+    const maxAttempts = Math.max(1, searchRetryDelaysMs.length + 1);
+    let tentativi = 0;
+    while (true) {
+      tentativi += 1;
+      try {
+        const payload = await runGraphCall(() =>
+          requestForInstance(instanceId, `/api/ricerca${queryString}`, {
+            method: "GET",
+            timeoutMs: searchTimeoutMs,
+          }),
+        );
+        return { payload, tentativi };
+      } catch (err) {
+        const isRetryable =
+          err instanceof YacaApiError &&
+          (err.kind === "timeout" ||
+            err.httpStatus === 502 ||
+            err.httpStatus === 503 ||
+            err.httpStatus === 504);
+        if (isRetryable && tentativi < maxAttempts) {
+          const delay = searchRetryDelaysMs[tentativi - 1] ?? 0;
+          if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+          continue;
+        }
+        throw err;
+      }
+    }
+  };
 
   /** Avvia una compilazione sincrona (`POST /api/agent/v1/compile`). */
   const compileForInstance = async (
@@ -1894,6 +1954,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     putCureForInstance,
     explainForInstance,
     neighborsForInstance,
+    searchForInstance,
     compileForInstance,
     getSnapshotsForInstance,
     activateSnapshotForInstance,

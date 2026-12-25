@@ -488,8 +488,15 @@ describe("plugin film — tool di lettura verso YACA (ticket 03)", () => {
     expect(res.data.troncato).toBe(false);
     expect(res.data.motivi).toEqual(["locale"]);
     expect(res.data.results).toEqual([
-      { tmdbId: 157336, titolo: "Interstellar", type: "movie", anno: "2014" },
+      {
+        chiave: "movie:157336",
+        tmdbId: 157336,
+        medium: "movie",
+        titolo: "Interstellar",
+        anno: "2014",
+      },
     ]);
+    expect(res.data.tentativi).toBe(1);
     assertReadOnlyCalls(h.calls);
   });
 
