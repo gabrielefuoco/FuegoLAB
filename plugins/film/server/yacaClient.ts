@@ -375,6 +375,7 @@ export interface YacaPreviewResult {
 export interface YacaExploreEntry {
   id: string;
   nome: string;
+  descrizione?: string;
   tipo: YacaExploreTipo;
   media: "movie" | "series" | null;
   stremioType: "movie" | "series" | "anime";
@@ -387,12 +388,25 @@ export interface YacaExploreEntry {
   semiMembri?: unknown[];
 }
 
+export interface YacaExploreFixedCatalog {
+  id: string;
+  type: "movie" | "series";
+  nome: string;
+}
+
+export interface YacaExploreOrphanCatalog {
+  id: string;
+  motivo: string;
+}
+
 export interface YacaExploreResult {
   profiloId: string;
   tipo: YacaProfileTipo;
   gruppi: Partial<Record<YacaExploreGroupKey, YacaExploreEntry[]>>;
   configVersion: string | null;
   attivi?: string[];
+  fissi?: YacaExploreFixedCatalog[];
+  orfani?: YacaExploreOrphanCatalog[];
   cataloghi?: Array<{ id: string; ordine: number }>;
 }
 
@@ -1249,9 +1263,11 @@ function normalizeExploreEntry(
     "confidenza" in r ||
     "semiRappresentativi" in r ||
     "semiMembri" in r;
+  const descrizione = asNonEmptyString(r.descrizione);
   return {
     id,
     nome: asNonEmptyString(r.nome) ?? asNonEmptyString(r.name) ?? id,
+    ...(descrizione ? { descrizione } : {}),
     tipo: normalizeExploreTipo(r.tipo, media),
     media,
     stremioType: normalizeExploreStremioType(r.stremioType, media),
@@ -2355,6 +2371,33 @@ export function createYacaClient(options: YacaClientOptions = {}) {
           ),
         ]
       : undefined;
+    const fissi: YacaExploreFixedCatalog[] | undefined = Array.isArray(rec.fissi)
+      ? rec.fissi
+          .map((item): YacaExploreFixedCatalog | null => {
+            const f = asRecord(item);
+            const id = asNonEmptyString(f.id);
+            if (!id) return null;
+            return {
+              id,
+              type: normalizeMedium(f.type),
+              nome: asNonEmptyString(f.nome) ?? asNonEmptyString(f.name) ?? id,
+            };
+          })
+          .filter((item): item is YacaExploreFixedCatalog => item !== null)
+      : undefined;
+    const orfani: YacaExploreOrphanCatalog[] | undefined = Array.isArray(rec.orfani)
+      ? rec.orfani
+          .map((item): YacaExploreOrphanCatalog | null => {
+            const o = asRecord(item);
+            const id = asNonEmptyString(o.id);
+            if (!id) return null;
+            return {
+              id,
+              motivo: asNonEmptyString(o.motivo) ?? "non-risolto",
+            };
+          })
+          .filter((item): item is YacaExploreOrphanCatalog => item !== null)
+      : undefined;
     const cataloghi = normalizeCataloghiList(rec.cataloghi);
 
     if (attivi !== undefined || cataloghi !== undefined) {
@@ -2409,6 +2452,8 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       gruppi,
       configVersion: asNonEmptyString(rec.configVersion),
       ...(attivi !== undefined ? { attivi } : {}),
+      ...(fissi !== undefined ? { fissi } : {}),
+      ...(orfani !== undefined ? { orfani } : {}),
       ...(cataloghi !== undefined ? { cataloghi } : {}),
     };
   };
