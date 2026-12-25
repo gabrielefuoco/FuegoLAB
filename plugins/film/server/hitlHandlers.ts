@@ -1678,8 +1678,8 @@ export function createFilmHitlHandlers(
     }),
 
     [FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE]: defineHitlHandler({
-      // Cambiare tipo rigenera la home con le regole del nuovo tipo (la cura resta): si propone
-      // e si aspetta la decisione esplicita dell'utente.
+      // Cambiare tipo svuota la home corrente finché non viene ricompilata col nuovo tipo
+      // (la cura resta): si propone e si aspetta la decisione esplicita dell'utente.
       nature: "confirm",
       payloadSchema: FilmChangeProfileTypePayloadSchema,
       computeDedupeKey: filmChangeProfileTypeDedupeKey,
@@ -1708,7 +1708,7 @@ export function createFilmHitlHandlers(
             activeProfileId: updated.activeProfileId,
             configVersion: updated.configVersion,
             manifestChanged: updated.manifestChanged,
-            message: `Tipo del profilo "${updated.profilo?.name ?? payload.name}" cambiato in "${resolvedType}". La cura è rimasta invariata.`,
+            message: `Tipo del profilo "${updated.profilo?.name ?? payload.name}" cambiato in "${resolvedType}". La home corrente è stata svuotata e andrà ricompilata; la cura è rimasta invariata.`,
           };
         } catch (err) {
           throw mapYacaDeleteError(err);

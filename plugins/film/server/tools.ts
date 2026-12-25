@@ -6287,7 +6287,7 @@ export function createTools(
       name: "cambia_tipo_profilo",
       label: FILM_TOOL_LABELS.cambia_tipo_profilo!,
       description:
-        "Propone una card di conferma HITL (`confirm`, `film.cambia_tipo_profilo`) per cambiare il tipo di un profilo-persona (`generale | anime | bambini`). NON modifica subito: la home verrà rigenerata con le regole del nuovo tipo (la cura resta). Aspetta la decisione dell'utente con `hitl_wait`.",
+        "Propone una card di conferma HITL (`confirm`, `film.cambia_tipo_profilo`) per cambiare il tipo di un profilo-persona (`generale | anime | bambini`). NON modifica subito: la home corrente verrà svuotata e andrà ricompilata con le regole del nuovo tipo (la cura resta). Aspetta la decisione dell'utente con `hitl_wait`.",
       parameters: ChangeProfileTypeParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ChangeProfileTypeParamsSchema>) {
         const instanceId = ctx.instanceId;
@@ -6352,7 +6352,7 @@ export function createTools(
             name: target.name,
             tipoAttuale: target.tipo,
             tipoNuovo: rawTipo,
-            summary: `Card di conferma inviata per cambiare "${target.name}" da ${target.tipo} a ${rawTipo}. La cura resta invariata: aspetta la decisione dell'utente con \`hitl_wait\`.`,
+            summary: `Card di conferma inviata per cambiare "${target.name}" da ${target.tipo} a ${rawTipo}. La home corrente verrà svuotata e andrà ricompilata; la cura resta invariata: aspetta la decisione dell'utente con \`hitl_wait\`.`,
           });
         } catch (err) {
           return errorResult(err);

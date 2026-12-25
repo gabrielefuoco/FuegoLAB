@@ -1667,7 +1667,7 @@ export const STRINGS_IT = {
     hitlChangeProfileTypeHeader: "Cambia tipo profilo",
     hitlChangeProfileTypeTransition: "{da} → {a}",
     hitlChangeProfileTypeIntro:
-      "Confermando, la home di questo profilo verrà rigenerata con le regole del nuovo tipo.",
+      "Confermando, la home di questo profilo verrà svuotata e andrà ricompilata con le regole del nuovo tipo.",
     hitlChangeProfileTypeCureKept:
       "La cura salvata resta intatta: alla prossima compilazione la home ripartirà con le regole del nuovo tipo.",
     hitlChangeProfileTypeReceiptDone: "Tipo di \"{nome}\" cambiato in {tipo}",
