@@ -1,9 +1,10 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { t } from "@/core/i18n/strings.it";
 import {
   deleteFilmProfile,
   filmKeys,
+  invalidateFilmQueries,
   patchRenameFilmProfile,
   postActivateFilmProfile,
   postCreateFilmProfile,
@@ -34,7 +35,7 @@ export function useFilmProfileActions({
   onActiveProfileChanging,
 }: UseFilmProfileActionsOptions) {
   const queryClient = useQueryClient();
-  const keys = filmKeys(userId, instanceId);
+  const keys = useMemo(() => filmKeys(userId, instanceId), [userId, instanceId]);
 
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
@@ -72,20 +73,6 @@ export function useFilmProfileActions({
     [keys.profiles, keys.status, queryClient],
   );
 
-  const invalidateAllProfileScoped = useCallback(
-    () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: keys.status }),
-        queryClient.invalidateQueries({ queryKey: keys.profiles }),
-        queryClient.invalidateQueries({ queryKey: keys.state }),
-        queryClient.invalidateQueries({ queryKey: keys.rows }),
-        queryClient.invalidateQueries({ queryKey: keys.cure }),
-        queryClient.invalidateQueries({ queryKey: keys.explore }),
-        queryClient.invalidateQueries({ queryKey: keys.install }),
-      ]),
-    [keys, queryClient],
-  );
-
   const activateMutation = useMutation({
     mutationFn: (profileId: string) =>
       postActivateFilmProfile(instanceId, profileId),
@@ -96,7 +83,7 @@ export function useFilmProfileActions({
     },
     onSuccess: async (updated) => {
       syncProfilesCache(updated.profiles, updated.activeProfileId);
-      await invalidateAllProfileScoped();
+      await invalidateFilmQueries(queryClient, keys);
     },
     onError: (err) => {
       setSwitchError(
@@ -118,10 +105,7 @@ export function useFilmProfileActions({
             nome: result.profilo?.name ?? values.nome,
           }),
         );
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: keys.status }),
-          queryClient.invalidateQueries({ queryKey: keys.profiles }),
-        ]);
+        void invalidateFilmQueries(queryClient, keys);
         return true;
       } catch (err) {
         setCreateProfileError(
@@ -132,7 +116,7 @@ export function useFilmProfileActions({
         setCreateProfilePending(false);
       }
     },
-    [instanceId, keys.profiles, keys.status, queryClient, syncProfilesCache],
+    [instanceId, keys, queryClient, syncProfilesCache],
   );
 
   const handleRenameProfile = useCallback(
@@ -145,11 +129,7 @@ export function useFilmProfileActions({
           nome,
         });
         syncProfilesCache(result.profiles, result.activeProfileId);
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: keys.status }),
-          queryClient.invalidateQueries({ queryKey: keys.profiles }),
-          queryClient.invalidateQueries({ queryKey: keys.state }),
-        ]);
+        void invalidateFilmQueries(queryClient, keys);
         return true;
       } catch (err) {
         setRenameProfileError(
@@ -160,14 +140,7 @@ export function useFilmProfileActions({
         setRenameProfilePending(false);
       }
     },
-    [
-      instanceId,
-      keys.profiles,
-      keys.state,
-      keys.status,
-      queryClient,
-      syncProfilesCache,
-    ],
+    [instanceId, keys, queryClient, syncProfilesCache],
   );
 
   const handleDeleteProfile = useCallback(
@@ -186,7 +159,7 @@ export function useFilmProfileActions({
         if (wasActive) onActiveProfileChanging();
         syncProfilesCache(result.profiles, result.activeProfileId);
         setProfileNotice(t("film.profileDeletedNotice", { nome: targetName }));
-        await invalidateAllProfileScoped();
+        void invalidateFilmQueries(queryClient, keys);
         return true;
       } catch (err) {
         setDeleteProfileError(
@@ -201,8 +174,9 @@ export function useFilmProfileActions({
       activeProfileId,
       deletingProfile,
       instanceId,
-      invalidateAllProfileScoped,
+      keys,
       onActiveProfileChanging,
+      queryClient,
       syncProfilesCache,
     ],
   );
@@ -241,7 +215,7 @@ export function useFilmProfileActions({
             .getQueryData<FilmProfilesDto>(keys.profiles)
             ?.profiles.find((p) => p.id === profileId)?.name ?? profileId;
         setProfileNotice(t("film.profileStremioLinkedNotice", { nome: profileName }));
-        await queryClient.invalidateQueries({ queryKey: keys.stremioProfiles });
+        await invalidateFilmQueries(queryClient, keys);
       } catch (err) {
         setLinkStremioError(
           err instanceof Error ? err.message : t("film.profileStremioLinkError"),
@@ -250,7 +224,7 @@ export function useFilmProfileActions({
         setLinkingProfileId(null);
       }
     },
-    [instanceId, keys.profiles, keys.stremioProfiles, queryClient],
+    [instanceId, keys, queryClient],
   );
 
   const handleDuplicateProfile = useCallback(
@@ -291,11 +265,7 @@ export function useFilmProfileActions({
         } else {
           setProfileNotice(t("film.profileDuplicatedNotice", { nome: createdName }));
         }
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: keys.status }),
-          queryClient.invalidateQueries({ queryKey: keys.profiles }),
-          queryClient.invalidateQueries({ queryKey: keys.stremioProfiles }),
-        ]);
+        void invalidateFilmQueries(queryClient, keys);
         return true;
       } catch (err) {
         setDuplicateProfileError(
@@ -306,14 +276,7 @@ export function useFilmProfileActions({
         setDuplicateProfilePending(false);
       }
     },
-    [
-      instanceId,
-      keys.profiles,
-      keys.status,
-      keys.stremioProfiles,
-      queryClient,
-      syncProfilesCache,
-    ],
+    [instanceId, keys, queryClient, syncProfilesCache],
   );
 
   return {

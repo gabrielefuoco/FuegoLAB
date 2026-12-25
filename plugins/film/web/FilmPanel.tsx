@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Compass,
@@ -27,6 +27,7 @@ import {
   fetchFilmStremioAddons,
   fetchFilmStremioProfiles,
   filmKeys,
+  invalidateFilmQueries,
   postFilmCompile,
   postFilmDisconnect,
   postFilmExploreOrder,
@@ -82,6 +83,8 @@ import { useSerializedWriteQueue } from "./useSerializedWriteQueue";
 
 /** Pausa dall'ultima modifica della cura prima di far partire `POST /compile`. */
 export const COMPILE_DEBOUNCE_MS = 2000;
+
+export { invalidateFilmQueries } from "./api";
 
 type FilmPanelTab = "home" | "esplora" | "impostazioni";
 
@@ -162,8 +165,22 @@ export function FilmPanelView({
 }: FilmPanelViewProps) {
   const userId = useCurrentUserId();
   const queryClient = useQueryClient();
-  const keys = filmKeys(userId, instanceId);
+  const keys = useMemo(() => filmKeys(userId, instanceId), [userId, instanceId]);
   const isOwner = role === "owner";
+
+  // Quando la pagina torna visibile (es. ritorno da chat o altra scheda browser),
+  // invalidiamo tutte le query così il pannello riflette anche azioni fatte dall'agente.
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void invalidateFilmQueries(queryClient, keys);
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [keys, queryClient]);
 
   const [notice, setNotice] = useState<string | null>(null);
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
@@ -191,7 +208,7 @@ export function FilmPanelView({
       if (!res.revoked && res.warning) {
         setNotice(res.warning);
       }
-      await queryClient.invalidateQueries({ queryKey: keys.status });
+      await invalidateFilmQueries(queryClient, keys);
     } catch (err) {
       setDisconnectError(
         err instanceof Error ? err.message : t("film.disconnectError"),
@@ -290,7 +307,7 @@ export function FilmPanelView({
                   activeProfileId: result.activeProfileId,
                   baseUrl: status.baseUrl,
                 });
-                await queryClient.invalidateQueries({ queryKey: keys.status });
+                await invalidateFilmQueries(queryClient, keys);
               }}
             />
           ) : (
@@ -348,8 +365,9 @@ function ConnectedView({
   onDisconnect,
 }: ConnectedViewProps) {
   const queryClient = useQueryClient();
-  const keys = filmKeys(userId, instanceId);
+  const keys = useMemo(() => filmKeys(userId, instanceId), [userId, instanceId]);
   const [activeTab, setActiveTab] = useState<FilmPanelTab>("home");
+  const prevTabRef = useRef<FilmPanelTab>(activeTab);
   const [installOpen, setInstallOpen] = useState(false);
 
   const [optimisticRows, setOptimisticRows] = useState<FilmHydratedRowDto[] | null>(
@@ -431,6 +449,15 @@ function ConnectedView({
     ...volatileQueryOptions,
   });
 
+  // Invalida dopo gli observer `useQuery` (ordine dei `useEffect` in React): così le
+  // query della tab appena lasciata hanno già `enabled: false` e vengono solo marcate
+  // stale, mentre quelle appena attivate non subiscono un doppio fetch immediato.
+  useEffect(() => {
+    if (prevTabRef.current === activeTab) return;
+    prevTabRef.current = activeTab;
+    void invalidateFilmQueries(queryClient, keys, { skipFetching: true });
+  }, [activeTab, keys, queryClient]);
+
   const yacaAddonMutation = useMutation({
     mutationFn: (action: "installa" | "aggiorna") =>
       action === "installa"
@@ -454,7 +481,7 @@ function ConnectedView({
       } else {
         setYacaActionNotice(t("film.yacaUpdateSuccessSingle", { versione }));
       }
-      await queryClient.invalidateQueries({ queryKey: keys.stremioAddons });
+      await invalidateFilmQueries(queryClient, keys);
     },
     onError: (err) => {
       setYacaActionError(
@@ -543,12 +570,7 @@ function ConnectedView({
       const compiled = await postFilmCompile(instanceId);
       if (!mountedRef.current || profileEpochRef.current !== epochAtStart) return;
       setCompileBanner({ phase: "ok", durataMs: compiled.durataMs });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: keys.state }),
-        queryClient.invalidateQueries({ queryKey: keys.rows }),
-        queryClient.invalidateQueries({ queryKey: keys.cure }),
-        queryClient.invalidateQueries({ queryKey: keys.explore }),
-      ]);
+      await invalidateFilmQueries(queryClient, keys);
       if (mountedRef.current && profileEpochRef.current === epochAtStart) {
         applyOptimisticRows(null);
         if (exploreWriteQueue.getInFlight() === 0) {
@@ -580,12 +602,7 @@ function ConnectedView({
       if (exploreWriteQueue.getInFlight() === 0) {
         applyOptimisticExplore(null);
       }
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: keys.state }),
-        queryClient.invalidateQueries({ queryKey: keys.rows }),
-        queryClient.invalidateQueries({ queryKey: keys.cure }),
-        queryClient.invalidateQueries({ queryKey: keys.explore }),
-      ]);
+      await invalidateFilmQueries(queryClient, keys);
     }
   }, [
     applyOptimisticExplore,
@@ -713,11 +730,7 @@ function ConnectedView({
             clearCompileTimer();
             setCompileBanner({ phase: "idle" });
             setCuraNoticeError(t("film.curaConflictError"));
-            await Promise.all([
-              queryClient.invalidateQueries({ queryKey: keys.cure }),
-              queryClient.invalidateQueries({ queryKey: keys.state }),
-              queryClient.invalidateQueries({ queryKey: keys.rows }),
-            ]);
+            await invalidateFilmQueries(queryClient, keys);
           } else {
             const message =
               err instanceof Error ? err.message : t("film.curaSaveError");
@@ -847,7 +860,7 @@ function ConnectedView({
           setExploreActionError(
             err instanceof Error ? err.message : t("film.exploreSaveError"),
           );
-          await queryClient.invalidateQueries({ queryKey: keys.explore });
+          await invalidateFilmQueries(queryClient, keys);
         }
       }, undefined);
     },

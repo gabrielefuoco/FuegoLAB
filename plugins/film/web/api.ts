@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { readErrorMessage } from "@/core/http/errorMessage";
 import { t } from "@/core/i18n/strings.it";
 import type { CuraOperazione } from "../shared/cureEditing";
@@ -702,4 +703,29 @@ export function filmKeys(userId: string, instanceId: string) {
     install: ["film", userId, "install", instanceId] as const,
     stremioAddons: ["film", userId, "stremioAddon", instanceId] as const,
   };
+}
+
+export type FilmKeys = ReturnType<typeof filmKeys>;
+
+/**
+ * Invalida tutte le query del plugin `film` per l'utente e l'istanza correnti.
+ * Usare `Object.values(keys)` evita di dimenticare nuove chiavi aggiunte a `filmKeys`:
+ * `keys.all` non è prefisso delle altre chiavi (es. `status` sta dopo `userId`).
+ */
+export function invalidateFilmQueries(
+  queryClient: QueryClient,
+  keys: FilmKeys,
+  options?: { skipFetching?: boolean },
+): Promise<void[]> {
+  const skipFetching = options?.skipFetching ?? false;
+  return Promise.all(
+    Object.values(keys).map((queryKey) =>
+      queryClient.invalidateQueries({
+        queryKey,
+        ...(skipFetching
+          ? { predicate: (query) => query.state.fetchStatus !== "fetching" }
+          : {}),
+      }),
+    ),
+  );
 }
