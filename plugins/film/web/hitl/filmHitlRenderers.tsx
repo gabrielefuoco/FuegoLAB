@@ -2044,6 +2044,77 @@ const stremioAddonRenderer: HitlRendererEntry<FilmStremioAddonHitlPayload> = {
   ReceiptRow: StremioAddonReceipt,
 };
 
+interface FilmStremioProfileAddonHitlPayload {
+  title: string;
+  stremioProfiloId: string;
+  profiloNome?: string;
+  azione: "installa" | "aggiorna" | "modifica" | "rimuovi";
+  id?: string;
+  host?: string;
+  abilitato?: boolean;
+  ordine?: number;
+  force?: boolean;
+  motivo?: string;
+}
+
+function StremioProfileAddonBody({
+  draft,
+}: HitlCardBodyProps<FilmStremioProfileAddonHitlPayload>) {
+  // Mai mostrare `url`: solo `host` sanificato per evitare leak di token/config.
+  const targetLabel = draft.profiloNome ?? draft.stremioProfiloId;
+  return (
+    <div className="space-y-1.5 text-meta text-secondary">
+      <p>
+        Azione <strong className="text-primary">{draft.azione}</strong> sugli
+        addon del sotto-profilo{" "}
+        <strong className="text-primary">{targetLabel}</strong>.
+      </p>
+      {draft.id ? (
+        <p className="text-micro">
+          Addon: <code className="text-data text-primary">{draft.id}</code>
+        </p>
+      ) : null}
+      {draft.host ? (
+        <p className="text-micro">
+          Host: <code className="text-data text-primary">{draft.host}</code>
+        </p>
+      ) : null}
+      {draft.motivo ? <p className="text-micro">{draft.motivo}</p> : null}
+    </div>
+  );
+}
+
+function StremioProfileAddonReceipt({
+  action,
+}: {
+  action: PendingAction<FilmStremioProfileAddonHitlPayload>;
+}) {
+  const payload = action.payload;
+  const label = payload.profiloNome ?? payload.stremioProfiloId;
+  const title =
+    action.status === "rejected"
+      ? `Modifica addon annullata per "${label}"`
+      : `Addon aggiornati (${payload.azione}) per "${label}"`;
+  return (
+    <HitlReceiptRow
+      status={action.status}
+      tone="accent"
+      title={title}
+      rejectedTitle={`Modifica addon annullata per "${label}"`}
+    />
+  );
+}
+
+const stremioProfileAddonRenderer: HitlRendererEntry<FilmStremioProfileAddonHitlPayload> =
+  {
+    getHeader: (payload) => ({
+      label: payload.title || "Addon sotto-profilo Stremio",
+      tone: "accent",
+    }),
+    CardBody: StremioProfileAddonBody,
+    ReceiptRow: StremioProfileAddonReceipt,
+  };
+
 export const filmHitlRenderers: Record<string, HitlRendererEntry<any>> = {
   "film.elimina_profilo": deleteProfileRenderer,
   "film.cambia_tipo_profilo": changeProfileTypeRenderer,
@@ -2054,4 +2125,5 @@ export const filmHitlRenderers: Record<string, HitlRendererEntry<any>> = {
   "film.ripara_libreria_stremio": repairStremioLibraryRenderer,
   "film.ripristina_libreria_stremio": restoreStremioLibraryRenderer,
   "film.addon_stremio": stremioAddonRenderer,
+  "film.addon_profilo_stremio": stremioProfileAddonRenderer,
 };

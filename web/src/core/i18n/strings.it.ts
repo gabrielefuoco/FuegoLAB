@@ -1633,6 +1633,30 @@ export const STRINGS_IT = {
     profileDeleteError: "Impossibile eliminare il profilo.",
     profileDeletedNotice: "Profilo \"{nome}\" eliminato.",
     profileCancel: "Annulla",
+    profileStremioLinkLabel: "Sotto-profilo Stremio per \"{nome}\"",
+    profileStremioUnlinked: "Nessun collegamento",
+    profileStremioMasterTag: "Master",
+    profileStremioLinkedNotice: "Collegamento Stremio aggiornato per \"{nome}\".",
+    profileStremioLinkError: "Impossibile aggiornare il collegamento con il sotto-profilo Stremio.",
+    profileStremioUnsupportedNote:
+      "I sotto-profili Stremio richiedono un account Supporters con più profili: resti sui profili YACA. Cronologia e libreria Stremio restano a livello account; i profili locali di Stremio Windows non sono raggiungibili.",
+    profileDuplicateButtonLabel: "Duplica profilo \"{nome}\"",
+    profileDuplicateTitle: "Duplica profilo",
+    profileDuplicateSubtitle:
+      "Crea un nuovo profilo YACA (non attivo) copiando eventualmente la cronologia e, su Stremio Supporters, gli addon su un sotto-profilo di destinazione.",
+    profileDuplicateInheritLabel: "Eredita cronologia da \"{nome}\"",
+    profileDuplicateStremioDestLabel: "Clona addon sul sotto-profilo Stremio (opzionale)",
+    profileDuplicateStremioModeLabel: "Modalità clone addon",
+    profileDuplicateStremioModeAppend: "Aggiungi senza sovrascrivere (append)",
+    profileDuplicateStremioModeOverwrite: "Sovrascrivi addon esistenti (overwrite)",
+    profileDuplicateSubmit: "Duplica profilo",
+    profileDuplicateLoading: "Duplicazione…",
+    profileDuplicateError: "Impossibile duplicare il profilo.",
+    profileDuplicatedNotice: "Profilo \"{nome}\" duplicato.",
+    profileDuplicatedWithAddonsNotice:
+      "Profilo \"{nome}\" duplicato ({copiati}/{totale} addon copiati).",
+    profileDuplicatedFreeAddonsNotice:
+      "Profilo \"{nome}\" duplicato (clone addon non disponibile: account non Supporters).",
     hitlDeleteProfileHeader: "Elimina profilo",
     hitlDeleteProfileIntro:
       "Confermando verranno eliminati definitivamente:",

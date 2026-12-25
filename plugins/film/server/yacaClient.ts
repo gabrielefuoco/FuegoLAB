@@ -83,6 +83,76 @@ export interface YacaProfile {
   tipo: YacaProfileTipo;
   emoji?: string;
   attivo: boolean;
+  /** Sotto-profilo Stremio Supporters collegato (`null` se sganciato, assente se non fornito). */
+  stremioProfiloId?: string | null;
+}
+
+export interface YacaStremioSubProfile {
+  id: string;
+  nome: string;
+  avatar: string | null;
+  /** Solo booleano (`hasPin`): il valore del PIN non esce mai da YACA né dal plugin. */
+  pin: boolean;
+  èMaster: boolean;
+}
+
+export interface YacaStremioProfileLink {
+  profileId: string;
+  stremioProfiloId: string | null;
+}
+
+export interface YacaStremioProfilesResult {
+  supportati: boolean;
+  premium: boolean;
+  profiloCorrente: string | null;
+  profili: YacaStremioSubProfile[];
+  collegamenti: YacaStremioProfileLink[];
+}
+
+export interface YacaSanitizedAddon {
+  id: string;
+  nome: string;
+  versione: string | null;
+  /** Solo hostname pubblico: mai `transportUrl`, path con config o token. */
+  host: string | null;
+  haConfig: boolean;
+  abilitato: boolean;
+  ordine: number | null;
+  flags?: Record<string, unknown>;
+}
+
+export interface YacaStremioProfileAddonsResult {
+  supportati: boolean;
+  addon: YacaSanitizedAddon[];
+  motivo?: string;
+}
+
+export type YacaStremioProfileAddonAction =
+  | "installa"
+  | "aggiorna"
+  | "modifica"
+  | "rimuovi";
+
+export type YacaStremioCloneMode = "append" | "overwrite";
+
+export interface YacaStremioAddonCloneResult {
+  supportati: boolean;
+  copiati?: number;
+  totale?: number;
+  modalita?: YacaStremioCloneMode;
+  destinazione?: string | null;
+  sorgente?: string | null;
+  motivo?: string;
+}
+
+export interface YacaDuplicateProfileResult extends YacaProfileMutationResult {
+  stremioAddon: YacaStremioAddonCloneResult;
+}
+
+export interface YacaLinkStremioProfileResult {
+  profileId: string;
+  stremioProfiloId: string | null;
+  collegamenti?: YacaStremioProfileLink[];
 }
 
 export interface YacaAuthResponse {
@@ -472,12 +542,18 @@ function normalizeProfile(raw: unknown, activeProfileId: string | null): YacaPro
     typeof record.attivo === "boolean"
       ? record.attivo
       : activeProfileId !== null && id === activeProfileId;
+  const hasStremioLink = "stremioProfiloId" in record;
+  const stremioProfiloId =
+    typeof record.stremioProfiloId === "string" && record.stremioProfiloId.trim()
+      ? record.stremioProfiloId.trim()
+      : null;
   return {
     id,
     name,
     tipo,
     ...(emoji ? { emoji } : {}),
     attivo,
+    ...(hasStremioLink ? { stremioProfiloId } : {}),
   };
 }
 
@@ -835,6 +911,219 @@ export function normalizeYacaStremioYacaAction(
     versione: asNonEmptyString(rec.versione),
     snapshot: sanitizeSnapshotSummary(rec.snapshot),
   };
+}
+
+/**
+ * Estrae solo l'hostname da una stringa URL o host, così token Debrid/Trakt/config
+ * contenuti in path o query string non possono mai uscire verso LLM o client web.
+ */
+export function extractSafeHost(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      return new URL(trimmed).hostname || null;
+    } catch {
+      return null;
+    }
+  }
+  const withoutPath = trimmed.split(/[/?#]/, 1)[0]?.trim() ?? "";
+  return withoutPath || null;
+}
+
+/**
+ * Sanifica una voce addon Stremio (§4.17): elimina `transportUrl`, `installUrl`,
+ * `url`, `config`, `token`, `authKey` e mantiene solo metadati non segreti.
+ */
+export function sanitizeStremioAddon(raw: unknown): YacaSanitizedAddon | null {
+  const rec = asRecord(raw);
+  const manifest = asRecord(rec.manifest);
+  const id = asNonEmptyString(rec.id) ?? asNonEmptyString(manifest.id);
+  if (!id) return null;
+  const nome =
+    asNonEmptyString(rec.nome) ??
+    asNonEmptyString(rec.name) ??
+    asNonEmptyString(manifest.name) ??
+    id;
+  const versione =
+    asNonEmptyString(rec.versione) ??
+    asNonEmptyString(rec.version) ??
+    asNonEmptyString(manifest.version);
+  const host = extractSafeHost(rec.host ?? rec.transportUrl ?? rec.installUrl ?? rec.url);
+  const rawFlags =
+    rec.flags && typeof rec.flags === "object" && !Array.isArray(rec.flags)
+      ? (rec.flags as Record<string, unknown>)
+      : undefined;
+  const abilitato =
+    typeof rec.abilitato === "boolean"
+      ? rec.abilitato
+      : rawFlags?.disabled === true
+        ? false
+        : true;
+  const ordine =
+    typeof rec.ordine === "number" && Number.isFinite(rec.ordine)
+      ? Math.trunc(rec.ordine)
+      : null;
+  const haConfig =
+    typeof rec.haConfig === "boolean"
+      ? rec.haConfig
+      : Boolean(rec.config);
+
+  return {
+    id,
+    nome,
+    versione,
+    host,
+    haConfig,
+    abilitato,
+    ordine,
+    ...(rawFlags ? { flags: { ...rawFlags } } : {}),
+  };
+}
+
+/**
+ * Normalizza la risposta di `GET /api/agent/v1/stremio/profili` (§4.17 §3).
+ * Forza `pin` a booleano stretto per impedire qualunque fuga del valore del PIN.
+ */
+export function normalizeYacaStremioProfiles(raw: unknown): YacaStremioProfilesResult {
+  const rec = asRecord(raw);
+  const rawProfili = Array.isArray(rec.profili) ? rec.profili : [];
+  const profili: YacaStremioSubProfile[] = [];
+  for (const entry of rawProfili) {
+    const p = asRecord(entry);
+    const id = asNonEmptyString(p.id);
+    if (!id) continue;
+    const nome = asNonEmptyString(p.nome) ?? asNonEmptyString(p.name) ?? id;
+    const avatar = asNonEmptyString(p.avatar);
+    // Mai restituire il valore testuale di un PIN: solo booleano di presenza.
+    const pin = p.pin === true || p.hasPin === true;
+    const èMaster = p["èMaster"] === true || p.eMaster === true || p.isMaster === true;
+    profili.push({ id, nome, avatar, pin, èMaster });
+  }
+
+  const rawCollegamenti = Array.isArray(rec.collegamenti) ? rec.collegamenti : [];
+  const collegamenti: YacaStremioProfileLink[] = [];
+  for (const entry of rawCollegamenti) {
+    const link = asRecord(entry);
+    const profileId = asNonEmptyString(link.profileId);
+    if (!profileId) continue;
+    const stremioProfiloId = asNonEmptyString(link.stremioProfiloId);
+    collegamenti.push({ profileId, stremioProfiloId });
+  }
+
+  return {
+    supportati: rec.supportati === true,
+    premium: rec.premium === true,
+    profiloCorrente: asNonEmptyString(rec.profiloCorrente),
+    profili,
+    collegamenti,
+  };
+}
+
+/**
+ * Normalizza e sanifica la risposta di `GET /api/agent/v1/stremio/profili/:id/addon`.
+ * Se la forma è inattesa o non supportata ricade su `{ supportati: false, addon: [] }`.
+ */
+export function normalizeYacaStremioProfileAddons(
+  raw: unknown,
+): YacaStremioProfileAddonsResult {
+  const rec = asRecord(raw);
+  const supportati = rec.supportati === true;
+  const rawAddon = Array.isArray(rec.addon) ? rec.addon : [];
+  const addon = rawAddon
+    .map((entry) => sanitizeStremioAddon(entry))
+    .filter((entry): entry is YacaSanitizedAddon => entry !== null);
+  const motivo = asNonEmptyString(rec.motivo);
+  return {
+    supportati,
+    addon: supportati ? addon : [],
+    ...(motivo ? { motivo } : {}),
+  };
+}
+
+/** Normalizza il riepilogo `stremioAddon` restituito da `POST /api/profilo/profili/:id/duplica`. */
+export function normalizeYacaStremioAddonClone(
+  raw: unknown,
+): YacaStremioAddonCloneResult {
+  const rec = asRecord(raw);
+  if (rec.supportati !== true) {
+    const motivo = asNonEmptyString(rec.motivo);
+    return {
+      supportati: false,
+      ...(motivo ? { motivo } : {}),
+    };
+  }
+  const copiati =
+    typeof rec.copiati === "number" && Number.isFinite(rec.copiati)
+      ? Math.trunc(rec.copiati)
+      : undefined;
+  const totale =
+    typeof rec.totale === "number" && Number.isFinite(rec.totale)
+      ? Math.trunc(rec.totale)
+      : undefined;
+  const modalita: YacaStremioCloneMode | undefined =
+    rec.modalita === "overwrite"
+      ? "overwrite"
+      : rec.modalita === "append"
+        ? "append"
+        : undefined;
+  const destinazione =
+    "destinazione" in rec ? asNonEmptyString(rec.destinazione) : undefined;
+  const sorgente = "sorgente" in rec ? asNonEmptyString(rec.sorgente) : undefined;
+  const motivo = asNonEmptyString(rec.motivo);
+  return {
+    supportati: true,
+    ...(copiati !== undefined ? { copiati } : {}),
+    ...(totale !== undefined ? { totale } : {}),
+    ...(modalita ? { modalita } : {}),
+    ...(destinazione !== undefined ? { destinazione } : {}),
+    ...(sorgente !== undefined ? { sorgente } : {}),
+    ...(motivo ? { motivo } : {}),
+  };
+}
+
+/**
+ * Rimuove ricorsivamente chiavi segrete (`transportUrl`, `installUrl`, `url`, `authKey`,
+ * `token`, `config`) dalle risposte di mutazione addon dei sotto-profili, sostituendo
+ * eventuali URL con il solo `host`.
+ */
+export function sanitizeStremioMutationPayload(raw: unknown): Record<string, unknown> {
+  const SENSITIVE_KEYS = new Set([
+    "transportUrl",
+    "installUrl",
+    "authKey",
+    "stremioAuthKey",
+    "token",
+    "dati",
+  ]);
+  const cleanValue = (val: unknown): unknown => {
+    if (Array.isArray(val)) return val.map(cleanValue);
+    if (!val || typeof val !== "object") return val;
+    const obj = val as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (SENSITIVE_KEYS.has(k)) continue;
+      if (k === "url" && typeof v === "string") {
+        const host = extractSafeHost(v);
+        if (host) out.host = host;
+        continue;
+      }
+      if (k === "pin" && typeof v !== "boolean") {
+        out.pin = Boolean(v);
+        continue;
+      }
+      if (k === "addon" && Array.isArray(v)) {
+        out.addon = v
+          .map((item) => sanitizeStremioAddon(item))
+          .filter((item): item is YacaSanitizedAddon => item !== null);
+        continue;
+      }
+      out[k] = cleanValue(v);
+    }
+    return out;
+  };
+  return asRecord(cleanValue(raw));
 }
 
 /** Normalizza l'elenco dei semi scartando le voci senza `tmdbId` valido. */
@@ -2644,6 +2933,150 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     return normalizeYacaStremioYacaAction(payload, "aggiornato");
   };
 
+  /**
+   * Legge i sotto-profili Stremio Supporters e i collegamenti con i profili YACA
+   * (`GET /api/agent/v1/stremio/profili`, §4.17 §3).
+   * Account free o solo Master: `{ supportati: false, profili: [master] }` senza errori.
+   */
+  const getStremioProfilesForInstance = async (
+    instanceId: string,
+  ): Promise<YacaStremioProfilesResult> => {
+    const payload = await requestForInstance(
+      instanceId,
+      "/api/agent/v1/stremio/profili",
+      { method: "GET" },
+    );
+    return normalizeYacaStremioProfiles(payload);
+  };
+
+  /**
+   * Legge gli addon sanificati di un sotto-profilo Stremio
+   * (`GET /api/agent/v1/stremio/profili/:id/addon`).
+   */
+  const getStremioProfileAddonsForInstance = async (
+    instanceId: string,
+    stremioProfiloId: string,
+  ): Promise<YacaStremioProfileAddonsResult> => {
+    const id = stremioProfiloId.trim();
+    const payload = await requestForInstance(
+      instanceId,
+      `/api/agent/v1/stremio/profili/${encodeURIComponent(id)}/addon`,
+      { method: "GET" },
+    );
+    return normalizeYacaStremioProfileAddons(payload);
+  };
+
+  /**
+   * Modifica gli addon di un sotto-profilo Stremio
+   * (`PUT /api/agent/v1/stremio/profili/:id/addon`). Restituisce un oggetto sanificato
+   * senza mai esporre `transportUrl` o token.
+   */
+  const putStremioProfileAddonForInstance = async (
+    instanceId: string,
+    stremioProfiloId: string,
+    body: {
+      azione: YacaStremioProfileAddonAction;
+      id?: string;
+      url?: string;
+      abilitato?: boolean;
+      ordine?: number;
+      force?: boolean;
+      dryRun?: boolean;
+    },
+  ): Promise<Record<string, unknown>> => {
+    const id = stremioProfiloId.trim();
+    const payload = await requestForInstance(
+      instanceId,
+      `/api/agent/v1/stremio/profili/${encodeURIComponent(id)}/addon`,
+      {
+        method: "PUT",
+        body: JSON.stringify(body),
+      },
+    );
+    return sanitizeStremioMutationPayload(payload);
+  };
+
+  /**
+   * Collega o sgancia un profilo YACA a un sotto-profilo Stremio
+   * (`PUT /api/agent/v1/profilo/profili/:profileId/stremio`).
+   */
+  const linkYacaProfileToStremioForInstance = async (
+    instanceId: string,
+    profileId: string,
+    stremioProfiloId: string | null,
+  ): Promise<YacaLinkStremioProfileResult> => {
+    const pid = profileId.trim();
+    const payload = await requestForInstance(
+      instanceId,
+      `/api/agent/v1/profilo/profili/${encodeURIComponent(pid)}/stremio`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ stremioProfiloId }),
+      },
+    );
+    const rec = asRecord(payload);
+    const rawCollegamenti = Array.isArray(rec.collegamenti) ? rec.collegamenti : undefined;
+    const collegamenti: YacaStremioProfileLink[] | undefined = rawCollegamenti
+      ? rawCollegamenti
+          .map((entry) => {
+            const link = asRecord(entry);
+            const linkPid = asNonEmptyString(link.profileId);
+            if (!linkPid) return null;
+            return {
+              profileId: linkPid,
+              stremioProfiloId: asNonEmptyString(link.stremioProfiloId),
+            };
+          })
+          .filter((item): item is YacaStremioProfileLink => item !== null)
+      : undefined;
+    return {
+      profileId: asNonEmptyString(rec.profileId) ?? pid,
+      stremioProfiloId:
+        "stremioProfiloId" in rec
+          ? asNonEmptyString(rec.stremioProfiloId)
+          : stremioProfiloId,
+      ...(collegamenti ? { collegamenti } : {}),
+    };
+  };
+
+  /**
+   * Duplica un profilo YACA con clone opzionale degli addon sul sotto-profilo Stremio
+   * di destinazione (`POST /api/profilo/profili/:profileId/duplica`, §4.17 §3).
+   */
+  const duplicateProfileForInstance = async (
+    instanceId: string,
+    profileId: string,
+    body: {
+      nome: string;
+      ereditaSemiDa?: string;
+      tipo?: YacaProfileTipo;
+      emoji?: string;
+      stremioProfiloDestinazione?: string;
+      stremioModalita?: YacaStremioCloneMode;
+    },
+  ): Promise<YacaDuplicateProfileResult> => {
+    const pid = profileId.trim();
+    const payload = await requestForInstance(
+      instanceId,
+      `/api/profilo/profili/${encodeURIComponent(pid)}/duplica`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    );
+    const { profiles, activeProfileId, record: rec } = normalizeProfileList(payload);
+    const profilo =
+      normalizeProfile(rec.profilo ?? rec.profile, activeProfileId) ?? null;
+    return {
+      profiles,
+      activeProfileId,
+      profilo,
+      configVersion: asNonEmptyString(rec.configVersion),
+      manifestChanged: rec.manifestChanged === true,
+      stremioAddon: normalizeYacaStremioAddonClone(rec.stremioAddon),
+    };
+  };
+
   return {
     baseUrl,
     readToken,
@@ -2660,6 +3093,11 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     changeProfileTypeForInstance,
     renameProfileForInstance,
     deleteProfileForInstance,
+    duplicateProfileForInstance,
+    getStremioProfilesForInstance,
+    getStremioProfileAddonsForInstance,
+    putStremioProfileAddonForInstance,
+    linkYacaProfileToStremioForInstance,
     getStateForInstance,
     getRowsForInstance,
     getSeedDetailsBatchForInstance,

@@ -75,6 +75,7 @@ export const FILM_REMOVE_STREMIO_ITEM_ACTION_TYPE = "film.rimuovi_item_stremio";
 export const FILM_REPAIR_STREMIO_LIBRARY_ACTION_TYPE = "film.ripara_libreria_stremio";
 export const FILM_RESTORE_STREMIO_LIBRARY_ACTION_TYPE = "film.ripristina_libreria_stremio";
 export const FILM_STREMIO_ADDON_ACTION_TYPE = "film.addon_stremio";
+export const FILM_STREMIO_PROFILE_ADDON_ACTION_TYPE = "film.addon_profilo_stremio";
 export const FILM_VOTES_MAX_ITEMS = 5;
 export const FILM_PROPOSAL_MAX_SEEDS = 20;
 export const AGENT_ROW_ID_REGEX = /^r_[A-Za-z0-9_-]{1,64}$/;
@@ -1566,6 +1567,60 @@ export interface FilmHitlHandlersOptions {
   compileRetryDelaysMs?: readonly number[];
 }
 
+export const FilmStremioProfileAddonPayloadSchema = Type.Object(
+  {
+    /** Oggetto breve usato dal Core per le notifiche HITL (`proposalObjectLabel`). */
+    title: Type.String({ minLength: 1, maxLength: 80 }),
+    stremioProfiloId: Type.String({ minLength: 1, maxLength: 128 }),
+    profiloNome: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+    azione: Type.Union([
+      Type.Literal("installa"),
+      Type.Literal("aggiorna"),
+      Type.Literal("modifica"),
+      Type.Literal("rimuovi"),
+    ]),
+    id: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+    /** URL di installazione (usato solo server-side in `plan`, mai esposto nei risultati). */
+    url: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+    /** Host sanificato mostrato nella card invece dell'URL completa con eventuali token. */
+    host: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+    abilitato: Type.Optional(Type.Boolean()),
+    ordine: Type.Optional(Type.Integer({ minimum: 0, maximum: 500 })),
+    force: Type.Optional(Type.Boolean()),
+    motivo: Type.Optional(Type.String({ maxLength: 280 })),
+  },
+  { additionalProperties: false },
+);
+
+export type FilmStremioProfileAddonPayload = Static<
+  typeof FilmStremioProfileAddonPayloadSchema
+>;
+
+export interface FilmStremioProfileAddonResult {
+  status: "ok";
+  stremioProfiloId: string;
+  azione: FilmStremioProfileAddonPayload["azione"];
+  esito: Record<string, unknown>;
+  message: string;
+}
+
+export function filmStremioProfileAddonDedupeKey(payload: {
+  stremioProfiloId?: string | null;
+  azione?: string | null;
+  id?: string | null;
+  host?: string | null;
+}): string | null {
+  const profiloId = payload.stremioProfiloId?.trim();
+  const azione = payload.azione?.trim();
+  if (!profiloId || !azione) return null;
+  return buildDedupeKey([
+    "film-addon-profilo-stremio",
+    profiloId,
+    azione,
+    payload.id?.trim() || payload.host?.trim() || "any",
+  ]);
+}
+
 export function createFilmHitlHandlers(
   options: FilmHitlHandlersOptions,
 ): Record<string, HitlHandler> {
@@ -2656,6 +2711,69 @@ export function createFilmHitlHandlers(
           instanceId: ctx.instanceId,
           topics: filmStremioAddonTopics(),
         });
+      },
+    }),
+
+    [FILM_STREMIO_PROFILE_ADDON_ACTION_TYPE]: defineHitlHandler({
+      // Scrittura addon su sotto-profilo Stremio: si propone e si aspetta conferma.
+      nature: "confirm",
+      payloadSchema: FilmStremioProfileAddonPayloadSchema,
+      computeDedupeKey: filmStremioProfileAddonDedupeKey,
+      topics: (payload) => [`film:stremio-profilo:${payload.stremioProfiloId.trim()}`],
+
+      async plan(payload, ctx): Promise<FilmStremioProfileAddonResult> {
+        const stremioProfiloId = payload.stremioProfiloId.trim();
+        const body: {
+          azione: FilmStremioProfileAddonPayload["azione"];
+          id?: string;
+          url?: string;
+          abilitato?: boolean;
+          ordine?: number;
+          force?: boolean;
+        } = { azione: payload.azione };
+        if (payload.id?.trim()) body.id = payload.id.trim();
+        if (payload.url?.trim()) body.url = payload.url.trim();
+        if (payload.abilitato !== undefined) body.abilitato = payload.abilitato;
+        if (payload.ordine !== undefined) body.ordine = payload.ordine;
+        if (payload.force !== undefined) body.force = payload.force;
+
+        let esito: Record<string, unknown>;
+        try {
+          esito = await yaca.putStremioProfileAddonForInstance(
+            ctx.instanceId,
+            stremioProfiloId,
+            body,
+          );
+        } catch (err) {
+          if (err instanceof YacaApiError) {
+            if (err.status === 409) {
+              throw new HitlConflictError(err.message);
+            }
+            throw new AppError(
+              err.status === 404
+                ? "NOT_FOUND"
+                : err.status === 400
+                  ? "VALIDATION"
+                  : "INTERNAL",
+              err.message,
+              err.status === 404 ? 404 : err.status === 400 ? 400 : 502,
+            );
+          }
+          throw err;
+        }
+
+        const label = payload.profiloNome?.trim() || stremioProfiloId;
+        return {
+          status: "ok",
+          stremioProfiloId,
+          azione: payload.azione,
+          esito,
+          message: `Operazione "${payload.azione}" completata sugli addon del sotto-profilo "${label}".`,
+        };
+      },
+
+      commit(_tx, plan): FilmStremioProfileAddonResult {
+        return plan;
       },
     }),
   };

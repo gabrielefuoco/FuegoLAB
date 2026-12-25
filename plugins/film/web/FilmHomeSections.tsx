@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Check,
   ChevronDown,
+  Copy,
   ExternalLink,
   Film,
   Loader2,
@@ -34,6 +35,7 @@ import type {
   FilmStateDto,
   FilmStatusDto,
   FilmStremioAddonsDto,
+  FilmStremioProfilesDto,
 } from "./api";
 import {
   formatItalianDateTime,
@@ -296,16 +298,21 @@ export interface ProfileSwitcherCardProps {
   switchingId?: string | null;
   error: string | null;
   notice: string | null;
+  stremioProfiles?: FilmStremioProfilesDto | null;
+  linkingProfileId?: string | null;
   onSelect?: (profileId: string) => void;
   onOpenCreate: () => void;
   onOpenRename: (profile: FilmProfileDto) => void;
+  onOpenDuplicate?: (profile: FilmProfileDto) => void;
   onOpenDelete: (profile: FilmProfileDto) => void;
+  onLinkStremio?: (profileId: string, stremioProfiloId: string | null) => void;
 }
 
 /**
  * Elenco sobrio dei profili-persona per la tab Impostazioni (ticket 10).
  * Usa `ListRow` come Libri/Viaggi: emoji + nome, tipo in sottotitolo e «Attivo» discreto.
- * L'attivazione resta nel selettore compatto in Home; qui si gestiscono crea/rinomina/elimina.
+ * L'attivazione resta nel selettore compatto in Home; qui si gestiscono crea/rinomina/duplica/elimina
+ * e (se account Stremio Supporters) il collegamento con i sotto-profili Stremio.
  */
 export function ProfileSwitcherCard({
   profiles,
@@ -313,10 +320,25 @@ export function ProfileSwitcherCard({
   switchingId = null,
   error,
   notice,
+  stremioProfiles = null,
+  linkingProfileId = null,
   onOpenCreate,
   onOpenRename,
+  onOpenDuplicate,
   onOpenDelete,
+  onLinkStremio,
 }: ProfileSwitcherCardProps) {
+  const canLinkStremio = Boolean(
+    stremioProfiles?.supportati &&
+      stremioProfiles.profili.length > 0 &&
+      onLinkStremio,
+  );
+  const linkByProfileId = new Map<string, string | null>();
+  if (stremioProfiles) {
+    for (const link of stremioProfiles.collegamenti) {
+      linkByProfileId.set(link.profileId, link.stremioProfiloId);
+    }
+  }
   return (
     <section className="space-y-2.5" aria-label={t("film.profilesTitle")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -407,6 +429,19 @@ export function ProfileSwitcherCard({
                   }
                   trailing={
                     <div className="flex items-center gap-1">
+                      {onOpenDuplicate ? (
+                        <IconButton
+                          size="sm"
+                          variant="ghost"
+                          disabled={switchingId !== null}
+                          aria-label={t("film.profileDuplicateButtonLabel", {
+                            nome: profile.name,
+                          })}
+                          onClick={() => onOpenDuplicate(profile)}
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </IconButton>
+                      ) : null}
                       <IconButton
                         size="sm"
                         variant="ghost"
@@ -432,11 +467,55 @@ export function ProfileSwitcherCard({
                     </div>
                   }
                 />
+                {canLinkStremio && stremioProfiles && onLinkStremio ? (
+                  <div className="pb-2.5 pl-6">
+                    <label className="flex items-center gap-2 text-micro text-secondary">
+                      <span className="shrink-0">Stremio:</span>
+                      <select
+                        data-testid={`film-stremio-link-${profile.id}`}
+                        aria-label={t("film.profileStremioLinkLabel", {
+                          nome: profile.name,
+                        })}
+                        value={
+                          linkByProfileId.get(profile.id) ??
+                          profile.stremioProfiloId ??
+                          ""
+                        }
+                        disabled={linkingProfileId === profile.id}
+                        onChange={(e) => {
+                          const next = e.target.value.trim();
+                          onLinkStremio(profile.id, next ? next : null);
+                        }}
+                        className="min-w-0 flex-1 rounded-control border border-subtle bg-surface px-2 py-1 text-micro text-primary disabled:opacity-60"
+                      >
+                        <option value="">
+                          {t("film.profileStremioUnlinked")}
+                        </option>
+                        {stremioProfiles.profili.map((sub) => (
+                          <option key={sub.id} value={sub.id}>
+                            {sub.nome}
+                            {sub.èMaster
+                              ? ` (${t("film.profileStremioMasterTag")})`
+                              : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                ) : null}
               </li>
             );
           })}
         </ul>
       )}
+      {stremioProfiles && !stremioProfiles.supportati ? (
+        <p
+          data-testid="film-stremio-unsupported-note"
+          className="text-micro text-muted"
+        >
+          {t("film.profileStremioUnsupportedNote")}
+        </p>
+      ) : null}
     </section>
   );
 }
