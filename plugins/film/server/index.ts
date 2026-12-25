@@ -179,6 +179,8 @@ export {
   normalizzaSemiChiavi,
   normalizeYacaSeed,
   normalizeYacaSeeds,
+  normalizeYacaStremioAddons,
+  normalizeYacaStremioYacaAction,
   resolveYacaBaseUrl,
   type TokenReadResult,
   type YacaActivateProfileResult,
@@ -208,6 +210,10 @@ export {
   type YacaStateCompileInfo,
   type YacaStateResult,
   type YacaStateRowSummary,
+  type YacaStremioAddonItem,
+  type YacaStremioAddonsResult,
+  type YacaStremioYacaActionResult,
+  type YacaStremioYacaStatus,
   type YacaVersioni,
 } from "./yacaClient";
 

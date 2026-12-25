@@ -340,6 +340,42 @@ export interface YacaInstallResult {
   message?: string;
 }
 
+/** Addon Stremio sanificato (contratto YACA v6 §4.17): mai `transportUrl`, URL o token. */
+export interface YacaStremioAddonItem {
+  id: string;
+  nome: string;
+  versione: string | null;
+  host: string | null;
+  haConfig: boolean;
+  abilitato: boolean;
+  ordine: number;
+  flags: Record<string, boolean | string | number>;
+}
+
+export interface YacaStremioYacaStatus {
+  installato: boolean;
+  versioneInstallata: string | null;
+  versioneUltima: string | null;
+  aggiornabile: boolean;
+}
+
+export interface YacaStremioAddonsResult {
+  addon: YacaStremioAddonItem[];
+  yaca: YacaStremioYacaStatus;
+  collezioneCorrotta?: boolean;
+  avviso?: string;
+}
+
+export interface YacaStremioYacaActionResult {
+  success: boolean;
+  azione: "installato" | "aggiornato";
+  id: string | null;
+  nome: string | null;
+  versionePrecedente: string | null;
+  versione: string | null;
+  snapshot: unknown;
+}
+
 export type YacaErrorKind =
   | "auth"
   | "credentials"
@@ -687,6 +723,118 @@ export function normalizeYacaRisoluzioniSospette(raw: unknown): YacaRisoluzioneS
     });
   }
   return out;
+}
+
+const SENSITIVE_ADDON_KEY_PATTERN = /(url|token|secret|authkey|password|cookie|header)/i;
+
+function sanitizeAddonFlags(raw: unknown): Record<string, boolean | string | number> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, boolean | string | number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    // Difesa in profondità: esclude eventuali chiavi sensibili o valori annidati dai flags.
+    if (SENSITIVE_ADDON_KEY_PATTERN.test(key)) continue;
+    if (
+      typeof value === "boolean" ||
+      typeof value === "string" ||
+      (typeof value === "number" && Number.isFinite(value))
+    ) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+function sanitizeStremioAddonItem(
+  raw: unknown,
+  fallbackOrdine: number,
+): YacaStremioAddonItem | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  const id = asNonEmptyString(rec.id);
+  if (!id) return null;
+  const flags = sanitizeAddonFlags(rec.flags);
+  const nome = asNonEmptyString(rec.nome) ?? asNonEmptyString(rec.name) ?? id;
+  const versione = asNonEmptyString(rec.versione) ?? asNonEmptyString(rec.version);
+  const host = asNonEmptyString(rec.host);
+  const ordine =
+    typeof rec.ordine === "number" && Number.isFinite(rec.ordine)
+      ? Math.trunc(rec.ordine)
+      : fallbackOrdine;
+  return {
+    id,
+    nome,
+    versione,
+    host,
+    haConfig: rec.haConfig === true,
+    abilitato: typeof rec.abilitato === "boolean" ? rec.abilitato : flags.disabled !== true,
+    ordine,
+    flags,
+  };
+}
+
+function sanitizeSnapshotSummary(raw: unknown): unknown {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean") {
+    return raw;
+  }
+  if (typeof raw === "object" && !Array.isArray(raw)) {
+    const rec = raw as Record<string, unknown>;
+    const summary: Record<string, unknown> = {};
+    for (const key of ["id", "tipo", "causa", "creatoIl"]) {
+      if (rec[key] !== undefined && rec[key] !== null) {
+        summary[key] = rec[key];
+      }
+    }
+    return Object.keys(summary).length > 0 ? summary : null;
+  }
+  return null;
+}
+
+/** Normalizza e sanifica la risposta di `GET /api/agent/v1/stremio/addon` (§4.17). */
+export function normalizeYacaStremioAddons(raw: unknown): YacaStremioAddonsResult {
+  const rec = asRecord(raw);
+  const rawList = Array.isArray(rec.addon) ? rec.addon : [];
+  const addon: YacaStremioAddonItem[] = [];
+  rawList.forEach((item, idx) => {
+    const sanitized = sanitizeStremioAddonItem(item, idx);
+    if (sanitized) addon.push(sanitized);
+  });
+  const rawYaca = asRecord(rec.yaca);
+  const yaca: YacaStremioYacaStatus = {
+    installato: rawYaca.installato === true,
+    versioneInstallata: asNonEmptyString(rawYaca.versioneInstallata),
+    versioneUltima: asNonEmptyString(rawYaca.versioneUltima),
+    aggiornabile: rawYaca.aggiornabile === true,
+  };
+  const collezioneCorrotta = rec.collezioneCorrotta === true;
+  const avviso = asNonEmptyString(rec.avviso);
+  return {
+    addon,
+    yaca,
+    ...(collezioneCorrotta ? { collezioneCorrotta: true } : {}),
+    ...(avviso ? { avviso } : {}),
+  };
+}
+
+/** Normalizza e sanifica la risposta di installa/aggiorna YACA (§4.17). */
+export function normalizeYacaStremioYacaAction(
+  raw: unknown,
+  fallbackAction: "installato" | "aggiornato",
+): YacaStremioYacaActionResult {
+  const rec = asRecord(raw);
+  const azione =
+    rec.azione === "installato" || rec.azione === "aggiornato"
+      ? rec.azione
+      : fallbackAction;
+  return {
+    success: rec.success !== false,
+    azione,
+    id: asNonEmptyString(rec.id),
+    nome: asNonEmptyString(rec.nome),
+    versionePrecedente: asNonEmptyString(rec.versionePrecedente),
+    versione: asNonEmptyString(rec.versione),
+    snapshot: sanitizeSnapshotSummary(rec.snapshot),
+  };
 }
 
 /** Normalizza l'elenco dei semi scartando le voci senza `tmdbId` valido. */
@@ -2320,6 +2468,45 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     return items;
   };
 
+  /**
+   * Legge gli addon Stremio installati sull'account (`GET /api/agent/v1/stremio/addon`,
+   * YACA v6 §4.17). Propaga solo i campi sanificati: mai URL/token.
+   */
+  const getStremioAddonsForInstance = async (
+    instanceId: string,
+  ): Promise<YacaStremioAddonsResult> => {
+    const payload = await requestForInstance(
+      instanceId,
+      "/api/agent/v1/stremio/addon",
+      { method: "GET" },
+    );
+    return normalizeYacaStremioAddons(payload);
+  };
+
+  /** Installa l'addon YACA nell'account Stremio (`POST /api/agent/v1/stremio/addon/yaca/installa`). */
+  const installYacaAddonForInstance = async (
+    instanceId: string,
+  ): Promise<YacaStremioYacaActionResult> => {
+    const payload = await requestForInstance(
+      instanceId,
+      "/api/agent/v1/stremio/addon/yaca/installa",
+      { method: "POST" },
+    );
+    return normalizeYacaStremioYacaAction(payload, "installato");
+  };
+
+  /** Aggiorna l'addon YACA nell'account Stremio (`POST /api/agent/v1/stremio/addon/yaca/aggiorna`). */
+  const updateYacaAddonForInstance = async (
+    instanceId: string,
+  ): Promise<YacaStremioYacaActionResult> => {
+    const payload = await requestForInstance(
+      instanceId,
+      "/api/agent/v1/stremio/addon/yaca/aggiorna",
+      { method: "POST" },
+    );
+    return normalizeYacaStremioYacaAction(payload, "aggiornato");
+  };
+
   return {
     baseUrl,
     readToken,
@@ -2357,6 +2544,9 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     overrideMediumSemeForInstance,
     overrideLibraryItemForInstance,
     removeLibraryItemForInstance,
+    getStremioAddonsForInstance,
+    installYacaAddonForInstance,
+    updateYacaAddonForInstance,
   };
 }
 

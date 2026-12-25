@@ -153,6 +153,8 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   aggiungi_watchlist: "Aggiungo il titolo in watchlist...",
   togli_watchlist: "Rimuovo il titolo dalla watchlist...",
   rimuovi_visti: "Gestisco rimozione dei visti...",
+  addon_stremio: "Leggo gli addon di Stremio...",
+  aggiorna_yaca: "Aggiorno l'addon YACA in Stremio...",
 };
 
 const DEFAULT_SEEDS_LIMIT = 50;
@@ -1406,6 +1408,17 @@ const RemoveWatchedParamsSchema = Type.Object({
     Type.Boolean({
       description:
         "false o omesso (default): restituisce solo l'anteprima (`GET /api/profilo/libreria/visti`) senza rimuovere nulla. true: esegue la rimozione definitiva (`POST /api/profilo/libreria/visti`) solo dopo conferma esplicita dell'utente in chat.",
+    }),
+  ),
+});
+
+const StremioAddonParamsSchema = Type.Object({});
+
+const UpdateYacaAddonParamsSchema = Type.Object({
+  azione: Type.Optional(
+    Type.Union([Type.Literal("installa"), Type.Literal("aggiorna")], {
+      description:
+        "Azione richiesta sull'addon YACA in Stremio: `installa` se non è ancora installato, `aggiorna` (default) per aggiornare la versione esistente.",
     }),
   ),
 });
@@ -7605,6 +7618,57 @@ export function createTools(
             status: "ok",
             confermato: true,
             ...payload,
+          };
+        });
+      },
+    },
+
+    {
+      name: "addon_stremio",
+      label: FILM_TOOL_LABELS.addon_stremio!,
+      description:
+        "Legge in sola lettura gli addon installati nell'account Stremio e lo stato di YACA (`GET /api/agent/v1/stremio/addon`). Output compatto e sanificato (id, nome, versione, host, haConfig, abilitato, ordine, flags, stato YACA con `installato`/`versioneInstallata`/`versioneUltima`/`aggiornabile`): nessuna URL di installazione né token.",
+      parameters: StremioAddonParamsSchema,
+      async execute() {
+        return runCall(async (instanceId) => {
+          const data = await yaca.getStremioAddonsForInstance(instanceId);
+          return {
+            status: "ok",
+            totaleAddon: data.addon.length,
+            addon: data.addon,
+            yaca: data.yaca,
+            ...(data.collezioneCorrotta ? { collezioneCorrotta: true } : {}),
+            ...(data.avviso ? { avviso: data.avviso } : {}),
+          };
+        });
+      },
+    },
+
+    {
+      name: "aggiorna_yaca",
+      label: FILM_TOOL_LABELS.aggiorna_yaca!,
+      description:
+        "Installa o aggiorna l'addon YACA nell'account Stremio (`POST /api/agent/v1/stremio/addon/yaca/installa` o `.../yaca/aggiorna`). Azione diretta senza card HITL: usala solo su richiesta esplicita dell'utente. Non espone mai URL o token.",
+      parameters: UpdateYacaAddonParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof UpdateYacaAddonParamsSchema>,
+      ) {
+        const azione = params.azione === "installa" ? "installa" : "aggiorna";
+        return runCall(async (instanceId) => {
+          const data =
+            azione === "installa"
+              ? await yaca.installYacaAddonForInstance(instanceId)
+              : await yaca.updateYacaAddonForInstance(instanceId);
+          return {
+            status: "ok",
+            success: data.success,
+            azione: data.azione,
+            id: data.id,
+            nome: data.nome,
+            versionePrecedente: data.versionePrecedente,
+            versione: data.versione,
+            snapshot: data.snapshot,
           };
         });
       },

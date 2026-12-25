@@ -197,6 +197,8 @@ const EXPECTED_TOOLS = [
   "proponi_voti",
   "proponi_modifica",
   ...CATALOG_LIBRARY_TOOLS,
+  "addon_stremio",
+  "aggiorna_yaca",
 ] as const;
 
 describe("plugin film — registrazione agente e prompt (ticket 03–04, 08, 12–13)", () => {

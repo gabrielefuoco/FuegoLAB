@@ -157,6 +157,41 @@ export interface FilmInstallDto {
   message?: string;
 }
 
+export interface FilmStremioAddonItemDto {
+  id: string;
+  nome: string;
+  versione: string | null;
+  host: string | null;
+  haConfig: boolean;
+  abilitato: boolean;
+  ordine: number;
+  flags: Record<string, boolean | string | number>;
+}
+
+export interface FilmStremioYacaStatusDto {
+  installato: boolean;
+  versioneInstallata: string | null;
+  versioneUltima: string | null;
+  aggiornabile: boolean;
+}
+
+export interface FilmStremioAddonsDto {
+  addon: FilmStremioAddonItemDto[];
+  yaca: FilmStremioYacaStatusDto;
+  collezioneCorrotta?: boolean;
+  avviso?: string;
+}
+
+export interface FilmStremioYacaActionResponseDto {
+  success: boolean;
+  azione: "installato" | "aggiornato";
+  id: string | null;
+  nome: string | null;
+  versionePrecedente: string | null;
+  versione: string | null;
+  snapshot: unknown;
+}
+
 export interface FilmCureDto {
   versioni: FilmVersioniDto;
   profileId: string;
@@ -435,6 +470,35 @@ export async function fetchFilmInstall(
   );
 }
 
+export async function fetchFilmStremioAddons(
+  instanceId: string,
+): Promise<FilmStremioAddonsDto> {
+  return richiesta<FilmStremioAddonsDto>(
+    `/api/film/stremio/addon?${instanceQuery(instanceId)}`,
+    t("film.yacaStatusError"),
+  );
+}
+
+export async function postFilmInstallYaca(
+  instanceId: string,
+): Promise<FilmStremioYacaActionResponseDto> {
+  return richiesta<FilmStremioYacaActionResponseDto>(
+    `/api/film/stremio/yaca/installa?${instanceQuery(instanceId)}`,
+    t("film.yacaActionError"),
+    { method: "POST" },
+  );
+}
+
+export async function postFilmUpdateYaca(
+  instanceId: string,
+): Promise<FilmStremioYacaActionResponseDto> {
+  return richiesta<FilmStremioYacaActionResponseDto>(
+    `/api/film/stremio/yaca/aggiorna?${instanceQuery(instanceId)}`,
+    t("film.yacaActionError"),
+    { method: "POST" },
+  );
+}
+
 export async function fetchFilmCure(
   instanceId: string,
   profileId?: string | null,
@@ -605,5 +669,6 @@ export function filmKeys(userId: string, instanceId: string) {
     snapshots: ["film", userId, "istantanee", instanceId] as const,
     explore: ["film", userId, "esplora", instanceId] as const,
     install: ["film", userId, "install", instanceId] as const,
+    stremioAddons: ["film", userId, "stremioAddon", instanceId] as const,
   };
 }
