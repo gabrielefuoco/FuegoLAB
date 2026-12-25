@@ -1774,6 +1774,9 @@ export const STRINGS_IT = {
     rowMoveDownLabel: "Sposta \"{nome}\" in giù",
     rowPreviewErrorPrefix: "Anteprima non disponibile:",
     rowEmptyCards: "Nessun titolo in questa riga.",
+    rowOffLabel: "Riga spenta",
+    rowOffEmptyNote: "Riga spenta: anteprima non disponibile.",
+    rowOffTitlesNote: "Riga spenta: titoli salvati senza poster.",
     rowNoPosterFallback: "Senza poster",
     rowUntitled: "Titolo",
     compilePendingNotice:

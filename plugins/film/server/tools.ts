@@ -3552,6 +3552,8 @@ export function createTools(
         return runCall(async (instanceId) => {
           let resolvedId = rawId;
           let resolvedType = params.type;
+          let rowIsSpenta = false;
+          let rowLabel = rowId ?? "";
 
           if (rowId) {
             const liveRows = await fetchLiveRows(yaca, instanceId, profileId);
@@ -3565,8 +3567,19 @@ export function createTools(
                 hint: "Leggi gli id validi delle righe con `righe`.",
               };
             }
+            rowIsSpenta = asString(row.stato) === "spenta";
+            rowLabel = asString(row.nome) ?? rowId;
             const catalogId = asString(row.catalog_id);
             if (!catalogId) {
+              if (rowIsSpenta) {
+                return {
+                  status: "error",
+                  code: "riga_spenta",
+                  rowId,
+                  message: `La riga "${rowLabel}" è spenta: riaccendila per vederne l'anteprima oppure guarda i titoli salvati con \`righe\`.`,
+                  hint: "Riaccendi la riga con `modifica_cura` (`riga.stato` acceso: true) oppure guarda i titoli con `righe`.",
+                };
+              }
               return {
                 status: "error",
                 code: "catalog_id_mancante",
@@ -3593,6 +3606,15 @@ export function createTools(
             }
             resolvedType = params.type ?? rowMedium ?? undefined;
             if (!resolvedType) {
+              if (rowIsSpenta) {
+                return {
+                  status: "error",
+                  code: "riga_spenta",
+                  rowId,
+                  message: `La riga "${rowLabel}" è spenta: riaccendila per vederne l'anteprima oppure guarda i titoli salvati con \`righe\`.`,
+                  hint: "Riaccendi la riga con `modifica_cura` (`riga.stato` acceso: true) oppure guarda i titoli con `righe`.",
+                };
+              }
               return {
                 status: "error",
                 code: "type_non_deducibile",
@@ -3611,13 +3633,30 @@ export function createTools(
           if (hasFilters) body.filters = params.filters;
           if (profileId) body.profileId = profileId;
 
-          const payload = asRecord(
-            await yaca.requestForInstance(instanceId, "/api/configurazione/anteprima", {
-              method: "POST",
-              body: JSON.stringify(body),
-            }),
-          );
+          const rigaSpentaError = () => ({
+            status: "error",
+            code: "riga_spenta",
+            rowId,
+            message: `La riga "${rowLabel}" è spenta: riaccendila per vederne l'anteprima oppure guarda i titoli salvati con \`righe\`.`,
+            hint: "Riaccendi la riga con `modifica_cura` (`riga.stato` acceso: true) oppure guarda i titoli con `righe`.",
+          });
+
+          let payload: Record<string, unknown>;
+          try {
+            payload = asRecord(
+              await yaca.requestForInstance(instanceId, "/api/configurazione/anteprima", {
+                method: "POST",
+                body: JSON.stringify(body),
+              }),
+            );
+          } catch (err) {
+            // Se YACA v5 non supporta l'anteprima per una riga spenta, rispondiamo con
+            // un errore azionabile `riga_spenta` invece di un 404 tecnico.
+            if (rowIsSpenta) return rigaSpentaError();
+            throw err;
+          }
           if (payload.error || payload.errore) {
+            if (rowIsSpenta) return rigaSpentaError();
             const errObj = asRecord(payload.error ?? payload.errore);
             const message =
               asString(errObj.message) ??
@@ -3637,10 +3676,12 @@ export function createTools(
               ? payload.items
               : [];
           const total = typeof payload.total === "number" ? payload.total : rawCards.length;
+          const payloadSpenta = payload.spenta === true;
 
           // Mai `total: 0` silenzioso per un lookup per `id`/`rowId` senza candidati.
           const isIdLookup = Boolean(resolvedId && !prompt && !testo && !hasFilters);
           if (isIdLookup && rawCards.length === 0 && total === 0 && !diagnosiHasCandidates(payload.diagnosi)) {
+            if (rowIsSpenta) return rigaSpentaError();
             if (!rowId) {
               try {
                 const liveRows = await fetchLiveRows(yaca, instanceId, profileId);
@@ -3693,6 +3734,12 @@ export function createTools(
             ...(payload.name !== undefined ? { name: payload.name } : {}),
             ...(payload.type !== undefined ? { type: payload.type } : {}),
             ...(rowId ? { rowId, id: resolvedId } : {}),
+            ...(rowIsSpenta || payloadSpenta
+              ? {
+                  spenta: true,
+                  nota: "La riga è spenta: anteprima fornita da YACA.",
+                }
+              : {}),
             ...(payload.testo !== undefined ? { testo: payload.testo } : {}),
             ...(payload.intenti !== undefined ? { intenti: payload.intenti } : {}),
             ...(payload.queries !== undefined ? { queries: payload.queries } : {}),

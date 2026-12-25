@@ -246,7 +246,30 @@ export function RowCard({
       </div>
 
       <div className={isOn ? undefined : "opacity-55"}>
-        {row.cardErrore ? (
+        {!isOn && row.card.length === 0 ? (
+          <p className="text-micro text-muted">
+            {row.cardNota ?? t("film.rowOffEmptyNote")}
+          </p>
+        ) : !isOn && row.cardSorgente === "titoli" ? (
+          <div className="space-y-2">
+            <p className="text-micro text-muted">
+              {row.cardNota ?? t("film.rowOffTitlesNote")}
+            </p>
+            <ul className="flex flex-wrap gap-1.5">
+              {row.card.map((card) => (
+                <li
+                  key={card.id}
+                  className="rounded-badge bg-elevated px-2 py-0.5 text-micro text-primary"
+                >
+                  {card.titolo ??
+                    (card.tmdbId !== undefined
+                      ? `TMDB ${card.tmdbId}`
+                      : card.id)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : row.cardErrore ? (
           <p className="border-l-2 border-subtle pl-3 py-0.5 text-micro text-secondary">
             <span className="font-medium text-primary">
               {t("film.rowPreviewErrorPrefix")}
@@ -254,7 +277,9 @@ export function RowCard({
             {row.cardErrore}
           </p>
         ) : row.card.length === 0 ? (
-          <p className="text-micro text-muted">{t("film.rowEmptyCards")}</p>
+          <p className="text-micro text-muted">
+            {row.cardNota ?? t("film.rowEmptyCards")}
+          </p>
         ) : row.cardSorgente === "titoli" ? (
           <div className="space-y-2">
             {row.cardNota ? (
@@ -275,31 +300,38 @@ export function RowCard({
             </ul>
           </div>
         ) : (
-          <div className="scroll-slim flex gap-2.5 overflow-x-auto pb-1">
-            {row.card.map((card) => (
-              <div key={card.id} className="w-24 shrink-0 space-y-1">
-                <div className="aspect-[2/3] w-24 overflow-hidden rounded-control border border-subtle bg-elevated">
-                  {card.poster ? (
-                    <img
-                      src={card.poster}
-                      alt={card.titolo ?? t("film.rowUntitled")}
-                      loading="lazy"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center px-1 text-center text-micro text-muted">
-                      {t("film.rowNoPosterFallback")}
-                    </div>
-                  )}
+          <div className="space-y-1.5">
+            {!isOn ? (
+              <p className="text-micro text-muted">
+                {row.cardNota ?? t("film.rowOffLabel")}
+              </p>
+            ) : null}
+            <div className="scroll-slim flex gap-2.5 overflow-x-auto pb-1">
+              {row.card.map((card) => (
+                <div key={card.id} className="w-24 shrink-0 space-y-1">
+                  <div className="aspect-[2/3] w-24 overflow-hidden rounded-control border border-subtle bg-elevated">
+                    {card.poster ? (
+                      <img
+                        src={card.poster}
+                        alt={card.titolo ?? t("film.rowUntitled")}
+                        loading="lazy"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center px-1 text-center text-micro text-muted">
+                        {t("film.rowNoPosterFallback")}
+                      </div>
+                    )}
+                  </div>
+                  <p
+                    className="line-clamp-2 text-micro font-medium leading-tight text-primary"
+                    title={card.titolo ?? undefined}
+                  >
+                    {card.titolo ?? t("film.rowUntitled")}
+                  </p>
                 </div>
-                <p
-                  className="line-clamp-2 text-micro font-medium leading-tight text-primary"
-                  title={card.titolo ?? undefined}
-                >
-                  {card.titolo ?? t("film.rowUntitled")}
-                </p>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
       </div>

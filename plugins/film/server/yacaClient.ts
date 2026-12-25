@@ -258,6 +258,7 @@ export interface YacaPreviewResult {
   cards: YacaPreviewCard[];
   diagnosi: YacaPreviewDiagnosis;
   total: number;
+  spenta?: boolean;
 }
 
 export interface YacaExploreEntry {
@@ -805,6 +806,7 @@ function normalizePreviewPayload(
     cards,
     diagnosi: { candidati, entrati, tagliati },
     total,
+    ...(rec.spenta === true ? { spenta: true } : {}),
   };
 }
 
@@ -1877,8 +1879,8 @@ export function createYacaClient(options: YacaClientOptions = {}) {
         const semiChiavi = normalizzaSemiChiavi({ ...raw, semi });
         const rawTitoli = Array.isArray(raw.titoli) ? raw.titoli : [];
 
-        if (!catalogId) {
-          const card: YacaPreviewCard[] = rawTitoli.map((item, tIdx) => {
+        const buildTitleCards = (): YacaPreviewCard[] =>
+          rawTitoli.map((item, tIdx) => {
             const t = asRecord(item);
             const tmdbId =
               typeof t.tmdbId === "number" && Number.isFinite(t.tmdbId) ? t.tmdbId : undefined;
@@ -1895,6 +1897,32 @@ export function createYacaClient(options: YacaClientOptions = {}) {
               ...(tmdbId !== undefined ? { tmdbId } : {}),
             };
           });
+
+        // Una riga spenta non viene interrogata via /api/configurazione/anteprima:
+        // evitiamo 404 tecnici («Catalogo sconosciuto: ...») e usiamo i titoli salvati.
+        if (stato === "spenta") {
+          const card = buildTitleCards();
+          return {
+            rowId,
+            catalog_id: catalogId,
+            nome,
+            ordine,
+            origine,
+            stato,
+            medium,
+            semi,
+            semiChiavi,
+            card,
+            cardSorgente: card.length > 0 ? "titoli" : "vuota",
+            cardNota:
+              card.length > 0
+                ? "Riga spenta: titoli senza poster"
+                : "Riga spenta: anteprima non disponibile",
+          };
+        }
+
+        if (!catalogId) {
+          const card = buildTitleCards();
           return {
             rowId,
             catalog_id: null,
@@ -1930,6 +1958,9 @@ export function createYacaClient(options: YacaClientOptions = {}) {
             semiChiavi,
             card: preview.cards,
             cardSorgente: "anteprima",
+            ...(preview.spenta
+              ? { cardNota: "Riga spenta: anteprima fornita da YACA." }
+              : {}),
           };
         } catch (err) {
           const message =
