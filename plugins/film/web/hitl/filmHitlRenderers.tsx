@@ -10,7 +10,9 @@ import { optionalYacaProfileTypeLabel } from "../format";
 import {
   CURA_MAX_ROWS,
   CURA_ROW_NAME_MAX,
+  anteprimaSemiRiga,
   identitaSeme,
+  parseChiaveSeme,
   type SemeCura,
 } from "../../shared/cureEditing";
 
@@ -517,7 +519,8 @@ export type FilmProposalType =
   | "stato"
   | "ordina"
   | "separa"
-  | "unisci";
+  | "unisci"
+  | "semi";
 
 export interface FilmProposalSeedHitl {
   tmdbId: number;
@@ -544,18 +547,24 @@ export interface FilmProposalHitlPayload {
   ordineCorrente?: string[];
   semi: FilmProposalSeedHitl[];
   semiRiga?: FilmProposalSeedHitl[];
+  aggiungi?: FilmProposalSeedHitl[];
+  togli?: FilmProposalSeedHitl[];
   profileId?: string;
 }
 
 export interface FilmProposalHitlResult {
   status: "ok" | "partial";
+  esito?: "ok" | "errore";
   tipo: FilmProposalType;
   rowId: string | null;
   nome: string;
   semi: SemeCura[];
+  aggiungi?: SemeCura[];
+  togli?: SemeCura[];
   posizione: number | null;
   curaVersione: number | null;
   istantaneaId: string | null;
+  righeCambiate?: unknown[];
   compilazione: {
     esito: "ok" | "errore";
     id?: string | null;
@@ -611,6 +620,15 @@ function proposalHeader(draft: FilmProposalHitlPayload): {
       tone: "accent",
     };
   }
+  if (draft.tipo === "semi") {
+    const nome = (draft.nomeAttuale || draft.nome || draft.rowId || "").trim();
+    return {
+      label: nome
+        ? t("film.hitlProposalHeaderSeedsNamed", { nome })
+        : t("film.hitlProposalHeaderSeeds"),
+      tone: "accent",
+    };
+  }
   if (draft.tipo === "stato") {
     const acceso = draft.acceso !== false;
     const nome = (draft.nomeAttuale || draft.nome || "").trim();
@@ -653,9 +671,18 @@ function FilmProposalBody({
 
   const semi = Array.isArray(draft.semi) ? draft.semi : [];
   const semiRiga = Array.isArray(draft.semiRiga) ? draft.semiRiga : [];
+  const aggiungi = Array.isArray(draft.aggiungi) ? draft.aggiungi : [];
+  const togli = Array.isArray(draft.togli) ? draft.togli : [];
   const isSepara = draft.tipo === "separa";
   const isUnisci = draft.tipo === "unisci";
+  const isSemi = draft.tipo === "semi";
+  const isMotorRow = draft.origine === "motore";
   const nomiRighe = Array.isArray(draft.nomiRighe) ? draft.nomiRighe : [];
+  const sameSeed = (a: FilmProposalSeedHitl, b: FilmProposalSeedHitl) =>
+    a.medium && b.medium
+      ? a.medium === b.medium && a.tmdbId === b.tmdbId
+      : a.tmdbId === b.tmdbId;
+  const resultingSemi = isSemi ? anteprimaSemiRiga(semi, aggiungi, togli) : semi;
   const selectedKeys = new Set(semi.map((s) => identitaSeme(s)));
   const availableFromRow = isSepara
     ? semiRiga.filter((s) => !selectedKeys.has(identitaSeme(s)))
@@ -677,18 +704,61 @@ function FilmProposalBody({
   const canEditSeeds =
     draft.tipo === "crea" ||
     isSepara ||
+    isSemi ||
     (!isUnisci && draft.origine === "agente");
   const showSeedSearch =
     draft.tipo === "crea" ||
+    isSemi ||
     (!isSepara && !isUnisci && draft.origine === "agente");
   const maxPos = Math.min(
     CURA_MAX_ROWS,
     Math.max(draft.totaleRighe ?? CURA_MAX_ROWS, draft.posizione ?? 1, 1),
   );
-  const isNumericQuery = /^\d+$/.test(seedInput.trim());
+  const trimmedSeedInput = seedInput.trim();
+  const isNumericQuery =
+    /^\d+$/.test(trimmedSeedInput) || parseChiaveSeme(trimmedSeedInput) !== null;
 
   const addSeed = (candidate: FilmProposalSeedHitl) => {
     setSeedError(null);
+    if (isSemi) {
+      if (isMotorRow && candidate.medium !== "movie" && candidate.medium !== "series") {
+        setSeedError(t("film.hitlProposalSeedsMediumMissingError"));
+        return;
+      }
+      // Se il seme era segnato "da togliere", riaggiungerlo lo ripristina nella riga.
+      if (togli.some((s) => sameSeed(s, candidate))) {
+        if (resultingSemi.length >= PROPOSAL_MAX_SEEDS) {
+          setSeedError(
+            t("film.hitlProposalSeedLimitError", { max: PROPOSAL_MAX_SEEDS }),
+          );
+          return;
+        }
+        onDraftChange({ togli: togli.filter((s) => !sameSeed(s, candidate)) });
+        setSeedInput("");
+        setSearchResults([]);
+        return;
+      }
+      if (
+        aggiungi.some((s) => sameSeed(s, candidate)) ||
+        semi.some((s) => sameSeed(s, candidate))
+      ) {
+        setSeedError(
+          t("film.hitlProposalSeedDuplicateError", { id: candidate.tmdbId }),
+        );
+        return;
+      }
+      if (resultingSemi.length >= PROPOSAL_MAX_SEEDS) {
+        setSeedError(
+          t("film.hitlProposalSeedLimitError", { max: PROPOSAL_MAX_SEEDS }),
+        );
+        return;
+      }
+      onDraftChange({ aggiungi: [...aggiungi, candidate] });
+      setSeedInput("");
+      setSearchResults([]);
+      return;
+    }
+
     if (semi.length >= PROPOSAL_MAX_SEEDS) {
       setSeedError(t("film.hitlProposalSeedLimitError", { max: PROPOSAL_MAX_SEEDS }));
       return;
@@ -711,6 +781,32 @@ function FilmProposalBody({
     onDraftChange({ semi: semi.filter((s) => identitaSeme(s) !== targetKey) });
   };
 
+  const toggleRemoveCurrentSeed = (target: FilmProposalSeedHitl) => {
+    setSeedError(null);
+    if (togli.some((s) => sameSeed(s, target))) {
+      onDraftChange({ togli: togli.filter((s) => !sameSeed(s, target)) });
+      return;
+    }
+    if (isMotorRow && target.medium !== "movie" && target.medium !== "series") {
+      setSeedError(t("film.hitlProposalSeedsMediumMissingError"));
+      return;
+    }
+    onDraftChange({
+      togli: [...togli, target],
+      aggiungi: aggiungi.filter((s) => !sameSeed(s, target)),
+    });
+  };
+
+  const removePendingAdd = (target: FilmProposalSeedHitl) => {
+    setSeedError(null);
+    onDraftChange({ aggiungi: aggiungi.filter((s) => !sameSeed(s, target)) });
+  };
+
+  const removePendingRemove = (target: FilmProposalSeedHitl) => {
+    setSeedError(null);
+    onDraftChange({ togli: togli.filter((s) => !sameSeed(s, target)) });
+  };
+
   const handleSeedSubmit = async () => {
     if (disabled || !canEditSeeds) return;
     const raw = seedInput.trim();
@@ -718,7 +814,22 @@ function FilmProposalBody({
       setSeedError(t("film.hitlProposalSeedEmptyError"));
       return;
     }
+    const parsedKey = parseChiaveSeme(raw);
+    if (parsedKey) {
+      addSeed({
+        tmdbId: parsedKey.tmdbId,
+        medium: parsedKey.medium,
+        titolo: `TMDB ${parsedKey.tmdbId}`,
+        anno: null,
+        poster: null,
+      });
+      return;
+    }
     if (/^\d+$/.test(raw)) {
+      if (isSemi && isMotorRow) {
+        setSeedError(t("film.hitlProposalSeedsMotorBareIdError"));
+        return;
+      }
       const parsed = Number(raw);
       if (!Number.isSafeInteger(parsed) || parsed <= 0) {
         setSeedError(t("film.hitlProposalSeedEmptyError"));
@@ -810,14 +921,20 @@ function FilmProposalBody({
         </div>
       ) : null}
 
+      {isSemi && isMotorRow ? (
+        <p className="text-micro text-muted">
+          {t("film.hitlProposalSeedsEngineNote")}
+        </p>
+      ) : null}
+
       {/* Anteprima poster dei semi */}
       <div
         aria-label={t("film.hitlProposalPreviewAria")}
         data-testid="hitl-film-proposta-posters"
         className="scroll-slim flex gap-2.5 overflow-x-auto pb-1"
       >
-        {semi.length > 0 ? (
-          semi.map((seed) => (
+        {resultingSemi.length > 0 ? (
+          resultingSemi.map((seed) => (
             <div
               key={identitaSeme(seed)}
               className="flex w-16 shrink-0 flex-col items-center gap-1"
@@ -884,17 +1001,34 @@ function FilmProposalBody({
         </div>
       ) : null}
 
-      {/* Semi come chip removibili (+ campo aggiunta per righe dell'agente/nuove) */}
+      {/* Semi come chip removibili (+ campo aggiunta per righe dell'agente/nuove e `semi`) */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-micro font-medium text-primary">
-            {t("film.hitlProposalSeedsLabel")}
+            {isSemi
+              ? t("film.hitlProposalSeedsCurrentLabel")
+              : t("film.hitlProposalSeedsLabel")}
           </span>
-          <span className="text-data tabular-nums text-muted">
-            {t("film.hitlProposalSeedsCounter", {
-              count: semi.length,
-              max: PROPOSAL_MAX_SEEDS,
-            })}
+          <span
+            data-testid="hitl-film-proposta-seeds-counter"
+            className={cn(
+              "text-data tabular-nums",
+              isSemi &&
+                (resultingSemi.length === 0 ||
+                  resultingSemi.length > PROPOSAL_MAX_SEEDS)
+                ? "font-medium text-danger"
+                : "text-muted",
+            )}
+          >
+            {isSemi
+              ? t("film.hitlProposalSeedsResultCounter", {
+                  count: resultingSemi.length,
+                  max: PROPOSAL_MAX_SEEDS,
+                })
+              : t("film.hitlProposalSeedsCounter", {
+                  count: semi.length,
+                  max: PROPOSAL_MAX_SEEDS,
+                })}
           </span>
         </div>
 
@@ -902,34 +1036,139 @@ function FilmProposalBody({
           className="flex flex-wrap gap-1.5"
           data-testid="hitl-film-proposta-chips"
         >
-          {semi.map((seed) => (
-            <Chip
-              key={identitaSeme(seed)}
-              size="sm"
-              tone="neutral"
-              className="gap-1 pr-1"
-            >
-              <span className="max-w-[160px] truncate">
-                {formattedMediumTitle(seed.medium, seed.titolo)}
-              </span>
-              {canEditSeeds ? (
-                <button
-                  type="button"
-                  disabled={disabled}
-                  aria-label={t("film.hitlProposalSeedRemoveAria", {
-                    titolo: seed.titolo,
-                  })}
-                  onClick={() => removeSeed(seed)}
-                  className="tap-target-square inline-flex h-4 w-4 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed"
-                >
-                  <X className="h-3 w-3" aria-hidden="true" />
-                </button>
-              ) : null}
-            </Chip>
-          ))}
+          {semi.map((seed) => {
+            const markedForRemoval =
+              isSemi && togli.some((item) => sameSeed(item, seed));
+            return (
+              <Chip
+                key={identitaSeme(seed)}
+                size="sm"
+                tone={markedForRemoval ? "danger" : "neutral"}
+                className={cn(
+                  "gap-1 pr-1",
+                  markedForRemoval && "opacity-70 line-through",
+                )}
+              >
+                <span className="max-w-[160px] truncate">
+                  {formattedMediumTitle(seed.medium, seed.titolo)}
+                </span>
+                {canEditSeeds ? (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    aria-label={
+                      isSemi
+                        ? markedForRemoval
+                          ? t("film.hitlProposalSeedsRestoreAria", {
+                              titolo: seed.titolo,
+                            })
+                          : t("film.hitlProposalSeedsRemoveFromRowAria", {
+                              titolo: seed.titolo,
+                            })
+                        : t("film.hitlProposalSeedRemoveAria", {
+                            titolo: seed.titolo,
+                          })
+                    }
+                    onClick={() =>
+                      isSemi ? toggleRemoveCurrentSeed(seed) : removeSeed(seed)
+                    }
+                    className="tap-target-square inline-flex h-4 w-4 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed"
+                  >
+                    {markedForRemoval ? (
+                      <Plus className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    )}
+                  </button>
+                ) : null}
+              </Chip>
+            );
+          })}
         </div>
 
-        {canEditSeeds && semi.length === 0 ? (
+        {isSemi && aggiungi.length > 0 ? (
+          <div className="space-y-1 pt-1" data-testid="hitl-film-proposta-add-chips">
+            <span className="text-micro font-medium text-accent">
+              {t("film.hitlProposalSeedsAddLabel")}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {aggiungi.map((seed) => (
+                <Chip
+                  key={identitaSeme(seed)}
+                  size="sm"
+                  tone="accent"
+                  className="gap-1 pr-1"
+                >
+                  <span className="max-w-[160px] truncate">
+                    {formattedMediumTitle(seed.medium, seed.titolo)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    aria-label={t("film.hitlProposalSeedsUndoAddAria", {
+                      titolo: seed.titolo,
+                    })}
+                    onClick={() => removePendingAdd(seed)}
+                    className="tap-target-square inline-flex h-4 w-4 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </Chip>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {isSemi && togli.length > 0 ? (
+          <div className="space-y-1 pt-1" data-testid="hitl-film-proposta-remove-chips">
+            <span className="text-micro font-medium text-danger">
+              {t("film.hitlProposalSeedsRemoveLabel")}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {togli.map((seed) => (
+                <Chip
+                  key={identitaSeme(seed)}
+                  size="sm"
+                  tone="danger"
+                  className="gap-1 pr-1"
+                >
+                  <span className="max-w-[160px] truncate">
+                    {formattedMediumTitle(seed.medium, seed.titolo)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    aria-label={t("film.hitlProposalSeedsUndoRemoveAria", {
+                      titolo: seed.titolo,
+                    })}
+                    onClick={() => removePendingRemove(seed)}
+                    className="tap-target-square inline-flex h-4 w-4 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </Chip>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {isSemi && aggiungi.length === 0 && togli.length === 0 ? (
+          <p className="text-micro text-danger">
+            {t("film.hitlProposalSeedsNoChangeError")}
+          </p>
+        ) : null}
+
+        {isSemi && resultingSemi.length === 0 ? (
+          <p className="text-micro text-danger">
+            {t("film.hitlProposalSeedMinError")}
+          </p>
+        ) : isSemi && resultingSemi.length > PROPOSAL_MAX_SEEDS ? (
+          <p className="text-micro text-danger">
+            {t("film.hitlProposalSeedLimitError", { max: PROPOSAL_MAX_SEEDS })}
+          </p>
+        ) : null}
+
+        {!isSemi && canEditSeeds && semi.length === 0 ? (
           <p className="text-micro text-danger">
             {isSepara
               ? t("film.hitlProposalSeparateMinError")

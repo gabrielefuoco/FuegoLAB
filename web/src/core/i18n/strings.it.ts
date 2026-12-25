@@ -1692,6 +1692,24 @@ export const STRINGS_IT = {
       "Seleziona almeno 1 seme da spostare nella nuova riga.",
     hitlProposalHeaderMergeNamed: "Unisci righe in \"{nome}\"",
     hitlProposalHeaderMerge: "Unisci righe",
+    hitlProposalHeaderSeedsNamed: "Semi di \"{nome}\"",
+    hitlProposalHeaderSeeds: "Correggi semi riga",
+    hitlProposalSeedsCurrentLabel: "Semi attuali",
+    hitlProposalSeedsAddLabel: "Da aggiungere",
+    hitlProposalSeedsRemoveLabel: "Da togliere",
+    hitlProposalSeedsRestoreAria: "Mantieni seme {titolo}",
+    hitlProposalSeedsRemoveFromRowAria: "Togli seme {titolo} dalla riga",
+    hitlProposalSeedsUndoAddAria: "Annulla aggiunta di {titolo}",
+    hitlProposalSeedsUndoRemoveAria: "Annulla rimozione di {titolo}",
+    hitlProposalSeedsResultCounter: "Risultato: {count}/{max}",
+    hitlProposalSeedsNoChangeError:
+      "Seleziona almeno un seme da aggiungere o da togliere.",
+    hitlProposalSeedsEngineNote:
+      "Riga del motore: aggiungi i semi tramite ricerca o chiave tipizzata (movie:<id> / tv:<id>).",
+    hitlProposalSeedsMotorBareIdError:
+      "Sulle righe del motore cerca il titolo oppure usa movie:<id> / tv:<id> (niente id numerico nudo).",
+    hitlProposalSeedsMediumMissingError:
+      "Impossibile stabilire se questo risultato è un film o una serie.",
     hitlProposalMergeFrom: "Righe unite: {prima} + {seconda}",
     hitlProposalMergeFromSingle: "Righe unite: {righe}",
     hitlProposalMergeReadOnlyNote:

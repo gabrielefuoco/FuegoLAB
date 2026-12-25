@@ -23,6 +23,7 @@ import {
   CURA_MAX_OPS,
   CureEditError,
   SEME_CHIAVE_PATTERN,
+  anteprimaSemiRiga,
   applicaDeltaCura,
   chiaveSeme,
   parseChiaveSeme,
@@ -998,10 +999,11 @@ const ProposeChangeParamsSchema = Type.Object({
       Type.Literal("ordina"),
       Type.Literal("separa"),
       Type.Literal("unisci"),
+      Type.Literal("semi"),
     ],
     {
       description:
-        "Tipo di proposta spontanea: crea (nuova riga), rinomina, stato (accendi/spegni), ordina (sposta posizione), separa (estrae un sottoinsieme di semi da una riga, anche del motore, in una nuova riga dell'agente) oppure unisci (fonde due righe esistenti nella prima con un nuovo nome).",
+        "Tipo di proposta spontanea: crea (nuova riga), rinomina, stato (accendi/spegni), ordina (sposta posizione), separa (estrae un sottoinsieme di semi da una riga, anche del motore, in una nuova riga dell'agente), unisci (fonde due righe esistenti nella prima con un nuovo nome) oppure semi (aggiunge/toglie semi su una riga esistente).",
     },
   ),
   rowId: Type.Optional(
@@ -1009,7 +1011,7 @@ const ProposeChangeParamsSchema = Type.Object({
       minLength: 1,
       maxLength: 256,
       description:
-        "Id della riga viva da modificare (obbligatorio per rinomina, stato, ordina e separa; opzionale nel formato r_<id> per crea; non usato da unisci che usa `righe`).",
+        "Id della riga viva da modificare (obbligatorio per rinomina, stato, ordina, separa e semi; opzionale nel formato r_<id> per crea; non usato da unisci che usa `righe`).",
     }),
   ),
   righe: Type.Optional(
@@ -1024,14 +1026,26 @@ const ProposeChangeParamsSchema = Type.Object({
     Type.String({
       minLength: 1,
       maxLength: MAX_ROW_NAME_CHARS,
-      description: `Nome proposto per la riga (obbligatorio per crea, rinomina, separa e unisci, max ${MAX_ROW_NAME_CHARS} caratteri).`,
+      description: `Nome proposto per la riga (obbligatorio per crea, rinomina, separa e unisci; non necessario per semi; max ${MAX_ROW_NAME_CHARS} caratteri).`,
     }),
   ),
   semi: Type.Optional(
     Type.Array(SeedRefSchema, {
       minItems: 1,
       maxItems: FILM_PROPOSAL_MAX_SEEDS,
-      description: `Lista di semi unici (obbligatoria per crea e separa, 1-${FILM_PROPOSAL_MAX_SEEDS} semi): ogni elemento è un tmdbId, una chiave tipizzata \`movie:<id>\` | \`tv:<id>\` (es. \`tv:1420\`) oppure { tmdbId, medium } (movie|series). Preferisci la chiave o il medium presi da \`semi\`/\`righe\`: senza medium un id condiviso tra film e serie viene rifiutato. Per separa deve essere un sottoinsieme proprio dei semi della riga (almeno 1 resta nella riga sorgente). Per rinomina/stato/ordina vengono letti dalla riga viva.`,
+      description: `Lista di semi unici (obbligatoria per crea e separa, 1-${FILM_PROPOSAL_MAX_SEEDS} semi): ogni elemento è un tmdbId, una chiave tipizzata \`movie:<id>\` | \`tv:<id>\` (es. \`tv:1420\`) oppure { tmdbId, medium } (movie|series). Preferisci la chiave o il medium presi da \`semi\`/\`righe\`: senza medium un id condiviso tra film e serie viene rifiutato. Per separa deve essere un sottoinsieme proprio dei semi della riga (almeno 1 resta nella riga sorgente). Per rinomina/stato/ordina/semi vengono letti dalla riga viva.`,
+    }),
+  ),
+  aggiungi: Type.Optional(
+    Type.Array(SeedRefSchema, {
+      maxItems: FILM_PROPOSAL_MAX_SEEDS,
+      description: `Solo per tipo='semi': semi da aggiungere alla riga (chiavi tipizzate \`movie:<id>\` | \`tv:<id>\`, { tmdbId, medium } o tmdbId nudo solo su righe agente). Almeno uno tra \`aggiungi\` e \`togli\` deve essere non vuoto.`,
+    }),
+  ),
+  togli: Type.Optional(
+    Type.Array(SeedRefSchema, {
+      maxItems: FILM_PROPOSAL_MAX_SEEDS,
+      description: `Solo per tipo='semi': semi da togliere dalla riga (chiavi tipizzate \`movie:<id>\` | \`tv:<id>\`, { tmdbId, medium } o tmdbId nudo solo su righe agente). Almeno uno tra \`aggiungi\` e \`togli\` deve essere non vuoto.`,
     }),
   ),
   acceso: Type.Optional(
@@ -2723,6 +2737,8 @@ function compactProposalTitle(
     raw = `Separa "${clip(nome.trim(), 24)}" da "${label}"`;
   else if (tipo === "unisci")
     raw = `Unisci righe in "${clip(nome.trim(), 32)}"`;
+  else if (tipo === "semi")
+    raw = `Semi di "${label}"`;
   else
     raw =
       posizione !== undefined
@@ -5403,7 +5419,7 @@ export function createTools(
       name: "proponi_modifica",
       label: FILM_TOOL_LABELS.proponi_modifica!,
       description:
-        "Propone una modifica spontanea di una riga tramite card HITL modificabile `film.proposta` (`tipo`: crea | rinomina | stato | ordina | separa | unisci) con anteprima poster, nome modificabile (max 32), chip semi (con il medium esatto: «Serie · New Girl») e posizione. Ogni seme accetta `{ tmdbId, medium }`, una chiave tipizzata (`tv:1420`) o un tmdbId nudo: passa la chiave o il medium quando lo conosci (dai `semiChiavi` di `righe` o dai `semi`), altrimenti un id condiviso tra film e serie viene rifiutato con `medium_ambiguo`. Alla conferma la cura viene scritta con le chiavi tipizzate (`movie:<id>` | `tv:<id>`). Per separare semi da una riga del motore usa `tipo: \"separa\"`; per fondere due righe esistenti nella prima usa `tipo: \"unisci\"` con `righe: [id1, id2]` e `nome`. NON scrive nulla su YACA né compila finché l'utente non conferma.",
+        "Propone una modifica spontanea di una riga tramite card HITL modificabile `film.proposta` (`tipo`: crea | rinomina | stato | ordina | separa | unisci | semi) con anteprima poster, nome modificabile (max 32), chip semi (con il medium esatto: «Serie · New Girl») e posizione. Ogni seme accetta `{ tmdbId, medium }`, una chiave tipizzata (`tv:1420`) o un tmdbId nudo: passa la chiave o il medium quando lo conosci (dai `semiChiavi` di `righe` o dai `semi`), altrimenti un id condiviso tra film e serie viene rifiutato con `medium_ambiguo`. Alla conferma la cura viene scritta con le chiavi tipizzate (`movie:<id>` | `tv:<id>`). Per separare semi da una riga del motore usa `tipo: \"separa\"`; per fondere due righe esistenti nella prima usa `tipo: \"unisci\"` con `righe: [id1, id2]` e `nome`; per aggiungere/togliere semi su una riga esistente usa `tipo: \"semi\"` con `rowId`, `aggiungi?`, `togli?` (sulle righe motore solo chiavi tipizzate o `{ tmdbId, medium }`, mai numeri nudi). NON scrive nulla su YACA né compila finché l'utente non conferma.",
       parameters: ProposeChangeParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ProposeChangeParamsSchema>) {
         const instanceId = ctx.instanceId;
@@ -5830,8 +5846,171 @@ export function createTools(
 
           let semi: FilmProposalSeed[];
           let semiRiga: FilmProposalSeed[] | undefined;
+          let aggiungi: FilmProposalSeed[] | undefined;
+          let togli: FilmProposalSeed[] | undefined;
 
-          if (params.tipo === "separa") {
+          if (params.tipo === "semi") {
+            const rawAggiungi = Array.isArray(params.aggiungi) ? params.aggiungi : [];
+            const rawTogli = Array.isArray(params.togli) ? params.togli : [];
+            if (rawAggiungi.length === 0 && rawTogli.length === 0) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message:
+                  "Indica almeno un seme in `aggiungi` o `togli` per proporre la correzione dei semi.",
+              });
+            }
+            if (
+              rawAggiungi.length > FILM_PROPOSAL_MAX_SEEDS ||
+              rawTogli.length > FILM_PROPOSAL_MAX_SEEDS
+            ) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: `Ogni lista (\`aggiungi\`/\`togli\`) può contenere al massimo ${FILM_PROPOSAL_MAX_SEEDS} semi.`,
+              });
+            }
+
+            const parsedAdd = parseSeedRefs(rawAggiungi);
+            if (!parsedAdd.ok) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: parsedAdd.message,
+              });
+            }
+            const parsedRemove = parseSeedRefs(rawTogli);
+            if (!parsedRemove.ok) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: parsedRemove.message,
+              });
+            }
+
+            if (origine === "motore") {
+              for (const [label, refs] of [
+                ["aggiungi", parsedAdd.refs],
+                ["togli", parsedRemove.refs],
+              ] as const) {
+                for (const ref of refs) {
+                  if (!ref.medium) {
+                    return textResult({
+                      status: "error",
+                      code: "richiesta_non_valida",
+                      message: `Sulle righe del motore \`${label}\` accetta solo chiavi tipizzate (\`movie:<id>\` | \`tv:<id>\`) o \`{ tmdbId, medium }\`, mai numeri nudi (seme TMDB ${ref.tmdbId}).`,
+                    });
+                  }
+                }
+              }
+            }
+
+            const refIdent = (ref: SeedRef) =>
+              ref.medium ? chiaveSeme(ref.medium, ref.tmdbId) : `n:${ref.tmdbId}`;
+            const sameRef = (a: SeedRef, b: SeedRef) =>
+              a.medium && b.medium
+                ? a.medium === b.medium && a.tmdbId === b.tmdbId
+                : a.tmdbId === b.tmdbId;
+
+            for (const add of parsedAdd.refs) {
+              if (parsedRemove.refs.some((rem) => sameRef(add, rem))) {
+                return textResult({
+                  status: "error",
+                  code: "richiesta_non_valida",
+                  message: `Il seme TMDB ${add.tmdbId} non può comparire sia in \`aggiungi\` sia in \`togli\`.`,
+                });
+              }
+            }
+
+            const removeRefs: SeedRef[] = [];
+            for (const ref of parsedRemove.refs) {
+              const matches = ref.medium
+                ? rowRefs.filter(
+                    (r) =>
+                      r.medium !== undefined &&
+                      chiaveSeme(r.medium, r.tmdbId) === chiaveSeme(ref.medium!, ref.tmdbId),
+                  )
+                : rowRefs.filter((r) => r.tmdbId === ref.tmdbId);
+              if (matches.length === 0) {
+                return textResult({
+                  status: "error",
+                  code: "richiesta_non_valida",
+                  message: `Il seme TMDB ${ref.tmdbId} non appartiene alla riga "${nomeAttuale}".`,
+                });
+              }
+              if (matches.length > 1) {
+                return textResult({
+                  status: "error",
+                  code: "richiesta_non_valida",
+                  message: `Il seme ${ref.tmdbId} esiste in due medium nella riga "${nomeAttuale}": usa la chiave tipizzata (movie:<id> o tv:<id>).`,
+                });
+              }
+              const match = matches[0]!;
+              if (!removeRefs.some((r) => refIdent(r) === refIdent(match))) {
+                removeRefs.push(match);
+              }
+            }
+
+            for (const ref of parsedAdd.refs) {
+              if (rowRefs.some((r) => sameRef(r, ref))) {
+                return textResult({
+                  status: "error",
+                  code: "richiesta_non_valida",
+                  message: `Il seme TMDB ${ref.tmdbId} è già presente nella riga "${nomeAttuale}".`,
+                });
+              }
+            }
+
+            const resultingRefs = anteprimaSemiRiga(
+              rowRefs,
+              parsedAdd.refs,
+              removeRefs,
+            );
+            if (resultingRefs.length === 0) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: `La riga "${nomeAttuale}" deve mantenere almeno 1 seme.`,
+              });
+            }
+            if (resultingRefs.length > FILM_PROPOSAL_MAX_SEEDS) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: `La modifica supera il limite di ${FILM_PROPOSAL_MAX_SEEDS} semi per riga (${resultingRefs.length} semi).`,
+              });
+            }
+
+            const enrichedRow = await enrichProposalSeeds(
+              detail,
+              instanceId,
+              rowRefs,
+              rowMedium ?? undefined,
+            );
+            const enrichedAdd = await enrichProposalSeeds(
+              detail,
+              instanceId,
+              parsedAdd.refs,
+            );
+            const byIdent = new Map(
+              enrichedRow.map((s) => [
+                s.medium ? chiaveSeme(s.medium, s.tmdbId) : `n:${s.tmdbId}`,
+                s,
+              ]),
+            );
+            const enrichedRemove = removeRefs
+              .map((ref) => {
+                const direct = byIdent.get(refIdent(ref));
+                if (direct) return direct;
+                const byId = enrichedRow.filter((s) => s.tmdbId === ref.tmdbId);
+                return byId.length === 1 ? byId[0] : undefined;
+              })
+              .filter((s): s is FilmProposalSeed => s !== undefined);
+
+            semi = enrichedRow;
+            aggiungi = enrichedAdd;
+            togli = enrichedRemove;
+          } else if (params.tipo === "separa") {
             const rawExtract = Array.isArray(params.semi) ? params.semi : [];
             if (rawExtract.length === 0) {
               return textResult({
@@ -5952,6 +6131,8 @@ export function createTools(
             ...(ordineCorrente.length > 0 ? { ordineCorrente } : {}),
             semi,
             ...(semiRiga ? { semiRiga } : {}),
+            ...(aggiungi ? { aggiungi } : {}),
+            ...(togli ? { togli } : {}),
             ...(profileId ? { profileId } : {}),
           };
 
@@ -5969,6 +6150,8 @@ export function createTools(
             rowId,
             nome,
             countSemi: semi.length,
+            ...(aggiungi ? { countAggiungi: aggiungi.length } : {}),
+            ...(togli ? { countTogli: togli.length } : {}),
             ...(params.tipo === "stato" ? { acceso: params.acceso } : {}),
             ...(posizione !== undefined ? { posizione } : {}),
             summary: `Proposta inviata (${params.tipo}) per "${nomeAttuale}". Nessuna modifica è stata applicata: aspetta la conferma dell'utente.`,
