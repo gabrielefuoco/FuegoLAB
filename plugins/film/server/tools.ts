@@ -4233,11 +4233,19 @@ export function createTools(
         return runCall(async (instanceId) => {
           const profileId = params.profileId?.trim() || undefined;
           const qs = buildQuery({ profileId });
-          const statePayload = asRecord(
-            await yaca.requestForInstance(instanceId, `/api/agent/v1/state${qs}`, {
+          // Avvia `/state` e `/seeds` in parallelo: sono indipendenti e riduce la latenza
+          // complessiva di `stato`. Il fallimento di `/seeds` resta best-effort.
+          const [stateRaw, seedsRaw] = await Promise.all([
+            yaca.requestForInstance(instanceId, `/api/agent/v1/state${qs}`, {
               method: "GET",
             }),
-          );
+            yaca
+              .requestForInstance(instanceId, `/api/agent/v1/seeds${qs}`, {
+                method: "GET",
+              })
+              .catch(() => null),
+          ]);
+          const statePayload = asRecord(stateRaw);
           const profileName = asString(asRecord(statePayload.profilo).nome);
           const documenti = profileName
             ? resolveProfileDocuments(
@@ -4247,34 +4255,31 @@ export function createTools(
             : undefined;
 
           // Conteggio dei titoli visti senza voto con la stessa logica di `proponi_voti`.
-          // Best-effort: se `/seeds` non è disponibile non blocca lo stato del profilo.
           let voti: { vistiSenzaVoto: number; esempi: string[] } | undefined;
           let ignoratiFromSeeds: YacaIgnorato[] | undefined;
-          try {
-            const seedsPayload = asRecord(
-              await yaca.requestForInstance(instanceId, `/api/agent/v1/seeds${qs}`, {
-                method: "GET",
-              }),
-            );
-            if (Array.isArray(seedsPayload.ignorati)) {
-              ignoratiFromSeeds = normalizeYacaIgnorati(seedsPayload.ignorati);
+          if (seedsRaw !== null) {
+            try {
+              const seedsPayload = asRecord(seedsRaw);
+              if (Array.isArray(seedsPayload.ignorati)) {
+                ignoratiFromSeeds = normalizeYacaIgnorati(seedsPayload.ignorati);
+              }
+              if (Array.isArray(seedsPayload.semi)) {
+                const { seeds } = collectUnvotedWatchedSeeds(seedsPayload.semi, {
+                  profileId,
+                  ctx,
+                  database: deps.database,
+                  ignorati: ignoratiFromSeeds ?? statePayload.ignorati,
+                });
+                voti = {
+                  vistiSenzaVoto: seeds.length,
+                  esempi: seeds
+                    .slice(0, MAX_VOTE_EXAMPLES)
+                    .map((seed) => seed.titolo ?? seed.chiave ?? String(seed.tmdbId)),
+                };
+              }
+            } catch {
+              // Nessun blocco su `stato` se l'elaborazione dei semi fallisce.
             }
-            if (Array.isArray(seedsPayload.semi)) {
-              const { seeds } = collectUnvotedWatchedSeeds(seedsPayload.semi, {
-                profileId,
-                ctx,
-                database: deps.database,
-                ignorati: ignoratiFromSeeds ?? statePayload.ignorati,
-              });
-              voti = {
-                vistiSenzaVoto: seeds.length,
-                esempi: seeds
-                  .slice(0, MAX_VOTE_EXAMPLES)
-                  .map((seed) => seed.titolo ?? seed.chiave ?? String(seed.tmdbId)),
-              };
-            }
-          } catch {
-            // Nessun blocco su `stato` se `/seeds` fallisce momentaneamente.
           }
 
           const allIgnorati = Array.isArray(statePayload.ignorati)

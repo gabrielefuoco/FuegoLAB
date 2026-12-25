@@ -213,6 +213,8 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         baseUrl: "https://yaca.test",
         fetchImpl,
         getSecret: () => "tok-voti",
+        // Il test cambia in-place la risposta del mock `/seeds` tra due chiamate ravvicinate.
+        readCacheTtlMs: 0,
       });
       const tools = createTools(
         makeCtx({
@@ -345,6 +347,8 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         baseUrl: "https://yaca.test",
         fetchImpl,
         getSecret: () => "tok-voti",
+        // Il test cambia in-place la risposta del mock `/seeds` tra due chiamate ravvicinate.
+        readCacheTtlMs: 0,
       });
       const tools = createTools(
         makeCtx({
@@ -431,6 +435,8 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         baseUrl: "https://yaca.test",
         fetchImpl,
         getSecret: () => "tok-voti",
+        // Il test cambia in-place la risposta del mock `/seeds` tra due chiamate ravvicinate.
+        readCacheTtlMs: 0,
       });
       const app = createFilmBackendApp({
         db,
@@ -581,6 +587,8 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         baseUrl: "https://yaca.test",
         fetchImpl,
         getSecret: () => "tok-voti",
+        // Il test cambia in-place la risposta del mock `/seeds` tra due chiamate ravvicinate.
+        readCacheTtlMs: 0,
       });
       const app = createFilmBackendApp({
         db,
@@ -902,6 +910,8 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         baseUrl: "https://yaca.test",
         fetchImpl,
         getSecret: () => "tok-voti",
+        // Il test cambia in-place la risposta del mock `/seeds` tra due chiamate ravvicinate.
+        readCacheTtlMs: 0,
       });
       const app = createFilmBackendApp({
         db,
@@ -1044,6 +1054,8 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         baseUrl: "https://yaca.test",
         fetchImpl,
         getSecret: () => "tok-voti",
+        // Il test cambia in-place la risposta del mock `/seeds` tra due chiamate ravvicinate.
+        readCacheTtlMs: 0,
       });
       const run = async (turnId: string, params: Record<string, unknown> = {}) => {
         const tools = createTools(
@@ -1116,6 +1128,8 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         baseUrl: "https://yaca.test",
         fetchImpl,
         getSecret: () => "tok-voti",
+        // Il test cambia in-place la risposta del mock `/seeds` tra due chiamate ravvicinate.
+        readCacheTtlMs: 0,
       });
       const app = createFilmBackendApp({
         db,
@@ -1213,6 +1227,8 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
         baseUrl: "https://yaca.test",
         fetchImpl,
         getSecret: () => "tok-voti",
+        // Il test cambia in-place la risposta del mock `/seeds` tra due chiamate ravvicinate.
+        readCacheTtlMs: 0,
       });
       const app = createFilmBackendApp({
         db,
