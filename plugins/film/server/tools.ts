@@ -84,6 +84,7 @@ import {
   isYacaProfileTipo,
   normalizzaSemiChiavi,
   normalizeYacaIgnorati,
+  normalizeYacaRisoluzioniSospette,
   normalizeYacaSeeds,
   type YacaClient,
   type YacaExploreEntry,
@@ -130,6 +131,8 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   ignora_seme: "Ignoro il seme...",
   togli_ignora_seme: "Ripristino il seme ignorato...",
   override_medium_seme: "Correggo il medium del seme...",
+  override_item_libreria: "Correggo l'item in libreria...",
+  rimuovi_item_libreria: "Rimuovo l'item dalla libreria...",
   profili: "Leggo i profili dell'account...",
   crea_profilo: "Creo il profilo...",
   rinomina_profilo: "Rinomino il profilo...",
@@ -1301,6 +1304,67 @@ const RemoveWatchlistParamsSchema = Type.Object({
   ),
 });
 
+const OverrideLibraryItemParamsSchema = Type.Object({
+  itemId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 256,
+      description:
+        "Id raw dell'item in libreria (es. `tmdb:12477`, `tt0133093`, ObjectId) oppure chiave canonica (`movie:<id>`/`tv:<id>`).",
+    }),
+  ),
+  chiave: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        "Chiave canonica alternativa a `itemId` (`movie:<id>` oppure `tv:<id>`, es. `tv:12477`).",
+    }),
+  ),
+  medium: Type.Optional(
+    Type.Union([Type.Literal("movie"), Type.Literal("series"), Type.Literal("tv")], {
+      description: "Nuovo medium corretto (`movie`, `series` o `tv`).",
+    }),
+  ),
+  tmdbId: Type.Optional(SeedIdSchema),
+  a: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        "Chiave canonica di destinazione alternativa a `medium`/`tmdbId` (`movie:<id>` oppure `tv:<id>`).",
+    }),
+  ),
+  motivo: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 240,
+      description: "Motivo leggibile dell'override.",
+    }),
+  ),
+  profileId: OptionalProfileId,
+});
+
+const RemoveLibraryItemParamsSchema = Type.Object({
+  itemId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 256,
+      description:
+        "Id raw dell'item in libreria oppure chiave canonica (`movie:<id>`/`tv:<id>`).",
+    }),
+  ),
+  chiave: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        "Chiave canonica alternativa a `itemId` (`movie:<id>` oppure `tv:<id>`).",
+    }),
+  ),
+  profileId: OptionalProfileId,
+});
+
 const RemoveWatchedParamsSchema = Type.Object({
   conferma: Type.Optional(
     Type.Boolean({
@@ -1651,6 +1715,17 @@ interface CompactRowSeedDetail {
   anime: boolean;
 }
 
+interface CompactRowTitleDetail {
+  chiave: string;
+  tmdbId?: number;
+  medium: FilmMedium;
+  titolo: string | null;
+  anno: string | null;
+  generi: string[];
+  voto?: number | null;
+  anime: boolean;
+}
+
 function normalizeAnnoString(raw: unknown): string | null {
   if (typeof raw === "number" && Number.isFinite(raw)) {
     return String(Math.trunc(raw));
@@ -1684,6 +1759,52 @@ function compactRowSeedDetail(
     titolo: titleDisplayName(d) ?? null,
     generi,
     anno: normalizeAnnoString(d.anno ?? d.year ?? d.releaseInfo),
+    anime,
+  };
+}
+
+function compactRowTitleDetail(
+  raw: unknown,
+  fallbackMedium: FilmMedium | null,
+): CompactRowTitleDetail | null {
+  const key = canonicalTitleKey(raw, fallbackMedium);
+  if (!key) return null;
+  const d = asRecord(raw);
+  const parsed = parseChiaveSeme(key);
+  const tmdbId =
+    typeof d.tmdbId === "number" && Number.isSafeInteger(d.tmdbId) && d.tmdbId > 0
+      ? d.tmdbId
+      : parsed?.tmdbId;
+  const medium: FilmMedium =
+    parsed?.medium ?? normalizeFilmMedium(d.medium ?? d.type) ?? fallbackMedium ?? "movie";
+  const generi = extractStringList(d.generi ?? d.genres);
+  const originalLang = asString(d.original_language ?? d.linguaOriginale)?.toLowerCase();
+  const isJaAnimation =
+    originalLang === "ja" &&
+    generi.some((g) => {
+      const lower = g.trim().toLowerCase();
+      return lower === "animation" || lower === "animazione";
+    });
+  const anime =
+    typeof d.anime === "boolean"
+      ? d.anime
+      : typeof d._isAnime === "boolean"
+        ? d._isAnime
+        : hasAnimeGenre(generi) || isJaAnimation;
+  const voto =
+    typeof d.voto === "number" && Number.isFinite(d.voto)
+      ? d.voto
+      : d.voto === null
+        ? null
+        : undefined;
+  return {
+    chiave: key,
+    ...(tmdbId !== undefined ? { tmdbId } : {}),
+    medium,
+    titolo: titleDisplayName(d) ?? null,
+    anno: normalizeAnnoString(d.anno ?? d.year ?? d.releaseInfo),
+    generi,
+    ...(voto !== undefined ? { voto } : {}),
     anime,
   };
 }
@@ -1945,6 +2066,7 @@ function analyzeHomeSnapshot(
     esclusiKeys?: Set<string>;
     animeEsclusi?: Map<string, string>;
     seedDetailTitles?: Map<string, string>;
+    noAnimeConstraint?: string | null;
   },
 ) {
   const seedTitles = new Map<string, string>();
@@ -1963,6 +2085,7 @@ function analyzeHomeSnapshot(
     medium: string;
     titoliSet: Set<string>;
     titoliLabel: Map<string, string>;
+    titoliDettagli: CompactRowTitleDetail[];
     semiSet: Set<string>;
     semiTmdbIds: Set<number>;
   }> = [];
@@ -2010,6 +2133,12 @@ function analyzeHomeSnapshot(
       }
     }
 
+    const titoliDettagli: CompactRowTitleDetail[] = Array.isArray(row.titoliDettagli)
+      ? row.titoliDettagli
+          .map((item) => compactRowTitleDetail(item, rowMedium))
+          .filter((item): item is CompactRowTitleDetail => item !== null)
+      : [];
+
     analyzedRows.push({
       rowId,
       nome,
@@ -2018,6 +2147,7 @@ function analyzeHomeSnapshot(
       medium: mediumStr,
       titoliSet,
       titoliLabel,
+      titoliDettagli,
       semiSet,
       semiTmdbIds,
     });
@@ -2199,19 +2329,33 @@ function analyzeHomeSnapshot(
   const animeEsclusi = options.animeEsclusi ?? new Map<string, string>();
   const seedDetailTitles = options.seedDetailTitles ?? new Map<string, string>();
 
-  // 5. Violazioni dei vincoli (`vincoli` / `escludiSemi`) dentro tutte le righe analizzate.
-  // Non duplica i `semiScoperti` (qui controlliamo solo i semi effettivamente dentro le righe).
+  // 5. Violazioni dei vincoli (`vincoli` / `escludiSemi`) dentro tutte le righe analizzate:
+  // controlla sia i semi sia (quando YACA li fornisce con `?dettagli=1`) i `titoliDettagli`
+  // serviti dalla riga, così un titolo anime servito da un seme non anime viene comunque
+  // segnalato. Non duplica i `semiScoperti`.
   const violazioniVincolo: Array<{
     rowId: string;
     nome: string;
     stato: string;
-    titoli: Array<{ chiave: string; titolo: string | null; motivo: string }>;
+    titoli: Array<{
+      chiave: string;
+      titolo: string | null;
+      motivo: string;
+      sorgente?: "servito";
+    }>;
   }> = [];
   let totaleViolazioniVincolo = 0;
+  const noAnimeConstraint = options.noAnimeConstraint ?? null;
 
-  if (esclusiKeys.size > 0 || animeEsclusi.size > 0) {
+  if (esclusiKeys.size > 0 || animeEsclusi.size > 0 || noAnimeConstraint !== null) {
     for (const row of analyzedRows) {
-      const titoliViolati: Array<{ chiave: string; titolo: string | null; motivo: string }> = [];
+      const titoliViolati: Array<{
+        chiave: string;
+        titolo: string | null;
+        motivo: string;
+        sorgente?: "servito";
+      }> = [];
+      const seenKeys = new Set<string>();
       for (const key of row.semiSet) {
         const keyLower = key.toLowerCase();
         const parsed = parseChiaveSeme(key);
@@ -2222,6 +2366,7 @@ function analyzeHomeSnapshot(
           animeEsclusi.get(keyLower) ??
           (parsed !== null ? animeEsclusi.get(`#${parsed.tmdbId}`) : undefined);
         if (!isManualExcluded && !animeReason) continue;
+        seenKeys.add(keyLower);
         const titolo =
           seedDetailTitles.get(keyLower) ??
           seedTitles.get(key) ??
@@ -2233,6 +2378,34 @@ function analyzeHomeSnapshot(
           motivo: isManualExcluded ? "escludiSemi" : animeReason!,
         });
       }
+
+      for (const item of row.titoliDettagli) {
+        const keyLower = item.chiave.toLowerCase();
+        if (seenKeys.has(keyLower)) continue;
+        const parsed = parseChiaveSeme(item.chiave);
+        const isManualExcluded =
+          esclusiKeys.has(keyLower) ||
+          (parsed !== null && esclusiKeys.has(String(parsed.tmdbId)));
+        const isAnimeServed =
+          noAnimeConstraint !== null &&
+          (item.anime === true ||
+            hasAnimeGenre(item.generi) ||
+            animeEsclusi.has(keyLower) ||
+            (parsed !== null && animeEsclusi.has(`#${parsed.tmdbId}`)));
+        if (!isManualExcluded && !isAnimeServed) continue;
+        seenKeys.add(keyLower);
+        titoliViolati.push({
+          chiave: item.chiave,
+          titolo:
+            item.titolo ??
+            row.titoliLabel.get(item.chiave) ??
+            seedTitles.get(item.chiave) ??
+            null,
+          motivo: isManualExcluded ? "escludiSemi" : `vincolo: ${noAnimeConstraint}`,
+          sorgente: "servito",
+        });
+      }
+
       if (titoliViolati.length > 0) {
         totaleViolazioniVincolo += titoliViolati.length;
         violazioniVincolo.push({
@@ -2794,6 +2967,7 @@ function compactPreviewCard(raw: unknown) {
     ...(voto !== undefined ? { voto } : {}),
     ...(durata !== undefined ? { durata } : {}),
     ...(typeof c.badgeIta === "boolean" ? { badgeIta: c.badgeIta } : {}),
+    ...(typeof c.anime === "boolean" ? { anime: c.anime } : {}),
   };
 }
 
@@ -2966,7 +3140,7 @@ function compactLibraryItem(raw: unknown) {
       ? item.rating
       : undefined;
 
-  let risoluzione: { ok: boolean; motivo?: string } | undefined;
+  let risoluzione: { ok: boolean; motivo?: string; override?: boolean } | undefined;
   if (item.risoluzione && typeof item.risoluzione === "object") {
     const ris = asRecord(item.risoluzione);
     if (typeof ris.ok === "boolean") {
@@ -2974,6 +3148,22 @@ function compactLibraryItem(raw: unknown) {
       risoluzione = {
         ok: ris.ok,
         ...(motivo ? { motivo } : {}),
+        ...(typeof ris.override === "boolean" ? { override: ris.override } : {}),
+      };
+    }
+  }
+
+  let override: { da: string; a: string; motivo: string | null; il: string | null } | undefined;
+  if (item.override && typeof item.override === "object") {
+    const ov = asRecord(item.override);
+    const da = asString(ov.da);
+    const a = asString(ov.a);
+    if (da && a) {
+      override = {
+        da,
+        a,
+        motivo: asString(ov.motivo) ?? null,
+        il: asString(ov.il) ?? null,
       };
     }
   }
@@ -2991,6 +3181,7 @@ function compactLibraryItem(raw: unknown) {
     ...(tmdbId !== undefined ? { tmdbId } : {}),
     ...(rating !== undefined ? { rating } : {}),
     ...(risoluzione ? { risoluzione } : {}),
+    ...(override ? { override } : {}),
   };
 }
 
@@ -3546,7 +3737,7 @@ export function createTools(
       name: "stato",
       label: FILM_TOOL_LABELS.stato!,
       description:
-        "Legge lo stato compatto del profilo attivo (o di `profileId`): profilo (id, nome, tipo, attivo), conteggi dei semi, `ignorati` (lista di `{ chiave, titolo, motivo, il }`, max 20 con `ignoratiTotale`), elenco sintetico delle righe con conteggio semi e stato, versione della cura, esito dell'ultima compilazione, `segnaliDopo`, versioni del grafo, `documenti` (slug, path ed esistenza di `gusti.md` e `scelte.md`, senza contenuto) e `voti` (`vistiSenzaVoto` ed `esempi`, esclusi i titoli già in un post voti aperto o ignorati).",
+        "Legge lo stato compatto del profilo attivo (o di `profileId`): profilo (id, nome, tipo, attivo), conteggi dei semi, `ignorati` (lista di `{ chiave, titolo, motivo, il }`, max 20 con `ignoratiTotale`), `libreriaSospette` (`{ totale, esempi }` da `/state.risoluzioniSospette`, con `chiaveSuggerita`, `alternative`, `ignorato` quando presenti), elenco sintetico delle righe con conteggio semi e stato, versione della cura, esito dell'ultima compilazione, `segnaliDopo`, versioni del grafo, `documenti` (slug, path ed esistenza di `gusti.md` e `scelte.md`, senza contenuto) e `voti` (`vistiSenzaVoto` ed `esempi`, esclusi i titoli già in un post voti aperto o ignorati).",
       parameters: StateParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof StateParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -3600,12 +3791,20 @@ export function createTools(
             ? normalizeYacaIgnorati(statePayload.ignorati)
             : (ignoratiFromSeeds ?? []);
           const ignorati = allIgnorati.slice(0, MAX_IGNORATI);
+          const allSospette = normalizeYacaRisoluzioniSospette(
+            statePayload.risoluzioniSospette,
+          );
+          const libreriaSospette = {
+            totale: allSospette.length,
+            esempi: allSospette.slice(0, MAX_SUSPICIOUS_LIBRARY_EXAMPLES),
+          };
 
           return {
             ...statePayload,
             ignorati,
             ignoratiTotale: allIgnorati.length,
             ...(allIgnorati.length > MAX_IGNORATI ? { ignoratiTroncato: true } : {}),
+            libreriaSospette,
             ...(documenti ? { documenti } : {}),
             ...(voti ? { voti } : {}),
           };
@@ -3652,7 +3851,7 @@ export function createTools(
       name: "righe",
       label: FILM_TOOL_LABELS.righe!,
       description:
-        `Legge le righe dell'istantanea viva con i titoli dentro: \`rowId\`, \`nome\`, \`ordine\`, \`origine\` (motore|agente), \`stato\` (accesa|spenta), \`medium\`, \`semi\` (tmdbId), \`semiChiavi\` (chiavi canoniche allineate a \`semi\`: \`movie:<id>\` | \`tv:<id>\`, da passare a \`proponi_modifica\` e \`scrivi_cura\`), \`totaleTitoli\`, \`titoliTroncati\` e i \`titoli\`. Usa \`titoliMax\` (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}; 0 = solo nomi e conteggi; alias retrocompatibile \`maxTitoliPerRiga\`). Con \`dettagliSemi: true\` (o \`dettagli: true\`) passa \`?dettagli=1\` a YACA (fallback batch \`POST /api/agent/v1/semi/dettagli\` se assente) e riporta per ogni riga \`anime\` (conteggio semi anime) e \`semiDettagli: [{ chiave, titolo, generi, anno, anime }]\`.`,
+        `Legge le righe dell'istantanea viva con i titoli dentro: \`rowId\`, \`nome\`, \`ordine\`, \`origine\` (motore|agente), \`stato\` (accesa|spenta), \`medium\`, \`semi\` (tmdbId), \`semiChiavi\` (chiavi canoniche allineate a \`semi\`: \`movie:<id>\` | \`tv:<id>\`, da passare a \`proponi_modifica\` e \`scrivi_cura\`), \`totaleTitoli\`, \`titoliTroncati\` e i \`titoli\`. Usa \`titoliMax\` (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}; 0 = solo nomi e conteggi; alias retrocompatibile \`maxTitoliPerRiga\`). Con \`dettagliSemi: true\` (o \`dettagli: true\`) passa \`?dettagli=1\` a YACA: quando YACA fornisce \`titoliDettagli\`/\`titoliTotale\`, riporta per ogni riga \`titoliTotale\`, \`titoliDettagli\` (compatti, troncati a \`titoliMax\`), \`anime\` (conteggio titoli anime serviti + semi anime) e \`semiDettagli\` (con fallback batch \`POST /api/agent/v1/semi/dettagli\` se \`semiDettagli\` assente).`,
       parameters: RowsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof RowsParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -3721,11 +3920,31 @@ export function createTools(
                 .map((key) => fallbackBatchMap.get(key.toLowerCase()) ?? null)
                 .filter((item): item is CompactRowSeedDetail => item !== null);
             }
-            const anime = semiDettagli.filter((item) => item.anime).length;
+            const hasTitoliDettagli = Array.isArray(row.titoliDettagli);
+            const allTitoliDettagli: CompactRowTitleDetail[] = hasTitoliDettagli
+              ? (row.titoliDettagli as unknown[])
+                  .map((item) => compactRowTitleDetail(item, fallbackMedium))
+                  .filter((item): item is CompactRowTitleDetail => item !== null)
+              : [];
+            const titoliTotale =
+              typeof row.titoliTotale === "number" && Number.isFinite(row.titoliTotale)
+                ? row.titoliTotale
+                : hasTitoliDettagli
+                  ? allTitoliDettagli.length
+                  : base.totaleTitoli;
+            const animeSemi = semiDettagli.filter((item) => item.anime).length;
+            const animeTitoli = allTitoliDettagli.filter((item) => item.anime).length;
+            const anime = hasTitoliDettagli ? animeTitoli + animeSemi : animeSemi;
             return {
               ...base,
               anime,
               semiDettagli,
+              ...(hasTitoliDettagli
+                ? {
+                    titoliTotale,
+                    titoliDettagli: allTitoliDettagli.slice(0, maxTitoli),
+                  }
+                : {}),
             };
           });
           return {
@@ -3881,7 +4100,7 @@ export function createTools(
       name: "anteprima",
       label: FILM_TOOL_LABELS.anteprima!,
       description:
-        "Esegue l'anteprima di una ricerca in sintassi YACA (`prompt` o `testo`), di un catalogo (`id` o `filters`) oppure di una riga dell'istantanea viva (`rowId`, mappato automaticamente su `catalog_id` e `type` della riga). Risponde con errore esplicito se l'id è sconosciuto o il `type` è incoerente/indeducibile (mai `total: 0` silenzioso). Restituisce fino a 20 card compatte (titolo, anno, poster, type, voto, durata, badgeIta) e la diagnosi (oppure intenti/queries/motivi per la sintassi YACA).",
+        "Esegue l'anteprima di una ricerca in sintassi YACA (`prompt` o `testo`), di un catalogo (`id` o `filters`) oppure di una riga dell'istantanea viva (`rowId`, mappato automaticamente su `catalog_id` e `type` della riga). Risponde con errore esplicito se l'id è sconosciuto o il `type` è incoerente/indeducibile (mai `total: 0` silenzioso). Restituisce fino a 20 card compatte (titolo, anno, poster, type, voto, durata, badgeIta, anime) e la diagnosi (oppure intenti/queries/motivi per la sintassi YACA).",
       parameters: PreviewParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof PreviewParamsSchema>) {
         const prompt = params.prompt?.trim();
@@ -4137,13 +4356,21 @@ export function createTools(
       name: "analizza_home",
       label: FILM_TOOL_LABELS.analizza_home!,
       description:
-        "Analizza in locale la qualità dell'istantanea viva (`GET /api/agent/v1/rows` con `semiChiavi` tipizzate e `GET /api/agent/v1/seeds`) per individuare: righe vuote o quasi, righe dell'agente con set di semi identici/sottoinsiemi/sovrapposti, coppie di righe con titoli in comune (conteggio e 2–3 esempi) e semi positivi del profilo scoperti. Accetta `vincoli` (es. `[\"no anime\"]` letti da `gusti.md`) ed `escludiSemi` (chiavi `movie:<id>`/`tv:<id>`): controlla i semi di tutte le righe analizzate (accese; spente solo con `includiSpente`) segnalando `violazioniVincolo: [{ rowId, nome, stato, titoli: [{ chiave, titolo, motivo }] }]` (con `totali.violazioniVincolo`), e sposta i semi scoperti esclusi in `esclusiDaVincolo` senza duplicare `semiScoperti`. Con `dettagliSemi: true` restituisce per ogni riga i semi con `{ chiave, titolo, anno, generi, medium, anime? }`: usa in blocco `POST /api/agent/v1/semi/dettagli` (chunk ≤100 chiavi) e ricade sulla cache locale di `detail` solo per i mancanti (max 60 fallback, concorrenza limitata). Ogni lista troncata riporta `troncato`/`totale`. Chiamalo prima di creare nuove righe, per l'audit di coerenza e dopo `compila`.",
+        "Analizza in locale la qualità dell'istantanea viva (`GET /api/agent/v1/rows` con `semiChiavi` tipizzate e `GET /api/agent/v1/seeds`) per individuare: righe vuote o quasi, righe dell'agente con set di semi identici/sottoinsiemi/sovrapposti, coppie di righe con titoli in comune (conteggio e 2–3 esempi) e semi positivi del profilo scoperti. Accetta `vincoli` (es. `[\"no anime\"]` letti da `gusti.md`) ed `escludiSemi` (chiavi `movie:<id>`/`tv:<id>`): passa `?dettagli=1` a YACA e controlla sia i semi sia i `titoliDettagli` serviti di tutte le righe analizzate (accese; spente solo con `includiSpente`), segnalando `violazioniVincolo: [{ rowId, nome, stato, titoli: [{ chiave, titolo, motivo, sorgente? }] }]` (con `totali.violazioniVincolo`; fallback ai soli semi se `titoliDettagli` assente) e spostando i semi scoperti esclusi in `esclusiDaVincolo` senza duplicare `semiScoperti`. Con `dettagliSemi: true` restituisce per ogni riga i semi con `{ chiave, titolo, anno, generi, medium, anime? }`: usa in blocco `POST /api/agent/v1/semi/dettagli` (chunk ≤100 chiavi) e ricade sulla cache locale di `detail` solo per i mancanti (max 60 fallback, concorrenza limitata). Ogni lista troncata riporta `troncato`/`totale`. Chiamalo prima di creare nuove righe, per l'audit di coerenza e dopo `compila`.",
       parameters: AnalyzeHomeParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof AnalyzeHomeParamsSchema>) {
         return runCall(async (instanceId) => {
+          const esclusiKeys = normalizeExcludedSeedKeys(params.escludiSemi);
+          const noAnimeConstraint = findNoAnimeConstraint(params.vincoli);
+          const needRowDetails =
+            noAnimeConstraint !== null || esclusiKeys.size > 0 || params.dettagliSemi === true;
           const qs = buildQuery({ profileId: params.profileId });
+          const rowsQs = buildQuery({
+            profileId: params.profileId,
+            ...(needRowDetails ? { dettagli: "1" } : {}),
+          });
           const [rowsPayloadRaw, seedsPayloadRaw] = await Promise.all([
-            yaca.requestForInstance(instanceId, `/api/agent/v1/rows${qs}`, {
+            yaca.requestForInstance(instanceId, `/api/agent/v1/rows${rowsQs}`, {
               method: "GET",
             }),
             yaca.requestForInstance(instanceId, `/api/agent/v1/seeds${qs}`, {
@@ -4176,8 +4403,6 @@ export function createTools(
               : DEFAULT_ANALYSIS_SEED_JACCARD;
           const includiSpente = params.includiSpente === true;
 
-          const esclusiKeys = normalizeExcludedSeedKeys(params.escludiSemi);
-          const noAnimeConstraint = findNoAnimeConstraint(params.vincoli);
           const rawMeta =
             noAnimeConstraint !== null || params.dettagliSemi === true
               ? readRawSeedMetadata(rawSeeds, rawRows)
@@ -4345,6 +4570,7 @@ export function createTools(
             esclusiKeys,
             animeEsclusi,
             seedDetailTitles,
+            noAnimeConstraint,
           });
 
           let dettagliSemi:
@@ -6934,7 +7160,7 @@ export function createTools(
       name: "libreria",
       label: FILM_TOOL_LABELS.libreria!,
       description:
-        "Legge la watchlist/libreria dell'account YACA (`GET /api/profilo/libreria`, condivisa tra i profili dell'account): restituisce `itemId` canonico (`movie:<id>`/`tv:<id>`), `rawItemId`, `tmdbId`, `medium`, `fonte`, `risoluzione` (`{ ok, motivo? }`), `titolo`, `tipo`, `anno`, `stato` (`in_watchlist`|`visto`) e `visto`, più il riepilogo `risoluzioniSospette` (`{ totale, esempi }`) per le voci con `risoluzione.ok === false`. La watchlist è un fatto di libreria, non un segnale dei gusti.",
+        "Legge la watchlist/libreria dell'account YACA (`GET /api/profilo/libreria`, condivisa tra i profili dell'account): restituisce `itemId` canonico (`movie:<id>`/`tv:<id>`), `rawItemId`, `tmdbId`, `medium`, `fonte`, `risoluzione` (`{ ok, motivo?, override? }`), `override` (`{ da, a, motivo, il }` quando presente), `titolo`, `tipo`, `anno`, `stato` (`in_watchlist`|`visto`) e `visto`, più il riepilogo `risoluzioniSospette` (`{ totale, esempi }`) per le voci con `risoluzione.ok === false`. La watchlist è un fatto di libreria, non un segnale dei gusti.",
       parameters: LibraryParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof LibraryParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -7047,6 +7273,131 @@ export function createTools(
             ...(params.medium ? { medium: params.medium } : {}),
             nota: "Rimozione richiesta su YACA (soft-delete idempotente). È un fatto di libreria, non un segnale.",
           };
+        });
+      },
+    },
+
+    {
+      name: "override_item_libreria",
+      label: FILM_TOOL_LABELS.override_item_libreria!,
+      description:
+        "Corregge la risoluzione di un item in libreria per profilo (`POST /api/profilo/libreria/:itemId/override`, YACA v5) salvando una regola di override reversibile senza mutare il documento raw di Stremio. Accetta `itemId` (id raw o chiave canonica) oppure `chiave` (`movie:<id>`|`tv:<id>`), più almeno uno tra `a` (chiave canonica di destinazione), `medium` (`movie`|`series`|`tv`) o `tmdbId`. Azione diretta (nessuna card): usala solo su richiesta esplicita dell'utente.",
+      parameters: OverrideLibraryItemParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof OverrideLibraryItemParamsSchema>,
+      ) {
+        let targetId = "";
+        if (params.itemId !== undefined) {
+          const trimmed = params.itemId.trim();
+          if (!trimmed) {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message: "Il campo `itemId` non può essere vuoto.",
+            });
+          }
+          targetId = trimmed;
+        }
+        if (params.chiave !== undefined) {
+          const keyCheck = validateCanonicalSeedKey(params.chiave, "chiave");
+          if (!keyCheck.ok) return keyCheck.error;
+          if (targetId && targetId !== keyCheck.chiave) {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message:
+                "Specifica `itemId` oppure `chiave` (non due valori diversi).",
+            });
+          }
+          targetId = keyCheck.chiave;
+        }
+        if (!targetId) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message:
+              "Indica `itemId` oppure `chiave` (`movie:<id>`|`tv:<id>`) dell'item di libreria da correggere.",
+          });
+        }
+
+        const body: Record<string, unknown> = {};
+        if (params.a !== undefined) {
+          const aCheck = validateCanonicalSeedKey(params.a, "a");
+          if (!aCheck.ok) return aCheck.error;
+          body.a = aCheck.chiave;
+        }
+        if (params.medium !== undefined) {
+          body.medium = params.medium;
+        }
+        if (params.tmdbId !== undefined) {
+          body.tmdbId = params.tmdbId;
+        }
+        if (body.a === undefined && body.medium === undefined && body.tmdbId === undefined) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message:
+              "Indica almeno uno tra `a` (chiave canonica), `medium` (`movie`|`series`|`tv`) o `tmdbId` per l'override.",
+          });
+        }
+        const motivo = params.motivo?.trim();
+        if (motivo) body.motivo = motivo;
+        const profileId = params.profileId?.trim();
+        if (profileId) body.profileId = profileId;
+
+        return runCall(async (instanceId) => {
+          return await yaca.overrideLibraryItemForInstance(instanceId, targetId, body);
+        });
+      },
+    },
+
+    {
+      name: "rimuovi_item_libreria",
+      label: FILM_TOOL_LABELS.rimuovi_item_libreria!,
+      description:
+        "Rimuove un item dalla libreria (`DELETE /api/profilo/libreria/:itemId`, YACA v5): esegue soft-delete e registra l'esclusione dai semi (`rimosso-da-libreria`). Accetta `itemId` (id raw o chiave canonica) oppure `chiave` (`movie:<id>`|`tv:<id>`). Azione diretta (nessuna card): usala solo su richiesta esplicita dell'utente.",
+      parameters: RemoveLibraryItemParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof RemoveLibraryItemParamsSchema>,
+      ) {
+        let targetId = "";
+        if (params.itemId !== undefined) {
+          const trimmed = params.itemId.trim();
+          if (!trimmed) {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message: "Il campo `itemId` non può essere vuoto.",
+            });
+          }
+          targetId = trimmed;
+        }
+        if (params.chiave !== undefined) {
+          const keyCheck = validateCanonicalSeedKey(params.chiave, "chiave");
+          if (!keyCheck.ok) return keyCheck.error;
+          if (targetId && targetId !== keyCheck.chiave) {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message:
+                "Specifica `itemId` oppure `chiave` (non due valori diversi).",
+            });
+          }
+          targetId = keyCheck.chiave;
+        }
+        if (!targetId) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message:
+              "Indica `itemId` oppure `chiave` (`movie:<id>`|`tv:<id>`) dell'item di libreria da rimuovere.",
+          });
+        }
+        const profileId = params.profileId?.trim() || undefined;
+        return runCall(async (instanceId) => {
+          return await yaca.removeLibraryItemForInstance(instanceId, targetId, profileId);
         });
       },
     },

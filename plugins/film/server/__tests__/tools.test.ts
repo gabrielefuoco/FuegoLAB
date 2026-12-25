@@ -185,6 +185,8 @@ const CATALOG_LIBRARY_TOOLS = [
   "libreria",
   "aggiungi_watchlist",
   "togli_watchlist",
+  "override_item_libreria",
+  "rimuovi_item_libreria",
   "rimuovi_visti",
 ] as const;
 
