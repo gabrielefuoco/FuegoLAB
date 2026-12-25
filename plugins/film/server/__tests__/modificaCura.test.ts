@@ -785,4 +785,194 @@ describe("film-v4/03 — modifica_cura (delta, conflitti, limite, semiMotore)", 
     });
     expect("togli" in (semiMotoreOp ?? {})).toBe(false);
   });
+
+  test("film-v5/05 — distingue righeModificateDalDelta (2) da righeCambiateCompilazione (7) senza righeCambiate ambiguo", async () => {
+    const beforeRows = [
+      ...baseLiveRows(),
+      {
+        rowId: "yaca_extra1_movie",
+        nome: "Extra 1",
+        ordine: 6,
+        origine: "motore",
+        stato: "accesa",
+        medium: "movie",
+        semi: [11],
+        titoli: [{ tmdbId: 11, titolo: "Prima" }],
+      },
+      {
+        rowId: "yaca_extra2_movie",
+        nome: "Extra 2",
+        ordine: 7,
+        origine: "motore",
+        stato: "accesa",
+        medium: "movie",
+        semi: [22],
+        titoli: [{ tmdbId: 22, titolo: "Prima" }],
+      },
+    ];
+    // Dopo /compile cambiano tutte e 7 le righe (es. nuovi segnali / rigenerazioni).
+    const afterRows = [
+      { ...beforeRows[0]!, nome: "Da tenere", totaleTitoli: 5 },
+      { ...beforeRows[1]!, nome: "Rinominata", semi: [807], semiChiavi: ["movie:807"], totaleTitoli: 4 },
+      { ...beforeRows[2]!, totaleTitoli: 3 },
+      { ...beforeRows[3]!, totaleTitoli: 6 },
+      { ...beforeRows[4]!, totaleTitoli: 7 },
+      { ...beforeRows[5]!, totaleTitoli: 8 },
+      { ...beforeRows[6]!, totaleTitoli: 9 },
+      {
+        rowId: "r_new",
+        nome: "Nuova",
+        ordine: 8,
+        origine: "agente",
+        stato: "accesa",
+        medium: "movie",
+        semi: [550],
+        semiChiavi: ["movie:550"],
+        titoli: [{ tmdbId: 550, titolo: "Fight Club" }],
+      },
+    ];
+    // Rimuovo r_extra2 per ottenere esattamente 7 righe cambiate (1 aggiunta + 6 modificate? No: 8 - 1 invariata = 7).
+    const compileRows = afterRows.map((row, idx) =>
+      idx === 0 ? { ...beforeRows[0]! } : row,
+    );
+
+    const h = createHarness((call) => {
+      if (call.method === "GET" && call.path === "/api/agent/v1/cure") {
+        return jsonResponse({ versione: 5, operazioni: baseCureOps() });
+      }
+      if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+        return jsonResponse({ righe: beforeRows });
+      }
+      if (call.method === "PUT" && call.path === "/api/agent/v1/cure") {
+        return jsonResponse({
+          versione: 6,
+          operazioni: (call.body as Record<string, unknown>).operazioni,
+        });
+      }
+      if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+        return jsonResponse({ id: "ist_v5_05", durataMs: 300, righe: compileRows });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const res = await h.run("modifica_cura", {
+      aggiungiRiga: { rowId: "r_new", nome: "Nuova", semi: ["movie:550"] },
+      modificaRiga: { rowId: "r_edit", nome: "Rinominata", semi: ["movie:807"] },
+    });
+
+    expect(res.data.status).toBe("ok");
+    expect(res.data.righeCambiate).toBeUndefined();
+    expect(res.data.righeModificateDalDelta).toEqual([
+      { rowId: "r_new", nome: "Nuova", modifiche: ["aggiunta"] },
+      { rowId: "r_edit", nome: "Rinominata", modifiche: ["rinomina", "semi"] },
+    ]);
+    const compChanged = res.data.righeCambiateCompilazione as Array<Record<string, unknown>>;
+    expect(compChanged).toHaveLength(7);
+    // Nel modo compatto non include i titoli completi.
+    expect(compChanged.every((row) => !("titoli" in row))).toBe(true);
+
+    // Descrizione tool e prompt distinguono le due liste.
+    const toolDesc = h.byName.get("modifica_cura")!.description;
+    expect(toolDesc).toContain("righeModificateDalDelta");
+    expect(toolDesc).toContain("righeCambiateCompilazione");
+    expect(toolDesc).toMatch(/riporta all'utente solo le righeModificateDalDelta/i);
+    expect(YACA_SYSTEM_PROMPT).toContain("righeModificateDalDelta");
+    expect(YACA_SYSTEM_PROMPT).toContain("righeCambiateCompilazione");
+    expect(YACA_SYSTEM_PROMPT).toMatch(/Riporta all'utente solo le `righeModificateDalDelta`/i);
+  });
+
+  test("film-v5/05 — solo ordine produce modifiche: ['ordine'] coerente", async () => {
+    const h = createHarness((call) => {
+      if (call.method === "GET" && call.path === "/api/agent/v1/cure") {
+        return jsonResponse({ versione: 2, operazioni: baseCureOps() });
+      }
+      if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+        return jsonResponse({ righe: baseLiveRows() });
+      }
+      if (call.method === "PUT" && call.path === "/api/agent/v1/cure") {
+        return jsonResponse({
+          versione: 3,
+          operazioni: (call.body as Record<string, unknown>).operazioni,
+        });
+      }
+      if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+        return jsonResponse({
+          id: "ist_ord",
+          durataMs: 120,
+          righe: [
+            { ...baseLiveRows()[1]!, ordine: 1 },
+            { ...baseLiveRows()[0]!, ordine: 2 },
+            { ...baseLiveRows()[2]!, ordine: 3 },
+            { ...baseLiveRows()[3]!, ordine: 4 },
+            { ...baseLiveRows()[4]!, ordine: 5 },
+          ],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const res = await h.run("modifica_cura", {
+      ordina: ["r_edit", "r_keep"],
+    });
+
+    expect(res.data.status).toBe("ok");
+    expect(res.data.righeModificateDalDelta).toEqual([
+      { rowId: "r_edit", nome: "Da cambiare", modifiche: ["ordine"] },
+      { rowId: "r_keep", nome: "Da tenere", modifiche: ["ordine"] },
+    ]);
+    expect(res.data.righeCambiateCompilazione).toHaveLength(2);
+    expect(res.data.righeCambiate).toBeUndefined();
+  });
+
+  test("film-v5/05 — completo: true include sia righeModificateDalDelta sia righeCambiateCompilazione", async () => {
+    const h = createHarness((call) => {
+      if (call.method === "GET" && call.path === "/api/agent/v1/cure") {
+        return jsonResponse({ versione: 2, operazioni: baseCureOps() });
+      }
+      if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+        return jsonResponse({ righe: baseLiveRows() });
+      }
+      if (call.method === "PUT" && call.path === "/api/agent/v1/cure") {
+        return jsonResponse({
+          versione: 3,
+          operazioni: (call.body as Record<string, unknown>).operazioni,
+        });
+      }
+      if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+        return jsonResponse({
+          id: "ist_full",
+          durataMs: 250,
+          righe: [
+            {
+              ...baseLiveRows()[0]!,
+              nome: "Tenuta rinominata",
+              titoli: [{ tmdbId: 603, titolo: "The Matrix" }],
+            },
+            {
+              ...baseLiveRows()[1]!,
+              titoli: [{ tmdbId: 100, titolo: "Altro" }],
+            },
+            ...baseLiveRows().slice(2),
+          ],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const res = await h.run("modifica_cura", {
+      modificaRiga: { rowId: "r_keep", nome: "Tenuta rinominata" },
+      completo: true,
+    });
+
+    expect(res.data.status).toBe("ok");
+    expect(res.data.righeModificateDalDelta).toEqual([
+      { rowId: "r_keep", nome: "Tenuta rinominata", modifiche: ["rinomina"] },
+    ]);
+    const compChanged = res.data.righeCambiateCompilazione as Array<Record<string, unknown>>;
+    expect(compChanged).toHaveLength(2);
+    expect(compChanged.map((r) => r.rowId)).toEqual(["r_keep", "r_edit"]);
+    const compilazione = res.data.compilazione as { righe: Array<{ titoli: unknown[] }> };
+    expect(compilazione.righe[0]?.titoli).toHaveLength(1);
+    expect(res.data.righeCambiate).toBeUndefined();
+  });
 });
