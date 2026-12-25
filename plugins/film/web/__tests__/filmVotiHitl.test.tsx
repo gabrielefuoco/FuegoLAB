@@ -289,7 +289,6 @@ describe("HITL film.voti (ticket 07)", () => {
             segnaliDopoAumentato: true,
             compilazione: {
               esito: "ok",
-              istantaneaId: "snap-1",
               durataMs: 320,
               tentativi: 1,
             },

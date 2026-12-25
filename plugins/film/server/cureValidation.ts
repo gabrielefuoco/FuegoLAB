@@ -6,7 +6,7 @@ import { parseChiaveSeme } from "../shared/cureEditing";
  *
  * Perché: YACA può ignorare silenziosamente un `rowId` stantio in `PUT /api/agent/v1/cure`
  * quando la riga è scomparsa tra la lettura e la scrittura. Controllare gli id contro
- * l'istantanea viva (`GET /api/agent/v1/rows`) prima del PUT e confrontare l'ordine
+ * le righe correnti (`GET /api/agent/v1/rows`) prima del PUT e confrontare l'ordine
  * effettivo dopo la scrittura/compilazione evita fallimenti silenziosi e falsi successi.
  */
 
@@ -155,7 +155,7 @@ export function validateSemiMotoreOps(
  * - solo righe `origine: "motore"` (su righe dell'agente indica `riga.togli`);
  * - `nascosto` opzionale booleano (default `true`);
  * - per nascondere (`nascosto !== false`): la riga deve esistere ed essere spenta
- *   (nell'istantanea viva o per un'op `riga.stato { acceso: false }` / `riga.togli`
+ *   (nelle righe correnti o per un'op `riga.stato { acceso: false }` / `riga.togli`
  *   precedente nella stessa cura);
  * - le righe già nascoste in `existingOps` o in ripristino (`nascosto: false`) non
  *   vengono rifiutate anche se YACA le esclude da `GET /rows`.
@@ -243,7 +243,7 @@ export function validateNascondiOps(
       return {
         code: CURE_ROW_ID_NOT_FOUND_CODE,
         rowId,
-        message: `L'id "${rowId}" non esiste più nell'istantanea viva: rileggi \`righe\`.`,
+        message: `L'id "${rowId}" non esiste più nelle righe correnti: rileggi \`righe\`.`,
         hint: "Rileggi `righe` per ottenere gli id aggiornati delle righe motore spente.",
       };
     }
@@ -320,8 +320,8 @@ export function findMissingCureRowIds(
 
   const message =
     missingRowIds.length === 1
-      ? `L'id "${missingRowIds[0]}" non esiste più nell'istantanea viva: rileggi \`righe\`.`
-      : `Questi id non esistono più nell'istantanea viva (${missingRowIds.join(", ")}): rileggi \`righe\`.`;
+      ? `L'id "${missingRowIds[0]}" non esiste più nelle righe correnti: rileggi \`righe\`.`
+      : `Questi id non esistono più nelle righe correnti (${missingRowIds.join(", ")}): rileggi \`righe\`.`;
 
   return {
     code: CURE_ROW_ID_NOT_FOUND_CODE,
@@ -618,7 +618,7 @@ function extractOrphanIds(payload: Record<string, unknown>): Map<string, string 
  * Perché: la compilazione di YACA può rigenerare i cluster del motore con id nuovi,
  * riportando accese righe spente o facendo sparire rinomine e ordinamenti. Usa sia i
  * campi espliciti di YACA (`migrazioniRighe`, `righeOrfane`) sia il confronto tra
- * istantanea prima/dopo (stesso medium e nome uguale o semi in comune).
+ * righe prima/dopo (stesso medium e nome uguale o semi in comune).
  */
 export function verifyEngineRowsAfterCompile(params: {
   operazioni?: readonly unknown[];

@@ -23,7 +23,7 @@ describe("strings.it catalog (pure)", () => {
     expect(STRINGS_IT.film).toBeDefined();
     expect(t("film.appName")).toBe("YACA");
     expect(t("film.defaultInstanceName")).toBe("Cinema");
-    expect(t("film.snapshotRowsPlural", { count: 4 })).toBe("4 righe");
+    expect(t("film.signalsAfterWarningPlural", { count: 4 })).toContain("4");
     expect(t("film.rowsTruncatedNotice", { shown: 10, total: 24 })).toBe(
       "Mostrate le prime 10 righe su 24.",
     );

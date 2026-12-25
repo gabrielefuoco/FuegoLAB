@@ -192,7 +192,6 @@ export interface YacaDeleteProfileResult extends YacaProfilesResult {
 export interface YacaVersioni {
   artefatto: string | null;
   ricetta: string | null;
-  istantanea?: string | null;
 }
 
 export interface YacaStateRowSummary {
@@ -287,7 +286,7 @@ export interface YacaHydratedRow {
   semi: number[];
   /**
    * Chiavi canoniche `movie:<id>` | `tv:<id>` allineate a `semi` (stessa lunghezza e ordine).
-   * YACA le manda sempre; per le istantanee vecchie senza `semiChiavi` si ripiega sul
+   * YACA le manda sempre; per le risposte vecchie senza `semiChiavi` si ripiega sul
    * medium della riga con `chiaveDaMedium` (stesso ripiego dichiarato di YACA).
    */
   semiChiavi: string[];
@@ -1137,7 +1136,7 @@ export function normalizeYacaSeeds(raw: unknown): YacaSeed[] {
 /**
  * Chiavi canoniche allineate a `semi` di una riga (o di un'operazione della cura).
  *
- * YACA manda `semiChiavi` sempre allineate; se mancano (istantanee vecchie o payload di
+ * YACA manda `semiChiavi` sempre allineate; se mancano (payload di
  * test) si ripiega sul medium dichiarato dalla riga, esattamente come fa YACA
  * (`chiaveDaMedium`). L'ordine è quello di `semi`, così le due liste restano affiancate.
  */
@@ -1327,11 +1326,9 @@ function normalizePreviewPayload(
 
 function normalizeVersioni(raw: unknown): YacaVersioni {
   const rec = asRecord(raw);
-  const istantanea = asNonEmptyString(rec.istantanea);
   return {
     artefatto: asNonEmptyString(rec.artefatto),
     ricetta: asNonEmptyString(rec.ricetta),
-    ...(istantanea ? { istantanea } : {}),
   };
 }
 
@@ -1876,35 +1873,6 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       },
     );
 
-  /** Legge la cronologia delle istantanee (`GET /api/agent/v1/istantanee`). */
-  const getSnapshotsForInstance = async (
-    instanceId: string,
-    profileId?: string,
-  ): Promise<unknown> =>
-    requestForInstance(
-      instanceId,
-      `/api/agent/v1/istantanee${profileQuerySuffix(profileId)}`,
-      { method: "GET" },
-    );
-
-  /** Riattiva un'istantanea precedente (`POST /api/agent/v1/istantanee/:id/attiva`). */
-  const activateSnapshotForInstance = async (
-    instanceId: string,
-    snapshotId: string,
-    body?: Record<string, unknown>,
-    profileId?: string,
-  ): Promise<unknown> =>
-    requestForInstance(
-      instanceId,
-      `/api/agent/v1/istantanee/${encodeURIComponent(snapshotId)}${`/attiva`}${profileQuerySuffix(profileId)}`,
-      {
-        method: "POST",
-        ...(body && Object.keys(body).length > 0
-          ? { body: JSON.stringify(body) }
-          : {}),
-      },
-    );
-
   /** Legge i profili-persona dell'account YACA per una istanza (`GET /api/profilo/profili`). */
   const listProfilesForInstance = async (instanceId: string): Promise<YacaProfilesResult> => {
     const payload = await requestForInstance(instanceId, "/api/profilo/profili", {
@@ -1966,7 +1934,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
 
   /**
    * Cambia il tipo di un profilo-persona su YACA (`PATCH /api/profilo/profili/:id`, film-v3/09).
-   * Distruttivo sulle istantanee del profilo (la cura resta): va chiamato solo dietro conferma HITL.
+   * Va chiamato solo dietro conferma HITL (la cura resta invariata).
    */
   const changeProfileTypeForInstance = async (
     instanceId: string,
@@ -2340,7 +2308,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
   };
 
   /**
-   * Legge le righe dell'istantanea viva (`GET /api/agent/v1/rows`) e le idrata con
+   * Legge le righe correnti (`GET /api/agent/v1/rows`) e le idrata con
    * poster/titoli/anno via `POST /api/configurazione/anteprima`.
    *
    * - Rispetta `ordine` e limita a `FILM_MAX_ROWS` (24) per proteggere la latenza.
@@ -3112,8 +3080,6 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     neighborsForInstance,
     searchForInstance,
     compileForInstance,
-    getSnapshotsForInstance,
-    activateSnapshotForInstance,
     ignoraSemeForInstance,
     togliIgnoraSemeForInstance,
     overrideMediumSemeForInstance,

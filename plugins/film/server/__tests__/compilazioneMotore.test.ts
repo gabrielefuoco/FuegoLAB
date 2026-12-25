@@ -487,7 +487,8 @@ describe("verifica righe motore post-compilazione (ticket 04)", () => {
 
     const res = await h.run("compila");
     expect(res.status).toBe("ok");
-    expect(res.istantaneaId).toBe("ist_no_rows");
+    expect(res.istantaneaId).toBeUndefined();
+    expect(res.durataMs).toBe(50);
     expect(res.righeMotore).toEqual({
       aggiunte: [],
       rimosse: [],

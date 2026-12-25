@@ -152,8 +152,6 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   modifica_cura: "Applico le modifiche alla cura...",
   scrivi_cura: "Salvo e compilo la cura...",
   compila: "Compilo la home...",
-  istantanee: "Leggo le istantanee salvate...",
-  torna_istantanea: "Ripristino l'istantanea precedente...",
   segna_gusto: "Registro il segnale...",
   togli_gusto: "Rimuovo il segnale...",
   ignora_seme: "Ignoro il seme...",
@@ -205,7 +203,6 @@ const MAX_SEEDS_PER_ROW = 20;
 const MAX_TITLES_PER_ROW = 15;
 const MAX_TITLES_LIMIT = 60;
 const MAX_CURE_OPS = CURA_MAX_OPS;
-const MAX_SNAPSHOTS = 20;
 const MAX_EXPLAIN_CONTRIBUTIONS = 25;
 const MAX_NEIGHBORS_K = 100;
 const DEFAULT_NEIGHBORS_K = 20;
@@ -243,7 +240,7 @@ const OptionalProfileId = Type.Optional(
 const OptionalCompleto = Type.Optional(
   Type.Boolean({
     description:
-      "Se true restituisce l'istantanea intera con i titoli (troncati a 15 per riga). Di default (false) restituisce un riassunto/delta compatto senza la lista dei titoli.",
+      "Se true restituisce la home compilata intera con i titoli (troncati a 15 per riga). Di default (false) restituisce un riassunto/delta compatto senza la lista dei titoli.",
   }),
 );
 
@@ -324,7 +321,7 @@ const ExplainParamsSchema = Type.Object({
       minLength: 1,
       maxLength: 128,
       description:
-        "Id della riga dell'istantanea viva da cui prendere i semi (alternativo o prioritario rispetto a `semi`).",
+        "Id della riga corrente da cui prendere i semi (alternativo o prioritario rispetto a `semi`).",
     }),
   ),
   semi: Type.Optional(
@@ -417,7 +414,7 @@ const PreviewParamsSchema = Type.Object({
       minLength: 1,
       maxLength: 256,
       description:
-        "Id di una riga dell'istantanea viva (`rowId` letto con `righe`, es. `r_scifi`): viene mappato automaticamente su `catalog_id` e `type` della riga.",
+        "Id di una riga corrente (`rowId` letto con `righe`, es. `r_scifi`): viene mappato automaticamente su `catalog_id` e `type` della riga.",
     }),
   ),
   type: Type.Optional(
@@ -854,20 +851,6 @@ const WriteCureParamsSchema = Type.Object({
 });
 
 const CompileParamsSchema = Type.Object({
-  completo: OptionalCompleto,
-  profileId: OptionalProfileId,
-});
-
-const SnapshotsParamsSchema = Type.Object({
-  profileId: OptionalProfileId,
-});
-
-const ActivateSnapshotParamsSchema = Type.Object({
-  id: Type.String({
-    minLength: 1,
-    maxLength: 128,
-    description: "Id opaco dell'istantanea da riattivare (es. `ist_...`), letto con `istantanee`.",
-  }),
   completo: OptionalCompleto,
   profileId: OptionalProfileId,
 });
@@ -2170,7 +2153,7 @@ function hintForYacaError(err: YacaApiError): string | undefined {
     return "YACA o il motore a grafo non rispondono ora: dillo all'utente senza inventare titoli o stati.";
   }
   if (err.status === 404) {
-    return "Profilo, riga, istantanea o risorsa inesistente su YACA.";
+    return "Profilo, riga o risorsa inesistente su YACA.";
   }
   return undefined;
 }
@@ -3040,10 +3023,19 @@ function analyzeHomeSnapshot(
   };
 }
 
+function optionalVersioni(raw: unknown): { versioni?: Record<string, unknown> } {
+  if (raw === undefined || raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  // Tollera l'eventuale presenza di `versioni.istantanea` sullo YACA pre-v7 senza propagarla.
+  const { istantanea: _ignored, ...rest } = raw as Record<string, unknown>;
+  return { versioni: rest };
+}
+
 function compactCureResponse(payload: Record<string, unknown>) {
   const rawOps = Array.isArray(payload.operazioni) ? payload.operazioni : [];
   return {
-    ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
+    ...optionalVersioni(payload.versioni),
     ...(payload.profileId !== undefined ? { profileId: payload.profileId } : {}),
     versione: payload.versione ?? 0,
     aggiornataIl: payload.aggiornataIl ?? null,
@@ -3056,7 +3048,7 @@ function compactCureResponse(payload: Record<string, unknown>) {
 function compactCompileResponse(payload: Record<string, unknown>) {
   const rawRows = Array.isArray(payload.righe) ? payload.righe : [];
   return {
-    ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
+    ...optionalVersioni(payload.versioni),
     id: payload.id ?? null,
     creataIl: payload.creataIl ?? null,
     durataMs: payload.durataMs ?? null,
@@ -3327,10 +3319,6 @@ function extractSegnaliDopo(payload: Record<string, unknown>): number | undefine
     : undefined;
 }
 
-function extractSnapshotId(payload: Record<string, unknown>): unknown {
-  return payload.id ?? asRecord(payload.versioni).istantanea ?? null;
-}
-
 function compactCompileDelta(
   payload: Record<string, unknown>,
   options: {
@@ -3346,8 +3334,7 @@ function compactCompileDelta(
 
   return {
     esito: "ok" as const,
-    ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
-    istantaneaId: extractSnapshotId(payload),
+    ...optionalVersioni(payload.versioni),
     creataIl: payload.creataIl ?? null,
     durataMs: payload.durataMs ?? null,
     ...(segnaliDopo !== undefined ? { segnaliDopo } : {}),
@@ -3981,7 +3968,7 @@ async function resolveManualCatalogTitoli(
  *
  * Perché passa da `resolveTitleMedium`: ogni seme porta con sé il medium con cui è stato
  * letto, altrimenti la card mostra il poster di *Breakfast on Pluto* al posto di *New Girl*.
- * - medium esplicito (riga dell'istantanea o `{ tmdbId, medium }`) → nessuna verifica;
+ * - medium esplicito (riga corrente o `{ tmdbId, medium }`) → nessuna verifica;
  *   se la scheda manca si degrada al solo `TMDB <id>` (come prima);
  * - medium assente → verifica incrociata; se è ambiguo lancia `MediumAmbiguoError` e il
  *   tool rifiuta la proposta invece di indovinare.
@@ -4094,7 +4081,7 @@ async function compileAfterCatalogChange(
   }
 
   // Attivazione e ordine dei cataloghi modificano lo strato manuale del profilo (non la cura):
-  // senza `POST /compile` l'istantanea viva e la Home resterebbero alla versione precedente.
+  // senza `POST /compile` le righe correnti e la Home resterebbero alla versione precedente.
   const compileBody = profileId ? { profileId } : undefined;
   const compiled = await compileWithRetry(
     () => yaca.compileForInstance(instanceId, compileBody),
@@ -4137,14 +4124,10 @@ async function compileAfterCatalogChange(
 
   const rawRows = Array.isArray(compilePayload.righe) ? compilePayload.righe : [];
   const segnaliDopo = extractSegnaliDopo(compilePayload);
-  const istantaneaId = extractSnapshotId(compilePayload);
   return {
     status: "ok" as const,
     esito: "ok" as const,
-    ...(compilePayload.versioni !== undefined
-      ? { versioni: compilePayload.versioni }
-      : {}),
-    istantaneaId,
+    ...optionalVersioni(compilePayload.versioni),
     creataIl: compilePayload.creataIl ?? null,
     durataMs: compilePayload.durataMs ?? null,
     ...(segnaliDopo !== undefined ? { segnaliDopo } : {}),
@@ -4155,7 +4138,6 @@ async function compileAfterCatalogChange(
     righe: rawRows.slice(0, MAX_ROWS).map(compactRowDelta),
     compilazione: {
       esito: "ok" as const,
-      istantaneaId,
       durataMs: compilePayload.durataMs ?? null,
       totaleRighe: rawRows.length,
       tentativi: compiled.tentativi,
@@ -4343,7 +4325,7 @@ export function createTools(
           const seeds = filterIgnoredSeeds(normalizeYacaSeeds(payload.semi), ignorati);
           const page = seeds.slice(offset, offset + limit);
           return {
-            ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
+            ...optionalVersioni(payload.versioni),
             totale: seeds.length,
             offset,
             limit,
@@ -4359,7 +4341,7 @@ export function createTools(
       name: "righe",
       label: FILM_TOOL_LABELS.righe!,
       description:
-        `Legge le righe dell'istantanea viva con i titoli dentro: \`rowId\`, \`nome\`, \`ordine\`, \`origine\` (motore|agente), \`stato\` (accesa|spenta), \`medium\`, \`anteprimabile\` (quando esposto da YACA v5), \`semi\` (tmdbId), \`semiChiavi\` (chiavi canoniche allineate a \`semi\`: \`movie:<id>\` | \`tv:<id>\`, da passare a \`proponi_modifica\` e \`scrivi_cura\`), \`totaleTitoli\`, \`titoliTroncati\` e i \`titoli\`. Usa \`titoliMax\` (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}; 0 = solo nomi e conteggi; alias retrocompatibile \`maxTitoliPerRiga\`). Con \`dettagliSemi: true\` (o \`dettagli: true\`) passa \`?dettagli=1\` a YACA: quando YACA fornisce \`titoliDettagli\`/\`titoliTotale\`, riporta per ogni riga \`titoliTotale\`, \`titoliDettagli\` (compatti, troncati a \`titoliMax\`), \`anime\` (conteggio titoli anime serviti + semi anime) e \`semiDettagli\` (con fallback batch \`POST /api/agent/v1/semi/dettagli\` se \`semiDettagli\` assente).`,
+        `Legge le righe correnti della home con i titoli dentro: \`rowId\`, \`nome\`, \`ordine\`, \`origine\` (motore|agente), \`stato\` (accesa|spenta), \`medium\`, \`anteprimabile\` (quando esposto da YACA v5), \`semi\` (tmdbId), \`semiChiavi\` (chiavi canoniche allineate a \`semi\`: \`movie:<id>\` | \`tv:<id>\`, da passare a \`proponi_modifica\` e \`scrivi_cura\`), \`totaleTitoli\`, \`titoliTroncati\` e i \`titoli\`. Usa \`titoliMax\` (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}; 0 = solo nomi e conteggi; alias retrocompatibile \`maxTitoliPerRiga\`). Con \`dettagliSemi: true\` (o \`dettagli: true\`) passa \`?dettagli=1\` a YACA: quando YACA fornisce \`titoliDettagli\`/\`titoliTotale\`, riporta per ogni riga \`titoliTotale\`, \`titoliDettagli\` (compatti, troncati a \`titoliMax\`), \`anime\` (conteggio titoli anime serviti + semi anime) e \`semiDettagli\` (con fallback batch \`POST /api/agent/v1/semi/dettagli\` se \`semiDettagli\` assente).`,
       parameters: RowsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof RowsParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -4456,7 +4438,7 @@ export function createTools(
             };
           });
           return {
-            ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
+            ...optionalVersioni(payload.versioni),
             totaleRighe: rawRows.length,
             troncato: rawRows.length > MAX_ROWS,
             righe,
@@ -4488,7 +4470,7 @@ export function createTools(
       name: "spiega",
       label: FILM_TOOL_LABELS.spiega!,
       description:
-        "Spiega perché un titolo candidato è in una riga (contributi PPR per seme prima delle modulazioni di riga). Richiede `tmdbId` del candidato e almeno uno tra `rowId` (riga dell'istantanea viva) o `semi` (lista di tmdbId). Restituisce `punteggio` e `contributi` ordinati per contributo decrescente.",
+        "Spiega perché un titolo candidato è in una riga (contributi PPR per seme prima delle modulazioni di riga). Richiede `tmdbId` del candidato e almeno uno tra `rowId` (riga corrente) o `semi` (lista di tmdbId). Restituisce `punteggio` e `contributi` ordinati per contributo decrescente.",
       parameters: ExplainParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ExplainParamsSchema>) {
         const hasRowId = typeof params.rowId === "string" && params.rowId.trim().length > 0;
@@ -4517,7 +4499,7 @@ export function createTools(
           );
           const rawContrib = Array.isArray(payload.contributi) ? payload.contributi : [];
           return {
-            ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
+            ...optionalVersioni(payload.versioni),
             punteggio: payload.punteggio,
             totaleContributi: rawContrib.length,
             troncato: rawContrib.length > MAX_EXPLAIN_CONTRIBUTIONS,
@@ -4548,7 +4530,7 @@ export function createTools(
           );
           const rawTitoli = Array.isArray(payload.titoli) ? payload.titoli : [];
           return {
-            ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
+            ...optionalVersioni(payload.versioni),
             totale: rawTitoli.length,
             troncato: rawTitoli.length > k,
             titoli: rawTitoli.slice(0, k),
@@ -4608,7 +4590,7 @@ export function createTools(
       name: "anteprima",
       label: FILM_TOOL_LABELS.anteprima!,
       description:
-        "Esegue l'anteprima di una ricerca in sintassi YACA (`prompt` o `testo`), di un catalogo (`id` o `filters`) oppure di una riga dell'istantanea viva (`rowId`, mappato automaticamente su `catalog_id`/`rowId` e `type` della riga). Supporta le righe spente con titoli salvati (YACA v5: restituisce `spenta: true` e card reali con `anime`); restituisce `code: \"riga_spenta\"` se YACA risponde 409 o la riga non è anteprimabile. Risponde con errore esplicito se l'id è sconosciuto o il `type` è incoerente/indeducibile (mai `total: 0` silenzioso). Restituisce fino a 20 card compatte (titolo, anno, poster, type, voto, durata, badgeIta, anime) e la diagnosi (oppure intenti/queries/motivi per la sintassi YACA).",
+        "Esegue l'anteprima di una ricerca in sintassi YACA (`prompt` o `testo`), di un catalogo (`id` o `filters`) oppure di una riga corrente (`rowId`, mappato automaticamente su `catalog_id`/`rowId` e `type` della riga). Supporta le righe spente con titoli salvati (YACA v5: restituisce `spenta: true` e card reali con `anime`); restituisce `code: \"riga_spenta\"` se YACA risponde 409 o la riga non è anteprimabile. Risponde con errore esplicito se l'id è sconosciuto o il `type` è incoerente/indeducibile (mai `total: 0` silenzioso). Restituisce fino a 20 card compatte (titolo, anno, poster, type, voto, durata, badgeIta, anime) e la diagnosi (oppure intenti/queries/motivi per la sintassi YACA).",
       parameters: PreviewParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof PreviewParamsSchema>) {
         const prompt = params.prompt?.trim();
@@ -4641,7 +4623,7 @@ export function createTools(
                 status: "error",
                 code: "non_trovato",
                 httpStatus: 404,
-                message: `Riga non trovata nell'istantanea viva: "${rowId}".`,
+                message: `Riga non trovata tra le righe correnti: "${rowId}".`,
                 hint: "Leggi gli id validi delle righe con `righe`.",
               };
             }
@@ -4868,7 +4850,7 @@ export function createTools(
       name: "analizza_home",
       label: FILM_TOOL_LABELS.analizza_home!,
       description:
-        "Analizza in locale la qualità dell'istantanea viva (`GET /api/agent/v1/rows` con `semiChiavi` tipizzate e `GET /api/agent/v1/seeds`) per individuare: righe vuote o quasi, righe dell'agente con set di semi identici/sottoinsiemi/sovrapposti, coppie di righe con titoli in comune (conteggio e 2–3 esempi) e semi positivi del profilo scoperti. Accetta `vincoli` (es. `[\"no anime\"]` letti da `gusti.md`) ed `escludiSemi` (chiavi `movie:<id>`/`tv:<id>`): passa `?dettagli=1` a YACA e controlla sia i semi sia i `titoliDettagli` serviti di tutte le righe analizzate (accese; spente solo con `includiSpente`), segnalando `violazioniVincolo: [{ rowId, nome, stato, titoli: [{ chiave, titolo, motivo, sorgente? }] }]` (con `totali.violazioniVincolo`; fallback ai soli semi se `titoliDettagli` assente) e spostando i semi scoperti esclusi in `esclusiDaVincolo` senza duplicare `semiScoperti`. Con `dettagliSemi: true` restituisce per ogni riga i semi con `{ chiave, titolo, anno, generi, medium, anime? }`: usa in blocco `POST /api/agent/v1/semi/dettagli` (chunk ≤100 chiavi) e ricade sulla cache locale di `detail` solo per i mancanti (max 60 fallback, concorrenza limitata). Ogni lista troncata riporta `troncato`/`totale`. Chiamalo prima di creare nuove righe, per l'audit di coerenza e dopo `compila`.",
+        "Analizza in locale la qualità delle righe correnti (`GET /api/agent/v1/rows` con `semiChiavi` tipizzate e `GET /api/agent/v1/seeds`) per individuare: righe vuote o quasi, righe dell'agente con set di semi identici/sottoinsiemi/sovrapposti, coppie di righe con titoli in comune (conteggio e 2–3 esempi) e semi positivi del profilo scoperti. Accetta `vincoli` (es. `[\"no anime\"]` letti da `gusti.md`) ed `escludiSemi` (chiavi `movie:<id>`/`tv:<id>`): passa `?dettagli=1` a YACA e controlla sia i semi sia i `titoliDettagli` serviti di tutte le righe analizzate (accese; spente solo con `includiSpente`), segnalando `violazioniVincolo: [{ rowId, nome, stato, titoli: [{ chiave, titolo, motivo, sorgente? }] }]` (con `totali.violazioniVincolo`; fallback ai soli semi se `titoliDettagli` assente) e spostando i semi scoperti esclusi in `esclusiDaVincolo` senza duplicare `semiScoperti`. Con `dettagliSemi: true` restituisce per ogni riga i semi con `{ chiave, titolo, anno, generi, medium, anime? }`: usa in blocco `POST /api/agent/v1/semi/dettagli` (chunk ≤100 chiavi) e ricade sulla cache locale di `detail` solo per i mancanti (max 60 fallback, concorrenza limitata). Ogni lista troncata riporta `troncato`/`totale`. Chiamalo prima di creare nuove righe, per l'audit di coerenza e dopo `compila`.",
       parameters: AnalyzeHomeParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof AnalyzeHomeParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -5183,7 +5165,7 @@ export function createTools(
 
           const troncato = analysis.troncato || Boolean(dettagliSemi?.troncato);
           return {
-            ...(rowsPayload.versioni !== undefined ? { versioni: rowsPayload.versioni } : {}),
+            ...optionalVersioni(rowsPayload.versioni),
             ...analysis,
             troncato,
             ...(dettagliSemi ? { dettagliSemi } : {}),
@@ -5538,7 +5520,7 @@ export function createTools(
               tentativi: compiled.tentativi,
               curaVersione: savedCure.versione,
               message: `Cura aggiornata, compilazione fallita${attemptNote}: la home precedente resta online.`,
-              ...(curePayload.versioni !== undefined ? { versioni: curePayload.versioni } : {}),
+              ...optionalVersioni(curePayload.versioni),
               cura: cureOut,
               compilazione: {
                 esito: "errore",
@@ -5580,9 +5562,7 @@ export function createTools(
             return {
               status: hasWarnings ? "partial" : "ok",
               ...(warningMessage ? { message: warningMessage } : {}),
-              ...(compilePayload.versioni !== undefined
-                ? { versioni: compilePayload.versioni }
-                : {}),
+              ...optionalVersioni(compilePayload.versioni),
               curaVersione: savedCure.versione,
               ritentativi,
               tentativi: compiled.tentativi,
@@ -5621,11 +5601,10 @@ export function createTools(
             status: hasWarnings ? "partial" : "ok",
             esito: hasWarnings ? "partial" : "ok",
             ...(warningMessage ? { message: warningMessage } : {}),
-            ...(compileDelta.versioni !== undefined ? { versioni: compileDelta.versioni } : {}),
+            ...optionalVersioni(compileDelta.versioni),
             curaVersione: savedCure.versione,
             ritentativi,
             cura: cureOut,
-            istantaneaId: compileDelta.istantaneaId,
             creataIl: compileDelta.creataIl,
             durataMs: compileDelta.durataMs,
             ...(compileDelta.segnaliDopo !== undefined
@@ -5642,7 +5621,6 @@ export function createTools(
               : {}),
             compilazione: {
               esito: "ok",
-              istantaneaId: compileDelta.istantaneaId,
               durataMs: compileDelta.durataMs,
               totaleRighe: compileDelta.totaleRighe,
               tentativi: compiled.tentativi,
@@ -5668,7 +5646,7 @@ export function createTools(
       name: "scrivi_cura",
       label: FILM_TOOL_LABELS.scrivi_cura!,
       description:
-        "Riscrive l'intera cura del profilo attivo (`PUT /api/agent/v1/cure` con le 12 operazioni ammesse — inclusa `riga.nascondi` per nascondere/ripristinare righe motore già spente — max 60 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile` (con retry breve su `409 compilazione_in_corso`). Per ritocchi incrementali preferisci `modifica_cura`; usa `scrivi_cura` solo per riscritture complete o per `cura.svuota`. Prima del PUT valida i `rowId` citati in `riga.ordina`/`riga.stato`/`riga.rinomina`/`riga.togli`/`riga.semi`/`riga.semiMotore`/`riga.separa`/`riga.unisci`/`riga.sposta` contro l'istantanea viva (`/rows`) e valida `riga.nascondi` (solo righe motore spente; preserva quelle già nascoste in cura); dopo la compilazione verifica che l'ordine effettivo corrisponda a quello richiesto. I campi seme accettano tmdbId numerici oppure chiavi tipizzate `movie:<id>` | `tv:<id>` (`riga.semiMotore` solo tipizzate, solo righe motore). Di default restituisce un riassunto/delta compatto senza i titoli completi; passa `completo: true` per l'istantanea intera. Eccezione: `cura.svuota` (unica operazione) apre una card di conferma HITL da aspettare con `hitl_wait`.",
+        "Riscrive l'intera cura del profilo attivo (`PUT /api/agent/v1/cure` con le 12 operazioni ammesse — inclusa `riga.nascondi` per nascondere/ripristinare righe motore già spente — max 60 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile` (con retry breve su `409 compilazione_in_corso`). Per ritocchi incrementali preferisci `modifica_cura`; usa `scrivi_cura` solo per riscritture complete o per `cura.svuota`. Prima del PUT valida i `rowId` citati in `riga.ordina`/`riga.stato`/`riga.rinomina`/`riga.togli`/`riga.semi`/`riga.semiMotore`/`riga.separa`/`riga.unisci`/`riga.sposta` contro le righe correnti (`/rows`) e valida `riga.nascondi` (solo righe motore spente; preserva quelle già nascoste in cura); dopo la compilazione verifica che l'ordine effettivo corrisponda a quello richiesto. I campi seme accettano tmdbId numerici oppure chiavi tipizzate `movie:<id>` | `tv:<id>` (`riga.semiMotore` solo tipizzate, solo righe motore). Di default restituisce un riassunto/delta compatto senza i titoli completi; passa `completo: true` per la home compilata intera. Eccezione: `cura.svuota` (unica operazione) apre una card di conferma HITL da aspettare con `hitl_wait`.",
       parameters: WriteCureParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof WriteCureParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -5707,7 +5685,7 @@ export function createTools(
             };
           }
 
-          // Pre-validazione dei rowId citati contro l'istantanea viva (ticket film-v3/07, film-v4/03, film-v5/08):
+          // Pre-validazione dei rowId citati contro le righe correnti (ticket film-v3/07, film-v4/03, film-v5/08):
           // blocca il PUT se una riga è sparita tra lettura e scrittura o `riga.semiMotore`/`riga.nascondi` violano i vincoli.
           const { referenced, addedInBatch } = collectCureRowIds(params.operazioni);
           const nascondiOps = params.operazioni.filter((op) => op.op === "riga.nascondi");
@@ -5852,7 +5830,7 @@ export function createTools(
               tentativi: compiled.tentativi,
               curaVersione: savedCure.versione,
               message: `Cura salvata, compilazione fallita${attemptNote}: la home precedente resta online.`,
-              ...(curePayload.versioni !== undefined ? { versioni: curePayload.versioni } : {}),
+              ...optionalVersioni(curePayload.versioni),
               cura: cureOut,
               compilazione: {
                 esito: "errore",
@@ -5886,9 +5864,7 @@ export function createTools(
             return {
               status: hasWarnings ? "partial" : "ok",
               ...(warningMessage ? { message: warningMessage } : {}),
-              ...(compilePayload.versioni !== undefined
-                ? { versioni: compilePayload.versioni }
-                : {}),
+              ...optionalVersioni(compilePayload.versioni),
               curaVersione: savedCure.versione,
               tentativi: compiled.tentativi,
               cura: savedCure,
@@ -5924,10 +5900,9 @@ export function createTools(
             status: hasWarnings ? "partial" : "ok",
             esito: hasWarnings ? "partial" : "ok",
             ...(warningMessage ? { message: warningMessage } : {}),
-            ...(delta.versioni !== undefined ? { versioni: delta.versioni } : {}),
+            ...optionalVersioni(delta.versioni),
             curaVersione: savedCure.versione,
             cura: cureOut,
-            istantaneaId: delta.istantaneaId,
             creataIl: delta.creataIl,
             durataMs: delta.durataMs,
             ...(delta.segnaliDopo !== undefined ? { segnaliDopo: delta.segnaliDopo } : {}),
@@ -5943,7 +5918,6 @@ export function createTools(
               : {}),
             compilazione: {
               esito: "ok",
-              istantaneaId: delta.istantaneaId,
               durataMs: delta.durataMs,
               totaleRighe: delta.totaleRighe,
               tentativi: compiled.tentativi,
@@ -5969,12 +5943,12 @@ export function createTools(
       name: "compila",
       label: FILM_TOOL_LABELS.compila!,
       description:
-        "Esegue esplicitamente `POST /api/agent/v1/compile` sul profilo attivo senza modificare la cura (utile dopo nuovi segnali, dopo più scritture con `compila: false` o dopo una compilazione fallita). Di default restituisce un riassunto compatto (`istantaneaId`, `durataMs`, `totaleRighe`, righe senza titoli); passa `completo: true` per l'istantanea intera.",
+        "Esegue esplicitamente `POST /api/agent/v1/compile` sul profilo attivo senza modificare la cura (utile dopo nuovi segnali, dopo più scritture con `compila: false` o dopo una compilazione fallita). Di default restituisce un riassunto compatto (`esito`, `durataMs`, `totaleRighe`, righe senza titoli); passa `completo: true` per la home compilata intera.",
       parameters: CompileParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof CompileParamsSchema>) {
         return runCall(async (instanceId) => {
           const profileId = params.profileId?.trim() || undefined;
-          // Lettura best-effort dell'istantanea precedente per calcolare `righeMotore`
+          // Lettura best-effort delle righe precedenti per calcolare `righeMotore`
           // senza bloccare la compilazione se `/rows` non è disponibile.
           let beforeById: Map<string, Record<string, unknown>> | undefined;
           try {
@@ -6026,66 +6000,6 @@ export function createTools(
               : {}),
             righeMotore: engineCheck.righeMotore,
           };
-        });
-      },
-    },
-
-    {
-      name: "istantanee",
-      label: FILM_TOOL_LABELS.istantanee!,
-      description:
-        "Elenca le compilazioni conservate del profilo (`GET /api/agent/v1/istantanee`, fino a 10 più la viva): `id`, `creataIl`, `durataMs`, `esito` (ok|errore), `viva`, eventuale `errore` e sommario delle `righe` (dove `semi` e `titoli` sono conteggi).",
-      parameters: SnapshotsParamsSchema,
-      async execute(_toolCallId: string, params: Static<typeof SnapshotsParamsSchema>) {
-        return runCall(async (instanceId) => {
-          const qs = buildQuery({ profileId: params.profileId });
-          const payload = asRecord(
-            await yaca.requestForInstance(instanceId, `/api/agent/v1/istantanee${qs}`, {
-              method: "GET",
-            }),
-          );
-          const rawList = Array.isArray(payload.istantanee) ? payload.istantanee : [];
-          return {
-            ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
-            ...(payload.profileId !== undefined ? { profileId: payload.profileId } : {}),
-            totale: rawList.length,
-            troncato: rawList.length > MAX_SNAPSHOTS,
-            istantanee: rawList.slice(0, MAX_SNAPSHOTS),
-          };
-        });
-      },
-    },
-
-    {
-      name: "torna_istantanea",
-      label: FILM_TOOL_LABELS.torna_istantanea!,
-      description:
-        "Riporta la home a una compilazione precedente (`POST /api/agent/v1/istantanee/:id/attiva`) senza toccare la cura e senza chiamare il motore. Non accetta istantanee con `esito: errore`. Di default restituisce un riassunto compatto senza i titoli; passa `completo: true` per l'istantanea intera.",
-      parameters: ActivateSnapshotParamsSchema,
-      async execute(_toolCallId: string, params: Static<typeof ActivateSnapshotParamsSchema>) {
-        const snapshotId = params.id.trim();
-        if (!snapshotId) {
-          return textResult({
-            status: "error",
-            code: "richiesta_non_valida",
-            message: "Indica l'id dell'istantanea da riattivare (leggilo con `istantanee`).",
-          });
-        }
-        return runCall(async (instanceId) => {
-          const profileId = params.profileId?.trim() || undefined;
-          const init: RequestInit = profileId
-            ? { method: "POST", body: JSON.stringify({ profileId }) }
-            : { method: "POST" };
-          const payload = asRecord(
-            await yaca.requestForInstance(
-              instanceId,
-              `/api/agent/v1/istantanee/${encodeURIComponent(snapshotId)}/attiva`,
-              init,
-            ),
-          );
-          return params.completo === true
-            ? compactCompileResponse(payload)
-            : compactCompileDelta(payload);
         });
       },
     },
@@ -6289,7 +6203,7 @@ export function createTools(
       name: "crea_profilo",
       label: FILM_TOOL_LABELS.crea_profilo!,
       description:
-        "Crea un nuovo profilo-persona su YACA (`POST /api/profilo/profili`) con `nome`, `emoji` opzionale e `tipo` opzionale (`generale | anime | bambini`). Non lo attiva automaticamente e nasce senza istantanea compilata. Usalo solo su richiesta esplicita dell'utente.",
+        "Crea un nuovo profilo-persona su YACA (`POST /api/profilo/profili`) con `nome`, `emoji` opzionale e `tipo` opzionale (`generale | anime | bambini`). Non lo attiva automaticamente e nasce senza home compilata. Usalo solo su richiesta esplicita dell'utente.",
       parameters: CreateProfileParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof CreateProfileParamsSchema>) {
         const nome = params.nome.trim();
@@ -6325,7 +6239,7 @@ export function createTools(
           return {
             status: "ok",
             ...result,
-            nota: "Il nuovo profilo nasce senza istantanea compilata.",
+            nota: "Il nuovo profilo nasce senza home compilata.",
           };
         });
       },
@@ -6373,7 +6287,7 @@ export function createTools(
       name: "cambia_tipo_profilo",
       label: FILM_TOOL_LABELS.cambia_tipo_profilo!,
       description:
-        "Propone una card di conferma HITL (`confirm`, `film.cambia_tipo_profilo`) per cambiare il tipo di un profilo-persona (`generale | anime | bambini`). NON modifica subito: cambiare tipo elimina tutte le istantanee del profilo (la cura resta). Aspetta la decisione dell'utente con `hitl_wait`.",
+        "Propone una card di conferma HITL (`confirm`, `film.cambia_tipo_profilo`) per cambiare il tipo di un profilo-persona (`generale | anime | bambini`). NON modifica subito: la home verrà rigenerata con le regole del nuovo tipo (la cura resta). Aspetta la decisione dell'utente con `hitl_wait`.",
       parameters: ChangeProfileTypeParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ChangeProfileTypeParamsSchema>) {
         const instanceId = ctx.instanceId;
@@ -6438,7 +6352,7 @@ export function createTools(
             name: target.name,
             tipoAttuale: target.tipo,
             tipoNuovo: rawTipo,
-            summary: `Card di conferma inviata per cambiare "${target.name}" da ${target.tipo} a ${rawTipo}. Le istantanee del profilo verranno eliminate (la cura resta): aspetta la decisione dell'utente con \`hitl_wait\`.`,
+            summary: `Card di conferma inviata per cambiare "${target.name}" da ${target.tipo} a ${rawTipo}. La cura resta invariata: aspetta la decisione dell'utente con \`hitl_wait\`.`,
           });
         } catch (err) {
           return errorResult(err);
@@ -6475,7 +6389,7 @@ export function createTools(
       name: "elimina_profilo",
       label: FILM_TOOL_LABELS.elimina_profilo!,
       description:
-        "Propone una card di conferma HITL per eliminare un profilo-persona YACA. NON elimina mai direttamente: la cancellazione avviene solo se l'utente conferma la card (che elenca cronologia, gusti, cura e istantanee persi).",
+        "Propone una card di conferma HITL per eliminare un profilo-persona YACA. NON elimina mai direttamente: la cancellazione avviene solo se l'utente conferma la card (che elenca cronologia, gusti e cura persi).",
       parameters: DeleteProfileParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof DeleteProfileParamsSchema>) {
         const instanceId = ctx.instanceId;
@@ -6873,7 +6787,7 @@ export function createTools(
                 status: "error",
                 code: "non_trovato",
                 httpStatus: 404,
-                message: `Riga non trovata nell'istantanea viva né nella cura: ${id1}.`,
+                message: `Riga non trovata nelle righe correnti né nella cura: ${id1}.`,
               });
             }
             const second = resolveRow(id2);
@@ -6882,7 +6796,7 @@ export function createTools(
                 status: "error",
                 code: "non_trovato",
                 httpStatus: 404,
-                message: `Riga non trovata nell'istantanea viva né nella cura: ${id2}.`,
+                message: `Riga non trovata nelle righe correnti né nella cura: ${id2}.`,
               });
             }
 
@@ -6973,7 +6887,7 @@ export function createTools(
               status: "error",
               code: "non_trovato",
               httpStatus: 404,
-              message: `Riga non trovata nell'istantanea viva né nella cura: ${rowId}.`,
+              message: `Riga non trovata nelle righe correnti né nella cura: ${rowId}.`,
             });
           }
 
@@ -7047,7 +6961,7 @@ export function createTools(
           }
 
           // Semi della riga con il loro medium: `semiChiavi` (allineate a `semi`) è la
-          // fonte autoritativa; se manca (istantanee vecchie) si ripiega sul medium della
+          // fonte autoritativa; se manca (risposte vecchie) si ripiega sul medium della
           // riga e, in ultima istanza, sulla verifica incrociata più avanti. Per le righe
           // presenti solo nella cura si leggono i semi dell'operazione, che possono già
           // essere chiavi tipizzate.
@@ -7471,7 +7385,7 @@ export function createTools(
       name: "attiva_catalogo",
       label: FILM_TOOL_LABELS.attiva_catalogo!,
       description:
-        "Attiva o disattiva uno o più cataloghi sul profilo attivo (`POST /api/profilo/cataloghi/attiva`, strato manuale del profilo — NON scrive operazioni nella cura). Passa `voci: [{ id, attivo }]` per applicare più attivazioni con una sola compilazione, oppure la coppia singola `id` + `attivo`. Con `compila: false` salta `POST /api/agent/v1/compile` (per accumulare scritture e compilare alla fine); di default compila con retry breve su `409 compilazione_in_corso` e restituisce un delta compatto (`completo: true` per l'istantanea intera). Usalo solo su richiesta esplicita dell'utente.",
+        "Attiva o disattiva uno o più cataloghi sul profilo attivo (`POST /api/profilo/cataloghi/attiva`, strato manuale del profilo — NON scrive operazioni nella cura). Passa `voci: [{ id, attivo }]` per applicare più attivazioni con una sola compilazione, oppure la coppia singola `id` + `attivo`. Con `compila: false` salta `POST /api/agent/v1/compile` (per accumulare scritture e compilare alla fine); di default compila con retry breve su `409 compilazione_in_corso` e restituisce un delta compatto (`completo: true` per la home compilata intera). Usalo solo su richiesta esplicita dell'utente.",
       parameters: ToggleCatalogParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ToggleCatalogParamsSchema>) {
         const hasBatch = Array.isArray(params.voci) && params.voci.length > 0;
@@ -7554,7 +7468,7 @@ export function createTools(
       name: "ordina_cataloghi",
       label: FILM_TOOL_LABELS.ordina_cataloghi!,
       description:
-        "Riordina i cataloghi attivi del profilo (`POST /api/profilo/cataloghi/ordine`, strato manuale del profilo — NON scrive operazioni nella cura). Accetta anche una lista parziale: gli id attivi non citati restano in coda nell'ordine corrente. Con `compila: false` salta `POST /api/agent/v1/compile`; di default compila con retry breve su `409 compilazione_in_corso` e restituisce un delta compatto (`completo: true` per l'istantanea intera). Usalo solo su richiesta esplicita dell'utente.",
+        "Riordina i cataloghi attivi del profilo (`POST /api/profilo/cataloghi/ordine`, strato manuale del profilo — NON scrive operazioni nella cura). Accetta anche una lista parziale: gli id attivi non citati restano in coda nell'ordine corrente. Con `compila: false` salta `POST /api/agent/v1/compile`; di default compila con retry breve su `409 compilazione_in_corso` e restituisce un delta compatto (`completo: true` per la home compilata intera). Usalo solo su richiesta esplicita dell'utente.",
       parameters: ReorderCatalogsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ReorderCatalogsParamsSchema>) {
         const ids = params.ids.map((id) => id.trim());

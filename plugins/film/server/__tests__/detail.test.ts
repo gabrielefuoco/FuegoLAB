@@ -506,7 +506,7 @@ describe("plugin film — rotta GET /api/film/riga (ticket 05)", () => {
     });
     const rEmpty = await hEmpty.call("/api/film/riga?instance=inst-film-1&rowId=r_scifi");
     expect(rEmpty.status).toBe(404);
-    expect(((await rEmpty.json()) as { message: string }).message).toMatch(/istantanea viva/i);
+    expect(((await rEmpty.json()) as { message: string }).message).toMatch(/home compilata/i);
   });
 });
 

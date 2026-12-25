@@ -161,7 +161,7 @@ describe("plugin film — analizza_home (ticket 10)", () => {
       { path: "/api/agent/v1/rows?profileId=p_gen", method: "GET" },
       { path: "/api/agent/v1/seeds?profileId=p_gen", method: "GET" },
     ]);
-    expect(data.versioni).toEqual({ artefatto: "a1", ricetta: "r1", istantanea: "ist_ok" });
+    expect(data.versioni).toEqual({ artefatto: "a1", ricetta: "r1" });
     expect(data.sommario).toMatchObject({
       righeAnalizzate: 2,
       righeAgente: 1,

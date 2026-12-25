@@ -156,8 +156,6 @@ const WRITE_TOOLS = [
   "modifica_cura",
   "scrivi_cura",
   "compila",
-  "istantanee",
-  "torna_istantanea",
   "segna_gusto",
   "togli_gusto",
   "ignora_seme",
@@ -244,7 +242,7 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04, 08, 12�
     }
   });
 
-  test("prompt nomina tutti i tool, la procedura di cura, i limiti, i segnali, il rollback e la card obbligatoria per elimina_profilo", () => {
+  test("prompt nomina tutti i tool, la procedura di cura, i limiti, i segnali e la card obbligatoria per elimina_profilo", () => {
     for (const name of EXPECTED_TOOLS) {
       expect(YACA_SYSTEM_PROMPT).toContain(name);
     }
@@ -260,7 +258,8 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04, 08, 12�
     expect(YACA_SYSTEM_PROMPT).toMatch(/richiesta esplicita/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/card.*conferma|conferma.*card/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/cambia_tipo_profilo/);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/istantanee.*eliminat/i);
+    expect(YACA_SYSTEM_PROMPT).not.toMatch(/torna_istantanea/);
+    expect(YACA_SYSTEM_PROMPT).not.toMatch(/\bistantanee\b/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/fatto di libreria.*non un segnale/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/strato manuale del profilo/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/GET \/api\/profilo\/libreria\/visti/);
@@ -845,7 +844,7 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
     });
 
     expect(res.data.status).toBe("ok");
-    expect(res.data.versioni).toEqual({ artefatto: "a1", ricetta: "r1", istantanea: "ist_new" });
+    expect(res.data.versioni).toEqual({ artefatto: "a1", ricetta: "r1" });
     expect((res.data.cura as Record<string, unknown>).versione).toBe(4);
     const comp = res.data.compilazione as Record<string, unknown>;
     expect(comp.esito).toBe("ok");
@@ -975,81 +974,13 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
       auth: "Bearer tok-segreto-lettore",
       body: undefined,
     });
-    expect(res.data.istantaneaId).toBe("ist_10");
+    expect(res.data.istantaneaId).toBeUndefined();
     expect(res.data.durataMs).toBe(2400);
     expect(res.data.totaleRighe).toBe(1);
 
     await h.run("compila", { profileId: "p_ani" });
     const compileCallsAfter = h.calls.filter((c) => c.path === "/api/agent/v1/compile");
     expect(compileCallsAfter[1]?.body).toEqual({ profileId: "p_ani" });
-  });
-
-  test("istantanee chiama GET /api/agent/v1/istantanee e preserva sommario e flag viva", async () => {
-    const h = createHarness({
-      handler: () =>
-        jsonResponse({
-          versioni: { artefatto: "a2", ricetta: "r2", istantanea: "ist_10" },
-          profileId: "p_gen",
-          istantanee: [
-            {
-              id: "ist_10",
-              creataIl: "2026-12-23T21:00:00.000Z",
-              durataMs: 2400,
-              esito: "ok",
-              viva: true,
-              righe: [{ rowId: "r_1", nome: "Noir", ordine: 1, origine: "agente", stato: "accesa", medium: "movie", semi: 1, titoli: 40 }],
-            },
-            {
-              id: "ist_9",
-              creataIl: "2026-12-23T19:00:00.000Z",
-              durataMs: 120,
-              esito: "errore",
-              viva: false,
-              errore: { code: "motore_giu", message: "Motore giù" },
-              righe: [],
-            },
-          ],
-        }),
-    });
-
-    const res = await h.run("istantanee", { profileId: "p_gen" });
-    expect(h.calls[0]).toMatchObject({
-      method: "GET",
-      path: "/api/agent/v1/istantanee?profileId=p_gen",
-      auth: "Bearer tok-segreto-lettore",
-    });
-    expect(res.data.totale).toBe(2);
-    expect(res.data.troncato).toBe(false);
-    expect((res.data.istantanee as Array<Record<string, unknown>>)[0]?.viva).toBe(true);
-    expect((res.data.istantanee as Array<Record<string, unknown>>)[1]?.esito).toBe("errore");
-  });
-
-  test("torna_istantanea chiama POST /api/agent/v1/istantanee/:id/attiva e rifiuta id vuoto", async () => {
-    const h = createHarness({
-      handler: () =>
-        jsonResponse({
-          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_old/1" },
-          id: "ist_old/1",
-          creataIl: "2026-12-23T12:00:00.000Z",
-          durataMs: 1900,
-          righe: [],
-        }),
-    });
-
-    const bad = await h.run("torna_istantanea", { id: "   " });
-    expect(bad.data.status).toBe("error");
-    expect(bad.data.code).toBe("richiesta_non_valida");
-    expect(h.calls).toHaveLength(0);
-
-    const res = await h.run("torna_istantanea", { id: "ist_old/1", profileId: "p_gen" });
-    expect(h.calls[0]).toMatchObject({
-      method: "POST",
-      path: "/api/agent/v1/istantanee/ist_old%2F1/attiva",
-      auth: "Bearer tok-segreto-lettore",
-      body: { profileId: "p_gen" },
-    });
-    expect(res.data.istantaneaId).toBe("ist_old/1");
-    expect(res.data.totaleRighe).toBe(0);
   });
 
   test("segna_gusto e togli_gusto chiamano POST e DELETE /api/agent/v1/signals e vietano library", async () => {
@@ -1402,7 +1333,7 @@ describe("plugin film — tool profili-persona e HITL (ticket 12)", () => {
 
     const createRes = await h.run("crea_profilo", { nome: "Coppia", emoji: "🍿" });
     expect(createRes.data.status).toBe("ok");
-    expect(createRes.data.nota).toMatch(/senza istantanea/i);
+    expect(createRes.data.nota).toMatch(/senza home compilata/i);
 
     const createTypedRes = await h.run("crea_profilo", {
       nome: "Piccoli",
@@ -1541,7 +1472,7 @@ describe("plugin film — tool profili-persona e HITL (ticket 12)", () => {
         await makeTool("t1").execute("c4", { profileId: "p_ani", tipo: "bambini" }, undefined, undefined, {} as any),
       );
       expect(proposed.status).toBe("pending_user_confirmation");
-      expect(String(proposed.summary)).toMatch(/istantanee.*eliminat/i);
+      expect(String(proposed.summary)).toMatch(/cura resta invariata/i);
       expect(emitted).toHaveLength(1);
       expect(emitted[0]!.actionType).toBe(FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE);
       expect(calls.some((c) => c.method === "PATCH")).toBe(false);
@@ -1971,7 +1902,6 @@ describe("plugin film — tool cataloghi e libreria (ticket 13)", () => {
     });
     expect(res.data.compilazione).toMatchObject({
       esito: "ok",
-      istantaneaId: "ist_natale",
       totaleRighe: 1,
     });
   });
@@ -2070,7 +2000,7 @@ describe("plugin film — tool cataloghi e libreria (ticket 13)", () => {
     expect(h.calls.some((c) => c.path === "/api/agent/v1/compile")).toBe(true);
     expect(h.calls.some((c) => c.path.includes("/cure"))).toBe(false);
     expect(ok.data.status).toBe("ok");
-    expect(ok.data.compilazione).toMatchObject({ esito: "ok", istantaneaId: "ist_ord" });
+    expect(ok.data.compilazione).toMatchObject({ esito: "ok", durataMs: 600, totaleRighe: 0 });
 
     failCompile = true;
     const partial = await h.run("ordina_cataloghi", { ids: ["cat_b", "cat_a"] });
@@ -2451,7 +2381,7 @@ describe("plugin film — documenti di memoria e policy scrittura (ticket 06)", 
     expect(YACA_SYSTEM_PROMPT).toMatch(/non mischiare|non scrivere nella cartella di un profilo diverso/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/non.*seconda fonte di verità/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/non inventare.*gusti/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/id dell'istantanea/i);
+    expect(YACA_SYSTEM_PROMPT).not.toMatch(/id dell'istantanea/i);
     // La skill condivisa `artefatti` si nomina soltanto, non si ricopia nel prompt.
     expect(YACA_SYSTEM_PROMPT).not.toContain("cartella per obiettivo");
   });

@@ -219,12 +219,12 @@ describe("film-v3/02 — risposte compatte di default e completo: true", () => {
       status: "ok",
       esito: "ok",
       curaVersione: 7,
-      istantaneaId: "ist_2",
       durataMs: 910,
       segnaliDopo: 0,
       tentativi: 1,
       totaleRighe: 2,
     });
+    expect(compact.data.istantaneaId).toBeUndefined();
     expect(compact.data.righeCambiate).toEqual([
       {
         rowId: "r_a",
@@ -255,9 +255,9 @@ describe("film-v3/02 — risposte compatte di default e completo: true", () => {
     expect(fullRows[0]!.titoliTroncati).toBe(true);
   });
 
-  test("compila e torna_istantanea sono compatti di default e interi con completo: true", async () => {
+  test("compila è compatto di default e intero con completo: true", async () => {
     const compilePayload = {
-      versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_42" },
+      versioni: { artefatto: "a1", ricetta: "r1" },
       id: "ist_42",
       creataIl: "2026-12-24T12:10:00.000Z",
       durataMs: 740,
@@ -278,36 +278,31 @@ describe("film-v3/02 — risposte compatte di default e completo: true", () => {
 
     const h = createHarness({ handler: () => jsonResponse(compilePayload) });
 
-    for (const [toolName, params] of [
-      ["compila", {}],
-      ["torna_istantanea", { id: "ist_42" }],
-    ] as const) {
-      const compact = await h.run(toolName, params);
-      expect(compact.data).toMatchObject({
-        esito: "ok",
-        istantaneaId: "ist_42",
-        durataMs: 740,
-        segnaliDopo: 0,
-        totaleRighe: 1,
-      });
-      const compactRow = (compact.data.righe as Array<Record<string, unknown>>)[0]!;
-      expect(compactRow).toEqual({
-        rowId: "r_1",
-        nome: "Thriller",
-        ordine: 1,
-        origine: "agente",
-        stato: "accesa",
-        medium: "movie",
-        semi: 2,
-        totaleTitoli: 20,
-      });
-      expect(compactRow.titoli).toBeUndefined();
+    const compact = await h.run("compila", {});
+    expect(compact.data).toMatchObject({
+      esito: "ok",
+      durataMs: 740,
+      segnaliDopo: 0,
+      totaleRighe: 1,
+    });
+    expect(compact.data.istantaneaId).toBeUndefined();
+    const compactRow = (compact.data.righe as Array<Record<string, unknown>>)[0]!;
+    expect(compactRow).toEqual({
+      rowId: "r_1",
+      nome: "Thriller",
+      ordine: 1,
+      origine: "agente",
+      stato: "accesa",
+      medium: "movie",
+      semi: 2,
+      totaleTitoli: 20,
+    });
+    expect(compactRow.titoli).toBeUndefined();
 
-      const full = await h.run(toolName, { ...params, completo: true });
-      expect(full.data.id).toBe("ist_42");
-      const fullRow = (full.data.righe as Array<Record<string, unknown>>)[0]!;
-      expect((fullRow.titoli as unknown[]).length).toBe(15);
-    }
+    const full = await h.run("compila", { completo: true });
+    expect(full.data.id).toBe("ist_42");
+    const fullRow = (full.data.righe as Array<Record<string, unknown>>)[0]!;
+    expect((fullRow.titoli as unknown[]).length).toBe(15);
   });
 
   test("attiva_catalogo e ordina_cataloghi sono compatti di default e interi con completo: true", async () => {
@@ -379,11 +374,11 @@ describe("film-v3/02 — risposte compatte di default e completo: true", () => {
     expect(toggleCompact.data).toMatchObject({
       status: "ok",
       esito: "ok",
-      istantaneaId: "ist_cat",
       durataMs: 500,
       segnaliDopo: 0,
       totaleRighe: 1,
     });
+    expect(toggleCompact.data.istantaneaId).toBeUndefined();
     expect((toggleCompact.data.catalogo as Record<string, unknown>).cataloghi).toBeUndefined();
     expect((toggleCompact.data.righe as Array<Record<string, unknown>>)[0]!.titoli).toBeUndefined();
 
@@ -449,7 +444,8 @@ describe("film-v3/03 — batch cataloghi, compila: false, ordine parziale e retr
       ],
     });
     expect(res.data.status).toBe("ok");
-    expect(res.data.istantaneaId).toBe("ist_batch");
+    expect(res.data.istantaneaId).toBeUndefined();
+    expect(res.data.durataMs).toBe(600);
     expect(h.calls.filter((c) => c.path === "/api/profilo/cataloghi/attiva")).toHaveLength(3);
     expect(h.calls.filter((c) => c.path === "/api/agent/v1/compile")).toHaveLength(1);
     expect((res.data.catalogo as Record<string, unknown>).aggiornati).toBe(3);
@@ -522,7 +518,9 @@ describe("film-v3/03 — batch cataloghi, compila: false, ordine parziale e retr
     expect(h.calls.filter((c) => c.path === "/api/agent/v1/compile")).toHaveLength(0);
 
     const r2 = await h.run("compila");
-    expect(r2.data.istantaneaId).toBe("ist_manual");
+    expect(r2.data.esito).toBe("ok");
+    expect(r2.data.istantaneaId).toBeUndefined();
+    expect(r2.data.durataMs).toBe(420);
     expect(h.calls.filter((c) => c.path === "/api/agent/v1/compile")).toHaveLength(1);
   });
 
@@ -611,7 +609,8 @@ describe("film-v3/03 — batch cataloghi, compila: false, ordine parziale e retr
     });
     expect(ok.data.status).toBe("ok");
     expect(ok.data.tentativi).toBe(2);
-    expect(ok.data.istantaneaId).toBe("ist_retry_ok");
+    expect(ok.data.istantaneaId).toBeUndefined();
+    expect(ok.data.durataMs).toBe(310);
     expect(compileAttempts).toBe(2);
 
     let failAttempts = 0;

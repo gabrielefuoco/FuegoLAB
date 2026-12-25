@@ -1187,66 +1187,17 @@ describe("plugin film — rotte proxy cura, compile e istantanee (ticket 09)", (
     expect(((await rTimeout.json()) as { code: string }).code).toBe("timeout");
   });
 
-  test("GET /api/film/istantanee e POST /api/film/istantanee/:id/attiva", async () => {
-    const seen: Array<{ url: string; method: string; auth: string | null }> = [];
+  test("GET /api/film/istantanee e POST /api/film/istantanee/:id/attiva non esistono più", async () => {
     const h = createHarness({
       getSecret: () => "tok-snap",
-      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = typeof input === "string" ? input : input.toString();
-        seen.push({
-          url,
-          method: init?.method ?? "GET",
-          auth: new Headers(init?.headers).get("Authorization"),
-        });
-        if (url.endsWith("/istantanee")) {
-          return jsonResponse({
-            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_2" },
-            profileId: "p_1",
-            istantanee: [
-              { id: "ist_2", creataIl: "2026-12-23T19:00:00.000Z", durataMs: 900, esito: "ok", viva: true, righe: [] },
-              { id: "ist_1", creataIl: "2026-12-23T18:00:00.000Z", durataMs: 800, esito: "ok", viva: false, righe: [] },
-            ],
-          });
-        }
-        if (url.endsWith("/istantanee/ist_1/attiva")) {
-          return jsonResponse({
-            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
-            id: "ist_1",
-            creataIl: "2026-12-23T18:00:00.000Z",
-            durataMs: 800,
-            righe: [],
-          });
-        }
-        if (url.endsWith("/istantanee/ist_err/attiva")) {
-          return jsonResponse(
-            { error: { code: "richiesta_non_valida", message: "Istantanea in errore non attivabile." } },
-            400,
-          );
-        }
-        return jsonResponse({}, 404);
-      }) as unknown as typeof fetch,
+      fetchImpl: (async () => jsonResponse({}, 404)) as unknown as typeof fetch,
     });
 
     const rList = await h.call("GET", "/api/film/istantanee?instance=inst-film-1");
-    expect(rList.status).toBe(200);
-    expect((await rList.json()).istantanee).toHaveLength(2);
+    expect(rList.status).toBe(404);
 
     const rAct = await h.call("POST", "/api/film/istantanee/ist_1/attiva?instance=inst-film-1");
-    expect(rAct.status).toBe(200);
-    expect((await rAct.json()).id).toBe("ist_1");
-
-    const rErr = await h.call("POST", "/api/film/istantanee/ist_err/attiva?instance=inst-film-1");
-    expect(rErr.status).toBe(400);
-    expect(await rErr.json()).toEqual({
-      code: "richiesta_non_valida",
-      message: "Istantanea in errore non attivabile.",
-    });
-
-    expect(seen).toEqual([
-      { url: "https://yaca.test/api/agent/v1/istantanee", method: "GET", auth: "Bearer tok-snap" },
-      { url: "https://yaca.test/api/agent/v1/istantanee/ist_1/attiva", method: "POST", auth: "Bearer tok-snap" },
-      { url: "https://yaca.test/api/agent/v1/istantanee/ist_err/attiva", method: "POST", auth: "Bearer tok-snap" },
-    ]);
+    expect(rAct.status).toBe(404);
   });
 });
 

@@ -1014,9 +1014,7 @@ export function RowsSection({
   const data = query.data;
   if (!data) return null;
 
-  const hasSnapshot = Boolean(
-    data.versioni.istantanea || state?.versioni.istantanea,
-  );
+  const hasCompiled = Boolean(state?.compilata?.il);
   if (rows.length === 0) {
     return (
       <div
@@ -1030,7 +1028,7 @@ export function RowsSection({
           />
           <div className="space-y-1">
             <p className="text-body font-medium text-primary">
-              {hasSnapshot
+              {hasCompiled
                 ? t("film.rowEmptyCards")
                 : t("film.rowsEmptyTitle")}
             </p>

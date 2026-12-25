@@ -54,7 +54,7 @@ function makeAction(
 }
 
 describe("card HITL film.cambia_tipo_profilo (film-v3/09)", () => {
-  test("è registrata nel manifest, mostra la transizione e avvisa che le istantanee verranno eliminate", () => {
+  test("è registrata nel manifest, mostra la transizione e avvisa che la home verrà rigenerata", () => {
     expect(Boolean(filmManifest.hitlRenderers?.["film.cambia_tipo_profilo"])).toBe(true);
     const renderer = filmHitlRenderers["film.cambia_tipo_profilo"]!;
     expect(renderer.getHeader(makeAction().payload).label).toBe("Cambia tipo profilo");
@@ -84,7 +84,7 @@ describe("card HITL film.cambia_tipo_profilo (film-v3/09)", () => {
     expect(container.textContent).toContain("Anime");
     expect(container.textContent).toContain("anime → bambini");
     expect(container.textContent).toContain(
-      "tutte le istantanee compilate di questo profilo verranno eliminate",
+      "la home di questo profilo verrà rigenerata con le regole del nuovo tipo",
     );
     expect(container.textContent).toContain("La cura salvata resta intatta");
 

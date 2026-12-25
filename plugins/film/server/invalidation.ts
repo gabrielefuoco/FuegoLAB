@@ -19,7 +19,7 @@ import type { HitlDatabase } from "@core/hitl/propose";
  * - `film:profilo:<id>` — l'anagrafica di un profilo (rinomina, eliminazione).
  *
  * Le operazioni che *non* cambiano la cura o i profili (compila, cataloghi, watchlist,
- * segnali, istantanee) non passano topic: non esiste una card da invalidare per loro.
+ * segnali) non passano topic: non esiste una card da invalidare per loro.
  */
 export const FILM_APP_ID = "film";
 
@@ -50,7 +50,7 @@ export function filmProfileRenameTopics(profileId: string): string[] {
 
 /**
  * Topic toccati dall'**eliminazione** di un profilo: l'anagrafica **e** la sua cura. Il
- * profilo sparisce insieme a cura e istantanee, quindi anche una proposta spontanea di riga
+ * profilo sparisce insieme alla sua cura, quindi anche una proposta spontanea di riga
  * su quel profilo non ha più nulla su cui essere applicata.
  */
 export function filmProfileDeleteTopics(profileId: string): string[] {
@@ -58,9 +58,9 @@ export function filmProfileDeleteTopics(profileId: string): string[] {
 }
 
 /**
- * Topic toccati dal **cambio tipo** di un profilo (`generale | anime | bambini`): YACA
- * elimina tutte le istantanee del profilo lasciando la cura, ma le card pendenti sul
- * profilo o sulle righe dell'istantanea vecchia non descrivono più la home reale.
+ * Topic toccati dal **cambio tipo** di un profilo (`generale | anime | bambini`): la
+ * cura resta, ma le card pendenti sul profilo o sulle righe precedenti non descrivono più
+ * la home reale.
  */
 export function filmProfileTypeChangeTopics(profileId: string): string[] {
   return [filmProfileTopic(profileId), filmCureTopic(profileId)];

@@ -339,7 +339,6 @@ describe("HITL film.proposta (ticket 08)", () => {
       semi: [603],
       posizione: 1,
       curaVersione: 3,
-      istantaneaId: null,
       compilazione: {
         esito: "errore",
         code: "motore_giu",
@@ -705,8 +704,7 @@ describe("HITL film.proposta — unisci (film-v3/08)", () => {
       semi: ["movie:1420", "tv:1420"],
       posizione: null,
       curaVersione: 2,
-      istantaneaId: "ist_1",
-      compilazione: { esito: "ok", id: "ist_1" },
+      compilazione: { esito: "ok" },
       message: "Fatto",
     };
     expect(result.semi).toEqual(["movie:1420", "tv:1420"]);

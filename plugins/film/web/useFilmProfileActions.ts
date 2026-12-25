@@ -80,7 +80,6 @@ export function useFilmProfileActions({
         queryClient.invalidateQueries({ queryKey: keys.state }),
         queryClient.invalidateQueries({ queryKey: keys.rows }),
         queryClient.invalidateQueries({ queryKey: keys.cure }),
-        queryClient.invalidateQueries({ queryKey: keys.snapshots }),
         queryClient.invalidateQueries({ queryKey: keys.explore }),
         queryClient.invalidateQueries({ queryKey: keys.install }),
       ]),

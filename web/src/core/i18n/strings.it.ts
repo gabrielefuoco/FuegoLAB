@@ -1537,7 +1537,7 @@ export const STRINGS_IT = {
     sourcesGroupImportant: "Importanti · {count}",
     sourcesGroupNormal: "Normali · {count}",
   },
-  /* Plugin YACA (`film`): pannello, profili, cura, istantanee, esplora, card HITL ed errori API (D20). */
+  /* Plugin YACA (`film`): pannello, profili, cura, esplora, card HITL ed errori API (D20). */
   film: {
     appName: "YACA",
     appTagline: "Film, serie e cura della home di Stremio",
@@ -1597,7 +1597,7 @@ export const STRINGS_IT = {
     profileNewButton: "Nuovo profilo",
     profileCreateTitle: "Nuovo profilo",
     profileCreateSubtitle:
-      "Il nuovo profilo nasce senza istantanea compilata. Il tipo (generale, anime, bambini) si cambia solo dal frontend YACA.",
+      "Il nuovo profilo nasce senza home compilata. Il tipo (generale, anime, bambini) si cambia solo dal frontend YACA.",
     profileNameLabel: "Nome profilo",
     profileNamePlaceholder: "Es. Famiglia, Weekend, Horror…",
     profileEmojiLabel: "Emoji (opzionale)",
@@ -1608,7 +1608,7 @@ export const STRINGS_IT = {
     profileCreateLoading: "Creazione…",
     profileCreateError: "Impossibile creare il profilo.",
     profileCreatedNotice:
-      "Profilo \"{nome}\" creato. Nasce senza istantanea compilata: attivalo e compila dalla chat quando vuoi.",
+      "Profilo \"{nome}\" creato. Nasce senza home compilata: attivalo e compila dalla chat quando vuoi.",
     profileRenameButtonLabel: "Rinomina profilo \"{nome}\"",
     profileRenameTitle: "Rinomina profilo",
     profileRenameSubtitle:
@@ -1625,7 +1625,6 @@ export const STRINGS_IT = {
     profileDeleteLossTaste: "Profilo dei gusti e preferenze apprese",
     profileDeleteLossCure:
       "Cura del profilo (righe, nomi, ordine e righe personalizzate)",
-    profileDeleteLossSnapshots: "Istantanee compilate della home",
     profileDeleteActiveNote:
       "Questo è il profilo attivo: eliminandolo, YACA passerà automaticamente al primo profilo rimasto.",
     profileDeleteConfirm: "Elimina profilo",
@@ -1668,7 +1667,7 @@ export const STRINGS_IT = {
     hitlChangeProfileTypeHeader: "Cambia tipo profilo",
     hitlChangeProfileTypeTransition: "{da} → {a}",
     hitlChangeProfileTypeIntro:
-      "Confermando, tutte le istantanee compilate di questo profilo verranno eliminate.",
+      "Confermando, la home di questo profilo verrà rigenerata con le regole del nuovo tipo.",
     hitlChangeProfileTypeCureKept:
       "La cura salvata resta intatta: alla prossima compilazione la home ripartirà con le regole del nuovo tipo.",
     hitlChangeProfileTypeReceiptDone: "Tipo di \"{nome}\" cambiato in {tipo}",
@@ -1887,9 +1886,9 @@ export const STRINGS_IT = {
     rowsTitle: "Righe della home",
     rowsLoading: "Carico le righe e i poster…",
     rowsError: "Impossibile caricare le righe da YACA.",
-    rowsEmptyTitle: "Nessuna istantanea viva",
+    rowsEmptyTitle: "Nessuna home compilata",
     rowsEmptyBody:
-      "Questo profilo non ha ancora una home compilata. Chiedi a YACA in chat di compilare la prima istantanea.",
+      "Questo profilo non ha ancora una home compilata. Chiedi a YACA in chat di compilare la prima home.",
     rowsTruncatedNotice: "Mostrate le prime {shown} righe su {total}.",
     rowActionsAria: "Azioni riga \"{nome}\"",
     rowActionRename: "Rinomina",
@@ -1918,26 +1917,13 @@ export const STRINGS_IT = {
     compileConflictNotice:
       "Compilazione già in corso per questo profilo. Attendi qualche istante; la cura resta salvata.",
     compileFailedKeepLive:
-      "L'istantanea viva precedente resta intatta e la cura è salvata.",
+      "La home compilata precedente resta intatta e la cura è salvata.",
     curaLoadingNotice: "Carico la cura corrente per abilitare la modifica…",
     curaLoadError:
       "Impossibile leggere la cura salvata: modifica delle righe temporaneamente disabilitata.",
     curaConflictError:
       "La cura è stata modificata altrove. Ho ricaricato stato e cura aggiornati.",
     curaSaveError: "Impossibile salvare la modifica nella cura.",
-    snapshotsTitle: "Istantanee",
-    snapshotsLoading: "Carico la cronologia delle istantanee…",
-    snapshotsError: "Impossibile caricare la cronologia delle istantanee.",
-    snapshotsEmpty: "Nessuna istantanea salvata per questo profilo.",
-    snapshotLiveBadge: "Viva",
-    snapshotOkBadge: "Ok",
-    snapshotErrorBadge: "Errore",
-    snapshotRowsSingular: "1 riga",
-    snapshotRowsPlural: "{count} righe",
-    snapshotRestoreButton: "Torna a questa",
-    snapshotRestoring: "Ripristino…",
-    snapshotRestoreSuccess: "Istantanea ripristinata: la home è stata aggiornata.",
-    snapshotRestoreError: "Impossibile ripristinare questa istantanea.",
     exploreGroupSuggerimenti: "Suggerimenti",
     exploreGroupWatchlist: "Watchlist",
     exploreGroupCreazioni: "Le mie creazioni",
@@ -2002,8 +1988,6 @@ export const STRINGS_IT = {
     apiCureLoadError: "Impossibile leggere la cura del profilo.",
     apiCureSaveError: "Impossibile salvare la cura su YACA.",
     apiCompileError: "Impossibile compilare la home su YACA.",
-    apiSnapshotsError: "Impossibile leggere le istantanee salvate.",
-    apiSnapshotRestoreError: "Impossibile ripristinare l'istantanea selezionata.",
     apiExploreToggleError: "Impossibile aggiornare lo stato del catalogo.",
     apiExploreOrderError: "Impossibile riordinare i cataloghi.",
     apiSearchError: "Impossibile cercare titoli su YACA.",

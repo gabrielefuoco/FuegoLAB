@@ -499,7 +499,7 @@ export function createFilmDetailService(options: FilmDetailServiceOptions) {
     if (rows.righe.length === 0) {
       throw new YacaApiError({
         code: "non_trovato",
-        message: "Nessuna istantanea viva disponibile per questo profilo.",
+        message: "Nessuna home compilata disponibile per questo profilo.",
         status: 404,
         kind: "http",
       });
@@ -509,7 +509,7 @@ export function createFilmDetailService(options: FilmDetailServiceOptions) {
     if (!found) {
       throw new YacaApiError({
         code: "non_trovato",
-        message: `Riga "${rowId}" non trovata nell'istantanea viva.`,
+        message: `Riga "${rowId}" non trovata tra le righe correnti.`,
         status: 404,
         kind: "http",
       });

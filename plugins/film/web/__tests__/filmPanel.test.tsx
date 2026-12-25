@@ -476,7 +476,7 @@ describe("FilmPanelView", () => {
     await flush();
 
     expect(container.querySelector('[data-testid="film-empty-snapshot"]')).not.toBeNull();
-    expect(container.textContent).toContain("Nessuna istantanea viva");
+    expect(container.textContent).toContain("Nessuna home compilata");
     // Home minimale: niente stato/date/versione cura quando non ci sono avvisi eccezionali.
     expect(container.querySelector('[data-testid="film-state-banner"]')).toBeNull();
     expect(container.querySelector('[data-testid="film-home-alerts"]')).toBeNull();
@@ -1175,7 +1175,7 @@ describe("FilmPanelView", () => {
       });
       await flush(80);
       expect(container.textContent).toContain("Motore non raggiungibile.");
-      expect(container.textContent).toContain("viva precedente resta intatta");
+      expect(container.textContent).toContain("home compilata precedente resta intatta");
       expect(container.textContent).toContain("Viva precedente");
       expect(
         container.querySelector('[data-row-id="r_1"]')?.getAttribute("data-row-state"),
@@ -1205,13 +1205,9 @@ describe("FilmPanelView", () => {
     }
   });
 
-  test("cronologia istantanee con «Torna a questa» ed errore leggibile su istantanea fallita", async () => {
-    let liveId = "ist_2";
-    const activated: string[] = [];
-
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  test("cronologia istantanee non è più presente nel pannello Impostazioni", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
-      const method = init?.method ?? "GET";
 
       if (url.startsWith("/api/film/status?")) {
         return json({
@@ -1230,7 +1226,7 @@ describe("FilmPanelView", () => {
       }
       if (url.startsWith("/api/film/state?")) {
         return json({
-          versioni: { artefatto: "a1", ricetta: "r1", istantanea: liveId },
+          versioni: { artefatto: "a1", ricetta: "r1" },
           profilo: { id: "p1", nome: "Generale", tipo: "generale", attivo: true },
           semi: { totale: 1, loved: 1, liked: 0, watched: 0, libreria: 0 },
           righe: [],
@@ -1241,12 +1237,12 @@ describe("FilmPanelView", () => {
       }
       if (url.startsWith("/api/film/rows?")) {
         return json({
-          versioni: { artefatto: "a1", ricetta: "r1", istantanea: liveId },
+          versioni: { artefatto: "a1", ricetta: "r1" },
           righe: [
             {
-              rowId: liveId === "ist_1" ? "r_old" : "r_new",
+              rowId: "r_new",
               catalog_id: "cat_1",
-              nome: liveId === "ist_1" ? "Home precedente" : "Home attuale",
+              nome: "Home attuale",
               ordine: 1,
               origine: "motore",
               stato: "accesa",
@@ -1262,66 +1258,12 @@ describe("FilmPanelView", () => {
       }
       if (url.startsWith("/api/film/cure?")) {
         return json({
-          versioni: { artefatto: "a1", ricetta: "r1", istantanea: liveId },
+          versioni: { artefatto: "a1", ricetta: "r1" },
           profileId: "p1",
           versione: 1,
           operazioni: [],
           aggiornataIl: null,
         });
-      }
-      if (url.startsWith("/api/film/istantanee?") && method === "GET") {
-        return json({
-          versioni: { artefatto: "a1", ricetta: "r1", istantanea: liveId },
-          profileId: "p1",
-          istantanee: [
-            {
-              id: "ist_2",
-              creataIl: "2026-12-23T19:00:00.000Z",
-              durataMs: 1100,
-              esito: "ok",
-              viva: liveId === "ist_2",
-              righe: [{ rowId: "r_new", nome: "Home attuale", ordine: 1, origine: "motore", stato: "accesa", medium: "movie", semi: 1, titoli: 10 }],
-            },
-            {
-              id: "ist_1",
-              creataIl: "2026-12-23T18:00:00.000Z",
-              durataMs: 900,
-              esito: "ok",
-              viva: liveId === "ist_1",
-              righe: [{ rowId: "r_old", nome: "Home precedente", ordine: 1, origine: "motore", stato: "accesa", medium: "movie", semi: 1, titoli: 8 }],
-            },
-            {
-              id: "ist_err",
-              creataIl: "2026-12-23T17:00:00.000Z",
-              durataMs: 120,
-              esito: "errore",
-              viva: false,
-              errore: { code: "motore_giu", message: "Timeout motore" },
-              righe: [],
-            },
-          ],
-        });
-      }
-      if (url.startsWith("/api/film/istantanee/ist_1/attiva") && method === "POST") {
-        activated.push("ist_1");
-        liveId = "ist_1";
-        return json({
-          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
-          id: "ist_1",
-          creataIl: "2026-12-23T18:00:00.000Z",
-          durataMs: 900,
-          righe: [],
-        });
-      }
-      if (url.startsWith("/api/film/istantanee/ist_err/attiva") && method === "POST") {
-        activated.push("ist_err");
-        return json(
-          {
-            code: "richiesta_non_valida",
-            message: "Impossibile attivare un'istantanea in errore.",
-          },
-          400,
-        );
       }
       return json({}, 404);
     }) as unknown as typeof fetch;
@@ -1331,52 +1273,10 @@ describe("FilmPanelView", () => {
     );
     await flush(80);
 
-    // La Home mostra la riga attuale ma non le istantanee (vivono in Impostazioni).
     expect(container.textContent).toContain("Home attuale");
     expect(container.querySelector('[data-testid="film-snapshots-section"]')).toBeNull();
     await openSettingsTab(container);
-
-    expect(container.textContent).toContain("Istantanee");
-    expect(container.textContent).toContain("Timeout motore");
-    expect(
-      container.querySelector('[data-snapshot-id="ist_2"]')?.getAttribute("data-snapshot-live"),
-    ).toBe("true");
-
-    // Torna a ist_1
-    const restoreOld = findButton(
-      container.querySelector('[data-snapshot-id="ist_1"]') as HTMLElement,
-      "Torna a questa",
-    )!;
-    act(() => restoreOld.click());
-    await flush(100);
-
-    expect(activated).toEqual(["ist_1"]);
-    expect(container.textContent).toContain("Istantanea ripristinata");
-    expect(
-      container.querySelector('[data-snapshot-id="ist_1"]')?.getAttribute("data-snapshot-live"),
-    ).toBe("true");
-
-    // Tornando in Home la riga è aggiornata alla home precedente.
-    const homeTab = [...container.querySelectorAll('[role="tab"]')].find((el) =>
-      el.textContent?.includes("Home"),
-    ) as HTMLButtonElement;
-    act(() => homeTab.click());
-    await flush(40);
-    expect(container.textContent).toContain("Home precedente");
-
-    // Torna in Impostazioni e prova ad attivare ist_err → errore leggibile
-    await openSettingsTab(container);
-    const restoreErr = findButton(
-      container.querySelector('[data-snapshot-id="ist_err"]') as HTMLElement,
-      "Torna a questa",
-    )!;
-    act(() => restoreErr.click());
-    await flush(80);
-
-    expect(activated).toEqual(["ist_1", "ist_err"]);
-    expect(container.textContent).toContain(
-      "Impossibile attivare un'istantanea in errore.",
-    );
+    expect(container.querySelector('[data-testid="film-snapshots-section"]')).toBeNull();
   });
 });
 
@@ -2116,7 +2016,7 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
 });
 
 describe("FilmPanelView — gestione profili-persona (ticket 12)", () => {
-  test("crea un nuovo profilo, mostra l'avviso senza istantanea e gestisce errore nome duplicato", async () => {
+  test("crea un nuovo profilo, mostra l'avviso senza home compilata e gestisce errore nome duplicato", async () => {
     let profiles = [
       { id: "p_gen", name: "Generale", tipo: "generale" as const, attivo: true },
     ];
@@ -2239,7 +2139,7 @@ describe("FilmPanelView — gestione profili-persona (ticket 12)", () => {
       { nome: "Generale" },
       { nome: "Famiglia", emoji: "🍿" },
     ]);
-    expect(container.textContent).toContain("senza istantanea compilata");
+    expect(container.textContent).toContain("senza home compilata");
   });
 
   test("rinomina un profilo inviando solo nome e senza cambiare tipo", async () => {
@@ -2445,7 +2345,7 @@ describe("FilmPanelView — gestione profili-persona (ticket 12)", () => {
     expect(dialog).not.toBeNull();
     expect(dialog.textContent).toContain("Cronologia");
     expect(dialog.textContent).toContain("Cura");
-    expect(dialog.textContent).toContain("Istantanee");
+    expect(dialog.textContent).not.toContain("Istantanee");
 
     act(() => findButton(dialog, "Annulla")!.click());
     await flush(40);
@@ -2660,7 +2560,7 @@ describe("FilmPanelView — struttura tre tab, scroll e header unico (ticket 07)
     const settingsPanel = container.querySelector("#film-panel-impostazioni");
     expect(settingsPanel).not.toBeNull();
     expect(settingsPanel!.querySelector('[data-testid="film-connection-status"]')).not.toBeNull();
-    expect(settingsPanel!.querySelector('[data-testid="film-snapshots-section"]')).not.toBeNull();
+    expect(settingsPanel!.querySelector('[data-testid="film-snapshots-section"]')).toBeNull();
 
     // Tornando a Home il selettore profilo compatto e il pannello Home restano visibili senza refetch Esplora.
     act(() => tabs[0]!.click());
@@ -2885,7 +2785,7 @@ describe("FilmPanelView — Home minimale (ticket 08)", () => {
 });
 
 describe("FilmPanelView — tab Impostazioni (ticket 10)", () => {
-  test("mostra profili, collegamento con Aggiorna, compilazione/cura, istantanee, Installa in Stremio (lazy) e Disconnetti", async () => {
+  test("mostra profili, collegamento con Aggiorna, compilazione/cura, Installa in Stremio (lazy) e Disconnetti", async () => {
     let statusCalls = 0;
     let statusFailNext = false;
     let installCalls = 0;
@@ -3020,12 +2920,12 @@ describe("FilmPanelView — tab Impostazioni (ticket 10)", () => {
     expect(statusCalls > statusCallsBefore).toBe(true);
     expect(conn.textContent).toContain("Timeout verifica stato YACA.");
 
-    // Stato home/compilazione + istantanee.
+    // Stato home/compilazione (niente sezione istantanee profilo).
     const stateBanner = settings.querySelector('[data-testid="film-state-banner"]') as HTMLElement;
     expect(stateBanner.textContent).toContain("v3");
     expect(stateBanner.textContent).toContain("2 operazioni");
     expect(stateBanner.textContent).toContain("Segnali dopo: 2");
-    expect(settings.querySelector('[data-testid="film-snapshots-section"]')).not.toBeNull();
+    expect(settings.querySelector('[data-testid="film-snapshots-section"]')).toBeNull();
 
     // Installa in Stremio: carica URL solo all'apertura.
     expect(installCalls).toBe(0);

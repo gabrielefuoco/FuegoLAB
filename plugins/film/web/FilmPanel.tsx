@@ -22,13 +22,11 @@ import {
   fetchFilmInstall,
   fetchFilmProfiles,
   fetchFilmRows,
-  fetchFilmSnapshots,
   fetchFilmState,
   fetchFilmStatus,
   fetchFilmStremioAddons,
   fetchFilmStremioProfiles,
   filmKeys,
-  postActivateFilmSnapshot,
   postFilmCompile,
   postFilmDisconnect,
   postFilmExploreOrder,
@@ -43,7 +41,6 @@ import {
   type FilmInstallDto,
   type FilmProfilesDto,
   type FilmRowsDto,
-  type FilmSnapshotsDto,
   type FilmStateDto,
   type FilmStatusDto,
   type FilmStremioAddonsDto,
@@ -79,7 +76,6 @@ import {
   DuplicateProfileDialog,
   RenameProfileDialog,
 } from "./ProfileDialogs";
-import { SnapshotsSection } from "./SnapshotsSection";
 import { useActiveFilmInstance } from "./useActiveFilmInstance";
 import { useFilmProfileActions } from "./useFilmProfileActions";
 import { useSerializedWriteQueue } from "./useSerializedWriteQueue";
@@ -364,8 +360,6 @@ function ConnectedView({
   const [compileBanner, setCompileBanner] = useState<CompileBannerState>({
     phase: "idle",
   });
-  const [restoreError, setRestoreError] = useState<string | null>(null);
-  const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
   const [yacaActionError, setYacaActionError] = useState<string | null>(null);
   const [yacaActionNotice, setYacaActionNotice] = useState<string | null>(null);
   const [optimisticExplore, setOptimisticExplore] = useState<FilmExploreDto | null>(
@@ -406,12 +400,6 @@ function ConnectedView({
   const cureQuery = useQuery<FilmCureDto>({
     queryKey: keys.cure,
     queryFn: () => fetchFilmCure(instanceId),
-    ...volatileQueryOptions,
-  });
-
-  const snapshotsQuery = useQuery<FilmSnapshotsDto>({
-    queryKey: keys.snapshots,
-    queryFn: () => fetchFilmSnapshots(instanceId),
     ...volatileQueryOptions,
   });
 
@@ -537,8 +525,6 @@ function ConnectedView({
     setExploreResetNonce((n) => n + 1);
     setRowRenameErrors({});
     setCompileBanner({ phase: "idle" });
-    setRestoreError(null);
-    setRestoreNotice(null);
   }, [
     applyOptimisticExplore,
     applyOptimisticRows,
@@ -560,7 +546,6 @@ function ConnectedView({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: keys.state }),
         queryClient.invalidateQueries({ queryKey: keys.rows }),
-        queryClient.invalidateQueries({ queryKey: keys.snapshots }),
         queryClient.invalidateQueries({ queryKey: keys.cure }),
         queryClient.invalidateQueries({ queryKey: keys.explore }),
       ]);
@@ -598,7 +583,6 @@ function ConnectedView({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: keys.state }),
         queryClient.invalidateQueries({ queryKey: keys.rows }),
-        queryClient.invalidateQueries({ queryKey: keys.snapshots }),
         queryClient.invalidateQueries({ queryKey: keys.cure }),
         queryClient.invalidateQueries({ queryKey: keys.explore }),
       ]);
@@ -639,7 +623,6 @@ function ConnectedView({
       }
 
       setCuraNoticeError(null);
-      setRestoreNotice(null);
       applyOptimisticRows(applyOptimistic(baseRows));
 
       const profileEpochAtEnqueue = profileEpochRef.current;
@@ -929,35 +912,7 @@ function ConnectedView({
     onActiveProfileChanging: resetEditingState,
   });
 
-  const restoreSnapshotMutation = useMutation({
-    mutationFn: (snapshotId: string) =>
-      postActivateFilmSnapshot(instanceId, snapshotId),
-    onMutate: () => {
-      setRestoreError(null);
-      setRestoreNotice(null);
-    },
-    onSuccess: async () => {
-      clearCompileTimer();
-      applyOptimisticRows(null);
-      setCompileBanner({ phase: "idle" });
-      setRestoreNotice(t("film.snapshotRestoreSuccess"));
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: keys.state }),
-        queryClient.invalidateQueries({ queryKey: keys.rows }),
-        queryClient.invalidateQueries({ queryKey: keys.snapshots }),
-        queryClient.invalidateQueries({ queryKey: keys.cure }),
-      ]);
-    },
-    onError: (err) => {
-      setRestoreError(
-        err instanceof Error
-          ? err.message
-          : t("film.snapshotRestoreError"),
-      );
-    },
-  });
-
-  const canEditRows = Boolean(cureQuery.data) && !restoreSnapshotMutation.isPending;
+  const canEditRows = Boolean(cureQuery.data);
 
   const tabItems = [
     { id: "home" as const, label: t("film.tabHome"), icon: Home },
@@ -1166,22 +1121,6 @@ function ConnectedView({
             compileBanner={compileBanner}
             curaNoticeError={curaNoticeError}
             onRetry={() => void stateQuery.refetch({ cancelRefetch: false })}
-          />
-
-          <SnapshotsSection
-            query={snapshotsQuery}
-            restoringId={
-              restoreSnapshotMutation.isPending
-                ? restoreSnapshotMutation.variables ?? null
-                : null
-            }
-            restoreError={restoreError}
-            restoreNotice={restoreNotice}
-            onRestore={(snapshot) => {
-              if (restoreSnapshotMutation.isPending) return;
-              restoreSnapshotMutation.mutate(snapshot.id);
-            }}
-            onRetry={() => void snapshotsQuery.refetch({ cancelRefetch: false })}
           />
 
           <InstallCard
