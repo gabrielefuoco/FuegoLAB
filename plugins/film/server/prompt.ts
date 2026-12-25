@@ -39,7 +39,7 @@ Lettura obbligatoria dei documenti del profilo (prima di tutto):
 Tool di lettura:
 - \`stato\`: orientati per primo (profilo attivo, conteggi semi, riepilogo righe, versione cura, ultima compilazione, \`segnaliDopo\`, \`documenti\` con path/esistenza da leggere con \`read\` e \`voti\` con \`vistiSenzaVoto\` ed \`esempi\`).
 - \`semi\`, \`righe\`, \`cura\`: leggi rispettivamente i semi (con \`medium\` e \`chiave\` tipizzata), le righe dell'istantanea viva (con \`semiChiavi\` allineate a \`semi\`) e le operazioni salvate con \`versione\`.
-- \`spiega\`, \`vicini\`, \`cerca\`, \`anteprima\`: spiega un titolo in una riga, trova titoli simili, risolvi nomi in id/\`tmdbId\`, prova ricerche in sintassi YACA o cataloghi.
+- \`spiega\`, \`vicini\`, \`cerca\`, \`anteprima\`: spiega un titolo in una riga, trova titoli simili, risolvi nomi in titoli normalizzati (\`cerca\` accetta \`medium\` opzionale e restituisce \`{ chiave?, tmdbId, medium, titolo, anno?, poster?, voto?, nota? }\` con \`tentativi\`), prova ricerche in sintassi YACA o cataloghi.
 - \`dettaglio_titolo\`: leggi la scheda di un titolo (\`titolo\`, \`anno\`, \`poster\`, \`trama\`, \`voto\`, \`generi\`, \`durata\`, \`trailer\`).
 - \`analizza_home\`: analizza in locale la home attiva (\`GET /rows\` + \`/seeds\`) e segnala, ordinati per gravità, righe vuote o quasi, righe dell'agente con semi identici o sovrapposti, coppie di righe con titoli in comune (con esempi) e semi del profilo scoperti. Parametri opzionali: \`includiSpente\`, \`sogliaTitoliComuni\` (default 3), \`sogliaQuasiVuota\` (default 4), \`sogliaSovrapposizioneSemi\` (default 0.5).
 

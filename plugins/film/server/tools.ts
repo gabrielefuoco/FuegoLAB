@@ -303,6 +303,12 @@ const SearchParamsSchema = Type.Object({
     maxLength: 200,
     description: "Testo della ricerca (es. titolo del film, nome regista, genere).",
   }),
+  medium: Type.Optional(
+    Type.Union([Type.Literal("movie"), Type.Literal("series")], {
+      description:
+        "Medium opzionale (movie o series): inoltrato a YACA e applicato anche come filtro locale sui risultati che hanno medium noto (i risultati con medium null restano inclusi con la loro nota).",
+    }),
+  ),
   limit: Type.Optional(
     Type.Integer({
       minimum: 1,
@@ -2083,30 +2089,105 @@ async function fetchLiveRows(
     : [];
 }
 
-function compactSearchItem(raw: unknown) {
+export const CERCA_MEDIUM_NON_DEDUCIBILE_NOTA =
+  "medium non deducibile: usa dettaglio_titolo o cerca con medium";
+
+export interface NormalizedSearchResult {
+  chiave?: string;
+  tmdbId: number;
+  medium: "movie" | "series" | null;
+  titolo: string;
+  anno?: string;
+  poster?: string;
+  voto?: number;
+  nota?: string;
+}
+
+function parseSearchMedium(raw: unknown): "movie" | "series" | null {
+  if (raw === "movie") return "movie";
+  if (raw === "series" || raw === "tv") return "series";
+  return null;
+}
+
+/**
+ * Normalizza i due formati restituiti oggi da YACA (`/api/ricerca`):
+ * - tipizzato: `{ id: "tmdb:550", type: "movie", name, releaseInfo, poster }`
+ * - numerico/senza type: `{ id: 85720, name, vote_average }`
+ * Restituisce sempre `tmdbId` numerico (mai `id` nudo) e `medium` esplicito oppure `null`
+ * con `nota` che invita a confermare il medium.
+ */
+export function normalizeSearchResult(raw: unknown): NormalizedSearchResult | null {
   const item = asRecord(raw);
-  const out: Record<string, unknown> = {};
-  for (const key of [
-    "id",
-    "tmdbId",
-    "titolo",
-    "title",
-    "name",
-    "tipo",
-    "type",
-    "medium",
-    "anno",
-    "year",
-    "releaseInfo",
-    "poster",
-    "voto",
-    "vote_average",
-  ]) {
-    if (item[key] !== undefined && item[key] !== null) {
-      out[key] = item[key];
+  const fromChiave = parseChiaveSeme(item.chiave);
+  const fromTypedId = parseChiaveSeme(item.id);
+
+  let tmdbId: number | null = fromChiave?.tmdbId ?? fromTypedId?.tmdbId ?? null;
+  if (tmdbId === null) {
+    if (
+      typeof item.tmdbId === "number" &&
+      Number.isSafeInteger(item.tmdbId) &&
+      item.tmdbId > 0
+    ) {
+      tmdbId = item.tmdbId;
+    } else if (
+      typeof item.id === "number" &&
+      Number.isSafeInteger(item.id) &&
+      item.id > 0
+    ) {
+      tmdbId = item.id;
+    } else if (typeof item.id === "string") {
+      const trimmed = item.id.trim();
+      const match = trimmed.match(/^(?:tmdb:)?([1-9]\d*)$/);
+      if (match) {
+        const parsed = Number(match[1]);
+        if (Number.isSafeInteger(parsed) && parsed > 0) {
+          tmdbId = parsed;
+        }
+      }
     }
   }
-  return Object.keys(out).length > 0 ? out : item;
+  if (tmdbId === null) return null;
+
+  // Una chiave tipizzata (`movie:<id>` / `tv:<id>`) ha la precedenza sul campo `type`.
+  const medium: "movie" | "series" | null =
+    fromChiave?.medium ??
+    fromTypedId?.medium ??
+    parseSearchMedium(item.medium) ??
+    parseSearchMedium(item.type) ??
+    parseSearchMedium(item.media_type) ??
+    parseSearchMedium(item.media);
+
+  const titolo =
+    asString(item.titolo) ??
+    asString(item.title) ??
+    asString(item.name) ??
+    `TMDB ${tmdbId}`;
+
+  const rawAnno =
+    item.anno ?? item.year ?? item.releaseInfo ?? item.release_date ?? item.first_air_date;
+  const anno =
+    typeof rawAnno === "string"
+      ? rawAnno.trim().slice(0, 4) || undefined
+      : typeof rawAnno === "number" && Number.isFinite(rawAnno)
+        ? String(Math.trunc(rawAnno))
+        : undefined;
+
+  const poster = asString(item.poster) ?? undefined;
+
+  const rawVoto = item.voto ?? item.vote_average;
+  const voto =
+    typeof rawVoto === "number" && Number.isFinite(rawVoto) ? rawVoto : undefined;
+
+  return {
+    ...(medium ? { chiave: chiaveSeme(medium, tmdbId) } : {}),
+    tmdbId,
+    medium,
+    titolo,
+    ...(anno ? { anno } : {}),
+    ...(poster ? { poster } : {}),
+    ...(voto !== undefined ? { voto } : {}),
+    ...(medium === null ? { nota: CERCA_MEDIUM_NON_DEDUCIBILE_NOTA } : {}),
+  };
 }
 
 function compactExploreEntry(entry: YacaExploreEntry) {
@@ -2929,7 +3010,7 @@ export function createTools(
       name: "cerca",
       label: FILM_TOOL_LABELS.cerca!,
       description:
-        "Cerca su YACA per risolvere nomi in id/tmdbId: `tipo` ∈ titolo | genere | keyword | persona, `q` (testo) e `limit` (1-50, default 15). Restituisce `results` e gli eventuali `motivi`.",
+        "Cerca su YACA per risolvere nomi in titoli tipizzati: `tipo` ∈ titolo | genere | keyword | persona, `q` (testo), `medium` opzionale (`movie` | `series`, inoltrato a YACA e usato anche come filtro locale sui risultati con medium noto) e `limit` (1-50, default 15). Restituisce `tentativi`, `totale`, `troncato`, eventuali `motivi` e `results` normalizzati con `{ chiave?, tmdbId, medium: \"movie\"|\"series\"|null, titolo, anno?, poster?, voto?, nota? }` (mai id numerici nudi). Se `medium` è `null`, usa `dettaglio_titolo` o ripeti `cerca` con `medium` per confermare. Usa timeout 30 s, concorrenza limitata e retry breve su timeout/502/503/504.",
       parameters: SearchParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof SearchParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -2937,18 +3018,28 @@ export function createTools(
           const qs = buildQuery({
             tipo: params.tipo,
             q: params.q,
+            ...(params.medium ? { medium: params.medium } : {}),
             limit,
           });
-          const payload = asRecord(
-            await yaca.requestForInstance(instanceId, `/api/ricerca${qs}`, {
-              method: "GET",
-            }),
+          const { payload: rawPayload, tentativi } = await yaca.searchForInstance(
+            instanceId,
+            qs,
           );
+          const payload = asRecord(rawPayload);
           const rawResults = Array.isArray(payload.results) ? payload.results : [];
+          const normalized = rawResults
+            .map(normalizeSearchResult)
+            .filter((item): item is NormalizedSearchResult => item !== null);
+          const filtered = params.medium
+            ? normalized.filter(
+                (item) => item.medium === null || item.medium === params.medium,
+              )
+            : normalized;
           return {
-            totale: rawResults.length,
-            troncato: rawResults.length > limit,
-            results: rawResults.slice(0, limit).map(compactSearchItem),
+            totale: filtered.length,
+            troncato: filtered.length > limit,
+            tentativi,
+            results: filtered.slice(0, limit),
             ...(Array.isArray(payload.motivi) && payload.motivi.length > 0
               ? { motivi: payload.motivi }
               : {}),
