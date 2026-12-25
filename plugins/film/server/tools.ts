@@ -1628,12 +1628,21 @@ function readRawSeedMetadata(
     const key = medium ? chiaveSeme(medium, tmdbId) : `#${tmdbId}`;
     const generi = extractStringList(rec.generi ?? rec.genres);
     const rawType = asString(rec.tipoContenuto ?? rec.mediaType ?? rec.stremioType ?? rec.category);
+    const originalLang = asString(rec.original_language ?? rec.linguaOriginale)?.toLowerCase();
+    const isJaAnimation =
+      originalLang === "ja" &&
+      generi.some((g) => {
+        const lower = g.trim().toLowerCase();
+        return lower === "animation" || lower === "animazione";
+      });
     const anime =
       typeof rec.anime === "boolean"
         ? rec.anime
-        : rawType?.toLowerCase() === "anime" || hasAnimeGenre(generi)
-          ? true
-          : undefined;
+        : typeof rec._isAnime === "boolean"
+          ? rec._isAnime
+          : rawType?.toLowerCase() === "anime" || hasAnimeGenre(generi) || isJaAnimation
+            ? true
+            : undefined;
     merge(key, {
       anime,
       titolo: asString(rec.titolo ?? rec.title) ?? undefined,
@@ -3277,11 +3286,16 @@ export function createTools(
       async execute(_toolCallId: string, params: Static<typeof SearchParamsSchema>) {
         return runCall(async (instanceId) => {
           const limit = clampInt(params.limit, DEFAULT_SEARCH_LIMIT, 1, MAX_SEARCH_LIMIT);
+          // YACA di produzione può restituire ancora risultati misti ignorando `medium`:
+          // chiediamo un buffer più ampio prima di filtrare localmente e tagliare a `limit`.
+          const upstreamLimit = params.medium
+            ? Math.min(MAX_SEARCH_LIMIT, Math.max(limit, 30))
+            : limit;
           const qs = buildQuery({
             tipo: params.tipo,
             q: params.q,
             ...(params.medium ? { medium: params.medium } : {}),
-            limit,
+            limit: upstreamLimit,
           });
           const { payload: rawPayload, tentativi } = await yaca.searchForInstance(
             instanceId,
@@ -3634,7 +3648,7 @@ export function createTools(
               }),
             );
             for (const { item, detail: fetched } of checked) {
-              if (fetched && hasAnimeGenre(fetched.generi)) {
+              if (fetched && (fetched.anime === true || hasAnimeGenre(fetched.generi))) {
                 animeEsclusi.set(item.key, `vincolo: ${noAnimeConstraint}`);
               }
             }

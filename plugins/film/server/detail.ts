@@ -37,6 +37,8 @@ export interface FilmDetail {
   generi: string[];
   durata: string | null;
   trailer: FilmTrailer | null;
+  /** Flag opzionale esposto da YACA (`_isAnime` / animazione giapponese) per il vincolo `no anime`. */
+  anime?: boolean;
 }
 
 export interface FilmRowTitle {
@@ -346,6 +348,20 @@ export function normalizeStremioMeta(
   const titolo = asNonEmptyString(meta.name) ?? asNonEmptyString(meta.title);
   if (!titolo) return null;
 
+  const generi = parseGenres(meta.genres);
+  const originalLang = asNonEmptyString(meta.original_language)?.toLowerCase() ?? null;
+  const animeFlag =
+    typeof meta._isAnime === "boolean"
+      ? meta._isAnime
+      : typeof meta.anime === "boolean"
+        ? meta.anime
+        : typeof meta.isAnime === "boolean"
+          ? meta.isAnime
+          : originalLang === "ja" &&
+              generi.some((g) => g.toLowerCase() === "animation" || g.toLowerCase() === "animazione")
+            ? true
+            : undefined;
+
   return {
     tmdbId,
     medium,
@@ -354,9 +370,10 @@ export function normalizeStremioMeta(
     poster: resolvePosterUrl(meta.poster, hostUrl),
     trama: asNonEmptyString(meta.description),
     voto: parseRating(meta.imdbRating),
-    generi: parseGenres(meta.genres),
+    generi,
     durata: parseRuntime(meta.runtime),
     trailer: parseTrailer(meta.trailers),
+    ...(animeFlag !== undefined ? { anime: animeFlag } : {}),
   };
 }
 

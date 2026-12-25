@@ -50,7 +50,7 @@ function makeTitles(ids: number[], medium: "movie" | "series" = "movie") {
 function createHarness(options: {
   rows?: unknown;
   seeds?: unknown;
-  meta?: Record<string, { name: string; releaseInfo?: string; genres?: string[] }>;
+  meta?: Record<string, { name: string; releaseInfo?: string; genres?: string[]; _isAnime?: boolean; original_language?: string }>;
   metaDelayMs?: number;
 }) {
   const calls: RecordedCall[] = [];
@@ -102,6 +102,8 @@ function createHarness(options: {
             name: entry.name,
             releaseInfo: entry.releaseInfo ?? null,
             genres: entry.genres ?? [],
+            ...(entry._isAnime !== undefined ? { _isAnime: entry._isAnime } : {}),
+            ...(entry.original_language !== undefined ? { original_language: entry.original_language } : {}),
           },
         });
       } finally {
@@ -424,5 +426,45 @@ describe("plugin film — analizza_home v2 (ticket v4/05)", () => {
     expect(data.dettagliSemi.righe[1].totaleSemi).toBe(30);
     expect(data.dettagliSemi.righe[1].semi).toHaveLength(25);
     expect(data.dettagliSemi.righe[1].semiTroncati).toBe(true);
+  });
+
+  test("vincolo no anime riconosce _isAnime e original_language='ja' + Animation dal dettaglio", async () => {
+    const h = createHarness({
+      rows: { righe: [] },
+      seeds: {
+        semi: [
+          { tmdbId: 1429, medium: "series", chiave: "tv:1429", titolo: "L'attacco dei giganti", tipo: "loved", peso: 4 },
+          { tmdbId: 129, medium: "movie", chiave: "movie:129", titolo: "La città incantata", tipo: "loved", peso: 4 },
+          { tmdbId: 603, medium: "movie", chiave: "movie:603", titolo: "Matrix", tipo: "loved", peso: 4 },
+        ],
+      },
+      meta: {
+        "tv:1429": {
+          name: "L'attacco dei giganti",
+          releaseInfo: "2013",
+          genres: ["Animation", "Sci-Fi & Fantasy"],
+          _isAnime: true,
+        },
+        "movie:129": {
+          name: "La città incantata",
+          releaseInfo: "2001",
+          genres: ["Animation", "Family", "Fantasy"],
+          original_language: "ja",
+        },
+        "movie:603": {
+          name: "Matrix",
+          releaseInfo: "1999",
+          genres: ["Action", "Science Fiction"],
+          original_language: "en",
+        },
+      },
+    });
+
+    const data = await h.runAnalizza({ vincoli: ["no anime"] });
+    expect(data.esclusiDaVincolo.map((e: any) => e.chiave).sort()).toEqual([
+      "movie:129",
+      "tv:1429",
+    ]);
+    expect(data.semiScoperti.map((s: any) => s.chiave)).toEqual(["movie:603"]);
   });
 });

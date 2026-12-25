@@ -741,4 +741,48 @@ describe("film-v4/03 — modifica_cura (delta, conflitti, limite, semiMotore)", 
     expect(YACA_SYSTEM_PROMPT).toMatch(/scrivi_cura.*riscritture complete/is);
     expect(YACA_SYSTEM_PROMPT).not.toMatch(/YACA non permette `riga\.semi` su righe del motore/);
   });
+
+  test("modifica_cura omette array vuoti aggiungi/togli ereditati da GET /cure per riga.semiMotore", async () => {
+    let putBody: Record<string, unknown> | undefined;
+    const h = createHarness((call) => {
+      if (call.method === "GET" && call.path === "/api/agent/v1/cure") {
+        return jsonResponse({
+          versione: 5,
+          operazioni: [
+            ...baseCureOps(),
+            {
+              op: "riga.semiMotore",
+              rowId: "yaca_abc1234567_movie",
+              aggiungi: ["movie:155"],
+              togli: [],
+            },
+          ],
+        });
+      }
+      if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+        return jsonResponse({ righe: baseLiveRows() });
+      }
+      if (call.method === "PUT" && call.path === "/api/agent/v1/cure") {
+        putBody = call.body as Record<string, unknown>;
+        return jsonResponse({ versione: 6, operazioni: putBody.operazioni });
+      }
+      if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+        return jsonResponse({ id: "ist_sanitized", durataMs: 100, righe: baseLiveRows() });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const res = await h.run("modifica_cura", {
+      modificaRiga: { rowId: "r_keep", nome: "Nuovo nome" },
+    });
+    expect(res.data.status).toBe("ok");
+    const ops = putBody?.operazioni as Array<Record<string, unknown>>;
+    const semiMotoreOp = ops.find((o) => o.op === "riga.semiMotore");
+    expect(semiMotoreOp).toEqual({
+      op: "riga.semiMotore",
+      rowId: "yaca_abc1234567_movie",
+      aggiungi: ["movie:155"],
+    });
+    expect("togli" in (semiMotoreOp ?? {})).toBe(false);
+  });
 });

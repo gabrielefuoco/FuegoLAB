@@ -496,10 +496,13 @@ export function verifyEngineRowsAfterCompile(params: {
   }
 
   const beforeEngineById = new Map<string, Record<string, unknown>>();
+  const beforeAgentIds = new Set<string>();
   if (beforeById) {
     for (const [id, row] of beforeById.entries()) {
       if (row.origine === "motore") {
         beforeEngineById.set(id, row);
+      } else if (row.origine === "agente") {
+        beforeAgentIds.add(id);
       }
     }
   }
@@ -525,8 +528,12 @@ export function verifyEngineRowsAfterCompile(params: {
         requestedOffIds.delete(rowId);
       }
     } else if (kind === "riga.togli") {
+      // Su una riga dell'agente `riga.togli` la elimina davvero: non va trattata come
+      // spegnimento mancato di una riga del motore se YACA la segnala in `righeOrfane`.
       const rowId = asNonEmptyString(op.rowId);
-      if (rowId) requestedOffIds.add(rowId);
+      if (rowId && !beforeAgentIds.has(rowId) && !rowId.startsWith("r_")) {
+        requestedOffIds.add(rowId);
+      }
     } else if (kind === "riga.rinomina") {
       const rowId = asNonEmptyString(op.rowId);
       const nome = asNonEmptyString(op.nome);
@@ -566,6 +573,7 @@ export function verifyEngineRowsAfterCompile(params: {
     }
   }
   for (const [orphanId, orphanNome] of orphanIds.entries()) {
+    if (beforeAgentIds.has(orphanId) || orphanId.startsWith("r_")) continue;
     if (!removedRefById.has(orphanId) && !afterEngineById.has(orphanId)) {
       const beforeRow = beforeEngineById.get(orphanId);
       const ref = beforeRow
@@ -622,11 +630,15 @@ export function verifyEngineRowsAfterCompile(params: {
     nonRispettate.push(item);
   };
 
-  const isEngineTarget = (rowId: string): boolean =>
-    beforeEngineById.has(rowId) ||
-    afterEngineById.has(rowId) ||
-    orphanIds.has(rowId) ||
-    migrations.has(rowId);
+  const isEngineTarget = (rowId: string): boolean => {
+    if (beforeAgentIds.has(rowId) || rowId.startsWith("r_")) return false;
+    return (
+      beforeEngineById.has(rowId) ||
+      afterEngineById.has(rowId) ||
+      orphanIds.has(rowId) ||
+      migrations.has(rowId)
+    );
+  };
 
   const labelFor = (rowId: string): string =>
     asNonEmptyString(beforeEngineById.get(rowId)?.nome) ??

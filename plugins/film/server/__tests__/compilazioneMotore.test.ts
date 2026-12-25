@@ -501,4 +501,62 @@ describe("verifica righe motore post-compilazione (ticket 04)", () => {
     expect(YACA_SYSTEM_PROMPT).toContain("riapplica la modifica una sola volta con gli id nuovi");
     expect(YACA_SYSTEM_PROMPT).toContain("senza annunciare come fatto ciò che non lo è");
   });
+
+  test("riga.togli su riga agente presente in righeOrfane non genera falso avviso righeMotore", async () => {
+    const beforeRows = [
+      {
+        rowId: "r_temp_1",
+        nome: "Commedie intelligenti",
+        ordine: 1,
+        origine: "agente",
+        stato: "accesa",
+        medium: "series",
+        semi: [66573],
+        semiChiavi: ["tv:66573"],
+        titoli: [],
+      },
+      {
+        rowId: "yaca_mot_1",
+        nome: "Supereroi",
+        ordine: 2,
+        origine: "motore",
+        stato: "accesa",
+        medium: "movie",
+        semi: [155],
+        semiChiavi: ["movie:155"],
+        titoli: [],
+      },
+    ];
+    const afterRows = [beforeRows[1]!];
+
+    const h = createHarness((call) => {
+      if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+        return jsonResponse({ righe: beforeRows });
+      }
+      if (call.method === "PUT" && call.path === "/api/agent/v1/cure") {
+        return jsonResponse({ versione: 5, operazioni: (call.body as any).operazioni });
+      }
+      if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+        return jsonResponse({
+          id: "ist_del_agent",
+          durataMs: 80,
+          righe: afterRows,
+          righeOrfane: [{ rowId: "r_temp_1", nome: "Commedie intelligenti" }],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const res = await h.run("scrivi_cura", {
+      operazioni: [{ op: "riga.togli", rowId: "r_temp_1" }],
+    });
+    expect(res.status).toBe("ok");
+    expect(res.avviso).toBeUndefined();
+    expect(res.righeMotore).toEqual({
+      aggiunte: [],
+      rimosse: [],
+      riattivate: [],
+      nonRispettate: [],
+    });
+  });
 });

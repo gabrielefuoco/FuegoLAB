@@ -356,7 +356,7 @@ describe("cerca affidabile — normalizzazione, timeout, retry, concorrenza e me
       limit: 10,
     });
     expect(h.calls[0]?.path).toBe(
-      "/api/ricerca?tipo=titolo&q=New+Girl&medium=series&limit=10",
+      "/api/ricerca?tipo=titolo&q=New+Girl&medium=series&limit=30",
     );
     expect(data.totale).toBe(2);
     expect(data.results).toEqual([
@@ -384,5 +384,33 @@ describe("cerca affidabile — normalizzazione, timeout, retry, concorrenza e me
     expect(desc).toContain("chiave");
     expect(YACA_SYSTEM_PROMPT).toContain("dettaglio_titolo");
     expect(YACA_SYSTEM_PROMPT).toContain("`cerca`");
+  });
+
+  test("con medium e limit piccolo chiede un buffer ampio a YACA prima del filtro locale", async () => {
+    const h = createHarness({
+      handler: () =>
+        jsonResponse({
+          results: [
+            { id: "tmdb:1", type: "movie", name: "Film 1" },
+            { id: "tmdb:2", type: "movie", name: "Film 2" },
+            { id: "tmdb:3", type: "movie", name: "Film 3" },
+            { id: 66573, media_type: "tv", name: "The Good Place", first_air_date: "2016-09-19" },
+          ],
+        }),
+    });
+    const res = await h.run("cerca", {
+      tipo: "titolo",
+      q: "The Good Place",
+      medium: "series",
+      limit: 3,
+    });
+    expect(h.calls[0]?.path).toBe(
+      "/api/ricerca?tipo=titolo&q=The+Good+Place&medium=series&limit=30",
+    );
+    expect(res.totale).toBe(1);
+    expect((res.results as Array<Record<string, unknown>>)[0]).toMatchObject({
+      chiave: "tv:66573",
+      medium: "series",
+    });
   });
 });

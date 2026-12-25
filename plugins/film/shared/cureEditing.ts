@@ -663,16 +663,16 @@ function cloneOp(op: CuraOperazione): CuraOperazione {
     return {
       op: "riga.semi",
       rowId: op.rowId,
-      ...(op.aggiungi ? { aggiungi: [...op.aggiungi] } : {}),
-      ...(op.togli ? { togli: [...op.togli] } : {}),
+      ...(op.aggiungi && op.aggiungi.length > 0 ? { aggiungi: [...op.aggiungi] } : {}),
+      ...(op.togli && op.togli.length > 0 ? { togli: [...op.togli] } : {}),
     };
   }
   if (op.op === "riga.semiMotore") {
     return {
       op: "riga.semiMotore",
       rowId: op.rowId,
-      ...(op.aggiungi ? { aggiungi: [...op.aggiungi] } : {}),
-      ...(op.togli ? { togli: [...op.togli] } : {}),
+      ...(op.aggiungi && op.aggiungi.length > 0 ? { aggiungi: [...op.aggiungi] } : {}),
+      ...(op.togli && op.togli.length > 0 ? { togli: [...op.togli] } : {}),
     };
   }
   if (op.op === "riga.unisci") {
