@@ -28,6 +28,10 @@ function asNonEmptyString(value: unknown): string | null {
  * `riga.semiMotore`, `riga.separa`, `riga.unisci`, `riga.sposta`), più gli eventuali
  * `rowId` introdotti nella stessa richiesta da `riga.aggiungi` (così è lecito creare
  * e ordinare/rinominare la stessa riga in un unico `PUT /cure`).
+ *
+ * `riga.nascondi` è esclusa intenzionalmente da `referenced` e validata da
+ * `validateNascondiOps`: una riga già nascosta esce da `GET /rows`, quindi non va
+ * rifiutata come id mancante su cure esistenti o nel ripristino (`nascosto: false`).
  */
 export function collectCureRowIds(operazioni: readonly unknown[]): {
   referenced: string[];
@@ -146,6 +150,120 @@ export function validateSemiMotoreOps(
   return null;
 }
 
+/**
+ * Valida i vincoli specifici della 12ª operazione `riga.nascondi` (YACA v5):
+ * - solo righe `origine: "motore"` (su righe dell'agente indica `riga.togli`);
+ * - `nascosto` opzionale booleano (default `true`);
+ * - per nascondere (`nascosto !== false`): la riga deve esistere ed essere spenta
+ *   (nell'istantanea viva o per un'op `riga.stato { acceso: false }` / `riga.togli`
+ *   precedente nella stessa cura);
+ * - le righe già nascoste in `existingOps` o in ripristino (`nascosto: false`) non
+ *   vengono rifiutate anche se YACA le esclude da `GET /rows`.
+ */
+export function validateNascondiOps(
+  operazioni: readonly unknown[],
+  liveRowsById: ReadonlyMap<string, Record<string, unknown>>,
+  addedInBatch: ReadonlySet<string> = new Set(),
+  existingOps: readonly unknown[] = [],
+): {
+  code: "richiesta_non_valida" | typeof CURE_ROW_ID_NOT_FOUND_CODE;
+  rowId: string;
+  message: string;
+  hint: string;
+} | null {
+  const existingHiddenIds = new Set<string>();
+  for (const rawOp of existingOps) {
+    const op = asRecord(rawOp);
+    if (op.op !== "riga.nascondi") continue;
+    const id = asNonEmptyString(op.rowId);
+    if (id && op.nascosto !== false) {
+      existingHiddenIds.add(id);
+    }
+  }
+
+  // Traccia lo stato effettivo applicando le op precedenti nell'ordine della cura.
+  const stateOverrides = new Map<string, "accesa" | "spenta">();
+  for (const rawOp of operazioni) {
+    const op = asRecord(rawOp);
+    const kind = asNonEmptyString(op.op);
+    if (kind === "riga.stato") {
+      const id = asNonEmptyString(op.rowId);
+      if (id && typeof op.acceso === "boolean") {
+        stateOverrides.set(id, op.acceso ? "accesa" : "spenta");
+      }
+      continue;
+    }
+    if (kind === "riga.togli") {
+      const id = asNonEmptyString(op.rowId);
+      if (id) stateOverrides.set(id, "spenta");
+      continue;
+    }
+    if (kind !== "riga.nascondi") continue;
+
+    const rowId = asNonEmptyString(op.rowId);
+    if (!rowId) {
+      return {
+        code: "richiesta_non_valida",
+        rowId: "",
+        message: "`riga.nascondi` richiede un `rowId` valido.",
+        hint: "Indica il `rowId` di una riga del motore spenta.",
+      };
+    }
+
+    if (op.nascosto !== undefined && typeof op.nascosto !== "boolean") {
+      return {
+        code: "richiesta_non_valida",
+        rowId,
+        message: `\`riga.nascondi\` su "${rowId}": il campo \`nascosto\` deve essere booleano (true/false).`,
+        hint: "Ometti `nascosto` (default true) oppure passa true/false.",
+      };
+    }
+
+    const liveRow = liveRowsById.get(rowId);
+    const isAgent = addedInBatch.has(rowId) || liveRow?.origine === "agente";
+    if (isAgent) {
+      return {
+        code: "richiesta_non_valida",
+        rowId,
+        message: `La riga "${rowId}" è dell'agente: \`riga.nascondi\` vale solo per le righe del motore. Usa \`riga.togli\`.`,
+        hint: "Usa `riga.togli` (o `rimuoviRiga`) per rimuovere una riga dell'agente.",
+      };
+    }
+
+    if (op.nascosto === false) {
+      // Il ripristino può riferirsi a una riga già esclusa da `/rows`: lascia procedere.
+      continue;
+    }
+
+    if (!liveRow) {
+      if (existingHiddenIds.has(rowId)) {
+        // Riga già nascosta in cura precedente: preserva senza errori.
+        continue;
+      }
+      return {
+        code: CURE_ROW_ID_NOT_FOUND_CODE,
+        rowId,
+        message: `L'id "${rowId}" non esiste più nell'istantanea viva: rileggi \`righe\`.`,
+        hint: "Rileggi `righe` per ottenere gli id aggiornati delle righe motore spente.",
+      };
+    }
+
+    const effectiveState =
+      stateOverrides.get(rowId) ??
+      (liveRow.stato === "spenta" ? "spenta" : "accesa");
+    if (effectiveState !== "spenta") {
+      return {
+        code: "richiesta_non_valida",
+        rowId,
+        message: `La riga del motore "${rowId}" è accesa: spegnila prima con \`riga.stato\` ({ rowId: "${rowId}", acceso: false }) prima di nasconderla.`,
+        hint: `Aggiungi \`{ op: "riga.stato", rowId: "${rowId}", acceso: false }\` prima di \`riga.nascondi\`.`,
+      };
+    }
+  }
+
+  return null;
+}
+
 /** Estrae l'insieme di `rowId` presenti nel payload di `GET /api/agent/v1/rows`. */
 export function extractLiveRowIds(rowsPayload: unknown): {
   ids: Set<string>;
@@ -166,12 +284,14 @@ export function extractLiveRowIds(rowsPayload: unknown): {
 }
 
 /**
- * Confronta gli id citati nella cura con quelli vivi (+ quelli aggiunti nello stesso batch).
+ * Confronta gli id citati nella cura con quelli vivi (+ quelli aggiunti nello stesso batch
+ * e quelli già nascosti tramite `riga.nascondi`, esclusi da `GET /rows` in YACA v5).
  * Ritorna `null` se sono tutti validi, altrimenti il dettaglio dell'errore leggibile.
  */
 export function findMissingCureRowIds(
   operazioni: readonly unknown[],
   liveRowIds: ReadonlySet<string>,
+  existingOps: readonly unknown[] = [],
 ): {
   code: typeof CURE_ROW_ID_NOT_FOUND_CODE;
   missingRowIds: string[];
@@ -181,8 +301,20 @@ export function findMissingCureRowIds(
   const { referenced, addedInBatch } = collectCureRowIds(operazioni);
   if (referenced.length === 0) return null;
 
+  // In YACA v5 le righe nascoste escono da `GET /rows`: un `rowId` già nascosto in
+  // `existingOps` (o in ripristino con `nascosto: false`) può restare citato dalle
+  // sue vecchie op (es. `riga.stato { acceso: false }`, `riga.rinomina`) senza errore.
+  const hiddenIds = new Set<string>();
+  for (const rawOp of [...existingOps, ...operazioni]) {
+    const op = asRecord(rawOp);
+    if (op.op === "riga.nascondi") {
+      const id = asNonEmptyString(op.rowId);
+      if (id) hiddenIds.add(id);
+    }
+  }
+
   const missingRowIds = referenced.filter(
-    (id) => !liveRowIds.has(id) && !addedInBatch.has(id),
+    (id) => !liveRowIds.has(id) && !addedInBatch.has(id) && !hiddenIds.has(id),
   );
   if (missingRowIds.length === 0) return null;
 
@@ -339,6 +471,7 @@ export interface EngineRowsSummary {
   riattivate: EngineRowRef[];
   nonRispettate: EngineRowUnmet[];
   spente?: EngineRowRef[];
+  nascoste?: EngineRowRef[];
   rigenerate?: EngineRowChanged[];
 }
 
@@ -581,6 +714,49 @@ export function verifyEngineRowsAfterCompile(params: {
   const nativeRimosse = rawNativeEngine ? parseNativeRefList(rawNativeEngine.rimosse) : null;
   const nativeRiattivate = rawNativeEngine ? parseNativeRefList(rawNativeEngine.riattivate) : null;
   const nativeSpente = rawNativeEngine ? parseNativeRefList(rawNativeEngine.spente) : null;
+  const nativeNascoste = rawNativeEngine ? parseNativeRefList(rawNativeEngine.nascoste) : null;
+
+  // Raccoglie gli id nascosti dichiarati da YACA o richiesti esplicitamente in `operazioni`
+  // per evitare falsi avvisi/riattivate su righe intenzionalmente nascoste.
+  const hiddenIds = new Set<string>();
+  if (nativeNascoste) {
+    for (const ref of nativeNascoste) hiddenIds.add(ref.rowId);
+  }
+  const requestedHiddenIds = new Set<string>();
+  for (const rawOp of operazioni) {
+    const op = asRecord(rawOp);
+    if (op.op === "riga.nascondi") {
+      const id = asNonEmptyString(op.rowId);
+      if (!id) continue;
+      if (op.nascosto === false) {
+        requestedHiddenIds.delete(id);
+      } else {
+        requestedHiddenIds.add(id);
+      }
+    }
+  }
+  for (const id of requestedHiddenIds) hiddenIds.add(id);
+
+  // Ripiego diff per `nascoste` se `/compile` non invia `righeMotore.nascoste`.
+  const derivedNascoste: EngineRowRef[] = [];
+  if (nativeNascoste === null) {
+    for (const rowId of requestedHiddenIds) {
+      if (afterEngineById.has(rowId)) continue;
+      const beforeRow = beforeEngineById.get(rowId);
+      if (beforeRow) {
+        derivedNascoste.push({ ...toEngineRowRef(beforeRow, rowId), stato: "spenta" });
+      } else {
+        derivedNascoste.push({
+          rowId,
+          nome: rowId,
+          medium: null,
+          stato: "spenta",
+          ordine: null,
+        });
+      }
+    }
+  }
+  const resolvedNascoste = nativeNascoste !== null ? nativeNascoste : derivedNascoste;
 
   // Raccoglie le intenzioni esplicite sulle righe nella richiesta corrente.
   const explicitlyTurnedOnIds = new Set<string>();
@@ -757,6 +933,7 @@ export function verifyEngineRowsAfterCompile(params: {
   // 1. Spegnimenti espliciti su righe motore.
   for (const rowId of requestedOffIds) {
     if (!isEngineTarget(rowId)) continue;
+    if (hiddenIds.has(rowId)) continue;
     const afterRow = afterEngineById.get(rowId);
     if (afterRow) {
       if (afterRow.stato === "accesa") {
@@ -796,6 +973,7 @@ export function verifyEngineRowsAfterCompile(params: {
   // 2. Righe motore già spente rigenerate accese (copre anche `compila` senza delta).
   for (const [oldId, beforeRow] of beforeEngineById.entries()) {
     if (requestedOffIds.has(oldId)) continue;
+    if (hiddenIds.has(oldId)) continue;
     if (beforeRow.stato !== "spenta" || afterEngineById.has(oldId)) continue;
     const replacement = findReplacement(oldId);
     if (!replacement) continue;
@@ -887,6 +1065,9 @@ export function verifyEngineRowsAfterCompile(params: {
     riattivate,
     nonRispettate,
     ...(nativeSpente !== null ? { spente: nativeSpente } : {}),
+    ...(nativeNascoste !== null || derivedNascoste.length > 0
+      ? { nascoste: resolvedNascoste }
+      : {}),
     ...(nativeRigenerate.length > 0 ? { rigenerate: nativeRigenerate } : {}),
   };
 

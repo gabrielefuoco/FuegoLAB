@@ -63,6 +63,7 @@ import {
   extractLiveRowIds,
   extractRequestedOrder,
   findMissingCureRowIds,
+  validateNascondiOps,
   validateSemiMotoreOps,
   verifyEngineRowsAfterCompile,
   verifyRequestedOrder,
@@ -585,6 +586,23 @@ const CureOperationSchema = Type.Union(
     ),
     Type.Object(
       {
+        op: Type.Literal("riga.nascondi"),
+        rowId: RowIdSchema,
+        nascosto: Type.Optional(
+          Type.Boolean({
+            description:
+              "true (default) per nascondere la riga motore già spenta da righe/pannello/manifest, false per ripristinarla (reversibile).",
+          }),
+        ),
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Nasconde in modo reversibile una riga del motore già spenta (default `nascosto: true`; `false` per ripristinarla). Le righe nascoste spariscono da `righe`, stato, pannello e manifest e compaiono in `righeMotore.nascoste` in compilazione. Non vale per le righe dell'agente (lì usa `riga.togli`).",
+      },
+    ),
+    Type.Object(
+      {
         op: Type.Literal("riga.semi"),
         rowId: RowIdSchema,
         aggiungi: Type.Optional(
@@ -684,7 +702,7 @@ const CureOperationSchema = Type.Union(
   ],
   {
     description:
-      "Una delle 11 operazioni ammesse della cura (lista chiusa, campo discriminante `op`).",
+      "Una delle 12 operazioni ammesse della cura (lista chiusa, campo discriminante `op`).",
   },
 );
 
@@ -734,6 +752,24 @@ const DeltaCureParamsSchema = Type.Object({
       },
     ),
   ),
+  nascondiRiga: Type.Optional(
+    Type.Object(
+      {
+        rowId: RowIdSchema,
+        nascosto: Type.Optional(
+          Type.Boolean({
+            description:
+              "true (default) per nascondere la riga del motore già spenta, false per ripristinarla.",
+          }),
+        ),
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Nasconde (default) o ripristina (`nascosto: false`) in modo reversibile una riga del motore già spenta (`riga.nascondi`). Le righe nascoste spariscono da `righe`/pannello; non vale per le righe dell'agente.",
+      },
+    ),
+  ),
   ordina: Type.Optional(
     Type.Array(RowIdSchema, {
       minItems: 1,
@@ -745,7 +781,7 @@ const DeltaCureParamsSchema = Type.Object({
     Type.Array(CureOperationSchema, {
       maxItems: MAX_CURE_OPS,
       description:
-        "Delta grezzo opzionale con una o più delle 10 operazioni puntuali/macro (escluso `cura.svuota`, che resta solo su `scrivi_cura`).",
+        "Delta grezzo opzionale con una o più delle 11 operazioni puntuali/macro (escluso `cura.svuota`, che resta solo su `scrivi_cura`).",
     }),
   ),
   expectedVersion: Type.Optional(
@@ -2651,7 +2687,9 @@ type DeltaRowModifica =
   | "semi"
   | "stato"
   | "ordine"
-  | "rimozione";
+  | "rimozione"
+  | "nascosta"
+  | "ripristinata";
 
 interface DeltaModifiedRow {
   rowId: string | null;
@@ -2762,6 +2800,13 @@ function calcolaRigheModificateDalDelta(
     record(rowId, null, mod);
   }
 
+  if (delta.nascondiRiga) {
+    const rowId = delta.nascondiRiga.rowId.trim();
+    const mod: DeltaRowModifica =
+      delta.nascondiRiga.nascosto === false ? "ripristinata" : "nascosta";
+    record(rowId, null, mod);
+  }
+
   if (Array.isArray(delta.operazioni)) {
     for (const op of delta.operazioni) {
       if (op.op === "riga.aggiungi") {
@@ -2778,6 +2823,11 @@ function calcolaRigheModificateDalDelta(
         const rowId = op.rowId.trim();
         const mod: DeltaRowModifica =
           resolveOrigin(rowId) === "motore" ? "stato" : "rimozione";
+        record(rowId, null, mod);
+      } else if (op.op === "riga.nascondi") {
+        const rowId = op.rowId.trim();
+        const mod: DeltaRowModifica =
+          op.nascosto === false ? "ripristinata" : "nascosta";
         record(rowId, null, mod);
       } else if (op.op === "riga.ordina") {
         for (const id of op.ids) {
@@ -4100,7 +4150,7 @@ export function createTools(
       name: "anteprima",
       label: FILM_TOOL_LABELS.anteprima!,
       description:
-        "Esegue l'anteprima di una ricerca in sintassi YACA (`prompt` o `testo`), di un catalogo (`id` o `filters`) oppure di una riga dell'istantanea viva (`rowId`, mappato automaticamente su `catalog_id` e `type` della riga). Risponde con errore esplicito se l'id è sconosciuto o il `type` è incoerente/indeducibile (mai `total: 0` silenzioso). Restituisce fino a 20 card compatte (titolo, anno, poster, type, voto, durata, badgeIta, anime) e la diagnosi (oppure intenti/queries/motivi per la sintassi YACA).",
+        "Esegue l'anteprima di una ricerca in sintassi YACA (`prompt` o `testo`), di un catalogo (`id` o `filters`) oppure di una riga dell'istantanea viva (`rowId`, mappato automaticamente su `catalog_id`/`rowId` e `type` della riga). Supporta le righe spente con titoli salvati (YACA v5: restituisce `spenta: true` e card reali con `anime`); restituisce `code: \"riga_spenta\"` se YACA risponde 409 o la riga non è anteprimabile. Risponde con errore esplicito se l'id è sconosciuto o il `type` è incoerente/indeducibile (mai `total: 0` silenzioso). Restituisce fino a 20 card compatte (titolo, anno, poster, type, voto, durata, badgeIta, anime) e la diagnosi (oppure intenti/queries/motivi per la sintassi YACA).",
       parameters: PreviewParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof PreviewParamsSchema>) {
         const prompt = params.prompt?.trim();
@@ -4139,17 +4189,19 @@ export function createTools(
             }
             rowIsSpenta = asString(row.stato) === "spenta";
             rowLabel = asString(row.nome) ?? rowId;
+            const rowAnteprimabile =
+              typeof row.anteprimabile === "boolean" ? row.anteprimabile : undefined;
             const catalogId = asString(row.catalog_id);
-            if (!catalogId) {
-              if (rowIsSpenta) {
-                return {
-                  status: "error",
-                  code: "riga_spenta",
-                  rowId,
-                  message: `La riga "${rowLabel}" è spenta: riaccendila per vederne l'anteprima oppure guarda i titoli salvati con \`righe\`.`,
-                  hint: "Riaccendi la riga con `modifica_cura` (`riga.stato` acceso: true) oppure guarda i titoli con `righe`.",
-                };
-              }
+            if (rowIsSpenta && rowAnteprimabile === false) {
+              return {
+                status: "error",
+                code: "riga_spenta",
+                rowId,
+                message: `La riga "${rowLabel}" è spenta: riaccendila per vederne l'anteprima oppure guarda i titoli salvati con \`righe\`.`,
+                hint: "Riaccendi la riga con `modifica_cura` (`riga.stato` acceso: true) oppure guarda i titoli con `righe`.",
+              };
+            }
+            if (!catalogId && !rowIsSpenta) {
               return {
                 status: "error",
                 code: "catalog_id_mancante",
@@ -4157,7 +4209,7 @@ export function createTools(
                 message: `La riga "${rowId}" non ha un \`catalog_id\` associato: impossibile generare l'anteprima.`,
               };
             }
-            if (rawId && rawId !== catalogId) {
+            if (rawId && catalogId && rawId !== catalogId && rawId !== rowId) {
               return {
                 status: "error",
                 code: "richiesta_non_valida",
@@ -4192,13 +4244,15 @@ export function createTools(
                 message: `Impossibile dedurre il \`type\` (movie|series) per la riga "${rowId}": passalo esplicitamente.`,
               };
             }
-            resolvedId = catalogId;
+            // YACA v5 accetta sia `id` sia `rowId`; se manca `catalog_id` passiamo `rowId`.
+            resolvedId = catalogId ?? undefined;
           }
 
           const body: Record<string, unknown> = {};
           if (prompt) body.prompt = prompt;
           if (testo) body.testo = testo;
           if (resolvedId) body.id = resolvedId;
+          else if (rowId) body.rowId = rowId;
           if (resolvedType) body.type = resolvedType;
           if (hasFilters) body.filters = params.filters;
           if (profileId) body.profileId = profileId;
@@ -4684,7 +4738,7 @@ export function createTools(
       name: "modifica_cura",
       label: FILM_TOOL_LABELS.modifica_cura!,
       description:
-        "Applica un delta alla cura viva senza ricopiare tutte le operazioni (`GET /cure` → applica modifiche → `PUT /cure` → auto-compile). Usalo per tutti i ritocchi incrementali (`aggiungiRiga`, `modificaRiga` con `semi` che sostituisce il set, `rimuoviRiga` che rimuove le righe agente o spegne quelle motore, `ordina`, oppure `operazioni` grezze incluse `riga.semiMotore`). `expectedVersion` è opzionale (default: letta server-side); su `409 conflitto_versione` rilegge la cura e riapplica il delta una volta (`ritentativi`). Rispetta il limite di 60 operazioni; `cura.svuota` resta solo su `scrivi_cura` con card di conferma. L'esito distingue `righeModificateDalDelta` (calcolato dalle operazioni del delta) da `righeCambiateCompilazione` (diff completo del `/compile`): riporta all'utente solo le righeModificateDalDelta; le altre sono effetto della compilazione.",
+        "Applica un delta alla cura viva senza ricopiare tutte le operazioni (`GET /cure` → applica modifiche → `PUT /cure` → auto-compile). Usalo per tutti i ritocchi incrementali (`aggiungiRiga`, `modificaRiga` con `semi` che sostituisce il set, `rimuoviRiga` che rimuove le righe agente o spegne quelle motore, `nascondiRiga` per nascondere/ripristinare in modo reversibile una riga motore già spenta, `ordina`, oppure `operazioni` grezze incluse `riga.semiMotore` e `riga.nascondi`). `expectedVersion` è opzionale (default: letta server-side); su `409 conflitto_versione` rilegge la cura e riapplica il delta una volta (`ritentativi`). Rispetta il limite di 60 operazioni; `cura.svuota` resta solo su `scrivi_cura` con card di conferma. L'esito distingue `righeModificateDalDelta` (calcolato dalle operazioni del delta) da `righeCambiateCompilazione` (diff completo del `/compile`): riporta all'utente solo le righeModificateDalDelta; le altre sono effetto della compilazione.",
       parameters: DeltaCureParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof DeltaCureParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -4707,6 +4761,7 @@ export function createTools(
             ...(params.aggiungiRiga !== undefined ? { aggiungiRiga: params.aggiungiRiga } : {}),
             ...(params.modificaRiga !== undefined ? { modificaRiga: params.modificaRiga } : {}),
             ...(params.rimuoviRiga !== undefined ? { rimuoviRiga: params.rimuoviRiga } : {}),
+            ...(params.nascondiRiga !== undefined ? { nascondiRiga: params.nascondiRiga } : {}),
             ...(params.ordina !== undefined ? { ordina: params.ordina } : {}),
             ...(params.operazioni !== undefined
               ? { operazioni: params.operazioni as CuraOperazione[] }
@@ -4772,6 +4827,30 @@ export function createTools(
                     },
                   };
                 }
+                if (err.code === "nascondi_solo_motore") {
+                  return {
+                    ok: false,
+                    error: {
+                      status: "error",
+                      code: "richiesta_non_valida",
+                      httpStatus: 400,
+                      message: err.message,
+                      hint: "Usa `rimuoviRiga` (o `riga.togli`) per rimuovere una riga dell'agente.",
+                    },
+                  };
+                }
+                if (err.code === "nascondi_riga_accesa") {
+                  return {
+                    ok: false,
+                    error: {
+                      status: "error",
+                      code: "richiesta_non_valida",
+                      httpStatus: 400,
+                      message: err.message,
+                      hint: "Spegnila prima con `modificaRiga: { rowId, acceso: false }` (o `riga.stato` acceso: false).",
+                    },
+                  };
+                }
                 return {
                   ok: false,
                   error: {
@@ -4785,7 +4864,7 @@ export function createTools(
               throw err;
             }
 
-            const missing = findMissingCureRowIds(nextOps, liveRowIds);
+            const missing = findMissingCureRowIds(nextOps, liveRowIds, currentOps);
             if (missing) {
               return {
                 ok: false,
@@ -4812,6 +4891,26 @@ export function createTools(
                   rowId: semiMotoreErr.rowId,
                   message: semiMotoreErr.message,
                   hint: semiMotoreErr.hint,
+                },
+              };
+            }
+
+            const nascondiErr = validateNascondiOps(
+              nextOps,
+              rowsById,
+              addedInBatch,
+              currentOps,
+            );
+            if (nascondiErr) {
+              return {
+                ok: false,
+                error: {
+                  status: "error",
+                  code: nascondiErr.code,
+                  httpStatus: 400,
+                  rowId: nascondiErr.rowId,
+                  message: nascondiErr.message,
+                  hint: nascondiErr.hint,
                 },
               };
             }
@@ -5111,7 +5210,7 @@ export function createTools(
       name: "scrivi_cura",
       label: FILM_TOOL_LABELS.scrivi_cura!,
       description:
-        "Riscrive l'intera cura del profilo attivo (`PUT /api/agent/v1/cure` con le 11 operazioni ammesse, max 60 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile` (con retry breve su `409 compilazione_in_corso`). Per ritocchi incrementali preferisci `modifica_cura`; usa `scrivi_cura` solo per riscritture complete o per `cura.svuota`. Prima del PUT valida i `rowId` citati in `riga.ordina`/`riga.stato`/`riga.rinomina`/`riga.togli`/`riga.semi`/`riga.semiMotore`/`riga.separa`/`riga.unisci`/`riga.sposta` contro l'istantanea viva (`/rows`) e dopo la compilazione verifica che l'ordine effettivo corrisponda a quello richiesto. I campi seme accettano tmdbId numerici oppure chiavi tipizzate `movie:<id>` | `tv:<id>` (`riga.semiMotore` solo tipizzate, solo righe motore). Di default restituisce un riassunto/delta compatto senza i titoli completi; passa `completo: true` per l'istantanea intera. Eccezione: `cura.svuota` (unica operazione) apre una card di conferma HITL da aspettare con `hitl_wait`.",
+        "Riscrive l'intera cura del profilo attivo (`PUT /api/agent/v1/cure` con le 12 operazioni ammesse — inclusa `riga.nascondi` per nascondere/ripristinare righe motore già spente — max 60 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile` (con retry breve su `409 compilazione_in_corso`). Per ritocchi incrementali preferisci `modifica_cura`; usa `scrivi_cura` solo per riscritture complete o per `cura.svuota`. Prima del PUT valida i `rowId` citati in `riga.ordina`/`riga.stato`/`riga.rinomina`/`riga.togli`/`riga.semi`/`riga.semiMotore`/`riga.separa`/`riga.unisci`/`riga.sposta` contro l'istantanea viva (`/rows`) e valida `riga.nascondi` (solo righe motore spente; preserva quelle già nascoste in cura); dopo la compilazione verifica che l'ordine effettivo corrisponda a quello richiesto. I campi seme accettano tmdbId numerici oppure chiavi tipizzate `movie:<id>` | `tv:<id>` (`riga.semiMotore` solo tipizzate, solo righe motore). Di default restituisce un riassunto/delta compatto senza i titoli completi; passa `completo: true` per l'istantanea intera. Eccezione: `cura.svuota` (unica operazione) apre una card di conferma HITL da aspettare con `hitl_wait`.",
       parameters: WriteCureParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof WriteCureParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -5150,11 +5249,12 @@ export function createTools(
             };
           }
 
-          // Pre-validazione dei rowId citati contro l'istantanea viva (ticket film-v3/07, film-v4/03):
-          // blocca il PUT se una riga è sparita tra lettura e scrittura o `riga.semiMotore` viola i vincoli.
+          // Pre-validazione dei rowId citati contro l'istantanea viva (ticket film-v3/07, film-v4/03, film-v5/08):
+          // blocca il PUT se una riga è sparita tra lettura e scrittura o `riga.semiMotore`/`riga.nascondi` violano i vincoli.
           const { referenced, addedInBatch } = collectCureRowIds(params.operazioni);
+          const nascondiOps = params.operazioni.filter((op) => op.op === "riga.nascondi");
           let beforeById: Map<string, Record<string, unknown>> | undefined;
-          if (referenced.length > 0) {
+          if (referenced.length > 0 || nascondiOps.length > 0) {
             const rowsQs = buildQuery({ profileId });
             const liveRowsPayload = await yaca.requestForInstance(
               instanceId,
@@ -5187,6 +5287,46 @@ export function createTools(
                 message: semiMotoreErr.message,
                 hint: semiMotoreErr.hint,
               };
+            }
+            if (nascondiOps.length > 0) {
+              // Se una riga in `riga.nascondi` non è in `/rows`, può essere già nascosta nella cura salvata:
+              // leggiamo `GET /cure` solo in questo caso per non rifiutare cure esistenti.
+              let existingOps: unknown[] = [];
+              const hasHiddenCandidate = nascondiOps.some(
+                (op) => op.nascosto !== false && !liveRowIds.has(op.rowId.trim()),
+              );
+              if (hasHiddenCandidate) {
+                try {
+                  const curePayloadRaw = asRecord(
+                    await yaca.requestForInstance(
+                      instanceId,
+                      `/api/agent/v1/cure${rowsQs}`,
+                      { method: "GET" },
+                    ),
+                  );
+                  if (Array.isArray(curePayloadRaw.operazioni)) {
+                    existingOps = curePayloadRaw.operazioni;
+                  }
+                } catch {
+                  existingOps = [];
+                }
+              }
+              const nascondiErr = validateNascondiOps(
+                params.operazioni,
+                rowsById,
+                addedInBatch,
+                existingOps,
+              );
+              if (nascondiErr) {
+                return {
+                  status: "error",
+                  code: nascondiErr.code,
+                  httpStatus: 400,
+                  rowId: nascondiErr.rowId,
+                  message: nascondiErr.message,
+                  hint: nascondiErr.hint,
+                };
+              }
             }
             beforeById = rowsById;
           }

@@ -46,6 +46,7 @@ export interface FilmRowTitle {
   titolo: string | null;
   poster: string | null;
   anno: string | null;
+  anime?: boolean;
 }
 
 export interface FilmRowWidget {
@@ -540,6 +541,7 @@ export function createFilmDetailService(options: FilmDetailServiceOptions) {
         titolo: card.titolo,
         poster: card.poster,
         anno: asNonEmptyString(card.anno),
+        ...(typeof card.anime === "boolean" ? { anime: card.anime } : {}),
       })),
     };
   };
