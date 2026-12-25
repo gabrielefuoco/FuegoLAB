@@ -2249,6 +2249,143 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       `/api/profilo/libreria/${encodeURIComponent(itemId)}${profileQuerySuffix(profileId)}`,
       { method: "DELETE" },
     );
+
+  // ---- Libreria Stremio via Datastore (YACA v6 §4.17 §2) ----
+
+  /**
+   * Legge la libreria Stremio alla fonte (`GET /api/agent/v1/stremio/libreria`).
+   * Supporta `soloSospetti`, paginazione (`limit`/`offset`) e `profileId`.
+   */
+  const getStremioLibraryForInstance = async (
+    instanceId: string,
+    params: {
+      soloSospetti?: boolean;
+      limit?: number;
+      offset?: number;
+      profileId?: string;
+    } = {},
+  ): Promise<unknown> => {
+    const search = new URLSearchParams();
+    if (params.soloSospetti === true) search.set("soloSospetti", "1");
+    if (params.limit !== undefined) search.set("limit", String(params.limit));
+    if (params.offset !== undefined) search.set("offset", String(params.offset));
+    if (params.profileId) search.set("profileId", params.profileId);
+    const qs = search.toString();
+    return requestForInstance(
+      instanceId,
+      `/api/agent/v1/stremio/libreria${qs ? `?${qs}` : ""}`,
+      { method: "GET" },
+    );
+  };
+
+  /** Legge la diagnostica aggregata della libreria Stremio (`GET /api/agent/v1/stremio/libreria/diagnostica`). */
+  const getStremioLibraryDiagnosticsForInstance = async (
+    instanceId: string,
+  ): Promise<unknown> =>
+    requestForInstance(instanceId, "/api/agent/v1/stremio/libreria/diagnostica", {
+      method: "GET",
+    });
+
+  /** Legge `datastoreMeta` e `ultimoSync` della libreria Stremio (`GET /api/agent/v1/stremio/libreria/meta`). */
+  const getStremioLibraryMetaForInstance = async (
+    instanceId: string,
+  ): Promise<unknown> =>
+    requestForInstance(instanceId, "/api/agent/v1/stremio/libreria/meta", {
+      method: "GET",
+    });
+
+  /**
+   * Corregge un item della libreria Stremio (`POST /api/agent/v1/stremio/libreria/:chiave/correggi`).
+   * Scrive tramite `DatastorePut` e crea tombstone del vecchio `_id` se l'id cambia.
+   */
+  const correctStremioLibraryItemForInstance = async (
+    instanceId: string,
+    chiave: string,
+    body: {
+      medium?: string;
+      tmdbId?: number;
+      profileId?: string;
+      motivo?: string;
+    },
+  ): Promise<unknown> =>
+    requestForInstance(
+      instanceId,
+      `/api/agent/v1/stremio/libreria/${encodeURIComponent(chiave)}/correggi`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    );
+
+  /**
+   * Rimuove (tombstone `removed: true`) un item dalla libreria Stremio
+   * (`DELETE /api/agent/v1/stremio/libreria/:chiave`). Con `dryRun: true` restituisce
+   * solo l'anteprima senza scritture.
+   */
+  const removeStremioLibraryItemForInstance = async (
+    instanceId: string,
+    chiave: string,
+    body: { dryRun?: boolean; profileId?: string } = {},
+  ): Promise<unknown> =>
+    requestForInstance(
+      instanceId,
+      `/api/agent/v1/stremio/libreria/${encodeURIComponent(chiave)}`,
+      {
+        method: "DELETE",
+        body: JSON.stringify(body),
+      },
+    );
+
+  /**
+   * Ripara date mancanti/corrotte, tombstone senza date e campi `state`/`duration`
+   * incoerenti (`POST /api/agent/v1/stremio/libreria/ripara`).
+   */
+  const repairStremioLibraryForInstance = async (
+    instanceId: string,
+    body: { dryRun?: boolean } = {},
+  ): Promise<unknown> =>
+    requestForInstance(instanceId, "/api/agent/v1/stremio/libreria/ripara", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+
+  /** Crea uno snapshot manuale della libreria Stremio (`POST /api/agent/v1/stremio/libreria/snapshot`). */
+  const createStremioLibrarySnapshotForInstance = async (
+    instanceId: string,
+    body: { causa?: string } = {},
+  ): Promise<unknown> =>
+    requestForInstance(instanceId, "/api/agent/v1/stremio/libreria/snapshot", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+
+  /** Elenca gli snapshot sanificati della libreria Stremio (`GET /api/agent/v1/stremio/libreria/snapshot`). */
+  const listStremioLibrarySnapshotsForInstance = async (
+    instanceId: string,
+    limit?: number,
+  ): Promise<unknown> => {
+    const qs =
+      typeof limit === "number" && Number.isInteger(limit) && limit > 0
+        ? `?limit=${limit}`
+        : "";
+    return requestForInstance(
+      instanceId,
+      `/api/agent/v1/stremio/libreria/snapshot${qs}`,
+      { method: "GET" },
+    );
+  };
+
+  /** Ripristina uno snapshot della libreria Stremio (`POST /api/agent/v1/stremio/libreria/snapshot/:id/ripristina`). */
+  const restoreStremioLibrarySnapshotForInstance = async (
+    instanceId: string,
+    snapshotId: string,
+  ): Promise<unknown> =>
+    requestForInstance(
+      instanceId,
+      `/api/agent/v1/stremio/libreria/snapshot/${encodeURIComponent(snapshotId)}/ripristina`,
+      { method: "POST" },
+    );
+
   /**
    * Legge in blocco i metadati Tier 1 dei semi da `POST /api/agent/v1/semi/dettagli`
    * (YACA v4 §4.5b), spezzando le chiavi canoniche in chunk da ≤100 elementi.
@@ -2357,6 +2494,15 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     overrideMediumSemeForInstance,
     overrideLibraryItemForInstance,
     removeLibraryItemForInstance,
+    getStremioLibraryForInstance,
+    getStremioLibraryDiagnosticsForInstance,
+    getStremioLibraryMetaForInstance,
+    correctStremioLibraryItemForInstance,
+    removeStremioLibraryItemForInstance,
+    repairStremioLibraryForInstance,
+    createStremioLibrarySnapshotForInstance,
+    listStremioLibrarySnapshotsForInstance,
+    restoreStremioLibrarySnapshotForInstance,
   };
 }
 

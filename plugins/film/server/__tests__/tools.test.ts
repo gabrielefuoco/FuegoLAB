@@ -188,6 +188,12 @@ const CATALOG_LIBRARY_TOOLS = [
   "override_item_libreria",
   "rimuovi_item_libreria",
   "rimuovi_visti",
+  "libreria_stremio",
+  "correggi_item_stremio",
+  "rimuovi_item_stremio",
+  "ripara_libreria_stremio",
+  "snapshot_libreria_stremio",
+  "ripristina_libreria_stremio",
 ] as const;
 
 const EXPECTED_TOOLS = [

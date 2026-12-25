@@ -39,14 +39,21 @@ import {
   FILM_EMPTY_CURE_ACTION_TYPE,
   FILM_PROPOSAL_ACTION_TYPE,
   FILM_PROPOSAL_MAX_SEEDS,
+  FILM_REMOVE_STREMIO_ITEM_ACTION_TYPE,
+  FILM_REPAIR_STREMIO_LIBRARY_ACTION_TYPE,
+  FILM_RESTORE_STREMIO_LIBRARY_ACTION_TYPE,
   FILM_VOTES_ACTION_TYPE,
   FILM_VOTES_MAX_ITEMS,
   PROFILE_DELETE_LOSSES,
+  STREMIO_REPAIR_PREVIEW_MAX_ITEMS,
   createFilmHitlHandlers,
   filmChangeProfileTypeDedupeKey,
   filmDeleteProfileDedupeKey,
   filmEmptyCureDedupeKey,
   filmProposalDedupeKey,
+  filmRemoveStremioItemDedupeKey,
+  filmRepairStremioLibraryDedupeKey,
+  filmRestoreStremioLibraryDedupeKey,
   filmVotesDedupeKey,
   type FilmChangeProfileTypePayload,
   type FilmDeleteProfilePayload,
@@ -54,6 +61,9 @@ import {
   type FilmProposalPayload,
   type FilmProposalSeed,
   type FilmProposalType,
+  type FilmRemoveStremioItemPayload,
+  type FilmRepairStremioLibraryPayload,
+  type FilmRestoreStremioLibraryPayload,
   type FilmVoteItem,
   type FilmVotesPayload,
 } from "./hitlHandlers";
@@ -153,6 +163,12 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   aggiungi_watchlist: "Aggiungo il titolo in watchlist...",
   togli_watchlist: "Rimuovo il titolo dalla watchlist...",
   rimuovi_visti: "Gestisco rimozione dei visti...",
+  libreria_stremio: "Leggo la libreria Stremio...",
+  correggi_item_stremio: "Correggo l'item su Stremio...",
+  rimuovi_item_stremio: "Preparo conferma rimozione da Stremio...",
+  ripara_libreria_stremio: "Analizzo la libreria Stremio...",
+  snapshot_libreria_stremio: "Gestisco snapshot della libreria Stremio...",
+  ripristina_libreria_stremio: "Preparo conferma ripristino libreria Stremio...",
 };
 
 const DEFAULT_SEEDS_LIMIT = 50;
@@ -1409,6 +1425,193 @@ const RemoveWatchedParamsSchema = Type.Object({
     }),
   ),
 });
+
+const StremioLibraryParamsSchema = Type.Object({
+  soloSospetti: Type.Optional(
+    Type.Boolean({
+      description:
+        "Se true restituisce solo gli item con problemi di risoluzione o sospetti (`?soloSospetti=1`).",
+    }),
+  ),
+  limit: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: 200,
+      description: "Numero massimo di item per pagina (default 50, max 200).",
+    }),
+  ),
+  offset: Type.Optional(
+    Type.Integer({
+      minimum: 0,
+      description: "Offset di paginazione (default 0).",
+    }),
+  ),
+  diagnostica: Type.Optional(
+    Type.Boolean({
+      description:
+        "Se true include anche il riepilogo diagnostico (`GET /stremio/libreria/diagnostica`: attivi, tombstones, sospetti, orfani, perMotivo).",
+    }),
+  ),
+  meta: Type.Optional(
+    Type.Boolean({
+      description:
+        "Se true include anche i metadati di sincronizzazione (`GET /stremio/libreria/meta`: mtime, ultimoSync, cambiata).",
+    }),
+  ),
+  profileId: OptionalProfileId,
+});
+
+const CorrectStremioItemParamsSchema = Type.Object({
+  chiave: Type.String({
+    minLength: 1,
+    maxLength: 64,
+    description:
+      "Chiave canonica dell'item da correggere (`movie:<id>` oppure `tv:<id>`, es. `tv:12477`).",
+  }),
+  medium: Type.Optional(
+    Type.Union([Type.Literal("movie"), Type.Literal("series"), Type.Literal("tv")], {
+      description: "Nuovo medium corretto (`movie`, `series` o `tv`).",
+    }),
+  ),
+  tmdbId: Type.Optional(SeedIdSchema),
+  motivo: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 240,
+      description: "Motivo leggibile della correzione.",
+    }),
+  ),
+  profileId: OptionalProfileId,
+});
+
+const RemoveStremioItemParamsSchema = Type.Object({
+  chiave: Type.String({
+    minLength: 1,
+    maxLength: 64,
+    description:
+      "Chiave canonica dell'item da rimuovere dalla libreria Stremio (`movie:<id>` oppure `tv:<id>`).",
+  }),
+  motivo: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 240,
+      description: "Motivo leggibile della rimozione mostrato nella card di conferma.",
+    }),
+  ),
+  profileId: OptionalProfileId,
+});
+
+const RepairStremioLibraryParamsSchema = Type.Object({
+  dryRun: Type.Optional(
+    Type.Boolean({
+      description:
+        "Default true: restituisce solo il report di anteprima senza scrivere. Passa false per aprire la card HITL di conferma `film.ripara_libreria_stremio` (nessuna scrittura parte senza conferma dell'utente).",
+    }),
+  ),
+  motivo: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 240,
+      description: "Motivo leggibile mostrato nella card di conferma.",
+    }),
+  ),
+});
+
+const SnapshotStremioLibraryParamsSchema = Type.Object({
+  azione: Type.Optional(
+    Type.Union([Type.Literal("elenca"), Type.Literal("crea")], {
+      description:
+        "`elenca` (default) mostra gli snapshot sanificati; `crea` salva uno snapshot manuale della libreria Stremio.",
+    }),
+  ),
+  causa: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 160,
+      description: "Descrizione opzionale quando `azione: \"crea\"`.",
+    }),
+  ),
+  limit: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: 50,
+      description: "Numero massimo di snapshot da elencare (default 20, max 50).",
+    }),
+  ),
+});
+
+const RestoreStremioLibraryParamsSchema = Type.Object({
+  snapshotId: Type.String({
+    minLength: 1,
+    maxLength: 128,
+    description: "Id dello snapshot da ripristinare (letto da `snapshot_libreria_stremio`).",
+  }),
+  motivo: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 240,
+      description: "Motivo leggibile mostrato nella card di conferma.",
+    }),
+  ),
+});
+
+/** Sanitizza un singolo item di libreria Stremio (mai URL, token, authKey o `dati`). */
+function sanitizeStremioLibraryItem(raw: unknown): Record<string, unknown> {
+  const item = asRecord(raw);
+  const out: Record<string, unknown> = {};
+  const fields = [
+    "_id",
+    "chiave",
+    "idStremio",
+    "type",
+    "name",
+    "year",
+    "state",
+    "removed",
+    "_ctime",
+    "_mtime",
+    "tmdbId",
+    "medium",
+    "fonte",
+    "risoluzione",
+    "ignorato",
+    "visione",
+  ] as const;
+  for (const field of fields) {
+    if (item[field] !== undefined) {
+      out[field] = item[field];
+    }
+  }
+  return out;
+}
+
+/** Sanitizza un riepilogo snapshot della libreria Stremio (esclude sempre `dati` e segreti). */
+function sanitizeStremioSnapshot(raw: unknown): Record<string, unknown> {
+  const rec = asRecord(raw);
+  const out: Record<string, unknown> = {};
+  for (const key of ["id", "_id", "tipo", "causa", "creatoIl", "riepilogo"]) {
+    if (rec[key] !== undefined) out[key] = rec[key];
+  }
+  return out;
+}
+
+function sanitizeStremioRepairChanges(
+  raw: unknown,
+): { modifiche: Array<{ id: string; campi: string[] }>; troncato: boolean } {
+  const list = Array.isArray(raw) ? raw : [];
+  const modifiche = list
+    .slice(0, STREMIO_REPAIR_PREVIEW_MAX_ITEMS)
+    .map((entry) => {
+      const rec = asRecord(entry);
+      const id = asString(rec.id) ?? "";
+      const campi = Array.isArray(rec.campi)
+        ? rec.campi.filter((c): c is string => typeof c === "string" && c.trim().length > 0)
+        : [];
+      return id ? { id, campi } : null;
+    })
+    .filter((entry): entry is { id: string; campi: string[] } => entry !== null);
+  return { modifiche, troncato: list.length > STREMIO_REPAIR_PREVIEW_MAX_ITEMS };
+}
 
 export interface FilmToolsDeps {
   yaca: YacaClient;
@@ -7607,6 +7810,430 @@ export function createTools(
             ...payload,
           };
         });
+      },
+    },
+
+    {
+      name: "libreria_stremio",
+      label: FILM_TOOL_LABELS.libreria_stremio!,
+      description:
+        "Legge la libreria Stremio alla fonte (Datastore `libraryItem`, `GET /api/agent/v1/stremio/libreria`). Usa questo tool per diagnosticare item sospetti, tombstones o orfani (es. `tv:12477`) e preparare riparazioni; usa `libreria` per la vista normalizzata YACA. Supporta `soloSospetti`, paginazione (`limit`/`offset`), `diagnostica: true` e `meta: true`. Output sanificato: mai URL/token/authKey.",
+      parameters: StremioLibraryParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof StremioLibraryParamsSchema>) {
+        const profileId = params.profileId?.trim() || undefined;
+        const limit = params.limit ?? 50;
+        const offset = params.offset ?? 0;
+
+        return runCall(async (instanceId) => {
+          const payload = asRecord(
+            await yaca.getStremioLibraryForInstance(instanceId, {
+              soloSospetti: params.soloSospetti === true,
+              limit,
+              offset,
+              ...(profileId ? { profileId } : {}),
+            }),
+          );
+          const rawItems = Array.isArray(payload.items) ? payload.items : [];
+          const items = rawItems.map(sanitizeStremioLibraryItem);
+          const totale =
+            typeof payload.totale === "number" && Number.isFinite(payload.totale)
+              ? payload.totale
+              : items.length;
+          const totaleAccount =
+            typeof payload.totaleAccount === "number" && Number.isFinite(payload.totaleAccount)
+              ? payload.totaleAccount
+              : totale;
+
+          const result: Record<string, unknown> = {
+            status: "ok",
+            fonte: "stremio",
+            totale,
+            totaleAccount,
+            limit:
+              typeof payload.limit === "number" && Number.isFinite(payload.limit)
+                ? payload.limit
+                : limit,
+            offset:
+              typeof payload.offset === "number" && Number.isFinite(payload.offset)
+                ? payload.offset
+                : offset,
+            soloSospetti: params.soloSospetti === true,
+            items,
+          };
+
+          if (params.diagnostica === true) {
+            const diag = asRecord(
+              await yaca.getStremioLibraryDiagnosticsForInstance(instanceId),
+            );
+            result.diagnostica = {
+              totale: diag.totale ?? 0,
+              attivi: diag.attivi ?? 0,
+              tombstones: diag.tombstones ?? 0,
+              sospetti: diag.sospetti ?? 0,
+              orfani: diag.orfani ?? 0,
+              perMotivo: asRecord(diag.perMotivo),
+            };
+          }
+
+          if (params.meta === true) {
+            const meta = asRecord(
+              await yaca.getStremioLibraryMetaForInstance(instanceId),
+            );
+            result.meta = {
+              mtime: meta.mtime ?? null,
+              ultimoSync: meta.ultimoSync ?? null,
+              cambiata: meta.cambiata === true,
+            };
+          }
+
+          return result;
+        });
+      },
+    },
+
+    {
+      name: "correggi_item_stremio",
+      label: FILM_TOOL_LABELS.correggi_item_stremio!,
+      description:
+        "Corregge un item nella libreria Stremio alla fonte (`POST /api/agent/v1/stremio/libreria/:chiave/correggi`, es. `tv:12477` -> `movie:12477`). Scrive tramite `DatastorePut` con snapshot automatico e crea tombstone del vecchio `_id` se l'id cambia. Azione diretta: usala solo su richiesta esplicita dell'utente.",
+      parameters: CorrectStremioItemParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof CorrectStremioItemParamsSchema>,
+      ) {
+        const keyCheck = validateCanonicalSeedKey(params.chiave, "chiave");
+        if (!keyCheck.ok) return keyCheck.error;
+        if (params.medium === undefined && params.tmdbId === undefined) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message:
+              "Indica almeno uno tra `medium` (`movie`|`series`|`tv`) o `tmdbId` per correggere l'item Stremio.",
+          });
+        }
+        const body: {
+          medium?: string;
+          tmdbId?: number;
+          profileId?: string;
+          motivo?: string;
+        } = {};
+        if (params.medium !== undefined) body.medium = params.medium;
+        if (params.tmdbId !== undefined) body.tmdbId = params.tmdbId;
+        const profileId = params.profileId?.trim() || undefined;
+        if (profileId) body.profileId = profileId;
+        const motivo = params.motivo?.trim();
+        if (motivo) body.motivo = motivo;
+
+        return runCall(async (instanceId) => {
+          const res = asRecord(
+            await yaca.correctStremioLibraryItemForInstance(
+              instanceId,
+              keyCheck.chiave,
+              body,
+            ),
+          );
+          invalidateTopics({
+            userId: ctx.userId,
+            instanceId,
+            topics: filmCureTopics(profileId ?? null),
+          });
+          const stremio = asRecord(res.stremio);
+          return {
+            status: "ok",
+            da: res.da ?? keyCheck.chiave,
+            a: res.a ?? null,
+            stremio: {
+              daId: stremio.daId ?? null,
+              aId: stremio.aId ?? null,
+            },
+            snapshot:
+              res.snapshot && typeof res.snapshot === "object"
+                ? sanitizeStremioSnapshot(res.snapshot)
+                : (res.snapshot ?? null),
+          };
+        });
+      },
+    },
+
+    {
+      name: "rimuovi_item_stremio",
+      label: FILM_TOOL_LABELS.rimuovi_item_stremio!,
+      description:
+        "Operazione distruttiva: prepara un'anteprima (`DELETE /api/agent/v1/stremio/libreria/:chiave` con `dryRun: true`) e apre una card HITL `confirm` (`film.rimuovi_item_stremio`). NON rimuove subito: alla conferma scrive tombstone (`removed: true`), soft-delete locale ed esclusione dai semi. Aspetta la decisione con `hitl_wait`.",
+      parameters: RemoveStremioItemParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof RemoveStremioItemParamsSchema>,
+      ) {
+        const instanceId = ctx.instanceId;
+        if (!instanceId) return missingInstanceResult();
+        const keyCheck = validateCanonicalSeedKey(params.chiave, "chiave");
+        if (!keyCheck.ok) return keyCheck.error;
+        const profileId = params.profileId?.trim() || undefined;
+        const motivo = params.motivo?.trim() || undefined;
+
+        try {
+          const previewRes = asRecord(
+            await yaca.removeStremioLibraryItemForInstance(
+              instanceId,
+              keyCheck.chiave,
+              {
+                dryRun: true,
+                ...(profileId ? { profileId } : {}),
+              },
+            ),
+          );
+          const anteprima = asRecord(previewRes.anteprima);
+          const name = asString(anteprima.name) ?? asString(anteprima.titolo) ?? undefined;
+          const type = asString(anteprima.type) ?? asString(anteprima.medium) ?? undefined;
+
+          const payload: FilmRemoveStremioItemPayload = {
+            title: name ? `Rimuovi "${name}"` : `Rimuovi ${keyCheck.chiave}`,
+            chiave: keyCheck.chiave,
+            ...(name ? { name } : {}),
+            ...(type ? { type } : {}),
+            ...(motivo ? { motivo } : {}),
+            ...(profileId ? { profileId } : {}),
+            azione: "Tombstone su Stremio (removed: true), soft-delete locale ed esclusione dai semi",
+          };
+          const { action, deduplicated } = proposeFilmAction(
+            FILM_REMOVE_STREMIO_ITEM_ACTION_TYPE,
+            payload,
+            filmRemoveStremioItemDedupeKey(payload),
+          );
+
+          return textResult({
+            status: "pending_user_confirmation",
+            createdActionId: action.id,
+            deduplicated,
+            chiave: keyCheck.chiave,
+            anteprima: {
+              chiave: keyCheck.chiave,
+              ...(name ? { name } : {}),
+              ...(type ? { type } : {}),
+              azione: payload.azione,
+            },
+            summary: `Card di conferma inviata per rimuovere "${name ?? keyCheck.chiave}" dalla libreria Stremio. Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+          });
+        } catch (err) {
+          return errorResult(err);
+        }
+      },
+    },
+
+    {
+      name: "ripara_libreria_stremio",
+      label: FILM_TOOL_LABELS.ripara_libreria_stremio!,
+      description:
+        "Ripara date mancanti/corrotte, tombstone senza date e campi `state`/`duration` incoerenti nella libreria Stremio (`POST /api/agent/v1/stremio/libreria/ripara`). Default `dryRun: true` (sola anteprima). Con `dryRun: false` esegue prima `dryRun`, e se ci sono item riparabili apre una card HITL `confirm` (`film.ripara_libreria_stremio`): aspetta con `hitl_wait`.",
+      parameters: RepairStremioLibraryParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof RepairStremioLibraryParamsSchema>,
+      ) {
+        const instanceId = ctx.instanceId;
+        if (!instanceId) return missingInstanceResult();
+        const dryRun = params.dryRun !== false;
+        const motivo = params.motivo?.trim() || undefined;
+
+        try {
+          const preview = asRecord(
+            await yaca.repairStremioLibraryForInstance(instanceId, {
+              dryRun: true,
+            }),
+          );
+          const { modifiche, troncato } = sanitizeStremioRepairChanges(preview.modifiche);
+          const riparabili =
+            typeof preview.riparabili === "number" && Number.isFinite(preview.riparabili)
+              ? preview.riparabili
+              : modifiche.length;
+          const nonRiparabili =
+            typeof preview.nonRiparabili === "number" &&
+            Number.isFinite(preview.nonRiparabili)
+              ? preview.nonRiparabili
+              : Array.isArray(preview.nonRiparabili)
+                ? preview.nonRiparabili.length
+                : 0;
+
+          if (dryRun) {
+            return textResult({
+              status: "preview",
+              dryRun: true,
+              riparabili,
+              nonRiparabili,
+              modifiche,
+              troncato,
+              message:
+                riparabili === 0
+                  ? "Nessun item da riparare nella libreria Stremio."
+                  : `Anteprima: ${riparabili} item riparabili (${nonRiparabili} non riparabili). Per applicare le modifiche richiama con \`dryRun: false\` per chiedere conferma tramite card.`,
+            });
+          }
+
+          if (riparabili === 0) {
+            return textResult({
+              status: "ok",
+              changed: false,
+              riparabili: 0,
+              nonRiparabili,
+              modifiche: [],
+              message: "Nessun item da riparare nella libreria Stremio: nessuno snapshot creato.",
+            });
+          }
+
+          const payload: FilmRepairStremioLibraryPayload = {
+            title: `Ripara libreria Stremio (${riparabili} item)`,
+            riparabili,
+            nonRiparabili,
+            modifiche,
+            troncato,
+            ...(motivo ? { motivo } : {}),
+          };
+          const { action, deduplicated } = proposeFilmAction(
+            FILM_REPAIR_STREMIO_LIBRARY_ACTION_TYPE,
+            payload,
+            filmRepairStremioLibraryDedupeKey(payload),
+          );
+
+          return textResult({
+            status: "pending_user_confirmation",
+            createdActionId: action.id,
+            deduplicated,
+            riparabili,
+            nonRiparabili,
+            modifiche,
+            troncato,
+            summary: `Card di conferma inviata per riparare ${riparabili} item della libreria Stremio. Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+          });
+        } catch (err) {
+          return errorResult(err);
+        }
+      },
+    },
+
+    {
+      name: "snapshot_libreria_stremio",
+      label: FILM_TOOL_LABELS.snapshot_libreria_stremio!,
+      description:
+        "Crea o elenca gli snapshot della libreria Stremio (`POST`/`GET /api/agent/v1/stremio/libreria/snapshot`). Azione diretta (nessuna card). Output sanificato: il campo grezzo `dati` non viene mai esposto.",
+      parameters: SnapshotStremioLibraryParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof SnapshotStremioLibraryParamsSchema>,
+      ) {
+        const azione = params.azione ?? "elenca";
+        return runCall(async (instanceId) => {
+          if (azione === "crea") {
+            const causa = params.causa?.trim();
+            const res = asRecord(
+              await yaca.createStremioLibrarySnapshotForInstance(
+                instanceId,
+                causa ? { causa } : {},
+              ),
+            );
+            return {
+              status: "ok",
+              azione: "crea",
+              snapshot: sanitizeStremioSnapshot(res.snapshot ?? res),
+            };
+          }
+
+          const res = await yaca.listStremioLibrarySnapshotsForInstance(
+            instanceId,
+            params.limit ?? 20,
+          );
+          const rawList = Array.isArray(res)
+            ? res
+            : Array.isArray(asRecord(res).snapshots)
+              ? (asRecord(res).snapshots as unknown[])
+              : [];
+          return {
+            status: "ok",
+            azione: "elenca",
+            totale: rawList.length,
+            snapshots: rawList.map(sanitizeStremioSnapshot),
+          };
+        });
+      },
+    },
+
+    {
+      name: "ripristina_libreria_stremio",
+      label: FILM_TOOL_LABELS.ripristina_libreria_stremio!,
+      description:
+        "Operazione distruttiva: propone una card HITL `confirm` (`film.ripristina_libreria_stremio`) per ripristinare la libreria Stremio a uno snapshot esistente (`POST /api/agent/v1/stremio/libreria/snapshot/:id/ripristina`). Rimette gli item dello snapshot e mette a tombstone quelli aggiunti dopo. Aspetta la decisione con `hitl_wait`.",
+      parameters: RestoreStremioLibraryParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof RestoreStremioLibraryParamsSchema>,
+      ) {
+        const instanceId = ctx.instanceId;
+        if (!instanceId) return missingInstanceResult();
+        const snapshotId = params.snapshotId.trim();
+        if (!snapshotId) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Indica `snapshotId` dello snapshot da ripristinare.",
+          });
+        }
+        const motivo = params.motivo?.trim() || undefined;
+
+        try {
+          const listRes = await yaca.listStremioLibrarySnapshotsForInstance(instanceId, 50);
+          const rawList = Array.isArray(listRes)
+            ? listRes
+            : Array.isArray(asRecord(listRes).snapshots)
+              ? (asRecord(listRes).snapshots as unknown[])
+              : [];
+          const found = rawList
+            .map(asRecord)
+            .find((entry) => entry.id === snapshotId || entry._id === snapshotId);
+          if (rawList.length > 0 && !found) {
+            return textResult({
+              status: "error",
+              code: "non_trovato",
+              httpStatus: 404,
+              message: `Snapshot libreria Stremio non trovato: ${snapshotId}.`,
+            });
+          }
+          const causa = found ? asString(found.causa) ?? undefined : undefined;
+          const creatoIl = found ? asString(found.creatoIl) ?? undefined : undefined;
+          const riepilogo = found ? asRecord(found.riepilogo) : {};
+          const totaleItems =
+            typeof riepilogo.totale === "number" && Number.isFinite(riepilogo.totale)
+              ? riepilogo.totale
+              : typeof riepilogo.items === "number" && Number.isFinite(riepilogo.items)
+                ? riepilogo.items
+                : undefined;
+
+          const payload: FilmRestoreStremioLibraryPayload = {
+            title: `Ripristina snapshot ${snapshotId}`,
+            snapshotId,
+            ...(causa ? { causa } : {}),
+            ...(creatoIl ? { creatoIl } : {}),
+            ...(totaleItems !== undefined ? { totaleItems } : {}),
+            ...(motivo ? { motivo } : {}),
+          };
+          const { action, deduplicated } = proposeFilmAction(
+            FILM_RESTORE_STREMIO_LIBRARY_ACTION_TYPE,
+            payload,
+            filmRestoreStremioLibraryDedupeKey(payload),
+          );
+
+          return textResult({
+            status: "pending_user_confirmation",
+            createdActionId: action.id,
+            deduplicated,
+            snapshotId,
+            ...(causa ? { causa } : {}),
+            ...(creatoIl ? { creatoIl } : {}),
+            ...(totaleItems !== undefined ? { totaleItems } : {}),
+            summary: `Card di conferma inviata per ripristinare la libreria Stremio allo snapshot ${snapshotId}. Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+          });
+        } catch (err) {
+          return errorResult(err);
+        }
       },
     },
   ];
