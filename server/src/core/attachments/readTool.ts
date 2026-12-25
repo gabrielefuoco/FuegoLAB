@@ -18,6 +18,7 @@ export const READ_TOOL = "read";
 /** Etichette dei tool del core: fallback a quelle dichiarate dai plugin nello streaming. */
 export const CORE_TOOL_LABELS: Record<string, string> = {
   [READ_TOOL]: "Leggo l'allegato...",
+  append_file: "Aggiorno il file...",
   move_file: "Sposto il file...",
   delete_file: "Elimino il file...",
   ...HITL_TOOL_LABELS,
