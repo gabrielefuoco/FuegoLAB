@@ -1004,14 +1004,6 @@ function voteErrorInfo(err: unknown): { code: string; message: string } {
 
 const VOTES_COMPILE_RETRY_DELAYS_MS: readonly number[] = [350, 700];
 
-function isCompileInProgressError(err: unknown): boolean {
-  return (
-    err instanceof YacaApiError &&
-    err.status === 409 &&
-    err.code === "compilazione_in_corso"
-  );
-}
-
 /**
  * Ritenta `POST /compile` solo su `409 compilazione_in_corso` con backoff breve: una
  * compilazione precedente può liberarsi entro ~1 s, evitando falsi errori subito dopo
