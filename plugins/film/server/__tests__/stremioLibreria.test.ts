@@ -593,6 +593,22 @@ describe("libreria Stremio via Datastore (YACA v6 §4.17 §2)", () => {
     harness.sqlite.close();
   });
 
+  test("libreria_stremio meta: cambiata null resta null (non lo so) e mtime null non inventa date", async () => {
+    const harness = setupHarness((call) => {
+      if (call.path === "/api/agent/v1/stremio/libreria/meta") {
+        return jsonResponse({ mtime: null, ultimoSync: null, cambiata: null });
+      }
+      if (call.path === "/api/agent/v1/stremio/libreria") {
+        return jsonResponse({ totale: 0, totaleAccount: 0, limit: 50, offset: 0, items: [] });
+      }
+      return jsonResponse({ error: { code: "non_trovato", message: "nope" } }, 404);
+    });
+    const res = await harness.callTool("libreria_stremio", { meta: true });
+    expect(res.status).toBe("ok");
+    expect(res.meta).toEqual({ mtime: null, ultimoSync: null, cambiata: null });
+    harness.sqlite.close();
+  });
+
   test("il prompt distingue libreria Stremio da vista YACA ed elenca i tool con la regola confirm", () => {
     expect(YACA_SYSTEM_PROMPT).toContain("libreria_stremio");
     expect(YACA_SYSTEM_PROMPT).toContain("correggi_item_stremio");

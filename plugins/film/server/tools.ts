@@ -8150,7 +8150,8 @@ export function createTools(
             result.meta = {
               mtime: meta.mtime ?? null,
               ultimoSync: meta.ultimoSync ?? null,
-              cambiata: meta.cambiata === true,
+              // `null` = Stremio non restituisce date plausibili (YACA v6-fix): «non lo so», non «non cambiata».
+              cambiata: typeof meta.cambiata === "boolean" ? meta.cambiata : null,
             };
           }
 
